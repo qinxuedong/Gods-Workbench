@@ -4,6 +4,7 @@
   "authorization_basis": "GitHub Issue #867 (QIN-679), 2026-11-29 user request; default scope is not high-risk, no design table required",
   "files": [
     "web/js/modules/asset-manager.js",
+    "web/css/pages/asset-manager.css",
     "tests/frontend/qin-679-group-actions-in-selection-bar.test.mjs",
     "tests/frontend/qin-481-asset-toolbar.test.mjs",
     "tests/frontend/qin-489-asset-library-layout.test.mjs",

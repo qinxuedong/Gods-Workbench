@@ -8,9 +8,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 
 const src = readAssetManagerAggregate();
+const css = readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/css/pages/asset-manager.css'),
+    'utf8',
+);
 
 function sliceBetween(startMarker, endMarker) {
     const start = src.indexOf(startMarker);
@@ -190,10 +197,16 @@ test('AC5 与既有浮窗按钮并存：加入分组与合并为组同时存在�
     assert.match(buttonTag(html, 'data-registry-group-selected'), /folder-plus/);
     assert.match(buttonTag(html, 'data-registry-group-remove'), /folder-minus/);
     const actionsStart = html.indexOf('registry-selection-actions');
-    const groupStart = html.indexOf('data-registry-group-selected');
     const structureStart = html.indexOf('data-registry-structure-merge');
-    assert.ok(actionsStart >= 0 && groupStart > actionsStart && structureStart > groupStart,
-        '两颗分组按钮须位于浮窗操作区内、与结构操作并列');
+    const exportStart = html.indexOf('data-registry-export-pdf');
+    const dividerStart = html.indexOf('registry-selection-group-divider');
+    const groupStart = html.indexOf('data-registry-group-selected');
+    assert.ok(actionsStart >= 0 && structureStart > actionsStart && exportStart > structureStart,
+        '既有结构操作与导出按钮仍位于浮窗操作区内');
+    assert.ok(dividerStart > exportStart && groupStart > dividerStart,
+        '两颗分组按钮须移到「导出 PDF」之后，并由竖向分隔符与前面的按钮分开');
+    assert.match(css, /\.registry-selection-actions \.registry-selection-group-divider \{[^}]*width:\s*1px[^}]*height:\s*26px/,
+        '分隔符须是竖向窄条，且不参与按钮伸缩');
 });
 
 test('AC6 勾选只重建选中浮窗，不整窗 render、不重建网格', () => {
