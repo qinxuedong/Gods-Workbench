@@ -441,9 +441,9 @@ test('AC2: 根文件夹右键菜单提供「显示/隐藏空文件夹」并持�
   assert.equal(collapsedKeys.includes('mine:root:root_a::collapsed_empty'), false, '折叠态纯空目录应隐藏');
   assert.ok(collapsedKeys.includes('mine:root:root_a::parent_mixed'), '折叠态含非空后代的中间目录（自身 count=0）必须保留');
   const rootCollapsedBtn = collapsedBtns.find(b => b.dataset.assetTreeEntry === 'mine:root:root_collapsed');
-  assert.ok(rootCollapsedBtn.querySelector('[data-asset-tree-toggle]'), '未展开的根目录应保留展开箭头');
+  assert.ok(rootCollapsedBtn.querySelector('[data-asset-tree-toggle]'), '未展开的根目录应保留展开控件（QIN-681 起不再要求箭头字形）');
   const parentMixedBtn = collapsedBtns.find(b => b.dataset.assetTreeEntry === 'mine:root:root_a::parent_mixed');
-  assert.ok(parentMixedBtn.querySelector('[data-asset-tree-toggle]'), '折叠态含非空后代的中间目录应保留展开箭头');
+  assert.ok(parentMixedBtn.querySelector('[data-asset-tree-toggle]'), '折叠态含非空后代的中间目录应保留展开控件（QIN-681 起不再要求箭头字形）');
 });
 
 test('AC2: asset-manager.js serializeAssetRackFolderNode 对仅索引叶子的折叠中间目录算出 hasNonEmptyDescendant=true', () => {

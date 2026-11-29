@@ -155,7 +155,7 @@
     .asset-shell-nav-node { position: relative; min-width: 0; }
     .asset-shell-nav-parent-row { position: relative; min-width: 0; }
     .topbar-master-deck ~ * > aside .asset-shell-nav-button,
-    #assetVaultSidebar .asset-shell-nav-button { width: 100%; min-height: 34px !important; display: flex; align-items: center; gap: 8px; padding: 4px 10px !important; box-sizing: border-box !important; border: 1px solid rgb(255 255 255 / .1); border-radius: 6px; background: linear-gradient(180deg,#131620 0%,#0d0f15 100%); color: #e5e7eb; font-family: var(--gw-font-body); font-size: var(--gw-type-body); font-weight: 400; line-height: var(--gw-leading-body-md); text-align: left; transition: background .15s ease,border-color .15s ease,color .15s ease; }
+    #assetVaultSidebar .asset-shell-nav-button { position: relative; width: 100%; min-height: 34px !important; display: flex; align-items: center; gap: 8px; padding: 4px 10px !important; box-sizing: border-box !important; border: 1px solid rgb(255 255 255 / .1); border-radius: 6px; background: linear-gradient(180deg,#131620 0%,#0d0f15 100%); color: #e5e7eb; font-family: var(--gw-font-body); font-size: var(--gw-type-body); font-weight: 400; line-height: var(--gw-leading-body-md); text-align: left; transition: background .15s ease,border-color .15s ease,color .15s ease; }
     .asset-shell-nav-parent-row > .asset-shell-nav-button { padding-right: 40px !important; }
     .asset-shell-nav-collapse { position: absolute; top: 50%; right: 7px; z-index: 4; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid rgb(255 255 255 / .14); border-radius: 5px; background: rgb(8 10 15 / .72); color: #aeb6c2; cursor: pointer; transform: translateY(-50%); transition: border-color .15s ease,background .15s ease,color .15s ease; }
     .asset-shell-nav-collapse:hover { border-color: rgb(223 195 132 / .65); background: #191e2b; color: #dfc384; }
@@ -228,9 +228,21 @@
     .asset-shell-nav-button-sub .card-connector-pin { width: 4px; height: 4px; left: -3px; }
     .asset-shell-nav-button .card-connector-pin { left: -3px; }
     .asset-shell-nav-empty { display: block; padding: 5px 7px; color: #727b88; font-size: var(--gw-type-body-sm); line-height: var(--gw-leading-body-sm); }
-    .asset-shell-twisty { width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; cursor: pointer; color: #8892a0; flex: 0 0 auto; }
-    .asset-shell-twisty:hover { color: #dfc384; }
-    .asset-shell-twisty svg { width: 12px; height: 12px; }
+    /* QIN-681：卡片内不再画展开箭头，箭头列（14px 槽 + 4px 右距 + 8px 间隙 ≈ 26px）整体让给名称。
+       有子文件夹行改由卡片左侧外部那条引导短横本身承担展开/收起，与无子文件夹行的短线同一类
+       （同为 6×1.5px 金色横线，不再分收起/展开两种样子，也不另做图标或旋转）。
+       视觉仍是 6×1.5px，可点热区靠内边距扩到约 15×13.5px，明显小于原 26px 内槽占用且不压住卡片本体。 */
+    #assetVaultSidebar .asset-shell-nav-button.has-tree-toggle::before { content: none !important; }
+    #assetVaultSidebar .asset-shell-twisty {
+      position: absolute; top: 50%; left: -14px; z-index: 3;
+      box-sizing: content-box; width: 6px; height: 1.5px;
+      padding: 6px 4px 6px 5px; margin: 0; border: 0; border-radius: 1px;
+      background: rgb(223 195 132 / .6); background-clip: content-box;
+      color: transparent; cursor: pointer; transform: translateY(-50%);
+      overflow: visible !important;
+    }
+    #assetVaultSidebar .asset-shell-nav-button-sub .asset-shell-twisty { left: -21px; }
+    #assetVaultSidebar .asset-shell-twisty:hover { background-color: #f3dfb6; }
     .asset-tree-group-label { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 4px 0; color: #a0aec0; font-size: var(--gw-type-label-md); font-weight: 700; }
     .asset-tree-group-add { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: #dfc384; border-radius: 4px; cursor: pointer; opacity: 0; transition: opacity .15s ease; }
     .asset-tree-group-label:hover .asset-tree-group-add { opacity: 1; }

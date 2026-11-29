@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 869,
+  "authorization_basis": "GitHub Issue #869 (QIN-681), Cut .local/cuts/cut-qin-681-asset-overview-tree-dash.md#qin-681, 无须交设计表（Cut 明示默认范围非高风险）",
+  "files": [
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-659-mount-tree-ux.test.mjs",
+    "tests/frontend/qin-681-asset-overview-tree-dash.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-869.json",
+    "web/js/controllers/assets-controller.js",
+    "web/pages/assets.html"
+  ],
+  "notes": "QIN-681：外壳左栏「资产总览」树拿掉卡片内展开箭头列，有子文件夹行改由卡片外侧同一条金色引导短线承担展开/收起（热区 15×13.5px，明显小于原 26px 内槽）；点短线只展开、点名称/图标/计数只选中。QIN-659 用例仅把「展开箭头」措辞改为「展开控件」，未放宽空文件夹与隐藏合同。"
+}

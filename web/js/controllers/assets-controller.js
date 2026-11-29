@@ -1042,13 +1042,15 @@ window.WorkbenchAssets = (() => {
 
     button.append(pin);
 
-    // 展开/折叠箭头
+    // 展开/折叠标记（QIN-681）：卡片内不再留箭头列，也不画 chevron 箭头。
+    // 有子文件夹行的可点标记与无子文件夹行是同一类短线（卡片左侧外部引导短横），
+    // 因此标记绝对定位、不占名称轨道；点它只切换展开，点行内其它位置仍只选中。
     if (row.hasChildren) {
+      button.classList.add('has-tree-toggle');
       const twisty = document.createElement('span');
       twisty.className = 'asset-shell-twisty';
       twisty.setAttribute('data-asset-tree-toggle', row.key);
       twisty.title = row.expanded ? '折叠' : '展开';
-      twisty.innerHTML = `<i data-lucide="${row.expanded ? 'chevron-down' : 'chevron-right'}"></i>`;
       twisty.addEventListener('click', (e) => {
         e.stopPropagation();
         organizeBridge()?.toggleExpand(row.key);
