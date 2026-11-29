@@ -1,8 +1,11 @@
 /**
- * QIN-681 (#869) 资产总览树：有子文件夹行的展开标记改为与无子文件夹行同一类短线
+ * QIN-681 (#869) 资产总览树：有子文件夹行只留 chevron、无子文件夹行只留短线
  *
- * 覆盖 AC1–AC6：箭头字形消失且与叶行同属短线一类、点短线只展开/收起、
- * 点名称只选中、无子文件夹不可展开、名称让出箭头列且计数完整、灰态仍保留展开控件。
+ * 产品口径（2026-11-29 用户订正）：有子文件夹的行 -> 可展开箭头（收起 ›、展开 ˅）；
+ * 无子文件夹的行 -> 短横线。冗余的是父行同时画了外部短横与卡内箭头，故标记互斥、二选一。
+ *
+ * 覆盖 AC1–AC6：标记互斥且父行箭头可识别、点标记只展开/收起、点名称只选中、
+ * 无子文件夹不可展开、卡片内箭头列让给名称且计数完整、灰态仍保留可点标记。
  * 行为断言走控制器真实渲染路径（vm + 假宿主），样式几何断言直接解析外壳页 CSS。
  */
 import test from 'node:test';
@@ -344,55 +347,50 @@ function renderTree() {
   return sandbox;
 }
 
-test('AC1: 有子文件夹的行不再出现箭头字形，标记与无子文件夹行同属短线一类', () => {
+test('AC1: 有子文件夹的行是可展开箭头，无子文件夹的行是短线，两类标记互斥', () => {
   const { categoriesEl } = renderTree();
   const parentBtn = buttonByKey(categoriesEl, 'mine:root:root_a::with_children');
   const leafBtn = buttonByKey(categoriesEl, 'mine:root:root_a::leaf');
   assert.ok(parentBtn, '有子文件夹的行应渲染');
   assert.ok(leafBtn, '无子文件夹的行应渲染');
 
+  // 父行：保留可点箭头，收起为 chevron-right（看着就是 >），展开为 chevron-down
   const toggle = parentBtn.querySelector('[data-asset-tree-toggle]');
-  assert.ok(toggle, '有子文件夹的行仍须保留可点展开控件');
+  assert.ok(toggle, '有子文件夹的行须保留可点展开控件');
   assert.equal(toggle.classList.contains('asset-shell-twisty'), true, '展开控件沿用既有钩子类名');
-
-  // 全行（含控件自身）不得再出现任何 chevron 字形或 lucide 箭头图标
-  const arrowIcons = collectDescendants(parentBtn)
-    .filter(node => /chevron|arrow-(right|down|left|up)/i.test(String(node.attributes?.['data-lucide'] || '')));
-  assert.deepEqual(arrowIcons, [], '有子文件夹的行不得再渲染箭头图标');
-  assert.doesNotMatch(toggle.innerHTML, /chevron|data-lucide/i, '展开控件不再是箭头图标');
-  assert.doesNotMatch(String(toggle.textContent), /[>»›⌄⌄▾▸]/, '展开控件不含箭头字形字符');
-
-  // 两类行的标记同属短线一类：叶行靠 ::before 引导短线，含子行由控件承担同一条短线
-  assert.equal(leafBtn.classList.contains('has-tree-toggle'), false, '无子文件夹的行不带展开控件');
-  assert.equal(leafBtn.querySelector('[data-asset-tree-toggle]'), null);
+  assert.match(toggle.innerHTML, /data-lucide="chevron-right"/, '收起态箭头是 > 形 chevron-right');
   assert.equal(parentBtn.classList.contains('has-tree-toggle'), true, '有子文件夹的行标记为可展开');
 
-  const suppress = cssRuleBody(/#assetVaultSidebar \.asset-shell-nav-button\.has-tree-toggle::before\s*\{([^}]*)\}/);
-  assert.equal(declaration(suppress, 'content'), 'none !important', '含子行不再叠加第二条引导短线');
+  const expandedRoot = buttonByKey(categoriesEl, 'mine:root:root_a');
+  assert.match(expandedRoot.querySelector('[data-asset-tree-toggle]').innerHTML, /data-lucide="chevron-down"/, '已展开的行箭头朝下');
+  const collapsedRoot = buttonByKey(categoriesEl, 'mine:root:root_collapsed');
+  assert.match(collapsedRoot.querySelector('[data-asset-tree-toggle]').innerHTML, /data-lucide="chevron-right"/, '收起的根目录箭头 >');
 
-  const dash = cssRuleBody(/#assetVaultSidebar \.asset-shell-twisty\s*\{([^}]*)\}/);
+  // 叶行：只有短线，既没有箭头图标，也没有展开控件
+  assert.equal(leafBtn.classList.contains('has-tree-toggle'), false, '无子文件夹的行不做可展开标记');
+  assert.equal(leafBtn.querySelector('[data-asset-tree-toggle]'), null, '无子文件夹的行不得有可点展开控件');
+  const leafIcons = collectDescendants(leafBtn)
+    .filter(node => /chevron|arrow-(right|down|left|up)/i.test(String(node.attributes?.['data-lucide'] || '')));
+  assert.deepEqual(leafIcons, [], '无子文件夹的行不得出现箭头图标');
+
+  // 互斥：父行不再叠加外部短线（由箭头独占标记槽），叶行的短线由 ::before 承担
+  const suppress = cssRuleBody(/#assetVaultSidebar \.asset-shell-nav-button\.has-tree-toggle::before\s*\{([^}]*)\}/);
+  assert.equal(declaration(suppress, 'content'), 'none !important', '父行不再同时画短线，避免箭头与短线并存');
   const guide = cssRuleBody(/#assetVaultSidebar \.asset-shell-nav-button::before\s*\{([^}]*)\}/);
-  assert.equal(px(declaration(dash, 'width')), px(declaration(guide, 'width')), '两类行短线宽度一致');
-  assert.equal(px(declaration(dash, 'height')), px(declaration(guide, 'height')), '两类行短线粗细一致');
-  assert.equal(px(declaration(dash, 'left')), px(declaration(guide, 'left')), '两类行短线同一水平位置');
-  assert.match(declaration(dash, 'background'), /223 195 132/, '含子行短线沿用金色引导线色');
-  assert.equal(
-    /\.asset-shell-twisty svg\s*\{/.test(pageHtml),
-    false,
-    '短线控件不再有箭头图标尺寸规则',
-  );
+  assert.equal(px(declaration(guide, 'width')), 6, '叶行短线仍是 6px');
+  assert.equal(px(declaration(guide, 'height')), 1.5, '叶行短线仍是 1.5px 细线');
 });
 
-test('AC2: 点短线只展开/收起且不改变选中，点名称/图标/计数仍只选中', () => {
+test('AC2: 点箭头只展开/收起且不改变选中，点名称/图标/计数仍只选中', () => {
   const { categoriesEl, calls } = renderTree();
   const parentBtn = buttonByKey(categoriesEl, 'mine:root:root_a::with_children');
   const toggle = parentBtn.querySelector('[data-asset-tree-toggle]');
 
   const classesBefore = parentBtn.className;
   dispatchClick(toggle);
-  assert.deepEqual(calls.toggleExpand, ['mine:root:root_a::with_children'], '点短线应触发该目录的展开/收起');
-  assert.deepEqual(calls.activate, [], '点短线不得选中该目录');
-  assert.equal(parentBtn.className, classesBefore, '点短线不得改变选中态 class');
+  assert.deepEqual(calls.toggleExpand, ['mine:root:root_a::with_children'], '点箭头应触发该目录的展开/收起');
+  assert.deepEqual(calls.activate, [], '点箭头不得选中该目录');
+  assert.equal(parentBtn.className, classesBefore, '点箭头不得改变选中态 class');
   assert.equal(parentBtn.classList.contains('is-active'), false);
 
   // 名称、图标、计数自身不挂点击监听，真实浏览器中冒泡到按钮即为「只选中」
@@ -413,7 +411,7 @@ test('AC2: 点短线只展开/收起且不改变选中，点名称/图标/计数
   assert.equal(calls.toggleExpand.length, 1, '点计数不得切换展开');
 });
 
-test('AC3: 无子文件夹的行仍只显示短线、不能展开', () => {
+test('AC3: 无子文件夹的行只显示短线、不能展开', () => {
   const { categoriesEl, calls } = renderTree();
   const leafBtn = buttonByKey(categoriesEl, 'mine:root:root_a::leaf');
   const loadingLeaf = buttonByKey(categoriesEl, 'mine:root:root_a::loading_leaf');
@@ -425,24 +423,22 @@ test('AC3: 无子文件夹的行仍只显示短线、不能展开', () => {
   assert.deepEqual(calls.activate, ['mine:root:root_a::leaf'], '叶行仍可被选中');
 });
 
-test('AC4: 有子文件夹的行让出箭头列水平宽度，热区明显小于原 26px 内槽且可点', () => {
-  const dash = cssRuleBody(/#assetVaultSidebar \.asset-shell-twisty\s*\{([^}]*)\}/);
-  assert.match(declaration(dash, 'position'), /absolute/, '短线控件脱离名称轨道，不占行内宽度');
-  const [padTop, padRight, padBottom, padLeft] = declaration(dash, 'padding').split(/\s+/).map(px);
-  const paintedWidth = px(declaration(dash, 'width'));
-  const paintedHeight = px(declaration(dash, 'height'));
-  const hitWidth = paintedWidth + padLeft + padRight;
-  const hitHeight = paintedHeight + padTop + padBottom;
-  assert.equal(declaration(dash, 'background-clip'), 'content-box', '背景只画在 6×1.5pt 短线上，内边距透明但可点');
+test('AC4: 卡片内箭头列让给名称，箭头热区明显小于原 26px 内槽且不压卡片', () => {
+  const twisty = cssRuleBody(/#assetVaultSidebar \.asset-shell-twisty\s*\{([^}]*)\}/);
+  assert.match(declaration(twisty, 'position'), /absolute/, '标记脱离名称轨道，不占行内宽度');
+  assert.ok(px(declaration(twisty, 'left')) < 0, '标记落在卡片左侧外部标记槽');
+  const hitWidth = px(declaration(twisty, 'width'));
+  const hitHeight = px(declaration(twisty, 'height'));
   assert.ok(hitWidth >= 12 && hitHeight >= 12, `热区须可点，实测 ${hitWidth}×${hitHeight}`);
   assert.ok(hitWidth < ARROW_COLUMN_WIDTH, `热区宽度 ${hitWidth}px 应明显小于原箭头列 ${ARROW_COLUMN_WIDTH}px`);
-  // 热区整体落在卡片左侧引导线一侧，不覆盖卡片本体（左边缘留出 4px），避免误触选中
-  const hitLeft = px(declaration(dash, 'left')) - padLeft;
+  const hitLeft = px(declaration(twisty, 'left'));
   assert.ok(hitLeft + hitWidth <= 0, `热区右缘 ${hitLeft + hitWidth}px 不得压住卡片本体`);
 
-  const subDash = cssRuleBody(/#assetVaultSidebar \.asset-shell-nav-button-sub \.asset-shell-twisty\s*\{([^}]*)\}/);
+  const subTwisty = cssRuleBody(/#assetVaultSidebar \.asset-shell-nav-button-sub \.asset-shell-twisty\s*\{([^}]*)\}/);
   const subGuide = cssRuleBody(/#assetVaultSidebar \.asset-shell-nav-button-sub::before\s*\{([^}]*)\}/);
-  assert.equal(px(declaration(subDash, 'left')), px(declaration(subGuide, 'left')), '二级目录短线与二级引导线同一水平位置');
+  const subArrowCenter = px(declaration(subTwisty, 'left')) + hitWidth / 2;
+  const subGuideCenter = px(declaration(subGuide, 'left')) + px(declaration(subGuide, 'width')) / 2;
+  assert.equal(subArrowCenter, subGuideCenter, '二级目录箭头与二级短线同一水平中线');
 
   // 计数/徽标不受影响：原有不收缩、可读规则保持
   assert.match(pageHtml, /#assetVaultSidebar \.asset-shell-nav-button :is\(\.asset-shell-nav-count, \.asset-shell-nav-badge, \.asset-shell-nav-offline\)\s*\{[\s\S]*?flex:\s*0 0 auto !important;/);
@@ -454,26 +450,27 @@ test('AC4: 有子文件夹的行让出箭头列水平宽度，热区明显小于
   assert.equal(rootCount.textContent, '12');
 });
 
-test('AC5: 左栏收起不另画标记，短线不依赖主题覆盖', () => {
+test('AC5: 左栏收起不另画标记，标记样式不随主题分支', () => {
   // 树本身位于 .gw-side-bus-list（即 #assetCategories），收起时整段不渲染
   assert.match(pageHtml, /<nav class="gw-side-bus-list[^"]*" id="assetCategories"/);
   assert.match(pageHtml, /#assetVaultSidebar\.is-collapsed \.gw-side-bus-list[\s\S]*?display:\s*none !important;/);
-  // 短线是固定金色引导线，不引入随主题翻转的样式，避免 light / dark 两套几何不一致
-  const dashBlocks = pageHtml.match(/#assetVaultSidebar \.asset-shell-twisty[^{]*\{[^}]*\}/g) || [];
-  assert.ok(dashBlocks.length >= 1, '应存在短线样式');
-  assert.equal(/data-theme|theme-light/.test(dashBlocks.join('\n')), false, '短线不写主题分支，两主题同一几何');
+  // 标记沿用固定金色，不引入随主题翻转的样式，避免 light / dark 两套几何不一致
+  const markerBlocks = pageHtml.match(/#assetVaultSidebar \.asset-shell-(?:twisty|nav-button)[^{]*\{[^}]*\}/g) || [];
+  assert.ok(markerBlocks.length >= 1, '应存在标记样式');
+  assert.equal(/data-theme|theme-light/.test(markerBlocks.join('\n')), false, '标记不写主题分支，两主题同一几何');
 });
 
-test('AC6: 灰态且有子文件夹的行仍保留可点展开控件，且不改隐藏/空文件夹合同', () => {
+test('AC6: 灰态且有子文件夹的行仍保留可点箭头，且不改隐藏/空文件夹合同', () => {
   const { categoriesEl, calls } = renderTree();
   const hiddenParent = buttonByKey(categoriesEl, 'mine:root:root_a::hidden_parent');
   assert.ok(hiddenParent, '灰态且有子文件夹的行应渲染');
   assert.equal(hiddenParent.dataset.assetsHidden, 'true', '该行仍如实标记素材已隐藏');
   const toggle = hiddenParent.querySelector('[data-asset-tree-toggle]');
   assert.ok(toggle, '灰态行仍保留可点展开控件');
+  assert.match(toggle.innerHTML, /data-lucide="chevron-right"/, '灰态行的箭头字形照常渲染');
   dispatchClick(toggle);
-  assert.deepEqual(calls.toggleExpand, ['mine:root:root_a::hidden_parent'], '灰态行短线仍可展开');
-  assert.deepEqual(calls.activate, [], '灰态行点短线仍不选中');
+  assert.deepEqual(calls.toggleExpand, ['mine:root:root_a::hidden_parent'], '灰态行箭头仍可展开');
+  assert.deepEqual(calls.activate, [], '灰态行点箭头仍不选中');
 
   // 展开/收起只走既有 bridge，不写隐藏偏好、不改空文件夹过滤
   const shellNavSrc = controllerSource.slice(
