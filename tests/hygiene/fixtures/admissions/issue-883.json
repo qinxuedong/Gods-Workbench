@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 883,
+  "authorization_basis": "GitHub Issue #883 (QIN-687)",
+  "files": [
+    "gw/asset_registry/repository.py",
+    "tests/contracts/assets/test_qin687_document_type_taxonomy.py",
+    "tests/frontend/qin-489-asset-library-layout.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-883.json",
+    "web/js/modules/asset-manager.js"
+  ],
+  "notes": "QIN-687：同步统一资产库文档扩展名分类；ZIP 等未单独立类压缩包归其他，YAML/YML 与 ASS/SSA 归文档，并覆盖筛选、facets、目录计数及前后端名单一致性。"
+}
