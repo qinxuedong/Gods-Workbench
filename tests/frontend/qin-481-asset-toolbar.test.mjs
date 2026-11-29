@@ -51,8 +51,10 @@ assert.match(
   '方格比例切换应携带 aria-pressed 选中态'
 );
 const toolbar = js.slice(js.indexOf('function renderRegistryToolbar('), js.indexOf('function renderRegistryEditableTags('));
-assert.match(toolbar, /data-registry-group-selected \$\{selectedIds\.length \? '' : 'disabled'\}/);
-assert.match(toolbar, /data-registry-group-remove \$\{selectedGroupIds\.length \? '' : 'disabled'\}/);
+// 【QIN-679 最小等价更新】本地自定义分组入口已移到选中浮窗；顶栏不得再以启用态
+// 或禁用态保留这两颗按钮。浮窗内的出现/消失与启用条件由 qin-679 专项测试覆盖。
+assert.doesNotMatch(toolbar, /data-registry-group-selected/);
+assert.doesNotMatch(toolbar, /data-registry-group-remove/);
 assert.doesNotMatch(toolbar, /data-registry-add-url/);
 assert.match(toolbar, /<span>建议<\/span><span class="governance-topbar-count"/);
 assert.match(toolbar, /workspaceContext\?\.active_workspace_id === 'ws_nas_01' \? '' : ' hidden'/);

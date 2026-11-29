@@ -3096,9 +3096,27 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-selection-actions .hw-btn.is-active { border-color:#dfc384; background:linear-gradient(180deg,rgba(223,195,132,.24),rgba(223,195,132,.08)),#12151c; color:#f3dfb6; box-shadow:inset 0 1px rgba(255,255,255,.14),0 0 10px rgba(223,195,132,.28); }
 .registry-selection-actions .hw-btn:disabled { opacity:.45; cursor:not-allowed; }
 .registry-selection-actions svg { width:15px; height:15px; }
+.registry-selection-actions .registry-selection-group-divider { flex:0 0 auto; width:1px; height:26px; margin:0 2px; align-self:center; background:rgba(223,195,132,.34); }
 .registry-selection-clear { width:40px; height:58px; border:0; border-left:1px solid rgba(223,195,132,.22); background:transparent; color:rgba(223,195,132,.78); display:grid; place-items:center; }
 .registry-selection-clear:hover { background:rgba(223,195,132,.12); color:#dfc384; }
 .registry-selection-clear svg { width:15px; height:15px; }
+/* 【QIN-679】≤1280 是文档滚动布局（.asset-page 高度 auto），面板高度随网格增长，
+   浮窗若继续 absolute 到底部会跟着面板跑到视口外被裁切、并压住最后一行网格。
+   此处把浮窗锚定视口；动作条维持单行横向滚动（票面允许「可横向滚动或等价露出」），
+   不再把浮窗撑高——浮窗越高越容易盖住网格。 */
+@media (max-width:1280px){
+    .registry-selection-dock { position:fixed; left:10px; right:10px; bottom:10px; max-height:calc(100vh - 20px); overflow-y:auto; }
+    /* 嵌入式 1440 的动作条只差十几像素放不下，收一点间距与最小宽度，让九颗按钮尽量一行放完；
+       放不下时用细滚动条明确「可横向滚动」，避免右侧按钮看着像被裁掉。 */
+    .registry-selection-actions { gap:6px; scrollbar-width:thin; scrollbar-color:rgba(223,195,132,.5) transparent; }
+    .registry-selection-actions::-webkit-scrollbar { height:5px; }
+    .registry-selection-actions::-webkit-scrollbar-thumb { background:rgba(223,195,132,.5); }
+    .registry-selection-actions .hw-btn { min-width:88px; }
+    /* 浮窗浮在视口上时，面板尾部按浮窗实测高度（--registry-dock-h，由 syncRegistryDockSpace 写入）留白，
+       滚到底部时最后一行不被盖住；未测量前退回 74px，与宽屏 84px 留白口径接近。
+       用 ::after 撑高面板而不是改 .registry-assets-scroll 的 padding：后者被页面级 12px 规则压住。 */
+    .registry-content.manage-on::after { content:''; display:block; flex:0 0 auto; height:calc(var(--registry-dock-h, 74px) + 16px); }
+}
 .registry-bulk-panel { border:1px solid rgba(223,195,132,.3); border-radius:10px; background:rgba(11,13,19,.95); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); color:var(--text); padding:12px; box-shadow:inset 0 1px rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.6); }
 .registry-bulk-panel-title { margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .registry-bulk-panel-title > span { display:flex; align-items:center; gap:7px; }

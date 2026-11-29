@@ -72,7 +72,7 @@ test('AC2: 顶栏概览统计卡片顺序调整为 画布 → 其他 → 项目 
   assert.doesNotMatch(statsSlice, /id:'lut', name:'LUT',[^\n]*registryCategoryCount\('lut'\)/, 'LUT 不得出统计数值卡');
 });
 
-test('QIN-662: 工作区状态决定工具栏传输入口，保留批量分组入口', async () => {
+test('QIN-662 + QIN-679: 工作区状态决定工具栏传输入口，批量分组入口已移至选中浮窗', async () => {
   const host = await createAssetViewHost({embedded:true, tab:'registry'});
   try {
     host.main.setWorkspaceContext(null);
@@ -80,8 +80,9 @@ test('QIN-662: 工作区状态决定工具栏传输入口，保留批量分组�
     host.main.setWorkspaceContext({active_workspace_id:'ws_nas_01'});
     const remote = host.toolbar('registry');
     assert.match(remote, /data-transfer-open aria-haspopup/);
-    assert.match(remote, /data-registry-group-selected/);
-    assert.match(remote, /data-registry-group-remove/);
+    // 【QIN-679】分组入口已随选中浮窗出现，顶栏不再保留这两颗按钮。
+    assert.doesNotMatch(remote, /data-registry-group-selected/);
+    assert.doesNotMatch(remote, /data-registry-group-remove/);
     assert.doesNotMatch(remote, /data-registry-add-url/);
     host.main.setWorkspaceContext({active_workspace_id:'ws_local_01'});
     assert.match(host.toolbar('registry'), /data-transfer-open hidden/);

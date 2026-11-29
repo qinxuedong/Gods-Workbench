@@ -106,7 +106,10 @@ test('AC3/AC14: 左栏移除导入按钮，资产操作保留在工具栏末端'
     const toolbarEnd = manager.indexOf('function renderRegistryEditableTags(', toolbarStart);
     const toolbar = manager.slice(toolbarStart, toolbarEnd);
     const groupActions = toolbar.match(/<div class="registry-toolbar-group-actions">([\s\S]*?)<\/div>\s*<\/div>/)?.[1] || '';
-    assert.match(groupActions, /data-registry-group-remove[\s\S]*data-vault-shell-unassigned[\s\S]*data-vault-shell-settings/);
+    // 【QIN-679 最小等价更新】本地自定义分组入口已移到选中浮窗，顶栏只保留外壳操作；
+    // 浮窗内入口的出现与启用条件由 qin-679 专项测试覆盖。
+    assert.doesNotMatch(groupActions, /data-registry-group-(selected|remove)/);
+    assert.match(groupActions, /data-vault-shell-unassigned[\s\S]*data-vault-shell-settings/);
     assert.match(toolbar, /onclick="parent\.GWUnassignedInbox\.open\(\)"/);
     assert.match(toolbar, /onclick="parent\.WorkbenchAssets\.openAssetSettings\(\)"/);
     assert.match(managerCss, /\.registry-toolbar-group-actions\s*\{[^}]*margin-left:\s*auto/);
