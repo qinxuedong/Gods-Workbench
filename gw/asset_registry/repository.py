@@ -1766,7 +1766,8 @@ _ASSET_CATEGORY_EXTENSIONS = {
     "audio": frozenset({"mp3", "wav", "flac", "aac", "ogg", "m4a", "aiff", "aif", "wma", "opus"}),
     "document": frozenset({
         "txt", "csv", "tsv", "json", "xml", "html", "htm", "md", "markdown", "rtf", "doc", "docx",
-        "odt", "ppt", "pptx", "odp", "xls", "xlsx", "ods", "pdf", "srt", "vtt", "zip",
+        "odt", "ppt", "pptx", "odp", "xls", "xlsx", "ods", "pdf", "srt", "vtt", "yaml", "yml",
+        "ass", "ssa",
     }),
     "model": frozenset({
         "stl", "3mf", "obj", "fbx", "gltf", "glb", "usd", "usdz", "step", "stp", "iges", "igs",
