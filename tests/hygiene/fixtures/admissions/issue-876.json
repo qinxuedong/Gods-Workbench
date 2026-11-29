@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 876,
+  "authorization_basis": "GitHub Issue #876 (QIN-684), PM approval of cached-only read-only storyboard lookup comment #7254690823, 2026-11-29",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/media_probe.py",
+    "tests/contracts/assets/test_video_storyboard_cache.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-684-video-storyboard-always-visible.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-876.json",
+    "web/css/pages/asset-manager.css",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/api.js",
+    "web/js/modules/asset-manager/media-canvas.js",
+    "web/js/modules/asset-manager/preview.js"
+  ],
+  "notes": "QIN-684 方案 A：详情 hydrate 仅以 cached_only=1 只读查已有九宫格；显式点击才提交单资产生成并轮询终态。基础账本和 ADMISSION_BASE_METADATA_SHA256 未改。"
+}

@@ -10340,14 +10340,20 @@ function detailVideoStoryboardUrl(item={},source=detailViewerState.source){
     return `/api/asset-registry/assets/${encodeURIComponent(assetId)}/video/storyboard?v=${encodeURIComponent(version)}`;
 }
 function renderDetailVideoStoryboardPanel(item={},source=detailViewerState.source){
-    if(detailViewerType(source,item)!=='video' || !detailVideoStoryboardEnabled()) return '';
+    if(detailViewerType(source,item)!=='video') return '';
     const assetId=detailVideoStoryboardAssetId(item,source);
     const url=detailVideoStoryboardUrl(item,source);
     if(!assetId || !url) return '';
     const version=String(Number(item.updated_at || item.indexed_at || 0) || '');
+    const mediaUrl=detailViewerUrl(source,item) || `/api/asset-registry/assets/${encodeURIComponent(assetId)}/media`;
+    const posterUrl=assetPreviewUrl(mediaUrl,512,{...item,id:assetId}) || mediaUrl;
     return `<section class="asset-video-storyboard-panel" aria-label="视频九宫格缩略图">
-        <button type="button" data-detail-video-storyboard-open="${escapeAttr(assetId)}" data-storyboard-url="${escapeAttr(url)}" data-storyboard-version="${escapeAttr(version)}" title="放大查看九宫格">
-            <div class="asset-video-storyboard-slot" data-storyboard-image="${escapeAttr(assetId)}" data-storyboard-version="${escapeAttr(version)}"><span class="asset-video-storyboard-placeholder"><i data-lucide="grid-3x3"></i></span></div>
+        <button type="button" data-detail-video-storyboard-open="${escapeAttr(assetId)}" data-storyboard-url="${escapeAttr(url)}" data-storyboard-version="${escapeAttr(version)}" aria-label="正在读取视频九宫格" aria-busy="true" title="正在读取九宫格">
+            <div class="asset-video-storyboard-slot" data-storyboard-image="${escapeAttr(assetId)}" data-storyboard-version="${escapeAttr(version)}" data-storyboard-state="checking">
+                ${posterUrl ? `<img class="asset-video-storyboard-cover" data-storyboard-cover src="${escapeAttr(posterUrl)}" alt="${escapeAttr(item.name || '视频封面')}" loading="lazy" decoding="async">` : `<span class="asset-video-storyboard-cover asset-video-storyboard-placeholder" data-storyboard-cover>视频封面暂不可用</span>`}
+                <img class="asset-video-storyboard-grid" data-storyboard-grid alt="视频九宫格" loading="lazy" decoding="async" hidden>
+                <span class="asset-video-storyboard-status" data-storyboard-status role="status" aria-live="polite">正在读取九宫格…</span>
+            </div>
         </button>
     </section>`;
 }

@@ -128,6 +128,63 @@ def _generate(client: TestClient, asset_ids: list[str]) -> dict:
     return job.json()
 
 
+def test_cached_only_storyboard_probe_is_read_only(tmp_path, monkeypatch):
+    """QIN-684：只读探测命中/未命中都不启动媒体进程或写回状态。"""
+    from PIL import Image
+
+    from gw.asset_registry import media_probe
+
+    root = tmp_path / "media"
+    root.mkdir()
+    source = root / "clip.mp4"
+    source.write_bytes(b"registered video fixture")
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(root))
+
+    with TestClient(create_app()) as client:
+        asset_id = _register(client, root, source, segments=False)
+        path = "/api/asset-registry/assets/%s/video/storyboard" % asset_id
+        cache_relative = media_probe.storyboard_image_relative(
+            asset_id, None, cache_root=media_repo.cache_root_relative()
+        )
+        image_path = _data_root() / cache_relative
+        cache_directory = image_path.parent
+        assert not cache_directory.exists()
+
+        def forbidden_process(*args, **kwargs):
+            pytest.fail("cached_only 不得运行 ffprobe/ffmpeg")
+
+        monkeypatch.setattr(media_probe, "_ffmpeg", forbidden_process)
+        monkeypatch.setattr(media_probe, "_run", forbidden_process)
+        monkeypatch.setattr(media_probe, 'probe', forbidden_process)
+
+        before_asset = _asset(client, asset_id)
+        missing = client.get(
+            path, params={"cached_only": "1"}, headers=AUTH
+        )
+        assert missing.status_code == 200, missing.text
+        assert missing.json()["image"] is None
+        assert missing.json()["cached"] is False
+        assert missing.json()["image_status"] == "missing"
+        assert not cache_directory.exists(), "未命中不得创建缓存目录"
+        assert _asset(client, asset_id) == before_asset
+        assert _features(client)["video_storyboard"] is False
+
+        cache_directory.mkdir(parents=True)
+        Image.new("RGB", (90, 60), (45, 70, 90)).save(image_path)
+        image_mtime = image_path.stat().st_mtime_ns
+        cached = client.get(path, params={"cached_only": "true"}, headers=AUTH)
+        assert cached.status_code == 200, cached.text
+        payload = cached.json()
+        assert payload["image"] == cache_relative
+        assert payload["cached"] is True
+        assert payload["image_status"] == "cached"
+        assert (payload["image_width"], payload["image_height"]) == (90, 60)
+        assert (payload["tile_width"], payload["tile_height"]) == (30, 20)
+        assert image_path.stat().st_mtime_ns == image_mtime
+        assert _asset(client, asset_id) == before_asset
+        assert _features(client)["video_storyboard"] is False
+
+
 def test_generation_writes_back_real_segment_thumbnails(tmp_path, monkeypatch):
     """AC1/AC5：分镜生成后每段缩略图都是真实存在文件，任务回报真实计数。"""
     root = tmp_path / "media"

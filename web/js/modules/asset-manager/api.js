@@ -295,11 +295,16 @@ export function createAssetManagerApi(http) {
             });
         },
         getRegistryVideoStoryboard(assetId, version = '', init = {}) {
-            const suffix = version === '' || version === null || version === undefined
-                ? ''
-                : `?version=${encodeURIComponent(version)}`;
+            const {cachedOnly = false, ...requestInit} = init;
+            const params = new URLSearchParams();
+            if (version !== '' && version !== null && version !== undefined) {
+                params.set('version', String(version));
+            }
+            if (cachedOnly) params.set('cached_only', '1');
+            const query = params.toString();
+            const suffix = query ? `?${query}` : '';
             return transport.request(`/api/asset-registry/assets/${encodeURIComponent(assetId)}/video/storyboard${suffix}`, {
-                ...init,
+                ...requestInit,
                 credentials: 'same-origin',
             });
         },
