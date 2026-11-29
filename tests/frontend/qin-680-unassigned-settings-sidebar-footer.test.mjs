@@ -67,6 +67,33 @@ test('AC1 外壳左栏页脚按「建议 / 未归属 / 资产设置」顺序常�
     assert.doesNotMatch(footer, /data-registry-selection|registry-selection-bar/);
 });
 
+test('AC1 样式补订：按钮只留图标 + 数字，文字由悬停 title/aria-label 呈现；建议弹窗居中', () => {
+    // 三颗入口都有图标与 title（悬停显示文字），且 DOM 标签仍在供无障碍/契约断言。
+    const footer = html.slice(html.indexOf('id="assetSidebarVaultFooter"'), html.indexOf('id="assetSidebarActionState"'));
+    assert.equal((footer.match(/data-lucide=/g) || []).length, 3, '三颗入口各一个图标');
+    assert.equal((footer.match(/data-vault-shell-governance|data-vault-shell-unassigned|data-vault-shell-settings/g) || []).length, 3);
+    assert.equal((footer.match(/asset-shell-vault-footer-label/g) || []).length >= 3, true, '文字标签 DOM 保留');
+    assert.match(footer, /title="打开治理建议"/);
+    assert.match(footer, /aria-label="未归属资产"/);
+    assert.match(footer, /title="打开资产库设置"/);
+    // 有数字的入口保留角标：建议 total、未归属 count；资产设置无角标。
+    assert.match(footer, /data-governance-total/);
+    assert.match(footer, /data-unassigned-count/);
+    // 文字从视觉隐藏（无障碍 clip 模式），不占按钮尺寸。
+    assert.match(html, /\.asset-shell-vault-footer-entry \.asset-shell-vault-footer-label \{[^}]*clip-path: inset\(50%\)/);
+
+    const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+    const overlay = css.match(/\.governance-drawer-overlay \{([^}]*)\}/);
+    assert.ok(overlay, '缺少治理弹窗浮层样式');
+    assert.match(overlay[1], /align-items:\s*center/);
+    assert.match(overlay[1], /justify-content:\s*center/);
+    assert.doesNotMatch(overlay[1], /justify-content:\s*flex-end/);
+    const drawer = css.match(/\.governance-suggestion-drawer \{([^}]*)\}/);
+    assert.ok(drawer);
+    assert.match(drawer[1], /border-radius:\s*12px/);
+    assert.doesNotMatch(drawer[1], /border-left:1px/);
+});
+
 test('AC2 嵌入式顶栏真实渲染不出现三颗按钮；独立页仍保留建议顶栏入口', async () => {
     const host = await createAssetViewHost({
         embedded: true, tab: 'registry',
