@@ -1470,9 +1470,10 @@
         if (!valid) {
           restored.remove();
           assetRouteWorkspace = null;
-          const replacement = document.importNode(nextWorkspace, true);
-          currentWorkspace.replaceWith(replacement);
-          activeRouteWorkspace = replacement;
+          const routeParent = currentWorkspace.parentNode;
+          const routeNextSibling = currentWorkspace.nextSibling;
+          currentWorkspace.replaceWith(document.importNode(nextWorkspace, true));
+          activeRouteWorkspace = routeNextSibling?.previousElementSibling || routeParent?.lastElementChild;
         } else {
           currentWorkspace.remove();
           restored.hidden = false;
@@ -1484,10 +1485,11 @@
         activeRouteWorkspace = currentWorkspace;
         assetRouteWorkspace = currentWorkspace;
       } else {
-        const replacement = document.importNode(nextWorkspace, true);
-        currentWorkspace.replaceWith(replacement);
-        activeRouteWorkspace = replacement;
-        if (nextIsAssets) assetRouteWorkspace = replacement;
+        const routeParent = currentWorkspace.parentNode;
+        const routeNextSibling = currentWorkspace.nextSibling;
+        currentWorkspace.replaceWith(document.importNode(nextWorkspace, true));
+        activeRouteWorkspace = routeNextSibling?.previousElementSibling || routeParent?.lastElementChild;
+        if (nextIsAssets) assetRouteWorkspace = activeRouteWorkspace;
       }
       mountedRouteHref = url.href;
       if (push) history.pushState({}, '', url.href);
