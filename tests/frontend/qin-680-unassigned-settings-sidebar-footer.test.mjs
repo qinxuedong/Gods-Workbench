@@ -233,7 +233,14 @@ test('AC3 未归属显隐/角标从隐藏源按钮同步到外壳可见入口（
 
 /* ---------------- AC4：收起/窄屏可达 + 延迟状态不错标 ---------------- */
 
-test('AC4 收起态隐藏页脚但展开即可恢复；窄屏三入口横向排列', () => {
+test('AC4 页脚三入口默认横排一行；收起态隐藏但展开即可恢复；窄屏仍可达', () => {
+    const footerRule = html.match(/#assetSidebarVaultFooter \{ display: flex; flex-direction: (\w+);/);
+    assert.ok(footerRule, '缺少页脚默认布局规则');
+    assert.equal(footerRule[1], 'row', '三入口须横着一排放在底部（不再竖排）');
+    const entryRule = html.match(/#assetSidebarVaultFooter \.asset-shell-vault-footer-entry \{([^}]*)\}/);
+    assert.ok(entryRule, '缺少页脚入口样式');
+    assert.match(entryRule[1], /flex: 1 1 0/, '三入口在横排中等宽均分');
+    assert.match(entryRule[1], /flex-direction: column/, '入口内图标/文字上下叠放以适配窄按钮');
     const footerCss = html.match(/#assetVaultSidebar\.is-collapsed #assetSidebarVaultFooter \{[^}]*display: none !important/);
     assert.ok(footerCss, '收起态须隐藏页脚（展开后恢复）');
     const mediaBlock = html.match(/@media \(max-width: 700px\) \{([\s\S]*?)\n    \}/);

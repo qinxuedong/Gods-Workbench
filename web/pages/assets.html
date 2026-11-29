@@ -121,23 +121,25 @@
       border-radius: 0 4px 4px 0;
       box-shadow: 0 0 10px #dfc384;
     }
-    /* QIN-680：资产总览页脚「建议 / 未归属 / 资产设置」。随侧栏展开出现、收起后隐藏（展开即可恢复）。 */
-    #assetSidebarVaultFooter { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid rgb(255 255 255 / .08); }
+    /* QIN-680 布局补订：三颗入口横着一排放在左栏最底部（不再竖排）。随侧栏展开出现、收起后隐藏（展开即可恢复）。 */
+    #assetSidebarVaultFooter { display: flex; flex-direction: row; align-items: stretch; gap: 6px; padding: 8px; border-top: 1px solid rgb(255 255 255 / .08); }
     #assetSidebarVaultFooter[hidden] { display: none !important; }
     #assetVaultSidebar.is-collapsed #assetSidebarVaultFooter { display: none !important; }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry {
-      width: 100%; min-height: 32px; display: flex; align-items: center; gap: 8px;
-      padding: 4px 10px; box-sizing: border-box; border: 1px solid rgb(255 255 255 / .1);
+      position: relative; flex: 1 1 0; min-width: 0; min-height: 48px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      padding: 4px 2px; box-sizing: border-box; border: 1px solid rgb(255 255 255 / .1);
       border-radius: 6px; background: linear-gradient(180deg,#131620 0%,#0d0f15 100%);
       color: #e5e7eb; font-family: var(--gw-font-body); font-size: var(--gw-type-body-sm);
-      line-height: var(--gw-leading-body-sm); text-align: left; white-space: nowrap;
+      line-height: var(--gw-leading-body-sm); text-align: center; white-space: nowrap;
     }
-    #assetSidebarVaultFooter .asset-shell-vault-footer-entry svg { width: 14px; height: 14px; flex: 0 0 auto; color: #aeb6c2; }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry svg { width: 15px; height: 15px; flex: 0 0 auto; color: #aeb6c2; }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry:hover { border-color: rgb(223 195 132 / .6); color: #eddab3; }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry.has-error { border-color: rgba(248,113,113,.55); color: #f87171; }
-    #assetSidebarVaultFooter .asset-shell-vault-footer-entry .asset-shell-vault-footer-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry .asset-shell-vault-footer-label { flex: 0 0 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry :is([data-governance-total], [data-unassigned-count]) {
-      flex: 0 0 auto; min-width: 3ch; font-family: var(--gw-font-mono); color: #727b88; text-align: right;
+      flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+      font-family: var(--gw-font-mono); font-size: var(--gw-type-button-xs, 10px); color: #727b88; text-align: center;
     }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry.has-error [data-governance-total] { color: #f87171; }
     #assetSidebarVaultFooter #unassignedInboxEntryStatus { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; color: #fbbf24; font-size: var(--gw-type-body-sm, 12px); }
