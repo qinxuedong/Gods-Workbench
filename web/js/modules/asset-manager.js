@@ -602,7 +602,7 @@ const registryVirtualHeightCache = new Map();
 let registryVirtualHeightCacheMode = '';
 let savedScrollPositions = {registry: 0, assets: 0, workflows: 0, prompts: 0, local: 0, canvas: 0}; // 【修复问题4】保存各个标签页的滚动位置
 let registryPreviewScheduleRevision = 0;
-let registryMasonryObserver = null;
+let registryMasonryObserver = null; let registryDockSpaceObserver = null;
 let registryMasonryScheduleRevision = 0;
 // 九宫格单图缓存：接口返回后端合成的 3×3 单图路径，面板只渲染这一张。
 const videoStoryboardImageCache = new Map();
@@ -6438,7 +6438,7 @@ function syncRegistrySelectionDom(){
         const html = renderRegistrySelectionBar(board);
         if(selectionDock) selectionDock.outerHTML = html;
         else content?.insertAdjacentHTML('beforeend', html);
-    } else selectionDock?.remove();
+    } else selectionDock?.remove(); syncRegistryDockSpace(content, content?.querySelector('.registry-selection-dock') || null);
     const detailPanel = root.querySelector('.registry-detail-panel');
     if(detailPanel && !registryDetailPanelCollapsed){
         detailPanel.innerHTML = renderRegistryDetail();
@@ -8244,6 +8244,8 @@ function renderRegistryManager(){
         ${renderRegistrySelectionBar(null)}
     </section>`;
     syncRegistryFacetLayout();
+    // 【QIN-679】整窗渲染路径（嵌入式外壳等）也要按浮窗实测高度留白，与 syncRegistrySelectionDom 同口径。
+    syncRegistryDockSpace(root.querySelector('.registry-content'), root.querySelector('.registry-selection-dock'));
     // 【QIN-544】树面板常驻，目录索引与根目录清单始终加载（不再依赖中栏折叠态）
     gwCall('settings', 'loadAssetRackRegisteredFolders').catch(() => null);
     void gwCall('settings', 'ensureAssetRackDirectoryIndex');
@@ -13323,3 +13325,16 @@ document.addEventListener('input', event => {
         return;
     }
 });
+// 【QIN-679】≤1280 是文档滚动布局，选中浮窗按视口浮起，网格尾部必须按浮窗实测高度留白，
+// 否则最后一行会被浮窗永久盖住；浮窗高度随宽度与主题变化，所以用 ResizeObserver 跟随实测。
+function syncRegistryDockSpace(content, dock){
+    registryDockSpaceObserver?.disconnect?.();
+    registryDockSpaceObserver = null;
+    if(!content) return;
+    if(!dock){ content.style.removeProperty('--registry-dock-h'); return; }
+    const apply = () => content.style.setProperty('--registry-dock-h', `${Math.ceil(dock.getBoundingClientRect().height)}px`);
+    apply();
+    if(typeof ResizeObserver !== 'function') return;
+    registryDockSpaceObserver = new ResizeObserver(apply);
+    registryDockSpaceObserver.observe(dock);
+}

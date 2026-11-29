@@ -111,6 +111,32 @@ function buttonTag(html, attribute) {
     return match ? match[0] : null;
 }
 
+// 取包含指定选择器的 @media 块正文；CSS 里有多个同宽断点，必须按内容挑，不能取第一个。
+function mediaBlockContaining(cssText, query, selector) {
+    const marker = `@media (${query})`;
+    let from = 0;
+    for (;;) {
+        const start = cssText.indexOf(marker, from);
+        if (start < 0) return null;
+        const bodyStart = cssText.indexOf('{', start);
+        assert.ok(bodyStart > start, '@media 缺少块体');
+        let depth = 0;
+        for (let i = bodyStart; i < cssText.length; i += 1) {
+            if (cssText[i] === '{') depth += 1;
+            else if (cssText[i] === '}') {
+                depth -= 1;
+                if (depth === 0) {
+                    const body = cssText.slice(bodyStart + 1, i);
+                    if (body.includes(selector)) return body;
+                    from = i + 1;
+                    break;
+                }
+            }
+        }
+        if (from === 0) return null;
+    }
+}
+
 test('AC1 单选与多选：两颗分组入口随选中浮窗出现，清空后随浮窗消失', () => {
     for (const selected of [ASSETS.slice(0, 1), ASSETS]) {
         const html = renderSelection({ selected });
@@ -217,6 +243,7 @@ test('AC6 勾选只重建选中浮窗，不整窗 render、不重建网格', () 
     const content = {
         classList: { toggle() {} },
         insertAdjacentHTML: (_position, html) => inserted.push(html),
+        querySelector: () => null,
     };
     const dock = { set outerHTML(value) { dockOuterHtml = value; }, remove() {} };
     const root = {
@@ -240,6 +267,7 @@ test('AC6 勾选只重建选中浮窗，不整窗 render、不重建网格', () 
         registryGroupStructureMembers: () => [],
         renderRegistrySelectionBar: () => '<div class="registry-selection-dock">fresh</div>',
         refreshIcons: () => {},
+        syncRegistryDockSpace: () => {},
         registryDetailPanelCollapsed: true,
         render: () => { renderCalls += 1; },
     };
@@ -250,6 +278,68 @@ test('AC6 勾选只重建选中浮窗，不整窗 render、不重建网格', () 
     assert.equal(dockOuterHtml, '<div class="registry-selection-dock">fresh</div>', '后续勾选只替换浮窗');
     assert.equal(inserted.length, 0, '已有浮窗时不重复插入');
     assert.ok(cards[0].classList.toggle, '卡片节点保持原样，未被重建');
+});
+
+test('AC5 窄宽布局契约：文档滚动断点下浮窗锚定视口、面板尾部按浮窗高度留白', () => {
+    // 该断点对应 .asset-page 高度 auto 的文档滚动布局；absolute 到面板底部会被视口裁切并压住网格。
+    const narrow = mediaBlockContaining(css, 'max-width:1280px', '.registry-selection-dock');
+    assert.ok(narrow, '缺少 ≤1280 的选中浮窗布局断点');
+    assert.match(narrow, /\.registry-selection-dock\s*\{[^}]*position:\s*fixed/, '窄宽下浮窗须锚定视口而非面板底部');
+    assert.match(narrow, /\.registry-selection-dock\s*\{[^}]*left:\s*10px[^}]*right:\s*10px/, '锚定视口时须留出左右边距');
+    assert.match(narrow, /\.registry-selection-dock\s*\{[^}]*max-height:\s*calc\(100vh/, '浮窗高度须受视口约束');
+    assert.match(narrow, /\.registry-content\.manage-on::after \{[^}]*height:calc\(var\(--registry-dock-h/, '面板尾部须按浮窗实测高度留白');
+    // 动作条保持单行横向滚动（票面允许「可横向滚动或等价露出」）；换行会把浮窗撑高，反而更容易盖住网格。
+    assert.doesNotMatch(narrow, /flex-wrap:\s*wrap/, '窄宽不得让动作条换行撑高浮窗');
+    assert.match(css, /\.registry-selection-actions \{[^}]*overflow-x:auto/, '动作条维持横向滚动');
+    // 宽屏仍是面板内绝对定位，不改变 1440 / 1920 的既有观感。
+    assert.match(css, /\.registry-selection-dock \{ position:absolute; z-index:18;/, '宽屏基准仍是 absolute');
+    // 布局实测（视口内、不压网格、横向滚动后热区可点）由浏览器矩阵脚本取证，不在此冒充。
+});
+
+test('AC5 窄宽留白：网格尾部按浮窗实测高度写 --registry-dock-h，浮窗消失后清除', () => {
+    const dockSpaceStart = src.indexOf('function syncRegistryDockSpace(');
+    const dockSpaceEnd = src.indexOf('\n}', dockSpaceStart);
+    assert.ok(dockSpaceStart >= 0 && dockSpaceEnd > dockSpaceStart, '产品源码缺少 syncRegistryDockSpace');
+    const dockSpaceCode = src.slice(dockSpaceStart, dockSpaceEnd + 2);
+    assert.ok(dockSpaceCode.startsWith('function syncRegistryDockSpace('), '产品源码缺少 syncRegistryDockSpace');
+
+    const makeContent = () => {
+        const props = new Map();
+        return {
+            props,
+            style: {
+                setProperty: (key, value) => props.set(key, value),
+                removeProperty: key => props.delete(key),
+            },
+        };
+    };
+    let observed = null;
+    let disconnected = 0;
+    class FakeResizeObserver {
+        constructor(callback) { this.callback = callback; observed = this; }
+        observe(target) { this.target = target; }
+        disconnect() { disconnected += 1; }
+    }
+
+    // 1) 浮窗存在：写入实测高度（向上取整），并挂上观察器跟随换行行数变化。
+    const content = makeContent();
+    const dock = { getBoundingClientRect: () => ({ height: 110.4 }) };
+    const sandbox = { content, dock, ResizeObserver: FakeResizeObserver, registryDockSpaceObserver: null };
+    vm.createContext(sandbox);
+    vm.runInContext(dockSpaceCode, sandbox);
+    vm.runInContext('syncRegistryDockSpace(content, dock)', sandbox);
+    assert.equal(content.props.get('--registry-dock-h'), '111px', '须按浮窗实测高度留白');
+    assert.ok(observed && observed.target === dock, '须观察浮窗尺寸变化');
+    observed.callback();
+    assert.equal(content.props.get('--registry-dock-h'), '111px', '尺寸变化时重算留白');
+
+    // 2) 浮窗消失：清掉留白并断开观察器，避免残留空白。
+    vm.runInContext('syncRegistryDockSpace(content, null)', sandbox);
+    assert.equal(content.props.has('--registry-dock-h'), false, '浮窗消失后须清除留白');
+    assert.ok(disconnected >= 1, '浮窗消失后须断开尺寸观察');
+
+    // 3) 无内容容器时不抛错（清空选择的早期路径）。
+    vm.runInContext('syncRegistryDockSpace(null, dock)', sandbox);
 });
 
 console.log('QIN-679 group actions in selection bar contracts passed');
