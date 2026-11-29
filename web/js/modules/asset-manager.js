@@ -3522,20 +3522,33 @@ function scheduleRegistryVirtualWindow(){
     observeRegistryVirtualCards(grid);
     requestAnimationFrame(() => scheduleRegistryVirtualRemeasure());
 }
+// 【QIN-682】分组标题统一呈现：金色竖向引导上的节点圆点 + 分组名 + 计数 + 横线。
+// 网格与列表共用同一套语言（对齐左栏 QIN-544 管线：1px 金线 + 5px 圆点）；
+// 分组键仍由 registryGroupedSections() 决定，这里只负责把「看不出来」变成「看得出来」。
+function registryGroupHeaderMarkup(section={}){
+    return `<header class="registry-grid-group-header" role="heading" aria-level="3">
+        <span class="registry-group-title"><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong><em>${section.items.length}</em></span>
+        <span class="registry-group-rule" aria-hidden="true"></span>
+    </header>`;
+}
 function renderRegistryAssetSections(items=[], board=null, emptyText='暂无匹配资产'){
     const projectedItems = registryProjectedAssetItems(items); if(typeof registryVisibilityValidationPending !== 'undefined' && registryVisibilityValidationPending && !registryWarmCacheVisible) return '<div class="empty-state"><i data-lucide="loader"></i>正在加载…</div>';
     if(registryLoading && !projectedItems.length && !registryWarmCacheVisible) return '<div class="empty-state"><i data-lucide="loader"></i>正在加载…</div>';
     if(!projectedItems.length) return `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     if(registryVirtualizationEnabled(projectedItems, board)) return renderRegistryVirtualGrid(projectedItems, board);
     const sections = registryGroupedSections(projectedItems, board);
+    const grouped = sections.some(section => Boolean(section.name));
     if(registryLayout !== 'list'){
-        // Keep one masonry flow even when the user groups by source/folder. A
-        // grid per section resets CSS columns and makes later sections look
-        // like a regular row layout.
-        return `<div class="asset-grid registry-grid">${sections.map(section => `${section.name ? `<header class="registry-grid-group-header"><span><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong></span><em>${section.items.length}</em></header>` : ''}${section.items.map(renderRegistryCard).join('')}`).join('')}</div>`;
+        // 【QIN-682】「不分组」维持当前排序下的单一瀑布流：无标题、无横线、无竖向引导。
+        if(!grouped) return `<div class="asset-grid registry-grid">${sections.flatMap(section => section.items).map(renderRegistryCard).join('')}</div>`;
+        // 每个非空分组独立成「分节带」：左侧金色竖向引导 + 标题行横线，
+        // 组内仍是既有的单流瀑布流，卡片跨行测量口径不变。
+        return sections.map(section => section.name
+            ? `<section class="registry-grid-band" data-registry-group-name="${escapeAttr(section.name)}">${registryGroupHeaderMarkup(section)}<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div></section>`
+            : `<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div>`).join('');
     }
-    return sections.map(section => `<section class="registry-asset-group ${section.name ? '' : 'ungrouped'}">
-        ${section.name ? `<header><span><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong></span><em>${section.items.length}</em></header>` : ''}
+    return sections.map(section => `<section class="registry-asset-group ${section.name ? 'grouped' : 'ungrouped'}"${section.name ? ` data-registry-group-name="${escapeAttr(section.name)}"` : ''}>
+        ${section.name ? registryGroupHeaderMarkup(section) : ''}
         ${renderRegistryList(section.items)}
     </section>`).join('');
 }
