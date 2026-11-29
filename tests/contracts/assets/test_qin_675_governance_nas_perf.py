@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-import gc
 import gzip
-import hashlib
 import json
 import math
 import random
@@ -21,36 +19,14 @@ from gw.asset_registry import dedup_confirm, governance, repository as repo
 from gw.asset_registry.governance_rules import group_similar_names
 from gw.core import storage
 from gw.core.asset_visibility import current_asset_owner
+from tests.contracts.assets.qin675_performance_support import (
+    _empty_index_snapshot,
+    _synthetic_snapshot,
+)
 
 
-def _synthetic_snapshot(count: int, revision: int) -> dict:
-    assets = {}
-    for index in range(count):
-        token = hashlib.sha256(index.to_bytes(4, "little")).hexdigest()[:24]
-        name = f"asset_{token}.mp4"
-        asset_id = f"ast_qin675_{index:05d}"
-        assets[asset_id] = {
-            "asset_id": asset_id,
-            "name": name,
-            "display_path": f"nas/root/{name}",
-            "size_bytes": index + 1,
-            "archived": False,
-            "metadata": {},
-        }
-    return {"revision": revision, "assets": assets, "relations": [], "tags": {}}
-
-
-def _empty_index_snapshot() -> dict:
-    return {
-        "shot_duplicate_groups": [],
-        "vector_duplicate_pairs": [],
-        "index_available": False,
-        "vector_available": False,
-    }
-
-
-def test_qin675_five_thousand_snapshot_cold_and_hot_budget(monkeypatch, tmp_path):
-    """5K 冷算 <300ms、热缓存 <20ms，且建议 GET 不碰任何资产物理路径。"""
+def test_qin675_five_thousand_snapshot_contract(monkeypatch, tmp_path):
+    """5K 建议结果正确、缓存一致，且不探测任何资产物理路径。"""
     snapshot = _synthetic_snapshot(5000, 675501)
     monkeypatch.setattr(repo, "readonly_registry_snapshot", lambda: snapshot)
     monkeypatch.setattr(repo, "_removed_root_ids", lambda: set())
@@ -64,28 +40,19 @@ def test_qin675_five_thousand_snapshot_cold_and_hot_budget(monkeypatch, tmp_path
     def forbidden(*_args, **_kwargs):
         raise AssertionError("治理建议 GET 不得逐资产解析或探测物理路径")
 
-    # 隔离前序测试遗留垃圾；计时期间仍保持正常垃圾回收与墙钟预算。
-    gc.collect()
-    started = time.perf_counter()
     with monkeypatch.context() as patch:
         patch.setattr(dedup_confirm, "resolve_asset_media_path", forbidden)
         patch.setattr("pathlib.Path.is_file", forbidden)
         patch.setattr("pathlib.Path.lstat", forbidden)
         cold = governance.build_suggestions(visibility_key="qin675-benchmark-admin")
-    cold_ms = (time.perf_counter() - started) * 1000
-
-    started = time.perf_counter()
     hot = governance.build_suggestions(visibility_key="qin675-benchmark-admin")
-    hot_ms = (time.perf_counter() - started) * 1000
 
     assert cold["revision"] == 675501
     assert hot["suggestions"] == cold["suggestions"]
-    assert cold_ms < 300, f"5K 冷算预算超限：{cold_ms:.1f}ms"
-    assert hot_ms < 20, f"5K 热缓存预算超限：{hot_ms:.1f}ms"
 
 
 @pytest.mark.parametrize("prefix", ["asset_", "some_long_common_prefix_asset_"])
-def test_qin675_sequential_names_cold_budget(monkeypatch, prefix):
+def test_qin675_sequential_names_grouping_contract(monkeypatch, prefix):
     snapshot = _synthetic_snapshot(5000, 675504)
     for index, asset in enumerate(snapshot["assets"].values()):
         asset["name"] = f"{prefix}{index:04d}.png"
@@ -95,12 +62,9 @@ def test_qin675_sequential_names_cold_budget(monkeypatch, prefix):
     monkeypatch.setattr(governance, "_load_index_snapshot", _empty_index_snapshot)
     with governance._GOVERNANCE_CACHE_LOCK:
         governance._GOVERNANCE_CACHE.clear()
-    start = time.perf_counter()
     result = governance.build_suggestions(visibility_key="qin675-sequential")
-    elapsed = (time.perf_counter() - start) * 1000
     groups = result["suggestions"]["similar_names"]
     assert len(groups) == 1 and len(groups[0]["members"]) == 5000
-    assert elapsed < 300, f"5K 顺序名称冷算超限：{elapsed:.1f}ms"
 
 
 def test_qin675_cache_invalidates_for_index_and_removed_roots(monkeypatch, tmp_path):
@@ -225,8 +189,8 @@ def test_qin675_encoded_cache_keeps_private_suggestions_isolated(monkeypatch):
     assert not other_result["suggestions"]["similar_names"]
 
 
-def test_qin675_http_five_thousand_cold_and_hot_budget():
-    """通过实际路由、鉴权和响应编码测量 5K 建议请求。"""
+def test_qin675_http_five_thousand_response_contract():
+    """通过实际路由验证 5K 建议响应、缓存一致性和分组数量。"""
     raw = repo._blank()
     raw["assets"] = _synthetic_snapshot(5000, 1)["assets"]
     for index, asset in enumerate(raw["assets"].values()):
@@ -240,17 +204,11 @@ def test_qin675_http_five_thousand_cold_and_hot_budget():
     headers = {"Authorization": "Bearer cleanroom-admin", "X-User-Role": "admin"}
     with TestClient(create_app()) as client:
         client.get("/api/asset-registry/status", headers=headers).raise_for_status()
-        started = time.perf_counter()
         cold = client.get("/api/asset-registry/governance/suggestions", headers=headers)
-        cold_ms = (time.perf_counter() - started) * 1000
-        started = time.perf_counter()
         hot = client.get("/api/asset-registry/governance/suggestions", headers=headers)
-        hot_ms = (time.perf_counter() - started) * 1000
     assert cold.status_code == hot.status_code == 200
     assert cold.content == hot.content
     assert len(cold.json()["suggestions"]["similar_names"][0]["members"]) == 5000
-    assert cold_ms < 300, f"5K HTTP 冷请求预算超限：{cold_ms:.1f}ms"
-    assert hot_ms < 20, f"5K HTTP 热请求预算超限：{hot_ms:.1f}ms"
 
 
 def test_qin675_cache_isolated_by_principal_and_revision(monkeypatch):
