@@ -304,3 +304,65 @@ test('QIN-684：切换后迟到的 A 结果不绘入 B，生成失败保留封�
         host.dispose();
     }
 });
+
+test('QIN-684：生成期间详情栏重绘为新版本后，完成时会立即回填九宫格', async () => {
+    const calls = [];
+    const assetId = 'asset-version-switch';
+    const output = `media_output/god-cache/storyboards/${assetId}/storyboard.jpg`;
+    let image = '';
+    let resolveSubmit;
+    const host = await createAssetViewHost({
+        tab: null,
+        fetchImpl: async (url, init = {}) => {
+            const target = String(url);
+            const method = String(init.method || 'GET').toUpperCase();
+            calls.push({url: target, method});
+            if (target.includes('/video/storyboard')) {
+                return response({image: image || null, cached: Boolean(image)});
+            }
+            if (target.endsWith('/generate-storyboards')) {
+                return new Promise(resolve => {
+                    resolveSubmit = () => {
+                        image = output;
+                        resolve(response({job_id: 'sjob_version-switch', poll_hint: '/api/asset-thumbnails/jobs/sjob_version-switch'}));
+                    };
+                });
+            }
+            if (target.includes('/asset-thumbnails/jobs/')) {
+                return response({task: {status: 'succeeded', result: {
+                    items: [{asset_id: assetId, status: 'generated', output}],
+                }}});
+            }
+            return idleOrUnexpectedFetch(target);
+        },
+    });
+    try {
+        await loadPreview(host);
+        const original = await mountPanel(host, videoItem(assetId, 1));
+        await host.main.gwCall('preview', 'hydrateVideoStoryboardImages', original.container);
+        assert.equal(original.slot.dataset.storyboardState, 'empty');
+
+        click(host, original.button);
+        await waitFor(() => typeof resolveSubmit === 'function', setTimeout);
+
+        original.container.remove();
+        const refreshed = await mountPanel(host, videoItem(assetId, 2));
+        await host.main.gwCall('preview', 'hydrateVideoStoryboardImages', refreshed.container);
+        // 轻量 DOM 宿主未实现 `delete dataset.foo` 到 removeAttribute 的映射。
+        refreshed.slot.removeAttribute('data-storyboard-loading');
+        assert.equal(refreshed.slot.dataset.storyboardState, 'generating');
+        assert.equal(refreshed.button.dataset.storyboardVersion, '2');
+        assert.deepEqual([...host.document.querySelectorAll('[data-storyboard-image]')]
+            .map(node => node.dataset.storyboardVersion), ['2']);
+
+        resolveSubmit();
+        await waitFor(() => refreshed.slot.dataset.storyboardState === 'ready', setTimeout);
+        assert.equal(refreshed.slot.querySelector('[data-storyboard-cover]').hidden, true);
+        assert.equal(refreshed.slot.querySelector('[data-storyboard-grid]').getAttribute('src'),
+            `/api/download-output?path=${encodeURIComponent(output)}`);
+        assert.ok(calls.some(call => call.url.includes('cached_only=1')),
+            '重绘后的新版本节点应在生成锁释放后只读回填');
+    } finally {
+        host.dispose();
+    }
+});

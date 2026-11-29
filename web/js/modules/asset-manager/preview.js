@@ -5476,17 +5476,20 @@ async function generateDetailVideoStoryboard(button){
         const data = await promise;
         videoStoryboardImageCache.set(key, data);
         updateVideoStoryboardPanels(assetId, version, 'ready', '', data);
-        // 源版本若在生成期间变化，重新只读探测其当前入口；不把旧代结果写进新版本节点。
-        const otherVersions = [...(document.querySelectorAll?.('[data-storyboard-image]') || [])]
-            .some(node => node.dataset.storyboardImage === assetId
-                && node.dataset.storyboardVersion !== version);
-        if(otherVersions) void hydrateVideoStoryboardImages(document);
     }catch(error){
         updateVideoStoryboardPanels(assetId, version, 'failed', error?.message || '九宫格生成失败');
         setStatus(error?.message || '九宫格生成失败');
     }finally{
         if(timeoutId !== null) window.clearTimeout(timeoutId);
-        if(videoStoryboardGenerationRequests.get(assetId) === request) videoStoryboardGenerationRequests.delete(assetId);
+        if(videoStoryboardGenerationRequests.get(assetId) === request){
+            videoStoryboardGenerationRequests.delete(assetId);
+            // 右栏可能在生成期间重绘成了新版本节点。释放 in-flight 锁后再只读回填，
+            // 否则 hydrate 会因看到仍在生成而退出，节点将一直停留在“正在读取”。
+            const otherVersions = [...(document.querySelectorAll?.('[data-storyboard-image]') || [])]
+                .some(node => node.dataset.storyboardImage === assetId
+                    && node.dataset.storyboardVersion !== version);
+            if(otherVersions) void hydrateVideoStoryboardImages(document);
+        }
     }
 }
 function detailVideoStoryboardButtonIsCurrent(button, assetId){
