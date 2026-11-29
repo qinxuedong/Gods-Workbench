@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {createAssetViewHost, wait} from './qin-602-asset-view-harness.mjs';
 
 const MANAGER = readAssetManagerAggregate();
 const GUIDE = readFileSync(new URL('../../docs/guides/KEYBOARD-SHORTCUTS.md', import.meta.url), 'utf8');
@@ -60,6 +61,27 @@ function createFakeDocument(){
     };
 }
 
+function mediaKey(type,key=' ',code='Space',target=null){
+    return {type,key,code,target,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,
+        defaultPrevented:false,prevented:false,stopped:false,
+        preventDefault(){this.defaultPrevented=true;this.prevented=true;},stopPropagation(){this.stopped=true;}};
+}
+
+function trackTimers(){
+    const originalTimeout=globalThis.setTimeout;
+    const originalInterval=globalThis.setInterval;
+    const timeouts=new Set();
+    const intervals=new Set();
+    globalThis.setTimeout=(...args)=>{const id=originalTimeout(...args);timeouts.add(id);return id;};
+    globalThis.setInterval=(...args)=>{const id=originalInterval(...args);id?.unref?.();intervals.add(id);return id;};
+    return ()=>{
+        for(const id of timeouts) clearTimeout(id);
+        for(const id of intervals) clearInterval(id);
+        globalThis.setTimeout=originalTimeout;
+        globalThis.setInterval=originalInterval;
+    };
+}
+
 function createShowState(items){
     const spans = {name:{textContent:''}, count:{textContent:''}};
     const stages = [];
@@ -97,6 +119,53 @@ test('F 路由真全屏查看器，Enter 保持 Coverflow，查看器内 F/Esc �
     assert.match(GUIDE, /`F` \| 真全屏查看当前选中图片\/视频/);
     assert.match(GUIDE, /`Enter` \| 打开当前选中图片\/视频的 Coverflow 轮播/);
     assert.match(CSS, /\.gw-asset-fsviewer \{ position:fixed; inset:0;/);
+});
+
+test('QIN-683：真全屏视频短按 Space 播放/暂停，图片不播放',async()=>{
+    const restoreTimers=trackTimers();
+    const host=await createAssetViewHost({
+        tab:'registry',
+        fetchImpl:async()=>({ok:true,status:200,json:async()=>({asset:{},versions:[],items:[],total:0,roots:[]})}),
+    });
+    const bodyPrototype=Object.getPrototypeOf(host.document.body);
+    const originalAppend=bodyPrototype.append;
+    const originalHTMLElement=Object.getOwnPropertyDescriptor(globalThis,'HTMLElement');
+    Object.defineProperty(globalThis,'HTMLElement',{configurable:true,writable:true,value:bodyPrototype.constructor});
+    if(typeof originalAppend!=='function') bodyPrototype.append=function(...nodes){
+        nodes.forEach(node=>this.appendChild(typeof node==='string' ? host.document.createTextNode(node) : node));
+    };
+    try{
+        const clip={id:'qin-683-fs-video',asset_id:'qin-683-fs-video',name:'fs.mp4',kind:'video',mime_type:'video/mp4',url:'/media/fs.mp4',media_url:'/media/fs.mp4'};
+        host.main.setRegistryAssets([clip]);
+        await host.main.gwCall('preview','openRegistryAssetFullscreenViewer',null,{currentAssetId:clip.id});
+        await wait(10);
+        const overlay=host.document.querySelector('[data-gw-asset-fsviewer]');
+        const video=overlay?.querySelector('[data-gw-asset-fsviewer-stage] video');
+        assert.ok(video,'真全屏查看器创建原生 video 元素');
+        video.paused=true; video.ended=false; video.playCalls=0; video.pauseCalls=0;
+        video.play=()=>{video.playCalls+=1;video.paused=false;return Promise.resolve();};
+        video.pause=()=>{video.pauseCalls+=1;video.paused=true;};
+        const down=mediaKey('keydown',' ','Space',video);
+        host.document.dispatchEvent(down);
+        assert.equal(down.prevented,true,'真全屏拦截默认滚动');
+        assert.equal(video.playCalls,1,'真全屏短按 Space 播放当前视频');
+        host.document.dispatchEvent(mediaKey('keydown',' ','Space',video));
+        assert.equal(video.paused,true,'再次短按暂停当前视频');
+
+        const state=host.main.registryFullscreenViewerState;
+        state.items=[{id:'qin-683-fs-image',mediaKind:'image',name:'still.png',mediaSrc:'/media/still.png'}];
+        state.index=0;
+        const imageSpace=mediaKey('keydown',' ','Space',overlay);
+        host.document.dispatchEvent(imageSpace);
+        assert.equal(imageSpace.prevented,true);
+        assert.equal(video.playCalls,1,'当前项为图片时不触发视频播放');
+    } finally {
+        await host.main.gwCall('preview','closeRegistryAssetFullscreenViewer',{restoreFocus:false}).catch(()=>{});
+        host.dispose();
+        if(originalAppend) bodyPrototype.append=originalAppend; else delete bodyPrototype.append;
+        if(originalHTMLElement) Object.defineProperty(globalThis,'HTMLElement',originalHTMLElement); else delete globalThis.HTMLElement;
+        restoreTimers();
+    }
 });
 
 test('查看器渲染原片地址并循环切换，底部状态行计数', () => {
