@@ -1,0 +1,23 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 875,
+  "authorization_basis": "GitHub Issue #875, PM design approval comment #7254204377, 2026-11-29",
+  "files": [
+    "web/js/modules/asset-manager/preview.js",
+    "web/js/modules/asset-manager/media-canvas.js",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/coverflow.js",
+    "web/css/pages/asset-manager.css",
+    "web/css/pages/asset-vault.css",
+    "docs/guides/KEYBOARD-SHORTCUTS.md",
+    "tests/frontend/qin-537-skeuomorphic-video-player.test.mjs",
+    "tests/frontend/qin-559-asset-keyboard.test.mjs",
+    "tests/frontend/qin-570-asset-fsviewer.test.mjs",
+    "tests/frontend/qin-683-video-preview-player.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-875.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-683：按设计批准登记本票文件范围；本票复用既有测试文件，未新增准入文档或测试文件。"
+}
