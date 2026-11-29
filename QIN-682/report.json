@@ -1,0 +1,759 @@
+{
+  "cases": [
+    {
+      "case": "none-1440-dark",
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "不分组",
+      "headers": 0,
+      "bands": [],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "theme": "dark"
+    },
+    {
+      "case": "folder-1440-dark",
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1061,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1002,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 232,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1002,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 223,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "theme": "dark"
+    },
+    {
+      "case": "source-1440-dark",
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "素材来源",
+      "headers": 1,
+      "bands": [
+        {
+          "group": "QA682 测试库",
+          "title": "QA682 测试库",
+          "count": "13",
+          "headerHeight": 28,
+          "titleWidth": 72,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1018,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 528,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 13
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "theme": "dark"
+    },
+    {
+      "case": "custom-1440-dark",
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "自定义分组",
+      "headers": 1,
+      "bands": [
+        {
+          "group": "未分组",
+          "title": "未分组",
+          "count": "13",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1056,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 528,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 13
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "theme": "dark"
+    },
+    {
+      "case": "folder-list-1440-dark",
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-list registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [],
+      "listGroups": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "headerHeight": 28,
+          "rule": true,
+          "guideWidth": "1px",
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))"
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "headerHeight": 28,
+          "rule": true,
+          "guideWidth": "1px",
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))"
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "headerHeight": 28,
+          "rule": true,
+          "guideWidth": "1px",
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))"
+        }
+      ],
+      "cardCount": 0,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "theme": "dark"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 345,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 286,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 578,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 286,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 542,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 724,
+        "h": 900
+      },
+      "theme": "dark",
+      "case": "matrix-724-dark"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 345,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 286,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 578,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 286,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 542,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 724,
+        "h": 900
+      },
+      "theme": "light",
+      "case": "matrix-724-light"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 521,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 462,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 405,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 462,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 383,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 900,
+        "h": 900
+      },
+      "theme": "dark",
+      "case": "matrix-900-dark"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 521,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 462,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 405,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 462,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 383,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 900,
+        "h": 900
+      },
+      "theme": "light",
+      "case": "matrix-900-light"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1061,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1002,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 232,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1002,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 223,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "theme": "dark",
+      "case": "matrix-1440-dark"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1061,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1002,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 232,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1002,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 223,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "theme": "light",
+      "case": "matrix-1440-light"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1541,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1482,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 232,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1482,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 223,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1920,
+        "h": 900
+      },
+      "theme": "dark",
+      "case": "matrix-1920-dark"
+    },
+    {
+      "layoutClass": "asset-panel asset-content registry-content registry-layout-grid registry-aspect-original registry-simple ",
+      "groupTrigger": "文件夹",
+      "headers": 3,
+      "bands": [
+        {
+          "group": "根目录",
+          "title": "根目录",
+          "count": "2",
+          "headerHeight": 28,
+          "titleWidth": 34,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1541,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 179,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 2
+        },
+        {
+          "group": "studio-a/shot-01",
+          "title": "studio-a/shot-01",
+          "count": "6",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1482,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 232,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 6
+        },
+        {
+          "group": "studio-b/shot-02",
+          "title": "studio-b/shot-02",
+          "count": "5",
+          "headerHeight": 28,
+          "titleWidth": 93,
+          "titleHeight": 22,
+          "titleClipped": 0,
+          "ruleWidth": 1482,
+          "dotColor": "rgb(201, 168, 88)",
+          "guideWidth": "1px",
+          "guideHeight": 223,
+          "guideImage": "linear-gradient(rgba(201, 168, 88, 0.62), rgba(201, 168, 88, 0.3) 55%, rgba(201, 168, 88, 0.1))",
+          "cardOverlapHeader": 0,
+          "cards": 5
+        }
+      ],
+      "listGroups": [],
+      "cardCount": 13,
+      "selectedCards": 0,
+      "treeActive": "",
+      "overflowX": 0,
+      "viewport": {
+        "w": 1920,
+        "h": 900
+      },
+      "theme": "light",
+      "case": "matrix-1920-light"
+    }
+  ],
+  "notes": [],
+  "tree_filter": {
+    "clicked": true,
+    "cards": 6,
+    "treeActive": "studio-a"
+  },
+  "tree_filter_modes": {
+    "folder": {
+      "cards": 6,
+      "treeActive": "studio-a",
+      "groups": [
+        "studio-a/shot-01"
+      ]
+    },
+    "source": {
+      "cards": 6,
+      "treeActive": "studio-a",
+      "groups": [
+        "QA682 测试库"
+      ]
+    },
+    "custom": {
+      "cards": 6,
+      "treeActive": "studio-a",
+      "groups": [
+        "未分组"
+      ]
+    },
+    "none": {
+      "cards": 6,
+      "treeActive": "studio-a",
+      "groups": []
+    }
+  }
+}

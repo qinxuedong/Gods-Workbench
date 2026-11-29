@@ -1,0 +1,54 @@
+{
+  "grid-1440-dark": [
+    {
+      "text": "根目录",
+      "height": 28,
+      "width": 1106,
+      "gridRow": "auto/auto",
+      "cardOverlap": 6,
+      "visible": true
+    },
+    {
+      "text": "studio-a/shot-01",
+      "height": 28,
+      "width": 1106,
+      "gridRow": "auto/auto",
+      "cardOverlap": 6,
+      "visible": true
+    },
+    {
+      "text": "studio-b/shot-02",
+      "height": 28,
+      "width": 1106,
+      "gridRow": "auto/auto",
+      "cardOverlap": 1,
+      "visible": true
+    }
+  ],
+  "grid-900-light": [
+    {
+      "text": "根目录",
+      "height": 28,
+      "width": 548,
+      "gridRow": "auto/auto",
+      "cardOverlap": 3,
+      "visible": true
+    },
+    {
+      "text": "studio-a/shot-01",
+      "height": 28,
+      "width": 548,
+      "gridRow": "auto/auto",
+      "cardOverlap": 3,
+      "visible": true
+    },
+    {
+      "text": "studio-b/shot-02",
+      "height": 28,
+      "width": 548,
+      "gridRow": "auto/auto",
+      "cardOverlap": 3,
+      "visible": true
+    }
+  ]
+}
