@@ -124,6 +124,22 @@ test('同一文档切走再切回时复用成功图片，版本变化时不复�
         main.setRegistryAssets([b]); main.render();
         main.setRegistryAssets([{...a,version:2}]); main.render();
         assert.notEqual(host.root.querySelector('img[data-registry-preview-loaded="true"]'),failed, '失败图片不得进入缓存');
+
+        const batches = [0,1,2].map(group => Array.from({length:100}, (_, index) => ({
+            id:`qin677-${group}-${index}`, name:`${group}-${index}.png`, kind:'image', is_remote:true,
+            url:`/images/${group}-${index}.png`, version:1,
+        })));
+        for(const batch of batches){
+            main.setRegistryAssets(batch); main.render();
+            for(const node of host.root.querySelectorAll('img[data-registry-preview-src]')){
+                node.src = new URL(node.dataset.registryPreviewSrc,doc.baseURI).href;
+                node.dataset.registryPreviewLoaded='true'; node.complete=true; node.naturalWidth=128;
+                node.removeAttribute('data-registry-preview-src');
+            }
+        }
+        main.setRegistryAssets(batches[0]); main.render();
+        const restored = host.root.querySelectorAll('img[data-registry-preview-loaded="true"]').length;
+        assert.ok(restored > 0 && restored <= 56, `缓存须有界逐出旧图，实际复用 ${restored}`);
     } finally {
         await globalThis.GWAssetSessionLifecycle?.suspend();
         await wait(100);
