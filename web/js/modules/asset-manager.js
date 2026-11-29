@@ -824,9 +824,7 @@ let inboxSettingsOpen = false;
 let inboxBadgeTimer = 0;
 let detailViewerState = {
     open:false, source:'', id:'', index:0, items:[], text:'', textLoading:false, textError:'',
-    textEditing:false, textDraft:'', textTruncated:false, textLoaded:false, textExpectedVersion:null, textEncoding:'',
-    textReadOnly:false, textSaving:false, textSaveError:'', textLimit:0, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1,
-    textVersions:[], textVersionsLoading:false,
+    textEditing:false, textDraft:'', textTruncated:false, textLoaded:false, textExpectedVersion:null, textEncoding:'', textReadOnly:false, textSaving:false, textSaveError:'', textLimit:0, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1, textVersions:[], textVersionsLoading:false,
     selectedTextVersion:null, textVersionEditing:false, textVersionError:'',
     modelInfo:null, modelInfoLoading:false, modelInfoError:'', wheelAt:0, audioZoom:1,
     fontScale:1, fontFit:1, fontLineWidth:0, fontExpanded:'', fontListScrollTop:0,
@@ -875,9 +873,7 @@ let serverDirectoryBrowserState = {open:false, path:null, parent:null, directori
 let assetAiSettingsState = {rule:'', defaultRule:'', loading:false, saving:false, message:'', backgroundTaskId:''};
 let projectDirectoryTemplateManagerState = {open:false, loading:false, saving:false, error:'', templates:[], revision:null, selectedId:'', editor:null, pendingAction:null, archiveId:'', returnFocus:null};
 
-const ASSET_DOCUMENT_PREVIEW_EXTENSIONS = ['txt','md','markdown','rtf','pdf','csv','tsv','doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods','html','htm','json','xml','yaml','yml','srt','vtt','ass','ssa'];
-const ASSET_TEXT_PREVIEW_EXTENSIONS = new Set(['txt','md','markdown','csv','tsv','json','xml','yaml','yml','html','htm','srt','vtt','ass','ssa','rtf']);
-const ASSET_OFFICE_PREVIEW_EXTENSIONS = new Set(['doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods']);
+const ASSET_DOCUMENT_PREVIEW_EXTENSIONS = ['txt','md','markdown','rtf','pdf','csv','tsv','doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods','html','htm','json','xml','yaml','yml','srt','vtt','ass','ssa']; const ASSET_TEXT_PREVIEW_EXTENSIONS = new Set(['txt','md','markdown','csv','tsv','json','xml','yaml','yml','html','htm','srt','vtt','ass','ssa','rtf']); const ASSET_OFFICE_PREVIEW_EXTENSIONS = new Set(['doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods']);
 const ASSET_3D_PREVIEW_EXTENSIONS = ['stl','3mf','obj','fbx','gltf','glb','usd','usdz','step','stp','iges','igs','dxf','ply','3ds','dae','ifc','wrl','vrml','blend','c4d','max','ma','mb'];
 const ASSET_FONT_PREVIEW_EXTENSIONS = ['ttf','otf','ttc','otc','woff','woff2'];
 // 【QIN-554】LUT 预览：Cube 查找表在详情里走 canvas 样片套用，不当作图片文件预览。
