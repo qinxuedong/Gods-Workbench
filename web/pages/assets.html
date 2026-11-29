@@ -507,7 +507,7 @@
 
       <!-- 【QIN-680】资产总览页脚：建议 / 未归属 / 资产设置，常驻在目录树下方。
            入口只搬家，打开的仍是现有治理抽屉、未归属弹窗与资产设置。 -->
-      <div id="assetSidebarVaultFooter" class="asset-shell-vault-footer shrink-0" aria-label="资产总览操作">
+      <div id="assetSidebarVaultFooter" class="asset-shell-vault-footer shrink-0" role="group" aria-label="资产总览操作">
         <button type="button" class="hw-btn asset-shell-vault-footer-entry" data-vault-shell-governance aria-haspopup="dialog" aria-expanded="false"
                 onclick="WorkbenchAssets.openGovernanceFromShell(this)" title="打开治理建议" aria-label="打开治理建议">
           <i data-lucide="list-checks" aria-hidden="true"></i><span class="asset-shell-vault-footer-label">建议</span><span class="governance-topbar-count" data-governance-total>—</span>
