@@ -267,7 +267,10 @@ test('AC4 页脚三入口默认横排一行；收起态隐藏但展开即可恢�
     const entryRule = html.match(/#assetSidebarVaultFooter \.asset-shell-vault-footer-entry \{([^}]*)\}/);
     assert.ok(entryRule, '缺少页脚入口样式');
     assert.match(entryRule[1], /flex: 1 1 0/, '三入口在横排中等宽均分');
-    assert.match(entryRule[1], /flex-direction: column/, '入口内图标/文字上下叠放以适配窄按钮');
+    assert.match(entryRule[1], /flex-direction: row/, '入口内图标与数字横排（不再上下叠）');
+    assert.match(entryRule[1], /height: 32px/, '按钮高度与「简洁」等 hw-btn 标准按钮对齐');
+    const footerPadding = html.match(/#assetSidebarVaultFooter \{[^}]*padding: 8px 8px 18px/);
+    assert.ok(footerPadding, '三入口上移，不贴最底边');
     const footerCss = html.match(/#assetVaultSidebar\.is-collapsed #assetSidebarVaultFooter \{[^}]*display: none !important/);
     assert.ok(footerCss, '收起态须隐藏页脚（展开后恢复）');
     const mediaBlock = html.match(/@media \(max-width: 700px\) \{([\s\S]*?)\n    \}/);

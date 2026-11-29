@@ -121,18 +121,18 @@
       border-radius: 0 4px 4px 0;
       box-shadow: 0 0 10px #dfc384;
     }
-    /* QIN-680 样式补订：三颗入口横着一排放在左栏最底部，只留图标 + 数字角标，
-       文字标签不占位、由原生 title/aria-label 悬停呈现；按钮缩小以完整显示。 */
-    #assetSidebarVaultFooter { display: flex; flex-direction: row; align-items: stretch; gap: 6px; padding: 8px; border-top: 1px solid rgb(255 255 255 / .08); }
+    /* QIN-680 三处微调：三颗入口横着一排、整体上移一点；入口内图标与数字横排；
+       高度与「简洁」等 hw-btn 标准按钮对齐（32px）。文字仍由 title/aria-label 悬停呈现。 */
+    #assetSidebarVaultFooter { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 8px 8px 18px; border-top: 1px solid rgb(255 255 255 / .08); }
     #assetSidebarVaultFooter[hidden] { display: none !important; }
     #assetVaultSidebar.is-collapsed #assetSidebarVaultFooter { display: none !important; }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry {
-      position: relative; flex: 1 1 0; min-width: 0; min-height: 36px;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-      padding: 4px 2px; box-sizing: border-box; border: 1px solid rgb(255 255 255 / .1);
+      position: relative; flex: 1 1 0; min-width: 0; height: 32px; min-height: 32px;
+      display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px;
+      padding: 0 4px; box-sizing: border-box; border: 1px solid rgb(255 255 255 / .1);
       border-radius: 6px; background: linear-gradient(180deg,#131620 0%,#0d0f15 100%);
       color: #e5e7eb; font-family: var(--gw-font-body); font-size: var(--gw-type-body-sm);
-      line-height: var(--gw-leading-body-sm); text-align: center; white-space: nowrap;
+      line-height: 1; text-align: center; white-space: nowrap;
     }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry svg { width: 16px; height: 16px; flex: 0 0 auto; color: #aeb6c2; }
     #assetSidebarVaultFooter .asset-shell-vault-footer-entry:hover { border-color: rgb(223 195 132 / .6); color: #eddab3; }
