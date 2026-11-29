@@ -68,6 +68,7 @@ import {
     avatarRegisterProvider,
     boardFolderSelection,
     boardSourceSelection,
+    captureRegistryFolderViewState,
     canBrowseServerDirectories,
     canManageAllowedRoots,
     canManageProjectWorkspaceSettings,
@@ -91,6 +92,8 @@ import {
     findAssetItem,
     findLocalUpload,
     findWorkflowItem,
+    getRegistryStatusInFlight,
+    mergeCurrentRegistryStatusSnapshot,
     gwSetAssetRackCollapsed, handleClick,
     isTauriClientMode,
     loadAssetAllowedRootPaths,
@@ -1394,7 +1397,10 @@ async function openStorageSettings(tab='ai'){
         const [storage, thumbnail, status, providerData, ruleData, proxy] = await Promise.all([
             apiJsonResponse(assetManagerApi.getStorageSettings()),
             apiJsonResponse(assetManagerApi.getThumbnailSettings()),
-            apiJsonResponse(assetManagerApi.getRegistryStatus()).catch(() => null),
+            getRegistryStatusInFlight().then(status => {
+                if(isCurrentLoad() && status) mergeCurrentRegistryStatusSnapshot(status);
+                return status;
+            }).catch(() => null),
             apiJsonResponse(assetManagerApi.getProviders()).catch(() => ({providers:[]})),
             apiJsonResponse(assetManagerApi.getAssetClassificationPrompt()).catch(() => ({})),
             apiJsonResponse(assetManagerApi.getAssetProxySettings(assetProxySettingsState.projectId)).catch(() => null),
@@ -2791,7 +2797,8 @@ function toggleAssetRackFoldersAll(){
     saveAssetRackExpandedFolders();
     render();
 }
-function selectAssetRackFolder(rootId, path, { force=false }={}){
+function selectAssetRackFolder(rootId, path, { force=false, previousView=null, onCommit=null }={}){
+    const committedView = previousView || captureRegistryFolderViewState();
     const root = String(rootId || '');
     const folder = path === '__root__' ? '__root__' : String(path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const board = assetRackBoard();
@@ -2813,7 +2820,7 @@ function selectAssetRackFolder(rootId, path, { force=false }={}){
             saveAssetRackExpandedFolders();
         }
         savedScrollPositions.registry = 0;
-        refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+        refreshRegistryAssets(true, {reuseCache:true, folderTransition:{previousView:committedView, onCommit}}).catch(err => setStatus(err.message || '加载目录失败'));
         return;
     }
     const same = registryNavFolder.rootId === root && registryNavFolder.path === folder;
@@ -2829,9 +2836,10 @@ function selectAssetRackFolder(rootId, path, { force=false }={}){
         saveAssetRackExpandedFolders();
     }
     savedScrollPositions.registry = 0;
-    refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+    refreshRegistryAssets(true, {reuseCache:true, folderTransition:{previousView:committedView, onCommit}}).catch(err => setStatus(err.message || '加载目录失败'));
 }
-function clearAssetRackFolder(){
+function clearAssetRackFolder({refresh=true}={}){
+    const committedView = captureRegistryFolderViewState();
     const board = assetRackBoard();
     if(board){
         if(!boardSourceSelection[board.id] && !boardFolderSelection[board.id]) return;
@@ -2840,13 +2848,13 @@ function clearAssetRackFolder(){
         if(!board.sourceBoard) setRegistryRootId('');
         setRegistryRackSnapshot(null);
         savedScrollPositions.registry = 0;
-        refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+        if(refresh) refreshRegistryAssets(true, {reuseCache:true, folderTransition:{previousView:committedView}}).catch(err => setStatus(err.message || '加载目录失败'));
         return;
     }
     if(!registryNavFolderActive()) return;
     setRegistryNavFolder({rootId:'', path:''});
     savedScrollPositions.registry = 0;
-    refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+    if(refresh) refreshRegistryAssets(true, {reuseCache:true, folderTransition:{previousView:committedView}}).catch(err => setStatus(err.message || '加载目录失败'));
 }
 async function createAssetRackFolder(rootId){
     const root = String(rootId || '').trim();

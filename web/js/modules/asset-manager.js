@@ -440,6 +440,9 @@ let registryCanvasTargets = [];
 let registryCanvasLoading = false;
 let registryTagEditorAssetId = '';
 let registryLoading = false;
+let registryStatusRequestInFlight = null;
+let registryPendingFolderTransition = null;
+let registryRefreshAfterCurrent = false;
 // 【QIN-603 AC5】当前这帧加载态画的是哪个查询：重复进入同一查询时不再重画一模一样的加载帧。
 let registryLoadingScopeKey = '';
 // 【QIN-603 R3】该查询的加载态已经画过：列表在途期间其它异步入口再整页 render
@@ -1416,7 +1419,7 @@ async function loadGlobalDirectorySettings(){
         Promise.resolve(gwCall('settings', 'renderGlobalDirectorySettings')).catch(() => {});
         Promise.allSettled([
             refreshRootsPromise.then(probed => { if(isCurrentLoad() && probed){ Promise.resolve(gwCall('settings', 'applyAllowedRootSettingsData', probed)).catch(() => {}); Promise.resolve(gwCall('settings', 'renderGlobalDirectorySettings')).catch(() => {}); } }).catch(() => null),
-            apiJsonResponse(assetManagerApi.getRegistryStatus()).then(status => { if(isCurrentLoad() && status) registryStatus = status; }).catch(() => null),
+            getRegistryStatusInFlight().then(status => { if(isCurrentLoad() && status) registryStatus = status; }).catch(() => null),
             apiJsonResponse(assetManagerApi.getRegistryFacets()).then(facets => { if(isCurrentLoad() && facets) registryFacets = { kinds:Array.isArray(facets.kinds)?facets.kinds:registryFacets.kinds, categories:Array.isArray(facets.categories)?facets.categories:registryFacets.categories, tags:Array.isArray(facets.tags)?facets.tags:registryFacets.tags, collections:Array.isArray(facets.collections)?facets.collections:registryFacets.collections, roots:Array.isArray(facets.roots)?facets.roots:registryFacets.roots }; }).catch(() => null),
             apiJsonResponse(assetManagerHttp.request('/api/workspaces', {method:'GET', credentials:'same-origin', ...signalInit})).then(ws => { if(isCurrentLoad() && ws){ Promise.resolve(gwCall('settings', 'applyWorkspaceSnapshot', ws)).catch(() => {}); Promise.resolve(gwCall('settings', 'renderGlobalDirectorySettings')).catch(() => {}); } }).catch(() => null),
             // 客户端上传来源目录已收口至收集箱设置，目录设置页不再读取（QIN-649）。
@@ -3655,7 +3658,7 @@ function registryAssetPageCacheEntry(data={}){
     const totalKnown = data.total_known === true || (data.total_known === undefined && Number.isFinite(totalValue));
     const nextOffset = data.next_offset;
     return {
-        items:Array.isArray(data.items) ? data.items : [],
+        items:Array.isArray(data.items) ? cloneRegistryTransitionValue(data.items) : [],
         total:totalKnown ? Math.max(0, totalValue) : null,
         total_known:totalKnown,
         limit:Number(data.limit || REGISTRY_PAGE_SIZE),
@@ -3680,6 +3683,92 @@ function setRegistryAssetCache(key, value){
 function registryCacheRevision(){
     return `${Number(registryStatus?.revision || 0)}:${Number(storageSettingsState?.revision || 0)}`;
 }
+function cloneRegistryTransitionValue(value){
+    if(value instanceof Set) return new Set([...value].map(cloneRegistryTransitionValue));
+    if(Array.isArray(value)) return value.map(cloneRegistryTransitionValue);
+    if(value && typeof value === 'object'){
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneRegistryTransitionValue(item)]));
+    }
+    return value;
+}
+function captureRegistryFolderViewState(){
+    return {
+        activeTab,
+        assetTreeTab,
+        assetTreeSelectedKey,
+        registryNavFolder:cloneRegistryTransitionValue(registryNavFolder),
+        boardSourceSelection:cloneRegistryTransitionValue(boardSourceSelection),
+        boardFolderSelection:cloneRegistryTransitionValue(boardFolderSelection),
+        registryRootId,
+        registryKind,
+        registryStatCategory,
+        registryCollectionId,
+        registryProjectFilterId,
+        registryProjectEntityFilter:cloneRegistryTransitionValue(registryProjectEntityFilter),
+        activeProjectId,
+        registryFilterDefinition:cloneRegistryTransitionValue(registryFilterDefinition()),
+        registryRackSnapshot:cloneRegistryTransitionValue(registryRackSnapshot),
+        registrySelectedIds:new Set(registrySelectedIds),
+        selectedRegistryAssetId,
+        registryDetail:cloneRegistryTransitionValue(registryDetail),
+        scrollTop:Number(savedScrollPositions.registry || 0),
+    };
+}
+function restoreRegistryFolderViewState(snapshot){
+    if(!snapshot || typeof snapshot !== 'object') return;
+    activeTab = snapshot.activeTab || 'registry';
+    assetTreeTab = snapshot.assetTreeTab || 'system';
+    assetTreeSelectedKey = snapshot.assetTreeSelectedKey || '';
+    registryNavFolder = cloneRegistryTransitionValue(snapshot.registryNavFolder || {rootId:'', path:''});
+    boardSourceSelection = cloneRegistryTransitionValue(snapshot.boardSourceSelection || {});
+    boardFolderSelection = cloneRegistryTransitionValue(snapshot.boardFolderSelection || {});
+    registryProjectEntityFilter = cloneRegistryTransitionValue(snapshot.registryProjectEntityFilter);
+    registryProjectFilterId = snapshot.registryProjectFilterId || '';
+    activeProjectId = snapshot.activeProjectId || '';
+    registryRackSnapshot = cloneRegistryTransitionValue(snapshot.registryRackSnapshot);
+    applyRegistryFilterDefinition(snapshot.registryFilterDefinition || {});
+    registrySelectedIds = new Set(snapshot.registrySelectedIds || []);
+    selectedRegistryAssetId = snapshot.selectedRegistryAssetId || '';
+    registryDetail = cloneRegistryTransitionValue(snapshot.registryDetail);
+    savedScrollPositions.registry = Math.max(0, Number(snapshot.scrollTop) || 0);
+}
+function syncRegistryFolderTransitionBusy(busy){
+    const scroll = root.querySelector('.registry-assets-scroll');
+    if(scroll) scroll.setAttribute('aria-busy', busy ? 'true' : 'false');
+    const footerStatus = root.querySelector('.registry-vault-footer')?.querySelectorAll('span')?.[1];
+    if(footerStatus) footerStatus.textContent = busy ? '正在读取' : `已加载${registryPageHasMore ? '' : '全部'} ${registryAssets.length} 项`;
+}
+function getRegistryStatusInFlight(){
+    if(!registryStatusRequestInFlight){
+        const request = Promise.resolve().then(() => apiJsonResponse(assetManagerApi.getRegistryStatus()));
+        registryStatusRequestInFlight = request;
+        request.then(
+            () => { if(registryStatusRequestInFlight === request) registryStatusRequestInFlight = null; },
+            () => { if(registryStatusRequestInFlight === request) registryStatusRequestInFlight = null; },
+        );
+    }
+    return registryStatusRequestInFlight;
+}
+function applyRegistryStatusForRequest(statusData, requestId, queryKey){
+    if(!statusData || requestId !== registryRequestSeq || registryQueryString() !== queryKey) return;
+    const hadKnownStatus = registryStatus?.ready === true || Number(registryStatus?.revision || 0) > 0;
+    const previousRevision = registryCacheRevision();
+    applyRegistryStatusSnapshot(statusData);
+    if(previousRevision !== registryCacheRevision()){
+        invalidateRegistryAssetCache('status-revision-changed');
+        if(!hadKnownStatus) return;
+        if(registryLoading){
+            registryRefreshAfterCurrent = true;
+        } else {
+            void refreshRegistryAssets(false, {invalidateCache:true}).then(() => {
+                if(registryQueryString() === queryKey) render();
+            }).catch(() => {});
+        }
+    }
+}
+function mergeCurrentRegistryStatusSnapshot(statusData){
+    applyRegistryStatusForRequest(statusData, registryRequestSeq, registryQueryString());
+}
 function readRegistryAssetCache(queryKey){
     const entry = registryAssetsQueryCache.get(queryKey);
     if(!entry) return null;
@@ -3687,7 +3776,7 @@ function readRegistryAssetCache(queryKey){
         registryAssetsQueryCache.delete(queryKey);
         return null;
     }
-    return entry;
+    return cloneRegistryTransitionValue(entry);
 }
 function invalidateRegistryAssetCache(reason=''){
     registryAssetsQueryCache.clear();
@@ -3756,19 +3845,60 @@ async function refreshRegistryAssetsRequest(renderNow=true, options={}){
     const reuseCache = Boolean(options?.reuseCache);
     const invalidateCache = options?.invalidateCache === undefined ? !reuseCache : Boolean(options.invalidateCache);
     // 记下「进来时是不是已经在为同一个查询画加载态」：可能是重复激活 / 连点同一目录。
-    const queryKey = registryQueryString(), warmCache = prepareRegistryWarmCache(queryKey, reuseCache);
+    const queryKey = registryQueryString();
+    const warmCache = prepareRegistryWarmCache(queryKey, reuseCache && !invalidateCache);
+    const cached = reuseCache && !invalidateCache ? warmCache : null;
+    if(cached){
+        const onCommit = options?.folderTransition?.onCommit || registryPendingFolderTransition?.onCommit;
+        const requestId = ++registryRequestSeq;
+        syncRegistryPreviewScope(queryKey);
+        abortRegistryAssetRequests();
+        registryRequestAbortController = null;
+        registryPendingFolderTransition = null;
+        registryRefreshAfterCurrent = false;
+        registryLoading = false;
+        registryVisibilityValidationPending = false;
+        registryWarmCacheVisible = false;
+        registryLoadingScopeKey = '';
+        registryLoadingFrameRendered = '';
+        registryPageLoading = false;
+        registryNextOffset = 0;
+        registryNextCursor = '';
+        registryPageHasMore = false;
+        resetRegistryAssetStructures();
+        applyRegistryAssetResponse(cached);
+        syncRegistryFolderTransitionBusy(false);
+        onCommit?.();
+        registryReconcilePageIds = new Set(registryAssets.map(item => item.id));
+        if(renderNow) render();
+        scheduleRegistryProjectCounts();
+        void getRegistryStatusInFlight()
+            .then(statusData => applyRegistryStatusForRequest(statusData, requestId, queryKey))
+            .catch(() => {});
+        void refreshRegistryAssetStructures({requestId}).then(changed => {
+            if(changed && requestId === registryRequestSeq && registryQueryString() === queryKey) render();
+        });
+        if(requestId === registryRequestSeq) scheduleRegistryPrefetch();
+        return;
+    }
+
+    const inheritedTransition = registryPendingFolderTransition;
+    const previousView = inheritedTransition?.previousView || options?.folderTransition?.previousView || null;
+    const onCommit = options?.folderTransition?.onCommit || inheritedTransition?.onCommit || null;
+    const preserveCommittedView = Boolean(previousView);
     const loadingSameScope = registryLoading && registryLoadingScopeKey === queryKey;
     const requestId = ++registryRequestSeq;
     syncRegistryPreviewScope(queryKey);
     abortRegistryAssetRequests();
     const signal = beginRegistryAssetRequest();
     registryLoading = true; registryVisibilityValidationPending = reuseCache && !warmCache;
+    registryRefreshAfterCurrent = false;
     registryPageLoading = false;
     registryNextOffset = 0;
     registryNextCursor = '';
     registryPageHasMore = false;
     if(invalidateCache) invalidateRegistryAssetCache('refresh');
-    resetRegistryAssetStructures();
+    if(!preserveCommittedView) resetRegistryAssetStructures();
     // 筛选/排序变化后目录索引需要按新结果重算；但根作用域没变时（切文件夹、改搜索词、
     // 换分类）目录计数不会变，重置只会白白重拉一次 /folders 并多触发一次整页渲染。
     const directorySignature = registryDirectoryScopeSignature();
@@ -3782,32 +3912,56 @@ async function refreshRegistryAssetsRequest(renderNow=true, options={}){
     registryPendingVanishedIds = new Set();
     registryPendingNewItems.clear();
     registryLoadingScopeKey = queryKey;
-    // 同一个查询已经在画加载态了就不再重画一帧：可见内容完全一样，重画只是多一帧
-    // （慢响应场景下这一帧会被算成「一次点击两次重绘」）。
-    if(renderNow && !loadingSameScope) render();
-    registryLoadingFrameRendered = queryKey;
-    // 与列表同批发起：终态渲染前并入，避免 /status 迟到又单独触发一次整页重绘
-    const statusRequest = apiJsonResponse(assetManagerApi.getRegistryStatus())
-        .then(statusData => { if(requestId === registryRequestSeq) applyRegistryStatusSnapshot(statusData); return statusData; })
+    if(preserveCommittedView){
+        registryPendingFolderTransition = {requestId, queryKey, previousView, onCommit, targetActiveTab:activeTab};
+        registryLoadingFrameRendered = '';
+        syncRegistryFolderTransitionBusy(true);
+    } else {
+        // 同一个查询已经在画加载态了就不再重画一帧：可见内容完全一样，重画只是多一帧。
+        if(renderNow && !loadingSameScope) render();
+        registryLoadingFrameRendered = queryKey;
+    }
+    // 引导与切目录共享单航班；后台结果只允许当前请求代际合并。
+    const statusRequest = getRegistryStatusInFlight()
+        .then(statusData => applyRegistryStatusForRequest(statusData, requestId, queryKey))
         .catch(() => null);
+    let folderDataApplied = false;
     try {
-        let data = reuseCache ? await validateCachedRegistryAssets(queryKey, requestId, statusRequest) : null; if(requestId !== registryRequestSeq) return;
-        if(!data){ prepareRegistryWarmCacheFallback(reuseCache, renderNow);
+        let data = reuseCache ? await validateCachedRegistryAssets(queryKey, requestId, statusRequest) : null;
+        if(requestId !== registryRequestSeq) return;
+        if(!data){
+            if(!preserveCommittedView) prepareRegistryWarmCacheFallback(reuseCache, renderNow);
             data = await apiJsonResponse(assetManagerApi.getRegistryAssets(queryKey, signal ? {signal} : {}));
             if(requestId !== registryRequestSeq) return;
-            setRegistryAssetCache(queryKey, registryAssetPageCacheEntry(data));
         }
-        applyRegistryAssetResponse(data);
-        await refreshRegistryAssetStructures({requestId});
         if(requestId !== registryRequestSeq) return;
+        if(preserveCommittedView && registryQueryString() !== queryKey) return;
+        setRegistryAssetCache(queryKey, registryAssetPageCacheEntry(data));
+        if(preserveCommittedView) resetRegistryAssetStructures();
+        applyRegistryAssetResponse(data);
         // Establish the first visible-page baseline so the next incremental
         // poll can report assets that disappeared after initial load.
         registryReconcilePageIds = new Set(registryAssets.map(item => item.id));
-        await Promise.race([statusRequest, registryStatusMergeBudget()]);
-        if(requestId !== registryRequestSeq) return;
+        if(preserveCommittedView){
+            folderDataApplied = true;
+            onCommit?.();
+        } else {
+            await refreshRegistryAssetStructures({requestId});
+            if(requestId !== registryRequestSeq) return;
+            await Promise.race([statusRequest, registryStatusMergeBudget()]);
+            if(requestId !== registryRequestSeq) return;
+        }
         scheduleRegistryProjectCounts();
     } catch(err) {
-        if(isRegistryAbortError(err)) return; if(requestId === registryRequestSeq && registryVisibilityValidationPending) registryAssets = [];
+        if(requestId === registryRequestSeq && preserveCommittedView){
+            const pending = registryPendingFolderTransition;
+            if(pending?.requestId === requestId && pending.targetActiveTab === activeTab && registryQueryString() === queryKey){
+                restoreRegistryFolderViewState(previousView);
+            }
+            registryPendingFolderTransition = null;
+        }
+        if(isRegistryAbortError(err)) return;
+        if(requestId === registryRequestSeq && registryVisibilityValidationPending && !preserveCommittedView) registryAssets = [];
         throw err;
     } finally {
         if(requestId === registryRequestSeq) registryRequestAbortController = null;
@@ -3815,9 +3969,25 @@ async function refreshRegistryAssetsRequest(renderNow=true, options={}){
             registryLoading = false; registryVisibilityValidationPending = false; registryWarmCacheVisible = false;
             registryLoadingScopeKey = '';
             registryLoadingFrameRendered = '';
+            if(preserveCommittedView){
+                registryPendingFolderTransition = null;
+                syncRegistryFolderTransitionBusy(false);
+            }
         }
         if(renderNow && requestId === registryRequestSeq) render();
         if(requestId === registryRequestSeq && !registryLoading) scheduleRegistryPrefetch();
+    }
+    if(requestId === registryRequestSeq && registryRefreshAfterCurrent){
+        registryRefreshAfterCurrent = false;
+        const refreshKey = registryQueryString();
+        void refreshRegistryAssets(false, {invalidateCache:true}).then(() => {
+            if(registryQueryString() === refreshKey) render();
+        }).catch(() => {});
+    }
+    if(folderDataApplied && requestId === registryRequestSeq){
+        void refreshRegistryAssetStructures({requestId}).then(changed => {
+            if(changed && requestId === registryRequestSeq && registryQueryString() === queryKey) render();
+        });
     }
 }
 // 【QIN-603 AC1】并入 /status：只有「会改变可见内容」的部分（任务态、特性开关、revision）
@@ -4130,6 +4300,7 @@ async function loadRegistryBootstrap(requestId=beginRegistryBootstrapRequest()){
     const queryKey = registryQueryString();
     const signal = registryRequestAbortController?.signal;
     const assetRequest = apiJsonResponse(assetManagerApi.getRegistryAssets(queryKey, signal ? {signal} : {}));
+    const statusRequest = getRegistryStatusInFlight().catch(() => null);
     let secondaryRequest = null;
     try {
         const assetData = await assetRequest;
@@ -4163,7 +4334,7 @@ async function loadRegistryBootstrap(requestId=beginRegistryBootstrapRequest()){
         // 【优化】次要数据并行请求，无需 500ms 强制延时
         secondaryRequest = Promise.all([
             apiJsonResponse(assetManagerApi.getRegistryFacets()),
-            apiJsonResponse(assetManagerApi.getRegistryStatus()).catch(() => ({ready:false, overview:{}})),
+            statusRequest,
             apiJsonResponse(assetManagerApi.getRegistryPresets()).catch(() => ({presets:[]})),
             apiJsonResponse(assetManagerApi.getRegistryProjects()).catch(() => ({projects:[]})),
         ]);
@@ -4176,7 +4347,7 @@ async function loadRegistryBootstrap(requestId=beginRegistryBootstrapRequest()){
             collections:Array.isArray(facets.collections) ? facets.collections : [],
             roots:Array.isArray(facets.roots) ? facets.roots : [],
         };
-        registryStatus = statusData && typeof statusData === 'object' ? statusData : {ready:false, overview:{}};
+        if(statusData && typeof statusData === 'object') applyRegistryStatusForRequest(statusData, requestId, queryKey);
         registryPresets = Array.isArray(presetData.presets) ? presetData.presets : [];
         // 契约对齐：项目中心 API 的稳定实体 ID 字段为 project_id（见 docs/contracts/PROJECTS-HUB-INTERFACE-CATALOG.yaml，
         // 黄金夹具 docs/fixtures/projects-hub-list-active.json 不含 id）；归一化为内部 id，
@@ -4483,12 +4654,12 @@ async function pollRegistryAutomaticIndex(){
     registryAutoPollBusy = true;
     try {
         const previousStatus = registryStatus;
-        const status = await apiJsonResponse(assetManagerApi.getRegistryStatus()).catch(() => null);
+        const status = await getRegistryStatusInFlight().catch(() => null);
         if(!status) return;
         const job = status?.overview?.active_job || status?.overview?.last_job || {};
         const nextKey = registryStatusJobKey(status);
         const changed = nextKey && nextKey !== registryObservedJobKey;
-        registryStatus = status;
+        applyRegistryStatusForRequest(status, registryRequestSeq, registryQueryString());
         if(changed) registryObservedJobKey = nextKey;
         const completedChange = changed && ['completed','failed'].includes(String(job.status || ''));
         const assetChanged = Number(job.indexed_count || 0) > 0 || registryStatusRootTotal(status) !== registryStatusRootTotal(previousStatus);
@@ -5583,6 +5754,12 @@ function renderActiveAssetView(){
     }
 }
 function render(){
+    if(registryPendingFolderTransition && registryLoading
+        && registryPendingFolderTransition.requestId === registryRequestSeq
+        && registryPendingFolderTransition.targetActiveTab === activeTab){
+        syncRegistryFolderTransitionBusy(true);
+        return;
+    }
     if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
         GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
         GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
@@ -7657,6 +7834,7 @@ function selectAssetTreeNode(key){
     // AC2/AC3：树节点点击分发——系统看板、用户资源看板、项目/分组/条目筛选、目录过滤
     const value = String(key || '');
     if(!value) return;
+    const previousFolderView = value.startsWith('mine:root:') ? captureRegistryFolderViewState() : null;
     assetTreeSelectedKey = value;
     if(value.startsWith('mine:board:')){
         setActiveTab('registry');
@@ -7697,10 +7875,7 @@ function selectAssetTreeNode(key){
             // 【QIN-595 审核官反馈第 1 项】若当前在非目标视图（如 LUT），点挂载子目录需切回资产总览并彻底重置其过滤定义
             activeTab = 'registry';
             registryRackSnapshot = null;
-            // 【QIN-603 缺陷A】同上：经 organize 域网关派发，不再裸调域内私有函数。
-            gwCall('organize', 'resetBoardSelections');
-            renderBoardNavigation();
-            gwCall('settings', 'clearAssetRackFolder');
+            gwCall('settings', 'clearAssetRackFolder', {refresh:false});
             registryNavFolder = {rootId:'', path:''};
             registryRootId = '';
             registryStatCategory = '';
@@ -7709,7 +7884,14 @@ function selectAssetTreeNode(key){
             activeProjectId = '';
             applyRegistryFilterDefinition({groupSimilar:registryGroupSimilar});
         }
-        gwCall('settings', 'selectAssetRackFolder', rootId, path === '__root__' ? '' : path, { force: true });
+        const onFolderCommit = previousFolderView?.activeTab !== 'registry'
+            ? () => gwCall('organize', 'resetBoardSelections')
+            : null;
+        gwCall('settings', 'selectAssetRackFolder', rootId, path === '__root__' ? '' : path, {
+            force:true,
+            previousView:previousFolderView,
+            onCommit:onFolderCommit,
+        });
         return;
     }
     if(value === 'system:projects'){
@@ -8245,7 +8427,7 @@ function renderRegistryManager(){
         ${registryBootstrapError ? `<div class="registry-bootstrap-error" role="alert" data-registry-bootstrap-error><i data-lucide="alert-triangle"></i><span>统一资产注册表加载失败：${escapeHtml(registryBootstrapError)}</span><button class="hw-btn btn-size-sm" type="button" data-registry-bootstrap-retry>重试</button></div>` : ''}
         ${renderBoardMigrationNotice()}
         <div class="registry-fresh-notice" data-registry-fresh-notice></div>
-        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area title="Shift+滚轮调整预览大小">${renderRegistryAssetSections(visible, null, registryNavFolderActive() ? `“${registryNavFolderLabel() || '该目录'}”暂无已索引素材。素材进入统一索引后会自动显示在这里，可在设置中触发索引或等待后台扫描。` : '没有符合条件的资产。可以清空排除条件。')}${renderRegistryPagination()}</div>
+        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area aria-busy="${registryLoading ? 'true' : 'false'}" title="Shift+滚轮调整预览大小">${renderRegistryAssetSections(visible, null, registryNavFolderActive() ? `“${registryNavFolderLabel() || '该目录'}”暂无已索引素材。素材进入统一索引后会自动显示在这里，可在设置中触发索引或等待后台扫描。` : '没有符合条件的资产。可以清空排除条件。')}${renderRegistryPagination()}</div>
         <div class="registry-vault-footer" aria-label="资产库状态"><span>资产索引 <strong>${registryTotalKnown ? Number(registryTotal).toLocaleString('zh-CN') : '统计中'}</strong></span><span>${registryLoading ? '正在读取' : `已加载${registryPageHasMore ? '' : '全部'} ${registryAssets.length} 项`}</span><span>${registryPageHasMore ? '下滑加载更多' : `当前显示 ${visible.length} 项`}</span></div>
         ${renderRegistrySelectionBar(null)}
     </section>`;
@@ -13017,6 +13199,9 @@ export {
     promptTreeFocus,
     readScriptWorkspaceAssets,
     refreshIcons,
+    captureRegistryFolderViewState,
+    getRegistryStatusInFlight,
+    mergeCurrentRegistryStatusSnapshot,
     refreshRegistryAssets,
     refreshRegistryFacetData,
     registryActiveSelectedIds,
