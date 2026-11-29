@@ -866,6 +866,8 @@ function createSurface(view) {
         container.addEventListener('dblclick', event => event.stopPropagation());
     }
     container.addEventListener('keydown', event => {
+        const spacePlaybackKey=(event.key===' ' || event.code==='Space')
+            && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
         const parentEditorShortcut = event.key === 'Escape'
             || event.key === '·'
             || event.code === 'Backquote'
@@ -874,7 +876,7 @@ function createSurface(view) {
                 && String(event.key || '').toLowerCase() === 'e'
                 && !event.ctrlKey && !event.metaKey && !event.altKey
                 && !event.isComposing && !event.repeat);
-        if (view.mode === 'editor' && !parentEditorShortcut) event.stopPropagation();
+        if (view.mode === 'editor' && !parentEditorShortcut && !spacePlaybackKey) event.stopPropagation();
         handleKeydown(view, event);
     });
     return container;

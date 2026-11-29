@@ -437,7 +437,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 .asset-detail-media-node.is-group-member:hover,.asset-detail-media-annotation.is-group-member:hover { border-color:transparent; }
 .asset-detail-media-node-clip { position:absolute; inset:0; min-width:0; min-height:0; overflow:hidden; background:transparent; pointer-events:none; }
 .asset-detail-media-node .asset-detail-media-node-content { width:100%; height:100%; max-width:none; max-height:none; border-radius:0; object-fit:contain; display:block; pointer-events:none; }
-.asset-detail-media-node > .asset-detail-video-dock { top:calc(100% + 12px); right:auto; left:0; width:100%; max-width:none; transform:none !important; transform-origin:top left; visibility:visible; z-index:20; }
+.asset-detail-media-node > .asset-detail-video-dock { position:relative; inset:auto; width:100%; max-width:none; transform:none; transform-origin:top left; visibility:visible; z-index:20; }
 .asset-detail-media-node:not(.is-selected):not(.is-selected-via-group):not(.is-active) > .asset-detail-video-dock { display:none; }
 
 /* AC1 & AC2: 视频视窗内凹金属框 (Viewport Bezel) 与 中央拟物播放微球 */
@@ -517,7 +517,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     pointer-events: none;
     transform: translate(-50%, -50%) scale(0.92);
 }
-.asset-detail-media-node.is-video-playing:hover .asset-detail-video-center-play-socket {
+.asset-detail-media-node.is-video-playing.is-video-center-play-revealed .asset-detail-video-center-play-socket {
     opacity: 0.88;
     pointer-events: auto;
     transform: translate(-50%, -50%) scale(1);
@@ -530,16 +530,9 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 /* AC1: 播放器一体化黑金硬件机箱外壳 (Player Chassis) */
 .asset-detail-video-dock,
 .asset-detail-video-dock.player-chassis {
-    position: absolute;
+    position: relative;
     z-index: 20;
-    /* QIN-537：机箱必须承接既有「位于素材节点下方、宽度铺满节点」的走带底座几何。
-       本规则的 .player-chassis 与 .asset-detail-media-node > .asset-detail-video-dock
-       同为 2 个类选择器且声明在后，会把 width:100% 覆盖成 width:auto；再叠加
-       container-type:inline-size 的行内尺寸抑制，宽度会塌成 padding 宽度（30px），
-       控制台被压成竖条并遮住画面。此处显式写回定宽与下方定位。 */
-    top: calc(100% + 12px);
-    right: auto;
-    left: 0;
+    inset: auto;
     width: 100%;
     min-width: 0;
     max-width: none;
@@ -560,9 +553,68 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     cursor: default;
     box-sizing: border-box;
     container-type: inline-size;
-    will-change: transform, left, top;
+    will-change: auto;
 }
 .asset-detail-video-dock.is-positioning { visibility:hidden; }
+.asset-detail-media-node.is-video-player-expanded { overflow:visible; }
+.asset-detail-media-node > .asset-detail-video-player-card {
+    position:relative;
+    inset:auto;
+    display:block;
+    width:100%;
+    min-width:0;
+    max-width:none;
+    padding:10px 14px 12px;
+    transform:none;
+    visibility:visible;
+    overflow-y:auto;
+    overflow-x:hidden;
+    scrollbar-color:rgba(223,195,132,.55) #0b0d12;
+}
+.asset-detail-video-player-header {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    min-width:0;
+    padding:1px 4px 8px;
+    border-bottom:1px solid rgba(255,255,255,.08);
+    color:#dfc384;
+    font:700 var(--gw-type-button-xs)/1.25 var(--gw-font-mono,'JetBrains Mono',monospace);
+    letter-spacing:.04em;
+}
+.asset-detail-video-player-header strong { flex:0 0 auto; white-space:nowrap; }
+.asset-detail-video-player-header strong span { color:rgba(250,226,200,.72); }
+.asset-detail-video-player-name { flex:1 1 auto; min-width:0; overflow:hidden; color:#eddab3; text-overflow:ellipsis; white-space:nowrap; }
+.asset-detail-video-feed { flex:0 0 auto; color:rgba(250,226,200,.58); white-space:nowrap; }
+.asset-detail-video-feed i { color:rgba(250,226,200,.3); font-style:normal; }
+.asset-detail-video-player-window.asset-detail-media-node-clip {
+    position:relative;
+    inset:auto;
+    width:100%;
+    height:auto;
+    aspect-ratio:16 / 9;
+    margin:10px 0 8px;
+    pointer-events:auto;
+}
+.asset-detail-video-player-window .asset-detail-media-node-content { object-fit:contain; }
+.asset-detail-video-bottom-telemetry {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    gap:6px 14px;
+    padding:8px 4px 0;
+    color:rgba(250,226,200,.46);
+    font:600 var(--gw-type-button-xs)/1.3 var(--gw-font-mono,'JetBrains Mono',monospace);
+    letter-spacing:.02em;
+}
+.asset-detail-video-jumps { display:flex; flex:0 0 auto; flex-wrap:wrap; gap:5px; }
+.asset-detail-video-rate-presets { display:flex; flex:0 0 auto; align-items:center; gap:3px; padding:2px; border:1px solid rgba(255,255,255,.12); border-radius:6px; background:#07080a; }
+.asset-detail-video-rate-presets button { min-width:42px; height:24px; padding:0 5px; border:0; border-radius:4px; background:transparent; color:#94a3b8; font:700 var(--gw-type-button-xs)/1 var(--gw-font-mono,'JetBrains Mono',monospace); cursor:pointer; }
+.asset-detail-video-rate-presets button.is-active { background:linear-gradient(180deg,#dfc384,#9e7841); color:#171107; box-shadow:inset 0 1px 0 rgba(255,255,255,.8); }
+.asset-detail-video-rate-presets button:hover { color:#fae2c8; }
+.asset-detail-video-rate-presets button.is-active:hover { color:#171107; }
+.asset-detail-video-remaining { display:inline-flex; gap:4px; margin-left:8px; color:rgba(250,226,200,.56); font-size:var(--gw-type-button-xs); white-space:nowrap; }
+.asset-detail-video-remaining b { color:#dfc384; font:inherit; }
 
 /* 四角机械内六角紧固螺钉装饰 (.chassis-screw) */
 .chassis-screw {
@@ -1110,24 +1162,6 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     border-radius: 2px;
     transition: width 0.1s ease;
 }
-.asset-detail-video-dock.is-playing .asset-detail-video-vu-meter .vu-bar-left {
-    animation: vu-bounce-left 0.7s infinite alternate ease-in-out;
-}
-.asset-detail-video-dock.is-playing .asset-detail-video-vu-meter .vu-bar-right {
-    animation: vu-bounce-right 0.85s infinite alternate ease-in-out;
-}
-@keyframes vu-bounce-left {
-    0% { width: 45%; }
-    40% { width: 78%; }
-    70% { width: 62%; }
-    100% { width: 88%; }
-}
-@keyframes vu-bounce-right {
-    0% { width: 40%; }
-    30% { width: 82%; }
-    65% { width: 58%; }
-    100% { width: 84%; }
-}
 
 /* AC5: 下方剪辑工具栏黑金微胶囊按键 (hw-capsule-btn) */
 .asset-detail-video-controls button.is-labeled,
@@ -1295,6 +1329,9 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 
 .asset-detail-video-dock.is-busy [data-detail-video-export] { cursor:wait; }
 @container (max-width:760px){
+    .asset-detail-video-player-header { flex-wrap:wrap; }
+    .asset-detail-video-player-name { flex:1 1 220px; }
+    .asset-detail-video-feed { margin-left:auto; }
     .asset-detail-video-primary-controls { flex-wrap:wrap; align-content:center; }
     .asset-detail-video-primary-controls .asset-detail-video-progress-wrap { order:3; flex:1 1 100%; width:100%; min-width:0; }
     .asset-detail-video-primary-controls .asset-detail-video-mute,
@@ -1981,7 +2018,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     .asset-detail-media-canvas-toolbar button:not(.registry-select-trigger):not(.registry-select-option),.asset-detail-media-canvas-toolbar a { width:30px; padding:0; }
     .asset-detail-font-workspace { grid-template-columns:minmax(238px,280px) minmax(0,1fr); }
     .asset-detail-font-workspace.asset-detail-font-library-collapsed { grid-template-columns:44px minmax(0,1fr); }
-    .asset-detail-video-edit-controls { flex-wrap:nowrap; overflow-x:auto; padding-bottom:3px; }
+    .asset-detail-video-player-card .asset-detail-video-edit-controls { flex-wrap:wrap; overflow:visible; padding-bottom:3px; }
 }
 @media (max-width:620px){
     .asset-detail-viewer-page { grid-template-rows:54px minmax(0,1fr); }

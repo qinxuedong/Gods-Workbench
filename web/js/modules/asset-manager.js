@@ -808,6 +808,13 @@ let localClassifyBusy = false;
 let lightboxPanState = null;
 let detailMediaCanvasPanState = null;
 let detailMediaCanvasSpacePressed = false;
+let detailMediaCanvasSpacePending = false;
+let detailMediaCanvasSpaceTimer = 0;
+let detailMediaCanvasSpaceStartedAt = 0;
+let detailMediaCanvasSpaceSurface = '';
+let detailMediaCanvasSpaceTargetId = '';
+let detailMediaCanvasSpaceActiveId = '';
+let detailMediaCanvasSpaceMediaElement = null;
 let detailMediaCanvasEditState = null;
 let detailMediaCanvasAnnotationSnapshot = null;
 let detailMediaCanvasColorSnapshot = null;
@@ -10629,7 +10636,7 @@ function closeDetailPreview(force=false){
     document.body.classList.remove('asset-lightbox-open');
     lightboxPanState = null;
     detailMediaCanvasPanState = null;
-    detailMediaCanvasSpacePressed = false;
+    finishDetailSpacePress(false);
     detailMediaCanvasEditState = null;
     detailMediaCanvasAnnotationSnapshot = null;
     detailMediaCanvasColorSnapshot = null;
@@ -11223,6 +11230,85 @@ function isBackquoteShortcut(event){
     return isBackquoteKey(event)
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
 }
+function beginDetailSpacePress(surface,targetId='',mediaElement=null,activeId=''){
+    if(detailMediaCanvasSpacePending) return false;
+    detailMediaCanvasSpacePending=true;
+    detailMediaCanvasSpaceSurface=surface;
+    detailMediaCanvasSpaceTargetId=String(targetId || '');
+    detailMediaCanvasSpaceActiveId=String(activeId || '');
+    detailMediaCanvasSpaceMediaElement=mediaElement;
+    detailMediaCanvasSpaceStartedAt=Date.now();
+    if(surface==='canvas' || surface==='canvas-node'){
+        detailMediaCanvasSpaceTimer=setTimeout(()=>{
+            detailMediaCanvasSpaceTimer=0;
+            if(!detailMediaCanvasSpacePending || !['canvas','canvas-node'].includes(detailMediaCanvasSpaceSurface)) return;
+            detailMediaCanvasSpacePressed=true;
+            document.querySelector('[data-detail-media-canvas-viewport]')?.classList.add('is-space-panning');
+        },300);
+    }
+    return true;
+}
+function currentCoverflowSpaceMedia(){
+    const slide=document.querySelector('[data-gw-coverflow-slide].is-current');
+    return slide?.querySelector('video[data-gw-coverflow-media="video"]')
+        || slide?.querySelector('audio[data-gw-coverflow-media="audio"]')
+        || null;
+}
+function toggleCoverflowSpaceMedia(media){
+    if(!media) return false;
+    if(media.paused || media.ended){
+        const playback=media.play?.();
+        playback?.catch?.(err=>setStatus(err.message || '播放失败'));
+    } else media.pause?.();
+    return true;
+}
+function finishDetailSpacePress(playback=true){
+    if(!detailMediaCanvasSpacePending && !detailMediaCanvasSpacePressed) return;
+    if(detailMediaCanvasSpaceTimer){ clearTimeout(detailMediaCanvasSpaceTimer); detailMediaCanvasSpaceTimer=0; }
+    const surface=detailMediaCanvasSpaceSurface;
+    const targetId=detailMediaCanvasSpaceTargetId;
+    const activeId=detailMediaCanvasSpaceActiveId;
+    const mediaElement=detailMediaCanvasSpaceMediaElement;
+    const heldFor=Date.now()-detailMediaCanvasSpaceStartedAt;
+    const longCanvasPress=['canvas','canvas-node'].includes(surface) && (detailMediaCanvasSpacePressed || heldFor>=300);
+    document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
+    detailMediaCanvasSpacePressed=false;
+    detailMediaCanvasSpacePending=false;
+    detailMediaCanvasSpaceSurface='';
+    detailMediaCanvasSpaceTargetId='';
+    detailMediaCanvasSpaceActiveId='';
+    detailMediaCanvasSpaceMediaElement=null;
+    detailMediaCanvasSpaceStartedAt=0;
+    if(!playback || longCanvasPress) return;
+    if(surface==='coverflow'){
+        if(mediaElement && currentCoverflowSpaceMedia()===mediaElement) toggleCoverflowSpaceMedia(mediaElement);
+        return;
+    }
+    if(!targetId || !detailViewerState.open) return;
+    if(surface==='canvas'){
+        const selected=detailMediaCanvasSelectedIds.has(detailMediaCanvasSelectionObjectId(targetId));
+        const current=detailViewerState.mediaCanvasActiveId===targetId && selected;
+        const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
+        if(current && item && detailViewerType(detailViewerState.source,item)==='video'){
+            gwCall('preview','toggleDetailPreviewPlayback',targetId);
+        }
+        return;
+    }
+    if(surface==='canvas-node'){
+        const unchangedActiveId=detailViewerState.mediaCanvasActiveId===activeId;
+        const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
+        const video=document.querySelector(`.asset-detail-viewer [data-detail-media-canvas-node="${CSS.escape(targetId)}"] video.asset-detail-player`);
+        if(unchangedActiveId && item && detailViewerType(detailViewerState.source,item)==='video' && video && video===mediaElement){
+            gwCall('preview','toggleDetailPreviewPlayback',targetId);
+        }
+        return;
+    }
+    const item=detailViewerState.items[detailViewerState.index] || {};
+    if(String(item.id || '')!==targetId) return;
+    if(['video','audio'].includes(detailViewerType(detailViewerState.source,item))){
+        gwCall('preview','toggleDetailPreviewPlayback',targetId);
+    }
+}
 document.addEventListener('keydown', event => {
     if(event.key === 'Escape'){
         // 【QIN-580】「套用 LUT」下拉菜单是最外层浮层，ESC 先收它，不直接关详情。
@@ -11316,6 +11402,47 @@ document.addEventListener('keydown', event => {
         || event.target?.isContentEditable
         || Boolean(event.target?.closest?.('[contenteditable]'));
     const interactiveTarget = event.target?.closest?.('button,a,input,textarea,select');
+    const spaceKey=event.key===' ' || event.code==='Space';
+    const focusedCoverflowSlide=event.target?.closest?.('[data-gw-coverflow-slide]');
+    const coverflowSurface=event.target?.closest?.('[data-gw-coverflow]');
+    if(spaceKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing
+        && !keyboardEditing && (!interactiveTarget || focusedCoverflowSlide)){
+        event.preventDefault();
+        if(event.repeat) return;
+        if(coverflowSurface){
+            beginDetailSpacePress('coverflow','',currentCoverflowSpaceMedia());
+            return;
+        }
+        if(detailViewerState.open){
+            const fullscreenMedia=document.fullscreenElement?.matches?.('video.asset-detail-player,audio.asset-detail-player')
+                ? document.fullscreenElement : null;
+            if(fullscreenMedia){
+                const fullscreenNode=fullscreenMedia.closest?.('[data-detail-media-canvas-node]');
+                const targetId=String(fullscreenNode?.dataset?.detailMediaCanvasNode || detailViewerState.items[detailViewerState.index]?.id || '');
+                beginDetailSpacePress('detail',targetId,fullscreenMedia);
+                return;
+            }
+            const canvasViewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
+            if(canvasViewport){
+                const focusedNode=event.target?.closest?.('[data-detail-media-canvas-node]');
+                const targetId=String(focusedNode?.dataset?.detailMediaCanvasNode || detailViewerState.mediaCanvasActiveId || '');
+                const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
+                const playTarget=item && detailViewerType(detailViewerState.source,item)==='video' ? targetId : '';
+                const media=playTarget
+                    ? document.querySelector(`.asset-detail-viewer [data-detail-media-canvas-node="${CSS.escape(playTarget)}"] video.asset-detail-player`)
+                    : null;
+                beginDetailSpacePress(focusedNode ? 'canvas-node' : 'canvas',playTarget,media,detailViewerState.mediaCanvasActiveId);
+                return;
+            }
+            const item=detailViewerState.items[detailViewerState.index] || {};
+            const type=detailViewerType(detailViewerState.source,item);
+            if(type==='video' || type==='audio'){
+                const media=document.querySelector(`.asset-detail-viewer ${type}.asset-detail-player`);
+                beginDetailSpacePress('detail',String(item.id || ''),media);
+            }
+            return;
+        }
+    }
     const editKey = String(event.key || '').toLowerCase() === 'e';
     if(editKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.repeat
         && !keyboardEditing
@@ -11531,7 +11658,7 @@ document.addEventListener('keydown', event => {
             gwCall('coverflow-bridge', 'openDetailMediaCanvasSelectionCoverflow', event.target);
             return;
         }
-        if(focusedMediaNode && !interactiveTarget && ['Enter',' '].includes(event.key)){
+        if(focusedMediaNode && !interactiveTarget && (event.key === 'Enter' || (event.key === ' ' && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey))){
             event.preventDefault();
             gwCall('media-canvas', 'activateDetailMediaCanvasItem', focusedMediaNode.dataset.detailMediaCanvasNode || '');
             return;
@@ -11557,25 +11684,6 @@ document.addEventListener('keydown', event => {
             event.preventDefault();
             if(detailMediaCanvasItems().length > 1) gwCall('media-canvas', 'cycleDetailMediaCanvasItem', event.key === 'ArrowRight' ? 1 : -1);
             else gwCall('preview', 'navigateDetailPreview', event.key === 'ArrowRight' ? 1 : -1);
-            return;
-        }
-        // 空格键处理：画布模式下作为抓手快捷键；常规视频/音频详情模式下作为播放/暂停
-        if((event.key === ' ' || event.code === 'Space') && !event.target.closest?.('button,a,input,textarea,select')){
-            event.preventDefault(); // 始终阻止默认滚动行为
-            const canvasViewport = document.querySelector('[data-detail-media-canvas-viewport]');
-            if(canvasViewport){
-                if(!detailMediaCanvasSpacePressed){
-                    detailMediaCanvasSpacePressed = true;
-                    canvasViewport.classList.add('is-space-panning');
-                }
-                return;
-            }
-            const item = detailViewerState.items[detailViewerState.index] || {};
-            const type = detailViewerType(detailViewerState.source, item);
-            // 只有普通视频或音频查看器才执行播放/暂停操作
-            if(type === 'video' || type === 'audio'){
-                gwCall('preview', 'toggleDetailPreviewPlayback');
-            }
             return;
         }
     }
@@ -11666,17 +11774,11 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('keyup', event => {
     if(event.code === 'Space' || event.key === ' '){
-        if(detailMediaCanvasSpacePressed){
-            detailMediaCanvasSpacePressed = false;
-            document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
-        }
+        finishDetailSpacePress();
     }
 });
 window.addEventListener('blur', () => {
-    if(detailMediaCanvasSpacePressed){
-        detailMediaCanvasSpacePressed = false;
-        document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
-    }
+    finishDetailSpacePress(false);
 });
 const REGISTRY_OVERVIEW_STAT_GAP = 8;
 const REGISTRY_OVERVIEW_STAT_GAP_COUNT = 12;

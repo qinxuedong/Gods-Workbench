@@ -16,7 +16,7 @@ const vaultCss = read('web/css/pages/asset-vault.css');
 // =========================================================================
 // AC1: 视频播放器外层黑金硬件机箱底盘 (Player Chassis) 与视口金属边框 (Viewport Bezel)
 // =========================================================================
-assert.match(js, /class="asset-detail-video-dock player-chassis"/, '播放器控制底座应具有 player-chassis 类');
+assert.match(js, /class="asset-detail-video-dock player-chassis asset-detail-video-player-card"/, '一体化播放器卡片应保留 player-chassis 材质');
 assert.match(js, /class="chassis-screw chassis-screw-tl"/, '机箱应具备左上角内六角螺钉装饰');
 assert.match(js, /class="chassis-screw chassis-screw-tr"/, '机箱应具备右上角内六角螺钉装饰');
 assert.match(js, /class="chassis-screw chassis-screw-bl"/, '机箱应具备左下角内六角螺钉装饰');
@@ -45,7 +45,7 @@ assert.match(
     '中央播放按键必须采用香槟钛金拟物光学微球渐变'
 );
 assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing \.asset-detail-video-center-play-socket/, '播放时平滑隐藏播放微球');
-assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing:hover \.asset-detail-video-center-play-socket/, '悬停时平滑显现播放微球');
+assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing\.is-video-center-play-revealed \.asset-detail-video-center-play-socket/, '播放中仅在指针短暂进入时显现暂停微球');
 
 // =========================================================================
 // AC3: 底部控制区沉降式金属凹槽 (Transport Bar Trough) 与激光高光进度条
@@ -72,7 +72,9 @@ assert.match(managerCss, /text-shadow:\s*0\s*0\s*8px\s*rgba\(223,\s*195,\s*132,\
 assert.match(js, /class="asset-detail-video-vu-meter"/, '播放器必须集成双声道 VU 电平指示表');
 assert.match(js, /class="vu-bar-fill vu-bar-left"/, 'VU 表必须包含左声道');
 assert.match(js, /class="vu-bar-fill vu-bar-right"/, 'VU 表必须包含右声道');
-assert.match(managerCss, /vu-bounce-left/, '样式表必须定义播放状态下动态摆动动画');
+assert.match(js, /L <b>-<\/b>/, '未接入真实音频遥测时左声道必须显示占位值');
+assert.match(js, /R <b>-<\/b>/, '未接入真实音频遥测时右声道必须显示占位值');
+assert.doesNotMatch(managerCss, /vu-bounce-(left|right)/, '未接入真实电平数据时不得伪造 VU 动态数值');
 
 // =========================================================================
 // AC5: 硬件金属微动按键 (hw-tactile-btn) 与微胶囊剪辑工具栏 (hw-capsule-btn)
@@ -94,14 +96,16 @@ assert.match(managerCss, /\.hw-capsule-btn/, '样式表必须定义 hw-capsule-b
 // =========================================================================
 // 回归防线：真实渲染中已修的两处塌陷（静态契约 + 浏览器复验双覆盖）
 // =========================================================================
-// 1) 机箱必须承接既有「位于素材节点下方、宽度铺满节点」的走带几何。
-//    新机箱规则与 `.asset-detail-media-node > .asset-detail-video-dock` 同为 2 个类选择器，
-//    若写成 width:auto，再叠加 container-type:inline-size，宽度会塌成 padding 宽度（30px）。
+// 1) 机箱与 16:9 画面必须在同一卡片内，不得沿用视频节点下方的旧定位。
 assert.match(
     managerCss,
-    /\.asset-detail-video-dock\.player-chassis\s*\{[^}]*top:\s*calc\(100%\s*\+\s*12px\)[^}]*width:\s*100%/s,
-    '机箱必须显式写回 top:calc(100% + 12px) 与 width:100%，避免宽度塌成 padding 宽'
+    /\.asset-detail-media-node\s*>\s*\.asset-detail-video-player-card\s*\{[^}]*position:\s*relative[^}]*width:\s*100%/s,
+    '机箱必须流入当前视频节点的统一卡片，不得绝对定位到画面下方'
 );
+assert.match(js, /data-detail-video-player-card/, '当前活动视频的控件根节点应是播放器卡片');
+assert.match(js, /data-detail-video-player-window/, '播放器卡片应包含独立画面窗口');
+assert.match(managerCss, /aspect-ratio:\s*16\s*\/\s*9/, '画面窗口应使用 16:9 视觉比例');
+assert.doesNotMatch(managerCss, /\.asset-detail-video-dock\.player-chassis\s*\{[^}]*top:\s*calc\(100%\s*\+\s*12px\)/s, '播放器机箱不得继续挂在画面下方');
 // 2) 走带滑块必须保持透明底，否则 base/theme.css 的
 //    `body.studio-theme-dark input{background:var(--soft)!important}` 会盖住自绘轨与高光填充。
 assert.match(
