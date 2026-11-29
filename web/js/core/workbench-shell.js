@@ -38,6 +38,9 @@
   const RECYCLER_DEFAULT_PATH = 'data/registry_uploads/god-recycler（系统受管默认目录）';
   // popstate 时 location 已经改变，保留实际仍挂载的控制器地址。
   let mountedRouteHref = location.href;
+  let activeRouteWorkspace = null;
+  let assetRouteWorkspace = null;
+  let routeNavigationGeneration = 0;
 
   function globalTrashDrawerMarkup() {
     return document.getElementById('unifiedGlobalTrashDrawer');
@@ -1290,7 +1293,7 @@
     }
     syncNavPills(location.href);
   }
-  function shellWorkspace() { return targetWorkspace(document); }
+  function shellWorkspace() { return activeRouteWorkspace || targetWorkspace(document); }
   function targetWorkspace(doc) {
     return doc.querySelector('.app-shell-workspace')
       || doc.querySelector('#homeWorkspace, #workspace, #agentsWorkspace')
@@ -1338,6 +1341,7 @@
     for (const source of scripts) {
       const key = routeScriptKey(source, doc.baseURI || location.href);
       const src = source.getAttribute('src') || '';
+      if (src.includes('/controllers/assets-controller.js') && window.WorkbenchAssets) continue;
       // 外部控制器/页面模块在工作区被替换后必须重新执行；否则返回旧页面时
       // 只有新 DOM，没有旧控制器的事件与状态绑定。内联脚本仍按指纹去重，
       // 避免重复声明 const/let 造成语法错误。
@@ -1410,6 +1414,7 @@
   }
 
   async function navigate(href, push) {
+    const generation = ++routeNavigationGeneration;
     const url = new URL(href, location.href);
     if (url.origin !== location.origin) return;
     const currentWorkspace = shellWorkspace();
@@ -1418,8 +1423,15 @@
       const response = await fetch(url.href, { credentials: 'same-origin', headers: { 'X-GW-Partial': '1' } });
       if (!response.ok) throw new Error('route ' + response.status);
       const html = await response.text();
+      if (generation !== routeNavigationGeneration) return;
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const nextWorkspace = targetWorkspace(doc);
+      const nextIsAssets = url.pathname.split('/').pop() === 'assets.html';
+      const currentIsAssets = new URL(mountedRouteHref, location.href).pathname.split('/').pop() === 'assets.html';
+      if (currentIsAssets && !nextIsAssets) {
+        await currentWorkspace.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.suspend?.();
+        if (generation !== routeNavigationGeneration) return;
+      }
       syncRouteBody(doc);
       document.querySelectorAll('style[data-gw-route-style],link[data-gw-route-style]').forEach(node => node.remove());
     const routeStyles = [...doc.head.querySelectorAll('style,link[rel="stylesheet"]')];
@@ -1440,17 +1452,51 @@
       // 这样侧边栏、页面专属根 ID 与首页控制条都不会跨页残留。
       syncRouteDeck(doc);
       disposeRouteController(mountedRouteHref, url.href);
-      mountedRouteHref = url.href;
       if (document.querySelector('[data-gw-global-trash-shared="1"]')) {
         nextWorkspace.querySelectorAll('#unifiedGlobalTrashDrawer, #unifiedGlobalTrashDrawer-backdrop').forEach(node => node.remove());
       }
-      currentWorkspace.replaceWith(document.importNode(nextWorkspace, true));
+      if (currentIsAssets && !nextIsAssets) {
+        assetRouteWorkspace = currentWorkspace;
+        currentWorkspace.hidden = true;
+        currentWorkspace.inert = true;
+        currentWorkspace.style.display = 'none';
+        const replacement = document.importNode(nextWorkspace, true);
+        currentWorkspace.after(replacement);
+        activeRouteWorkspace = replacement;
+      } else if (nextIsAssets && assetRouteWorkspace?.isConnected && assetRouteWorkspace !== currentWorkspace) {
+        const restored = assetRouteWorkspace;
+        const valid = await restored.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.resume?.();
+        if (generation !== routeNavigationGeneration) return;
+        if (!valid) {
+          restored.remove();
+          assetRouteWorkspace = null;
+          const replacement = document.importNode(nextWorkspace, true);
+          currentWorkspace.replaceWith(replacement);
+          activeRouteWorkspace = replacement;
+        } else {
+          currentWorkspace.remove();
+          restored.hidden = false;
+          restored.inert = false;
+          restored.style.removeProperty('display');
+          activeRouteWorkspace = restored;
+        }
+      } else if (currentIsAssets && nextIsAssets) {
+        activeRouteWorkspace = currentWorkspace;
+        assetRouteWorkspace = currentWorkspace;
+      } else {
+        const replacement = document.importNode(nextWorkspace, true);
+        currentWorkspace.replaceWith(replacement);
+        activeRouteWorkspace = replacement;
+        if (nextIsAssets) assetRouteWorkspace = replacement;
+      }
+      mountedRouteHref = url.href;
       if (push) history.pushState({}, '', url.href);
       if (doc.title) document.title = doc.title;
       standardRightDeck();
       bindComfyControl();
       await runRouteScripts(doc);
       refreshRouteController(url.href);
+      if (nextIsAssets) activeRouteWorkspace?.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.visible?.();
       syncNavPills(url.href);
       // QIN-612：切页后重新绑定中条并回到目标页空闲文案，提示不跨页持久化。
       if (topbarEngine) topbarEngine.clear();
@@ -1459,6 +1505,7 @@
       if (window.lucide?.createIcons) window.lucide.createIcons();
       rememberLastVisitedPage(url.href);
     } catch (error) {
+      if (generation !== routeNavigationGeneration) return;
       console.warn('[GW shell] partial route failed, falling back to full navigation', error);
       location.href = url.href;
     }

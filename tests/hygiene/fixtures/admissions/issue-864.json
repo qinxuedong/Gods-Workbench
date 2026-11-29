@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 864,
+  "authorization_basis": "GitHub Issue #864 (QIN-677), PM design approval comment #7250772362",
+  "files": [
+    "web/js/core/workbench-shell.js",
+    "web/js/controllers/assets-controller.js",
+    "web/js/modules/asset-manager.js",
+    "tests/frontend/qin-677-asset-library-keep-thumbnails-on-reenter.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-864.json"
+  ],
+  "notes": "QIN-677：资产库会话内保留已出缩略图，并校验身份、可见性与素材版本。"
+}
