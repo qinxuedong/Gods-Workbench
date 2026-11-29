@@ -82,6 +82,32 @@ test('OIDC 会话绑定主体、发行者与信任配置', async () => {
     } finally { dropTree(tree); }
 });
 
+test('受信本机免登完成后再采集身份与存储版本', async () => {
+    let finishBootstrap;
+    let statusCalls=0;
+    const previous=Object.getOwnPropertyDescriptor(globalThis,'GWTrustedLocal');
+    const ready=new Promise(resolve=>{finishBootstrap=resolve;});
+    const json = data => Promise.resolve(new Response(JSON.stringify(data), {status:200}));
+    const host=installHost({embedded:true,fetchImpl:url=>{
+        const path=String(url);
+        if(path.includes('/api/asset-auth/status')){ statusCalls+=1; return json({authenticated:true,auth_mode:'local_account',principal:{user_id:'owner',role:'admin'}}); }
+        if(path.includes('/api/storage-settings') || path.includes('/api/asset-registry/status')) return json({revision:1});
+        return json({items:[],revision:1});
+    }});
+    globalThis.GWTrustedLocal={ready};
+    const tree=makeProductTree();
+    try {
+        const main=await loadProduct(tree); main.setActiveTab('registry'); main.setRegistryAssets([]);
+        assert.equal(statusCalls,0,'免登未结束前不得将空身份固定为会话身份');
+        finishBootstrap();
+        await globalThis.GWAssetSessionLifecycle.suspend();
+        assert.equal(await globalThis.GWAssetSessionLifecycle.resume(),true);
+    } finally {
+        finishBootstrap(); dropTree(tree);
+        if(previous) Object.defineProperty(globalThis,'GWTrustedLocal',previous); else delete globalThis.GWTrustedLocal;
+    }
+});
+
 test('同一文档切走再切回时复用成功图片，版本变化时不复用', async () => {
     const host = installHost({embedded:true});
     const tree = makeProductTree();

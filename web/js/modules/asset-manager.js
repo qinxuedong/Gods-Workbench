@@ -585,8 +585,9 @@ let registrySessionNeedsRender = false;
 let registrySessionScroll = {page:0, container:0};
 let registrySessionGeneration = 0;
 let registryVisibilityValidationPending = false;
-const registrySessionPrincipal = readRegistrySessionPrincipal();
-const registrySessionStorageRevision = readRegistryStorageRevision();
+const registrySessionHostReady = waitRegistryHostBootstrap();
+const registrySessionPrincipal = registrySessionHostReady.then(readRegistrySessionPrincipal);
+const registrySessionStorageRevision = registrySessionHostReady.then(readRegistryStorageRevision);
 const REGISTRY_VIRTUAL_WINDOW_SIZE = 120;
 const REGISTRY_VIRTUAL_OVERSCAN_ROWS = 3;
 const REGISTRY_VIRTUAL_GAP = 10;
@@ -5461,6 +5462,9 @@ async function readRegistrySessionPrincipal(){
         }
         return '';
     } catch(_) { return ''; }
+}
+async function waitRegistryHostBootstrap(){
+    try { await window.parent?.GWTrustedLocal?.ready; } catch(_) {}
 }
 async function readRegistryStorageRevision(){
     try {
