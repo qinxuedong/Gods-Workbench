@@ -1,0 +1,832 @@
+{
+  "generatedAt": "2026-11-29T21:21:23+0800",
+  "widths": [
+    724,
+    900,
+    1440,
+    1920,
+    500
+  ],
+  "themes": [
+    "dark",
+    "light"
+  ],
+  "rows": [
+    {
+      "width": 724,
+      "theme": "dark",
+      "actualTheme": "dark",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 452,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 16,
+            "top": 850,
+            "right": 91.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 97.65625,
+            "top": 850,
+            "right": 173.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 179.328125,
+            "top": 850,
+            "right": 255,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-724-dark.png"
+    },
+    {
+      "width": 900,
+      "theme": "dark",
+      "actualTheme": "dark",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 628,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 16,
+            "top": 850,
+            "right": 91.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 97.65625,
+            "top": 850,
+            "right": 173.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 179.328125,
+            "top": 850,
+            "right": 255,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-900-dark.png"
+    },
+    {
+      "width": 1440,
+      "theme": "dark",
+      "actualTheme": "dark",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 1144,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 28,
+            "top": 850,
+            "right": 103.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 109.65625,
+            "top": 850,
+            "right": 185.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 191.328125,
+            "top": 850,
+            "right": 267,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-1440-dark.png"
+    },
+    {
+      "width": 1920,
+      "theme": "dark",
+      "actualTheme": "dark",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 1624,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 28,
+            "top": 850,
+            "right": 103.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 109.65625,
+            "top": 850,
+            "right": 185.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 191.328125,
+            "top": 850,
+            "right": 267,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-1920-dark.png"
+    },
+    {
+      "width": 724,
+      "theme": "light",
+      "actualTheme": "light",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 452,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 16,
+            "top": 850,
+            "right": 91.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 97.65625,
+            "top": 850,
+            "right": 173.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 179.328125,
+            "top": 850,
+            "right": 255,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-724-light.png"
+    },
+    {
+      "width": 900,
+      "theme": "light",
+      "actualTheme": "light",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 628,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 16,
+            "top": 850,
+            "right": 91.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 97.65625,
+            "top": 850,
+            "right": 173.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 179.328125,
+            "top": 850,
+            "right": 255,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-900-light.png"
+    },
+    {
+      "width": 1440,
+      "theme": "light",
+      "actualTheme": "light",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 1144,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 28,
+            "top": 850,
+            "right": 103.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 109.65625,
+            "top": 850,
+            "right": 185.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 191.328125,
+            "top": 850,
+            "right": 267,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-1440-light.png"
+    },
+    {
+      "width": 1920,
+      "theme": "light",
+      "actualTheme": "light",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 1624,
+      "sidebarWidth": 256,
+      "footerBottomGap": 0,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 28,
+            "top": 850,
+            "right": 103.65625,
+            "bottom": 882,
+            "width": 75.65625,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 109.65625,
+            "top": 850,
+            "right": 185.328125,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 191.328125,
+            "top": 850,
+            "right": 267,
+            "bottom": 882,
+            "width": 75.671875,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-1920-light.png"
+    },
+    {
+      "width": 500,
+      "theme": "dark",
+      "order": [
+        "governance",
+        "unassigned",
+        "settings"
+      ],
+      "stageWidth": 484,
+      "entries": [
+        {
+          "key": "governance",
+          "visible": true,
+          "rect": {
+            "left": 222,
+            "top": 261.5,
+            "right": 306,
+            "bottom": 293.5,
+            "width": 84,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "建议",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "—",
+          "iconBadgeSameRow": true,
+          "title": "打开治理建议",
+          "ariaLabel": "打开治理建议"
+        },
+        {
+          "key": "unassigned",
+          "visible": true,
+          "rect": {
+            "left": 312,
+            "top": 261.5,
+            "right": 396,
+            "bottom": 293.5,
+            "width": 84,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "未归属",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": "0",
+          "iconBadgeSameRow": true,
+          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "ariaLabel": "未归属资产"
+        },
+        {
+          "key": "settings",
+          "visible": true,
+          "rect": {
+            "left": 402,
+            "top": 261.5,
+            "right": 486,
+            "bottom": 293.5,
+            "width": 84,
+            "height": 32
+          },
+          "height": 32,
+          "flexDirection": "row",
+          "withinViewport": true,
+          "receivesPointer": true,
+          "labelText": "资产设置",
+          "labelBox": {
+            "width": 1,
+            "height": 1
+          },
+          "badgeText": null,
+          "iconBadgeSameRow": null,
+          "title": "打开资产库设置",
+          "ariaLabel": "资产设置"
+        }
+      ],
+      "screenshot": "footer-500-dark.png"
+    }
+  ]
+}
