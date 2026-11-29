@@ -38,6 +38,50 @@ function keyEvent(key, code='Backquote', target=null){
         stopPropagation(){ this.stopped = true; },
     };
 }
+function dispatchBubbling(document,target,event){
+    event.target=target;
+    let current=target;
+    while(current){
+        current.dispatchEvent(event);
+        if(event.stopped || current===document) break;
+        current=current.parentNode || document;
+    }
+    return event;
+}
+function trackTimers(){
+    const originalTimeout=globalThis.setTimeout;
+    const originalInterval=globalThis.setInterval;
+    const timeouts=new Set();
+    const intervals=new Set();
+    globalThis.setTimeout=(...args)=>{const id=originalTimeout(...args);timeouts.add(id);return id;};
+    globalThis.setInterval=(...args)=>{const id=originalInterval(...args);id?.unref?.();intervals.add(id);return id;};
+    return ()=>{
+        for(const id of timeouts) clearTimeout(id);
+        for(const id of intervals) clearInterval(id);
+        globalThis.setTimeout=originalTimeout;
+        globalThis.setInterval=originalInterval;
+    };
+}
+function normalizeSelectorCombinators(document){
+    const prototype=Object.getPrototypeOf(document.body);
+    const query=prototype.querySelector;
+    const queryAll=prototype.querySelectorAll;
+    const normalize=selector=>String(selector).replace(/\s*>\s*/g,'>');
+    prototype.querySelector=function(selector){return query.call(this,normalize(selector));};
+    prototype.querySelectorAll=function(selector){return queryAll.call(this,normalize(selector));};
+    return ()=>{prototype.querySelector=query;prototype.querySelectorAll=queryAll;};
+}
+
+function installFakeMediaPlayback(media, paused=true){
+    media.paused=paused;
+    media.ended=false;
+    media.error=null;
+    media.playCalls=0;
+    media.pauseCalls=0;
+    media.play=()=>{ media.playCalls+=1; media.paused=false; media.ended=false; return Promise.resolve(); };
+    media.pause=()=>{ media.pauseCalls+=1; media.paused=true; };
+    return media;
+}
 
 test('资产库 Backquote 不再使用双击识别窗口', () => {
     assert.doesNotMatch(MANAGER, /detailBackquoteTappedTwice|DETAIL_BACKQUOTE_DOUBLE_TAP_MS/);
@@ -110,6 +154,212 @@ test('全屏 Coverflow 的 Backquote 不进入编辑，F 与 Escape 退出', asy
         globalThis.setInterval = prevSetInterval;
         globalThis.setTimeout = prevSetTimeout;
         host.dispose();
+    }
+});
+
+test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 同步', async () => {
+    const restoreTimers=trackTimers();
+    const previousCss=globalThis.CSS;
+    globalThis.CSS={escape:value=>String(value).replace(/[^a-zA-Z0-9_-]/g,'\\$&')};
+    const host=await createAssetViewHost({
+        tab:'registry',
+        fetchImpl:async()=>({ok:true,status:200,json:async()=>({asset:{},versions:[],items:[],total:0,roots:[]})}),
+    });
+    const restoreSelectors=normalizeSelectorCombinators(host.document);
+    const nodePrototype=Object.getPrototypeOf(host.document.body);
+    const originalReplaceWith=nodePrototype.replaceWith;
+    if(typeof originalReplaceWith!=='function') nodePrototype.replaceWith=function(...nodes){
+        const parent=this.parentNode;
+        if(!parent || !Array.isArray(parent.childNodes)) return;
+        const index=parent.childNodes.indexOf(this);
+        if(index<0) return;
+        const replacements=nodes.map(node=>typeof node==='string' ? host.document.createTextNode(node) : node);
+        this.parentNode=null;
+        replacements.forEach(node=>{node.parentNode=parent;});
+        parent.childNodes.splice(index,1,...replacements);
+    };
+    try{
+        const items=[
+            {id:'qin-683-landscape',asset_id:'qin-683-landscape',name:'landscape.mp4',kind:'video',mime_type:'video/mp4',url:'/media/landscape.mp4',media_url:'/media/landscape.mp4',duration:90,metadata:{width:1920,height:1080,frame_rate:24}},
+            {id:'qin-683-portrait',asset_id:'qin-683-portrait',name:'portrait.mp4',kind:'video',mime_type:'video/mp4',url:'/media/portrait.mp4',media_url:'/media/portrait.mp4',duration:60,metadata:{width:1080,height:1920,frame_rate:30}},
+        ];
+        host.main.setRegistryAssets(items);
+        await host.main.gwCall('preview','showDetailPreview','registry',items[0].id,{
+            items,mediaCanvasItems:items,referenceCanvasMode:true,
+        });
+        await wait(30);
+        const state=host.main.detailViewerState;
+        const doc=host.document;
+        const layoutBefore=JSON.stringify(state.mediaCanvasLayout);
+        let firstNode=doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"]`);
+        const firstCard=firstNode?.querySelector('[data-detail-video-player-card]');
+        assert.ok(firstCard,'活动且选中的视频节点渲染一体化播放器卡片');
+        assert.ok(firstCard.querySelector('[data-detail-video-player-window] video'),'复用现有 video 元素并放在卡内画面窗口');
+        assert.equal(firstNode.querySelectorAll('[data-detail-video-controls]').length,1);
+        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'其他未选中的视频不展开播控卡片');
+        assert.ok(firstCard.querySelector('[data-detail-video-action="stop"]'));
+        for(const action of ['jump-start','jump-in','jump-out','jump-end','set-in','set-out','clear-range','clip-file','clip-library','frame-file','frame-library','frame-copy','transcribe']){
+            assert.ok(firstCard.querySelector(`[data-detail-video-action="${action}"]`),`卡片保留 ${action} 控件`);
+        }
+        assert.equal(firstCard.querySelectorAll('[data-detail-video-action="rate-preset"]').length,4,'显示四档常用倍速');
+        assert.ok(firstCard.querySelector('[data-detail-video-remaining]'),'显示剩余时间');
+        assert.match(firstCard.textContent,/FEED：-/);
+        assert.match(firstCard.textContent,/GENLOCK：-/);
+        assert.match(firstCard.textContent,/BUFFER：-ms（-DROPS）/);
+        assert.equal(firstNode.querySelector('[data-detail-video-dock]'),firstCard,'画面与控件共用同一张卡片，不再另挂下方 dock');
+
+        const viewport=doc.querySelector('[data-detail-media-canvas-viewport]');
+        viewport.clientWidth=724;
+        viewport.clientHeight=700;
+        state.mediaCanvasScale=0.5;
+        state.mediaCanvasX=0;
+        state.mediaCanvasY=0;
+        await host.main.gwCall('preview','positionDetailMediaVideoDock');
+        assert.equal(firstCard.style.width,'696px','播放器视觉宽度按画布窗口自适应');
+        assert.equal(firstCard.style.transform,'scale(2)','补偿画布缩放后，卡片控件仍保持可读尺寸');
+        assert.equal(firstCard.querySelector('[data-detail-video-player-window]').style.height,'375px','画面区域保持 16:9 且为完整控制区留出空间');
+        assert.equal(firstCard.style.overflowY,'visible','完整控制卡片不裁切为内部滚动区');
+        assert.equal(firstCard.style.overflowX,'visible','适配后控件不被水平方向裁切');
+        assert.equal(JSON.stringify(state.mediaCanvasLayout),layoutBefore,'自适应显示尺寸不得写回 mediaCanvasLayout');
+
+        state.mediaCanvasSelectedIds=new Set([items[1].id]);
+        state.mediaCanvasSelectionOrder=[items[1].id];
+        state.mediaCanvasActiveId=items[1].id;
+        state.index=1;
+        state.id=items[1].id;
+        await host.main.gwCall('preview','renderDetailViewer');
+        await wait(20);
+        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'切换选中对象后只保留一张卡片');
+        firstNode=doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"]`);
+        const secondNode=doc.querySelector(`[data-detail-media-canvas-node="${items[1].id}"]`);
+        const secondVideo=installFakeMediaPlayback(secondNode.querySelector('video.asset-detail-player'));
+        const firstVideo=installFakeMediaPlayback(doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"] video.asset-detail-player`));
+        secondVideo.duration=90;
+        state.videoRanges={...state.videoRanges,[items[1].id]:{inPoint:12,outPoint:42,rate:1}};
+        const secondCard=doc.querySelector('[data-detail-video-player-card]');
+        const videoAction=action=>secondCard.querySelector(`[data-detail-video-action="${action}"]`);
+        secondVideo.currentTime=55;
+        await host.main.gwCall('preview','handleDetailVideoControl',videoAction('jump-start'));
+        assert.equal(secondVideo.currentTime,0,'开头跳转不离开当前视频时间轴');
+        await host.main.gwCall('preview','handleDetailVideoControl',videoAction('jump-in'));
+        assert.equal(secondVideo.currentTime,12,'入点跳转定位到当前视频入点');
+        await host.main.gwCall('preview','handleDetailVideoControl',videoAction('jump-out'));
+        assert.equal(secondVideo.currentTime,42,'出点跳转定位到当前视频出点');
+        await host.main.gwCall('preview','handleDetailVideoControl',videoAction('jump-end'));
+        assert.equal(secondVideo.currentTime,90,'片尾跳转定位到当前视频末尾');
+        secondVideo.paused=false;
+        await host.main.gwCall('preview','handleDetailVideoControl',videoAction('stop'));
+        assert.equal(secondVideo.paused,true,'停止先暂停当前视频');
+        assert.equal(secondVideo.currentTime,12,'停止回到已设入点');
+        await host.main.gwCall('preview','handleDetailVideoControl',videoAction('rate-preset'));
+        assert.equal(secondVideo.playbackRate,0.5,'可见倍速预设直接设置播放速率');
+        await host.main.gwCall('preview','handleDetailVideoControl',videoAction('rate-up'));
+        assert.equal(secondVideo.playbackRate,0.6,'预设仍保留 0.1 步进倍速');
+        const activeIdBefore=state.mediaCanvasActiveId;
+        const press=keyEvent(' ','Space',firstNode);
+        doc.dispatchEvent(press);
+        assert.equal(press.prevented,true,'节点焦点上的 Space 被播放器路由接管');
+        assert.equal(firstVideo.playCalls,0,'短按只在松键时执行');
+        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:firstNode});
+        await wait(10);
+        assert.equal(firstVideo.playCalls,1,'焦点在未选中视频节点时，短按播放该视频');
+        assert.equal(state.mediaCanvasActiveId,activeIdBefore,'Space 播控不会激活或选中该节点');
+
+        doc.dispatchEvent({type:'play',target:firstVideo});
+        const firstCardNode=doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"]`);
+        assert.ok(firstCardNode.classList.contains('is-video-playing'),'原生 play 事件同步节点播放状态');
+        const firstVideoWindow=firstCardNode.querySelector('[data-detail-video-player-window]');
+        assert.ok(firstVideoWindow,'测试视频位于播放器画面窗口');
+        doc.dispatchEvent({type:'pointerover',target:firstVideoWindow});
+        assert.ok(firstCardNode.classList.contains('is-video-center-play-revealed'),'播放中指针进入短暂显示暂停键');
+        doc.dispatchEvent({type:'pointerout',target:firstVideoWindow,relatedTarget:null});
+        assert.ok(!firstCardNode.classList.contains('is-video-center-play-revealed'),'指针离开后隐藏暂停键');
+
+        doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:firstNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
+        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:firstNode});
+        await wait(10);
+        assert.equal(firstVideo.paused,true,'再次短按暂停视频');
+
+        firstVideo.paused=false;
+        doc.dispatchEvent({type:'play',target:firstVideo});
+        const activeViewport=doc.querySelector('[data-detail-media-canvas-viewport]');
+        doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:firstNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
+        await wait(320);
+        assert.ok(activeViewport.classList.contains('is-space-panning'),'长按 300ms 后进入抓手');
+        assert.equal(firstVideo.paused,false,'播放中长按只允许平移，不暂停视频');
+        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:firstNode});
+        assert.ok(!activeViewport.classList.contains('is-space-panning'),'松键后退出抓手');
+        assert.equal(firstVideo.paused,false,'长按松键不会切换播放状态');
+
+        doc.fullscreenElement=secondVideo;
+        const fullscreenDown=keyEvent(' ','Space',secondVideo);
+        doc.dispatchEvent(fullscreenDown);
+        assert.equal(fullscreenDown.prevented,true,'HTML media element 全屏时由当前活动表面接管 Space');
+        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:secondVideo});
+        assert.equal(secondVideo.playCalls,1,'视频元素全屏短按播放当前视频');
+        doc.fullscreenElement=null;
+    } finally {
+        restoreSelectors();
+        if(originalReplaceWith) nodePrototype.replaceWith=originalReplaceWith; else delete nodePrototype.replaceWith;
+        host.dispose();
+        if(previousCss===undefined) delete globalThis.CSS; else globalThis.CSS=previousCss;
+        restoreTimers();
+    }
+});
+
+test('QIN-683：嵌入式 Coverflow 将视频 Space 交给播放器路由', async()=>{
+    const restoreTimers=trackTimers();
+    const host=await createAssetViewHost({tab:'local'});
+    const bodyProto=Object.getPrototypeOf(host.document.body);
+    const originalAppend=bodyProto.append;
+    if(typeof originalAppend!=='function') bodyProto.append=function(...nodes){
+        nodes.forEach(node=>this.appendChild(typeof node==='string' ? host.document.createTextNode(node) : node));
+    };
+    try{
+        await import(pathToFileURL(path.join(host.tree,'web/js/modules/asset-manager/coverflow.js')).href);
+        const mount=host.document.createElement('div');
+        mount.dataset.detailMediaCoverflow='';
+        host.document.body.appendChild(mount);
+        globalThis.window.dispatchEvent(new globalThis.window.CustomEvent('gw:asset-coverflow-open',{
+            detail:{mode:'editor',source:'registry',scope:'library',host:'[data-detail-media-coverflow]',assets:[{id:'qin-683-coverflow-video',name:'flow.mp4',kind:'video',url:'/media/flow.mp4'}],currentAssetId:'qin-683-coverflow-video'},
+        }));
+        await wait(20);
+        const surface=host.document.querySelector('[data-gw-coverflow="editor"]');
+        const slide=surface?.querySelector('[data-gw-coverflow-slide].is-current');
+        const videoElement=slide?.querySelector('video[data-gw-coverflow-media="video"]');
+        assert.ok(surface && slide && videoElement,'嵌入式 Coverflow 当前视频由真实产品模块渲染');
+        const video=installFakeMediaPlayback(videoElement);
+        const down=dispatchBubbling(host.document,slide,keyEvent(' ','Space',slide));
+        assert.equal(down.stopped,false,'Coverflow 不拦截 Space 冒泡');
+        assert.equal(video.playCalls,0,'Space keydown 不在松键前提前切换');
+        dispatchBubbling(host.document,slide,{type:'keyup',key:' ',code:'Space',target:slide,stopped:false,preventDefault(){},stopPropagation(){this.stopped=true;}});
+        assert.equal(video.playCalls,1,'嵌入式 Coverflow 当前视频短按播放');
+        dispatchBubbling(host.document,slide,keyEvent(' ','Space',slide));
+        dispatchBubbling(host.document,slide,{type:'keyup',key:' ',code:'Space',target:slide,stopped:false,preventDefault(){},stopPropagation(){this.stopped=true;}});
+        assert.equal(video.paused,true,'再次短按暂停 Coverflow 视频');
+
+        globalThis.window.dispatchEvent(new globalThis.window.CustomEvent('gw:asset-coverflow-close',{detail:{mode:'editor'}}));
+        globalThis.window.dispatchEvent(new globalThis.window.CustomEvent('gw:asset-coverflow-open',{
+            detail:{mode:'fullscreen',source:'registry',scope:'library',assets:[{id:'qin-683-coverflow-fullscreen-video',name:'flow-fullscreen.mp4',kind:'video',url:'/media/flow-fullscreen.mp4'}],currentAssetId:'qin-683-coverflow-fullscreen-video'},
+        }));
+        await wait(20);
+        const fullscreenSurface=host.document.querySelector('[data-gw-coverflow="fullscreen"]');
+        const fullscreenSlide=fullscreenSurface?.querySelector('[data-gw-coverflow-slide].is-current');
+        const fullscreenVideoElement=fullscreenSlide?.querySelector('video[data-gw-coverflow-media="video"]');
+        assert.ok(fullscreenSurface && fullscreenSlide && fullscreenVideoElement,'全屏 Coverflow 当前视频由产品模块渲染');
+        const fullscreenVideo=installFakeMediaPlayback(fullscreenVideoElement);
+        dispatchBubbling(host.document,fullscreenSlide,keyEvent(' ','Space',fullscreenSlide));
+        dispatchBubbling(host.document,fullscreenSlide,{type:'keyup',key:' ',code:'Space',target:fullscreenSlide,stopped:false,preventDefault(){},stopPropagation(){this.stopped=true;}});
+        assert.equal(fullscreenVideo.playCalls,1,'全屏 Coverflow 视频短按播放');
+        dispatchBubbling(host.document,fullscreenSlide,keyEvent(' ','Space',fullscreenSlide));
+        dispatchBubbling(host.document,fullscreenSlide,{type:'keyup',key:' ',code:'Space',target:fullscreenSlide,stopped:false,preventDefault(){},stopPropagation(){this.stopped=true;}});
+        assert.equal(fullscreenVideo.paused,true,'全屏 Coverflow 视频再次短按暂停');
+    } finally {
+        globalThis.window.dispatchEvent(new globalThis.window.CustomEvent('gw:asset-coverflow-close',{detail:{mode:'editor'}}));
+        globalThis.window.dispatchEvent(new globalThis.window.CustomEvent('gw:asset-coverflow-close',{detail:{mode:'fullscreen'}}));
+        host.dispose();
+        if(originalAppend) bodyProto.append=originalAppend; else delete bodyProto.append;
+        restoreTimers();
     }
 });
 
