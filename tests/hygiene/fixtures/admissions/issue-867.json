@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 867,
+  "authorization_basis": "GitHub Issue #867 (QIN-679), 2026-11-29 user request; default scope is not high-risk, no design table required",
+  "files": [
+    "web/js/modules/asset-manager.js",
+    "tests/frontend/qin-679-group-actions-in-selection-bar.test.mjs",
+    "tests/frontend/qin-481-asset-toolbar.test.mjs",
+    "tests/frontend/qin-489-asset-library-layout.test.mjs",
+    "tests/frontend/qin-578-scripts-heading-and-tab-order.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-867.json"
+  ],
+  "notes": "QIN-679：本地自定义分组「加入分组 / 移出分组」入口从顶栏移到选中浮窗，与资产组结构入口并存；不改分组数据格式、不改全局选中同步或虚拟化重建策略，不动基础账本与全局 pin。"
+}

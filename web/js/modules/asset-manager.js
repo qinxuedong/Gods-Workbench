@@ -6385,7 +6385,7 @@ function renderRegistrySelectionBar(board=null){
     const mergeTitle = imageOnly ? '' : ' title="仅支持至少两张已选图片"';
     // 【QIN-534 反馈 4】底部批量栏与右键菜单同口径：按素材当前状态切换「合并 / 解除」。
     const selectedIds = selected.map(item => item.id);
-    const owning = registryOwningStructures(selectedIds);
+    const customGroupIds = selectedRegistryCustomGroupIds(board), owning = registryOwningStructures(selectedIds);
     const related = registrySelectionRelationState(selectedIds);
     const versionLabel = owning.version ? '解除版本' : '合并为版本';
     const groupLabel = owning.group ? '解除组' : '合并为组';
@@ -6399,7 +6399,7 @@ function renderRegistrySelectionBar(board=null){
             <div class="registry-selection-summary"><span class="registry-selection-badge"><i data-lucide="check-check"></i>${selected.length}</span><strong>已选素材</strong><small>${escapeHtml(formatFileSize(totalSize))}</small></div>
             <div class="registry-selection-actions">
                 <button class="hw-btn${registryBulkPanel === 'canvas' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="canvas"><i data-lucide="layout-dashboard"></i><span>加入画布</span></button>
-                <button class="hw-btn${registryBulkPanel === 'tags' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="tags"><i data-lucide="tags"></i><span>添加标签</span></button>
+                <button class="hw-btn${registryBulkPanel === 'tags' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="tags"><i data-lucide="tags"></i><span>添加标签</span></button><button class="hw-btn" type="button" data-registry-group-selected title="将所选素材写入本地自定义分组"><i data-lucide="folder-plus"></i><span>加入分组</span></button><button class="hw-btn" type="button" data-registry-group-remove ${customGroupIds.length ? '' : 'disabled'} title="${customGroupIds.length ? '从本地自定义分组移出所选素材' : '所选素材尚未加入本地自定义分组'}"><i data-lucide="folder-minus"></i><span>移出分组</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.version ? 'bulk-release' : 'structure-merge'}="version"${owning.version ? '' : mergeDisabled}${owning.version ? '' : mergeTitle}><i data-lucide="${versionIcon}"></i><span>${versionLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.group ? 'bulk-release' : 'structure-merge'}="group"${owning.group ? '' : mergeDisabled}${owning.group ? '' : mergeTitle}><i data-lucide="${groupIcon}"></i><span>${groupLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${related ? 'bulk-release' : 'relate'}="relation"${selected.length < 2 ? 'disabled' : ''}><i data-lucide="${relationIcon}"></i><span>${relationLabel}</span></button>
@@ -6532,8 +6532,8 @@ function applyRegistrySelectValue(kind, value){
     render();
 }
 function renderRegistryToolbar(board, title, subtitle, options={}){
-    const selectedIds = registryActiveSelectedIds(board);
-    const selectedGroupIds = selectedRegistryCustomGroupIds(board);
+    // 【QIN-679】本地自定义分组入口已移到选中浮窗；
+    // 顶栏不再读取选中态与自定义分组态，也不再渲染这两颗按钮（含禁用态占位）。
     const searchLabel = board?.name || '全部资产';
     const coverflowAvailable = registryCoverflowAssets(board).length > 0;
     const coverflowLabel = coverflowAvailable ? '打开当前素材库 Coverflow' : '当前素材库没有图片或视频';
@@ -6546,15 +6546,15 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
     }
     const shellUnassignedCount = shellUnassignedSource?.querySelector('[data-unassigned-count]')?.textContent || '';
     const shellUnassignedVisibility = shellUnassignedSource?.style.display === 'none' ? ' style="display:none"' : '';
-    const groupActions = embeddedVault ? `<div class="registry-toolbar-group-actions">
-        <button class="hw-btn" type="button" data-registry-group-selected ${selectedIds.length ? '' : 'disabled'}><i data-lucide="folder-plus"></i><span>加入分组</span></button>
-        <button class="hw-btn" type="button" data-registry-group-remove ${selectedGroupIds.length ? '' : 'disabled'}><i data-lucide="folder-minus"></i><span>移出分组</span></button>
+    // 【QIN-679】本地自定义分组入口已移到选中浮窗；顶栏不再渲染这两颗按钮（含禁用态占位），
+    // 只保留外壳的未归属 / 资产设置入口（QIN-680 另票处理，本票不动）。
+    // 独立资产库页同样不保留这两颗按钮，避免两套入口并存。
+    const shellActions = embeddedVault ? `<div class="registry-toolbar-group-actions">
         <div class="registry-toolbar-shell-actions" aria-label="资产库操作">
             <button class="hw-btn" type="button" data-vault-shell-unassigned${shellUnassignedVisibility} onclick="parent.GWUnassignedInbox.open()" title="尚未归属任何项目的资产（仅本人可见）"><i data-lucide="inbox"></i><span>未归属</span><span data-unassigned-count>${escapeHtml(shellUnassignedCount)}</span></button>
             <button class="hw-btn" type="button" data-vault-shell-settings onclick="parent.WorkbenchAssets.openAssetSettings()" title="打开资产库设置"><i data-lucide="settings-2"></i><span>资产设置</span></button>
         </div>
-    </div>` : `<button class="hw-btn" type="button" data-registry-group-selected ${selectedIds.length ? '' : 'disabled'}><i data-lucide="folder-plus"></i><span>加入分组</span></button>
-            <button class="hw-btn" type="button" data-registry-group-remove ${selectedGroupIds.length ? '' : 'disabled'}><i data-lucide="folder-minus"></i><span>移出分组</span></button>`;
+    </div>` : '';
     const governanceTotal = governanceSuggestionTotal();
     const governanceBadge = governanceSuggestionsError ? '!' : governanceSuggestionsLoading ? '…' : governanceSuggestionsData ? String(governanceTotal) : '—';
     const governanceTrigger = '<button class="hw-btn governance-topbar-entry' + (governanceSuggestionsError ? ' has-error' : '') + '" type="button" data-governance-open aria-haspopup="dialog" aria-expanded="' + String(governanceDrawerOpen) + '" aria-label="' + escapeAttr(governanceTriggerLabel()) + '" title="' + escapeAttr(governanceTriggerLabel()) + '"><i data-lucide="list-checks"></i><span>建议</span><span class="governance-topbar-count" data-governance-total>' + escapeHtml(governanceBadge) + '</span></button>';
@@ -6577,7 +6577,7 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
             ${renderRegistrySelectCapsule({kind:'group', icon:'layers', label:'分组'})}
             <button class="hw-btn" type="button" data-registry-aspect-toggle aria-pressed="${registryAspect === 'square'}" title="${registryAspect === 'square' ? '当前方格显示，点击恢复原始比例' : '当前原始比例，点击切换方格显示'}"><i data-lucide="square"></i><span>方格</span></button>
             <button class="hw-btn registry-toggle ${registrySimple ? 'is-active' : ''}" type="button" data-registry-simple-toggle aria-pressed="${registrySimple}"><i data-lucide="image"></i><span>简洁</span></button>
-            ${groupActions}
+            ${shellActions}
             ${(options.lutImport || activeTab === 'lut') ? `<button class="hw-btn" type="button" data-registry-recycle-bin-open><i data-lucide="trash-2"></i><span>回收站</span></button><button class="hw-btn hw-btn-gold registry-lut-import-btn" type="button" data-lut-import-trigger ${(options.lutImportBusy || lutImportBusy) ? 'disabled="disabled" aria-busy="true"' : ''}><i data-lucide="upload"></i><span>${(options.lutImportBusy || lutImportBusy) ? '正在导入…' : '导入 LUT'}</span></button><input type="file" accept=".cube" multiple data-lut-import-input hidden>` : ''}
         </div>
     </div>`;
