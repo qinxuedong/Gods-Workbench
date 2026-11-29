@@ -6704,7 +6704,7 @@ function renderRegistryDetail(){
             <div class="detail-media"><button class="detail-media-frame detail-media-zoomable" type="button" aria-label="放大预览 ${escapeAttr(item.name || 'asset')}" data-registry-preview="${escapeAttr(item.id)}">${mediaType === 'video' ? `<span class="asset-thumb detail-media-video-thumb">${assetThumb(detailPreviewItem)}</span>` : assetThumb(detailPreviewItem)}</button></div>
             <div class="detail-body">
                 <div class="detail-name">${escapeHtml(item.name || 'asset')}</div>
-                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}` : `<div class="detail-meta-grid">
+                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}<div class="asset-video-detail">${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}</div>` : `<div class="detail-meta-grid">
                     <div class="detail-meta"><span>稳定 ID</span><strong title="${escapeAttr(item.id)}">${escapeHtml(String(item.id).slice(0,8))}</strong></div>
                     <div class="detail-meta"><span>大小</span><strong>${escapeHtml(formatFileSize(item.size))}</strong></div>
                     <div class="detail-meta"><span>关联库</span><strong>${linkedBoards.length}</strong></div>
@@ -9454,6 +9454,19 @@ async function handleClick(event){
     const videoJump = target.closest?.('[data-video-jump-sec]');
     if(videoJump){
         event.stopPropagation();
+        const segmentPanel = videoJump.closest?.('.asset-video-segments-panel');
+        if(segmentPanel){
+            segmentPanel.querySelectorAll('.asset-video-segment-chip[aria-current="location"]').forEach(current => {
+                current.classList.remove('is-current');
+                current.removeAttribute('aria-current');
+            });
+            videoJump.classList.add('is-current');
+            videoJump.setAttribute('aria-current','location');
+            segmentPanel.hidden = true;
+            segmentPanel.classList.remove('is-open');
+            segmentPanel.setAttribute('aria-hidden','true');
+            segmentPanel.closest?.('.asset-video-detail')?.querySelector?.('[data-video-segments-toggle]')?.setAttribute('aria-expanded','false');
+        }
         const rawSec = parseFloat(videoJump.dataset.videoJumpSec);
         const fps = parseFloat(videoJump.dataset.videoFrameRate || '') || 0;
         const assetId = videoJump.dataset.videoAssetId || selectedRegistryAssetId;
@@ -10381,24 +10394,15 @@ function renderDetailVideoSegments(item={}, source=detailViewerState.source){
     const segments = item.metadata?.video_segments || item.video_segments;
     if(!Array.isArray(segments) || !segments.length) return '';
     const fps = Number(item.frame_rate || item.metadata?.frame_rate || 0);
-    return `<section class="asset-video-segments-panel" aria-label="视频内容场景切片">
-        <div class="asset-video-segments-head">
-            <span class="segments-title"><i data-lucide="clapperboard"></i><strong>场景切片 (${segments.length})</strong></span>
-            <small>${fps ? `${Number.isInteger(fps) ? fps : fps.toFixed(2)} fps` : '点击直接跳帧播放'}</small>
-        </div>
-        <div class="asset-video-segments-grid">
-            ${segments.map((seg) => {
-                const range = formatVideoSegmentRange(seg.start_sec, seg.end_sec);
-                const tags = Array.isArray(seg.tags) ? seg.tags.join(' · ') : '';
-                const lines = Array.isArray(seg.transcript) ? seg.transcript : [];
-                return `<div><button type="button" class="asset-video-segment-chip" data-video-jump-sec="${seg.start_sec}" data-video-jump-end="${seg.end_sec}" data-video-asset-id="${escapeAttr(item.id)}" data-video-frame-rate="${fps || ''}" title="点击跳至 ${range} 起播">
-                    <i data-lucide="play-circle"></i>
-                    <strong>${range}</strong>
-                    ${tags ? `<span class="chip-tags">${escapeHtml(tags)}</span>` : ''}
-                </button>${lines.map(line => `<div class="asset-detail-transcript-line"><button type="button" data-detail-transcript-seek="${Number(line.start_sec)}" data-detail-transcript-video="${escapeAttr(item.id)}">[台词] ${escapeHtml(formatVideoSegmentRange(line.start_sec, line.end_sec))} ${escapeHtml(line.text || '')}</button><button type="button" data-detail-transcript-copy="${escapeAttr(line.text || '')}" aria-label="复制台词">复制</button></div>`).join('')}</div>`;
-            }).join('')}
-        </div>
-    </section>`;
+    const fpsLabel = fps ? (Number.isInteger(fps) ? fps : fps.toFixed(2)) + ' fps' : '点击条目跳转并播放';
+    const rows = segments.map(seg => {
+        const range = formatVideoSegmentRange(seg.start_sec, seg.end_sec);
+        const tags = Array.isArray(seg.tags) ? seg.tags.join(' · ') : '';
+        const lines = Array.isArray(seg.transcript) ? seg.transcript : [];
+        const transcriptHtml = lines.map(line => '<div class="asset-detail-transcript-line"><button type="button" data-detail-transcript-seek="' + Number(line.start_sec) + '" data-detail-transcript-video="' + escapeAttr(item.id) + '">[台词] ' + escapeHtml(formatVideoSegmentRange(line.start_sec, line.end_sec)) + ' ' + escapeHtml(line.text || '') + '</button><button type="button" data-detail-transcript-copy="' + escapeAttr(line.text || '') + '" aria-label="复制台词">复制</button></div>').join('');
+        return '<div><button type="button" class="asset-video-segment-chip" data-video-jump-sec="' + escapeAttr(seg.start_sec) + '" data-video-jump-end="' + escapeAttr(seg.end_sec) + '" data-video-asset-id="' + escapeAttr(item.id) + '" data-video-frame-rate="' + (fps || '') + '" title="点击跳至 ' + escapeAttr(range) + ' 起播"><i data-lucide="play-circle"></i><strong>' + escapeHtml(range) + '</strong>' + (tags ? '<span class="chip-tags">' + escapeHtml(tags) + '</span>' : '') + '</button>' + transcriptHtml + '</div>';
+    }).join('');
+    return '<section class="asset-video-segments-panel" aria-label="场景切片列表" hidden aria-hidden="true"><div class="asset-video-segments-head"><strong>场景切片</strong><small>' + escapeHtml(fpsLabel) + '</small></div><div class="asset-video-segments-grid">' + rows + '</div></section>';
 }
 function renderDetailVideoSummary(item={},source=detailViewerState.source){
     if(detailViewerType(source,item)!=='video') return '';
@@ -10408,21 +10412,28 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     const frameRate=Number(item.frame_rate || item.metadata?.frame_rate || 0);
     const versions=Array.isArray(item.versions) ? item.versions : [];
     const linkedBoardCount=registryAssetLinkedBoards(item).length;
+    const segments = item.metadata?.video_segments || item.video_segments;
+    const hasSegments = Array.isArray(segments) && segments.length > 0;
     // 【QIN-539 口径 + 用户指示 2026-11-05】视频详情摘要时间行与详情一致：优先文件修改时间，
     // 回退记录更新时间；确无数据时显示「—」，不再出现「未知」。
     const updated=registryModifiedTime(item) || item.updated_at || item.canvas_updated_at || 0;
+    const modified=['修改时间',updated ? formatDate(updated) : '—'];
     const values=[
         ['稳定 ID',assetId ? assetId.slice(0,8) : '未关联',assetId],
         ['格式',assetFileExtension(item).toUpperCase() || 'VIDEO'],
         ['大小',formatFileSize(item.size || 0)],
         ['关联库',String(linkedBoardCount)],
         ['版本',String(Number(item.version_count || versions.length || 0))],
-        ['分辨率',width && height ? `${width} × ${height}` : '读取中'],
-        ['帧率',frameRate ? `${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps` : '读取中'],
+        ['分辨率',width && height ? width + ' × ' + height : '读取中'],
+        ['帧率',frameRate ? (Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)) + ' fps' : '读取中'],
         ['素材来源',detailViewerSourceLabel(source,item)],
-        ['修改时间',updated ? formatDate(updated) : '—'],
     ];
-    return `<dl class="asset-video-summary">${values.map(([label,value,title=''])=>`<div><dt>${escapeHtml(label)}</dt><dd title="${escapeAttr(title || value)}">${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
+    if(!hasSegments) values.push(modified);
+    const cells=values.map(([label,value,title=''])=>'<div><dt>' + escapeHtml(label) + '</dt><dd title="' + escapeAttr(title || value) + '">' + escapeHtml(value) + '</dd></div>').join('');
+    const footer=hasSegments
+        ? '<div class="asset-video-summary-footer"><button type="button" class="asset-video-segments-toggle" data-video-segments-toggle aria-haspopup="true" aria-expanded="false">场景切片 (' + segments.length + ')</button><dl class="asset-video-summary-modified"><div><dt>修改时间</dt><dd title="' + escapeAttr(modified[1]) + '">' + escapeHtml(modified[1]) + '</dd></div></dl></div>'
+        : '';
+    return '<div class="asset-video-summary"><dl class="asset-video-summary-grid">' + cells + '</dl>' + footer + '</div>';
 }
 function detailMediaCanvasSelectedIds(){
     if(!(detailViewerState.mediaCanvasSelectedIds instanceof Set)){
@@ -11206,7 +11217,23 @@ function isBackquoteShortcut(event){
     return isBackquoteKey(event)
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
 }
+function handleDetailVideoSegmentsEscape(event){
+    if(event.key !== 'Escape') return false;
+    const openPanels = document.querySelectorAll('.asset-video-segments-panel.is-open');
+    const panel = openPanels[openPanels.length - 1];
+    if(!panel) return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    panel.hidden = true;
+    panel.classList.remove('is-open');
+    panel.setAttribute('aria-hidden','true');
+    const toggle = panel.closest?.('.asset-video-detail')?.querySelector?.('[data-video-segments-toggle]');
+    toggle?.setAttribute('aria-expanded','false');
+    toggle?.focus?.({preventScroll:true});
+    return true;
+}
 document.addEventListener('keydown', event => {
+    if(handleDetailVideoSegmentsEscape(event)) return;
     if(event.key === 'Escape'){
         // 【QIN-580】「套用 LUT」下拉菜单是最外层浮层，ESC 先收它，不直接关详情。
         if(detailViewerState.mediaLutMenu?.open){

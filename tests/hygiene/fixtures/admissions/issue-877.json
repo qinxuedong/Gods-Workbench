@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 877,
+  "authorization_basis": "GitHub Issue #877 (QIN-685), 2026-11-29",
+  "files": [
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/preview.js",
+    "web/css/pages/asset-manager.css",
+    "tests/frontend/qin-657-video-descriptions.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-877.json"
+  ],
+  "notes": "QIN-685：收起场景切片摘要入口并以窄浮窗展示列表，保留既有跳转与台词行为。"
+}

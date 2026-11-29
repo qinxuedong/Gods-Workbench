@@ -5,6 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const settingsPage = readFileSync(new URL('../../web/pages/settings.html', import.meta.url), 'utf8');
+const assetManager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 const assetSettings = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
 const preview = readFileSync(new URL('../../web/js/modules/asset-manager/preview.js', import.meta.url), 'utf8');
 const assetsController = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
@@ -188,4 +189,150 @@ test('视频元数据迟到时，控制条获得时长后补挂镜头标记', ()
   assert.match(markers[0].title, /画面/);
   ctx.syncDetailVideoControls(video);
   assert.equal(markers.length, 1, '重复的时间更新不重复创建标记');
+});
+
+test('QIN-685: 场景切片折叠在摘要入口中，且零切片不显示空入口', () => {
+  const segmentRenderer = extractBlock(assetManager, 'function renderDetailVideoSegments(', '\nfunction renderDetailVideoSummary(');
+  const summaryRenderer = extractBlock(assetManager, 'function renderDetailVideoSummary(', '\nfunction detailMediaCanvasSelectedIds(');
+  const context = vm.createContext({
+    detailViewerState:{source:'registry'},
+    detailViewerType:(_source,item) => item.kind || 'video',
+    detailVideoStoryboardAssetId:() => 'asset-12345678',
+    registryAssetLinkedBoards:() => [],
+    registryModifiedTime:() => 1,
+    formatDate:() => '2026-11-29',
+    formatVideoSegmentRange:(start,end) => `${start}-${end}`,
+    formatFileSize:() => '10 MB',
+    assetFileExtension:() => 'mp4',
+    detailViewerSourceLabel:() => '素材库',
+    escapeAttr:value => String(value ?? ''),
+    escapeHtml:value => String(value ?? ''),
+  });
+  vm.runInContext(`${segmentRenderer}\n${summaryRenderer}`, context);
+  const item = {id:'asset-12345678', frame_rate:24, metadata:{video_segments:[
+    {start_sec:0, end_sec:2, tags:['夜景'], transcript:[{start_sec:0.5, end_sec:1, text:'向前走'}]},
+    {start_sec:2, end_sec:4, tags:['奔跑'], transcript:[]},
+  ]}};
+  const panel = context.renderDetailVideoSegments(item, 'registry');
+  const summary = context.renderDetailVideoSummary(item, 'registry');
+  assert.match(panel, /class="asset-video-segments-panel"[^>]* hidden aria-hidden="true"/);
+  assert.equal((panel.match(/class="asset-video-segment-chip"/g) || []).length, 2);
+  assert.match(panel, /data-detail-transcript-seek="0\.5"/);
+  assert.match(summary, /data-video-segments-toggle[^>]*aria-haspopup="true" aria-expanded="false">场景切片 \(2\)/);
+  assert.match(summary, /asset-video-summary-modified[\s\S]*?修改时间[\s\S]*?2026-11-29/);
+  assert.doesNotMatch(summary, /data-video-jump-sec/);
+
+  item.metadata.video_segments = [{start_sec:0, end_sec:1}];
+  assert.match(context.renderDetailVideoSummary(item, 'registry'), /场景切片 \(1\)/);
+  item.metadata.video_segments = [];
+  const emptySummary = context.renderDetailVideoSummary(item, 'registry');
+  assert.doesNotMatch(emptySummary, /data-video-segments-toggle|asset-video-summary-footer/);
+  assert.match(emptySummary, /修改时间/);
+  item.metadata.video_segments = [{start_sec:0, end_sec:1}];
+  assert.equal(context.renderDetailVideoSegments({...item, metadata:{video_segments:[]}}, 'registry'), '');
+  assert.equal(context.renderDetailVideoSegments({...item, metadata:{video_segments:null}, video_segments:[]}, 'registry'), '');
+  assert.equal(context.renderDetailVideoSegments({...item, kind:'image'}, 'registry'), '');
+  assert.equal(context.renderDetailVideoSummary({...item, kind:'image'}, 'registry'), '');
+  assert.match(assetManager, /<div class="asset-video-detail">\$\{renderDetailVideoSegments\(item,'registry'\)\}\$\{renderDetailVideoSummary\(item,'registry'\)\}<\/div>/);
+  assert.match(preview, /<div class="asset-video-detail">\$\{renderDetailVideoSegments\(item,source\)\}\$\{renderDetailVideoSummary\(item,source\)\}<\/div>/);
+});
+
+test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
+  class Panel {
+    constructor(){ this.hidden = true; this.attributes = {}; this.style = {}; this.classes = new Set(); }
+    setAttribute(key,value){ this.attributes[key] = value; }
+    classList = {
+      add:value => this.classes.add(value),
+      remove:value => this.classes.delete(value),
+      contains:value => this.classes.has(value),
+    };
+    closest(){ return scope; }
+  }
+  const panel = new Panel();
+  const listeners = {};
+  const toggle = {
+    attributes:{},
+    setAttribute(key,value){ this.attributes[key] = value; },
+    focus(){ this.focused = true; },
+    getBoundingClientRect:() => ({left:500, right:700, top:840, bottom:860}),
+  };
+  const scope = {querySelector:selector => selector === '.asset-video-segments-panel' ? panel : selector === '[data-video-segments-toggle]' ? toggle : null};
+  const context = vm.createContext({
+    window:{innerWidth:724, innerHeight:900},
+    document:{documentElement:{clientWidth:724, clientHeight:900}, querySelectorAll:() => panel.classList.contains('is-open') ? [panel] : [], addEventListener:(type,handler) => { listeners[type] = handler; }},
+  });
+  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', "\ndocument.addEventListener('click', event => {");
+  vm.runInContext(helpers, context);
+  assert.equal(context.setDetailVideoSegmentsPopoverOpen(scope, true), true);
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.attributes['aria-hidden'], 'false');
+  assert.equal(toggle.attributes['aria-expanded'], 'true');
+  assert.equal(panel.style.left, '436px');
+  assert.equal(panel.style.bottom, '66px');
+  assert.equal(panel.style.maxHeight, '360px');
+  context.handleDetailVideoSegmentsPopoverClick({target:{closest:() => null}, preventDefault(){}});
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.classList.contains('is-open'), false);
+  assert.equal(toggle.attributes['aria-expanded'], 'false');
+  const escapeHandler = extractBlock(assetManager, 'function handleDetailVideoSegmentsEscape(', "\ndocument.addEventListener('keydown', event => {");
+  vm.runInContext(escapeHandler, context);
+  context.setDetailVideoSegmentsPopoverOpen(scope, true);
+  const escapeEvent = {key:'Escape', defaultPrevented:false, immediateStopped:false, preventDefault(){this.defaultPrevented = true;}, stopImmediatePropagation(){this.immediateStopped = true;}};
+  assert.equal(context.handleDetailVideoSegmentsEscape(escapeEvent), true);
+  assert.equal(escapeEvent.defaultPrevented, true);
+  assert.equal(escapeEvent.immediateStopped, true);
+  assert.equal(panel.hidden, true);
+  assert.equal(toggle.attributes['aria-expanded'], 'false');
+  assert.equal(toggle.focused, true);
+});
+
+test('QIN-685: 点击切片按帧率跳到本素材对应时码并开始播放', () => {
+  const classes = (...initial) => {
+    const values = new Set(initial);
+    return {add:value => values.add(value), remove:value => values.delete(value), contains:value => values.has(value)};
+  };
+  let currentItems = [];
+  const scope = {querySelector:selector => selector === '[data-video-segments-toggle]' ? toggle : null};
+  const panel = {
+    hidden:false,
+    attributes:{},
+    style:{},
+    classList:classes('is-open'),
+    closest:() => scope,
+    querySelectorAll:() => currentItems,
+    setAttribute(key,value){ this.attributes[key] = value; },
+  };
+  scope.querySelector = selector => selector === '.asset-video-segments-panel' ? panel : selector === '[data-video-segments-toggle]' ? toggle : null;
+  const toggle = {attributes:{'aria-expanded':'true'}, setAttribute(key,value){ this.attributes[key] = value; }};
+  const oldCurrent = {attributes:{'aria-current':'location'}, classList:classes('is-current'), removeAttribute(key){ delete this.attributes[key]; }};
+  const button = {
+    dataset:{videoJumpSec:'1.234', videoJumpEnd:'2', videoFrameRate:'', videoAssetId:'asset-current'},
+    attributes:{},
+    classList:classes(),
+    closest:selector => selector === '.asset-video-segments-panel' ? panel : null,
+    setAttribute(key,value){ this.attributes[key] = value; },
+    removeAttribute(key){ delete this.attributes[key]; },
+  };
+  currentItems = [oldCurrent];
+  let requestedId = '';
+  let seek = null;
+  const context = vm.createContext({
+    window:{innerWidth:900, innerHeight:900},
+    document:{documentElement:{clientWidth:900, clientHeight:900}, querySelectorAll:() => panel.classList.contains('is-open') ? [panel] : []},
+    detailViewerVideoItem:id => { requestedId = id; return {id, frame_rate:24}; },
+    alignTimeToFps:(seconds,fps) => Math.round(seconds * fps) / fps,
+    seekDetailVideoTo:(seconds,options) => { seek = {seconds,options}; },
+  });
+  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', "\ndocument.addEventListener('click', event => {");
+  vm.runInContext(helpers, context);
+  assert.equal(context.handleDetailVideoSegmentJump(button), true);
+  assert.equal(requestedId, 'asset-current');
+  assert.equal(seek.seconds, 1.25);
+  assert.deepEqual({...seek.options}, {play:true, videoId:'asset-current', fps:24});
+  assert.equal(button.attributes['aria-current'], 'location');
+  assert.equal(button.classList.contains('is-current'), true);
+  assert.equal(oldCurrent.attributes['aria-current'], undefined);
+  assert.equal(oldCurrent.classList.contains('is-current'), false);
+  assert.equal(panel.hidden, true);
+  assert.equal(toggle.attributes['aria-expanded'], 'false');
 });
