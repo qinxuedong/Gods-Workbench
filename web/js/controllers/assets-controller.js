@@ -1051,12 +1051,23 @@ window.WorkbenchAssets = (() => {
       const twisty = document.createElement('span');
       twisty.className = 'asset-shell-twisty';
       twisty.setAttribute('data-asset-tree-toggle', row.key);
-      twisty.setAttribute('aria-hidden', 'true');
+      // 这是展开的唯一入口，不得对辅助技术隐藏：给可聚焦语义与展开态，
+      // 键盘 Enter / Space 与鼠标点击等价（都只切换展开，不选中）。
+      twisty.setAttribute('role', 'button');
+      twisty.setAttribute('tabindex', '0');
+      twisty.setAttribute('aria-label', `${row.expanded ? '折叠' : '展开'}${row.name || '文件夹'}`);
+      twisty.setAttribute('aria-expanded', row.expanded ? 'true' : 'false');
       twisty.title = row.expanded ? '折叠' : '展开';
       twisty.innerHTML = `<i data-lucide="${row.expanded ? 'chevron-down' : 'chevron-right'}"></i>`;
-      twisty.addEventListener('click', (e) => {
+      const toggleRow = (e) => {
         e.stopPropagation();
         organizeBridge()?.toggleExpand(row.key);
+      };
+      twisty.addEventListener('click', toggleRow);
+      twisty.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+        e.preventDefault();
+        toggleRow(e);
       });
       button.append(twisty);
     }

@@ -6,7 +6,11 @@
  *
  * 覆盖 AC1–AC6：标记互斥且父行箭头可识别、点标记只展开/收起、点名称只选中、
  * 无子文件夹不可展开、卡片内箭头列让给名称且计数完整、灰态仍保留可点标记。
- * 行为断言走控制器真实渲染路径（vm + 假宿主），样式几何断言直接解析外壳页 CSS。
+ *
+ * 分工（PR #873 r2 审核意见后）：本文件是**快速结构回归**（vm 假宿主 + 源码正则），
+ * 只守住分支结构与文案，**不作为 AC 行为证据**；真实 DOM、计算样式与几何证据见
+ * `tests/contracts/assets/test_qin_681_asset_overview_tree_browser.py`
+ * （真实 Chrome 加载 assets.html，断言 querySelector / getComputedStyle / getBoundingClientRect）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
