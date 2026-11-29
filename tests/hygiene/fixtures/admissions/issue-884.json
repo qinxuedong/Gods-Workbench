@@ -6,6 +6,8 @@
     "gw/api/routes_asset_library_b4.py",
     "gw/asset_library/repository.py",
     "tests/contracts/assets/test_phase11_b4_asset_library.py",
+    "tests/contracts/assets/test_phase12_pdf.py",
+    "tests/contracts/assets/test_phase12_success_paths.py",
     "tests/frontend/qin-559-asset-keyboard.test.mjs",
     "tests/frontend/qin-610-backquote-preview-toggle.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-884.json",
