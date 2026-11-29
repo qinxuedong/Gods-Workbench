@@ -1024,7 +1024,7 @@ function detailViewerItems(source){
     return [];
 }
 function detailViewerTypeLabel(type){
-    return {image:'图片',video:'视频',audio:'音频',text:'文本',workflow:'工作流',model:'3D 模型',font:'字体',lut:'LUT',other:'文件'}[type] || '文件';
+    return {image:'图片',video:'视频',audio:'音频',text:'文本',pdf:'PDF 文档',office:'Office 文档',workflow:'工作流',model:'3D 模型',font:'字体',lut:'LUT',other:'文件'}[type] || '文件';
 }
 function detailViewerNameHtml(value=''){
     return escapeHtml(value || '未命名素材').replace(/([_.-])/g, '$1<wbr>');
@@ -1394,6 +1394,152 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
     </section>`;
 }
 
+function detailTextLineCount(value){
+    const text = String(value || '');
+    let count = 1;
+    for(let index = text.indexOf('\n'); index >= 0; index = text.indexOf('\n', index + 1)) count += 1;
+    return count;
+}
+function syncDetailTextGutter(textarea){
+    const grid = textarea?.closest?.('[data-detail-text-grid]');
+    const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
+    if(!textarea || !gutter) return;
+    const lineHeight = Number(grid.dataset.detailTextLineHeight || 26);
+    const lines = detailTextLineCount(textarea.value);
+    const first = Math.min(lines, Math.floor(Math.max(0, textarea.scrollTop) / lineHeight) + 1);
+    const visible = Math.max(12, Math.ceil((textarea.clientHeight || 312) / lineHeight) + 3);
+    const last = Math.min(lines, first + visible - 1);
+    let labels = '';
+    for(let line = first; line <= last; line += 1) labels += line + '\n';
+    gutter.textContent = labels;
+    gutter.style.transform = 'translateY(' + ((first - 1) * lineHeight - textarea.scrollTop) + 'px)';
+    const currentLine = String(1 + (textarea.value.slice(0, textarea.selectionStart || 0).match(/\n/g) || []).length);
+    grid.dataset.currentLine = currentLine;
+    grid.style.setProperty('--detail-text-line-height', lineHeight + 'px');
+    grid.style.setProperty('--detail-text-active-top', (12 + (Number(currentLine) - 1) * lineHeight - textarea.scrollTop) + 'px');
+}
+function detailTextSearchMatches(text, query){
+    const source = String(text || '').toLocaleLowerCase();
+    const needle = String(query || '').toLocaleLowerCase();
+    if(!needle) return [];
+    const positions = [];
+    let offset = 0;
+    while((offset = source.indexOf(needle, offset)) >= 0){
+        positions.push(offset);
+        offset += needle.length;
+    }
+    return positions;
+}
+function detailTextTextarea(){
+    return document.querySelector('[data-detail-text-editor],[data-detail-text-viewer]');
+}
+function updateDetailTextSearchCount(){
+    const currentEditor = detailViewerState.textEditing ? detailTextTextarea() : null;
+    const matches = detailTextSearchMatches(currentEditor?.value ?? detailViewerState.text ?? '', detailViewerState.textSearchQuery);
+    const label = document.querySelector('[data-detail-text-match-count]');
+    if(label) label.textContent = matches.length
+        ? String(Math.min(matches.length, Number(detailViewerState.textSearchIndex || 0) + 1)) + ' / ' + matches.length
+        : '0 个匹配';
+    return matches;
+}
+function selectDetailTextSearchMatch(direction=1){
+    const matches = updateDetailTextSearchCount();
+    if(!matches.length) return;
+    const index = (Number(detailViewerState.textSearchIndex || 0) + direction + matches.length) % matches.length;
+    detailViewerState.textSearchIndex = index;
+    const textarea = document.querySelector('[data-detail-text-editor],[data-detail-text-viewer]');
+    if(!textarea) return;
+    const start = matches[index];
+    textarea.focus();
+    textarea.setSelectionRange(start, start + String(detailViewerState.textSearchQuery || '').length);
+    syncDetailTextGutter(textarea);
+    updateDetailTextSearchCount();
+}
+function updateDetailTextValue(textarea, value, selectionStart, selectionEnd=selectionStart){
+    if(!textarea) return;
+    textarea.value = value;
+    textarea.setSelectionRange(selectionStart, selectionEnd);
+    textarea.dispatchEvent(new Event('input', {bubbles:true}));
+    syncDetailTextGutter(textarea);
+    updateDetailTextSearchCount();
+}
+function applyDetailMarkdownFormat(format){
+    const textarea = document.querySelector('[data-detail-text-editor]');
+    if(!textarea || !detailViewerState.textEditing) return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = textarea.value.slice(start, end);
+    let before = '';
+    let after = '';
+    if(format === 'bold'){ before = '**'; after = '**'; }
+    else if(format === 'italic'){ before = '*'; after = '*'; }
+    else if(format === 'heading' || format === 'list'){
+        const lineStart = textarea.value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+        const prefix = format === 'heading' ? '# ' : '- ';
+        if(textarea.value.slice(lineStart, lineStart + prefix.length) !== prefix){
+            updateDetailTextValue(textarea, textarea.value.slice(0, lineStart) + prefix + textarea.value.slice(lineStart), start + prefix.length, end + prefix.length);
+        }
+        return;
+    }
+    const selectedText = selected || '文本';
+    const replacement = before + selectedText + after;
+    updateDetailTextValue(textarea, textarea.value.slice(0,start) + replacement + textarea.value.slice(end),
+        start + before.length, start + before.length + selectedText.length);
+}
+function replaceDetailTextMatches(replaceAll=false){
+    const textarea = document.querySelector('[data-detail-text-editor]');
+    const query = String(detailViewerState.textSearchQuery || '');
+    if(!textarea || !detailViewerState.textEditing || !query) return;
+    const source = textarea.value;
+    const needle = query.toLocaleLowerCase();
+    const replacement = String(detailViewerState.textReplaceValue || '');
+    if(replaceAll){
+        let cursor = 0;
+        let output = '';
+        let position = -1;
+        const folded = source.toLocaleLowerCase();
+        while((position = folded.indexOf(needle, cursor)) >= 0){
+            output += source.slice(cursor, position) + replacement;
+            cursor = position + needle.length;
+        }
+        if(cursor === 0) return;
+        output += source.slice(cursor);
+        detailViewerState.textSearchIndex = 0;
+        updateDetailTextValue(textarea, output, Math.min(textarea.selectionStart, output.length));
+        return;
+    }
+    const matches = detailTextSearchMatches(source, query);
+    if(!matches.length) return;
+    const index = Math.min(matches.length - 1, Number(detailViewerState.textSearchIndex || 0));
+    const start = matches[index];
+    const output = source.slice(0, start) + replacement + source.slice(start + query.length);
+    detailViewerState.textSearchIndex = index;
+    updateDetailTextValue(textarea, output, start, start + replacement.length);
+}
+async function copyDetailText(){
+    const textarea = detailTextTextarea();
+    const content = detailViewerState.textEditing
+        ? String(textarea?.value || '')
+        : String(detailViewerState.text || '');
+    try {
+        if(navigator.clipboard?.writeText) await navigator.clipboard.writeText(content);
+        else {
+            const field = document.createElement('textarea');
+            field.value = content;
+            field.style.position = 'fixed';
+            field.style.opacity = '0';
+            document.body.appendChild(field);
+            field.select();
+            const copied = document.execCommand('copy');
+            field.remove();
+            if(!copied) throw new Error('剪贴板不可用');
+        }
+        setStatus('已复制正文');
+    } catch(_) {
+        setStatus('复制失败，请检查剪贴板权限');
+    }
+}
+
 function renderDetailViewerMedia(source, item, type){
     const url = detailViewerUrl(source, item);
     const extension = assetFileExtension(item);
@@ -1419,39 +1565,81 @@ function renderDetailViewerMedia(source, item, type){
             <div class="asset-detail-audio-player"><audio class="asset-detail-player" src="${escapeAttr(url)}" controls preload="metadata"></audio><span><i data-lucide="scan-line"></i>滚轮左右缩放 · 当前播放帧为缩放中心 · <b data-detail-audio-zoom>${Number(detailViewerState.audioZoom || 1).toFixed(1)}×</b></span></div>
         </div>`;
     }
+    if(type === 'pdf'){
+        if(!url) return '<div class="asset-detail-document-message" role="alert">PDF 媒体地址不可用。</div>';
+        return '<iframe class="asset-detail-pdf-frame" src="' + escapeAttr(url) + '" title="' + escapeAttr(item.name || 'PDF 文档预览') + '" loading="lazy"></iframe>';
+    }
+    if(type === 'office'){
+        return '<section class="asset-detail-office-cover"><div><img src="' + escapeAttr(assetPreviewUrl(url,1280,item)) + '" alt="' + escapeAttr(item.name || 'Office 文档封面') + '"></div><article><strong>' + escapeHtml(item.name || '未命名文档') + '</strong><span>' + escapeHtml(extension.toUpperCase()) + ' · 只读预览</span><p>可使用详情顶部的按钮在本机 Office 或 LibreOffice 中打开，或导出 PDF。</p></article></section>';
+    }
+    if(type === 'pdf'){
+        if(!url) return '<div class="asset-detail-document-message" role="alert">PDF 媒体地址不可用。</div>';
+        return '<iframe class="asset-detail-pdf-frame" src="' + escapeAttr(url) + '" title="' + escapeAttr(item.name || 'PDF 文档预览') + '" loading="lazy"></iframe>';
+    }
+    if(type === 'office'){
+        return '<section class="asset-detail-office-cover"><div><img src="' + escapeAttr(assetPreviewUrl(url,1280,item)) + '" alt="' + escapeAttr(item.name || 'Office 文档封面') + '"></div><article><strong>' + escapeHtml(item.name || '未命名文档') + '</strong><span>' + escapeHtml(extension.toUpperCase()) + ' · 只读预览</span><p>可使用详情顶部的按钮在本机 Office 或 LibreOffice 中打开，或导出 PDF。</p></article></section>';
+    }
     if(type === 'text'){
         const selectedVersion = detailViewerState.selectedTextVersion;
         const viewingHistory = Boolean(selectedVersion);
         const historyEditing = viewingHistory && detailViewerState.textVersionEditing;
-        const content = viewingHistory
-            ? (selectedVersion.content || '该版本正文为空')
-            : detailViewerState.textLoading
-            ? '正在读取正文…'
-            : detailViewerState.textError
-                ? detailViewerState.textError
-                : (detailViewerState.text || '文件正文为空');
-        const editable = detailViewerCanEditText(source, item) && !detailViewerState.textTruncated;
-        const editing = editable && (detailViewerState.textEditing || historyEditing);
-        const toolbarLabel = viewingHistory
-            ? `历史版本 v${Number(selectedVersion.version_number || 0)}${historyEditing ? ' · 正在编辑快照' : ' · 只影响此版本快照'}`
-            : (detailViewerState.textEditing ? '正在编辑本地文件' : (editable ? '当前正文' : '只读预览'));
-        const toolbarActions = viewingHistory
-            ? (historyEditing
+        if(viewingHistory){
+            const historyContent = String(selectedVersion.content || '');
+            const historyActions = historyEditing
                 ? '<button type="button" data-detail-version-edit-cancel><i data-lucide="x"></i><span>取消</span></button><button class="primary" type="button" data-detail-version-edit-save><i data-lucide="save"></i><span>保存版本</span></button>'
-                : '<button type="button" data-detail-version-current><i data-lucide="undo-2"></i><span>返回当前版本</span></button><button type="button" data-detail-version-edit><i data-lucide="pencil"></i><span>编辑此版本</span></button>')
-            : (detailViewerState.textEditing
-                ? '<button type="button" data-detail-text-cancel><i data-lucide="x"></i><span>取消</span></button><button class="primary" type="button" data-detail-text-save><i data-lucide="save"></i><span>保存正文</span></button>'
-                : `<button type="button" data-detail-text-edit ${editable && !detailViewerState.textLoading && !detailViewerState.textError ? '' : 'disabled'}><i data-lucide="pencil"></i><span>编辑正文</span></button>`);
-        const copyShell = `<div class="asset-detail-copy-shell ${editing ? 'is-editing' : ''}">
-            <div class="asset-detail-copy-toolbar"><span>${escapeHtml(toolbarLabel)}</span><div>${toolbarActions}</div></div>
-            ${editing
-                ? `<textarea class="asset-detail-copy asset-detail-copy-editor" ${historyEditing ? 'data-detail-version-editor' : 'data-detail-text-editor'} spellcheck="false" aria-label="${historyEditing ? '历史版本编辑器' : '正文编辑器'}">${escapeHtml(historyEditing ? selectedVersion.content : detailViewerState.text)}</textarea>`
-                : `<pre class="asset-detail-copy" tabindex="0">${escapeHtml(content)}</pre>`}
-            ${!viewingHistory && detailViewerState.textLoading ? '<i data-lucide="loader-2"></i>' : ''}
-        </div>`;
-        const officeDocument = ['doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods'].includes(extension);
-        if(!officeDocument) return copyShell;
-        return `<div class="asset-detail-office-workspace"><aside><div><img src="${escapeAttr(assetPreviewUrl(url,1280,item))}" alt="${escapeAttr(item.name || 'Office 文档预览')}"></div><span><i data-lucide="file-check-2"></i>优先使用 LibreOffice 保留首页版式；不可用时显示结构化封面。</span></aside>${copyShell}</div>`;
+                : '<button type="button" data-detail-version-current><i data-lucide="undo-2"></i><span>返回当前正文</span></button><button type="button" data-detail-version-edit><i data-lucide="pencil"></i><span>编辑此版本</span></button>';
+            return '<div class="asset-detail-copy-shell is-history"><div class="asset-detail-copy-toolbar"><span>历史版本 v' + Number(selectedVersion.version_number || 0) + '</span><div>' + historyActions + '</div></div><div class="asset-detail-text-grid" data-detail-text-grid><pre class="asset-detail-text-gutter" data-detail-text-gutter aria-hidden="true">1</pre><textarea class="asset-detail-copy asset-detail-copy-editor" wrap="off" ' + (historyEditing ? 'data-detail-version-editor' : 'readonly') + ' aria-label="历史版本正文">' + escapeHtml(historyContent) + '</textarea></div></div>';
+        }
+        if(detailViewerState.textLoading){
+            return '<section class="asset-detail-document-message is-loading" role="status"><i data-lucide="loader-2"></i><span>正在读取原文件正文…</span></section>';
+        }
+        if(detailViewerState.textError){
+            return '<section class="asset-detail-document-message is-error" role="alert"><i data-lucide="circle-alert"></i><div><strong>正文读取失败</strong><span>' + escapeHtml(detailViewerState.textError) + '</span></div><button type="button" data-detail-text-retry><i data-lucide="refresh-cw"></i><span>重试</span></button></section>';
+        }
+        if(!detailViewerState.textLoaded){
+            return '<section class="asset-detail-document-message is-loading" role="status"><i data-lucide="loader-2"></i><span>正在准备正文…</span></section>';
+        }
+        const text = String(detailViewerState.text || '');
+        const editable = detailViewerCanEditText(source, item)
+            && !detailViewerState.textReadOnly
+            && !detailViewerState.textTruncated;
+        const editing = Boolean(detailViewerState.textEditing && editable);
+        const readLabel = detailViewerState.textTruncated
+            ? '内容超过 4 MB · 截断只读'
+            : detailViewerState.textReadOnly || !editable
+                ? '只读预览'
+                : editing ? '正在编辑原文件' : '原文件正文';
+        const actions = editing
+            ? '<button type="button" data-detail-text-cancel ' + (detailViewerState.textSaving ? 'disabled' : '') + '><i data-lucide="x"></i><span>取消</span></button><button class="primary" type="button" data-detail-text-save ' + (detailViewerState.textSaving ? 'disabled' : '') + '><i data-lucide="' + (detailViewerState.textSaving ? 'loader-2' : 'save') + '"></i><span>' + (detailViewerState.textSaving ? '保存中…' : '保存正文') + '</span></button>'
+            : '<button type="button" data-detail-text-copy><i data-lucide="copy"></i><span>复制</span></button><button type="button" data-detail-text-edit ' + (editable ? '' : 'disabled') + '><i data-lucide="pencil"></i><span>编辑正文</span></button>';
+        const markdownTools = editing && ['md','markdown'].includes(extension)
+            ? '<span class="asset-detail-markdown-tools"><button type="button" data-detail-markdown="bold" title="加粗"><strong>B</strong></button><button type="button" data-detail-markdown="italic" title="斜体"><em>I</em></button><button type="button" data-detail-markdown="heading" title="标题">标题</button><button type="button" data-detail-markdown="list" title="列表">列表</button></span>'
+            : '';
+        const editorTag = editing
+            ? '<textarea class="asset-detail-copy asset-detail-copy-editor" data-detail-text-editor wrap="off" spellcheck="false" ' + (detailViewerState.textSaving ? 'disabled' : '') + ' aria-label="正文编辑器">'
+            : '<textarea class="asset-detail-copy" data-detail-text-viewer wrap="off" readonly aria-label="正文预览">';
+        const lineNumbers = 12;
+        let initialGutter = '';
+        for(let line = 1; line <= lineNumbers; line += 1) initialGutter += line + '\n';
+        const matches = detailTextSearchMatches(editing ? (detailViewerState.textDraft || '') : text, detailViewerState.textSearchQuery);
+        const matchLabel = matches.length
+            ? String(Math.min(matches.length, Number(detailViewerState.textSearchIndex || 0) + 1)) + ' / ' + matches.length
+            : '0 个匹配';
+        const truncatedNotice = detailViewerState.textTruncated
+            ? '<p class="asset-detail-text-notice" role="status">正文已按 ' + Number(detailViewerState.textLimit || 4194304).toLocaleString('zh-CN') + ' 字节截断；完整文件仍保留在原位置。</p>'
+            : '';
+        const saveErrorNotice = detailViewerState.textSaveError
+            ? '<p class="asset-detail-text-save-error" role="alert">原文件未确认保存：' + escapeHtml(detailViewerState.textSaveError) + '；草稿仍保留在编辑器中。</p>'
+            : '';
+        const emptyNotice = text.length ? '' : '<p class="asset-detail-text-empty" role="status">原文件读取成功，正文为空。</p>';
+        const encodingLabel = detailViewerState.textEncoding ? escapeHtml(detailViewerState.textEncoding.toUpperCase()) : '文本';
+        return '<section class="asset-detail-copy-shell ' + (editing ? 'is-editing' : '') + '" data-detail-text-stage style="--detail-text-font-size:' + Math.round(Number(detailViewerState.textZoom || 1) * 16) + 'px">'
+            + '<header class="asset-detail-copy-toolbar"><div class="asset-detail-text-heading"><strong>' + escapeHtml(item.name || '未命名文档') + '</strong><span>' + escapeHtml(extension.toUpperCase() || '文本') + ' · ' + encodingLabel + ' · ' + readLabel + '</span></div><div class="asset-detail-text-primary-actions">' + actions + '</div></header>'
+            + '<div class="asset-detail-text-tools"><label><span>查找</span><input type="search" data-detail-text-search value="' + escapeAttr(detailViewerState.textSearchQuery || '') + '" placeholder="查找正文" aria-label="查找正文"></label><button type="button" data-detail-text-find-prev title="上一个匹配"><i data-lucide="chevron-up"></i></button><button type="button" data-detail-text-find-next title="下一个匹配"><i data-lucide="chevron-down"></i></button><output data-detail-text-match-count aria-live="polite">' + matchLabel + '</output>'
+            + '<label class="asset-detail-text-replace"><span>替换为</span><input type="text" data-detail-text-replace value="' + escapeAttr(detailViewerState.textReplaceValue || '') + '" placeholder="替换文本" aria-label="替换文本"></label><button type="button" data-detail-text-replace-one ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>替换</button><button type="button" data-detail-text-replace-all ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>全部替换</button>'
+            + '<span class="asset-detail-text-zoom"><button type="button" data-detail-text-zoom="-1" title="缩小">−</button><button type="button" data-detail-text-zoom="0" title="重置缩放">' + Math.round(Number(detailViewerState.textZoom || 1) * 100) + '%</button><button type="button" data-detail-text-zoom="1" title="放大">＋</button></span><span class="asset-detail-text-extra-actions">' + markdownTools + '</span></div>'
+            + truncatedNotice + saveErrorNotice + emptyNotice
+            + '<div class="asset-detail-text-grid" data-detail-text-grid data-detail-text-line-height="26" data-current-line="1"><pre class="asset-detail-text-gutter" data-detail-text-gutter aria-hidden="true">' + initialGutter + '</pre>' + editorTag + escapeHtml(editing ? (detailViewerState.textDraft || '') : text) + '</textarea></div></section>';
     }
     if(type === 'font'){
         const renderParagraphs = text => text.split(/\n\s*\n/).map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('');
@@ -1879,6 +2067,18 @@ function renderDetailViewer(){
         });
     }
     refreshIcons();
+    if(type === 'text'){
+        const textArea = overlay.querySelector('[data-detail-text-editor],[data-detail-text-viewer],[data-detail-version-editor]');
+        if(textArea){
+            const sync = () => syncDetailTextGutter(textArea);
+            textArea.addEventListener('scroll', sync, {passive:true});
+            textArea.addEventListener('keyup', sync);
+            textArea.addEventListener('click', sync);
+            textArea.addEventListener('select', sync);
+            sync();
+        }
+        updateDetailTextSearchCount();
+    }
     if(type === 'audio') initializeDetailAudioWaveform(overlay, item, url);
     if(type === 'video'){ hydrateVideoStoryboardImages(overlay); void hydrateVideoDescriptions(overlay, item); }
     if(type === 'font') initializeDetailFontPreview(overlay, url);
@@ -2283,100 +2483,125 @@ async function revealDetailViewerFile(){
 }
 async function loadDetailViewerText(){
     if(!detailViewerState.open) return;
-    const item = detailViewerState.items[detailViewerState.index];
-    if(!item || detailViewerType(detailViewerState.source, item) !== 'text') return;
-    const key = detailViewerTextKey(detailViewerState.source, item);
-    if(detailViewerState.source === 'prompt'){
-        detailViewerState.text = detailViewerPromptText(item);
-        detailViewerState.textLoading = false;
+    const requestState = detailViewerState;
+    const item = requestState.items[requestState.index];
+    if(!item || detailViewerType(requestState.source, item) !== 'text') return;
+    const key = detailViewerTextKey(requestState.source, item);
+    if(requestState.source === 'prompt'){
+        requestState.text = detailViewerPromptText(item);
+        requestState.textDraft = requestState.text;
+        requestState.textLoading = false;
+        requestState.textLoaded = true;
+        requestState.textError = '';
+        requestState.textReadOnly = true;
         renderDetailViewer();
         return;
     }
-    if(detailViewerTextCache.has(key)){
-        const cached = detailViewerTextCache.get(key);
-        detailViewerState.text = typeof cached === 'string' ? cached : String(cached?.text || '');
-        detailViewerState.textTruncated = typeof cached === 'object' && Boolean(cached?.truncated);
-        detailViewerState.textLoading = false;
-        renderDetailViewer();
-        return;
-    }
-    const params = detailViewerFileParams(detailViewerState.source, item);
+    const params = detailTextVersionParams(item).query;
     params.set('limit', String(4 * 1024 * 1024));
-    if(!params.has('asset_id') && !params.has('url')){
-        detailViewerState.textError = '该内容没有可读取的本地文件。';
+    if(!params.get('asset_id')){
+        requestState.textLoading = false;
+        requestState.textLoaded = false;
+        requestState.textError = '该素材尚未关联统一资产 ID，无法安全读取原文件。';
         renderDetailViewer();
         return;
     }
-    detailViewerState.textLoading = true;
-    detailViewerState.textError = '';
+    requestState.textLoading = true;
+    requestState.textLoaded = false;
+    requestState.textError = '';
     renderDetailViewer();
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContent(params.toString()));
-        const content = `${data.text || ''}${data.truncated ? '\n\n[正文超过 4 MB，当前仅供阅读，不能直接编辑]' : ''}`;
-        detailViewerTextCache.set(key, {text:content, truncated:Boolean(data.truncated)});
-        if(detailViewerState.open && detailViewerTextKey(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {}) === key){
-            detailViewerState.text = content;
-            detailViewerState.textTruncated = Boolean(data.truncated);
-            detailViewerState.textLoading = false;
-            renderDetailViewer();
-        }
+        if(typeof data.content !== 'string') throw new Error('正文响应缺少 content 字段');
+        if(detailViewerState !== requestState || !requestState.open
+            || detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) !== key) return;
+        const content = data.content;
+        requestState.text = content;
+        requestState.textDraft = content;
+        requestState.textTruncated = Boolean(data.truncated);
+        requestState.textExpectedVersion = typeof data.expected_version === 'string' ? data.expected_version : null;
+        requestState.textEncoding = String(data.encoding || '');
+        requestState.textReadOnly = Boolean(data.read_only);
+        requestState.textLimit = Number(data.limit || 0);
+        requestState.textLoaded = true;
+        requestState.textLoading = false;
+        requestState.textError = '';
+        detailViewerTextCache.set(key, {
+            text:content,
+            truncated:Boolean(data.truncated),
+            expected_version:requestState.textExpectedVersion,
+            encoding:requestState.textEncoding,
+            limit:requestState.textLimit,
+            read_only:requestState.textReadOnly,
+        });
+        renderDetailViewer();
     } catch(err){
-        if(detailViewerState.open && detailViewerTextKey(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {}) === key){
-            detailViewerState.textLoading = false;
-            detailViewerState.textError = err.message || '正文读取失败';
+        if(detailViewerState === requestState && requestState.open
+            && detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) === key){
+            requestState.textLoading = false;
+            requestState.textLoaded = false;
+            requestState.textError = err.message || '正文读取失败';
             renderDetailViewer();
         }
     }
 }
 function detailTextVersionParams(item=detailViewerState.items[detailViewerState.index]){
-    const fileParams = detailViewerFileParams(detailViewerState.source, item || {});
+    const assetId = detailMediaCanvasPersistId(item || {}, detailViewerState.source);
+    const query = new URLSearchParams({asset_id:assetId || ''});
     return {
-        query:new URLSearchParams({
-            asset_id:fileParams.get('asset_id') || '',
-            url:fileParams.get('url') || '',
-        }),
-        payload:{asset_id:fileParams.get('asset_id') || '', url:fileParams.get('url') || ''},
+        query,
+        payload:{asset_id:assetId || ''},
     };
 }
 async function loadDetailTextVersions(force=false){
     if(!detailViewerState.open) return;
-    const item = detailViewerState.items[detailViewerState.index];
-    if(!item || detailViewerType(detailViewerState.source, item) !== 'text' || !detailViewerCanEditText(detailViewerState.source, item)) return;
-    if(detailViewerState.textVersionsLoading || (!force && detailViewerState.textVersions.length)) return;
-    const key = detailViewerTextKey(detailViewerState.source, item);
+    const requestState = detailViewerState;
+    const item = requestState.items[requestState.index];
+    if(!item || detailViewerType(requestState.source, item) !== 'text' || !detailViewerCanEditText(requestState.source, item)) return;
+    if(requestState.textVersionsLoading || (!force && requestState.textVersions.length)) return;
+    const key = detailViewerTextKey(requestState.source, item);
     const {query} = detailTextVersionParams(item);
-    detailViewerState.textVersionsLoading = true;
-    detailViewerState.textVersionError = '';
+    requestState.textVersionsLoading = true;
+    requestState.textVersionError = '';
     renderDetailViewer();
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContentVersions(query.toString()));
-        if(detailViewerState.open && detailViewerTextKey(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {}) === key){
-            detailViewerState.textVersions = Array.isArray(data.versions) ? data.versions : [];
-            detailViewerState.textVersionsLoading = false;
+        if(detailViewerState === requestState && requestState.open
+            && detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) === key){
+            requestState.textVersions = Array.isArray(data.versions) ? data.versions : [];
+            requestState.textVersionsLoading = false;
             renderDetailViewer();
         }
     } catch(err){
-        if(detailViewerState.open && detailViewerTextKey(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {}) === key){
-            detailViewerState.textVersionsLoading = false;
-            detailViewerState.textVersionError = err.message || '版本读取失败';
+        if(detailViewerState === requestState && requestState.open
+            && detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) === key){
+            requestState.textVersionsLoading = false;
+            requestState.textVersionError = err.message || '版本读取失败';
             renderDetailViewer();
         }
     }
 }
 async function selectDetailTextVersion(versionId, edit=false){
     if(!versionId || detailViewerState.textEditing) return;
-    const item = detailViewerState.items[detailViewerState.index];
+    const requestState = detailViewerState;
+    const item = requestState.items[requestState.index];
+    const key = detailViewerTextKey(requestState.source, item || {});
     const {query} = detailTextVersionParams(item);
-    detailViewerState.textVersionError = '';
+    requestState.textVersionError = '';
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContentVersion(versionId, query.toString()));
-        detailViewerState.selectedTextVersion = data.version || null;
-        detailViewerState.textVersionEditing = Boolean(edit && data.version);
+        if(detailViewerState !== requestState || !requestState.open
+            || detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) !== key) return;
+        if(!data.version || typeof data.version.content !== 'string') throw new Error('版本响应缺少 content 字段');
+        requestState.selectedTextVersion = data.version;
+        requestState.textVersionEditing = Boolean(edit);
         renderDetailViewer();
         if(edit) requestAnimationFrame(() => document.querySelector('[data-detail-version-editor]')?.focus());
     } catch(err){
-        detailViewerState.textVersionError = err.message || '版本读取失败';
-        renderDetailViewer();
+        if(detailViewerState === requestState && requestState.open){
+            requestState.textVersionError = err.message || '版本读取失败';
+            renderDetailViewer();
+        }
     }
 }
 function returnToCurrentDetailText(){
@@ -2408,7 +2633,10 @@ async function deleteDetailTextVersion(versionId){
 async function restoreDetailTextVersion(versionId){
     const version = detailViewerState.textVersions.find(item => item.id === versionId);
     if(!versionId || !window.confirm(`确定将版本 v${Number(version?.version_number || 0)} 恢复为当前正文？系统会保留一条新的恢复记录。`)) return;
+    const requestState = detailViewerState;
     const {payload} = detailTextVersionParams();
+    if(!requestState.textExpectedVersion) throw new Error('缺少原文件版本指纹，请重新读取正文后再恢复');
+    payload.expected_version = requestState.textExpectedVersion;
     let source = detailViewerState.selectedTextVersion?.id === versionId ? detailViewerState.selectedTextVersion : null;
     if(!source){
         const {query} = detailTextVersionParams();
@@ -2416,22 +2644,41 @@ async function restoreDetailTextVersion(versionId){
         source = data.version;
     }
     const data = await apiJsonResponse(assetManagerApi.restoreAssetContentVersion(versionId, payload));
-    const item = detailViewerState.items[detailViewerState.index];
-    const text = String(source?.content || '');
-    detailViewerState.text = text;
-    detailViewerState.selectedTextVersion = null;
-    detailViewerState.textVersionEditing = false;
-    detailViewerState.textEditing = false;
-    item.size = Number(data.size || item.size || 0);
-    item.updated_at = Number(data.updated_at || item.updated_at || Date.now());
-    detailViewerTextCache.set(detailViewerTextKey(detailViewerState.source, item), {text, truncated:false});
+    if(detailViewerState !== requestState || !requestState.open) return;
+    const item = requestState.items[requestState.index];
+    const text = typeof data.content === 'string' ? data.content : String(source?.content || '');
+    requestState.text = text;
+    requestState.textDraft = text;
+    requestState.textExpectedVersion = typeof data.expected_version === 'string' ? data.expected_version : null;
+    requestState.textLoaded = true;
+    requestState.textLoading = false;
+    requestState.textError = '';
+    requestState.textSaveError = '';
+    requestState.textReadOnly = false;
+    requestState.textTruncated = false;
+    requestState.selectedTextVersion = null;
+    requestState.textVersionEditing = false;
+    requestState.textEditing = false;
+    requestState.textSaving = false;
+    item.updated_at = Date.now();
+    detailViewerTextCache.set(detailViewerTextKey(requestState.source, item), {
+        text,
+        truncated:false,
+        expected_version:requestState.textExpectedVersion,
+        encoding:requestState.textEncoding,
+        limit:requestState.textLimit,
+        read_only:false,
+    });
+    renderDetailViewer();
     await loadDetailTextVersions(true);
     loadDetailViewerFileInfo();
     setStatus(`已恢复版本 v${Number(version?.version_number || 0)}`);
 }
 function startDetailTextEdit(){
     const item = detailViewerState.items[detailViewerState.index];
-    if(!item || !detailViewerCanEditText(detailViewerState.source, item) || detailViewerState.textLoading || detailViewerState.textError || detailViewerState.textTruncated) return;
+    if(!item || !detailViewerCanEditText(detailViewerState.source, item) || detailViewerState.textLoading || detailViewerState.textError || detailViewerState.textTruncated || !detailViewerState.textLoaded) return;
+    detailViewerState.textDraft = detailViewerState.text;
+    detailViewerState.textSaveError = '';
     detailViewerState.textEditing = true;
     renderDetailViewer();
     requestAnimationFrame(() => {
@@ -2442,6 +2689,9 @@ function startDetailTextEdit(){
 }
 function cancelDetailTextEdit(){
     if(!detailViewerState.textEditing) return;
+    if(detailViewerState.textSaving) return;
+    detailViewerState.textDraft = detailViewerState.text;
+    detailViewerState.textSaveError = '';
     detailViewerState.textEditing = false;
     renderDetailViewer();
     requestAnimationFrame(() => document.querySelector('[data-detail-text-edit]')?.focus());
@@ -2542,8 +2792,10 @@ function showDetailPreview(source, id, options={}){
     const mediaCanvasGroups = initialDetailMediaCanvasGroups(source,item,mediaCanvasItems,mediaCanvasAnnotations,mediaCanvasDrawings);
     const initialMediaCanvasObjectId = mediaCanvasGroups.find(group => group.memberIds.includes(item.id))?.id || item.id;
     setDetailViewerState({
-        open:true, source, id:item.id, index, items, text:'', textLoading:false, textError:'', textEditing:false,
-        textTruncated:false, textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
+        open:true, source, id:item.id, index, items, text:'', textLoading:detailViewerType(source,item)==='text', textError:'', textEditing:false,
+        textDraft:'', textTruncated:false, textLoaded:false, textExpectedVersion:null, textEncoding:'', textReadOnly:false,
+        textSaving:false, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1,
+        textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
         textVersionEditing:false, textVersionError:'', modelInfo:null, modelInfoLoading:detailViewerType(source, item) === 'model', modelInfoError:'',
         wheelAt:0, audioZoom:1, fontScale:1, fontFit:1, fontLineWidth:0, fontExpanded:detailViewerFontExpandedPreference, fontListScrollTop:0,
         mediaCanvasItems, mediaCanvasActiveId:mediaCanvasItems.length ? item.id : '', mediaCanvasSelectedIds:new Set(mediaCanvasItems.length ? [initialMediaCanvasObjectId] : []), mediaCanvasSelectionOrder:mediaCanvasItems.length ? [initialMediaCanvasObjectId] : [],
@@ -2624,10 +2876,20 @@ function navigateDetailPreview(delta){
         detailViewerState.mediaCanvasFitted = false;
     }
     detailViewerState.text = '';
-    detailViewerState.textLoading = false;
+    detailViewerState.textDraft = '';
+    detailViewerState.textLoading = detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'text';
     detailViewerState.textError = '';
     detailViewerState.textEditing = false;
     detailViewerState.textTruncated = false;
+    detailViewerState.textLoaded = false;
+    detailViewerState.textExpectedVersion = null;
+    detailViewerState.textEncoding = '';
+    detailViewerState.textReadOnly = false;
+    detailViewerState.textSaving = false;
+    detailViewerState.textSearchQuery = '';
+    detailViewerState.textReplaceValue = '';
+    detailViewerState.textSearchIndex = 0;
+    detailViewerState.textZoom = 1;
     detailViewerState.textVersions = [];
     detailViewerState.textVersionsLoading = false;
     detailViewerState.selectedTextVersion = null;
@@ -4775,6 +5037,34 @@ document.addEventListener('click', event => {
     const lutCompare = event.target.closest?.('[data-detail-lut-compare]');
     if(lutCompare){ setDetailLutCompare(lutCompare.dataset.detailLutCompare || ''); return; }
     if(event.target.closest?.('[data-detail-viewer-close]')){ closeDetailPreview(); return; }
+    if(event.target.closest?.('[data-detail-text-retry]')){ loadDetailViewerText(); return; }
+    if(event.target.closest?.('[data-detail-text-copy]')){ copyDetailText(); return; }
+    if(event.target.closest?.('[data-detail-text-find-prev]')){ selectDetailTextSearchMatch(-1); return; }
+    if(event.target.closest?.('[data-detail-text-find-next]')){ selectDetailTextSearchMatch(1); return; }
+    if(event.target.closest?.('[data-detail-text-replace-one]')){ replaceDetailTextMatches(false); return; }
+    if(event.target.closest?.('[data-detail-text-replace-all]')){ replaceDetailTextMatches(true); return; }
+    const textZoom = event.target.closest?.('[data-detail-text-zoom]');
+    if(textZoom){
+        const direction = Number(textZoom.dataset.detailTextZoom || 0);
+        const current = Number(detailViewerState.textZoom || 1);
+        detailViewerState.textZoom = direction === 0 ? 1 : Math.max(.75, Math.min(2, Math.round((current + direction * .1) * 10) / 10));
+        const fontSize = Math.round(detailViewerState.textZoom * 16);
+        const lineHeight = Math.round(fontSize * 1.625);
+        const stage = document.querySelector('[data-detail-text-stage]');
+        const grid = document.querySelector('[data-detail-text-grid]');
+        const textArea = detailTextTextarea();
+        const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
+        stage?.style.setProperty('--detail-text-font-size', fontSize + 'px');
+        if(grid) grid.dataset.detailTextLineHeight = String(lineHeight);
+        if(textArea){ textArea.style.fontSize = fontSize + 'px'; textArea.style.lineHeight = lineHeight + 'px'; }
+        if(gutter){ gutter.style.fontSize = fontSize + 'px'; gutter.style.lineHeight = lineHeight + 'px'; }
+        const label = document.querySelector('[data-detail-text-zoom="0"]');
+        if(label) label.textContent = Math.round(detailViewerState.textZoom * 100) + '%';
+        if(textArea) syncDetailTextGutter(textArea);
+        return;
+    }
+    const markdown = event.target.closest?.('[data-detail-markdown]');
+    if(markdown){ applyDetailMarkdownFormat(markdown.dataset.detailMarkdown || ''); return; }
     if(event.target.closest?.('[data-detail-text-edit]')){ startDetailTextEdit(); return; }
     if(event.target.closest?.('[data-detail-text-cancel]')){ cancelDetailTextEdit(); return; }
     if(event.target.closest?.('[data-detail-text-save]')){
@@ -4929,6 +5219,32 @@ function exitDetailTextEditFromBackquote(editor){
 }
 document.addEventListener('wheel', navigateDetailPreviewWheel, {passive:false});
 document.addEventListener('input', event => {
+    const textSearch = event.target?.closest?.('[data-detail-text-search]');
+    if(textSearch){
+        detailViewerState.textSearchQuery = String(textSearch.value || '');
+        detailViewerState.textSearchIndex = 0;
+        updateDetailTextSearchCount();
+        const enabled = Boolean(detailViewerState.textEditing && detailViewerState.textSearchQuery);
+        document.querySelectorAll('[data-detail-text-replace-one],[data-detail-text-replace-all]').forEach(button => { button.disabled = !enabled; });
+        return;
+    }
+    const textReplace = event.target?.closest?.('[data-detail-text-replace]');
+    if(textReplace){
+        detailViewerState.textReplaceValue = String(textReplace.value || '');
+        return;
+    }
+    const textEditor = event.target?.closest?.('[data-detail-text-editor]');
+    if(textEditor){
+        detailViewerState.textDraft = String(textEditor.value || '');
+        syncDetailTextGutter(textEditor);
+        updateDetailTextSearchCount();
+        return;
+    }
+    const textVersionEditor = event.target?.closest?.('[data-detail-version-editor]');
+    if(textVersionEditor){
+        syncDetailTextGutter(textVersionEditor);
+        return;
+    }
     if(event.target?.id === 'thumbnailDirectory'){
         thumbnailGeneratorState.directory = String(event.target.value || '').trim();
         updateThumbnailCacheExclusionHint();
