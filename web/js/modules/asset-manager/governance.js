@@ -163,10 +163,24 @@ function governanceAssetTypeForIds(assetIds=[]){
     const known = assetIds.map(governanceAssetType).find(type => type && type !== 'other');
     return known || 'other';
 }
+// 【QIN-680】入口从嵌入式顶栏搬到外壳左栏页脚：角标同步同时覆盖 iframe 内
+// 独立页入口（[data-governance-open]）与外壳页脚入口（[data-vault-shell-governance]）。
+// 顶层脚本与延后域同文档时（测试宿主）两个集合可能重叠，按元素去重避免重复写入。
+function governanceTriggerButtons(){
+    const seen = new Set();
+    const buttons = [];
+    const collect = list => (list || []).forEach(button => {
+        if(button && !seen.has(button)){ seen.add(button); buttons.push(button); }
+    });
+    collect(root?.querySelectorAll?.('[data-governance-open]'));
+    try { collect(window.parent?.document?.querySelectorAll?.('[data-vault-shell-governance]')); }
+    catch (_) {}
+    return buttons;
+}
 function updateGovernanceTrigger(){
     const total = governanceSuggestionTotal();
     const badgeText = governanceSuggestionsError ? '!' : governanceSuggestionsLoading ? '…' : governanceSuggestionsData ? String(total) : '—';
-    root?.querySelectorAll?.('[data-governance-open]').forEach(button => {
+    governanceTriggerButtons().forEach(button => {
         const badge = button.querySelector('[data-governance-total]');
         if(badge) badge.textContent = badgeText;
         button.classList.toggle('has-error', Boolean(governanceSuggestionsError));

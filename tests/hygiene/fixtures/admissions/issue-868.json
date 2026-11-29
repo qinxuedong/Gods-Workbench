@@ -1,0 +1,17 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 868,
+  "authorization_basis": "GitHub Issue #868 (QIN-680), Cut 2026-11-29 user request to move 建议/未归属/资产设置 into asset overview sidebar footer; no design table required for default scope",
+  "files": [
+    "web/pages/assets.html",
+    "web/js/controllers/assets-controller.js",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/governance.js",
+    "tests/frontend/qin-680-unassigned-settings-sidebar-footer.test.mjs",
+    "tests/frontend/qin-489-asset-library-layout.test.mjs",
+    "tests/frontend/qin-602-asset-topbar-retention.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-868.json"
+  ],
+  "notes": "QIN-680：把「建议/未归属/资产设置」从嵌入式顶栏搬到外壳左栏资产总览页脚，按「建议/未归属/资产设置」排列；治理抽屉经 postMessage 桥打开，角标由 updateGovernanceTrigger 同步到外壳入口；独立页建议顶栏入口保留。基础准入账本与 ADMISSION_BASE_METADATA_SHA256 保持不变。"
+}
