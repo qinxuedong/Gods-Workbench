@@ -372,6 +372,7 @@ test('AC4：可编辑文本预览中，编辑态按一次 Backquote 退出编辑
 });
 
 test('AC6：正文工具使用 asset_id/content 契约，查找替换、行号、缩放与 Markdown 操作可用', async () => {
+    const restoreTimers = trackUnrefTimers();
     const savedBodies = [];
     const requests = [];
     const host = await createAssetViewHost({
@@ -461,10 +462,12 @@ test('AC6：正文工具使用 asset_id/content 契约，查找替换、行号�
     } finally {
         restore();
         host.dispose();
+        restoreTimers();
     }
 });
 
 test('AC7：正文读取失败显示重试态，不显示空正文；PDF 与 Office 独立分流', async () => {
+    const restoreTimers = trackUnrefTimers();
     const host = await createAssetViewHost({
         tab:'local',
         fetchImpl: async url => {
@@ -515,11 +518,13 @@ test('AC7：正文读取失败显示重试态，不显示空正文；PDF 与 Off
     } finally {
         restore();
         host.dispose();
+        restoreTimers();
     }
 });
 
 test('AC8：2 秒和 8 秒慢读期间保持读取态，完成后才展示正文', async () => {
     for(const delay of [2000, 8000]){
+        const restoreTimers = trackUnrefTimers();
         const host = await createAssetViewHost({
             tab:'local',
             fetchImpl: async url => {
@@ -550,12 +555,14 @@ test('AC8：2 秒和 8 秒慢读期间保持读取态，完成后才展示正文
         } finally {
             restore();
             host.dispose();
+            restoreTimers();
         }
     }
 }, {timeout:30000});
 
 test('AC9：2 秒和 8 秒慢写期间保留保存中态，成功后再更新正文', async () => {
     for(const delay of [2000, 8000]){
+        const restoreTimers = trackUnrefTimers();
         let notifyStarted;
         const started = new Promise(resolve => { notifyStarted = resolve; });
         const savedBodies = [];
@@ -606,11 +613,13 @@ test('AC9：2 秒和 8 秒慢写期间保留保存中态，成功后再更新正
         } finally {
             restore();
             host.dispose();
+            restoreTimers();
         }
     }
 }, {timeout:30000});
 
 test('AC10：切换或关闭素材后，迟到正文响应不能覆盖当前页面', async () => {
+    const restoreTimers = trackUnrefTimers();
     const pending = new Map();
     const host = await createAssetViewHost({
         tab:'local',
@@ -653,10 +662,12 @@ test('AC10：切换或关闭素材后，迟到正文响应不能覆盖当前页�
     } finally {
         restore();
         host.dispose();
+        restoreTimers();
     }
 });
 
 test('AC11：远程文本只读，保存冲突时保留草稿并显示失败态', async () => {
+    const restoreRemoteTimers = trackUnrefTimers();
     const remoteHost = await createAssetViewHost({
         tab:'local',
         fetchImpl: async url => {
@@ -679,8 +690,10 @@ test('AC11：远程文本只读，保存冲突时保留草稿并显示失败态'
     } finally {
         restoreRemote();
         remoteHost.dispose();
+        restoreRemoteTimers();
     }
 
+    const restoreFailedTimers = trackUnrefTimers();
     const failedHost = await createAssetViewHost({
         tab:'local',
         fetchImpl: async (url, init) => {
@@ -715,6 +728,7 @@ test('AC11：远程文本只读，保存冲突时保留草稿并显示失败态'
     } finally {
         restoreFailed();
         failedHost.dispose();
+        restoreFailedTimers();
     }
 });
 
