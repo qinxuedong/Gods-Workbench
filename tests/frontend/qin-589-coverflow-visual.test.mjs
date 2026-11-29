@@ -237,17 +237,18 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 test('全屏新布局：移除 3D 侧卡并保留当前媒体与底部胶片条', () => {
     assert.doesNotMatch(COVERFLOW_CSS, /perspective|rotateY|preserve-3d/);
-    assert.match(COVERFLOW_CSS, /\.gw-coverflow-stage\s*\{[^}]*grid-template-columns:/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow-stage\s*\{[^}]*min-height:\s*0/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-canvas\s*\{[^}]*background-image:\s*linear-gradient/);
-    assert.match(COVERFLOW_CSS, /\.gw-coverflow-bottom\s*\{[^}]*grid-template-rows:/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow-filmstrip-row\s*\{[^}]*grid-template-columns:/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*border-radius:\s*22px/);
     assert.match(COVERFLOW, /function renderSlides\(view/);
 });
 
 test('舞台固定深色、棋盘格背景与透明媒体画布', () => {
     assert.doesNotMatch(COVERFLOW_CSS, /mix-blend-mode:\s*screen|gw-coverflow-backdrop|gw-coverflow-veil/);
-    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*background:\s*#111d27/);
-    assert.match(COVERFLOW_CSS, /\.gw-coverflow-overlay\s*\{[^}]*background:\s*#0a1016/);
-    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen \.gw-coverflow-header,[\s\S]*?\.gw-coverflow--fullscreen \.gw-coverflow-caption \{[^}]*background:\s*#182532/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*background:\s*#090b0e/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow-overlay\s*\{[^}]*background:\s*#030405/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen \.gw-coverflow-header,[\s\S]*?\.gw-coverflow--fullscreen \.gw-coverflow-caption \{[^}]*background:\s*#07090b/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-canvas\s*\{[^}]*background-image:\s*linear-gradient/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-media\s*\{[^}]*object-fit:\s*contain/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-media\s*\{[^}]*max-width:\s*100%;\s*max-height:\s*100%/);
@@ -320,6 +321,10 @@ test('真实模块：只挂载当前媒体，胶片条、计数与缺失元数�
     assert.ok(strip.children.find(node => node.className.includes('is-current')), '当前胶片项应有选中态');
     assert.equal(surface.querySelector('.gw-coverflow-count').textContent, '1 / 7');
     assert.ok(surface.querySelector('.gw-coverflow-tools'), '全屏检查工具应存在');
+    const bottom = surface.querySelector('.gw-coverflow-bottom');
+    assert.equal(bottom.children[0].className, 'gw-coverflow-tools', '检查工具放在主画布下方');
+    assert.equal(bottom.children[1].className, 'gw-coverflow-filmstrip-row', '胶片导航位于工具栏下方');
+    assert.ok(surface.querySelector('.gw-coverflow-viewer-type'), '顶栏显示查看器类型');
     const fields = surface.querySelector('.gw-coverflow-metadata').children.map(node => node.children[1].textContent);
     assert.deepEqual(fields, ['asset-1', '-', '-', '-'], '缺失元数据必须显示短横线');
     assert.ok(surface.querySelector('.gw-coverflow-canvas'), '当前媒体应位于中央画布');
@@ -340,7 +345,6 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
     canvas.clientWidth = 1000;
     canvas.clientHeight = 600;
     const media = surface.querySelector('.gw-coverflow-media');
-    const zoomButton = surface.querySelector('.gw-coverflow-tools').querySelector('[data-gw-coverflow-action]');
     media.naturalWidth = 400;
     media.naturalHeight = 200;
     media.dispatchEvent({type: 'load'});
@@ -358,22 +362,23 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
     slider.value = '300';
     slider.dispatchEvent({type: 'input'});
     assert.equal(media.style['--gw-coverflow-zoom'], '1.2', '滑杆只更新当前渲染缩放');
-    const channel = surface.querySelector('[data-gw-coverflow-channel]');
     const filterMatrix = surface.querySelector('.gw-coverflow-filter-defs').children[0].children[0];
     for (const [value, expected] of [
         ['rgb', '1 0 0 0 0'], ['r', '1 0 0 0 0 1 0'], ['g', '0 1 0 0 0'],
         ['b', '0 0 1 0 0'], ['alpha', '0 0 0 1 0'], ['luma', '0.2126 0.7152 0.0722'],
     ]) {
-        channel.value = value;
-        channel.dispatchEvent({type: 'change'});
+        const channel = surface.querySelectorAll('[data-gw-coverflow-channel]')
+            .find(node => node.dataset.gwCoverflowChannel === value);
+        surface.dispatchEvent({type: 'click', target: channel});
         assert.ok(filterMatrix.getAttribute('values').includes(expected), `${value} 通道滤镜写入预览`);
     }
     const sampleButton = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'sample');
     surface.dispatchEvent({type: 'click', target: sampleButton});
     surface.querySelector('.gw-coverflow-stage').dispatchEvent({type: 'pointermove', target: canvas, clientX: 500, clientY: 300});
-    assert.match(surface.querySelector('.gw-coverflow-sample-readout').textContent, /\(200, 100\).*#/);
+    assert.equal(surface.querySelector('.gw-coverflow-sample-coordinates').textContent, 'X: 200  |  Y: 100');
+    assert.match(surface.querySelector('.gw-coverflow-sample-readout').textContent, /LUMA: #/);
     surface.querySelector('.gw-coverflow-stage').dispatchEvent({type: 'pointerleave'});
-    assert.equal(surface.querySelector('.gw-coverflow-sample-readout').textContent, '取样：-');
+    assert.equal(surface.querySelector('.gw-coverflow-sample-readout').textContent, 'LUMA: -');
     const autoplay = surface.querySelector('.gw-coverflow-autoplay');
     surface.dispatchEvent({type: 'click', target: autoplay});
     assert.equal(autoplay.getAttribute('aria-pressed'), 'true');

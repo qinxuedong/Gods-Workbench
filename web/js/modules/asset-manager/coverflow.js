@@ -424,14 +424,19 @@ const CHANNEL_MATRICES = {
 };
 
 function clearSample(view) {
-    if (view.elements?.sampleReadout) view.elements.sampleReadout.textContent = '取样：-';
+    if (view.elements?.sampleCoordinates) view.elements.sampleCoordinates.textContent = 'X: -  |  Y: -';
+    if (view.elements?.sampleReadout) view.elements.sampleReadout.textContent = (String(view.channel || 'rgb').toUpperCase()) + ': -';
 }
 
 function applyChannel(view) {
     if (!view.elements?.media || !view.elements?.filterMatrix) return;
     view.elements.filterMatrix.setAttribute('values', CHANNEL_MATRICES[view.channel] || CHANNEL_MATRICES.rgb);
     view.elements.media.style.setProperty('filter', 'url(#' + view.filterId + ')');
-    if (view.elements.channelSelect) view.elements.channelSelect.value = view.channel;
+    view.elements.channelButtons?.forEach(button => {
+        const selected = button.dataset.gwCoverflowChannel === view.channel;
+        button.classList.toggle('is-active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
     clearSample(view);
 }
 
@@ -461,8 +466,12 @@ function sampleAtPointer(view, event) {
         else if (view.channel === 'alpha') r = g = b = a;
         else if (view.channel === 'luma') r = g = b = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
         const hex = [r, g, b].map(value => Number(value).toString(16).padStart(2, '0')).join('').toUpperCase();
-        view.elements.sampleReadout.textContent = '取样：(' + x + ', ' + y + ')  #' + hex;
-    } catch (_) { view.elements.sampleReadout.textContent = '取样：不可用'; }
+        view.elements.sampleCoordinates.textContent = 'X: ' + x + '  |  Y: ' + y;
+        view.elements.sampleReadout.textContent = String(view.channel || 'rgb').toUpperCase() + ': #' + hex;
+    } catch (_) {
+        view.elements.sampleCoordinates.textContent = 'X: -  |  Y: -';
+        view.elements.sampleReadout.textContent = 'RGB: 不可用';
+    }
 }
 
 function createChannelFilter(view) {
@@ -837,11 +846,20 @@ function createSurface(view) {
     heading.className = 'gw-coverflow-heading';
     heading.append(createIcon('images'));
     const headingText = document.createElement('strong');
-    headingText.textContent = 'Coverflow';
+    headingText.textContent = view.mode === 'fullscreen' ? "GODS' WORKBENCH" : 'Coverflow';
+    heading.append(headingText);
+    if (view.mode === 'fullscreen') {
+        const viewerType = document.createElement('span');
+        viewerType.className = 'gw-coverflow-viewer-type';
+        viewerType.textContent = 'IMAGE MASTER VIEWER DECK';
+        heading.append(viewerType);
+    }
     const count = document.createElement('span');
     count.className = 'gw-coverflow-count';
-    heading.append(headingText, count);
     headerMain.append(heading);
+    const metadata = document.createElement('div');
+    metadata.className = 'gw-coverflow-metadata';
+    if (view.mode === 'fullscreen') headerMain.append(metadata);
     const headerActions = document.createElement('div');
     headerActions.className = 'gw-coverflow-header-actions';
     if (view.mode === 'editor' && view.scope === 'reference-canvas') {
@@ -855,11 +873,13 @@ function createSurface(view) {
 
     let zoomRange = null;
     let zoomValue = null;
-    let channelSelect = null;
+    const channelButtons = [];
+    let tools = null;
     let sampleReadout = null;
+    let sampleCoordinates = null;
     let autoplay = null;
     if (view.mode === 'fullscreen') {
-        const tools = document.createElement('div');
+        tools = document.createElement('div');
         tools.className = 'gw-coverflow-tools';
         const zoom = document.createElement('div');
         zoom.className = 'gw-coverflow-zoom';
@@ -884,30 +904,26 @@ function createSurface(view) {
         const channelGroup = document.createElement('label');
         channelGroup.className = 'gw-coverflow-channel';
         const channelLabel = document.createElement('span');
-        channelLabel.textContent = '通道';
-        channelSelect = document.createElement('select');
-        channelSelect.setAttribute('aria-label', '预览通道');
-        channelSelect.dataset.gwCoverflowChannel = '';
-        [['rgb', 'RGB'], ['r', 'R'], ['g', 'G'], ['b', 'B'], ['alpha', 'ALPHA'], ['luma', 'Rec.709 LUMA']].forEach(([value, label]) => {
-            const option = document.createElement('option');
-            option.value = value;
-            option.textContent = label;
-            channelSelect.append(option);
+        channelLabel.textContent = 'CHANNELS';
+        const channelOptions = document.createElement('div');
+        channelOptions.className = 'gw-coverflow-channel-options';
+        channelOptions.setAttribute('role', 'group');
+        channelOptions.setAttribute('aria-label', '预览通道');
+        [['rgb', 'RGB'], ['r', 'R'], ['g', 'G'], ['b', 'B'], ['alpha', 'ALPHA'], ['luma', 'LUMA']].forEach(([value, label]) => {
+            const button = createButton({className: 'gw-coverflow-channel-button', label: '显示 ' + label + ' 通道'});
+            button.textContent = label;
+            button.dataset.gwCoverflowChannel = value;
+            button.setAttribute('aria-pressed', String(value === 'rgb'));
+            channelButtons.push(button);
+            channelOptions.append(button);
         });
-        channelGroup.append(channelLabel, channelSelect);
+        channelGroup.append(channelLabel, channelOptions);
         const sampleGroup = document.createElement('div');
         sampleGroup.className = 'gw-coverflow-sample-group';
         const sampleButton = createButton({className: 'gw-coverflow-tool-button', label: '取样', action: 'sample'});
         sampleButton.textContent = '取样';
-        sampleReadout = document.createElement('output');
-        sampleReadout.className = 'gw-coverflow-sample-readout';
-        sampleReadout.textContent = '取样：-';
-        sampleGroup.append(sampleButton, sampleReadout);
-        autoplay = createButton({className: 'gw-coverflow-tool-button gw-coverflow-autoplay', label: '自动浏览（5 秒）', action: 'autoplay'});
-        autoplay.textContent = '自动浏览';
-        autoplay.setAttribute('aria-pressed', 'false');
-        tools.append(zoom, channelGroup, sampleGroup, autoplay);
-        header.append(tools);
+        sampleGroup.append(sampleButton);
+        tools.append(zoom, channelGroup, sampleGroup);
     }
 
     const stage = document.createElement('div');
@@ -921,29 +937,47 @@ function createSurface(view) {
     const track = document.createElement('div');
     track.className = 'gw-coverflow-track';
     canvas.append(track);
+    if (view.mode === 'fullscreen') {
+        sampleCoordinates = document.createElement('output');
+        sampleCoordinates.className = 'gw-coverflow-sample-coordinates';
+        sampleCoordinates.textContent = 'X: -  |  Y: -';
+        sampleReadout = document.createElement('output');
+        sampleReadout.className = 'gw-coverflow-sample-readout';
+        sampleReadout.textContent = 'RGB: -';
+        canvas.append(sampleCoordinates, sampleReadout);
+    }
     const next = createButton({className: 'gw-coverflow-control gw-coverflow-next', label: '下一张图片', icon: 'chevron-right', action: 'next'});
-    stage.append(previous, canvas, next);
+    stage.append(canvas);
 
     const bottom = document.createElement('div');
     bottom.className = 'gw-coverflow-bottom';
+    if (tools) bottom.append(tools);
+    const filmstripRow = document.createElement('div');
+    filmstripRow.className = 'gw-coverflow-filmstrip-row';
+    filmstripRow.append(previous, count);
     const filmstrip = document.createElement('div');
     filmstrip.className = 'gw-coverflow-filmstrip';
     filmstrip.setAttribute('role', 'group');
     filmstrip.setAttribute('aria-label', '素材胶片条');
-    bottom.append(filmstrip);
+    filmstripRow.append(filmstrip, next);
+    if (view.mode === 'fullscreen') {
+        autoplay = createButton({className: 'gw-coverflow-tool-button gw-coverflow-autoplay', label: '自动浏览（5 秒）', action: 'autoplay'});
+        autoplay.textContent = '自动浏览';
+        autoplay.setAttribute('aria-pressed', 'false');
+        filmstripRow.append(autoplay);
+    }
+    bottom.append(filmstripRow);
     const footer = document.createElement('footer');
     footer.className = 'gw-coverflow-caption';
     const title = document.createElement('strong');
     title.setAttribute('aria-live', 'polite');
-    const metadata = document.createElement('div');
-    metadata.className = 'gw-coverflow-metadata';
-    footer.append(title, metadata);
+    footer.append(title);
     bottom.append(footer);
     container.append(filter.svg, header, stage, bottom);
 
     view.container = container;
     view.elements = {container, stage, canvas, track, filmstrip, count, title, metadata, previous, next,
-        zoomRange, zoomValue, channelSelect, sampleReadout, autoplay, filterMatrix: filter.matrix};
+        zoomRange, zoomValue, channelButtons, sampleCoordinates, sampleReadout, autoplay, filterMatrix: filter.matrix};
     stage.addEventListener('pointerdown', event => stagePointerDown(view, event));
     stage.addEventListener('pointermove', event => { stagePointerMove(view, event); sampleAtPointer(view, event); });
     stage.addEventListener('pointerup', event => stagePointerEnd(view, event));
@@ -962,11 +996,6 @@ function createSurface(view) {
         view.zoomPercent = Number(zoomRange.value) || 100;
         applyZoom(view);
     });
-    channelSelect?.addEventListener('change', () => {
-        pauseAutoplay(view);
-        view.channel = channelSelect.value;
-        applyChannel(view);
-    });
     container.addEventListener('pointerdown', event => {
         const action = event.target?.closest?.('[data-gw-coverflow-action]')?.dataset.gwCoverflowAction;
         if (action !== 'autoplay') pauseAutoplay(view);
@@ -977,6 +1006,12 @@ function createSurface(view) {
     }, true);
     container.addEventListener('click', event => {
         if (view.mode === 'editor') event.stopPropagation();
+        const channelButton = event.target.closest?.('[data-gw-coverflow-channel]');
+        if (channelButton) {
+            view.channel = channelButton.dataset.gwCoverflowChannel || 'rgb';
+            applyChannel(view);
+            return;
+        }
         const target = event.target.closest?.('[data-gw-coverflow-action]');
         const action = target?.dataset.gwCoverflowAction;
         if (action === 'previous') void move(view, -1, 'button');
