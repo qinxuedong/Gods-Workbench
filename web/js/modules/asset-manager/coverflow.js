@@ -30,20 +30,7 @@ const VIDEO_EXTENSIONS = new Set([
     '3gp', 'avi', 'm4v', 'mkv', 'mov', 'mp4', 'mpeg', 'mpg', 'ogv', 'webm',
 ]);
 const WINDOW_RADIUS = 3;
-// QIN-589：全屏几何口径。中心卡目标为基准宽度的 2 倍，夹紧至舞台宽约 62%，
-// 并受 16:9 外框高度约束；两侧从改前紧邻缩放（0.86）起每级外推减半。
-// 返工二：位移不再按平面宽度直接累加——卡片还会经 rotateY / translateZ /
-// perspective 投影，透视收缩会把后两级拉回前卡之下（每侧只剩 1 张）。现按
-// 投影后的屏幕外缘分配可见条带，再反解出平面位移。
-const FULLSCREEN_CENTER_WIDTH_SHARE = 0.62;
-const FULLSCREEN_ADJACENT_SCALE = 0.86;
-// 全屏 3D 投影参数，与 asset-manager-coverflow.css 的 perspective / 卡片
-// rotateY / translateZ 一一对应；嵌入式不使用（保留其既有 3D 序列）。
-const FULLSCREEN_PERSPECTIVE_PX = 1150;
-const FULLSCREEN_ROTATE_DEG_PER_LEVEL = 15;
-const FULLSCREEN_DEPTH_PX_PER_LEVEL = 94;
-// 每级可见条带权重：前两级优先且逐级减半，最外级与轨道边缘相切。
-const FULLSCREEN_STRIP_WEIGHTS = [4, 2, 1];
+const AUTOPLAY_INTERVAL_MS = 5000;
 // 关闭后焦点归还触发控件时打的静默标记：脚本归还的焦点在 Esc / F 关闭路径仍会
 // 命中 :focus-visible，下一次真实键盘 / 指针交互时移除。
 const FOCUS_QUIET_ATTR = 'data-gw-coverflow-focus-quiet';
@@ -314,6 +301,14 @@ function createView(detail, mode) {
         loadingMore: false,
         closed: false,
         suppressSlideClickUntil: 0,
+        zoomMode: 'fit',
+        zoomPercent: 100,
+        channel: 'rgb',
+        sampleEnabled: false,
+        autoplay: false,
+        autoplayTimer: null,
+        mediaGeneration: 0,
+        filterId: 'gw-coverflow-filter-' + Math.random().toString(36).slice(2),
     };
 }
 
@@ -334,225 +329,280 @@ function offsetIndexes(view) {
     return offsets.sort((left, right) => left.offset - right.offset);
 }
 
-/**
- * QIN-589 返工二：全屏 Coverflow 布局计算。
- *
- * 目标量是「投影后的屏幕外缘」而不是平面宽度：卡片除 scale 外还会经
- * rotateY(-15°×level)、translateZ(-94px×level) 与 stage 的 perspective(1150px)
- * 投影，透视收缩会把后两级拉回前卡之下（审核实测平面外缘 742/820/859 在屏幕上
- * 只剩 731.6/734.9/700.3，每侧只能看到 1 张）。这里把轨道半宽内的可用空间按
- * 4:2:1 分配给三级侧卡的可见条带，再按投影关系反解每级平面位移 x，使
- * getBoundingClientRect 的外缘恰好落在目标位置。只作用于全屏，嵌入式保持原样。
- */
-function computeFullscreenLayout(view) {
-    const stage = view?.elements?.stage;
-    const track = view?.elements?.track;
-    if (!isElement(stage) || !isElement(track) || !viewItem(view)) return null;
-    const stageWidth = stage.clientWidth || 0;
-    const trackWidth = track.clientWidth || 0;
-    const trackHeight = track.clientHeight || 0;
-    const baseSlide = track.querySelector('.gw-coverflow-slide.is-current') || track.querySelector('.gw-coverflow-slide');
-    const baseWidth = baseSlide?.offsetWidth || 0;
-    if (!stageWidth || !trackWidth || !baseWidth) return null;
-    const centerWidth = Math.min(
-        baseWidth * 2,
-        stageWidth * FULLSCREEN_CENTER_WIDTH_SHARE,
-        trackHeight * 16 / 9,
-    );
-    const sideWidths = [];
-    for (let level = 1; level <= WINDOW_RADIUS; level += 1) {
-        sideWidths.push(FULLSCREEN_ADJACENT_SCALE * baseWidth / 2 ** (level - 1));
-    }
-    const centerEdge = centerWidth / 2;
-    const available = Math.max(0, trackWidth / 2 - centerEdge);
-    const weightTotal = FULLSCREEN_STRIP_WEIGHTS.reduce((sum, weight) => sum + weight, 0);
-    const positions = [];
-    const edges = [];
-    let targetEdge = centerEdge;
-    for (let level = 1; level <= WINDOW_RADIUS; level += 1) {
-        targetEdge += available * FULLSCREEN_STRIP_WEIGHTS[level - 1] / weightTotal;
-        edges.push(targetEdge);
-        // 右侧卡片 rotateY(负角) 使外缘(右边缘)更靠近观众、内缘更远；
-        // 投影因子为 p/(p-Z)，作用于「平面位移 + 缩放后半宽×cosθ」。
-        // 反解 x：x = E·(p-Z)/p − (s·W0/2)·cosθ。左右镜像对称。
-        const theta = -FULLSCREEN_ROTATE_DEG_PER_LEVEL * level * Math.PI / 180;
-        const half = sideWidths[level - 1] / 2;
-        const outerDepth = -level * FULLSCREEN_DEPTH_PX_PER_LEVEL - half * Math.sin(theta);
-        const screenPerPlane = FULLSCREEN_PERSPECTIVE_PX / (FULLSCREEN_PERSPECTIVE_PX - outerDepth);
-        positions.push(targetEdge / screenPerPlane - half * Math.cos(theta));
-    }
-    return {
-        centerScale: centerWidth / baseWidth,
-        sideScales: sideWidths.map(width => width / baseWidth),
-        positions,
-        edges,
-        centerEdge,
-    };
+function pauseAutoplay(view) {
+    if (!view) return;
+    view.autoplay = false;
+    if (view.autoplayTimer !== null) clearTimeout(view.autoplayTimer);
+    view.autoplayTimer = null;
+    view.elements?.autoplay?.setAttribute('aria-pressed', 'false');
+    view.elements?.autoplay?.classList.remove('is-active');
 }
 
-function applySlidePosition(slide, offset, layout = null) {
-    const distance = Math.min(Math.abs(offset), WINDOW_RADIUS);
-    if (layout) {
-        // QIN-589 全屏：中心按夹紧后的 2 倍目标宽度；两侧从改前紧邻缩放起每级减半；
-        // x 取按投影后外缘反解出的位移（见 computeFullscreenLayout）。
-        const level = distance;
-        const scale = level === 0 ? layout.centerScale : layout.sideScales[level - 1];
-        const x = level === 0 ? 0 : layout.positions[level - 1] * (offset < 0 ? -1 : 1);
-        slide.style.setProperty('--gw-coverflow-scale', String(scale));
-        slide.style.setProperty('--gw-coverflow-x', `${x}px`);
-        slide.style.setProperty('--gw-coverflow-z', `${-level * FULLSCREEN_DEPTH_PX_PER_LEVEL}px`);
-        slide.style.setProperty('--gw-coverflow-rotate', `${offset * -FULLSCREEN_ROTATE_DEG_PER_LEVEL}deg`);
-        slide.style.setProperty('--gw-coverflow-opacity', String(Math.max(0.2, 1 - level * 0.26)));
-        slide.style.setProperty('--gw-coverflow-gray', String(Math.min(0.88, level * 0.31)));
-        slide.style.zIndex = String(40 - level);
-        return;
-    }
-    // 嵌入式：保持改前的固定 20vw 步长与 3D 序列，票面明确不在改动范围。
-    const scale = Math.max(0.58, 1 - distance * 0.14);
-    const opacity = Math.max(0.2, 1 - distance * 0.26);
-    slide.style.setProperty('--gw-coverflow-x', `${offset * 20}vw`);
-    slide.style.setProperty('--gw-coverflow-z', `${-distance * 94}px`);
-    slide.style.setProperty('--gw-coverflow-rotate', `${offset * -15}deg`);
-    slide.style.setProperty('--gw-coverflow-scale', String(scale));
-    slide.style.setProperty('--gw-coverflow-opacity', String(opacity));
-    slide.style.setProperty('--gw-coverflow-gray', String(Math.min(0.88, distance * 0.31)));
-    slide.style.zIndex = String(40 - distance);
+function scheduleAutoplay(view) {
+    if (!view.autoplay || view.closed || fullscreenView !== view || view.mode !== 'fullscreen') return;
+    if (viewItem(view)?.mediaKind === 'video') { pauseAutoplay(view); return; }
+    view.autoplayTimer = setTimeout(async () => {
+        view.autoplayTimer = null;
+        if (!view.autoplay || view.closed || fullscreenView !== view) return;
+        await move(view, 1, 'autoplay');
+        scheduleAutoplay(view);
+    }, AUTOPLAY_INTERVAL_MS);
 }
 
-/** QIN-589 返工二：尺寸尚未量到时下一帧重试，避免回落到嵌入式 20vw 序列。 */
-function scheduleFullscreenLayoutRetry(view) {
-    if (view.closed || fullscreenView !== view || view.layoutRetryPending) return;
-    const attempts = view.layoutRetryCount || 0;
-    if (attempts >= 3) return;
-    view.layoutRetryPending = true;
-    view.layoutRetryCount = attempts + 1;
-    requestAnimationFrame(() => {
-        view.layoutRetryPending = false;
-        if (view.closed || fullscreenView !== view) return;
-        renderSlides(view);
+function toggleAutoplay(view) {
+    if (view.autoplay) { pauseAutoplay(view); return; }
+    if (viewItem(view)?.mediaKind === 'video') { status(view, '当前为视频素材，自动浏览已暂停'); return; }
+    view.autoplay = true;
+    view.elements.autoplay?.setAttribute('aria-pressed', 'true');
+    view.elements.autoplay?.classList.add('is-active');
+    scheduleAutoplay(view);
+}
+
+function intrinsicSize(media, item) {
+    const raw = item?.raw || {};
+    const width = Number(media?.naturalWidth || media?.videoWidth || raw.width || raw.pixel_width || raw.pixelWidth || 0);
+    const height = Number(media?.naturalHeight || media?.videoHeight || raw.height || raw.pixel_height || raw.pixelHeight || 0);
+    return width > 0 && height > 0 ? {width, height} : null;
+}
+
+function applyZoom(view) {
+    const media = view.elements?.media;
+    const canvas = view.elements?.canvas;
+    const size = intrinsicSize(media, viewItem(view));
+    if (!media || !canvas || !size) return;
+    const width = canvas.clientWidth || 0;
+    const height = canvas.clientHeight || 0;
+    if (!width || !height) return;
+    const fit = Math.min(width / size.width, height / size.height);
+    const target = view.zoomMode === 'fit' ? fit : Math.max(0.1, Math.min(8, view.zoomPercent / 100));
+    media.style.setProperty('--gw-coverflow-zoom', String(target / fit));
+    const percent = Math.round(target * 100);
+    if (view.elements.zoomRange) view.elements.zoomRange.value = String(Math.max(10, Math.min(800, percent)));
+    if (view.elements.zoomValue) view.elements.zoomValue.textContent = percent + '%';
+}
+
+function metadataValue(raw, keys) {
+    const nested = raw.metadata || raw.technical_metadata || {};
+    for (const key of keys) {
+        const value = raw[key] ?? nested[key];
+        if ((typeof value === 'string' || typeof value === 'number') && String(value).trim()) return String(value);
+    }
+    return '-';
+}
+
+function updateMetadata(view) {
+    const item = viewItem(view);
+    const metadata = view.elements?.metadata;
+    if (!item || !metadata) return;
+    const size = intrinsicSize(view.elements.media, item);
+    const values = [
+        ['ID', item.id || '-'],
+        ['尺寸', size ? size.width + ' × ' + size.height : '-'],
+        ['色域', metadataValue(item.raw || {}, ['color_space_identifier', 'color_space', 'colorSpace'])],
+        ['位深', metadataValue(item.raw || {}, ['bit_depth', 'bitDepth', 'bits_per_channel', 'bitsPerChannel'])],
+    ];
+    metadata.replaceChildren();
+    values.forEach(([label, value]) => {
+        const field = document.createElement('span');
+        field.className = 'gw-coverflow-metadata-item';
+        const name = document.createElement('small');
+        name.textContent = label;
+        const output = document.createElement('strong');
+        output.textContent = value || '-';
+        field.append(name, output);
+        metadata.append(field);
     });
 }
 
+const CHANNEL_MATRICES = {
+    rgb: '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0',
+    r: '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 1 0',
+    g: '0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 1 0',
+    b: '0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 1 0',
+    alpha: '0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 1 0',
+    luma: '0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0',
+};
+
+function clearSample(view) {
+    if (view.elements?.sampleReadout) view.elements.sampleReadout.textContent = '取样：-';
+}
+
+function applyChannel(view) {
+    if (!view.elements?.media || !view.elements?.filterMatrix) return;
+    view.elements.filterMatrix.setAttribute('values', CHANNEL_MATRICES[view.channel] || CHANNEL_MATRICES.rgb);
+    view.elements.media.style.setProperty('filter', 'url(#' + view.filterId + ')');
+    if (view.elements.channelSelect) view.elements.channelSelect.value = view.channel;
+    clearSample(view);
+}
+
+function sampleAtPointer(view, event) {
+    const media = view.elements?.media;
+    const canvas = view.elements?.canvas;
+    if (!view.sampleEnabled || !media || !canvas) return;
+    const size = intrinsicSize(media, viewItem(view));
+    const bounds = canvas.getBoundingClientRect?.();
+    if (!size || !bounds?.width || !bounds?.height) return;
+    const fit = Math.min(bounds.width / size.width, bounds.height / size.height);
+    const scale = view.zoomMode === 'fit' ? fit : view.zoomPercent / 100;
+    const x = Math.floor((event.clientX - (bounds.left + bounds.width / 2 - size.width * scale / 2)) / scale);
+    const y = Math.floor((event.clientY - (bounds.top + bounds.height / 2 - size.height * scale / 2)) / scale);
+    if (x < 0 || y < 0 || x >= size.width || y >= size.height) { clearSample(view); return; }
+    try {
+        const sampleCanvas = document.createElement('canvas');
+        sampleCanvas.width = 1;
+        sampleCanvas.height = 1;
+        const context = sampleCanvas.getContext('2d', {willReadFrequently: true});
+        if (!context || (media.tagName === 'video' && media.readyState < 2)) throw new Error('帧不可读');
+        context.drawImage(media, x, y, 1, 1, 0, 0, 1, 1);
+        let [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+        if (view.channel === 'r') g = b = r;
+        else if (view.channel === 'g') r = b = g;
+        else if (view.channel === 'b') r = g = b;
+        else if (view.channel === 'alpha') r = g = b = a;
+        else if (view.channel === 'luma') r = g = b = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+        const hex = [r, g, b].map(value => Number(value).toString(16).padStart(2, '0')).join('').toUpperCase();
+        view.elements.sampleReadout.textContent = '取样：(' + x + ', ' + y + ')  #' + hex;
+    } catch (_) { view.elements.sampleReadout.textContent = '取样：不可用'; }
+}
+
+function createChannelFilter(view) {
+    if (typeof document.createElementNS !== 'function') {
+        const fallback = document.createElement('span');
+        fallback.className = 'gw-coverflow-filter-defs';
+        return {svg: fallback, matrix: {setAttribute() {}}};
+    }
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'gw-coverflow-filter-defs');
+    svg.setAttribute('aria-hidden', 'true');
+    const filter = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
+    filter.setAttribute('id', view.filterId);
+    filter.setAttribute('color-interpolation-filters', 'sRGB');
+    const matrix = document.createElementNS('http://www.w3.org/2000/svg', 'feColorMatrix');
+    matrix.setAttribute('type', 'matrix');
+    matrix.setAttribute('values', CHANNEL_MATRICES.rgb);
+    filter.append(matrix);
+    svg.append(filter);
+    return {svg, matrix};
+}
+
 function renderSlides(view, {focusCurrent = false} = {}) {
-    const {track, count, title} = view.elements;
-    if (!track) return;
+    const {track, filmstrip, count, title} = view.elements;
+    if (!track || !filmstrip) return;
     const current = viewItem(view);
     const total = Math.max(view.items.length, Number(view.total) || 0);
-    if (count) count.textContent = current ? `${view.currentIndex + 1} / ${total}` : `0 / ${total}`;
-    if (title) title.textContent = current?.name || '暂无可展示图片';
+    if (count) count.textContent = current ? (view.currentIndex + 1) + ' / ' + total : '0 / ' + total;
+    if (title) title.textContent = current?.name || '暂无可展示的图片';
     track.replaceChildren();
-
+    filmstrip.replaceChildren();
+    view.elements.media = null;
     if (!current) {
         const empty = document.createElement('p');
         empty.className = 'gw-coverflow-empty';
         empty.textContent = '当前素材范围没有可展示的图片';
         track.append(empty);
+        updateMetadata(view);
         return;
     }
-
-    const positioned = [];
-    offsetIndexes(view).forEach(({index, offset}) => {
-        const item = view.items[index];
-        const slide = createButton({
-            className: `gw-coverflow-slide${index === view.currentIndex ? ' is-current' : ''}`,
-            label: `切换到 ${item.name}`,
-            title: item.name,
-            index,
-        });
-        slide.dataset.gwCoverflowSlide = '';
-        slide.dataset.gwCoverflowMediaKind = item.mediaKind;
-        slide.setAttribute('aria-current', index === view.currentIndex ? 'true' : 'false');
-        slide.tabIndex = index === view.currentIndex ? 0 : -1;
-        if (view.mode === 'editor') {
-            slide.dataset.gwCoverflowDragAsset = item.id;
-            slide.addEventListener('click', event => {
-                if (performance.now() < view.suppressSlideClickUntil) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    return;
-                }
-                selectIndex(view, index, 'pointer', {focusCurrent: true});
-            });
-            slide.addEventListener('dragstart', event => {
-                const transfer = event.dataTransfer;
-                if (!transfer) return;
-                transfer.effectAllowed = 'copy';
-                transfer.setData(REFERENCE_ASSET_MIME, item.id);
-                transfer.setData('text/plain', item.id);
-                emit('gw:asset-coverflow-dragstart', {
-                    mode: view.mode,
-                    source: view.source,
-                    scope: view.scope,
-                    structureId: view.structureId,
-                    assetId: item.id,
-                });
-            });
-
-            // The image area owns swipe navigation. Keep native HTML5 drag
-            // on a dedicated handle so it can still publish a stable asset ID
-            // to the reference canvas without swallowing pointer gestures.
-            const dragHandle = document.createElement('span');
-            dragHandle.className = 'gw-coverflow-drag-handle';
-            dragHandle.dataset.gwCoverflowDragHandle = '';
-            dragHandle.draggable = true;
-            dragHandle.tabIndex = -1;
-            dragHandle.setAttribute('aria-hidden', 'true');
-            dragHandle.title = '拖动图片到参考画布';
-            dragHandle.append(createIcon('grip-vertical'));
-            slide.append(dragHandle);
-        }
-
-        const media = document.createElement(item.mediaKind === 'video' ? 'video' : 'img');
-        if (item.mediaKind === 'video') {
-            media.src = item.mediaSrc;
-            media.muted = true;
-            media.playsInline = true;
-            media.preload = index === view.currentIndex ? 'metadata' : 'none';
-            if (item.backdropSrc) media.poster = item.backdropSrc;
-            media.setAttribute('aria-label', item.name);
-        } else {
-            // The focused image is always the canonical source, including in
-            // the compact editor/reference rail. Keep neighboring slides on
-            // their bounded backdrop preview to avoid loading several large
-            // originals while browsing.
-            media.src = view.mode === 'fullscreen' || index === view.currentIndex
-                ? item.mediaSrc
-                : (item.backdropSrc || item.mediaSrc);
-            media.alt = item.name;
-            media.decoding = 'async';
-            media.loading = index === view.currentIndex ? 'eager' : 'lazy';
-        }
-        media.dataset.gwCoverflowMedia = item.mediaKind;
-        media.draggable = false;
-        media.addEventListener('error', () => slide.classList.add('is-unavailable'), {once: true});
-        slide.append(media);
-        track.append(slide);
-        positioned.push({slide, offset});
-    });
-    refreshIcons(track);
-    // QIN-589：全屏先落 DOM 再按舞台实测几何定位——位移计算依赖卡片基准宽度
-    // （CSS 基准宽 min(58vw, 880px, 高度约束)）与轨道实测尺寸。
-    if (view.mode === 'fullscreen') {
-        const layout = computeFullscreenLayout(view);
-        if (layout) {
-            positioned.forEach(({slide, offset}) => applySlidePosition(slide, offset, layout));
-        } else {
-            // 返工二：尺寸为 0（隐藏容器 / 首帧 / 断点切换）时不得回落到嵌入式
-            // 20vw 固定步长；卡片先隐藏，下一帧或 ResizeObserver 按实测几何重试。
-            positioned.forEach(({slide}) => slide.style.setProperty('visibility', 'hidden'));
-            scheduleFullscreenLayoutRetry(view);
-        }
+    const generation = ++view.mediaGeneration;
+    const slide = document.createElement('div');
+    slide.className = 'gw-coverflow-slide is-current';
+    slide.dataset.gwCoverflowSlide = '';
+    slide.dataset.gwCoverflowIndex = String(view.currentIndex);
+    slide.dataset.gwCoverflowMediaKind = current.mediaKind;
+    slide.setAttribute('aria-current', 'true');
+    const media = document.createElement(current.mediaKind === 'video' ? 'video' : 'img');
+    media.className = 'gw-coverflow-media';
+    media.dataset.gwCoverflowMedia = current.mediaKind;
+    media.draggable = false;
+    if (current.mediaKind === 'video') {
+        media.src = current.mediaSrc;
+        media.muted = true;
+        media.playsInline = true;
+        media.controls = true;
+        media.preload = 'metadata';
+        if (current.backdropSrc) media.poster = current.backdropSrc;
+        media.setAttribute('aria-label', current.name);
     } else {
-        positioned.forEach(({slide, offset}) => applySlidePosition(slide, offset));
+        media.src = current.mediaSrc;
+        media.alt = current.name;
+        media.decoding = 'async';
+        media.loading = 'eager';
     }
-    if (focusCurrent) requestAnimationFrame(() => track.querySelector('.gw-coverflow-slide.is-current')?.focus({preventScroll: true}));
+    const ready = () => {
+        if (view.closed || generation !== view.mediaGeneration || viewItem(view)?.id !== current.id) return;
+        applyZoom(view);
+        applyChannel(view);
+        updateMetadata(view);
+    };
+    media.addEventListener(current.mediaKind === 'video' ? 'loadedmetadata' : 'load', ready);
+    media.addEventListener('error', () => {
+        if (!view.closed && generation === view.mediaGeneration && viewItem(view)?.id === current.id) slide.classList.add('is-unavailable');
+    }, {once: true});
+    slide.append(media);
+    if (view.mode === 'editor') {
+        slide.dataset.gwCoverflowDragAsset = current.id;
+        slide.addEventListener('dragstart', event => {
+            if (!event.dataTransfer) return;
+            event.dataTransfer.effectAllowed = 'copy';
+            event.dataTransfer.setData(REFERENCE_ASSET_MIME, current.id);
+            event.dataTransfer.setData('text/plain', current.id);
+            emit('gw:asset-coverflow-dragstart', {mode: view.mode, source: view.source, scope: view.scope, structureId: view.structureId, assetId: current.id});
+        });
+        const handle = document.createElement('span');
+        handle.className = 'gw-coverflow-drag-handle';
+        handle.dataset.gwCoverflowDragHandle = '';
+        handle.draggable = true;
+        handle.tabIndex = -1;
+        handle.setAttribute('aria-hidden', 'true');
+        handle.title = '拖动图片到参考画布';
+        handle.append(createIcon('grip-vertical'));
+        slide.append(handle);
+    }
+    track.append(slide);
+    view.elements.media = media;
+    applyZoom(view);
+    applyChannel(view);
+    updateMetadata(view);
+    offsetIndexes(view).forEach(({index}) => {
+        const item = view.items[index];
+        const button = createButton({className: 'gw-coverflow-filmstrip-item' + (index === view.currentIndex ? ' is-current' : ''), label: '切换到 ' + item.name, title: item.name, index});
+        button.dataset.gwCoverflowFilmstripItem = '';
+        button.setAttribute('aria-current', index === view.currentIndex ? 'true' : 'false');
+        button.tabIndex = index === view.currentIndex ? 0 : -1;
+        const preview = item.mediaKind === 'video' ? item.backdropSrc : (item.backdropSrc || item.mediaSrc);
+        if (preview) {
+            const thumbnail = document.createElement('img');
+            thumbnail.src = preview;
+            thumbnail.alt = '';
+            thumbnail.loading = 'lazy';
+            thumbnail.draggable = false;
+            button.append(thumbnail);
+        }
+        if (item.mediaKind === 'video') {
+            const badge = document.createElement('span');
+            badge.className = 'gw-coverflow-filmstrip-video';
+            badge.textContent = '▶';
+            button.append(badge);
+        }
+        const label = document.createElement('span');
+        label.className = 'gw-coverflow-filmstrip-label';
+        label.textContent = item.name;
+        button.append(label);
+        button.addEventListener('click', () => selectIndex(view, index, 'filmstrip'));
+        filmstrip.append(button);
+    });
+    if (focusCurrent) requestAnimationFrame(() => view.elements.previous?.focus?.({preventScroll: true}));
 }
 
 function selectIndex(view, nextIndex, reason, {focusCurrent = false} = {}) {
     if (!view.items.length) return;
     const normalized = positiveModulo(nextIndex, view.items.length);
     if (normalized === view.currentIndex && reason !== 'initial') return;
+    if (reason !== 'autoplay') pauseAutoplay(view);
     view.currentIndex = normalized;
+    if (viewItem(view)?.mediaKind === 'video') pauseAutoplay(view);
+    view.sampleEnabled = false;
+    clearSample(view);
     renderSlides(view, {focusCurrent});
     announceChange(view, reason);
 }
@@ -644,6 +694,7 @@ function stagePointerEnd(view, event) {
 }
 
 function stageWheel(view, event) {
+    pauseAutoplay(view);
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     if (!delta) return;
     event.preventDefault();
@@ -692,6 +743,8 @@ function closeFullscreen({restoreFocus = false, notify = true} = {}) {
     if (!view) return false;
     fullscreenView = null;
     view.closed = true;
+    pauseAutoplay(view);
+    view.sampleEnabled = false;
     view.stageResizeObserver?.disconnect();
     view.stageResizeObserver = null;
     view.removeNestedBackdropDismiss?.();
@@ -720,6 +773,8 @@ function destroyEmbedded({notify = true} = {}) {
     if (!view) return false;
     embeddedView = null;
     view.closed = true;
+    pauseAutoplay(view);
+    view.sampleEnabled = false;
     view.container?.remove();
     view.host?.classList.remove('gw-coverflow-embedded-host');
     if (notify) emit(CLOSED_EVENT, {mode: 'editor', source: view.source});
@@ -761,20 +816,23 @@ function handleKeydown(view, event) {
 
 function createSurface(view) {
     const container = document.createElement('section');
-    container.className = `gw-coverflow gw-coverflow--${view.mode === 'editor' ? 'embedded' : 'fullscreen'}`;
+    container.className = 'gw-coverflow gw-coverflow--' + (view.mode === 'editor' ? 'embedded' : 'fullscreen');
     container.dataset.gwCoverflow = view.mode;
     if (view.mode === 'fullscreen') {
         container.setAttribute('role', 'dialog');
         container.setAttribute('aria-modal', 'true');
-        container.setAttribute('aria-label', 'Coverflow 图片轮播');
+        container.setAttribute('aria-label', 'Coverflow 图片查看器');
         container.setAttribute('data-floating-content', '');
     } else {
         container.setAttribute('role', 'region');
         container.setAttribute('aria-label', '素材 Coverflow 图片轮播');
     }
 
+    const filter = createChannelFilter(view);
     const header = document.createElement('header');
     header.className = 'gw-coverflow-header';
+    const headerMain = document.createElement('div');
+    headerMain.className = 'gw-coverflow-header-main';
     const heading = document.createElement('div');
     heading.className = 'gw-coverflow-heading';
     heading.append(createIcon('images'));
@@ -783,83 +841,161 @@ function createSurface(view) {
     const count = document.createElement('span');
     count.className = 'gw-coverflow-count';
     heading.append(headingText, count);
-    header.append(heading);
+    headerMain.append(heading);
     const headerActions = document.createElement('div');
     headerActions.className = 'gw-coverflow-header-actions';
     if (view.mode === 'editor' && view.scope === 'reference-canvas') {
-        headerActions.append(createButton({
-            className: 'gw-coverflow-control gw-coverflow-add-to-reference-canvas',
-            label: '将当前图片加入参考画布',
-            icon: 'plus',
-            action: 'add-to-reference-canvas',
-        }));
+        headerActions.append(createButton({className: 'gw-coverflow-control gw-coverflow-add-to-reference-canvas', label: '将当前图片加入参考画布', icon: 'plus', action: 'add-to-reference-canvas'}));
     }
     if (view.mode === 'fullscreen') {
-        const close = createButton({
-            className: 'gw-coverflow-control gw-coverflow-close',
-            label: '关闭 Coverflow',
-            icon: 'x',
-            action: 'close',
-        });
-        headerActions.append(close);
+        headerActions.append(createButton({className: 'gw-coverflow-control gw-coverflow-close', label: '关闭 Coverflow', icon: 'x', action: 'close'}));
     }
-    if (headerActions.childElementCount) header.append(headerActions);
+    if (headerActions.childElementCount) headerMain.append(headerActions);
+    header.append(headerMain);
+
+    let zoomRange = null;
+    let zoomValue = null;
+    let channelSelect = null;
+    let sampleReadout = null;
+    let autoplay = null;
+    if (view.mode === 'fullscreen') {
+        const tools = document.createElement('div');
+        tools.className = 'gw-coverflow-tools';
+        const zoom = document.createElement('div');
+        zoom.className = 'gw-coverflow-zoom';
+        zoom.setAttribute('aria-label', '查看缩放');
+        [['适合窗口', 'zoom-fit'], ['100%', 'zoom-100'], ['200%', 'zoom-200'], ['400%', 'zoom-400']].forEach(([label, action]) => {
+            const button = createButton({className: 'gw-coverflow-tool-button', label, action});
+            button.textContent = label;
+            zoom.append(button);
+        });
+        zoomRange = document.createElement('input');
+        zoomRange.type = 'range';
+        zoomRange.min = '10';
+        zoomRange.max = '800';
+        zoomRange.step = '1';
+        zoomRange.value = '100';
+        zoomRange.setAttribute('aria-label', '缩放百分比');
+        zoomRange.dataset.gwCoverflowZoomRange = '';
+        zoomValue = document.createElement('output');
+        zoomValue.className = 'gw-coverflow-zoom-value';
+        zoomValue.textContent = '适合窗口';
+        zoom.append(zoomRange, zoomValue);
+        const channelGroup = document.createElement('label');
+        channelGroup.className = 'gw-coverflow-channel';
+        const channelLabel = document.createElement('span');
+        channelLabel.textContent = '通道';
+        channelSelect = document.createElement('select');
+        channelSelect.setAttribute('aria-label', '预览通道');
+        channelSelect.dataset.gwCoverflowChannel = '';
+        [['rgb', 'RGB'], ['r', 'R'], ['g', 'G'], ['b', 'B'], ['alpha', 'ALPHA'], ['luma', 'Rec.709 LUMA']].forEach(([value, label]) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            channelSelect.append(option);
+        });
+        channelGroup.append(channelLabel, channelSelect);
+        const sampleGroup = document.createElement('div');
+        sampleGroup.className = 'gw-coverflow-sample-group';
+        const sampleButton = createButton({className: 'gw-coverflow-tool-button', label: '取样', action: 'sample'});
+        sampleButton.textContent = '取样';
+        sampleReadout = document.createElement('output');
+        sampleReadout.className = 'gw-coverflow-sample-readout';
+        sampleReadout.textContent = '取样：-';
+        sampleGroup.append(sampleButton, sampleReadout);
+        autoplay = createButton({className: 'gw-coverflow-tool-button gw-coverflow-autoplay', label: '自动浏览（5 秒）', action: 'autoplay'});
+        autoplay.textContent = '自动浏览';
+        autoplay.setAttribute('aria-pressed', 'false');
+        tools.append(zoom, channelGroup, sampleGroup, autoplay);
+        header.append(tools);
+    }
 
     const stage = document.createElement('div');
     stage.className = 'gw-coverflow-stage';
     stage.dataset.gwCoverflowStage = '';
     stage.setAttribute('aria-roledescription', 'carousel');
-    const previous = createButton({
-        className: 'gw-coverflow-control gw-coverflow-previous',
-        label: '上一张图片',
-        icon: 'chevron-left',
-        action: 'previous',
-    });
+    const previous = createButton({className: 'gw-coverflow-control gw-coverflow-previous', label: '上一张图片', icon: 'chevron-left', action: 'previous'});
+    const canvas = document.createElement('div');
+    canvas.className = 'gw-coverflow-canvas';
+    canvas.dataset.gwCoverflowCanvas = '';
     const track = document.createElement('div');
     track.className = 'gw-coverflow-track';
-    const next = createButton({
-        className: 'gw-coverflow-control gw-coverflow-next',
-        label: '下一张图片',
-        icon: 'chevron-right',
-        action: 'next',
-    });
-    stage.append(previous, track, next);
+    canvas.append(track);
+    const next = createButton({className: 'gw-coverflow-control gw-coverflow-next', label: '下一张图片', icon: 'chevron-right', action: 'next'});
+    stage.append(previous, canvas, next);
 
+    const bottom = document.createElement('div');
+    bottom.className = 'gw-coverflow-bottom';
+    const filmstrip = document.createElement('div');
+    filmstrip.className = 'gw-coverflow-filmstrip';
+    filmstrip.setAttribute('role', 'group');
+    filmstrip.setAttribute('aria-label', '素材胶片条');
+    bottom.append(filmstrip);
     const footer = document.createElement('footer');
     footer.className = 'gw-coverflow-caption';
     const title = document.createElement('strong');
     title.setAttribute('aria-live', 'polite');
-    footer.append(title);
-    container.append(header, stage, footer);
+    const metadata = document.createElement('div');
+    metadata.className = 'gw-coverflow-metadata';
+    footer.append(title, metadata);
+    bottom.append(footer);
+    container.append(filter.svg, header, stage, bottom);
 
     view.container = container;
-    view.elements = {container, stage, track, count, title};
+    view.elements = {container, stage, canvas, track, filmstrip, count, title, metadata, previous, next,
+        zoomRange, zoomValue, channelSelect, sampleReadout, autoplay, filterMatrix: filter.matrix};
     stage.addEventListener('pointerdown', event => stagePointerDown(view, event));
-    stage.addEventListener('pointermove', event => stagePointerMove(view, event));
+    stage.addEventListener('pointermove', event => { stagePointerMove(view, event); sampleAtPointer(view, event); });
     stage.addEventListener('pointerup', event => stagePointerEnd(view, event));
     stage.addEventListener('pointercancel', event => stagePointerEnd(view, event));
+    stage.addEventListener('pointerleave', () => clearSample(view));
     stage.addEventListener('wheel', event => stageWheel(view, event), {passive: false});
     stage.addEventListener('dblclick', event => {
-        // Pointer capture retargets the native dblclick to the stage. Resolve
-        // the actual slide from the pointer coordinates before giving up.
-        const slide = event.target.closest?.('[data-gw-coverflow-slide]')
-            || (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
-                ? document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-gw-coverflow-slide]')
-                : null);
+        const slide = event.target.closest?.('[data-gw-coverflow-slide]');
         if (!slide) return;
         selectIndex(view, Number(slide.dataset.gwCoverflowIndex), 'double-click', {focusCurrent: true});
         requestEdit(view);
     });
+    zoomRange?.addEventListener('input', () => {
+        pauseAutoplay(view);
+        view.zoomMode = 'manual';
+        view.zoomPercent = Number(zoomRange.value) || 100;
+        applyZoom(view);
+    });
+    channelSelect?.addEventListener('change', () => {
+        pauseAutoplay(view);
+        view.channel = channelSelect.value;
+        applyChannel(view);
+    });
+    container.addEventListener('pointerdown', event => {
+        const action = event.target?.closest?.('[data-gw-coverflow-action]')?.dataset.gwCoverflowAction;
+        if (action !== 'autoplay') pauseAutoplay(view);
+    }, true);
+    container.addEventListener('keydown', event => {
+        const action = event.target?.closest?.('[data-gw-coverflow-action]')?.dataset.gwCoverflowAction;
+        if (action !== 'autoplay') pauseAutoplay(view);
+    }, true);
     container.addEventListener('click', event => {
         if (view.mode === 'editor') event.stopPropagation();
-        const action = event.target.closest?.('[data-gw-coverflow-action]')?.dataset.gwCoverflowAction;
+        const target = event.target.closest?.('[data-gw-coverflow-action]');
+        const action = target?.dataset.gwCoverflowAction;
         if (action === 'previous') void move(view, -1, 'button');
         else if (action === 'next') void move(view, 1, 'button');
         else if (action === 'add-to-reference-canvas') requestAddToReferenceCanvas(view);
         else if (action === 'close') requestFullscreenClose();
+        else if (action === 'zoom-fit') { view.zoomMode = 'fit'; applyZoom(view); }
+        else if (action === 'zoom-100' || action === 'zoom-200' || action === 'zoom-400') {
+            view.zoomMode = 'manual';
+            view.zoomPercent = Number(action.slice(5));
+            applyZoom(view);
+        } else if (action === 'sample') {
+            view.sampleEnabled = !view.sampleEnabled;
+            target.classList.toggle('is-active', view.sampleEnabled);
+            target.setAttribute('aria-pressed', String(view.sampleEnabled));
+            clearSample(view);
+        } else if (action === 'autoplay') toggleAutoplay(view);
     });
     if (view.mode === 'editor') {
-        // Keep carousel controls and swipe gestures out of the parent editor.
         ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragstart', 'dragend'].forEach(type => {
             container.addEventListener(type, event => event.stopPropagation());
         });
@@ -867,8 +1003,8 @@ function createSurface(view) {
     }
     container.addEventListener('keydown', event => {
         const parentEditorShortcut = event.key === 'Escape'
-            || event.key === '·'
-            || event.code === 'Backquote'
+            || event.key === '·' || event.code === 'Backquote'
+            || (view.mode === 'editor' && (event.key === ' ' || event.code === 'Space'))
             || (view.mode === 'editor'
                 && document.querySelector('[data-image-editor-overlay]')
                 && String(event.key || '').toLowerCase() === 'e'
@@ -882,6 +1018,7 @@ function createSurface(view) {
 
 function openFullscreen(view) {
     closeFullscreen({notify: false});
+    destroyEmbedded({notify: false});
     // 重新打开即视为一次真实交互：撤掉上一次关闭留下的静默监听与标记。
     clearFocusQuiet();
     const overlay = document.createElement('div');
@@ -927,16 +1064,16 @@ function openFullscreen(view) {
     renderSlides(view);
     refreshIcons(overlay);
     requestAnimationFrame(() => surface.querySelector('[data-gw-coverflow-action="close"]')?.focus({preventScroll: true}));
-    // QIN-589：舞台尺寸变化（窗口缩放、断点切换基准宽）时重算布局。
-    const stage = view.elements.stage;
-    view.lastStageSize = `${stage.clientWidth}x${stage.clientHeight}`;
+    // 舞台尺寸变化时重新计算 FIT 缩放比例。
+    const canvas = view.elements.canvas;
+    view.lastCanvasSize = `${canvas.clientWidth}x${canvas.clientHeight}`;
     view.stageResizeObserver = new ResizeObserver(() => {
-        const size = `${stage.clientWidth}x${stage.clientHeight}`;
-        if (view.closed || fullscreenView !== view || size === view.lastStageSize) return;
-        view.lastStageSize = size;
-        renderSlides(view);
+        const size = `${canvas.clientWidth}x${canvas.clientHeight}`;
+        if (view.closed || fullscreenView !== view || size === view.lastCanvasSize) return;
+        view.lastCanvasSize = size;
+        applyZoom(view);
     });
-    view.stageResizeObserver.observe(stage);
+    view.stageResizeObserver.observe(canvas);
 }
 
 function mountEmbedded(view) {
