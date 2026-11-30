@@ -633,8 +633,7 @@ function renderDetailMediaCanvasNode(source, item){
     const objectId = group?.id || item.id;
     const grouped = Boolean(group);
     const selected = !grouped && detailMediaCanvasSelectedIds().has(item.id);
-    const selectedViaGroup = Boolean(group && detailMediaCanvasSelectedIds().has(group.id));
-    const expandedVideoPlayer = type === 'video' && active && (selected || selectedViaGroup);
+    const selectedViaGroup = Boolean(group && detailMediaCanvasSelectedIds().has(group.id)); const expandedVideoPlayer = type === 'video' && active && (selected || selectedViaGroup);
     const previewFallback = type === 'workflow' ? '' : assetPreviewUrl(url, 2048, item);
     const videoSource = type === 'video' ? assetVideoUrl(url, item) : '';
     const jumpTarget = active && detailViewerState.startTime != null
@@ -658,10 +657,7 @@ function renderDetailMediaCanvasNode(source, item){
     const centerPlay = type === 'video'
         ? `<div class="asset-detail-video-center-play-socket" aria-hidden="true"><button class="asset-detail-video-center-play hw-play-capsule" type="button" data-detail-video-action="toggle" data-detail-video-for="${escapeAttr(item.id)}" aria-label="播放视频" title="播放 / 暂停（Space）"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></button></div>`
         : '';
-    const playerWindow = type === 'video'
-        ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window>${media}${centerPlay}</div>`
-        : '';
-    const videoControls = expandedVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
+    const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window>${media}${centerPlay}</div>` : ''; const videoControls = expandedVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
     const handles = ['nw','n','ne','e','se','s','sw','w'].map(direction => `<span class="asset-detail-media-resize-handle handle-${direction}" data-detail-media-resize="${direction}" aria-hidden="true"></span>`).join('');
     return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${expandedVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${expandedVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
         ${expandedVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip ${type === 'video' ? 'viewport-bezel' : ''}" ${type === 'video' ? 'data-detail-video-player-window' : ''}>${media}${centerPlay}</div>`}${expandedVideoPlayer ? '' : handles}
@@ -767,11 +763,7 @@ function renderDetailMediaCanvas(source, currentItem){
     const y = Number(detailViewerState.mediaCanvasY || 0);
     const activeId = detailViewerState.mediaCanvasActiveId || items[0]?.id || '';
     const activeItem = items.find(item => item.id === activeId) || items[0] || null;
-    const activeGroup=detailMediaCanvasGroupForMember(activeId);
-    const activeSelected=detailMediaCanvasSelectedIds().has(activeId)
-        || Boolean(activeGroup && detailMediaCanvasSelectedIds().has(activeGroup.id));
-    const activeVideo = activeItem && detailViewerType(source,activeItem) === 'video'
-        && activeSelected ? activeItem : null;
+    const activeGroup=detailMediaCanvasGroupForMember(activeId), activeSelected=detailMediaCanvasSelectedIds().has(activeId) || Boolean(activeGroup && detailMediaCanvasSelectedIds().has(activeGroup.id)), activeVideo = activeItem && detailViewerType(source,activeItem) === 'video' && activeSelected ? activeItem : null;
     const minimapScale = Math.min(196 / Math.max(1, metrics.width), 106 / Math.max(1, metrics.height));
     const gridPos = `${x}px ${y}px,${x}px ${y}px,${x}px ${y}px,${x}px ${y}px`;
     const gridSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
