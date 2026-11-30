@@ -1831,24 +1831,10 @@ function assetPreviewUrl(url, w=256, item={}){
 function assetVideoUrl(url, item={}){
     const raw = String(url || '');
     const extension = assetFileExtension({...item, url:raw});
-    const registeredLocal = item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote;
-    const fingerprint = registeredLocal && typeof assetPreviewVersionFingerprint === 'function'
-        ? assetPreviewVersionFingerprint(item)
-        : '';
-    if(!raw) return raw;
-    if(ASSET_BROWSER_VIDEO_EXTENSIONS.has(extension)){
-        if(!fingerprint) return raw;
-        const hashIndex = raw.indexOf('#');
-        const hash = hashIndex >= 0 ? raw.slice(hashIndex) : '';
-        const withoutHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
-        const queryIndex = withoutHash.indexOf('?');
-        const pathname = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
-        const params = new URLSearchParams(queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : '');
-        params.set('v', fingerprint);
-        return `${pathname}?${params.toString()}${hash}`;
-    }
+    const fingerprint = item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote && typeof assetPreviewVersionFingerprint === 'function' ? assetPreviewVersionFingerprint(item) : '';
+    if(!raw || ASSET_BROWSER_VIDEO_EXTENSIONS.has(extension)) return assetVideoFingerprintUrl(raw, fingerprint);
     const params = new URLSearchParams();
-    if(registeredLocal){
+    if(item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
         params.set('asset_id', String(item.id));
         if(fingerprint) params.set('v', fingerprint);
     } else {
@@ -13876,4 +13862,15 @@ function assetPreviewVersionFingerprint(item={}){
     return epochMs === null || size === null || version === null
         ? ''
         : `${epochMs}.${size}.${version}`;
+}
+function assetVideoFingerprintUrl(raw, fingerprint){
+    if(!raw || !fingerprint) return raw;
+    const hashIndex = raw.indexOf('#');
+    const hash = hashIndex >= 0 ? raw.slice(hashIndex) : '';
+    const withoutHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
+    const queryIndex = withoutHash.indexOf('?');
+    const pathname = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
+    const params = new URLSearchParams(queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : '');
+    params.set('v', fingerprint);
+    return `${pathname}?${params.toString()}${hash}`;
 }

@@ -15,6 +15,10 @@ const fingerprintStart = source.indexOf('function assetPreviewVersionFingerprint
 const fingerprintEnd = source.indexOf('\n}', fingerprintStart) + 2;
 assert.ok(fingerprintStart >= 0 && fingerprintEnd > fingerprintStart, '产品源码包含内容指纹 helper');
 const fingerprintSource = source.slice(fingerprintStart, fingerprintEnd);
+const videoUrlStart = source.indexOf('function assetVideoFingerprintUrl(');
+const videoUrlEnd = source.indexOf('\n}', videoUrlStart) + 2;
+assert.ok(videoUrlStart >= 0 && videoUrlEnd > videoUrlStart, '产品源码包含视频 URL 指纹 helper');
+const videoUrlSource = source.slice(videoUrlStart, videoUrlEnd);
 
 function loadHelpers() {
     const sandbox = {
@@ -30,6 +34,7 @@ function loadHelpers() {
     vm.createContext(sandbox);
     vm.runInContext(helperSource, sandbox, { filename: 'qin-689-preview-url-helpers' });
     vm.runInContext(fingerprintSource, sandbox, { filename: 'qin-689-preview-fingerprint' });
+    vm.runInContext(videoUrlSource, sandbox, { filename: 'qin-689-video-url-fingerprint' });
     return sandbox;
 }
 
