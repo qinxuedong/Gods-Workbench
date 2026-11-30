@@ -38,6 +38,9 @@
   const RECYCLER_DEFAULT_PATH = 'data/registry_uploads/god-recycler（系统受管默认目录）';
   // popstate 时 location 已经改变，保留实际仍挂载的控制器地址。
   let mountedRouteHref = location.href;
+  let activeRouteWorkspace = null;
+  let assetRouteWorkspace = null;
+  let routeNavigationGeneration = 0;
 
   function globalTrashDrawerMarkup() {
     return document.getElementById('unifiedGlobalTrashDrawer');
@@ -1290,7 +1293,7 @@
     }
     syncNavPills(location.href);
   }
-  function shellWorkspace() { return targetWorkspace(document); }
+  function shellWorkspace() { return activeRouteWorkspace || targetWorkspace(document); }
   function targetWorkspace(doc) {
     return doc.querySelector('.app-shell-workspace')
       || doc.querySelector('#homeWorkspace, #workspace, #agentsWorkspace')
@@ -1338,6 +1341,7 @@
     for (const source of scripts) {
       const key = routeScriptKey(source, doc.baseURI || location.href);
       const src = source.getAttribute('src') || '';
+      if (src.includes('/controllers/assets-controller.js') && window.WorkbenchAssets) continue;
       // 外部控制器/页面模块在工作区被替换后必须重新执行；否则返回旧页面时
       // 只有新 DOM，没有旧控制器的事件与状态绑定。内联脚本仍按指纹去重，
       // 避免重复声明 const/let 造成语法错误。
@@ -1409,7 +1413,35 @@
     }
   }
 
+  function showAssetSessionValidationPending(workspace, retryHref) {
+    workspace.dataset.gwAssetRestorePending = 'true';
+    workspace.querySelector('#assetVaultFrame')?.remove();
+    const stage = workspace.querySelector('#assetVaultStage') || workspace;
+    stage.replaceChildren();
+    stage.style.cssText = `${stage.style.cssText || ''};min-width:0;min-height:0;display:grid;place-items:center;`;
+    const panel = document.createElement('section');
+    panel.dataset.gwAssetSessionPending = 'true';
+    panel.setAttribute('role', 'status');
+    panel.setAttribute('aria-live', 'polite');
+    panel.style.cssText = 'max-width:440px;margin:24px;padding:24px;text-align:center;border:1px solid var(--line, #343842);border-radius:12px;background:var(--surface, #11141a);color:var(--text, #f0e4c6)';
+    const title = document.createElement('h2');
+    title.textContent = '资产库会话校验暂不可用';
+    title.style.cssText = 'margin:0 0 10px;font-weight:700';
+    const message = document.createElement('p');
+    message.textContent = '已保留当前会话。连接恢复后重新校验即可继续；校验完成前不会显示缓存素材。';
+    message.style.cssText = 'margin:0 0 18px;line-height:1.6;color:var(--muted, #a8acb6)';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'hw-btn';
+    retry.dataset.gwAssetSessionRetry = 'true';
+    retry.textContent = '重新校验';
+    retry.addEventListener('click', () => { void navigate(retryHref, false); });
+    panel.append(title, message, retry);
+    stage.append(panel);
+  }
+
   async function navigate(href, push) {
+    const generation = ++routeNavigationGeneration;
     const url = new URL(href, location.href);
     if (url.origin !== location.origin) return;
     const currentWorkspace = shellWorkspace();
@@ -1418,8 +1450,15 @@
       const response = await fetch(url.href, { credentials: 'same-origin', headers: { 'X-GW-Partial': '1' } });
       if (!response.ok) throw new Error('route ' + response.status);
       const html = await response.text();
+      if (generation !== routeNavigationGeneration) return;
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const nextWorkspace = targetWorkspace(doc);
+      const nextIsAssets = url.pathname.split('/').pop() === 'assets.html';
+      const currentIsAssets = new URL(mountedRouteHref, location.href).pathname.split('/').pop() === 'assets.html';
+      if (currentIsAssets && !nextIsAssets && currentWorkspace.dataset.gwAssetRestorePending !== 'true') {
+        await currentWorkspace.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.suspend?.();
+        if (generation !== routeNavigationGeneration) return;
+      }
       syncRouteBody(doc);
       document.querySelectorAll('style[data-gw-route-style],link[data-gw-route-style]').forEach(node => node.remove());
     const routeStyles = [...doc.head.querySelectorAll('style,link[rel="stylesheet"]')];
@@ -1440,17 +1479,67 @@
       // 这样侧边栏、页面专属根 ID 与首页控制条都不会跨页残留。
       syncRouteDeck(doc);
       disposeRouteController(mountedRouteHref, url.href);
-      mountedRouteHref = url.href;
       if (document.querySelector('[data-gw-global-trash-shared="1"]')) {
         nextWorkspace.querySelectorAll('#unifiedGlobalTrashDrawer, #unifiedGlobalTrashDrawer-backdrop').forEach(node => node.remove());
       }
-      currentWorkspace.replaceWith(document.importNode(nextWorkspace, true));
+      if (currentIsAssets && !nextIsAssets) {
+        if (currentWorkspace.dataset.gwAssetRestorePending === 'true' && assetRouteWorkspace?.isConnected && assetRouteWorkspace !== currentWorkspace) {
+          const routeParent = currentWorkspace.parentNode;
+          const routeNextSibling = currentWorkspace.nextSibling;
+          currentWorkspace.remove();
+          const replacement = document.importNode(nextWorkspace, true);
+          routeParent?.insertBefore(replacement, routeNextSibling);
+          activeRouteWorkspace = replacement;
+        } else {
+          assetRouteWorkspace = currentWorkspace;
+          currentWorkspace.hidden = true;
+          currentWorkspace.inert = true;
+          currentWorkspace.style.display = 'none';
+          const replacement = document.importNode(nextWorkspace, true);
+          currentWorkspace.after(replacement);
+          activeRouteWorkspace = replacement;
+        }
+      } else if (nextIsAssets && assetRouteWorkspace?.isConnected && assetRouteWorkspace !== currentWorkspace) {
+        const restored = assetRouteWorkspace;
+        const valid = await restored.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.resume?.();
+        if (generation !== routeNavigationGeneration) return;
+        if (valid === null) {
+          const replacement = document.importNode(nextWorkspace, true);
+          showAssetSessionValidationPending(replacement, url.href);
+          currentWorkspace.replaceWith(replacement);
+          activeRouteWorkspace = replacement;
+        } else if (valid === false) {
+          restored.remove();
+          assetRouteWorkspace = null;
+          const routeParent = currentWorkspace.parentNode;
+          const routeNextSibling = currentWorkspace.nextSibling;
+          currentWorkspace.replaceWith(document.importNode(nextWorkspace, true));
+          activeRouteWorkspace = routeNextSibling?.previousElementSibling || routeParent?.lastElementChild;
+        } else {
+          currentWorkspace.remove();
+          restored.hidden = false;
+          restored.inert = false;
+          restored.style.removeProperty('display');
+          activeRouteWorkspace = restored;
+        }
+      } else if (currentIsAssets && nextIsAssets) {
+        activeRouteWorkspace = currentWorkspace;
+        assetRouteWorkspace = currentWorkspace;
+      } else {
+        const routeParent = currentWorkspace.parentNode;
+        const routeNextSibling = currentWorkspace.nextSibling;
+        currentWorkspace.replaceWith(document.importNode(nextWorkspace, true));
+        activeRouteWorkspace = routeNextSibling?.previousElementSibling || routeParent?.lastElementChild;
+        if (nextIsAssets) assetRouteWorkspace = activeRouteWorkspace;
+      }
+      mountedRouteHref = url.href;
       if (push) history.pushState({}, '', url.href);
       if (doc.title) document.title = doc.title;
       standardRightDeck();
       bindComfyControl();
       await runRouteScripts(doc);
       refreshRouteController(url.href);
+      if (nextIsAssets) activeRouteWorkspace?.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.visible?.();
       syncNavPills(url.href);
       // QIN-612：切页后重新绑定中条并回到目标页空闲文案，提示不跨页持久化。
       if (topbarEngine) topbarEngine.clear();
@@ -1459,6 +1548,7 @@
       if (window.lucide?.createIcons) window.lucide.createIcons();
       rememberLastVisitedPage(url.href);
     } catch (error) {
+      if (generation !== routeNavigationGeneration) return;
       console.warn('[GW shell] partial route failed, falling back to full navigation', error);
       location.href = url.href;
     }

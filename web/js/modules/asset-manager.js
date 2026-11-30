@@ -2526,6 +2526,7 @@ async function createRegistryVersionStructure(assetIds=[]){
         if(!registryStructureIsRenderable(structure)) throw new Error('服务端未返回可用的版本结构');
         registryAssetStructures.set(structure.id, structure);
         registrySelectedIds.clear();
+        captureRegistrySessionSelection({force:true});
         registrySelectionAnchorId = '';
         registryManageMode = false;
         registryBulkPanel = '';
@@ -2559,6 +2560,7 @@ async function createRegistryGroupStructure(assetIds=[]){
         if(!registryStructureIsRenderable(structure) || structure.structure_type !== 'group') throw new Error('服务端未返回可用的组结构');
         registryAssetStructures.set(structure.id, structure);
         registrySelectedIds.clear();
+        captureRegistrySessionSelection({force:true});
         registrySelectionAnchorId = '';
         registryManageMode = false;
         registryBulkPanel = '';
@@ -3098,7 +3100,7 @@ function renderRegistryListRow(item, index=0){
     const selected = registrySelectedIds.has(item.id);
     const name = item.name || 'asset';
     const tags = Array.isArray(item.tags) ? item.tags.slice(0, 4) : [];
-    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
         <span class="registry-list-check" role="cell"><input type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}></span>
         <span class="registry-list-name" role="cell"><span class="registry-list-thumb">${deferRegistryPreviewThumb(assetThumb(item))}</span><strong data-registry-card-name title="${escapeAttr(name)}">${escapeHtml(name)}</strong></span>
         <span class="registry-list-type" role="cell"><i data-lucide="${escapeAttr(registryAssetTypeIcon(item))}"></i>${escapeHtml(registryAssetTypeLabel(item))}</span>
@@ -3388,7 +3390,7 @@ function registryVirtualItemsForActiveBoard(){
     const base = board?.system === false ? registryVisibleAssetList(customAssetLibraryItems(board)) : registryVisibleAssets();
     return {board, items:registryProjectedAssetItems(base)};
 }
-function updateRegistryVirtualWindow(force=false, skipMeasurements=false){
+function updateRegistryVirtualWindow(force=false, skipMeasurements=false){ if(typeof registrySessionSuspended !== 'undefined' && registrySessionSuspended) return false;
     const grid = root.querySelector('[data-registry-virtual-grid]');
     const scrollRoot = grid?.closest('.registry-assets-scroll');
     if(!grid || !scrollRoot) return false;
@@ -3503,7 +3505,7 @@ function scheduleRegistryVirtualWindow(){
         let lastObservedWidth = scrollRoot.clientWidth || 0;
         resizeObserver = new ResizeObserver((entries) => {
             const entry = entries[0];
-            const currentWidth = entry?.contentRect?.width || scrollRoot.clientWidth || 0;
+            const currentWidth = entry?.contentRect?.width || scrollRoot.clientWidth || 0; if((typeof registrySessionSuspended !== 'undefined' && registrySessionSuspended) || currentWidth <= 0 || (entry?.contentRect && entry.contentRect.height <= 0)) return;
             if(Math.abs(currentWidth - lastObservedWidth) >= 1){
                 lastObservedWidth = currentWidth;
                 updateRegistryVirtualWindow(true);
@@ -3521,8 +3523,8 @@ function scheduleRegistryVirtualWindow(){
     requestAnimationFrame(() => scheduleRegistryVirtualRemeasure());
 }
 function renderRegistryAssetSections(items=[], board=null, emptyText='暂无匹配资产'){
-    const projectedItems = registryProjectedAssetItems(items);
-    if(registryLoading && !projectedItems.length) return '<div class="empty-state"><i data-lucide="loader"></i>正在加载…</div>';
+    const projectedItems = registryProjectedAssetItems(items); if(typeof registryVisibilityValidationPending !== 'undefined' && registryVisibilityValidationPending && !registryWarmCacheVisible) return '<div class="empty-state"><i data-lucide="loader"></i>正在加载…</div>';
+    if(registryLoading && !projectedItems.length && !registryWarmCacheVisible) return '<div class="empty-state"><i data-lucide="loader"></i>正在加载…</div>';
     if(!projectedItems.length) return `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     if(registryVirtualizationEnabled(projectedItems, board)) return renderRegistryVirtualGrid(projectedItems, board);
     const sections = registryGroupedSections(projectedItems, board);
@@ -3591,6 +3593,7 @@ function applyRegistryFilterDefinition(definition={}){
     selectedRegistryAssetId = '';
     registryDetail = null;
     registrySelectedIds.clear();
+    captureRegistrySessionSelection({force:true});
     registryPageLoading = false;
     registryNextOffset = 0;
     registryNextCursor = '';
@@ -3753,13 +3756,13 @@ async function refreshRegistryAssetsRequest(renderNow=true, options={}){
     const reuseCache = Boolean(options?.reuseCache);
     const invalidateCache = options?.invalidateCache === undefined ? !reuseCache : Boolean(options.invalidateCache);
     // 记下「进来时是不是已经在为同一个查询画加载态」：可能是重复激活 / 连点同一目录。
-    const queryKey = registryQueryString();
+    const queryKey = registryQueryString(), warmCache = prepareRegistryWarmCache(queryKey, reuseCache);
     const loadingSameScope = registryLoading && registryLoadingScopeKey === queryKey;
     const requestId = ++registryRequestSeq;
     syncRegistryPreviewScope(queryKey);
     abortRegistryAssetRequests();
     const signal = beginRegistryAssetRequest();
-    registryLoading = true;
+    registryLoading = true; registryVisibilityValidationPending = reuseCache && !warmCache;
     registryPageLoading = false;
     registryNextOffset = 0;
     registryNextCursor = '';
@@ -3785,11 +3788,11 @@ async function refreshRegistryAssetsRequest(renderNow=true, options={}){
     registryLoadingFrameRendered = queryKey;
     // 与列表同批发起：终态渲染前并入，避免 /status 迟到又单独触发一次整页重绘
     const statusRequest = apiJsonResponse(assetManagerApi.getRegistryStatus())
-        .then(statusData => { if(requestId === registryRequestSeq) applyRegistryStatusSnapshot(statusData); })
-        .catch(() => {});
+        .then(statusData => { if(requestId === registryRequestSeq) applyRegistryStatusSnapshot(statusData); return statusData; })
+        .catch(() => null);
     try {
-        let data = reuseCache ? readRegistryAssetCache(queryKey) : null;
-        if(!data){
+        let data = reuseCache ? await validateCachedRegistryAssets(queryKey, requestId, statusRequest) : null; if(requestId !== registryRequestSeq) return;
+        if(!data){ prepareRegistryWarmCacheFallback(reuseCache, renderNow);
             data = await apiJsonResponse(assetManagerApi.getRegistryAssets(queryKey, signal ? {signal} : {}));
             if(requestId !== registryRequestSeq) return;
             setRegistryAssetCache(queryKey, registryAssetPageCacheEntry(data));
@@ -3804,12 +3807,12 @@ async function refreshRegistryAssetsRequest(renderNow=true, options={}){
         if(requestId !== registryRequestSeq) return;
         scheduleRegistryProjectCounts();
     } catch(err) {
-        if(isRegistryAbortError(err)) return;
+        if(isRegistryAbortError(err)) return; if(requestId === registryRequestSeq && registryVisibilityValidationPending) registryAssets = [];
         throw err;
     } finally {
         if(requestId === registryRequestSeq) registryRequestAbortController = null;
         if(requestId === registryRequestSeq){
-            registryLoading = false;
+            registryLoading = false; registryVisibilityValidationPending = false; registryWarmCacheVisible = false;
             registryLoadingScopeKey = '';
             registryLoadingFrameRendered = '';
         }
@@ -5100,7 +5103,7 @@ function clearRegistryPreviewObservers(){
     gwCall('lut', 'clearRegistryLutThumbObserver');
 }
 function updateRegistryMasonryCards(cards=[], grid){
-    if(!grid || !cards.length) return;
+    if(!grid || !cards.length || !registryMasonryGridIsMeasurable(grid)) return;
     const candidates = cards.filter(card => card
         && !card.classList.contains('registry-virtual-spacer')
         && (!card.style.getPropertyValue('--registry-masonry-span') || card.dataset.registryMasonryDirty === 'true'));
@@ -5145,7 +5148,7 @@ function remeasureRegistryMasonryGrid(grid){
 function scheduleRegistryMasonryLayout(){
     const revision = ++registryMasonryScheduleRevision;
     requestAnimationFrame(() => {
-        if(revision !== registryMasonryScheduleRevision) return;
+        if(revision !== registryMasonryScheduleRevision || registrySessionSuspended) return;
         const grids = [...root.querySelectorAll('.registry-content.registry-layout-grid .registry-grid')];
         if(!grids.length) return;
         registryMasonryObserver?.disconnect?.();
@@ -5158,10 +5161,10 @@ function scheduleRegistryMasonryLayout(){
             return;
         }
         const observer = new ResizeObserver(entries => {
-            if(registryMasonryObserver !== observer) return;
+            if(registryMasonryObserver !== observer || registrySessionSuspended) return;
             const cardsByGrid = new Map();
             entries.forEach(entry => {
-                const grid = entry.target.closest('.registry-grid');
+                const grid = registryMasonryEntryIsMeasurable(entry) ? entry.target.closest('.registry-grid') : null;
                 if(!grid) return;
                 entry.target.dataset.registryMasonryDirty = 'true';
                 if(!cardsByGrid.has(grid)) cardsByGrid.set(grid, []);
@@ -5192,10 +5195,10 @@ function observeRegistryVirtualCards(grid){
     registryVirtualObserver = new ResizeObserver(() => scheduleRegistryVirtualRemeasure());
     grid.querySelectorAll(':scope > .registry-card[data-registry-card]').forEach(card => registryVirtualObserver.observe(card));
 }
-function scheduleRegistryVirtualRemeasure(){
+function scheduleRegistryVirtualRemeasure(){ if(typeof registrySessionSuspended !== 'undefined' && registrySessionSuspended) return;
     if(registryVirtualRemeasureFrame) return;
     registryVirtualRemeasureFrame = requestAnimationFrame(() => {
-        registryVirtualRemeasureFrame = 0;
+        registryVirtualRemeasureFrame = 0; if(typeof registrySessionSuspended !== 'undefined' && registrySessionSuspended) return;
         const grid = root.querySelector('[data-registry-virtual-grid]');
         if(!grid) return;
         const {items} = registryVirtualItemsForActiveBoard();
@@ -5215,7 +5218,7 @@ function cancelRegistryPreviewWorkForScopeChange(){
     registryPreviewQueue = [];
     [...registryPreviewInFlight].forEach(entry => entry.cancel?.());
 }
-function pumpRegistryPreviewQueue(){
+function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'undefined' && registrySessionSuspended) return;
     // 【QIN-609】清扫在途登记里的断连项：切目录 DOM 重建取消请求后 load/error 不再触发，
     // 不清扫会让泄漏的槽位占满并发上限、队列永久卡死（改前即存在的缺陷，本票修复）。
     for(const entry of registryPreviewInFlight){
@@ -5386,32 +5389,32 @@ function registryPreviewCacheKey(image){
     const imageIndex = [...card.querySelectorAll('img')].indexOf(image);
     return imageIndex < 0 ? '' : `${card.dataset.registryCard || ''}:${imageIndex}`;
 }
-function captureRegistryPreviewImages(){
+function captureRegistryPreviewImages(requireVersion=false){
     const cache = registryPreviewImageCache;
     root?.querySelectorAll('img[data-registry-preview-loaded="true"]').forEach(image => {
         // 【QIN-609】失败节点不进虚拟化缓存，避免复用坏图。
-        if(image.dataset.registryPreviewFailed === 'true') return;
-        const key = registryPreviewCacheKey(image);
-        if(!key) return;
-        cache.set(key, {image, source:image.currentSrc || image.src});
+        if(image.dataset.registryPreviewFailed === 'true') return; if(image.complete !== undefined && (!image.complete || !image.naturalWidth)) return;
+        const key = registryPreviewCacheKey(image), version = image.closest?.('[data-registry-card]')?.dataset.registryPreviewVersion || '', source = image.currentSrc || image.src || '', metadata = cache.__registryPreviewMetadata || (cache.__registryPreviewMetadata = new Map()), limit = typeof REGISTRY_PREVIEW_IMAGE_CACHE_LIMIT === 'undefined' ? 256 : REGISTRY_PREVIEW_IMAGE_CACHE_LIMIT;
+        if(!key || !source || ((requireVersion || image.complete !== undefined) && !version)) return;
+        cache.delete(key); metadata.delete(key); cache.set(key, image); metadata.set(key, {source, version}); while(cache.size > limit){const oldest=cache.keys().next().value;cache.delete(oldest);metadata.delete(oldest);}
     });
     return cache;
 }
 function restoreRegistryPreviewImages(cache){
     if(!cache?.size) return;
     root?.querySelectorAll('img[data-registry-preview-src]').forEach(image => {
-        const key = registryPreviewCacheKey(image);
-        const entry = cache.get(key);
+        const key = registryPreviewCacheKey(image), version = image.closest?.('[data-registry-card]')?.dataset.registryPreviewVersion || '';
+        const entry = cache.get(key), metadataCache = cache.__registryPreviewMetadata, entryMetadata = metadataCache?.get(key);
         const source = String(image.dataset.registryPreviewSrc || '');
         if(!key || !source) return;
         let expectedSource = '';
         try { expectedSource = new URL(source, document.baseURI).href; } catch(_) { return; }
-        if(!entry || entry.image.isConnected) return;
-        if(entry.source !== expectedSource){
-            cache.delete(key);
+        if(!entry || entry.isConnected) return;
+        if(!entryMetadata || entryMetadata.version !== version || entryMetadata.source !== expectedSource || ((entry.complete !== undefined || image.complete !== undefined) && !version)){
+            cache.delete(key); metadataCache?.delete(key);
             return;
         }
-        image.replaceWith(entry.image);
+        cache.delete(key); metadataCache.delete(key); cache.set(key, entry); metadataCache.set(key, entryMetadata); image.replaceWith(entry);
     });
 }
 // ===== MVP1-T5 / QIN-549 治理建议：顶栏入口与分组抽屉 =====
@@ -5585,6 +5588,7 @@ function render(){
         GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
     }
     lastRenderedAssetTab = activeTab;
+    captureRegistrySessionSelection();
     if(embeddedSettingsPage){
         gwCall('settings', 'renderGlobalDirectorySettings');
         return;
@@ -6213,7 +6217,7 @@ function renderRegistryVersionStructureCard(item, index=0){
     const selected = current.id === selectedRegistryAssetId || structure.members.some(member => registrySelectedIds.has(member.asset_id));
     const mediaAspectStyle = registryMediaAspectStyle(current);
     const memberStrip = `<div class="registry-structure-member-strip" role="group" aria-label="切换版本">${structure.members.map(member => registryVersionStructureMemberControl(structure, member)).join('')}</div>`;
-    return `<section class="asset-card registry-card registry-structure-card registry-structure-version asset-type-image ${selected ? 'active' : ''}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="version" data-registry-card="structure:${escapeAttr(structure.id)}" tabindex="0" role="group" aria-label="版本结构：${escapeAttr(current.name || '未命名图片')}">
+    return `<section class="asset-card registry-card registry-structure-card registry-structure-version asset-type-image ${selected ? 'active' : ''}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="version" data-registry-card="structure:${escapeAttr(structure.id)}" data-registry-preview-version="${typeof registryStructurePreviewVersion === 'function' ? escapeAttr(registryStructurePreviewVersion(structure)) : ''}" tabindex="0" role="group" aria-label="版本结构：${escapeAttr(current.name || '未命名图片')}">
         <div class="registry-structure-main" data-registry-structure-open="${escapeAttr(structure.id)}" role="button" tabindex="0" aria-label="查看当前版本：${escapeAttr(current.name || '未命名图片')}">
             <div class="asset-thumb"${mediaAspectStyle ? ` style="${mediaAspectStyle}"` : ''}>
                 ${deferRegistryPreviewThumb(assetThumb(current))}
@@ -6239,7 +6243,7 @@ function renderRegistryGroupStructureCard(item, index=0){
     if(!cover || members.length < 2) return '';
     const selected = members.some(value => registrySelectedIds.has(value.asset.id));
     const name = cover.name || '图片组';
-    return `<section class="asset-card registry-card registry-structure-card registry-structure-group asset-type-image ${selected ? 'selected' : ''}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="group" data-registry-card="structure:${escapeAttr(structure.id)}" tabindex="0" role="group" aria-label="组结构：${escapeAttr(name)}，共 ${members.length} 张图片">
+    return `<section class="asset-card registry-card registry-structure-card registry-structure-group asset-type-image ${selected ? 'selected' : ''}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="group" data-registry-card="structure:${escapeAttr(structure.id)}" data-registry-preview-version="${typeof registryStructurePreviewVersion === 'function' ? escapeAttr(registryStructurePreviewVersion(structure)) : ''}" tabindex="0" role="group" aria-label="组结构：${escapeAttr(name)}，共 ${members.length} 张图片">
         ${renderRegistryGroupStructureStack(structure)}
         ${renderRegistryGroupStructureRemoveButton(structure, cover, 'registry-structure-group-remove-card')}
         ${renderRegistryStructureCoverflowButton(structure, 'registry-structure-group-coverflow')}
@@ -6273,7 +6277,7 @@ function renderRegistryGroupStructureListRow(item){
     const cover = registryStructureMemberAsset(structure, structure.current_asset_id) || members[0]?.asset;
     if(!cover || members.length < 2) return '';
     const name = cover.name || '图片组';
-    return `<article class="registry-list-row registry-structure-list-row registry-structure-group-list-row asset-type-image" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="group" data-registry-card="structure:${escapeAttr(structure.id)}" tabindex="0" role="row" aria-label="组结构：${escapeAttr(name)}，共 ${members.length} 张图片">
+    return `<article class="registry-list-row registry-structure-list-row registry-structure-group-list-row asset-type-image" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="group" data-registry-card="structure:${escapeAttr(structure.id)}" data-registry-preview-version="${typeof registryStructurePreviewVersion === 'function' ? escapeAttr(registryStructurePreviewVersion(structure)) : ''}" tabindex="0" role="row" aria-label="组结构：${escapeAttr(name)}，共 ${members.length} 张图片">
         <span role="cell"><i data-lucide="layers-2"></i></span>
         <span class="registry-list-name" role="cell"><button type="button" class="registry-structure-list-open registry-structure-group-list-toggle" data-registry-structure-group-select="${escapeAttr(structure.id)}"><span class="registry-list-thumb registry-structure-group-list-thumb">${deferRegistryPreviewThumb(assetThumb(cover))}</span><strong title="${escapeAttr(name)}">${escapeHtml(name)}</strong></button></span>
         <span class="registry-list-type" role="cell"><i data-lucide="layers-2"></i>组结构</span>
@@ -6319,7 +6323,7 @@ function renderRegistryCard(item, index=0){
             <div class="asset-card-name" data-registry-card-name title="${escapeAttr(name)}">${escapeHtml(name)}</div>
             <div class="registry-card-caption">${subline}${registryCardSourceBadge(item, assetBoardById(activeTab))}</div>
         </div>`;
-    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
         <input class="asset-card-check" type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}>
         <span class="registry-card-format" aria-label="文件格式 ${escapeAttr(format)}">${escapeHtml(format)}</span>
         ${renderRegistryRecycleButton(item)}
@@ -6412,7 +6416,19 @@ function renderRegistrySelectionBar(board=null){
 }
 // Selection changes should not rebuild the registry grid: doing so discards
 // already loaded thumbnails and makes a simple click look like a refresh.
+function captureRegistrySessionSelection({force=false}={}){
+    if(registrySessionSuspended || (activeTab !== 'registry' && assetBoardById(activeTab)?.system !== false)) return false;
+    const selection = {
+        ids:[...registrySelectedIds].map(id => String(id || '')).filter(Boolean),
+        anchor:String(registrySelectionAnchorId || ''),
+        manageMode:Boolean(registryManageMode),
+    };
+    if(!force && !selection.ids.length && registrySessionSelection?.ids?.length) return false;
+    registrySessionSelection = selection;
+    return true;
+}
 function syncRegistrySelectionDom(){
+    captureRegistrySessionSelection();
     const board = assetBoardById(activeTab)?.system === false ? assetBoardById(activeTab) : null;
     root.querySelectorAll('[data-registry-card]').forEach(card => {
         const id = card.dataset.registryCard || '';
@@ -6452,6 +6468,7 @@ function clearRegistrySelectionDom(){
     selectedRegistryAssetId = '';
     registryDetail = null;
     registrySelectedIds.clear();
+    captureRegistrySessionSelection({force:true});
     registrySelectionAnchorId = '';
     registryManageMode = false;
     registryBulkPanel = '';
@@ -8488,6 +8505,7 @@ async function handleClick(event){
                 selectedRegistryAssetId = cover.id;
                 registryDetail = cover;
                 registrySelectedIds.clear();
+                captureRegistrySessionSelection({force:true});
                 registrySelectionAnchorId = cover.id;
                 registryManageMode = false;
                 syncRegistrySelectionDom();
@@ -8506,6 +8524,7 @@ async function handleClick(event){
                 selectedRegistryAssetId = cover.id;
                 registryDetail = cover;
                 registrySelectedIds.clear();
+                captureRegistrySessionSelection({force:true});
                 registrySelectionAnchorId = cover.id;
                 registryManageMode = false;
                 syncRegistrySelectionDom();
@@ -8533,6 +8552,7 @@ async function handleClick(event){
                     selectedRegistryAssetId = current.id;
                     registryDetail = current;
                     registrySelectedIds.clear();
+                    captureRegistrySessionSelection({force:true});
                     registrySelectionAnchorId = current.id;
                     registryManageMode = false;
                     syncRegistrySelectionDom();
@@ -8750,6 +8770,7 @@ async function handleClick(event){
         boardGroupSelection[boardId] = '';
         boardReferenceCanvasSelection[boardId] = '';
         registrySelectedIds.clear();
+        captureRegistrySessionSelection({force:true});
         registrySelectionAnchorId = '';
         selectedRegistryAssetId = '';
         registryDetail = null;
@@ -8776,6 +8797,7 @@ async function handleClick(event){
         boardHiddenFolders[boardId] = [...hidden];
         gwCall('organize', 'saveHiddenLibraryFolders');
         registrySelectedIds.clear();
+        captureRegistrySessionSelection({force:true});
         registrySelectionAnchorId = '';
         selectedRegistryAssetId = '';
         registryDetail = null;
@@ -8807,6 +8829,7 @@ async function handleClick(event){
         boardFolderSelection[boardId] = '';
         boardReferenceCanvasSelection[boardId] = '';
         registrySelectedIds.clear();
+        captureRegistrySessionSelection({force:true});
         registrySelectionAnchorId = '';
         selectedRegistryAssetId = '';
         registryDetail = null;
@@ -8822,6 +8845,7 @@ async function handleClick(event){
         boardGroupSelection[boardId] = '';
         if(!assetBoardById(boardId)?.sourceBoard) boardSourceSelection[boardId] = '';
         registrySelectedIds.clear();
+        captureRegistrySessionSelection({force:true});
         registrySelectionAnchorId = '';
         selectedRegistryAssetId = '';
         registryDetail = null;
@@ -9138,7 +9162,7 @@ async function handleClick(event){
         await gwCall('organize', 'downloadRegistryPdf', registryActiveSelectedIds(board),`${board?.name || '资产中心'}-${new Date().toISOString().slice(0,10)}`);
         return;
     }
-    if(target.closest?.('[data-registry-clear-selection]')){ registrySelectedIds.clear(); registrySelectionAnchorId=''; registryManageMode=false; registryBulkPanel=''; render(); return; }
+    if(target.closest?.('[data-registry-clear-selection]')){ registrySelectedIds.clear(); captureRegistrySessionSelection({force:true}); registrySelectionAnchorId=''; registryManageMode=false; registryBulkPanel=''; render(); return; }
     if(target.closest?.('[data-registry-copy-ids]')){ await copyTextToClipboard([...registrySelectedIds].join('\n'));setStatus('资产 ID 已复制');return; }
     const registryCheck = target.closest?.('[data-registry-check]');
     if(registryCheck){ event.stopPropagation(); const id=registryCheck.dataset.registryCheck||''; if(registrySelectedIds.has(id))registrySelectedIds.delete(id);else registrySelectedIds.add(id);registrySelectionAnchorId=id;registryManageMode=registrySelectedIds.size>0;syncRegistrySelectionDom();return; }
@@ -9175,7 +9199,7 @@ async function handleClick(event){
             const anchorId = registrySelectionAnchorId || selectedRegistryAssetId || id;
             const anchorIndex = Math.max(0, visible.findIndex(item => item.id === anchorId));
             const targetIndex = Math.max(0, visible.findIndex(item => item.id === id));
-            if(!(event.ctrlKey || event.metaKey)) registrySelectedIds.clear();
+            if(!(event.ctrlKey || event.metaKey)){ registrySelectedIds.clear(); captureRegistrySessionSelection({force:true}); }
             visible.slice(Math.min(anchorIndex,targetIndex), Math.max(anchorIndex,targetIndex) + 1).forEach(item => registrySelectedIds.add(item.id));
             registrySelectionAnchorId = anchorId;
             selectedRegistryAssetId = id;
@@ -9192,6 +9216,7 @@ async function handleClick(event){
             syncRegistrySelectionDom();
         } else {
             registrySelectedIds.clear();
+            captureRegistrySessionSelection({force:true});
             registrySelectionAnchorId = id;
             registryManageMode = false;
             selectedRegistryAssetId = id;
@@ -10189,6 +10214,7 @@ function detailImageVersionSelection(item,versions=[]){
 }
 async function loadDetailImageVersions(item=detailActiveImageItem(),force=false){
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
+    document.querySelector('[data-registry-session-notice]')?.remove();
     const assetId=detailImageVersionAssetId(item);
     if(!assetId){
         detailViewerState.imageVersions=[]; detailViewerState.imageVersionsAssetId=''; detailViewerState.imageVersionsLoading=false; detailViewerState.imageVersionSelectedId='';
@@ -11318,6 +11344,7 @@ document.addEventListener('keydown', event => {
         }
         if(event.key === 'Escape' && registrySelectedIds.size){
             registrySelectedIds.clear();
+            captureRegistrySessionSelection({force:true});
             registryManageMode = false;
             render();
             return;
@@ -11798,6 +11825,7 @@ window.addEventListener('message', event => {
     if(event.data?.type === 'asset-global-search'){
         const assetId = touchbarStableId(event.data.asset_id);
         if(event.origin !== location.origin || event.source !== window.parent || !assetId) return;
+        if(registrySessionFrameIsHidden()) return;
         // MVP1-T6：壳层 Omnibar 的镜头命中会带上 start_sec，直接复用 C18-T5 跳帧。
         const rawStart = event.data.start_sec;
         const startSec = rawStart == null || rawStart === '' ? null : Number(rawStart);
@@ -12209,6 +12237,7 @@ function scheduleDeferredBootRequests(){
     // 列表与卡片模块」，也让首屏 JS 传输比 #679 基线多出近三成。网关本身带未注册回退，
     // 首次使用时加载对应域即可，行为不变。
 }
+const resumeRegistryAutomaticIndexPolling = startRegistryAutomaticIndexPolling;
 document.addEventListener('DOMContentLoaded', () => {
     // 目录设置页与权限允许根子页没有资产库首屏，直接放行延后域，避免闸门永久关闭。
     if(directorySettingsPage){ openDeferredDomainGate(); loadGlobalDirectorySettings(); return; }
@@ -13337,4 +13366,388 @@ function syncRegistryDockSpace(content, dock){
     if(typeof ResizeObserver !== 'function') return;
     registryDockSpaceObserver = new ResizeObserver(apply);
     registryDockSpaceObserver.observe(dock);
+}
+const REGISTRY_PREVIEW_IMAGE_CACHE_LIMIT = 256;
+let registrySessionSuspended = false;
+let registrySessionNeedsRender = false;
+let registrySessionScroll = {page:0, container:0};
+let registrySessionSelection = null;
+let registrySessionGeneration = 0;
+let registryVisibilityValidationPending = false;
+let registryWarmCacheVisible = false;
+const registrySessionHostReady = waitRegistryHostBootstrap();
+const registrySessionPrincipal = registrySessionHostReady.then(readRegistrySessionPrincipal);
+let registrySessionStorageRevision = '';
+const registrySessionStorageRevisionReady = registrySessionHostReady.then(readRegistryStorageRevision).then(revision => {
+    acceptRegistryStorageRevision(revision, {invalidateCache:false});
+    return registrySessionStorageRevision;
+});
+function registryPreviewRecordVersion(item={}){
+    const version = [item.version, item.asset_version, item.updated_at, item.indexed_at];
+    return version.some(value => value !== undefined && value !== null && value !== '') ? JSON.stringify(version) : '';
+}
+function registryStructurePreviewVersion(structure){
+    const members = (structure?.members || []).map(member => {
+        const asset = registryAssets.find(item => String(item.id || '') === member.asset_id);
+        const version = asset && registryPreviewRecordVersion(asset);
+        return version ? [member.asset_id, version] : null;
+    });
+    return members.length && members.every(Boolean)
+        ? JSON.stringify([structure.id, structure.version, structure.current_asset_id, members]) : '';
+}
+function registrySessionResponseIsDefinitivelyInvalid(response){
+    return response?.status === 401 || response?.status === 403;
+}
+async function readRegistrySessionPrincipalProbe(){
+    try {
+        const response = await fetch('/api/asset-auth/status', {credentials:'same-origin', cache:'no-store'});
+        if(registrySessionResponseIsDefinitivelyInvalid(response)) return {state:'invalid', principal:''};
+        if(!response.ok) return {state:'unavailable', principal:''};
+        const data = await response.json();
+        const principal = data.principal;
+        if(!data.authenticated || !principal) return {state:'invalid', principal:''};
+        if(data.auth_mode === 'local_account' && principal.user_id){
+            return {state:'valid', principal:JSON.stringify([data.auth_mode, principal.user_id, principal.role, principal.groups || []])};
+        }
+        if(data.auth_mode === 'oidc' && principal.username && principal.issuer && principal.config_generation){
+            return {state:'valid', principal:JSON.stringify([data.auth_mode, principal.username, principal.issuer, principal.audience || '', principal.config_generation, principal.role, principal.groups || []])};
+        }
+        return {state:'invalid', principal:''};
+    } catch(_) { return {state:'unavailable', principal:''}; }
+}
+async function readRegistrySessionPrincipal(){
+    const result = await readRegistrySessionPrincipalProbe();
+    return result.state === 'valid' ? result.principal : '';
+}
+async function waitRegistryHostBootstrap(){
+    try { await window.parent?.GWTrustedLocal?.ready; } catch(_) {}
+}
+async function readRegistryStorageRevision(){
+    try {
+        const response = await fetch('/api/storage-settings', {credentials:'same-origin', cache:'no-store'});
+        if(!response.ok) return '';
+        const data = await response.json();
+        return data.revision == null ? '' : String(data.revision);
+    } catch(_) { return ''; }
+}
+function acceptRegistryStorageRevision(revision, {invalidateCache=true}={}){
+    const next = revision == null ? '' : String(revision);
+    if(!next) return false;
+    const previous = registrySessionStorageRevision;
+    registrySessionStorageRevision = next;
+    const numeric = Number(next);
+    storageSettingsState.revision = Number.isFinite(numeric) ? numeric : next;
+    const changed = Boolean(previous && previous !== next);
+    if(changed && invalidateCache) invalidateRegistryAssetCache('storage-revision');
+    return changed;
+}
+async function registrySessionSnapshot(){
+    const urls = ['/api/asset-registry/status', '/api/storage-settings'];
+    let responses;
+    try { responses = await Promise.all(urls.map(url => fetch(url, {credentials:'same-origin', cache:'no-store'}))); }
+    catch(_) { return {state:'unavailable'}; }
+    if(responses.some(registrySessionResponseIsDefinitivelyInvalid)) return {state:'invalid'};
+    if(responses.some(response => !response.ok)) return {state:'unavailable'};
+    let registry, storage;
+    try { [registry, storage] = await Promise.all(responses.map(response => response.json())); }
+    catch(_) { return {state:'unavailable'}; }
+    if(registry.revision == null || storage.revision == null || !Number.isFinite(Number(registry.revision)) || !Number.isFinite(Number(storage.revision))) return {state:'unavailable'};
+    await registrySessionStorageRevisionReady;
+    if(!registrySessionStorageRevision) return {state:'unavailable'};
+    const registryRevision = String(registry.revision);
+    const storageRevision = String(storage.revision);
+    return {state:'valid', registryRevision, storageRevision, key:`${registryRevision}:${storageRevision}`};
+}
+async function validateRegistrySession(generation){
+    try {
+        const [initialPrincipal, principalProbe] = await Promise.all([registrySessionPrincipal, readRegistrySessionPrincipalProbe()]);
+        if(generation !== registrySessionGeneration) return null;
+        if(principalProbe.state === 'invalid') return false;
+        if(principalProbe.state !== 'valid') return null;
+        const principal = principalProbe.principal;
+        if(!initialPrincipal || principal !== initialPrincipal) return false;
+        if(activeTab !== 'registry' && assetBoardById(activeTab)?.system !== false) return null;
+        const snapshot = await registrySessionSnapshot();
+        if(snapshot.state === 'invalid') return false;
+        if(snapshot.state !== 'valid') return null;
+        const expected = registryAssets.map(item => ({id:String(item.id || ''), version:registryPreviewRecordVersion(item), url:String(item.url || '')}));
+        const expectedIds = new Set(expected.map(item => item.id).filter(Boolean));
+        const previouslyComplete = expected.length > 0 && !registryPageHasMore;
+        const received = [];
+        const receivedIds = new Set();
+        let offset = 0;
+        let pageData = null;
+        let tailPageFetched = false;
+        while(true){
+            const query = registryQueryString({offset});
+            let response;
+            try { response = await fetch(`/api/asset-registry/assets?${query}`, {credentials:'same-origin', cache:'no-store'}); }
+            catch(_) { return null; }
+            if(registrySessionResponseIsDefinitivelyInvalid(response)) return false;
+            if(!response.ok) return null;
+            let data;
+            try { data = await response.json(); } catch(_) { return null; }
+            if(generation !== registrySessionGeneration) return null;
+            pageData = data;
+            const items = Array.isArray(data.items) ? data.items.map(normalizeRegistryAsset) : [];
+            if(!items.length) break;
+            items.forEach(item => {
+                const id = String(item.id || '');
+                if(!id || receivedIds.has(id)) return;
+                receivedIds.add(id);
+                received.push(item);
+            });
+            const rawNext = data.next_offset;
+            const parsedNext = rawNext == null ? Number.NaN : Number(rawNext);
+            const next = Number.isFinite(parsedNext) && parsedNext > offset ? parsedNext : offset + items.length;
+            const hasMore = typeof data.has_more === 'boolean' ? data.has_more
+                : (rawNext != null && Number.isFinite(parsedNext) && parsedNext > offset);
+            const foundExpected = [...expectedIds].every(id => receivedIds.has(id));
+            if(foundExpected){
+                if(previouslyComplete && hasMore && !tailPageFetched && next > offset){
+                    tailPageFetched = true;
+                    offset = next;
+                    continue;
+                }
+                break;
+            }
+            if(!hasMore || next <= offset) break;
+            offset = next;
+        }
+        const freshById = new Map(received.map(item => [String(item.id || ''), item]));
+        const freshStructures = new Map();
+        let structureRevision = null;
+        const imageIds = received.filter(isRegistryStructureImage).map(item => item.id);
+        for(let index=0; index<imageIds.length; index+=REGISTRY_STRUCTURE_QUERY_CHUNK_SIZE){
+            const page = await apiJsonResponse(assetManagerApi.listAssetStructures(imageIds.slice(index, index+REGISTRY_STRUCTURE_QUERY_CHUNK_SIZE)));
+            if(generation !== registrySessionGeneration) return null;
+            if(page.revision == null || (structureRevision !== null && structureRevision !== page.revision)) return null;
+            structureRevision = page.revision;
+            (Array.isArray(page.items) ? page.items : []).forEach(value => {
+                const structure = normalizeRegistryAssetStructure(value);
+                if(registryStructureIsRenderable(structure) && structure.members.every(member => freshById.has(member.asset_id))) freshStructures.set(structure.id, structure);
+            });
+        }
+        const latestSnapshot = await registrySessionSnapshot();
+        if(latestSnapshot.state === 'invalid') return false;
+        if(latestSnapshot.state !== 'valid') return null;
+        const latestPrincipal = await readRegistrySessionPrincipalProbe();
+        if(latestPrincipal.state === 'invalid') return false;
+        if(latestPrincipal.state !== 'valid' || generation !== registrySessionGeneration) return null;
+        if(principal !== latestPrincipal.principal) return false;
+        if(snapshot.key !== latestSnapshot.key) return null;
+        const storageRevisionChanged = snapshot.storageRevision !== registrySessionStorageRevision;
+        const registryRevisionChanged = snapshot.registryRevision !== String(registryStatus?.revision ?? '');
+        acceptRegistryStorageRevision(snapshot.storageRevision, {invalidateCache:false});
+        if(registryRevisionChanged) registryStatus = {...registryStatus, revision:Number.isFinite(Number(snapshot.registryRevision)) ? Number(snapshot.registryRevision) : snapshot.registryRevision};
+        if(storageRevisionChanged || registryRevisionChanged) invalidateRegistryAssetCache('session-revision');
+        const changed = new Set();
+        const expectedById = new Map(expected.map(item => [item.id, item]));
+        expected.forEach(item => {
+            const fresh = freshById.get(item.id);
+            if(!fresh || !item.id){ changed.add(item.id); return; }
+            const same = item.version && item.version === registryPreviewRecordVersion(fresh) && item.url === String(fresh.url || '');
+            if(!same) changed.add(item.id);
+        });
+        const retained = received;
+        retained.forEach(item => {
+            const id = String(item.id || '');
+            const previous = expectedById.get(id);
+            if(!previous){ changed.add(id); return; }
+            if(!previous.version || previous.version !== registryPreviewRecordVersion(item) || previous.url !== String(item.url || '')) changed.add(id);
+        });
+        const structuresChanged = registryStructurePresentationKey(registryAssetStructures) !== registryStructurePresentationKey(freshStructures);
+        const previousOrder = expected.map(item => item.id).join('\u0000');
+        const nextOrder = retained.map(item => String(item.id || '')).join('\u0000');
+        const listOrderChanged = previousOrder !== nextOrder;
+        const detailItems = detailViewerState.open && detailViewerState.source === 'registry'
+            ? [...(detailViewerState.items || []), ...(detailViewerState.mediaCanvasItems || [])] : [];
+        const detailUnsafe = detailItems.some(item => {
+            const id = String(item?.id || item?.asset_id || '');
+            const fresh = freshById.get(id);
+            return !id || !fresh || !registryPreviewRecordVersion(item)
+                || registryPreviewRecordVersion(item) !== registryPreviewRecordVersion(fresh);
+        });
+        if(detailUnsafe){
+            // 保留可能尚未保存的详情编辑状态，但不能重新展示已失效或不可见的素材。
+            document.querySelectorAll('.asset-detail-viewer, [data-detail-media-lut-layer]').forEach(node => {
+                if(!node.dataset.gwSessionUnavailable) node.dataset.gwSessionDisplay = node.style.display || '';
+                node.dataset.gwSessionUnavailable = 'true'; node.style.display = 'none'; node.inert = true;
+            });
+        }
+        if(changed.size || structuresChanged || listOrderChanged || storageRevisionChanged || registryRevisionChanged){
+            // 隐藏期间先摘掉失效卡片，避免在校验与重绘之间露出旧素材。
+            root.querySelectorAll('[data-registry-card]').forEach(card => {
+                const id = String(card.dataset.registryCard || '');
+                if(changed.has(id) || id.startsWith('structure:')) card.remove();
+            });
+            for(const key of registryPreviewImageCache.keys()){
+                const imageAssetId = key.slice(0, key.lastIndexOf(':'));
+                if(changed.has(imageAssetId) || key.startsWith('structure:')) { registryPreviewImageCache.delete(key); registryPreviewImageCache.__registryPreviewMetadata?.delete(key); }
+            }
+            const selectedDetailAffected = changed.has(selectedRegistryAssetId);
+            registryAssets = retained;
+            registrySelectedIds = new Set([...registrySelectedIds].filter(id => freshById.has(id)));
+            if(selectedRegistryAssetId && !freshById.has(selectedRegistryAssetId)) { selectedRegistryAssetId = ''; registryDetail = null; }
+            else if(changed.has(selectedRegistryAssetId)) registryDetail = null;
+            const detailPanel = root.querySelector('.registry-detail-panel');
+            if(detailPanel && selectedDetailAffected) detailPanel.innerHTML = '';
+            registryAssetStructures = freshStructures;
+            registrySessionNeedsRender = true;
+        }
+        if(pageData){
+            registryTotalFromResponse(pageData);
+            const rawNext = pageData.next_offset;
+            const parsedNext = rawNext == null ? Number.NaN : Number(rawNext);
+            registryNextOffset = Number.isFinite(parsedNext) && parsedNext >= 0 ? parsedNext : received.length;
+            registryPageHasMore = typeof pageData.has_more === 'boolean' ? pageData.has_more
+                : (Number.isFinite(Number(registryTotal)) && registryNextOffset < Number(registryTotal));
+            registryNextCursor = registryPageHasMore && typeof pageData.next_cursor === 'string' ? pageData.next_cursor : '';
+        }
+        return true;
+    } catch(_) { return null; }
+}
+function showRegistryUnavailableDetailNotice(){
+    if(!document.querySelector('.asset-detail-viewer[data-gw-session-unavailable]')
+        || document.querySelector('[data-registry-session-notice]')) return;
+    const notice = document.createElement('div');
+    notice.dataset.registrySessionNotice = 'true';
+    notice.setAttribute('role', 'alert');
+    notice.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:9999;max-width:360px;padding:16px;background:#17191f;color:#f3e1b7;border:1px solid #a78a50;border-radius:8px';
+    const message = document.createElement('p');
+    message.textContent = detailViewerState.textEditing || detailViewerState.textVersionEditing || detailMediaCanvasEditState
+        ? '素材状态已变化或不再可见，原详情暂时隐藏。关闭详情将放弃未保存的编辑。'
+        : '素材状态已变化或不再可见，原详情暂时隐藏。';
+    const close = document.createElement('button');
+    close.type = 'button'; close.className = 'hw-btn'; close.textContent = '关闭原详情';
+    close.addEventListener('click', () => { closeDetailPreview(true); notice.remove(); });
+    notice.append(message, close); document.body.appendChild(notice);
+}
+function registrySessionFrameIsHidden(){
+    if(registrySessionSuspended) return true;
+    let node = window.frameElement || null;
+    while(node){
+        if(node.hidden || node.inert || node.hasAttribute?.('hidden') || node.hasAttribute?.('inert') || node.style?.display === 'none') return true;
+        try {
+            if(typeof getComputedStyle === 'function' && getComputedStyle(node).display === 'none') return true;
+        } catch(_) {}
+        node = node.parentElement || node.parentNode || null;
+    }
+    return false;
+}
+window.GWAssetSessionLifecycle = Object.freeze({
+    async suspend(){
+        registrySessionGeneration += 1;
+        registrySessionScroll = {
+            page:Number(document.scrollingElement?.scrollTop || window.scrollY || 0),
+            container:Number(root.querySelector('.registry-assets-scroll')?.scrollTop || 0),
+        };
+        const liveSelection = {
+            ids:[...registrySelectedIds].map(id => String(id || '')).filter(Boolean),
+            anchor:String(registrySelectionAnchorId || ''),
+            manageMode:Boolean(registryManageMode),
+        };
+        // Another route/focus handler can clear transient UI state before the shell
+        // calls suspend; keep the latest explicit selection snapshot in that case.
+        if(liveSelection.ids.length || !registrySessionSelection) registrySessionSelection = liveSelection;
+        registrySessionSuspended = true;
+        cancelRegistryPreviewWorkForScopeChange();
+        disconnectRegistryPreviewScheduling();
+        clearInterval(registryAutoPollTimer); clearInterval(inboxBadgeTimer);
+        // Keep successful images from previously visited folders and virtualized
+        // rows; only refresh entries represented by the currently mounted DOM.
+        captureRegistryPreviewImages(true);
+    },
+    async resume(){
+        const generation = ++registrySessionGeneration;
+        const valid = await validateRegistrySession(generation);
+        if(generation !== registrySessionGeneration) return null;
+        if(valid === false){
+            registrySessionSelection = null;
+            registryPreviewImageCache.clear();
+            registryPreviewImageCache.__registryPreviewMetadata?.clear();
+            try {
+                sessionStorage.removeItem('gw_asset_registry_snapshot_v1');
+                sessionStorage.removeItem('gw.registry.browse.session');
+                sessionStorage.removeItem('gw.registry.browse.route.pending');
+            } catch(_) {}
+        } else if(valid === true && registrySessionSelection){
+            // Route controllers can clear the transient checkbox UI while the iframe
+            // is hidden. Restore only IDs still present in the authority-validated view.
+            const available = new Set(registryAssets.map(item => String(item?.id || '')).filter(Boolean));
+            const retainedIds = registrySessionSelection.ids.filter(id => available.has(id));
+            registrySelectedIds = new Set(retainedIds);
+            registrySelectionAnchorId = retainedIds.includes(registrySessionSelection.anchor)
+                ? registrySessionSelection.anchor : '';
+            registryManageMode = retainedIds.length > 0 && registrySessionSelection.manageMode;
+            registrySessionSelection = null;
+            syncRegistrySelectionDom();
+        }
+        return valid;
+    },
+    visible(){
+        const wasSuspended = registrySessionSuspended;
+        registrySessionSuspended = false;
+        if(wasSuspended) resumeRegistryAutomaticIndexPolling();
+        if(registrySessionNeedsRender){ registrySessionNeedsRender = false; render(); }
+        scheduleRegistryVirtualWindow();
+        updateRegistryVirtualWindow(true);
+        scheduleRegistryMasonryLayout();
+        scheduleRegistryPreviewImages();
+        showRegistryUnavailableDetailNotice();
+        const restoreScroll = () => {
+            if(registrySessionSuspended) return;
+            const scroll = root.querySelector('.registry-assets-scroll');
+            if(scroll) scroll.scrollTop = registrySessionScroll.container;
+            window.scrollTo?.(0, registrySessionScroll.page);
+        };
+        restoreScroll();
+        requestAnimationFrame(() => { restoreScroll(); requestAnimationFrame(restoreScroll); });
+    },
+});
+async function validateCachedRegistryAssets(queryKey, requestId, statusRequest){
+    let data = readRegistryAssetCache(queryKey);
+    if(!data?.items?.length) return data;
+    const [statusData, principal, storageResponse] = await Promise.all([
+        statusRequest, readRegistrySessionPrincipal(),
+        fetch('/api/storage-settings', {credentials:'same-origin', cache:'no-store'}).catch(() => null),
+    ]);
+    if(requestId !== registryRequestSeq) return undefined;
+    const storage = storageResponse?.ok ? await storageResponse.json().catch(() => null) : null;
+    const [initialPrincipal] = await Promise.all([registrySessionPrincipal, registrySessionStorageRevisionReady]);
+    if(requestId !== registryRequestSeq) return undefined;
+    if(!principal || principal !== initialPrincipal){
+        registryPreviewImageCache.clear();
+        registryPreviewImageCache.__registryPreviewMetadata?.clear();
+        invalidateRegistryAssetCache('principal-change');
+        return null;
+    }
+    if(!statusData || statusData.revision == null || storage?.revision == null) return null;
+    acceptRegistryStorageRevision(storage.revision);
+    // Registry/storage revisions advance with authoritative server state. A stale
+    // page cache misses, while successful per-asset preview nodes remain reusable.
+    return readRegistryAssetCache(queryKey);
+}
+function prepareRegistryWarmCache(queryKey, reuseCache){
+    const warmCache = reuseCache ? readRegistryAssetCache(queryKey) : null;
+    if(warmCache) applyRegistryAssetResponse(warmCache);
+    registryWarmCacheVisible = Boolean(warmCache);
+    return warmCache;
+}
+function prepareRegistryWarmCacheFallback(reuseCache, renderNow){
+    registryWarmCacheVisible = false;
+    if(reuseCache){
+        registryVisibilityValidationPending = true;
+        if(renderNow) render();
+    }
+}
+function registryMasonryGridIsMeasurable(grid){
+    if(registrySessionSuspended) return false;
+    const rect = grid.getBoundingClientRect?.();
+    return !rect || (rect.width > 0 && rect.height > 0);
+}
+function registryMasonryEntryIsMeasurable(entry){
+    const width = Number(entry.contentRect?.width ?? entry.target.getBoundingClientRect?.().width ?? 0);
+    const height = Number(entry.contentRect?.height ?? entry.target.getBoundingClientRect?.().height ?? 0);
+    return width > 0 && height > 0;
 }

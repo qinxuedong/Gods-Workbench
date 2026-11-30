@@ -1543,6 +1543,7 @@ window.WorkbenchAssets = (() => {
       }
     });
     document.addEventListener('keydown', (e) => {
+      if (!document.getElementById('assetVaultFrame')?.offsetParent) return;
       if (e.key === 'Escape') {
         closeShellOrganizeMenu();
         activeShellDialogGen += 1;

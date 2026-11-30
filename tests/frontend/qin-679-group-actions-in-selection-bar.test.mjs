@@ -269,6 +269,7 @@ test('AC6 勾选只重建选中浮窗，不整窗 render、不重建网格', () 
         refreshIcons: () => {},
         syncRegistryDockSpace: () => {},
         registryDetailPanelCollapsed: true,
+        captureRegistrySessionSelection: () => {},
         render: () => { renderCalls += 1; },
     };
     runInVm(syncCode, 'syncRegistrySelectionDom()', stubs);
