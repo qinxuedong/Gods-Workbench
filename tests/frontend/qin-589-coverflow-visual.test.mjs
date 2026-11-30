@@ -240,7 +240,12 @@ test('全屏新布局：移除 3D 侧卡并保留当前媒体与底部胶片条'
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-stage\s*\{[^}]*min-height:\s*0/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-canvas\s*\{[^}]*background-image:\s*linear-gradient/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-filmstrip-row\s*\{[^}]*grid-template-columns:/);
-    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*border-radius:\s*22px/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow-overlay\s*\{[^}]*place-items:\s*stretch;\s*padding:\s*10px/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*width:\s*100%;\s*height:\s*100%/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*border-radius:\s*18px/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen \.gw-coverflow-close\s*\{[^}]*width:\s*30px;[^}]*border:\s*0/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow-metadata\s*\{[^}]*justify-content:\s*flex-end/);
+    assert.doesNotMatch(COVERFLOW_CSS, /\.gw-coverflow-filmstrip-label/);
     assert.match(COVERFLOW, /function renderSlides\(view/);
 });
 
@@ -248,7 +253,7 @@ test('舞台固定深色、棋盘格背景与透明媒体画布', () => {
     assert.doesNotMatch(COVERFLOW_CSS, /mix-blend-mode:\s*screen|gw-coverflow-backdrop|gw-coverflow-veil/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*background:\s*#090b0e/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-overlay\s*\{[^}]*background:\s*#030405/);
-    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen \.gw-coverflow-header,[\s\S]*?\.gw-coverflow--fullscreen \.gw-coverflow-caption \{[^}]*background:\s*#07090b/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen \.gw-coverflow-header\s*\{[^}]*background:\s*#07090b/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-canvas\s*\{[^}]*background-image:\s*linear-gradient/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-media\s*\{[^}]*object-fit:\s*contain/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-media\s*\{[^}]*max-width:\s*100%;\s*max-height:\s*100%/);
@@ -324,7 +329,15 @@ test('真实模块：只挂载当前媒体，胶片条、计数与缺失元数�
     const bottom = surface.querySelector('.gw-coverflow-bottom');
     assert.equal(bottom.children[0].className, 'gw-coverflow-tools', '检查工具放在主画布下方');
     assert.equal(bottom.children[1].className, 'gw-coverflow-filmstrip-row', '胶片导航位于工具栏下方');
-    assert.ok(surface.querySelector('.gw-coverflow-viewer-type'), '顶栏显示查看器类型');
+    const currentName = surface.querySelector('.gw-coverflow-current-name');
+    assert.equal(currentName.textContent, '素材 1', '当前素材名称只出现在顶栏品牌旁');
+    assert.equal(surface.querySelector('.gw-coverflow-caption'), null, '不在预览底部重复显示素材名');
+    assert.equal(surface.querySelector('.gw-coverflow-filmstrip-label'), null, '胶片缩略图不附素材名称');
+    assert.equal(strip.children[0].children.length, 1, '胶片项仅渲染缩略图，不含文字覆盖层');
+    assert.equal(strip.children[0].getAttribute('title') ?? null, null, '胶片项不弹出可见名称提示');
+    const headerMain = surface.querySelector('.gw-coverflow-header-main');
+    assert.equal(headerMain.children[1], surface.querySelector('.gw-coverflow-metadata'), '元数据紧邻关闭操作并靠右排列');
+    assert.equal(headerMain.children[2], surface.querySelector('.gw-coverflow-header-actions'));
     const fields = surface.querySelector('.gw-coverflow-metadata').children.map(node => node.children[1].textContent);
     assert.deepEqual(fields, ['asset-1', '-', '-', '-'], '缺失元数据必须显示短横线');
     assert.ok(surface.querySelector('.gw-coverflow-canvas'), '当前媒体应位于中央画布');
@@ -353,6 +366,7 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
     const zoom200 = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'zoom-200');
     surface.dispatchEvent({type: 'click', target: zoom200});
     assert.equal(media.style['--gw-coverflow-zoom'], '0.8', '200% 相对 FIT 比例更新渲染变换');
+    assert.equal(zoom200.classList.contains('is-active'), true, '当前缩放档位有选中态');
     for (const [action, expectedZoom] of [['zoom-100', '0.4'], ['zoom-400', '1.6'], ['zoom-fit', '1']]) {
         const button = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === action);
         surface.dispatchEvent({type: 'click', target: button});
@@ -385,6 +399,7 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
     assert.equal(runtime.autoplayTimers.size, 1, '自动浏览按 5 秒节拍调度');
     assert.equal(await runtime.fireNextAutoplay(), true, '自动浏览计时到期后推进胶片条');
     assert.equal(surface.querySelector('.gw-coverflow-count').textContent, '2 / 7');
+    assert.equal(surface.querySelector('.gw-coverflow-current-name').textContent, '素材 2', '切换素材后顶栏名称同步');
     assert.equal(runtime.autoplayTimers.size, 1, '自动推进后继续按 5 秒节拍调度');
     surface.dispatchEvent({type: 'pointerdown', target: canvas, button: 0});
     assert.equal(autoplay.getAttribute('aria-pressed'), 'false', '任意查看交互都暂停自动浏览');
@@ -551,8 +566,11 @@ test('嵌入式紧凑模式保留胶片条、拖拽入口与 Space 透传', asyn
     const surface = host.querySelector('.gw-coverflow');
     assert.ok(surface, '嵌入式查看器应挂载');
     assert.equal(surface.querySelector('.gw-coverflow-tools'), null, '嵌入式不显示检查工具');
+    assert.equal(surface.querySelector('.gw-coverflow-current-name').textContent, '素材 1', '嵌入式当前素材名仍只在顶栏显示');
+    assert.equal(surface.querySelector('.gw-coverflow-caption'), null, '嵌入式底部不重复显示素材名');
     assert.equal(surface.querySelector('.gw-coverflow-track').children.length, 1);
     assert.equal(surface.querySelector('.gw-coverflow-filmstrip').children.length, 7);
+    assert.equal(surface.querySelector('.gw-coverflow-filmstrip-label'), null, '嵌入式胶片条也只保留缩略图');
     assert.ok(surface.querySelector('.gw-coverflow-drag-handle'), '参考画布拖拽入口保留');
     let prevented = false;
     let stopped = false;
