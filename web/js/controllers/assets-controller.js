@@ -109,7 +109,7 @@ window.GWUnassignedInbox = (() => {
     const toolbarCount = toolbarButton.querySelector('[data-unassigned-count]');
     if (toolbarCount) toolbarCount.textContent = count;
     const failed = button.dataset?.unassignedLoadState === 'error';
-    toolbarButton.title = failed ? '未归属资产暂时无法读取，点击重试' : '尚未归属任何项目的资产（仅本人可见）';
+    toolbarButton.title = '未归属'; toolbarButton.setAttribute('aria-label', failed ? '未归属资产暂时无法读取，点击重试' : '未归属资产'); // 【QIN-680 r2】AC6：悬停 title 固定短词，失败原因由 aria-label 承担
     if (button.dataset?.unassignedLoadState) toolbarButton.dataset.unassignedLoadState = button.dataset.unassignedLoadState;
     else delete toolbarButton.dataset.unassignedLoadState;
     failed ? toolbarButton.setAttribute('aria-describedby', 'unassignedInboxEntryStatus') : toolbarButton.removeAttribute('aria-describedby');

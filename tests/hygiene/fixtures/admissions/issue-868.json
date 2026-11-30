@@ -16,5 +16,5 @@
     "tests/e2e/test_qin680_asset_sidebar_footer_browser.py",
     "tests/hygiene/fixtures/admissions/issue-868.json"
   ],
-  "notes": "QIN-680：把「建议/未归属/资产设置」从嵌入式顶栏搬到外壳左栏资产总览页脚，按「建议/未归属/资产设置」排列；治理抽屉经 postMessage 桥打开，角标由 updateGovernanceTrigger 同步到外壳入口；独立页建议顶栏入口保留。2026-11-29 补订：入口横排、图标与数字同排、去可见文案、32px 等高、页脚上移；治理抽屉由右侧贴边改为居中限宽卡片（AC7，高风险，设计表待确认）。真实浏览器证据在 tests/e2e/test_qin680_asset_sidebar_footer_browser.py。rebase 到含 QIN-679 的 master 后，qin-679 的 AC2 断言「嵌入式顶栏保留未归属/设置」与本票行为冲突，按其最小等价原则改为断言顶栏不渲染这两颗入口（不删不 skip，页脚落点由本票专项覆盖）。基础准入账本与 ADMISSION_BASE_METADATA_SHA256 保持不变。"
+  "notes": "QIN-680：把「建议/未归属/资产设置」从嵌入式顶栏搬到外壳左栏资产总览页脚，按「建议/未归属/资产设置」排列；治理抽屉经 postMessage 桥打开，角标由 updateGovernanceTrigger 同步到外壳入口；独立页建议顶栏入口保留。2026-11-29 补订：入口横排、图标与数字同排、去可见文案、32px 等高、页脚上移；治理抽屉由右侧贴边改为居中限宽卡片（AC7）。2026-11-30 r2：AC7 设计表已获 PM 确认（design-approved，评论 7267730903），按确认口径保留居中并修订窄屏规则（沿用 24px 内边距、全宽、限高 92vh）；AC6 悬停 title 收敛为「建议/未归属/资产设置」三个短词，描述性文案改由 aria-label 承担；四宽双主题矩阵改为每格打开抽屉量居中与限宽限高，并补 ≤680px 全宽读数。qin-679 测试文件的最小等价更新已按评论 7267937704 取得范围补授权（只进 files）。真实浏览器证据在 tests/e2e/test_qin680_asset_sidebar_footer_browser.py。基础准入账本与 ADMISSION_BASE_METADATA_SHA256 保持不变。"
 }

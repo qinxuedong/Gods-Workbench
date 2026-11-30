@@ -73,9 +73,13 @@ test('AC1 样式补订：按钮只留图标 + 数字，文字由悬停 title/ari
     assert.equal((footer.match(/data-lucide=/g) || []).length, 3, '三颗入口各一个图标');
     assert.equal((footer.match(/data-vault-shell-governance|data-vault-shell-unassigned|data-vault-shell-settings/g) || []).length, 3);
     assert.equal((footer.match(/asset-shell-vault-footer-label/g) || []).length >= 3, true, '文字标签 DOM 保留');
-    assert.match(footer, /title="打开治理建议"/);
+    // 【QIN-680 r2】AC6：悬停 title 口径为「建议 / 未归属 / 资产设置」三个短词；
+    // 描述性文案改由 aria-label 承担。
+    assert.match(footer, /title="建议"/);
+    assert.match(footer, /title="未归属"/);
+    assert.match(footer, /title="资产设置"/);
+    assert.doesNotMatch(footer, /title="打开治理建议"|title="打开资产库设置"|title="尚未归属任何项目的资产/);
     assert.match(footer, /aria-label="未归属资产"/);
-    assert.match(footer, /title="打开资产库设置"/);
     // 有数字的入口保留角标：建议 total、未归属 count；资产设置无角标。
     assert.match(footer, /data-governance-total/);
     assert.match(footer, /data-unassigned-count/);

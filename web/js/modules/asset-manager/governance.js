@@ -185,7 +185,9 @@ function updateGovernanceTrigger(){
         if(badge) badge.textContent = badgeText;
         button.classList.toggle('has-error', Boolean(governanceSuggestionsError));
         button.setAttribute('aria-label', governanceTriggerLabel());
-        button.setAttribute('title', governanceTriggerLabel());
+        // 【QIN-680 r2】AC6：外壳页脚入口的悬停 title 口径固定为「建议」；
+        // 独立页顶栏入口维持描述性文案。状态与权限详情仍由 aria-label 承担。
+        button.setAttribute('title', button.hasAttribute('data-vault-shell-governance') ? '建议' : governanceTriggerLabel());
         button.setAttribute('aria-expanded', String(governanceDrawerOpen));
     });
 }

@@ -18,6 +18,8 @@ from workflow_support import goto_ready, settings_browser
 WIDTHS = (724, 900, 1440, 1920)
 THEMES = ("dark", "light")
 ENTRY_KEYS = ("governance", "unassigned", "settings")
+# 【QIN-680 r2】AC6：悬停 title 口径为三个短词，描述性文案只在 aria-label。
+ENTRY_TITLES = {"governance": "建议", "unassigned": "未归属", "settings": "资产设置"}
 ENTRY_SELECTOR = "#assetSidebarVaultFooter > button"
 
 
@@ -128,9 +130,13 @@ def _drawer_snapshot(frame) -> dict:
             const style = getComputedStyle(dialog);
             return {
                 present: true,
-                host: {width: hostRect.width, height: hostRect.height},
+                // 外壳 iframe 可能整体缩放，rect 已是缩放后尺寸；限宽限高判据用 offset（布局）尺寸，
+                // vh 基准也就取 host 的 offset 高度，即该文档的真实视口。
+                host: {width: hostRect.width, height: hostRect.height,
+                    offsetWidth: host.offsetWidth, offsetHeight: host.offsetHeight},
                 rect: {left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
-                    width: rect.width, height: rect.height},
+                    width: rect.width, height: rect.height,
+                    offsetWidth: dialog.offsetWidth, offsetHeight: dialog.offsetHeight},
                 centerDeltaX: Math.abs((rect.left + rect.width / 2) - hostRect.width / 2),
                 centerDeltaY: Math.abs((rect.top + rect.height / 2) - hostRect.height / 2),
                 padding: getComputedStyle(host).padding,
@@ -146,6 +152,31 @@ def _drawer_snapshot(frame) -> dict:
 
 def _wait_drawer_closed(frame):
     frame.locator("[data-governance-drawer-host]").wait_for(state="detached", timeout=10_000)
+
+
+def _assert_drawer_geometry(drawer: dict) -> None:
+    """AC7 硬判据：居中 + 限宽限高；窄屏全宽 + 限高 92vh（按 PM 确认口径）。
+
+    断点按抽屉所在文档（内嵌 iframe）的自身视口宽度判定——媒体查询作用于该文档，
+    与外层窗口宽度不一定相同；vh 基准同样取该文档视口，即 host 的布局尺寸。
+    """
+    host_width = drawer["host"]["offsetWidth"]
+    host_height = drawer["host"]["offsetHeight"]
+    panel_width = drawer["rect"]["offsetWidth"]
+    panel_height = drawer["rect"]["offsetHeight"]
+    assert drawer["present"], drawer
+    assert drawer["hostDisplay"] == "flex", drawer
+    assert drawer["centerDeltaX"] <= 2, drawer
+    assert drawer["centerDeltaY"] <= 2, drawer
+    assert drawer["padding"] == "24px", drawer
+    assert float(drawer["borderRadius"].replace("px", "")) >= 12, drawer
+    if host_width <= 680:
+        usable = host_width - 48  # overlay 左右各 24px 内边距
+        assert abs(panel_width - usable) <= 1.5, f"窄屏应全宽：{drawer}"
+        assert abs(panel_height - host_height * 0.92) <= 2, f"窄屏限高 92vh：{drawer}"
+    else:
+        assert panel_width <= 760.5, drawer
+        assert panel_height <= host_height * 0.86 + 1, drawer
 
 
 def test_qin680_footer_real_dom_behavior(monkeypatch, tmp_path: Path):
@@ -176,11 +207,14 @@ def test_qin680_footer_real_dom_behavior(monkeypatch, tmp_path: Path):
             assert button["flexDirection"] == "row", button
             assert button["labelText"] in {"建议", "未归属", "资产设置"}, button
             assert button["labelBox"]["width"] <= 1.5, f"可见文案未隐藏：{button}"
-            assert button["title"], button
+            # 【QIN-680 r2】AC6：悬停 title 必须是「建议 / 未归属 / 资产设置」短词。
+            assert button["title"] == ENTRY_TITLES[button["key"]], f"{button['key']} title 口径不符：{button}"
             if button["key"] == "governance":
                 assert button["iconBadgeSameRow"] is True, button
                 assert button["badgeText"] == "—", f"首屏角标应保持未加载态：{button}"
                 assert button["ariaLabel"] == "打开治理建议", button
+            else:
+                assert button["ariaLabel"], button
 
         # AC1：页脚在目录树下方、贴侧栏底部。
         assert snapshot["treeBottom"] is None or snapshot["treeBottom"] <= snapshot["footer"]["top"] + 1, snapshot
@@ -204,14 +238,7 @@ def test_qin680_footer_real_dom_behavior(monkeypatch, tmp_path: Path):
         expect(dialog).to_be_visible(timeout=15_000)
         assert suggestions_requests, "打开抽屉后应请求建议清单"
         drawer = _drawer_snapshot(frame)
-        assert drawer["present"], drawer
-        assert drawer["hostDisplay"] == "flex", drawer
-        assert drawer["centerDeltaX"] <= 2, drawer
-        assert drawer["centerDeltaY"] <= 2, drawer
-        assert drawer["rect"]["width"] <= 760.5, drawer
-        assert drawer["rect"]["height"] <= drawer["host"]["height"] * 0.86 + 1, drawer
-        assert drawer["padding"] == "24px", drawer
-        assert float(drawer["borderRadius"].replace("px", "")) >= 12, drawer
+        _assert_drawer_geometry(drawer)
         assert page.locator("#assetSidebarVaultFooter [data-vault-shell-governance]").get_attribute(
             "aria-expanded"
         ) == "true"
@@ -494,6 +521,16 @@ def test_qin680_footer_layout_matrix(monkeypatch, tmp_path: Path):
                     "entries": snapshot["buttons"],
                     "screenshot": shot.name,
                 }
+                # 【QIN-680 r2】AC7：该格打开治理抽屉，量居中与限宽限高并截图留证。
+                page.locator("#assetSidebarVaultFooter [data-vault-shell-governance]").click()
+                expect(frame.locator("[data-governance-drawer-dialog]")).to_be_visible(timeout=20_000)
+                drawer = _drawer_snapshot(frame)
+                drawer["screenshot"] = f"drawer-{width}-{theme}.png"
+                page.screenshot(path=str(artifacts / drawer["screenshot"]), full_page=False)
+                row["drawer"] = drawer
+                _assert_drawer_geometry(drawer)
+                frame.locator("[data-governance-drawer-close]").click()
+                _wait_drawer_closed(frame)
                 rows.append(row)
                 assert row["actualTheme"] == theme, row
                 assert snapshot["order"] == list(ENTRY_KEYS), row
@@ -518,6 +555,15 @@ def test_qin680_footer_layout_matrix(monkeypatch, tmp_path: Path):
         )
         narrow = _footer_snapshot(page)
         page.screenshot(path=str(artifacts / "footer-500-dark.png"), full_page=False)
+        # 【QIN-680 r2】AC7 窄屏档：≤680px 打开抽屉应为全宽、限高 92vh。
+        page.locator("#assetSidebarVaultFooter [data-vault-shell-governance]").click()
+        expect(frame.locator("[data-governance-drawer-dialog]")).to_be_visible(timeout=20_000)
+        narrow_drawer = _drawer_snapshot(frame)
+        narrow_drawer["screenshot"] = "drawer-500-dark.png"
+        page.screenshot(path=str(artifacts / "drawer-500-dark.png"), full_page=False)
+        _assert_drawer_geometry(narrow_drawer)
+        frame.locator("[data-governance-drawer-close]").click()
+        _wait_drawer_closed(frame)
         rows.append(
             {
                 "width": 500,
@@ -525,6 +571,7 @@ def test_qin680_footer_layout_matrix(monkeypatch, tmp_path: Path):
                 "order": narrow["order"],
                 "stageWidth": narrow["stageWidth"],
                 "entries": narrow["buttons"],
+                "drawer": narrow_drawer,
                 "screenshot": "footer-500-dark.png",
             }
         )
