@@ -218,8 +218,8 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         assert.equal(firstCard.style.width,'696px','播放器视觉宽度按画布窗口自适应');
         assert.equal(firstCard.style.transform,'scale(2)','补偿画布缩放后，卡片控件仍保持可读尺寸');
         assert.equal(firstCard.querySelector('[data-detail-video-player-window]').style.height,'','画面比例由 CSS aspect-ratio 保持 16:9');
-        assert.equal(firstCard.style.maxHeight,'672px','播放器卡片高度受画布窗口约束');
-        assert.equal(firstCard.style.overflowY,'auto','窄视口内控制区可在卡片中滚动');
+        assert.equal(firstCard.style.maxHeight,'none','完整卡片通过整体缩放适配视口高度');
+        assert.equal(firstCard.style.overflowY,'visible','控制区不在卡片内部滚动裁切');
         assert.equal(firstCard.style.overflowX,'visible','适配后控件不被水平方向裁切');
         assert.equal(JSON.stringify(state.mediaCanvasLayout),layoutBefore,'自适应显示尺寸不得写回 mediaCanvasLayout');
 
@@ -235,9 +235,11 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         const secondNode=doc.querySelector(`[data-detail-media-canvas-node="${items[1].id}"]`);
         const secondVideo=installFakeMediaPlayback(secondNode.querySelector('video.asset-detail-player'));
         const firstVideo=installFakeMediaPlayback(doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"] video.asset-detail-player`));
+        const secondCard=doc.querySelector('[data-detail-video-player-card]');
+        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-in"]')?.hasAttribute('disabled'),true,'未设入点时禁用入点跳转');
+        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]')?.hasAttribute('disabled'),true,'未设出点时禁用出点跳转');
         secondVideo.duration=90;
         state.videoRanges={...state.videoRanges,[items[1].id]:{inPoint:12,outPoint:42,rate:1}};
-        const secondCard=doc.querySelector('[data-detail-video-player-card]');
         const videoAction=action=>secondCard.querySelector(`[data-detail-video-action="${action}"]`);
         secondVideo.currentTime=55;
         await host.main.gwCall('preview','handleDetailVideoControl',videoAction('jump-start'));
@@ -257,40 +259,46 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         await host.main.gwCall('preview','handleDetailVideoControl',videoAction('rate-up'));
         assert.equal(secondVideo.playbackRate,0.6,'预设仍保留 0.1 步进倍速');
         const activeIdBefore=state.mediaCanvasActiveId;
-        const press=keyEvent(' ','Space',firstNode);
+        const press=keyEvent(' ','Space',secondNode);
         doc.dispatchEvent(press);
-        assert.equal(press.prevented,true,'节点焦点上的 Space 被播放器路由接管');
+        assert.equal(press.prevented,true,'活动视频节点上的 Space 被播放器路由接管');
         assert.equal(firstVideo.playCalls,0,'短按只在松键时执行');
-        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:firstNode});
+        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:secondNode});
         await wait(10);
-        assert.equal(firstVideo.playCalls,1,'焦点在未选中视频节点时，短按播放该视频');
-        assert.equal(state.mediaCanvasActiveId,activeIdBefore,'Space 播控不会激活或选中该节点');
+        assert.equal(secondVideo.playCalls,1,'短按播放当前活动且选中的视频');
+        assert.equal(state.mediaCanvasActiveId,activeIdBefore,'Space 播控保持当前活动选择');
 
-        doc.dispatchEvent({type:'play',target:firstVideo});
-        const firstCardNode=doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"]`);
-        assert.ok(firstCardNode.classList.contains('is-video-playing'),'原生 play 事件同步节点播放状态');
-        const firstVideoWindow=firstCardNode.querySelector('[data-detail-video-player-window]');
-        assert.ok(firstVideoWindow,'测试视频位于播放器画面窗口');
-        doc.dispatchEvent({type:'pointerover',target:firstVideoWindow});
-        assert.ok(firstCardNode.classList.contains('is-video-center-play-revealed'),'播放中指针进入短暂显示暂停键');
-        doc.dispatchEvent({type:'pointerout',target:firstVideoWindow,relatedTarget:null});
-        assert.ok(!firstCardNode.classList.contains('is-video-center-play-revealed'),'指针离开后隐藏暂停键');
-
-        doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:firstNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
+        const unselectedPress=keyEvent(' ','Space',firstNode);
+        doc.dispatchEvent(unselectedPress);
         doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:firstNode});
-        await wait(10);
-        assert.equal(firstVideo.paused,true,'再次短按暂停视频');
+        assert.equal(firstVideo.playCalls,0,'焦点在未选中视频节点时不播控该节点');
+        assert.equal(secondVideo.paused,false,'未选中节点 Space 不暂停活动视频');
 
-        firstVideo.paused=false;
-        doc.dispatchEvent({type:'play',target:firstVideo});
+        doc.dispatchEvent({type:'play',target:secondVideo});
+        const secondCardNode=doc.querySelector(`[data-detail-media-canvas-node="${items[1].id}"]`);
+        assert.ok(secondCardNode.classList.contains('is-video-playing'),'原生 play 事件同步节点播放状态');
+        const secondVideoWindow=secondCardNode.querySelector('[data-detail-video-player-window]');
+        assert.ok(secondVideoWindow,'测试视频位于播放器画面窗口');
+        doc.dispatchEvent({type:'pointerover',target:secondVideoWindow});
+        assert.ok(secondCardNode.classList.contains('is-video-center-play-revealed'),'播放中指针进入短暂显示暂停键');
+        doc.dispatchEvent({type:'pointerout',target:secondVideoWindow,relatedTarget:null});
+        assert.ok(!secondCardNode.classList.contains('is-video-center-play-revealed'),'指针离开后隐藏暂停键');
+
+        doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:secondNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
+        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:secondNode});
+        await wait(10);
+        assert.equal(secondVideo.paused,true,'再次短按暂停视频');
+
+        secondVideo.paused=false;
+        doc.dispatchEvent({type:'play',target:secondVideo});
         const activeViewport=doc.querySelector('[data-detail-media-canvas-viewport]');
-        doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:firstNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
+        doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:secondNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
         await wait(320);
         assert.ok(activeViewport.classList.contains('is-space-panning'),'长按 300ms 后进入抓手');
-        assert.equal(firstVideo.paused,false,'播放中长按只允许平移，不暂停视频');
-        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:firstNode});
+        assert.equal(secondVideo.paused,false,'播放中长按只允许平移，不暂停视频');
+        doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:secondNode});
         assert.ok(!activeViewport.classList.contains('is-space-panning'),'松键后退出抓手');
-        assert.equal(firstVideo.paused,false,'长按松键不会切换播放状态');
+        assert.equal(secondVideo.paused,false,'长按松键不会切换播放状态');
 
         doc.fullscreenElement=secondVideo;
         const fullscreenDown=keyEvent(' ','Space',secondVideo);
