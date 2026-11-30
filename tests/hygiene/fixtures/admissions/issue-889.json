@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 889,
+  "authorization_basis": "GitHub Issue #889 (QIN-691), PM design approval comment #7257937651",
+  "files": [
+    ".github/workflows/ci.yml",
+    "tests/contracts/assets/qin675_performance_support.py",
+    "tests/contracts/assets/test_qin_675_governance_nas_perf.py",
+    "tests/hygiene/fixtures/admissions/issue-889.json",
+    "tests/performance/test_qin675_governance_performance.py"
+  ],
+  "notes": "新增独立 5K 治理性能 job，保留共享契约中的行为正确性断言。"
+}
