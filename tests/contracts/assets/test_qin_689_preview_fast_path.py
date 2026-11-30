@@ -6,7 +6,9 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -14,6 +16,7 @@ from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage
 from gw.media import repository as media_repo
+from playwright_support import open_playwright
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 
@@ -101,6 +104,78 @@ def _refresh_scan_version(runtime: dict[str, Path], *, updated_at: str) -> dict[
     return asset
 
 
+def _save_video_registry(runtime: dict[str, Path]) -> dict[str, Any]:
+    source = runtime["roots"] / "clip.mp4"
+    source.write_bytes(b"test video source")
+    root_id, canonical = storage.location_identity(source)
+    info = source.stat()
+    asset = {
+        "id": "qin689_video",
+        "asset_id": "qin689_video",
+        "name": "clip.mp4",
+        "kind": "video",
+        "display_path": str(source),
+        "root_id": root_id,
+        "storage_root_id": root_id,
+        "canonical_relpath": canonical,
+        "size_bytes": int(info.st_size),
+        "scan_version": {
+            "size_bytes": int(info.st_size),
+            "mtime_ns": int(info.st_mtime_ns),
+            "ino": int(getattr(info, "st_ino", 0) or 0),
+            "dev": int(getattr(info, "st_dev", 0) or 0),
+        },
+        "version": 1,
+        "created_at": "2026-11-29T00:00:00Z",
+        "updated_at": "2026-11-30T01:02:03.456Z",
+        "hidden": False,
+        "archived": False,
+        "is_remote": False,
+        "metadata": {},
+        "tags": [],
+        "relations": [],
+    }
+    raw = asset_repo.state().read()
+    raw["assets"][asset["id"]] = asset
+    storage.save(asset_repo.NS_REGISTRY, raw)
+    asset_repo._REGISTRY_SNAPSHOT_CACHE = None
+    asset_repo._SNAPSHOT_PATHS_CACHE = None
+    return asset
+
+
+def _serve_frontend_entry(client: TestClient, route: Any) -> None:
+    parsed = urlsplit(route.request.url)
+    if parsed.hostname != "testserver":
+        route.abort()
+        return
+    params = parse_qs(parsed.query)
+    if parsed.path == "/api/media-preview" and params.get("asset_id") == ["qin689_video"]:
+        # 视频夹具只检查产品生成的 URL；封面响应固定为图片，避免依赖真实编码器。
+        route.fulfill(status=200, body=_png((70, 90, 110)), headers={"content-type": "image/png"})
+        return
+    headers = {
+        "authorization": AUTH["Authorization"],
+        "x-user-role": AUTH["X-User-Role"],
+    }
+    for name in ("accept", "content-type", "if-none-match", "cookie"):
+        value = route.request.headers.get(name)
+        if value:
+            headers[name] = value
+    request_path = parsed.path + ("?" + parsed.query if parsed.query else "")
+    response = client.request(
+        route.request.method,
+        request_path,
+        headers=headers,
+        content=route.request.post_data,
+    )
+    response_headers = {"content-type": response.headers.get("content-type", "text/plain")}
+    for name in ("cache-control", "etag", "vary", "location"):
+        value = response.headers.get(name)
+        if value:
+            response_headers[name] = value
+    route.fulfill(status=response.status_code, body=response.content, headers=response_headers)
+
+
 def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
@@ -183,6 +258,116 @@ def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
         assert unversioned.status_code == 200
         assert unversioned.headers["cache-control"] == "private, no-cache, must-revalidate"
         assert source_lookups == []
+
+
+def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """走真实资产库页面与登记 API，校验浏览器实际请求的卡片 URL 和缓存响应。"""
+    runtime = _runtime(tmp_path, monkeypatch)
+    image_asset = _save_registry(runtime)
+    video_asset = _save_video_registry(runtime)
+    media_repo.patch_thumbnail_settings({"format": "jxl"})
+    media_repo._run_auto_preview_item("qin689_asset")
+    browser_api = pytest.importorskip("playwright.sync_api")
+    with TestClient(create_app()) as client, open_playwright(browser_api) as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except browser_api.Error as exc:
+            pytest.skip(f"Chrome 不可启动，真实入口行为未取得：{exc}")
+        try:
+            page = browser.new_page()
+            preview_responses: list[tuple[str, int, dict[str, str]]] = []
+            page.on(
+                "response",
+                lambda response: preview_responses.append(
+                    (response.url, response.status, response.headers)
+                )
+                if urlsplit(response.url).path == "/api/media-preview"
+                else None,
+            )
+            page.route("**/*", lambda route: _serve_frontend_entry(client, route))
+            page.goto("http://testserver/static/asset-manager.html?embedded=1&vault=1")
+            image_card = page.locator('[data-registry-card="qin689_asset"]')
+            video_card = page.locator('[data-registry-card="qin689_video"]')
+            image_card.wait_for(state="visible", timeout=20_000)
+            video_card.wait_for(state="visible", timeout=20_000)
+
+            def entry_urls() -> tuple[str, str, str]:
+                page.wait_for_function(
+                    """() => {
+                        const image = document.querySelector('[data-registry-card="qin689_asset"] img');
+                        const poster = document.querySelector('[data-registry-card="qin689_video"] img');
+                        return image?.getAttribute('src')?.includes('/api/media-preview?')
+                            && poster?.getAttribute('src')?.includes('/api/media-preview?');
+                    }""",
+                    timeout=20_000,
+                )
+                image_preview = image_card.locator("img").get_attribute("src")
+                video_poster = video_card.locator("img").get_attribute("src")
+                video_playback = video_card.locator("video.asset-video-hover").get_attribute("src")
+                assert image_preview and video_poster and video_playback
+                return image_preview, video_poster, video_playback
+
+            image_preview, video_poster, video_playback = entry_urls()
+            image_query = parse_qs(urlsplit(image_preview).query)
+            video_poster_query = parse_qs(urlsplit(video_poster).query)
+            video_playback_query = parse_qs(urlsplit(video_playback).query)
+            image_fingerprint = media_repo._asset_url_fingerprint(image_asset)
+            video_fingerprint = media_repo._asset_url_fingerprint(video_asset)
+            assert image_query.get("asset_id") == ["qin689_asset"]
+            assert image_query.get("v") == [image_fingerprint]
+            assert video_poster_query.get("asset_id") == ["qin689_video"]
+            assert video_poster_query.get("v") == [video_fingerprint]
+            assert video_playback_query.get("v") == [video_fingerprint]
+
+            page.wait_for_function(
+                """() => {
+                    const image = document.querySelector('[data-registry-card="qin689_asset"] img');
+                    return image?.complete && image.naturalWidth > 0;
+                }""",
+                timeout=20_000,
+            )
+            image_response = next(
+                (
+                    (url, status, headers)
+                    for url, status, headers in preview_responses
+                    if parse_qs(urlsplit(url).query).get("asset_id") == ["qin689_asset"]
+                ),
+                None,
+            )
+            assert image_response is not None, "资产卡片预览必须真实请求产品生成的 URL"
+            _, status, headers = image_response
+            assert status == 200
+            assert headers.get("cache-control") == "private, max-age=86400"
+            assert set(headers["vary"].split(", ")) == {"Accept", "Cookie", "Authorization"}
+            not_modified = client.get(
+                image_preview,
+                headers={**AUTH, "If-None-Match": headers["etag"]},
+            )
+            assert not_modified.status_code == 304 and not_modified.content == b""
+
+            page.evaluate("sessionStorage.clear()")
+            page.reload(wait_until="domcontentloaded")
+            image_card.wait_for(state="visible", timeout=20_000)
+            video_card.wait_for(state="visible", timeout=20_000)
+            image_preview_after_refresh, video_poster_after_refresh, video_playback_after_refresh = entry_urls()
+            assert image_preview_after_refresh == image_preview
+            assert video_poster_after_refresh == video_poster
+            assert video_playback_after_refresh == video_playback
+
+            runtime["source"].write_bytes(_png((200, 10, 10)))
+            updated = _refresh_scan_version(runtime, updated_at="2026-11-30T02:00:00Z")
+            page.evaluate("sessionStorage.clear()")
+            page.reload(wait_until="domcontentloaded")
+            image_card.wait_for(state="visible", timeout=20_000)
+            video_card.wait_for(state="visible", timeout=20_000)
+            updated_preview, _, _ = entry_urls()
+            updated_query = parse_qs(urlsplit(updated_preview).query)
+            assert updated_query.get("v") == [media_repo._asset_url_fingerprint(updated)]
+            assert updated_preview != image_preview
+        finally:
+            browser.close()
 
 
 def test_fast_path_stays_behind_authentication(

@@ -1831,11 +1831,25 @@ function assetPreviewUrl(url, w=256, item={}){
 function assetVideoUrl(url, item={}){
     const raw = String(url || '');
     const extension = assetFileExtension({...item, url:raw});
-    if(!raw || ASSET_BROWSER_VIDEO_EXTENSIONS.has(extension)) return raw;
+    const registeredLocal = item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote;
+    const fingerprint = registeredLocal && typeof assetPreviewVersionFingerprint === 'function'
+        ? assetPreviewVersionFingerprint(item)
+        : '';
+    if(!raw) return raw;
+    if(ASSET_BROWSER_VIDEO_EXTENSIONS.has(extension)){
+        if(!fingerprint) return raw;
+        const hashIndex = raw.indexOf('#');
+        const hash = hashIndex >= 0 ? raw.slice(hashIndex) : '';
+        const withoutHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
+        const queryIndex = withoutHash.indexOf('?');
+        const pathname = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
+        const params = new URLSearchParams(queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : '');
+        params.set('v', fingerprint);
+        return `${pathname}?${params.toString()}${hash}`;
+    }
     const params = new URLSearchParams();
-    if(item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
+    if(registeredLocal){
         params.set('asset_id', String(item.id));
-        const fingerprint = typeof assetPreviewVersionFingerprint === 'function' ? assetPreviewVersionFingerprint(item) : '';
         if(fingerprint) params.set('v', fingerprint);
     } else {
         params.set('url', raw);

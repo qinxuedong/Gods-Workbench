@@ -49,6 +49,13 @@ test('preview and video URLs share stable UTC timestamp, size, and record versio
     assert.equal(video.searchParams.get('v'), image.searchParams.get('v'));
     assert.equal(image.searchParams.get('asset_id'), 'ast_0001');
     assert.equal(video.searchParams.get('asset_id'), 'ast_0001');
+    const browserVideo = new URL(helpers.assetVideoUrl(
+        '/api/asset-registry/assets/ast_0001/media?download=1#playback',
+        {...item, name: 'clip.mp4'},
+    ), 'http://local');
+    assert.equal(browserVideo.searchParams.get('download'), '1');
+    assert.equal(browserVideo.searchParams.get('v'), image.searchParams.get('v'));
+    assert.equal(browserVideo.hash, '#playback');
 
     const utcNaive = new URL(helpers.assetPreviewUrl('/assets/photo.jpg', 256, {
         ...item,
