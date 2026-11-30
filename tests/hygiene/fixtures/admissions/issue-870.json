@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 870,
+  "authorization_basis": "GitHub Issue #870 (QIN-682) ticket scope, Cut cut-qin-682-asset-library-grouping-timeline.md",
+  "files": [
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-682-asset-library-grouping-timeline.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-870.json",
+    "web/css/pages/asset-manager.css",
+    "web/js/modules/asset-manager.js"
+  ],
+  "notes": "QIN-682：资产库内容区分组改为「横线 + 分组名 + 金色竖向引导」分节带呈现，网格与列表共用同一套分节语言。默认范围实现，未触碰虚拟化窗口、卡片生命周期或整窗重建策略；基础准入账本与 ADMISSION_BASE_METADATA_SHA256 保持不变。"
+}

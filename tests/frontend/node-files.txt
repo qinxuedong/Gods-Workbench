@@ -168,6 +168,7 @@ tests/frontend/qin-677-asset-library-keep-thumbnails-on-reenter.test.mjs
 tests/frontend/qin-679-group-actions-in-selection-bar.test.mjs
 tests/frontend/qin-680-unassigned-settings-sidebar-footer.test.mjs
 tests/frontend/qin-681-asset-overview-tree-dash.test.mjs
+tests/frontend/qin-682-asset-library-grouping-timeline.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

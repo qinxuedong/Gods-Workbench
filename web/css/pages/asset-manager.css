@@ -2921,13 +2921,25 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-assets-scroll > .empty-state { width:100%; min-height:180px; }
 .registry-infinite-sentinel { min-height:44px; margin-top:4px; padding:12px 0 4px; border-top:1px solid var(--line); display:flex; align-items:center; justify-content:center; gap:7px; color:var(--muted); font-size: var(--gw-type-label-md); font-weight:800; }
 .registry-infinite-sentinel svg { width:14px; height:14px; animation:asset-spin .9s linear infinite; }
+/* 【QIN-682】内容区分节呈现：左侧金色竖向引导 + 标题行横线 + 分组名/计数。
+   语言对齐左栏 QIN-544 管线（1px 金线 + 5px 圆点 + 金色标题），不另造色或几何。
+   网格与列表共用同一套分节语言，网格每个分组是独立「分节带」，标题不再被瀑布流压没。 */
+.registry-grid-band,
+.registry-asset-group.grouped { position:relative; min-width:0; padding-left:18px; }
+.registry-grid-band { display:flex; flex-direction:column; }
+.registry-grid-band::before,
+.registry-asset-group.grouped::before { content:""; position:absolute; left:0; top:13px; bottom:6px; width:1px; border-radius:1px; background:linear-gradient(180deg, rgba(201,168,88,.62), rgba(201,168,88,.30) 55%, rgba(201,168,88,.10)); }
+.registry-grid-band:last-child::before,
+.registry-asset-group.grouped:last-child::before { bottom:2px; }
+.registry-grid-group-header { position:relative; min-height:28px; margin:0 0 10px; display:flex; align-items:center; gap:12px; }
+.registry-grid-group-header::before { content:""; position:absolute; left:-20px; top:11px; width:5px; height:5px; border-radius:50%; background:var(--gold-dot, #c9a858); box-shadow:0 0 6px rgba(201,168,88,.6); }
+.registry-group-title { min-width:0; display:flex; align-items:center; gap:7px; }
+.registry-group-title svg { width:13px; height:13px; flex:0 0 auto; color:var(--gold-dot, #c9a858); }
+.registry-group-title strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size: var(--gw-type-label-md); font-weight:950; letter-spacing:.02em; }
+.registry-group-title em { flex:0 0 auto; min-width:24px; height:20px; padding:0 7px; border:1px solid rgba(201,168,88,.18); border-radius:4px; background:rgba(201,168,88,.08); color:var(--gold-text, var(--muted)); display:flex; align-items:center; justify-content:center; font-size: var(--gw-type-label-md); font-style:normal; font-weight:900; font-variant-numeric:tabular-nums; }
+.registry-group-rule { flex:1 1 auto; min-width:12px; height:1px; background:linear-gradient(90deg, rgba(201,168,88,.34), rgba(201,168,88,.06)); }
 .registry-asset-group { min-width:0; display:flex; flex-direction:column; gap:8px; }
-.registry-asset-group + .registry-asset-group { padding-top:12px; border-top:1px solid var(--line); }
-.registry-asset-group > header { min-height:28px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.registry-asset-group > header span { min-width:0; display:flex; align-items:center; gap:7px; }
-.registry-asset-group > header svg { width:13px; height:13px; color:var(--muted); }
-.registry-asset-group > header strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size: var(--gw-type-label-md); font-weight:950; }
-.registry-asset-group > header em { min-width:24px; height:20px; padding:0 7px; background:var(--soft-2); color:var(--muted); display:flex; align-items:center; justify-content:center; font-size: var(--gw-type-label-md); font-style:normal; font-weight:900; }
+.registry-asset-group + .registry-asset-group { padding-top:14px; }
 /* Row-first compact masonry. CSS columns fill top-to-bottom, which groups
    different media types into separate sides; fixed rows plus measured spans
    keep insertion order left-to-right while retaining variable card heights. */
@@ -2960,11 +2972,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-grid .registry-card[data-registry-masonry-measuring="true"] { grid-row:auto !important; }
 .registry-grid.registry-masonry-fallback { grid-auto-rows:max-content; row-gap:10px; }
 .registry-grid.registry-masonry-fallback .registry-card { grid-row:auto; }
-.registry-grid-group-header { grid-column:1 / -1; min-height:28px; margin:0 0 8px; display:flex; align-items:center; justify-content:space-between; gap:10px; break-inside:avoid; }
-.registry-grid-group-header span { min-width:0; display:flex; align-items:center; gap:7px; }
-.registry-grid-group-header svg { width:13px; height:13px; color:var(--muted); }
-.registry-grid-group-header strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size: var(--gw-type-label-md); font-weight:950; }
-.registry-grid-group-header em { min-width:24px; height:20px; padding:0 7px; background:var(--soft-2); color:var(--muted); display:flex; align-items:center; justify-content:center; font-size: var(--gw-type-label-md); font-style:normal; font-weight:900; }
+/* QIN-682：网格分组标题已迁至分节带（见上方 .registry-grid-band），不再作为网格子项排版。 */
 /* 预览大小由 Shift+滚轮连续调节（--registry-card-size），旧的 小/中/大 离散档已移除。 */
 .registry-aspect-original .registry-card { align-self:start; }
 .registry-aspect-original .registry-card .asset-thumb { aspect-ratio:var(--asset-media-aspect,auto); min-height:96px; }

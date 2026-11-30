@@ -35,6 +35,9 @@ test('QIN-660 AC1: 选中左侧目录默认展示全部类型并支持叠加类�
      const REGISTRY_PAGE_SIZE = 60;
      const registryDynamicPageSize = () => 24;
      const assetBoardById = () => null;
+     // QIN-682：folder_path 参数经 registryExpandFolderPathForQuery 还原后端口径；
+     // 本用例无来源前缀场景，按恒等处理，断言语义不变。
+     const registryExpandFolderPathForQuery = (_rootId, path) => String(path || '');
      ${fnSource}
      return registryQueryString();`,
   );
@@ -102,7 +105,10 @@ test('QIN-660 AC3: 纯中间祖先目录递归汇总子孙素材总数（含 ali
     'registryRegisteredFoldersLoaded',
     'registryIndexedFolders',
     'registryFacets',
-    `${fnSource}; return assetRackFolderTotalCount;`,
+    // QIN-682：目录条目路径统一经 registryIndexedFolderPath 剥来源前缀；本用例无前缀，
+    // 按原始口径恒等（保留与旧行为相同的归一化），断言语义不变。
+    `const registryIndexedFolderPath = (f) => String(f?.path || '').replace(/\\\\/g, '/').replace(/^\\/+|\\/+$/g, '');
+     ${fnSource}; return assetRackFolderTotalCount;`,
   )(
     true,
     [

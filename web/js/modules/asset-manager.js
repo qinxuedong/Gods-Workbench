@@ -2901,7 +2901,7 @@ function registryAssetFolderPath(item={}){
     // 目录层级必须回退到 canonical_relpath，否则真实物理子目录会全部压到「根目录」。
     const relative = String(item.relative_path || item.canonical_relpath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const index = relative.lastIndexOf('/');
-    return index > 0 ? relative.slice(0, index) : '';
+    return registryStripSourcePrefix(item.storage_root_id || item.root_id || '', index > 0 ? relative.slice(0, index) : '');
 }
 function registryAssetFolderLabel(item={}){
     return registryAssetFolderPath(item) || '根目录';
@@ -3528,16 +3528,16 @@ function renderRegistryAssetSections(items=[], board=null, emptyText='暂无匹�
     if(!projectedItems.length) return `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     if(registryVirtualizationEnabled(projectedItems, board)) return renderRegistryVirtualGrid(projectedItems, board);
     const sections = registryGroupedSections(projectedItems, board);
+    const grouped = sections.some(section => Boolean(section.name));
+    if(registryLayout !== 'list' && !grouped) return `<div class="asset-grid registry-grid">${sections.flatMap(section => section.items).map(renderRegistryCard).join('')}</div>`;
+    // 【QIN-682】分组态：每个非空分组独立成「分节带」，标题行在网格之外（金色竖向引导 + 横线 + 分组名 + 计数），
+    // 组内仍是既有单流瀑布流与同一套跨行测量口径；列表视图复用同一份标题，旧细线标题下线。
     if(registryLayout !== 'list'){
-        // Keep one masonry flow even when the user groups by source/folder. A
-        // grid per section resets CSS columns and makes later sections look
-        // like a regular row layout.
-        return `<div class="asset-grid registry-grid">${sections.map(section => `${section.name ? `<header class="registry-grid-group-header"><span><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong></span><em>${section.items.length}</em></header>` : ''}${section.items.map(renderRegistryCard).join('')}`).join('')}</div>`;
+        return sections.map(section => section.name
+            ? `<section class="registry-grid-band" data-registry-group-name="${escapeAttr(section.name)}">${registryGroupHeaderMarkup(section)}<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div></section>`
+            : `<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div>`).join('');
     }
-    return sections.map(section => `<section class="registry-asset-group ${section.name ? '' : 'ungrouped'}">
-        ${section.name ? `<header><span><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong></span><em>${section.items.length}</em></header>` : ''}
-        ${renderRegistryList(section.items)}
-    </section>`).join('');
+    return sections.map(section => `<section class="registry-asset-group ${section.name ? 'grouped' : 'ungrouped'}"${section.name ? ` data-registry-group-name="${escapeAttr(section.name)}"` : ''}>${section.name ? registryGroupHeaderMarkup(section) : ''}${renderRegistryList(section.items)}</section>`).join('');
 }
 function registryHasMoreAssets(){
     return registryPageHasMore;
@@ -3631,7 +3631,7 @@ function registryQueryString({offset=0, limit=null, cursor=''}={}){
         const known = [...new Set([...sources.map(source => String(source.id)), ...(board.excludedSourceIds || []).map(String)])];
         params.set('board_sources', JSON.stringify({visible, known, automatic:!board.automaticHidden, automatic_only:folderRoot === '__automatic__'}));
     }
-    if(folderPath) params.set('folder_path', folderPath);
+    if(folderPath) params.set('folder_path', registryExpandFolderPathForQuery(selectedRoot || folderRoot, folderPath));
     if(registryRecentDays) params.set('recent_days', String(registryRecentDays));
     if(registryIncludeTags.size) params.set('include_tags', [...registryIncludeTags].join(','));
     if(registryExcludeTags.size) params.set('exclude_tags', [...registryExcludeTags].join(','));
@@ -6929,29 +6929,29 @@ function assetRackFolderTree(rootId){
             const items = assetRackAutomaticItems(board).filter(notExcludedItem);
             const known = new Set([...(board.sources || []).map(source => String(source.id || '')), ...(board.excludedSourceIds || []).map(String)]);
             const directories = [
-                ...registryIndexedFolders.filter(folder => !known.has(String(folder.root_id || ''))).map(folder => folder.path),
+                ...registryIndexedFolders.filter(folder => !known.has(String(folder.root_id || ''))).map(registryIndexedFolderPath),
                 ...assetRackAutomaticDirectories(items),
                 ...assetRackDiskDirectoriesForItems(items),
             ].filter(dir => !isSystemExcludedAssetFolderPath(dir));
-            const summary = registryIndexedFolders.filter(folder => !known.has(String(folder.root_id || '')) && notExcludedFolder(folder));
+            const summary = registryIndexedFolders.filter(folder => !known.has(String(folder.root_id || '')) && notExcludedFolder(folder)).map(registryIndexedFolderPathEntry);
             return customBoardFolderTree(items, directories, summary, board.preset === 'other' ? '' : board.preset);
         }
         const items = assetRackBoardPool(board).filter(item => String(item.storage_root_id || '') === root && notExcludedItem(item));
         const directories = [
-            ...registryIndexedFolders.filter(folder => String(folder.root_id || '') === root).map(folder => folder.path),
+            ...registryIndexedFolders.filter(folder => String(folder.root_id || '') === root).map(registryIndexedFolderPath),
             ...(registryRootFolders.get(root) || []).map(folder => String(folder?.path || '')).filter(Boolean),
             ...assetRackDiskDirectories(root),
         ].filter(dir => !isSystemExcludedAssetFolderPath(dir));
-        const summary = registryIndexedFolders.filter(folder => String(folder.root_id || '') === root && notExcludedFolder(folder));
+        const summary = registryIndexedFolders.filter(folder => String(folder.root_id || '') === root && notExcludedFolder(folder)).map(registryIndexedFolderPathEntry);
         return customBoardFolderTree(items, directories, summary, board.preset === 'other' ? '' : board.preset);
     }
     const items = registryAssets.filter(item => String(item.storage_root_id || '') === root && notExcludedItem(item));
     const directories = [
-        ...registryIndexedFolders.filter(folder => String(folder.root_id || '') === root).map(folder => folder.path),
+        ...registryIndexedFolders.filter(folder => String(folder.root_id || '') === root).map(registryIndexedFolderPath),
         ...(assetRackRegisteredFoldersByRoot().get(root) || []),
         ...assetRackDiskDirectories(root),
     ].filter(dir => !isSystemExcludedAssetFolderPath(dir));
-    const summary = registryIndexedFolders.filter(folder => String(folder.root_id || '') === root && notExcludedFolder(folder));
+    const summary = registryIndexedFolders.filter(folder => String(folder.root_id || '') === root && notExcludedFolder(folder)).map(registryIndexedFolderPathEntry);
     return customBoardFolderTree(items, directories, summary);
 }
 /* ---------------------------------------------------------------------------
@@ -7374,7 +7374,7 @@ function assetRackFolderTotalCount(rootId, relPath){
         (matchedFacet.aliases || []).forEach(a => { if(a) rootIds.add(String(a)); });
     }
     if(rootIds.size <= 1){
-        const found = registryIndexedFolders.find(f => String(f.root_id || '') === rootKey && String(f.path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') === cleanPath);
+        const found = registryIndexedFolders.find(f => String(f.root_id || '') === rootKey && registryIndexedFolderPath(f) === cleanPath);
         if(found && found.total_count != null) return Number(found.total_count);
         if(found && found.count != null) return Number(found.count);
     }
@@ -7382,12 +7382,12 @@ function assetRackFolderTotalCount(rootId, relPath){
     const prefix = cleanPath ? `${cleanPath}/` : '';
     rootIds.forEach(rid => {
         const entries = registryIndexedFolders.filter(f => String(f.root_id || '') === rid);
-        const found = entries.find(f => String(f.path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') === cleanPath);
+        const found = entries.find(f => registryIndexedFolderPath(f) === cleanPath);
         if(found && found.total_count != null){ total += Number(found.total_count); return; }
         if(found && found.count != null){ total += Number(found.count); return; }
         if(!cleanPath) return;
         entries.forEach(f => {
-            const p = String(f.path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+            const p = registryIndexedFolderPath(f);
             if(p.startsWith(prefix)) total += Number(f.count || 0);
         });
     });
@@ -7397,11 +7397,11 @@ function assetRackFolderTotalCount(rootId, relPath){
 function assetRackGlobalFolderTree(rootId){
     const root = String(rootId || '');
     const directories = [
-        ...registryIndexedFolders.filter(folder => String(folder.root_id || '') === root).map(folder => folder.path),
+        ...registryIndexedFolders.filter(folder => String(folder.root_id || '') === root).map(registryIndexedFolderPath),
         ...(assetRackRegisteredFoldersByRoot().get(root) || []),
         ...assetRackDiskDirectories(root),
     ].filter(dir => !isSystemExcludedAssetFolderPath(dir));
-    const summary = registryIndexedFolders.filter(folder => String(folder.root_id || '') === root);
+    const summary = registryIndexedFolders.filter(folder => String(folder.root_id || '') === root).map(registryIndexedFolderPathEntry);
     return customBoardFolderTree([], directories, summary);
 }
 function gwAssetTreeEntryKey(){
@@ -7476,7 +7476,7 @@ function serializeAssetRackFolderNode(rootId, node, depth=1, parentHidden=false)
             const prefix = `${cleanPath}/`;
             const hasIndexedDescendant = indexedList.some(f => {
                 if(String(f.root_id || '') !== String(rootId || '')) return false;
-                const fp = String(f.path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+                const fp = registryIndexedFolderPath(f);
                 if(!fp.startsWith(prefix)) return false;
                 const cnt = f.total_count != null ? Number(f.total_count) : (f.count != null ? Number(f.count) : 0);
                 return cnt > 0;
@@ -13748,4 +13748,96 @@ function registryMasonryEntryIsMeasurable(entry){
     const width = Number(entry.contentRect?.width ?? entry.target.getBoundingClientRect?.().width ?? 0);
     const height = Number(entry.contentRect?.height ?? entry.target.getBoundingClientRect?.().height ?? 0);
     return width > 0 && height > 0;
+}
+
+// 【QIN-682】分组标题统一呈现：金色竖向引导上的节点圆点 + 分组名 + 计数 + 横线。
+// 网格与列表共用同一套语言（对齐左栏 QIN-544 管线：1px 金线 + 5px 圆点）；
+// 分组键仍由 registryGroupedSections() 决定，这里只负责把「看不出来」变成「看得出来」。
+// 声明放在文件末尾：QIN-631 的原生 select 基线按精确行号钉死，文件中部不得推移既有行号；
+// 函数声明提升，调用点（renderRegistryAssetSections）不受位置影响。
+function registryGroupHeaderMarkup(section={}){
+    return `<header class="registry-grid-group-header" role="heading" aria-level="3">
+        <span class="registry-group-title"><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong><em>${section.items.length}</em></span>
+        <span class="registry-group-rule" aria-hidden="true"></span>
+    </header>`;
+
+}
+
+// 【QIN-682 返工】路径口径收口。索引产物 canonical_relpath 相对「允许根」，而登记来源
+// 可以是允许根下的子目录（如 <挂载>/lib-a）：此时 relpath 带 `lib-a/` 前缀，但左栏树的
+// 磁盘浏览一律以来源物理路径为基（相对来源根）。两套口径打架的实测表现（QA 第 1 轮）：
+// 分组标题带来源名前缀、树目录计数 0、展开子目录时懒加载按剥口径拼路径而 404。
+// 统一规则：前端展示/匹配/拼树一律用「相对来源根」（strip）；只有 /api/asset-registry
+// 的 folder_path 查询参数加回前缀（expand，后端仍按 relpath 原始口径过滤）。
+const registrySourcePrefixCache = new Map();
+function registrySourcePrefixInfoFor(rootId=''){
+    // 返回 {kind:'exact', segments:[...]}（允许根可解析，剥整段序列）
+    //    或 {kind:'names', candidates:[...]}（证据不足，只按来源目录名/显示名剥一层）。
+    const id = String(rootId || '');
+    if(!id || id === '__automatic__') return {kind:'exact', segments:[]};
+    const cached = registrySourcePrefixCache.get(id);
+    if(cached) return cached;
+    const sourcePath = String(assetRackRootDiskPath(id) || '').replace(/\\/g, '/').replace(/\/+$/g, '').toLowerCase();
+    const allowedRoots = (typeof allowedRootSettingsState === 'object' && Array.isArray(allowedRootSettingsState?.roots)) ? allowedRootSettingsState.roots : [];
+    if(sourcePath && allowedRoots.length){
+        let best = '';
+        allowedRoots.forEach(root => {
+            const rootPath = String(root?.path || '').replace(/\\/g, '/').replace(/\/+$/g, '').toLowerCase();
+            if(!rootPath) return;
+            if(sourcePath === rootPath && best === '') best = '';
+            else if(sourcePath.startsWith(`${rootPath}/`) && rootPath.length > best.length) best = rootPath;
+        });
+        const segments = best ? sourcePath.slice(best.length + 1).split('/').filter(Boolean) : [];
+        const info = {kind:'exact', segments};
+        registrySourcePrefixCache.set(id, info);
+        return info;
+    }
+    // 允许根清单还没加载（或来源没有磁盘路径）：不缓存，等设置/ facets 就绪后自然变准。
+    const facet = (registryFacets.roots || []).find(item => String(item.id || '') === id);
+    const board = assetRackBoard();
+    const source = (board?.sources || []).find(item => String(item.id || '') === id);
+    const candidates = [...new Set([
+        sourcePath.split('/').pop() || '',
+        String(source?.name || facet?.name || '').trim().toLowerCase(),
+    ].filter(Boolean))];
+    return {kind:'names', candidates};
+}
+function registryStripSourcePrefix(rootId='', folderPath=''){
+    const clean = String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if(!clean) return '';
+    const parts = clean.split('/');
+    const lowered = parts.map(part => part.toLowerCase());
+    const info = registrySourcePrefixInfoFor(String(rootId || ''));
+    if(info.kind === 'exact'){
+        const segments = info.segments.map(segment => segment.toLowerCase());
+        if(segments.length && segments.length <= parts.length && segments.every((segment, index) => lowered[index] === segment)){
+            return parts.slice(segments.length).join('/');
+        }
+        return clean;
+    }
+    // names：只剥一层，误剥面收窄到「来源下存在与来源同名子目录」的罕见布局；
+    // 原口径本来就无法与树对齐，剥错一层好过整棵树失配。
+    if(info.candidates.includes(lowered[0])) return parts.slice(1).join('/');
+    return clean;
+}
+function registryIndexedFolderPath(folder={}){
+    // 索引目录条目（/api/asset-registry/folders 的 indexed_folders）：与资产同一套剥前缀口径。
+    return registryStripSourcePrefix(String(folder?.root_id || ''), String(folder?.path || ''));
+}
+function registryIndexedFolderPathEntry(folder={}){
+    return {...folder, path: registryIndexedFolderPath(folder)};
+}
+function registryExpandFolderPathForQuery(rootId='', folderPath=''){
+    // 树点击 / 面包屑用的是剥口径；/assets 的 folder_path 参数是后端 relpath 口径，加回前缀。
+    const clean = String(folderPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if(!clean || clean === '__root__') return clean;
+    const parts = clean.split('/');
+    const lowered = parts.map(part => part.toLowerCase());
+    const info = registrySourcePrefixInfoFor(String(rootId || ''));
+    if(info.kind === 'exact'){
+        const segments = info.segments.map(segment => segment.toLowerCase());
+        if(segments.length && segments.every((segment, index) => lowered[index] === segment)) return clean;
+        return [...info.segments, ...parts].join('/');
+    }
+    return clean;
 }
