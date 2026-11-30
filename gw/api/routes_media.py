@@ -45,7 +45,9 @@ async def _media_lifespan(_app):
 
     try:
         jobs = index_jobs.service()
-    except CleanroomException:
+    except CleanroomException as error:
+        if error.code != "INDEX_STORE_INVALID":
+            raise
         # 损坏索引仍按既有请求时契约返回错误；可选预热不阻断应用启动。
         yield
         return
