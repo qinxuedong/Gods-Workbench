@@ -121,6 +121,34 @@ def _write_registry(runtime: dict[str, Path], *, count: int = 3) -> dict[str, An
     return raw
 
 
+def _store_complete_preview_identity(
+    runtime: dict[str, Path], asset_id: str = PREVIEW_ID, *, updated_at: str | None = None
+) -> dict[str, Any]:
+    root_id, canonical_relpath = storage.location_identity(runtime["source"])
+    info = runtime["source"].stat()
+    raw = repo.state().read()
+    asset = raw["assets"][asset_id]
+    asset.update(
+        {
+            "root_id": root_id,
+            "storage_root_id": root_id,
+            "canonical_relpath": canonical_relpath,
+            "size_bytes": int(info.st_size),
+            "scan_version": {
+                "size_bytes": int(info.st_size),
+                "mtime_ns": int(info.st_mtime_ns),
+                "ino": int(getattr(info, "st_ino", 0) or 0),
+                "dev": int(getattr(info, "st_dev", 0) or 0),
+            },
+        }
+    )
+    if updated_at is not None:
+        asset["updated_at"] = updated_at
+    storage.save(repo.NS_REGISTRY, raw)
+    repo._REGISTRY_SNAPSHOT_CACHE = None
+    return asset
+
+
 def _count_registry_loads(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     """AC1 计数口径：只统计 asset_registry 命名空间的 storage.load 调用。"""
     counter = {"calls": 0}
@@ -390,6 +418,7 @@ def test_ac6_media_preview_cache_headers_etag_and_304(
     runtime: dict[str, Path],
 ) -> None:
     _write_registry(runtime)
+    _store_complete_preview_identity(runtime)
     params = {"asset_id": PREVIEW_ID, "w": "256"}
     with TestClient(create_app()) as client:
         first = client.get("/api/media-preview", headers=AUTH, params=params)
@@ -426,11 +455,26 @@ def test_ac6_media_preview_cache_headers_etag_and_304(
         )
         assert stale.status_code == 200 and stale.content == first.content
 
-        # 源文件被替换（size/mtime_ns 变）→ ETag 变，返回新字节而不是 304 旧图。
+        # 注册表版本尚未同步时，完整身份继续命中已登记缓存，不探测 NAS 或返回半新图。
         runtime["source"].write_bytes(_png(400, 240, (200, 10, 10)))
+        unsynced = client.get(
+            "/api/media-preview",
+            headers=AUTH,
+            params=params,
+        )
+        assert unsynced.status_code == 200
+        assert unsynced.headers["etag"] == etag
+        assert unsynced.content == first.content
+
+        # index 完成后 scan-version 变化才换缓存键、ETag 和字节。
+        asset = _store_complete_preview_identity(
+            runtime, updated_at="2026-11-30T00:00:00Z"
+        )
+        fingerprint = media_repo._asset_url_fingerprint(asset)
+        assert fingerprint
         replaced = client.get(
             "/api/media-preview",
-            headers={**AUTH, "If-None-Match": etag},
+            headers=AUTH,
             params=params,
         )
         assert replaced.status_code == 200
@@ -473,13 +517,14 @@ def test_ac6_etag_changes_when_thumbnail_format_changes(
 def test_preview_descriptor_reuse_is_equivalent_and_resolves_once(
     runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """路由把 ETag 阶段已解析的派生值交给 preview_bytes，不得改语义。
+    """不完整身份继续原回退合同；完整身份的第二次 GET 命中新键而零源回查。
 
     同一次请求内复用「已通过允许根准入校验」的路径，省掉第二遍 Windows
     realpath / 注册表回查链；解析失败的分支必须原样重跑完整解析，不能因为
     快路径把越界或缺失素材放行。
     """
     _write_registry(runtime)
+    _store_complete_preview_identity(runtime)
     params = {"asset_id": PREVIEW_ID, "w": "256"}
 
     descriptor = media_repo.preview_etag(params)
@@ -516,7 +561,7 @@ def test_preview_descriptor_reuse_is_equivalent_and_resolves_once(
         calls.clear()
         response = client.get("/api/media-preview", headers=AUTH, params=params)
         assert response.status_code == 200 and response.content == warmup.content
-        assert len(calls) == 1, "同一次成功请求只应做一次注册表回查 / 允许根解析链"
+        assert len(calls) == 0, "新键快命中不得回查源文件或注册表媒体路径"
 
         # 允许根之外的显式路径仍被拒绝，且不会拿到 ETag / 304 快路径。
         # 注：失败分支会按既有语义重跑一次完整解析，故不计入上面的成功请求计数。

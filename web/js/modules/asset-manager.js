@@ -1796,6 +1796,28 @@ function assetFileExtension(item={}){
 function assetSupportsImagePreview(item={}){
     return ASSET_PREVIEW_EXTENSIONS.has(assetFileExtension(item));
 }
+function assetPreviewVersionFingerprint(item={}){
+    const timestamp = value => {
+        if(typeof value !== 'string' || !value.trim()) return null;
+        const text = value.trim();
+        const hasZone = /(?:z|[+-]\d{2}(?::?\d{2})?)$/i.test(text);
+        const normalized = /[T ]\d{2}:\d{2}/.test(text) && !hasZone ? `${text}Z` : text;
+        const milliseconds = Date.parse(normalized);
+        return Number.isFinite(milliseconds) ? milliseconds : null;
+    };
+    const epochMs = timestamp(item?.updated_at) ?? timestamp(item?.modified_at);
+    const integer = (value, minimum) => {
+        if(typeof value !== 'number' && typeof value !== 'string') return null;
+        if(typeof value === 'string' && !/^\d+$/.test(value.trim())) return null;
+        const number = Number(value);
+        return Number.isSafeInteger(number) && number >= minimum ? number : null;
+    };
+    const size = integer(item?.size_bytes, 0);
+    const version = integer(item?.version, 1);
+    return epochMs === null || size === null || version === null
+        ? ''
+        : `${epochMs}.${size}.${version}`;
+}
 // 缩略图走服务端缩放代理（/api/media-preview），把大原图降到 ~256px 再传给浏览器。素材多时滚动只解码小图，
 // 不再因为加载/解码整张原图而卡。仅对本地 /output、/assets 的图片/视频生效，其它地址原样返回。
 function assetPreviewUrl(url, w=256, item={}){
@@ -1819,8 +1841,8 @@ function assetPreviewUrl(url, w=256, item={}){
     params.set('rv', ASSET_PREVIEW_RENDER_VERSION);
     if(item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
         params.set('asset_id', String(item.id));
-        // 【修复问题1】按资产粒度版本：仅 updated_at/indexed_at 变化的资产 URL 才变化，任务完成不再整片失效
-        params.set('v', String(Number(item?.updated_at || item?.indexed_at || 0)));
+        const fingerprint = assetPreviewVersionFingerprint(item);
+        if(fingerprint) params.set('v', fingerprint);
     } else {
         params.set('url', raw);
         // 旧版 url 参数没有资产元数据，保留会话级版本（不再因任务完成而变化）
@@ -1835,8 +1857,8 @@ function assetVideoUrl(url, item={}){
     const params = new URLSearchParams();
     if(item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
         params.set('asset_id', String(item.id));
-        // 【修复问题1】转码地址同样按资产粒度版本
-        params.set('v', String(Number(item?.updated_at || item?.indexed_at || 0)));
+        const fingerprint = assetPreviewVersionFingerprint(item);
+        if(fingerprint) params.set('v', fingerprint);
     } else {
         params.set('url', raw);
         if(thumbnailCacheVersion) params.set('v', String(thumbnailCacheVersion));
