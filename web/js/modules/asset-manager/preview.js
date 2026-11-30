@@ -914,6 +914,7 @@ function toggleRegistryDetailPanel(){
     if(next){
         panel.replaceWith(next);
         refreshIcons();
+        hydrateVideoStoryboardImages(next);
         scheduleRegistryMasonryLayout();
     } else render();
 }

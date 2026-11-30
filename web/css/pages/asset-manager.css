@@ -4031,6 +4031,12 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-ro
 html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-root-library.registry-detail-collapsed { grid-template-columns:0 minmax(0,1fr) 41px; }
 html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-overview-shell,.registry-toolbar,.asset-content) { grid-column:2; }
 html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-detail-resizer,.registry-detail-panel) { grid-column:3; }
+/* QIN-684: 901–1280px embeds must keep the library detail drawer in its third grid track. */
+@media (min-width: 901px) and (max-width: 1280px) {
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-library > .registry-detail-panel {
+        grid-column:3 !important;
+    }
+}
 .asset-tree-panel { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
 .asset-tree-tabs { flex:0 0 auto; display:flex; gap:4px; padding:10px 10px 8px; border-bottom:1px solid var(--line); }
 .asset-tree-tab { flex:1; height:32px; border:0; border-radius:9px; background:transparent; color:var(--muted); font-size:var(--gw-type-label-md); font-weight:800; letter-spacing:.03em; transition:background .16s ease, color .16s ease; }

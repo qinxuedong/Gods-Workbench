@@ -6458,6 +6458,7 @@ function syncRegistrySelectionDom(){
     const detailPanel = root.querySelector('.registry-detail-panel');
     if(detailPanel && !registryDetailPanelCollapsed){
         detailPanel.innerHTML = renderRegistryDetail();
+        gwCall('preview', 'hydrateVideoStoryboardImages', detailPanel);
         // 【QIN-554】右栏换选素材会新建 LUT 缩略 canvas，需单独调度绘制，避免留下空框。
         if(detailPanel.querySelector('canvas[data-lut-thumb-url]')) gwCall('lut', 'scheduleRegistryLutThumbs');
     }
