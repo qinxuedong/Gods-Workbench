@@ -121,6 +121,33 @@
       border-radius: 0 4px 4px 0;
       box-shadow: 0 0 10px #dfc384;
     }
+    /* QIN-680 三处微调：三颗入口横着一排、整体上移一点；入口内图标与数字横排；
+       高度与「简洁」等 hw-btn 标准按钮对齐（32px）。文字仍由 title/aria-label 悬停呈现。 */
+    #assetSidebarVaultFooter { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 8px 8px 18px; border-top: 1px solid rgb(255 255 255 / .08); }
+    #assetSidebarVaultFooter[hidden] { display: none !important; }
+    #assetVaultSidebar.is-collapsed #assetSidebarVaultFooter { display: none !important; }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry {
+      position: relative; flex: 1 1 0; min-width: 0; height: 32px; min-height: 32px;
+      display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px;
+      padding: 0 4px; box-sizing: border-box; border: 1px solid rgb(255 255 255 / .1);
+      border-radius: 6px; background: linear-gradient(180deg,#131620 0%,#0d0f15 100%);
+      color: #e5e7eb; font-family: var(--gw-font-body); font-size: var(--gw-type-body-sm);
+      line-height: 1; text-align: center; white-space: nowrap;
+    }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry svg { width: 16px; height: 16px; flex: 0 0 auto; color: #aeb6c2; }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry:hover { border-color: rgb(223 195 132 / .6); color: #eddab3; }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry.has-error { border-color: rgba(248,113,113,.55); color: #f87171; }
+    /* 文字标签不占布局空间：悬停由 title/aria-label 显示，DOM 保留供无障碍与契约断言。 */
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry .asset-shell-vault-footer-label {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+    }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry :is([data-governance-total], [data-unassigned-count]) {
+      flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+      font-family: var(--gw-font-mono); font-size: var(--gw-type-button-xs, 10px); color: #727b88; text-align: center;
+    }
+    #assetSidebarVaultFooter .asset-shell-vault-footer-entry.has-error [data-governance-total] { color: #f87171; }
+    #assetSidebarVaultFooter #unassignedInboxEntryStatus { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; color: #fbbf24; font-size: var(--gw-type-body-sm, 12px); }
     .asset-shell-nav-group { position: relative; margin: 0 0 12px; padding: 0 0 0 20px; }
     .asset-shell-nav-group::before { content: none; }
     .asset-shell-nav-group-heading { display: block; padding: 0 7px 4px; color: #dfc384; font-family: var(--gw-font-body); font-size: var(--gw-type-body-sm); font-weight: var(--gw-weight-medium); line-height: var(--gw-leading-body-sm); letter-spacing: 0; }
@@ -287,6 +314,10 @@
       .asset-shell-nav-group-items { min-height: 0; }
       .asset-shell-nav-button { width: 100%; min-width: 0; }
       .asset-shell-nav-collapse { right: 6px; }
+      /* QIN-680：窄屏左栏改横向条时，页脚三入口按「建议 / 未归属 / 资产设置」从左到右排列。 */
+      #assetSidebarVaultFooter { flex-direction: row; flex: 0 0 auto; align-items: center; gap: 6px; padding: 6px; border-top: 0; border-left: 1px solid rgb(255 255 255 / .08); overflow-x: auto; }
+      #assetSidebarVaultFooter .asset-shell-vault-footer-entry { width: auto; min-width: 84px; flex: 0 0 auto; }
+      #unassignedInboxEntryStatus { max-width: 220px; }
     }
   
   </style>
@@ -473,6 +504,23 @@
       <nav class="gw-side-bus-list flex-1 overflow-y-auto p-2 gw-type-body-sm" id="assetCategories" aria-label="资源库导航">
         <!-- 动态生成 -->
       </nav>
+
+      <!-- 【QIN-680】资产总览页脚：建议 / 未归属 / 资产设置，常驻在目录树下方。
+           入口只搬家，打开的仍是现有治理抽屉、未归属弹窗与资产设置。 -->
+      <div id="assetSidebarVaultFooter" class="asset-shell-vault-footer shrink-0" role="group" aria-label="资产总览操作">
+        <button type="button" class="hw-btn asset-shell-vault-footer-entry" data-vault-shell-governance aria-haspopup="dialog" aria-expanded="false"
+                onclick="WorkbenchAssets.openGovernanceFromShell(this)" title="建议" aria-label="打开治理建议">
+          <i data-lucide="list-checks" aria-hidden="true"></i><span class="asset-shell-vault-footer-label">建议</span><span class="governance-topbar-count" data-governance-total>—</span>
+        </button>
+        <button type="button" class="hw-btn asset-shell-vault-footer-entry" data-vault-shell-unassigned style="display:none"
+                onclick="GWUnassignedInbox.open()" title="未归属" aria-label="未归属资产">
+          <i data-lucide="inbox" aria-hidden="true"></i><span class="asset-shell-vault-footer-label">未归属</span><span data-unassigned-count></span>
+        </button>
+        <button type="button" class="hw-btn asset-shell-vault-footer-entry" data-vault-shell-settings
+                onclick="WorkbenchAssets.openAssetSettings()" title="资产设置" aria-label="资产设置">
+          <i data-lucide="settings-2" aria-hidden="true"></i><span class="asset-shell-vault-footer-label">资产设置</span>
+        </button>
+      </div>
 
       <div id="assetSidebarActionState" hidden aria-hidden="true">
         <button type="button" id="btnUnassignedInbox" style="display:none" tabindex="-1">

@@ -105,13 +105,22 @@ test('AC3/AC14: 左栏移除导入按钮，资产操作保留在工具栏末端'
     const toolbarStart = manager.indexOf('function renderRegistryToolbar(');
     const toolbarEnd = manager.indexOf('function renderRegistryEditableTags(', toolbarStart);
     const toolbar = manager.slice(toolbarStart, toolbarEnd);
+    // 【QIN-680】未归属 / 资产设置已迁到外壳左栏页脚；顶栏不再有这两颗入口。
     const groupActions = toolbar.match(/<div class="registry-toolbar-group-actions">([\s\S]*?)<\/div>\s*<\/div>/)?.[1] || '';
-    // 【QIN-679 最小等价更新】本地自定义分组入口已移到选中浮窗，顶栏只保留外壳操作；
+    // 【QIN-679】本地自定义分组入口已移到选中浮窗，顶栏不再渲染分组按钮；
     // 浮窗内入口的出现与启用条件由 qin-679 专项测试覆盖。
+    // 【QIN-680】未归属 / 资产设置已迁到外壳左栏页脚，顶栏同样不再有这两颗入口。
     assert.doesNotMatch(groupActions, /data-registry-group-(selected|remove)/);
-    assert.match(groupActions, /data-vault-shell-unassigned[\s\S]*data-vault-shell-settings/);
-    assert.match(toolbar, /onclick="parent\.GWUnassignedInbox\.open\(\)"/);
-    assert.match(toolbar, /onclick="parent\.WorkbenchAssets\.openAssetSettings\(\)"/);
+    assert.doesNotMatch(groupActions, /data-vault-shell-unassigned|data-vault-shell-settings/);
+    assert.doesNotMatch(toolbar, /onclick="parent\.GWUnassignedInbox\.open\(\)"/);
+    assert.doesNotMatch(toolbar, /onclick="parent\.WorkbenchAssets\.openAssetSettings\(\)"/);
+    // 入口落在外壳左栏页脚（资产总览），顺序为 建议 / 未归属 / 资产设置
+    const footerStart = html.indexOf('id="assetSidebarVaultFooter"');
+    assert.ok(footerStart > 0, '外壳左栏页脚应存在');
+    const footer = html.slice(footerStart, html.indexOf('id="assetSidebarActionState"'));
+    assert.match(footer, /data-vault-shell-unassigned[\s\S]*data-vault-shell-settings/);
+    assert.match(footer, /GWUnassignedInbox\.open\(\)/);
+    assert.match(footer, /WorkbenchAssets\.openAssetSettings\(\)/);
     assert.match(managerCss, /\.registry-toolbar-group-actions\s*\{[^}]*margin-left:\s*auto/);
     assert.match(shell, /function syncToolbarEntry\(button = entry\(\)\)/);
     assert.match(shell, /async function openAssetSettings\(\)/);

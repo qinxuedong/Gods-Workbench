@@ -377,7 +377,9 @@ test('QIN-602 PM 决策 1：其余 7 个异步分支统一收尾，顶栏不回�
             await host.setTab(tab);
             assert.deepEqual(topbar(host.root), {overview: 1, toolbar: 1, marked: 2}, `${tab} 渲染完成后顶栏各 1 份`);
             assert.ok(!host.root.querySelector('[data-asset-view-error]'), `${tab} 不得误报加载失败`);
-            assert.ok(host.root.innerHTML.length > 10000, `${tab} 内容必须真实渲染`);
+            // QIN-680：嵌入式顶栏三颗入口（建议/未归属/资产设置）迁到外壳左栏页脚，
+            // 顶栏 HTML 相应缩短约 800 字符；阈值从 10000 下调到 9000，仍足以拦截空壳渲染。
+            assert.ok(host.root.innerHTML.length > 9000, `${tab} 内容必须真实渲染`);
         }
     } finally {
         host.dispose();

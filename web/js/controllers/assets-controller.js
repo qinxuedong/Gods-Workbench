@@ -99,20 +99,20 @@ window.GWUnassignedInbox = (() => {
 
   function entry() { return document.getElementById('btnUnassignedInbox'); }
 
+  // 【QIN-680】未归属入口已迁到外壳左栏页脚；显隐/角标从隐藏源同步到可见入口（可选链兼容旧 harness）。
+  function shellUnassignedEntry() { try { return document.querySelector?.('[data-vault-shell-unassigned]') || null; } catch (_) { return null; } }
   function syncToolbarEntry(button = entry()) {
-    const frame = document.getElementById('assetVaultFrame');
-    let toolbarButton = null;
-    try { toolbarButton = frame?.contentDocument?.querySelector('[data-vault-shell-unassigned]') || null; }
-    catch (_) { return; }
+    const toolbarButton = shellUnassignedEntry();
     if (!button || !toolbarButton) return;
     toolbarButton.style.display = button.style.display === 'none' ? 'none' : '';
     const count = button.querySelector('[data-unassigned-count]')?.textContent || '';
     const toolbarCount = toolbarButton.querySelector('[data-unassigned-count]');
     if (toolbarCount) toolbarCount.textContent = count;
     const failed = button.dataset?.unassignedLoadState === 'error';
-    toolbarButton.title = failed ? '未归属资产暂时无法读取，点击重试' : '尚未归属任何项目的资产（仅本人可见）';
+    toolbarButton.title = '未归属'; toolbarButton.setAttribute('aria-label', failed ? '未归属资产暂时无法读取，点击重试' : '未归属资产'); // 【QIN-680 r2】AC6：悬停 title 固定短词，失败原因由 aria-label 承担
     if (button.dataset?.unassignedLoadState) toolbarButton.dataset.unassignedLoadState = button.dataset.unassignedLoadState;
     else delete toolbarButton.dataset.unassignedLoadState;
+    failed ? toolbarButton.setAttribute('aria-describedby', 'unassignedInboxEntryStatus') : toolbarButton.removeAttribute('aria-describedby');
   }
 
   function clearEntryError(button) {
@@ -130,7 +130,7 @@ window.GWUnassignedInbox = (() => {
       status.setAttribute('role', 'status');
       status.setAttribute('aria-live', 'polite');
       status.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;color:#fbbf24;font-size:var(--gw-type-body-sm, 12px);';
-      button.insertAdjacentElement('afterend', status);
+      (shellUnassignedEntry() || button).insertAdjacentElement('afterend', status);
     }
     status.innerHTML = '<span>未归属资产暂时无法读取。</span><button type="button" class="hw-btn btn-size-sm" data-unassigned-retry>重试</button>';
     status.querySelector('[data-unassigned-retry]').addEventListener('click', async event => {
@@ -1382,6 +1382,16 @@ window.WorkbenchAssets = (() => {
     } catch (error) { setVaultStatus(error.message); }
   }
 
+  // 【QIN-680】外壳左栏页脚「建议」入口：经同源 postMessage 通知内嵌页打开既有治理抽屉，
+  // 抽屉渲染、清单合同与首屏不请求策略都留在 iframe 内，只搬家入口。
+  function openGovernanceFromShell(trigger) {
+    const target = document.getElementById('assetVaultFrame');
+    if (!target?.contentWindow) { setVaultStatus('资产库尚未就绪，请刷新页面。'); return; }
+    try {
+      target.contentWindow.postMessage({type: 'gw-shell-governance-open', version: 1}, location.origin);
+    } catch (_) { setVaultStatus('无法打开治理建议，请刷新页面。'); }
+  }
+
   // 【QIN-533】中栏智能筛选页下线，本入口只负责开关「目录层级」机架（保留对外名称）
   function toggleSmartFilter() {
     const doc = manager();
@@ -1681,6 +1691,7 @@ window.WorkbenchAssets = (() => {
   return {
     uploadAsset,
     openAssetSettings,
+    openGovernanceFromShell,
     openCreateAssetLibrary,
     activateAssetBoard: activateTreeEntry,
     toggleSmartFilter,

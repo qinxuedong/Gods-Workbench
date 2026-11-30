@@ -6556,25 +6556,15 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
     const coverflowLabel = coverflowAvailable ? '打开当前素材库 Coverflow' : '当前素材库没有图片或视频';
     const coverflowControl = `<button class="hw-btn registry-coverflow-open" type="button" data-registry-coverflow-open ${coverflowAvailable ? '' : 'disabled'} aria-label="${coverflowLabel}" title="${coverflowLabel}"><i data-lucide="images"></i><span>Coverflow</span></button>`;
     const embeddedVault = document.documentElement.classList.contains('vault-shell-embedded');
-    let shellUnassignedSource = null;
-    if(embeddedVault){
-        try { shellUnassignedSource = window.parent.document.getElementById('btnUnassignedInbox'); }
-        catch (_) { shellUnassignedSource = null; }
-    }
-    const shellUnassignedCount = shellUnassignedSource?.querySelector('[data-unassigned-count]')?.textContent || '';
-    const shellUnassignedVisibility = shellUnassignedSource?.style.display === 'none' ? ' style="display:none"' : '';
-    // 【QIN-679】本地自定义分组入口已移到选中浮窗；顶栏不再渲染这两颗按钮（含禁用态占位），
-    // 只保留外壳的未归属 / 资产设置入口（QIN-680 另票处理，本票不动）。
-    // 独立资产库页同样不保留这两颗按钮，避免两套入口并存。
-    const shellActions = embeddedVault ? `<div class="registry-toolbar-group-actions">
-        <div class="registry-toolbar-shell-actions" aria-label="资产库操作">
-            <button class="hw-btn" type="button" data-vault-shell-unassigned${shellUnassignedVisibility} onclick="parent.GWUnassignedInbox.open()" title="尚未归属任何项目的资产（仅本人可见）"><i data-lucide="inbox"></i><span>未归属</span><span data-unassigned-count>${escapeHtml(shellUnassignedCount)}</span></button>
-            <button class="hw-btn" type="button" data-vault-shell-settings onclick="parent.WorkbenchAssets.openAssetSettings()" title="打开资产库设置"><i data-lucide="settings-2"></i><span>资产设置</span></button>
-        </div>
-    </div>` : '';
+    // 【QIN-679 + QIN-680 合并后】顶栏不再承载「分组动作」与「外壳操作」：
+    // 分组入口已由 QIN-679 移到选中浮窗；「建议 / 未归属 / 资产设置」已由 QIN-680 迁到外壳左栏
+    // 「资产总览」页脚。嵌入式顶栏也不再读取父页隐藏按钮，避免第二套入口。
+    // 独立（非嵌入）资产库页仍保留建议入口，见下方 governanceTrigger。
     const governanceTotal = governanceSuggestionTotal();
     const governanceBadge = governanceSuggestionsError ? '!' : governanceSuggestionsLoading ? '…' : governanceSuggestionsData ? String(governanceTotal) : '—';
-    const governanceTrigger = '<button class="hw-btn governance-topbar-entry' + (governanceSuggestionsError ? ' has-error' : '') + '" type="button" data-governance-open aria-haspopup="dialog" aria-expanded="' + String(governanceDrawerOpen) + '" aria-label="' + escapeAttr(governanceTriggerLabel()) + '" title="' + escapeAttr(governanceTriggerLabel()) + '"><i data-lucide="list-checks"></i><span>建议</span><span class="governance-topbar-count" data-governance-total>' + escapeHtml(governanceBadge) + '</span></button>';
+    // 【QIN-680】嵌入式顶栏不再渲染治理建议入口（已迁到外壳左栏页脚）；
+    // 独立（非嵌入）资产库页保留原顶栏入口。governanceBadge 计算保留，供独立页角标使用。
+    const governanceTrigger = document.documentElement.classList.contains('vault-shell-embedded') ? '' : '<button class="hw-btn governance-topbar-entry' + (governanceSuggestionsError ? ' has-error' : '') + '" type="button" data-governance-open aria-haspopup="dialog" aria-expanded="' + String(governanceDrawerOpen) + '" aria-label="' + escapeAttr(governanceTriggerLabel()) + '" title="' + escapeAttr(governanceTriggerLabel()) + '"><i data-lucide="list-checks"></i><span>建议</span><span class="governance-topbar-count" data-governance-total>' + escapeHtml(governanceBadge) + '</span></button>';
     if(embeddedVault && activeTab === 'scripts') options.hideHeading = true;
     const hideHeading = Boolean(options.hideHeading || (embeddedVault && ['prompts', 'canvas-assets', 'workflows'].includes(activeTab)));
     const transferControl = !board && ['assets', 'registry'].includes(activeTab)
@@ -6594,7 +6584,6 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
             ${renderRegistrySelectCapsule({kind:'group', icon:'layers', label:'分组'})}
             <button class="hw-btn" type="button" data-registry-aspect-toggle aria-pressed="${registryAspect === 'square'}" title="${registryAspect === 'square' ? '当前方格显示，点击恢复原始比例' : '当前原始比例，点击切换方格显示'}"><i data-lucide="square"></i><span>方格</span></button>
             <button class="hw-btn registry-toggle ${registrySimple ? 'is-active' : ''}" type="button" data-registry-simple-toggle aria-pressed="${registrySimple}"><i data-lucide="image"></i><span>简洁</span></button>
-            ${shellActions}
             ${(options.lutImport || activeTab === 'lut') ? `<button class="hw-btn" type="button" data-registry-recycle-bin-open><i data-lucide="trash-2"></i><span>回收站</span></button><button class="hw-btn hw-btn-gold registry-lut-import-btn" type="button" data-lut-import-trigger ${(options.lutImportBusy || lutImportBusy) ? 'disabled="disabled" aria-busy="true"' : ''}><i data-lucide="upload"></i><span>${(options.lutImportBusy || lutImportBusy) ? '正在导入…' : '导入 LUT'}</span></button><input type="file" accept=".cube" multiple data-lut-import-input hidden>` : ''}
         </div>
     </div>`;
@@ -11839,6 +11828,15 @@ window.addEventListener('message', event => {
     if(event.data?.type === 'asset-sync'){
         // 切回页签=轻量增量同步；新素材自动插入但不动已加载内容（全量刷新语义保留在 asset-refresh）
         syncRegistryOnReveal().catch(err => setStatus(err.message || '增量同步资产失败'));
+    }
+    // 【QIN-680】外壳左栏页脚「建议」入口点击后经此桥打开现有治理抽屉；
+    // 抽屉渲染、清单合同、首屏不请求策略均保持原样，只搬家入口。
+    if(event.data?.type === 'gw-shell-governance-open'){
+        if(event.origin !== location.origin || event.source !== window.parent || event.data.version !== 1) return;
+        let trigger = null;
+        try { trigger = event.data.trigger || window.parent.document?.querySelector('[data-vault-shell-governance]') || null; }
+        catch (_) { trigger = null; }
+        void gwCall('governance', 'openGovernanceDrawer', trigger);
     }
 });
 window.addEventListener('gw:omnibar-result-select', (event) => {
