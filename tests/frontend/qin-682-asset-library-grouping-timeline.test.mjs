@@ -105,12 +105,14 @@ function makeRenderer(overrides = {}) {
         ${functionSource('registryVirtualizationEnabled')}
         ${functionSource('registryGroupHeaderMarkup')}
         ${functionSource('renderRegistryAssetSections')}
+        ${functionSource('registryExpandFolderPathForQuery')}
 
         return {
             sections: registryGroupedSections,
             header: registryGroupHeaderMarkup,
             render: renderRegistryAssetSections,
             virtualizationEnabled: registryVirtualizationEnabled,
+            expandForQuery: registryExpandFolderPathForQuery,
             setLayout(value){ registryLayout = value; },
             setGroupMode(value){ registryGroupMode = value; },
         };
@@ -187,6 +189,20 @@ test('AC1: 前缀剥除后剩余段原样保留，不把深层目录压成根目
     const ui = makeRenderer({ groupMode: 'folder', prefixInfo: { kind: 'exact', segments: ['lib-a'] } });
     const bands = parseBands(ui.render(nested));
     assert.deepEqual(bands.map(band => band.name), ['lib-a']);
+});
+
+test('AC6: 发给后端的 folder_path 必须还原成 relpath 口径（剥口径加回来源前缀）', () => {
+    // 树点击 / 前端筛选用剥口径，/api/asset-registry/assets 的 folder_path 参数是
+    // 后端 relpath 口径——漏加前缀就会重现 QA 第 1 轮「点 studio-a 筛出 0 项」。
+    const ui = makeRenderer({ groupMode: 'folder', prefixInfo: { kind: 'exact', segments: ['lib-a'] } });
+    assert.equal(ui.expandForQuery('lib-a', 'studio-a'), 'lib-a/studio-a', '剥口径必须加回来源前缀');
+    assert.equal(ui.expandForQuery('lib-a', 'studio-a/shot-01'), 'lib-a/studio-a/shot-01');
+    assert.equal(ui.expandForQuery('lib-a', 'lib-a/studio-a'), 'lib-a/studio-a', '已是原始口径则原样透传');
+    assert.equal(ui.expandForQuery('lib-a', ''), '', '空路径（未筛目录）原样');
+    assert.equal(ui.expandForQuery('lib-a', '__root__'), '__root__', '根目录哨兵原样');
+    // 无来源前缀场景（来源即允许根）不得改写路径。
+    const plain = makeRenderer({ groupMode: 'folder', prefixInfo: { kind: 'exact', segments: [] } });
+    assert.equal(plain.expandForQuery('root-a', 'studio-a/shot-01'), 'studio-a/shot-01');
 });
 
 test('AC1: 文件夹分组把跨目录的可见列表渲染成多个可读分节带，标题与父目录路径一致', () => {
