@@ -107,8 +107,13 @@ assert.match(js, /data-detail-video-player-window/, '播放器卡片应包含独
 assert.match(js, /class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window/, '播放器窗口必须命中对应的 16:9 样式规则');
 assert.match(managerCss, /aspect-ratio:\s*16\s*\/\s*9/, '画面窗口应使用 16:9 视觉比例');
 assert.match(managerCss, /\.asset-detail-video-player-window\.asset-detail-media-node-clip\s*\{[^}]*box-sizing:\s*border-box/s, '16:9 比例必须按播放窗外框计算');
-assert.match(js, /const minFrameWidth=Math\.min\(320,maxFrameWidth\)/, '控制区换行时播放器画面不得缩到不可读尺寸');
-assert.match(js, /card\.style\.maxHeight=`\$\{availableHeight\}px`/, '播放器卡片高度必须受画布视口约束');
+assert.match(js, /const layoutWidth=Math\.max\(1,Number\(card\.offsetWidth \|\| 0\),Number\(card\.scrollWidth \|\| 0\),requestedWidth\)/, '整体缩放应使用卡片完整布局宽度');
+assert.match(js, /const measuredHeight=Math\.max\(0,Number\(card\.offsetHeight \|\| 0\),Number\(card\.scrollHeight \|\| 0\)\)/, '整体缩放应使用卡片完整布局高度');
+assert.match(js, /const layoutHeight=measuredHeight \|\| availableHeight/, '卡片高度尚未布局时应保留可用视口高度');
+assert.match(js, /const fitScale=Math\.min\(1,availableWidth\/layoutWidth,availableHeight\/layoutHeight\)/, '完整卡片超出视口时整体缩放到可见范围');
+assert.match(js, /detailVideoDockLayoutSignature !== layoutSignature/, '卡片布局收敛后应触发一次复测以修正首帧尺寸');
+assert.match(js, /card\.style\.transform=`scale\(\$\{fitScale\/scale\}\)`/, '整体缩放同时抵消画布缩放比例');
+assert.match(managerCss, /\.asset-detail-media-node\s*>\s*\.asset-detail-video-player-card\s*\{[^}]*overflow:\s*visible/s, '卡片控制区完整展示，不使用内部滚动裁切');
 assert.doesNotMatch(managerCss, /\.asset-detail-video-dock\.player-chassis\s*\{[^}]*top:\s*calc\(100%\s*\+\s*12px\)/s, '播放器机箱不得继续挂在画面下方');
 // 2) 走带滑块必须保持透明底，否则 base/theme.css 的
 //    `body.studio-theme-dark input{background:var(--soft)!important}` 会盖住自绘轨与高光填充。

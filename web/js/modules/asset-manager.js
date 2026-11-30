@@ -11276,7 +11276,7 @@ function finishDetailSpacePress(playback=true){
     }
     if(!targetId || !detailViewerState.open) return;
     if(surface==='canvas'){
-        const selected=detailMediaCanvasSelectedIds.has(detailMediaCanvasSelectionObjectId(targetId));
+        const selected=detailMediaCanvasSelectedIds().has(detailMediaCanvasSelectionObjectId(targetId));
         const current=detailViewerState.mediaCanvasActiveId===targetId && selected;
         const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
         if(current && item && detailViewerType(detailViewerState.source,item)==='video'){
@@ -11285,7 +11285,9 @@ function finishDetailSpacePress(playback=true){
         return;
     }
     if(surface==='canvas-node'){
-        const unchangedActiveId=detailViewerState.mediaCanvasActiveId===activeId;
+        const selected=detailMediaCanvasSelectedIds().has(detailMediaCanvasSelectionObjectId(targetId));
+        const unchangedActiveId=detailViewerState.mediaCanvasActiveId===activeId
+            && targetId===activeId && selected;
         const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
         const video=document.querySelector(`.asset-detail-viewer [data-detail-media-canvas-node="${CSS.escape(targetId)}"] video.asset-detail-player`);
         if(unchangedActiveId && item && detailViewerType(detailViewerState.source,item)==='video' && video && video===mediaElement){
@@ -11412,25 +11414,30 @@ document.addEventListener('keydown', event => {
                 beginDetailSpacePress('detail',targetId,fullscreenMedia);
                 return;
             }
-            const canvasViewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
+            const canvasViewport=event.target?.closest?.('[data-detail-media-canvas-viewport]');
             if(canvasViewport){
                 const focusedNode=event.target?.closest?.('[data-detail-media-canvas-node]');
-                const targetId=String(focusedNode?.dataset?.detailMediaCanvasNode || detailViewerState.mediaCanvasActiveId || '');
-                const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
-                const playTarget=item && detailViewerType(detailViewerState.source,item)==='video' ? targetId : '';
+                const activeId=String(detailViewerState.mediaCanvasActiveId || '');
+                const focusedMatchesActive=!focusedNode || String(focusedNode.dataset?.detailMediaCanvasNode || '')===activeId;
+                const activeSelected=Boolean(activeId && detailMediaCanvasSelectedIds().has(detailMediaCanvasSelectionObjectId(activeId)));
+                const item=detailMediaCanvasItems().find(value=>String(value.id)===activeId);
+                const playTarget=activeSelected && focusedMatchesActive && item
+                    && detailViewerType(detailViewerState.source,item)==='video' ? activeId : '';
                 const media=playTarget
                     ? document.querySelector(`.asset-detail-viewer [data-detail-media-canvas-node="${CSS.escape(playTarget)}"] video.asset-detail-player`)
                     : null;
-                beginDetailSpacePress(focusedNode ? 'canvas-node' : 'canvas',playTarget,media,detailViewerState.mediaCanvasActiveId);
+                beginDetailSpacePress(focusedNode ? 'canvas-node' : 'canvas',playTarget,media,activeId);
                 return;
             }
-            const item=detailViewerState.items[detailViewerState.index] || {};
-            const type=detailViewerType(detailViewerState.source,item);
-            if(type==='video' || type==='audio'){
-                const media=document.querySelector(`.asset-detail-viewer ${type}.asset-detail-player`);
-                beginDetailSpacePress('detail',String(item.id || ''),media);
+            if(!detailViewerState.referenceCanvasMode){
+                const item=detailViewerState.items[detailViewerState.index] || {};
+                const type=detailViewerType(detailViewerState.source,item);
+                if(type==='video' || type==='audio'){
+                    const media=document.querySelector(`.asset-detail-viewer ${type}.asset-detail-player`);
+                    beginDetailSpacePress('detail',String(item.id || ''),media);
+                }
+                return;
             }
-            return;
         }
     }
     const editKey = String(event.key || '').toLowerCase() === 'e';

@@ -567,8 +567,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     padding:10px 14px 12px;
     transform:none;
     visibility:visible;
-    overflow-y:auto;
-    overflow-x:hidden;
+    overflow:visible;
     scrollbar-color:rgba(223,195,132,.55) #0b0d12;
 }
 .asset-detail-video-player-header {

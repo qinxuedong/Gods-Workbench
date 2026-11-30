@@ -168,6 +168,7 @@ let detailMediaCanvasLibraryResizeState = null;
 let detailMediaCanvasLibraryRootLoading = '';
 let detailMediaCanvasResizeObserver = null;
 let detailMediaCanvasObservedViewport = null;
+let detailMediaCanvasObservedVideoDock = null;
 function handleCoverflowChange(event){
     const detail = event.detail || {};
     const mode = String(detail.mode || 'fullscreen');
@@ -778,7 +779,7 @@ function renderDetailMediaCanvas(source, currentItem){
     const helpBar = [
         '<span>左键选择/框选</span>',
         '<span><kbd>Shift</kbd> 加选</span>',
-        '<span>短按 <kbd>Space</kbd> 播放/暂停，长按或中键抓手</span>',
+        '<span>短按 <kbd>Space</kbd> 播放/暂停，长按 <kbd>Space</kbd> 或中键抓手</span>',
         '<span><kbd>Ctrl+A</kbd> 全选</span>',
         '<span><kbd>Ctrl+C/V</kbd> 复制/粘贴</span>',
         '<span><kbd>Ctrl+Z</kbd> 撤销</span>',
@@ -1204,12 +1205,21 @@ function applyDetailMediaCanvasTransform(){
 }
 function observeDetailMediaCanvasViewport(){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
-    if(!viewport || viewport === detailMediaCanvasObservedViewport) return;
-    detailMediaCanvasResizeObserver?.disconnect?.();
-    detailMediaCanvasObservedViewport = viewport;
-    if(typeof ResizeObserver === 'function'){
-        detailMediaCanvasResizeObserver = new ResizeObserver(() => scheduleDetailMediaVideoDockPosition());
-        detailMediaCanvasResizeObserver.observe(viewport);
+    if(!viewport) return;
+    if(viewport !== detailMediaCanvasObservedViewport){
+        detailMediaCanvasResizeObserver?.disconnect?.();
+        detailMediaCanvasObservedViewport = viewport;
+        detailMediaCanvasObservedVideoDock = null;
+        if(typeof ResizeObserver === 'function'){
+            detailMediaCanvasResizeObserver = new ResizeObserver(() => scheduleDetailMediaVideoDockPosition());
+            detailMediaCanvasResizeObserver.observe(viewport);
+        }
+    }
+    const videoDock = viewport.querySelector('[data-detail-video-player-card]');
+    if(videoDock !== detailMediaCanvasObservedVideoDock){
+        if(detailMediaCanvasObservedVideoDock) detailMediaCanvasResizeObserver?.unobserve?.(detailMediaCanvasObservedVideoDock);
+        detailMediaCanvasObservedVideoDock = videoDock || null;
+        if(videoDock) detailMediaCanvasResizeObserver?.observe?.(videoDock);
     }
     scheduleDetailMediaVideoDockPosition();
 }
@@ -1507,21 +1517,23 @@ function beginDetailMediaCanvasPan(event){
     const node = event.target.closest?.('[data-detail-media-object]');
     if(handle && node){
         const id = node.dataset.detailMediaObject || '';
+        const previousActiveId = detailViewerState.mediaCanvasActiveId || '';
         selectDetailMediaCanvasItem(id,event);
         const origin = {...(detailMediaCanvasObjectBox(id) || {})};
-        setDetailMediaCanvasEditState({mode:'resize',viewport,pointerId:event.pointerId,id,handle:handle.dataset.detailMediaResize || 'se',startWorld,origin,moved:false,before:captureDetailMediaCanvasSnapshot()});
+        setDetailMediaCanvasEditState({mode:'resize',viewport,pointerId:event.pointerId,id,handle:handle.dataset.detailMediaResize || 'se',startWorld,origin,moved:false,before:captureDetailMediaCanvasSnapshot(),activeChanged:detailViewerState.mediaCanvasActiveId !== previousActiveId});
         node.classList.add('is-resizing');
     } else if(node){
         const id = node.dataset.detailMediaObject || '';
         const selected = detailMediaCanvasSelectedIds();
         const keepMultiSelection = !event.shiftKey && !event.ctrlKey && !event.metaKey && selected.size > 1 && selected.has(id);
+        const previousActiveId = detailViewerState.mediaCanvasActiveId || '';
         const remainsSelected = keepMultiSelection || selectDetailMediaCanvasItem(id,event);
         if(!remainsSelected){
             if(annotationFinished) requestAnimationFrame(renderDetailViewer);
             return;
         }
         const origins = new Map([...detailMediaCanvasSelectedIds()].map(selectedId => [selectedId,{...(detailMediaCanvasObjectBox(selectedId) || {})}]).filter(([,box]) => box.width > 0));
-        setDetailMediaCanvasEditState({mode:'move',viewport,pointerId:event.pointerId,id,startWorld,origins,moved:false,before:captureDetailMediaCanvasSnapshot(),collapseTo:keepMultiSelection ? id : ''});
+        setDetailMediaCanvasEditState({mode:'move',viewport,pointerId:event.pointerId,id,startWorld,origins,moved:false,before:captureDetailMediaCanvasSnapshot(),collapseTo:keepMultiSelection ? id : '',activeChanged:detailViewerState.mediaCanvasActiveId !== previousActiveId});
         node.classList.add('is-moving');
     } else {
         const rect = viewport.getBoundingClientRect();
@@ -1619,7 +1631,7 @@ function endDetailMediaCanvasPan(event){
     }
     detailViewerState.mediaCanvasFitted = true;
     setDetailMediaCanvasEditState(null);
-    if(state.annotationFinished) requestAnimationFrame(renderDetailViewer);
+    if(state.annotationFinished || state.activeChanged) requestAnimationFrame(renderDetailViewer);
 }
 function activateDetailMediaCanvasItem(id, rerender=true, preserveSelection=false){
     if(!id) return;

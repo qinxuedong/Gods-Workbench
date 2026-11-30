@@ -1384,7 +1384,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                     </div>
                 </div>
             </div>${renderDetailVideoTranscriptTimeline(item)}
-            <div class="asset-detail-video-controls asset-detail-video-edit-controls"><div class="asset-detail-video-jumps" role="group" aria-label="时间轴跳转"><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-start" title="跳到开头"><i data-lucide="skip-back"></i><span>开头</span></button><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-in" title="跳到入点；未设置时跳到开头"><i data-lucide="corner-up-left"></i><span>入点</span></button><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-out" ${outPoint !== null || duration > 0 ? '' : 'disabled'} title="跳到出点；未设置时跳到片尾"><i data-lucide="corner-up-right"></i><span>出点</span></button><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-end" ${duration > 0 ? '' : 'disabled'} title="跳到片尾"><i data-lucide="skip-forward"></i><span>片尾</span></button></div>
+            <div class="asset-detail-video-controls asset-detail-video-edit-controls"><div class="asset-detail-video-jumps" role="group" aria-label="时间轴跳转"><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-start" title="跳到开头"><i data-lucide="skip-back"></i><span>开头</span></button><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-in" ${inPoint !== null ? '' : 'disabled'} title="${inPoint !== null ? '跳到入点' : '设置入点后可跳转'}"><i data-lucide="corner-up-left"></i><span>入点</span></button><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-out" ${outPoint !== null ? '' : 'disabled'} title="${outPoint !== null ? '跳到出点' : '设置出点后可跳转'}"><i data-lucide="corner-up-right"></i><span>出点</span></button><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="jump-end" ${duration > 0 ? '' : 'disabled'} title="跳到片尾"><i data-lucide="skip-forward"></i><span>片尾</span></button></div>
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="set-in" title="设置入点（I）"><i data-lucide="log-in"></i><span>入点 I</span></button>
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="set-out" title="设置出点（O）"><i data-lucide="log-out"></i><span>出点 O</span></button>
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="clear-range" title="清除入点和出点"><i data-lucide="eraser"></i><span>清除</span></button>
@@ -2782,7 +2782,7 @@ function syncDetailVideoControls(video){
     const rateLabel = controls.querySelector('[data-detail-video-rate]');
     if(inLabel) inLabel.textContent = inPoint === null ? '--:--' : formatDetailVideoTime(inPoint);
     if(outLabel) outLabel.textContent = outPoint === null ? '--:--' : formatDetailVideoTime(outPoint);
-    const jumpOut=controls.querySelector('[data-detail-video-action="jump-out"]'), jumpEnd=controls.querySelector('[data-detail-video-action="jump-end"]'); if(jumpOut) jumpOut.disabled=outPoint===null && !(duration>0); if(jumpEnd) jumpEnd.disabled=!(duration>0);
+    const jumpIn=controls.querySelector('[data-detail-video-action="jump-in"]'), jumpOut=controls.querySelector('[data-detail-video-action="jump-out"]'), jumpEnd=controls.querySelector('[data-detail-video-action="jump-end"]'); if(jumpIn) jumpIn.disabled=inPoint===null; if(jumpOut) jumpOut.disabled=outPoint===null; if(jumpEnd) jumpEnd.disabled=!(duration>0);
     if(rateLabel) rateLabel.textContent = `${Number(state.rate || 1).toFixed(1)}×`;
     controls.querySelectorAll('[data-detail-video-action="rate-preset"]').forEach(button => { const active=Math.abs(Number(button.dataset.detailVideoRateValue)-Number(state.rate || 1))<.001; button.setAttribute('aria-pressed',String(active)); button.classList.toggle('is-active',active); });
     [['in',inPoint],['out',outPoint]].forEach(([name,value]) => {
@@ -3068,41 +3068,48 @@ function positionDetailMediaVideoDock(){
     const availableHeight=Math.max(1,viewport.clientHeight-edge*2);
     const frame=card.querySelector('[data-detail-video-player-window]');
     const horizontalChrome=30; // 卡片左右内边距与描边。
-    const layoutWidth=Math.max(1,Number(box.width || node?.offsetWidth || availableWidth)), maxFrameWidth=Math.max(1,Math.min(layoutWidth*scale,availableWidth-horizontalChrome));
-    const minFrameWidth=Math.min(320,maxFrameWidth);
-    let frameWidth=maxFrameWidth, visualWidth=frameWidth+horizontalChrome, controlsHeight=0;
-    card.style.maxHeight=`${availableHeight}px`; card.style.overflowY='auto'; card.style.overflowX='visible'; card.style.transformOrigin='top left'; card.style.transform=`scale(${1/scale})`;
-    if(frame){
-        frame.style.height='0px';
-        for(let pass=0;pass<6;pass+=1){
-            card.style.width=`${frameWidth+horizontalChrome}px`;
-            controlsHeight=Math.max(0,Number(card.scrollHeight || card.offsetHeight || card.clientHeight || 0));
-            const availableFrameHeight=Math.max(0,availableHeight-controlsHeight);
-            if(availableFrameHeight <= 0){ frameWidth=maxFrameWidth; break; }
-            const fittedWidth=Math.max(minFrameWidth,Math.min(maxFrameWidth,availableFrameHeight*16/9));
-            if(Math.abs(fittedWidth-frameWidth)<.5){ frameWidth=fittedWidth; break; }
-            frameWidth=fittedWidth;
-        }
-        card.style.width=`${frameWidth+horizontalChrome}px`; frame.style.height='';
-        controlsHeight=Math.max(0,Number(card.scrollHeight || card.offsetHeight || card.clientHeight || 0)); visualWidth=Math.max(1,Number(card.offsetWidth || frameWidth+horizontalChrome));
-        frameWidth=Math.max(1,Number(frame.getBoundingClientRect().width || frameWidth));
-    } else card.style.width=`${frameWidth+horizontalChrome}px`;
+    const frameWidth=Math.max(1,Math.min(1280,availableWidth-horizontalChrome));
+    const requestedWidth=frameWidth+horizontalChrome;
+    card.style.maxHeight='none'; card.style.overflowY='visible'; card.style.overflowX='visible'; card.style.transformOrigin='top left';
+    if(frame) frame.style.height='';
+    card.style.width=`${requestedWidth}px`;
+    // 先让播放器卡按完整 16:9 画面和自然控制区排版，再统一缩放整张卡片。
+    // 把高度预算反复压回视频宽度会触发容器查询换行，控制区越换越高，最终仍被裁切。
+    const layoutWidth=Math.max(1,Number(card.offsetWidth || 0),Number(card.scrollWidth || 0),requestedWidth);
+    const measuredHeight=Math.max(0,Number(card.offsetHeight || 0),Number(card.scrollHeight || 0));
+    const layoutHeight=measuredHeight || availableHeight;
+    const fitScale=Math.min(1,availableWidth/layoutWidth,availableHeight/layoutHeight);
+    card.style.transform=`scale(${fitScale/scale})`;
     if(node){
         // 仅写入 DOM 的视觉尺寸与位置；mediaCanvasLayout 保留用户画布中的原始几何。
-        const visualHeight=Math.max(1,Number(card.offsetHeight || card.clientHeight || controlsHeight || 0)); node.style.width=`${visualWidth/scale}px`; node.style.height=`${Math.max(1,visualHeight)/scale}px`;
-        const viewportRect=viewport.getBoundingClientRect(), cardRect=card.getBoundingClientRect();
+        const baseLeft=Number.isFinite(Number(box.x)) ? Number(box.x) : (parseFloat(node.style.left)||0);
+        const baseTop=Number.isFinite(Number(box.y)) ? Number(box.y) : (parseFloat(node.style.top)||0);
+        node.style.left=`${baseLeft}px`; node.style.top=`${baseTop}px`;
+        node.style.width=`${layoutWidth*fitScale/scale}px`; node.style.height=`${layoutHeight*fitScale/scale}px`;
+        const viewportRect=viewport.getBoundingClientRect();
         const minLeft=viewportRect.left+edge, maxRight=viewportRect.right-edge, minTop=viewportRect.top+edge, maxBottom=viewportRect.bottom-edge;
+        // 用当前卡片几何只校正一次。尺寸变更尚未反映到布局时，后续双 RAF 会再测量，避免重复累加同一偏移量。
+        const cardRect=card.getBoundingClientRect();
+        const widthTooLarge=cardRect.width > availableWidth+1, heightTooLarge=cardRect.height > availableHeight+1;
         let deltaX=0,deltaY=0;
-        if(cardRect.left < minLeft) deltaX=minLeft-cardRect.left;
+        if(widthTooLarge || cardRect.left < minLeft) deltaX=minLeft-cardRect.left;
         else if(cardRect.right > maxRight) deltaX=maxRight-cardRect.right;
-        if(cardRect.top < minTop) deltaY=minTop-cardRect.top;
+        if(heightTooLarge || cardRect.top < minTop) deltaY=minTop-cardRect.top;
         else if(cardRect.bottom > maxBottom) deltaY=maxBottom-cardRect.bottom;
         if(deltaX || deltaY){
-            node.style.left=`${(parseFloat(node.style.left)||0)+deltaX/scale}px`; node.style.top=`${(parseFloat(node.style.top)||0)+deltaY/scale}px`;
+            node.style.left=`${baseLeft+deltaX/scale}px`; node.style.top=`${baseTop+deltaY/scale}px`;
         }
-        card.dataset.detailVideoCardVisualWidth=String(Math.round(visualWidth)); card.dataset.detailVideoCardVisualHeight=String(Math.round(visualHeight)); card.dataset.detailVideoFrameWidth=String(Math.round(frameWidth));
+        const finalCardRect=card.getBoundingClientRect(), finalFrameRect=frame?.getBoundingClientRect();
+        card.dataset.detailVideoCardVisualWidth=String(Math.round(finalCardRect.width));
+        card.dataset.detailVideoCardVisualHeight=String(Math.round(finalCardRect.height));
+        card.dataset.detailVideoFrameWidth=String(Math.round(finalFrameRect?.width || frameWidth*fitScale));
     }
     card.classList.remove('is-positioning');
+    const layoutSignature=[card.offsetWidth,card.offsetHeight,card.scrollWidth,card.scrollHeight].join(':');
+    if(card.dataset.detailVideoDockLayoutSignature !== layoutSignature){
+        card.dataset.detailVideoDockLayoutSignature=layoutSignature;
+        scheduleDetailMediaVideoDockPosition();
+    }
 }
 function scheduleDetailMediaVideoDockPosition(){
     if(detailMediaCanvasPositionRaf) return;
