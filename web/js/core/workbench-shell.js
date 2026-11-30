@@ -1413,6 +1413,33 @@
     }
   }
 
+  function showAssetSessionValidationPending(workspace, retryHref) {
+    workspace.dataset.gwAssetRestorePending = 'true';
+    workspace.querySelector('#assetVaultFrame')?.remove();
+    const stage = workspace.querySelector('#assetVaultStage') || workspace;
+    stage.replaceChildren();
+    stage.style.cssText = `${stage.style.cssText || ''};min-width:0;min-height:0;display:grid;place-items:center;`;
+    const panel = document.createElement('section');
+    panel.dataset.gwAssetSessionPending = 'true';
+    panel.setAttribute('role', 'status');
+    panel.setAttribute('aria-live', 'polite');
+    panel.style.cssText = 'max-width:440px;margin:24px;padding:24px;text-align:center;border:1px solid var(--line, #343842);border-radius:12px;background:var(--surface, #11141a);color:var(--text, #f0e4c6)';
+    const title = document.createElement('h2');
+    title.textContent = '资产库会话校验暂不可用';
+    title.style.cssText = 'margin:0 0 10px;font-weight:700';
+    const message = document.createElement('p');
+    message.textContent = '已保留当前会话。连接恢复后重新校验即可继续；校验完成前不会显示缓存素材。';
+    message.style.cssText = 'margin:0 0 18px;line-height:1.6;color:var(--muted, #a8acb6)';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'hw-btn';
+    retry.dataset.gwAssetSessionRetry = 'true';
+    retry.textContent = '重新校验';
+    retry.addEventListener('click', () => { void navigate(retryHref, false); });
+    panel.append(title, message, retry);
+    stage.append(panel);
+  }
+
   async function navigate(href, push) {
     const generation = ++routeNavigationGeneration;
     const url = new URL(href, location.href);
@@ -1428,7 +1455,7 @@
       const nextWorkspace = targetWorkspace(doc);
       const nextIsAssets = url.pathname.split('/').pop() === 'assets.html';
       const currentIsAssets = new URL(mountedRouteHref, location.href).pathname.split('/').pop() === 'assets.html';
-      if (currentIsAssets && !nextIsAssets) {
+      if (currentIsAssets && !nextIsAssets && currentWorkspace.dataset.gwAssetRestorePending !== 'true') {
         await currentWorkspace.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.suspend?.();
         if (generation !== routeNavigationGeneration) return;
       }
@@ -1456,18 +1483,32 @@
         nextWorkspace.querySelectorAll('#unifiedGlobalTrashDrawer, #unifiedGlobalTrashDrawer-backdrop').forEach(node => node.remove());
       }
       if (currentIsAssets && !nextIsAssets) {
-        assetRouteWorkspace = currentWorkspace;
-        currentWorkspace.hidden = true;
-        currentWorkspace.inert = true;
-        currentWorkspace.style.display = 'none';
-        const replacement = document.importNode(nextWorkspace, true);
-        currentWorkspace.after(replacement);
-        activeRouteWorkspace = replacement;
+        if (currentWorkspace.dataset.gwAssetRestorePending === 'true' && assetRouteWorkspace?.isConnected && assetRouteWorkspace !== currentWorkspace) {
+          const routeParent = currentWorkspace.parentNode;
+          const routeNextSibling = currentWorkspace.nextSibling;
+          currentWorkspace.remove();
+          const replacement = document.importNode(nextWorkspace, true);
+          routeParent?.insertBefore(replacement, routeNextSibling);
+          activeRouteWorkspace = replacement;
+        } else {
+          assetRouteWorkspace = currentWorkspace;
+          currentWorkspace.hidden = true;
+          currentWorkspace.inert = true;
+          currentWorkspace.style.display = 'none';
+          const replacement = document.importNode(nextWorkspace, true);
+          currentWorkspace.after(replacement);
+          activeRouteWorkspace = replacement;
+        }
       } else if (nextIsAssets && assetRouteWorkspace?.isConnected && assetRouteWorkspace !== currentWorkspace) {
         const restored = assetRouteWorkspace;
         const valid = await restored.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.resume?.();
         if (generation !== routeNavigationGeneration) return;
-        if (!valid) {
+        if (valid === null) {
+          const replacement = document.importNode(nextWorkspace, true);
+          showAssetSessionValidationPending(replacement, url.href);
+          currentWorkspace.replaceWith(replacement);
+          activeRouteWorkspace = replacement;
+        } else if (valid === false) {
           restored.remove();
           assetRouteWorkspace = null;
           const routeParent = currentWorkspace.parentNode;

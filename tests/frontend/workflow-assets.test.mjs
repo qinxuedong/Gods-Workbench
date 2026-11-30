@@ -211,6 +211,7 @@ function endMarqueeHarness(hasSelection) {
         selectedRegistryAssetId:hasSelection ? 'asset-one' : '',
         registryDetail:hasSelection ? {id:'asset-one'} : null,
         registrySelectedIds:new Set(hasSelection ? ['asset-one'] : []),
+        captureRegistrySessionSelection:() => {},
         registrySelectionAnchorId:hasSelection ? 'asset-one' : '',
         registryManageMode:hasSelection,
         registryBulkPanel:hasSelection ? 'tags' : '',

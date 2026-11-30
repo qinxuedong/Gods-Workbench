@@ -5,8 +5,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {dropTree, installHost, loadProduct, makeProductTree, wait} from './qin-602-asset-view-harness.mjs';
 
 const jsonResponse = value => Promise.resolve(new Response(JSON.stringify(value), {
@@ -18,6 +19,7 @@ function makeRegistryFetch(state){
     return async url => {
         const path = String(url);
         if(path.includes('/api/asset-auth/status')){
+            if(state.authStatus) return Promise.resolve(new Response('', {status:state.authStatus}));
             return jsonResponse({authenticated:true,auth_mode:'local_account',principal:{user_id:'owner',role:'admin',groups:[]}});
         }
         if(path.includes('/api/storage-settings')) return jsonResponse({revision:state.storageRevision});
@@ -258,7 +260,7 @@ test('会话恢复只接受当前主体、可见列表及版本一致的权威�
         state.version = 3;
         assert.equal(await globalThis.GWAssetSessionLifecycle.resume(), true);
         releaseHeld();
-        assert.equal(await old, false, '被取代的校验不得覆盖最新代际');
+        assert.equal(await old, null, '被取代的校验必须判为已过期，且不得覆盖最新代际');
         assert.equal(main.registryAssets[0].version, 3);
     } finally {
         dropTree(tree);
@@ -269,6 +271,7 @@ test('隐藏工作台页签下资产 iframe 忽略全局搜索消息', async () 
     const asset = {id:'qin677-hidden-search', name:'hidden.png', kind:'image', is_remote:true, url:'/hidden.png', version:1};
     const state = {items:[asset], storageRevision:1, registryRevision:7};
     const host = installHost({embedded:true, fetchImpl:makeRegistryFetch(state)});
+    const restoreCss = enableConnectedImageDom(host);
     const tree = makeProductTree();
     const previousFrameElement = Object.getOwnPropertyDescriptor(globalThis, 'frameElement');
     const hiddenWorkspace = {hidden:true, inert:true, style:{display:'none'}, parentElement:null, hasAttribute(){return false;}};
@@ -291,6 +294,7 @@ test('隐藏工作台页签下资产 iframe 忽略全局搜索消息', async () 
         else delete globalThis.frameElement;
         await wait(100);
         dropTree(tree);
+        restoreCss();
     }
 });
 
@@ -406,6 +410,36 @@ test('恢复会话会抓取空列表新增项，并并入已加载范围内的�
     }
 });
 
+test('资产路由即使先清理瞬态选择 DOM 也恢复权威列表内多选状态', async () => {
+    const asset = {id:'qin677-selection-restore', name:'selected.png', kind:'image', is_remote:true, url:'/selected.png', version:1};
+    const state = {items:[asset], storageRevision:1, registryRevision:7};
+    const host = installHost({embedded:true, fetchImpl:makeRegistryFetch(state)});
+    const restoreCss = enableConnectedImageDom(host);
+    const tree = makeProductTree();
+    try {
+        const main = await loadProduct(tree);
+        main.setRegistryStatus({revision:7});
+        main.setActiveTab('registry');
+        main.setRegistryAssets([asset]);
+        main.render();
+        globalThis.registrySelectedIds.add(asset.id);
+        assert.equal(globalThis.registrySelectedIds.has(asset.id), true, '选择 ID 写入真实产品状态');
+        main.syncRegistrySelectionDom();
+
+        globalThis.registrySelectedIds.clear();
+        assert.equal(globalThis.registrySelectedIds.has(asset.id), false, '模拟路由焦点清理先于挂起入口发生');
+        await globalThis.GWAssetSessionLifecycle.suspend();
+        assert.equal(await globalThis.GWAssetSessionLifecycle.resume(), true, '主体与资产仍有效');
+
+        assert.equal(globalThis.registrySelectedIds.has(asset.id), true, '仅恢复权威列表内仍可见的原选择');
+    } finally {
+        await globalThis.GWAssetSessionLifecycle?.suspend?.();
+        await wait(100);
+        dropTree(tree);
+        restoreCss();
+    }
+});
+
 test('storage revision 经权威会话校验推进后仍可复用页面缓存与图片', async () => {
     const asset = {id:'qin677-storage-revision', name:'revision.png', kind:'image', is_remote:true, url:'/revision.png', version:1};
     const state = {items:[asset], storageRevision:1, registryRevision:7};
@@ -435,6 +469,41 @@ test('storage revision 经权威会话校验推进后仍可复用页面缓存与
         await pending;
         assert.equal(state.assetListCalls, callsBeforeWarmReuse, '最近一次权威 revision 必须允许稳定缓存命中');
         assert.equal(host.root.querySelector('img[data-registry-preview-loaded="true"]') === image, true);
+    } finally {
+        await globalThis.GWAssetSessionLifecycle?.suspend?.();
+        await wait(100);
+        dropTree(tree);
+        restoreCss();
+    }
+});
+
+test('主体校验暂不可达时保留暖图与会话，连接恢复后可继续验证', async () => {
+    const asset = {id:'qin677-transient-auth', name:'transient.png', kind:'image', is_remote:true, url:'/transient.png', version:1};
+    const state = {items:[asset], storageRevision:1, registryRevision:7, authStatus:0};
+    const host = installHost({embedded:true, fetchImpl:makeRegistryFetch(state)});
+    const restoreCss = enableConnectedImageDom(host);
+    const tree = makeProductTree();
+    host.document.baseURI = 'http://127.0.0.1:2077/';
+    try {
+        const main = await loadProduct(tree);
+        main.setRegistryStatus({revision:7});
+        main.setActiveTab('registry');
+        main.setRegistryAssets([asset]);
+        main.render();
+        const image = markPreviewLoaded(host.root.querySelector('img[data-registry-preview-src]'), host.document);
+        await globalThis.GWAssetSessionLifecycle.suspend();
+        image.remove();
+        assert.equal(image.isConnected, false, '模拟路由重绘：原图片节点暂时脱离 DOM');
+
+        state.authStatus = 503;
+        assert.equal(await globalThis.GWAssetSessionLifecycle.resume(), null, '服务暂不可达必须返回未验证，而不是身份失效');
+        assert.equal(image.isConnected, false, '暂时失败不得把已脱离的缓存节点替换成空占位节点');
+
+        state.authStatus = 0;
+        assert.equal(await globalThis.GWAssetSessionLifecycle.resume(), true, '连接恢复后可再次完成权威校验');
+        main.render();
+        globalThis.GWAssetSessionLifecycle.visible();
+        assert.equal(host.root.querySelector('img[data-registry-preview-loaded="true"]') === image, true, '恢复校验后继续显示同一张已解码图片');
     } finally {
         await globalThis.GWAssetSessionLifecycle?.suspend?.();
         await wait(100);
@@ -508,7 +577,7 @@ test('reuseCache 切回 A 目录在 1500ms 与 5000ms 校验延迟下不清屏�
     }
 });
 
-test('workbench-shell navigate 实际离开并返回时保留同一帧、缩略图、滚动和选择态', async () => {
+test('workbench-shell navigate 对真实路由调用资产会话 lifecycle hooks', async () => {
     const state = {
         scrollTop:432,
         selectedIds:new Set(['qin677-selected']),
@@ -559,7 +628,6 @@ test('workbench-shell navigate 实际离开并返回时保留同一帧、缩略�
             assert.equal(route.assetWorkspace.inert, false);
             assert.equal(state.scrollTop, 432);
             assert.deepEqual([...state.selectedIds], ['qin677-selected']);
-            assert.equal(state.image.complete, true);
             assert.equal(state.resumeCalls, state.visibleCalls);
         }
         assert.equal(state.suspendCalls, 2);
@@ -568,6 +636,21 @@ test('workbench-shell navigate 实际离开并返回时保留同一帧、缩略�
         route.restore();
         dropTree(tree);
     }
+});
+
+test('可选 Chromium 验收：真实 iframe 离开返回、预览延迟与四宽双主题布局', {skip:process.env.GW_QIN677_REAL_BROWSER !== '1'}, () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    const testPath = path.join(repoRoot, 'tests/frontend/qin-677-asset-library-browser-e2e.py');
+    const result = spawnSync(process.env.PYTHON || 'python', ['-m','pytest','-q','-s',testPath], {
+        cwd:repoRoot,
+        encoding:'utf8',
+        timeout:20 * 60 * 1000,
+        maxBuffer:4 * 1024 * 1024,
+    });
+    if(result.stdout) process.stdout.write(result.stdout);
+    if(result.stderr) process.stderr.write(result.stderr);
+    assert.equal(result.error, undefined, `启动真实 Chromium 验收失败：${result.error || ''}`);
+    assert.equal(result.status, 0, `真实 Chromium 验收失败（exit=${result.status}）：\n${result.stdout}\n${result.stderr}`);
 });
 
 
