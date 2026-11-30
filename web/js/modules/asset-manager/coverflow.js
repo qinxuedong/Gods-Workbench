@@ -379,6 +379,14 @@ function applyZoom(view) {
     const percent = Math.round(target * 100);
     if (view.elements.zoomRange) view.elements.zoomRange.value = String(Math.max(10, Math.min(800, percent)));
     if (view.elements.zoomValue) view.elements.zoomValue.textContent = percent + '%';
+    const activeAction = view.zoomMode === 'fit'
+        ? 'zoom-fit'
+        : ({100: 'zoom-100', 200: 'zoom-200', 400: 'zoom-400'}[Number(view.zoomPercent)] || '');
+    (view.elements.zoomButtons || []).forEach(button => {
+        const active = button.dataset.gwCoverflowAction === activeAction;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
 }
 
 function metadataValue(raw, keys) {
@@ -495,12 +503,12 @@ function createChannelFilter(view) {
 }
 
 function renderSlides(view, {focusCurrent = false} = {}) {
-    const {track, filmstrip, count, title} = view.elements;
+    const {track, filmstrip, count, currentName} = view.elements;
     if (!track || !filmstrip) return;
     const current = viewItem(view);
     const total = Math.max(view.items.length, Number(view.total) || 0);
     if (count) count.textContent = current ? (view.currentIndex + 1) + ' / ' + total : '0 / ' + total;
-    if (title) title.textContent = current?.name || '暂无可展示的图片';
+    if (currentName) currentName.textContent = current?.name || '-';
     track.replaceChildren();
     filmstrip.replaceChildren();
     view.elements.media = null;
@@ -574,7 +582,7 @@ function renderSlides(view, {focusCurrent = false} = {}) {
     updateMetadata(view);
     offsetIndexes(view).forEach(({index}) => {
         const item = view.items[index];
-        const button = createButton({className: 'gw-coverflow-filmstrip-item' + (index === view.currentIndex ? ' is-current' : ''), label: '切换到 ' + item.name, title: item.name, index});
+        const button = createButton({className: 'gw-coverflow-filmstrip-item' + (index === view.currentIndex ? ' is-current' : ''), label: '切换到 ' + item.name, title: '', index});
         button.dataset.gwCoverflowFilmstripItem = '';
         button.setAttribute('aria-current', index === view.currentIndex ? 'true' : 'false');
         button.tabIndex = index === view.currentIndex ? 0 : -1;
@@ -593,10 +601,6 @@ function renderSlides(view, {focusCurrent = false} = {}) {
             badge.textContent = '▶';
             button.append(badge);
         }
-        const label = document.createElement('span');
-        label.className = 'gw-coverflow-filmstrip-label';
-        label.textContent = item.name;
-        button.append(label);
         button.addEventListener('click', () => selectIndex(view, index, 'filmstrip'));
         filmstrip.append(button);
     });
@@ -848,12 +852,10 @@ function createSurface(view) {
     const headingText = document.createElement('strong');
     headingText.textContent = view.mode === 'fullscreen' ? "GODS' WORKBENCH" : 'Coverflow';
     heading.append(headingText);
-    if (view.mode === 'fullscreen') {
-        const viewerType = document.createElement('span');
-        viewerType.className = 'gw-coverflow-viewer-type';
-        viewerType.textContent = 'IMAGE MASTER VIEWER DECK';
-        heading.append(viewerType);
-    }
+    const currentName = document.createElement('span');
+    currentName.className = 'gw-coverflow-current-name';
+    currentName.setAttribute('aria-live', 'polite');
+    heading.append(currentName);
     const count = document.createElement('span');
     count.className = 'gw-coverflow-count';
     headerMain.append(heading);
@@ -874,6 +876,7 @@ function createSurface(view) {
     let zoomRange = null;
     let zoomValue = null;
     const channelButtons = [];
+    const zoomButtons = [];
     let tools = null;
     let sampleReadout = null;
     let sampleCoordinates = null;
@@ -884,11 +887,11 @@ function createSurface(view) {
         const zoom = document.createElement('div');
         zoom.className = 'gw-coverflow-zoom';
         zoom.setAttribute('aria-label', '查看缩放');
-        [['适合窗口', 'zoom-fit'], ['100%', 'zoom-100'], ['200%', 'zoom-200'], ['400%', 'zoom-400']].forEach(([label, action]) => {
-            const button = createButton({className: 'gw-coverflow-tool-button', label, action});
-            button.textContent = label;
-            zoom.append(button);
-        });
+        const zoomIcon = createIcon('zoom-in');
+        zoomIcon.className = 'gw-coverflow-zoom-icon';
+        zoomValue = document.createElement('output');
+        zoomValue.className = 'gw-coverflow-zoom-value';
+        zoomValue.textContent = 'FIT';
         zoomRange = document.createElement('input');
         zoomRange.type = 'range';
         zoomRange.min = '10';
@@ -897,14 +900,20 @@ function createSurface(view) {
         zoomRange.value = '100';
         zoomRange.setAttribute('aria-label', '缩放百分比');
         zoomRange.dataset.gwCoverflowZoomRange = '';
-        zoomValue = document.createElement('output');
-        zoomValue.className = 'gw-coverflow-zoom-value';
-        zoomValue.textContent = '适合窗口';
-        zoom.append(zoomRange, zoomValue);
+        const zoomPresets = document.createElement('div');
+        zoomPresets.className = 'gw-coverflow-zoom-presets';
+        [['FIT', '适合窗口', 'zoom-fit'], ['1:1', '原始像素 1:1', 'zoom-100'], ['200%', '200%', 'zoom-200'], ['400%', '400%', 'zoom-400']].forEach(([text, label, action]) => {
+            const button = createButton({className: 'gw-coverflow-tool-button', label, action});
+            button.textContent = text;
+            button.setAttribute('aria-pressed', 'false');
+            zoomButtons.push(button);
+            zoomPresets.append(button);
+        });
+        zoom.append(zoomIcon, zoomValue, zoomRange, zoomPresets);
         const channelGroup = document.createElement('label');
         channelGroup.className = 'gw-coverflow-channel';
         const channelLabel = document.createElement('span');
-        channelLabel.textContent = 'CHANNELS';
+        channelLabel.textContent = 'CHANNELS:';
         const channelOptions = document.createElement('div');
         channelOptions.className = 'gw-coverflow-channel-options';
         channelOptions.setAttribute('role', 'group');
@@ -920,8 +929,7 @@ function createSurface(view) {
         channelGroup.append(channelLabel, channelOptions);
         const sampleGroup = document.createElement('div');
         sampleGroup.className = 'gw-coverflow-sample-group';
-        const sampleButton = createButton({className: 'gw-coverflow-tool-button', label: '取样', action: 'sample'});
-        sampleButton.textContent = '取样';
+        const sampleButton = createButton({className: 'gw-coverflow-tool-button', label: '取样', icon: 'crosshair', action: 'sample'});
         sampleGroup.append(sampleButton);
         tools.append(zoom, channelGroup, sampleGroup);
     }
@@ -967,17 +975,11 @@ function createSurface(view) {
         filmstripRow.append(autoplay);
     }
     bottom.append(filmstripRow);
-    const footer = document.createElement('footer');
-    footer.className = 'gw-coverflow-caption';
-    const title = document.createElement('strong');
-    title.setAttribute('aria-live', 'polite');
-    footer.append(title);
-    bottom.append(footer);
     container.append(filter.svg, header, stage, bottom);
 
     view.container = container;
-    view.elements = {container, stage, canvas, track, filmstrip, count, title, metadata, previous, next,
-        zoomRange, zoomValue, channelButtons, sampleCoordinates, sampleReadout, autoplay, filterMatrix: filter.matrix};
+    view.elements = {container, stage, canvas, track, filmstrip, count, currentName, metadata, previous, next,
+        zoomRange, zoomValue, zoomButtons, channelButtons, sampleCoordinates, sampleReadout, autoplay, filterMatrix: filter.matrix};
     stage.addEventListener('pointerdown', event => stagePointerDown(view, event));
     stage.addEventListener('pointermove', event => { stagePointerMove(view, event); sampleAtPointer(view, event); });
     stage.addEventListener('pointerup', event => stagePointerEnd(view, event));
