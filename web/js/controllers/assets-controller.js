@@ -1042,16 +1042,32 @@ window.WorkbenchAssets = (() => {
 
     button.append(pin);
 
-    // 展开/折叠箭头
+    // 展开/折叠标记（QIN-681）：卡片内不再留箭头列（约 26px 让给名称），
+    // 有子文件夹行改为在卡片左侧外部同一标记槽画可点的 chevron（收起 >、展开 v），
+    // 无子文件夹行仍只有那条 6×1.5px 金色短线，两类标记互斥、不再同时出现。
+    // 点箭头只切换展开，点行内其它位置仍只选中。
     if (row.hasChildren) {
+      button.classList.add('has-tree-toggle');
       const twisty = document.createElement('span');
       twisty.className = 'asset-shell-twisty';
       twisty.setAttribute('data-asset-tree-toggle', row.key);
+      // 这是展开的唯一入口，不得对辅助技术隐藏：给可聚焦语义与展开态，
+      // 键盘 Enter / Space 与鼠标点击等价（都只切换展开，不选中）。
+      twisty.setAttribute('role', 'button');
+      twisty.setAttribute('tabindex', '0');
+      twisty.setAttribute('aria-label', `${row.expanded ? '折叠' : '展开'}${row.name || '文件夹'}`);
+      twisty.setAttribute('aria-expanded', row.expanded ? 'true' : 'false');
       twisty.title = row.expanded ? '折叠' : '展开';
       twisty.innerHTML = `<i data-lucide="${row.expanded ? 'chevron-down' : 'chevron-right'}"></i>`;
-      twisty.addEventListener('click', (e) => {
+      const toggleRow = (e) => {
         e.stopPropagation();
         organizeBridge()?.toggleExpand(row.key);
+      };
+      twisty.addEventListener('click', toggleRow);
+      twisty.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+        e.preventDefault();
+        toggleRow(e);
       });
       button.append(twisty);
     }

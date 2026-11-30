@@ -155,7 +155,7 @@
     .asset-shell-nav-node { position: relative; min-width: 0; }
     .asset-shell-nav-parent-row { position: relative; min-width: 0; }
     .topbar-master-deck ~ * > aside .asset-shell-nav-button,
-    #assetVaultSidebar .asset-shell-nav-button { width: 100%; min-height: 34px !important; display: flex; align-items: center; gap: 8px; padding: 4px 10px !important; box-sizing: border-box !important; border: 1px solid rgb(255 255 255 / .1); border-radius: 6px; background: linear-gradient(180deg,#131620 0%,#0d0f15 100%); color: #e5e7eb; font-family: var(--gw-font-body); font-size: var(--gw-type-body); font-weight: 400; line-height: var(--gw-leading-body-md); text-align: left; transition: background .15s ease,border-color .15s ease,color .15s ease; }
+    #assetVaultSidebar .asset-shell-nav-button { position: relative; width: 100%; min-height: 34px !important; display: flex; align-items: center; gap: 8px; padding: 4px 10px !important; box-sizing: border-box !important; border: 1px solid rgb(255 255 255 / .1); border-radius: 6px; background: linear-gradient(180deg,#131620 0%,#0d0f15 100%); color: #e5e7eb; font-family: var(--gw-font-body); font-size: var(--gw-type-body); font-weight: 400; line-height: var(--gw-leading-body-md); text-align: left; transition: background .15s ease,border-color .15s ease,color .15s ease; }
     .asset-shell-nav-parent-row > .asset-shell-nav-button { padding-right: 40px !important; }
     .asset-shell-nav-collapse { position: absolute; top: 50%; right: 7px; z-index: 4; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid rgb(255 255 255 / .14); border-radius: 5px; background: rgb(8 10 15 / .72); color: #aeb6c2; cursor: pointer; transform: translateY(-50%); transition: border-color .15s ease,background .15s ease,color .15s ease; }
     .asset-shell-nav-collapse:hover { border-color: rgb(223 195 132 / .65); background: #191e2b; color: #dfc384; }
@@ -228,9 +228,28 @@
     .asset-shell-nav-button-sub .card-connector-pin { width: 4px; height: 4px; left: -3px; }
     .asset-shell-nav-button .card-connector-pin { left: -3px; }
     .asset-shell-nav-empty { display: block; padding: 5px 7px; color: #727b88; font-size: var(--gw-type-body-sm); line-height: var(--gw-leading-body-sm); }
-    .asset-shell-twisty { width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; cursor: pointer; color: #8892a0; flex: 0 0 auto; }
-    .asset-shell-twisty:hover { color: #dfc384; }
-    .asset-shell-twisty svg { width: 12px; height: 12px; }
+    /* QIN-681：卡片内不再画展开箭头列（14px 槽 + 4px 右距 + 8px 间隙 ≈ 26px）整体让给名称。
+       标记统一收在卡片左侧外部同一条标记槽：有子文件夹行是可点的 chevron（收起 ›、展开 ˅），
+       无子文件夹行是不可点的 6×1.5px 金色短线；两类互斥，父行不再短线与箭头并存。
+       箭头热区 14×20，明显小于原 26px 内槽，且整体落在卡片左侧不压住卡片本体。 */
+    #assetVaultSidebar .asset-shell-nav-button.has-tree-toggle::before { content: none !important; }
+    #assetVaultSidebar .asset-shell-twisty {
+      position: absolute; top: 50%; left: -18px; z-index: 3;
+      box-sizing: content-box; width: 14px; height: 20px;
+      display: inline-flex; align-items: center; justify-content: center;
+      margin: 0; padding: 0; border: 0; border-radius: 2px;
+      /* hardware-design-system.css 有「.tree-node-card … * { color: inherit !important }」，
+         卡片内后代颜色一律被压成继承，箭头要单独上金色只能跟 !important。 */
+      background: transparent; color: rgb(223 195 132 / .8) !important;
+      cursor: pointer; transform: translateY(-50%);
+      overflow: visible !important;
+    }
+    #assetVaultSidebar .asset-shell-nav-button-sub .asset-shell-twisty { left: -25px; }
+    /* 二级行的通用 svg 规则（14px !important）特异性与 twisty 同级且带 !important，
+       会把 12px 的箭头压回 14px；这里显式 !important 让两级箭头都保持 12×12。 */
+    #assetVaultSidebar .asset-shell-twisty svg { width: 12px !important; height: 12px !important; stroke-width: 2.25; color: inherit; }
+    #assetVaultSidebar .asset-shell-twisty:hover { color: #f3dfb6 !important; }
+    #assetVaultSidebar .asset-shell-twisty:focus-visible { outline: 1px solid #dfc384; outline-offset: 1px; border-radius: 2px; }
     .asset-tree-group-label { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 4px 0; color: #a0aec0; font-size: var(--gw-type-label-md); font-weight: 700; }
     .asset-tree-group-add { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: #dfc384; border-radius: 4px; cursor: pointer; opacity: 0; transition: opacity .15s ease; }
     .asset-tree-group-label:hover .asset-tree-group-add { opacity: 1; }
