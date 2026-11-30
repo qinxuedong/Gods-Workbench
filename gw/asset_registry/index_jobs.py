@@ -1081,12 +1081,22 @@ def _root_facets_result_cache_key(raw=None):
         return None
 
 
+def _root_facets_complete_cache_key(raw=None):
+    """附加现有来源快照键，隔离外部路径变化与相同 revision 的测试沙盒。"""
+    result_key = _root_facets_result_cache_key(raw)
+    if result_key is None:
+        return None
+    # GW_ALLOWED_ROOTS、运行数据根以及根目录 stat 状态不一定递增业务 revision；
+    # 复用已有有界来源键，避免跨沙盒复用旧 roots / availability 快照。
+    return (*result_key, _root_facets_cache_key())
+
+
 def root_facets():
     """返回完整来源 facet 快照；5 秒内按版本与主体隔离并 single-flight。"""
     from gw.asset_registry import repository as repo
 
     raw = repo.readonly_registry_snapshot()
-    cache_key = _root_facets_result_cache_key(raw)
+    cache_key = _root_facets_complete_cache_key(raw)
     if cache_key is None:
         return _root_facets_uncached(raw)
 
@@ -1108,13 +1118,13 @@ def root_facets():
 
     try:
         value = _root_facets_uncached(raw)
-        verified_key = _root_facets_result_cache_key()
+        verified_key = _root_facets_complete_cache_key()
         if verified_key != cache_key:
             # 计算期间若注册表或权限版本推进，按新快照重算，避免返回过期授权视图。
             raw = repo.readonly_registry_snapshot()
             value = _root_facets_uncached(raw)
-            verified_key = _root_facets_result_cache_key(raw)
-            if verified_key != _root_facets_result_cache_key():
+            verified_key = _root_facets_complete_cache_key(raw)
+            if verified_key != _root_facets_complete_cache_key():
                 verified_key = None
         if verified_key is not None:
             with _ROOT_FACETS_RESULT_CACHE_LOCK:

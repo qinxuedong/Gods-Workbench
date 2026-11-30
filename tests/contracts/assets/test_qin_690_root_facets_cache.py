@@ -93,6 +93,25 @@ def test_root_facets_returns_deep_copies_from_five_second_cache(monkeypatch):
     assert third == [{"id": "root-a", "aliases": ["root-a"], "count": 2}]
 
 
+def test_root_facets_cache_tracks_external_root_snapshot_changes(monkeypatch):
+    monkeypatch.setattr(repository, "readonly_registry_snapshot", lambda: {"revision": 1})
+    monkeypatch.setattr(index_jobs, "_root_facets_result_cache_key", lambda raw=None: (1, 1, 1, "owner", "editor", 1))
+    source_snapshot = ["online"]
+    monkeypatch.setattr(index_jobs, "_root_facets_cache_key", lambda: source_snapshot[0])
+    calls = 0
+
+    def build(_raw=None):
+        nonlocal calls
+        calls += 1
+        return [{"id": "root-a", "availability": source_snapshot[0]}]
+
+    monkeypatch.setattr(index_jobs, "_root_facets_uncached", build)
+    assert index_jobs.root_facets() == [{"id": "root-a", "availability": "online"}]
+    source_snapshot[0] = "offline"
+    assert index_jobs.root_facets() == [{"id": "root-a", "availability": "offline"}]
+    assert calls == 2
+
+
 def test_root_facets_single_flight_computes_a_key_once(monkeypatch):
     monkeypatch.setattr(repository, "readonly_registry_snapshot", lambda: {"revision": 2})
     started = threading.Event()
