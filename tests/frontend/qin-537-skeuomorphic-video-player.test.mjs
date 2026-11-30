@@ -104,7 +104,11 @@ assert.match(
 );
 assert.match(js, /data-detail-video-player-card/, '当前活动视频的控件根节点应是播放器卡片');
 assert.match(js, /data-detail-video-player-window/, '播放器卡片应包含独立画面窗口');
+assert.match(js, /class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window/, '播放器窗口必须命中对应的 16:9 样式规则');
 assert.match(managerCss, /aspect-ratio:\s*16\s*\/\s*9/, '画面窗口应使用 16:9 视觉比例');
+assert.match(managerCss, /\.asset-detail-video-player-window\.asset-detail-media-node-clip\s*\{[^}]*box-sizing:\s*border-box/s, '16:9 比例必须按播放窗外框计算');
+assert.match(js, /const minFrameWidth=Math\.min\(320,maxFrameWidth\)/, '控制区换行时播放器画面不得缩到不可读尺寸');
+assert.match(js, /card\.style\.maxHeight=`\$\{availableHeight\}px`/, '播放器卡片高度必须受画布视口约束');
 assert.doesNotMatch(managerCss, /\.asset-detail-video-dock\.player-chassis\s*\{[^}]*top:\s*calc\(100%\s*\+\s*12px\)/s, '播放器机箱不得继续挂在画面下方');
 // 2) 走带滑块必须保持透明底，否则 base/theme.css 的
 //    `body.studio-theme-dark input{background:var(--soft)!important}` 会盖住自绘轨与高光填充。
