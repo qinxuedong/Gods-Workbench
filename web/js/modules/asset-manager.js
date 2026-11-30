@@ -6366,6 +6366,7 @@ function registrySuggestedTags(items=[]){
     });
     return [...new Set(suggestions)].slice(0, 12);
 }
+
 function renderRegistryBulkPanel(board=null){
     const selected = registrySelectedAssets(board);
     if(!selected.length || !registryBulkPanel) return '';
