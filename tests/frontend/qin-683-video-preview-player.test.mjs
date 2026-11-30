@@ -1,0 +1,165 @@
+/** QIN-683：从真实画布资产入口验证选中切换与 Space 播控路由。 */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
+
+function dispatchBubbling(document,target,event){
+    event.target=target;
+    let current=target;
+    while(current){
+        current.dispatchEvent(event);
+        if(event.stopped || current===document) break;
+        current=current.parentNode || document;
+    }
+    return event;
+}
+
+function normalizeSelectorCombinators(document){
+    const prototype=Object.getPrototypeOf(document.body);
+    const query=prototype.querySelector,queryAll=prototype.querySelectorAll;
+    const normalize=selector=>String(selector).replace(/\s*>\s*/g,'>');
+    prototype.querySelector=function(selector){return query.call(this,normalize(selector));};
+    prototype.querySelectorAll=function(selector){return queryAll.call(this,normalize(selector));};
+    return ()=>{prototype.querySelector=query;prototype.querySelectorAll=queryAll;};
+}
+
+function uiEvent(type,values={}){
+    return {
+        type,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,
+        preventDefault(){this.defaultPrevented=true;},
+        stopPropagation(){this.stopped=true;},
+        ...values,
+    };
+}
+
+function installPlayback(media){
+    media.paused=true;
+    media.ended=false;
+    media.playCalls=0;
+    media.pauseCalls=0;
+    media.play=()=>{media.playCalls+=1;media.paused=false;return Promise.resolve();};
+    media.pause=()=>{media.pauseCalls+=1;media.paused=true;};
+    return media;
+}
+
+function trackTimers(){
+    const originalTimeout=globalThis.setTimeout;
+    const originalInterval=globalThis.setInterval;
+    const timeouts=new Set(),intervals=new Set();
+    globalThis.setTimeout=(...args)=>{const id=originalTimeout(...args);timeouts.add(id);return id;};
+    globalThis.setInterval=(...args)=>{const id=originalInterval(...args);id?.unref?.();intervals.add(id);return id;};
+    return ()=>{
+        for(const id of timeouts) clearTimeout(id);
+        for(const id of intervals) clearInterval(id);
+        globalThis.setTimeout=originalTimeout;
+        globalThis.setInterval=originalInterval;
+    };
+}
+
+function video(id,canvasId='reference-qin-683'){
+    return {
+        id,asset_id:id,canvas_id:canvasId,canvas_kind:'reference',kind:'video',
+        mime_type:'video/mp4',name:`${id}.mp4`,url:`/media/${id}.mp4`,media_url:`/media/${id}.mp4`,
+        duration:90,metadata:{width:1920,height:1080,frame_rate:24},
+    };
+}
+
+test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库且只播控活动选中视频',async()=>{
+    const restoreTimers=trackTimers();
+    const previousCss=globalThis.CSS;
+    globalThis.CSS={escape:value=>String(value).replace(/[^a-zA-Z0-9_-]/g,'\\$&')};
+    const host=await createAssetViewHost({
+        tab:'canvas-assets',
+        fetchImpl:async()=>({ok:true,status:200,json:async()=>({items:[],total:0,roots:[],versions:[]})}),
+    });
+    const doc=host.document;
+    const restoreSelectors=normalizeSelectorCombinators(doc);
+    const nodePrototype=Object.getPrototypeOf(doc.body);
+    const originalReplaceWith=nodePrototype.replaceWith;
+    if(typeof originalReplaceWith!=='function') nodePrototype.replaceWith=function(...nodes){
+        const parent=this.parentNode;
+        if(!parent || !Array.isArray(parent.childNodes)) return;
+        const index=parent.childNodes.indexOf(this);
+        if(index<0) return;
+        this.parentNode=null;
+        const replacements=nodes.map(node=>typeof node==='string'?doc.createTextNode(node):node);
+        replacements.forEach(node=>{node.parentNode=parent;});
+        parent.childNodes.splice(index,1,...replacements);
+    };
+    try{
+        const first=video('qin-683-video-first');
+        const second=video('qin-683-video-second');
+        const third=video('qin-683-video-third');
+        const libraryOnly=video('qin-683-library-only','reference-library');
+        host.main.setCanvasAssetsData({
+            categories:[{id:'reference',name:'参考画布'}],
+            canvases:[{id:'reference-qin-683',canvas_id:'reference-qin-683',kind:'reference',title:'QIN-683 参考画布'}],
+            items:[first,second,third,libraryOnly],
+        });
+        host.main.setRegistryAssets([first,second,third,libraryOnly]);
+        await host.setTab('canvas-assets');
+
+        const entryCard=doc.querySelector(`[data-canvas-asset-card="${first.id}"]`);
+        assert.ok(entryCard,'产品画布资产页呈现参考画布媒体卡片');
+        dispatchBubbling(doc,entryCard,uiEvent('dblclick'));
+        await wait(40);
+        let state=host.main.detailViewerState;
+        assert.equal(state.referenceCanvasMode,true,`点击画布资产进入产品参考画布查看器（open=${state.open}, source=${state.source}, type=${state.type}, canvasKind=${host.main.canvasAssetsData?.items?.[0]?.canvas_kind}）`);
+        assert.equal(state.mediaCanvasActiveId,first.id,'产品入口以当前素材作为活动项');
+        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'活动选中视频只渲染一张播放器卡');
+        assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-action="jump-in"]`)?.hasAttribute('disabled'),true,'未设入点时禁用入点跳转');
+        assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-action="jump-out"]`)?.hasAttribute('disabled'),true,'未设出点时禁用出点跳转');
+
+        const secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
+        assert.ok(secondNode,'第二个视频节点已由产品画布渲染');
+        const pointer={button:0,pointerId:7,clientX:80,clientY:80};
+        dispatchBubbling(doc,secondNode.querySelector('video.asset-detail-player'),uiEvent('pointerdown',pointer));
+        dispatchBubbling(doc,secondNode,uiEvent('pointerup',pointer));
+        await wait(50);
+        state=host.main.detailViewerState;
+        assert.equal(state.mediaCanvasActiveId,second.id,'真实指针选择更新活动视频');
+        const secondCard=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-player-card]`);
+        assert.ok(secondCard,'点击选择后播放器卡跟随到新活动视频');
+        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'切换后仍只有一张播放器卡');
+        assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-player-card]`),null,'旧活动节点不保留播放器卡');
+        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-in"]')?.hasAttribute('disabled'),true,'新活动视频未设入点时仍禁用跳转');
+        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]')?.hasAttribute('disabled'),true,'新活动视频未设出点时仍禁用跳转');
+
+        const selectedVideo=installPlayback(secondCard.querySelector('video.asset-detail-player'));
+        const shortDown=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key:' ',code:'Space'}));
+        dispatchBubbling(doc,secondNode,uiEvent('keyup',{key:' ',code:'Space'}));
+        await wait(10);
+        assert.equal(shortDown.defaultPrevented,true,'活动视频节点上的 Space 由产品键盘路由接管');
+        assert.equal(selectedVideo.playCalls,1,'短按 Space 播放当前活动且选中的视频');
+
+        const thirdNode=doc.querySelector(`[data-detail-media-canvas-node="${third.id}"]`);
+        const thirdVideo=installPlayback(thirdNode.querySelector('video.asset-detail-player'));
+        dispatchBubbling(doc,thirdNode,uiEvent('keydown',{key:' ',code:'Space'}));
+        dispatchBubbling(doc,thirdNode,uiEvent('keyup',{key:' ',code:'Space'}));
+        await wait(10);
+        assert.equal(thirdVideo.playCalls,0,'未选中的视频节点 Space 不会越权播放');
+        assert.equal(selectedVideo.paused,false,'未选中节点 Space 不会暂停活动视频');
+        assert.equal(selectedVideo.playCalls,1,'未选中节点 Space 不触发活动视频播控');
+
+        const libraryTab=doc.querySelector('[data-detail-media-sidebar-view="library"]');
+        assert.ok(libraryTab,'产品侧栏提供图库标签');
+        dispatchBubbling(doc,libraryTab,uiEvent('click'));
+        await wait(30);
+        assert.equal(host.main.detailViewerState.referenceCanvasMode,true,'切换图库标签仍处于参考画布模式');
+        const libraryItem=doc.querySelector(`[data-detail-media-library-item="${libraryOnly.id}"]`);
+        assert.ok(libraryItem,'产品素材图库包含未上画布的视频');
+        const playCallsBeforeLibrarySpace=selectedVideo.playCalls;
+        const librarySpace=dispatchBubbling(doc,libraryItem,uiEvent('keydown',{key:' ',code:'Space'}));
+        dispatchBubbling(doc,libraryItem,uiEvent('keyup',{key:' ',code:'Space'}));
+        assert.equal(librarySpace.defaultPrevented,true,'图库 Space 继续由图库选择动作处理');
+        assert.equal(state.mediaCanvasLibrarySelectedId,libraryOnly.id,'图库 Space 选择素材项');
+        assert.equal(selectedVideo.playCalls,playCallsBeforeLibrarySpace,'图库 Space 不会播放活动视频');
+        assert.equal(selectedVideo.pauseCalls,0,'图库 Space 不会暂停活动视频');
+    }finally{
+        restoreSelectors();
+        if(originalReplaceWith) nodePrototype.replaceWith=originalReplaceWith; else delete nodePrototype.replaceWith;
+        host.dispose();
+        if(previousCss===undefined) delete globalThis.CSS; else globalThis.CSS=previousCss;
+        restoreTimers();
+    }
+});
