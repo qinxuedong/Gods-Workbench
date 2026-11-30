@@ -277,11 +277,11 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
             pytest.skip(f"Chrome 不可启动，真实入口行为未取得：{exc}")
         try:
             page = browser.new_page()
-            preview_responses: list[tuple[str, int, dict[str, str]]] = []
+            preview_responses: list[tuple[str, int, dict[str, str], dict[str, str]]] = []
             page.on(
                 "response",
                 lambda response: preview_responses.append(
-                    (response.url, response.status, response.headers)
+                    (response.url, response.status, response.headers, response.request.headers)
                 )
                 if urlsplit(response.url).path == "/api/media-preview"
                 else None,
@@ -330,20 +330,59 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
             )
             image_response = next(
                 (
-                    (url, status, headers)
-                    for url, status, headers in preview_responses
+                    (url, status, headers, request_headers)
+                    for url, status, headers, request_headers in preview_responses
                     if parse_qs(urlsplit(url).query).get("asset_id") == ["qin689_asset"]
                 ),
                 None,
             )
             assert image_response is not None, "资产卡片预览必须真实请求产品生成的 URL"
-            _, status, headers = image_response
+            _, status, _, _ = image_response
             assert status == 200
+
+            # 首次浏览器请求可能因 Accept 选择与默认预热格式不同而冷 miss；它会写入
+            # 实际协商格式。新页面使用相同浏览器 Accept，再验证真实产品 URL 的热命中。
+            cache_page = browser.new_page()
+            cache_page.on(
+                "response",
+                lambda response: preview_responses.append(
+                    (response.url, response.status, response.headers, response.request.headers)
+                )
+                if urlsplit(response.url).path == "/api/media-preview"
+                else None,
+            )
+            cache_page.route("**/*", lambda route: _serve_frontend_entry(client, route))
+            cache_page.goto("http://testserver/static/asset-manager.html?embedded=1&vault=1")
+            cache_image = cache_page.locator('[data-registry-card="qin689_asset"] img')
+            cache_image.wait_for(state="visible", timeout=20_000)
+            cache_page.wait_for_function(
+                """() => {
+                    const image = document.querySelector('[data-registry-card="qin689_asset"] img');
+                    return image?.complete && image.naturalWidth > 0;
+                }""",
+                timeout=20_000,
+            )
+            assert cache_image.get_attribute("src") == image_preview
+            cached_response = next(
+                (
+                    (url, status, headers, request_headers)
+                    for url, status, headers, request_headers in reversed(preview_responses)
+                    if parse_qs(urlsplit(url).query).get("asset_id") == ["qin689_asset"]
+                ),
+                None,
+            )
+            assert cached_response is not None, "新页面必须再次请求相同的产品预览 URL"
+            _, cached_status, headers, request_headers = cached_response
+            assert cached_status == 200
             assert headers.get("cache-control") == "private, max-age=86400"
             assert set(headers["vary"].split(", ")) == {"Accept", "Cookie", "Authorization"}
             not_modified = client.get(
                 image_preview,
-                headers={**AUTH, "If-None-Match": headers["etag"]},
+                headers={
+                    **AUTH,
+                    "Accept": request_headers.get("accept", "*/*"),
+                    "If-None-Match": headers["etag"],
+                },
             )
             assert not_modified.status_code == 304 and not_modified.content == b""
 
