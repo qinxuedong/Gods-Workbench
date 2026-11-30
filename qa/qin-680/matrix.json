@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T10:22:57+0800",
+  "generatedAt": "2026-11-30T12:47:33+0800",
   "widths": [
     724,
     900,
@@ -47,7 +47,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -72,7 +72,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -97,11 +97,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-724-dark.png"
+      "screenshot": "footer-724-dark.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 452,
+          "height": 697,
+          "offsetWidth": 452,
+          "offsetHeight": 697
+        },
+        "rect": {
+          "left": 24,
+          "top": 27.875,
+          "right": 428,
+          "bottom": 669.109375,
+          "width": 404,
+          "height": 641.234375,
+          "offsetWidth": 404,
+          "offsetHeight": 641
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-724-dark.png"
+      }
     },
     {
       "width": 900,
@@ -138,7 +166,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -163,7 +191,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -188,11 +216,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-900-dark.png"
+      "screenshot": "footer-900-dark.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 628,
+          "height": 697,
+          "offsetWidth": 628,
+          "offsetHeight": 697
+        },
+        "rect": {
+          "left": 24,
+          "top": 27.875,
+          "right": 604,
+          "bottom": 669.109375,
+          "width": 580,
+          "height": 641.234375,
+          "offsetWidth": 580,
+          "offsetHeight": 641
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-900-dark.png"
+      }
     },
     {
       "width": 1440,
@@ -229,7 +285,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -254,7 +310,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -279,11 +335,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-1440-dark.png"
+      "screenshot": "footer-1440-dark.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 1144,
+          "height": 784,
+          "offsetWidth": 1144,
+          "offsetHeight": 784
+        },
+        "rect": {
+          "left": 192,
+          "top": 54.875,
+          "right": 952,
+          "bottom": 729.109375,
+          "width": 760,
+          "height": 674.234375,
+          "offsetWidth": 760,
+          "offsetHeight": 674
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-1440-dark.png"
+      }
     },
     {
       "width": 1920,
@@ -320,7 +404,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -345,7 +429,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -370,11 +454,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-1920-dark.png"
+      "screenshot": "footer-1920-dark.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 1624,
+          "height": 784,
+          "offsetWidth": 1624,
+          "offsetHeight": 784
+        },
+        "rect": {
+          "left": 432,
+          "top": 54.875,
+          "right": 1192,
+          "bottom": 729.109375,
+          "width": 760,
+          "height": 674.234375,
+          "offsetWidth": 760,
+          "offsetHeight": 674
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-1920-dark.png"
+      }
     },
     {
       "width": 724,
@@ -411,7 +523,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -436,7 +548,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -461,11 +573,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-724-light.png"
+      "screenshot": "footer-724-light.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 452,
+          "height": 697,
+          "offsetWidth": 452,
+          "offsetHeight": 697
+        },
+        "rect": {
+          "left": 24,
+          "top": 27.875,
+          "right": 428,
+          "bottom": 669.109375,
+          "width": 404,
+          "height": 641.234375,
+          "offsetWidth": 404,
+          "offsetHeight": 641
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-724-light.png"
+      }
     },
     {
       "width": 900,
@@ -502,7 +642,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -527,7 +667,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -552,11 +692,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-900-light.png"
+      "screenshot": "footer-900-light.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 628,
+          "height": 697,
+          "offsetWidth": 628,
+          "offsetHeight": 697
+        },
+        "rect": {
+          "left": 24,
+          "top": 27.875,
+          "right": 604,
+          "bottom": 669.109375,
+          "width": 580,
+          "height": 641.234375,
+          "offsetWidth": 580,
+          "offsetHeight": 641
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-900-light.png"
+      }
     },
     {
       "width": 1440,
@@ -593,7 +761,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -618,7 +786,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -643,11 +811,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-1440-light.png"
+      "screenshot": "footer-1440-light.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 1144,
+          "height": 784,
+          "offsetWidth": 1144,
+          "offsetHeight": 784
+        },
+        "rect": {
+          "left": 192,
+          "top": 54.875,
+          "right": 952,
+          "bottom": 729.109375,
+          "width": 760,
+          "height": 674.234375,
+          "offsetWidth": 760,
+          "offsetHeight": 674
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-1440-light.png"
+      }
     },
     {
       "width": 1920,
@@ -684,7 +880,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -709,7 +905,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -734,11 +930,39 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
-      "screenshot": "footer-1920-light.png"
+      "screenshot": "footer-1920-light.png",
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 1624,
+          "height": 784,
+          "offsetWidth": 1624,
+          "offsetHeight": 784
+        },
+        "rect": {
+          "left": 432,
+          "top": 54.875,
+          "right": 1192,
+          "bottom": 729.109375,
+          "width": 760,
+          "height": 674.234375,
+          "offsetWidth": 760,
+          "offsetHeight": 674
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-1920-light.png"
+      }
     },
     {
       "width": 500,
@@ -772,7 +996,7 @@
           },
           "badgeText": "—",
           "iconBadgeSameRow": true,
-          "title": "打开治理建议",
+          "title": "建议",
           "ariaLabel": "打开治理建议"
         },
         {
@@ -797,7 +1021,7 @@
           },
           "badgeText": "0",
           "iconBadgeSameRow": true,
-          "title": "尚未归属任何项目的资产（仅本人可见）",
+          "title": "未归属",
           "ariaLabel": "未归属资产"
         },
         {
@@ -822,10 +1046,38 @@
           },
           "badgeText": null,
           "iconBadgeSameRow": null,
-          "title": "打开资产库设置",
+          "title": "资产设置",
           "ariaLabel": "资产设置"
         }
       ],
+      "drawer": {
+        "present": true,
+        "host": {
+          "width": 484,
+          "height": 547,
+          "offsetWidth": 484,
+          "offsetHeight": 547
+        },
+        "rect": {
+          "left": 24,
+          "top": 21.890625,
+          "right": 460,
+          "bottom": 525.125,
+          "width": 436,
+          "height": 503.234375,
+          "offsetWidth": 436,
+          "offsetHeight": 503
+        },
+        "centerDeltaX": 0,
+        "centerDeltaY": 0.0078125,
+        "padding": "24px",
+        "borderRadius": "12px",
+        "maxWidthStyle": "none",
+        "hostDisplay": "flex",
+        "hostAlignItems": "center",
+        "hostJustifyContent": "center",
+        "screenshot": "drawer-500-dark.png"
+      },
       "screenshot": "footer-500-dark.png"
     }
   ]
