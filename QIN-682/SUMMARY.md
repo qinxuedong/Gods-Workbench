@@ -1,34 +1,31 @@
-# QIN-682 / Issue #870 只读证据
+# QIN-682 返工证据（PR #874 head `871e3805`，rebase 到 master `000d29dd`）
 
-真实实例（本地 dev 沙盒，真实索引 13 条素材 = 96×72 起的 PNG 夹具，三个父目录：
-根目录 2 条 / studio-a/shot-01 6 条 / studio-b/shot-02 5 条），真实 Chromium，
-`/static/asset-manager.html?embedded=1`，1440×900 起测。
+QA 第 1 轮两条阻断的复现与修复读数。夹具与 QA 完全同构：允许根 `<挂载>` 下登记来源
+`lib-a`（13 张：根目录 5 + `studio-a/shot-01` 2 + `studio-b/shot-02` 6）与 `lib-b`（2 张），
+真实索引、真实 Chromium。此布局下索引 `canonical_relpath` 相对允许根、带 `lib-a/` 前缀
+（QA 两处阻断的共同根因），而左栏树的磁盘浏览以来源物理路径为基 —— 两套口径打架。
 
-## 改前（origin/master）
+## 修复后读数（report.json 为原始数据）
 
-- `before-grid-1440-dark.png`：分组下拉已选「文件夹」，内容区仍是整片平铺，标题被卡片整条盖住。
-- `724-before.png`：同一状态在 724 宽下的形态（标题完全不可见）。
-- `before-measure.json`：标题盒 28px 高，但分别被 6 / 6 / 1 张卡片覆盖（`cardOverlap`）。
+- **AC1**：文件夹分组三个分节带标题 = `根目录`(7) / `studio-a/shot-01`(2) / `studio-b/shot-02`(6)
+  —— 相对来源根路径 + 「根目录」，不再是 `lib-a/...` 前缀文案。13 个用例（四模式 + 列表 +
+  724/900/1440/1920 × dark/light 八格）标题覆盖 0、文字溢出 0、竖向引导 1px、横向溢出 0。
+- **AC2**：素材来源 = `lib-a`(13) / `lib-b`(2)，按来源显示名分节。
+- **AC6**：点选左树 `studio-a` → **2 张**（QA 实测 0 张）；树计数 `studio-a 2` / `studio-b 6`
+  （QA 实测 0）；`shot-01` 子层可展开（此前懒加载拼错路径 404）。四种分组模式切换后
+  筛选保持（cards=2、treeActive=studio-a），文件夹模式标题 `studio-a/shot-01`。
+  发给 `/api/asset-registry/assets` 的 `folder_path=lib-a/studio-a`（剥口径展示、
+  原始口径取数，`registryExpandFolderPathForQuery` 收口）。
 
-## 改后（PR head）
+## 反证
 
-- `02-folder-1440-dark.png`：3 个分组，标题行「圆点 + 文件夹图标 + 分组名 + 计数 + 横线」，左侧 1px 金色竖向引导贯穿整组。
-- `724-after.png`：724 宽下同样成立（2 列瀑布流，标题完整）。
-- `01-none-1440-dark.png`：切回「不分组」后标题、横线、竖向引导全部消失，回到平铺。
-- `03-source-1440-dark.png`：素材来源只剩单库一组时，标题仍可见（未被压没）。
-- `04-custom-1440-dark.png`：自定义分组无命名组时全部归入「未分组」，标题同样可见。
-- `05-folder-list-1440-dark.png`：列表视图复用同一套分节语言（圆点 + 名称 + 计数 + 横线 + 竖向引导）。
-- `07-tree-filter-folder.png`：左栏选中 studio-a 后切分组，筛选不被丢弃（6 条素材在四种模式下不变）。
-- `06-matrix-<宽>-<主题>.png`：724 / 900 / 1440 / 1920 × dark / light 共 8 格。
-- `report.json`：13 个用例的原始读数（标题高度、文案、计数、横线宽度、引导宽度与渐变、标题与卡片重叠数、内容区横向溢出）。
+7 组变异逐条必红并 `git checkout --` 还原（`git status` CLEAN，还原后 16 例复绿）：
+M1 退回单网格标题（11 红）、M2 分组放开虚拟化（1）、M3 删横线（3）、M4 删金线（1）、
+M5 分组名改短名（4）、M6 剥前缀退化为恒等（13）、M7 `folder_path` 漏加前缀（14）。
 
-## 汇总判据（全部用例）
+## 门禁
 
-```
-标题被卡片覆盖：改前 6 / 6 / 1  →  改后 0（13 个用例逐个检查）
-标题高度：28px；文字溢出 scrollWidth-clientWidth：0
-竖向引导：width 1px，linear-gradient(rgba(201,168,88,.62) → .10)
-内容区横向溢出 scrollWidth-clientWidth：0（含 724 宽）
-```
-
-本目录只作只读证据，不参与合并；图片与 JSON 均为本地夹具产物，不含任何本机绝对路径。
+- 前端全量 node：**1313/1313**（退出码 0）
+- `pytest tests/hygiene`：**113 passed**；`cleanroom_admission.py` 通过（admitted_files 114、union digest 不变）
+- 新测试 16 例（口径 3 例为返工新增：剥前缀 exact/names、剩余段保留、folder_path 还原）
+- QIN-595 / 659 / 660 沙盒按无前缀恒等补最小 stub，断言未改
