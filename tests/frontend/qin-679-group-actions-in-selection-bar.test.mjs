@@ -154,10 +154,11 @@ test('AC2 顶栏不再保留：嵌入式与独立资产库均不渲染分组按�
         assert.equal(buttonTag(html, 'data-registry-group-selected'), null, '顶栏不得保留「加入分组」');
         assert.equal(buttonTag(html, 'data-registry-group-remove'), null, '顶栏不得保留「移出分组」');
     }
-    // 嵌入式外壳的未归属 / 资产设置入口不在本票移位范围内，保持原样。
+    // 【QIN-680 最小等价更新】未归属 / 资产设置已迁到外壳左栏「资产总览」页脚，
+    // 顶栏不再渲染这两颗入口；页脚落点、角标同步与显隐规则由 qin-680 专项测试覆盖。
     const embeddedHtml = renderToolbar({ embedded: true });
-    assert.ok(embeddedHtml.includes('data-vault-shell-unassigned'));
-    assert.ok(embeddedHtml.includes('data-vault-shell-settings'));
+    assert.ok(!embeddedHtml.includes('data-vault-shell-unassigned'), '顶栏不得保留「未归属」');
+    assert.ok(!embeddedHtml.includes('data-vault-shell-settings'), '顶栏不得保留「资产设置」');
 });
 
 test('AC3 加入分组：浮窗按钮可用，点击委托仍写入本地自定义分组', () => {

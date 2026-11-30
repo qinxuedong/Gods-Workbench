@@ -229,10 +229,12 @@ def test_qin680_footer_real_dom_behavior(monkeypatch, tmp_path: Path):
         frame.locator("[data-governance-drawer-host]").click(position={"x": 4, "y": 4})
         _wait_drawer_closed(frame)
 
-        # AC5：ESC 仍关闭。
+        # AC5：ESC 仍关闭。焦点须先落在抽屉内（真实用户路径）：
+        # 对 iframe 的 body 直接 press 会把焦点踢出 iframe，键盘事件会落到外壳页，测不到本行为。
         page.locator("#assetSidebarVaultFooter [data-vault-shell-governance]").click()
         expect(dialog).to_be_visible(timeout=15_000)
-        frame.locator("body").press("Escape")
+        frame.locator("[data-governance-drawer-close]").focus()
+        page.keyboard.press("Escape")
         _wait_drawer_closed(frame)
 
         # AC3：点击「未归属」打开现有弹窗；关闭按钮仍生效（QIN-678 合同不在此改动）。
