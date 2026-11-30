@@ -276,7 +276,9 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
         except browser_api.Error as exc:
             pytest.skip(f"Chrome 不可启动，真实入口行为未取得：{exc}")
         try:
+            preview_accept = "image/webp"
             page = browser.new_page()
+            page.set_extra_http_headers({"Accept": preview_accept})
             preview_responses: list[tuple[str, int, dict[str, str], dict[str, str]]] = []
             page.on(
                 "response",
@@ -340,9 +342,10 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
             _, status, _, _ = image_response
             assert status == 200
 
-            # 首次浏览器请求可能因 Accept 选择与默认预热格式不同而冷 miss；它会写入
-            # 实际协商格式。新页面使用相同浏览器 Accept，再验证真实产品 URL 的热命中。
+            # 首次请求固定协商 WebP，覆盖与默认 JXL 预热不同的格式冷 miss；新页面
+            # 使用相同 Accept 验证真实产品 URL 的热命中，避免不同 Chromium 的 Accept 漂移。
             cache_page = browser.new_page()
+            cache_page.set_extra_http_headers({"Accept": preview_accept})
             cache_page.on(
                 "response",
                 lambda response: preview_responses.append(
@@ -372,7 +375,7 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
                 None,
             )
             assert cached_response is not None, "新页面必须再次请求相同的产品预览 URL"
-            _, cached_status, headers, request_headers = cached_response
+            _, cached_status, headers, _ = cached_response
             assert cached_status == 200
             assert headers.get("cache-control") == "private, max-age=86400"
             assert set(headers["vary"].split(", ")) == {"Accept", "Cookie", "Authorization"}
@@ -380,7 +383,7 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
                 image_preview,
                 headers={
                     **AUTH,
-                    "Accept": request_headers.get("accept", "*/*"),
+                    "Accept": preview_accept,
                     "If-None-Match": headers["etag"],
                 },
             )
