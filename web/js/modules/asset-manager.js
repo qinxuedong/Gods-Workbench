@@ -3742,9 +3742,7 @@ function isRegistryAbortError(error){
 // 与 refreshRegistryBootstrapTracked 同口径：返回**原始 request**，业务调用方的
 // await / .then / .catch 仍能拿到列表 500 等真实失败，终态登记不吞错误。
 function refreshRegistryAssets(renderNow=true, options={}){
-    const request = () => trackRegistryBootstrapSettled(
-        refreshRegistryAssetsRequest(renderNow, withRegistryFolderTransition(options))
-    );
+    const request = () => trackRegistryBootstrapSettled(refreshRegistryAssetsRequest(renderNow, options));
     return typeof withRegistryPreviewInteraction === 'function'
         ? withRegistryPreviewInteraction(request)
         : request();
@@ -3755,6 +3753,7 @@ function refreshRegistryAssets(renderNow=true, options={}){
 // - reuseCache 命中缓存不请求列表（AC4）；默认 invalidateCache 保持「写后必刷」语义，
 //   只有目录导航（回到看过的文件夹）才传 reuseCache。
 async function refreshRegistryAssetsRequest(renderNow=true, options={}){
+    options = withRegistryFolderTransition(options);
     const reuseCache = Boolean(options?.reuseCache);
     const invalidateCache = options?.invalidateCache === undefined ? !reuseCache : Boolean(options.invalidateCache);
     // 记下「进来时是不是已经在为同一个查询画加载态」：可能是重复激活 / 连点同一目录。
