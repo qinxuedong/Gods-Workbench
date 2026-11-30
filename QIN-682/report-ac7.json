@@ -1,0 +1,757 @@
+{
+  "cases": [
+    {
+      "case": "window-open",
+      "held": 10,
+      "summary": {
+        "cards": 15,
+        "selectedCards": 0,
+        "groupTrigger": "文件夹",
+        "bands": [
+          "根目录",
+          "studio-a/shot-01",
+          "studio-b/shot-02"
+        ],
+        "pendingImgs": 4,
+        "treeActive": ""
+      },
+      "imgStates": [
+        {
+          "index": 0,
+          "name": "qa682-3-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0001&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 1,
+          "name": "qa682-3-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0002&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 2,
+          "name": "qa682-0-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0003&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 3,
+          "name": "qa682-0-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0004&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 4,
+          "name": "qa682-0-2.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0005&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 5,
+          "name": "qa682-0-3.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0006&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 6,
+          "name": "qa682-0-4.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0007&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 7,
+          "name": "qa682-1-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0014&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 8,
+          "name": "qa682-1-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0015&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 9,
+          "name": "qa682-2-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0008&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 10,
+          "name": "qa682-2-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0009&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 11,
+          "name": "qa682-2-2.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0010&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 12,
+          "name": "qa682-2-3.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0011&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 13,
+          "name": "qa682-2-4.png",
+          "src": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 14,
+          "name": "qa682-2-5.png",
+          "src": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        }
+      ]
+    },
+    {
+      "case": "window-open-scrolled-to-pending",
+      "scrolled": true,
+      "summary": {
+        "cards": 15,
+        "selectedCards": 0,
+        "groupTrigger": "文件夹",
+        "bands": [
+          "根目录",
+          "studio-a/shot-01",
+          "studio-b/shot-02"
+        ],
+        "pendingImgs": 4,
+        "treeActive": ""
+      }
+    },
+    {
+      "case": "A-click-card-during-generation",
+      "clickT": 0.844,
+      "clickedIndex": 0,
+      "activeImmediately": 1,
+      "selectionOverlayImmediately": true,
+      "clickReturnToRead": "sync evaluate after click() returns",
+      "activeAfter300ms": 1,
+      "overlayAfter300ms": true,
+      "elapsedMs": 359,
+      "decodedKept": true,
+      "imgStates": [
+        {
+          "index": 0,
+          "name": "qa682-3-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0001&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": true
+        },
+        {
+          "index": 1,
+          "name": "qa682-3-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0002&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 2,
+          "name": "qa682-0-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0003&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 3,
+          "name": "qa682-0-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0004&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 4,
+          "name": "qa682-0-2.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0005&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 5,
+          "name": "qa682-0-3.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0006&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 6,
+          "name": "qa682-0-4.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0007&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 7,
+          "name": "qa682-1-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0014&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 8,
+          "name": "qa682-1-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0015&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 9,
+          "name": "qa682-2-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0008&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 10,
+          "name": "qa682-2-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0009&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 11,
+          "name": "qa682-2-2.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0010&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 12,
+          "name": "qa682-2-3.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0011&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 13,
+          "name": "qa682-2-4.png",
+          "src": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 14,
+          "name": "qa682-2-5.png",
+          "src": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        }
+      ]
+    },
+    {
+      "case": "B-group-switch-during-generation",
+      "summary": {
+        "cards": 15,
+        "selectedCards": 0,
+        "groupTrigger": "素材来源",
+        "bands": [
+          "lib-a",
+          "lib-b"
+        ],
+        "pendingImgs": 0,
+        "treeActive": ""
+      },
+      "decodedKept": true,
+      "imgStates": [
+        {
+          "index": 0,
+          "name": "qa682-0-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0003&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 1,
+          "name": "qa682-0-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0004&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 2,
+          "name": "qa682-0-2.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0005&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 3,
+          "name": "qa682-0-3.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0006&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 4,
+          "name": "qa682-0-4.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0007&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 5,
+          "name": "qa682-2-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0008&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 6,
+          "name": "qa682-2-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0009&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 7,
+          "name": "qa682-2-2.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0010&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 8,
+          "name": "qa682-2-3.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0011&v=NaN&fallback=webp",
+          "complete": false,
+          "decoded": false,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 9,
+          "name": "qa682-2-4.png",
+          "src": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 10,
+          "name": "qa682-2-5.png",
+          "src": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 11,
+          "name": "qa682-1-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0014&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 12,
+          "name": "qa682-1-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0015&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 13,
+          "name": "qa682-3-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0001&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": true
+        },
+        {
+          "index": 14,
+          "name": "qa682-3-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0002&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        }
+      ]
+    },
+    {
+      "case": "C-tree-click-during-generation",
+      "tree": {
+        "clicked": true,
+        "before": {
+          "cards": 15,
+          "treeActive": ""
+        },
+        "after": {
+          "cards": 2,
+          "treeActive": "studio-a"
+        }
+      },
+      "treeElapsedMs": 3594,
+      "listRequestsDuringWindow": 4,
+      "imgStates": [
+        {
+          "index": 0,
+          "name": "qa682-1-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0014&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 1,
+          "name": "qa682-1-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0015&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        }
+      ]
+    },
+    {
+      "case": "D-released-after-window",
+      "imgStates": [
+        {
+          "index": 0,
+          "name": "qa682-1-0.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0014&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        },
+        {
+          "index": 1,
+          "name": "qa682-1-1.png",
+          "src": "/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0015&v=NaN&fallback=webp",
+          "complete": true,
+          "decoded": true,
+          "selected": false,
+          "active": false
+        }
+      ],
+      "decodedCount": 2
+    }
+  ],
+  "preview_requests": [
+    {
+      "t": 26347.203,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0001&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.203,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0002&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.203,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0003&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.203,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0004&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.265,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0015&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.281,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0014&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.312,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0013&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.312,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0013&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.343,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0012&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.343,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0012&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.375,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0011&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.375,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0011&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.39,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0010&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.39,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0010&v=NaN",
+      "phase": "request"
+    },
+    {
+      "t": 26347.859,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0001&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.859,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0002&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.859,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0003&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.859,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0004&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.984,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0015&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.984,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0014&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.984,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0013&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.984,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0013&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26347.984,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0012&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26348.0,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0012&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26348.046,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0011&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26348.046,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0011&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26348.046,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0010&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26348.046,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0010&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26352.359,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0005&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26352.359,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0006&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26352.359,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0007&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26352.359,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0008&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26352.359,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0008&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26352.39,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0009&v=NaN&fallback=webp",
+      "phase": "request"
+    },
+    {
+      "t": 26352.39,
+      "url": "http://127.0.0.1:2093/api/media-preview?w=256&rv=2026.08.01.5&asset_id=ast_0009&v=NaN&fallback=webp",
+      "phase": "request"
+    }
+  ],
+  "list_requests": [
+    {
+      "t": 26344.14,
+      "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=6"
+    },
+    {
+      "t": 26346.468,
+      "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=100&offset=0"
+    },
+    {
+      "t": 26347.015,
+      "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=168&offset=0&sort=newest&view=card&dynamic_limit=168&category=image%2Cvideo"
+    },
+    {
+      "t": 26357.859,
+      "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=100&offset=0&sort=newest&view=card&dynamic_limit=100&root_id=lib-a&folder_path=lib-a%2Fstudio-a"
+    }
+  ],
+  "notes": [
+    "hold asset_ids: ['ast_0008', 'ast_0009', 'ast_0010', 'ast_0011', 'ast_0012', 'ast_0013']",
+    "held preview requests: 10 (studio-b 6 expected)"
+  ],
+  "window": {
+    "openAt": 26353.156,
+    "closeAt": 26358.921,
+    "durationMs": 5765,
+    "heldRequests": 10,
+    "listRequestsInWindow": [
+      {
+        "t": 26344.14,
+        "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=6"
+      },
+      {
+        "t": 26346.468,
+        "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=100&offset=0"
+      },
+      {
+        "t": 26347.015,
+        "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=168&offset=0&sort=newest&view=card&dynamic_limit=168&category=image%2Cvideo"
+      },
+      {
+        "t": 26357.859,
+        "url": "http://127.0.0.1:2093/api/asset-registry/assets?limit=100&offset=0&sort=newest&view=card&dynamic_limit=100&root_id=lib-a&folder_path=lib-a%2Fstudio-a"
+      }
+    ]
+  }
+}
