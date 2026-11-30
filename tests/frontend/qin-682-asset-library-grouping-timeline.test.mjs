@@ -80,6 +80,7 @@ function makeRenderer(overrides = {}) {
         const activeTab = __state.activeTab;
         const registryFacets = {roots: __state.facets};
         const registryCustomGroups = __state.customGroups;
+        const allowedRootSettingsState = __state.allowedRoots || null;
         const REGISTRY_VIRTUAL_WINDOW_SIZE = 120;
 
         function escapeHtml(value){
@@ -87,12 +88,15 @@ function makeRenderer(overrides = {}) {
         }
         function escapeAttr(value){ return escapeHtml(value); }
         function assetBoardById(){ return __state.board || null; }
+        function assetRackRootDiskPath(){ return __state.sourceDiskPath || ''; }
+        function registrySourcePrefixInfoFor(rootId=''){ return __state.prefixInfo || {kind:'exact', segments:[]}; }
         function registryBoardGroupKey(){ return 'group-key'; }
         function registryProjectedAssetItems(items){ return items; }
         function renderRegistryVirtualGrid(){ throw new Error('分组模式不应进入虚拟窗口渲染'); }
         function renderRegistryCard(item){ return '<article class="registry-card" data-registry-card="' + escapeAttr(item.id) + '"></article>'; }
         function renderRegistryList(items){ return '<div class="registry-list">' + items.map(entry => '<div class="registry-list-row" data-registry-row="' + escapeAttr(entry.id) + '"></div>').join('') + '</div>'; }
 
+        ${functionSource('registryStripSourcePrefix')}
         ${functionSource('registryAssetFolderPath')}
         ${functionSource('registryAssetFolderLabel')}
         ${functionSource('registrySourceLabel')}
@@ -156,6 +160,34 @@ const FOLDER_ITEMS = [
     asset('a2', 'studio-a/shot-01/a2.png'),
     asset('b2', 'studio-b/shot-02/b2.png'),
 ];
+
+test('AC1: 分组键是相对来源根的路径——允许根下登记来源时剥掉来源目录名前缀', () => {
+    // QA 第 1 轮实测：允许根 <挂载> 下登记来源 lib-a，索引 relpath 相对允许根、
+    // 带 `lib-a/` 前缀。分组标题必须剥成相对来源根的路径，来源根目录文件归入「根目录」。
+    const prefixed = [
+        { ...asset('a1', 'lib-a/studio-a/shot-01/a1.png', 'lib-a', 'lib-a'), canonical_relpath: 'lib-a/studio-a/shot-01/a1.png' },
+        { ...asset('r1', 'lib-a/r1.png', 'lib-a', 'lib-a'), canonical_relpath: 'lib-a/r1.png' },
+    ];
+    const exact = makeRenderer({ groupMode: 'folder', prefixInfo: { kind: 'exact', segments: ['lib-a'] } });
+    const bands = parseBands(exact.render(prefixed));
+    assert.deepEqual(
+        bands.map(band => band.name).sort(),
+        ['studio-a/shot-01', '根目录'].sort(),
+        '剥掉来源前缀后标题才是相对来源根路径，且无父目录时是「根目录」',
+    );
+
+    // 允许根清单还没加载时退一档：来源目录名/显示名候选命中首段才剥一层。
+    const names = makeRenderer({ groupMode: 'folder', prefixInfo: { kind: 'names', candidates: ['lib-a'] } });
+    const namesBands = parseBands(names.render(prefixed));
+    assert.deepEqual(namesBands.map(band => band.name).sort(), ['studio-a/shot-01', '根目录'].sort());
+});
+
+test('AC1: 前缀剥除后剩余段原样保留，不把深层目录压成根目录', () => {
+    const nested = [{ ...asset('x1', 'lib-a/lib-a/x1.png', 'lib-a', 'lib-a'), canonical_relpath: 'lib-a/lib-a/x1.png' }];
+    const ui = makeRenderer({ groupMode: 'folder', prefixInfo: { kind: 'exact', segments: ['lib-a'] } });
+    const bands = parseBands(ui.render(nested));
+    assert.deepEqual(bands.map(band => band.name), ['lib-a']);
+});
 
 test('AC1: 文件夹分组把跨目录的可见列表渲染成多个可读分节带，标题与父目录路径一致', () => {
     const ui = makeRenderer({ groupMode: 'folder' });

@@ -461,7 +461,10 @@ test('AC2: asset-manager.js serializeAssetRackFolderNode 对仅索引叶子的�
     'assetRackRegisteredFoldersByRoot',
     'assetRackDiskDirectories',
     'customBoardFolderTree',
-    `${snippet}; return { serializeAssetRackFolderNode };`,
+    // QIN-682：目录条目路径统一经 registryIndexedFolderPath 剥来源前缀；本用例无前缀，
+    // 按原始口径恒等（保留与旧行为相同的归一化），断言语义不变。
+    `const registryIndexedFolderPath = (f) => String(f?.path || '').replace(/\\\\/g, '/').replace(/^\\/+|\\/+$/g, '');
+     ${snippet}; return { serializeAssetRackFolderNode };`,
   );
 
   const indexed = [

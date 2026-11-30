@@ -254,6 +254,9 @@ test('AC1 & AC2: 端到端路由行为断言 - 真实执行 selectAssetTreeNode 
         toggleAssetTreeNode: () => {},
         assetTreeResolveRootPath: () => '',
         pathCompareKey: (k) => String(k || ''),
+        // QIN-682：registryQueryString 现在经 registryExpandFolderPathForQuery 把剥口径
+        // 路径还原成后端 relpath 口径；本沙盒未注入来源前缀解析链，按无前缀恒等处理。
+        registryExpandFolderPathForQuery: (_rootId, path) => String(path || ''),
         gwCall: (domain, fn, ...args) => {
             if (fn === 'selectAssetRackFolder') return sandbox.selectAssetRackFolder(...args);
             if (fn === 'clearAssetRackFolder') return sandbox.clearAssetRackFolder?.(...args);
@@ -360,6 +363,9 @@ test('AC1 & AC2: 端到端路由行为断言 - 真实执行 selectAssetTreeNode 
         toggleAssetTreeNode: () => {},
         assetTreeResolveRootPath: () => '',
         pathCompareKey: (k) => String(k || ''),
+        // QIN-682：registryQueryString 现在经 registryExpandFolderPathForQuery 把剥口径
+        // 路径还原成后端 relpath 口径；本沙盒未注入来源前缀解析链，按无前缀恒等处理。
+        registryExpandFolderPathForQuery: (_rootId, path) => String(path || ''),
         gwCall: (domain, fn, ...args) => {
             if (fn === 'selectAssetRackFolder') return sandbox.selectAssetRackFolder(...args);
             if (fn === 'clearAssetRackFolder') return sandbox.clearAssetRackFolder?.(...args);
@@ -471,6 +477,9 @@ test('AC2: 真实逻辑锁定 - selectAssetRackFolder 幂等选中模式支持�
         toggleAssetTreeNode: () => {},
         assetTreeResolveRootPath: () => '',
         pathCompareKey: (k) => String(k || ''),
+        // QIN-682：registryQueryString 现在经 registryExpandFolderPathForQuery 把剥口径
+        // 路径还原成后端 relpath 口径；本沙盒未注入来源前缀解析链，按无前缀恒等处理。
+        registryExpandFolderPathForQuery: (_rootId, path) => String(path || ''),
         gwCall: (domain, fn, ...args) => {
             if (fn === 'selectAssetRackFolder') return sandbox.selectAssetRackFolder(...args);
             if (fn === 'clearAssetRackFolder') return sandbox.clearAssetRackFolder?.(...args);
