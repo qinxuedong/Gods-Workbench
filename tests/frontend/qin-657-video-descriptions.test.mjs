@@ -192,7 +192,7 @@ test('视频元数据迟到时，控制条获得时长后补挂镜头标记', ()
 });
 
 test('QIN-685: 场景切片折叠在摘要入口中，且零切片不显示空入口', () => {
-  const segmentRenderer = extractBlock(assetManager, 'function detailVideoSegmentsPopoverId(', '\nfunction renderDetailVideoSummary(');
+  const segmentRenderer = extractBlock(assetManager, 'function renderDetailVideoSegments(', '\nfunction renderDetailVideoSummary(');
   const summaryRenderer = extractBlock(assetManager, 'function renderDetailVideoSummary(', '\nfunction detailMediaCanvasSelectedIds(');
   const context = vm.createContext({
     detailViewerState:{source:'registry'},

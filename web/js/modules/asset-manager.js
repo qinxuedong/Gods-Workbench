@@ -10389,15 +10389,12 @@ function renderDetailVideoStoryboardPanel(item={},source=detailViewerState.sourc
 const VIDEO_STORYBOARD_IMAGE_STYLE = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;';
 // 放大层：外框按图片实际尺寸自适应，四周留 10px 内边距；加载完成前先用视口兜底。
 const VIDEO_STORYBOARD_LARGE_STYLE = 'max-width:100%;max-height:calc(100vh - 132px);width:auto;height:auto;object-fit:contain;display:block;';
-function detailVideoSegmentsPopoverId(item={},source='detail'){
-    const safe = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
-    return 'asset-video-segments-' + safe(source) + '-' + safe(item.asset_id || item.id);
-}
 function renderDetailVideoSegments(item={}, source=detailViewerState.source){
     if(detailViewerType(source, item) !== 'video') return '';
     const segments = item.metadata?.video_segments || item.video_segments;
     if(!Array.isArray(segments) || !segments.length) return '';
-    const panelId = detailVideoSegmentsPopoverId(item,source);
+    const safeId = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
+    const panelId = 'asset-video-segments-' + safeId(source) + '-' + safeId(item.asset_id || item.id);
     const fps = Number(item.frame_rate || item.metadata?.frame_rate || 0);
     const fpsLabel = fps ? (Number.isInteger(fps) ? fps : fps.toFixed(2)) + ' fps' : '点击条目跳转并播放';
     const rows = segments.map(seg => {
@@ -10419,7 +10416,8 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     const linkedBoardCount=registryAssetLinkedBoards(item).length;
     const segments = item.metadata?.video_segments || item.video_segments;
     const hasSegments = Array.isArray(segments) && segments.length > 0;
-    const segmentsPopoverId = hasSegments ? detailVideoSegmentsPopoverId(item,source) : '';
+    const safeId = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
+    const segmentsPopoverId = hasSegments ? 'asset-video-segments-' + safeId(source) + '-' + safeId(item.asset_id || item.id) : '';
     // 【QIN-539 口径 + 用户指示 2026-11-05】视频详情摘要时间行与详情一致：优先文件修改时间，
     // 回退记录更新时间；确无数据时显示「—」，不再出现「未知」。
     const updated=registryModifiedTime(item) || item.updated_at || item.canvas_updated_at || 0;
