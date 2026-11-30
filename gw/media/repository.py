@@ -1575,7 +1575,7 @@ def _absolute_path_text(raw: Any) -> str | None:
         normalized = storage.normalize_directory_path(value)
     except CleanroomException:
         return None
-    if not Path(normalized).is_absolute():
+    if not (Path(normalized).is_absolute() or ntpath.isabs(normalized)):
         return None
     return normalized
 

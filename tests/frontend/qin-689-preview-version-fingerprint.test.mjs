@@ -11,6 +11,10 @@ const start = source.indexOf('function assetFileExtension(');
 const end = source.indexOf('function assetThumb(', start);
 assert.ok(start >= 0 && end > start, '产品源码包含预览版本函数与两个 URL helper');
 const helperSource = source.slice(start, end);
+const fingerprintStart = source.indexOf('function assetPreviewVersionFingerprint(');
+const fingerprintEnd = source.indexOf('\n}', fingerprintStart) + 2;
+assert.ok(fingerprintStart >= 0 && fingerprintEnd > fingerprintStart, '产品源码包含内容指纹 helper');
+const fingerprintSource = source.slice(fingerprintStart, fingerprintEnd);
 
 function loadHelpers() {
     const sandbox = {
@@ -25,6 +29,7 @@ function loadHelpers() {
     };
     vm.createContext(sandbox);
     vm.runInContext(helperSource, sandbox, { filename: 'qin-689-preview-url-helpers' });
+    vm.runInContext(fingerprintSource, sandbox, { filename: 'qin-689-preview-fingerprint' });
     return sandbox;
 }
 

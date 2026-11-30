@@ -43,7 +43,12 @@ async def _media_lifespan(_app):
     """先恢复索引任务状态，再启动受控冷启动预热并在退出时 join。"""
     from gw.asset_registry import index_jobs
 
-    jobs = index_jobs.service()
+    try:
+        jobs = index_jobs.service()
+    except CleanroomException:
+        # 损坏索引仍按既有请求时契约返回错误；可选预热不阻断应用启动。
+        yield
+        return
     repo.start_preview_auto_prewarmer(jobs)
     try:
         yield

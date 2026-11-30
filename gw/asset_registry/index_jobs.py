@@ -1410,10 +1410,14 @@ class IndexJobs:
             }
 
     def _notify_lifecycle_hooks(self, event: str) -> None:
-        with self._lifecycle_hooks_lock:
+        lock = getattr(self, "_lifecycle_hooks_lock", None)
+        hooks = getattr(self, "_lifecycle_hooks", None)
+        if lock is None or not isinstance(hooks, dict):
+            return
+        with lock:
             callbacks = [
                 hook.get(event)
-                for hook in self._lifecycle_hooks.values()
+                for hook in hooks.values()
                 if callable(hook.get(event))
             ]
         for callback in callbacks:
