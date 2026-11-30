@@ -3178,10 +3178,12 @@ function positionDetailMediaVideoDock(){
     const horizontalChrome=30; // 卡片左右内边距与描边。
     const layoutWidth=Math.max(1,Number(box.width || node?.offsetWidth || availableWidth));
     const maxFrameWidth=Math.max(1,Math.min(layoutWidth*scale,availableWidth-horizontalChrome));
+    const minFrameWidth=Math.min(320,maxFrameWidth);
     let frameWidth=maxFrameWidth;
+    let visualWidth=frameWidth+horizontalChrome;
     let controlsHeight=0;
-    card.style.maxHeight='';
-    card.style.overflowY='visible';
+    card.style.maxHeight=`${availableHeight}px`;
+    card.style.overflowY='auto';
     card.style.overflowX='visible';
     card.style.transformOrigin='top left';
     card.style.transform=`scale(${1/scale})`;
@@ -3189,32 +3191,44 @@ function positionDetailMediaVideoDock(){
         frame.style.height='0px';
         for(let pass=0;pass<6;pass+=1){
             card.style.width=`${frameWidth+horizontalChrome}px`;
-            controlsHeight=Math.max(0,Number(card.offsetHeight || card.clientHeight || 0));
+            controlsHeight=Math.max(0,Number(card.scrollHeight || card.offsetHeight || card.clientHeight || 0));
             const availableFrameHeight=Math.max(0,availableHeight-controlsHeight);
-            const fittedWidth=Math.max(1,Math.min(maxFrameWidth,availableFrameHeight*16/9));
+            if(availableFrameHeight <= 0){
+                frameWidth=maxFrameWidth;
+                break;
+            }
+            const fittedWidth=Math.max(minFrameWidth,Math.min(maxFrameWidth,availableFrameHeight*16/9));
             if(Math.abs(fittedWidth-frameWidth)<.5){ frameWidth=fittedWidth; break; }
             frameWidth=fittedWidth;
         }
         card.style.width=`${frameWidth+horizontalChrome}px`;
-        controlsHeight=Math.max(0,Number(card.offsetHeight || card.clientHeight || 0));
-        frame.style.height=`${Math.round(frameWidth*9/16)}px`;
+        frame.style.height='';
+        controlsHeight=Math.max(0,Number(card.scrollHeight || card.offsetHeight || card.clientHeight || 0));
+        visualWidth=Math.max(1,Number(card.offsetWidth || frameWidth+horizontalChrome));
+        frameWidth=Math.max(1,Number(frame.getBoundingClientRect().width || frameWidth));
     } else {
         card.style.width=`${frameWidth+horizontalChrome}px`;
     }
     if(node){
         // 仅写入 DOM 的视觉尺寸与位置；mediaCanvasLayout 保留用户画布中的原始几何。
-        const visualWidth=frameWidth+horizontalChrome;
-        const visualHeight=Math.max(Number(card.offsetHeight || 0),controlsHeight+Math.round(frameWidth*9/16));
+        const visualHeight=Math.max(1,Number(card.offsetHeight || card.clientHeight || controlsHeight || 0));
         node.style.width=`${visualWidth/scale}px`;
         node.style.height=`${Math.max(1,visualHeight)/scale}px`;
-        const translateX=Number(detailViewerState.mediaCanvasX || 0);
-        const translateY=Number(detailViewerState.mediaCanvasY || 0);
-        const leftWorld=Number(box.x || 0)+translateX;
-        const topWorld=Number(box.y || 0)+translateY;
-        const left=Math.max(edge,Math.min(viewport.clientWidth-edge-visualWidth,leftWorld*scale));
-        const top=Math.max(edge,Math.min(viewport.clientHeight-edge-visualHeight,topWorld*scale));
-        node.style.left=`${left/scale-translateX}px`;
-        node.style.top=`${top/scale-translateY}px`;
+        const viewportRect=viewport.getBoundingClientRect();
+        const cardRect=card.getBoundingClientRect();
+        const minLeft=viewportRect.left+edge;
+        const maxRight=viewportRect.right-edge;
+        const minTop=viewportRect.top+edge;
+        const maxBottom=viewportRect.bottom-edge;
+        let deltaX=0,deltaY=0;
+        if(cardRect.left < minLeft) deltaX=minLeft-cardRect.left;
+        else if(cardRect.right > maxRight) deltaX=maxRight-cardRect.right;
+        if(cardRect.top < minTop) deltaY=minTop-cardRect.top;
+        else if(cardRect.bottom > maxBottom) deltaY=maxBottom-cardRect.bottom;
+        if(deltaX || deltaY){
+            node.style.left=`${(parseFloat(node.style.left)||0)+deltaX/scale}px`;
+            node.style.top=`${(parseFloat(node.style.top)||0)+deltaY/scale}px`;
+        }
         card.dataset.detailVideoCardVisualWidth=String(Math.round(visualWidth));
         card.dataset.detailVideoCardVisualHeight=String(Math.round(visualHeight));
         card.dataset.detailVideoFrameWidth=String(Math.round(frameWidth));
@@ -3224,8 +3238,10 @@ function positionDetailMediaVideoDock(){
 function scheduleDetailMediaVideoDockPosition(){
     if(detailMediaCanvasPositionRaf) return;
     detailMediaCanvasPositionRaf = requestAnimationFrame(() => {
-        detailMediaCanvasPositionRaf = 0;
-        positionDetailMediaVideoDock();
+        detailMediaCanvasPositionRaf = requestAnimationFrame(() => {
+            detailMediaCanvasPositionRaf = 0;
+            positionDetailMediaVideoDock();
+        });
     });
 }
 function detailImageEditorLayer(raw={}){

@@ -217,8 +217,9 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         await host.main.gwCall('preview','positionDetailMediaVideoDock');
         assert.equal(firstCard.style.width,'696px','播放器视觉宽度按画布窗口自适应');
         assert.equal(firstCard.style.transform,'scale(2)','补偿画布缩放后，卡片控件仍保持可读尺寸');
-        assert.equal(firstCard.querySelector('[data-detail-video-player-window]').style.height,'375px','画面区域保持 16:9 且为完整控制区留出空间');
-        assert.equal(firstCard.style.overflowY,'visible','完整控制卡片不裁切为内部滚动区');
+        assert.equal(firstCard.querySelector('[data-detail-video-player-window]').style.height,'','画面比例由 CSS aspect-ratio 保持 16:9');
+        assert.equal(firstCard.style.maxHeight,'672px','播放器卡片高度受画布窗口约束');
+        assert.equal(firstCard.style.overflowY,'auto','窄视口内控制区可在卡片中滚动');
         assert.equal(firstCard.style.overflowX,'visible','适配后控件不被水平方向裁切');
         assert.equal(JSON.stringify(state.mediaCanvasLayout),layoutBefore,'自适应显示尺寸不得写回 mediaCanvasLayout');
 
