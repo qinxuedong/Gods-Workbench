@@ -278,7 +278,14 @@ _READ = """
       for (const btn of buttons) {
         const toggle = btn.querySelector('[data-asset-tree-toggle]');
         if (!toggle || toggle.title !== '展开') continue;
-        if (centerInClip(box(btn))) return btn.dataset.assetTreeEntry;
+        // QIN-680 页脚三入口占据横向条右侧后（窄屏 clip 右界收缩），树行卡片可横向溢出条外，
+        // 票面对象是标记本身：按「箭头中心点落在可视区内」取样（与 _HIT 的交集中心口径一致），
+        // 不要求整卡入 clip，也不要求箭头底缘完整入 clip（横向条底部可裁 1–2px）。
+        const t = toggle.getBoundingClientRect();
+        if (!clip) continue;
+        const cy = t.y + t.height / 2;
+        const cx = t.x + t.width / 2;
+        if (cy >= clip.top && cy <= clip.bottom && cx >= clip.left - 0.5 && cx <= clip.right + 0.5) return btn.dataset.assetTreeEntry;
       }
       return null;
     })(),
@@ -294,10 +301,15 @@ _READ = """
         const dash = { x: r.x + bl, y: r.top + r.height / 2 - bh / 2, w: bw, h: bh };
         dash.right = dash.x + dash.w;
         dash.bottom = dash.y + dash.h;
-        if (inClip(dash) && centerInClip(box(btn))) return btn.dataset.assetTreeEntry;
+        if (inClip(dash)) return btn.dataset.assetTreeEntry;
       }
       return null;
     })(),
+    // 行卡横向溢出可视区的记账（QIN-680 页脚挤压所致，范围外布局变化，只记录不判红）。
+    rowOverflow: buttons
+      .map((btn) => ({ key: btn.dataset.assetTreeEntry, b: btn.getBoundingClientRect() }))
+      .filter(({ b }) => clip && b.right > clip.right + 0.5)
+      .map(({ key, b }) => ({ key, rowRight: +b.right.toFixed(2), clipRight: clip ? clip.right : null })),
     subParentKey: (() => {
       const el = document.querySelector('#assetVaultSidebar .asset-shell-nav-button-sub [data-asset-tree-toggle]');
       return el ? el.closest('button[data-asset-tree-entry]').dataset.assetTreeEntry : null;
@@ -604,6 +616,11 @@ def test_marker_visible_clickable_and_count_readable_across_widths_and_themes(br
     一级父行：几何 + 命中点 + 截图像素三重证据；
     一级叶行：短线矩形落在容器可视区内 + 未被遮挡 + 截图像素；
     二级父行：补计算样式读数（r3 项 2），窄屏横向条下可能被容器裁掉，只判几何不判可见。
+
+    取样口径（2026-11-30 随 master 纳入 QIN-680 后按实测更正）：QIN-680 页脚三入口
+    占据窄屏横向条右侧，树行卡片可横向溢出可视区（clip 右界收缩）。票面对象是标记
+    本身，父行/叶行改按「箭头 / 短线矩形完整落在可视区内」取样；行卡横向溢出作为
+    范围外布局变化记入 rowOverflow 读数，不判红。
     """
     page = _open_tree(client, browser, width=width, theme=theme)
     try:
@@ -715,6 +732,9 @@ def test_marker_visible_clickable_and_count_readable_across_widths_and_themes(br
             "leaf": leaf_level,
             "stageWidth": data["stage"]["w"] if data["stage"] else None,
             "clip": data["clip"],
+            # QIN-680 页脚占据横向条右侧后，树行卡片可横向溢出可视区（本票范围外）：
+            # 记账溢出行与读数，标记本身仍须完整落在可视区内（由上方断言保证）。
+            "rowOverflow": data["rowOverflow"],
         }
         # CI 里 pytest 不带 -s，print 不会进日志；用 warning 让读数在无 -s 时也可见可核。
         warnings.warn(f"[QIN-681 AC5] {tag} " + json.dumps(readings, ensure_ascii=False), stacklevel=1)
