@@ -913,8 +913,7 @@ function toggleRegistryDetailPanel(){
     const next = template.content?.firstElementChild;
     if(next){
         panel.replaceWith(next);
-        refreshIcons();
-        hydrateVideoStoryboardImages(next);
+        refreshIcons(); hydrateVideoStoryboardImages(next);
         scheduleRegistryMasonryLayout();
     } else render();
 }
