@@ -10,6 +10,7 @@
     "web/js/modules/asset-manager.js",
     "tests/contracts/assets/test_qin_689_preview_fast_path.py",
     "tests/frontend/qin-689-preview-version-fingerprint.test.mjs",
+    "tests/frontend/qin-511-asset-cache.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/contracts/assets/test_qin604_registry_snapshot_reads.py",
     "tests/hygiene/fixtures/admissions/issue-885.json"

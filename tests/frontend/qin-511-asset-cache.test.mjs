@@ -22,7 +22,7 @@ test('预览 URL 携带缓存所需参数：宽度 + 资产身份 + 版本（AC5
     assert.match(preview, /Math\.max\(64, Math\.min\(2048, Math\.round\(Number\(w\) \|\| 256\)\)\)/);
     // 资产身份 + 版本：缺了 asset_id 后端就无法按稳定 ID 复用预生成产物。
     assert.match(preview, /params\.set\('asset_id', String\(item\.id\)\)/);
-    assert.match(preview, /params\.set\('v', String\(Number\(item\?\.updated_at \|\| item\?\.indexed_at \|\| 0\)\)\)/);
+    assert.match(preview, /const fingerprint = typeof assetPreviewVersionFingerprint === 'function' \? assetPreviewVersionFingerprint\(item\) : '';\s*if\(fingerprint\) params\.set\('v', fingerprint\);/);
     assert.match(preview, /params\.set\('rv', ASSET_PREVIEW_RENDER_VERSION\)/);
     assert.match(preview, /return `\/api\/media-preview\?\$\{params\.toString\(\)\}`/);
 });
