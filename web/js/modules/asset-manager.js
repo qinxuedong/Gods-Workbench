@@ -10389,10 +10389,15 @@ function renderDetailVideoStoryboardPanel(item={},source=detailViewerState.sourc
 const VIDEO_STORYBOARD_IMAGE_STYLE = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;';
 // 放大层：外框按图片实际尺寸自适应，四周留 10px 内边距；加载完成前先用视口兜底。
 const VIDEO_STORYBOARD_LARGE_STYLE = 'max-width:100%;max-height:calc(100vh - 132px);width:auto;height:auto;object-fit:contain;display:block;';
+function detailVideoSegmentsPopoverId(item={},source='detail'){
+    const safe = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
+    return 'asset-video-segments-' + safe(source) + '-' + safe(item.asset_id || item.id);
+}
 function renderDetailVideoSegments(item={}, source=detailViewerState.source){
     if(detailViewerType(source, item) !== 'video') return '';
     const segments = item.metadata?.video_segments || item.video_segments;
     if(!Array.isArray(segments) || !segments.length) return '';
+    const panelId = detailVideoSegmentsPopoverId(item,source);
     const fps = Number(item.frame_rate || item.metadata?.frame_rate || 0);
     const fpsLabel = fps ? (Number.isInteger(fps) ? fps : fps.toFixed(2)) + ' fps' : '点击条目跳转并播放';
     const rows = segments.map(seg => {
@@ -10402,7 +10407,7 @@ function renderDetailVideoSegments(item={}, source=detailViewerState.source){
         const transcriptHtml = lines.map(line => '<div class="asset-detail-transcript-line"><button type="button" data-detail-transcript-seek="' + Number(line.start_sec) + '" data-detail-transcript-video="' + escapeAttr(item.id) + '">[台词] ' + escapeHtml(formatVideoSegmentRange(line.start_sec, line.end_sec)) + ' ' + escapeHtml(line.text || '') + '</button><button type="button" data-detail-transcript-copy="' + escapeAttr(line.text || '') + '" aria-label="复制台词">复制</button></div>').join('');
         return '<div><button type="button" class="asset-video-segment-chip" data-video-jump-sec="' + escapeAttr(seg.start_sec) + '" data-video-jump-end="' + escapeAttr(seg.end_sec) + '" data-video-asset-id="' + escapeAttr(item.id) + '" data-video-frame-rate="' + (fps || '') + '" title="点击跳至 ' + escapeAttr(range) + ' 起播"><i data-lucide="play-circle"></i><strong>' + escapeHtml(range) + '</strong>' + (tags ? '<span class="chip-tags">' + escapeHtml(tags) + '</span>' : '') + '</button>' + transcriptHtml + '</div>';
     }).join('');
-    return '<section class="asset-video-segments-panel" aria-label="场景切片列表" hidden aria-hidden="true"><div class="asset-video-segments-head"><strong>场景切片</strong><small>' + escapeHtml(fpsLabel) + '</small></div><div class="asset-video-segments-grid">' + rows + '</div></section>';
+    return '<section id="' + escapeAttr(panelId) + '" class="asset-video-segments-panel" data-floating-surface="' + escapeAttr(panelId) + '" data-floating-kind="popover" data-floating-content="self" data-floating-dismiss="none" data-floating-escape="close-only" data-floating-open-class="is-open" data-floating-close="gwCloseDetailVideoSegmentsPopover" aria-label="场景切片列表" hidden aria-hidden="true"><div class="asset-video-segments-head"><strong>场景切片</strong><small>' + escapeHtml(fpsLabel) + '</small></div><div class="asset-video-segments-grid">' + rows + '</div></section>';
 }
 function renderDetailVideoSummary(item={},source=detailViewerState.source){
     if(detailViewerType(source,item)!=='video') return '';
@@ -10414,6 +10419,7 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     const linkedBoardCount=registryAssetLinkedBoards(item).length;
     const segments = item.metadata?.video_segments || item.video_segments;
     const hasSegments = Array.isArray(segments) && segments.length > 0;
+    const segmentsPopoverId = hasSegments ? detailVideoSegmentsPopoverId(item,source) : '';
     // 【QIN-539 口径 + 用户指示 2026-11-05】视频详情摘要时间行与详情一致：优先文件修改时间，
     // 回退记录更新时间；确无数据时显示「—」，不再出现「未知」。
     const updated=registryModifiedTime(item) || item.updated_at || item.canvas_updated_at || 0;
@@ -10431,7 +10437,7 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     if(!hasSegments) values.push(modified);
     const cells=values.map(([label,value,title=''])=>'<div><dt>' + escapeHtml(label) + '</dt><dd title="' + escapeAttr(title || value) + '">' + escapeHtml(value) + '</dd></div>').join('');
     const footer=hasSegments
-        ? '<div class="asset-video-summary-footer"><button type="button" class="asset-video-segments-toggle" data-video-segments-toggle aria-haspopup="true" aria-expanded="false">场景切片 (' + segments.length + ')</button><dl class="asset-video-summary-modified"><div><dt>修改时间</dt><dd title="' + escapeAttr(modified[1]) + '">' + escapeHtml(modified[1]) + '</dd></div></dl></div>'
+        ? '<div class="asset-video-summary-footer"><button id="' + escapeAttr(segmentsPopoverId + '-toggle') + '" type="button" class="asset-video-segments-toggle" data-video-segments-toggle aria-controls="' + escapeAttr(segmentsPopoverId) + '" aria-haspopup="true" aria-expanded="false">场景切片 (' + segments.length + ')</button><dl class="asset-video-summary-modified"><div><dt>修改时间</dt><dd title="' + escapeAttr(modified[1]) + '">' + escapeHtml(modified[1]) + '</dd></div></dl></div>'
         : '';
     return '<div class="asset-video-summary"><dl class="asset-video-summary-grid">' + cells + '</dl>' + footer + '</div>';
 }
@@ -11217,23 +11223,18 @@ function isBackquoteShortcut(event){
     return isBackquoteKey(event)
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
 }
-function handleDetailVideoSegmentsEscape(event){
-    if(event.key !== 'Escape') return false;
+window.gwCloseDetailVideoSegmentsPopover = function(){
     const openPanels = document.querySelectorAll('.asset-video-segments-panel.is-open');
     const panel = openPanels[openPanels.length - 1];
     if(!panel) return false;
-    event.preventDefault();
-    event.stopImmediatePropagation();
     panel.hidden = true;
     panel.classList.remove('is-open');
     panel.setAttribute('aria-hidden','true');
     const toggle = panel.closest?.('.asset-video-detail')?.querySelector?.('[data-video-segments-toggle]');
     toggle?.setAttribute('aria-expanded','false');
-    toggle?.focus?.({preventScroll:true});
     return true;
-}
+};
 document.addEventListener('keydown', event => {
-    if(handleDetailVideoSegmentsEscape(event)) return;
     if(event.key === 'Escape'){
         // 【QIN-580】「套用 LUT」下拉菜单是最外层浮层，ESC 先收它，不直接关详情。
         if(detailViewerState.mediaLutMenu?.open){

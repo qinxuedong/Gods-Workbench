@@ -192,7 +192,7 @@ test('视频元数据迟到时，控制条获得时长后补挂镜头标记', ()
 });
 
 test('QIN-685: 场景切片折叠在摘要入口中，且零切片不显示空入口', () => {
-  const segmentRenderer = extractBlock(assetManager, 'function renderDetailVideoSegments(', '\nfunction renderDetailVideoSummary(');
+  const segmentRenderer = extractBlock(assetManager, 'function detailVideoSegmentsPopoverId(', '\nfunction renderDetailVideoSummary(');
   const summaryRenderer = extractBlock(assetManager, 'function renderDetailVideoSummary(', '\nfunction detailMediaCanvasSelectedIds(');
   const context = vm.createContext({
     detailViewerState:{source:'registry'},
@@ -216,9 +216,11 @@ test('QIN-685: 场景切片折叠在摘要入口中，且零切片不显示空�
   const panel = context.renderDetailVideoSegments(item, 'registry');
   const summary = context.renderDetailVideoSummary(item, 'registry');
   assert.match(panel, /class="asset-video-segments-panel"[^>]* hidden aria-hidden="true"/);
+  assert.match(panel, /data-floating-kind="popover" data-floating-content="self" data-floating-dismiss="none" data-floating-escape="close-only" data-floating-open-class="is-open" data-floating-close="gwCloseDetailVideoSegmentsPopover"/);
+  assert.match(panel, /id="asset-video-segments-registry-asset-12345678"/);
   assert.equal((panel.match(/class="asset-video-segment-chip"/g) || []).length, 2);
   assert.match(panel, /data-detail-transcript-seek="0\.5"/);
-  assert.match(summary, /data-video-segments-toggle[^>]*aria-haspopup="true" aria-expanded="false">场景切片 \(2\)/);
+  assert.match(summary, /data-video-segments-toggle[^>]*aria-controls="asset-video-segments-registry-asset-12345678" aria-haspopup="true" aria-expanded="false">场景切片 \(2\)/);
   assert.match(summary, /asset-video-summary-modified[\s\S]*?修改时间[\s\S]*?2026-11-29/);
   assert.doesNotMatch(summary, /data-video-jump-sec/);
 
@@ -274,16 +276,12 @@ test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
   assert.equal(panel.hidden, true);
   assert.equal(panel.classList.contains('is-open'), false);
   assert.equal(toggle.attributes['aria-expanded'], 'false');
-  const escapeHandler = extractBlock(assetManager, 'function handleDetailVideoSegmentsEscape(', "\ndocument.addEventListener('keydown', event => {");
-  vm.runInContext(escapeHandler, context);
+  const floatingClose = extractBlock(assetManager, 'window.gwCloseDetailVideoSegmentsPopover = function(){', "\ndocument.addEventListener('keydown', event => {");
+  vm.runInContext(floatingClose, context);
   context.setDetailVideoSegmentsPopoverOpen(scope, true);
-  const escapeEvent = {key:'Escape', defaultPrevented:false, immediateStopped:false, preventDefault(){this.defaultPrevented = true;}, stopImmediatePropagation(){this.immediateStopped = true;}};
-  assert.equal(context.handleDetailVideoSegmentsEscape(escapeEvent), true);
-  assert.equal(escapeEvent.defaultPrevented, true);
-  assert.equal(escapeEvent.immediateStopped, true);
+  assert.equal(context.window.gwCloseDetailVideoSegmentsPopover(), true);
   assert.equal(panel.hidden, true);
   assert.equal(toggle.attributes['aria-expanded'], 'false');
-  assert.equal(toggle.focused, true);
 });
 
 test('QIN-685: 点击切片按帧率跳到本素材对应时码并开始播放', () => {
