@@ -5111,6 +5111,7 @@ function updateRegistryMasonryCards(cards=[], grid){
     const rowHeight = Math.max(1, parseFloat(gridStyle.gridAutoRows) || 1);
     const rowGap = Math.max(0, Number.parseFloat(gridStyle.rowGap) || 0);
     const requiredGap = Math.max(0, Number.parseFloat(gridStyle.getPropertyValue('--registry-masonry-gap')) || 10);
+    const cacheScope = registryMasonryScopeFor(grid, gridStyle);
     // 【修复 masonry 测量塌陷】测量态（grid-row:auto + 固定行轨道）会让整块网格瞬时塌陷，
     // getBoundingClientRect 强制回流时浏览器可能把 scrollTop 钳回顶部——浏览中“跳回顶部”的元凶之一。
     // 测量前记录滚动容器位置，跨度回填完成后立即恢复。
@@ -5129,6 +5130,7 @@ function updateRegistryMasonryCards(cards=[], grid){
     });
     measurements.forEach(({card, height}) => {
         const span = Math.max(1, Math.ceil((height + requiredGap) / (rowHeight + rowGap)));
+        rememberRegistryMasonrySpan(card, span, cacheScope);
         if(card.style.getPropertyValue('--registry-masonry-span') !== String(span)){
             card.style.setProperty('--registry-masonry-span', String(span));
         }
@@ -5581,38 +5583,8 @@ function renderActiveAssetView(){
         };
     }
 }
-function renderFastRegistryFolderTransition(){
-    if(activeTab !== 'registry' || embeddedSettingsPage || !document.documentElement.classList.contains('vault-shell-embedded')) return false;
-    if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
-        GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
-        GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
-    }
-    lastRenderedAssetTab = activeTab;
-    captureRegistrySessionSelection();
-    syncRegistryPreviewScope();
-    disconnectRegistryPreviewScheduling();
-    registryFocusRestoreId = '';
-    savedScrollPositions.registry = 0;
-    renderAssetTreeBreadcrumb();
-    root.className = 'asset-manager-root asset-tree-layout asset-manager-root-page-registry asset-manager-root-registry';
-    gwCall('preview', 'syncRegistryDetailGridWidth');
-    renderActiveAssetView();
-    renderRegistryFreshNotice();
-    refreshIcons();
-    const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
-    if(bootSkeleton) bootSkeleton.hidden = true;
-    scheduleRegistryMasonryLayout();
-    scheduleRegistryVirtualWindow();
-    scheduleRegistryPreviewImages();
-    scheduleAssetTouchbarReport();
-    gwCall('preview', 'hydrateVideoStoryboardImages', document);
-    notifyShellTreeSnapshot();
-    return true;
-}
-function render(options={}){
-    if(registryPendingFolderTransition && registryLoading && registryPendingFolderTransition.requestId === registryRequestSeq && registryPendingFolderTransition.targetActiveTab === activeTab){ syncRegistryFolderTransitionBusy(true); return; }
-    const skipRegistryScrollRestore = Boolean(options?.skipRegistryScrollRestore);
-    if(skipRegistryScrollRestore && renderFastRegistryFolderTransition()) return;
+function render(){
+    if(registryPendingFolderTransition && registryLoading && registryPendingFolderTransition.requestId === registryRequestSeq && registryPendingFolderTransition.targetActiveTab === activeTab){ syncRegistryFolderTransitionBusy(true); return; } else if(arguments[0]?.skipRegistryScrollRestore && renderFastRegistryFolderTransition()) return;
     if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
         GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
         GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
@@ -5629,7 +5601,7 @@ function render(options={}){
     // 折叠它以保证一次点击 ≤2 帧；终态 render 时 registryLoading 已置 false，
     // 首屏 bootstrap 时 registryLoadingFrameRendered 为空，两者都不受影响。
     if(registryLoading && registryLoadingFrameRendered && registryLoadingFrameRendered === registryQueryString()) return;
-    const registryPreviewCache = skipRegistryScrollRestore ? new Map() : captureRegistryPreviewImages();
+    const skipRegistryScrollRestore = Boolean(arguments[0]?.skipRegistryScrollRestore), registryPreviewCache = skipRegistryScrollRestore ? new Map() : captureRegistryPreviewImages();
     disconnectRegistryPreviewScheduling();
     const previewScheduleRevision = registryPreviewScheduleRevision;
     const focusedRegistryCard = skipRegistryScrollRestore ? null : document.activeElement?.closest?.('[data-registry-card]');
@@ -5665,11 +5637,8 @@ function render(options={}){
         }
     }
     const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
-        .reduce((state, el, index) => {
-            if(skipRegistryScrollRestore && el.classList.contains('content-scroll')) return state;
-            state.push({index, top:el.scrollTop, left:el.scrollLeft});
-            return state;
-        }, []);
+        .filter(el => !skipRegistryScrollRestore || !el.classList.contains('content-scroll'))
+        .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
     renderBoardNavigation();
     renderAssetTreeBreadcrumb();
     const customLibraryActive = assetBoardById(activeTab)?.system === false;
@@ -5681,17 +5650,8 @@ function render(options={}){
     if(activeTab === 'registry' || customLibraryActive) renderRegistryFreshNotice();
     restoreRegistryPreviewImages(registryPreviewCache);
     if(activeTab === 'registry' || customLibraryActive){
-        if(skipRegistryScrollRestore){
-            const newScroll = root.querySelector('.registry-assets-scroll');
-            if(newScroll) newScroll.scrollTop = 0;
-        } else {
-            restoreRegistryVirtualScroll(
-                root.querySelector('.registry-assets-scroll'),
-                contentScroll?.scrollTop ?? savedScrollPositions.registry,
-                registryScrollAnchorId,
-                registryScrollAnchorOffset,
-            );
-        }
+        if(skipRegistryScrollRestore){const newScroll = root.querySelector('.registry-assets-scroll'); if(newScroll) newScroll.scrollTop = 0;}
+        else restoreRegistryVirtualScroll(root.querySelector('.registry-assets-scroll'), contentScroll?.scrollTop ?? savedScrollPositions.registry, registryScrollAnchorId, registryScrollAnchorOffset);
     }
     refreshIcons();
     const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
@@ -8293,12 +8253,114 @@ function renderRegistryManager(){
         <div class="registry-vault-footer" aria-label="资产库状态"><span>资产索引 <strong>${registryTotalKnown ? Number(registryTotal).toLocaleString('zh-CN') : '统计中'}</strong></span><span>${registryLoading ? '正在读取' : `已加载${registryPageHasMore ? '' : '全部'} ${registryAssets.length} 项`}</span><span>${registryPageHasMore ? '下滑加载更多' : `当前显示 ${visible.length} 项`}</span></div>
         ${renderRegistrySelectionBar(null)}
     </section>`;
+    restoreCachedRegistryMasonrySpans();
     syncRegistryFacetLayout();
     // 【QIN-679】整窗渲染路径（嵌入式外壳等）也要按浮窗实测高度留白，与 syncRegistrySelectionDom 同口径。
     syncRegistryDockSpace(root.querySelector('.registry-content'), root.querySelector('.registry-selection-dock'));
     // 【QIN-544】树面板常驻，目录索引与根目录清单始终加载（不再依赖中栏折叠态）
     gwCall('settings', 'loadAssetRackRegisteredFolders').catch(() => null);
     void gwCall('settings', 'ensureAssetRackDirectoryIndex');
+}
+function renderFastRegistryFolderTransition(){
+    if(activeTab !== 'registry' || embeddedSettingsPage || !document.documentElement.classList.contains('vault-shell-embedded')) return false;
+    if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
+        GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
+        GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
+    }
+    lastRenderedAssetTab = activeTab;
+    captureRegistrySessionSelection();
+    syncRegistryPreviewScope();
+    disconnectRegistryPreviewScheduling();
+    registryFocusRestoreId = '';
+    savedScrollPositions.registry = 0;
+    renderAssetTreeBreadcrumb();
+    root.className = 'asset-manager-root asset-tree-layout asset-manager-root-page-registry asset-manager-root-registry';
+    gwCall('preview', 'syncRegistryDetailGridWidth');
+    renderActiveAssetView();
+    renderRegistryFreshNotice();
+    refreshIcons();
+    const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
+    if(bootSkeleton) bootSkeleton.hidden = true;
+    scheduleRegistryMasonryLayout();
+    scheduleRegistryVirtualWindow();
+    scheduleRegistryPreviewImages();
+    scheduleAssetTouchbarReport();
+    gwCall('preview', 'hydrateVideoStoryboardImages', document);
+    notifyShellTreeSnapshot();
+    return true;
+}
+const REGISTRY_MASONRY_SPAN_CACHE_LIMIT = 2048;
+const registryMasonrySpanCache = new Map();
+let registryMasonryCurrentScope = '';
+let registryMasonryCurrentViewportWidth = 0;
+let registryMasonryCurrentTheme = '';
+function registryMasonryThemeKey(){
+    if(typeof document === 'undefined') return '';
+    const html = document.documentElement;
+    const body = document.body;
+    return `${html?.dataset?.theme || html?.getAttribute?.('data-theme') || ''}:${body?.dataset?.theme || body?.getAttribute?.('data-theme') || ''}`;
+}
+function registryMasonryScopeFor(grid, gridStyle=getComputedStyle(grid)){
+    const viewportWidth = typeof window === 'undefined' ? 0 : Number(window.innerWidth || 0);
+    const theme = registryMasonryThemeKey();
+    const scope = JSON.stringify([
+        viewportWidth,
+        Math.round(Number(grid?.clientWidth || 0)),
+        String(gridStyle?.gridTemplateColumns || ''),
+        String(gridStyle?.gridAutoRows || ''),
+        String(gridStyle?.rowGap || ''),
+        String(gridStyle?.columnGap || ''),
+        String(gridStyle?.getPropertyValue?.('--registry-masonry-gap') || ''),
+        registryAspect,
+        registrySimple ? 1 : 0,
+        Number(registryCardSize) || REGISTRY_CARD_SIZE.fallback,
+        theme,
+    ]);
+    registryMasonryCurrentScope = scope;
+    registryMasonryCurrentViewportWidth = viewportWidth;
+    registryMasonryCurrentTheme = theme;
+    return scope;
+}
+function registryMasonrySpanCacheKey(card, scope=registryMasonryCurrentScope){
+    const assetId = String(card?.dataset?.registryCard || '');
+    const version = String(card?.dataset?.registryPreviewVersion || '');
+    return assetId && version && scope ? `${scope}:${assetId}:${version}` : '';
+}
+function rememberRegistryMasonrySpan(card, span, scope=registryMasonryCurrentScope){
+    const key = registryMasonrySpanCacheKey(card, scope);
+    const parsedSpan = Number(span);
+    if(!key || !Number.isFinite(parsedSpan) || parsedSpan < 1) return false;
+    const value = Math.ceil(parsedSpan);
+    registryMasonrySpanCache.delete(key);
+    registryMasonrySpanCache.set(key, value);
+    while(registryMasonrySpanCache.size > REGISTRY_MASONRY_SPAN_CACHE_LIMIT){
+        const oldest = registryMasonrySpanCache.keys().next().value;
+        if(oldest === undefined) break;
+        registryMasonrySpanCache.delete(oldest);
+    }
+    return true;
+}
+function applyCachedRegistryMasonrySpan(card, scope=registryMasonryCurrentScope){
+    if(typeof window !== 'undefined' && Number(window.innerWidth || 0) !== registryMasonryCurrentViewportWidth) return false;
+    if(registryMasonryThemeKey() !== registryMasonryCurrentTheme) return false;
+    const key = registryMasonrySpanCacheKey(card, scope);
+    const span = key ? registryMasonrySpanCache.get(key) : null;
+    if(!span || !card?.style?.setProperty) return false;
+    registryMasonrySpanCache.delete(key);
+    registryMasonrySpanCache.set(key, span);
+    card.style.setProperty('--registry-masonry-span', String(span));
+    if(card.dataset) delete card.dataset.registryMasonryDirty;
+    return true;
+}
+function restoreCachedRegistryMasonrySpans(){
+    const gridSelector = '.registry-content.registry-layout-grid .registry-grid:not(.registry-grid-virtualized)';
+    const grid = root.querySelector(gridSelector);
+    if(!grid) return 0;
+    const scope = registryMasonryScopeFor(grid, getComputedStyle(grid));
+    let restored = 0;
+    root.querySelectorAll(`${gridSelector} > .registry-card[data-registry-card]`)
+        .forEach(card => { if(applyCachedRegistryMasonrySpan(card, scope)) restored += 1; });
+    return restored;
 }
 const AssetRegistryDefaultEntityTypes = [
     {id:'episode',name:'剧集'},{id:'scene',name:'场景'},{id:'shot',name:'镜头'},{id:'character',name:'角色'},{id:'task',name:'任务'}
@@ -13064,6 +13126,9 @@ export {
     captureRegistryFolderViewState,
     getRegistryStatusInFlight,
     reportRegistryBackgroundFailure,
+    registryMasonryScopeFor,
+    rememberRegistryMasonrySpan,
+    applyCachedRegistryMasonrySpan,
     stageRegistryFolderTransition,
     takeRegistryFolderTransition,
     refreshRegistryAssets,

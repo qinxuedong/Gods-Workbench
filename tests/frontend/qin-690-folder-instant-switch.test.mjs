@@ -110,6 +110,41 @@ test('QIN-690：缓存目录切换不继承旧目录的列表滚动位置', asyn
     }
 });
 
+test('QIN-690：同一布局的热目录复用已测卡片跨度', async () => {
+    installHost({embedded:true});
+    const tree = makeProductTree();
+    const main = await loadProduct(tree);
+    const scope = main.registryMasonryScopeFor(
+        {clientWidth:900},
+        {gridTemplateColumns:'repeat(3, 1fr)', gridAutoRows:'8px', rowGap:'10px', columnGap:'10px'},
+    );
+    const makeCard = (id, version) => {
+        const values = new Map();
+        return {
+            dataset:{registryCard:id, registryPreviewVersion:version},
+            style:{
+                getPropertyValue:key => values.get(key) || '',
+                setProperty:(key, value) => values.set(key, value),
+            },
+        };
+    };
+    try {
+        assert.equal(main.rememberRegistryMasonrySpan(makeCard('asset-a','v1'), 7, scope), true);
+        const warmCard = makeCard('asset-a','v1');
+        assert.equal(main.applyCachedRegistryMasonrySpan(warmCard, scope), true);
+        assert.equal(warmCard.style.getPropertyValue('--registry-masonry-span'), '7');
+        assert.equal(main.applyCachedRegistryMasonrySpan(makeCard('asset-a','v2'), scope), false, '新资产版本不能复用旧几何');
+        const otherLayoutScope = main.registryMasonryScopeFor(
+            {clientWidth:901},
+            {gridTemplateColumns:'repeat(3, 1fr)', gridAutoRows:'8px', rowGap:'10px', columnGap:'10px'},
+        );
+        assert.notEqual(otherLayoutScope, scope);
+        assert.equal(main.applyCachedRegistryMasonrySpan(makeCard('asset-a','v1'), otherLayoutScope), false, '不同网格宽度不能复用旧几何');
+    } finally {
+        dropTree(tree);
+    }
+});
+
 test('QIN-690：握手前失败熔断，打开后保留退避，pagehide 清理 timer 与 handler', async () => {
     installHost({embedded:true});
     const tree = makeProductTree();
