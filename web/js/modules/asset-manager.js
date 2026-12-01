@@ -470,6 +470,8 @@ let registryArchiveBusy = false;
 let registryPdfBusy = false;
 let registryRecycleBinState = {open:false, loading:false, restoringId:'', items:[], error:''};
 const registryAssetsQueryCache = new Map();
+const registryRenderedFolderDomCache = new Map();
+let registryRenderedFolderDomCurrentKey = '';
 const REGISTRY_PAGE_SIZE = 1500;
 // 【QIN-603 AC4】热切换缓存必须能失效：条目带写入时的注册表 revision，
 // revision 一变即视为未命中并丢弃；写后刷新走默认 invalidateCache 整表清空。
@@ -3691,6 +3693,7 @@ function readRegistryAssetCache(queryKey){
 }
 function invalidateRegistryAssetCache(reason=''){
     registryAssetsQueryCache.clear();
+    clearRegistryRenderedFolderDomCache();
     registryProjectCountsStale = true;
     // 目录索引的计数同样会因写入/索引任务而变，交回重算
     registryDirectoryScopeSettled = null;
@@ -5146,7 +5149,7 @@ function remeasureRegistryMasonryGrid(grid){
     cards.forEach(card => { card.dataset.registryMasonryDirty = 'true'; });
     updateRegistryMasonryCards(cards, grid);
 }
-function scheduleRegistryMasonryLayout(){
+function scheduleRegistryMasonryLayout({remeasure=true}={}){
     const revision = ++registryMasonryScheduleRevision;
     requestAnimationFrame(() => {
         if(revision !== registryMasonryScheduleRevision || registrySessionSuspended) return;
@@ -5179,7 +5182,7 @@ function scheduleRegistryMasonryLayout(){
             cards.forEach(card => {
                 observer.observe(card);
             });
-            updateRegistryMasonryCards(cards, grid);
+            if(remeasure) updateRegistryMasonryCards(cards, grid);
         });
     });
 }
@@ -8239,7 +8242,72 @@ async function refreshRegistryAssetsFromRack(){
     }
     await refreshRegistryAssets();
 }
+function clearRegistryRenderedFolderDomCache(){
+    registryRenderedFolderDomCache.clear();
+    registryRenderedFolderDomCurrentKey = '';
+}
+function registryRenderedFolderDomKey(content, scroll){
+    if(!content || !scroll || typeof document.createDocumentFragment !== 'function' || typeof scroll.replaceChildren !== 'function') return '';
+    const viewportWidth = typeof window === 'undefined' ? 0 : Number(window.innerWidth || 0);
+    const contentWidth = Math.round(Number(content.clientWidth || 0));
+    if(viewportWidth <= 0 || contentWidth <= 0) return '';
+    return JSON.stringify([
+        registryQueryString(),
+        registryCacheRevision(),
+        registryAssets.map(item => [item.id, item.updated_at || '', item.indexed_at || '']),
+        registryPageHasMore,
+        registryPageLoading,
+        registryLayout,
+        registryGroupMode,
+        registryAspect,
+        Boolean(registrySimple),
+        Number(registryCardSize) || REGISTRY_CARD_SIZE.fallback,
+        registryMasonryThemeKey(),
+        viewportWidth,
+        contentWidth,
+    ]);
+}
+function cacheRegistryFolderDom(scroll, cacheKey){
+    if(!cacheKey || !registryRenderedFolderDomCurrentKey || registryRenderedFolderDomCurrentKey === cacheKey || !scroll.firstChild) return;
+    const fragment = document.createDocumentFragment();
+    while(scroll.firstChild) fragment.appendChild(scroll.firstChild);
+    registryRenderedFolderDomCache.delete(registryRenderedFolderDomCurrentKey);
+    registryRenderedFolderDomCache.set(registryRenderedFolderDomCurrentKey, fragment);
+    while(registryRenderedFolderDomCache.size > 2){
+        const oldest = registryRenderedFolderDomCache.keys().next().value;
+        if(oldest === undefined) break;
+        registryRenderedFolderDomCache.delete(oldest);
+    }
+}
+function restoreRegistryFolderDom(scroll, cacheKey){
+    if(!cacheKey || !registryRenderedFolderDomCache.has(cacheKey)) return false;
+    const fragment = registryRenderedFolderDomCache.get(cacheKey);
+    registryRenderedFolderDomCache.delete(cacheKey);
+    scroll.replaceChildren(fragment);
+    scroll.querySelectorAll('[data-registry-card]').forEach(card => {
+        const id = String(card.dataset.registryCard || '');
+        const active = id === selectedRegistryAssetId;
+        const selected = registrySelectedIds.has(id);
+        card.classList.toggle('active', active);
+        card.classList.toggle('selected', selected);
+        card.setAttribute('aria-pressed', active ? 'true' : 'false');
+        const checkbox = card.querySelector('[data-registry-check]');
+        if(checkbox) checkbox.checked = selected;
+    });
+    scroll.querySelectorAll('[data-registry-structure-card]').forEach(card => {
+        const structure = registryAssetStructures.get(card.dataset.registryStructureCard || '');
+        const active = Boolean(structure?.current_asset_id && structure.current_asset_id === selectedRegistryAssetId);
+        const selectedGroupMember = structure?.structure_type === 'group'
+            && registryGroupStructureMembers(structure).some(value => registrySelectedIds.has(value.asset.id));
+        card.classList.toggle('active', active);
+        card.classList.toggle('selected', selectedGroupMember);
+        card.setAttribute('aria-current', active ? 'true' : 'false');
+    });
+    return true;
+}
 function renderRegistryManager(){
+    clearRegistryRenderedFolderDomCache();
+    registryMasonryPreparedFolderScope = null;
     const visible = registryVisibleAssets();
     const embeddedVault = document.documentElement.classList.contains('vault-shell-embedded');
     root.innerHTML = `${embeddedVault ? '' : renderRegistryOverview()}${renderAssetTreePanel()}
@@ -8257,6 +8325,10 @@ function renderRegistryManager(){
     syncRegistryFacetLayout();
     // 【QIN-679】整窗渲染路径（嵌入式外壳等）也要按浮窗实测高度留白，与 syncRegistrySelectionDom 同口径。
     syncRegistryDockSpace(root.querySelector('.registry-content'), root.querySelector('.registry-selection-dock'));
+    registryRenderedFolderDomCurrentKey = registryRenderedFolderDomKey(
+        root.querySelector('.registry-content'),
+        root.querySelector('.registry-assets-scroll'),
+    );
     // 【QIN-544】树面板常驻，目录索引与根目录清单始终加载（不再依赖中栏折叠态）
     gwCall('settings', 'loadAssetRackRegisteredFolders').catch(() => null);
     void gwCall('settings', 'ensureAssetRackDirectoryIndex');
@@ -8266,14 +8338,30 @@ function renderFastRegistryFolderContents(viewSeq){
     const scroll = content?.querySelector('.registry-assets-scroll');
     if(!content || !scroll) return false;
 
-    // 目录切换只替换素材区域，保留内嵌页工具栏、概览卡与宿主，减少首帧的重建和样式计算。
+    content.classList.toggle('registry-layout-grid', registryLayout === 'grid');
+    content.classList.toggle('registry-layout-list', registryLayout === 'list');
+    content.classList.toggle('registry-aspect-square', registryAspect === 'square');
+    content.classList.toggle('registry-aspect-original', registryAspect === 'original');
+    content.classList.toggle('registry-simple', Boolean(registrySimple));
+    content.style.setProperty('--registry-card-size', `${Number(registryCardSize) || REGISTRY_CARD_SIZE.fallback}px`);
+
+    // 暖目录保留已渲染节点；冷目录才生成新卡片与 Masonry 跨度。
     scroll.scrollTop = 0;
+    registryMasonryPreparedFolderScope = null;
+    const cacheKey = registryRenderedFolderDomKey(content, scroll);
+    cacheRegistryFolderDom(scroll, cacheKey);
+    const fromDomCache = restoreRegistryFolderDom(scroll, cacheKey);
     const visible = registryVisibleAssets();
     const emptyText = registryNavFolderActive()
         ? `“${registryNavFolderLabel() || '该目录'}”暂无已索引素材。素材进入统一索引后会自动显示在这里，可在设置中触发索引或等待后台扫描。`
         : '没有符合条件的资产。可以清空排除条件。';
-    scroll.innerHTML = `${renderRegistryAssetSections(visible, null, emptyText)}${renderRegistryPagination()}`;
+    if(!fromDomCache){
+        prepareRegistryMasonryFolderScope();
+        scroll.innerHTML = `${renderRegistryAssetSections(visible, null, emptyText)}${renderRegistryPagination()}`;
+        restoreCachedRegistryMasonrySpans();
+    }
     scroll.setAttribute('aria-busy', registryLoading ? 'true' : 'false');
+    registryRenderedFolderDomCurrentKey = cacheKey;
 
     const chips = renderRegistryFilterChips();
     const previousChips = content.querySelector('.registry-filter-chips');
@@ -8290,9 +8378,10 @@ function renderFastRegistryFolderContents(viewSeq){
         else content.insertAdjacentHTML('beforeend', selectionMarkup);
     } else selectionDock?.remove();
 
-    restoreCachedRegistryMasonrySpans();
-    syncRegistryFacetLayout();
-    syncRegistryDockSpace(content, content.querySelector('.registry-selection-dock'));
+    if(!fromDomCache){
+        syncRegistryFacetLayout();
+        syncRegistryDockSpace(content, content.querySelector('.registry-selection-dock'));
+    }
     syncRegistryVaultFooter();
 
     const title = registryCategoryLabel(registryStatCategory);
@@ -8301,7 +8390,7 @@ function renderFastRegistryFolderContents(viewSeq){
     const headingSubtitle = root.querySelector('.content-heading')?.querySelector('span');
     if(headingSubtitle) headingSubtitle.textContent = subtitle;
     if(!embeddedTopbarPresent()) restoreEmbeddedAssetTopbar(viewSeq);
-    return true;
+    return {fromDomCache};
 }
 function renderFastRegistryFolderTransition(){
     if(activeTab !== 'registry' || embeddedSettingsPage || !document.documentElement.classList.contains('vault-shell-embedded')) return false;
@@ -8318,17 +8407,22 @@ function renderFastRegistryFolderTransition(){
     renderAssetTreeBreadcrumb();
     root.className = 'asset-manager-root asset-tree-layout asset-manager-root-page-registry asset-manager-root-registry';
     gwCall('preview', 'syncRegistryDetailGridWidth');
-    prepareRegistryMasonryFolderScope();
     const transitionRequestId = registryRequestSeq;
     const viewSeq = ++assetViewRenderSeq;
     assetViewTopbarSnapshot = null;
-    if(!renderFastRegistryFolderContents(viewSeq)) renderActiveAssetView();
+    const contentRender = renderFastRegistryFolderContents(viewSeq);
+    if(!contentRender) renderActiveAssetView();
     const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
     if(bootSkeleton) bootSkeleton.hidden = true;
-    scheduleRegistryMasonryLayout();
+    scheduleRegistryMasonryLayout({remeasure:!contentRender?.fromDomCache});
     scheduleRegistryVirtualWindow();
     requestAnimationFrame(() => setTimeout(() => {
         if(typeof window === 'undefined' || registrySessionSuspended || transitionRequestId !== registryRequestSeq || activeTab !== 'registry') return;
+        if(contentRender?.fromDomCache){
+            const content = root.querySelector('.registry-content');
+            syncRegistryFacetLayout();
+            syncRegistryDockSpace(content, content?.querySelector('.registry-selection-dock') || null);
+        }
         renderRegistryFreshNotice();
         refreshIcons();
         scheduleRegistryPreviewImages();

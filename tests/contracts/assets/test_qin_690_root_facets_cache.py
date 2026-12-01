@@ -501,6 +501,13 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                             "() => [...document.querySelectorAll('[data-registry-card-name]')]"
                             ".map(node => node.textContent.trim()).sort()"
                         )
+                        frame.evaluate(
+                            "rootId => {"
+                            " window.__qin690WarmNodes ||= Object.create(null);"
+                            " window.__qin690WarmNodes[rootId] = document.querySelector('[data-registry-card]');"
+                            "}",
+                            root_id,
+                        )
                         assert expected_names[root_id], f"目录 {root_id} 未显示资产卡片"
                     assert expected_names["root_a"] != expected_names["root_b"]
 
@@ -552,6 +559,7 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         "  }"
                         "  const scroll = root.querySelector('.registry-assets-scroll');"
                         "  const card = cards[0];"
+                        "  const warmCard = window.__qin690WarmNodes?.[pending.rootId];"
                         "  const scrollRect = scroll?.getBoundingClientRect();"
                         "  const cardRect = card?.getBoundingClientRect();"
                         "  const scrollStyle = scroll && getComputedStyle(scroll);"
@@ -566,7 +574,7 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         "  state.samples.push({rootId: pending.rootId, elapsedMs: +(frameAt - pending.started).toFixed(3),"
                         "    mutationElapsedMs: pending.mutationAt ? +(pending.mutationAt - pending.started).toFixed(3) : null,"
                         "    frameAfterMutationMs: pending.mutationAt ? +(frameAt - pending.mutationAt).toFixed(3) : null,"
-                        "    cardCount: cards.length, visible, scrollRect: {width: scrollRect.width, height: scrollRect.height},"
+                        "    cardCount: cards.length, cachedDomReused: !!warmCard && card === warmCard, visible, scrollRect: {width: scrollRect.width, height: scrollRect.height},"
                         "    cardRect: {x: cardRect.x, y: cardRect.y, width: cardRect.width, height: cardRect.height}});"
                         "  state.pending = null;"
                         " };"
@@ -599,6 +607,7 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         measured = sample["sample"]
                         assert measured["rootId"] == root_id, measured
                         assert measured["cardCount"] == len(expected_names[root_id]) and measured["visible"], measured
+                        assert measured["cachedDomReused"], measured
                         assert measured["elapsedMs"] < 30, measured
                         blocking_assets = [
                             url
@@ -622,6 +631,7 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                                 "elapsed_ms": [item["elapsedMs"] for item in samples],
                                 "mutation_elapsed_ms": [item["mutationElapsedMs"] for item in samples],
                                 "frame_after_mutation_ms": [item["frameAfterMutationMs"] for item in samples],
+                                "cached_dom_reused": [item["cachedDomReused"] for item in samples],
                                 "all_layout_visible": all(item["visible"] for item in samples),
                                 "blocking_assets": 0,
                                 "screenshot_sha256": screenshots,
