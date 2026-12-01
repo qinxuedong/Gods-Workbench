@@ -13469,7 +13469,6 @@ function applyCachedRegistryAssetPage(queryKey, cached, options, renderNow){
     resetRegistryAssetStructures(); applyRegistryAssetResponse(cached); syncRegistryFolderTransitionBusy(false);
     onCommit?.(); registryReconcilePageIds = new Set(registryAssets.map(item => item.id));
     if(renderNow) render();
-    scheduleRegistryProjectCounts();
     void getRegistryStatusInFlight().then(statusData => applyRegistryStatusForRequest(statusData, requestId, queryKey)).catch(() => {});
     void refreshRegistryAssetStructures({requestId}).then(changed => { if(changed && requestId === registryRequestSeq && registryQueryString() === queryKey) render(); });
     if(requestId === registryRequestSeq) scheduleRegistryPrefetch();
