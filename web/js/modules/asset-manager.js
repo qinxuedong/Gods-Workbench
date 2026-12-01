@@ -470,8 +470,7 @@ let registryArchiveBusy = false;
 let registryPdfBusy = false;
 let registryRecycleBinState = {open:false, loading:false, restoringId:'', items:[], error:''};
 const registryAssetsQueryCache = new Map();
-const registryRenderedFolderDomCache = new Map();
-let registryRenderedFolderDomCurrentKey = '';
+const registryRenderedFolderDomCache = new Map(); let registryRenderedFolderDomCurrentKey = '';
 const REGISTRY_PAGE_SIZE = 1500;
 // 【QIN-603 AC4】热切换缓存必须能失效：条目带写入时的注册表 revision，
 // revision 一变即视为未命中并丢弃；写后刷新走默认 invalidateCache 整表清空。
@@ -5113,8 +5112,7 @@ function updateRegistryMasonryCards(cards=[], grid){
     const gridStyle = getComputedStyle(grid);
     const rowHeight = Math.max(1, parseFloat(gridStyle.gridAutoRows) || 1);
     const rowGap = Math.max(0, Number.parseFloat(gridStyle.rowGap) || 0);
-    const requiredGap = Math.max(0, Number.parseFloat(gridStyle.getPropertyValue('--registry-masonry-gap')) || 10);
-    const cacheScope = registryMasonryScopeFor(grid, gridStyle);
+    const requiredGap = Math.max(0, Number.parseFloat(gridStyle.getPropertyValue('--registry-masonry-gap')) || 10), cacheScope = registryMasonryScopeFor(grid, gridStyle);
     // 【修复 masonry 测量塌陷】测量态（grid-row:auto + 固定行轨道）会让整块网格瞬时塌陷，
     // getBoundingClientRect 强制回流时浏览器可能把 scrollTop 钳回顶部——浏览中“跳回顶部”的元凶之一。
     // 测量前记录滚动容器位置，跨度回填完成后立即恢复。
@@ -5132,8 +5130,7 @@ function updateRegistryMasonryCards(cards=[], grid){
         delete card.dataset.registryMasonryDirty;
     });
     measurements.forEach(({card, height}) => {
-        const span = Math.max(1, Math.ceil((height + requiredGap) / (rowHeight + rowGap)));
-        rememberRegistryMasonrySpan(card, span, cacheScope);
+        const span = Math.max(1, Math.ceil((height + requiredGap) / (rowHeight + rowGap))); rememberRegistryMasonrySpan(card, span, cacheScope);
         if(card.style.getPropertyValue('--registry-masonry-span') !== String(span)){
             card.style.setProperty('--registry-masonry-span', String(span));
         }
