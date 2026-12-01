@@ -184,11 +184,13 @@ def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
     version = media_repo._asset_url_fingerprint(asset)
     assert version
     params = {"asset_id": "qin689_asset", "w": 256, "v": version}
+    request_headers = {**AUTH, "Accept": "image/*"}
+    media_repo.patch_thumbnail_settings({"format": "jxl"})
     with TestClient(create_app()) as client:
-        first = client.get("/api/media-preview", headers=AUTH, params=params)
+        first = client.get("/api/media-preview", headers=request_headers, params=params)
         assert first.status_code == 200
-        assert first.headers["cache-control"] == "private, no-cache, must-revalidate"
-        assert "Accept" in first.headers["vary"]
+        assert first.headers["cache-control"] == "private, max-age=86400"
+        assert set(first.headers["vary"].split(", ")) == {"Accept", "Cookie", "Authorization"}
         context = media_repo._registry_preview_context("qin689_asset")
         assert context is not None
         settings = media_repo.get_thumbnail_settings()
@@ -197,7 +199,11 @@ def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
         )
         digest = media_repo._preview_cache_digest(context["asset"], context["scan_version"])
         exact_key = media_repo._preview_cache_name(
-            "qin689_asset", 256, digest, video=False, image_format="webp"
+            "qin689_asset",
+            256,
+            digest,
+            video=False,
+            image_format=first.headers["content-type"].split("/")[-1],
         )
         assert bucket_id
         exact_cache = media_repo.cache_root_path(settings) / bucket_id / exact_key
@@ -237,7 +243,7 @@ def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
         monkeypatch.setattr(storage, "probe_mount", reject_resolver)
         monkeypatch.setattr(storage, "resolve_mount_path", reject_resolver)
         monkeypatch.setattr(index_jobs, "_roots", reject_resolver)
-        warm = client.get("/api/media-preview", headers=AUTH, params=params)
+        warm = client.get("/api/media-preview", headers=request_headers, params=params)
         assert warm.status_code == 200 and warm.content == first.content
         assert warm.headers["cache-control"] == "private, max-age=86400"
         assert set(warm.headers["vary"].split(", ")) == {"Accept", "Cookie", "Authorization"}
@@ -246,7 +252,7 @@ def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
         before = media_repo.preview_cache_stats()
         not_modified = client.get(
             "/api/media-preview",
-            headers={**AUTH, "If-None-Match": warm.headers["etag"]},
+            headers={**request_headers, "If-None-Match": first.headers["etag"]},
             params=params,
         )
         assert not_modified.status_code == 304 and not_modified.content == b""
@@ -258,6 +264,51 @@ def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
         assert unversioned.status_code == 200
         assert unversioned.headers["cache-control"] == "private, no-cache, must-revalidate"
         assert source_lookups == []
+
+
+def test_fast_path_reads_webp_fallback_cache_for_wildcard_accept(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    runtime = _runtime(tmp_path, monkeypatch)
+    asset = _save_registry(runtime)
+    version = media_repo._asset_url_fingerprint(asset)
+    assert version
+    media_repo.patch_thumbnail_settings({"format": "jxl"})
+    payload = {
+        "asset_id": "qin689_asset",
+        "w": 256,
+        "v": version,
+        "_accept": "image/*",
+    }
+    descriptor = media_repo.preview_etag(payload)
+    assert descriptor is not None and descriptor["effective_format"] == "jxl"
+    buffer = io.BytesIO()
+    Image.new("RGB", (256, 144), (30, 60, 90)).save(buffer, format="WEBP")
+    generated = {"bytes": buffer.getvalue(), "media_type": "image/webp", "fallback": "webp"}
+
+    written = media_repo.write_preview_fast_cache(payload, descriptor, generated)
+    assert written is not None and written[1] is True
+    hit = media_repo.preview_fast_cache(payload)
+
+    assert hit is not None
+    assert hit["bytes"] == generated["bytes"]
+    assert hit["media_type"] == "image/webp"
+    assert hit["etag"] == written[0]
+    assert hit["cacheable"] is True
+    headers = {**AUTH, "Accept": "image/*"}
+    params = {key: value for key, value in payload.items() if not key.startswith("_")}
+    with TestClient(create_app()) as client:
+        response = client.get("/api/media-preview", headers=headers, params=params)
+        assert response.status_code == 200
+        assert response.content == generated["bytes"]
+        assert response.headers["cache-control"] == "private, max-age=86400"
+        assert set(response.headers["vary"].split(", ")) == {"Accept", "Cookie", "Authorization"}
+        not_modified = client.get(
+            "/api/media-preview",
+            headers={**headers, "If-None-Match": response.headers["etag"]},
+            params=params,
+        )
+        assert not_modified.status_code == 304 and not_modified.content == b""
 
 
 def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
@@ -276,7 +327,7 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
         except browser_api.Error as exc:
             pytest.skip(f"Chrome 不可启动，真实入口行为未取得：{exc}")
         try:
-            preview_accept = "image/webp"
+            preview_accept = "image/*"
             page = browser.new_page()
             page.set_extra_http_headers({"Accept": preview_accept})
             preview_responses: list[tuple[str, int, dict[str, str], dict[str, str]]] = []
@@ -339,11 +390,13 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
                 None,
             )
             assert image_response is not None, "资产卡片预览必须真实请求产品生成的 URL"
-            _, status, _, _ = image_response
+            _, status, first_headers, _ = image_response
             assert status == 200
+            assert first_headers.get("cache-control") == "private, max-age=86400"
+            assert set(first_headers["vary"].split(", ")) == {"Accept", "Cookie", "Authorization"}
 
-            # 首次请求固定协商 WebP，覆盖与默认 JXL 预热不同的格式冷 miss；新页面
-            # 使用相同 Accept 验证真实产品 URL 的热命中，避免不同 Chromium 的 Accept 漂移。
+            # 使用真实页面的 image/* 请求覆盖 JXL 预热与 WebP 回退；新页面重复同一
+            # Accept，验证浏览器 URL 可命中实际生成的格式并支持 304。
             cache_page = browser.new_page()
             cache_page.set_extra_http_headers({"Accept": preview_accept})
             cache_page.on(

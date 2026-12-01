@@ -356,9 +356,13 @@ def media_preview(
             enriched["_source"] = descriptor["source"]
             enriched["_identity"] = descriptor["identity"]
             result = repo.preview_bytes(enriched)
-            fast_etag = repo.write_preview_fast_cache(payload, descriptor, result)
-            if fast_etag:
+            fast_cache = repo.write_preview_fast_cache(payload, descriptor, result)
+            if fast_cache:
+                fast_etag, cacheable = fast_cache
                 headers["ETag"] = fast_etag
+                if cacheable:
+                    headers["Cache-Control"] = "private, max-age=86400"
+                    headers["Vary"] = "Accept, Cookie, Authorization"
         else:
             # 解析失败不能吞：交给 preview_bytes 重跑完整解析并返回原有错误。
             result = repo.preview_bytes(payload)

@@ -1978,24 +1978,38 @@ def preview_fast_cache(payload: dict[str, Any]) -> dict[str, Any] | None:
         bucket = cache_root / bucket_id
         video = Path(source).suffix.lower() in _VIDEO_SUFFIXES
         digest = _preview_cache_digest(context["asset"], context["scan_version"])
-        target = bucket / _preview_cache_name(
-            asset_id,
-            width,
-            digest,
-            video=video,
-            image_format=image_format,
-        )
-        if target.parent != bucket or not _cache_target_is_safe(cache_root, bucket, target):
-            return None
-        data = _cached_preview_bytes(target)
+        formats = [image_format]
+        accept = str((payload or {}).get("_accept") or "").lower()
+        if (
+            not video
+            and image_format == "jxl"
+            and any(token in accept for token in ("image/webp", "image/*", "*/*"))
+        ):
+            formats.append("webp")
+        data = None
+        cached_format = image_format
+        for candidate_format in formats:
+            target = bucket / _preview_cache_name(
+                asset_id,
+                width,
+                digest,
+                video=video,
+                image_format=candidate_format,
+            )
+            if target.parent != bucket or not _cache_target_is_safe(cache_root, bucket, target):
+                continue
+            data = _cached_preview_bytes(target)
+            if data is not None:
+                cached_format = candidate_format
+                break
         if data is None:
             return None
-        media_type = "image/jpeg" if video else MIME_BY_SUFFIX["." + image_format]
+        media_type = "image/jpeg" if video else MIME_BY_SUFFIX["." + cached_format]
         etag = _preview_fast_etag(
             asset_id,
             context["asset"],
             width,
-            image_format,
+            cached_format,
             media_type,
             video,
             digest,
@@ -2007,7 +2021,7 @@ def preview_fast_cache(payload: dict[str, Any]) -> dict[str, Any] | None:
             "etag": etag,
             "cacheable": cacheable,
         }
-        if format_overridden:
+        if format_overridden or cached_format != image_format:
             result["fallback"] = "webp"
         return result
     except (CleanroomException, OSError, ValueError, TypeError, KeyError):
@@ -2016,7 +2030,7 @@ def preview_fast_cache(payload: dict[str, Any]) -> dict[str, Any] | None:
 
 def write_preview_fast_cache(
     payload: dict[str, Any], descriptor: dict[str, Any], result: dict[str, Any]
-) -> str | None:
+) -> tuple[str, bool] | None:
     """Fallback 后把当前已校验字节写入 descriptor 的现网缓存目录。"""
     asset_id = str((payload or {}).get("asset_id") or "").strip()
     if not asset_id or any((payload or {}).get(key) for key in ("url", "path", "version_id", "image_version")):
@@ -2077,7 +2091,7 @@ def write_preview_fast_cache(
         info = target.lstat()
         if not stat.S_ISREG(info.st_mode) or storage._is_reparse_point_info(info):
             return None
-        return _preview_fast_etag(
+        etag = _preview_fast_etag(
             asset_id,
             context["asset"],
             width,
@@ -2086,6 +2100,11 @@ def write_preview_fast_cache(
             video,
             _preview_cache_digest(context["asset"], context["scan_version"]),
         )
+        cacheable = bool(
+            context["fingerprint"]
+            and str((payload or {}).get("v") or "") == context["fingerprint"]
+        )
+        return etag, cacheable
     except (CleanroomException, OSError, ValueError, TypeError):
         return None
 
