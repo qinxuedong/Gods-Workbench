@@ -8411,7 +8411,7 @@ function renderFastRegistryFolderTransition(){
     if(!contentRender) renderActiveAssetView();
     const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
     if(bootSkeleton) bootSkeleton.hidden = true;
-    scheduleRegistryMasonryLayout({remeasure:!contentRender?.fromDomCache});
+    if(!contentRender?.fromDomCache) scheduleRegistryMasonryLayout();
     scheduleRegistryVirtualWindow();
     requestAnimationFrame(() => setTimeout(() => {
         if(typeof window === 'undefined' || registrySessionSuspended || transitionRequestId !== registryRequestSeq || activeTab !== 'registry') return;
@@ -8419,6 +8419,7 @@ function renderFastRegistryFolderTransition(){
             const content = root.querySelector('.registry-content');
             syncRegistryFacetLayout();
             syncRegistryDockSpace(content, content?.querySelector('.registry-selection-dock') || null);
+            scheduleRegistryMasonryLayout({remeasure:false});
         }
         renderRegistryFreshNotice();
         refreshIcons();
