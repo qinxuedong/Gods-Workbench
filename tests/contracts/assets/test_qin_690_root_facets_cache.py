@@ -329,3 +329,297 @@ def test_root_facets_invalidation_retries_old_flight_waiters_on_new_key(monkeypa
     assert errors == []
     assert results == [[{"revision": "new"}], [{"revision": "new"}]]
     assert calls == 2
+
+
+def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
+    tmp_path, monkeypatch
+):
+    """在真实资产产品页检查暖切结果已进入可布局帧，而非 StubDocument。"""
+    import base64
+    import hashlib
+    import json
+    import time
+    from urllib.parse import urlsplit
+
+    browser_api = pytest.importorskip("playwright.sync_api")
+    from fastapi.testclient import TestClient
+    from playwright_support import open_playwright
+
+    from gw.api.app import create_app
+    from gw.asset_registry import index_jobs
+
+    roots = {"root_a": "QIN690 Root A", "root_b": "QIN690 Root B"}
+    auth = {
+        "Authorization": "Bearer cleanroom-test",
+        "X-User-Role": "editor",
+        "Origin": "http://testserver",
+    }
+    allowed = tmp_path / "allowed"
+    monkeypatch.setenv("GW_RUNTIME_MODE", "test")
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "gw-data"))
+    monkeypatch.setenv("GW_LOCAL_AUTH_DB", str(tmp_path / "gw-auth" / "auth.sqlite3"))
+    monkeypatch.setenv("GW_VIDEO_DATA_DIR", str(tmp_path / "gw-video"))
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_AUTH_MODE", "local")
+    monkeypatch.setenv("GW_TEST_ALLOW_CSP_UNSAFE_EVAL", "1")
+    monkeypatch.setenv("GW_DISABLE_AGENT_INTEGRATION", "1")
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    for root_id, prefix in (("root_a", "a"), ("root_b", "b")):
+        folder = allowed / root_id / "set-1"
+        folder.mkdir(parents=True)
+        for index in range(120):
+            (folder / f"{prefix}-shot-{index:04d}.png").write_bytes(png)
+
+    if index_jobs._default is not None:
+        index_jobs._default.shutdown()
+        index_jobs._default = None
+    requests: list[tuple[float, str]] = []
+    samples: list[dict[str, object]] = []
+    screenshots: dict[str, str] = {}
+    try:
+        with TestClient(create_app()) as client:
+            for order, root_id in enumerate(roots):
+                revision = client.get("/api/storage-settings", headers=auth).json().get(
+                    "revision", 1
+                )
+                submitted = client.post(
+                    "/api/asset-registry/reindex",
+                    headers={**auth, "Idempotency-Key": f"qin690-browser-{root_id}-{order}"},
+                    json={
+                        "background": True,
+                        "hash_files": False,
+                        "max_files": 20000,
+                        "roots": [root_id],
+                        "register_root": {
+                            "id": root_id,
+                            "name": roots[root_id],
+                            "path": str(allowed / root_id),
+                            "expected_version": revision,
+                        },
+                    },
+                )
+                assert submitted.status_code == 202, submitted.text[:400]
+                job_id = submitted.json()["job_id"]
+                deadline = time.monotonic() + 120
+                while time.monotonic() < deadline:
+                    job = client.get(
+                        f"/api/asset-registry/workspace-jobs/{job_id}", headers=auth
+                    ).json()["job"]
+                    if job["status"] in index_jobs.TERMINAL:
+                        assert job["status"] == "succeeded", job
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise AssertionError("临时资产索引未在 120 秒内完成")
+
+            with open_playwright(browser_api) as pw:
+                try:
+                    browser = pw.chromium.launch(channel="chrome", headless=True)
+                except browser_api.Error:
+                    browser = pw.chromium.launch(headless=True)
+                try:
+                    context = browser.new_context(viewport={"width": 1440, "height": 900})
+                    page = context.new_page()
+
+                    def serve(route):
+                        request = route.request
+                        parsed = urlsplit(request.url)
+                        if parsed.hostname != "testserver":
+                            route.abort()
+                            return
+                        path = parsed.path + ("?" + parsed.query if parsed.query else "")
+                        headers = {**request.all_headers(), **auth}
+                        response = client.request(
+                            request.method,
+                            path,
+                            content=request.post_data,
+                            headers=headers,
+                        )
+                        route.fulfill(
+                            status=response.status_code,
+                            body=response.content,
+                            headers={
+                                "content-type": response.headers.get(
+                                    "content-type", "text/plain"
+                                )
+                            },
+                        )
+
+                    page.route("**/*", serve)
+                    page.on(
+                        "request",
+                        lambda request: requests.append(
+                            (time.monotonic(), request.url)
+                        ),
+                    )
+                    page.goto(
+                        "http://testserver/static/pages/assets.html",
+                        wait_until="domcontentloaded",
+                        timeout=120000,
+                    )
+                    page.locator("#assetSidebarOverview").click()
+                    page.wait_for_function(
+                        "count => document.querySelectorAll('[data-asset-tree-entry^=\"mine:root:\"]').length >= count",
+                        arg=len(roots),
+                        timeout=30000,
+                    )
+                    frame = next(
+                        (item for item in page.frames if "asset-manager.html" in item.url),
+                        None,
+                    )
+                    assert frame is not None, "真实资产入口未加载内嵌资产页"
+                    frame.wait_for_load_state("domcontentloaded", timeout=30000)
+                    frame.wait_for_function(
+                        "() => document.getElementById('assetManagerRoot') && window.GWAssetTreeBridge",
+                        timeout=30000,
+                    )
+
+                    # 先通过真实外壳目录入口各访问一次，确保随后测量命中已浏览缓存。
+                    expected_ids: dict[str, list[str]] = {}
+                    for root_id in roots:
+                        page.locator(
+                            f'[data-asset-tree-entry="mine:root:{root_id}"]'
+                        ).click()
+                        if expected_ids:
+                            previous_ids = next(reversed(expected_ids.values()))
+                            frame.wait_for_function(
+                                "previous => {"
+                                " const ids = [...document.querySelectorAll('[data-registry-card]')]"
+                                "  .map(card => card.dataset.registryCard).sort();"
+                                " return ids.length > 0 && (ids.length !== previous.length"
+                                "  || ids.some((id, index) => id !== previous[index]));"
+                                "}",
+                                arg=previous_ids,
+                                timeout=30000,
+                            )
+                        else:
+                            frame.wait_for_function(
+                                "() => document.querySelectorAll('[data-registry-card]').length > 0",
+                                timeout=30000,
+                            )
+                        expected_ids[root_id] = frame.evaluate(
+                            "() => [...document.querySelectorAll('[data-registry-card]')]"
+                            ".map(card => card.dataset.registryCard).sort()"
+                        )
+                        assert expected_ids[root_id], f"目录 {root_id} 未显示资产卡片"
+                    assert expected_ids["root_a"] != expected_ids["root_b"]
+
+                    # 让第一条计时样本一定是 root_a → root_b 的目录切换。
+                    page.locator('[data-asset-tree-entry="mine:root:root_a"]').click()
+                    frame.wait_for_function(
+                        "expected => {"
+                        " const ids = [...document.querySelectorAll('[data-registry-card]')]"
+                        "  .map(card => card.dataset.registryCard).sort();"
+                        " return ids.length === expected.length && ids.every((id, index) => id === expected[index]);"
+                        "}",
+                        arg=expected_ids["root_a"],
+                        timeout=30000,
+                    )
+
+                    page.evaluate(
+                        "expected => {"
+                        " const state = window.__qin690 = {expected, pending: null, samples: []};"
+                        " document.addEventListener('click', event => {"
+                        "  const entry = event.target?.closest?.('[data-asset-tree-entry^=\"mine:root:\"]');"
+                        "  if (!entry) return;"
+                        "  state.pending = {rootId: entry.dataset.assetTreeEntry.split(':').pop(), started: performance.now()};"
+                        " }, true);"
+                        "}",
+                        {key: sorted(value) for key, value in expected_ids.items()},
+                    )
+                    frame.evaluate(
+                        "() => {"
+                        " const root = document.getElementById('assetManagerRoot');"
+                        " if (!root) throw new Error('assetManagerRoot missing');"
+                        " const check = () => {"
+                        "  const state = window.parent.__qin690;"
+                        "  const pending = state?.pending;"
+                        "  if (!pending) return;"
+                        "  const expected = state.expected[pending.rootId] || [];"
+                        "  const cards = [...root.querySelectorAll('[data-registry-card]')];"
+                        "  const ids = cards.map(card => card.dataset.registryCard || '').sort();"
+                        "  if (window.parent.performance.now() - pending.started > 5000) {"
+                        "    state.error = `未显示目标目录 ${pending.rootId}`; state.pending = null; return;"
+                        "  }"
+                        "  if (!expected.length || ids.length !== expected.length || ids.some((id, index) => id !== expected[index])) {"
+                        "    requestAnimationFrame(check); return;"
+                        "  }"
+                        "  const scroll = root.querySelector('.registry-assets-scroll');"
+                        "  const card = cards[0];"
+                        "  const scrollRect = scroll?.getBoundingClientRect();"
+                        "  const cardRect = card?.getBoundingClientRect();"
+                        "  const scrollStyle = scroll && getComputedStyle(scroll);"
+                        "  const cardStyle = card && getComputedStyle(card);"
+                        "  const visible = !!scrollRect && !!cardRect && scrollRect.width > 0 && scrollRect.height > 0"
+                        "    && cardRect.width > 0 && cardRect.height > 0"
+                        "    && scrollStyle.display !== 'none' && scrollStyle.visibility !== 'hidden'"
+                        "    && cardStyle.display !== 'none' && cardStyle.visibility !== 'hidden'"
+                        "    && Number(cardStyle.opacity || 1) > 0;"
+                        "  if (!visible) { requestAnimationFrame(check); return; }"
+                        "  state.samples.push({rootId: pending.rootId, elapsedMs: +(window.parent.performance.now() - pending.started).toFixed(3),"
+                        "    cardCount: cards.length, visible, scrollRect: {width: scrollRect.width, height: scrollRect.height},"
+                        "    cardRect: {x: cardRect.x, y: cardRect.y, width: cardRect.width, height: cardRect.height}});"
+                        "  state.pending = null;"
+                        " };"
+                        " new MutationObserver(() => requestAnimationFrame(check)).observe(root, {childList: true, subtree: true});"
+                        " window.parent.__qin690.frameReady = true;"
+                        "}"
+                    )
+                    page.wait_for_function("() => window.__qin690?.frameReady === true")
+
+                    for index in range(8):
+                        root_id = "root_b" if index % 2 == 0 else "root_a"
+                        before = len(samples)
+                        request_marker = time.monotonic()
+                        page.locator(
+                            f'[data-asset-tree-entry="mine:root:{root_id}"]'
+                        ).click()
+                        page.wait_for_function(
+                            "count => window.__qin690.samples.length === count || !!window.__qin690.error",
+                            arg=before + 1,
+                            timeout=10000,
+                        )
+                        sample = page.evaluate(
+                            "() => ({sample: window.__qin690.samples.at(-1) || null, error: window.__qin690.error || null})"
+                        )
+                        assert sample["error"] is None, sample
+                        measured = sample["sample"]
+                        assert measured["rootId"] == root_id, measured
+                        assert measured["cardCount"] == len(expected_ids[root_id]) and measured["visible"], measured
+                        assert measured["elapsedMs"] < 30, measured
+                        blocking_assets = [
+                            url
+                            for requested_at, url in requests
+                            if requested_at >= request_marker
+                            and "/api/asset-registry/assets" in url
+                        ]
+                        assert blocking_assets == [], blocking_assets
+                        samples.append(measured)
+
+                        # 截取实际页面像素，确认切换结果确实绘制到浏览器画面。
+                        screenshot = page.screenshot()
+                        screenshots[root_id] = hashlib.sha256(screenshot).hexdigest()
+
+                    assert screenshots["root_a"] != screenshots["root_b"]
+                    print(
+                        "QIN-690 真实产品页帧样本："
+                        + json.dumps(
+                            {
+                                "count": len(samples),
+                                "elapsed_ms": [item["elapsedMs"] for item in samples],
+                                "all_layout_visible": all(item["visible"] for item in samples),
+                                "blocking_assets": 0,
+                                "screenshot_sha256": screenshots,
+                            },
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        )
+                    )
+                finally:
+                    browser.close()
+    finally:
+        if index_jobs._default is not None:
+            index_jobs._default.shutdown()
+            index_jobs._default = None
