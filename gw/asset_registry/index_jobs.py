@@ -723,6 +723,11 @@ ROOT_FACETS_RESULT_CACHE_MAX_ENTRIES = 64
 _ROOT_FACETS_RESULT_CACHE_LOCK = threading.Lock()
 _ROOT_FACETS_RESULT_CACHE = {}
 _ROOT_FACETS_RESULT_INFLIGHT = {}
+_ROOT_FACETS_CACHE_GENERATION = 0
+
+
+class _RootFacetsCacheInvalidated(Exception):
+    """通知旧代际的 single-flight 等待者重新读取当前快照。"""
 
 
 def invalidate_root_facets_cache() -> None:
@@ -732,7 +737,14 @@ def invalidate_root_facets_cache() -> None:
         _ROOT_FACETS_CACHE["value"] = None
         _ROOT_FACETS_CACHE["expires_at"] = 0.0
     with _ROOT_FACETS_RESULT_CACHE_LOCK:
+        global _ROOT_FACETS_CACHE_GENERATION
+        _ROOT_FACETS_CACHE_GENERATION += 1
         _ROOT_FACETS_RESULT_CACHE.clear()
+        flights = tuple(_ROOT_FACETS_RESULT_INFLIGHT.values())
+        _ROOT_FACETS_RESULT_INFLIGHT.clear()
+        for flight in flights:
+            if not flight.done():
+                flight.set_exception(_RootFacetsCacheInvalidated())
 
 
 def _path_stat_signature(raw_path: str):
@@ -1095,54 +1107,72 @@ def root_facets():
     """返回完整来源 facet 快照；5 秒内按版本与主体隔离并 single-flight。"""
     from gw.asset_registry import repository as repo
 
-    raw = repo.readonly_registry_snapshot()
-    cache_key = _root_facets_complete_cache_key(raw)
-    if cache_key is None:
-        return _root_facets_uncached(raw)
-
-    now = time.monotonic()
-    with _ROOT_FACETS_RESULT_CACHE_LOCK:
-        cached = _ROOT_FACETS_RESULT_CACHE.get(cache_key)
-        if cached is not None:
-            if now < cached[0]:
-                return copy.deepcopy(cached[1])
-            _ROOT_FACETS_RESULT_CACHE.pop(cache_key, None)
-        flight = _ROOT_FACETS_RESULT_INFLIGHT.get(cache_key)
-        owner = flight is None
-        if owner:
-            flight = Future()
-            _ROOT_FACETS_RESULT_INFLIGHT[cache_key] = flight
-
-    if not owner:
-        return copy.deepcopy(flight.result())
-
-    try:
-        value = _root_facets_uncached(raw)
-        verified_key = _root_facets_complete_cache_key()
-        if verified_key != cache_key:
-            # 计算期间若注册表或权限版本推进，按新快照重算，避免返回过期授权视图。
-            raw = repo.readonly_registry_snapshot()
-            value = _root_facets_uncached(raw)
-            verified_key = _root_facets_complete_cache_key(raw)
-            if verified_key != _root_facets_complete_cache_key():
-                verified_key = None
-        if verified_key is not None:
+    while True:
+        with _ROOT_FACETS_RESULT_CACHE_LOCK:
+            generation = _ROOT_FACETS_CACHE_GENERATION
+        raw = repo.readonly_registry_snapshot()
+        cache_key = _root_facets_complete_cache_key(raw)
+        if cache_key is None:
             with _ROOT_FACETS_RESULT_CACHE_LOCK:
-                _ROOT_FACETS_RESULT_CACHE[verified_key] = (
+                if generation != _ROOT_FACETS_CACHE_GENERATION:
+                    continue
+            return _root_facets_uncached(raw)
+
+        flight_key = (generation, cache_key)
+        now = time.monotonic()
+        with _ROOT_FACETS_RESULT_CACHE_LOCK:
+            if generation != _ROOT_FACETS_CACHE_GENERATION:
+                continue
+            cached = _ROOT_FACETS_RESULT_CACHE.get(cache_key)
+            if cached is not None:
+                if now < cached[0]:
+                    return copy.deepcopy(cached[1])
+                _ROOT_FACETS_RESULT_CACHE.pop(cache_key, None)
+            flight = _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key)
+            owner = flight is None
+            if owner:
+                flight = Future()
+                _ROOT_FACETS_RESULT_INFLIGHT[flight_key] = flight
+
+        if not owner:
+            try:
+                value = flight.result()
+            except _RootFacetsCacheInvalidated:
+                continue
+            with _ROOT_FACETS_RESULT_CACHE_LOCK:
+                if generation != _ROOT_FACETS_CACHE_GENERATION:
+                    continue
+            return copy.deepcopy(value)
+
+        try:
+            value = _root_facets_uncached(raw)
+            verified_raw = repo.readonly_registry_snapshot()
+            verified_key = _root_facets_complete_cache_key(verified_raw)
+            with _ROOT_FACETS_RESULT_CACHE_LOCK:
+                if generation != _ROOT_FACETS_CACHE_GENERATION or verified_key != cache_key:
+                    if _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key) is flight:
+                        _ROOT_FACETS_RESULT_INFLIGHT.pop(flight_key, None)
+                    if not flight.done():
+                        flight.set_exception(_RootFacetsCacheInvalidated())
+                    continue
+                _ROOT_FACETS_RESULT_CACHE[cache_key] = (
                     time.monotonic() + ROOT_FACETS_RESULT_CACHE_TTL_SECONDS,
                     copy.deepcopy(value),
                 )
                 while len(_ROOT_FACETS_RESULT_CACHE) > ROOT_FACETS_RESULT_CACHE_MAX_ENTRIES:
                     _ROOT_FACETS_RESULT_CACHE.pop(next(iter(_ROOT_FACETS_RESULT_CACHE)))
-        flight.set_result(value)
-        return copy.deepcopy(value)
-    except BaseException as exc:
-        flight.set_exception(exc)
-        raise
-    finally:
-        with _ROOT_FACETS_RESULT_CACHE_LOCK:
-            if _ROOT_FACETS_RESULT_INFLIGHT.get(cache_key) is flight:
-                _ROOT_FACETS_RESULT_INFLIGHT.pop(cache_key, None)
+                if _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key) is flight:
+                    _ROOT_FACETS_RESULT_INFLIGHT.pop(flight_key, None)
+                if not flight.done():
+                    flight.set_result(value)
+            return copy.deepcopy(value)
+        except BaseException as exc:
+            with _ROOT_FACETS_RESULT_CACHE_LOCK:
+                if _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key) is flight:
+                    _ROOT_FACETS_RESULT_INFLIGHT.pop(flight_key, None)
+                if not flight.done():
+                    flight.set_exception(exc)
+            raise
 
 
 def _root_facets_uncached(raw=None):

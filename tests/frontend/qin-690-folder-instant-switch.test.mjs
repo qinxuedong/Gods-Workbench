@@ -61,6 +61,55 @@ test('QIN-690：多个首屏调用共享同一个 /status 在途请求', async (
     }
 });
 
+test('QIN-690：背景刷新仅记录当前错误并过滤取消与旧代际', async () => {
+    installHost({embedded:true});
+    const tree = makeProductTree();
+    const main = await loadProduct(tree);
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+        main.reportRegistryBackgroundFailure('缓存状态校对', new Error('sensitive error detail'), null, null);
+        main.reportRegistryBackgroundFailure('取消请求', new DOMException('cancelled', 'AbortError'), null, null);
+        main.reportRegistryBackgroundFailure('旧代际请求', new Error('stale'), -1, null);
+        main.reportRegistryBackgroundFailure('旧查询请求', new Error('stale'), null, '__stale__');
+
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0], /缓存状态校对/);
+        assert.match(warnings[0], /（Error）/);
+        assert.doesNotMatch(warnings[0], /sensitive error detail/);
+    } finally {
+        console.warn = originalWarn;
+        dropTree(tree);
+    }
+});
+
+test('QIN-690：缓存目录切换不继承旧目录的列表滚动位置', async () => {
+    const host = installHost({embedded:true});
+    const tree = makeProductTree();
+    const main = await loadProduct(tree);
+    try {
+        main.setActiveTab('registry');
+        main.render();
+        await new Promise(resolve => setTimeout(resolve, 5));
+
+        let scrollRoot = host.document.querySelector('.registry-assets-scroll');
+        assert.ok(scrollRoot, '真实产品渲染器应建立素材列表滚动区');
+        scrollRoot.scrollTop = 420;
+        main.render();
+        await new Promise(resolve => setTimeout(resolve, 5));
+        scrollRoot = host.document.querySelector('.registry-assets-scroll');
+        assert.equal(scrollRoot.scrollTop, 420, '普通重绘继续保留当前列表位置');
+
+        main.render({skipRegistryScrollRestore:true});
+        await new Promise(resolve => setTimeout(resolve, 5));
+        scrollRoot = host.document.querySelector('.registry-assets-scroll');
+        assert.equal(scrollRoot.scrollTop, 0, '切换缓存目录后新列表从顶部显示');
+    } finally {
+        dropTree(tree);
+    }
+});
+
 test('QIN-690：握手前失败熔断，打开后保留退避，pagehide 清理 timer 与 handler', async () => {
     installHost({embedded:true});
     const tree = makeProductTree();

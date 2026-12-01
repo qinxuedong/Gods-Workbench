@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from concurrent.futures import Future
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -112,6 +113,68 @@ def test_root_facets_cache_tracks_external_root_snapshot_changes(monkeypatch):
     assert calls == 2
 
 
+@pytest.mark.parametrize("change", ("mount", "unmount", "visibility"))
+def test_root_facets_recomputes_immediately_after_root_changes(tmp_path, monkeypatch, change):
+    context = SimpleNamespace(identity_domain="local", subject="owner-root-change", role="editor")
+    token = current_auth_context.set(context)
+    data_root = tmp_path / "runtime"
+    data_root.mkdir()
+    root_a = tmp_path / "root-a"
+    root_b = tmp_path / "root-b"
+    root_a.mkdir()
+    root_b.mkdir()
+    roots = [{"id": "root-a", "path": str(root_a), "active": True}]
+    if change == "unmount":
+        roots.append({"id": "root-b", "path": str(root_b), "active": True})
+    state = {
+        "registry": {"revision": 8, "root_aliases": {}, "purging_roots": {}},
+        "settings": {"revision": 2, "dirs": {}, "extra_local_entries": []},
+        "allowed_roots": {"revision": 3, "roots": roots},
+        "projects": 5,
+    }
+    monkeypatch.setattr(repository, "readonly_registry_snapshot", lambda: state["registry"])
+    monkeypatch.setattr(
+        default_storage_settings_service,
+        "get_snapshot",
+        lambda: SimpleNamespace(revision=state["settings"]["revision"]),
+    )
+    monkeypatch.setattr(default_storage_settings_service._state, "read", lambda: state["settings"])
+    monkeypatch.setattr(storage, "_allowed_roots_state", lambda: state["allowed_roots"])
+    monkeypatch.setattr(storage, "data_root", lambda: str(data_root))
+    monkeypatch.setattr(storage, "_run_bounded_mount_call", lambda callback, _timeout: callback())
+    monkeypatch.setattr(
+        type(default_projects_service),
+        "_operation",
+        lambda _self: _fake_project_operation(state["projects"])(),
+    )
+    calls = 0
+
+    def build(_raw=None):
+        nonlocal calls
+        calls += 1
+        root_ids = [item["id"] for item in state["allowed_roots"]["roots"]]
+        purging = set(state["registry"]["purging_roots"])
+        return [{"root_ids": root_ids, "visible_root_ids": [root_id for root_id in root_ids if root_id not in purging]}]
+
+    monkeypatch.setattr(index_jobs, "_root_facets_uncached", build)
+    try:
+        first = index_jobs.root_facets()
+        if change == "mount":
+            state["allowed_roots"]["revision"] += 1
+            state["allowed_roots"]["roots"].append({"id": "root-b", "path": str(root_b), "active": True})
+        elif change == "unmount":
+            state["allowed_roots"]["revision"] += 1
+            state["allowed_roots"]["roots"].pop()
+        else:
+            state["registry"]["purging_roots"]["root-a"] = {"status": "purging"}
+
+        second = index_jobs.root_facets()
+        assert calls == 2, f"{change} must bypass the previously cached facet result on the next read"
+        assert second != first
+    finally:
+        current_auth_context.reset(token)
+
+
 def test_root_facets_single_flight_computes_a_key_once(monkeypatch):
     monkeypatch.setattr(repository, "readonly_registry_snapshot", lambda: {"revision": 2})
     started = threading.Event()
@@ -195,7 +258,74 @@ def test_root_facets_bypasses_cache_when_project_authorization_revision_is_unkno
         yield  # pragma: no cover
 
     monkeypatch.setattr(type(default_projects_service), "_operation", lambda _self: unavailable_project_state())
+    uncached_calls = []
+    monkeypatch.setattr(
+        index_jobs,
+        "_root_facets_uncached",
+        lambda raw=None: uncached_calls.append(raw) or [{"revision": raw["revision"]}],
+    )
     try:
         assert index_jobs._root_facets_result_cache_key() is None
+        assert index_jobs.root_facets() == [{"revision": 1}]
+        assert uncached_calls == [{"revision": 1}]
     finally:
         current_auth_context.reset(token)
+
+
+def test_root_facets_invalidation_retries_old_flight_waiters_on_new_key(monkeypatch):
+    cache_key = ["old"]
+    monkeypatch.setattr(repository, "readonly_registry_snapshot", lambda: {"revision": cache_key[0]})
+    monkeypatch.setattr(index_jobs, "_root_facets_complete_cache_key", lambda raw=None: cache_key[0])
+    first_build_started = threading.Event()
+    old_flight_waiting = threading.Event()
+    release_first_build = threading.Event()
+    call_lock = threading.Lock()
+    calls = 0
+    results = []
+    errors = []
+
+    class ObservedFuture(Future):
+        def result(self, timeout=None):
+            old_flight_waiting.set()
+            return super().result(timeout=timeout)
+
+    monkeypatch.setattr(index_jobs, "Future", ObservedFuture)
+
+    def build(raw=None):
+        nonlocal calls
+        with call_lock:
+            calls += 1
+        if raw["revision"] == "old":
+            first_build_started.set()
+            if not release_first_build.wait(timeout=3):
+                raise TimeoutError("旧快照构造未被释放")
+            return [{"revision": "old"}]
+        return [{"revision": "new"}]
+
+    monkeypatch.setattr(index_jobs, "_root_facets_uncached", build)
+
+    def load():
+        try:
+            results.append(index_jobs.root_facets())
+        except BaseException as exc:  # pragma: no cover - 仅在线程异常时收集
+            errors.append(exc)
+
+    owner = threading.Thread(target=load, name="qin690-root-owner")
+    waiter = threading.Thread(target=load, name="qin690-root-waiter")
+    owner.start()
+    try:
+        assert first_build_started.wait(timeout=2)
+        waiter.start()
+        assert old_flight_waiting.wait(timeout=2)
+        cache_key[0] = "new"
+        index_jobs.invalidate_root_facets_cache()
+    finally:
+        release_first_build.set()
+        owner.join(timeout=3)
+        if waiter.ident is not None:
+            waiter.join(timeout=3)
+
+    assert not owner.is_alive() and not waiter.is_alive()
+    assert errors == []
+    assert results == [[{"revision": "new"}], [{"revision": "new"}]]
+    assert calls == 2

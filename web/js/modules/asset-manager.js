@@ -5581,8 +5581,38 @@ function renderActiveAssetView(){
         };
     }
 }
-function render(){
+function renderFastRegistryFolderTransition(){
+    if(activeTab !== 'registry' || embeddedSettingsPage || !document.documentElement.classList.contains('vault-shell-embedded')) return false;
+    if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
+        GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
+        GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
+    }
+    lastRenderedAssetTab = activeTab;
+    captureRegistrySessionSelection();
+    syncRegistryPreviewScope();
+    disconnectRegistryPreviewScheduling();
+    registryFocusRestoreId = '';
+    savedScrollPositions.registry = 0;
+    renderAssetTreeBreadcrumb();
+    root.className = 'asset-manager-root asset-tree-layout asset-manager-root-page-registry asset-manager-root-registry';
+    gwCall('preview', 'syncRegistryDetailGridWidth');
+    renderActiveAssetView();
+    renderRegistryFreshNotice();
+    refreshIcons();
+    const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
+    if(bootSkeleton) bootSkeleton.hidden = true;
+    scheduleRegistryMasonryLayout();
+    scheduleRegistryVirtualWindow();
+    scheduleRegistryPreviewImages();
+    scheduleAssetTouchbarReport();
+    gwCall('preview', 'hydrateVideoStoryboardImages', document);
+    notifyShellTreeSnapshot();
+    return true;
+}
+function render(options={}){
     if(registryPendingFolderTransition && registryLoading && registryPendingFolderTransition.requestId === registryRequestSeq && registryPendingFolderTransition.targetActiveTab === activeTab){ syncRegistryFolderTransitionBusy(true); return; }
+    const skipRegistryScrollRestore = Boolean(options?.skipRegistryScrollRestore);
+    if(skipRegistryScrollRestore && renderFastRegistryFolderTransition()) return;
     if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
         GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
         GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
@@ -5599,18 +5629,19 @@ function render(){
     // 折叠它以保证一次点击 ≤2 帧；终态 render 时 registryLoading 已置 false，
     // 首屏 bootstrap 时 registryLoadingFrameRendered 为空，两者都不受影响。
     if(registryLoading && registryLoadingFrameRendered && registryLoadingFrameRendered === registryQueryString()) return;
-    const registryPreviewCache = captureRegistryPreviewImages();
+    const registryPreviewCache = skipRegistryScrollRestore ? new Map() : captureRegistryPreviewImages();
     disconnectRegistryPreviewScheduling();
     const previewScheduleRevision = registryPreviewScheduleRevision;
-    const focusedRegistryCard = document.activeElement?.closest?.('[data-registry-card]');
-    const registryFocusId = registryFocusRestoreId || focusedRegistryCard?.dataset?.registryCard || '';
+    const focusedRegistryCard = skipRegistryScrollRestore ? null : document.activeElement?.closest?.('[data-registry-card]');
+    const registryFocusId = skipRegistryScrollRestore ? '' : registryFocusRestoreId || focusedRegistryCard?.dataset?.registryCard || '';
     const scheduleRegistryPreviews = () => {
         if(previewScheduleRevision === registryPreviewScheduleRevision) scheduleRegistryPreviewImages();
     };
     // 【修复问题4】在重新渲染前，保存当前标签页的滚动位置
     const contentScroll = document.querySelector('.content-scroll');
     if(contentScroll){
-        if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) savedScrollPositions.registry = contentScroll.scrollTop;
+        if(skipRegistryScrollRestore) savedScrollPositions.registry = 0;
+        else if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) savedScrollPositions.registry = contentScroll.scrollTop;
         else if(contentScroll.scrollTop > 0 && activeTab === 'assets') savedScrollPositions.assets = contentScroll.scrollTop;
         else if(contentScroll.scrollTop > 0 && activeTab === 'workflows') savedScrollPositions.workflows = contentScroll.scrollTop;
         else if(contentScroll.scrollTop > 0 && activeTab === 'prompts') savedScrollPositions.prompts = contentScroll.scrollTop;
@@ -5620,7 +5651,7 @@ function render(){
     // 【修复问题4-增强】按卡片身份锚定滚动：优先聚焦卡片，其次视口内第一张卡片；找不到时仍走序号回退
     let registryScrollAnchorId = '';
     let registryScrollAnchorOffset = 0;
-    if((activeTab === 'registry' || assetBoardById(activeTab)?.system === false) && contentScroll){
+    if(!skipRegistryScrollRestore && (activeTab === 'registry' || assetBoardById(activeTab)?.system === false) && contentScroll){
         const anchorCard = document.activeElement?.closest?.('[data-registry-card]')
             || [...contentScroll.querySelectorAll('[data-registry-card]')].find(card => {
                 const rect = card.getBoundingClientRect();
@@ -5634,7 +5665,11 @@ function render(){
         }
     }
     const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
-        .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
+        .reduce((state, el, index) => {
+            if(skipRegistryScrollRestore && el.classList.contains('content-scroll')) return state;
+            state.push({index, top:el.scrollTop, left:el.scrollLeft});
+            return state;
+        }, []);
     renderBoardNavigation();
     renderAssetTreeBreadcrumb();
     const customLibraryActive = assetBoardById(activeTab)?.system === false;
@@ -5646,12 +5681,17 @@ function render(){
     if(activeTab === 'registry' || customLibraryActive) renderRegistryFreshNotice();
     restoreRegistryPreviewImages(registryPreviewCache);
     if(activeTab === 'registry' || customLibraryActive){
-        restoreRegistryVirtualScroll(
-            root.querySelector('.registry-assets-scroll'),
-            contentScroll?.scrollTop ?? savedScrollPositions.registry,
-            registryScrollAnchorId,
-            registryScrollAnchorOffset,
-        );
+        if(skipRegistryScrollRestore){
+            const newScroll = root.querySelector('.registry-assets-scroll');
+            if(newScroll) newScroll.scrollTop = 0;
+        } else {
+            restoreRegistryVirtualScroll(
+                root.querySelector('.registry-assets-scroll'),
+                contentScroll?.scrollTop ?? savedScrollPositions.registry,
+                registryScrollAnchorId,
+                registryScrollAnchorOffset,
+            );
+        }
     }
     refreshIcons();
     const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
@@ -13023,6 +13063,7 @@ export {
     refreshIcons,
     captureRegistryFolderViewState,
     getRegistryStatusInFlight,
+    reportRegistryBackgroundFailure,
     stageRegistryFolderTransition,
     takeRegistryFolderTransition,
     refreshRegistryAssets,
@@ -13426,6 +13467,13 @@ function getRegistryStatusInFlight(createRequest=() => assetManagerApi.getRegist
     }
     return registryStatusRequestInFlight;
 }
+function reportRegistryBackgroundFailure(operation, error, requestId, queryKey){
+    if(error?.name === 'AbortError') return;
+    if(requestId != null && requestId !== registryRequestSeq) return;
+    if(queryKey != null && registryQueryString() !== queryKey) return;
+    const errorType = typeof error?.name === 'string' ? error.name : 'Error';
+    console.warn(`[asset-manager] ${operation}失败（${errorType}）`);
+}
 function applyRegistryStatusForRequest(statusData, requestId, queryKey){
     if(!statusData || requestId !== registryRequestSeq || registryQueryString() !== queryKey) return;
     const hadKnownStatus = registryStatus?.ready === true || Number(registryStatus?.revision || 0) > 0;
@@ -13437,9 +13485,11 @@ function applyRegistryStatusForRequest(statusData, requestId, queryKey){
         if(registryLoading){
             registryRefreshAfterCurrent = true;
         } else {
-            void refreshRegistryAssets(false, {invalidateCache:true}).then(() => {
+            const refreshRequest = refreshRegistryAssets(false, {invalidateCache:true});
+            const refreshRequestId = registryRequestSeq;
+            void refreshRequest.then(() => {
                 if(registryQueryString() === queryKey) render();
-            }).catch(() => {});
+            }).catch(error => reportRegistryBackgroundFailure('版本变化后的目录刷新', error, refreshRequestId, queryKey));
         }
     }
 }
@@ -13460,6 +13510,7 @@ function withRegistryFolderTransition(options={}){
 }
 function applyCachedRegistryAssetPage(queryKey, cached, options, renderNow){
     const onCommit = options?.folderTransition?.onCommit || registryPendingFolderTransition?.onCommit;
+    const skipRegistryScrollRestore = Boolean(options?.folderTransition || registryPendingFolderTransition);
     const requestId = ++registryRequestSeq;
     syncRegistryPreviewScope(queryKey); abortRegistryAssetRequests(); registryRequestAbortController = null;
     registryPendingFolderTransition = null; registryRefreshAfterCurrent = false; registryLoading = false;
@@ -13468,8 +13519,10 @@ function applyCachedRegistryAssetPage(queryKey, cached, options, renderNow){
     registryNextOffset = 0; registryNextCursor = ''; registryPageHasMore = false;
     resetRegistryAssetStructures(); applyRegistryAssetResponse(cached); syncRegistryFolderTransitionBusy(false);
     onCommit?.(); registryReconcilePageIds = new Set(registryAssets.map(item => item.id));
-    if(renderNow) render();
-    void getRegistryStatusInFlight().then(statusData => applyRegistryStatusForRequest(statusData, requestId, queryKey)).catch(() => {});
+    if(renderNow) render({skipRegistryScrollRestore});
+    void getRegistryStatusInFlight().then(statusData => applyRegistryStatusForRequest(statusData, requestId, queryKey)).catch(
+        error => reportRegistryBackgroundFailure('缓存命中后的状态校对', error, requestId, queryKey),
+    );
     void refreshRegistryAssetStructures({requestId}).then(changed => { if(changed && requestId === registryRequestSeq && registryQueryString() === queryKey) render(); });
     if(requestId === registryRequestSeq) scheduleRegistryPrefetch();
 }
@@ -13493,7 +13546,7 @@ function finishRegistryAssetRequest(requestId, preserve, renderNow){
     registryRequestAbortController = null; registryLoading = false; registryVisibilityValidationPending = false; registryWarmCacheVisible = false;
     registryLoadingScopeKey = ''; registryLoadingFrameRendered = '';
     if(preserve){ registryPendingFolderTransition = null; syncRegistryFolderTransitionBusy(false); }
-    if(renderNow) render();
+    if(renderNow) render({skipRegistryScrollRestore:Boolean(preserve)});
     if(!registryLoading) scheduleRegistryPrefetch();
 }
 function finishRegistryAssetRequestPost(requestId, queryKey, folderDataApplied){
@@ -13501,7 +13554,11 @@ function finishRegistryAssetRequestPost(requestId, queryKey, folderDataApplied){
     if(registryRefreshAfterCurrent){
         registryRefreshAfterCurrent = false;
         const refreshKey = registryQueryString();
-        void refreshRegistryAssets(false, {invalidateCache:true}).then(() => { if(registryQueryString() === refreshKey) render(); }).catch(() => {});
+        const refreshRequest = refreshRegistryAssets(false, {invalidateCache:true});
+        const refreshRequestId = registryRequestSeq;
+        void refreshRequest.then(() => { if(registryQueryString() === refreshKey) render(); }).catch(
+            error => reportRegistryBackgroundFailure('强制目录刷新', error, refreshRequestId, refreshKey),
+        );
     }
     if(folderDataApplied) void refreshRegistryAssetStructures({requestId}).then(changed => { if(changed && requestId === registryRequestSeq && registryQueryString() === queryKey) render(); });
 }
