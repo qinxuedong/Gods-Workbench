@@ -477,44 +477,42 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                     )
 
                     # 先通过真实外壳目录入口各访问一次，确保随后测量命中已浏览缓存。
-                    expected_ids: dict[str, list[str]] = {}
-                    for root_id in roots:
+                    expected_names: dict[str, list[str]] = {}
+                    for root_id, name_prefix in (("root_a", "a"), ("root_b", "b")):
                         page.locator(
                             f'[data-asset-tree-entry="mine:root:{root_id}"]'
                         ).click()
-                        if expected_ids:
-                            previous_ids = next(reversed(expected_ids.values()))
-                            frame.wait_for_function(
-                                "previous => {"
-                                " const ids = [...document.querySelectorAll('[data-registry-card]')]"
-                                "  .map(card => card.dataset.registryCard).sort();"
-                                " return ids.length > 0 && (ids.length !== previous.length"
-                                "  || ids.some((id, index) => id !== previous[index]));"
-                                "}",
-                                arg=previous_ids,
-                                timeout=30000,
-                            )
-                        else:
-                            frame.wait_for_function(
-                                "() => document.querySelectorAll('[data-registry-card]').length > 0",
-                                timeout=30000,
-                            )
-                        expected_ids[root_id] = frame.evaluate(
-                            "() => [...document.querySelectorAll('[data-registry-card]')]"
-                            ".map(card => card.dataset.registryCard).sort()"
+                        frame.wait_for_function(
+                            "key => window.GWAssetTreeBridge.snapshot().selected_key === key",
+                            arg=f"mine:root:{root_id}",
+                            timeout=10000,
                         )
-                        assert expected_ids[root_id], f"目录 {root_id} 未显示资产卡片"
-                    assert expected_ids["root_a"] != expected_ids["root_b"]
+                        frame.wait_for_function(
+                            "prefix => {"
+                            " const names = [...document.querySelectorAll('[data-registry-card-name]')]"
+                            "  .map(node => node.textContent.trim());"
+                            " return names.length > 0 && names.every(name => name.startsWith(prefix + '-shot-'));"
+                            "}",
+                            arg=name_prefix,
+                            timeout=30000,
+                        )
+                        expected_names[root_id] = frame.evaluate(
+                            "() => [...document.querySelectorAll('[data-registry-card-name]')]"
+                            ".map(node => node.textContent.trim()).sort()"
+                        )
+                        assert expected_names[root_id], f"目录 {root_id} 未显示资产卡片"
+                    assert expected_names["root_a"] != expected_names["root_b"]
 
                     # 让第一条计时样本一定是 root_a → root_b 的目录切换。
                     page.locator('[data-asset-tree-entry="mine:root:root_a"]').click()
                     frame.wait_for_function(
-                        "expected => {"
-                        " const ids = [...document.querySelectorAll('[data-registry-card]')]"
-                        "  .map(card => card.dataset.registryCard).sort();"
-                        " return ids.length === expected.length && ids.every((id, index) => id === expected[index]);"
-                        "}",
-                        arg=expected_ids["root_a"],
+                        "() => window.GWAssetTreeBridge.snapshot().selected_key === 'mine:root:root_a'",
+                        timeout=10000,
+                    )
+                    frame.wait_for_function(
+                        "() => { const names = [...document.querySelectorAll('[data-registry-card-name]')]"
+                        "  .map(node => node.textContent.trim());"
+                        "  return names.length > 0 && names.every(name => name.startsWith('a-shot-')); }",
                         timeout=30000,
                     )
 
@@ -527,7 +525,7 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         "  state.pending = {rootId: entry.dataset.assetTreeEntry.split(':').pop(), started: performance.now()};"
                         " }, true);"
                         "}",
-                        {key: sorted(value) for key, value in expected_ids.items()},
+                        {key: sorted(value) for key, value in expected_names.items()},
                     )
                     frame.evaluate(
                         "() => {"
@@ -539,11 +537,12 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         "  if (!pending) return;"
                         "  const expected = state.expected[pending.rootId] || [];"
                         "  const cards = [...root.querySelectorAll('[data-registry-card]')];"
-                        "  const ids = cards.map(card => card.dataset.registryCard || '').sort();"
+                        "  const names = [...root.querySelectorAll('[data-registry-card-name]')]"
+                        "    .map(node => node.textContent.trim()).sort();"
                         "  if (window.parent.performance.now() - pending.started > 5000) {"
                         "    state.error = `未显示目标目录 ${pending.rootId}`; state.pending = null; return;"
                         "  }"
-                        "  if (!expected.length || ids.length !== expected.length || ids.some((id, index) => id !== expected[index])) {"
+                        "  if (!expected.length || names.length !== expected.length || names.some((name, index) => name !== expected[index])) {"
                         "    requestAnimationFrame(check); return;"
                         "  }"
                         "  const scroll = root.querySelector('.registry-assets-scroll');"
@@ -587,7 +586,7 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         assert sample["error"] is None, sample
                         measured = sample["sample"]
                         assert measured["rootId"] == root_id, measured
-                        assert measured["cardCount"] == len(expected_ids[root_id]) and measured["visible"], measured
+                        assert measured["cardCount"] == len(expected_names[root_id]) and measured["visible"], measured
                         assert measured["elapsedMs"] < 30, measured
                         blocking_assets = [
                             url
@@ -618,6 +617,7 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         )
                     )
                 finally:
+                    page.unroute_all(behavior="wait")
                     browser.close()
     finally:
         if index_jobs._default is not None:
