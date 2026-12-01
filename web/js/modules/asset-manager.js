@@ -3753,17 +3753,8 @@ function refreshRegistryAssets(renderNow=true, options={}){
 // - reuseCache 命中缓存不请求列表（AC4）；默认 invalidateCache 保持「写后必刷」语义，
 //   只有目录导航（回到看过的文件夹）才传 reuseCache。
 async function refreshRegistryAssetsRequest(renderNow=true, options={}){
-    options = withRegistryFolderTransition(options);
-    const reuseCache = Boolean(options?.reuseCache);
-    const invalidateCache = options?.invalidateCache === undefined ? !reuseCache : Boolean(options.invalidateCache);
-    // 记下「进来时是不是已经在为同一个查询画加载态」：可能是重复激活 / 连点同一目录。
-    const queryKey = registryQueryString();
-    const warmCache = prepareRegistryWarmCache(queryKey, reuseCache && !invalidateCache);
-    if(warmCache) return applyCachedRegistryAssetPage(queryKey, warmCache, options, renderNow);
-    const inheritedTransition = registryPendingFolderTransition;
-    const previousView = inheritedTransition?.previousView || options?.folderTransition?.previousView || null;
-    const onCommit = options?.folderTransition?.onCommit || inheritedTransition?.onCommit || null;
-    const preserveCommittedView = Boolean(previousView), loadingSameScope = registryLoading && registryLoadingScopeKey === queryKey;
+    const {requestOptions, reuseCache, invalidateCache, queryKey, warmCache, previousView, onCommit, preserveCommittedView, loadingSameScope} = prepareRegistryAssetsRequestContext(options);
+    if(warmCache) return applyCachedRegistryAssetPage(queryKey, warmCache, requestOptions, renderNow);
     const requestId = ++registryRequestSeq;
     syncRegistryPreviewScope(queryKey);
     abortRegistryAssetRequests();
@@ -6366,7 +6357,6 @@ function registrySuggestedTags(items=[]){
     });
     return [...new Set(suggestions)].slice(0, 12);
 }
-
 function renderRegistryBulkPanel(board=null){
     const selected = registrySelectedAssets(board);
     if(!selected.length || !registryBulkPanel) return '';
@@ -13515,6 +13505,19 @@ function finishRegistryAssetRequestPost(requestId, queryKey, folderDataApplied){
         void refreshRegistryAssets(false, {invalidateCache:true}).then(() => { if(registryQueryString() === refreshKey) render(); }).catch(() => {});
     }
     if(folderDataApplied) void refreshRegistryAssetStructures({requestId}).then(changed => { if(changed && requestId === registryRequestSeq && registryQueryString() === queryKey) render(); });
+}
+// 记下查询、缓存和待提交目录状态；目录切换缓存命中时直接交给同步快路径。
+function prepareRegistryAssetsRequestContext(options={}){
+    const requestOptions = withRegistryFolderTransition(options);
+    const reuseCache = Boolean(requestOptions?.reuseCache);
+    const invalidateCache = requestOptions?.invalidateCache === undefined ? !reuseCache : Boolean(requestOptions.invalidateCache);
+    const queryKey = registryQueryString();
+    const warmCache = prepareRegistryWarmCache(queryKey, reuseCache && !invalidateCache);
+    const inheritedTransition = registryPendingFolderTransition;
+    const previousView = inheritedTransition?.previousView || requestOptions?.folderTransition?.previousView || null;
+    const onCommit = requestOptions?.folderTransition?.onCommit || inheritedTransition?.onCommit || null;
+    return {requestOptions, reuseCache, invalidateCache, queryKey, warmCache, previousView, onCommit,
+        preserveCommittedView:Boolean(previousView), loadingSameScope:registryLoading && registryLoadingScopeKey === queryKey};
 }
 // 【QIN-679】≤1280 是文档滚动布局，选中浮窗按视口浮起，网格尾部必须按浮窗实测高度留白，
 // 否则最后一行会被浮窗永久盖住；浮窗高度随宽度与主题变化，所以用 ResizeObserver 跟随实测。

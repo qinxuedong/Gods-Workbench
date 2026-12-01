@@ -33,8 +33,16 @@ test('QIN-690：多个首屏调用共享同一个 /status 在途请求', async (
     installHost({
         embedded: true,
         fetchImpl(url) {
-            requests.push(String(url));
-            return pending;
+            const target = String(url);
+            requests.push(target);
+            if(target.includes('/api/asset-registry/status')) return pending;
+            if(target.includes('/api/asset-auth/status')) return Promise.resolve(jsonResponse({
+                authenticated:true,
+                auth_mode:'local_account',
+                principal:{user_id:'qin-690-test', role:'admin', groups:[]},
+            }));
+            if(target.includes('/api/storage-settings')) return Promise.resolve(jsonResponse({revision:1, roots:[]}));
+            return Promise.resolve(jsonResponse({}));
         },
     });
     const tree = makeProductTree();
