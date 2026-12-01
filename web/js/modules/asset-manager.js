@@ -8353,13 +8353,15 @@ function applyCachedRegistryMasonrySpan(card, scope=registryMasonryCurrentScope)
     return true;
 }
 function restoreCachedRegistryMasonrySpans(){
-    const gridSelector = '.registry-content.registry-layout-grid .registry-grid:not(.registry-grid-virtualized)';
-    const grid = root.querySelector(gridSelector);
-    if(!grid) return 0;
+    const content = root.querySelector('.registry-content');
+    if(!content?.classList?.contains('registry-layout-grid')) return 0;
+    const grid = content.querySelector('.registry-grid');
+    if(!grid || grid.classList?.contains('registry-grid-virtualized')) return 0;
     const scope = registryMasonryScopeFor(grid, getComputedStyle(grid));
     let restored = 0;
-    root.querySelectorAll(`${gridSelector} > .registry-card[data-registry-card]`)
-        .forEach(card => { if(applyCachedRegistryMasonrySpan(card, scope)) restored += 1; });
+    grid.querySelectorAll('.registry-card').forEach(card => {
+        if(card?.dataset?.registryCard && applyCachedRegistryMasonrySpan(card, scope)) restored += 1;
+    });
     return restored;
 }
 const AssetRegistryDefaultEntityTypes = [
@@ -13535,7 +13537,7 @@ function getRegistryStatusInFlight(createRequest=() => assetManagerApi.getRegist
 function reportRegistryBackgroundFailure(operation, error, requestId, queryKey){
     if(error?.name === 'AbortError') return;
     if(requestId != null && requestId !== registryRequestSeq) return;
-    if(queryKey != null && registryQueryString() !== queryKey) return;
+    if(queryKey != null && (typeof window === 'undefined' || registryQueryString() !== queryKey)) return;
     const errorType = typeof error?.name === 'string' ? error.name : 'Error';
     console.warn(`[asset-manager] ${operation}失败（${errorType}）`);
 }

@@ -78,6 +78,13 @@ test('QIN-690：背景刷新仅记录当前错误并过滤取消与旧代际', a
         assert.match(warnings[0], /缓存状态校对/);
         assert.match(warnings[0], /（Error）/);
         assert.doesNotMatch(warnings[0], /sensitive error detail/);
+        const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+        delete globalThis.window;
+        try {
+            assert.doesNotThrow(() => main.reportRegistryBackgroundFailure('卸载后迟到的校对', new Error('stale'), null, '__stale__'));
+        } finally {
+            Object.defineProperty(globalThis, 'window', windowDescriptor);
+        }
     } finally {
         console.warn = originalWarn;
         dropTree(tree);
