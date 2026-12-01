@@ -266,8 +266,9 @@ def test_exact_registered_cache_hit_is_source_probe_free_and_version_gated(
         assert source_lookups == []
 
 
-def test_fast_path_reads_webp_fallback_cache_for_wildcard_accept(
-    tmp_path: Path, monkeypatch: Any
+@pytest.mark.parametrize("accept", ["image/*", "image/jxl", "*/*"])
+def test_fast_path_reads_webp_fallback_cache_for_supported_accepts(
+    tmp_path: Path, monkeypatch: Any, accept: str
 ) -> None:
     runtime = _runtime(tmp_path, monkeypatch)
     asset = _save_registry(runtime)
@@ -278,7 +279,7 @@ def test_fast_path_reads_webp_fallback_cache_for_wildcard_accept(
         "asset_id": "qin689_asset",
         "w": 256,
         "v": version,
-        "_accept": "image/*",
+        "_accept": accept,
     }
     descriptor = media_repo.preview_etag(payload)
     assert descriptor is not None and descriptor["effective_format"] == "jxl"
@@ -295,7 +296,7 @@ def test_fast_path_reads_webp_fallback_cache_for_wildcard_accept(
     assert hit["media_type"] == "image/webp"
     assert hit["etag"] == written[0]
     assert hit["cacheable"] is True
-    headers = {**AUTH, "Accept": "image/*"}
+    headers = {**AUTH, "Accept": accept}
     params = {key: value for key, value in payload.items() if not key.startswith("_")}
     with TestClient(create_app()) as client:
         response = client.get("/api/media-preview", headers=headers, params=params)

@@ -1979,12 +1979,9 @@ def preview_fast_cache(payload: dict[str, Any]) -> dict[str, Any] | None:
         video = Path(source).suffix.lower() in _VIDEO_SUFFIXES
         digest = _preview_cache_digest(context["asset"], context["scan_version"])
         formats = [image_format]
-        accept = str((payload or {}).get("_accept") or "").lower()
-        if (
-            not video
-            and image_format == "jxl"
-            and any(token in accept for token in ("image/webp", "image/*", "*/*"))
-        ):
+        # JXL 编码失败时既有路径会回退为 WebP；按实际已生成格式命中，
+        # 即使 Accept 显式为 image/jxl，也要与该回退响应的 ETag 保持一致。
+        if not video and image_format == "jxl":
             formats.append("webp")
         data = None
         cached_format = image_format
