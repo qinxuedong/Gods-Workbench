@@ -167,8 +167,7 @@ import { GW_DEFERRED } from './state.js';
 let detailMediaCanvasLibraryResizeState = null;
 let detailMediaCanvasLibraryRootLoading = '';
 let detailMediaCanvasResizeObserver = null;
-let detailMediaCanvasObservedViewport = null;
-let detailMediaCanvasObservedVideoDock = null;
+let detailMediaCanvasObservedViewport = null; let detailMediaCanvasObservedVideoDock = null;
 function handleCoverflowChange(event){
     const detail = event.detail || {};
     const mode = String(detail.mode || 'fullscreen');

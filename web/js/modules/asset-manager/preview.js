@@ -3057,21 +3057,15 @@ async function toggleDetailVideoFullscreen(){
     }
 }
 function positionDetailMediaVideoDock(){
-    const viewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
-    const card=viewport?.querySelector?.('[data-detail-video-player-card]');
+    const viewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]'), card=viewport?.querySelector?.('[data-detail-video-player-card]');
     if(!viewport || !card) return;
-    const node=card.closest?.('[data-detail-media-canvas-node]');
-    const id=String(card.dataset.detailVideoFor || '');
-    const box=detailViewerState.mediaCanvasLayout?.[id] || {};
+    const node=card.closest?.('[data-detail-media-canvas-node]'), id=String(card.dataset.detailVideoFor || ''), box=detailViewerState.mediaCanvasLayout?.[id] || {};
     const scale=Math.max(.005,Math.min(4,Number(detailViewerState.mediaCanvasScale || 1))), edge=14;
-    const availableWidth=Math.max(1,viewport.clientWidth-edge*2);
-    const availableHeight=Math.max(1,viewport.clientHeight-edge*2);
+    const availableWidth=Math.max(1,viewport.clientWidth-edge*2), availableHeight=Math.max(1,viewport.clientHeight-edge*2);
     const frame=card.querySelector('[data-detail-video-player-window]');
     const horizontalChrome=30; // 卡片左右内边距与描边。
-    const frameWidth=Math.max(1,Math.min(1280,availableWidth-horizontalChrome));
-    const requestedWidth=frameWidth+horizontalChrome;
-    card.style.maxHeight='none'; card.style.overflowY='visible'; card.style.overflowX='visible'; card.style.transformOrigin='top left';
-    if(frame) frame.style.height='';
+    const frameWidth=Math.max(1,Math.min(1280,availableWidth-horizontalChrome)), requestedWidth=frameWidth+horizontalChrome;
+    card.style.maxHeight='none'; card.style.overflowY='visible'; card.style.overflowX='visible'; card.style.transformOrigin='top left'; if(frame) frame.style.height='';
     card.style.width=`${requestedWidth}px`;
     // 先让播放器卡按完整 16:9 画面和自然控制区排版，再统一缩放整张卡片。
     // 把高度预算反复压回视频宽度会触发容器查询换行，控制区越换越高，最终仍被裁切。
@@ -3100,8 +3094,7 @@ function positionDetailMediaVideoDock(){
             node.style.left=`${baseLeft+deltaX/scale}px`; node.style.top=`${baseTop+deltaY/scale}px`;
         }
         const finalCardRect=card.getBoundingClientRect(), finalFrameRect=frame?.getBoundingClientRect();
-        card.dataset.detailVideoCardVisualWidth=String(Math.round(finalCardRect.width));
-        card.dataset.detailVideoCardVisualHeight=String(Math.round(finalCardRect.height));
+        card.dataset.detailVideoCardVisualWidth=String(Math.round(finalCardRect.width)); card.dataset.detailVideoCardVisualHeight=String(Math.round(finalCardRect.height));
         card.dataset.detailVideoFrameWidth=String(Math.round(finalFrameRect?.width || frameWidth*fitScale));
     }
     card.classList.remove('is-positioning');
