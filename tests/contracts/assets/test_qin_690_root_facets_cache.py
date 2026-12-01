@@ -369,7 +369,8 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
     for root_id, prefix in (("root_a", "a"), ("root_b", "b")):
         folder = allowed / root_id / "set-1"
         folder.mkdir(parents=True)
-        for index in range(120):
+        # 与 QA 实测的 100 卡片首屏一致，保持真实产品页帧预算样本可比。
+        for index in range(100):
             (folder / f"{prefix}-shot-{index:04d}.png").write_bytes(png)
 
     if index_jobs._default is not None:
@@ -526,6 +527,10 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         " }, true);"
                         "}",
                         {key: sorted(value) for key, value in expected_names.items()},
+                    )
+                    # 让前一轮真实目录导航的布局和产品 rAF 收尾完成，再开始计时。
+                    page.evaluate(
+                        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
                     )
                     frame.evaluate(
                         "() => {"
