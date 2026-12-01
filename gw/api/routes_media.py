@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request, Response, status
@@ -37,7 +38,27 @@ from gw.core.errors import CleanroomException
 from gw.media import proxy as media_proxy
 from gw.media import repository as repo
 
-router = APIRouter(tags=["media-b5"])
+@asynccontextmanager
+async def _media_lifespan(_app):
+    """先恢复索引任务状态，再启动受控冷启动预热并在退出时 join。"""
+    from gw.asset_registry import index_jobs
+
+    try:
+        jobs = index_jobs.service()
+    except CleanroomException as error:
+        if error.code != "INDEX_STORE_INVALID":
+            raise
+        # 损坏索引仍按既有请求时契约返回错误；可选预热不阻断应用启动。
+        yield
+        return
+    repo.start_preview_auto_prewarmer(jobs)
+    try:
+        yield
+    finally:
+        repo.stop_preview_auto_prewarmer(jobs)
+
+
+router = APIRouter(tags=["media-b5"], lifespan=_media_lifespan)
 
 
 def _read(authorization: str | None, role: str):
@@ -144,7 +165,8 @@ async def generate_thumbs(
 ):
     """真实生成缩略图，按设置格式编码并落盘到数据目录。"""
     _write(authorization, x_user_role)
-    return repo.generate_thumbnail(await _json(request))
+    with repo.manual_preview_activity():
+        return repo.generate_thumbnail(await _json(request))
 
 
 @router.post(
@@ -291,39 +313,64 @@ def media_preview(
     if accept and "_accept" not in payload:
         payload["_accept"] = accept
 
-    # 主体隔离：private 禁止共享缓存；no-cache 强制每次 revalidate；must-revalidate
-    # 禁止断网时拿陈旧副本。ETag 由源身份 + 格式 + 宽度算出，不用带版本参数的 URL。
-    headers = {
-        "Cache-Control": "private, no-cache, must-revalidate",
-        "Vary": "Accept",
-    }
-    descriptor = repo.preview_etag(payload)
-    if descriptor is not None:
-        etag = str(descriptor["etag"])
-        headers["ETag"] = etag
-        if descriptor.get("fallback"):
-            headers["X-GW-Preview-Fallback"] = str(descriptor["fallback"])
-        if _if_none_match_hits(if_none_match, etag):
-            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
-        # 复用本次请求里 preview_etag 已经完成的输入解析与允许根准入校验。
-        # 两次调用是同一个同步请求内的相邻语句，中间不存在用户可控的状态变更；
-        # _resolve_input 的 _resolved_path 快路径仍校验文件真实存在（与 QIN-588
-        # 全库预热同一口径）。重复解析会在 Windows 上再跑一遍 realpath / 允许根
-        # 校验链，把 24 并发预览压在串行文件状态查询上。descriptor 为 None 时
-        # 走下方原样调用，由 preview_bytes 重跑完整解析并抛既有 403/404/503。
-        enriched = dict(payload)
-        enriched["_resolved_path"] = descriptor["path"]
-        enriched["_settings"] = descriptor["settings"]
-        enriched["_cache_dir"] = descriptor["cache_dir"]
-        enriched["_source"] = descriptor["source"]
-        enriched["_identity"] = descriptor["identity"]
-        result = repo.preview_bytes(enriched)
-    else:
-        # 解析失败不能吞：交给 preview_bytes 原样抛既有 403/404/503。
-        result = repo.preview_bytes(payload)
-    if result.get("fallback"):
-        headers["X-GW-Preview-Fallback"] = str(result["fallback"])
-    return Response(content=result["bytes"], media_type=result["media_type"], headers=headers)
+    with repo.preview_request_activity():
+        fast = repo.preview_fast_cache(payload)
+        if fast is not None:
+            headers = {
+                "Cache-Control": (
+                    "private, max-age=86400"
+                    if fast.get("cacheable")
+                    else "private, no-cache, must-revalidate"
+                ),
+                "Vary": "Accept, Cookie, Authorization",
+                "ETag": str(fast["etag"]),
+            }
+            if fast.get("fallback"):
+                headers["X-GW-Preview-Fallback"] = str(fast["fallback"])
+            if _if_none_match_hits(if_none_match, headers["ETag"]):
+                return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+            repo.record_preview_cache_hit()
+            return Response(
+                content=fast["bytes"],
+                media_type=fast["media_type"],
+                headers=headers,
+            )
+
+        # 主体隔离：旧路径仍 private + no-cache；ETag 沿用源 stat 与格式。
+        headers = {
+            "Cache-Control": "private, no-cache, must-revalidate",
+            "Vary": "Accept",
+        }
+        descriptor = repo.preview_etag(payload)
+        if descriptor is not None:
+            etag = str(descriptor["etag"])
+            headers["ETag"] = etag
+            if descriptor.get("fallback"):
+                headers["X-GW-Preview-Fallback"] = str(descriptor["fallback"])
+            if _if_none_match_hits(if_none_match, etag):
+                return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+            enriched = dict(payload)
+            enriched["_resolved_path"] = descriptor["path"]
+            enriched["_settings"] = descriptor["settings"]
+            enriched["_cache_dir"] = descriptor["cache_dir"]
+            enriched["_source"] = descriptor["source"]
+            enriched["_identity"] = descriptor["identity"]
+            result = repo.preview_bytes(enriched)
+            fast_cache = repo.write_preview_fast_cache(payload, descriptor, result)
+            if fast_cache:
+                fast_etag, cacheable = fast_cache
+                headers["ETag"] = fast_etag
+                if cacheable:
+                    headers["Cache-Control"] = "private, max-age=86400"
+                    headers["Vary"] = "Accept, Cookie, Authorization"
+                if _if_none_match_hits(if_none_match, fast_etag):
+                    return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+        else:
+            # 解析失败不能吞：交给 preview_bytes 重跑完整解析并返回原有错误。
+            result = repo.preview_bytes(payload)
+        if result.get("fallback"):
+            headers["X-GW-Preview-Fallback"] = str(result["fallback"])
+        return Response(content=result["bytes"], media_type=result["media_type"], headers=headers)
 
 
 # ---------------------------------------------------------------------------

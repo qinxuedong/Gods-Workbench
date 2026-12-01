@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import logging
 import math
 import os
 import re
@@ -30,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
 from queue import Empty, Queue
+from typing import Any
 
 from gw.asset_registry import generation_metadata
 from gw.core import storage
@@ -49,6 +51,7 @@ MAX_ACTIVE = 16
 MAX_JOBS = 1000
 MAX_FILES = 250000
 MAX_ENTRIES = 500000
+_LIFECYCLE_LOG = logging.getLogger("gw.asset_registry.index_jobs")
 # 单文件完整 sha256 上限：超过该大小的文件改用采样哈希（QIN-564）。
 # 完整哈希大文件代价过高（试点库 102 个 >512MiB 文件占 48.4% 字节），
 # 原 413 fail-fast 会让整单索引失败，改为首尾 4MiB + 长度的采样哈希。
@@ -1385,8 +1388,43 @@ class IndexJobs:
         self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gw-index")
         self._root_snapshot_cache = {}
         self._runtime_path_configuration = _runtime_path_configuration()
+        self._lifecycle_hooks_lock = threading.Lock()
+        self._lifecycle_hooks: dict[str, dict[str, Any]] = {}
         self.closed = False
         self._recover()
+
+    def register_lifecycle_hooks(
+        self,
+        key: str,
+        *,
+        after_commit=None,
+        before_shutdown=None,
+    ) -> None:
+        """注册可替换的索引生命周期通知，避免领域模块反向导入。"""
+        if not str(key or "").strip():
+            return
+        with self._lifecycle_hooks_lock:
+            self._lifecycle_hooks[str(key)] = {
+                "after_commit": after_commit,
+                "before_shutdown": before_shutdown,
+            }
+
+    def _notify_lifecycle_hooks(self, event: str) -> None:
+        lock = getattr(self, "_lifecycle_hooks_lock", None)
+        hooks = getattr(self, "_lifecycle_hooks", None)
+        if lock is None or not isinstance(hooks, dict):
+            return
+        with lock:
+            callbacks = [
+                hook.get(event)
+                for hook in hooks.values()
+                if callable(hook.get(event))
+            ]
+        for callback in callbacks:
+            try:
+                callback(self)
+            except Exception:  # noqa: BLE001 - 通知失败不能影响索引提交/关闭
+                _LIFECYCLE_LOG.exception("索引生命周期通知失败：%s", event)
 
     def _recover(self):
         from gw.asset_registry import repository as repo
@@ -1437,6 +1475,8 @@ class IndexJobs:
                 continue
 
     def shutdown(self):
+        # QIN-689：先让已注册的静默任务停止并 join，再关闭索引 executor。
+        self._notify_lifecycle_hooks("before_shutdown")
         with self.condition:
             self.closed = True
             self.condition.notify_all()
@@ -3988,7 +4028,10 @@ class IndexJobs:
         不被批次增量落盘打破。
         """
         options = job.get("_enrich_commit_options") or {}
-        return self._commit_items(job, files, generation_stats, options)
+        result = self._commit_items(job, files, generation_stats, options)
+        # 提交已成功；自动预热器会等活动索引任务归零后再重读注册表。
+        self._notify_lifecycle_hooks("after_commit")
+        return result
 
     def _commit_items(self, job, files, generation_stats, options):
         """提交实现；``options`` 只由后台编排传入（下划线键，不进 public）。

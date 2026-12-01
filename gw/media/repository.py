@@ -32,15 +32,20 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import logging
+import ntpath
 import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import time
 import traceback
+from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Literal
 from urllib.parse import urlparse
@@ -84,6 +89,16 @@ _VIDEO_SUFFIXES = frozenset(
 #: 预览缓存命中统计（单进程只读探针，供规模回归与排障读取）。
 _PREVIEW_CACHE_LOCK = threading.Lock()
 _PREVIEW_CACHE_STATS = {"hit": 0, "miss": 0, "degraded": 0}
+_PREVIEW_AUTO_CONDITION = threading.Condition(threading.RLock())
+_PREVIEW_AUTO_THREAD: threading.Thread | None = None
+_PREVIEW_AUTO_STOP = False
+_PREVIEW_AUTO_PENDING = False
+_PREVIEW_AUTO_INDEX_JOBS: Any = None
+_PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+_PREVIEW_AUTO_ACTIVE_REQUESTS = 0
+_PREVIEW_AUTO_MANUAL_WORK = 0
+_PREVIEW_AUTO_IDLE_SECONDS = 2.0
+_PREVIEW_AUTO_LOG = logging.getLogger("gw.media.preview_auto")
 
 
 def preview_cache_stats() -> dict[str, int]:
@@ -102,6 +117,11 @@ def reset_preview_cache_stats() -> None:
 def _count_preview_cache(kind: str) -> None:
     with _PREVIEW_CACHE_LOCK:
         _PREVIEW_CACHE_STATS[kind] = _PREVIEW_CACHE_STATS.get(kind, 0) + 1
+
+
+def record_preview_cache_hit() -> None:
+    """记录实际发送的缓存响应；304 不增加解码/缓存统计。"""
+    _count_preview_cache("hit")
 
 
 def settings_state() -> storage.JsonState:
@@ -1496,6 +1516,846 @@ def _preview_cache_dir(settings: dict[str, Any], path: Path) -> tuple[str, Path]
     return resolved
 
 
+def _scan_version_tuple(asset: dict[str, Any]) -> tuple[int, int, int, int] | None:
+    """只接受注册表完整且自洽的扫描版本；零 inode/device 是有效值。"""
+    scan = asset.get("scan_version")
+    if not isinstance(scan, dict):
+        return None
+    values = []
+    for field in ("size_bytes", "mtime_ns", "ino", "dev"):
+        value = scan.get(field)
+        if type(value) is not int or value < 0:
+            return None
+        values.append(value)
+    size = asset.get("size_bytes")
+    if type(size) is not int or size < 0 or size != values[0]:
+        return None
+    return tuple(values)  # type: ignore[return-value]
+
+
+def _asset_version_timestamp(asset: dict[str, Any]) -> int | None:
+    """返回 updated_at 或 modified_at 的 UTC epoch 毫秒。"""
+    for field in ("updated_at", "modified_at"):
+        raw = str(asset.get(field) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            milliseconds = int(value.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+        return milliseconds
+    return None
+
+
+def _asset_url_fingerprint(asset: dict[str, Any]) -> str | None:
+    timestamp = _asset_version_timestamp(asset)
+    size = asset.get("size_bytes")
+    version = asset.get("version")
+    if (
+        timestamp is None
+        or type(size) is not int
+        or size < 0
+        or size > 9_007_199_254_740_991
+        or type(version) is not int
+        or version < 1
+        or version > 9_007_199_254_740_991
+    ):
+        return None
+    return f"{timestamp}.{size}.{version}"
+
+
+def _absolute_path_text(raw: Any) -> str | None:
+    value = str(raw or "").strip()
+    if not value:
+        return None
+    try:
+        normalized = storage.normalize_directory_path(value)
+    except CleanroomException:
+        return None
+    if not (Path(normalized).is_absolute() or ntpath.isabs(normalized)):
+        return None
+    return normalized
+
+
+def _path_relative_text(parent: str, child: str) -> str | None:
+    """词法目录边界关系，不解析或探测路径。"""
+    parent_text = _absolute_path_text(parent)
+    child_text = _absolute_path_text(child)
+    if not parent_text or not child_text:
+        return None
+    if ntpath.splitdrive(parent_text)[0] or ntpath.splitdrive(child_text)[0]:
+        parent_win = ntpath.normpath(parent_text)
+        child_win = ntpath.normpath(child_text)
+        try:
+            if ntpath.normcase(ntpath.commonpath([parent_win, child_win])) != ntpath.normcase(parent_win):
+                return None
+            relative = ntpath.relpath(child_win, parent_win)
+        except (OSError, ValueError):
+            return None
+        return "" if relative == "." else relative.replace("\\", "/")
+    try:
+        relative_path = Path(child_text).relative_to(Path(parent_text))
+    except ValueError:
+        return None
+    return relative_path.as_posix() if str(relative_path) != "." else ""
+
+
+def _network_alias_groups(allowed_state: dict[str, Any]) -> list[list[str]]:
+    groups = []
+    for record in allowed_state.get("roots") or []:
+        if not isinstance(record, dict) or not record.get("active") or record.get("network_mount") is not True:
+            continue
+        paths = []
+        for raw in [record.get("path"), *(record.get("aliases") or [])]:
+            path = _absolute_path_text(raw)
+            if path and path not in paths:
+                paths.append(path)
+        if len(paths) > 1:
+            groups.append(paths)
+    return groups
+
+
+def _normalize_confirmed_network_path(raw_path: str, allowed_state: dict[str, Any]) -> str | None:
+    """把已确认映射盘形态纯字符串归一到唯一 UNC 形态。"""
+    path = _absolute_path_text(raw_path)
+    if not path:
+        return None
+    mappings = []
+    for group in _network_alias_groups(allowed_state):
+        unc_paths = [item for item in group if ntpath.splitdrive(item)[0].startswith(("\\\\", "//"))]
+        drive_paths = [item for item in group if ntpath.splitdrive(item)[0] and item not in unc_paths]
+        if len({storage.directory_path_key(item) for item in unc_paths}) > 1:
+            continue
+        if not unc_paths:
+            continue
+        target_root = unc_paths[0]
+        for drive_root in drive_paths:
+            relative = _path_relative_text(drive_root, path)
+            if relative is not None:
+                mappings.append(ntpath.normpath(ntpath.join(target_root, relative.replace("/", "\\"))))
+    if not mappings:
+        return path
+    keys = {storage.directory_path_key(item): item for item in mappings}
+    if len(keys) != 1:
+        return None
+    return next(iter(keys.values()))
+
+
+def _registry_root_anchors(root_id: str, allowed_state: dict[str, Any]) -> list[str]:
+    anchors = []
+    for record in allowed_state.get("roots") or []:
+        if not isinstance(record, dict) or not record.get("active") or str(record.get("id") or "") != root_id:
+            continue
+        anchors.extend([record.get("path"), *(record.get("aliases") or [])])
+    env_roots = []
+    for item in os.environ.get(storage.ALLOWED_ROOTS_ENV, "").split(os.pathsep):
+        normalized = _absolute_path_text(item)
+        if normalized:
+            env_roots.append(normalized)
+    system_aliases = allowed_state.get("system_aliases") or {}
+    env_matches = []
+    for env_root in env_roots:
+        try:
+            env_id = storage._root_identity_hash(Path(env_root))
+        except (OSError, ValueError):
+            continue
+        if env_id == root_id:
+            env_matches.append(env_root)
+    if env_matches:
+        anchors.extend(env_matches)
+        aliases = system_aliases.get(root_id) or []
+        anchors.extend(aliases if isinstance(aliases, list) else [])
+    # A system alias may be the only lexical spelling left after a mapped-drive
+    # reconnect. It is usable only when the configured environment root identifies it.
+    unique = {}
+    for raw in anchors:
+        normalized = _absolute_path_text(raw)
+        if normalized:
+            unique.setdefault(storage.directory_path_key(normalized), normalized)
+    return list(unique.values())
+
+
+def _registered_source_path(asset: dict[str, Any], raw: dict[str, Any], allowed_state: dict[str, Any], settings_snapshot: Any) -> str | None:
+    root_id = str(asset.get("root_id") or "").strip()
+    source_id = str(asset.get("storage_root_id") or "").strip()
+    canonical_raw = str(asset.get("canonical_relpath") or "")
+    if not root_id or not source_id or not canonical_raw:
+        return None
+    try:
+        canonical = storage.canonical_relpath(canonical_raw)
+    except CleanroomException:
+        return None
+    anchors = _registry_root_anchors(root_id, allowed_state)
+    path_candidates = []
+    for anchor in anchors:
+        normalized_anchor = _normalize_confirmed_network_path(anchor, allowed_state)
+        if normalized_anchor:
+            path_candidates.append(ntpath.join(normalized_anchor, canonical.replace("/", "\\")) if ntpath.splitdrive(normalized_anchor)[0] else str(Path(normalized_anchor).joinpath(*canonical.split("/"))))
+
+    # A local library path is already prefixed by its registered source root.
+    # Only use it when the persisted binding proves the same root and prefix.
+    bound = (raw.get("root_aliases") or {}).get(source_id)
+    bound_prefix = ""
+    if isinstance(bound, dict) and str(bound.get("root_id") or "") == root_id:
+        raw_prefix = bound.get("canonical_relpath")
+        if raw_prefix:
+            try:
+                bound_prefix = storage.canonical_relpath(str(raw_prefix))
+            except CleanroomException:
+                return None
+    if bound_prefix:
+        if canonical == bound_prefix or not canonical.startswith(bound_prefix + "/"):
+            return None
+        suffix = canonical[len(bound_prefix) + 1 :]
+    else:
+        suffix = ""
+
+    local_libraries = [
+        str(item.get("path") or "")
+        for item in getattr(settings_snapshot, "local_libraries", ())
+        if isinstance(item, dict) and str(item.get("id") or "") == source_id and item.get("path")
+    ]
+    confirmed_alias_paths = []
+    if bound_prefix:
+        alias_paths = (bound.get("aliases") or []) if isinstance(bound, dict) else []
+        confirmed_alias_paths = [str(item) for item in alias_paths if item]
+    elif local_libraries:
+        prefixes = set()
+        for anchor in anchors:
+            normalized_anchor = _normalize_confirmed_network_path(anchor, allowed_state)
+            if not normalized_anchor:
+                continue
+            for library in local_libraries:
+                normalized_library = _normalize_confirmed_network_path(library, allowed_state)
+                if not normalized_library:
+                    continue
+                relative = _path_relative_text(normalized_anchor, normalized_library)
+                if relative:
+                    try:
+                        prefixes.add(storage.canonical_relpath(relative))
+                    except CleanroomException:
+                        continue
+        if len(prefixes) == 1:
+            bound_prefix = next(iter(prefixes))
+            if canonical.startswith(bound_prefix + "/"):
+                suffix = canonical[len(bound_prefix) + 1 :]
+                if not suffix:
+                    return None
+            else:
+                return None
+        elif local_libraries:
+            return None
+    if bound_prefix and suffix:
+        for library in local_libraries:
+            normalized_library = _normalize_confirmed_network_path(library, allowed_state)
+            if not normalized_library:
+                continue
+            # A current local-library path is usable only when its lexical prefix
+            # agrees with the persisted root/source binding.
+            verified_prefixes = set()
+            for anchor in anchors:
+                normalized_anchor = _normalize_confirmed_network_path(anchor, allowed_state)
+                if not normalized_anchor:
+                    continue
+                relative = _path_relative_text(normalized_anchor, normalized_library)
+                if relative:
+                    try:
+                        verified_prefixes.add(storage.canonical_relpath(relative))
+                    except CleanroomException:
+                        continue
+            if bound_prefix not in verified_prefixes:
+                continue
+            path_candidates.append(ntpath.join(normalized_library, suffix.replace("/", "\\")) if ntpath.splitdrive(normalized_library)[0] else str(Path(normalized_library).joinpath(*suffix.split("/"))))
+        for alias_path in confirmed_alias_paths:
+            normalized_alias = _normalize_confirmed_network_path(alias_path, allowed_state)
+            if not normalized_alias:
+                continue
+            path_candidates.append(ntpath.join(normalized_alias, suffix.replace("/", "\\")) if ntpath.splitdrive(normalized_alias)[0] else str(Path(normalized_alias).joinpath(*suffix.split("/"))))
+
+    normalized_candidates = {}
+    for candidate in path_candidates:
+        normalized = _normalize_confirmed_network_path(candidate, allowed_state)
+        if not normalized:
+            return None
+        normalized_candidates.setdefault(storage.directory_path_key(normalized), normalized)
+    if len(normalized_candidates) != 1:
+        return None
+    return next(iter(normalized_candidates.values()))
+
+
+def _registry_asset_identity(asset_id: str) -> dict[str, Any] | None:
+    """返回本地只读身份和完整 scan-version，不构造或触碰源路径。"""
+    try:
+        from gw.asset_registry import repository as asset_repo
+        raw = asset_repo.readonly_registry_snapshot()
+        asset = raw.get("assets", {}).get(str(asset_id))
+        if not isinstance(asset, dict) or not asset_repo._visible(asset):
+            return None
+        if asset.get("archived") or asset.get("is_remote"):
+            return None
+        if asset_repo._is_removed_asset(asset, asset_repo._removed_root_ids()):
+            return None
+        version = _scan_version_tuple(asset)
+        root_id = str(asset.get("root_id") or "").strip()
+        source_id = str(asset.get("storage_root_id") or "").strip()
+        canonical_raw = str(asset.get("canonical_relpath") or "")
+        if version is None or not root_id or not source_id or not canonical_raw:
+            return None
+        canonical = storage.canonical_relpath(canonical_raw)
+        allowed_state = storage._allowed_roots_state()
+        return {
+            "asset": asset,
+            "raw": raw,
+            "allowed_state": allowed_state,
+            "scan_version": version,
+            "canonical_relpath": canonical,
+            "fingerprint": _asset_url_fingerprint(asset),
+        }
+    except Exception:  # noqa: BLE001 - 元数据不完整时交回原有安全路径
+        return None
+
+
+def _registry_preview_context(asset_id: str) -> dict[str, Any] | None:
+    """从只读本地元数据构建单素材预览身份；不解析、探测或 stat 源路径。"""
+    try:
+        from gw.settings.service import default_storage_settings_service
+
+        context = _registry_asset_identity(asset_id)
+        if context is None:
+            return None
+        settings_snapshot = default_storage_settings_service.get_snapshot()
+        source_path = _registered_source_path(
+            context["asset"],
+            context["raw"],
+            context["allowed_state"],
+            settings_snapshot,
+        )
+        if source_path is None:
+            return None
+        hidden_keys = tuple(getattr(settings_snapshot, "hidden_asset_root_keys", ()) or ())
+        if hidden_keys and _path_is_hidden(source_path, hidden_keys, context["allowed_state"]):
+            return None
+        context["source_path"] = source_path
+        return context
+    except Exception:  # noqa: BLE001 - 路形态或设置不确定时交回原有安全路径
+        return None
+
+
+def _path_is_hidden(source_path: str, hidden_keys: Iterable[str], allowed_state: dict[str, Any]) -> bool:
+    normalized_source = _normalize_confirmed_network_path(source_path, allowed_state)
+    if not normalized_source:
+        return True
+    try:
+        source_key = storage.directory_path_key(normalized_source)
+        hidden = []
+        for item in hidden_keys:
+            normalized_hidden = _normalize_confirmed_network_path(str(item), allowed_state)
+            if not normalized_hidden:
+                return True
+            hidden.append(storage.directory_path_key(normalized_hidden))
+    except CleanroomException:
+        return True
+    for parent in hidden:
+        separator = "\\" if "\\" in parent else "/"
+        prefix = parent.rstrip("\\/")
+        if source_key == prefix or source_key.startswith(prefix + separator):
+            return True
+    return False
+
+
+def _preview_bucket_id(parent: str, allowed_state: dict[str, Any]) -> str | None:
+    parent_key = storage.directory_path_key(parent)
+    for record in allowed_state.get("roots") or []:
+        if not isinstance(record, dict) or not record.get("active"):
+            continue
+        for candidate in [record.get("path"), *(record.get("aliases") or [])]:
+            try:
+                if candidate and storage.directory_path_key(str(candidate)) == parent_key:
+                    return str(record.get("id") or "") or None
+            except CleanroomException:
+                continue
+    env_ids = set()
+    for item in os.environ.get(storage.ALLOWED_ROOTS_ENV, "").split(os.pathsep):
+        normalized = _absolute_path_text(item)
+        if normalized:
+            try:
+                env_ids.add(storage._root_identity_hash(Path(normalized)))
+            except (OSError, ValueError):
+                continue
+    aliases = allowed_state.get("system_aliases") or {}
+    for env_id in env_ids:
+        for candidate in aliases.get(env_id, []) if isinstance(aliases, dict) else []:
+            try:
+                if storage.directory_path_key(str(candidate)) == parent_key:
+                    return env_id
+            except CleanroomException:
+                continue
+    try:
+        return storage._root_identity_hash(Path(os.path.normcase(parent)))
+    except (OSError, ValueError):
+        return None
+
+
+def _preview_cache_digest(asset: dict[str, Any], version: tuple[int, int, int, int]) -> str:
+    canonical = storage.canonical_relpath(str(asset.get("canonical_relpath") or ""))
+    identity = "|".join(
+        (
+            "qin-689-preview-v1",
+            str(asset.get("root_id") or ""),
+            canonical,
+            *(str(value) for value in version),
+        )
+    )
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+
+
+def _preview_fast_etag(
+    asset_id: str,
+    asset: dict[str, Any],
+    width: int,
+    image_format: str,
+    media_type: str,
+    video: bool,
+    digest: str,
+) -> str:
+    canonical = storage.canonical_relpath(str(asset.get("canonical_relpath") or ""))
+    seed = "|".join(
+        (
+            "qin-689-etag-v1",
+            asset_id,
+            str(asset.get("root_id") or ""),
+            canonical,
+            str(width),
+            image_format,
+            media_type,
+            "video" if video else "image",
+            digest,
+        )
+    )
+    return '"%s"' % hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
+
+
+def _cache_target_is_safe(root: Path, bucket: Path, target: Path) -> bool:
+    try:
+        root_info = root.lstat()
+        bucket_info = bucket.lstat()
+        target_info = target.lstat()
+    except OSError:
+        return False
+    return (
+        stat.S_ISDIR(root_info.st_mode)
+        and not storage._is_reparse_point_info(root_info)
+        and stat.S_ISDIR(bucket_info.st_mode)
+        and not storage._is_reparse_point_info(bucket_info)
+        and stat.S_ISREG(target_info.st_mode)
+        and not storage._is_reparse_point_info(target_info)
+    )
+
+
+def preview_fast_cache(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """普通 asset_id 请求的只读新键快命中；不触碰源/NAS 路径。"""
+    asset_id = str((payload or {}).get("asset_id") or "").strip()
+    if not asset_id or any((payload or {}).get(key) for key in ("url", "path", "version_id", "image_version")):
+        return None
+    context = _registry_preview_context(asset_id)
+    if context is None or context["scan_version"] is None:
+        return None
+    settings = get_thumbnail_settings()
+    if str(settings.get("mode") or "source") != "source" or _cache_folder_name(settings) != DEFAULT_CACHE_FOLDER:
+        return None
+    try:
+        width = max(64, min(2048, int((payload or {}).get("w") or 256)))
+        image_format, format_overridden = _resolve_effective_preview_format(settings, payload)
+        source = context["source_path"]
+        parent = str(Path(source).parent)
+        bucket_id = _preview_bucket_id(parent, context["allowed_state"])
+        if not bucket_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", bucket_id):
+            return None
+        cache_root = cache_root_path(settings)
+        bucket = cache_root / bucket_id
+        video = Path(source).suffix.lower() in _VIDEO_SUFFIXES
+        digest = _preview_cache_digest(context["asset"], context["scan_version"])
+        formats = [image_format]
+        # JXL 编码失败时既有路径会回退为 WebP；按实际已生成格式命中，
+        # 即使 Accept 显式为 image/jxl，也要与该回退响应的 ETag 保持一致。
+        if not video and image_format == "jxl":
+            formats.append("webp")
+        data = None
+        cached_format = image_format
+        for candidate_format in formats:
+            target = bucket / _preview_cache_name(
+                asset_id,
+                width,
+                digest,
+                video=video,
+                image_format=candidate_format,
+            )
+            if target.parent != bucket or not _cache_target_is_safe(cache_root, bucket, target):
+                continue
+            data = _cached_preview_bytes(target)
+            if data is not None:
+                cached_format = candidate_format
+                break
+        if data is None:
+            return None
+        media_type = "image/jpeg" if video else MIME_BY_SUFFIX["." + cached_format]
+        etag = _preview_fast_etag(
+            asset_id,
+            context["asset"],
+            width,
+            cached_format,
+            media_type,
+            video,
+            digest,
+        )
+        cacheable = bool(context["fingerprint"] and str((payload or {}).get("v") or "") == context["fingerprint"])
+        result = {
+            "bytes": data,
+            "media_type": media_type,
+            "etag": etag,
+            "cacheable": cacheable,
+        }
+        if format_overridden or cached_format != image_format:
+            result["fallback"] = "webp"
+        return result
+    except (CleanroomException, OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def write_preview_fast_cache(
+    payload: dict[str, Any], descriptor: dict[str, Any], result: dict[str, Any]
+) -> tuple[str, bool] | None:
+    """Fallback 后把当前已校验字节写入 descriptor 的现网缓存目录。"""
+    asset_id = str((payload or {}).get("asset_id") or "").strip()
+    if not asset_id or any((payload or {}).get(key) for key in ("url", "path", "version_id", "image_version")):
+        return None
+    path = descriptor.get("path")
+    directory = descriptor.get("cache_dir")
+    if not isinstance(path, Path) or not isinstance(directory, Path):
+        return None
+    try:
+        settings = get_thumbnail_settings()
+        if (
+            str(settings.get("mode") or "source") != "source"
+            or _cache_folder_name(settings) != DEFAULT_CACHE_FOLDER
+        ):
+            return None
+    except CleanroomException:
+        return None
+    context = _registry_asset_identity(asset_id)
+    if context is None:
+        return None
+    try:
+        source_version = path.stat()
+    except OSError:
+        return None
+    observed = (
+        int(source_version.st_size),
+        int(source_version.st_mtime_ns),
+        int(getattr(source_version, "st_ino", 0) or 0),
+        int(getattr(source_version, "st_dev", 0) or 0),
+    )
+    if observed != context["scan_version"]:
+        return None
+    if descriptor.get("identity") != _preview_source_identity_from_stat(source_version):
+        return None
+    try:
+        width = max(64, min(2048, int((payload or {}).get("w") or 256)))
+        video = path.suffix.lower() in _VIDEO_SUFFIXES
+        image_format = str(descriptor.get("effective_format") or "jxl")
+        if result.get("fallback") == "webp" or result.get("media_type") == "image/webp":
+            image_format = "webp"
+        if image_format not in {"png", "jxl", "webp"}:
+            return None
+        media_type = str(result.get("media_type") or "")
+        if video:
+            media_type = "image/jpeg"
+        elif media_type not in {"image/png", "image/jxl", "image/webp"}:
+            return None
+        target = directory / _preview_cache_name(
+            asset_id,
+            width,
+            _preview_cache_digest(context["asset"], context["scan_version"]),
+            video=video,
+            image_format=image_format,
+        )
+        if target.parent != directory or not isinstance(result.get("bytes"), bytes):
+            return None
+        _atomic_write_bytes(target, result["bytes"], durable=False)
+        info = target.lstat()
+        if not stat.S_ISREG(info.st_mode) or storage._is_reparse_point_info(info):
+            return None
+        etag = _preview_fast_etag(
+            asset_id,
+            context["asset"],
+            width,
+            image_format,
+            media_type,
+            video,
+            _preview_cache_digest(context["asset"], context["scan_version"]),
+        )
+        cacheable = bool(
+            context["fingerprint"]
+            and str((payload or {}).get("v") or "") == context["fingerprint"]
+        )
+        return etag, cacheable
+    except (CleanroomException, OSError, ValueError, TypeError):
+        return None
+
+
+@contextmanager
+def preview_request_activity():
+    """让自动预热在媒体预览请求结束两秒后再领取下一个素材。"""
+    global _PREVIEW_AUTO_ACTIVE_REQUESTS, _PREVIEW_AUTO_LAST_ACTIVITY
+    with _PREVIEW_AUTO_CONDITION:
+        _PREVIEW_AUTO_ACTIVE_REQUESTS += 1
+        _PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+        _PREVIEW_AUTO_CONDITION.notify_all()
+    try:
+        yield
+    finally:
+        with _PREVIEW_AUTO_CONDITION:
+            _PREVIEW_AUTO_ACTIVE_REQUESTS = max(0, _PREVIEW_AUTO_ACTIVE_REQUESTS - 1)
+            _PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+            _PREVIEW_AUTO_CONDITION.notify_all()
+
+
+@contextmanager
+def manual_preview_activity():
+    """手动出图期间自动预热停止领取新素材。"""
+    global _PREVIEW_AUTO_MANUAL_WORK, _PREVIEW_AUTO_LAST_ACTIVITY
+    with _PREVIEW_AUTO_CONDITION:
+        _PREVIEW_AUTO_MANUAL_WORK += 1
+        _PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+        _PREVIEW_AUTO_CONDITION.notify_all()
+    try:
+        yield
+    finally:
+        with _PREVIEW_AUTO_CONDITION:
+            _PREVIEW_AUTO_MANUAL_WORK = max(0, _PREVIEW_AUTO_MANUAL_WORK - 1)
+            _PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+            _PREVIEW_AUTO_CONDITION.notify_all()
+
+
+def _begin_manual_preview_activity() -> None:
+    global _PREVIEW_AUTO_MANUAL_WORK, _PREVIEW_AUTO_LAST_ACTIVITY
+    with _PREVIEW_AUTO_CONDITION:
+        _PREVIEW_AUTO_MANUAL_WORK += 1
+        _PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+        _PREVIEW_AUTO_CONDITION.notify_all()
+
+
+def _end_manual_preview_activity() -> None:
+    global _PREVIEW_AUTO_MANUAL_WORK, _PREVIEW_AUTO_LAST_ACTIVITY
+    with _PREVIEW_AUTO_CONDITION:
+        _PREVIEW_AUTO_MANUAL_WORK = max(0, _PREVIEW_AUTO_MANUAL_WORK - 1)
+        _PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+        _PREVIEW_AUTO_CONDITION.notify_all()
+
+
+def _auto_preview_candidate_ids() -> list[str]:
+    """仅从本地注册表与设置快照选出可见图片/视频，不解析媒体文件路径。"""
+    from gw.asset_registry import repository as asset_repo
+
+    settings = get_thumbnail_settings()
+    if str(settings.get("mode") or "source") != "source" or _cache_folder_name(settings) != DEFAULT_CACHE_FOLDER:
+        return []
+    try:
+        raw = asset_repo.readonly_registry_snapshot()
+        removed = asset_repo._removed_root_ids()
+        from gw.settings.service import default_storage_settings_service
+
+        settings_snapshot = default_storage_settings_service.get_snapshot()
+        hidden_keys = tuple(getattr(settings_snapshot, "hidden_asset_root_keys", ()) or ())
+        allowed_state = storage._allowed_roots_state()
+    except Exception:  # noqa: BLE001 - 配置不完整时不启动自动访问来源
+        return []
+    selected = []
+    for asset_id, asset in sorted((raw.get("assets") or {}).items()):
+        if not isinstance(asset, dict) or asset.get("archived") or asset.get("is_remote") is True:
+            continue
+        if not asset_repo._visible(asset) or asset_repo._is_removed_asset(asset, removed):
+            continue
+        try:
+            category = asset_repo._asset_category(asset)
+        except Exception:  # noqa: BLE001 - malformed legacy projection is not previewable
+            continue
+        if category not in {"image", "video"}:
+            continue
+        if hidden_keys:
+            source_path = _registered_source_path(asset, raw, allowed_state, settings_snapshot)
+            if source_path is None or _path_is_hidden(source_path, hidden_keys, allowed_state):
+                continue
+        selected.append(str(asset_id))
+    return selected
+
+
+def _preview_index_is_active(index_jobs_service: Any) -> bool:
+    try:
+        return bool(index_jobs_service and index_jobs_service.active_job_count() > 0)
+    except Exception:  # noqa: BLE001 - fail closed while index state is uncertain
+        return True
+
+
+def _preview_auto_wait_until_idle(index_jobs_service: Any) -> bool:
+    global _PREVIEW_AUTO_LAST_ACTIVITY
+    while True:
+        with _PREVIEW_AUTO_CONDITION:
+            if _PREVIEW_AUTO_STOP:
+                return False
+            now = time.monotonic()
+            busy = _PREVIEW_AUTO_ACTIVE_REQUESTS > 0 or _PREVIEW_AUTO_MANUAL_WORK > 0
+            index_active = _preview_index_is_active(index_jobs_service)
+            if index_active:
+                _PREVIEW_AUTO_LAST_ACTIVITY = now
+            idle_for = now - _PREVIEW_AUTO_LAST_ACTIVITY
+            if not busy and not index_active and idle_for >= _PREVIEW_AUTO_IDLE_SECONDS:
+                return True
+            _PREVIEW_AUTO_CONDITION.wait(timeout=min(0.25, max(0.02, _PREVIEW_AUTO_IDLE_SECONDS - idle_for)))
+
+
+def _preview_auto_yield_between_items() -> None:
+    """逐项释放调度机会；新来的交互/索引信号可立即唤醒并暂停后续项。"""
+    with _PREVIEW_AUTO_CONDITION:
+        if not _PREVIEW_AUTO_STOP:
+            _PREVIEW_AUTO_CONDITION.wait(timeout=0.01)
+
+
+def _run_auto_preview_item(asset_id: str) -> None:
+    payload = {"asset_id": asset_id, "w": PREVIEW_ALL_WIDTH}
+    try:
+        hit = preview_fast_cache(payload)
+        if hit is not None:
+            return
+        descriptor = preview_etag(payload)
+        if descriptor is None:
+            _PREVIEW_AUTO_LOG.info("自动预热跳过素材 %s：安全路径未解析", asset_id)
+            return
+        enriched = dict(payload)
+        enriched.update(
+            {
+                "_resolved_path": descriptor["path"],
+                "_settings": descriptor["settings"],
+                "_cache_dir": descriptor["cache_dir"],
+                "_source": descriptor["source"],
+                "_identity": descriptor["identity"],
+            }
+        )
+        result = preview_bytes(enriched)
+        write_preview_fast_cache(payload, descriptor, result)
+    except Exception as exc:  # noqa: BLE001 - one failed source never stops the sweep
+        code = str(getattr(exc, "code", "") or type(exc).__name__)
+        _PREVIEW_AUTO_LOG.warning("自动预热素材 %s 失败：%s", asset_id, code)
+
+
+def _preview_auto_worker(index_jobs_service: Any) -> None:
+    global _PREVIEW_AUTO_PENDING
+    queue: list[str] = []
+    while True:
+        with _PREVIEW_AUTO_CONDITION:
+            if _PREVIEW_AUTO_STOP:
+                return
+            refresh = _PREVIEW_AUTO_PENDING
+            if refresh:
+                _PREVIEW_AUTO_PENDING = False
+                queue = []
+        if refresh:
+            queue = _auto_preview_candidate_ids()
+        if not queue:
+            with _PREVIEW_AUTO_CONDITION:
+                if _PREVIEW_AUTO_STOP:
+                    return
+                _PREVIEW_AUTO_CONDITION.wait(timeout=0.5)
+            continue
+        if not _preview_auto_wait_until_idle(index_jobs_service):
+            return
+        with _PREVIEW_AUTO_CONDITION:
+            if _PREVIEW_AUTO_STOP:
+                return
+            if (
+                _PREVIEW_AUTO_PENDING
+                or _PREVIEW_AUTO_ACTIVE_REQUESTS > 0
+                or _PREVIEW_AUTO_MANUAL_WORK > 0
+                or _preview_index_is_active(index_jobs_service)
+            ):
+                continue
+            asset_id = queue.pop(0)
+        _run_auto_preview_item(asset_id)
+        _preview_auto_yield_between_items()
+
+
+def start_preview_auto_prewarmer(index_jobs_service: Any) -> bool:
+    """恢复索引状态后启动单 worker 冷扫；pytest 中严格不启线程。"""
+    global _PREVIEW_AUTO_THREAD, _PREVIEW_AUTO_STOP, _PREVIEW_AUTO_PENDING
+    global _PREVIEW_AUTO_INDEX_JOBS, _PREVIEW_AUTO_LAST_ACTIVITY
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return False
+    register_hooks = getattr(index_jobs_service, "register_lifecycle_hooks", None)
+    if callable(register_hooks):
+        register_hooks(
+            "media_preview_auto",
+            after_commit=lambda _service: notify_preview_index_complete(),
+            before_shutdown=stop_preview_auto_prewarmer,
+        )
+    with _PREVIEW_AUTO_CONDITION:
+        _PREVIEW_AUTO_INDEX_JOBS = index_jobs_service
+        if _PREVIEW_AUTO_THREAD is not None and _PREVIEW_AUTO_THREAD.is_alive():
+            return True
+        _PREVIEW_AUTO_STOP = False
+        _PREVIEW_AUTO_PENDING = True
+        _PREVIEW_AUTO_LAST_ACTIVITY = time.monotonic()
+        worker = threading.Thread(
+            target=_preview_auto_worker,
+            args=(index_jobs_service,),
+            name="preview-auto-warm",
+            daemon=True,
+        )
+        _PREVIEW_AUTO_THREAD = worker
+        try:
+            worker.start()
+        except (OSError, RuntimeError):
+            _PREVIEW_AUTO_THREAD = None
+            _PREVIEW_AUTO_INDEX_JOBS = None
+            _PREVIEW_AUTO_PENDING = False
+            return False
+        return True
+
+
+def notify_preview_index_complete() -> None:
+    """合并成功索引信号，在当前单项结束后重新读取候选快照。"""
+    global _PREVIEW_AUTO_PENDING
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    with _PREVIEW_AUTO_CONDITION:
+        if _PREVIEW_AUTO_THREAD is None or not _PREVIEW_AUTO_THREAD.is_alive():
+            return
+        _PREVIEW_AUTO_PENDING = True
+        _PREVIEW_AUTO_CONDITION.notify_all()
+
+
+def stop_preview_auto_prewarmer(index_jobs_service: Any = None) -> None:
+    """先停止并 join 自动源访问，再由 IndexJobs 关闭索引 executor。"""
+    global _PREVIEW_AUTO_THREAD, _PREVIEW_AUTO_STOP, _PREVIEW_AUTO_PENDING
+    global _PREVIEW_AUTO_INDEX_JOBS
+    with _PREVIEW_AUTO_CONDITION:
+        worker = _PREVIEW_AUTO_THREAD
+        if worker is None or (index_jobs_service is not None and _PREVIEW_AUTO_INDEX_JOBS is not index_jobs_service):
+            return
+        _PREVIEW_AUTO_STOP = True
+        _PREVIEW_AUTO_CONDITION.notify_all()
+    if worker is not threading.current_thread():
+        worker.join()
+    with _PREVIEW_AUTO_CONDITION:
+        if _PREVIEW_AUTO_THREAD is worker:
+            _PREVIEW_AUTO_THREAD = None
+            _PREVIEW_AUTO_INDEX_JOBS = None
+            _PREVIEW_AUTO_STOP = False
+            _PREVIEW_AUTO_PENDING = False
+
+
 def preview_etag(payload: dict[str, Any]) -> dict[str, Any] | None:
     """算 ``/api/media-preview`` 的强 ETag 及本次解析出的只读派生参数。
 
@@ -2081,7 +2941,8 @@ def run_background_thumbnail(payload: dict[str, Any]) -> tuple[str, str]:
     与 ``generate_thumbnail`` 使用同一真实实现，不做假进度：
     任务在返回前已完成，状态为 ``succeeded``，``progress`` 与结果均为真实计数。
     """
-    result = generate_thumbnail(payload)
+    with manual_preview_activity():
+        result = generate_thumbnail(payload)
     file_name = Path(result["output"]).name if result.get("output") else ""
     total = max(1, len(result.get("items") or []))
 
@@ -2302,6 +3163,7 @@ def _run_preview_all(
     mode: str = "fill",
     workers: int = 1,
     resolved_paths: dict[str, Path] | None = None,
+    manual_work_started: bool = False,
 ) -> None:
     """预热线程入口：兜住任何逃逸异常，保证任务不会永久停在 ``running``。"""
     try:
@@ -2318,6 +3180,8 @@ def _run_preview_all(
         _fail_preview_all_job(job_id, "PREVIEW_ALL_CRASHED", exc)
     finally:
         _mark_preview_all_live(job_id, False)
+        if manual_work_started:
+            _end_manual_preview_activity()
 
 
 def _fail_preview_all_job(job_id: str, code: str, exc: BaseException) -> None:
@@ -2598,6 +3462,12 @@ def _drive_preview_all(
 
 
 def start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
+    """手动提交期间先让自动 worker 停止领取下一项。"""
+    with manual_preview_activity():
+        return _start_preview_all_job(payload)
+
+
+def _start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
     """启动全库预览缓存预热：立即返回稳定 job_id，由守护线程真实推进。
 
     ``mode="fill"`` 增量补齐（已有新鲜缓存跳过），``mode="rebuild"`` 先清空整棵
@@ -2691,6 +3561,7 @@ def start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
         # 重建即使范围为空也要跑：清空动作本身是用户请求的一部分。
         # 先登记存活再起线程：避免并发提交把「还没来得及登记的活任务」误判为遗留。
         _mark_preview_all_live(job_id, True)
+        _begin_manual_preview_activity()
         try:
             threading.Thread(
                 target=_run_preview_all,
@@ -2699,12 +3570,14 @@ def start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
                     "mode": mode,
                     "workers": workers,
                     "resolved_paths": resolved_paths,
+                    "manual_work_started": True,
                 },
                 name="preview-all-%s" % job_id,
                 daemon=True,
             ).start()
         except (OSError, RuntimeError):
             _mark_preview_all_live(job_id, False)
+            _end_manual_preview_activity()
             _update_preview_all_job(
                 job_id,
                 status="failed",
