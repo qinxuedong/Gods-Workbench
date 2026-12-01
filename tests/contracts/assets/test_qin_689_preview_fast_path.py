@@ -312,6 +312,35 @@ def test_fast_path_reads_webp_fallback_cache_for_supported_accepts(
         assert not_modified.status_code == 304 and not_modified.content == b""
 
 
+@pytest.mark.parametrize("accept", ["image/*", "image/jxl", "*/*"])
+def test_matching_fast_etag_returns_304_when_fast_lookup_misses(
+    tmp_path: Path, monkeypatch: Any, accept: str
+) -> None:
+    runtime = _runtime(tmp_path, monkeypatch)
+    asset = _save_registry(runtime)
+    version = media_repo._asset_url_fingerprint(asset)
+    assert version
+    media_repo.patch_thumbnail_settings({"format": "jxl"})
+    monkeypatch.setattr(media_repo, "preview_fast_cache", lambda _payload: None)
+    headers = {**AUTH, "Accept": accept}
+    params = {"asset_id": "qin689_asset", "w": 256, "v": version}
+
+    with TestClient(create_app()) as client:
+        first = client.get("/api/media-preview", headers=headers, params=params)
+        assert first.status_code == 200
+        assert first.headers["cache-control"] == "private, max-age=86400"
+        assert first.headers["etag"]
+        not_modified = client.get(
+            "/api/media-preview",
+            headers={**headers, "If-None-Match": first.headers["etag"]},
+            params=params,
+        )
+
+    assert not_modified.status_code == 304
+    assert not_modified.content == b""
+    assert not_modified.headers["etag"] == first.headers["etag"]
+
+
 def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

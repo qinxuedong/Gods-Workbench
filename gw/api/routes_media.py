@@ -363,6 +363,8 @@ def media_preview(
                 if cacheable:
                     headers["Cache-Control"] = "private, max-age=86400"
                     headers["Vary"] = "Accept, Cookie, Authorization"
+                if _if_none_match_hits(if_none_match, fast_etag):
+                    return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
         else:
             # 解析失败不能吞：交给 preview_bytes 重跑完整解析并返回原有错误。
             result = repo.preview_bytes(payload)
