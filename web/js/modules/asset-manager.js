@@ -8276,17 +8276,22 @@ function renderFastRegistryFolderTransition(){
     renderAssetTreeBreadcrumb();
     root.className = 'asset-manager-root asset-tree-layout asset-manager-root-page-registry asset-manager-root-registry';
     gwCall('preview', 'syncRegistryDetailGridWidth');
+    prepareRegistryMasonryFolderScope();
+    const transitionRequestId = registryRequestSeq;
     renderActiveAssetView();
-    renderRegistryFreshNotice();
-    refreshIcons();
     const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
     if(bootSkeleton) bootSkeleton.hidden = true;
     scheduleRegistryMasonryLayout();
     scheduleRegistryVirtualWindow();
-    scheduleRegistryPreviewImages();
-    scheduleAssetTouchbarReport();
-    gwCall('preview', 'hydrateVideoStoryboardImages', document);
-    notifyShellTreeSnapshot();
+    requestAnimationFrame(() => setTimeout(() => {
+        if(typeof window === 'undefined' || registrySessionSuspended || transitionRequestId !== registryRequestSeq || activeTab !== 'registry') return;
+        renderRegistryFreshNotice();
+        refreshIcons();
+        scheduleRegistryPreviewImages();
+        scheduleAssetTouchbarReport();
+        gwCall('preview', 'hydrateVideoStoryboardImages', document);
+        notifyShellTreeSnapshot();
+    }, 0));
     return true;
 }
 const REGISTRY_MASONRY_SPAN_CACHE_LIMIT = 2048;
@@ -8294,6 +8299,7 @@ const registryMasonrySpanCache = new Map();
 let registryMasonryCurrentScope = '';
 let registryMasonryCurrentViewportWidth = 0;
 let registryMasonryCurrentTheme = '';
+let registryMasonryPreparedFolderScope = null;
 function registryMasonryThemeKey(){
     if(typeof document === 'undefined') return '';
     const html = document.documentElement;
@@ -8319,6 +8325,22 @@ function registryMasonryScopeFor(grid, gridStyle=getComputedStyle(grid)){
     registryMasonryCurrentScope = scope;
     registryMasonryCurrentViewportWidth = viewportWidth;
     registryMasonryCurrentTheme = theme;
+    return scope;
+}
+function prepareRegistryMasonryFolderScope(){
+    registryMasonryPreparedFolderScope = null;
+    const content = root.querySelector('.registry-content');
+    if(!content?.classList?.contains('registry-layout-grid')) return '';
+    const grid = content.querySelector('.registry-grid');
+    if(!grid || grid.classList?.contains('registry-grid-virtualized')) return '';
+    const scope = registryMasonryScopeFor(grid, getComputedStyle(grid));
+    registryMasonryPreparedFolderScope = {
+        scope,
+        layout:registryLayout,
+        aspect:registryAspect,
+        simple:Boolean(registrySimple),
+        cardSize:Number(registryCardSize) || REGISTRY_CARD_SIZE.fallback,
+    };
     return scope;
 }
 function registryMasonrySpanCacheKey(card, scope=registryMasonryCurrentScope){
@@ -8353,11 +8375,20 @@ function applyCachedRegistryMasonrySpan(card, scope=registryMasonryCurrentScope)
     return true;
 }
 function restoreCachedRegistryMasonrySpans(){
+    const preparedScope = registryMasonryPreparedFolderScope;
+    registryMasonryPreparedFolderScope = null;
     const content = root.querySelector('.registry-content');
     if(!content?.classList?.contains('registry-layout-grid')) return 0;
     const grid = content.querySelector('.registry-grid');
     if(!grid || grid.classList?.contains('registry-grid-virtualized')) return 0;
-    const scope = registryMasonryScopeFor(grid, getComputedStyle(grid));
+    const preparedScopeIsCurrent = preparedScope
+        && preparedScope.layout === registryLayout
+        && preparedScope.aspect === registryAspect
+        && preparedScope.simple === Boolean(registrySimple)
+        && preparedScope.cardSize === (Number(registryCardSize) || REGISTRY_CARD_SIZE.fallback)
+        && (typeof window === 'undefined' ? 0 : Number(window.innerWidth || 0)) === registryMasonryCurrentViewportWidth
+        && registryMasonryThemeKey() === registryMasonryCurrentTheme;
+    const scope = preparedScopeIsCurrent ? preparedScope.scope : registryMasonryScopeFor(grid, getComputedStyle(grid));
     let restored = 0;
     grid.querySelectorAll('.registry-card').forEach(card => {
         if(card?.dataset?.registryCard && applyCachedRegistryMasonrySpan(card, scope)) restored += 1;
@@ -13129,6 +13160,8 @@ export {
     getRegistryStatusInFlight,
     reportRegistryBackgroundFailure,
     registryMasonryScopeFor,
+    prepareRegistryMasonryFolderScope,
+    restoreCachedRegistryMasonrySpans,
     rememberRegistryMasonrySpan,
     applyCachedRegistryMasonrySpan,
     stageRegistryFolderTransition,

@@ -152,6 +152,57 @@ test('QIN-690：同一布局的热目录复用已测卡片跨度', async () => {
     }
 });
 
+test('QIN-690：热切在替换目录列表前准备 Masonry 范围并复用缓存', async () => {
+    installHost({embedded:true});
+    const tree = makeProductTree();
+    const main = await loadProduct(tree);
+    const originalStyleDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+    let styleReads = 0;
+    globalThis.getComputedStyle = () => {
+        styleReads += 1;
+        return {
+            gridTemplateColumns:'repeat(3, 1fr)',
+            gridAutoRows:'8px',
+            rowGap:'10px',
+            columnGap:'10px',
+            getPropertyValue:() => '10px',
+        };
+    };
+    const content = () => '<section class="registry-content registry-layout-grid"><div class="registry-grid"><div class="registry-card" data-registry-card="asset-a" data-registry-preview-version="v1"></div></div></section>';
+    try {
+        const host = globalThis.document.getElementById('assetManagerRoot');
+        host.innerHTML = content();
+        const previousGrid = host.querySelector('.registry-grid');
+        previousGrid.clientWidth = 900;
+        const scope = main.prepareRegistryMasonryFolderScope();
+        const previousCard = host.querySelector('.registry-card');
+        assert.ok(scope);
+        assert.equal(styleReads, 1, '切换前从已有网格读取一次范围');
+        assert.equal(main.rememberRegistryMasonrySpan(previousCard, 7, scope), true);
+
+        host.innerHTML = content();
+        const nextCard = host.querySelector('.registry-card');
+        const spans = new Map();
+        nextCard.style.setProperty = (name, value) => spans.set(name, value);
+        assert.equal(main.restoreCachedRegistryMasonrySpans(), 1);
+        assert.equal(spans.get('--registry-masonry-span'), '7');
+        assert.equal(styleReads, 1, '替换列表后直接复用预取范围，避免强制重算样式');
+
+        host.innerHTML = content();
+        host.querySelector('.registry-grid').clientWidth = 900;
+        const darkScope = main.prepareRegistryMasonryFolderScope();
+        assert.equal(main.rememberRegistryMasonrySpan(host.querySelector('.registry-card'), 7, darkScope), true);
+        host.innerHTML = content();
+        globalThis.document.documentElement.dataset.theme = 'light';
+        assert.equal(main.restoreCachedRegistryMasonrySpans(), 0, '主题变化时不能复用旧范围');
+        assert.equal(styleReads, 3, '上下文变化时回退到新列表的样式范围');
+    } finally {
+        if (originalStyleDescriptor) Object.defineProperty(globalThis, 'getComputedStyle', originalStyleDescriptor);
+        else delete globalThis.getComputedStyle;
+        dropTree(tree);
+    }
+});
+
 test('QIN-690：握手前失败熔断，打开后保留退避，pagehide 清理 timer 与 handler', async () => {
     installHost({embedded:true});
     const tree = makeProductTree();
