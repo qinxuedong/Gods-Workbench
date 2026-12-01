@@ -8261,6 +8261,48 @@ function renderRegistryManager(){
     gwCall('settings', 'loadAssetRackRegisteredFolders').catch(() => null);
     void gwCall('settings', 'ensureAssetRackDirectoryIndex');
 }
+function renderFastRegistryFolderContents(viewSeq){
+    const content = root.querySelector('.registry-content');
+    const scroll = content?.querySelector('.registry-assets-scroll');
+    if(!content || !scroll) return false;
+
+    // 目录切换只替换素材区域，保留内嵌页工具栏、概览卡与宿主，减少首帧的重建和样式计算。
+    scroll.scrollTop = 0;
+    const visible = registryVisibleAssets();
+    const emptyText = registryNavFolderActive()
+        ? `“${registryNavFolderLabel() || '该目录'}”暂无已索引素材。素材进入统一索引后会自动显示在这里，可在设置中触发索引或等待后台扫描。`
+        : '没有符合条件的资产。可以清空排除条件。';
+    scroll.innerHTML = `${renderRegistryAssetSections(visible, null, emptyText)}${renderRegistryPagination()}`;
+    scroll.setAttribute('aria-busy', registryLoading ? 'true' : 'false');
+
+    const chips = renderRegistryFilterChips();
+    const previousChips = content.querySelector('.registry-filter-chips');
+    if(chips){
+        if(previousChips) previousChips.outerHTML = chips;
+        else scroll.insertAdjacentHTML('beforebegin', chips);
+    } else previousChips?.remove();
+
+    content.classList.toggle('manage-on', registrySelectedIds.size > 0);
+    const selectionDock = content.querySelector('.registry-selection-dock');
+    const selectionMarkup = renderRegistrySelectionBar(null);
+    if(selectionMarkup){
+        if(selectionDock) selectionDock.outerHTML = selectionMarkup;
+        else content.insertAdjacentHTML('beforeend', selectionMarkup);
+    } else selectionDock?.remove();
+
+    restoreCachedRegistryMasonrySpans();
+    syncRegistryFacetLayout();
+    syncRegistryDockSpace(content, content.querySelector('.registry-selection-dock'));
+    syncRegistryVaultFooter();
+
+    const title = registryCategoryLabel(registryStatCategory);
+    const subtitle = registryTotalSummary(visible.length);
+    assetViewTopbarSnapshot = {seq:viewSeq, tab:'registry', title, subtitle, hideHeading:true};
+    const headingSubtitle = root.querySelector('.content-heading')?.querySelector('span');
+    if(headingSubtitle) headingSubtitle.textContent = subtitle;
+    if(!embeddedTopbarPresent()) restoreEmbeddedAssetTopbar(viewSeq);
+    return true;
+}
 function renderFastRegistryFolderTransition(){
     if(activeTab !== 'registry' || embeddedSettingsPage || !document.documentElement.classList.contains('vault-shell-embedded')) return false;
     if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
@@ -8278,7 +8320,9 @@ function renderFastRegistryFolderTransition(){
     gwCall('preview', 'syncRegistryDetailGridWidth');
     prepareRegistryMasonryFolderScope();
     const transitionRequestId = registryRequestSeq;
-    renderActiveAssetView();
+    const viewSeq = ++assetViewRenderSeq;
+    assetViewTopbarSnapshot = null;
+    if(!renderFastRegistryFolderContents(viewSeq)) renderActiveAssetView();
     const bootSkeleton = document.getElementById('assetManagerBootSkeleton');
     if(bootSkeleton) bootSkeleton.hidden = true;
     scheduleRegistryMasonryLayout();

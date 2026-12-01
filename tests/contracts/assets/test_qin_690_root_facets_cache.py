@@ -562,12 +562,19 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                         "    && cardStyle.display !== 'none' && cardStyle.visibility !== 'hidden'"
                         "    && Number(cardStyle.opacity || 1) > 0;"
                         "  if (!visible) { requestAnimationFrame(check); return; }"
-                        "  state.samples.push({rootId: pending.rootId, elapsedMs: +(window.parent.performance.now() - pending.started).toFixed(3),"
+                        "  const frameAt = window.parent.performance.now();"
+                        "  state.samples.push({rootId: pending.rootId, elapsedMs: +(frameAt - pending.started).toFixed(3),"
+                        "    mutationElapsedMs: pending.mutationAt ? +(pending.mutationAt - pending.started).toFixed(3) : null,"
+                        "    frameAfterMutationMs: pending.mutationAt ? +(frameAt - pending.mutationAt).toFixed(3) : null,"
                         "    cardCount: cards.length, visible, scrollRect: {width: scrollRect.width, height: scrollRect.height},"
                         "    cardRect: {x: cardRect.x, y: cardRect.y, width: cardRect.width, height: cardRect.height}});"
                         "  state.pending = null;"
                         " };"
-                        " new MutationObserver(() => requestAnimationFrame(check)).observe(root, {childList: true, subtree: true});"
+                        " new MutationObserver(() => {"
+                        "  const pending = window.parent.__qin690?.pending;"
+                        "  if (pending && !pending.mutationAt) pending.mutationAt = window.parent.performance.now();"
+                        "  requestAnimationFrame(check);"
+                        " }).observe(root, {childList: true, subtree: true});"
                         " window.parent.__qin690.frameReady = true;"
                         "}"
                     )
@@ -613,6 +620,8 @@ def test_qin690_real_product_page_warm_switch_has_visible_frame_under_budget(
                             {
                                 "count": len(samples),
                                 "elapsed_ms": [item["elapsedMs"] for item in samples],
+                                "mutation_elapsed_ms": [item["mutationElapsedMs"] for item in samples],
+                                "frame_after_mutation_ms": [item["frameAfterMutationMs"] for item in samples],
                                 "all_layout_visible": all(item["visible"] for item in samples),
                                 "blocking_assets": 0,
                                 "screenshot_sha256": screenshots,
