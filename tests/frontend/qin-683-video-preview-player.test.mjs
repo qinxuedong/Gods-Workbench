@@ -111,24 +111,74 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-action="jump-in"]`)?.hasAttribute('disabled'),true,'未设入点时禁用入点跳转');
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-action="jump-out"]`)?.hasAttribute('disabled'),true,'未设出点时禁用出点跳转');
 
-        const secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
+        let secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
         assert.ok(secondNode,'第二个视频节点已由产品画布渲染');
         const pointer={button:0,pointerId:7,clientX:80,clientY:80};
         const secondVideoWindow=secondNode.querySelector('video.asset-detail-player');
         assert.ok(secondVideoWindow,'竖屏视频仍由 contain 画面承载点击');
+        assert.equal(secondVideoWindow.getAttribute('preload'),'metadata','非活动视频不抢播放器解码与缓冲资源');
         dispatchBubbling(doc,secondVideoWindow,uiEvent('pointerdown',pointer));
         dispatchBubbling(doc,secondNode,uiEvent('pointerup',pointer));
         await wait(50);
         state=host.main.detailViewerState;
         assert.equal(state.mediaCanvasActiveId,second.id,'真实指针选择更新活动视频');
+        secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
         const secondCard=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-player-card]`);
         assert.ok(secondCard,'点击选择后播放器卡跟随到新活动视频');
+        assert.equal(secondCard.querySelector('video.asset-detail-player')?.getAttribute('preload'),'auto','活动视频保留即时播放预载');
         assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'切换后仍只有一张播放器卡');
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-player-card]`),null,'旧活动节点不保留播放器卡');
         assert.equal(secondCard.querySelector('[data-detail-video-action="jump-in"]')?.hasAttribute('disabled'),true,'新活动视频未设入点时仍禁用跳转');
         assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]')?.hasAttribute('disabled'),true,'新活动视频未设出点时仍禁用跳转');
+        const rangeRateRow=secondCard.querySelector('.asset-detail-video-range-rate-controls');
+        assert.ok(rangeRateRow,'入/出点与倍速有独立的上方控制行');
+        assert.ok(rangeRateRow.querySelector('.asset-detail-video-range'),'上方行保留入/出点显示');
+        assert.ok(rangeRateRow.querySelector('.asset-detail-video-rate'),'上方行保留 0.1 步进倍速');
+        assert.ok(rangeRateRow.querySelector('.asset-detail-video-rate-presets'),'上方行保留常用倍速');
+        assert.ok(secondCard.querySelector('.asset-detail-video-edit-controls .asset-detail-video-range')===null,'剪辑行不再重复显示入/出点');
+        const vuChannels=secondCard.querySelector('.asset-detail-video-vu-meter .vu-channels');
+        assert.equal(vuChannels?.children?.length,2,'VU 保留左右两个声道');
+        assert.equal(vuChannels?.querySelector('.vu-ch-value')?.textContent,'-','无真实电平来源时继续显示占位符');
+        const dragHeader=secondCard.querySelector('[data-detail-video-drag-handle]');
+        assert.ok(dragHeader,'播放器标题栏是可拖动的画布节点抓手');
+        const mediaCanvasViewport=doc.querySelector('[data-detail-media-canvas-viewport]');
+        assert.equal(dragHeader.closest('[data-detail-media-canvas-node]')?.dataset.detailMediaCanvasNode,second.id,'播放器标题栏归属当前视频节点');
+        assert.equal(dragHeader.closest('[data-detail-media-canvas-viewport]')?.hasAttribute('data-detail-media-canvas-viewport'),true,'播放器标题栏位于参考画布视口内');
+        const playerWindow=secondCard.querySelector('[data-detail-video-player-window]');
+        const panStartX=state.mediaCanvasX;
+        dispatchBubbling(doc,playerWindow,uiEvent('pointerdown',{button:1,pointerId:8,clientX:60,clientY:60}));
+        assert.equal(mediaCanvasViewport.classList.contains('is-panning'),true,'中键从播放器画面可抓动画布');
+        dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:8,clientX:105,clientY:60}));
+        dispatchBubbling(doc,doc,uiEvent('pointerup',{pointerId:8,clientX:105,clientY:60}));
+        assert.ok(Math.abs(state.mediaCanvasX-(panStartX+45))<0.001,'中键在播放器上平移画布');
+        const nodePositionBefore=Number(state.mediaCanvasLayout[second.id]?.x || 0);
+        dispatchBubbling(doc,dragHeader,uiEvent('pointerdown',{button:0,pointerId:9,clientX:80,clientY:80}));
+        assert.equal(secondNode.classList.contains('is-moving'),true,'播放器标题栏开始拖动活动视频节点');
+        dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:9,clientX:130,clientY:80}));
+        assert.notEqual(Number(state.mediaCanvasLayout[second.id]?.x || 0),nodePositionBefore,'拖动播放器会更新节点画布位置');
+        assert.equal(secondNode.style.left,`${state.mediaCanvasLayout[second.id].x}px`,'卡片自适应测量不反向覆盖用户拖动位置');
+        dispatchBubbling(doc,doc,uiEvent('pointerup',{pointerId:9,clientX:130,clientY:80}));
 
         const selectedVideo=installPlayback(secondCard.querySelector('video.asset-detail-player'));
+        const longPressDown=dispatchBubbling(doc,playerWindow,uiEvent('keydown',{key:' ',code:'Space'}));
+        assert.equal(longPressDown.defaultPrevented,true,'播放器画面接管长按 Space 抓手');
+        await wait(330);
+        assert.equal(mediaCanvasViewport.classList.contains('is-space-panning'),true,'长按期间显示画布抓手状态');
+        const longPanStartX=state.mediaCanvasX;
+        dispatchBubbling(doc,playerWindow,uiEvent('pointerdown',{button:0,pointerId:10,clientX:50,clientY:90}));
+        assert.equal(mediaCanvasViewport.classList.contains('is-panning'),true,'播放器表面允许长按 Space 后拖动画布');
+        dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:10,clientX:95,clientY:90}));
+        dispatchBubbling(doc,doc,uiEvent('pointerup',{pointerId:10,clientX:95,clientY:90}));
+        dispatchBubbling(doc,playerWindow,uiEvent('keyup',{key:' ',code:'Space'}));
+        assert.ok(Math.abs(state.mediaCanvasX-(longPanStartX+45))<0.001,'长按 Space 从播放器上平移画布');
+        assert.equal(selectedVideo.playCalls,0,'长按 Space 平移不误触发播放');
+        const transportPlay=secondCard.querySelector('.asset-detail-video-primary-controls [data-detail-video-action="toggle"]');
+        dispatchBubbling(doc,transportPlay,uiEvent('click'));
+        await wait(10);
+        assert.equal(selectedVideo.playCalls,1,'运输栏播放键启动当前播放器视频');
+        selectedVideo.pause();
+        selectedVideo.playCalls=0;
+        selectedVideo.pauseCalls=0;
         const shortDown=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key:' ',code:'Space'}));
         dispatchBubbling(doc,secondNode,uiEvent('keyup',{key:' ',code:'Space'}));
         await wait(10);
@@ -160,6 +210,15 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.equal(state.mediaCanvasLibrarySelectedId,libraryOnly.id,'图库 Space 选择素材项');
         assert.equal(selectedVideo.playCalls,playCallsBeforeLibrarySpace,'图库 Space 不会播放活动视频');
         assert.equal(selectedVideo.pauseCalls,0,'图库 Space 不会暂停活动视频');
+
+        const onCanvasLibraryItem=doc.querySelector(`[data-detail-media-library-item="${first.id}"]`);
+        assert.ok(onCanvasLibraryItem,'图库能识别已在画布上的视频');
+        const activateCanvasItem=dispatchBubbling(doc,onCanvasLibraryItem,uiEvent('keydown',{key:' ',code:'Space'}));
+        dispatchBubbling(doc,onCanvasLibraryItem,uiEvent('keyup',{key:' ',code:'Space'}));
+        await wait(30);
+        assert.equal(activateCanvasItem.defaultPrevented,true,'图库中已上画布的视频由 Space 选择路由接管');
+        assert.equal(host.main.detailViewerState.mediaCanvasActiveId,first.id,'Space 选择画布列表视频时活动播放器切换到该视频');
+        assert.ok(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-player-card]`),'列表 Space 后一体化播放器卡跟随活动视频');
     }finally{
         restoreSelectors();
         if(originalReplaceWith) nodePrototype.replaceWith=originalReplaceWith; else delete nodePrototype.replaceWith;
@@ -176,6 +235,12 @@ test('QIN-683：素材库网格和列表 Space 继续进入既有预览路由',a
     const host=await createAssetViewHost({tab:null});
     const nodePrototype=Object.getPrototypeOf(host.document.body);
     const originalQueryAll=nodePrototype.querySelectorAll;
+        const originalFocus=nodePrototype.focus;
+        const focusedRegistryCards=[];
+        nodePrototype.focus=function(...args){
+            if(this.matches?.('[data-registry-card]')) focusedRegistryCards.push(this);
+            return originalFocus?.apply(this,args);
+        };
     nodePrototype.querySelectorAll=function(selector){
         const scopeChild=String(selector).match(/^:scope\s*>\s*(.+)$/);
         if(scopeChild) return this.children.filter(child=>child.matches(scopeChild[1]));
@@ -188,6 +253,10 @@ test('QIN-683：素材库网格和列表 Space 继续进入既有预览路由',a
         await host.setTab('registry');
         const doc=host.document;
         const pressCard=async card=>{
+            const focusCount=focusedRegistryCards.length;
+            dispatchBubbling(doc,card,uiEvent('click',{button:0,detail:1}));
+            assert.equal(focusedRegistryCards.length,focusCount+1,'鼠标选中网格/列表素材后主动保留素材卡键盘焦点');
+            assert.equal(focusedRegistryCards.at(-1),card,'焦点落在刚才选中的素材卡');
             const down=dispatchBubbling(doc,card,uiEvent('keydown',{key:' ',code:'Space'}));
             assert.equal(down.defaultPrevented,true,'素材库媒体路由接管 Space 并阻止页面滚动');
             await wait(30);
@@ -210,6 +279,7 @@ test('QIN-683：素材库网格和列表 Space 继续进入既有预览路由',a
     }finally{
         restoreSelectors();
         nodePrototype.querySelectorAll=originalQueryAll;
+        if(originalFocus) nodePrototype.focus=originalFocus; else delete nodePrototype.focus;
         host.dispose();
         restoreTimers();
         if(previousCss===undefined) delete globalThis.CSS; else globalThis.CSS=previousCss;

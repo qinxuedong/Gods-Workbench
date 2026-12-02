@@ -231,7 +231,7 @@ import {
     addDetailMediaCanvasLibraryItem,
     addSelectedAssetsToDetailMediaCanvas,
     adjustDetailMediaCanvasZoom,
-    applyDetailMediaCanvasAnnotationColor,
+    applyDetailMediaCanvasAnnotationColor, applyDetailMediaCanvasTransform,
     beginDetailMediaCanvasAnnotationEdit, detailMediaCanvasSingleSelectedImageItem,
     closeDetailMediaCanvasContextMenu,
     deleteDetailMediaCanvasSelection,
@@ -1354,11 +1354,13 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
         <div class="chassis-screw chassis-screw-tl" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-tr" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-bl" aria-hidden="true"></div>
-        <div class="chassis-screw chassis-screw-br" aria-hidden="true"></div><header class="asset-detail-video-player-header"><strong>GODS' WORKBENCH <span>· AV-DECK</span></strong><span class="asset-detail-video-player-name" title="${escapeAttr(item.name || '未命名视频')}">${escapeHtml(item.name || '未命名视频')}</span><span class="asset-detail-video-feed">FEED：- <i aria-hidden="true">·</i> GENLOCK：-</span></header>${playerWindow}
+        <div class="chassis-screw chassis-screw-br" aria-hidden="true"></div><header class="asset-detail-video-player-header" data-detail-video-drag-handle title="拖动以移动播放器"><strong>GODS' WORKBENCH <span>· AV-DECK</span></strong><span class="asset-detail-video-player-name" title="${escapeAttr(item.name || '未命名视频')}">${escapeHtml(item.name || '未命名视频')}</span><span class="asset-detail-video-feed">FEED：- <i aria-hidden="true">·</i> GENLOCK：-</span></header>${playerWindow}
         <div class="asset-detail-video-telemetry" aria-hidden="true"><span class="telemetry-deck">SOURCE</span>
             <span class="telemetry-specs">${escapeHtml(sourceSpecs)} · GENLOCK：-</span>
         </div>
         <div class="asset-detail-video-control-panel transport-bar-trough">
+            <div class="asset-detail-video-controls asset-detail-video-range-rate-controls" role="group" aria-label="入/出点与播放速度"><output class="asset-detail-video-range"><span>入 <b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span>出 <b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span></output>
+                <div class="asset-detail-video-rate" role="group" aria-label="播放速度"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）"><i data-lucide="minus"></i></button><output data-detail-video-rate>${state.rate.toFixed(1)}×</output><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）"><i data-lucide="plus"></i></button><button type="button" data-detail-video-action="rate-reset" title="恢复原始速度（Z）">1×</button></div><div class="asset-detail-video-rate-presets" role="group" aria-label="常用播放速度">${[0.5,1,1.5,2].map(rate => `<button type="button" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-pressed="${Math.abs(state.rate-rate)<.001}" title="播放速度 ${rate.toFixed(1)} 倍">${rate.toFixed(1)}×</button>`).join('')}</div></div>
             <div class="asset-detail-video-controls asset-detail-video-primary-controls">
                 <button class="asset-detail-video-play hw-tactile-btn" type="button" data-detail-video-action="toggle" title="播放（Space）" aria-label="播放（Space）"><div class="hw-tactile-btn-inner hw-play-tactile-inner"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></div></button>
                 <button class="hw-tactile-btn" type="button" data-detail-video-action="stop" title="暂停并返回入点或开头" aria-label="停止并返回入点或开头"><div class="hw-tactile-btn-inner"><i data-lucide="square"></i></div></button>
@@ -1379,8 +1381,8 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                 <div class="asset-detail-video-vu-meter" aria-label="VU 电平：左声道 -，右声道 -" title="实时音频电平：-">
                     <span class="vu-label">VU</span>
                     <div class="vu-channels">
-                        <div class="vu-ch"><span class="vu-ch-name">L <b>-</b></span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left"></div></div></div>
-                        <div class="vu-ch"><span class="vu-ch-name">R <b>-</b></span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right"></div></div></div>
+                        <div class="vu-ch"><span class="vu-ch-name">L</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left"></div></div><span class="vu-ch-value">-</span></div>
+                        <div class="vu-ch"><span class="vu-ch-name">R</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right"></div></div><span class="vu-ch-value">-</span></div>
                     </div>
                 </div>
             </div>${renderDetailVideoTranscriptTimeline(item)}
@@ -1388,8 +1390,6 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="set-in" title="设置入点（I）"><i data-lucide="log-in"></i><span>入点 I</span></button>
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="set-out" title="设置出点（O）"><i data-lucide="log-out"></i><span>出点 O</span></button>
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="clear-range" title="清除入点和出点"><i data-lucide="eraser"></i><span>清除</span></button>
-                <output class="asset-detail-video-range"><span>入 <b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span>出 <b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span></output>
-                <div class="asset-detail-video-rate" role="group" aria-label="播放速度"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）"><i data-lucide="minus"></i></button><output data-detail-video-rate>${state.rate.toFixed(1)}×</output><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）"><i data-lucide="plus"></i></button><button type="button" data-detail-video-action="rate-reset" title="恢复原始速度（Z）">1×</button></div><div class="asset-detail-video-rate-presets" role="group" aria-label="常用播放速度">${[0.5,1,1.5,2].map(rate => `<button type="button" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-pressed="${Math.abs(state.rate-rate)<.001}" title="播放速度 ${rate.toFixed(1)} 倍">${rate.toFixed(1)}×</button>`).join('')}</div>
                 <label class="asset-detail-video-root"><span>导出到库</span><select data-detail-video-root aria-label="选择导出素材库" ${roots.length ? '' : 'disabled'}>${rootOptions || '<option value="">没有可写素材库</option>'}</select></label>
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="clip-file" data-detail-video-export ${rangeReady ? '' : 'disabled'} title="导出入点到出点的视频到指定位置"><i data-lucide="scissors"></i><span>截取到文件</span></button>
                 <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="clip-library" data-detail-video-export ${rangeReady && roots.length ? '' : 'disabled'} title="导出入点到出点的视频到所选素材库"><i data-lucide="library-big"></i><span>截取到库</span></button>
@@ -3059,46 +3059,46 @@ async function toggleDetailVideoFullscreen(){
 function positionDetailMediaVideoDock(){
     const viewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]'), card=viewport?.querySelector?.('[data-detail-video-player-card]');
     if(!viewport || !card) return;
-    const node=card.closest?.('[data-detail-media-canvas-node]'), id=String(card.dataset.detailVideoFor || ''), box=detailViewerState.mediaCanvasLayout?.[id] || {};
+    const node=card.closest?.('[data-detail-media-canvas-node]');
     const scale=Math.max(.005,Math.min(4,Number(detailViewerState.mediaCanvasScale || 1))), edge=14;
     const availableWidth=Math.max(1,viewport.clientWidth-edge*2), availableHeight=Math.max(1,viewport.clientHeight-edge*2);
     const frame=card.querySelector('[data-detail-video-player-window]');
     const horizontalChrome=30; // 卡片左右内边距与描边。
-    const frameWidth=Math.max(1,Math.min(1280,availableWidth-horizontalChrome)), requestedWidth=frameWidth+horizontalChrome;
-    card.style.maxHeight='none'; card.style.overflowY='visible'; card.style.overflowX='visible'; card.style.transformOrigin='top left'; if(frame) frame.style.height='';
+    const frameWidth=Math.max(1,Math.min(1280,availableWidth-horizontalChrome));
+    const requestedWidth=frameWidth+horizontalChrome;
+    card.style.maxHeight='none';
+    card.style.overflowY='visible';
+    card.style.overflowX='visible';
+    card.style.transformOrigin='top left';
+    if(frame) frame.style.height='';
     card.style.width=`${requestedWidth}px`;
     // 先让播放器卡按完整 16:9 画面和自然控制区排版，再统一缩放整张卡片。
     // 把高度预算反复压回视频宽度会触发容器查询换行，控制区越换越高，最终仍被裁切。
-    const layoutWidth=Math.max(1,Number(card.offsetWidth || 0),Number(card.scrollWidth || 0),requestedWidth);
+    const measuredWidth=Math.max(1,Number(card.offsetWidth || 0),Number(card.scrollWidth || 0),requestedWidth);
+    const layoutWidth=measuredWidth;
     const measuredHeight=Math.max(0,Number(card.offsetHeight || 0),Number(card.scrollHeight || 0));
     const layoutHeight=measuredHeight || availableHeight;
     const fitScale=Math.min(1,availableWidth/layoutWidth,availableHeight/layoutHeight);
-    card.style.transform=`scale(${fitScale/scale})`;
+    const visualScale=fitScale/scale; card.style.transform=`scale(${visualScale})`;
     if(node){
-        // 仅写入 DOM 的视觉尺寸与位置；mediaCanvasLayout 保留用户画布中的原始几何。
-        const baseLeft=Number.isFinite(Number(box.x)) ? Number(box.x) : (parseFloat(node.style.left)||0);
-        const baseTop=Number.isFinite(Number(box.y)) ? Number(box.y) : (parseFloat(node.style.top)||0);
-        node.style.left=`${baseLeft}px`; node.style.top=`${baseTop}px`;
-        node.style.width=`${layoutWidth*fitScale/scale}px`; node.style.height=`${layoutHeight*fitScale/scale}px`;
-        const viewportRect=viewport.getBoundingClientRect();
-        const minLeft=viewportRect.left+edge, maxRight=viewportRect.right-edge, minTop=viewportRect.top+edge, maxBottom=viewportRect.bottom-edge;
-        // 用当前卡片几何只校正一次。尺寸变更尚未反映到布局时，后续双 RAF 会再测量，避免重复累加同一偏移量。
-        const cardRect=card.getBoundingClientRect();
-        const widthTooLarge=cardRect.width > availableWidth+1, heightTooLarge=cardRect.height > availableHeight+1;
-        let deltaX=0,deltaY=0;
-        if(widthTooLarge || cardRect.left < minLeft) deltaX=minLeft-cardRect.left;
-        else if(cardRect.right > maxRight) deltaX=maxRight-cardRect.right;
-        if(heightTooLarge || cardRect.top < minTop) deltaY=minTop-cardRect.top;
-        else if(cardRect.bottom > maxBottom) deltaY=maxBottom-cardRect.bottom;
-        if(deltaX || deltaY){
-            node.style.left=`${baseLeft+deltaX/scale}px`; node.style.top=`${baseTop+deltaY/scale}px`;
-        }
-        const finalCardRect=card.getBoundingClientRect(), finalFrameRect=frame?.getBoundingClientRect();
-        card.dataset.detailVideoCardVisualWidth=String(Math.round(finalCardRect.width)); card.dataset.detailVideoCardVisualHeight=String(Math.round(finalCardRect.height));
-        card.dataset.detailVideoFrameWidth=String(Math.round(finalFrameRect?.width || frameWidth*fitScale));
+        // 只适配视觉宽高；节点坐标完全由画布拖动控制，不写回 mediaCanvasLayout。
+        const nodeVisualWidth=layoutWidth*visualScale;
+        const nodeVisualHeight=layoutHeight*visualScale;
+        node.style.width=`${nodeVisualWidth}px`;
+        node.style.height=`${nodeVisualHeight}px`;
+        keepDetailMediaVideoDockInsideViewport(viewport,card,node,scale,edge,availableWidth,availableHeight);
+        const finalCardRect=card.getBoundingClientRect();
+        const finalFrameRect=frame?.getBoundingClientRect();
+        const visualCardWidth=Math.round(finalCardRect.width);
+        const visualCardHeight=Math.round(finalCardRect.height);
+        const visualFrameWidth=Math.round(finalFrameRect?.width || frameWidth*fitScale);
+        card.dataset.detailVideoCardVisualWidth=String(visualCardWidth);
+        card.dataset.detailVideoCardVisualHeight=String(visualCardHeight);
+        card.dataset.detailVideoFrameWidth=String(visualFrameWidth);
     }
     card.classList.remove('is-positioning');
-    const layoutSignature=[card.offsetWidth,card.offsetHeight,card.scrollWidth,card.scrollHeight].join(':');
+    const layoutSignatureValues=[card.offsetWidth,card.offsetHeight,card.scrollWidth,card.scrollHeight];
+    const layoutSignature=layoutSignatureValues.join(':');
     if(card.dataset.detailVideoDockLayoutSignature !== layoutSignature){
         card.dataset.detailVideoDockLayoutSignature=layoutSignature;
         scheduleDetailMediaVideoDockPosition();
@@ -5844,3 +5844,22 @@ document.addEventListener('click', event => {
     const menu = document.querySelector('[data-video-storyboard-context-menu]');
     if(menu && !event.target?.closest?.('[data-video-storyboard-context-menu]')) closeDetailVideoStoryboardContextMenu();
 });
+function keepDetailMediaVideoDockInsideViewport(viewport,card,node,scale,edge,availableWidth,availableHeight){
+    const viewportRect=viewport.getBoundingClientRect();
+    const cardRect=card.getBoundingClientRect();
+    const minLeft=viewportRect.left+edge, maxRight=viewportRect.right-edge;
+    const minTop=viewportRect.top+edge, maxBottom=viewportRect.bottom-edge;
+    const widthTooLarge=cardRect.width>availableWidth+1, heightTooLarge=cardRect.height>availableHeight+1;
+    let deltaX=0, deltaY=0;
+    if(widthTooLarge || cardRect.left<minLeft) deltaX=minLeft-cardRect.left;
+    else if(cardRect.right>maxRight) deltaX=maxRight-cardRect.right;
+    if(heightTooLarge || cardRect.top<minTop) deltaY=minTop-cardRect.top;
+    else if(cardRect.bottom>maxBottom) deltaY=maxBottom-cardRect.bottom;
+    if(deltaX || deltaY){
+        // 视口尺寸变化只平移画布视图，保留素材布局坐标与用户拖动结果。
+        detailViewerState.mediaCanvasX=Number(detailViewerState.mediaCanvasX || 0)+deltaX;
+        detailViewerState.mediaCanvasY=Number(detailViewerState.mediaCanvasY || 0)+deltaY;
+        detailViewerState.mediaCanvasFitted=true;
+        applyDetailMediaCanvasTransform();
+    }
+}
