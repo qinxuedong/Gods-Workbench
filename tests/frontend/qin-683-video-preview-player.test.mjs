@@ -89,6 +89,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
     try{
         const first=video('qin-683-video-first');
         const second=video('qin-683-video-second');
+        second.metadata={width:1080,height:1920,frame_rate:24};
         const third=video('qin-683-video-third');
         const libraryOnly=video('qin-683-library-only','reference-library');
         host.main.setCanvasAssetsData({
@@ -113,7 +114,9 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         const secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
         assert.ok(secondNode,'第二个视频节点已由产品画布渲染');
         const pointer={button:0,pointerId:7,clientX:80,clientY:80};
-        dispatchBubbling(doc,secondNode.querySelector('video.asset-detail-player'),uiEvent('pointerdown',pointer));
+        const secondVideoWindow=secondNode.querySelector('video.asset-detail-player');
+        assert.ok(secondVideoWindow,'竖屏视频仍由 contain 画面承载点击');
+        dispatchBubbling(doc,secondVideoWindow,uiEvent('pointerdown',pointer));
         dispatchBubbling(doc,secondNode,uiEvent('pointerup',pointer));
         await wait(50);
         state=host.main.detailViewerState;
@@ -134,9 +137,11 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
 
         const thirdNode=doc.querySelector(`[data-detail-media-canvas-node="${third.id}"]`);
         const thirdVideo=installPlayback(thirdNode.querySelector('video.asset-detail-player'));
-        dispatchBubbling(doc,thirdNode,uiEvent('keydown',{key:' ',code:'Space'}));
+        const inactiveNodeSpace=dispatchBubbling(doc,thirdNode,uiEvent('keydown',{key:' ',code:'Space'}));
         dispatchBubbling(doc,thirdNode,uiEvent('keyup',{key:' ',code:'Space'}));
         await wait(10);
+        assert.equal(inactiveNodeSpace.defaultPrevented,true,'非活动画布节点保留抓手手势并阻止 Space 激活');
+        assert.equal(host.main.detailViewerState.mediaCanvasActiveId,second.id,'非活动节点 Space 不切换活动素材');
         assert.equal(thirdVideo.playCalls,0,'未选中的视频节点 Space 不会越权播放');
         assert.equal(selectedVideo.paused,false,'未选中节点 Space 不会暂停活动视频');
         assert.equal(selectedVideo.playCalls,1,'未选中节点 Space 不触发活动视频播控');
@@ -161,5 +166,52 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         host.dispose();
         if(previousCss===undefined) delete globalThis.CSS; else globalThis.CSS=previousCss;
         restoreTimers();
+    }
+});
+
+test('QIN-683：素材库网格和列表 Space 继续进入既有预览路由',async()=>{
+    const restoreTimers=trackTimers();
+    const previousCss=globalThis.CSS;
+    globalThis.CSS={escape:value=>String(value).replace(/[^a-zA-Z0-9_-]/g,'\\$&')};
+    const host=await createAssetViewHost({tab:null});
+    const nodePrototype=Object.getPrototypeOf(host.document.body);
+    const originalQueryAll=nodePrototype.querySelectorAll;
+    nodePrototype.querySelectorAll=function(selector){
+        const scopeChild=String(selector).match(/^:scope\s*>\s*(.+)$/);
+        if(scopeChild) return this.children.filter(child=>child.matches(scopeChild[1]));
+        return originalQueryAll.call(this,String(selector).replace(/\s*>\s*/g,'>'));
+    };
+    const restoreSelectors=normalizeSelectorCombinators(host.document);
+    try{
+        const asset=video('qin-683-registry-space','registry-canvas');
+        host.main.setRegistryAssets([asset]);
+        await host.setTab('registry');
+        const doc=host.document;
+        const pressCard=async card=>{
+            const down=dispatchBubbling(doc,card,uiEvent('keydown',{key:' ',code:'Space'}));
+            assert.equal(down.defaultPrevented,true,'素材库媒体路由接管 Space 并阻止页面滚动');
+            await wait(30);
+            assert.equal(host.main.detailViewerState.open,true,'Space 通过真实产品预览入口打开详情');
+            assert.equal(host.main.detailViewerState.id,asset.id,'预览打开当前卡片素材');
+            host.main.closeDetailPreview();
+            await wait(40);
+        };
+        let card=doc.querySelector(`[data-registry-card="${asset.id}"]`);
+        assert.ok(card,'产品资产网格已渲染目标素材');
+        await pressCard(card);
+
+        const listButton=doc.querySelector('[data-registry-layout="list"]');
+        assert.ok(listButton,'产品工具栏提供列表布局切换');
+        dispatchBubbling(doc,listButton,uiEvent('click'));
+        await wait(40);
+        card=doc.querySelector(`.registry-list-row[data-registry-card="${asset.id}"]`);
+        assert.ok(card,'产品资产列表已渲染目标素材');
+        await pressCard(card);
+    }finally{
+        restoreSelectors();
+        nodePrototype.querySelectorAll=originalQueryAll;
+        host.dispose();
+        restoreTimers();
+        if(previousCss===undefined) delete globalThis.CSS; else globalThis.CSS=previousCss;
     }
 });
