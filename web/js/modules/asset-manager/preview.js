@@ -4134,6 +4134,8 @@ function setDetailVideoSegmentsPopoverOpen(scope,open){
     document.querySelectorAll('.asset-video-segments-panel.is-open').forEach(other => {
         if(other !== panel) closeDetailVideoSegmentsPopover(other);
     });
+    // 用实例回调关闭浮窗；data-floating-close 标在容器上会截获内部所有点击。
+    window.FloatingDismissal?.register(panel, {close:() => closeDetailVideoSegmentsPopover(panel), trigger:toggle});
     panel.hidden = false;
     panel.classList.add('is-open');
     panel.setAttribute('aria-hidden','false');

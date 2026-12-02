@@ -10404,7 +10404,7 @@ function renderDetailVideoSegments(item={}, source=detailViewerState.source){
         const transcriptHtml = lines.map(line => '<div class="asset-detail-transcript-line"><button type="button" data-detail-transcript-seek="' + Number(line.start_sec) + '" data-detail-transcript-video="' + escapeAttr(item.id) + '">[台词] ' + escapeHtml(formatVideoSegmentRange(line.start_sec, line.end_sec)) + ' ' + escapeHtml(line.text || '') + '</button><button type="button" data-detail-transcript-copy="' + escapeAttr(line.text || '') + '" aria-label="复制台词">复制</button></div>').join('');
         return '<div><button type="button" class="asset-video-segment-chip" data-video-jump-sec="' + escapeAttr(seg.start_sec) + '" data-video-jump-end="' + escapeAttr(seg.end_sec) + '" data-video-asset-id="' + escapeAttr(item.id) + '" data-video-frame-rate="' + (fps || '') + '" title="点击跳至 ' + escapeAttr(range) + ' 起播"><i data-lucide="play-circle"></i><strong>' + escapeHtml(range) + '</strong>' + (tags ? '<span class="chip-tags">' + escapeHtml(tags) + '</span>' : '') + '</button>' + transcriptHtml + '</div>';
     }).join('');
-    return '<section id="' + escapeAttr(panelId) + '" class="asset-video-segments-panel" data-floating-surface="' + escapeAttr(panelId) + '" data-floating-kind="popover" data-floating-content="self" data-floating-dismiss="none" data-floating-escape="close-only" data-floating-open-class="is-open" data-floating-close="gwCloseDetailVideoSegmentsPopover" aria-label="场景切片列表" hidden aria-hidden="true"><div class="asset-video-segments-head"><strong>场景切片</strong><small>' + escapeHtml(fpsLabel) + '</small></div><div class="asset-video-segments-grid">' + rows + '</div></section>';
+    return '<section id="' + escapeAttr(panelId) + '" class="asset-video-segments-panel" data-floating-surface="' + escapeAttr(panelId) + '" data-floating-kind="popover" data-floating-content="self" data-floating-dismiss="none" data-floating-escape="close-only" data-floating-open-class="is-open" aria-label="场景切片列表" hidden aria-hidden="true"><div class="asset-video-segments-head"><strong>场景切片</strong><small>' + escapeHtml(fpsLabel) + '</small></div><div class="asset-video-segments-grid">' + rows + '</div></section>';
 }
 function renderDetailVideoSummary(item={},source=detailViewerState.source){
     if(detailViewerType(source,item)!=='video') return '';
@@ -11221,17 +11221,6 @@ function isBackquoteShortcut(event){
     return isBackquoteKey(event)
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
 }
-window.gwCloseDetailVideoSegmentsPopover = function(){
-    const openPanels = document.querySelectorAll('.asset-video-segments-panel.is-open');
-    const panel = openPanels[openPanels.length - 1];
-    if(!panel) return false;
-    panel.hidden = true;
-    panel.classList.remove('is-open');
-    panel.setAttribute('aria-hidden','true');
-    const toggle = panel.closest?.('.asset-video-detail')?.querySelector?.('[data-video-segments-toggle]');
-    toggle?.setAttribute('aria-expanded','false');
-    return true;
-};
 document.addEventListener('keydown', event => {
     if(event.key === 'Escape'){
         // 【QIN-580】「套用 LUT」下拉菜单是最外层浮层，ESC 先收它，不直接关详情。

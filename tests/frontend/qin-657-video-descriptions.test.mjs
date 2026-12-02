@@ -216,7 +216,8 @@ test('QIN-685: 场景切片折叠在摘要入口中，且零切片不显示空�
   const panel = context.renderDetailVideoSegments(item, 'registry');
   const summary = context.renderDetailVideoSummary(item, 'registry');
   assert.match(panel, /class="asset-video-segments-panel"[^>]* hidden aria-hidden="true"/);
-  assert.match(panel, /data-floating-kind="popover" data-floating-content="self" data-floating-dismiss="none" data-floating-escape="close-only" data-floating-open-class="is-open" data-floating-close="gwCloseDetailVideoSegmentsPopover"/);
+  assert.match(panel, /data-floating-kind="popover" data-floating-content="self" data-floating-dismiss="none" data-floating-escape="close-only" data-floating-open-class="is-open"/);
+  assert.doesNotMatch(panel, /data-floating-close=/);
   assert.match(panel, /id="asset-video-segments-registry-asset-12345678"/);
   assert.equal((panel.match(/class="asset-video-segment-chip"/g) || []).length, 2);
   assert.match(panel, /data-detail-transcript-seek="0\.5"/);
@@ -276,10 +277,13 @@ test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
   assert.equal(panel.hidden, true);
   assert.equal(panel.classList.contains('is-open'), false);
   assert.equal(toggle.attributes['aria-expanded'], 'false');
-  const floatingClose = extractBlock(assetManager, 'window.gwCloseDetailVideoSegmentsPopover = function(){', "\ndocument.addEventListener('keydown', event => {");
-  vm.runInContext(floatingClose, context);
+  let close;
+  context.window.FloatingDismissal = {register:(surface, options) => {
+    assert.equal(surface, panel);
+    close = options.close;
+  }};
   context.setDetailVideoSegmentsPopoverOpen(scope, true);
-  assert.equal(context.window.gwCloseDetailVideoSegmentsPopover(), true);
+  close();
   assert.equal(panel.hidden, true);
   assert.equal(toggle.attributes['aria-expanded'], 'false');
 });
