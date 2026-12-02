@@ -72,8 +72,8 @@ assert.match(managerCss, /text-shadow:\s*0\s*0\s*8px\s*rgba\(223,\s*195,\s*132,\
 assert.match(js, /class="asset-detail-video-vu-meter"/, '播放器必须集成双声道 VU 电平指示表');
 assert.match(js, /class="vu-bar-fill vu-bar-left"/, 'VU 表必须包含左声道');
 assert.match(js, /class="vu-bar-fill vu-bar-right"/, 'VU 表必须包含右声道');
-assert.match(js, /L <b>-<\/b>/, '未接入真实音频遥测时左声道必须显示占位值');
-assert.match(js, /R <b>-<\/b>/, '未接入真实音频遥测时右声道必须显示占位值');
+assert.match(js, /<span class="vu-ch-name">L<\/span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left"><\/div><\/div><span class="vu-ch-value">-<\/span>/, '竖向左声道无真实遥测时显示占位值');
+assert.match(js, /<span class="vu-ch-name">R<\/span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right"><\/div><\/div><span class="vu-ch-value">-<\/span>/, '竖向右声道无真实遥测时显示占位值');
 assert.doesNotMatch(managerCss, /vu-bounce-(left|right)/, '未接入真实电平数据时不得伪造 VU 动态数值');
 
 // =========================================================================
@@ -107,12 +107,12 @@ assert.match(js, /data-detail-video-player-window/, '播放器卡片应包含独
 assert.match(js, /class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window/, '播放器窗口必须命中对应的 16:9 样式规则');
 assert.match(managerCss, /aspect-ratio:\s*16\s*\/\s*9/, '画面窗口应使用 16:9 视觉比例');
 assert.match(managerCss, /\.asset-detail-video-player-window\.asset-detail-media-node-clip\s*\{[^}]*box-sizing:\s*border-box/s, '16:9 比例必须按播放窗外框计算');
-assert.match(js, /const layoutWidth=Math\.max\(1,Number\(card\.offsetWidth \|\| 0\),Number\(card\.scrollWidth \|\| 0\),requestedWidth\)/, '整体缩放应使用卡片完整布局宽度');
+assert.match(js, /const measuredWidth=Math\.max\(1,Number\(card\.offsetWidth \|\| 0\),Number\(card\.scrollWidth \|\| 0\),requestedWidth\);\s*const layoutWidth=measuredWidth/, '整体缩放应使用卡片完整布局宽度');
 assert.match(js, /const measuredHeight=Math\.max\(0,Number\(card\.offsetHeight \|\| 0\),Number\(card\.scrollHeight \|\| 0\)\)/, '整体缩放应使用卡片完整布局高度');
 assert.match(js, /const layoutHeight=measuredHeight \|\| availableHeight/, '卡片高度尚未布局时应保留可用视口高度');
 assert.match(js, /const fitScale=Math\.min\(1,availableWidth\/layoutWidth,availableHeight\/layoutHeight\)/, '完整卡片超出视口时整体缩放到可见范围');
 assert.match(js, /detailVideoDockLayoutSignature !== layoutSignature/, '卡片布局收敛后应触发一次复测以修正首帧尺寸');
-assert.match(js, /card\.style\.transform=`scale\(\$\{fitScale\/scale\}\)`/, '整体缩放同时抵消画布缩放比例');
+assert.match(js, /const visualScale=fitScale\/scale; card\.style\.transform=`scale\(\$\{visualScale\}\)`/, '整体缩放同时抵消画布缩放比例');
 assert.match(managerCss, /\.asset-detail-media-node\s*>\s*\.asset-detail-video-player-card\s*\{[^}]*overflow:\s*visible/s, '卡片控制区完整展示，不使用内部滚动裁切');
 assert.doesNotMatch(managerCss, /\.asset-detail-video-dock\.player-chassis\s*\{[^}]*top:\s*calc\(100%\s*\+\s*12px\)/s, '播放器机箱不得继续挂在画面下方');
 // 2) 走带滑块必须保持透明底，否则 base/theme.css 的

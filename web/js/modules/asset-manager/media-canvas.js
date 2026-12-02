@@ -650,14 +650,14 @@ function renderDetailMediaCanvasNode(source, item){
     const media = type === 'workflow'
         ? workflowThumb(item)
         : type === 'video'
-            ? `<video class="asset-detail-media-node-content asset-detail-player" src="${escapeAttr(videoSrcWithJump)}" playsinline preload="auto" data-detail-media-natural="${escapeAttr(item.id)}"></video>`
+            ? `<video class="asset-detail-media-node-content asset-detail-player" src="${escapeAttr(videoSrcWithJump)}" playsinline preload="${active ? 'auto' : 'metadata'}" data-detail-media-natural="${escapeAttr(item.id)}"></video>`
             : (edit
                 ? renderMediaNodeParametricSvg(item, edit, url, previewFallback)
                 : `<img class="asset-detail-media-node-content" src="${escapeAttr(url)}" data-detail-media-preview-fallback="${escapeAttr(previewFallback)}" data-preview-fallback="${escapeAttr(item.name || '图片')}" data-detail-media-natural="${escapeAttr(item.id)}" alt="${escapeAttr(item.name || '素材')}" draggable="false" loading="eager" decoding="async">`);
     const centerPlay = type === 'video'
         ? `<div class="asset-detail-video-center-play-socket" aria-hidden="true"><button class="asset-detail-video-center-play hw-play-capsule" type="button" data-detail-video-action="toggle" data-detail-video-for="${escapeAttr(item.id)}" aria-label="播放视频" title="播放 / 暂停（Space）"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></button></div>`
         : '';
-    const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window>${media}${centerPlay}</div>` : ''; const videoControls = expandedVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
+    const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-drag-handle>${media}${centerPlay}</div>` : ''; const videoControls = expandedVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
     const handles = ['nw','n','ne','e','se','s','sw','w'].map(direction => `<span class="asset-detail-media-resize-handle handle-${direction}" data-detail-media-resize="${direction}" aria-hidden="true"></span>`).join('');
     return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${expandedVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${expandedVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
         ${expandedVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip ${type === 'video' ? 'viewport-bezel' : ''}" ${type === 'video' ? 'data-detail-video-player-window' : ''}>${media}${centerPlay}</div>`}${expandedVideoPlayer ? '' : handles}
@@ -1201,7 +1201,6 @@ function applyDetailMediaCanvasTransform(){
         grid.style.backgroundSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
     }
     document.querySelectorAll('.asset-detail-viewer [data-detail-media-canvas-scale]').forEach(label => { label.textContent = `${Math.round(scale * 100)}%`; });
-    positionDetailMediaVideoDock();
 }
 function observeDetailMediaCanvasViewport(){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
@@ -1237,6 +1236,7 @@ function fitDetailMediaCanvas(){
     detailViewerState.mediaCanvasY = (contentHeight - metrics.height * detailViewerState.mediaCanvasScale) / 2 - metrics.minY * detailViewerState.mediaCanvasScale;
     detailViewerState.mediaCanvasFitted = true;
     applyDetailMediaCanvasTransform();
+    positionDetailMediaVideoDock();
 }
 function adjustDetailMediaCanvasZoom(direction, clientX=null, clientY=null){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
@@ -1257,6 +1257,7 @@ function adjustDetailMediaCanvasZoom(direction, clientX=null, clientY=null){
     detailViewerState.mediaCanvasY = localY - worldY * next;
     detailViewerState.mediaCanvasFitted = true;
     applyDetailMediaCanvasTransform();
+    scheduleDetailMediaVideoDockPosition();
     return true;
 }
 function detailMediaCanvasWorldPoint(clientX, clientY, viewport=null){
@@ -1286,6 +1287,13 @@ function syncDetailMediaCanvasSelectionDom(){
     });
     syncDetailMediaAnnotationSettingsCardDom();
 }
+function syncDetailMediaCanvasVideoPreload(){
+    const activeId = String(detailViewerState.mediaCanvasActiveId || '');
+    document.querySelectorAll('.asset-detail-viewer .asset-detail-media-node video[data-detail-media-natural]').forEach(video => {
+        const preload = video.dataset.detailMediaNatural === activeId ? 'auto' : 'metadata';
+        if(video.getAttribute('preload') !== preload) video.setAttribute('preload',preload);
+    });
+}
 function syncDetailMediaCanvasActiveDom(){
     const items = detailMediaCanvasItems();
     const activeId = detailViewerState.mediaCanvasActiveId || '';
@@ -1302,6 +1310,7 @@ function syncDetailMediaCanvasActiveDom(){
         position.textContent = items.length ? `${index + 1} / ${items.length}` : '空画布';
     }
     const activeVideo = activeItem && detailViewerType(detailViewerState.source,activeItem) === 'video';
+    syncDetailMediaCanvasVideoPreload();
     document.querySelector('.asset-detail-viewer [data-detail-media-canvas-shell]')?.classList.toggle('has-video-controls',Boolean(activeVideo));
     document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]')?.classList.toggle('has-video-dock',Boolean(activeVideo));
     positionDetailMediaVideoDock();
@@ -1350,7 +1359,6 @@ function syncDetailMediaCanvasGeometryDom(){
         svg.setAttribute('height', String(metrics.height));
         svg.setAttribute('viewBox', `0 0 ${metrics.width} ${metrics.height}`);
     }
-    positionDetailMediaVideoDock();
 }
 function closeDetailMediaCanvasContextMenu(){
     detailViewerState.mediaCanvasContextMenu = null;
@@ -1398,6 +1406,7 @@ function selectDetailMediaCanvasItem(id, event={}){
     }
     const nextIndex = detailViewerState.items.findIndex(value => value.id === nextMediaId);
     if(nextIndex >= 0){ detailViewerState.id = nextMediaId; detailViewerState.index = nextIndex; }
+    syncDetailMediaCanvasVideoPreload();
     syncDetailMediaCanvasSelectionDom();
     refreshDetailMediaCanvasSidebarDetail();
     return selected.has(objectId);
@@ -1506,6 +1515,7 @@ function beginDetailMediaCanvasPan(event){
         viewport.classList.add('is-panning');
         return;
     }
+    if(event.target.closest?.('.asset-detail-video-dock') && !event.target.closest?.('[data-detail-video-drag-handle]')) return;
     if(event.button !== 0 || event.target.closest?.('button,a,input,textarea,select')) return;
     event.preventDefault();
     viewport.focus({preventScroll:true});
@@ -1631,6 +1641,7 @@ function endDetailMediaCanvasPan(event){
     }
     detailViewerState.mediaCanvasFitted = true;
     setDetailMediaCanvasEditState(null);
+    if(state.mode === 'move' && state.moved && state.id === detailViewerState.mediaCanvasActiveId) scheduleDetailMediaVideoDockPosition();
     if(state.annotationFinished || state.activeChanged) requestAnimationFrame(renderDetailViewer);
 }
 function activateDetailMediaCanvasItem(id, rerender=true, preserveSelection=false){
@@ -2645,7 +2656,7 @@ export {
     addDetailMediaCanvasLibraryItem,
     addSelectedAssetsToDetailMediaCanvas,
     adjustDetailMediaCanvasZoom,
-    applyDetailMediaCanvasAnnotationColor,
+    applyDetailMediaCanvasAnnotationColor, applyDetailMediaCanvasTransform,
     beginDetailMediaCanvasAnnotationEdit,
     closeDetailMediaCanvasContextMenu,
     customBoardReferenceCanvases,

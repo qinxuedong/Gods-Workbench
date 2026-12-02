@@ -9493,6 +9493,7 @@ async function handleClick(event){
     }
     const registryCard = target.closest?.('[data-registry-card]');
     if(registryCard){
+        registryCard.focus?.({preventScroll:true});
         const id = registryCard.dataset.registryCard || '';
         const visible = activeRegistryVisibleAssets();
         if(event.shiftKey){
