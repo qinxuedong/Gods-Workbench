@@ -146,6 +146,7 @@ def test_root_facets_cache_key_reuses_path_state_until_short_ttl_expires(monkeyp
         return callback()
 
     monkeypatch.setattr(index_jobs, "_path_stat_signature", stat_signature)
+    monkeypatch.setattr(index_jobs, "_is_remote_root_path", lambda _path: True)
     monkeypatch.setattr(storage, "_run_bounded_mount_call", run_bounded)
 
     first = index_jobs._root_facets_cache_key()
@@ -167,6 +168,31 @@ def test_root_facets_cache_key_reuses_path_state_until_short_ttl_expires(monkeyp
     assert fourth != third
     assert path_state_probes == ["root-a", "root-a", "root-a"]
     assert len(bounded_calls) == 3
+
+
+def test_root_facets_cache_key_rechecks_local_path_state_immediately(monkeypatch):
+    path_state = ["online"]
+    path_state_probes = []
+
+    def stat_signature(path):
+        path_state_probes.append(path)
+        return path_state[0]
+
+    monkeypatch.setattr(index_jobs, "_is_remote_root_path", lambda _path: False)
+    monkeypatch.setattr(index_jobs, "_path_stat_signature", stat_signature)
+    monkeypatch.setattr(
+        storage,
+        "_run_bounded_mount_call",
+        lambda callback, _timeout: callback(),
+    )
+
+    first = index_jobs._cached_root_path_state(("local-root",))
+    path_state[0] = "offline"
+    second = index_jobs._cached_root_path_state(("local-root",))
+
+    assert first == (("local-root", "online"),)
+    assert second == (("local-root", "offline"),)
+    assert path_state_probes == ["local-root", "local-root"]
 
 
 @pytest.mark.parametrize("change", ("mount", "unmount", "visibility"))

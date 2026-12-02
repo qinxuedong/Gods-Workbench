@@ -719,8 +719,9 @@ ROOT_FACETS_CACHE_TTL_SECONDS = 2.0
 _ROOT_FACETS_CACHE_LOCK = threading.Lock()
 _ROOT_FACETS_CACHE = {"key": None, "value": None, "expires_at": 0.0}
 ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS = ROOT_FACETS_CACHE_TTL_SECONDS
+ROOT_FACETS_PATH_STATE_SLOW_PROBE_THRESHOLD_SECONDS = 0.005
 _ROOT_FACETS_PATH_STATE_CACHE_LOCK = threading.Lock()
-_ROOT_FACETS_PATH_STATE_CACHE = {"paths": None, "value": None, "expires_at": 0.0}
+_ROOT_FACETS_PATH_STATE_CACHE = {}
 ROOT_FACETS_RESULT_CACHE_TTL_SECONDS = 5.0
 ROOT_FACETS_RESULT_CACHE_MAX_ENTRIES = 64
 _ROOT_FACETS_RESULT_CACHE_LOCK = threading.Lock()
@@ -740,9 +741,7 @@ def invalidate_root_facets_cache() -> None:
         _ROOT_FACETS_CACHE["value"] = None
         _ROOT_FACETS_CACHE["expires_at"] = 0.0
     with _ROOT_FACETS_PATH_STATE_CACHE_LOCK:
-        _ROOT_FACETS_PATH_STATE_CACHE["paths"] = None
-        _ROOT_FACETS_PATH_STATE_CACHE["value"] = None
-        _ROOT_FACETS_PATH_STATE_CACHE["expires_at"] = 0.0
+        _ROOT_FACETS_PATH_STATE_CACHE.clear()
     with _ROOT_FACETS_RESULT_CACHE_LOCK:
         global _ROOT_FACETS_CACHE_GENERATION
         _ROOT_FACETS_CACHE_GENERATION += 1
@@ -763,30 +762,75 @@ def _path_stat_signature(raw_path: str):
     return (info.st_mtime_ns, info.st_size)
 
 
+def _is_remote_root_path(raw_path: str) -> bool:
+    """识别 UNC 与 Windows 映射网络盘；其它平台由慢 stat 检测远程挂载。"""
+    if raw_path.startswith(("\\\\", "//")):
+        return True
+    if os.name != "nt":
+        return False
+    drive, _ = os.path.splitdrive(raw_path)
+    if len(drive) != 2 or drive[1] != ":":
+        return False
+    try:
+        import ctypes
+
+        return ctypes.windll.kernel32.GetDriveTypeW(f"{drive}\\") == 4
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
 def _cached_root_path_state(paths):
-    """短暂复用路径状态，避免每次 facets 命中都阻塞在挂载点探测。"""
+    """仅缓存远程或慢路径状态，本地目录变化继续在每次读取时检查。"""
     with _ROOT_FACETS_PATH_STATE_CACHE_LOCK:
         now = time.monotonic()
         cached = _ROOT_FACETS_PATH_STATE_CACHE
-        if (
-            cached["paths"] == paths
-            and cached["value"] is not None
-            and now < cached["expires_at"]
-        ):
-            return cached["value"]
+        remote_paths = {item for item in paths if _is_remote_root_path(item)}
+        path_signatures = {}
+        paths_to_probe = []
+        for item in paths:
+            cached_item = cached.get(item)
+            if cached_item is not None and now < cached_item[1]:
+                path_signatures[item] = cached_item[0]
+            else:
+                cached.pop(item, None)
+                paths_to_probe.append(item)
 
-        path_state = storage._run_bounded_mount_call(
-            lambda: tuple((item, _path_stat_signature(item)) for item in paths),
-            storage.MOUNT_PROBE_TIMEOUT_SECONDS,
-        )
-        if path_state is None:
-            path_state = "unknown"
-        _ROOT_FACETS_PATH_STATE_CACHE.update(
-            paths=paths,
-            value=path_state,
-            expires_at=time.monotonic() + ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS,
-        )
-        return path_state
+        if paths_to_probe:
+            def probe_paths():
+                probed = []
+                for item in paths_to_probe:
+                    started_at = time.perf_counter()
+                    signature = _path_stat_signature(item)
+                    elapsed = time.perf_counter() - started_at
+                    probed.append((item, signature, elapsed))
+                return tuple(probed)
+
+            probed_paths = storage._run_bounded_mount_call(
+                probe_paths, storage.MOUNT_PROBE_TIMEOUT_SECONDS
+            )
+            if probed_paths is None:
+                for item in paths_to_probe:
+                    path_signatures[item] = "unknown"
+                    if item in remote_paths:
+                        cached[item] = (
+                            "unknown",
+                            time.monotonic() + ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS,
+                        )
+            else:
+                cache_expires_at = (
+                    time.monotonic() + ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS
+                )
+                for item, signature, elapsed in probed_paths:
+                    path_signatures[item] = signature
+                    if (
+                        item in remote_paths
+                        or elapsed >= ROOT_FACETS_PATH_STATE_SLOW_PROBE_THRESHOLD_SECONDS
+                    ):
+                        cached[item] = (signature, cache_expires_at)
+
+        while len(cached) > 128:
+            cached.pop(next(iter(cached)))
+        return tuple((item, path_signatures[item]) for item in paths)
 
 
 def _root_facets_cache_key():
