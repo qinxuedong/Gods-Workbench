@@ -187,9 +187,11 @@
     .gw-coverflow--fullscreen .gw-coverflow-header-actions { grid-column: 2; grid-row: 2; }
     .gw-coverflow--fullscreen .gw-coverflow-current-name { max-width: 42vw; }
     .gw-coverflow--fullscreen .gw-coverflow-metadata-item { padding: 4px 6px; }
+    .gw-coverflow--fullscreen .gw-coverflow-tools { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+    .gw-coverflow--fullscreen .gw-coverflow-zoom { grid-column: 1 / -1; }
+    .gw-coverflow--fullscreen .gw-coverflow-sample-group { justify-self: end; }
 }
 @media (max-width: 760px) {
-    .gw-coverflow-overlay { padding: 6px; }
     .gw-coverflow--fullscreen { padding: 8px; gap: 7px; }
     .gw-coverflow--fullscreen .gw-coverflow-header { padding: 7px 8px; }
     .gw-coverflow--fullscreen .gw-coverflow-tools { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 2px 2px 7px; }

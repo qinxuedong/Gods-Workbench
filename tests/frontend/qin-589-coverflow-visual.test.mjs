@@ -362,6 +362,8 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
     media.naturalHeight = 200;
     media.dispatchEvent({type: 'load'});
     assert.equal(media.style['--gw-coverflow-zoom'], '1', 'FIT 模式使用 contain 适配比例');
+    assert.equal(media.style.width, '1000px', 'FIT 应真实放大图片元素到舞台适配宽度');
+    assert.equal(media.style.height, '500px', 'FIT 保持图片原比例，不只更新缩放读数');
     assert.equal(surface.querySelector('.gw-coverflow-zoom-value').textContent, '250%', 'FIT 百分比对应舞台与图片的适配比例');
     const zoom200 = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'zoom-200');
     surface.dispatchEvent({type: 'click', target: zoom200});
@@ -385,6 +387,7 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
             .find(node => node.dataset.gwCoverflowChannel === value);
         surface.dispatchEvent({type: 'click', target: channel});
         assert.ok(filterMatrix.getAttribute('values').includes(expected), `${value} 通道滤镜写入预览`);
+        if (value === 'alpha') assert.equal(filterMatrix.getAttribute('values').trim().split(/\s+/).length, 20, 'ALPHA 使用完整且合法的 4×5 矩阵');
     }
     const sampleButton = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'sample');
     surface.dispatchEvent({type: 'click', target: sampleButton});
@@ -429,6 +432,26 @@ test('舞台初始为零尺寸时 FIT 等待尺寸就绪再计算', async () => 
     assert.equal(surface.querySelector('.gw-coverflow-zoom-value').textContent, '50%');
     runtime.window.dispatchEvent(new runtime.CustomEvent('gw:asset-coverflow-close', {detail: {mode: 'fullscreen'}}));
     await tick();
+});
+
+test('全屏查看器方向键切换当前胶片，点击舞台后仍可接收键盘', async () => {
+    const runtime = createCoverflowRuntime();
+    openFullscreenInRuntime(runtime);
+    await tick();
+    const surface = runtime.document.body.querySelector('.gw-coverflow');
+    const stage = surface.querySelector('.gw-coverflow-stage');
+    assert.equal(runtime.document.activeElement, surface.querySelector('[data-gw-coverflow-action="close"]'), '打开后保留对话框关闭按钮的初始焦点');
+    let prevented = false;
+    let stopped = false;
+    surface.dispatchEvent({type: 'keydown', key: 'ArrowRight', defaultPrevented: false,
+        preventDefault() { prevented = true; }, stopPropagation() { stopped = true; }});
+    await tick();
+    assert.equal(surface.querySelector('.gw-coverflow-count').textContent, '2 / 7');
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    stage.dispatchEvent({type: 'pointerdown', target: stage, button: 0, pointerId: 1, clientX: 0, clientY: 0,
+        preventDefault() {}, stopPropagation() {}});
+    assert.equal(runtime.document.activeElement, stage, '点击舞台后将键盘焦点交给轮播区域');
 });
 
 test('真实模块：带 trigger 打开 → Esc / 关闭键 → 焦点归还 + 静默标记', async () => {
@@ -541,8 +564,17 @@ test('视频进入即暂停自动浏览，Space 原样透传', async () => {
     videoThumb.dispatchEvent({type: 'click'});
     assert.equal(autoplay.getAttribute('aria-pressed'), 'false');
     assert.equal(runtime.autoplayTimers.size, 0, '切换到视频必须清除自动浏览计时器');
-    assert.equal(surface.querySelector('.gw-coverflow-media').tagName, 'video');
-    assert.equal(surface.querySelector('.gw-coverflow-media').controls, true);
+    const video = surface.querySelector('.gw-coverflow-media');
+    assert.equal(video.tagName, 'video');
+    assert.notEqual(video.controls, true, '不显示原生视频控件');
+    const videoCanvas = surface.querySelector('.gw-coverflow-canvas');
+    videoCanvas.clientWidth = 800;
+    videoCanvas.clientHeight = 600;
+    video.videoWidth = 512;
+    video.videoHeight = 288;
+    video.dispatchEvent({type: 'loadedmetadata'});
+    assert.equal(video.style.width, '800px', 'FIT 将暂停视频放大到舞台可见范围');
+    assert.equal(video.style.height, '450px', '视频 FIT 保持固有宽高比');
     let prevented = false;
     let stopped = false;
     surface.dispatchEvent({type: 'keydown', target: surface, key: ' ', code: 'Space', defaultPrevented: false,
