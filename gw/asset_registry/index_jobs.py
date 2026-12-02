@@ -718,6 +718,9 @@ def _roots():
 ROOT_FACETS_CACHE_TTL_SECONDS = 2.0
 _ROOT_FACETS_CACHE_LOCK = threading.Lock()
 _ROOT_FACETS_CACHE = {"key": None, "value": None, "expires_at": 0.0}
+ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS = ROOT_FACETS_CACHE_TTL_SECONDS
+_ROOT_FACETS_PATH_STATE_CACHE_LOCK = threading.Lock()
+_ROOT_FACETS_PATH_STATE_CACHE = {"paths": None, "value": None, "expires_at": 0.0}
 ROOT_FACETS_RESULT_CACHE_TTL_SECONDS = 5.0
 ROOT_FACETS_RESULT_CACHE_MAX_ENTRIES = 64
 _ROOT_FACETS_RESULT_CACHE_LOCK = threading.Lock()
@@ -736,6 +739,10 @@ def invalidate_root_facets_cache() -> None:
         _ROOT_FACETS_CACHE["key"] = None
         _ROOT_FACETS_CACHE["value"] = None
         _ROOT_FACETS_CACHE["expires_at"] = 0.0
+    with _ROOT_FACETS_PATH_STATE_CACHE_LOCK:
+        _ROOT_FACETS_PATH_STATE_CACHE["paths"] = None
+        _ROOT_FACETS_PATH_STATE_CACHE["value"] = None
+        _ROOT_FACETS_PATH_STATE_CACHE["expires_at"] = 0.0
     with _ROOT_FACETS_RESULT_CACHE_LOCK:
         global _ROOT_FACETS_CACHE_GENERATION
         _ROOT_FACETS_CACHE_GENERATION += 1
@@ -754,6 +761,32 @@ def _path_stat_signature(raw_path: str):
     except OSError:
         return None
     return (info.st_mtime_ns, info.st_size)
+
+
+def _cached_root_path_state(paths):
+    """短暂复用路径状态，避免每次 facets 命中都阻塞在挂载点探测。"""
+    with _ROOT_FACETS_PATH_STATE_CACHE_LOCK:
+        now = time.monotonic()
+        cached = _ROOT_FACETS_PATH_STATE_CACHE
+        if (
+            cached["paths"] == paths
+            and cached["value"] is not None
+            and now < cached["expires_at"]
+        ):
+            return cached["value"]
+
+        path_state = storage._run_bounded_mount_call(
+            lambda: tuple((item, _path_stat_signature(item)) for item in paths),
+            storage.MOUNT_PROBE_TIMEOUT_SECONDS,
+        )
+        if path_state is None:
+            path_state = "unknown"
+        _ROOT_FACETS_PATH_STATE_CACHE.update(
+            paths=paths,
+            value=path_state,
+            expires_at=time.monotonic() + ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS,
+        )
+        return path_state
 
 
 def _root_facets_cache_key():
@@ -790,12 +823,7 @@ def _root_facets_cache_key():
         if item
     )
     unique_paths = sorted({item for item in paths if item})
-    path_state = storage._run_bounded_mount_call(
-        lambda: tuple((item, _path_stat_signature(item)) for item in unique_paths),
-        storage.MOUNT_PROBE_TIMEOUT_SECONDS,
-    )
-    if path_state is None:
-        path_state = "unknown"
+    path_state = _cached_root_path_state(tuple(unique_paths))
 
     return (
         str(storage.data_root()),

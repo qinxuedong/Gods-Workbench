@@ -113,6 +113,62 @@ def test_root_facets_cache_tracks_external_root_snapshot_changes(monkeypatch):
     assert calls == 2
 
 
+def test_root_facets_cache_key_reuses_path_state_until_short_ttl_expires(monkeypatch):
+    now = [100.0]
+    path_state = ["online"]
+    path_state_probes = []
+    bounded_calls = []
+    monkeypatch.setattr(index_jobs.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(
+        storage,
+        "_allowed_roots_state",
+        lambda: {"revision": 1, "roots": [{"id": "root-a", "path": "root-a", "active": True}]},
+    )
+    monkeypatch.setattr(
+        default_storage_settings_service._state,
+        "read",
+        lambda: {"revision": 1, "extra_local_entries": [], "dirs": {}},
+    )
+    monkeypatch.setattr(
+        repository,
+        "readonly_registry_snapshot",
+        lambda: {"revision": 1, "root_aliases": {}, "purging_roots": {}},
+    )
+    monkeypatch.setattr(storage, "data_root", lambda: "runtime-root")
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", "root-a")
+
+    def stat_signature(path):
+        path_state_probes.append(path)
+        return path_state[0]
+
+    def run_bounded(callback, _timeout):
+        bounded_calls.append(True)
+        return callback()
+
+    monkeypatch.setattr(index_jobs, "_path_stat_signature", stat_signature)
+    monkeypatch.setattr(storage, "_run_bounded_mount_call", run_bounded)
+
+    first = index_jobs._root_facets_cache_key()
+    second = index_jobs._root_facets_cache_key()
+    assert second == first
+    assert path_state_probes == ["root-a"]
+    assert len(bounded_calls) == 1
+
+    path_state[0] = "offline"
+    index_jobs.invalidate_root_facets_cache()
+    third = index_jobs._root_facets_cache_key()
+    assert third != second
+    assert path_state_probes == ["root-a", "root-a"]
+    assert len(bounded_calls) == 2
+
+    path_state[0] = "online"
+    now[0] += index_jobs.ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS + 0.01
+    fourth = index_jobs._root_facets_cache_key()
+    assert fourth != third
+    assert path_state_probes == ["root-a", "root-a", "root-a"]
+    assert len(bounded_calls) == 3
+
+
 @pytest.mark.parametrize("change", ("mount", "unmount", "visibility"))
 def test_root_facets_recomputes_immediately_after_root_changes(tmp_path, monkeypatch, change):
     context = SimpleNamespace(identity_domain="local", subject="owner-root-change", role="editor")
