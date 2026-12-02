@@ -1,7 +1,10 @@
 // [QIN-657] AI 分类设置迁移、镜头摘要读取与批量入口回归
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { createAssetViewHost } from './qin-602-asset-view-harness.mjs';
 import vm from 'node:vm';
 
 const settingsPage = readFileSync(new URL('../../web/pages/settings.html', import.meta.url), 'utf8');
@@ -337,4 +340,95 @@ test('QIN-685: 点击切片按帧率跳到本素材对应时码并开始播放',
   assert.equal(oldCurrent.classList.contains('is-current'), false);
   assert.equal(panel.hidden, true);
   assert.equal(toggle.attributes['aria-expanded'], 'false');
+});
+
+test('QIN-685 AC3: 真实 registry 右栏切片点击经生产委托跳转并播放', async () => {
+  const host = await createAssetViewHost({embedded:false, tab:null});
+  try {
+    const main = host.main;
+    await import(pathToFileURL(path.join(host.tree, 'web/js/core/floating-dismissal.js')).href);
+    await main.gwLoad('preview');
+
+    const item = {
+      id:'ast_qin685_video', name:'clip.mp4', kind:'video', mime_type:'video/mp4', frame_rate:24,
+      metadata:{video_segments:[
+        {start_sec:0, end_sec:1, summary:'开场'},
+        {start_sec:1.234, end_sec:2, summary:'奔跑'},
+      ]},
+    };
+    main.setRegistryAssets([item]);
+    main.setRegistryDetail(item);
+    main.setSelectedRegistryAssetId(item.id);
+    main.setActiveTab('registry');
+
+    const detailPanel = host.document.createElement('aside');
+    detailPanel.className = 'registry-detail-panel';
+    detailPanel.innerHTML = main.renderRegistryDetail();
+    host.root.appendChild(detailPanel);
+    const detail = host.root.querySelector('.registry-detail-panel');
+    assert.ok(detail, '产品 registry 页面应渲染右侧详情面板');
+    const jump = detail.querySelector('[data-video-jump-sec="1.234"]');
+    assert.ok(jump, '右侧详情应由生产 renderer 输出场景切片');
+    const scope = jump.closest('.asset-video-detail');
+    const panel = scope.querySelector('.asset-video-segments-panel');
+    const toggle = scope.querySelector('[data-video-segments-toggle]');
+
+    Object.assign(main.detailViewerState, {
+      open:true, source:'registry', id:item.id, index:0, items:[item],
+    });
+    const viewer = host.document.createElement('div');
+    viewer.className = 'asset-detail-viewer';
+    const video = host.document.createElement('video');
+    video.className = 'asset-lightbox-video asset-detail-player';
+    video.readyState = 1;
+    video.networkState = 1;
+    video.paused = true;
+    video.currentTime = 0;
+    video.playCount = 0;
+    video.play = () => {
+      video.playCount += 1;
+      video.paused = false;
+      return Promise.resolve();
+    };
+    viewer.appendChild(video);
+    host.document.body.appendChild(viewer);
+
+    const click = target => {
+      const path = [];
+      for (let node = target; node; node = node.parentNode) path.push(node);
+      path.push(host.document);
+      return {
+        type:'click', target, button:0, defaultPrevented:false, immediatePropagationStopped:false,
+        composedPath:() => path,
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() { this.propagationStopped = true; },
+        stopImmediatePropagation() { this.immediatePropagationStopped = true; },
+      };
+    };
+    const toggleClick = click(toggle);
+    host.document.dispatchEvent(toggleClick);
+    assert.equal(panel.hidden, false, '点击入口应打开真实场景浮窗');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(typeof globalThis.window.FloatingDismissal?.register, 'function',
+      '场景浮窗应使用产品 FloatingDismissal');
+
+    const jumpClick = click(jump);
+    host.document.dispatchEvent(jumpClick);
+    assert.equal(jumpClick.immediatePropagationStopped, false,
+      '浮窗捕获阶段不得把内部切片点击当成关闭按钮消费');
+    assert.equal(panel.hidden, false, '浮窗捕获阶段必须保留内部切片点选');
+    if (!jumpClick.immediatePropagationStopped) host.root.dispatchEvent(jumpClick);
+    assert.equal(jumpClick.propagationStopped, true, '资产库根节点生产委托应处理该切片点击');
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(video.currentTime, 1.25, '24fps 下应定位到所选切片起点');
+    assert.equal(video.playCount, 1, '真实 seekDetailVideoTo 应自动调用媒体播放');
+    assert.equal(video.paused, false);
+    assert.equal(jump.getAttribute('aria-current'), 'location');
+    assert.equal(panel.hidden, true, '点击切片后浮窗应关闭');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(main.detailViewerState.open, true, '跳转不得关闭当前详情');
+  } finally {
+    host.dispose();
+  }
 });
