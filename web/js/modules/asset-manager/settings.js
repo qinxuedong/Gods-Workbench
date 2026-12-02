@@ -67,7 +67,7 @@ import {
     assetRackRoots,
     avatarRegisterProvider,
     boardFolderSelection,
-    boardSourceSelection,
+    boardSourceSelection, captureRegistryFolderViewState,
     canBrowseServerDirectories,
     canManageAllowedRoots,
     canManageProjectWorkspaceSettings,
@@ -90,8 +90,8 @@ import {
     escapeHtml,
     findAssetItem,
     findLocalUpload,
-    findWorkflowItem,
-    gwSetAssetRackCollapsed, handleClick,
+    findWorkflowItem, stageRegistryFolderTransition,
+    gwSetAssetRackCollapsed, handleClick, takeRegistryFolderTransition,
     isTauriClientMode,
     loadAssetAllowedRootPaths,
     loadLocalAssets,
@@ -2792,7 +2792,7 @@ function toggleAssetRackFoldersAll(){
     render();
 }
 function selectAssetRackFolder(rootId, path, { force=false }={}){
-    const root = String(rootId || '');
+    const stagedTransition = typeof takeRegistryFolderTransition === 'function' ? takeRegistryFolderTransition() : null, committedView = stagedTransition?.previousView || (typeof captureRegistryFolderViewState === 'function' ? captureRegistryFolderViewState() : null), onCommit = stagedTransition?.onCommit || null, root = String(rootId || '');
     const folder = path === '__root__' ? '__root__' : String(path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const board = assetRackBoard();
     if(board){
@@ -2813,7 +2813,7 @@ function selectAssetRackFolder(rootId, path, { force=false }={}){
             saveAssetRackExpandedFolders();
         }
         savedScrollPositions.registry = 0;
-        refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+        if(typeof stageRegistryFolderTransition === 'function') stageRegistryFolderTransition(committedView, onCommit); refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
         return;
     }
     const same = registryNavFolder.rootId === root && registryNavFolder.path === folder;
@@ -2829,10 +2829,10 @@ function selectAssetRackFolder(rootId, path, { force=false }={}){
         saveAssetRackExpandedFolders();
     }
     savedScrollPositions.registry = 0;
-    refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+    if(typeof stageRegistryFolderTransition === 'function') stageRegistryFolderTransition(committedView, onCommit); refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
 }
-function clearAssetRackFolder(){
-    const board = assetRackBoard();
+function clearAssetRackFolder({refresh=true}={}){
+    const committedView = typeof captureRegistryFolderViewState === 'function' ? captureRegistryFolderViewState() : null, board = assetRackBoard();
     if(board){
         if(!boardSourceSelection[board.id] && !boardFolderSelection[board.id]) return;
         boardSourceSelection[board.id] = '';
@@ -2840,13 +2840,13 @@ function clearAssetRackFolder(){
         if(!board.sourceBoard) setRegistryRootId('');
         setRegistryRackSnapshot(null);
         savedScrollPositions.registry = 0;
-        refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+        if(refresh){ if(typeof stageRegistryFolderTransition === 'function') stageRegistryFolderTransition(committedView); refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败')); }
         return;
     }
     if(!registryNavFolderActive()) return;
     setRegistryNavFolder({rootId:'', path:''});
     savedScrollPositions.registry = 0;
-    refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败'));
+    if(refresh){ if(typeof stageRegistryFolderTransition === 'function') stageRegistryFolderTransition(committedView); refreshRegistryAssets(true, {reuseCache:true}).catch(err => setStatus(err.message || '加载目录失败')); }
 }
 async function createAssetRackFolder(rootId){
     const root = String(rootId || '').trim();

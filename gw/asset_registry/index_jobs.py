@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib
 import json
@@ -27,7 +28,7 @@ import stat
 import struct
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
 from queue import Empty, Queue
@@ -717,6 +718,20 @@ def _roots():
 ROOT_FACETS_CACHE_TTL_SECONDS = 2.0
 _ROOT_FACETS_CACHE_LOCK = threading.Lock()
 _ROOT_FACETS_CACHE = {"key": None, "value": None, "expires_at": 0.0}
+ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS = ROOT_FACETS_CACHE_TTL_SECONDS
+ROOT_FACETS_PATH_STATE_SLOW_PROBE_THRESHOLD_SECONDS = 0.005
+_ROOT_FACETS_PATH_STATE_CACHE_LOCK = threading.Lock()
+_ROOT_FACETS_PATH_STATE_CACHE = {}
+ROOT_FACETS_RESULT_CACHE_TTL_SECONDS = 5.0
+ROOT_FACETS_RESULT_CACHE_MAX_ENTRIES = 64
+_ROOT_FACETS_RESULT_CACHE_LOCK = threading.Lock()
+_ROOT_FACETS_RESULT_CACHE = {}
+_ROOT_FACETS_RESULT_INFLIGHT = {}
+_ROOT_FACETS_CACHE_GENERATION = 0
+
+
+class _RootFacetsCacheInvalidated(Exception):
+    """通知旧代际的 single-flight 等待者重新读取当前快照。"""
 
 
 def invalidate_root_facets_cache() -> None:
@@ -725,6 +740,17 @@ def invalidate_root_facets_cache() -> None:
         _ROOT_FACETS_CACHE["key"] = None
         _ROOT_FACETS_CACHE["value"] = None
         _ROOT_FACETS_CACHE["expires_at"] = 0.0
+    with _ROOT_FACETS_PATH_STATE_CACHE_LOCK:
+        _ROOT_FACETS_PATH_STATE_CACHE.clear()
+    with _ROOT_FACETS_RESULT_CACHE_LOCK:
+        global _ROOT_FACETS_CACHE_GENERATION
+        _ROOT_FACETS_CACHE_GENERATION += 1
+        _ROOT_FACETS_RESULT_CACHE.clear()
+        flights = tuple(_ROOT_FACETS_RESULT_INFLIGHT.values())
+        _ROOT_FACETS_RESULT_INFLIGHT.clear()
+        for flight in flights:
+            if not flight.done():
+                flight.set_exception(_RootFacetsCacheInvalidated())
 
 
 def _path_stat_signature(raw_path: str):
@@ -734,6 +760,77 @@ def _path_stat_signature(raw_path: str):
     except OSError:
         return None
     return (info.st_mtime_ns, info.st_size)
+
+
+def _is_remote_root_path(raw_path: str) -> bool:
+    """识别 UNC 与 Windows 映射网络盘；其它平台由慢 stat 检测远程挂载。"""
+    if raw_path.startswith(("\\\\", "//")):
+        return True
+    if os.name != "nt":
+        return False
+    drive, _ = os.path.splitdrive(raw_path)
+    if len(drive) != 2 or drive[1] != ":":
+        return False
+    try:
+        import ctypes
+
+        return ctypes.windll.kernel32.GetDriveTypeW(f"{drive}\\") == 4
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def _cached_root_path_state(paths):
+    """仅缓存远程或慢路径状态，本地目录变化继续在每次读取时检查。"""
+    with _ROOT_FACETS_PATH_STATE_CACHE_LOCK:
+        now = time.monotonic()
+        cached = _ROOT_FACETS_PATH_STATE_CACHE
+        remote_paths = {item for item in paths if _is_remote_root_path(item)}
+        path_signatures = {}
+        paths_to_probe = []
+        for item in paths:
+            cached_item = cached.get(item)
+            if cached_item is not None and now < cached_item[1]:
+                path_signatures[item] = cached_item[0]
+            else:
+                cached.pop(item, None)
+                paths_to_probe.append(item)
+
+        if paths_to_probe:
+            def probe_paths():
+                probed = []
+                for item in paths_to_probe:
+                    started_at = time.perf_counter()
+                    signature = _path_stat_signature(item)
+                    elapsed = time.perf_counter() - started_at
+                    probed.append((item, signature, elapsed))
+                return tuple(probed)
+
+            probed_paths = storage._run_bounded_mount_call(
+                probe_paths, storage.MOUNT_PROBE_TIMEOUT_SECONDS
+            )
+            if probed_paths is None:
+                for item in paths_to_probe:
+                    path_signatures[item] = "unknown"
+                    if item in remote_paths:
+                        cached[item] = (
+                            "unknown",
+                            time.monotonic() + ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS,
+                        )
+            else:
+                cache_expires_at = (
+                    time.monotonic() + ROOT_FACETS_PATH_STATE_CACHE_TTL_SECONDS
+                )
+                for item, signature, elapsed in probed_paths:
+                    path_signatures[item] = signature
+                    if (
+                        item in remote_paths
+                        or elapsed >= ROOT_FACETS_PATH_STATE_SLOW_PROBE_THRESHOLD_SECONDS
+                    ):
+                        cached[item] = (signature, cache_expires_at)
+
+        while len(cached) > 128:
+            cached.pop(next(iter(cached)))
+        return tuple((item, path_signatures[item]) for item in paths)
 
 
 def _root_facets_cache_key():
@@ -770,12 +867,7 @@ def _root_facets_cache_key():
         if item
     )
     unique_paths = sorted({item for item in paths if item})
-    path_state = storage._run_bounded_mount_call(
-        lambda: tuple((item, _path_stat_signature(item)) for item in unique_paths),
-        storage.MOUNT_PROBE_TIMEOUT_SECONDS,
-    )
-    if path_state is None:
-        path_state = "unknown"
+    path_state = _cached_root_path_state(tuple(unique_paths))
 
     return (
         str(storage.data_root()),
@@ -1041,7 +1133,121 @@ def asset_hidden_by_mounted_root(asset, hidden_root_keys, aliases=None):
     return bool(path_key and _path_key_within_any(path_key, hidden_root_keys))
 
 
+def _root_facets_result_cache_key(raw=None):
+    """构造不探测挂载点的完整 facet 缓存键；授权版本未知时关闭结果缓存。"""
+    from gw.asset_registry import repository as repo
+    from gw.core.asset_visibility import asset_owner_key, current_auth_context
+    from gw.projects_hub.service import default_projects_service
+    from gw.settings.service import default_storage_settings_service
+
+    context = current_auth_context.get()
+    if context is None:
+        return None
+    try:
+        owner_key = asset_owner_key(context)
+        role = str(getattr(context, "role", "") or "")
+        if not owner_key or not role:
+            return None
+        registry = raw if raw is not None else repo.readonly_registry_snapshot()
+        registry_revision = registry.get("revision")
+        storage_snapshot = default_storage_settings_service.get_snapshot()
+        storage_revision = getattr(storage_snapshot, "revision", None)
+        roots_state = storage._allowed_roots_state()
+        roots_revision = roots_state.get("revision")
+        with default_projects_service._operation() as (_, project_state, __):
+            authorization_revision = project_state.get("revision")
+        revisions = (registry_revision, storage_revision, roots_revision, authorization_revision)
+        if any(type(value) is not int or value < 0 for value in revisions):
+            return None
+        return (registry_revision, storage_revision, roots_revision, owner_key, role, authorization_revision)
+    except Exception:
+        # 未能证明主体、配置或项目授权版本时，逐请求计算以保持权限新鲜度。
+        return None
+
+
+def _root_facets_complete_cache_key(raw=None):
+    """附加现有来源快照键，隔离外部路径变化与相同 revision 的测试沙盒。"""
+    result_key = _root_facets_result_cache_key(raw)
+    if result_key is None:
+        return None
+    # GW_ALLOWED_ROOTS、运行数据根以及根目录 stat 状态不一定递增业务 revision；
+    # 复用已有有界来源键，避免跨沙盒复用旧 roots / availability 快照。
+    return (*result_key, _root_facets_cache_key())
+
+
 def root_facets():
+    """返回完整来源 facet 快照；5 秒内按版本与主体隔离并 single-flight。"""
+    from gw.asset_registry import repository as repo
+
+    while True:
+        with _ROOT_FACETS_RESULT_CACHE_LOCK:
+            generation = _ROOT_FACETS_CACHE_GENERATION
+        raw = repo.readonly_registry_snapshot()
+        cache_key = _root_facets_complete_cache_key(raw)
+        if cache_key is None:
+            with _ROOT_FACETS_RESULT_CACHE_LOCK:
+                if generation != _ROOT_FACETS_CACHE_GENERATION:
+                    continue
+            return _root_facets_uncached(raw)
+
+        flight_key = (generation, cache_key)
+        now = time.monotonic()
+        with _ROOT_FACETS_RESULT_CACHE_LOCK:
+            if generation != _ROOT_FACETS_CACHE_GENERATION:
+                continue
+            cached = _ROOT_FACETS_RESULT_CACHE.get(cache_key)
+            if cached is not None:
+                if now < cached[0]:
+                    return copy.deepcopy(cached[1])
+                _ROOT_FACETS_RESULT_CACHE.pop(cache_key, None)
+            flight = _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key)
+            owner = flight is None
+            if owner:
+                flight = Future()
+                _ROOT_FACETS_RESULT_INFLIGHT[flight_key] = flight
+
+        if not owner:
+            try:
+                value = flight.result()
+            except _RootFacetsCacheInvalidated:
+                continue
+            with _ROOT_FACETS_RESULT_CACHE_LOCK:
+                if generation != _ROOT_FACETS_CACHE_GENERATION:
+                    continue
+            return copy.deepcopy(value)
+
+        try:
+            value = _root_facets_uncached(raw)
+            verified_raw = repo.readonly_registry_snapshot()
+            verified_key = _root_facets_complete_cache_key(verified_raw)
+            with _ROOT_FACETS_RESULT_CACHE_LOCK:
+                if generation != _ROOT_FACETS_CACHE_GENERATION or verified_key != cache_key:
+                    if _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key) is flight:
+                        _ROOT_FACETS_RESULT_INFLIGHT.pop(flight_key, None)
+                    if not flight.done():
+                        flight.set_exception(_RootFacetsCacheInvalidated())
+                    continue
+                _ROOT_FACETS_RESULT_CACHE[cache_key] = (
+                    time.monotonic() + ROOT_FACETS_RESULT_CACHE_TTL_SECONDS,
+                    copy.deepcopy(value),
+                )
+                while len(_ROOT_FACETS_RESULT_CACHE) > ROOT_FACETS_RESULT_CACHE_MAX_ENTRIES:
+                    _ROOT_FACETS_RESULT_CACHE.pop(next(iter(_ROOT_FACETS_RESULT_CACHE)))
+                if _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key) is flight:
+                    _ROOT_FACETS_RESULT_INFLIGHT.pop(flight_key, None)
+                if not flight.done():
+                    flight.set_result(value)
+            return copy.deepcopy(value)
+        except BaseException as exc:
+            with _ROOT_FACETS_RESULT_CACHE_LOCK:
+                if _ROOT_FACETS_RESULT_INFLIGHT.get(flight_key) is flight:
+                    _ROOT_FACETS_RESULT_INFLIGHT.pop(flight_key, None)
+                if not flight.done():
+                    flight.set_exception(exc)
+            raise
+
+
+def _root_facets_uncached(raw=None):
     """返回可筛选来源及资产数，不暴露服务器绝对路径。
 
     QIN-596：同一路径的允许根身份（root_xxx）与登记来源身份（local_extra_*）
@@ -1059,7 +1265,7 @@ def root_facets():
 
     hidden_root_keys = getattr(default_storage_settings_service.get_snapshot(), "hidden_asset_root_keys", [])
     # QIN-604：root_facets 是 /assets 每次请求的下游读点，改走快照后整段只读一次。
-    raw = repo.readonly_registry_snapshot()
+    raw = raw if raw is not None else repo.readonly_registry_snapshot()
 
     # ── 分组：物理路径可解析的别名按词法物理键合并；其余保持单身份。
     groups: dict[tuple, dict] = {}

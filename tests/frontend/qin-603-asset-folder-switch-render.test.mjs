@@ -180,7 +180,7 @@ function registryRequests(requests) {
     return requests.filter(entry => entry.url.includes('/api/asset-registry/'));
 }
 
-test('QIN-603 AC1/AC2：一次目录切换只重绘 2 次，且不重拉 /folders 与 /assets?project_id=', async () => {
+test('QIN-603 AC1/AC2：热缓存目录只替换列表内容，不重绘整个内容区或重拉计数', async () => {
     const {host, renders, requests} = await bootHost();
     try {
         // 先暖一次，把「首次进入某目录」的建树成本排除在计数窗口外
@@ -188,20 +188,30 @@ test('QIN-603 AC1/AC2：一次目录切换只重绘 2 次，且不重拉 /folder
         await switchFolder(host, 'root_b');
         requests.length = 0;
         renders.renders = 0;
+        const content = host.root.querySelector('.asset-content');
+        const scroll = content?.querySelector('.registry-assets-scroll');
+        const previousMarkup = scroll?.innerHTML;
 
         await switchFolder(host, 'root_a');
 
-        assert.equal(renders.renders, 2, '一次点击只允许「一次加载态 + 一次终态」两次整树重绘');
+        assert.equal(renders.renders, 0, '热缓存切换不得重建整个内容区');
+        assert.equal(host.root.querySelector('.asset-content'), content, '热切换保留内容区 DOM');
+        assert.equal(host.root.querySelector('.registry-assets-scroll'), scroll, '热切换保留列表滚动容器');
+        assert.notEqual(scroll?.innerHTML, previousMarkup, '列表内容应同步切换到目标目录');
+        assert.ok(scroll?.innerHTML.includes('“甲库”暂无已索引素材'), '空列表提示应对应目标目录');
+        assert.equal(scroll?.getAttribute('aria-busy'), 'false');
         const folders = registryRequests(requests).filter(entry => entry.url.includes('/api/asset-registry/folders'));
         assert.equal(folders.length, 0, '筛选未变时切文件夹不得重拉 /api/asset-registry/folders');
         const projectCounts = registryRequests(requests).filter(entry => entry.url.includes('project_id='));
         assert.equal(projectCounts.length, 0, '筛选未变时切文件夹不得重拉 /api/asset-registry/assets?project_id=');
+        const statuses = registryRequests(requests).filter(entry => entry.url.includes('/api/asset-registry/status'));
+        assert.ok(statuses.length <= 1, `单次目录切换期间最多请求一次 /status（实际 ${statuses.length} 次）`);
     } finally {
         host.dispose();
     }
 });
 
-test('QIN-603 AC5：同一目录在加载态未落地时被重复激活，只画一帧加载态', async () => {
+test('QIN-603 AC5：冷目录切换保留已提交内容，只显示忙碌属性并接受重复激活', async () => {
     let releaseSlow = () => {};
     const slow = new Promise(resolve => { releaseSlow = resolve; });
     let slowed = false;
@@ -218,26 +228,116 @@ test('QIN-603 AC5：同一目录在加载态未落地时被重复激活，只画
         // 先暖掉建树成本，再把计数窗口对准「重复激活同一目录」这一段
         await switchFolder(host, 'root_a');
         renders.renders = 0;
+        const committedContent = host.root.querySelector('.asset-content');
 
         globalThis.GWAssetTreeBridge.activate('mine:root:root_b');
-        await wait(40);                       // 第一次点击的加载态已画出来，它的列表仍挂起
-        assert.equal(renders.renders, 1, '第一次点击必须画出加载态');
+        await wait(40);                       // 首次冷切请求仍挂起
+        assert.equal(renders.renders, 0, '冷切期间不得重画或清空已提交目录');
+        assert.equal(host.root.querySelector('.registry-assets-scroll')?.getAttribute('aria-busy'), 'true');
+        assert.equal(host.root.querySelector('.registry-vault-footer')?.querySelectorAll('span')?.[1]?.textContent, '正在读取');
+        assert.equal(host.root.querySelector('.asset-content'), committedContent, '冷切期间整块已提交内容 DOM 保持原样');
+        assert.equal(host.main.registryTotal, TOTALS.root_a, '列表返回前继续显示旧目录统计');
 
-        // 同一目录再点一次：可见内容与当前加载态完全一样，不得再整树重画一帧。
+        // 同一目录再点一次：最后一次点击仍胜出，冷切期间不画 loading 空态。
         globalThis.GWAssetTreeBridge.activate('mine:root:root_b');
         await wait(160);
-        assert.equal(renders.renders, 2, '重复激活同一目录只允许「一帧加载态 + 一帧终态」');
+        assert.equal(renders.renders, 0, '冷切提交只更新列表，不重建整个内容区');
+        assert.equal(host.root.querySelector('.asset-content'), committedContent, '提交后保留内容区 DOM');
+        assert.equal(host.root.querySelector('.registry-assets-scroll')?.getAttribute('aria-busy'), 'false');
+        assert.ok(host.root.querySelector('.registry-assets-scroll')?.innerHTML.includes('“乙库”暂无已索引素材'), '提交后的列表提示应对应最后点击目录');
 
         // 被取代的那次响应迟到也不能改写视图、更不能再多画一帧。
         releaseSlow();
         await wait(200);
-        assert.equal(renders.renders, 2, '迟到的旧响应不得再触发重绘');
+        assert.equal(renders.renders, 0, '迟到的旧响应不得再重绘内容区');
         assert.equal(host.main.registryTotal, TOTALS.root_b, '终态必须是最后一次点击的那个目录');
     } finally {
         host.dispose();
     }
 });
 
+test('QIN-690 AC1：热缓存切换取消忙碌标记并忽略冷请求迟到结果', async () => {
+    let releaseSlow = () => {};
+    let slowed = false;
+    const slow = new Promise(resolve => { releaseSlow = resolve; });
+    const {host, renders} = await bootHost({
+        beforeAssets(url) {
+            if (!slowed && url.includes('root_id=root_b')) {
+                slowed = true;
+                return slow;
+            }
+            return Promise.resolve();
+        },
+    });
+    try {
+        await switchFolder(host, 'root_a');
+        renders.renders = 0;
+        const content = host.root.querySelector('.asset-content');
+        const scroll = content?.querySelector('.registry-assets-scroll');
+
+        globalThis.GWAssetTreeBridge.activate('mine:root:root_b');
+        await wait(40);
+        assert.equal(host.root.querySelector('.registry-assets-scroll')?.getAttribute('aria-busy'), 'true');
+        assert.equal(host.root.querySelector('.asset-content'), content, '冷请求期间保留已提交内容区');
+
+        globalThis.GWAssetTreeBridge.activate('mine:root:root_a');
+        await wait(120);
+        assert.equal(renders.renders, 0, '返回缓存目录时只更新列表，不重建内容区');
+        assert.equal(host.root.querySelector('.asset-content'), content);
+        assert.equal(host.root.querySelector('.registry-assets-scroll'), scroll);
+        assert.ok(scroll?.innerHTML.includes('“甲库”暂无已索引素材'), '同步显示已缓存目录列表');
+        assert.equal(host.main.registryLoading, false);
+        assert.equal(host.root.querySelector('.registry-assets-scroll')?.getAttribute('aria-busy'), 'false');
+        assert.notEqual(host.root.querySelector('.registry-vault-footer')?.querySelectorAll('span')?.[1]?.textContent, '正在读取');
+        assert.equal(host.main.registryNavFolder.rootId, 'root_a');
+        assert.equal(host.main.registryTotal, TOTALS.root_a);
+
+        releaseSlow();
+        await wait(160);
+        assert.equal(renders.renders, 0, '被取消冷请求的迟到响应不得重绘内容区');
+        assert.equal(host.main.registryNavFolder.rootId, 'root_a');
+        assert.equal(host.main.registryTotal, TOTALS.root_a);
+    } finally {
+        host.dispose();
+    }
+});
+test('QIN-690 AC2：冷目录请求失败后恢复已提交目录与筛选状态', async () => {
+    const {host} = await bootHost({
+        beforeAssets(url) {
+            if (url.includes('root_id=root_b')) return Promise.reject(new Error('synthetic folder read failure'));
+            return Promise.resolve();
+        },
+    });
+    try {
+        await switchFolder(host, 'root_a');
+        host.main.applyRegistryFilterDefinition({
+            query: 'keep-query',
+            kind: 'video',
+            category: 'keep-category',
+            collectionId: 'keep-collection',
+            rootId: 'keep-root',
+            project_id: 'keep-project',
+            groupMode: 'none',
+        });
+        host.main.setActiveTab('lut');
+
+        globalThis.GWAssetTreeBridge.activate('mine:root:root_b');
+        await wait(180);
+
+        assert.equal(host.main.activeTab, 'lut', '失败后返回原工作区');
+        assert.equal(host.main.registryNavFolder.rootId, 'root_a', '失败后恢复原目录');
+        const restoredFilters = host.main.registryFilterDefinition();
+        assert.equal(restoredFilters.rootId, 'keep-root');
+        assert.equal(restoredFilters.kind, 'video');
+        assert.equal(restoredFilters.category, 'keep-category');
+        assert.equal(restoredFilters.collectionId, 'keep-collection');
+        assert.equal(restoredFilters.projectId, 'keep-project');
+        assert.equal(restoredFilters.query, 'keep-query');
+        assert.equal(host.main.registryTotal, TOTALS.root_a, '失败不得覆盖旧目录统计');
+    } finally {
+        host.dispose();
+    }
+});
 test('QIN-603 AC4：回到看过的文件夹命中缓存不再请求列表；revision 变化后必须重新取数并回读新数据', async () => {
     const hooks = {};
     const {host, requests} = await bootHost(hooks);

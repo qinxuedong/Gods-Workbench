@@ -991,9 +991,10 @@
         const protocol=location.protocol==='https:'?'wss:':'ws:';
         let socket;
         try { socket=new WebSocket(protocol+'//'+location.host+'/ws/stats?client_id=asset-review-'+Math.random().toString(36).slice(2)); }
-        catch(_){ state.wsRetryTimer=setTimeout(connectReviewSocket, Math.min(30000, 4000 * 2 ** Math.min(state.wsRetryCount++, 3))); return; }
+        catch(_){ state.wsBlocked=true; return; }
+        let opened=false;
         state.ws=socket;
-        socket.onopen=()=>{ state.wsRetryCount=0; };
+        socket.onopen=()=>{ opened=true; state.wsRetryCount=0; };
         socket.onmessage=event=>{
             try {
                 const message=JSON.parse(event.data);
@@ -1006,8 +1007,13 @@
         socket.onclose=event=>{
             if(state.ws!==socket) return;
             state.ws=null;
-            // A rejected handshake is often surfaced as browser code 1006,
-            // so authenticated pages must never spin on an opaque 403.
+            socket.onopen=null;
+            socket.onmessage=null;
+            socket.onerror=null;
+            socket.onclose=null;
+            // 首次 onopen 前的 403/1006 是握手拒绝；熔断当前页面生命周期。
+            if(!opened){ state.wsBlocked=true; return; }
+            // 打开后的认证拒绝仍停止重连，其余断线沿用原有有界退避。
             if(needsLogin() || [4001,4003,4401,4403].includes(Number(event.code))){ state.wsBlocked=true; return; }
             const delay=Math.min(30000, 4000 * 2 ** Math.min(state.wsRetryCount++, 3));
             state.wsRetryTimer=setTimeout(connectReviewSocket, delay);
@@ -1020,7 +1026,13 @@
         state.wsBlocked=blocked;
         const socket=state.ws;
         state.ws=null;
-        if(socket){ try{ socket.close(); }catch(_){} }
+        if(socket){
+            socket.onopen=null;
+            socket.onmessage=null;
+            socket.onerror=null;
+            socket.onclose=null;
+            try{ socket.close(); }catch(_){}
+        }
     }
 
     function bindDrawing(){
@@ -1080,6 +1092,13 @@
             }
         });
         bindDrawing();
+        window.addEventListener('pagehide',()=>closeReviewSocket(true));
+        window.addEventListener('pageshow',event=>{
+            if(!event.persisted) return;
+            state.wsBlocked=false;
+            state.wsRetryCount=0;
+            connectReviewSocket();
+        });
         await loadAuth();
         reviewReady = true;
         if(!pendingReviewContext) pendingReviewContext = reviewContextFromUrl();

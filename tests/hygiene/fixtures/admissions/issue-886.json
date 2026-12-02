@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 886,
+  "authorization_basis": "GitHub Issue #886 (QIN-690), PM design approval comment #7257005526, 2026-11-29",
+  "files": [
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/settings.js",
+    "web/js/modules/asset-review.js",
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/repository.py",
+    "gw/api/routes_asset_registry.py",
+    "tests/contracts/assets/test_qin_690_root_facets_cache.py",
+    "tests/frontend/qin-690-folder-instant-switch.test.mjs",
+    "tests/frontend/qin-603-asset-folder-switch-render.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-886.json"
+  ],
+  "notes": "QIN-690：缓存命中同步切换，冷切保留已提交 DOM，root_facets 按主体与权限 revision 隔离并 single-flight，/status 共享单航班，/ws/stats 首次 onopen 前失败熔断。CPU/RAM 仍只读 health。"
+}
