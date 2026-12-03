@@ -1344,7 +1344,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
     const inPoint = detailVideoPoint(state.inPoint);
     const outPoint = detailVideoPoint(state.outPoint);
     const rangeReady = inPoint !== null && outPoint !== null && outPoint > inPoint;
-    const hasTranscript = detailTranscriptEntries(item).length > 0;
+    const hasTranscript = typeof detailTranscriptEntries === 'function' && detailTranscriptEntries(item).length > 0;
     const transcriptPanelId = `detail-video-transcript-${videoId.replace(/[^a-zA-Z0-9_-]/g,'-')}`;
     const roots = detailWritableStorageRoots();
     if(!roots.some(root => root.id === detailViewerState.videoExportRootId)){
@@ -2730,7 +2730,7 @@ function startAssetHoverPreview(target){
 function syncDetailVideoControls(video){
     const videoId = video?.closest?.('[data-detail-media-canvas-node]')?.dataset?.detailMediaCanvasNode || '';
     const controls = videoId ? document.querySelector(`.asset-detail-viewer [data-detail-video-controls][data-detail-video-for="${CSS.escape(videoId)}"]`) : null;
-    if(!video) return; const node = video.closest('[data-detail-media-canvas-node]'); if(node && node.isConnected === false) return; const playing=!video.paused && !video.ended && !video.error; node?.classList.toggle('is-video-playing',playing); node?.classList.remove('is-video-center-play-revealed'); if(!controls) return; if(playing) startDetailVideoVuMeter(video,controls); else stopDetailVideoVuMeter(video,controls);
+    if(!video) return; const node = video.closest('[data-detail-media-canvas-node]'); if(node && node.isConnected === false) return; const playing=!video.paused && !video.ended && !video.error; node?.classList.toggle('is-video-playing',playing); node?.classList.remove('is-video-center-play-revealed'); if(!controls) return; if(playing){if(typeof startDetailVideoVuMeter==='function') startDetailVideoVuMeter(video,controls);} else if(typeof stopDetailVideoVuMeter==='function') stopDetailVideoVuMeter(video,controls);
     const current = Math.max(0, Number(video.currentTime || 0));
     const item = detailViewerVideoItem(controls.dataset.detailVideoFor || '');
     const state = detailViewerVideoState(controls.dataset.detailVideoFor || '');
@@ -3398,7 +3398,7 @@ function renderDetailImageEditor(){
 }
 function toggleDetailVideoTranscript(controls,button,videoId){
     const panel=controls?.querySelector?.('[data-detail-transcript-popover]');
-    if(!panel || !detailTranscriptEntries(detailViewerVideoItem(videoId)).length) return;
+    if(!panel || typeof detailTranscriptEntries !== 'function' || !detailTranscriptEntries(detailViewerVideoItem(videoId)).length) return;
     const open=panel.hasAttribute('hidden');
     if(open) panel.removeAttribute('hidden'); else panel.setAttribute('hidden','');
     button.setAttribute('aria-expanded',String(open));
@@ -5518,7 +5518,7 @@ function refreshDetailTranscriptTimeline(id, assetId){
     const item = detailMediaCanvasItems().find(value => value.id === id || detailMediaCanvasPersistId(value) === assetId);
     if(!item) return;
     const transcriptId=String(item.id || item.asset_id || '');
-    const hasTranscript=detailTranscriptEntries(item).length>0;
+    const hasTranscript=typeof detailTranscriptEntries==='function' && detailTranscriptEntries(item).length>0;
     document.querySelectorAll('[data-detail-transcript-popover]').forEach(panel=>{
         if(panel.dataset.detailTranscriptPopover !== transcriptId) return;
         panel.innerHTML=renderDetailVideoTranscriptTimeline(item,{showEmpty:false});
