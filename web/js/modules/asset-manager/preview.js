@@ -332,7 +332,7 @@ let detailImageEditorOpeningPromise = null;
 let detailImageEditorOpeningItemId = '';
 let detailImageEditorPointer = null;
 let detailImageEditorOpenGeneration = 0;
-let detailMediaCanvasPositionRaf = 0;
+let detailMediaCanvasPositionRaf = 0, detailMediaCanvasPositionKeepInsideViewport = true;
 let detailViewerFontFace = null;
 let detailViewerFontLoadToken = 0;
 function markAssetFloatingSurface(element, {surface, kind='modal', content='self', close, trigger, parent}={}){
@@ -1355,12 +1355,12 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
         <div class="chassis-screw chassis-screw-tr" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-bl" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-br" aria-hidden="true"></div><header class="asset-detail-video-player-header" data-detail-video-drag-handle title="拖动以移动播放器"><strong>GODS' WORKBENCH <span>· AV-DECK</span></strong><span class="asset-detail-video-player-name" title="${escapeAttr(item.name || '未命名视频')}">${escapeHtml(item.name || '未命名视频')}</span><span class="asset-detail-video-feed">FEED：- <i aria-hidden="true">·</i> GENLOCK：-</span></header>${playerWindow}
-        <div class="asset-detail-video-telemetry" aria-hidden="true"><span class="telemetry-deck">SOURCE</span>
+        <div class="asset-detail-video-telemetry"><span class="telemetry-deck">SOURCE</span>
+            <div class="asset-detail-video-controls asset-detail-video-range-rate-controls" role="group" aria-label="入/出点与播放速度"><output class="asset-detail-video-range"><span>入 <b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span>出 <b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span></output>
+                <div class="asset-detail-video-rate" role="group" aria-label="播放速度"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）"><i data-lucide="minus"></i></button><output data-detail-video-rate>${state.rate.toFixed(1)}×</output><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）"><i data-lucide="plus"></i></button><button type="button" data-detail-video-action="rate-reset" title="恢复原始速度（Z）">1×</button></div><div class="asset-detail-video-rate-presets" role="group" aria-label="常用播放速度">${[0.5,1,1.5,2].map(rate => `<button type="button" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-pressed="${Math.abs(state.rate-rate)<.001}" title="播放速度 ${rate.toFixed(1)} 倍">${rate.toFixed(1)}×</button>`).join('')}</div></div>
             <span class="telemetry-specs">${escapeHtml(sourceSpecs)} · GENLOCK：-</span>
         </div>
         <div class="asset-detail-video-control-panel transport-bar-trough">
-            <div class="asset-detail-video-controls asset-detail-video-range-rate-controls" role="group" aria-label="入/出点与播放速度"><output class="asset-detail-video-range"><span>入 <b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span>出 <b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span></output>
-                <div class="asset-detail-video-rate" role="group" aria-label="播放速度"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）"><i data-lucide="minus"></i></button><output data-detail-video-rate>${state.rate.toFixed(1)}×</output><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）"><i data-lucide="plus"></i></button><button type="button" data-detail-video-action="rate-reset" title="恢复原始速度（Z）">1×</button></div><div class="asset-detail-video-rate-presets" role="group" aria-label="常用播放速度">${[0.5,1,1.5,2].map(rate => `<button type="button" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-pressed="${Math.abs(state.rate-rate)<.001}" title="播放速度 ${rate.toFixed(1)} 倍">${rate.toFixed(1)}×</button>`).join('')}</div></div>
             <div class="asset-detail-video-controls asset-detail-video-primary-controls">
                 <button class="asset-detail-video-play hw-tactile-btn" type="button" data-detail-video-action="toggle" title="播放（Space）" aria-label="播放（Space）"><div class="hw-tactile-btn-inner hw-play-tactile-inner"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></div></button>
                 <button class="hw-tactile-btn" type="button" data-detail-video-action="stop" title="暂停并返回入点或开头" aria-label="停止并返回入点或开头"><div class="hw-tactile-btn-inner"><i data-lucide="square"></i></div></button>
@@ -1374,7 +1374,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                     </div>
                     <input class="asset-detail-video-progress" type="range" min="0" max="${duration || 0}" step="any" value="0" ${duration ? '' : 'disabled'} data-detail-video-progress aria-label="播放进度" aria-valuetext="0:00 / ${duration ? formatDetailVideoTime(duration) : '时长读取中'}">
                     <i data-detail-video-in-marker ${inPoint === null ? 'hidden' : ''}></i>
-                    <i data-detail-video-out-marker ${outPoint === null ? 'hidden' : ''}></i>
+                    <i data-detail-video-out-marker ${outPoint === null ? 'hidden' : ''}></i>${renderDetailVideoSceneSliceAxis(item,duration)}
                 </div>
                 <button class="asset-detail-video-mute hw-tactile-btn" type="button" data-detail-video-action="mute" title="静音" aria-label="静音"><div class="hw-tactile-btn-inner"><i class="asset-detail-video-icon-volume" data-lucide="volume-2"></i><i class="asset-detail-video-icon-muted" data-lucide="volume-x"></i></div></button>
                 <label class="asset-detail-video-volume" title="音量"><span>音量</span><input type="range" min="0" max="1" step="0.05" value="1" data-detail-video-volume aria-label="音量"></label>
@@ -2762,10 +2762,10 @@ function syncDetailVideoControls(video){
         progress.value = String(Math.min(duration || current, current));
         progress.setAttribute('aria-valuetext', `${formatDetailVideoTime(current)} / ${duration ? formatDetailVideoTime(duration) : '时长读取中'}`); progress.title = (() => { const transcript = detailTranscriptAt(item,current); return transcript ? `[台词] ${detailTranscriptTime(transcript.start)}–${detailTranscriptTime(transcript.end)} ${transcript.text}` : '拖动定位播放时间'; })();
         const overlay = controls.closest('.asset-detail-viewer');
-        const description = overlay?.querySelector('[data-vlm-video-description-list]');
-        const assetId = detailMediaCanvasPersistId(item, detailViewerState.source);
-        if(duration > 0 && description?.dataset.assetId === assetId && progress.dataset.videoDescriptionDuration !== String(duration)){
-            hydrateVideoDescriptionTimeline(overlay, item, item.metadata?.video_segments || []);
+        const videoMetadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+        const videoSegments = Array.isArray(videoMetadata.video_segments) ? videoMetadata.video_segments : [];
+        if(duration > 0 && progress.dataset.videoDescriptionDuration !== String(duration)){
+            hydrateVideoDescriptionTimeline(overlay, item, videoSegments);
         }
     }
     const fill = controls.querySelector('[data-detail-video-fill]');
@@ -3056,7 +3056,7 @@ async function toggleDetailVideoFullscreen(){
         return false;
     }
 }
-function positionDetailMediaVideoDock(){
+function positionDetailMediaVideoDock({keepInsideViewport=detailMediaCanvasPositionKeepInsideViewport}={}){
     const viewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]'), card=viewport?.querySelector?.('[data-detail-video-player-card]');
     if(!viewport || !card) return;
     const node=card.closest?.('[data-detail-media-canvas-node]');
@@ -3086,7 +3086,7 @@ function positionDetailMediaVideoDock(){
         const nodeVisualHeight=layoutHeight*visualScale;
         node.style.width=`${nodeVisualWidth}px`;
         node.style.height=`${nodeVisualHeight}px`;
-        keepDetailMediaVideoDockInsideViewport(viewport,card,node,scale,edge,availableWidth,availableHeight);
+        if(keepInsideViewport) keepDetailMediaVideoDockInsideViewport(viewport,card,node,scale,edge,availableWidth,availableHeight);
         const finalCardRect=card.getBoundingClientRect();
         const finalFrameRect=frame?.getBoundingClientRect();
         const visualCardWidth=Math.round(finalCardRect.width);
@@ -3101,14 +3101,14 @@ function positionDetailMediaVideoDock(){
     const layoutSignature=layoutSignatureValues.join(':');
     if(card.dataset.detailVideoDockLayoutSignature !== layoutSignature){
         card.dataset.detailVideoDockLayoutSignature=layoutSignature;
-        scheduleDetailMediaVideoDockPosition();
+        scheduleDetailMediaVideoDockPosition({keepInsideViewport});
     }
 }
-function scheduleDetailMediaVideoDockPosition(){
-    if(detailMediaCanvasPositionRaf) return;
+function scheduleDetailMediaVideoDockPosition({keepInsideViewport=true}={}){
+    detailMediaCanvasPositionKeepInsideViewport = detailMediaCanvasPositionKeepInsideViewport && keepInsideViewport; if(detailMediaCanvasPositionRaf) return;
     detailMediaCanvasPositionRaf = requestAnimationFrame(() => { detailMediaCanvasPositionRaf = requestAnimationFrame(() => {
         detailMediaCanvasPositionRaf = 0;
-        positionDetailMediaVideoDock(); });
+        const keepInside = detailMediaCanvasPositionKeepInsideViewport; detailMediaCanvasPositionKeepInsideViewport = true; positionDetailMediaVideoDock({keepInsideViewport:keepInside}); });
     });
 }
 function detailImageEditorLayer(raw={}){
@@ -3491,25 +3491,32 @@ function renderVideoDescriptionList(overlay, assetId, asset){
 function hydrateVideoDescriptionTimeline(overlay, asset, segments){
     const progress = overlay.querySelector('[data-detail-video-progress]');
     const track = progress?.closest('.asset-detail-video-progress-wrap');
-    if(!track) return;
-    track.querySelectorAll('[data-video-description-marker]').forEach(marker => marker.remove());
+    const axis = track?.querySelector('[data-detail-video-scene-slice-axis]');
+    if(!track || !axis) return;
+    axis.querySelectorAll('[data-video-description-marker]').forEach(marker => marker.remove());
     const metadata = asset?.metadata && typeof asset.metadata === 'object' ? asset.metadata : {};
     const duration = Number(progress.max) || Number(asset?.duration) || Number(metadata.video_metadata?.duration) || 0;
+    axis.setAttribute('hidden','');
     if(!Number.isFinite(duration) || duration <= 0) return;
     progress.dataset.videoDescriptionDuration = String(duration);
+    const videoId = String(axis.dataset.detailVideoFor || asset?.id || '');
     segments.forEach((segment, index) => {
         const start = Number(segment?.start_sec);
         if(!Number.isFinite(start) || start < 0 || start > duration) return;
         const parts = videoDescriptionParts(segment);
         const marker = document.createElement('button');
         marker.type = 'button';
+        marker.className = 'asset-detail-video-scene-slice-dot';
         marker.dataset.videoDescriptionMarker = '';
         marker.dataset.videoDescriptionSeek = String(start);
+        marker.dataset.detailVideoFor = videoId;
         marker.title = [`镜头 ${formatDetailVideoTime(start)}`, parts.summary, parts.tags.length ? `标签：${parts.tags.join('、')}` : ''].filter(Boolean).join('\n');
         marker.setAttribute('aria-label', `跳至第 ${index + 1} 段镜头：${parts.summary || parts.tags.join('、') || formatDetailVideoTime(start)}`);
-        marker.style.cssText = `position:absolute;z-index:4;left:${Math.max(0, Math.min(100, start / duration * 100))}%;top:0;width:5px;height:100%;padding:0;border:0;background:#dfc384;opacity:.9;cursor:pointer;`;
-        track.appendChild(marker);
+        marker.style.left = `${Math.max(0, Math.min(100, start / duration * 100))}%`;
+        axis.appendChild(marker);
     });
+    if(axis.querySelector('[data-video-description-marker]')) axis.removeAttribute('hidden');
+    else axis.setAttribute('hidden','');
 }
 async function hydrateVideoDescriptions(overlay, item){
     const assetId = String(detailMediaCanvasPersistId(item, detailViewerState.source) || item?.id || '').trim();
@@ -3668,7 +3675,7 @@ async function copyVideoDescription(button){
 }
 function seekVideoDescriptionMarker(marker){
     const seconds = Number(marker?.dataset?.videoDescriptionSeek);
-    const video = marker?.closest('.asset-detail-viewer')?.querySelector('video');
+    const video = marker?.closest('[data-detail-video-player-card]')?.querySelector('video.asset-detail-player');
     if(!video || !Number.isFinite(seconds) || seconds < 0) return;
     const seek = () => { try{ video.currentTime = seconds; }catch(_error){} };
     if(video.readyState >= 1) seek();
@@ -4085,7 +4092,8 @@ function navigateDetailPreviewWheel(event){
     }
     if(!detailViewerState.open || !event.target.closest?.('.asset-detail-viewer')) return;
     if(event.target.closest?.('.asset-detail-media-sidebar,[data-detail-media-sidebar-detail],.asset-detail-inspector')) return;
-    if(event.target.closest?.('[data-detail-video-controls]')) return;
+    const overPlayerFrame = Boolean(event.target.closest?.('[data-detail-video-player-window]'));
+    if(event.target.closest?.('[data-detail-video-controls]') && !overPlayerFrame) return;
     // 【QIN-580】LUT 抽屉里的滚轮归 LUT 列表：放行给原生滚动，不能拿去缩放画布。
     if(event.target.closest?.('.asset-detail-media-node-lut-panel')) return;
     if(event.target.closest?.('[data-detail-media-canvas-viewport]')){
@@ -4256,7 +4264,16 @@ document.addEventListener('scroll', event => {
     if(event.target?.closest?.('.asset-video-segments-panel')) return;
     closeOpenDetailVideoSegmentsPopovers();
 }, true);
+function releaseDetailVideoPointerButtonFocus(event){
+    if(Number(event?.detail || 0) <= 0) return;
+    const button = event.target?.closest?.('[data-detail-video-player-card] button');
+    if(!button || typeof button.blur !== 'function') return;
+    window.setTimeout(() => {
+        if(document.activeElement === button) button.blur();
+    },0);
+}
 document.addEventListener('click', event => {
+    releaseDetailVideoPointerButtonFocus(event);
     // 【QIN-588】收集箱媒体预览浮层打开时，页面点击委托整体短路（GW-UI-FW-01：
     // 禁止穿透误触发底层元素）；浮层自身的关闭由其内部监听处理。
     if(document.querySelector('.inbox-media-preview')) return;
@@ -5862,4 +5879,18 @@ function keepDetailMediaVideoDockInsideViewport(viewport,card,node,scale,edge,av
         detailViewerState.mediaCanvasFitted=true;
         applyDetailMediaCanvasTransform();
     }
+}
+function renderDetailVideoSceneSliceAxis(item={}, duration=0){
+    const metadata = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+    const videoId = String(item?.id || '');
+    const segments = Array.isArray(metadata.video_segments) ? metadata.video_segments : [];
+    const markers = Number(duration) > 0 ? segments.map((segment,index) => {
+        const start = Number(segment?.start_sec);
+        if(!Number.isFinite(start) || start < 0 || start > Number(duration)) return '';
+        const parts = videoDescriptionParts(segment);
+        const title = [`镜头 ${formatDetailVideoTime(start)}`,parts.summary,parts.tags.length ? `标签：${parts.tags.join('、')}` : ''].filter(Boolean).join('\n');
+        const label = `跳至第 ${index + 1} 段镜头：${parts.summary || parts.tags.join('、') || formatDetailVideoTime(start)}`;
+        return `<button class="asset-detail-video-scene-slice-dot" type="button" data-video-description-marker data-video-description-seek="${start}" data-detail-video-for="${escapeAttr(videoId)}" style="left:${Math.max(0,Math.min(100,start / Number(duration) * 100))}%" title="${escapeAttr(title)}" aria-label="${escapeAttr(label)}"></button>`;
+    }).filter(Boolean) : [];
+    return `<div class="asset-detail-video-scene-slice-axis" data-detail-video-scene-slice-axis data-detail-video-for="${escapeAttr(videoId)}" role="group" aria-label="场景切片时间轴" ${markers.length ? '' : 'hidden'}>${markers.join('')}</div>`;
 }
