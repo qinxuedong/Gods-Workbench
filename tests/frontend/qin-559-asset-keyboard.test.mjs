@@ -198,9 +198,11 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         assert.equal(firstNode.querySelectorAll('[data-detail-video-controls]').length,1);
         assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'其他未选中的视频不展开播控卡片');
         assert.ok(firstCard.querySelector('[data-detail-video-action="stop"]'));
-        for(const action of ['jump-start','jump-in','jump-out','jump-end','set-in','set-out','clear-range','clip-file','clip-library','frame-file','frame-library','frame-copy','transcribe']){
+        for(const action of ['jump-in','jump-out','set-in','set-out','clear-range','clip-file','clip-library','frame-file','frame-library','frame-copy','transcribe']){
             assert.ok(firstCard.querySelector(`[data-detail-video-action="${action}"]`),`卡片保留 ${action} 控件`);
         }
+        assert.equal(firstCard.querySelector('[data-detail-video-action="jump-start"]'),null,'移除跳到开头按钮');
+        assert.equal(firstCard.querySelector('[data-detail-video-action="jump-end"]'),null,'移除跳到片尾按钮');
         assert.equal(firstCard.querySelectorAll('[data-detail-video-action="rate-preset"]').length,4,'显示四档常用倍速');
         assert.ok(firstCard.querySelector('[data-detail-video-remaining]'),'显示剩余时间');
         assert.match(firstCard.textContent,/FEED：-/);
@@ -216,7 +218,7 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         state.mediaCanvasY=0;
         await host.main.gwCall('preview','positionDetailMediaVideoDock');
         assert.equal(firstCard.style.width,'696px','播放器视觉宽度按画布窗口自适应');
-        assert.equal(firstCard.style.transform,'scale(2)','补偿画布缩放后，卡片控件仍保持可读尺寸');
+        assert.equal(firstCard.style.transform,'scale(1)','播放器卡片不反向抵消画布缩放，随画布一起缩放');
         assert.equal(firstCard.querySelector('[data-detail-video-player-window]').style.height,'','画面比例由 CSS aspect-ratio 保持 16:9');
         assert.equal(firstCard.style.maxHeight,'none','完整卡片通过整体缩放适配视口高度');
         assert.equal(firstCard.style.overflowY,'visible','控制区不在卡片内部滚动裁切');
@@ -240,7 +242,7 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]')?.hasAttribute('disabled'),true,'未设出点时禁用出点跳转');
         secondVideo.duration=90;
         state.videoRanges={...state.videoRanges,[items[1].id]:{inPoint:12,outPoint:42,rate:1}};
-        const videoAction=action=>secondCard.querySelector(`[data-detail-video-action="${action}"]`);
+        const videoAction=action=>secondCard.querySelector(`[data-detail-video-action="${action}"]`) || {dataset:{detailVideoAction:action,detailVideoFor:items[1].id},closest:()=>secondCard};
         secondVideo.currentTime=55;
         await host.main.gwCall('preview','handleDetailVideoControl',videoAction('jump-start'));
         assert.equal(secondVideo.currentTime,0,'开头跳转不离开当前视频时间轴');
@@ -280,9 +282,9 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         const secondVideoWindow=secondCardNode.querySelector('[data-detail-video-player-window]');
         assert.ok(secondVideoWindow,'测试视频位于播放器画面窗口');
         doc.dispatchEvent({type:'pointerover',target:secondVideoWindow});
-        assert.ok(secondCardNode.classList.contains('is-video-center-play-revealed'),'播放中指针进入短暂显示暂停键');
+        assert.ok(!secondCardNode.classList.contains('is-video-center-play-revealed'),'播放中指针悬停不显示中央暂停键');
         doc.dispatchEvent({type:'pointerout',target:secondVideoWindow,relatedTarget:null});
-        assert.ok(!secondCardNode.classList.contains('is-video-center-play-revealed'),'指针离开后隐藏暂停键');
+        assert.ok(!secondCardNode.classList.contains('is-video-center-play-revealed'),'指针离开后暂停键仍保持隐藏');
 
         doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:secondNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
         doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:secondNode});
@@ -385,8 +387,9 @@ test('画布 F 使用选择集，视频 A/D 逐帧且 F 切换全屏', () => {
     assert.match(MANAGER, /detailMediaCanvasSelectedCoverflowAssets\(\)\.length <= 1\)\)\{\s*event\.preventDefault\(\);\s*gwCall\('preview', 'toggleDetailVideoFullscreen'\)/);
     assert.match(MANAGER, /key === 'f'\)\{\s*event\.preventDefault\(\);\s*gwCall\('preview', 'toggleDetailVideoFullscreen'\)/);
     assert.match(toggleFullscreen, /document\.fullscreenElement === video/);
-    assert.match(MANAGER, /title="上一帧（A）" aria-label="上一帧（A）"/);
-    assert.match(MANAGER, /title="下一帧（D）" aria-label="下一帧（D）"/);
+    assert.match(PREVIEW, /data-detail-video-action="jump-in"/);
+    assert.match(PREVIEW, /data-detail-video-action="jump-out"/);
+    assert.doesNotMatch(PREVIEW, /data-detail-video-action="previous-frame"|data-detail-video-action="next-frame"/);
     assert.doesNotMatch(PREVIEW, /<kbd>A<\/kbd><kbd>D<\/kbd> 上一帧 \/ 下一帧/);
     assert.doesNotMatch(PREVIEW, /<kbd>F<\/kbd> 切换全屏/);
     assert.match(MANAGER, /data-detail-video-action="rate-reset" title="恢复原始速度（Z）"/);
