@@ -45,7 +45,7 @@ assert.match(
     '中央播放按键必须采用香槟钛金拟物光学微球渐变'
 );
 assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing \.asset-detail-video-center-play-socket/, '播放时平滑隐藏播放微球');
-assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing\.is-video-center-play-revealed \.asset-detail-video-center-play-socket/, '播放中仅在指针短暂进入时显现暂停微球');
+assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing\.is-video-center-play-revealed \.asset-detail-video-center-play-socket\s*\{[^}]*display:\s*none\s*!important/s, '播放中即使指针悬停状态触发，也保持中央暂停微球隐藏');
 
 // =========================================================================
 // AC3: 底部控制区沉降式金属凹槽 (Transport Bar Trough) 与激光高光进度条
@@ -72,8 +72,10 @@ assert.match(managerCss, /text-shadow:\s*0\s*0\s*8px\s*rgba\(223,\s*195,\s*132,\
 assert.match(js, /class="asset-detail-video-vu-meter"/, '播放器必须集成双声道 VU 电平指示表');
 assert.match(js, /class="vu-bar-fill vu-bar-left"/, 'VU 表必须包含左声道');
 assert.match(js, /class="vu-bar-fill vu-bar-right"/, 'VU 表必须包含右声道');
-assert.match(js, /<span class="vu-ch-name">L<\/span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left"><\/div><\/div><span class="vu-ch-value">-<\/span>/, '竖向左声道无真实遥测时显示占位值');
-assert.match(js, /<span class="vu-ch-name">R<\/span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right"><\/div><\/div><span class="vu-ch-value">-<\/span>/, '竖向右声道无真实遥测时显示占位值');
+assert.match(js, /data-detail-video-vu-fill="left"/, 'VU 分析器绑定左声道填充条');
+assert.match(js, /data-detail-video-vu-fill="right"/, 'VU 分析器绑定右声道填充条');
+assert.match(js, /data-detail-video-vu-value="left">-/, '无真实左声道电平时显示占位值');
+assert.match(js, /data-detail-video-vu-value="right">-/, '无真实右声道电平时显示占位值');
 assert.doesNotMatch(managerCss, /vu-bounce-(left|right)/, '未接入真实电平数据时不得伪造 VU 动态数值');
 
 // =========================================================================
@@ -85,8 +87,8 @@ assert.match(js, /class="asset-detail-video-play hw-tactile-btn"/, '走带播放
 assert.match(js, /class="hw-tactile-btn-inner hw-play-tactile-inner"/, '走带播放键必须具备双层倒角内核');
 assert.doesNotMatch(js, /class="asset-detail-video-play hw-play-capsule"/, '走带播放键不得改用中央微球的金色材质');
 assert.match(js, /class="asset-detail-video-center-play hw-play-capsule"/, '画面中央悬停播放键保留香槟钛金微球材质（AC2）');
-assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="previous-frame"/, '上一帧按键必须具备 hw-tactile-btn 类');
-assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="next-frame"/, '下一帧按键必须具备 hw-tactile-btn 类');
+assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="jump-in"/, '入点跳转按键必须具备 hw-tactile-btn 类');
+assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="jump-out"/, '出点跳转按键必须具备 hw-tactile-btn 类');
 assert.match(js, /class="asset-detail-video-mute hw-tactile-btn"/, '静音按键必须具备 hw-tactile-btn 类');
 assert.match(js, /class="hw-tactile-btn-inner"/, '微动按键必须具有双层倒角内核 hw-tactile-btn-inner');
 assert.match(js, /class="is-labeled hw-capsule-btn"/, '剪辑工具栏操作按键必须具备 hw-capsule-btn 微胶囊规范');
@@ -112,7 +114,7 @@ assert.match(js, /const measuredHeight=Math\.max\(0,Number\(card\.offsetHeight \
 assert.match(js, /const layoutHeight=measuredHeight \|\| availableHeight/, '卡片高度尚未布局时应保留可用视口高度');
 assert.match(js, /const fitScale=Math\.min\(1,availableWidth\/layoutWidth,availableHeight\/layoutHeight\)/, '完整卡片超出视口时整体缩放到可见范围');
 assert.match(js, /detailVideoDockLayoutSignature !== layoutSignature/, '卡片布局收敛后应触发一次复测以修正首帧尺寸');
-assert.match(js, /const visualScale=fitScale\/scale; card\.style\.transform=`scale\(\$\{visualScale\}\)`/, '整体缩放同时抵消画布缩放比例');
+assert.match(js, /const visualScale=fitScale; card\.style\.transform=`scale\(\$\{visualScale\}\)`/, '播放器卡片跟随画布缩放，不反向抵消画布比例');
 assert.match(managerCss, /\.asset-detail-media-node\s*>\s*\.asset-detail-video-player-card\s*\{[^}]*overflow:\s*visible/s, '卡片控制区完整展示，不使用内部滚动裁切');
 assert.doesNotMatch(managerCss, /\.asset-detail-video-dock\.player-chassis\s*\{[^}]*top:\s*calc\(100%\s*\+\s*12px\)/s, '播放器机箱不得继续挂在画面下方');
 // 2) 走带滑块必须保持透明底，否则 base/theme.css 的
