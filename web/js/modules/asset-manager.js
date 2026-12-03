@@ -118,6 +118,7 @@ window.addEventListener('storage', event => {
 
 const LOCAL_CAPTION_SETTINGS_KEY = 'asset_manager_local_caption_settings_v1';
 const ASSET_REGISTRY_VIEW_SETTINGS_KEY = 'asset_registry_view_settings_v2';
+const ASSET_REGISTRY_GROUP_COLLAPSE_KEY = 'asset_registry_group_collapse_v1';
 const ASSET_REGISTRY_CUSTOM_GROUPS_KEY = 'asset_registry_custom_groups_v1';
 const ASSET_REGISTRY_DETAIL_COLLAPSED_KEY = 'asset_registry_detail_collapsed_v1';
 const ASSET_REGISTRY_DETAIL_WIDTH_KEY = 'asset_registry_detail_width_v1';
@@ -167,6 +168,22 @@ function readRegistryViewSettings(){
         return data && typeof data === 'object' ? data : {};
     } catch(_) {
         return {};
+    }
+}
+function readRegistryGroupCollapseState(){
+    try {
+        const raw = JSON.parse(localStorage.getItem(ASSET_REGISTRY_GROUP_COLLAPSE_KEY) || '{}');
+        if(!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+        const state = {source:[], folder:[], custom:[]};
+        for(const mode of Object.keys(state)){
+            const ids = raw[mode];
+            if(ids === undefined) continue;
+            if(!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id)) return {source:[], folder:[], custom:[]};
+            state[mode] = [...new Set(ids)];
+        }
+        return state;
+    } catch(_) {
+        return {source:[], folder:[], custom:[]};
     }
 }
 function readRegistryCustomGroups(){
@@ -433,6 +450,7 @@ let registryAspect = savedRegistryViewSettings.aspect === 'square' ? 'square' : 
 let registrySimple = savedRegistryViewSettings.simple !== false;
 let registryLayout = savedRegistryViewSettings.layout === 'list' ? 'list' : 'grid';
 let registryGroupMode = ['none','source','folder','custom'].includes(savedRegistryViewSettings.groupMode) ? savedRegistryViewSettings.groupMode : 'none';
+let registryCollapsedGroupIds = readRegistryGroupCollapseState();
 let registryCustomGroups = readRegistryCustomGroups();
 let registryExpandedStacks = new Set();
 let registryBulkPanel = '';
@@ -566,6 +584,80 @@ function registryPageScrollTarget(event){
     const viewportHeight = Math.max(1, Number(window.innerHeight) || 768);
     const visible = Math.min(viewportHeight, Number(rect.bottom) || 0) - Math.max(0, Number(rect.top) || 0);
     return visible > 0 ? area : null;
+}
+function registryPageScrollY(){
+    return Math.max(0, Number(window.scrollY) || Number(document.scrollingElement?.scrollTop) || Number(document.documentElement?.scrollTop) || 0);
+}
+function syncRegistryScrollTopButton(){
+    const scrollRoot = root?.querySelector?.('.registry-assets-scroll');
+    const button = scrollRoot?.querySelector?.('[data-registry-scroll-top]');
+    if(!scrollRoot || !button) return;
+    const rect = scrollRoot.getBoundingClientRect();
+    const pageY = registryPageScrollY();
+    const selfScrollable = Number(scrollRoot.scrollHeight) - Number(scrollRoot.clientHeight) > 8;
+    if(!selfScrollable){
+        const start = Number(scrollRoot.dataset.registryPageScrollStart);
+        if(scrollRoot.dataset.registryPageScrollMode !== 'page' || !Number.isFinite(start)){
+            scrollRoot.dataset.registryPageScrollMode = 'page';
+            scrollRoot.dataset.registryPageScrollStart = String(pageY + Number(rect.top || 0));
+        }
+    } else {
+        scrollRoot.dataset.registryPageScrollMode = 'container';
+    }
+    const pageStart = Number(scrollRoot.dataset.registryPageScrollStart);
+    const awayFromTop = selfScrollable
+        ? Number(scrollRoot.scrollTop) > 1
+        : pageY > (Number.isFinite(pageStart) ? pageStart : pageY + Number(rect.top || 0)) + 1;
+    const viewportHeight = Math.max(1, Number(window.innerHeight) || 768);
+    const viewportWidth = Math.max(1, Number(window.innerWidth) || 1024);
+    const visibleTop = Math.max(0, Number(rect.top) || 0);
+    const visibleBottom = Math.min(viewportHeight, Number(rect.bottom) || 0);
+    const buttonWidth = Number(button.offsetWidth) || 40;
+    const buttonHeight = Number(button.offsetHeight) || 40;
+    button.hidden = !awayFromTop || visibleBottom - visibleTop < buttonHeight + 8;
+    if(button.hidden) return;
+    const left = Math.max(8, Math.min(Number(rect.right) - buttonWidth - 12, viewportWidth - buttonWidth - 8));
+    const top = Math.max(visibleTop + 8, visibleBottom - buttonHeight - 12);
+    button.style.left = `${Math.round(left)}px`;
+    button.style.top = `${Math.round(top)}px`;
+}
+function scrollRegistryAssetsToTop(scrollRoot){
+    if(!scrollRoot) return;
+    const selfScrollable = Number(scrollRoot.scrollHeight) - Number(scrollRoot.clientHeight) > 8;
+    if(selfScrollable){
+        scrollRoot.scrollTop = 0;
+    } else {
+        const pageStart = Number(scrollRoot.dataset.registryPageScrollStart);
+        const target = Number.isFinite(pageStart) ? pageStart : registryPageScrollY() + Number(scrollRoot.getBoundingClientRect().top || 0);
+        const pageScroller = document.scrollingElement || document.documentElement;
+        if(pageScroller) pageScroller.scrollTop = Math.max(0, target);
+    }
+    syncRegistryScrollTopButton();
+}
+function toggleRegistryGroupCollapse(button){
+    const mode = String(button?.dataset?.registryGroupMode || '');
+    const groupId = String(button?.dataset?.registryGroupId || '');
+    if(!['source','folder','custom'].includes(mode) || !groupId) return false;
+    const current = registryCollapsedGroupIds || {source:[], folder:[], custom:[]};
+    const currentIds = Array.isArray(current[mode]) ? current[mode] : [];
+    const wasCollapsed = currentIds.includes(groupId);
+    const nextIds = wasCollapsed ? currentIds.filter(id => id !== groupId) : [...currentIds, groupId];
+    const candidate = {...current, [mode]:nextIds};
+    try {
+        localStorage.setItem(ASSET_REGISTRY_GROUP_COLLAPSE_KEY, JSON.stringify(candidate));
+    } catch(_) {
+        return false;
+    }
+    registryCollapsedGroupIds = candidate;
+    const group = button.closest?.('.registry-grid-band, .registry-asset-group');
+    const content = Array.from(group?.children || []).find(child => child.classList?.contains('registry-grid') || child.classList?.contains('registry-list'));
+    if(content) content.hidden = !wasCollapsed;
+    button.setAttribute('aria-expanded', wasCollapsed ? 'true' : 'false');
+    button.setAttribute('aria-label', `${wasCollapsed ? '收起' : '展开'}${group?.querySelector?.('.registry-group-title strong')?.textContent || ''}`);
+    const icon = button.querySelector?.('span[aria-hidden="true"]');
+    if(icon) icon.textContent = wasCollapsed ? '⌄' : '>';
+    if(wasCollapsed && typeof scheduleRegistryMasonryLayout === 'function') scheduleRegistryMasonryLayout();
+    return true;
 }
 // Asset-structure discovery must stay bounded as the user scrolls a large
 // library.  Appended pages query only their newly seen IDs, one API window at
@@ -3523,7 +3615,7 @@ function scheduleRegistryVirtualWindow(){
     observeRegistryVirtualCards(grid);
     requestAnimationFrame(() => scheduleRegistryVirtualRemeasure());
 }
-function renderRegistryAssetSections(items=[], board=null, emptyText='暂无匹配资产'){
+function renderRegistryAssetSections(items=[], board=null, emptyText='暂无匹配资产', allowGroupCollapse=true){
     const projectedItems = registryProjectedAssetItems(items); if(typeof registryVisibilityValidationPending !== 'undefined' && registryVisibilityValidationPending && !registryWarmCacheVisible) return '<div class="empty-state"><i data-lucide="loader"></i>正在加载…</div>';
     if(registryLoading && !projectedItems.length && !registryWarmCacheVisible) return '<div class="empty-state"><i data-lucide="loader"></i>正在加载…</div>';
     if(!projectedItems.length) return `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
@@ -3533,12 +3625,22 @@ function renderRegistryAssetSections(items=[], board=null, emptyText='暂无匹�
     if(registryLayout !== 'list' && !grouped) return `<div class="asset-grid registry-grid">${sections.flatMap(section => section.items).map(renderRegistryCard).join('')}</div>`;
     // 【QIN-682】分组态：每个非空分组独立成「分节带」，标题行在网格之外（金色竖向引导 + 横线 + 分组名 + 计数），
     // 组内仍是既有单流瀑布流与同一套跨行测量口径；列表视图复用同一份标题，旧细线标题下线。
+    const isCollapsed = section => allowGroupCollapse && Boolean(section.name)
+        && typeof registryCollapsedGroupIds !== 'undefined'
+        && Array.isArray(registryCollapsedGroupIds[registryGroupMode])
+        && registryCollapsedGroupIds[registryGroupMode].includes(String(section.id || ''));
     if(registryLayout !== 'list'){
-        return sections.map(section => section.name
-            ? `<section class="registry-grid-band" data-registry-group-name="${escapeAttr(section.name)}">${registryGroupHeaderMarkup(section)}<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div></section>`
-            : `<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div>`).join('');
+        return sections.map(section => {
+            if(!section.name) return `<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div>`;
+            const hidden = isCollapsed(section) ? ' hidden' : '';
+            return `<section class="registry-grid-band" data-registry-group-name="${escapeAttr(section.name)}">${registryGroupHeaderMarkup(section, allowGroupCollapse)}<div class="asset-grid registry-grid"${hidden}>${section.items.map(renderRegistryCard).join('')}</div></section>`;
+        }).join('');
     }
-    return sections.map(section => `<section class="registry-asset-group ${section.name ? 'grouped' : 'ungrouped'}"${section.name ? ` data-registry-group-name="${escapeAttr(section.name)}"` : ''}>${section.name ? registryGroupHeaderMarkup(section) : ''}${renderRegistryList(section.items)}</section>`).join('');
+    return sections.map(section => {
+        const header = section.name ? registryGroupHeaderMarkup(section, allowGroupCollapse) : '';
+        const hidden = isCollapsed(section) ? ' hidden' : '';
+        return `<section class="registry-asset-group ${section.name ? 'grouped' : 'ungrouped'}"${section.name ? ` data-registry-group-name="${escapeAttr(section.name)}"` : ''}>${header}${renderRegistryList(section.items).replace('class="registry-list"', `class="registry-list"${hidden}`)}</section>`;
+    }).join('');
 }
 function registryHasMoreAssets(){
     return registryPageHasMore;
@@ -3551,13 +3653,15 @@ function renderRegistryPagination(){
 }
 function syncRegistryVaultFooter(){
     if(activeTab !== 'registry') return;
+    syncRegistryScrollTopButton();
     const footer = root.querySelector('.registry-vault-footer');
     const spans = Array.from(footer?.querySelectorAll('span') || []);
     if(spans.length < 3) return;
     const total = spans[0].querySelector('strong');
     if(total) total.textContent = registryTotalKnown ? Number(registryTotal || 0).toLocaleString('zh-CN') : '统计中';
     spans[1].textContent = registryLoading ? '正在读取' : `已加载${registryPageHasMore ? '' : '全部'} ${registryAssets.length} 项`;
-    spans[2].textContent = registryPageHasMore ? '下滑加载更多' : `当前显示 ${registryVisibleAssets().length} 项`;
+    spans[2].hidden = registryPageHasMore;
+    spans[2].textContent = registryPageHasMore ? '' : `当前显示 ${registryVisibleAssets().length} 项`;
 }
 function selectedRegistryAsset(){
     return registryAssets.find(item => item.id === selectedRegistryAssetId) || registryDetail || null;
@@ -8314,8 +8418,8 @@ function renderRegistryManager(){
         ${registryBootstrapError ? `<div class="registry-bootstrap-error" role="alert" data-registry-bootstrap-error><i data-lucide="alert-triangle"></i><span>统一资产注册表加载失败：${escapeHtml(registryBootstrapError)}</span><button class="hw-btn btn-size-sm" type="button" data-registry-bootstrap-retry>重试</button></div>` : ''}
         ${renderBoardMigrationNotice()}
         <div class="registry-fresh-notice" data-registry-fresh-notice></div>
-        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area aria-busy="${registryLoading ? 'true' : 'false'}" title="Shift+滚轮调整预览大小">${renderRegistryAssetSections(visible, null, registryNavFolderActive() ? `“${registryNavFolderLabel() || '该目录'}”暂无已索引素材。素材进入统一索引后会自动显示在这里，可在设置中触发索引或等待后台扫描。` : '没有符合条件的资产。可以清空排除条件。')}${renderRegistryPagination()}</div>
-        <div class="registry-vault-footer" aria-label="资产库状态"><span>资产索引 <strong>${registryTotalKnown ? Number(registryTotal).toLocaleString('zh-CN') : '统计中'}</strong></span><span>${registryLoading ? '正在读取' : `已加载${registryPageHasMore ? '' : '全部'} ${registryAssets.length} 项`}</span><span>${registryPageHasMore ? '下滑加载更多' : `当前显示 ${visible.length} 项`}</span></div>
+        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area aria-busy="${registryLoading ? 'true' : 'false'}">${renderRegistryAssetSections(visible, null, registryNavFolderActive() ? `“${registryNavFolderLabel() || '该目录'}”暂无已索引素材。素材进入统一索引后会自动显示在这里，可在设置中触发索引或等待后台扫描。` : '没有符合条件的资产。可以清空排除条件。')}${renderRegistryPagination()}<button type="button" class="registry-scroll-top" data-registry-scroll-top aria-label="回到顶部" hidden><i data-lucide="arrow-up"></i></button></div>
+        <div class="registry-vault-footer" aria-label="资产库状态"><span>资产索引 <strong>${registryTotalKnown ? Number(registryTotal).toLocaleString('zh-CN') : '统计中'}</strong></span><span>${registryLoading ? '正在读取' : `已加载${registryPageHasMore ? '' : '全部'} ${registryAssets.length} 项`}</span><span${registryPageHasMore ? ' hidden' : ''}>${registryPageHasMore ? '' : `当前显示 ${visible.length} 项`}</span></div>
         ${renderRegistrySelectionBar(null)}
     </section>`;
     restoreCachedRegistryMasonrySpans();
@@ -8354,7 +8458,7 @@ function renderFastRegistryFolderContents(viewSeq){
         : '没有符合条件的资产。可以清空排除条件。';
     if(!fromDomCache){
         prepareRegistryMasonryFolderScope();
-        scroll.innerHTML = `${renderRegistryAssetSections(visible, null, emptyText)}${renderRegistryPagination()}`;
+        scroll.innerHTML = `${renderRegistryAssetSections(visible, null, emptyText)}${renderRegistryPagination()}<button type="button" class="registry-scroll-top" data-registry-scroll-top aria-label="回到顶部" hidden><i data-lucide="arrow-up"></i></button>`;
         restoreCachedRegistryMasonrySpans();
     }
     scroll.setAttribute('aria-busy', registryLoading ? 'true' : 'false');
@@ -8663,6 +8767,20 @@ async function cycleRegistryProjectEntity(id, status){
 }
 async function handleClick(event){
     const target = event.target;
+    const scrollTopButton = target.closest?.('[data-registry-scroll-top]');
+    if(scrollTopButton){
+        event.preventDefault();
+        event.stopPropagation();
+        scrollRegistryAssetsToTop(scrollTopButton.closest('.registry-assets-scroll'));
+        return;
+    }
+    const groupCollapseButton = target.closest?.('[data-registry-group-toggle]');
+    if(groupCollapseButton){
+        event.preventDefault();
+        event.stopPropagation();
+        toggleRegistryGroupCollapse(groupCollapseButton);
+        return;
+    }
     // 【QIN-531 修复】排序/分组自绘下拉：点击胶囊（含图标与标签）经 label 转发到触发器，
     // 菜单项单独处理，避免原生 select 的系统蓝底与焦点方框。
     const governanceOpenTarget = target.closest?.('[data-governance-open]');
@@ -11679,6 +11797,7 @@ function handleRegistryCardResizeWheel(event){
 document.addEventListener('wheel', handleRegistryCardResizeWheel, {passive:false});
 document.addEventListener('scroll', event => {
     if(event.target?.matches?.('[data-detail-media-library-grid]')) detailViewerState.mediaCanvasLibraryScrollTop = event.target.scrollTop;
+    syncRegistryScrollTopButton();
     const directScroll = event.target?.closest?.('.registry-assets-scroll');
     const registryScroll = directScroll || registryPageScrollTarget(event);
     if(registryScroll){
@@ -11695,6 +11814,7 @@ document.addEventListener('scroll', event => {
         }
     }
 }, true);
+window.addEventListener('resize', syncRegistryScrollTopButton);
 document.addEventListener('contextmenu', openRegistryStructureContextMenu);
 /* 【QIN-546】我的资源整理：右键菜单、双击改名、内联输入收尾、Ctrl+Z 撤销与拖拽移动 */
 document.addEventListener('contextmenu', openAssetOrganizeMenu);
@@ -14214,9 +14334,18 @@ function registryMasonryEntryIsMeasurable(entry){
 // 分组键仍由 registryGroupedSections() 决定，这里只负责把「看不出来」变成「看得出来」。
 // 声明放在文件末尾：QIN-631 的原生 select 基线按精确行号钉死，文件中部不得推移既有行号；
 // 函数声明提升，调用点（renderRegistryAssetSections）不受位置影响。
-function registryGroupHeaderMarkup(section={}){
+function registryGroupHeaderMarkup(section={}, allowGroupCollapse=true){
+    const mode = registryGroupMode;
+    const groupId = String(section.id || '');
+    const collapsed = allowGroupCollapse && ['source','folder','custom'].includes(mode)
+        && typeof registryCollapsedGroupIds !== 'undefined'
+        && Array.isArray(registryCollapsedGroupIds?.[mode])
+        && registryCollapsedGroupIds[mode].includes(groupId);
+    const toggle = allowGroupCollapse && Boolean(section.name) && ['source','folder','custom'].includes(mode)
+        ? `<button type="button" class="registry-group-collapse-toggle" data-registry-group-toggle data-registry-group-mode="${escapeAttr(mode)}" data-registry-group-id="${escapeAttr(groupId)}" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${collapsed ? '展开' : '收起'}${escapeAttr(section.name)}"><span aria-hidden="true">${collapsed ? '&gt;' : '⌄'}</span></button>`
+        : '';
     return `<header class="registry-grid-group-header" role="heading" aria-level="3">
-        <span class="registry-group-title"><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong><em>${section.items.length}</em></span>
+        ${toggle}<span class="registry-group-title"><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong><em>${section.items.length}</em></span>
         <span class="registry-group-rule" aria-hidden="true"></span>
     </header>`;
 

@@ -1,0 +1,16 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 893,
+  "authorization_basis": "GitHub Issue #893 (QIN-692), PM design approval comment #7366753313, 2026-12-03",
+  "files": [
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/organize.js",
+    "web/js/modules/asset-manager/lut.js",
+    "web/css/pages/asset-manager.css",
+    "tests/frontend/qin-489-asset-library-layout.test.mjs",
+    "tests/frontend/qin-692-registry-group-collapse-scroll-ux.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-893.json"
+  ],
+  "notes": "QIN-692：按 PM 确认的设计表实现分组折叠本机持久化、移除滚轮提示、隐藏主库页脚续载文案并添加回到顶部控件；保留分页、缩放、分组 ID 和 QIN-682 分节行为。"
+}
