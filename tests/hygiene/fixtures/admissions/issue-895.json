@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 895,
+  "authorization_basis": "GitHub Issue #895 (QIN-694), design table comment 7374424417, PM confirmation comment 7374499984",
+  "files": [
+    "web/css/pages/asset-vault.css",
+    "web/js/modules/asset-manager.js",
+    "tests/frontend/qin-694-asset-library-type-chips-narrow-layout.test.mjs",
+    "tests/frontend/qin-531-asset-topbar-cards.test.mjs",
+    "tests/frontend/qin-566-asset-navigation.test.mjs",
+    "tests/frontend/qin-606-asset-stat-label-no-overlap.test.mjs",
+    "tests/frontend/qin-563-registry-stat-canvas-filter.test.mjs",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-895.json"
+  ],
+  "notes": "QIN-694：资产库顶栏 13 张统计/类型卡保持固有最小宽与现网卡面规格，2/3 仅在空间充裕时收束，排不下先扩展到 100% 再横滚；悬停统计条时滚轮横滚本排且不带动素材列表。最小等价更新 QIN-531/566/606/563 中锁死「13 列 + 永远 2/3 / 主卡跨列」的断言；并同步 QIN-631 对 asset-manager.js 既有裸 select 的行号钉（因本票在渲染路径插入布局同步而整体下移 3 行）。不改基础准入账本。"
+}

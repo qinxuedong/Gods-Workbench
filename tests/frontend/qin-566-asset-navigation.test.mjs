@@ -82,8 +82,8 @@ test('AC5: 树桥接同源直调（无新增 API），推送+持久化+恢复入
   assert.ok(!bridge.includes('fetch('), '桥接不得新增后端请求');
 });
 
-test('AC3: 统计网格 13 卡同排（主卡 2fr + 12×.95fr，间距令牌 12）', () => {
-  assert.match(vaultCss, /grid-template-columns: 2fr repeat\(12, \.95fr\);/);
+test('AC3: 统计网格 13 卡同排（固有最小宽为下限，空间充裕时主卡更宽）', () => {
+  assert.match(vaultCss, /grid-template-columns: minmax\(max-content, 2fr\) repeat\(12, minmax\(max-content, \.95fr\)\);/);
   assert.match(vaultCss, /--registry-stat-gap-count: 12;/);
 });
 
