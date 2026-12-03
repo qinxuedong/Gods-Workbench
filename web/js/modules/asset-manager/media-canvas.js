@@ -1535,6 +1535,7 @@ function beginDetailMediaCanvasPan(event){
         setDetailMediaCanvasPanState({
             viewport, pointerId:event.pointerId, startX:event.clientX, startY:event.clientY,
             originX:Number(detailViewerState.mediaCanvasX || 0), originY:Number(detailViewerState.mediaCanvasY || 0),
+            pendingClientX:event.clientX, pendingClientY:event.clientY, framePending:false, frameId:0,
         });
         viewport.setPointerCapture?.(event.pointerId);
         viewport.classList.add('is-panning');
@@ -1587,10 +1588,21 @@ function beginDetailMediaCanvasPan(event){
 }
 function updateDetailMediaCanvasPan(event){
     if(detailMediaCanvasPanState && event.pointerId === detailMediaCanvasPanState.pointerId){
-        detailViewerState.mediaCanvasX = detailMediaCanvasPanState.originX + event.clientX - detailMediaCanvasPanState.startX;
-        detailViewerState.mediaCanvasY = detailMediaCanvasPanState.originY + event.clientY - detailMediaCanvasPanState.startY;
-        detailViewerState.mediaCanvasFitted = true;
-        applyDetailMediaCanvasTransform();
+        const pan=detailMediaCanvasPanState;
+        pan.pendingClientX=event.clientX;
+        pan.pendingClientY=event.clientY;
+        if(!pan.framePending){
+            pan.framePending=true;
+            pan.frameId=requestAnimationFrame(() => {
+                if(detailMediaCanvasPanState !== pan) return;
+                pan.framePending=false;
+                pan.frameId=0;
+                detailViewerState.mediaCanvasX=pan.originX+pan.pendingClientX-pan.startX;
+                detailViewerState.mediaCanvasY=pan.originY+pan.pendingClientY-pan.startY;
+                detailViewerState.mediaCanvasFitted=true;
+                applyDetailMediaCanvasTransform();
+            });
+        }
         return;
     }
     const state = detailMediaCanvasEditState;
@@ -1623,7 +1635,16 @@ function updateDetailMediaCanvasPan(event){
 }
 function endDetailMediaCanvasPan(event){
     if(detailMediaCanvasPanState && event.pointerId === detailMediaCanvasPanState.pointerId){
-        detailMediaCanvasPanState.viewport?.classList.remove('is-panning');
+        const pan=detailMediaCanvasPanState;
+        if(Number.isFinite(Number(event.clientX))) pan.pendingClientX=event.clientX;
+        if(Number.isFinite(Number(event.clientY))) pan.pendingClientY=event.clientY;
+        if(pan.framePending) globalThis.cancelAnimationFrame?.(pan.frameId);
+        pan.framePending=false;
+        detailViewerState.mediaCanvasX=pan.originX+pan.pendingClientX-pan.startX;
+        detailViewerState.mediaCanvasY=pan.originY+pan.pendingClientY-pan.startY;
+        detailViewerState.mediaCanvasFitted=true;
+        applyDetailMediaCanvasTransform();
+        pan.viewport?.classList.remove('is-panning');
         setDetailMediaCanvasPanState(null);
         return;
     }

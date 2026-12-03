@@ -28,6 +28,7 @@ function uiEvent(type,values={}){
         type,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,
         preventDefault(){this.defaultPrevented=true;},
         stopPropagation(){this.stopped=true;},
+        stopImmediatePropagation(){this.stopped=true;},
         ...values,
     };
 }
@@ -154,6 +155,8 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         const secondVideoWindow=secondNode.querySelector('video.asset-detail-player');
         assert.ok(secondVideoWindow,'竖屏视频仍由 contain 画面承载点击');
         assert.equal(secondVideoWindow.getAttribute('preload'),'metadata','非活动视频不抢播放器解码与缓冲资源');
+        const secondNodeStyleBefore=secondNode.getAttribute('style');
+        const secondLayoutBefore={...host.main.detailViewerState.mediaCanvasLayout[second.id]};
         const canvasViewport=doc.querySelector('[data-detail-media-canvas-viewport]');
         canvasViewport.clientWidth=800;
         canvasViewport.clientHeight=500;
@@ -163,8 +166,12 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         state=host.main.detailViewerState;
         assert.equal(state.mediaCanvasActiveId,second.id,'真实指针选择更新活动视频');
         secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
+        assert.deepEqual(state.mediaCanvasLayout[second.id],secondLayoutBefore,'播放器测量不写回画布素材布局');
+        assert.equal(secondNode.getAttribute('style'),secondNodeStyleBefore,'视频被选中后画布节点的未选中尺寸与位置保持一致');
         let secondCard=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-player-card]`);
         assert.ok(secondCard,'点击选择后播放器卡跟随到新活动视频');
+        assert.equal(secondCard.style.width,`${secondLayoutBefore.width+30}px`,'播放器以原视频画面宽度扩展外壳，不改变视频尺寸');
+        assert.equal(secondCard.querySelector('[data-detail-video-player-window]')?.style.aspectRatio,`${secondLayoutBefore.width} / ${secondLayoutBefore.height}`,'选中态播放窗保持未选中视频画面的宽高比');
         assert.equal(secondCard.querySelector('video.asset-detail-player')?.getAttribute('preload'),'auto','活动视频保留即时播放预载');
         assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'切换后仍只有一张播放器卡');
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-player-card]`),null,'旧活动节点不保留播放器卡');
@@ -177,8 +184,26 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.equal(sourceRow.hasAttribute('aria-hidden'),false,'交互式 SOURCE 行对辅助技术可见');
         assert.ok(rangeRateRow.querySelector('.asset-detail-video-range'),'SOURCE 行保留入/出点显示');
         assert.ok(rangeRateRow.querySelector('.asset-detail-video-rate'),'SOURCE 行保留 0.1 步进倍速');
-        assert.ok(rangeRateRow.querySelector('.asset-detail-video-rate-presets'),'SOURCE 行保留常用倍速');
+        const rateMenuTrigger=secondCard.querySelector('[data-detail-video-action="toggle-rate-menu"]');
+        const rateMenu=secondCard.querySelector('.asset-detail-video-rate-menu');
+        assert.ok(rateMenuTrigger && rateMenu,'常用倍速收进单一菜单按钮');
+        assert.equal(rateMenu.hasAttribute('hidden'),true,'倍速菜单初始收起');
+        assert.equal(secondCard.querySelector('.asset-detail-video-rate-presets'),null,'不再显示独立横向倍速按钮组');
+        assert.deepEqual([...rateMenu.querySelectorAll('[data-detail-video-rate-value]')].map(button=>button.dataset.detailVideoRateValue),['0.5','1.0','1.5','2.0'],'倍速菜单按 0.5、1、1.5、2 纵向排列');
+        dispatchBubbling(doc,rateMenuTrigger,uiEvent('click',{detail:1}));
+        assert.equal(rateMenu.hasAttribute('hidden'),false,'点击当前倍速打开菜单');
+        const rate15=rateMenu.querySelector('[data-detail-video-rate-value="1.5"]');
+        dispatchBubbling(doc,rate15,uiEvent('click',{detail:1}));
+        assert.equal(rateMenu.hasAttribute('hidden'),true,'选择倍速后菜单自动收起');
+        assert.equal(rateMenuTrigger.querySelector('[data-detail-video-rate]')?.textContent,'1.5×','倍速按钮显示选择的倍率');
+        assert.equal(rateMenuTrigger.getAttribute('aria-expanded'),'false','倍速菜单状态同步到辅助技术');
         const transcriptToggle=secondCard.querySelector('[data-detail-video-transcript-toggle]');
+        const transcribeButton=secondCard.querySelector('[data-detail-video-action="transcribe"]');
+        const sourceGroup=secondCard.querySelector('.asset-detail-video-source-group');
+        assert.ok(transcribeButton && sourceGroup,'SOURCE 行包含转写台词按钮');
+        assert.equal(transcribeButton.parentNode,sourceGroup,'转写台词紧接台词按钮所在组');
+        assert.equal([...sourceGroup.children].indexOf(transcribeButton),[...sourceGroup.children].indexOf(transcriptToggle)+1,'转写台词紧跟台词按钮');
+        assert.equal(secondCard.querySelector('.asset-detail-video-edit-controls [data-detail-video-action="transcribe"]'),null,'剪辑按钮组不再重复放置转写入口');
         const transcriptPanel=secondCard.querySelector('[data-detail-transcript-popover]');
         assert.ok(transcriptToggle && transcriptPanel,'SOURCE 旁提供台词按钮和上展面板');
         assert.equal(transcriptToggle.textContent.trim(),'台词','台词按钮保留清晰名称');
@@ -197,7 +222,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         for(const iconAction of ['set-in','set-out','clear-range']){
             const iconButton=secondCard.querySelector(`.asset-detail-video-telemetry [data-detail-video-action="${iconAction}"]`);
             assert.ok(iconButton,`${iconAction} 移至 SOURCE 行`);
-            assert.equal(iconButton.textContent.trim(),'',`${iconAction} 仅显示图标，不含可见文字`);
+            assert.equal(iconButton.textContent.trim(),iconAction==='set-in'?'[':iconAction==='set-out'?']':'',`${iconAction} 只保留指定符号或图标`);
         }
         for(const jumpAction of ['jump-in','jump-out']){
             const iconButton=secondCard.querySelector(`.asset-detail-video-primary-controls [data-detail-video-action="${jumpAction}"]`);
@@ -206,6 +231,29 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         }
         assert.equal(secondCard.querySelector('.asset-detail-video-control-panel .asset-detail-video-range-rate-controls'),null,'播放条上方不再重复占用一行');
         assert.ok(secondCard.querySelector('.asset-detail-video-edit-controls .asset-detail-video-range')===null,'剪辑行不再重复显示入/出点');
+        const actionGroup=secondCard.querySelector('.asset-detail-video-action-group');
+        assert.ok(actionGroup,'六项导出/截取操作并为一组');
+        assert.equal(actionGroup.parentNode,sourceRow,'媒体导出操作位于倍速控制右侧的 SOURCE 行');
+        const actionTooltips={
+            'toggle-export-root-menu':'导出到库','clip-file':'截取到文件','clip-library':'截取到库',
+            'frame-file':'单帧到文件','frame-library':'单帧到库','frame-copy':'复制帧（Ctrl+C）',
+        };
+        for(const [action,tooltip] of Object.entries(actionTooltips)){
+            const button=actionGroup.querySelector(`[data-detail-video-action="${action}"]`);
+            assert.ok(button,`${action} 位于图标操作组`);
+            assert.equal(button.textContent.trim(),'',`${action} 不显示文字标签`);
+            assert.equal(button.dataset.detailVideoTooltip,tooltip,`${action} 提示文案由上方自定义提示承载`);
+        }
+        assert.ok(actionGroup.querySelector('[data-detail-video-export-root-menu]'),'导出到库使用点击展开的来源菜单');
+        const exportRootTrigger=actionGroup.querySelector('[data-detail-video-action="toggle-export-root-menu"]');
+        const exportRootMenu=actionGroup.querySelector('[data-detail-video-export-root-menu]');
+        assert.ok(exportRootTrigger && exportRootMenu,'导出素材库有独立菜单触发器和菜单面板');
+        if(!exportRootTrigger.disabled){
+            dispatchBubbling(doc,exportRootTrigger,uiEvent('click',{detail:1}));
+            assert.equal(exportRootMenu.hasAttribute('hidden'),false,'点击导出到库图标打开素材库选择菜单');
+            dispatchBubbling(doc,doc.body,uiEvent('click',{detail:1}));
+            assert.equal(exportRootMenu.hasAttribute('hidden'),true,'点击菜单外关闭素材库菜单');
+        }
         let sceneAxis=secondCard.querySelector('[data-detail-video-scene-slice-axis]');
         assert.ok(sceneAxis,'播放条下方提供独立场景切片轴');
         let sceneDots=sceneAxis.querySelectorAll('[data-video-description-marker]');
@@ -244,8 +292,9 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
         secondCard=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-player-card]`);
         assert.notEqual(canvasWorld.style.transform,worldTransformBeforeZoom,'画布 world transform 按新缩放比例变化');
-        assert.equal(secondCard.style.transform,'scale(1)','适配画布后的播放器本地尺寸不再按画布缩放比例反向抵消');
-        assert.ok(Number.parseFloat(secondNode.style.width)>0,'缩放后播放器节点保持有效布局宽度并随 world transform 放大');
+        assert.equal(secondCard.style.transform,'none','播放器继承画布缩放，不通过本地变换抵消缩放');
+        assert.deepEqual(state.mediaCanvasLayout[second.id],secondLayoutBefore,'滚轮缩放不修改视频画面固有宽高');
+        assert.equal(secondCard.style.width,`${secondLayoutBefore.width+30}px`,'播放器外壳按原视频画面宽度留出机壳边距');
         sceneAxis=secondCard.querySelector('[data-detail-video-scene-slice-axis]');
         sceneDots=sceneAxis.querySelectorAll('[data-video-description-marker]');
         dragHeader=secondCard.querySelector('[data-detail-video-drag-handle]');
@@ -258,6 +307,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         dispatchBubbling(doc,doc,uiEvent('pointerup',{pointerId:8,clientX:105,clientY:60}));
         assert.ok(Math.abs(state.mediaCanvasX-(panStartX+45))<0.001,'中键在播放器上平移画布');
         const nodePositionBefore=Number(state.mediaCanvasLayout[second.id]?.x || 0);
+        const canvasOffsetBeforeMove={x:state.mediaCanvasX,y:state.mediaCanvasY};
         dispatchBubbling(doc,dragHeader,uiEvent('pointerdown',{button:0,pointerId:9,clientX:80,clientY:80}));
         assert.equal(secondNode.classList.contains('is-moving'),true,'播放器标题栏开始拖动活动视频节点');
         dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:9,clientX:130,clientY:80}));
@@ -266,10 +316,22 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         await wait(20);
         assert.equal(Number(state.mediaCanvasLayout[second.id].x),movedNodePosition,'拖动后卡片异步测量不覆盖用户保存的画布坐标');
         dispatchBubbling(doc,doc,uiEvent('pointerup',{pointerId:9,clientX:130,clientY:80}));
+        dispatchBubbling(doc,dragHeader,uiEvent('pointerdown',{button:0,pointerId:11,clientX:130,clientY:80}));
+        dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:11,clientX:-12000,clientY:-8000}));
+        dispatchBubbling(doc,doc,uiEvent('pointerup',{pointerId:11,clientX:-12000,clientY:-8000}));
+        await wait(20);
+        assert.ok(Number(state.mediaCanvasLayout[second.id].x)<0 && Number(state.mediaCanvasLayout[second.id].y)<0,'素材可拖到画布左上边界以外并保留坐标');
+        assert.deepEqual({x:state.mediaCanvasX,y:state.mediaCanvasY},canvasOffsetBeforeMove,'拖动节点越过视口边界不自动平移或重置画布');
 
         const selectedVideo=installPlayback(secondCard.querySelector('video.asset-detail-player'));
         selectedVideo.readyState=1;
         selectedVideo.currentTime=10;
+        for(const [key,rate] of [['1',.5],['2',1],['3',1.5],['4',2]]){
+            const rateKey=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key}));
+            assert.equal(rateKey.defaultPrevented,true,`数字键 ${key} 由活动视频速度预设接管`);
+            assert.equal(selectedVideo.playbackRate,rate,`数字键 ${key} 设置 ${rate} 倍速`);
+            assert.equal(rateMenuTrigger.querySelector('[data-detail-video-rate]')?.textContent,`${rate.toFixed(1)}×`,`数字键 ${key} 更新速度按钮显示`);
+        }
         const aFrame=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key:'a',code:'KeyA'}));
         assert.equal(aFrame.defaultPrevented,true,'A 键继续作为上一帧快捷键');
         assert.ok(Math.abs(selectedVideo.currentTime-(10-1/24))<0.001,'A 键逐帧回退');
@@ -315,6 +377,8 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         const longPanStartX=state.mediaCanvasX;
         dispatchBubbling(doc,playerWindow,uiEvent('pointerdown',{button:0,pointerId:10,clientX:50,clientY:90}));
         assert.equal(mediaCanvasViewport.classList.contains('is-panning'),true,'播放器表面允许长按 Space 后拖动画布');
+        dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:10,clientX:70,clientY:90}));
+        dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:10,clientX:82,clientY:90}));
         dispatchBubbling(doc,doc,uiEvent('pointermove',{pointerId:10,clientX:95,clientY:90}));
         dispatchBubbling(doc,doc,uiEvent('pointerup',{pointerId:10,clientX:95,clientY:90}));
         dispatchBubbling(doc,playerWindow,uiEvent('keyup',{key:' ',code:'Space'}));

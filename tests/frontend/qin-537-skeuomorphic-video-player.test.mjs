@@ -79,7 +79,7 @@ assert.match(js, /data-detail-video-vu-value="right">-/, '无真实右声道电�
 assert.doesNotMatch(managerCss, /vu-bounce-(left|right)/, '未接入真实电平数据时不得伪造 VU 动态数值');
 
 // =========================================================================
-// AC5: 硬件金属微动按键 (hw-tactile-btn) 与微胶囊剪辑工具栏 (hw-capsule-btn)
+// AC5: 播放器主控使用硬件微动按键，导出组保持纯图标。
 // =========================================================================
 // 票面 AC5 明确要求「播放/暂停大键与上一帧/下一帧」同为 hw-tactile-btn；
 // AC2 的金色拟物微球只属于画面中央悬停键，两者不得混用。
@@ -91,9 +91,9 @@ assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="jump-in"/
 assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="jump-out"/, '出点跳转按键必须具备 hw-tactile-btn 类');
 assert.match(js, /class="asset-detail-video-mute hw-tactile-btn"/, '静音按键必须具备 hw-tactile-btn 类');
 assert.match(js, /class="hw-tactile-btn-inner"/, '微动按键必须具有双层倒角内核 hw-tactile-btn-inner');
-assert.match(js, /class="is-labeled hw-capsule-btn"/, '剪辑工具栏操作按键必须具备 hw-capsule-btn 微胶囊规范');
+assert.match(js, /class="asset-detail-video-icon-action"[^>]*data-detail-video-action="clip-file"/, '剪辑工具栏操作按键使用统一图标按钮');
 assert.match(managerCss, /\.hw-tactile-btn/, '样式表必须定义 hw-tactile-btn 触感微动按键');
-assert.match(managerCss, /\.hw-capsule-btn/, '样式表必须定义 hw-capsule-btn 微胶囊按键');
+assert.match(managerCss, /\.asset-detail-video-icon-action\s*\{/, '样式表必须定义统一媒体图标按钮');
 
 // =========================================================================
 // 回归防线：真实渲染中已修的两处塌陷（静态契约 + 浏览器复验双覆盖）
@@ -109,12 +109,13 @@ assert.match(js, /data-detail-video-player-window/, '播放器卡片应包含独
 assert.match(js, /class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window/, '播放器窗口必须命中对应的 16:9 样式规则');
 assert.match(managerCss, /aspect-ratio:\s*16\s*\/\s*9/, '画面窗口应使用 16:9 视觉比例');
 assert.match(managerCss, /\.asset-detail-video-player-window\.asset-detail-media-node-clip\s*\{[^}]*box-sizing:\s*border-box/s, '16:9 比例必须按播放窗外框计算');
-assert.match(js, /const measuredWidth=Math\.max\(1,Number\(card\.offsetWidth \|\| 0\),Number\(card\.scrollWidth \|\| 0\),requestedWidth\);\s*const layoutWidth=measuredWidth/, '整体缩放应使用卡片完整布局宽度');
-assert.match(js, /const measuredHeight=Math\.max\(0,Number\(card\.offsetHeight \|\| 0\),Number\(card\.scrollHeight \|\| 0\)\)/, '整体缩放应使用卡片完整布局高度');
-assert.match(js, /const layoutHeight=measuredHeight \|\| availableHeight/, '卡片高度尚未布局时应保留可用视口高度');
-assert.match(js, /const fitScale=Math\.min\(1,availableWidth\/layoutWidth,availableHeight\/layoutHeight\)/, '完整卡片超出视口时整体缩放到可见范围');
-assert.match(js, /detailVideoDockLayoutSignature !== layoutSignature/, '卡片布局收敛后应触发一次复测以修正首帧尺寸');
-assert.match(js, /const visualScale=fitScale; card\.style\.transform=`scale\(\$\{visualScale\}\)`/, '播放器卡片跟随画布缩放，不反向抵消画布比例');
+assert.match(js, /const savedWidth=Number\(detailViewerState\.mediaCanvasLayout\?\.\[nodeId\]\?\.width \|\| 0\)/, '播放器画面沿用未选中节点的持久宽度');
+assert.match(js, /const frameWidth=Math\.max\(1,savedWidth \|\| Number\(node\?\.offsetWidth \|\| node\?\.clientWidth \|\| 0\)\)/, '播放器画面宽度与原视频节点一致');
+assert.match(js, /frame\.style\.aspectRatio=`\$\{frameWidth\} \/ \$\{frameHeight\}`/, '选中态播放窗沿用原视频节点宽高比');
+assert.match(js, /const requestedWidth=frameWidth\+horizontalChrome/, '机壳边距只扩展播放器外壳');
+assert.match(js, /card\.style\.width=`\$\{requestedWidth\}px`/, '播放器卡片继承画布世界缩放');
+assert.doesNotMatch(js, /keepDetailMediaVideoDockInsideViewport/, '视口尺寸变化不得平移画布把播放器吸回视口');
+assert.doesNotMatch(js, /node\.style\.width=`\$\{nodeVisualWidth\}px`/, '选中态不得覆写视频节点的固有尺寸');
 assert.match(managerCss, /\.asset-detail-media-node\s*>\s*\.asset-detail-video-player-card\s*\{[^}]*overflow:\s*visible/s, '卡片控制区完整展示，不使用内部滚动裁切');
 assert.doesNotMatch(managerCss, /\.asset-detail-video-dock\.player-chassis\s*\{[^}]*top:\s*calc\(100%\s*\+\s*12px\)/s, '播放器机箱不得继续挂在画面下方');
 // 2) 走带滑块必须保持透明底，否则 base/theme.css 的

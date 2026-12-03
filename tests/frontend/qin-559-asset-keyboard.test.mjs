@@ -217,10 +217,10 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         state.mediaCanvasX=0;
         state.mediaCanvasY=0;
         await host.main.gwCall('preview','positionDetailMediaVideoDock');
-        assert.equal(firstCard.style.width,'696px','播放器视觉宽度按画布窗口自适应');
-        assert.equal(firstCard.style.transform,'scale(1)','播放器卡片不反向抵消画布缩放，随画布一起缩放');
+        assert.equal(firstCard.style.width,`${state.mediaCanvasLayout[items[0].id].width+30}px`,'播放器外壳以未选中视频画面宽度加机壳边距固定尺寸');
+        assert.equal(firstCard.style.transform,'none','播放器不反向抵消画布缩放，随画布一起缩放');
         assert.equal(firstCard.querySelector('[data-detail-video-player-window]').style.height,'','画面比例由 CSS aspect-ratio 保持 16:9');
-        assert.equal(firstCard.style.maxHeight,'none','完整卡片通过整体缩放适配视口高度');
+        assert.equal(firstCard.style.maxHeight,'none','完整播放器卡片不受视口高度裁切');
         assert.equal(firstCard.style.overflowY,'visible','控制区不在卡片内部滚动裁切');
         assert.equal(firstCard.style.overflowX,'visible','适配后控件不被水平方向裁切');
         assert.equal(JSON.stringify(state.mediaCanvasLayout),layoutBefore,'自适应显示尺寸不得写回 mediaCanvasLayout');
@@ -238,6 +238,7 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         const secondVideo=installFakeMediaPlayback(secondNode.querySelector('video.asset-detail-player'));
         const firstVideo=installFakeMediaPlayback(doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"] video.asset-detail-player`));
         const secondCard=doc.querySelector('[data-detail-video-player-card]');
+        assert.equal(secondCard.style.width,`${state.mediaCanvasLayout[items[1].id].width+30}px`,'切换选中视频时保持各自未选中画面尺寸');
         assert.equal(secondCard.querySelector('[data-detail-video-action="jump-in"]')?.hasAttribute('disabled'),true,'未设入点时禁用入点跳转');
         assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]')?.hasAttribute('disabled'),true,'未设出点时禁用出点跳转');
         secondVideo.duration=90;
@@ -392,7 +393,10 @@ test('画布 F 使用选择集，视频 A/D 逐帧且 F 切换全屏', () => {
     assert.doesNotMatch(PREVIEW, /data-detail-video-action="previous-frame"|data-detail-video-action="next-frame"/);
     assert.doesNotMatch(PREVIEW, /<kbd>A<\/kbd><kbd>D<\/kbd> 上一帧 \/ 下一帧/);
     assert.doesNotMatch(PREVIEW, /<kbd>F<\/kbd> 切换全屏/);
-    assert.match(MANAGER, /data-detail-video-action="rate-reset" title="恢复原始速度（Z）"/);
+    assert.match(PREVIEW, /data-detail-video-action="toggle-rate-menu"/);
+    assert.match(PREVIEW, /data-detail-video-action="rate-preset"/);
+    assert.doesNotMatch(PREVIEW, /data-detail-video-action="rate-reset"/);
+    assert.match(PREVIEW, /const presetRates=\{'1':\.5,'2':1,'3':1\.5,'4':2\}/);
     assert.match(MANAGER, /title="减速 0\.1 倍（X）"/);
     assert.match(MANAGER, /title="加速 0\.1 倍（C）"/);
 });

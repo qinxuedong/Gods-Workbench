@@ -332,7 +332,7 @@ let detailImageEditorOpeningPromise = null;
 let detailImageEditorOpeningItemId = '';
 let detailImageEditorPointer = null;
 let detailImageEditorOpenGeneration = 0;
-let detailMediaCanvasPositionRaf = 0, detailMediaCanvasPositionKeepInsideViewport = true;
+let detailMediaCanvasPositionRaf = 0;
 let detailViewerFontFace = null;
 let detailViewerFontLoadToken = 0;
 function markAssetFloatingSurface(element, {surface, kind='modal', content='self', close, trigger, parent}={}){
@@ -1351,15 +1351,16 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
         const sourceRoot = String(item.storage_root_id || item.assetStorageRootId || item.asset_storage_root_id || '');
         detailViewerState.videoExportRootId = roots.find(root => String(root.id) === sourceRoot)?.id || roots[0]?.id || '';
     }
-    const rootOptions = roots.map(root => `<option value="${escapeAttr(root.id)}" ${root.id === detailViewerState.videoExportRootId ? 'selected' : ''}>${escapeHtml(root.name || root.id)}</option>`).join('');
+    const rootMenuOptions = roots.map(root => `<button class="asset-detail-video-dropdown-option${String(root.id) === String(detailViewerState.videoExportRootId) ? ' is-selected' : ''}" type="button" role="menuitemradio" aria-checked="${String(root.id) === String(detailViewerState.videoExportRootId)}" data-detail-video-action="select-export-root" data-detail-video-root-id="${escapeAttr(root.id)}">${escapeHtml(root.name || root.id)}</button>`).join(''); const rootOptions=roots.map(root=>`<option value="${escapeAttr(root.id)}" ${String(root.id)===String(detailViewerState.videoExportRootId)?'selected':''}>${escapeHtml(root.name || root.id)}</option>`).join('');
     return `<section class="asset-detail-video-dock player-chassis asset-detail-video-player-card" data-detail-video-dock data-detail-video-player-card data-detail-video-controls data-detail-video-for="${escapeAttr(videoId)}" role="group" aria-label="视频播放与截取控制">
         <div class="chassis-screw chassis-screw-tl" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-tr" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-bl" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-br" aria-hidden="true"></div><header class="asset-detail-video-player-header" data-detail-video-drag-handle title="拖动以移动播放器"><strong>GODS' WORKBENCH <span>· AV-DECK</span></strong><span class="asset-detail-video-player-name" title="${escapeAttr(item.name || '未命名视频')}">${escapeHtml(item.name || '未命名视频')}</span><span class="asset-detail-video-feed">FEED：- <i aria-hidden="true">·</i> GENLOCK：-</span></header>${playerWindow}
-        <div class="asset-detail-video-telemetry"><div class="asset-detail-video-source-group"><span class="telemetry-deck">SOURCE</span><button class="asset-detail-video-transcript-toggle" type="button" data-detail-video-action="toggle-transcript" data-detail-video-transcript-toggle="${escapeAttr(videoId)}" aria-controls="${escapeAttr(transcriptPanelId)}" aria-expanded="false" ${hasTranscript ? '' : 'disabled'} title="${hasTranscript ? '展开台词' : '暂无已转写台词'}"><i data-lucide="captions"></i><span>台词</span></button></div>
-            <div class="asset-detail-video-controls asset-detail-video-range-rate-controls" role="group" aria-label="入/出点与播放速度"><output class="asset-detail-video-range" aria-label="视频入点和出点"><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-in" title="设置入点（I）" aria-label="设置入点（I）"><i data-lucide="log-in"></i></button><b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-out" title="设置出点（O）" aria-label="设置出点（O）"><i data-lucide="log-out"></i></button><b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span><button class="asset-detail-video-range-action asset-detail-video-range-clear" type="button" data-detail-video-action="clear-range" title="清除入点和出点" aria-label="清除入点和出点" ${inPoint === null && outPoint === null ? 'disabled' : ''}><i data-lucide="eraser"></i></button></output>
-                <div class="asset-detail-video-rate" role="group" aria-label="播放速度"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）"><i data-lucide="minus"></i></button><output data-detail-video-rate>${state.rate.toFixed(1)}×</output><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）"><i data-lucide="plus"></i></button><button type="button" data-detail-video-action="rate-reset" title="恢复原始速度（Z）">1×</button></div><div class="asset-detail-video-rate-presets" role="group" aria-label="常用播放速度">${[0.5,1,1.5,2].map(rate => `<button type="button" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-pressed="${Math.abs(state.rate-rate)<.001}" title="播放速度 ${rate.toFixed(1)} 倍">${rate.toFixed(1)}×</button>`).join('')}</div></div>
+        <div class="asset-detail-video-telemetry"><div class="asset-detail-video-source-group"><span class="telemetry-deck">SOURCE</span><button class="asset-detail-video-transcript-toggle" type="button" data-detail-video-action="toggle-transcript" data-detail-video-transcript-toggle="${escapeAttr(videoId)}" aria-controls="${escapeAttr(transcriptPanelId)}" aria-expanded="false" ${hasTranscript ? '' : 'disabled'} title="${hasTranscript ? '展开台词' : '暂无已转写台词'}"><i data-lucide="captions"></i><span>台词</span></button><button class="asset-detail-video-transcript-button is-labeled hw-capsule-btn" type="button" data-detail-video-action="transcribe" disabled aria-label="转写台词" title="正在检查本机 ASR 状态"><i data-lucide="audio-lines"></i><span>转写台词</span></button></div>
+            <div class="asset-detail-video-controls asset-detail-video-range-rate-controls" role="group" aria-label="入/出点与播放速度"><output class="asset-detail-video-range" aria-label="视频入点和出点"><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-in" aria-label="设置入点（I）"><span aria-hidden="true">[</span></button><b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-out" aria-label="设置出点（O）"><span aria-hidden="true">]</span></button><b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span><button class="asset-detail-video-range-action asset-detail-video-range-clear" type="button" data-detail-video-action="clear-range" aria-label="清除入点和出点" ${inPoint === null && outPoint === null ? 'disabled' : ''}><i data-lucide="eraser"></i></button></output>
+                <div class="asset-detail-video-rate" role="group" aria-label="播放速度微调"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）" aria-label="减速 0.1 倍"><i data-lucide="minus"></i></button><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）" aria-label="加速 0.1 倍"><i data-lucide="plus"></i></button></div><div class="asset-detail-video-rate-menu-wrap asset-detail-video-menu-root" data-detail-video-menu-root><button class="asset-detail-video-rate-menu-trigger" type="button" data-detail-video-action="toggle-rate-menu" aria-haspopup="menu" aria-expanded="false" aria-label="选择播放速度"><span data-detail-video-rate>${state.rate.toFixed(1)}×</span><i data-lucide="chevron-down" aria-hidden="true"></i></button><div class="asset-detail-video-dropdown asset-detail-video-rate-menu" role="menu" aria-label="常用播放速度" hidden>${[0.5,1,1.5,2].map(rate => `<button class="asset-detail-video-dropdown-option" type="button" role="menuitemradio" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-checked="${Math.abs(state.rate-rate)<.001}">${rate.toFixed(1)}×</button>`).join('')}</div></div></div>
+            <div class="asset-detail-video-controls asset-detail-video-edit-controls asset-detail-video-action-group" role="group" aria-label="导出与截取操作"><div class="asset-detail-video-root asset-detail-video-root-menu asset-detail-video-menu-root" data-detail-video-menu-root><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="toggle-export-root-menu" data-detail-video-tooltip="导出到库" aria-label="导出到库" aria-haspopup="menu" aria-expanded="false" ${roots.length ? '' : 'disabled'}><i data-lucide="library-big"></i></button><div class="asset-detail-video-dropdown asset-detail-video-export-root-menu" role="menu" aria-label="选择导出素材库" data-detail-video-export-root-menu hidden>${rootMenuOptions || '<span class="asset-detail-video-menu-empty">没有可写素材库</span>'}</div></div><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="clip-file" data-detail-video-export data-detail-video-tooltip="截取到文件" aria-label="截取到文件" ${rangeReady ? '' : 'disabled'}><i data-lucide="scissors"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="clip-library" data-detail-video-export data-detail-video-tooltip="截取到库" aria-label="截取到库" ${rangeReady && roots.length ? '' : 'disabled'}><i data-lucide="library-big"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-file" data-detail-video-export data-detail-video-tooltip="单帧到文件" aria-label="单帧到文件"><i data-lucide="image-down"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-library" data-detail-video-export data-detail-video-tooltip="单帧到库" aria-label="单帧到库" ${roots.length ? '' : 'disabled'}><i data-lucide="images"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-copy" data-detail-video-tooltip="复制帧（Ctrl+C）" aria-label="复制帧（Ctrl+C）"><i data-lucide="copy"></i></button></div>
             <span class="telemetry-specs">${escapeHtml(sourceSpecs)} · GENLOCK：-</span><div class="asset-detail-video-transcript-popover" id="${escapeAttr(transcriptPanelId)}" data-detail-transcript-popover="${escapeAttr(videoId)}" hidden>${renderDetailVideoTranscriptTimeline(item,{showEmpty:false})}</div>
         </div>
         <div class="asset-detail-video-control-panel transport-bar-trough">
@@ -1389,15 +1390,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                 </div>
             </div>
 
-            <div class="asset-detail-video-controls asset-detail-video-edit-controls">
-                <label class="asset-detail-video-root"><span>导出到库</span><select data-detail-video-root aria-label="选择导出素材库" ${roots.length ? '' : 'disabled'}>${rootOptions || '<option value="">没有可写素材库</option>'}</select></label>
-                <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="clip-file" data-detail-video-export ${rangeReady ? '' : 'disabled'} title="导出入点到出点的视频到指定位置"><i data-lucide="scissors"></i><span>截取到文件</span></button>
-                <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="clip-library" data-detail-video-export ${rangeReady && roots.length ? '' : 'disabled'} title="导出入点到出点的视频到所选素材库"><i data-lucide="library-big"></i><span>截取到库</span></button>
-                <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="frame-file" data-detail-video-export title="导出当前帧到指定位置（Ctrl+Shift+C）"><i data-lucide="image-down"></i><span>单帧到文件</span></button>
-                <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="frame-library" data-detail-video-export ${roots.length ? '' : 'disabled'} title="导出当前帧到所选素材库"><i data-lucide="images"></i><span>单帧到库</span></button>
-                <button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="frame-copy" title="复制当前帧（Ctrl+C）"><i data-lucide="copy"></i><span>复制帧</span></button><button class="is-labeled hw-capsule-btn" type="button" data-detail-video-action="transcribe" disabled title="正在检查本机 ASR 状态"><i data-lucide="audio-lines"></i><span>转写台词</span></button>
-            </div>
-        </div><footer class="asset-detail-video-bottom-telemetry" aria-label="遥测占位"><span>NEWS：-</span><span>STOCK：-</span><span>BUFFER：-ms（-DROPS）</span></footer>
+                <label class="asset-detail-video-root"><span>导出到库</span><select data-detail-video-root hidden tabindex="-1" aria-hidden="true" aria-label="选择导出素材库" ${roots.length ? '' : 'disabled'}>${rootOptions || '<option value="">没有可写素材库</option>'}</select></label></div><footer class="asset-detail-video-bottom-telemetry" aria-label="遥测占位"><span>NEWS：-</span><span>STOCK：-</span><span>BUFFER：-ms（-DROPS）</span></footer>
     </section>`;
 }
 function renderDetailViewerMedia(source, item, type){
@@ -2481,7 +2474,6 @@ async function hydrateDetailRegistryAsset(id){
             detailViewerState.items = detailViewerState.items.map(mergeItem);
             detailViewerState.mediaCanvasItems = detailViewerState.mediaCanvasItems.map(mergeItem);
             if(!detailMediaCanvasItems().length && detailViewerState.mediaCanvasLayout?.[id]?.auto) delete detailViewerState.mediaCanvasLayout[id];
-            if(detailViewerState.mediaCanvasActiveId === id && detailViewerType(detailViewerState.source,canvasItem || {}) === 'video' && detailVideoStoryboardEnabled()) detailViewerState.mediaCanvasFitted = false;
             if(detailMediaCanvasItems().length){
                 syncDetailMediaCanvasActiveDom();
                 refreshDetailImageVersionsPanelDom(); refreshDetailTranscriptTimeline(id, updated.id);
@@ -2785,7 +2777,8 @@ function syncDetailVideoControls(video){
     if(outLabel) outLabel.textContent = outPoint === null ? '--:--' : formatDetailVideoTime(outPoint);
     controls.querySelectorAll('[data-detail-video-action="jump-in"]').forEach(button=>{button.disabled=inPoint===null;}); controls.querySelectorAll('[data-detail-video-action="jump-out"]').forEach(button=>{button.disabled=outPoint===null;}); const clearRange=controls.querySelector('[data-detail-video-action="clear-range"]'); if(clearRange) clearRange.disabled=inPoint===null && outPoint===null;
     if(rateLabel) rateLabel.textContent = `${Number(state.rate || 1).toFixed(1)}×`;
-    controls.querySelectorAll('[data-detail-video-action="rate-preset"]').forEach(button => { const active=Math.abs(Number(button.dataset.detailVideoRateValue)-Number(state.rate || 1))<.001; button.setAttribute('aria-pressed',String(active)); button.classList.toggle('is-active',active); });
+    controls.querySelectorAll('[data-detail-video-action="rate-preset"]').forEach(button => { const active=Math.abs(Number(button.dataset.detailVideoRateValue)-Number(state.rate || 1))<.001; button.setAttribute('aria-checked',String(active)); button.classList.toggle('is-active',active); });
+    controls.querySelectorAll('[data-detail-video-root-id]').forEach(button => { const active=String(button.dataset.detailVideoRootId || '') === String(detailViewerState.videoExportRootId || ''); button.setAttribute('aria-checked',String(active)); button.classList.toggle('is-selected',active); });
     [['in',inPoint],['out',outPoint]].forEach(([name,value]) => {
         const marker = controls.querySelector(`[data-detail-video-${name}-marker]`);
         if(!marker) return;
@@ -2899,12 +2892,33 @@ function setDetailVideoRate(delta=0,videoId=''){
     if(video){ video.playbackRate = state.rate; syncDetailVideoControls(video); }
     setStatus(`播放速度 ${state.rate.toFixed(1)}×`);
 }
-async function handleDetailVideoControl(button){
+function closeDetailVideoControlMenus(root=document){ root.querySelectorAll?.('[data-detail-video-menu-root]').forEach(wrapper => { const menu=wrapper.querySelector('.asset-detail-video-rate-menu,.asset-detail-video-export-root-menu'); const trigger=wrapper.querySelector('[data-detail-video-action="toggle-rate-menu"],[data-detail-video-action="toggle-export-root-menu"]'); menu?.setAttribute('hidden',''); trigger?.setAttribute('aria-expanded','false'); }); }
+async function handleDetailVideoControl(button,event={}){
     const controls = button?.closest?.('[data-detail-video-controls]');
     const videoId = controls?.dataset.detailVideoFor || button?.dataset?.detailVideoFor || '';
     const video = detailViewerVideo(videoId);
     if(!video) return;
     const action = button.dataset.detailVideoAction || '';
+    if(action === 'toggle-rate-menu' || action === 'toggle-export-root-menu'){
+        const wrapper=button.closest('[data-detail-video-menu-root]');
+        const menu=wrapper?.querySelector(action === 'toggle-rate-menu' ? '.asset-detail-video-rate-menu' : '.asset-detail-video-export-root-menu');
+        const open=Boolean(menu?.hasAttribute?.('hidden'));
+        closeDetailVideoControlMenus(controls);
+        if(menu){ if(open) menu.removeAttribute('hidden'); else menu.setAttribute('hidden',''); button.setAttribute('aria-expanded',String(open)); }
+        return;
+    }
+    if(action === 'select-export-root'){
+        const rootId=String(button.dataset.detailVideoRootId || '');
+        const root=detailWritableStorageRoots().find(value => String(value.id) === rootId);
+        if(!root) return;
+        detailViewerState.videoExportRootId=rootId;
+        const nativeRootSelect=controls.querySelector('[data-detail-video-root]');
+        if(nativeRootSelect) nativeRootSelect.value=rootId;
+        closeDetailVideoControlMenus(controls);
+        syncDetailVideoControls(video);
+        setStatus(`视频导出素材库：${root.name || root.id}`);
+        return;
+    }
     if(action === 'toggle') toggleDetailPreviewPlayback(videoId); else if(action === 'stop') seekDetailVideoTimeline(videoId,'stop');
     else if(action === 'toggle-transcript') toggleDetailVideoTranscript(controls,button,videoId); else if(['jump-start','jump-in','jump-out','jump-end'].includes(action)) seekDetailVideoTimeline(videoId,action==='jump-in' ? 'in' : action==='jump-out' ? 'out' : action==='jump-end' ? 'end' : 'start');
     else if(action === 'mute'){
@@ -2925,7 +2939,11 @@ async function handleDetailVideoControl(button){
         syncDetailVideoControls(video); setStatus('已清除视频入点和出点');
     } else if(action === 'rate-down') setDetailVideoRate(-.1,videoId);
     else if(action === 'rate-up') setDetailVideoRate(.1,videoId);
-    else if(action === 'rate-reset') setDetailVideoRate(0,videoId); else if(action === 'rate-preset') setDetailVideoRatePreset(button.dataset.detailVideoRateValue,videoId);
+    else if(action === 'rate-preset'){
+        setDetailVideoRatePreset(button.dataset.detailVideoRateValue,videoId);
+        closeDetailVideoControlMenus(controls);
+        if(Number(event.detail || 0) === 0 && document.activeElement === button) button.blur?.();
+    }
     else if(action === 'clip-file') await exportDetailVideoClip(videoId,false);
     else if(action === 'clip-library') await exportDetailVideoClip(videoId,true);
     else if(action === 'frame-file') await exportDetailVideoFrame(videoId,false);
@@ -3056,59 +3074,41 @@ async function toggleDetailVideoFullscreen(){
         return false;
     }
 }
-function positionDetailMediaVideoDock({keepInsideViewport=detailMediaCanvasPositionKeepInsideViewport}={}){
+function positionDetailMediaVideoDock(){
     const viewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]'), card=viewport?.querySelector?.('[data-detail-video-player-card]');
     if(!viewport || !card) return;
     const node=card.closest?.('[data-detail-media-canvas-node]');
-    const scale=Math.max(.005,Math.min(4,Number(detailViewerState.mediaCanvasScale || 1))), edge=14;
-    const availableWidth=Math.max(1,viewport.clientWidth-edge*2), availableHeight=Math.max(1,viewport.clientHeight-edge*2);
     const frame=card.querySelector('[data-detail-video-player-window]');
     const horizontalChrome=30; // 卡片左右内边距与描边。
-    const frameWidth=Math.max(1,Math.min(1280,availableWidth-horizontalChrome));
+    const nodeId=String(node?.dataset?.detailMediaCanvasNode || '');
+    const savedWidth=Number(detailViewerState.mediaCanvasLayout?.[nodeId]?.width || 0);
+    const frameWidth=Math.max(1,savedWidth || Number(node?.offsetWidth || node?.clientWidth || 0));
+    const savedHeight=Number(detailViewerState.mediaCanvasLayout?.[nodeId]?.height || 0); const frameHeight=Math.max(1,savedHeight || Number(node?.offsetHeight || node?.clientHeight || 0) || frameWidth*9/16);
     const requestedWidth=frameWidth+horizontalChrome;
     card.style.maxHeight='none';
     card.style.overflowY='visible';
     card.style.overflowX='visible';
     card.style.transformOrigin='top left';
-    if(frame) frame.style.height='';
+    card.style.transform='none';
     card.style.width=`${requestedWidth}px`;
-    // 先让播放器卡按完整 16:9 画面和自然控制区排版，再统一缩放整张卡片。
-    // 把高度预算反复压回视频宽度会触发容器查询换行，控制区越换越高，最终仍被裁切。
-    const measuredWidth=Math.max(1,Number(card.offsetWidth || 0),Number(card.scrollWidth || 0),requestedWidth);
-    const layoutWidth=measuredWidth;
-    const measuredHeight=Math.max(0,Number(card.offsetHeight || 0),Number(card.scrollHeight || 0));
-    const layoutHeight=measuredHeight || availableHeight;
-    const fitScale=Math.min(1,availableWidth/layoutWidth,availableHeight/layoutHeight);
-    const visualScale=fitScale; card.style.transform=`scale(${visualScale})`;
+    if(frame){ frame.style.height=''; frame.style.aspectRatio=`${frameWidth} / ${frameHeight}`; }
     if(node){
-        // 只适配视觉宽高；节点坐标完全由画布拖动控制，不写回 mediaCanvasLayout。
-        const nodeVisualWidth=layoutWidth*visualScale;
-        const nodeVisualHeight=layoutHeight*visualScale;
-        node.style.width=`${nodeVisualWidth}px`;
-        node.style.height=`${nodeVisualHeight}px`;
-        if(keepInsideViewport) keepDetailMediaVideoDockInsideViewport(viewport,card,node,scale,edge,availableWidth,availableHeight);
         const finalCardRect=card.getBoundingClientRect();
         const finalFrameRect=frame?.getBoundingClientRect();
         const visualCardWidth=Math.round(finalCardRect.width);
         const visualCardHeight=Math.round(finalCardRect.height);
-        const visualFrameWidth=Math.round(finalFrameRect?.width || frameWidth*fitScale);
+        const visualFrameWidth=Math.round(finalFrameRect?.width || frameWidth);
         card.dataset.detailVideoCardVisualWidth=String(visualCardWidth);
         card.dataset.detailVideoCardVisualHeight=String(visualCardHeight);
         card.dataset.detailVideoFrameWidth=String(visualFrameWidth);
     }
     card.classList.remove('is-positioning');
-    const layoutSignatureValues=[card.offsetWidth,card.offsetHeight,card.scrollWidth,card.scrollHeight];
-    const layoutSignature=layoutSignatureValues.join(':');
-    if(card.dataset.detailVideoDockLayoutSignature !== layoutSignature){
-        card.dataset.detailVideoDockLayoutSignature=layoutSignature;
-        scheduleDetailMediaVideoDockPosition({keepInsideViewport});
-    }
 }
-function scheduleDetailMediaVideoDockPosition({keepInsideViewport=true}={}){
-    detailMediaCanvasPositionKeepInsideViewport = detailMediaCanvasPositionKeepInsideViewport && keepInsideViewport; if(detailMediaCanvasPositionRaf) return;
+function scheduleDetailMediaVideoDockPosition(){
+    if(detailMediaCanvasPositionRaf) return;
     detailMediaCanvasPositionRaf = requestAnimationFrame(() => { detailMediaCanvasPositionRaf = requestAnimationFrame(() => {
         detailMediaCanvasPositionRaf = 0;
-        const keepInside = detailMediaCanvasPositionKeepInsideViewport; detailMediaCanvasPositionKeepInsideViewport = true; positionDetailMediaVideoDock({keepInsideViewport:keepInside}); });
+        positionDetailMediaVideoDock(); });
     });
 }
 function detailImageEditorLayer(raw={}){
@@ -4396,6 +4396,7 @@ document.addEventListener('click', event => {
     // 禁止穿透误触发底层元素）；浮层自身的关闭由其内部监听处理。
     if(document.querySelector('.inbox-media-preview')) return;
     if(!event.target.closest?.('.registry-toolbar-select')) closeRegistrySelectMenus();
+    if(!event.target.closest?.('[data-detail-video-menu-root]')) closeDetailVideoControlMenus();
     // 【QIN-580】「套用 LUT」是下拉菜单，点别处就收起。菜单挂在 body 上的
     // `[data-detail-media-lut-layer]` 里，点菜单自身不算「点别处」。
     if(detailViewerState.mediaLutMenu?.open
@@ -4563,7 +4564,7 @@ document.addEventListener('click', event => {
         return;
     }
     const detailVideoAction = event.target.closest?.('[data-detail-video-action]');
-    if(detailVideoAction){ handleDetailVideoControl(detailVideoAction).catch(err => { setStatus(err.message || '视频操作失败'); showAssetFailure('视频操作失败',err); }); return; }
+    if(detailVideoAction){ handleDetailVideoControl(detailVideoAction,event).catch(err => { setStatus(err.message || '视频操作失败'); showAssetFailure('视频操作失败',err); }); return; }
     if(event.target.closest?.('[data-detail-media-coverflow-toggle]')){ setDetailMediaCanvasCoverflowVisible(!detailMediaCanvasCoverflowVisible); return; }
     if(event.target.closest?.('[data-detail-reference-share]')){
         const currentItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
@@ -4887,13 +4888,6 @@ document.addEventListener('change', event => {
         syncProjectDirectoryTemplateDraft();
         return;
     }
-    if(event.target?.matches?.('[data-detail-video-root]')){
-        detailViewerState.videoExportRootId = String(event.target.value || '');
-        const video = detailViewerVideo(event.target.closest('[data-detail-video-controls]')?.dataset.detailVideoFor || '');
-        if(video) syncDetailVideoControls(video);
-        setStatus(`视频导出素材库：${event.target.selectedOptions?.[0]?.textContent || '未选择'}`);
-        return;
-    }
     if(event.target?.matches?.('[data-detail-media-library-scope]')){
         detailViewerState.mediaCanvasLibraryScope = event.target.value || 'all';
         refreshDetailMediaCanvasLibraryGrid();
@@ -4942,6 +4936,18 @@ document.addEventListener('focusout', event => {
 document.addEventListener('keydown', event => {
     if(!detailViewerState.open) return;
     if(event.key === 'Escape'){
+        const openVideoMenu=[...document.querySelectorAll('[data-detail-video-menu-root]')].find(wrapper => {
+            const menu=wrapper.querySelector('.asset-detail-video-rate-menu,.asset-detail-video-export-root-menu');
+            return menu && !menu.hasAttribute('hidden');
+        });
+        if(openVideoMenu){
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const trigger=openVideoMenu.querySelector('[data-detail-video-action="toggle-rate-menu"],[data-detail-video-action="toggle-export-root-menu"]');
+            closeDetailVideoControlMenus();
+            trigger?.focus?.({preventScroll:true});
+            return;
+        }
         const openCapsule = [...document.querySelectorAll('[data-detail-media-select-capsule="basis"]'), ...document.querySelectorAll('[data-detail-media-select-capsule="scope"]')].find(el => el.classList.contains('is-open'));
         if(openCapsule){
             event.preventDefault();
@@ -4949,6 +4955,18 @@ document.addEventListener('keydown', event => {
             const trigger = openCapsule.querySelector('[data-detail-media-select-trigger]');
             closeDetailMediaSelectMenus();
             trigger?.focus?.({preventScroll:true});
+            return;
+        }
+    }
+    const presetRates={'1':.5,'2':1,'3':1.5,'4':2};
+    if(Object.hasOwn(presetRates,String(event.key || '')) && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.target?.closest?.('input,textarea,select,[contenteditable="true"]')){
+        const videoId=String(detailViewerState.mediaCanvasActiveId || '');
+        const controls=[...document.querySelectorAll('.asset-detail-viewer [data-detail-video-controls]')].find(element => String(element.dataset.detailVideoFor || '') === videoId);
+        if(videoId && controls){
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            setDetailVideoRatePreset(presetRates[String(event.key)],videoId);
+            closeDetailVideoControlMenus(controls);
             return;
         }
     }
