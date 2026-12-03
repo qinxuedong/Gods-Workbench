@@ -1256,7 +1256,7 @@ function adjustDetailMediaCanvasZoom(direction, clientX=null, clientY=null){
     detailViewerState.mediaCanvasY = localY - worldY * next;
     detailViewerState.mediaCanvasFitted = true;
     applyDetailMediaCanvasTransform();
-    scheduleDetailMediaVideoDockPosition();
+    scheduleDetailMediaVideoDockPosition({keepInsideViewport:false});
     return true;
 }
 function detailMediaCanvasWorldPoint(clientX, clientY, viewport=null){
@@ -1312,7 +1312,32 @@ function syncDetailMediaCanvasActiveDom(){
     syncDetailMediaCanvasVideoPreload();
     document.querySelector('.asset-detail-viewer [data-detail-media-canvas-shell]')?.classList.toggle('has-video-controls',Boolean(activeVideo));
     document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]')?.classList.toggle('has-video-dock',Boolean(activeVideo));
+    scheduleDetailMediaCanvasVideoPlayerRepair();
     positionDetailMediaVideoDock();
+}
+function detailMediaCanvasNeedsActiveVideoPlayerRepair(){
+    const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
+    if(!viewport) return false;
+    const activeId = String(detailViewerState.mediaCanvasActiveId || '');
+    const activeItem = detailMediaCanvasItems().find(item => item.id === activeId);
+    const activeGroup = activeItem ? detailMediaCanvasGroupForMember(activeId) : null;
+    const selected = detailMediaCanvasSelectedIds();
+    const shouldExpand = Boolean(activeItem && detailViewerType(detailViewerState.source,activeItem) === 'video' && (selected.has(activeId) || (activeGroup && selected.has(activeGroup.id))));
+    const expanded = viewport.querySelectorAll('[data-detail-media-canvas-video-expanded]');
+    const playerCard = expanded[0]?.querySelector('[data-detail-video-player-card]');
+    const hasPlaybackControl = Boolean(playerCard?.querySelector('[data-detail-video-action="toggle"]'));
+    return shouldExpand
+        ? expanded.length !== 1 || expanded[0]?.dataset.detailMediaCanvasNode !== activeId || !playerCard || !hasPlaybackControl
+        : expanded.length > 0;
+}
+function scheduleDetailMediaCanvasVideoPlayerRepair(){
+    if(!detailMediaCanvasNeedsActiveVideoPlayerRepair() || detailViewerState.mediaCanvasVideoPlayerRepairRaf) return;
+    detailViewerState.mediaCanvasVideoPlayerRepairRaf = requestAnimationFrame(() => {
+        detailViewerState.mediaCanvasVideoPlayerRepairRaf = 0;
+        if(!detailViewerState.open || !detailMediaCanvasNeedsActiveVideoPlayerRepair()) return;
+        renderDetailViewer();
+        positionDetailMediaVideoDock();
+    });
 }
 function syncDetailMediaCanvasGeometryDom(){
     const metrics = detailMediaCanvasMetrics();
@@ -1407,6 +1432,7 @@ function selectDetailMediaCanvasItem(id, event={}){
     if(nextIndex >= 0){ detailViewerState.id = nextMediaId; detailViewerState.index = nextIndex; }
     syncDetailMediaCanvasVideoPreload();
     syncDetailMediaCanvasSelectionDom();
+    scheduleDetailMediaCanvasVideoPlayerRepair();
     refreshDetailMediaCanvasSidebarDetail();
     return selected.has(objectId);
 }
