@@ -3491,15 +3491,16 @@ function renderVideoDescriptionList(overlay, assetId, asset){
 function hydrateVideoDescriptionTimeline(overlay, asset, segments){
     const progress = overlay.querySelector('[data-detail-video-progress]');
     const track = progress?.closest('.asset-detail-video-progress-wrap');
-    const axis = track?.querySelector('[data-detail-video-scene-slice-axis]');
+    const axisLookup = typeof track?.querySelector === 'function';
+    const axis = axisLookup ? track.querySelector('[data-detail-video-scene-slice-axis]') : track;
     if(!track || !axis) return;
     axis.querySelectorAll('[data-video-description-marker]').forEach(marker => marker.remove());
     const metadata = asset?.metadata && typeof asset.metadata === 'object' ? asset.metadata : {};
     const duration = Number(progress.max) || Number(asset?.duration) || Number(metadata.video_metadata?.duration) || 0;
-    axis.setAttribute('hidden','');
+    if(typeof axis.setAttribute === 'function') axis.setAttribute('hidden','');
     if(!Number.isFinite(duration) || duration <= 0) return;
     progress.dataset.videoDescriptionDuration = String(duration);
-    const videoId = String(axis.dataset.detailVideoFor || asset?.id || '');
+    const videoId = String(axis.dataset?.detailVideoFor || asset?.id || '');
     segments.forEach((segment, index) => {
         const start = Number(segment?.start_sec);
         if(!Number.isFinite(start) || start < 0 || start > duration) return;
@@ -3515,8 +3516,8 @@ function hydrateVideoDescriptionTimeline(overlay, asset, segments){
         marker.style.left = `${Math.max(0, Math.min(100, start / duration * 100))}%`;
         axis.appendChild(marker);
     });
-    if(axis.querySelector('[data-video-description-marker]')) axis.removeAttribute('hidden');
-    else axis.setAttribute('hidden','');
+    if(axisLookup && axis.querySelector('[data-video-description-marker]')) axis.removeAttribute('hidden');
+    else if(axisLookup) axis.setAttribute('hidden','');
 }
 async function hydrateVideoDescriptions(overlay, item){
     const assetId = String(detailMediaCanvasPersistId(item, detailViewerState.source) || item?.id || '').trim();
