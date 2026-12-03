@@ -76,6 +76,7 @@ function makeRenderer(overrides = {}) {
     const body = `
         let registryLayout = __state.layout;
         let registryGroupMode = __state.groupMode;
+        let registryCollapsedGroupIds = {source:[], folder:[], custom:[]};
         let registryLoading = __state.loading;
         const activeTab = __state.activeTab;
         const registryFacets = {roots: __state.facets};
@@ -104,6 +105,7 @@ function makeRenderer(overrides = {}) {
         ${functionSource('registryGroupedSections')}
         ${functionSource('registryVirtualizationEnabled')}
         ${functionSource('registryGroupHeaderMarkup')}
+        ${functionSource('registryGroupIsCollapsed')}
         ${functionSource('renderRegistryAssetSections')}
         ${functionSource('registryExpandFolderPathForQuery')}
 

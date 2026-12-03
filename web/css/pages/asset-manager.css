@@ -2941,7 +2941,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-group-collapse-toggle { flex:0 0 28px; width:28px; height:28px; padding:0; border:1px solid var(--line-2); border-radius:5px; background:var(--panel); color:var(--muted); display:grid; place-items:center; cursor:pointer; }
 .registry-group-collapse-toggle:hover { border-color:var(--gold-dot, #c9a858); color:var(--text); background:var(--soft); }
 .registry-group-collapse-toggle:focus-visible { outline:2px solid var(--gold-dot, #c9a858); outline-offset:2px; }
-.registry-group-collapse-toggle > span { min-width:12px; text-align:center; font-size:16px; line-height:1; font-weight:900; }
+.registry-group-collapse-toggle > span { min-width:12px; text-align:center; font-size:var(--gw-type-body-lg); line-height:1; font-weight:900; }
 .registry-grid[hidden],.registry-list[hidden] { display:none !important; }
 .registry-scroll-top { position:fixed; z-index:30; width:40px; height:40px; padding:0; border:1px solid var(--line-2); border-radius:8px; background:var(--panel); color:var(--text); display:grid; place-items:center; box-shadow:0 5px 18px rgba(0,0,0,.24); cursor:pointer; }
 .registry-scroll-top:hover { border-color:var(--gold-dot, #c9a858); color:var(--gold-text, var(--text)); }

@@ -8,6 +8,7 @@
     "web/js/modules/asset-manager/lut.js",
     "web/css/pages/asset-manager.css",
     "tests/frontend/qin-489-asset-library-layout.test.mjs",
+    "tests/frontend/qin-682-asset-library-grouping-timeline.test.mjs",
     "tests/frontend/qin-692-registry-group-collapse-scroll-ux.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-893.json"

@@ -72,6 +72,7 @@ function makeRenderer({mode = 'source', layout = 'grid', collapsed = {}, customG
         function renderRegistryList(items){ return '<div class="registry-list">' + items.map(item => '<article class="registry-list-row" data-registry-card="' + escapeAttr(item.id) + '"></article>').join('') + '</div>'; }
         ${functionSource('registryGroupedSections')}
         ${functionSource('registryGroupHeaderMarkup')}
+        ${functionSource('registryGroupIsCollapsed')}
         ${functionSource('renderRegistryAssetSections')}
         return {render:renderRegistryAssetSections, sections:registryGroupedSections, setMode(value){registryGroupMode=value;}, setLayout(value){registryLayout=value;}};
     `;
