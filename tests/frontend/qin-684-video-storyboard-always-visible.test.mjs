@@ -205,6 +205,9 @@ test('QIN-684：缺图点击单资产生成；同资产去重，2/16/30/120 秒�
             fakeNow += delay;
             postResolvers.get(assetId)();
             await waitFor(() => panel.slot.dataset.storyboardState === 'ready', originalSetTimeout);
+            await waitFor(() => Boolean(host.document.querySelector('[data-video-storyboard-overlay]')), originalSetTimeout);
+            assert.equal(host.document.querySelector('[data-video-storyboard-overlay]').dataset.videoStoryboardAssetId, assetId);
+            await host.main.gwCall('preview', 'closeDetailVideoStoryboard');
             assert.equal(duplicate.slot.dataset.storyboardState, 'ready');
             assert.equal(panel.slot.querySelector('[data-storyboard-cover]').hidden, true);
         }
@@ -372,5 +375,99 @@ test('QIN-684：生成期间详情栏重绘为新版本后，完成时会立即�
             '重绘后的新版本节点应在生成锁释放后只读回填');
     } finally {
         host.dispose();
+    }
+});
+
+test('QIN-684：放大九宫格支持右键菜单、Ctrl+C 复制 PNG 与 Ctrl+Shift+S 另存 JPEG', async () => {
+    const output = 'media_output/god-cache/storyboards/asset-actions/storyboard.jpg';
+    let storyboardBlobRead = 0;
+    const host = await createAssetViewHost({
+        tab: null,
+        fetchImpl: async url => {
+            const target = String(url);
+            if (target.includes('/video/storyboard')) return response({image: output, cached: true});
+            if (target.includes('/api/download-output')) return {
+                ok: true, status: 200, headers: {get: () => ''}, json: async () => ({}),
+                blob: async () => new Blob(['storyboard'], {type: storyboardBlobRead++ === 0 ? 'image/jpeg' : 'image/png'}),
+            };
+            return idleOrUnexpectedFetch(target);
+        },
+    });
+    const savedDescriptors = new Map(['ClipboardItem', 'createImageBitmap', 'showSaveFilePicker'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    const originalCreateElement = host.document.createElement.bind(host.document);
+    const clipboardWrites = [];
+    let clipboardWriteCalls = 0;
+    let pickerOptions = null;
+    let savedBlob = null;
+    try {
+        globalThis.ClipboardItem = class { constructor(data) { this.data = data; } };
+        globalThis.createImageBitmap = async () => ({width: 90, height: 90, close() {}});
+        globalThis.showSaveFilePicker = async options => {
+            pickerOptions = options;
+            return {createWritable: async () => ({
+                write: async blob => { savedBlob = blob; },
+                close: async () => {}, abort: async () => {},
+            })};
+        };
+        host.document.createElement = tag => {
+            const node = originalCreateElement(tag);
+            if (String(tag).toLowerCase() === 'canvas') {
+                node.getContext = () => ({drawImage() {}});
+                node.toBlob = (callback, type) => callback(new Blob([type], {type}));
+            }
+            return node;
+        };
+        globalThis.navigator.clipboard.write = async items => {
+            clipboardWriteCalls += 1;
+            clipboardWrites.push(await items[0].data['image/png']);
+        };
+        await loadPreview(host);
+        const panel = await mountPanel(host, videoItem('asset-actions'));
+        await host.main.gwCall('preview', 'hydrateVideoStoryboardImages', panel.container);
+        click(host, panel.button);
+        await waitFor(() => Boolean(host.document.querySelector('[data-video-storyboard-overlay]')), setTimeout);
+        const overlay = host.document.querySelector('[data-video-storyboard-overlay]');
+        const image = overlay.querySelector('[data-storyboard-grid]');
+        let contextPrevented = false;
+        host.document.dispatchEvent({
+            type: 'contextmenu', target: image, clientX: 30, clientY: 40,
+            preventDefault() { contextPrevented = true; },
+        });
+        const menu = overlay.querySelector('[data-video-storyboard-context-menu]');
+        assert.ok(menu, '右键图片应打开应用内操作菜单');
+        assert.equal(menu.getAttribute('role'), 'menu');
+        assert.match(menu.textContent, /复制图片/);
+        assert.match(menu.textContent, /Ctrl\+C/);
+        assert.match(menu.textContent, /另存为/);
+        assert.match(menu.textContent, /Ctrl\+Shift\+S/);
+        assert.equal(contextPrevented, true, '图片右键应阻止浏览器原生菜单');
+
+        let copyPrevented = false;
+        host.document.dispatchEvent({
+            type: 'keydown', target: image, key: 'c', ctrlKey: true, shiftKey: false, altKey: false,
+            preventDefault() { copyPrevented = true; }, stopImmediatePropagation() {},
+        });
+        assert.equal(copyPrevented, true);
+        await waitFor(() => clipboardWriteCalls === 1, setTimeout);
+        await waitFor(() => clipboardWrites.length === 1, setTimeout);
+        assert.equal(clipboardWrites[0].type, 'image/png');
+        assert.equal(overlay.querySelector('[data-video-storyboard-context-menu]'), null, '执行快捷键后应收起菜单');
+
+        let savePrevented = false;
+        host.document.dispatchEvent({
+            type: 'keydown', target: image, key: 'S', ctrlKey: true, shiftKey: true, altKey: false,
+            preventDefault() { savePrevented = true; }, stopImmediatePropagation() {},
+        });
+        await waitFor(() => Boolean(savedBlob), setTimeout);
+        assert.equal(savePrevented, true);
+        assert.equal(pickerOptions.suggestedName, '视频九宫格_asset-actions.jpg');
+        assert.equal(pickerOptions.types[0].accept['image/jpeg'][0], '.jpg');
+        assert.equal(savedBlob.type, 'image/jpeg');
+    } finally {
+        host.dispose();
+        for (const [key, descriptor] of savedDescriptors) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else delete globalThis[key];
+        }
     }
 });

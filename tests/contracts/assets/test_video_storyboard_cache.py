@@ -498,6 +498,36 @@ def test_storyboard_hydrates_after_registry_selection_change_and_detail_toggle(
             f"localStorage.setItem('theme', {json.dumps(theme)}); "
             "localStorage.setItem('asset_registry_detail_collapsed_v1', 'false');"
         )
+        page.add_init_script(
+            """Object.defineProperty(window, 'ClipboardItem', {
+                configurable: true,
+                value: class { constructor(data) { this.data = data; } getType(type) { return Promise.resolve(this.data[type]); } },
+            });
+            Object.defineProperty(window.navigator, 'clipboard', {
+                configurable: true,
+                value: {write: async items => {
+                    try {
+                        const blob = await items[0].getType('image/png');
+                        window.__qin684CopiedType = blob.type;
+                        window.__qin684CopyCount = (window.__qin684CopyCount || 0) + 1;
+                    } catch (error) {
+                        window.__qin684ClipboardError = String(error);
+                        throw error;
+                    }
+                }},
+            });
+            Object.defineProperty(window, 'showSaveFilePicker', {
+                configurable: true,
+                value: async options => {
+                    window.__qin684SaveOptions = options;
+                    window.__qin684SaveCount = (window.__qin684SaveCount || 0) + 1;
+                    return {createWritable: async () => ({
+                        write: async blob => { window.__qin684SavedType = blob.type; },
+                        close: async () => {},
+                    })};
+                },
+            });"""
+        )
         page.route(
             "**/*",
             lambda route: _serve_storyboard_browser_request(
@@ -614,5 +644,85 @@ def test_storyboard_hydrates_after_registry_selection_change_and_detail_toggle(
             assert metrics["state"] == "ready", metrics
             assert {first_id, second_id} <= {read["asset_id"] for read in storyboard_reads}
             assert not generation_posts, f"查看已缓存九宫格不应发起生成请求：{generation_posts}"
+
+            expanded_button = child_frame.locator(
+                f'.registry-detail-panel [data-detail-video-storyboard-open="{second_id}"]'
+            )
+            expanded_button.click(timeout=5000)
+            expanded = child_frame.locator('[data-video-storyboard-overlay]')
+            expanded_image = expanded.locator('[data-storyboard-grid]')
+            child_frame.wait_for_function(
+                "() => { const image = document.querySelector('[data-video-storyboard-overlay] [data-storyboard-grid]'); "
+                "return image?.complete && image.naturalWidth === 90; }",
+                timeout=15000,
+            )
+            expanded_image.click(button="right", position={"x": 20, "y": 20})
+            menu = expanded.locator('[data-video-storyboard-context-menu]')
+            assert menu.is_visible()
+            assert "复制图片" in menu.inner_text()
+            assert "Ctrl+C" in menu.inner_text()
+            assert "另存为" in menu.inner_text()
+            assert "Ctrl+Shift+S" in menu.inner_text()
+            menu_metrics = menu.evaluate(
+                """element => {
+                    const rect = element.getBoundingClientRect();
+                    const style = getComputedStyle(element);
+                    return {left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+                        radius: style.borderRadius, background: style.backgroundColor};
+                }"""
+            )
+            assert menu_metrics["left"] >= 0 and menu_metrics["top"] >= 0, menu_metrics
+            assert menu_metrics["right"] <= width and menu_metrics["bottom"] <= 960, menu_metrics
+            assert menu_metrics["radius"] != "0px", menu_metrics
+            assert menu_metrics["background"] != "rgba(0, 0, 0, 0)", menu_metrics
+            if width == 1440 and theme == "dark":
+                page.screenshot(path=str(tmp_path / "qin684-storyboard-actions-1440-dark.png"), full_page=True)
+
+            menu.locator('[data-video-storyboard-action="copy"]').click()
+            child_frame.wait_for_function(
+                "() => window.__qin684CopyCount === 1 || Boolean(window.__qin684ClipboardError)",
+                timeout=15000,
+            )
+            clipboard_state = child_frame.evaluate(
+                "() => ({count: window.__qin684CopyCount || 0, type: window.__qin684CopiedType || '', "
+                "error: window.__qin684ClipboardError || '', hasItem: typeof ClipboardItem, "
+                "menuOpen: Boolean(document.querySelector('[data-video-storyboard-context-menu]')), "
+                "sourceAvailable: Boolean(document.querySelector('[data-video-storyboard-overlay] [data-storyboard-grid]')?.src), "
+                "writeType: typeof navigator.clipboard.write, "
+                "status: document.querySelector('#assetStatus')?.textContent || ''})"
+            )
+            assert clipboard_state["type"] == "image/png", clipboard_state
+            assert clipboard_state["count"] == 1, clipboard_state
+            expanded.locator('[data-video-storyboard-close]').focus()
+            page.keyboard.press("Control+c")
+            child_frame.wait_for_function("() => window.__qin684CopyCount === 2", timeout=15000)
+
+            expanded_image.click(button="right", position={"x": 20, "y": 20})
+            menu = expanded.locator('[data-video-storyboard-context-menu]')
+            menu.locator('[data-video-storyboard-action="save"]').click()
+            child_frame.wait_for_function("() => window.__qin684SaveCount === 1", timeout=15000)
+            child_frame.wait_for_function(
+                "() => window.__qin684SavedType === 'image/jpeg' || (document.querySelector('#assetStatus')?.textContent || '').includes('九宫格另存失败')",
+                timeout=15000,
+            )
+            first_save_state = child_frame.evaluate(
+                "() => ({type: window.__qin684SavedType || '', status: document.querySelector('#assetStatus')?.textContent || ''})"
+            )
+            assert first_save_state["type"] == "image/jpeg", first_save_state
+            save_options = child_frame.evaluate("() => window.__qin684SaveOptions")
+            assert save_options["suggestedName"] == f"视频九宫格_{second_id}.jpg", save_options
+            assert save_options["types"][0]["accept"]["image/jpeg"][0] == ".jpg", save_options
+            expanded.locator('[data-video-storyboard-close]').focus()
+            child_frame.evaluate("() => { window.__qin684SavedType = ''; }")
+            page.keyboard.press("Control+Shift+s")
+            child_frame.wait_for_function("() => window.__qin684SaveCount === 2", timeout=15000)
+            child_frame.wait_for_function(
+                "() => window.__qin684SavedType === 'image/jpeg' || (document.querySelector('#assetStatus')?.textContent || '').includes('九宫格另存失败')",
+                timeout=15000,
+            )
+            second_save_state = child_frame.evaluate(
+                "() => ({type: window.__qin684SavedType || '', status: document.querySelector('#assetStatus')?.textContent || ''})"
+            )
+            assert second_save_state["type"] == "image/jpeg", second_save_state
         finally:
             page.close()

@@ -4631,3 +4631,10 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
 .asset-detail-media-version-switch-status.is-error {
     color:var(--sf-coral);
 }
+
+.asset-video-storyboard-context-menu { position:fixed; z-index:2702; width:min(256px,calc(100vw - 16px)); padding:5px; border:1px solid var(--line-2,var(--line)); border-radius:var(--gw-radius-panel,8px); background:var(--panel); color:var(--text); box-shadow:0 8px 24px rgba(0,0,0,.42); display:grid; gap:2px; }
+.asset-video-storyboard-context-menu > button { width:100%; min-height:36px; padding:6px 9px; border:0; border-radius:var(--gw-radius-control,6px); background:transparent; color:inherit; display:grid; grid-template-columns:16px minmax(0,1fr) auto; align-items:center; gap:8px; text-align:left; cursor:pointer; }
+.asset-video-storyboard-context-menu > button:hover,.asset-video-storyboard-context-menu > button:focus-visible { background:var(--soft); outline:1px solid var(--line-2,var(--line)); }
+.asset-video-storyboard-context-menu > button svg { width:14px; height:14px; color:var(--gold-primary,#dfc384); }
+.asset-video-storyboard-context-menu > button span { min-width:0; font-size:var(--gw-type-label-md); font-weight:800; }
+.asset-video-storyboard-context-menu > button small { color:var(--muted); font-size:var(--gw-type-label-md); font-weight:700; }
