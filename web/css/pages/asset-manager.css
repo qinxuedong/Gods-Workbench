@@ -1384,7 +1384,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .asset-detail-video-range-action:hover:not(:disabled) { border-color:transparent; background:transparent; color:#fae2c8; }
 .asset-detail-video-range-action:disabled { opacity:.38; cursor:not-allowed; }
 .asset-detail-video-range-action svg { width:12px; height:12px; }
-.asset-detail-video-range-action span { color:inherit; font:800 17px/1 var(--gw-font-mono,'JetBrains Mono',monospace); }
+.asset-detail-video-range-action span { color:inherit; font:800 var(--gw-type-button-sm)/1 var(--gw-font-mono,'JetBrains Mono',monospace); }
 .asset-detail-video-range-clear { margin-left:1px; }
 
 /* 速度控制微调组 */
