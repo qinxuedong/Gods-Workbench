@@ -104,6 +104,12 @@ test('QIN-684：视频入口不受总开关控制，只读发现已有图，点�
 
         click(host, panel.button);
         await waitFor(() => Boolean(host.document.querySelector('[data-video-storyboard-overlay]')), setTimeout);
+        const dialog = host.document.querySelector('[data-video-storyboard-overlay] [role="dialog"]');
+        assert.equal(dialog.getAttribute('aria-label'), '视频九宫格预览');
+        assert.equal(dialog.querySelector('header'), null);
+        assert.equal(dialog.querySelector('strong'), null);
+        assert.equal(dialog.querySelector('[data-video-storyboard-close]').getAttribute('aria-label'), '关闭九宫格预览');
+        assert.equal(dialog.querySelector('[data-video-storyboard-close]').hasAttribute('title'), false);
         assert.equal(calls.filter(call => call.method === 'POST').length, 0);
         await host.main.gwCall('preview', 'closeDetailVideoStoryboard');
     } finally {
@@ -182,6 +188,8 @@ test('QIN-684：缺图点击单资产生成；同资产去重，2/16/30/120 秒�
             const panel = await mountPanel(host, videoItem(assetId));
             await host.main.gwCall('preview', 'hydrateVideoStoryboardImages', panel.container);
             assert.equal(panel.slot.dataset.storyboardState, 'empty');
+            assert.equal(panel.slot.querySelector('[data-storyboard-status]').hidden, true);
+            assert.equal(panel.slot.querySelector('[data-storyboard-status]').textContent, '');
             click(host, panel.button);
             assert.equal(panel.slot.dataset.storyboardState, 'generating');
             assert.equal(panel.slot.querySelector('[data-storyboard-cover]').hidden, false);

@@ -2991,7 +2991,7 @@ async function openDetailVideoStoryboard(button){
     const overlay = document.createElement('div');
     overlay.className = 'asset-video-storyboard-overlay';
     overlay.dataset.videoStoryboardOverlay = '';
-    overlay.innerHTML = `<section data-floating-content role="dialog" aria-modal="true" aria-label="视频九宫格预览"><header><div><i data-lucide="grid-3x3"></i><strong>视频九宫格预览</strong></div><button type="button" data-video-storyboard-close aria-label="关闭九宫格预览"><i data-lucide="x"></i></button></header><div class="asset-video-storyboard-slot is-large" data-video-storyboard-large><span class="asset-video-storyboard-placeholder">正在读取九宫格…</span></div></section>`;
+    overlay.innerHTML = `<section data-floating-content role="dialog" aria-modal="true" aria-label="视频九宫格预览"><button type="button" data-video-storyboard-close aria-label="关闭九宫格预览"><i data-lucide="x"></i></button><div class="asset-video-storyboard-slot is-large" data-video-storyboard-large><span class="asset-video-storyboard-placeholder">正在读取九宫格…</span></div></section>`;
     document.body.appendChild(overlay);
     markAssetFloatingSurface(overlay, {surface:'asset-video-storyboard', content:'[role="dialog"]', close:closeDetailVideoStoryboard});
     detailViewerState.videoStoryboardExpandedId = assetId;
@@ -5316,7 +5316,7 @@ function setVideoStoryboardPanelState(node, state, message=''){
     }
     const labels = {
         checking: ['正在读取视频九宫格', '正在读取九宫格…'],
-        empty: ['点击生成视频九宫格', '点击封面生成九宫格'],
+        empty: ['点击生成视频九宫格', ''],
         ready: ['放大查看九宫格', ''],
         generating: ['正在生成视频九宫格', '正在生成九宫格…'],
         'read-error': ['视频九宫格读取失败，点击重试', '九宫格读取失败，点击重试'],
@@ -5325,12 +5325,11 @@ function setVideoStoryboardPanelState(node, state, message=''){
     const [label, defaultMessage] = labels[state] || labels.empty;
     if(status){
         status.textContent = message || defaultMessage;
-        status.hidden = isReady;
+        status.hidden = isReady || !status.textContent;
         status.classList?.toggle('is-error', state === 'failed' || state === 'read-error');
     }
     if(button){
         button.setAttribute('aria-label', label);
-        button.setAttribute('title', label);
         button.classList?.toggle('is-ready', isReady);
         button.classList?.toggle('is-error', state === 'failed' || state === 'read-error');
         if(state === 'checking' || state === 'generating') button.setAttribute('aria-busy', 'true');
