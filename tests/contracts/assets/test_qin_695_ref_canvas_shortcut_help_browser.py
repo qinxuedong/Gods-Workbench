@@ -58,7 +58,7 @@ def _runtime(tmp_path: Path, monkeypatch: Any) -> dict[str, Path]:
 def _register_asset(asset_id: str, source: Path, kind: str) -> dict[str, Any]:
     root_id, canonical = storage.location_identity(source)
     info = source.stat()
-    asset = {
+    return {
         "id": asset_id,
         "asset_id": asset_id,
         "name": source.name,
@@ -84,7 +84,6 @@ def _register_asset(asset_id: str, source: Path, kind: str) -> dict[str, Any]:
         "tags": [],
         "relations": [],
     }
-    return asset
 
 
 def _save_registry(runtime: dict[str, Path]) -> None:
