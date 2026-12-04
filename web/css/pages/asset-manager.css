@@ -1180,7 +1180,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     grid-column:1;
     grid-row:1;
     font-size: var(--gw-type-button-xs);
-    color: rgba(223, 195, 132, 0.7);
+    color: #aab3c0;
 }
 .asset-detail-video-volume output {
     grid-column:3;
@@ -1275,6 +1275,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 }
 .asset-detail-video-vu-meter .vu-ch-value { grid-column:3; grid-row:1; justify-self:end; color:#94a3b8; font-size:inherit; line-height:1; }
 .asset-detail-video-vu-meter .vu-ch-value-single-line { width:42px; max-width:42px; overflow:visible; text-align:right; white-space:nowrap; font-size:var(--gw-type-label-md); letter-spacing:-.02em; }
+.asset-detail-video-vu-meter .vu-ch-value-unit { margin-left:2px; font-size:var(--gw-type-button-xs); line-height:1; }
 .asset-detail-video-vu-meter .vu-bar-track {
     grid-column:2;
     grid-row:1;

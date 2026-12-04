@@ -1,7 +1,10 @@
 /** QIN-683：从真实画布资产入口验证选中切换与 Space 播控路由。 */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
+
+const ASSET_MANAGER_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 function dispatchBubbling(document,target,event){
     event.target=target;
@@ -284,11 +287,16 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.equal(vuMeter?.children?.[1]?.classList?.contains('asset-detail-video-volume'),true,'音量滑块位于 L/R 之间');
         assert.equal(vuRows[0].querySelector('.vu-ch-value')?.textContent,'-','无真实 L 电平时显示占位符');
         assert.equal([...vuMeter.querySelectorAll('.vu-ch-value')].every(value=>value.classList.contains('vu-ch-value-single-line')),true,'左右声道读数采用单行样式');
+        assert.equal(vuRows[0].querySelector('[data-detail-video-vu-unit]')?.hasAttribute('hidden'),true,'无真实电平时不显示 dB 单位');
         const volumeControl=secondCard.querySelector('.asset-detail-video-volume');
         assert.ok(volumeControl,'音量滑块带左右端点与数值');
         assert.equal(volumeControl.textContent.includes('音量'),false,'音量区不显示“音量”文字');
         assert.equal(volumeControl.querySelector('[data-detail-video-volume-min]')?.textContent,'0','音量滑块左侧显示 0');
         assert.equal(volumeControl.querySelector('[data-detail-video-volume-value]')?.textContent,'100%','音量滑块右侧显示当前百分比');
+        assert.match(ASSET_MANAGER_CSS,/\.asset-detail-video-volume > span\s*\{[^}]*color:\s*#aab3c0/i,'音量左侧刻度与 L/R 使用相同颜色');
+        assert.match(ASSET_MANAGER_CSS,/\.asset-detail-video-volume output\s*\{[^}]*color:\s*#aab3c0/i,'音量百分比与 L/R 使用相同颜色');
+        assert.match(ASSET_MANAGER_CSS,/\.asset-detail-video-vu-meter \.vu-ch-name\s*\{[^}]*color:\s*#aab3c0/i,'L/R 标签使用共同基准颜色');
+        assert.match(ASSET_MANAGER_CSS,/\.asset-detail-video-vu-meter \.vu-ch-value-unit\s*\{[^}]*font-size:\s*var\(--gw-type-button-xs\)/i,'dB 单位采用小于数值的已登记字阶');
         assert.equal(volumeControl.querySelector('[data-detail-video-volume]')?.getAttribute('aria-label'),'音量','音量滑块仍有无障碍名称');
         const sceneAxisPreferenceKey='gw.assetManager.detailVideoSceneSliceAxisVisible';
         assert.equal(host.storage.getItem(sceneAxisPreferenceKey),'true','打开切片轴时持久化全局显示偏好');
@@ -496,8 +504,9 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         await wait(40);
         const leftVuValue=secondCard.querySelector('[data-detail-video-vu-value="left"]')?.textContent;
         const rightVuValue=secondCard.querySelector('[data-detail-video-vu-value="right"]')?.textContent;
-        assert.match(leftVuValue || '',/dB/,'播放后 VU 左声道读取实时音频电平');
-        assert.match(rightVuValue || '',/dB/,'播放后 VU 右声道读取实时音频电平');
+        assert.match(leftVuValue || '',/^-?\d+ dB$/,'播放后 VU 左声道读数与单位分开显示');
+        assert.match(rightVuValue || '',/^-?\d+ dB$/,'播放后 VU 右声道读数与单位分开显示');
+        assert.equal(secondCard.querySelector('[data-detail-video-vu-unit]')?.hasAttribute('hidden'),false,'有真实电平时显示独立 dB 单位');
         assert.notEqual(secondCard.querySelector('[data-detail-video-vu-fill="left"]')?.style.width,'0%','左声道电平会驱动横向电平条');
         assert.notEqual(secondCard.querySelector('[data-detail-video-vu-fill="right"]')?.style.width,'0%','右声道电平会驱动横向电平');
         assert.equal(audioMock.instances[0]?.directConnections.includes(audioMock.instances[0]?.destination),true,'分析器保留视频原声直连扬声器');
