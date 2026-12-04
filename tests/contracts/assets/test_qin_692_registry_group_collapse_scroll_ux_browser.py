@@ -137,6 +137,36 @@ def _asset_record(path: Path, source_label: str) -> dict[str, Any]:
     }
 
 
+def _residual_organize_board(runtime: dict[str, Any]) -> dict[str, Any]:
+    """仅供真实渲染器打开的残留整理看板，不写入看板导航账本。"""
+    return {
+        "id": "library_qin692_residual",
+        "name": "QIN-692 残留整理看板",
+        "icon": "images",
+        "category": "image",
+        "preset": "image",
+        "kinds": ["image"],
+        "extensions": ["png"],
+        "sources": [
+            {
+                "id": runtime["source_a_id"],
+                "name": "source-a",
+                "path": str(runtime["root_a"]),
+                "hidden": False,
+            },
+            {
+                "id": runtime["source_b_id"],
+                "name": "source-b",
+                "path": str(runtime["root_b"]),
+                "hidden": False,
+            },
+        ],
+        "automaticHidden": False,
+        "excludedSourceIds": [],
+        "system": False,
+    }
+
+
 def _initialization_script(
     *,
     group_mode: str = "source",
@@ -325,6 +355,108 @@ def _assert_group(
         assert card_id in state["cardIds"]
 
 
+def _open_residual_organize_board(frame: Any, board: dict[str, Any]) -> None:
+    """在总览收束目录索引后，调用现有 organize 导出打开内存中的残留看板。
+
+    renderCustomAssetLibrary 末尾会补齐目录索引；若 boot 已发起的索引仍在途，
+    收尾时 activeTab 仍是 registry，产品会 render() 回总览，冲掉残留页。
+    夹具只作为内存对象传入，不写入 asset_board_navigation_v1。
+    """
+    frame.evaluate(
+        """async board => {
+          const mod = await import('/static/js/modules/asset-manager.js');
+          const deadline = performance.now() + 30000;
+          while (!mod.registryRegisteredFoldersLoaded && performance.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          if (!mod.registryRegisteredFoldersLoaded) {
+            throw new Error('资产目录索引未在总览收尾');
+          }
+          const settings = await mod.gwLoad('settings');
+          await settings.loadAssetRackRegisteredFolders(true);
+          await new Promise(resolve => {
+            const root = document.getElementById('assetManagerRoot');
+            let timer = 0;
+            const done = () => { observer.disconnect(); resolve(); };
+            const observer = new MutationObserver(() => {
+              window.clearTimeout(timer);
+              timer = window.setTimeout(done, 200);
+            });
+            observer.observe(root, {childList: true, subtree: true});
+            timer = window.setTimeout(done, 200);
+          });
+          await mod.gwCall('organize', 'renderCustomAssetLibrary', board);
+        }""",
+        board,
+    )
+
+
+def _assert_residual_organize_board_view(
+    frame: Any,
+    runtime: dict[str, Any],
+    *,
+    layout: str,
+) -> None:
+    expected_count = len(runtime["asset_ids"])
+    frame.wait_for_function(
+        """({layout, expectedCount, sourceA, sourceB}) => {
+          const content = document.querySelector(`.registry-content.registry-layout-${layout}`);
+          const footer = content?.querySelector('.registry-vault-footer');
+          const count = footer?.querySelector('span strong')?.textContent.replace(/[^\\d]/g, '');
+          const groups = [...(content?.querySelectorAll('[data-registry-group-toggle]') || [])];
+          return footer?.textContent.includes('匹配资产')
+            && count === String(expectedCount)
+            && groups.length === 2
+            && groups.some(button => button.dataset.registryGroupId === sourceA)
+            && groups.some(button => button.dataset.registryGroupId === sourceB);
+        }""",
+        arg={
+            "layout": layout,
+            "expectedCount": expected_count,
+            "sourceA": runtime["source_a_id"],
+            "sourceB": runtime["source_b_id"],
+        },
+        timeout=30000,
+    )
+
+    footer_first_span = frame.locator(
+        f".registry-content.registry-layout-{layout} .registry-vault-footer span"
+    ).first
+    assert "匹配资产" in footer_first_span.inner_text()
+    assert int(footer_first_span.locator("strong").inner_text().replace(",", "")) == expected_count
+
+    content_class = "registry-grid" if layout == "grid" else "registry-list"
+    for group_id, title, asset_id, expanded in (
+        (runtime["source_a_id"], "source-a", "qin692_asset_a", False),
+        (runtime["source_b_id"], "source-b", "qin692_asset_b", True),
+    ):
+        _assert_group(
+            _group_state(frame, "source", group_id),
+            expanded=expanded,
+            title=title,
+            card_id=asset_id,
+        )
+        group_content = frame.evaluate(
+            """({groupId, contentClass}) => {
+              const button = [...document.querySelectorAll('[data-registry-group-toggle]')]
+                .find(node => node.dataset.registryGroupId === groupId);
+              const section = button?.closest('section');
+              const content = [...(section?.children || [])]
+                .find(node => node.classList.contains(contentClass));
+              return {
+                hidden: Boolean(content?.hidden),
+                cardCount: content?.querySelectorAll('[data-registry-card]').length || 0,
+                cardIds: [...(content?.querySelectorAll('[data-registry-card]') || [])]
+                  .map(node => node.dataset.registryCard),
+              };
+            }""",
+            {"groupId": group_id, "contentClass": content_class},
+        )
+        assert group_content["hidden"] is (not expanded)
+        assert group_content["cardCount"] == 1
+        assert asset_id in group_content["cardIds"]
+
+
 def test_qin692_ac1_ac3_real_page_group_ids_titles_and_mode_isolation(
     tmp_path: Path, monkeypatch: Any, chrome_browser: Any
 ) -> None:
@@ -495,6 +627,54 @@ def test_qin692_ac2_real_page_grid_list_collapse_and_lut_has_no_toggle(
             frame.evaluate("""() => document.querySelector('[data-registry-nav="lut"]').click()""")
             frame.wait_for_function("() => document.querySelector('[data-lut-dropzone]')", timeout=60000)
             assert frame.locator("[data-registry-group-toggle]").count() == 0
+
+
+def test_qin692_ac2_real_page_residual_organize_board_grid_list_collapse(
+    tmp_path: Path, monkeypatch: Any, chrome_browser: Any
+) -> None:
+    runtime = _runtime(tmp_path, monkeypatch)
+    board = _residual_organize_board(runtime)
+    init = _initialization_script(
+        group_mode="source",
+        layout="grid",
+        collapse_value=json.dumps({"source": [runtime["source_a_id"]], "folder": [], "custom": []}),
+    )
+    with TestClient(create_app()) as client:
+        with _real_product_page(
+            client,
+            chrome_browser,
+            init_script=init,
+            expected_asset_ids=runtime["asset_ids"],
+        ) as (_page, frame):
+            frame.wait_for_function(
+                "() => document.querySelector('.registry-content.registry-layout-grid')"
+                " && document.querySelector('[data-registry-layout=\"list\"]')",
+                timeout=30000,
+            )
+            # 看板只在内存中传给产品 organize 导出，避免 boot 迁移读取或清理夹具。
+            _open_residual_organize_board(frame, board)
+            _assert_residual_organize_board_view(frame, runtime, layout="grid")
+
+            # 直接 render() 回总览后切列表；残留看板本身不拥有 activeTab。
+            frame.evaluate(
+                """async () => {
+                  const {render} = await import('/static/js/modules/asset-manager.js');
+                  render();
+                }"""
+            )
+            frame.wait_for_function(
+                "() => document.querySelector('.registry-content.registry-layout-grid')"
+                " && document.querySelector('[data-registry-layout=\"list\"]')",
+                timeout=30000,
+            )
+            frame.locator('[data-registry-layout="list"]').click()
+            frame.wait_for_function(
+                "() => document.querySelector('.registry-content.registry-layout-list')"
+                " && document.querySelector('[data-registry-layout=\"list\"]')?.getAttribute('aria-pressed') === 'true'",
+                timeout=30000,
+            )
+            _open_residual_organize_board(frame, board)
+            _assert_residual_organize_board_view(frame, runtime, layout="list")
 
 
 @pytest.mark.parametrize(
