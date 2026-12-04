@@ -5,6 +5,7 @@
   "files": [
     "web/css/pages/asset-manager.css",
     "web/js/modules/asset-manager/media-canvas.js",
+    "tests/contracts/assets/test_qin_695_ref_canvas_shortcut_help_browser.py",
     "tests/frontend/qin-695-ref-canvas-shortcut-help-collapse.test.mjs",
     "tests/frontend/qin-631-native-select-pilot.test.mjs",
     "tests/frontend/node-files.txt",
