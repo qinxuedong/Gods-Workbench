@@ -394,7 +394,7 @@ function detailMediaCanvasRawObjectBox(id){
     if(note) return {x:Number(note.x || 0),y:Number(note.y || 0),width:Number(note.width || 280),height:Number(note.height || 120),auto:false};
     const drawing = detailMediaCanvasDrawing(id);
     if(drawing) return detailMediaCanvasDrawingBox(drawing);
-    return detailViewerState.mediaCanvasLayout?.[id] || null;
+    return detailMediaCanvasItemDisplayBox(id,detailViewerState.mediaCanvasLayout?.[id] || null);
 }
 function detailMediaCanvasGroupBox(groupOrId){
     const group = typeof groupOrId === 'string' ? detailMediaCanvasGroup(groupOrId) : groupOrId;
@@ -442,7 +442,7 @@ function setDetailMediaCanvasRawObjectBox(id, box){
         drawing.width = Math.max(1,Math.min(40,Number(drawing.width || 3)*Math.sqrt(scaleX*scaleY)));
         return;
     }
-    if(detailViewerState.mediaCanvasLayout?.[id]) detailViewerState.mediaCanvasLayout[id] = {...box};
+    if(detailViewerState.mediaCanvasLayout?.[id]) detailViewerState.mediaCanvasLayout[id] = detailMediaCanvasNextLayout(id,detailViewerState.mediaCanvasLayout[id],box);
 }
 function setDetailMediaCanvasObjectBox(id, box){
     const group = detailMediaCanvasGroup(id);
@@ -591,7 +591,7 @@ function detailMediaCanvasMetrics(items=detailMediaCanvasItems()){
         maxX = Math.max(maxX,x + Number(box.width || 0)); maxY = Math.max(maxY,y + Number(box.height || 0));
     };
     items.forEach(item => {
-        const box = layout[item.id] || {};
+        const box = detailMediaCanvasDisplayBox(item,layout[item.id] || {});
         includeBox(box);
     });
     (detailViewerState.mediaCanvasAnnotations || []).forEach(note => {
@@ -627,7 +627,7 @@ function renderDetailMediaCanvasNode(source, item){
     if(!detailViewerState.mediaCanvasLayout[item.id]){
         detailViewerState.mediaCanvasLayout[item.id] = {x:0,y:0,...detailMediaCanvasNaturalSize(item)};
     }
-    const box = detailViewerState.mediaCanvasLayout[item.id];
+    const box = detailMediaCanvasDisplayBox(item,detailViewerState.mediaCanvasLayout[item.id],source);
     const active = item.id === detailViewerState.mediaCanvasActiveId;
     const group = detailMediaCanvasGroupForMember(item.id);
     const objectId = group?.id || item.id;
@@ -657,10 +657,10 @@ function renderDetailMediaCanvasNode(source, item){
     const centerPlay = type === 'video'
         ? `<div class="asset-detail-video-center-play-socket" aria-hidden="true"><button class="asset-detail-video-center-play hw-play-capsule" type="button" data-detail-video-action="toggle" data-detail-video-for="${escapeAttr(item.id)}" aria-label="播放视频" title="播放 / 暂停（Space）"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></button></div>`
         : '';
-    const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-drag-handle>${media}${centerPlay}</div>` : ''; const videoControls = expandedVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
+    const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9">${media}${centerPlay}</div>` : ''; const videoControls = expandedVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
     const handles = ['nw','n','ne','e','se','s','sw','w'].map(direction => `<span class="asset-detail-media-resize-handle handle-${direction}" data-detail-media-resize="${direction}" aria-hidden="true"></span>`).join('');
     return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${expandedVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${expandedVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
-        ${expandedVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip ${type === 'video' ? 'viewport-bezel' : ''}" ${type === 'video' ? 'data-detail-video-player-window' : ''}>${media}${centerPlay}</div>`}${expandedVideoPlayer ? '' : handles}
+        ${expandedVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip ${type === 'video' ? 'viewport-bezel asset-detail-video-player-window' : ''}" ${type === 'video' ? 'data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9"' : ''}>${media}${centerPlay}</div>`}${expandedVideoPlayer ? '' : handles}
     </article>`;
 }
 function renderDetailMediaCanvasGroup(group){
@@ -765,7 +765,7 @@ function renderDetailMediaCanvas(source, currentItem){
     const activeItem = items.find(item => item.id === activeId) || items[0] || null;
     const activeGroup=detailMediaCanvasGroupForMember(activeId), activeSelected=detailMediaCanvasSelectedIds().has(activeId) || Boolean(activeGroup && detailMediaCanvasSelectedIds().has(activeGroup.id)), activeVideo = activeItem && detailViewerType(source,activeItem) === 'video' && activeSelected ? activeItem : null;
     const minimapScale = Math.min(196 / Math.max(1, metrics.width), 106 / Math.max(1, metrics.height));
-    const gridPos = `${x}px ${y}px,${x}px ${y}px,${x}px ${y}px,${x}px ${y}px`;
+    const gridPos = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
     const gridSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
     const worldStyle = [
         `width:${metrics.width}px`,
@@ -1018,6 +1018,26 @@ function renderDetailMediaCanvasLibraryContent(values, baseItems, options, thumb
     <div class="asset-detail-media-library-summary"><span><b data-detail-media-library-count>${values.length}</b> 个图库素材</span><small>单击选择 · 双击加入 · 可拖拽</small></div>
     <div class="asset-detail-media-library-grid" data-detail-media-library-grid>${renderDetailMediaCanvasLibraryCards(values)}</div>`;
 }
+function detailMediaCanvasDisplayBox(item,box={},source=detailViewerState.source){
+    if(!box) return box;
+    return detailViewerType(source,item)==='video'
+        ? {...box,height:Math.max(1,Number(box.width||0)*9/16)}
+        : {...box};
+}
+function detailMediaCanvasItemDisplayBox(id,box){
+    const item=detailMediaCanvasItems().find(value=>value.id===id);
+    return item ? detailMediaCanvasDisplayBox(item,box) : box;
+}
+function detailMediaCanvasNextLayout(id,previous,box){
+    const item=detailMediaCanvasItems().find(value=>value.id===id);
+    if(!item || detailViewerType(detailViewerState.source,item)!=='video') return {...box};
+    const frame=detailMediaCanvasDisplayBox(item,previous);
+    const width=Math.max(80,Number(box.width||previous.width||80));
+    const height=Math.max(1,Number(box.height||frame.height||1));
+    const positionOnly=Math.abs(width-Number(frame.width||0))<.01 && Math.abs(height-Number(frame.height||0))<.01;
+    return positionOnly ? {...box,width:previous.width,height:previous.height,auto:previous.auto}
+        : {...box,width,height:Math.max(1,width*9/16),auto:false};
+}
 function renderDetailMediaCanvasImageVersionHistory(){
     const item=detailActiveImageItem(),assetId=detailImageVersionAssetId(item);
     if(!assetId || detailMediaCanvasSingleSelectedImageItem()?.id!==item.id) return '';
@@ -1191,16 +1211,20 @@ function applyDetailMediaCanvasTransform(){
     const scale = Math.max(.005, Math.min(4, Number(detailViewerState.mediaCanvasScale || 1)));
     const x = Number(detailViewerState.mediaCanvasX || 0);
     const y = Number(detailViewerState.mediaCanvasY || 0);
-    world.style.zoom=String(scale);world.style.transform = `translate(${x}px,${y}px)`;
-    world.style.setProperty('--media-handle-size',`${10/scale}px`);
-    world.style.setProperty('--media-handle-half',`${-5/scale}px`);
-    world.style.setProperty('--media-outline-size',`${2/scale}px`);
+    const scaleChanged=world.style.zoom!==String(scale);
+    if(scaleChanged){
+        world.style.zoom=String(scale);
+        world.style.setProperty('--media-handle-size',`${10/scale}px`);
+        world.style.setProperty('--media-handle-half',`${-5/scale}px`);
+        world.style.setProperty('--media-outline-size',`${2/scale}px`);
+    }
+    world.style.transform = `translate(${x}px,${y}px)`;
     const grid = document.querySelector('.asset-detail-viewer .asset-detail-media-canvas-grid');
     if(grid){
-        grid.style.backgroundPosition = `${x}px ${y}px,${x}px ${y}px,${x}px ${y}px,${x}px ${y}px`;
-        grid.style.backgroundSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
+        grid.style.backgroundPosition = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
+        if(scaleChanged) grid.style.backgroundSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
     }
-    document.querySelectorAll('.asset-detail-viewer [data-detail-media-canvas-scale]').forEach(label => { label.textContent = `${Math.round(scale * 100)}%`; });
+    if(scaleChanged) document.querySelectorAll('.asset-detail-viewer [data-detail-media-canvas-scale]').forEach(label => { label.textContent = `${Math.round(scale * 100)}%`; });
 }
 function observeDetailMediaCanvasViewport(){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
@@ -1232,8 +1256,8 @@ function fitDetailMediaCanvas(){
     const insetY = contentHeight < 520 ? 52 : 88;
     const scale = Math.max(.005, Math.min(1.35, Math.min((viewport.clientWidth - insetX) / metrics.width, (contentHeight - insetY) / metrics.height)));
     detailViewerState.mediaCanvasScale = Number.isFinite(scale) ? scale : 1;
-    detailViewerState.mediaCanvasX = (viewport.clientWidth - metrics.width * detailViewerState.mediaCanvasScale) / 2 - metrics.minX * detailViewerState.mediaCanvasScale;
-    detailViewerState.mediaCanvasY = (contentHeight - metrics.height * detailViewerState.mediaCanvasScale) / 2 - metrics.minY * detailViewerState.mediaCanvasScale;
+    detailViewerState.mediaCanvasX = (viewport.clientWidth / detailViewerState.mediaCanvasScale - metrics.width) / 2 - metrics.minX;
+    detailViewerState.mediaCanvasY = (contentHeight / detailViewerState.mediaCanvasScale - metrics.height) / 2 - metrics.minY;
     detailViewerState.mediaCanvasFitted = true;
     applyDetailMediaCanvasTransform();
     positionDetailMediaVideoDock();
@@ -1250,11 +1274,11 @@ function adjustDetailMediaCanvasZoom(direction, clientX=null, clientY=null){
     const anchorY = clientY === null ? rect.top + rect.height / 2 : clientY;
     const localX = anchorX - rect.left;
     const localY = anchorY - rect.top;
-    const worldX = (localX - Number(detailViewerState.mediaCanvasX || 0)) / current;
-    const worldY = (localY - Number(detailViewerState.mediaCanvasY || 0)) / current;
+    const worldX = localX / current - Number(detailViewerState.mediaCanvasX || 0);
+    const worldY = localY / current - Number(detailViewerState.mediaCanvasY || 0);
     detailViewerState.mediaCanvasScale = next;
-    detailViewerState.mediaCanvasX = localX - worldX * next;
-    detailViewerState.mediaCanvasY = localY - worldY * next;
+    detailViewerState.mediaCanvasX = localX / next - worldX;
+    detailViewerState.mediaCanvasY = localY / next - worldY;
     detailViewerState.mediaCanvasFitted = true;
     applyDetailMediaCanvasTransform();
     scheduleDetailMediaVideoDockPosition({keepInsideViewport:false});
@@ -1266,8 +1290,8 @@ function detailMediaCanvasWorldPoint(clientX, clientY, viewport=null){
     const rect = target.getBoundingClientRect();
     const scale = Math.max(.005, Number(detailViewerState.mediaCanvasScale || 1));
     return {
-        x:(Number(clientX || 0) - rect.left - Number(detailViewerState.mediaCanvasX || 0)) / scale,
-        y:(Number(clientY || 0) - rect.top - Number(detailViewerState.mediaCanvasY || 0)) / scale,
+        x:(Number(clientX || 0) - rect.left) / scale - Number(detailViewerState.mediaCanvasX || 0),
+        y:(Number(clientY || 0) - rect.top) / scale - Number(detailViewerState.mediaCanvasY || 0),
     };
 }
 function syncDetailMediaCanvasSelectionDom(){
@@ -1345,7 +1369,9 @@ function syncDetailMediaCanvasGeometryDom(){
     const world = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-world]');
     if(world){ world.style.width = `${metrics.width}px`; world.style.height = `${metrics.height}px`; }
     document.querySelectorAll('.asset-detail-viewer .asset-detail-media-node').forEach(node => {
-        const box = detailViewerState.mediaCanvasLayout?.[node.dataset.detailMediaCanvasNode || ''];
+        const id=node.dataset.detailMediaCanvasNode || '';
+        const item=detailMediaCanvasItems().find(value=>value.id===id);
+        const box=detailMediaCanvasDisplayBox(item,detailViewerState.mediaCanvasLayout?.[id]);
         if(!box) return;
         node.style.left = `${box.x}px`;
         node.style.top = `${box.y}px`;
@@ -1535,7 +1561,7 @@ function beginDetailMediaCanvasPan(event){
         closeDetailMediaCanvasContextMenu();
         setDetailMediaCanvasPanState({
             viewport, pointerId:event.pointerId, startX:event.clientX, startY:event.clientY,
-            originX:Number(detailViewerState.mediaCanvasX || 0), originY:Number(detailViewerState.mediaCanvasY || 0),
+            originX:Number(detailViewerState.mediaCanvasX || 0), originY:Number(detailViewerState.mediaCanvasY || 0), scale:Math.max(.005,Number(detailViewerState.mediaCanvasScale||1)),
             pendingClientX:event.clientX, pendingClientY:event.clientY, framePending:false, frameId:0,
         });
         viewport.setPointerCapture?.(event.pointerId);
@@ -1598,8 +1624,8 @@ function updateDetailMediaCanvasPan(event){
                 if(detailMediaCanvasPanState !== pan) return;
                 pan.framePending=false;
                 pan.frameId=0;
-                detailViewerState.mediaCanvasX=pan.originX+pan.pendingClientX-pan.startX;
-                detailViewerState.mediaCanvasY=pan.originY+pan.pendingClientY-pan.startY;
+                detailViewerState.mediaCanvasX=pan.originX+(pan.pendingClientX-pan.startX)/pan.scale;
+                detailViewerState.mediaCanvasY=pan.originY+(pan.pendingClientY-pan.startY)/pan.scale;
                 detailViewerState.mediaCanvasFitted=true;
                 applyDetailMediaCanvasTransform();
             });
@@ -1641,8 +1667,8 @@ function endDetailMediaCanvasPan(event){
         if(Number.isFinite(Number(event.clientY))) pan.pendingClientY=event.clientY;
         if(pan.framePending) globalThis.cancelAnimationFrame?.(pan.frameId);
         pan.framePending=false;
-        detailViewerState.mediaCanvasX=pan.originX+pan.pendingClientX-pan.startX;
-        detailViewerState.mediaCanvasY=pan.originY+pan.pendingClientY-pan.startY;
+        detailViewerState.mediaCanvasX=pan.originX+(pan.pendingClientX-pan.startX)/pan.scale;
+        detailViewerState.mediaCanvasY=pan.originY+(pan.pendingClientY-pan.startY)/pan.scale;
         detailViewerState.mediaCanvasFitted=true;
         applyDetailMediaCanvasTransform();
         pan.viewport?.classList.remove('is-panning');
@@ -1663,7 +1689,7 @@ function endDetailMediaCanvasPan(event){
         const selected = state.additive ? new Set(state.base) : new Set();
         if(state.moved){
             detailMediaCanvasItems().forEach(item => {
-                const box = detailViewerState.mediaCanvasLayout?.[item.id] || {};
+                const box = detailMediaCanvasDisplayBox(item,detailViewerState.mediaCanvasLayout?.[item.id] || {});
                 if(Number(box.x||0) < bounds.right && Number(box.x||0)+Number(box.width||0) > bounds.left && Number(box.y||0) < bounds.bottom && Number(box.y||0)+Number(box.height||0) > bounds.top) selected.add(detailMediaCanvasSelectionObjectId(item.id));
             });
             detailMediaCanvasAnnotations().forEach(note => {
@@ -2514,8 +2540,8 @@ async function saveDetailReferenceCanvas(){
                 transparent:Boolean(group.transparent),
             })),
             viewport:{
-                x:Number(saveState.mediaCanvasX || 0),
-                y:Number(saveState.mediaCanvasY || 0),
+                x:Number(saveState.mediaCanvasX || 0)*Number(saveState.mediaCanvasScale || 1),
+                y:Number(saveState.mediaCanvasY || 0)*Number(saveState.mediaCanvasScale || 1),
                 scale:Number(saveState.mediaCanvasScale || 1),
             },
         }));

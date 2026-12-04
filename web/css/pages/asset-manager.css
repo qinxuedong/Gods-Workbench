@@ -4257,6 +4257,11 @@ body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .regis
     outline: none !important;
     box-shadow: none !important;
 }
+.asset-detail-media-node.is-video-player-expanded.is-selected .asset-detail-video-player-window,
+.asset-detail-media-node.is-video-player-expanded.is-selected-via-group .asset-detail-video-player-window {
+    border-color: #dfc384 !important;
+    box-shadow: inset 0 3px 14px rgba(0, 0, 0, 0.98), 0 0 10px rgba(223, 195, 132, 0.45) !important;
+}
 .asset-detail-media-resize-handle {
     width: var(--media-handle-size, 9px) !important;
     height: var(--media-handle-size, 9px) !important;

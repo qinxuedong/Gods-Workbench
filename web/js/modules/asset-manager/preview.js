@@ -2907,6 +2907,7 @@ async function handleDetailVideoControl(button,event={}){
     const videoId = controls?.dataset.detailVideoFor || button?.dataset?.detailVideoFor || '';
     const video = detailViewerVideo(videoId);
     if(!video) return;
+    const canvasNode=button.closest?.('[data-detail-media-canvas-node]'); if(canvasNode && canvasNode.dataset.detailMediaCanvasNode!==detailViewerState.mediaCanvasActiveId) activateDetailMediaCanvasItem(canvasNode.dataset.detailMediaCanvasNode,false);
     const action = button.dataset.detailVideoAction || '';
     if(action === 'toggle-rate-menu' || action === 'toggle-export-root-menu'){
         const wrapper=button.closest('[data-detail-video-menu-root]');
@@ -3083,7 +3084,6 @@ function positionDetailMediaVideoDock(){
     const nodeId=String(node?.dataset?.detailMediaCanvasNode || '');
     const savedWidth=Number(detailViewerState.mediaCanvasLayout?.[nodeId]?.width || 0);
     const frameWidth=Math.max(1,savedWidth || Number(node?.offsetWidth || node?.clientWidth || 0));
-    const savedHeight=Number(detailViewerState.mediaCanvasLayout?.[nodeId]?.height || 0); const frameHeight=Math.max(1,savedHeight || Number(node?.offsetHeight || node?.clientHeight || 0) || frameWidth*9/16);
     const requestedWidth=frameWidth+horizontalChrome;
     card.style.maxHeight='none';
     card.style.overflowY='visible';
@@ -3091,7 +3091,7 @@ function positionDetailMediaVideoDock(){
     card.style.transformOrigin='top left';
     card.style.transform='none';
     card.style.width=`${requestedWidth}px`;
-    if(frame){ frame.style.height=''; frame.style.aspectRatio=`${frameWidth} / ${frameHeight}`; }
+    if(frame){ frame.style.height=''; frame.style.aspectRatio='16 / 9'; }
     if(node){
         const finalCardRect=card.getBoundingClientRect();
         const finalFrameRect=frame?.getBoundingClientRect();
@@ -4725,8 +4725,8 @@ document.addEventListener('click', event => {
             const id = mediaCanvasObject.dataset.detailMediaObject || '';
             selectDetailMediaCanvasItem(id,event);
             if(mediaCanvasNode && !event.ctrlKey && !event.metaKey && !event.shiftKey) activateDetailMediaCanvasItem(mediaCanvasNode.dataset.detailMediaCanvasNode || '',false);
-        } else if(mediaCanvasNode && detailViewerState.mediaCanvasActiveId){
-            activateDetailMediaCanvasItem(detailViewerState.mediaCanvasActiveId,false);
+        } else if(mediaCanvasNode && !event.ctrlKey && !event.metaKey && !event.shiftKey){
+            activateDetailMediaCanvasItem(mediaCanvasNode.dataset.detailMediaCanvasNode || '',false);
         }
         return;
     }
