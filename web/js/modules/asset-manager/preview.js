@@ -1383,9 +1383,9 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                 </div>
                 <div class="asset-detail-video-audio-controls" role="group" aria-label="音量和左右声道电平"><button class="asset-detail-video-mute hw-tactile-btn" type="button" data-detail-video-action="mute" title="静音" aria-label="静音"><div class="hw-tactile-btn-inner"><i class="asset-detail-video-icon-volume" data-lucide="volume-2"></i><i class="asset-detail-video-icon-muted" data-lucide="volume-x"></i></div></button>
                     <div class="asset-detail-video-vu-meter" data-detail-video-vu aria-label="音频电平：左声道 -，右声道 -" title="实时音频电平：-">
-                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">L</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left" data-detail-video-vu-fill="left"></div></div><span class="vu-ch-value vu-ch-value-single-line" data-detail-video-vu-value="left">-</span></div></div>
+                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">L</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left" data-detail-video-vu-fill="left"></div></div><span class="vu-ch-value vu-ch-value-single-line" data-detail-video-vu-value="left">-<small class="vu-ch-value-unit" data-detail-video-vu-unit aria-hidden="true" hidden></small></span></div></div>
                         <label class="asset-detail-video-volume" aria-label="视频音量"><span data-detail-video-volume-min aria-hidden="true">0</span><input type="range" min="0" max="1" step="0.05" value="1" data-detail-video-volume aria-label="音量"><output class="asset-detail-video-volume-value" data-detail-video-volume-value aria-hidden="true">100%</output></label>
-                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">R</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right" data-detail-video-vu-fill="right"></div></div><span class="vu-ch-value vu-ch-value-single-line" data-detail-video-vu-value="right">-</span></div></div>
+                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">R</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right" data-detail-video-vu-fill="right"></div></div><span class="vu-ch-value vu-ch-value-single-line" data-detail-video-vu-value="right">-<small class="vu-ch-value-unit" data-detail-video-vu-unit aria-hidden="true" hidden></small></span></div></div>
                     </div>
                 </div>
             </div>
@@ -3485,7 +3485,12 @@ function detailVideoAudioGraph(video){
 function setDetailVideoVuUnavailable(controls){
     if(!controls) return;
     controls.querySelectorAll('[data-detail-video-vu-fill]').forEach(fill=>{fill.style.width='0%';});
-    controls.querySelectorAll('[data-detail-video-vu-value]').forEach(value=>{value.textContent='-';});
+    controls.querySelectorAll('[data-detail-video-vu-value]').forEach(value=>{
+        const reading=value.childNodes?.[0];
+        if(reading?.nodeType===3) reading.textContent='-'; else value.textContent='-';
+        const unit=value.querySelector('[data-detail-video-vu-unit]');
+        if(unit){unit.textContent='';unit.setAttribute('hidden','');}
+    });
     const meter=controls.querySelector('[data-detail-video-vu]');
     meter?.setAttribute('aria-label','音频电平：左声道 -，右声道 -');
     if(meter) meter.title='实时音频电平：-';
@@ -3502,7 +3507,16 @@ function setDetailVideoVuLevel(controls,channel,amplitude){
     const percent=Number.isFinite(dbfs) ? Math.max(0,Math.min(100,(dbfs+60)/60*100)) : 0;
     const value=controls.querySelector(`[data-detail-video-vu-value="${channel}"]`);
     const fill=controls.querySelector(`[data-detail-video-vu-fill="${channel}"]`);
-    if(value) value.textContent=label;
+    if(value){
+        const reading=value.childNodes?.[0];
+        const numberLabel=Number.isFinite(dbfs) ? String(Math.round(dbfs)) : '-∞';
+        if(reading?.nodeType===3) reading.textContent=numberLabel; else value.textContent=label;
+        const unit=value.querySelector('[data-detail-video-vu-unit]');
+        if(unit){
+            unit.textContent=Number.isFinite(dbfs) ? ' dB' : '';
+            unit.toggleAttribute('hidden',!Number.isFinite(dbfs));
+        }
+    }
     if(fill) fill.style.width=`${percent}%`;
     return label;
 }
