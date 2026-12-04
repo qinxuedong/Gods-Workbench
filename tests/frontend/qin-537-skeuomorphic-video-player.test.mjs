@@ -111,7 +111,7 @@ assert.match(managerCss, /aspect-ratio:\s*16\s*\/\s*9/, '画面窗口应使用 1
 assert.match(managerCss, /\.asset-detail-video-player-window\.asset-detail-media-node-clip\s*\{[^}]*box-sizing:\s*border-box/s, '16:9 比例必须按播放窗外框计算');
 assert.match(js, /const savedWidth=Number\(detailViewerState\.mediaCanvasLayout\?\.\[nodeId\]\?\.width \|\| 0\)/, '播放器画面沿用未选中节点的持久宽度');
 assert.match(js, /const frameWidth=Math\.max\(1,savedWidth \|\| Number\(node\?\.offsetWidth \|\| node\?\.clientWidth \|\| 0\)\)/, '播放器画面宽度与原视频节点一致');
-assert.match(js, /frame\.style\.aspectRatio=`\$\{frameWidth\} \/ \$\{frameHeight\}`/, '选中态播放窗沿用原视频节点宽高比');
+assert.match(js, /frame\.style\.aspectRatio='16 \/ 9'/, '选中态播放窗统一为 16:9');
 assert.match(js, /const requestedWidth=frameWidth\+horizontalChrome/, '机壳边距只扩展播放器外壳');
 assert.match(js, /card\.style\.width=`\$\{requestedWidth\}px`/, '播放器卡片继承画布世界缩放');
 assert.doesNotMatch(js, /keepDetailMediaVideoDockInsideViewport/, '视口尺寸变化不得平移画布把播放器吸回视口');
