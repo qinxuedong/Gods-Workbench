@@ -624,7 +624,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 .asset-detail-video-rate-menu { right:auto; left:0; min-width:64px; }
 .asset-detail-video-rate-menu .asset-detail-video-dropdown-option { justify-content:center; }
 .asset-detail-video-menu-empty { padding:7px 9px; color:#9199a6; font:600 var(--gw-type-button-xs)/1.3 var(--gw-font-body,sans-serif); white-space:nowrap; }
-.asset-detail-video-remaining { display:inline-flex; gap:4px; margin-left:8px; color:rgba(250,226,200,.56); font-size:var(--gw-type-button-xs); white-space:nowrap; }
+.asset-detail-video-remaining { display:inline-flex; gap:4px; margin-left:8px; color:rgba(250,226,200,.56); font-size:inherit; white-space:nowrap; }
 .asset-detail-video-remaining b { color:#dfc384; font:inherit; }
 
 /* 四角机械内六角紧固螺钉装饰 (.chassis-screw) */
@@ -696,7 +696,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     white-space: nowrap;
 }
 .asset-detail-video-meta-group { display:flex; flex:0 1 auto; align-items:center; justify-content:flex-end; gap:8px; min-width:0; margin-left:auto; }
-.asset-detail-video-time.timecode-recessed.asset-detail-video-time-meta { min-width:0; flex:0 1 auto; padding:4px 8px; font-size:var(--gw-type-metric-md); line-height:1; zoom:1.2; white-space:nowrap; }
+.asset-detail-video-time.timecode-recessed.asset-detail-video-time-meta { min-width:0; flex:0 1 auto; padding:4px 8px; font-size:var(--gw-type-metric-md); line-height:1; zoom:.96; white-space:nowrap; }
 .asset-detail-video-meta-group .telemetry-specs { flex:0 1 auto; margin-left:0; }
 .asset-detail-video-source-group { display:flex; flex:0 0 auto; align-items:center; gap:8px; }
 .asset-detail-video-transcript-toggle {
@@ -939,6 +939,13 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     background: #0c0e12;
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
 }
+.asset-detail-video-controls button.asset-detail-video-loop.is-active .hw-tactile-btn-inner,
+.asset-detail-video-controls button.asset-detail-video-mute.is-active .hw-tactile-btn-inner {
+    border-color: rgba(250, 226, 200, 0.95);
+    color: #21180b;
+    background: linear-gradient(180deg, #f7dda5 0%, #c39a52 100%);
+    box-shadow: 0 0 8px rgba(223, 195, 132, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.58);
+}
 .asset-detail-video-controls button.hw-tactile-btn svg,
 .asset-detail-video-controls button[data-detail-video-action="jump-in"] svg,
 .asset-detail-video-controls button[data-detail-video-action="jump-out"] svg,
@@ -1012,6 +1019,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
+    margin-inline: 34px;
 }
 .scrubber-track-bar {
     position: absolute;
@@ -1158,6 +1166,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     border-radius: 50%;
     background: #626d7b;
     box-shadow: 0 0 2px rgba(148,163,184,.25);
+    opacity: .5;
     cursor: pointer;
     pointer-events: auto;
 }
@@ -1482,7 +1491,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     .asset-detail-video-meta-group { flex:1 1 100%; justify-content:flex-end; margin-left:0; }
     .asset-detail-video-telemetry .telemetry-specs { flex:0 1 auto; text-align:right; }
     .asset-detail-video-primary-controls { flex-wrap:wrap; align-content:center; }
-    .asset-detail-video-primary-controls .asset-detail-video-progress-wrap { order:3; flex:1 1 100%; width:100%; min-width:0; }
+    .asset-detail-video-primary-controls .asset-detail-video-progress-wrap { order:3; flex:1 1 calc(100% - 68px); width:calc(100% - 68px); min-width:0; }
     .asset-detail-video-primary-controls .asset-detail-video-mute,
     .asset-detail-video-primary-controls .asset-detail-video-audio-controls { order:2; }
     .asset-detail-video-primary-controls .asset-detail-video-audio-controls { flex:1 1 240px; min-width:190px; }
