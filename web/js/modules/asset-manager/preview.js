@@ -1359,7 +1359,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
         <div class="chassis-screw chassis-screw-tr" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-bl" aria-hidden="true"></div>
         <div class="chassis-screw chassis-screw-br" aria-hidden="true"></div><header class="asset-detail-video-player-header" data-detail-video-drag-handle title="拖动以移动播放器"><strong>GODS' WORKBENCH <span>· AV-DECK</span></strong><span class="asset-detail-video-player-name" title="${escapeAttr(item.name || '未命名视频')}">${escapeHtml(item.name || '未命名视频')}</span><span class="asset-detail-video-feed">FEED：- <i aria-hidden="true">·</i> GENLOCK：-</span></header>${playerWindow}
-        <div class="asset-detail-video-telemetry"><div class="asset-detail-video-source-group"><span class="telemetry-deck">SOURCE</span><button class="asset-detail-video-transcript-toggle" type="button" data-detail-video-action="toggle-transcript" data-detail-video-transcript-toggle="${escapeAttr(videoId)}" aria-controls="${escapeAttr(transcriptPanelId)}" aria-expanded="false" ${hasTranscript ? '' : 'disabled'} title="${hasTranscript ? '展开台词' : '暂无已转写台词'}"><i data-lucide="captions"></i><span>台词</span></button><button class="asset-detail-video-transcript-button is-labeled hw-capsule-btn" type="button" data-detail-video-action="transcribe" disabled aria-label="转写台词" title="正在检查本机 ASR 状态"><i data-lucide="audio-lines"></i><span>转写台词</span></button><button class="asset-detail-video-icon-action asset-detail-video-scene-slice-toggle" type="button" data-detail-video-action="toggle-scene-slice-axis" data-detail-video-tooltip="场景切片" aria-label="场景切片" title="场景切片" aria-controls="${escapeAttr(sceneSliceAxisId)}" aria-expanded="false" ${hasSceneSlices ? '' : 'disabled'}><i data-lucide="film" aria-hidden="true"></i></button></div>
+        <div class="asset-detail-video-telemetry"><div class="asset-detail-video-source-group"><span class="telemetry-deck">SOURCE</span><button class="asset-detail-video-transcript-toggle" type="button" data-detail-video-action="toggle-transcript" data-detail-video-transcript-toggle="${escapeAttr(videoId)}" aria-controls="${escapeAttr(transcriptPanelId)}" aria-expanded="false" ${hasTranscript ? '' : 'disabled'} title="${hasTranscript ? '展开台词' : '暂无已转写台词'}"><i data-lucide="captions"></i><span>台词</span></button><button class="asset-detail-video-transcript-button is-labeled hw-capsule-btn" type="button" data-detail-video-action="transcribe" disabled aria-label="转写台词" title="正在检查本机 ASR 状态"><i data-lucide="audio-lines"></i><span>转写台词</span></button><button class="asset-detail-video-icon-action asset-detail-video-scene-slice-toggle${detailVideoSceneSliceAxisButtonClass(hasSceneSlices)}" type="button" data-detail-video-action="toggle-scene-slice-axis" data-detail-video-tooltip="场景切片" aria-label="场景切片" title="场景切片" aria-controls="${escapeAttr(sceneSliceAxisId)}" aria-expanded="${detailVideoSceneSliceAxisIsExpanded(hasSceneSlices)}" ${hasSceneSlices ? '' : 'disabled'}><i data-lucide="film" aria-hidden="true"></i></button></div>
             <div class="asset-detail-video-controls asset-detail-video-range-rate-controls" role="group" aria-label="入/出点与播放速度"><output class="asset-detail-video-range" aria-label="视频入点和出点"><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-in" aria-label="设置入点（I）"><span aria-hidden="true">[</span></button><b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-out" aria-label="设置出点（O）"><span aria-hidden="true">]</span></button><b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span><button class="asset-detail-video-range-action asset-detail-video-range-clear" type="button" data-detail-video-action="clear-range" aria-label="清除入点和出点" ${inPoint === null && outPoint === null ? 'disabled' : ''}><i data-lucide="eraser"></i></button></output>
                 <div class="asset-detail-video-rate" role="group" aria-label="播放速度微调"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）" aria-label="减速 0.1 倍"><i data-lucide="minus"></i></button><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）" aria-label="加速 0.1 倍"><i data-lucide="plus"></i></button></div><div class="asset-detail-video-rate-menu-wrap asset-detail-video-menu-root" data-detail-video-menu-root><button class="asset-detail-video-rate-menu-trigger" type="button" data-detail-video-action="toggle-rate-menu" aria-haspopup="menu" aria-expanded="false" aria-label="选择播放速度"><span data-detail-video-rate>${state.rate.toFixed(1)}×</span><i data-lucide="chevron-down" aria-hidden="true"></i></button><div class="asset-detail-video-dropdown asset-detail-video-rate-menu" role="menu" aria-label="常用播放速度" hidden>${[0.5,1,1.5,2].map(rate => `<button class="asset-detail-video-dropdown-option" type="button" role="menuitemradio" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-checked="${Math.abs(state.rate-rate)<.001}">${rate.toFixed(1)}×</button>`).join('')}</div></div></div>
             <div class="asset-detail-video-controls asset-detail-video-edit-controls asset-detail-video-action-group" role="group" aria-label="导出与截取操作"><div class="asset-detail-video-root asset-detail-video-root-menu asset-detail-video-menu-root" data-detail-video-menu-root><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="toggle-export-root-menu" data-detail-video-tooltip="导出到库" aria-label="导出到库" aria-haspopup="menu" aria-expanded="false" ${roots.length ? '' : 'disabled'}><i data-lucide="library-big"></i></button><div class="asset-detail-video-dropdown asset-detail-video-export-root-menu" role="menu" aria-label="选择导出素材库" data-detail-video-export-root-menu hidden>${rootMenuOptions || '<span class="asset-detail-video-menu-empty">没有可写素材库</span>'}</div></div><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="clip-file" data-detail-video-export data-detail-video-tooltip="截取到文件" aria-label="截取到文件" ${rangeReady ? '' : 'disabled'}><i data-lucide="scissors"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="clip-library" data-detail-video-export data-detail-video-tooltip="截取到库" aria-label="截取到库" ${rangeReady && roots.length ? '' : 'disabled'}><i data-lucide="library-big"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-file" data-detail-video-export data-detail-video-tooltip="单帧到文件" aria-label="单帧到文件"><i data-lucide="image-down"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-library" data-detail-video-export data-detail-video-tooltip="单帧到库" aria-label="单帧到库" ${roots.length ? '' : 'disabled'}><i data-lucide="images"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-copy" data-detail-video-tooltip="复制帧（Ctrl+C）" aria-label="复制帧（Ctrl+C）"><i data-lucide="copy"></i></button></div>
@@ -1383,9 +1383,9 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                 </div>
                 <div class="asset-detail-video-audio-controls" role="group" aria-label="音量和左右声道电平"><button class="asset-detail-video-mute hw-tactile-btn" type="button" data-detail-video-action="mute" title="静音" aria-label="静音"><div class="hw-tactile-btn-inner"><i class="asset-detail-video-icon-volume" data-lucide="volume-2"></i><i class="asset-detail-video-icon-muted" data-lucide="volume-x"></i></div></button>
                     <div class="asset-detail-video-vu-meter" data-detail-video-vu aria-label="音频电平：左声道 -，右声道 -" title="实时音频电平：-">
-                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">L</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left" data-detail-video-vu-fill="left"></div></div><span class="vu-ch-value" data-detail-video-vu-value="left">-</span></div></div>
-                        <label class="asset-detail-video-volume" title="音量"><span>音量</span><input type="range" min="0" max="1" step="0.05" value="1" data-detail-video-volume aria-label="音量"><span class="asset-detail-video-audio-grid-spacer" aria-hidden="true"></span></label>
-                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">R</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right" data-detail-video-vu-fill="right"></div></div><span class="vu-ch-value" data-detail-video-vu-value="right">-</span></div></div>
+                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">L</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left" data-detail-video-vu-fill="left"></div></div><span class="vu-ch-value vu-ch-value-single-line" data-detail-video-vu-value="left">-</span></div></div>
+                        <label class="asset-detail-video-volume" aria-label="视频音量"><span data-detail-video-volume-min aria-hidden="true">0</span><input type="range" min="0" max="1" step="0.05" value="1" data-detail-video-volume aria-label="音量"><output class="asset-detail-video-volume-value" data-detail-video-volume-value aria-hidden="true">100%</output></label>
+                        <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">R</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-right" data-detail-video-vu-fill="right"></div></div><span class="vu-ch-value vu-ch-value-single-line" data-detail-video-vu-value="right">-</span></div></div>
                     </div>
                 </div>
             </div>
@@ -2766,7 +2766,7 @@ function syncDetailVideoControls(video){
         const percent = duration > 0 ? Math.max(0, Math.min(100, (current / duration) * 100)) : 0;
         fill.style.width = `${percent}%`;
     }
-    if(volume) volume.value = String(Math.max(0, Math.min(1, Number(video.volume ?? 1))));
+    if(volume){ const level=Math.max(0,Math.min(1,Number(video.volume ?? 1))); volume.value=String(level); const value=controls.querySelector('[data-detail-video-volume-value]'); if(value) value.textContent=String(Math.round(level*100))+'%'; }
     const inPoint = detailVideoPoint(state.inPoint);
     const outPoint = detailVideoPoint(state.outPoint);
     const rangeReady = inPoint !== null && outPoint !== null && outPoint > inPoint && (!duration || outPoint <= duration+.05);
@@ -3404,6 +3404,22 @@ function toggleDetailVideoTranscript(controls,button,videoId){
     button.setAttribute('aria-expanded',String(open));
     button.title=open ? '收起台词' : '展开台词';
 }
+const DETAIL_VIDEO_SCENE_SLICE_AXIS_KEY='gw.assetManager.detailVideoSceneSliceAxisVisible';
+function detailVideoSceneSliceAxisPreference(){
+    try { return localStorage.getItem(DETAIL_VIDEO_SCENE_SLICE_AXIS_KEY)==='true'; } catch(_) { return false; }
+}
+function detailVideoSceneSliceAxisIsExpanded(hasSceneSlices){
+    return String(Boolean(hasSceneSlices && detailVideoSceneSliceAxisPreference()));
+}
+function detailVideoSceneSliceAxisButtonClass(hasSceneSlices){
+    return hasSceneSlices && detailVideoSceneSliceAxisPreference() ? ' is-active' : '';
+}
+function detailVideoSceneSliceAxisHiddenAttribute(markerCount){
+    return Number(markerCount)>0 && detailVideoSceneSliceAxisPreference() ? '' : 'hidden';
+}
+function setDetailVideoSceneSliceAxisPreference(visible){
+    try { localStorage.setItem(DETAIL_VIDEO_SCENE_SLICE_AXIS_KEY,String(Boolean(visible))); } catch(_) {}
+}
 function toggleDetailVideoSceneSliceAxis(controls,button){
     const axis=controls?.querySelector?.('[data-detail-video-scene-slice-axis]');
     if(!axis || button?.disabled) return;
@@ -3411,6 +3427,7 @@ function toggleDetailVideoSceneSliceAxis(controls,button){
     if(open) axis.removeAttribute('hidden'); else axis.setAttribute('hidden','');
     button?.setAttribute?.('aria-expanded',String(open));
     button?.classList?.toggle('is-active',open);
+    setDetailVideoSceneSliceAxisPreference(open);
 }
 let detailVideoAudioContext = null;
 const detailVideoAudioGraphs = new WeakMap();
@@ -3644,9 +3661,13 @@ function hydrateVideoDescriptionTimeline(overlay, asset, segments){
         axis.appendChild(marker);
     });
     const hasMarkers=axis.querySelectorAll('[data-video-description-marker]').length>0;
-    const showMarkers=!axisToggle || axisToggle.getAttribute('aria-expanded')==='true';
-    if(axisLookup && hasMarkers && showMarkers) axis.removeAttribute('hidden');
+    const preferenceVisible=typeof detailVideoSceneSliceAxisPreference==='function'
+        ? detailVideoSceneSliceAxisPreference()
+        : (!axisToggle || axisToggle.getAttribute('aria-expanded')==='true');
+    const showMarkers=hasMarkers && preferenceVisible;
+    if(axisLookup && showMarkers) axis.removeAttribute('hidden');
     else if(axisLookup) axis.setAttribute('hidden','');
+    if(axisToggle){ axisToggle.disabled=!hasMarkers; axisToggle.setAttribute('aria-expanded',String(showMarkers)); axisToggle.classList?.toggle('is-active',showMarkers); }
 }
 async function hydrateVideoDescriptions(overlay, item){
     const assetId = String(detailMediaCanvasPersistId(item, detailViewerState.source) || item?.id || '').trim();
@@ -6069,5 +6090,5 @@ function renderDetailVideoSceneSliceAxis(item={}, duration=0){
         return `<button class="asset-detail-video-scene-slice-dot" type="button" data-video-description-marker data-video-description-seek="${start}" data-detail-video-for="${escapeAttr(videoId)}" style="left:${Math.max(0,Math.min(100,start / Number(duration) * 100))}%" title="${escapeAttr(title)}" aria-label="${escapeAttr(label)}" aria-pressed="false"></button>`;
     }).filter(Boolean) : [];
     const safeVideoId=videoId.replace(/[^a-zA-Z0-9_-]/g,'-');
-    return `<div id="detail-video-scene-slices-${escapeAttr(safeVideoId)}" class="asset-detail-video-scene-slice-axis" data-detail-video-scene-slice-axis data-detail-video-for="${escapeAttr(videoId)}" role="group" aria-label="场景切片时间轴" hidden>${markers.join('')}</div>`;
+    return `<div id="detail-video-scene-slices-${escapeAttr(safeVideoId)}" class="asset-detail-video-scene-slice-axis" data-detail-video-scene-slice-axis data-detail-video-for="${escapeAttr(videoId)}" role="group" aria-label="场景切片时间轴" ${detailVideoSceneSliceAxisHiddenAttribute(markers.length)}>${markers.join('')}</div>`;
 }
