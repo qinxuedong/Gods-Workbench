@@ -773,7 +773,7 @@ function renderDetailMediaCanvas(source, currentItem){
         `--media-handle-size:${10/scale}px`,
         `--media-handle-half:${-5/scale}px`,
         `--media-outline-size:${2/scale}px`,
-        `transform:translate(${x}px,${y}px) scale(${scale})`,
+        `zoom:${scale};transform:translate(${x}px,${y}px)`,
     ].join(';');
     const helpBar = [
         '<span>左键选择/框选</span>',
@@ -1190,7 +1190,7 @@ function applyDetailMediaCanvasTransform(){
     const scale = Math.max(.005, Math.min(4, Number(detailViewerState.mediaCanvasScale || 1)));
     const x = Number(detailViewerState.mediaCanvasX || 0);
     const y = Number(detailViewerState.mediaCanvasY || 0);
-    world.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
+    world.style.zoom=String(scale);world.style.transform = `translate(${x}px,${y}px)`;
     world.style.setProperty('--media-handle-size',`${10/scale}px`);
     world.style.setProperty('--media-handle-half',`${-5/scale}px`);
     world.style.setProperty('--media-outline-size',`${2/scale}px`);

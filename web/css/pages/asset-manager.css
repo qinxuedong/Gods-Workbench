@@ -1151,34 +1151,41 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     height: 8px;
     padding: 0;
     transform: translateX(-50%);
-    border: 1px solid #fae2c8;
+    border: 1px solid #8b95a3;
     border-radius: 50%;
-    background: #dfc384;
-    box-shadow: 0 0 4px rgba(223,195,132,.55);
+    background: #626d7b;
+    box-shadow: 0 0 2px rgba(148,163,184,.25);
     cursor: pointer;
     pointer-events: auto;
 }
-.asset-detail-video-scene-slice-dot:hover { transform: translateX(-50%) scale(1.25); }
+.asset-detail-video-scene-slice-dot:hover { background:#aeb7c2; border-color:#d5dbe2; transform: translateX(-50%) scale(1.25); }
+.asset-detail-video-scene-slice-dot.is-selected,
+.asset-detail-video-scene-slice-dot[aria-pressed="true"] { background:#dfc384; border-color:#fae2c8; box-shadow:0 0 6px rgba(223,195,132,.75); }
 .asset-detail-video-scene-slice-dot:focus-visible { outline: 2px solid #fae2c8; outline-offset: 2px; }
 
 /* 音量推子滑道 */
 .asset-detail-video-volume {
-    flex: 0 1 110px;
-    min-width: 75px;
-    display: flex;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: 42px minmax(0,1fr) 30px;
     align-items: center;
-    gap: 6px;
+    gap: 0;
     color: #eddab3;
     font-size: var(--gw-type-label-md);
     font-weight: 600;
 }
 .asset-detail-video-volume span {
-    flex: 0 0 auto;
+    grid-column:1;
+    grid-row:1;
     font-size: var(--gw-type-button-xs);
     color: rgba(223, 195, 132, 0.7);
 }
 .asset-detail-video-volume input {
-    min-width: 45px;
+    grid-column:2;
+    grid-row:1;
+    min-width: 0;
     width: 100%;
     height: 18px;
     margin: 0;
@@ -1187,6 +1194,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     background: transparent;
     cursor: pointer;
 }
+.asset-detail-video-volume .asset-detail-video-audio-grid-spacer { grid-column:3; grid-row:1; width:100%; }
 .asset-detail-video-volume input::-webkit-slider-runnable-track {
     height: 4px;
     background: #050608;
@@ -1225,63 +1233,60 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 
 /* AC4: 双声道动态 VU 峰值电平表 (Stereo Peak Meters) */
 .asset-detail-video-vu-meter {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0 6px;
+    display: grid;
+    grid-template-rows:repeat(3,14px);
+    align-content:center;
+    gap: 2px;
+    flex:1 1 auto;
+    min-width:0;
+    padding: 3px 0 3px 8px;
     border-left: 1px solid rgba(255, 255, 255, 0.1);
     font-family: var(--gw-font-mono, 'JetBrains Mono', monospace);
-    font-size: var(--gw-icon-size-xs);
+    font-size: var(--gw-type-button-xs);
     color: rgba(255, 255, 255, 0.4);
 }
-.asset-detail-video-vu-meter .vu-label {
-    align-self:flex-start;
-    padding-top:2px;
-    font-weight: 700;
-    color: #947a57;
-}
 .asset-detail-video-vu-meter .vu-channels {
-    display: flex;
-    flex-direction:row;
-    align-items:flex-end;
-    gap:4px;
-    height:54px;
+    display:grid;
+    grid-template-columns:42px minmax(0,1fr) 30px;
+    align-items:center;
+    min-width:0;
+    height:14px;
 }
 .asset-detail-video-vu-meter .vu-ch {
-    display:grid;
-    grid-template-rows:auto minmax(12px,1fr) auto;
-    justify-items:center;
-    gap:1px;
-    width:13px;
-    height:100%;
+    display:contents;
 }
 .asset-detail-video-vu-meter .vu-ch-name {
-    width:auto;
+    grid-column:1;
+    grid-row:1;
+    justify-self:start;
     font-size: inherit;
-    color: #64748b;
+    color: #aab3c0;
 }
-.asset-detail-video-vu-meter .vu-ch-value { color:#94a3b8; font-size:inherit; line-height:1; }
+.asset-detail-video-vu-meter .vu-ch-value { grid-column:3; grid-row:1; justify-self:end; color:#94a3b8; font-size:inherit; line-height:1; }
 .asset-detail-video-vu-meter .vu-bar-track {
+    grid-column:2;
+    grid-row:1;
     position:relative;
-    width:6px;
-    height:38px;
-    min-height:0;
-    align-self:center;
+    width:100%;
+    height:6px;
     background: #050608;
-    border-radius: 2px;
-    border: 0.5px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
     overflow: hidden;
 }
 .asset-detail-video-vu-meter .vu-bar-fill {
     position:absolute;
     left:0;
-    bottom:0;
-    width:100%;
-    height:0%;
-    background: linear-gradient(0deg, #10b981 0%, #10b981 70%, #dfc384 88%, #f43f5e 100%);
-    border-radius: 2px;
-    transition: height 0.1s ease;
+    top:0;
+    width:0%;
+    height:100%;
+    background: linear-gradient(90deg, #10b981 0%, #10b981 70%, #dfc384 88%, #f43f5e 100%);
+    border-radius: 999px;
+    transition: width 0.1s ease;
 }
+.asset-detail-video-audio-controls { display:grid; grid-template-columns:34px minmax(0,1fr); align-items:center; gap:8px; flex:0 1 320px; min-width:190px; }
+.asset-detail-video-audio-controls .asset-detail-video-mute { grid-column:1; grid-row:1; }
+.asset-detail-video-audio-controls .asset-detail-video-vu-meter { grid-column:2; grid-row:1; }
 
 /* AC5: 下方剪辑工具栏黑金微胶囊按键 (hw-capsule-btn) */
 .asset-detail-video-controls button.is-labeled,
@@ -1462,8 +1467,8 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     .asset-detail-video-primary-controls { flex-wrap:wrap; align-content:center; }
     .asset-detail-video-primary-controls .asset-detail-video-progress-wrap { order:3; flex:1 1 100%; width:100%; min-width:0; }
     .asset-detail-video-primary-controls .asset-detail-video-mute,
-    .asset-detail-video-primary-controls .asset-detail-video-volume { order:2; }
-    .asset-detail-video-primary-controls .asset-detail-video-volume { min-width:0; flex:1 1 150px; }
+    .asset-detail-video-primary-controls .asset-detail-video-audio-controls { order:2; }
+    .asset-detail-video-primary-controls .asset-detail-video-audio-controls { flex:1 1 240px; min-width:190px; }
     .asset-detail-video-range-rate-controls { justify-content:flex-start; }
     .asset-detail-video-edit-controls { flex-wrap:wrap; overflow:visible; }
 }
@@ -2164,7 +2169,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     .asset-detail-model-stats { top:10px; left:12px; width:84px; }
     .asset-detail-model-stats > div { padding:5px 0; }
     .asset-detail-video-time { min-width:123px; font-size: var(--gw-type-body-lg); }
-    .asset-detail-video-volume { display:none; }
+    .asset-detail-video-audio-controls { flex:1 1 190px; min-width:0; }
     .asset-detail-model-pipeline { grid-template-columns:repeat(4,minmax(148px,1fr)); overflow-x:auto; }
     .asset-detail-model-pipeline > div { padding:9px 8px; }
     .asset-detail-inspector-content { padding:20px; }
