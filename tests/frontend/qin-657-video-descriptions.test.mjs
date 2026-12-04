@@ -42,12 +42,78 @@ test('AC3: 分镜描述以文本节点安全展示，支持复制与时间轴摘
   const renderList = extractBlock(preview, 'function renderVideoDescriptionList(', '\nfunction hydrateVideoDescriptionTimeline(');
   const timeline = extractBlock(preview, 'function hydrateVideoDescriptionTimeline(', '\nasync function hydrateVideoDescriptions(');
   assert.match(renderList, /summary\.textContent = parts\.summary/);
-  assert.match(renderList, /tags\.textContent = parts\.tags/);
+  assert.match(renderList, /tags\.textContent = parts\.tags\.length/);
   assert.match(renderList, /dataset\.videoDescriptionCopy = ''/);
+  assert.match(renderList, /cell\.dataset\.videoDescriptionCell/);
+  assert.doesNotMatch(renderList, /time\.textContent|formatDetailVideoTime/,
+    '右列描述按场景对齐，不重复切片时间');
   assert.match(timeline, /parts\.summary/);
   assert.match(timeline, /parts\.tags/);
   assert.match(timeline, /dataset\.videoDescriptionSeek = String\(start\)/);
   assert.match(preview, /navigator\.clipboard\.writeText\(text\)/);
+});
+
+test('QIN-685: 未配置视觉模型时确认后跳到智能检索设置，不提交生成任务', async () => {
+  class Element {
+    constructor() { this.children = []; this.dataset = {}; this.style = {}; this.attributes = {}; this.isConnected = true; this.classList = classes(); }
+    appendChild(child) { child.parent = this; this.children.push(child); return child; }
+    append(...children) { children.forEach(child => this.appendChild(child)); }
+    replaceChildren(...children) { this.children = children; children.forEach(child => { child.parent = this; }); }
+    setAttribute(key,value) { this.attributes[key] = value; }
+    querySelector(selector) {
+      if(selector === '[data-video-description-action]') return this.actionHost || null;
+      if(selector === '[data-video-description-run]') return this.children.find(child => 'videoDescriptionRun' in child.dataset) || null;
+      return null;
+    }
+    querySelectorAll(selector) { return selector === '[data-video-description-cell]' ? this.cells || [] : []; }
+  }
+  const panel = new Element();
+  const actionHost = new Element();
+  panel.actionHost = actionHost;
+  panel.cells = [];
+  const cell = new Element();
+  cell.dataset.videoDescriptionCell = '0';
+  panel.cells.push(cell);
+  const overlay = new Element();
+  overlay.querySelector = selector => selector === '.asset-video-storyboard-panel' ? null
+    : selector === '.asset-video-segments-panel' ? panel
+      : selector === '[data-detail-video-progress]' ? null : null;
+  let confirmResult = false;
+  let jobRequests = 0;
+  let settingsRequests = 0;
+  const topWindow = {location:{href:''}};
+  const window = {confirm:() => confirmResult, location:{href:''}, top:topWindow};
+  const ctx = vm.createContext({
+    document:{createElement:() => new Element()}, window,
+    detailViewerState:{source:'registry'}, detailMediaCanvasPersistId:item => item.id,
+    apiJsonResponse:async response => await response,
+    fetch:async url => {
+      if(url === '/api/asset-registry/video-descriptions/settings') { settingsRequests += 1; return {configured:false}; }
+      jobRequests += 1;
+      throw new Error('不应提交未配置任务');
+    },
+    formatDetailVideoTime:value => String(value),
+  });
+  const helpers = extractBlock(preview, 'function videoDescriptionParts(', '\nasync function hydrateVideoDescriptions(');
+  const hydrate = extractBlock(preview, 'async function hydrateVideoDescriptions(', '\nasync function pollVideoDescriptionJob(');
+  const start = extractBlock(preview, 'async function startVideoDescriptionJob(', '\nasync function copyVideoDescription(');
+  vm.runInContext(`${helpers}\n${hydrate}\n${start}`, ctx);
+  await ctx.hydrateVideoDescriptions(overlay, {id:'asset-1', metadata:{video_segments:[{start_sec:0, end_sec:2}]}});
+  const button = actionHost.children[0];
+  assert.ok(button);
+  assert.equal(button.dataset.videoDescriptionConfigured, 'false');
+  assert.equal(button.disabled, false, '未配置时按钮仍可点击以显示设置指引');
+  button.dataset.videoDescriptionConfigured = 'pending';
+  await ctx.startVideoDescriptionJob(button);
+  assert.equal(button.dataset.videoDescriptionConfigured, 'false', '点击时会读取尚未加载的配置');
+  assert.equal(settingsRequests, 2);
+  await ctx.startVideoDescriptionJob(button);
+  assert.equal(window.location.href, '', '取消时留在当前详情');
+  confirmResult = true;
+  await ctx.startVideoDescriptionJob(button);
+  assert.equal(topWindow.location.href, '/static/pages/settings.html?section=smart-search', '嵌入资产库确认后导航顶层页面');
+  assert.equal(window.location.href, '', '不能把设置页嵌进资产库 iframe');
+  assert.equal(jobRequests, 0, '未配置时不提交生成任务');
 });
 
 function classes(...initial) {
@@ -103,18 +169,21 @@ test('异步读取及切换平台后，增强下拉框解除禁用并显示当�
 
 test('统一资产任务完成后读取单条详情并渲染新摘要与标签', async () => {
   class Element {
-    constructor(tag='div') { this.tagName = tag; this.children = []; this.dataset = {}; this.style = {}; this.textContent = ''; this.isConnected = true; }
+    constructor(tag='div') { this.tagName = tag; this.children = []; this.dataset = {}; this.style = {}; this.textContent = ''; this.isConnected = true; this.classList = classes(); }
     appendChild(child) { child.parent = this; this.children.push(child); return child; }
     append(...children) { children.forEach(child => this.appendChild(child)); }
+    replaceChildren(...children) { this.children = children; children.forEach(child => { child.parent = this; }); }
     remove() { if(this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
     setAttribute() {}
     querySelector(selector) {
-      if(selector === '[data-vlm-video-description-list]') return this.children.find(child => 'vlmVideoDescriptionList' in child.dataset) || null;
       if(selector === '.asset-video-segments-panel') return this.host || null;
       return null;
     }
+    querySelectorAll(selector) { return selector === '[data-video-description-cell]' ? this.cells || [] : []; }
   }
   const host = new Element();
+  host.cells = [new Element()];
+  host.cells[0].dataset.videoDescriptionCell = '0';
   const overlay = new Element();
   overlay.host = host;
   const old = {id:'asset-1', metadata:{video_segments:[{start_sec:0, end_sec:2}]}};
@@ -136,17 +205,17 @@ test('统一资产任务完成后读取单条详情并渲染新摘要与标签',
   const helpers = extractBlock(preview, 'function videoDescriptionParts(', '\nasync function hydrateVideoDescriptions(');
   const startJob = extractBlock(preview, 'async function startVideoDescriptionJob(', '\nasync function copyVideoDescription(');
   vm.runInContext(`${helpers}\n${startJob}`, ctx);
-  const button = {dataset:{videoDescriptionRun:'asset-1'}, disabled:false, isConnected:true};
+  const button = {dataset:{videoDescriptionRun:'asset-1', videoDescriptionConfigured:'true'}, disabled:false, isConnected:true};
   const pending = ctx.startVideoDescriptionJob(button);
   await new Promise(resolve => setImmediate(resolve));
   releaseDetail({asset:updated});
   await pending;
   assert.equal(merged, updated);
-  const section = host.children.find(child => 'vlmVideoDescriptionList' in child.dataset);
-  assert.ok(section);
+  assert.equal(host.dataset.vlmVideoDescriptionList, '');
   const allText = node => [node.textContent, ...node.children.flatMap(allText)];
-  assert.ok(allText(section).includes('新画面'));
-  assert.ok(allText(section).includes('标签：人物 · 奔跑'));
+  assert.ok(allText(host.cells[0]).includes('新画面'));
+  assert.ok(allText(host.cells[0]).includes('标签：人物 · 奔跑'));
+  assert.ok(allText(host.cells[0]).includes('复制'));
   assert.equal(button.disabled, false);
   detail = new Promise(resolve => { releaseDetail = resolve; });
   merged = null;
@@ -156,7 +225,7 @@ test('统一资产任务完成后读取单条详情并渲染新摘要与标签',
   releaseDetail({asset:updated});
   await delayed;
   assert.equal(merged, null, '切换素材后迟到的详情不得写回');
-  assert.equal(host.children.length, 1);
+  assert.ok(allText(host.cells[0]).includes('新画面'), '切换素材后原右列不被迟到响应覆盖');
 });
 
 test('视频元数据迟到时，控制条获得时长后补挂镜头标记', () => {
@@ -223,6 +292,11 @@ test('QIN-685: 场景切片折叠在摘要入口中，且零切片不显示空�
   assert.doesNotMatch(panel, /data-floating-close=/);
   assert.match(panel, /id="asset-video-segments-registry-asset-12345678"/);
   assert.equal((panel.match(/class="asset-video-segment-chip"/g) || []).length, 2);
+  assert.equal((panel.match(/class="asset-video-segment-row"/g) || []).length, 2);
+  assert.equal((panel.match(/class="asset-video-description-cell" data-video-description-cell="\d+"/g) || []).length, 2);
+  assert.match(panel, /class="asset-video-description-action" data-video-description-action/);
+  assert.match(panel, /data-video-description-run="asset-12345678" data-video-description-configured="pending"[^>]*>生成画面描述/);
+  assert.doesNotMatch(panel, /25 fps/, '浮窗标题不再显示帧率');
   assert.match(panel, /data-detail-transcript-seek="0\.5"/);
   assert.match(summary, /data-video-segments-toggle[^>]*aria-controls="asset-video-segments-registry-asset-12345678" aria-haspopup="true" aria-expanded="false">场景切片 \(2\)/);
   assert.match(summary, /asset-video-summary-modified[\s\S]*?修改时间[\s\S]*?2026-11-29/);
@@ -241,6 +315,8 @@ test('QIN-685: 场景切片折叠在摘要入口中，且零切片不显示空�
   assert.equal(context.renderDetailVideoSummary({...item, kind:'image'}, 'registry'), '');
   assert.match(assetManager, /<div class="asset-video-detail">\$\{renderDetailVideoSegments\(item,'registry'\)\}\$\{renderDetailVideoSummary\(item,'registry'\)\}<\/div>/);
   assert.match(preview, /<div class="asset-video-detail">\$\{renderDetailVideoSegments\(item,source\)\}\$\{renderDetailVideoSummary\(item,source\)\}<\/div>/);
+  assert.match(preview, /async function hydrateDetailVideoSegmentsPopover\(/);
+  assert.match(preview, /void hydrateDetailVideoSegmentsPopover\(scope,panel\)/);
 });
 
 test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
@@ -262,10 +338,14 @@ test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
     focus(){ this.focused = true; },
     getBoundingClientRect:() => ({left:500, right:700, top:840, bottom:860}),
   };
-  const scope = {querySelector:selector => selector === '.asset-video-segments-panel' ? panel : selector === '[data-video-segments-toggle]' ? toggle : null};
+  const scope = {
+    querySelector:selector => selector === '.asset-video-segments-panel' ? panel : selector === '[data-video-segments-toggle]' ? toggle : null,
+    getBoundingClientRect:() => ({left:400, right:700, width:300}),
+  };
   const context = vm.createContext({
     window:{innerWidth:724, innerHeight:900},
     document:{documentElement:{clientWidth:724, clientHeight:900}, querySelectorAll:() => panel.classList.contains('is-open') ? [panel] : [], addEventListener:(type,handler) => { listeners[type] = handler; }},
+    hydrateDetailVideoSegmentsPopover:() => {},
   });
   const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', "\ndocument.addEventListener('click', event => {");
   vm.runInContext(helpers, context);
@@ -273,7 +353,8 @@ test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
   assert.equal(panel.hidden, false);
   assert.equal(panel.attributes['aria-hidden'], 'false');
   assert.equal(toggle.attributes['aria-expanded'], 'true');
-  assert.equal(panel.style.left, '436px');
+  assert.equal(panel.style.width, '300px', '浮窗宽度与资产详情内容宽度一致');
+  assert.equal(panel.style.left, '400px');
   assert.equal(panel.style.bottom, '66px');
   assert.equal(panel.style.maxHeight, '360px');
   context.handleDetailVideoSegmentsPopoverClick({target:{closest:() => null}, preventDefault(){}});
