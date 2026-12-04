@@ -31,6 +31,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = relativePath => readFileSync(path.join(ROOT, relativePath), 'utf8');
 
 const vaultCss = read('web/css/pages/asset-vault.css');
+const managerCss = read('web/css/pages/asset-manager.css');
 const managerJs = read('web/js/modules/asset-manager.js');
 const assetsHtml = read('web/pages/assets.html');
 
@@ -267,6 +268,43 @@ test('统计条 CSS：13 卡单排、三种行宽模式、不换行、不做更�
     assert.match(vaultCss, /border-radius: 9px !important;/);
     assert.match(vaultCss, /\.registry-stat-icon \{[^}]*width: 16px; height: 16px;/);
     assert.match(vaultCss, /\.registry-stat-icon svg \{ width: 13px; height: 13px; \}/);
+});
+
+test('asset-manager.css 的 820px 主卡跨列不得在嵌入外壳时重新折行', () => {
+    // 修复前：@media (max-width:820px) 里 .registry-stat-card.primary { grid-column:1/-1; }
+    // 会在 iframe ≤820px（900 展开、724 展开/收起）把「资产总量」拉满首行、其余 12 卡折到第二行。
+    // 本用例读取 asset-manager.css：若仍保留该跨列规则，必须有更具体的嵌入态覆盖把它取消。
+    const mediaBlocks = [];
+    const mediaRe = /@media\s*\(\s*max-width\s*:\s*820px\s*\)\s*\{/g;
+    let match;
+    while ((match = mediaRe.exec(managerCss))) {
+        let depth = 1;
+        let index = mediaRe.lastIndex;
+        while (index < managerCss.length && depth > 0) {
+            const ch = managerCss[index++];
+            if (ch === '{') depth += 1;
+            if (ch === '}') depth -= 1;
+        }
+        mediaBlocks.push(managerCss.slice(match.index, index));
+    }
+    assert.ok(mediaBlocks.length, '必须读到 max-width:820px 媒体查询');
+    const spanRe = /\.registry-stat-card\.primary\s*\{[^}]*grid-column\s*:\s*1\s*\/\s*-1/;
+    const overrideRe = /html\.vault-shell-embedded\s+\.registry-stat-card\.primary\s*\{[^}]*grid-column\s*:\s*(?:auto|unset|initial)\b/;
+    const spanningBlocks = mediaBlocks.filter(block => spanRe.test(block) && !block.slice(0, block.search(spanRe) + 1).includes('html.vault-shell-embedded'));
+    // 裸选择器跨列存在时，同一或后续 820px 块必须给出嵌入态覆盖。
+    if (spanningBlocks.length) {
+        const firstSpanAt = managerCss.search(spanRe);
+        const overrideAt = managerCss.search(overrideRe);
+        assert.ok(
+            mediaBlocks.some(block => overrideRe.test(block)) && overrideAt > firstSpanAt,
+            '820px 主卡跨列仍在时，必须在其后用 html.vault-shell-embedded .registry-stat-card.primary { grid-column:auto } 覆盖'
+        );
+    }
+    assert.doesNotMatch(
+        vaultCss,
+        /@media\s*\(\s*max-width\s*:\s*820px\s*\)[\s\S]{0,800}\.registry-stat-card\.primary\s*\{[^}]*grid-column\s*:\s*1\s*\/\s*-1/,
+        'vault.css 不得再引入 820px 主卡跨列'
+    );
 });
 
 test('名称与计数完整单行可见，仅主卡徽标可省略', () => {
