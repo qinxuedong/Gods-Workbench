@@ -1206,9 +1206,10 @@ function restoreDetailFontListScroll(){
 function detailViewerVideoState(videoId=''){
     const id = String(videoId || detailViewerState.mediaCanvasActiveId || '');
     if(!detailViewerState.videoRanges || typeof detailViewerState.videoRanges !== 'object') detailViewerState.videoRanges = {};
-    if(!detailViewerState.videoRanges[id]) detailViewerState.videoRanges[id] = {inPoint:null,outPoint:null,rate:1};
+    if(!detailViewerState.videoRanges[id]) detailViewerState.videoRanges[id] = {inPoint:null,outPoint:null,rate:1,loop:false};
     const state = detailViewerState.videoRanges[id];
     state.rate = Math.max(.1,Math.min(4,Math.round(Number(state.rate || 1)*10)/10));
+    state.loop = Boolean(state.loop);
     return state;
 }
 function detailVideoPoint(value){
@@ -1363,15 +1364,13 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
             <div class="asset-detail-video-controls asset-detail-video-range-rate-controls" role="group" aria-label="入/出点与播放速度"><output class="asset-detail-video-range" aria-label="视频入点和出点"><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-in" aria-label="设置入点（I）"><span aria-hidden="true">[</span></button><b data-detail-video-in>${inPoint === null ? '--:--' : formatDetailVideoTime(inPoint)}</b></span><span class="asset-detail-video-range-point"><button class="asset-detail-video-range-action" type="button" data-detail-video-action="set-out" aria-label="设置出点（O）"><span aria-hidden="true">]</span></button><b data-detail-video-out>${outPoint === null ? '--:--' : formatDetailVideoTime(outPoint)}</b></span><button class="asset-detail-video-range-action asset-detail-video-range-clear" type="button" data-detail-video-action="clear-range" aria-label="清除入点和出点" ${inPoint === null && outPoint === null ? 'disabled' : ''}><i data-lucide="eraser"></i></button></output>
                 <div class="asset-detail-video-rate" role="group" aria-label="播放速度微调"><button type="button" data-detail-video-action="rate-down" title="减速 0.1 倍（X）" aria-label="减速 0.1 倍"><i data-lucide="minus"></i></button><button type="button" data-detail-video-action="rate-up" title="加速 0.1 倍（C）" aria-label="加速 0.1 倍"><i data-lucide="plus"></i></button></div><div class="asset-detail-video-rate-menu-wrap asset-detail-video-menu-root" data-detail-video-menu-root><button class="asset-detail-video-rate-menu-trigger" type="button" data-detail-video-action="toggle-rate-menu" aria-haspopup="menu" aria-expanded="false" aria-label="选择播放速度"><span data-detail-video-rate>${state.rate.toFixed(1)}×</span><i data-lucide="chevron-down" aria-hidden="true"></i></button><div class="asset-detail-video-dropdown asset-detail-video-rate-menu" role="menu" aria-label="常用播放速度" hidden>${[0.5,1,1.5,2].map(rate => `<button class="asset-detail-video-dropdown-option" type="button" role="menuitemradio" data-detail-video-action="rate-preset" data-detail-video-rate-value="${rate.toFixed(1)}" aria-checked="${Math.abs(state.rate-rate)<.001}">${rate.toFixed(1)}×</button>`).join('')}</div></div></div>
             <div class="asset-detail-video-controls asset-detail-video-edit-controls asset-detail-video-action-group" role="group" aria-label="导出与截取操作"><div class="asset-detail-video-root asset-detail-video-root-menu asset-detail-video-menu-root" data-detail-video-menu-root><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="toggle-export-root-menu" data-detail-video-tooltip="导出到库" aria-label="导出到库" aria-haspopup="menu" aria-expanded="false" ${roots.length ? '' : 'disabled'}><i data-lucide="library-big"></i></button><div class="asset-detail-video-dropdown asset-detail-video-export-root-menu" role="menu" aria-label="选择导出素材库" data-detail-video-export-root-menu hidden>${rootMenuOptions || '<span class="asset-detail-video-menu-empty">没有可写素材库</span>'}</div></div><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="clip-file" data-detail-video-export data-detail-video-tooltip="截取到文件" aria-label="截取到文件" ${rangeReady ? '' : 'disabled'}><i data-lucide="scissors"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="clip-library" data-detail-video-export data-detail-video-tooltip="截取到库" aria-label="截取到库" ${rangeReady && roots.length ? '' : 'disabled'}><i data-lucide="library-big"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-file" data-detail-video-export data-detail-video-tooltip="单帧到文件" aria-label="单帧到文件"><i data-lucide="image-down"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-library" data-detail-video-export data-detail-video-tooltip="单帧到库" aria-label="单帧到库" ${roots.length ? '' : 'disabled'}><i data-lucide="images"></i></button><button class="asset-detail-video-icon-action" type="button" data-detail-video-action="frame-copy" data-detail-video-tooltip="复制帧（Ctrl+C）" aria-label="复制帧（Ctrl+C）"><i data-lucide="copy"></i></button></div>
-            <span class="telemetry-specs">${escapeHtml(sourceSpecs)} · GENLOCK：-</span><div class="asset-detail-video-transcript-popover" id="${escapeAttr(transcriptPanelId)}" data-detail-transcript-popover="${escapeAttr(videoId)}" hidden>${renderDetailVideoTranscriptTimeline(item,{showEmpty:false})}</div>
+            <div class="asset-detail-video-meta-group"><output class="asset-detail-video-time timecode-recessed asset-detail-video-time-meta" aria-live="off"><span data-detail-video-current>0:00</span><i>/</i><span data-detail-video-duration>${duration ? formatDetailVideoTime(duration) : '--:--'}</span><span class="asset-detail-video-remaining"><b data-detail-video-remaining>${duration ? `-${formatDetailVideoTime(duration)}` : '--:--'}</b></span></output><span class="telemetry-specs">${escapeHtml(sourceSpecs)} · GENLOCK：-</span></div><div class="asset-detail-video-transcript-popover" id="${escapeAttr(transcriptPanelId)}" data-detail-transcript-popover="${escapeAttr(videoId)}" hidden>${renderDetailVideoTranscriptTimeline(item,{showEmpty:false})}</div>
         </div>
         <div class="asset-detail-video-control-panel transport-bar-trough">
             <div class="asset-detail-video-controls asset-detail-video-primary-controls">
                 <button class="asset-detail-video-play hw-tactile-btn" type="button" data-detail-video-action="toggle" title="播放（Space）" aria-label="播放（Space）"><div class="hw-tactile-btn-inner hw-play-tactile-inner"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></div></button>
                 <button class="hw-tactile-btn" type="button" data-detail-video-action="stop" title="暂停并返回入点或开头" aria-label="停止并返回入点或开头"><div class="hw-tactile-btn-inner"><i data-lucide="square"></i></div></button>
-                <button class="hw-tactile-btn" type="button" data-detail-video-action="jump-in" ${inPoint !== null ? '' : 'disabled'} title="跳到入点" aria-label="跳到入点"><div class="hw-tactile-btn-inner"><i data-lucide="corner-up-left"></i></div></button>
-                <button class="hw-tactile-btn" type="button" data-detail-video-action="jump-out" ${outPoint !== null ? '' : 'disabled'} title="跳到出点" aria-label="跳到出点"><div class="hw-tactile-btn-inner"><i data-lucide="corner-up-right"></i></div></button>
-                <output class="asset-detail-video-time timecode-recessed" aria-live="off"><span data-detail-video-current>0:00</span><i>/</i><span data-detail-video-duration>${duration ? formatDetailVideoTime(duration) : '--:--'}</span><span class="asset-detail-video-remaining">剩余 <b data-detail-video-remaining>${duration ? `-${formatDetailVideoTime(duration)}` : '--:--'}</b></span></output>
+                <button class="hw-tactile-btn asset-detail-video-loop" type="button" data-detail-video-action="toggle-loop" title="开启循环播放" aria-label="循环播放" aria-pressed="${state.loop ? 'true' : 'false'}"><div class="hw-tactile-btn-inner"><i data-lucide="repeat"></i></div></button>
                 <div class="asset-detail-video-progress-wrap scrubber-track">
                     <div class="scrubber-track-bar">
                         <div class="scrubber-loaded" style="width:100%;"></div>
@@ -2732,7 +2731,10 @@ function syncDetailVideoControls(video){
     const volume = controls.querySelector('[data-detail-video-volume]');
     const playButton = controls.querySelector('[data-detail-video-action="toggle"]');
     const muteButton = controls.querySelector('[data-detail-video-action="mute"]');
+    const loopButton = controls.querySelector('[data-detail-video-action="toggle-loop"]');
     const muted = Boolean(video.muted || Number(video.volume || 0) === 0);
+    const loopEnabled = Boolean(state.loop);
+    if(Boolean(video.loop) !== loopEnabled) video.loop = loopEnabled;
     if(Math.abs(Number(video.playbackRate || 1)-Number(state.rate || 1)) > .001) video.playbackRate = Number(state.rate || 1);
     controls.classList.toggle('is-playing', playing);
     controls.classList.toggle('is-muted', muted);
@@ -2744,6 +2746,11 @@ function syncDetailVideoControls(video){
         muteButton.title = muted ? '取消静音' : '静音';
         muteButton.setAttribute('aria-label', muteButton.title);
         muteButton.setAttribute('aria-pressed', String(muted));
+    }
+    if(loopButton){
+        loopButton.title = loopEnabled ? '关闭循环播放' : '开启循环播放';
+        loopButton.setAttribute('aria-pressed',String(loopEnabled));
+        loopButton.classList.toggle('is-active',loopEnabled);
     }
     const currentLabel = controls.querySelector('[data-detail-video-current]'), durationLabel = controls.querySelector('[data-detail-video-duration]');
     const remainingLabel = controls.querySelector('[data-detail-video-remaining]');
@@ -2775,7 +2782,7 @@ function syncDetailVideoControls(video){
     const rateLabel = controls.querySelector('[data-detail-video-rate]');
     if(inLabel) inLabel.textContent = inPoint === null ? '--:--' : formatDetailVideoTime(inPoint);
     if(outLabel) outLabel.textContent = outPoint === null ? '--:--' : formatDetailVideoTime(outPoint);
-    controls.querySelectorAll('[data-detail-video-action="jump-in"]').forEach(button=>{button.disabled=inPoint===null;}); controls.querySelectorAll('[data-detail-video-action="jump-out"]').forEach(button=>{button.disabled=outPoint===null;}); const clearRange=controls.querySelector('[data-detail-video-action="clear-range"]'); if(clearRange) clearRange.disabled=inPoint===null && outPoint===null;
+    const clearRange=controls.querySelector('[data-detail-video-action="clear-range"]'); if(clearRange) clearRange.disabled=inPoint===null && outPoint===null;
     if(rateLabel) rateLabel.textContent = `${Number(state.rate || 1).toFixed(1)}×`;
     controls.querySelectorAll('[data-detail-video-action="rate-preset"]').forEach(button => { const active=Math.abs(Number(button.dataset.detailVideoRateValue)-Number(state.rate || 1))<.001; button.setAttribute('aria-checked',String(active)); button.classList.toggle('is-active',active); });
     controls.querySelectorAll('[data-detail-video-root-id]').forEach(button => { const active=String(button.dataset.detailVideoRootId || '') === String(detailViewerState.videoExportRootId || ''); button.setAttribute('aria-checked',String(active)); button.classList.toggle('is-selected',active); });
@@ -2919,7 +2926,13 @@ async function handleDetailVideoControl(button,event={}){
         setStatus(`视频导出素材库：${root.name || root.id}`);
         return;
     }
-    if(action === 'toggle') toggleDetailPreviewPlayback(videoId); else if(action === 'stop') seekDetailVideoTimeline(videoId,'stop');
+    if(action === 'toggle') toggleDetailPreviewPlayback(videoId); else if(action === 'stop') seekDetailVideoTimeline(videoId,'stop'); else if(action === 'toggle-loop'){
+        const state=detailViewerVideoState(videoId);
+        state.loop=!state.loop;
+        video.loop=state.loop;
+        syncDetailVideoControls(video);
+        setStatus(state.loop ? '循环播放已开启' : '循环播放已关闭');
+    }
     else if(action === 'toggle-transcript') toggleDetailVideoTranscript(controls,button,videoId); else if(action === 'toggle-scene-slice-axis') toggleDetailVideoSceneSliceAxis(controls,button); else if(['jump-start','jump-in','jump-out','jump-end'].includes(action)) seekDetailVideoTimeline(videoId,action==='jump-in' ? 'in' : action==='jump-out' ? 'out' : action==='jump-end' ? 'end' : 'start');
     else if(action === 'mute'){
         video.muted = !video.muted;
@@ -2949,6 +2962,18 @@ async function handleDetailVideoControl(button,event={}){
     else if(action === 'frame-file') await exportDetailVideoFrame(videoId,false);
     else if(action === 'frame-library') await exportDetailVideoFrame(videoId,true);
     else if(action === 'frame-copy') await copyDetailVideoFrameToClipboard(videoId); else if(action === 'transcribe') await submitDetailAsrJob(videoId);
+}
+function handleDetailVideoRangeContextMenu(event){
+    const button=event.target?.closest?.('[data-detail-video-action]');
+    const action=button?.dataset?.detailVideoAction || '';
+    if(!button || !['set-in','set-out'].includes(action) || !button.closest?.('[data-detail-video-player-card]')) return;
+    event.preventDefault();
+    event.stopPropagation?.();
+    const controls=button.closest('[data-detail-video-controls]');
+    const videoId=controls?.dataset?.detailVideoFor || '';
+    const state=detailViewerVideoState(videoId);
+    if(detailVideoPoint(action==='set-in' ? state.inPoint : state.outPoint) === null) return;
+    seekDetailVideoTimeline(videoId,action==='set-in' ? 'in' : 'out');
 }
 let detailVideoStoryboardFitHandler = null;
 // 放大层外框贴合图片：按视口可用高度/宽度等比缩放，外框 = 图片 + 四周 10px 内边距 + 边框。
@@ -6061,6 +6086,7 @@ function handleDetailVideoStoryboardKeyboard(event){
     handleDetailVideoStoryboardAction(action, overlay);
 }
 document.addEventListener('contextmenu', handleDetailVideoStoryboardContextMenu, true);
+document.addEventListener('contextmenu', handleDetailVideoRangeContextMenu, true);
 document.addEventListener('keydown', handleDetailVideoStoryboardKeyboard, true);
 document.addEventListener('click', event => {
     const action = event.target?.closest?.('[data-video-storyboard-action]');
