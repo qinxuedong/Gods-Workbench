@@ -1389,9 +1389,11 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                 </div>
             </div>
 
+
                 <label class="asset-detail-video-root"><span>导出到库</span><select data-detail-video-root hidden tabindex="-1" aria-hidden="true" aria-label="选择导出素材库" ${roots.length ? '' : 'disabled'}>${rootOptions || '<option value="">没有可写素材库</option>'}</select></label></div><footer class="asset-detail-video-bottom-telemetry" aria-label="遥测占位"><span>NEWS：-</span><span>STOCK：-</span><span>BUFFER：-ms（-DROPS）</span></footer>
     </section>`;
 }
+
 function renderDetailViewerMedia(source, item, type){
     const url = detailViewerUrl(source, item);
     const extension = assetFileExtension(item);
@@ -2914,18 +2916,7 @@ async function handleDetailVideoControl(button,event={}){
         if(menu){ if(open) menu.removeAttribute('hidden'); else menu.setAttribute('hidden',''); button.setAttribute('aria-expanded',String(open)); }
         return;
     }
-    if(action === 'select-export-root'){
-        const rootId=String(button.dataset.detailVideoRootId || '');
-        const root=detailWritableStorageRoots().find(value => String(value.id) === rootId);
-        if(!root) return;
-        detailViewerState.videoExportRootId=rootId;
-        const nativeRootSelect=controls.querySelector('[data-detail-video-root]');
-        if(nativeRootSelect) nativeRootSelect.value=rootId;
-        closeDetailVideoControlMenus(controls);
-        syncDetailVideoControls(video);
-        setStatus(`视频导出素材库：${root.name || root.id}`);
-        return;
-    }
+    if(action === 'select-export-root'){ handleDetailVideoExportRoot(button,controls,video); return; }
     if(action === 'toggle') toggleDetailPreviewPlayback(videoId); else if(action === 'stop') seekDetailVideoTimeline(videoId,'stop'); else if(action === 'toggle-loop'){
         const state=detailViewerVideoState(videoId);
         state.loop=!state.loop;
@@ -2952,28 +2943,12 @@ async function handleDetailVideoControl(button,event={}){
         syncDetailVideoControls(video); setStatus('已清除视频入点和出点');
     } else if(action === 'rate-down') setDetailVideoRate(-.1,videoId);
     else if(action === 'rate-up') setDetailVideoRate(.1,videoId);
-    else if(action === 'rate-preset'){
-        setDetailVideoRatePreset(button.dataset.detailVideoRateValue,videoId);
-        closeDetailVideoControlMenus(controls);
-        if(Number(event.detail || 0) === 0 && document.activeElement === button) button.blur?.();
-    }
+    else if(action === 'rate-preset') handleDetailVideoRatePreset(button,event,controls,videoId);
     else if(action === 'clip-file') await exportDetailVideoClip(videoId,false);
     else if(action === 'clip-library') await exportDetailVideoClip(videoId,true);
     else if(action === 'frame-file') await exportDetailVideoFrame(videoId,false);
     else if(action === 'frame-library') await exportDetailVideoFrame(videoId,true);
     else if(action === 'frame-copy') await copyDetailVideoFrameToClipboard(videoId); else if(action === 'transcribe') await submitDetailAsrJob(videoId);
-}
-function handleDetailVideoRangeContextMenu(event){
-    const button=event.target?.closest?.('[data-detail-video-action]');
-    const action=button?.dataset?.detailVideoAction || '';
-    if(!button || !['set-in','set-out'].includes(action) || !button.closest?.('[data-detail-video-player-card]')) return;
-    event.preventDefault();
-    event.stopPropagation?.();
-    const controls=button.closest('[data-detail-video-controls]');
-    const videoId=controls?.dataset?.detailVideoFor || '';
-    const state=detailViewerVideoState(videoId);
-    if(detailVideoPoint(action==='set-in' ? state.inPoint : state.outPoint) === null) return;
-    seekDetailVideoTimeline(videoId,action==='set-in' ? 'in' : 'out');
 }
 let detailVideoStoryboardFitHandler = null;
 // 放大层外框贴合图片：按视口可用高度/宽度等比缩放，外框 = 图片 + 四周 10px 内边距 + 边框。
@@ -3420,6 +3395,34 @@ function renderDetailImageEditor(){
     refreshIcons();
     positionDetailImageEditorInlineText();
     mountDetailImageEditorCoverflow(state, overlay.querySelector('.asset-image-editor-shell'));
+}
+function handleDetailVideoExportRoot(button,controls,video){
+    const rootId=String(button.dataset.detailVideoRootId || '');
+    const root=detailWritableStorageRoots().find(value => String(value.id) === rootId);
+    if(!root) return;
+    detailViewerState.videoExportRootId=rootId;
+    const nativeRootSelect=controls.querySelector('[data-detail-video-root]');
+    if(nativeRootSelect) nativeRootSelect.value=rootId;
+    closeDetailVideoControlMenus(controls);
+    syncDetailVideoControls(video);
+    setStatus(`视频导出素材库：${root.name || root.id}`);
+}
+function handleDetailVideoRatePreset(button,event,controls,videoId){
+    setDetailVideoRatePreset(button.dataset.detailVideoRateValue,videoId);
+    closeDetailVideoControlMenus(controls);
+    if(Number(event.detail || 0) === 0 && document.activeElement === button) button.blur?.();
+}
+function handleDetailVideoRangeContextMenu(event){
+    const button=event.target?.closest?.('[data-detail-video-action]');
+    const action=button?.dataset?.detailVideoAction || '';
+    if(!button || !['set-in','set-out'].includes(action) || !button.closest?.('[data-detail-video-player-card]')) return;
+    event.preventDefault();
+    event.stopPropagation?.();
+    const controls=button.closest('[data-detail-video-controls]');
+    const videoId=controls?.dataset?.detailVideoFor || '';
+    const state=detailViewerVideoState(videoId);
+    if(detailVideoPoint(action==='set-in' ? state.inPoint : state.outPoint) === null) return;
+    seekDetailVideoTimeline(videoId,action==='set-in' ? 'in' : 'out');
 }
 function toggleDetailVideoTranscript(controls,button,videoId){
     const panel=controls?.querySelector?.('[data-detail-transcript-popover]');
