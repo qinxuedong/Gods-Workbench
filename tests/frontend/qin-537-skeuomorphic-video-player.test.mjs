@@ -66,7 +66,7 @@ assert.match(js, /const fill = controls\.querySelector\('\[data-detail-video-fil
 // =========================================================================
 // AC4: 阴刻数码管时间框 (Timecode Recessed) 与立体声动态 VU 电平表
 // =========================================================================
-assert.match(js, /class="asset-detail-video-time timecode-recessed"/, '时间显示框必须具备 timecode-recessed 类');
+assert.match(js, /class="asset-detail-video-time timecode-recessed asset-detail-video-time-meta"/, '时间显示框必须具备 timecode-recessed 类并位于规格栏');
 assert.match(managerCss, /\.timecode-recessed/, '样式表必须定义 timecode-recessed 样式');
 assert.match(managerCss, /text-shadow:\s*0\s*0\s*8px\s*rgba\(223,\s*195,\s*132,\s*0\.35\)/, '时间码文字必须具备琥珀金背光发光');
 assert.match(js, /class="asset-detail-video-vu-meter"/, '播放器必须集成双声道 VU 电平指示表');
@@ -87,8 +87,8 @@ assert.match(js, /class="asset-detail-video-play hw-tactile-btn"/, '走带播放
 assert.match(js, /class="hw-tactile-btn-inner hw-play-tactile-inner"/, '走带播放键必须具备双层倒角内核');
 assert.doesNotMatch(js, /class="asset-detail-video-play hw-play-capsule"/, '走带播放键不得改用中央微球的金色材质');
 assert.match(js, /class="asset-detail-video-center-play hw-play-capsule"/, '画面中央悬停播放键保留香槟钛金微球材质（AC2）');
-assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="jump-in"/, '入点跳转按键必须具备 hw-tactile-btn 类');
-assert.match(js, /class="hw-tactile-btn"[^>]*data-detail-video-action="jump-out"/, '出点跳转按键必须具备 hw-tactile-btn 类');
+assert.doesNotMatch(js, /data-detail-video-action="jump-in"/, '移除独立入点跳转按键');
+assert.doesNotMatch(js, /data-detail-video-action="jump-out"/, '移除独立出点跳转按键');
 assert.match(js, /class="asset-detail-video-mute hw-tactile-btn"/, '静音按键必须具备 hw-tactile-btn 类');
 assert.match(js, /class="hw-tactile-btn-inner"/, '微动按键必须具有双层倒角内核 hw-tactile-btn-inner');
 assert.match(js, /class="asset-detail-video-icon-action"[^>]*data-detail-video-action="clip-file"/, '剪辑工具栏操作按键使用统一图标按钮');

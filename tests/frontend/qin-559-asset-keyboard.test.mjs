@@ -198,9 +198,11 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         assert.equal(firstNode.querySelectorAll('[data-detail-video-controls]').length,1);
         assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'其他未选中的视频不展开播控卡片');
         assert.ok(firstCard.querySelector('[data-detail-video-action="stop"]'));
-        for(const action of ['jump-in','jump-out','set-in','set-out','clear-range','clip-file','clip-library','frame-file','frame-library','frame-copy','transcribe']){
+        for(const action of ['set-in','set-out','clear-range','clip-file','clip-library','frame-file','frame-library','frame-copy','transcribe']){
             assert.ok(firstCard.querySelector(`[data-detail-video-action="${action}"]`),`卡片保留 ${action} 控件`);
         }
+        assert.equal(firstCard.querySelector('[data-detail-video-action="jump-in"]'),null,'移除独立入点跳转按钮');
+        assert.equal(firstCard.querySelector('[data-detail-video-action="jump-out"]'),null,'移除独立出点跳转按钮');
         assert.equal(firstCard.querySelector('[data-detail-video-action="jump-start"]'),null,'移除跳到开头按钮');
         assert.equal(firstCard.querySelector('[data-detail-video-action="jump-end"]'),null,'移除跳到片尾按钮');
         assert.equal(firstCard.querySelectorAll('[data-detail-video-action="rate-preset"]').length,4,'显示四档常用倍速');
@@ -239,8 +241,8 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         const firstVideo=installFakeMediaPlayback(doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"] video.asset-detail-player`));
         const secondCard=doc.querySelector('[data-detail-video-player-card]');
         assert.equal(secondCard.style.width,`${state.mediaCanvasLayout[items[1].id].width+30}px`,'切换选中视频时保持各自未选中画面尺寸');
-        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-in"]')?.hasAttribute('disabled'),true,'未设入点时禁用入点跳转');
-        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]')?.hasAttribute('disabled'),true,'未设出点时禁用出点跳转');
+        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-in"]'),null,'新视频不渲染独立入点跳转按钮');
+        assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]'),null,'新视频不渲染独立出点跳转按钮');
         secondVideo.duration=90;
         state.videoRanges={...state.videoRanges,[items[1].id]:{inPoint:12,outPoint:42,rate:1}};
         const videoAction=action=>secondCard.querySelector(`[data-detail-video-action="${action}"]`) || {dataset:{detailVideoAction:action,detailVideoFor:items[1].id},closest:()=>secondCard};
@@ -388,8 +390,8 @@ test('画布 F 使用选择集，视频 A/D 逐帧且 F 切换全屏', () => {
     assert.match(MANAGER, /detailMediaCanvasSelectedCoverflowAssets\(\)\.length <= 1\)\)\{\s*event\.preventDefault\(\);\s*gwCall\('preview', 'toggleDetailVideoFullscreen'\)/);
     assert.match(MANAGER, /key === 'f'\)\{\s*event\.preventDefault\(\);\s*gwCall\('preview', 'toggleDetailVideoFullscreen'\)/);
     assert.match(toggleFullscreen, /document\.fullscreenElement === video/);
-    assert.match(PREVIEW, /data-detail-video-action="jump-in"/);
-    assert.match(PREVIEW, /data-detail-video-action="jump-out"/);
+    assert.match(PREVIEW, /data-detail-video-action="set-in"/);
+    assert.match(PREVIEW, /data-detail-video-action="set-out"/);
     assert.doesNotMatch(PREVIEW, /data-detail-video-action="previous-frame"|data-detail-video-action="next-frame"/);
     assert.doesNotMatch(PREVIEW, /<kbd>A<\/kbd><kbd>D<\/kbd> 上一帧 \/ 下一帧/);
     assert.doesNotMatch(PREVIEW, /<kbd>F<\/kbd> 切换全屏/);
