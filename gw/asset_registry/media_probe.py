@@ -561,6 +561,7 @@ def storyboard(
     *,
     cache_root: str | None,
     force: bool = False,
+    cached_only: bool = False,
 ) -> dict[str, Any]:
     """按九宫格时间点生成分镜；合成图未过期即复用，不重复抽帧。
 
@@ -568,6 +569,39 @@ def storyboard(
     仍被 ``video_segments[].thumbnail`` 引用的帧会保留，避免元数据指向空文件。
     """
     video = _local_video(asset_id)
+    if cached_only:
+        cached_image = _cached_storyboard_image_readonly(
+            asset_id, version, cache_root, video
+        )
+        if cached_image is None:
+            return {
+                "asset_id": asset_id,
+                "version": version,
+                "frames": [],
+                "count": 0,
+                "generated": 0,
+                "cached": False,
+                "image": None,
+                "image_status": "missing",
+                "data_status": "ok",
+                "data_gaps": [],
+            }
+        return {
+            "asset_id": asset_id,
+            "version": version,
+            "frames": [],
+            "count": STORYBOARD_FRAME_COUNT,
+            "generated": 0,
+            "cached": True,
+            "image": cached_image["output_name"],
+            "image_width": cached_image["width"],
+            "image_height": cached_image["height"],
+            "image_status": "cached",
+            "tile_width": cached_image["tile_width"],
+            "tile_height": cached_image["tile_height"],
+            "data_status": "ok",
+            "data_gaps": [],
+        }
     meta = probe(video)
     duration = meta.get("duration_seconds")
     if not duration or duration <= 0:
@@ -640,6 +674,40 @@ def storyboard(
         extract_width=extract_width,
         removed=removed,
     )
+
+
+def _cached_storyboard_image_readonly(
+    asset_id: str,
+    version: str | None,
+    cache_root: str | None,
+    video: Path,
+) -> dict[str, Any] | None:
+    """只读检查已有九宫格；不探测媒体、不创建目录、不生成或回写缓存。"""
+    from PIL import Image, UnidentifiedImageError
+
+    relative = storyboard_image_relative(asset_id, version, cache_root=cache_root)
+    try:
+        source_mtime = video.stat().st_mtime_ns
+        target = storage.resolve_output_path(relative)
+        stat = target.stat()
+        if stat.st_size <= 0 or stat.st_mtime_ns < source_mtime:
+            return None
+        with Image.open(target) as image:
+            width, height = image.size
+    except (CleanroomException, OSError, UnidentifiedImageError):
+        return None
+    if width <= 0 or height <= 0:
+        return None
+    if width % STORYBOARD_COLUMNS or height % STORYBOARD_COLUMNS:
+        return None
+    return {
+        "output_name": relative,
+        "width": width,
+        "height": height,
+        "tile_width": width // STORYBOARD_COLUMNS,
+        "tile_height": height // STORYBOARD_COLUMNS,
+        "status": "cached",
+    }
 
 
 def _storyboard_payload(
