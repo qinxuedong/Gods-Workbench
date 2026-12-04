@@ -203,6 +203,11 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.ok(transcribeButton && sourceGroup,'SOURCE 行包含转写台词按钮');
         assert.equal(transcribeButton.parentNode,sourceGroup,'转写台词紧接台词按钮所在组');
         assert.equal([...sourceGroup.children].indexOf(transcribeButton),[...sourceGroup.children].indexOf(transcriptToggle)+1,'转写台词紧跟台词按钮');
+        const sceneSliceToggle=secondCard.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
+        assert.ok(sceneSliceToggle,'转写台词后提供场景切片图标按钮');
+        assert.equal(sceneSliceToggle.parentNode,sourceGroup,'场景切片按钮在 SOURCE 同一组');
+        assert.equal([...sourceGroup.children].indexOf(sceneSliceToggle),[...sourceGroup.children].indexOf(transcribeButton)+1,'场景切片按钮紧跟转写台词');
+        assert.equal(sceneSliceToggle.textContent.trim(),'','场景切片按钮只显示图标，不显示文字');
         assert.equal(secondCard.querySelector('.asset-detail-video-edit-controls [data-detail-video-action="transcribe"]'),null,'剪辑按钮组不再重复放置转写入口');
         const transcriptPanel=secondCard.querySelector('[data-detail-transcript-popover]');
         assert.ok(transcriptToggle && transcriptPanel,'SOURCE 旁提供台词按钮和上展面板');
@@ -214,7 +219,10 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.match(transcriptPanel.textContent,/车辆驶过街道/,'展开内容来自真实转写文本');
         dispatchBubbling(doc,transcriptToggle,uiEvent('click',{detail:1}));
         assert.equal(transcriptPanel.hasAttribute('hidden'),true,'再次点击收起台词面板');
-        assert.equal(secondCard.querySelector('.asset-detail-video-vu-meter [data-detail-video-vu-fill="left"]')?.style.height || '0%','0%','尚无真实电平时左声道不伪造高度');
+        assert.equal(secondCard.querySelector('.asset-detail-video-vu-meter [data-detail-video-vu-fill="left"]')?.style.width || '0%','0%','尚无真实电平时左声道不伪造宽度');
+        const vuMeter=secondCard.querySelector('[data-detail-video-vu]');
+        assert.equal(vuMeter?.querySelector('.vu-label'),null,'播放器不显示 VU 标题');
+        assert.equal(vuMeter?.textContent.includes('VU'),false,'电平区只保留 L/R 声道标记');
         assert.equal(secondCard.querySelector('.asset-detail-video-vu-meter [data-detail-video-vu-value="right"]')?.textContent,'-','尚无真实电平时右声道保留占位符');
         for(const removedAction of ['jump-start','jump-end','previous-frame','next-frame']){
             assert.equal(secondCard.querySelector(`[data-detail-video-action="${removedAction}"]`),null,`不再显示 ${removedAction} 按钮`);
@@ -257,13 +265,23 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         let sceneAxis=secondCard.querySelector('[data-detail-video-scene-slice-axis]');
         assert.ok(sceneAxis,'播放条下方提供独立场景切片轴');
         let sceneDots=sceneAxis.querySelectorAll('[data-video-description-marker]');
+        assert.equal(sceneAxis.hasAttribute('hidden'),true,'场景切片轴默认收起');
+        assert.equal(sceneSliceToggle.getAttribute('aria-expanded'),'false','场景切片按钮初始为收起状态');
         assert.equal(sceneDots.length,2,'切片轴为每段场景渲染一个跳转点');
         assert.equal(sceneDots[1].dataset.videoDescriptionSeek,'45','第二个场景点保留正确的时间');
         assert.equal(sceneDots[1].dataset.detailVideoFor,second.id,'切片点绑定当前播放器视频');
+        assert.equal(sceneDots[0].getAttribute('aria-pressed'),'false','场景点初始未选中');
+        assert.equal(sceneDots[0].classList.contains('is-selected'),false,'场景点初始没有高亮');
         assert.equal(secondCard.querySelector('.scrubber-track-bar [data-video-description-marker]'),null,'主播放条不再叠加粗场景标记');
-        const vuChannels=secondCard.querySelector('.asset-detail-video-vu-meter .vu-channels');
-        assert.equal(vuChannels?.children?.length,2,'VU 保留左右两个声道');
-        assert.equal(vuChannels?.querySelector('.vu-ch-value')?.textContent,'-','无真实电平来源时继续显示占位符');
+        dispatchBubbling(doc,sceneSliceToggle,uiEvent('click',{detail:1}));
+        assert.equal(sceneAxis.hasAttribute('hidden'),false,'点击场景切片图标展开时间轴');
+        assert.equal(sceneSliceToggle.getAttribute('aria-expanded'),'true','场景切片按钮同步展开状态');
+        const vuRows=vuMeter?.querySelectorAll('.vu-channels') || [];
+        assert.equal(vuRows.length,2,'L/R 电平分别位于音量控制的上下');
+        assert.equal(vuRows[0].querySelector('.vu-ch-name')?.textContent,'L','音量上方显示 L 声道');
+        assert.equal(vuRows[1].querySelector('.vu-ch-name')?.textContent,'R','音量下方显示 R 声道');
+        assert.equal(vuMeter?.children?.[1]?.classList?.contains('asset-detail-video-volume'),true,'音量滑块位于 L/R 之间');
+        assert.equal(vuRows[0].querySelector('.vu-ch-value')?.textContent,'-','无真实 L 电平时显示占位符');
         let dragHeader=secondCard.querySelector('[data-detail-video-drag-handle]');
         assert.ok(dragHeader,'播放器标题栏是可拖动的画布节点抓手');
         let mediaCanvasViewport=doc.querySelector('[data-detail-media-canvas-viewport]');
@@ -274,7 +292,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         mediaCanvasViewport.clientWidth=800;
         mediaCanvasViewport.clientHeight=500;
         const canvasWorld=doc.querySelector('[data-detail-media-canvas-world]');
-        const worldTransformBeforeZoom=canvasWorld.style.transform;
+        const worldZoomBeforeZoom=canvasWorld.style.zoom;
         const viewportRect=mediaCanvasViewport.getBoundingClientRect();
         const zoomScaleBefore=state.mediaCanvasScale;
         const zoomXBefore=state.mediaCanvasX;
@@ -291,7 +309,9 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.ok(Math.abs(state.mediaCanvasY-(zoomLocalY-zoomWorldY*state.mediaCanvasScale))<0.001,'缩放后纵向锚点保持稳定，不发生边界吸附');
         secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
         secondCard=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-player-card]`);
-        assert.notEqual(canvasWorld.style.transform,worldTransformBeforeZoom,'画布 world transform 按新缩放比例变化');
+        assert.notEqual(canvasWorld.style.zoom,worldZoomBeforeZoom,'画布以布局缩放重排文字，不把控件当位图缩放');
+        assert.match(canvasWorld.style.transform,/^translate\(/,'画布平移仍通过独立位移保持锚点');
+        assert.doesNotMatch(canvasWorld.style.transform,/scale\(/,'画布坐标层不再用合成 scale 模糊按钮和文字');
         assert.equal(secondCard.style.transform,'none','播放器继承画布缩放，不通过本地变换抵消缩放');
         assert.deepEqual(state.mediaCanvasLayout[second.id],secondLayoutBefore,'滚轮缩放不修改视频画面固有宽高');
         assert.equal(secondCard.style.width,`${secondLayoutBefore.width+30}px`,'播放器外壳按原视频画面宽度留出机壳边距');
@@ -326,6 +346,35 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         const selectedVideo=installPlayback(secondCard.querySelector('video.asset-detail-player'));
         selectedVideo.readyState=1;
         selectedVideo.currentTime=10;
+        selectedVideo.playCalls=0;
+        selectedVideo.pauseCalls=0;
+        for(const [selector,controlName] of [['[data-detail-video-progress]','进度条'],['[data-detail-video-volume]','音量条']]){
+            const slider=secondCard.querySelector(selector);
+            slider.focus();
+            dispatchBubbling(doc,slider,uiEvent('click',{detail:1}));
+            await wait(10);
+            assert.equal(doc.activeElement,null,'鼠标点击 '+controlName+' 后释放焦点');
+            const spaceAfterSlider=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key:' ',code:'Space'}));
+            dispatchBubbling(doc,secondNode,uiEvent('keyup',{key:' ',code:'Space'}));
+            await wait(10);
+            assert.equal(spaceAfterSlider.defaultPrevented,true,controlName+' 点击后 Space 仍由播放器播控接管');
+            assert.equal(selectedVideo.playCalls,1,controlName+' 点击后 Space 可以播放');
+            selectedVideo.paused=true;
+            selectedVideo.playCalls=0;
+            selectedVideo.pauseCalls=0;
+            slider.focus();
+            dispatchBubbling(doc,slider,uiEvent('pointerup',{pointerId:7,pointerType:'mouse'}));
+            await wait(10);
+            assert.equal(doc.activeElement,null,'鼠标拖动结束时 '+controlName+' 释放焦点');
+            const spaceAfterDrag=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key:' ',code:'Space'}));
+            dispatchBubbling(doc,secondNode,uiEvent('keyup',{key:' ',code:'Space'}));
+            await wait(10);
+            assert.equal(spaceAfterDrag.defaultPrevented,true,controlName+' 拖动后 Space 仍由播放器播控接管');
+            assert.equal(selectedVideo.playCalls,1,controlName+' 拖动后 Space 可以播放');
+            selectedVideo.paused=true;
+            selectedVideo.playCalls=0;
+            selectedVideo.pauseCalls=0;
+        }
         for(const [key,rate] of [['1',.5],['2',1],['3',1.5],['4',2]]){
             const rateKey=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key}));
             assert.equal(rateKey.defaultPrevented,true,`数字键 ${key} 由活动视频速度预设接管`);
@@ -369,6 +418,12 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         await wait(10);
         assert.equal(selectedVideo.currentTime,45,'点击场景圆点跳转活动视频对应时间');
         assert.equal(firstVideo.currentTime,7,'场景点不误跳到 DOM 中较早的视频');
+        assert.equal(sceneMarker.classList.contains('is-selected'),true,'点击切片点后将其高亮');
+        assert.equal(sceneMarker.getAttribute('aria-pressed'),'true','切片点同步辅助技术选中状态');
+        assert.equal(sceneDots[0].classList.contains('is-selected'),false,'选中切片时其他点保持灰色');
+        dispatchBubbling(doc,sceneSliceToggle,uiEvent('click',{detail:1}));
+        assert.equal(sceneAxis.hasAttribute('hidden'),true,'再次点击场景切片图标收起时间轴');
+
         assert.equal(doc.activeElement,null,'鼠标点击场景操作点后释放按钮焦点');
         const longPressDown=dispatchBubbling(doc,playerWindow,uiEvent('keydown',{key:' ',code:'Space'}));
         assert.equal(longPressDown.defaultPrevented,true,'播放器画面接管长按 Space 抓手');
@@ -397,8 +452,8 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         const rightVuValue=secondCard.querySelector('[data-detail-video-vu-value="right"]')?.textContent;
         assert.match(leftVuValue || '',/dB/,'播放后 VU 左声道读取实时音频电平');
         assert.match(rightVuValue || '',/dB/,'播放后 VU 右声道读取实时音频电平');
-        assert.notEqual(secondCard.querySelector('[data-detail-video-vu-fill="left"]')?.style.height,'0%','左声道电平会驱动竖向电平条');
-        assert.notEqual(secondCard.querySelector('[data-detail-video-vu-fill="right"]')?.style.height,'0%','右声道电平会驱动竖向电平');
+        assert.notEqual(secondCard.querySelector('[data-detail-video-vu-fill="left"]')?.style.width,'0%','左声道电平会驱动横向电平条');
+        assert.notEqual(secondCard.querySelector('[data-detail-video-vu-fill="right"]')?.style.width,'0%','右声道电平会驱动横向电平');
         assert.equal(audioMock.instances[0]?.directConnections.includes(audioMock.instances[0]?.destination),true,'分析器保留视频原声直连扬声器');
         assert.equal(audioMock.instances[0]?.gains[0]?.gain.value,0,'电平分析支路零增益，不叠加或改变原声');
         dispatchBubbling(doc,playerWindow,uiEvent('pointerover'));
