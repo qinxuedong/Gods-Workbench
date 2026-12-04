@@ -6058,25 +6058,6 @@ document.addEventListener('click', event => {
     const menu = document.querySelector('[data-video-storyboard-context-menu]');
     if(menu && !event.target?.closest?.('[data-video-storyboard-context-menu]')) closeDetailVideoStoryboardContextMenu();
 });
-function keepDetailMediaVideoDockInsideViewport(viewport,card,node,scale,edge,availableWidth,availableHeight){
-    const viewportRect=viewport.getBoundingClientRect();
-    const cardRect=card.getBoundingClientRect();
-    const minLeft=viewportRect.left+edge, maxRight=viewportRect.right-edge;
-    const minTop=viewportRect.top+edge, maxBottom=viewportRect.bottom-edge;
-    const widthTooLarge=cardRect.width>availableWidth+1, heightTooLarge=cardRect.height>availableHeight+1;
-    let deltaX=0, deltaY=0;
-    if(widthTooLarge || cardRect.left<minLeft) deltaX=minLeft-cardRect.left;
-    else if(cardRect.right>maxRight) deltaX=maxRight-cardRect.right;
-    if(heightTooLarge || cardRect.top<minTop) deltaY=minTop-cardRect.top;
-    else if(cardRect.bottom>maxBottom) deltaY=maxBottom-cardRect.bottom;
-    if(deltaX || deltaY){
-        // 视口尺寸变化只平移画布视图，保留素材布局坐标与用户拖动结果。
-        detailViewerState.mediaCanvasX=Number(detailViewerState.mediaCanvasX || 0)+deltaX;
-        detailViewerState.mediaCanvasY=Number(detailViewerState.mediaCanvasY || 0)+deltaY;
-        detailViewerState.mediaCanvasFitted=true;
-        applyDetailMediaCanvasTransform();
-    }
-}
 function renderDetailVideoSceneSliceAxis(item={}, duration=0){
     const metadata = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
     const videoId = String(item?.id || '');
