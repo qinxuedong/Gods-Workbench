@@ -690,11 +690,14 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     color: rgba(255, 255, 255, 0.45);
     flex: 0 1 auto;
     min-width: 0;
-    margin-left: auto;
+    margin-left: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.asset-detail-video-meta-group { display:flex; flex:0 1 auto; align-items:center; justify-content:flex-end; gap:8px; min-width:0; margin-left:auto; }
+.asset-detail-video-time.timecode-recessed.asset-detail-video-time-meta { min-width:0; flex:0 1 auto; padding:4px 8px; font-size:var(--gw-type-metric-md); line-height:1; zoom:1.2; white-space:nowrap; }
+.asset-detail-video-meta-group .telemetry-specs { flex:0 1 auto; margin-left:0; }
 .asset-detail-video-source-group { display:flex; flex:0 0 auto; align-items:center; gap:8px; }
 .asset-detail-video-transcript-toggle {
     min-height:26px;
@@ -1476,7 +1479,8 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     .asset-detail-video-feed { margin-left:auto; }
     .asset-detail-video-telemetry { flex-wrap:wrap; }
     .asset-detail-video-range-rate-controls { flex:1 1 auto; min-width:0; }
-    .asset-detail-video-telemetry .telemetry-specs { flex:1 1 100%; text-align:right; }
+    .asset-detail-video-meta-group { flex:1 1 100%; justify-content:flex-end; margin-left:0; }
+    .asset-detail-video-telemetry .telemetry-specs { flex:0 1 auto; text-align:right; }
     .asset-detail-video-primary-controls { flex-wrap:wrap; align-content:center; }
     .asset-detail-video-primary-controls .asset-detail-video-progress-wrap { order:3; flex:1 1 100%; width:100%; min-width:0; }
     .asset-detail-video-primary-controls .asset-detail-video-mute,
