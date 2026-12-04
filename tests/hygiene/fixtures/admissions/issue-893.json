@@ -9,7 +9,7 @@
     "web/css/pages/asset-manager.css",
     "tests/frontend/qin-489-asset-library-layout.test.mjs",
     "tests/frontend/qin-682-asset-library-grouping-timeline.test.mjs",
-    "tests/frontend/qin-692-registry-group-collapse-scroll-ux.test.mjs",
+    "tests/contracts/assets/test_qin_692_registry_group_collapse_scroll_ux_browser.py",
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-893.json"
   ],
