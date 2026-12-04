@@ -504,6 +504,12 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.equal(selectedVideo.muted,true,'重复 Q 不改变静音状态');
         const modifiedMuteKey=dispatchBubbling(doc,muteButton,uiEvent('keydown',{key:'q',ctrlKey:true}));
         assert.equal(Boolean(modifiedMuteKey.defaultPrevented),false,'带修饰键的 Q 留给其它组合操作');
+        const shiftedMuteKey=dispatchBubbling(doc,muteButton,uiEvent('keydown',{key:'Q',shiftKey:true}));
+        assert.equal(Boolean(shiftedMuteKey.defaultPrevented),false,'Shift+Q 留给其它组合操作');
+        assert.equal(selectedVideo.muted,true,'Shift+Q 不改变静音状态');
+        const composingMuteKey=dispatchBubbling(doc,muteButton,uiEvent('keydown',{key:'q',isComposing:true}));
+        assert.equal(Boolean(composingMuteKey.defaultPrevented),false,'IME 组合输入期间不触发静音快捷键');
+        assert.equal(selectedVideo.muted,true,'IME 组合输入期间静音状态保持不变');
         const muteInput=doc.createElement('input');
         secondCard.appendChild(muteInput);
         const inputMuteKey=dispatchBubbling(doc,muteInput,uiEvent('keydown',{key:'q'}));

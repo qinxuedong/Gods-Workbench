@@ -5062,7 +5062,7 @@ document.addEventListener('keydown', event => {
             return;
         }
     }
-    if(String(event.key || '').toLowerCase() === 'q' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.target?.closest?.('input,textarea,select,[contenteditable="true"]')){
+    if(String(event.key || '').toLowerCase() === 'q' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.isComposing && !event.target?.closest?.('input,textarea,select,[contenteditable="true"]')){
         const videoId=String(detailViewerState.mediaCanvasActiveId || '');
         const controls=[...document.querySelectorAll('.asset-detail-viewer [data-detail-video-controls]')].find(element => String(element.dataset.detailVideoFor || '') === videoId);
         const video=videoId && controls ? detailViewerVideo(videoId) : null;
