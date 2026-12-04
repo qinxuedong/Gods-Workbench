@@ -594,7 +594,8 @@ test('QIN-504 AC3: 快速分页后同步资产库计数与续载状态', () => {
     const loadEnd = manager.indexOf('// 【浏览预加载】契约', loadStart);
     assert.ok(loadStart >= 0 && loadEnd > loadStart);
     assert.match(footer, /已加载\$\{registryPageHasMore/);
-    assert.match(footer, /registryPageHasMore \? '下滑加载更多'/);
+    assert.match(footer, /spans\[2\]\.hidden = registryPageHasMore/);
+    assert.doesNotMatch(footer, /下滑加载更多/);
     assert.match(manager.slice(loadStart, loadEnd), /syncRegistryVaultFooter\(\);/);
 });
 test('QIN-504 AC5: 图片延迟加载使用透明占位，透出素材卡片深色底色', () => {

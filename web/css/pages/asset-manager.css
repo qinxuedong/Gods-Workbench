@@ -2948,6 +2948,16 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-group-title strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size: var(--gw-type-label-md); font-weight:950; letter-spacing:.02em; }
 .registry-group-title em { flex:0 0 auto; min-width:24px; height:20px; padding:0 7px; border:1px solid rgba(201,168,88,.18); border-radius:4px; background:rgba(201,168,88,.08); color:var(--gold-text, var(--muted)); display:flex; align-items:center; justify-content:center; font-size: var(--gw-type-label-md); font-style:normal; font-weight:900; font-variant-numeric:tabular-nums; }
 .registry-group-rule { flex:1 1 auto; min-width:12px; height:1px; background:linear-gradient(90deg, rgba(201,168,88,.34), rgba(201,168,88,.06)); }
+.registry-group-collapse-toggle { flex:0 0 28px; width:28px; height:28px; padding:0; border:1px solid var(--line-2); border-radius:5px; background:var(--panel); color:var(--muted); display:grid; place-items:center; cursor:pointer; }
+.registry-group-collapse-toggle:hover { border-color:var(--gold-dot, #c9a858); color:var(--text); background:var(--soft); }
+.registry-group-collapse-toggle:focus-visible { outline:2px solid var(--gold-dot, #c9a858); outline-offset:2px; }
+.registry-group-collapse-toggle > span { min-width:12px; text-align:center; font-size:var(--gw-type-body-lg); line-height:1; font-weight:900; }
+.registry-grid[hidden],.registry-list[hidden] { display:none !important; }
+.registry-scroll-top { position:fixed; z-index:30; width:40px; height:40px; padding:0; border:1px solid var(--line-2); border-radius:8px; background:var(--panel); color:var(--text); display:grid; place-items:center; box-shadow:0 5px 18px rgba(0,0,0,.24); cursor:pointer; }
+.registry-scroll-top:hover { border-color:var(--gold-dot, #c9a858); color:var(--gold-text, var(--text)); }
+.registry-scroll-top:focus-visible { outline:2px solid var(--gold-dot, #c9a858); outline-offset:2px; }
+.registry-scroll-top[hidden] { display:none !important; }
+.registry-scroll-top svg { width:17px; height:17px; }
 .registry-asset-group { min-width:0; display:flex; flex-direction:column; gap:8px; }
 .registry-asset-group + .registry-asset-group { padding-top:14px; }
 /* Row-first compact masonry. CSS columns fill top-to-bottom, which groups

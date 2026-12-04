@@ -496,7 +496,7 @@ function renderLutManager(){
         ${renderRegistryFilterChips()}
         ${renderLutAsyncBanner()}
         <div class="registry-fresh-notice" data-registry-fresh-notice></div>
-        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area title="Shift+滚轮调整预览大小">${renderRegistryAssetSections(visible, null, '暂无 LUT。可点击右上角「导入 LUT」或直接拖入 .cube 文件。')}${renderRegistryPagination()}</div>
+        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area>${renderRegistryAssetSections(visible, null, '暂无 LUT。可点击右上角「导入 LUT」或直接拖入 .cube 文件。', false)}${renderRegistryPagination()}</div>
         <div class="registry-vault-footer" aria-label="资产库状态"><span>匹配 LUT <strong>${Number(items.length || 0).toLocaleString('zh-CN')}</strong></span><span>${registryLoading ? '正在读取' : registryPageHasMore ? `已加载 ${visible.length} 项` : `已加载全部 ${visible.length} 项`}</span><span>色彩查找表</span></div>
         ${renderRegistrySelectionBar(null)}
     </section>
