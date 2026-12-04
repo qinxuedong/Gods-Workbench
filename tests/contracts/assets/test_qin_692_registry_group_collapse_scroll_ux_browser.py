@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -781,23 +782,27 @@ def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers
                 "() => { window.scrollTo(0, document.scrollingElement.scrollHeight);"
                 " window.dispatchEvent(new Event('scroll')); }"
             )
-            page.wait_for_function(
+            # 原子捕获 start：wait_for_function 返回对象（避免 start===0 被当成 falsy），
+            # 同时写入 window，避免后续重绘丢掉 dataset 后再读到 NaN。
+            page_start_handle = page.wait_for_function(
                 "() => { const area = document.querySelector('.registry-assets-scroll');"
                 " const button = area?.querySelector('[data-registry-scroll-top]');"
-                " return area?.dataset.registryPageScrollMode === 'page'"
-                " && button && button.hidden === false"
-                " && Number.isFinite(Number(area.dataset.registryPageScrollStart)); }",
+                " const start = Number(area?.dataset.registryPageScrollStart);"
+                " if (area?.dataset.registryPageScrollMode === 'page'"
+                " && button && button.hidden === false && Number.isFinite(start)) {"
+                " window.__qin692PageScrollStart = start; return {start}; }"
+                " return false; }",
                 timeout=30000,
             )
-            page_start = page.evaluate(
-                "() => Number(document.querySelector('.registry-assets-scroll').dataset.registryPageScrollStart)"
-            )
-            assert isinstance(page_start, (int, float)) and page_start == page_start
+            page_start = float(page_start_handle.json_value()["start"])
+            assert math.isfinite(page_start)
             page.evaluate("() => document.querySelector('.registry-assets-scroll [data-registry-scroll-top]').click()")
             page.wait_for_function(
                 "start => { const area = document.querySelector('.registry-assets-scroll');"
                 " const scroller = document.scrollingElement || document.documentElement;"
-                " return Math.abs(scroller.scrollTop - start) <= 2"
+                " const expected = Number.isFinite(window.__qin692PageScrollStart)"
+                "  ? window.__qin692PageScrollStart : start;"
+                " return Math.abs(scroller.scrollTop - expected) <= 2"
                 " && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
                 arg=page_start,
                 timeout=30000,
