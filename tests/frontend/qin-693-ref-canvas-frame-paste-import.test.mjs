@@ -181,14 +181,33 @@ function installImageLoader(){
 
 function trackTimers(){
     const originalTimeout=globalThis.setTimeout,originalInterval=globalThis.setInterval;
+    const originalClearTimeout=globalThis.clearTimeout,originalClearInterval=globalThis.clearInterval;
     const timeouts=new Set(),intervals=new Set();
-    globalThis.setTimeout=(...args)=>{const id=originalTimeout(...args);id?.unref?.();timeouts.add(id);return id;};
-    globalThis.setInterval=(...args)=>{const id=originalInterval(...args);id?.unref?.();intervals.add(id);return id;};
+    // 只追踪并在收尾时回收延时器。禁止对所有 setTimeout 调用 unref()：
+    // Node 20 的测试运行器会把「事件循环已排空但 Promise 仍挂起」判定为 cancelledByParent。
+    globalThis.setTimeout=(...args)=>{
+        const id=originalTimeout(...args);
+        timeouts.add(id);
+        return id;
+    };
+    globalThis.setInterval=(...args)=>{
+        const id=originalInterval(...args);
+        // 周期定时器若不回收会把进程挂住；unref 不会让正在 await 的 setTimeout 提前结束。
+        id?.unref?.();
+        intervals.add(id);
+        return id;
+    };
+    globalThis.clearTimeout=(id)=>{timeouts.delete(id);return originalClearTimeout(id);};
+    globalThis.clearInterval=(id)=>{intervals.delete(id);return originalClearInterval(id);};
     return ()=>{
-        for(const id of timeouts)clearTimeout(id);
-        for(const id of intervals)clearInterval(id);
+        for(const id of timeouts)originalClearTimeout(id);
+        for(const id of intervals)originalClearInterval(id);
+        timeouts.clear();
+        intervals.clear();
         globalThis.setTimeout=originalTimeout;
         globalThis.setInterval=originalInterval;
+        globalThis.clearTimeout=originalClearTimeout;
+        globalThis.clearInterval=originalClearInterval;
     };
 }
 

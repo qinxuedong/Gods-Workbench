@@ -3,11 +3,12 @@
   "issue": 894,
   "authorization_basis": "GitHub Issue #894 (QIN-693), PM design approval comment #7374463440, 2026-12-03",
   "files": [
+    "tests/contracts/assets/test_qin_693_ref_canvas_frame_paste_browser.py",
     "tests/frontend/node-files.txt",
     "tests/frontend/qin-548-local-assets-contract.test.mjs",
     "tests/frontend/qin-693-ref-canvas-frame-paste-import.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-894.json",
     "web/js/modules/asset-manager/media-canvas.js"
   ],
-  "notes": "QIN-693：参考/详情媒体画布粘贴改走注册表导入，对齐保存画布图的当前来源与看板文件夹。同步将 QIN-548 旧上传表单计数从 2 改为 1（去掉已迁走的粘贴路径）。不改基础准入账本，不恢复已下线默认本地库。"
+  "notes": "QIN-693：参考/详情媒体画布粘贴改走注册表导入，对齐保存画布图的当前来源与看板文件夹。同步将 QIN-548 旧上传表单计数从 2 改为 1（去掉已迁走的粘贴路径）。r1：Node 20 测试不得对全部 setTimeout 调用 unref，避免 cancelledByParent；补 TestClient + 真实 Chrome 产品页四宽双主题粘贴验证。不改基础准入账本，不恢复已下线默认本地库。"
 }
