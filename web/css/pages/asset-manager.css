@@ -1274,7 +1274,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     color: #aab3c0;
 }
 .asset-detail-video-vu-meter .vu-ch-value { grid-column:3; grid-row:1; justify-self:end; color:#94a3b8; font-size:inherit; line-height:1; }
-.asset-detail-video-vu-meter .vu-ch-value-single-line { width:42px; max-width:42px; overflow:visible; text-align:right; white-space:nowrap; font-size:9px; letter-spacing:-.02em; }
+.asset-detail-video-vu-meter .vu-ch-value-single-line { width:42px; max-width:42px; overflow:visible; text-align:right; white-space:nowrap; font-size:var(--gw-type-label-md); letter-spacing:-.02em; }
 .asset-detail-video-vu-meter .vu-bar-track {
     grid-column:2;
     grid-row:1;
