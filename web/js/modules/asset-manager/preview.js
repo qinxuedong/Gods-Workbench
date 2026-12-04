@@ -1370,7 +1370,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
             <div class="asset-detail-video-controls asset-detail-video-primary-controls">
                 <button class="asset-detail-video-play hw-tactile-btn" type="button" data-detail-video-action="toggle" title="播放（Space）" aria-label="播放（Space）"><div class="hw-tactile-btn-inner hw-play-tactile-inner"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></div></button>
                 <button class="hw-tactile-btn" type="button" data-detail-video-action="stop" title="暂停并返回入点或开头" aria-label="停止并返回入点或开头"><div class="hw-tactile-btn-inner"><i data-lucide="square"></i></div></button>
-                <button class="hw-tactile-btn asset-detail-video-loop" type="button" data-detail-video-action="toggle-loop" title="开启循环播放" aria-label="循环播放" aria-pressed="${state.loop ? 'true' : 'false'}"><div class="hw-tactile-btn-inner"><i data-lucide="repeat"></i></div></button>
+                <button class="hw-tactile-btn asset-detail-video-loop${state.loop ? ' is-active' : ''}" type="button" data-detail-video-action="toggle-loop" title="开启循环播放" aria-label="循环播放" aria-pressed="${state.loop ? 'true' : 'false'}"><div class="hw-tactile-btn-inner"><i data-lucide="repeat"></i></div></button>
                 <div class="asset-detail-video-progress-wrap scrubber-track">
                     <div class="scrubber-track-bar">
                         <div class="scrubber-loaded" style="width:100%;"></div>
@@ -1380,7 +1380,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
                     <i data-detail-video-in-marker ${inPoint === null ? 'hidden' : ''}></i>
                     <i data-detail-video-out-marker ${outPoint === null ? 'hidden' : ''}></i>${renderDetailVideoSceneSliceAxis(item,duration)}
                 </div>
-                <div class="asset-detail-video-audio-controls" role="group" aria-label="音量和左右声道电平"><button class="asset-detail-video-mute hw-tactile-btn" type="button" data-detail-video-action="mute" title="静音" aria-label="静音"><div class="hw-tactile-btn-inner"><i class="asset-detail-video-icon-volume" data-lucide="volume-2"></i><i class="asset-detail-video-icon-muted" data-lucide="volume-x"></i></div></button>
+                <div class="asset-detail-video-audio-controls" role="group" aria-label="音量和左右声道电平"><button class="asset-detail-video-mute hw-tactile-btn" type="button" data-detail-video-action="mute" title="静音（Q）" aria-label="静音（Q）" aria-pressed="false"><div class="hw-tactile-btn-inner"><i class="asset-detail-video-icon-volume" data-lucide="volume-2"></i><i class="asset-detail-video-icon-muted" data-lucide="volume-x"></i></div></button>
                     <div class="asset-detail-video-vu-meter" data-detail-video-vu aria-label="音频电平：左声道 -，右声道 -" title="实时音频电平：-">
                         <div class="vu-channels"><div class="vu-ch"><span class="vu-ch-name">L</span><div class="vu-bar-track"><div class="vu-bar-fill vu-bar-left" data-detail-video-vu-fill="left"></div></div><span class="vu-ch-value vu-ch-value-single-line" data-detail-video-vu-value="left">-<small class="vu-ch-value-unit" data-detail-video-vu-unit aria-hidden="true" hidden></small></span></div></div>
                         <label class="asset-detail-video-volume" aria-label="视频音量"><span data-detail-video-volume-min aria-hidden="true">0</span><input type="range" min="0" max="1" step="0.05" value="1" data-detail-video-volume aria-label="音量"><output class="asset-detail-video-volume-value" data-detail-video-volume-value aria-hidden="true">100%</output></label>
@@ -2745,9 +2745,9 @@ function syncDetailVideoControls(video){
         playButton.setAttribute('aria-label', playButton.title);
     }
     if(muteButton){
-        muteButton.title = muted ? '取消静音' : '静音';
+        muteButton.title = muted ? '取消静音（Q）' : '静音（Q）';
         muteButton.setAttribute('aria-label', muteButton.title);
-        muteButton.setAttribute('aria-pressed', String(muted));
+        muteButton.setAttribute('aria-pressed', String(muted)); muteButton.classList.toggle('is-active',muted);
     }
     if(loopButton){
         loopButton.title = loopEnabled ? '关闭循环播放' : '开启循环播放';
@@ -5058,6 +5058,19 @@ document.addEventListener('keydown', event => {
             event.preventDefault();
             event.stopImmediatePropagation();
             setDetailVideoRatePreset(presetRates[String(event.key)],videoId);
+            closeDetailVideoControlMenus(controls);
+            return;
+        }
+    }
+    if(String(event.key || '').toLowerCase() === 'q' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.target?.closest?.('input,textarea,select,[contenteditable="true"]')){
+        const videoId=String(detailViewerState.mediaCanvasActiveId || '');
+        const controls=[...document.querySelectorAll('.asset-detail-viewer [data-detail-video-controls]')].find(element => String(element.dataset.detailVideoFor || '') === videoId);
+        const video=videoId && controls ? detailViewerVideo(videoId) : null;
+        if(video){
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            video.muted=!video.muted;
+            syncDetailVideoControls(video);
             closeDetailVideoControlMenus(controls);
             return;
         }
