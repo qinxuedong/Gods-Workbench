@@ -128,6 +128,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
             {start_sec:45,summary:'第二段',tags:['车辆']},
         ]};
         const third=video('qin-683-video-third');
+        third.metadata={width:1920,height:1080,frame_rate:24,video_segments:[{start_sec:30,summary:'第三段'}]};
         const libraryOnly=video('qin-683-library-only','reference-library');
         host.main.setCanvasAssetsData({
             categories:[{id:'reference',name:'参考画布'}],
@@ -184,7 +185,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.equal(sourceRow.hasAttribute('aria-hidden'),false,'交互式 SOURCE 行对辅助技术可见');
         assert.ok(rangeRateRow.querySelector('.asset-detail-video-range'),'SOURCE 行保留入/出点显示');
         assert.ok(rangeRateRow.querySelector('.asset-detail-video-rate'),'SOURCE 行保留 0.1 步进倍速');
-        const rateMenuTrigger=secondCard.querySelector('[data-detail-video-action="toggle-rate-menu"]');
+        let rateMenuTrigger=secondCard.querySelector('[data-detail-video-action="toggle-rate-menu"]');
         const rateMenu=secondCard.querySelector('.asset-detail-video-rate-menu');
         assert.ok(rateMenuTrigger && rateMenu,'常用倍速收进单一菜单按钮');
         assert.equal(rateMenu.hasAttribute('hidden'),true,'倍速菜单初始收起');
@@ -203,7 +204,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.ok(transcribeButton && sourceGroup,'SOURCE 行包含转写台词按钮');
         assert.equal(transcribeButton.parentNode,sourceGroup,'转写台词紧接台词按钮所在组');
         assert.equal([...sourceGroup.children].indexOf(transcribeButton),[...sourceGroup.children].indexOf(transcriptToggle)+1,'转写台词紧跟台词按钮');
-        const sceneSliceToggle=secondCard.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
+        let sceneSliceToggle=secondCard.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
         assert.ok(sceneSliceToggle,'转写台词后提供场景切片图标按钮');
         assert.equal(sceneSliceToggle.parentNode,sourceGroup,'场景切片按钮在 SOURCE 同一组');
         assert.equal([...sourceGroup.children].indexOf(sceneSliceToggle),[...sourceGroup.children].indexOf(transcribeButton)+1,'场景切片按钮紧跟转写台词');
@@ -220,7 +221,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         dispatchBubbling(doc,transcriptToggle,uiEvent('click',{detail:1}));
         assert.equal(transcriptPanel.hasAttribute('hidden'),true,'再次点击收起台词面板');
         assert.equal(secondCard.querySelector('.asset-detail-video-vu-meter [data-detail-video-vu-fill="left"]')?.style.width || '0%','0%','尚无真实电平时左声道不伪造宽度');
-        const vuMeter=secondCard.querySelector('[data-detail-video-vu]');
+        let vuMeter=secondCard.querySelector('[data-detail-video-vu]');
         assert.equal(vuMeter?.querySelector('.vu-label'),null,'播放器不显示 VU 标题');
         assert.equal(vuMeter?.textContent.includes('VU'),false,'电平区只保留 L/R 声道标记');
         assert.equal(secondCard.querySelector('.asset-detail-video-vu-meter [data-detail-video-vu-value="right"]')?.textContent,'-','尚无真实电平时右声道保留占位符');
@@ -282,6 +283,42 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.equal(vuRows[1].querySelector('.vu-ch-name')?.textContent,'R','音量下方显示 R 声道');
         assert.equal(vuMeter?.children?.[1]?.classList?.contains('asset-detail-video-volume'),true,'音量滑块位于 L/R 之间');
         assert.equal(vuRows[0].querySelector('.vu-ch-value')?.textContent,'-','无真实 L 电平时显示占位符');
+        assert.equal([...vuMeter.querySelectorAll('.vu-ch-value')].every(value=>value.classList.contains('vu-ch-value-single-line')),true,'左右声道读数采用单行样式');
+        const volumeControl=secondCard.querySelector('.asset-detail-video-volume');
+        assert.ok(volumeControl,'音量滑块带左右端点与数值');
+        assert.equal(volumeControl.textContent.includes('音量'),false,'音量区不显示“音量”文字');
+        assert.equal(volumeControl.querySelector('[data-detail-video-volume-min]')?.textContent,'0','音量滑块左侧显示 0');
+        assert.equal(volumeControl.querySelector('[data-detail-video-volume-value]')?.textContent,'100%','音量滑块右侧显示当前百分比');
+        assert.equal(volumeControl.querySelector('[data-detail-video-volume]')?.getAttribute('aria-label'),'音量','音量滑块仍有无障碍名称');
+        const sceneAxisPreferenceKey='gw.assetManager.detailVideoSceneSliceAxisVisible';
+        assert.equal(host.storage.getItem(sceneAxisPreferenceKey),'true','打开切片轴时持久化全局显示偏好');
+        let preferenceThirdNode=doc.querySelector('[data-detail-media-canvas-node="' + third.id + '"]');
+        const preferenceThirdWindow=preferenceThirdNode?.querySelector('video.asset-detail-player');
+        dispatchBubbling(doc,preferenceThirdWindow,uiEvent('pointerdown',{button:0,pointerId:12,clientX:90,clientY:90}));
+        dispatchBubbling(doc,preferenceThirdNode,uiEvent('pointerup',{button:0,pointerId:12,clientX:90,clientY:90}));
+        await wait(50);
+        let thirdCard=doc.querySelector('[data-detail-media-canvas-node="' + third.id + '"] [data-detail-video-player-card]');
+        assert.ok(thirdCard,'切换到第三条视频后仍可呈现播放器卡');
+        assert.equal(thirdCard.querySelector('[data-detail-video-scene-slice-axis]')?.hasAttribute('hidden'),false,'切片轴显示偏好应用到后续素材');
+        const thirdSliceToggle=thirdCard.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
+        assert.equal(thirdSliceToggle?.getAttribute('aria-expanded'),'true','后续素材切片按钮同步全局显示状态');
+        dispatchBubbling(doc,thirdSliceToggle,uiEvent('click',{detail:1}));
+        assert.equal(host.storage.getItem(sceneAxisPreferenceKey),'false','关闭切片轴时持久化全局隐藏偏好');
+        secondNode=doc.querySelector('[data-detail-media-canvas-node="' + second.id + '"]');
+        const restoredSecondWindow=secondNode?.querySelector('video.asset-detail-player');
+        dispatchBubbling(doc,restoredSecondWindow,uiEvent('pointerdown',{button:0,pointerId:13,clientX:90,clientY:90}));
+        dispatchBubbling(doc,secondNode,uiEvent('pointerup',{button:0,pointerId:13,clientX:90,clientY:90}));
+        await wait(50);
+        secondCard=doc.querySelector('[data-detail-media-canvas-node="' + second.id + '"] [data-detail-video-player-card]');
+        sceneAxis=secondCard?.querySelector('[data-detail-video-scene-slice-axis]');
+        sceneDots=sceneAxis?.querySelectorAll('[data-video-description-marker]') || [];
+        assert.equal(sceneAxis?.hasAttribute('hidden'),true,'关闭状态也应用到后续素材');
+        const restoredSliceToggle=secondCard?.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
+        dispatchBubbling(doc,restoredSliceToggle,uiEvent('click',{detail:1}));
+        assert.equal(host.storage.getItem(sceneAxisPreferenceKey),'true','重新打开后全局偏好改回显示');
+        vuMeter=secondCard?.querySelector('[data-detail-video-vu]');
+        rateMenuTrigger=secondCard.querySelector('[data-detail-video-action="toggle-rate-menu"]');
+        sceneSliceToggle=secondCard.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
         let dragHeader=secondCard.querySelector('[data-detail-video-drag-handle]');
         assert.ok(dragHeader,'播放器标题栏是可拖动的画布节点抓手');
         let mediaCanvasViewport=doc.querySelector('[data-detail-media-canvas-viewport]');
@@ -348,6 +385,15 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         selectedVideo.currentTime=10;
         selectedVideo.playCalls=0;
         selectedVideo.pauseCalls=0;
+        const volumeSlider=secondCard.querySelector('[data-detail-video-volume]');
+        const volumePercent=secondCard.querySelector('[data-detail-video-volume-value]');
+        volumeSlider.value='0.35';
+        dispatchBubbling(doc,volumeSlider,uiEvent('input',{detail:1}));
+        assert.equal(selectedVideo.volume,.35,'音量输入仍设置当前媒体音量');
+        assert.equal(volumePercent?.textContent,'35%','音量输入后百分比立即同步');
+        selectedVideo.volume=.8;
+        dispatchBubbling(doc,selectedVideo,uiEvent('volumechange'));
+        assert.equal(volumePercent?.textContent,'80%','原生音量变化后百分比同步实际媒体值');
         for(const [selector,controlName] of [['[data-detail-video-progress]','进度条'],['[data-detail-video-volume]','音量条']]){
             const slider=secondCard.querySelector(selector);
             slider.focus();

@@ -1169,18 +1169,29 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     width: 100%;
     min-width: 0;
     display: grid;
-    grid-template-columns: 42px minmax(0,1fr) 30px;
+    grid-template-columns: 42px minmax(0,1fr) 42px;
     align-items: center;
     gap: 0;
     color: #eddab3;
     font-size: var(--gw-type-label-md);
     font-weight: 600;
 }
-.asset-detail-video-volume span {
+.asset-detail-video-volume > span {
     grid-column:1;
     grid-row:1;
     font-size: var(--gw-type-button-xs);
     color: rgba(223, 195, 132, 0.7);
+}
+.asset-detail-video-volume output {
+    grid-column:3;
+    grid-row:1;
+    justify-self:end;
+    min-width:0;
+    color:#aab3c0;
+    font-family:var(--gw-font-mono, monospace);
+    font-size:var(--gw-type-button-xs);
+    line-height:1;
+    white-space:nowrap;
 }
 .asset-detail-video-volume input {
     grid-column:2;
@@ -1194,7 +1205,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     background: transparent;
     cursor: pointer;
 }
-.asset-detail-video-volume .asset-detail-video-audio-grid-spacer { grid-column:3; grid-row:1; width:100%; }
+
 .asset-detail-video-volume input::-webkit-slider-runnable-track {
     height: 4px;
     background: #050608;
@@ -1247,7 +1258,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 }
 .asset-detail-video-vu-meter .vu-channels {
     display:grid;
-    grid-template-columns:42px minmax(0,1fr) 30px;
+    grid-template-columns:42px minmax(0,1fr) 42px;
     align-items:center;
     min-width:0;
     height:14px;
@@ -1263,6 +1274,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     color: #aab3c0;
 }
 .asset-detail-video-vu-meter .vu-ch-value { grid-column:3; grid-row:1; justify-self:end; color:#94a3b8; font-size:inherit; line-height:1; }
+.asset-detail-video-vu-meter .vu-ch-value-single-line { width:42px; max-width:42px; overflow:visible; text-align:right; white-space:nowrap; font-size:9px; letter-spacing:-.02em; }
 .asset-detail-video-vu-meter .vu-bar-track {
     grid-column:2;
     grid-row:1;
