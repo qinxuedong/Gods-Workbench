@@ -2626,39 +2626,21 @@ function navigateDetailPreview(delta){
         detailViewerState.mediaCanvasLibrarySelectedId = detailViewerState.mediaCanvasActiveId;
         detailViewerState.mediaCanvasFitted = false;
     }
-    detailViewerState.text = '';
-    detailViewerState.textDraft = '';
-    detailViewerState.textLoading = detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'text';
-    detailViewerState.textError = '';
-    detailViewerState.textEditing = false;
-    detailViewerState.textTruncated = false;
-    detailViewerState.textLoaded = false;
-    detailViewerState.textExpectedVersion = null;
-    detailViewerState.textEncoding = '';
-    detailViewerState.textReadOnly = false;
-    detailViewerState.textSaving = false;
-    detailViewerState.textSearchQuery = '';
-    detailViewerState.textReplaceValue = '';
-    detailViewerState.textSearchIndex = 0;
-    detailViewerState.textZoom = 1;
-    detailViewerState.textWrapEnabled = false;
-    detailViewerState.textInspectorOpen = false;
-    detailViewerState.textBom = false;
     if(detailViewerState.textStatsTimer) window.clearTimeout(detailViewerState.textStatsTimer);
-    detailViewerState.textStatsTimer = null;
-    detailViewerState.textVersions = [];
-    detailViewerState.textVersionsLoading = false;
-    detailViewerState.selectedTextVersion = null;
-    detailViewerState.textVersionEditing = false;
-    detailViewerState.textVersionError = '';
-    detailViewerState.imageVersions=[];
-    detailViewerState.imageVersionsAssetId='';
-    detailViewerState.imageVersionsLoading=false;
-    detailViewerState.imageVersionSelectedId='';
-    detailViewerState.modelInfo = null;
-    detailViewerState.modelInfoLoading = detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'model';
-    detailViewerState.modelInfoError = '';
-    detailViewerState.audioZoom = 1;
+    Object.assign(detailViewerState, {
+        text:'', textDraft:'',
+        textLoading:detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'text',
+        textError:'', textEditing:false, textTruncated:false, textLoaded:false,
+        textExpectedVersion:null, textEncoding:'', textReadOnly:false, textSaving:false,
+        textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1,
+        textWrapEnabled:false, textInspectorOpen:false, textBom:false, textStatsTimer:null,
+        textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
+        textVersionEditing:false, textVersionError:'',
+        imageVersions:[], imageVersionsAssetId:'', imageVersionsLoading:false,
+        imageVersionSelectedId:'', modelInfo:null,
+        modelInfoLoading:detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'model', modelInfoError:'',
+        audioZoom:1,
+    });
     if(!keepFontState){
         detailViewerState.fontScale = 1;
         detailViewerState.fontFit = 1;
