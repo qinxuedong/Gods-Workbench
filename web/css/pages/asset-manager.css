@@ -2931,27 +2931,25 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-assets-scroll > .empty-state { width:100%; min-height:180px; }
 .registry-infinite-sentinel { min-height:44px; margin-top:4px; padding:12px 0 4px; border-top:1px solid var(--line); display:flex; align-items:center; justify-content:center; gap:7px; color:var(--muted); font-size: var(--gw-type-label-md); font-weight:800; }
 .registry-infinite-sentinel svg { width:14px; height:14px; animation:asset-spin .9s linear infinite; }
-/* 【QIN-682】内容区分节呈现：左侧金色竖向引导 + 标题行横线 + 分组名/计数。
-   语言对齐左栏 QIN-544 管线（1px 金线 + 5px 圆点 + 金色标题），不另造色或几何。
-   网格与列表共用同一套分节语言，网格每个分组是独立「分节带」，标题不再被瀑布流压没。 */
+/* 【QIN-696】内容区分节标题：箭头与整行按钮统一；竖向引导仅在展开组显示。 */
 .registry-grid-band,
 .registry-asset-group.grouped { position:relative; min-width:0; padding-left:18px; }
 .registry-grid-band { display:flex; flex-direction:column; }
 .registry-grid-band::before,
-.registry-asset-group.grouped::before { content:""; position:absolute; left:0; top:13px; bottom:6px; width:1px; border-radius:1px; background:linear-gradient(180deg, rgba(201,168,88,.62), rgba(201,168,88,.30) 55%, rgba(201,168,88,.10)); }
+.registry-asset-group.grouped::before { content:""; position:absolute; left:0; top:13px; bottom:6px; width:1px; border-radius:1px; background:linear-gradient(180deg, rgba(201,168,88,.26), rgba(201,168,88,.12) 55%, rgba(201,168,88,.04)); }
+.registry-grid-band.is-collapsed::before,
+.registry-asset-group.grouped.is-collapsed::before { display:none; }
 .registry-grid-band:last-child::before,
 .registry-asset-group.grouped:last-child::before { bottom:2px; }
-.registry-grid-group-header { position:relative; min-height:28px; margin:0 0 10px; display:flex; align-items:center; gap:12px; }
-.registry-grid-group-header::before { content:""; position:absolute; left:-20px; top:11px; width:5px; height:5px; border-radius:50%; background:var(--gold-dot, #c9a858); box-shadow:0 0 6px rgba(201,168,88,.6); }
-.registry-group-title { min-width:0; display:flex; align-items:center; gap:7px; }
+.registry-grid-group-header { position:relative; min-height:32px; margin:0 0 10px; display:flex; align-items:center; }
+.registry-group-title { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:7px; }
 .registry-group-title svg { width:13px; height:13px; flex:0 0 auto; color:var(--gold-dot, #c9a858); }
-.registry-group-title strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size: var(--gw-type-label-md); font-weight:950; letter-spacing:.02em; }
-.registry-group-title em { flex:0 0 auto; min-width:24px; height:20px; padding:0 7px; border:1px solid rgba(201,168,88,.18); border-radius:4px; background:rgba(201,168,88,.08); color:var(--gold-text, var(--muted)); display:flex; align-items:center; justify-content:center; font-size: var(--gw-type-label-md); font-style:normal; font-weight:900; font-variant-numeric:tabular-nums; }
-.registry-group-rule { flex:1 1 auto; min-width:12px; height:1px; background:linear-gradient(90deg, rgba(201,168,88,.34), rgba(201,168,88,.06)); }
-.registry-group-collapse-toggle { flex:0 0 28px; width:28px; height:28px; padding:0; border:1px solid var(--line-2); border-radius:5px; background:var(--panel); color:var(--muted); display:grid; place-items:center; cursor:pointer; }
-.registry-group-collapse-toggle:hover { border-color:var(--gold-dot, #c9a858); color:var(--text); background:var(--soft); }
+.registry-group-title strong { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size:var(--gw-type-label-md); font-weight:950; letter-spacing:.02em; }
+.registry-group-title em { flex:0 0 auto; min-width:24px; height:20px; margin-left:auto; padding:0 7px; border:1px solid rgba(201,168,88,.18); border-radius:4px; background:rgba(201,168,88,.08); color:var(--gold-text, var(--muted)); display:flex; align-items:center; justify-content:center; font-size:var(--gw-type-label-md); font-style:normal; font-weight:900; font-variant-numeric:tabular-nums; }
+.registry-group-collapse-toggle { appearance:none; flex:1 1 auto; width:100%; min-width:0; min-height:32px; padding:0 8px 0 0; border:0; border-radius:4px; background:transparent; color:var(--text); display:flex; align-items:center; gap:8px; font:inherit; text-align:left; cursor:pointer; }
+.registry-group-collapse-toggle:hover { background:var(--soft); }
 .registry-group-collapse-toggle:focus-visible { outline:2px solid var(--gold-dot, #c9a858); outline-offset:2px; }
-.registry-group-collapse-toggle > span { min-width:12px; text-align:center; font-size:var(--gw-type-body-lg); line-height:1; font-weight:900; }
+.registry-group-collapse-icon { width:14px; height:14px; flex:0 0 14px; color:var(--gold-dot, #c9a858); }
 .registry-grid[hidden],.registry-list[hidden] { display:none !important; }
 .registry-scroll-top { position:fixed; z-index:30; width:40px; height:40px; padding:0; border:1px solid var(--line-2); border-radius:8px; background:var(--panel); color:var(--text); display:grid; place-items:center; box-shadow:0 5px 18px rgba(0,0,0,.24); cursor:pointer; }
 .registry-scroll-top:hover { border-color:var(--gold-dot, #c9a858); color:var(--gold-text, var(--text)); }

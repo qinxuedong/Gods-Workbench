@@ -172,6 +172,7 @@ tests/frontend/qin-682-asset-library-grouping-timeline.test.mjs
 tests/frontend/qin-684-video-storyboard-always-visible.test.mjs
 tests/frontend/qin-689-preview-version-fingerprint.test.mjs
 tests/frontend/qin-690-folder-instant-switch.test.mjs
+tests/frontend/qin-696-registry-group-header-polish.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

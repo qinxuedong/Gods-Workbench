@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 901,
+  "authorization_basis": "GitHub Issue #901 (QIN-696), PM design approval comment #7411940418 and parallel hygiene exception comment #7431845109, 2026-12-05",
+  "files": [
+    "web/js/modules/asset-manager.js",
+    "web/css/pages/asset-manager.css",
+    "tests/frontend/qin-682-asset-library-grouping-timeline.test.mjs",
+    "tests/contracts/assets/test_qin_692_registry_group_collapse_scroll_ux_browser.py",
+    "tests/frontend/qin-696-registry-group-header-polish.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-901.json"
+  ],
+  "notes": "QIN-696：整行单按钮与 Lucide chevron、文件夹末级名称提示及分组标题样式整理。仅使用本票 node-files.txt 登记；按并行特批保留并集，不修改基础账本或其他 issue 分片。"
+}
