@@ -25,7 +25,8 @@ function functionSource(name){
 test('AC1 multipart 上传携带来源路径、文件夹、类型与文件', () => {
     const source = functionSource('uploadLocalAssets');
     assert.match(source, /form\.append\('path',\s*activeLocalLibraryPath\(\)\)/);
-    assert.equal(MANAGER.match(/form\.append\('path',\s*activeLocalLibraryPath\(\)\)/g)?.length, 2);
+    // QIN-693：画布粘贴已改走注册表导入，全库只剩 uploadLocalAssets 这一处旧上传表单。
+    assert.equal(MANAGER.match(/form\.append\('path',\s*activeLocalLibraryPath\(\)\)/g)?.length, 1);
     assert.match(source, /form\.append\('folder',\s*activeLocalUploadFolder\s*\|\|\s*''\)/);
     assert.match(source, /form\.append\('kind',\s*activeLocalLibraryKind\(\)\)/);
     assert.match(source, /form\.append\('files',\s*file\)/);
