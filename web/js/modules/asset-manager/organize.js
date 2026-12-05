@@ -2178,7 +2178,7 @@ function renderCustomAssetLibrary(board){
         ${embeddedVault ? '' : renderRegistryToolbar(board, board.name, `${matching.length} 个匹配资产 · ${activeReferenceCanvas ? `参考画布：${activeReferenceCanvas.title || '未命名'}` : sourceLabel}${folderLabel ? ` · ${folderLabel}` : ''}${activeGroup ? ` · ${activeGroup.name}` : ''}`)}
         ${renderRegistryFilterChips()}
         <div class="registry-fresh-notice" data-registry-fresh-notice></div>
-        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area title="Shift+滚轮调整预览大小">${renderRegistryAssetSections(visible, board, emptyAssetMessage)}${renderRegistryPagination()}</div>
+        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area>${renderRegistryAssetSections(visible, board, emptyAssetMessage)}${renderRegistryPagination()}</div>
         <div class="registry-vault-footer" aria-label="资产库状态"><span>匹配资产 <strong>${Number(matching.length || 0).toLocaleString('zh-CN')}</strong></span><span>${registryLoading ? '正在读取' : registryPageHasMore ? `已加载 ${visible.length} 项` : `已加载全部 ${visible.length} 项`}</span><span>${escapeHtml(sourceLabel)}</span></div>
         ${renderRegistrySelectionBar(board)}
     </section>
@@ -2204,7 +2204,7 @@ function renderProjectManager(){
     <section class="asset-panel asset-content registry-content registry-layout-${registryLayout} registry-aspect-${registryAspect} ${registrySimple ? 'registry-simple' : ''} ${registrySelectedIds.size ? 'manage-on' : ''}" style="--registry-card-size:${registryCardSize}px">
         ${embeddedVault ? '' : `<div class="content-toolbar"><div class="content-heading"><strong>${escapeHtml(selectedProject?.name || '全部项目素材')}</strong><span>${selectedProject ? `${entities.length} 个条目 · ${Number(selectedProject?.asset_count || 0)} 个素材 · ` : ''}当前显示 ${visible.length} 项</span></div><div class="asset-tools"><button class="hw-btn" type="button" data-project-proxy-settings ${selectedProject?'':'disabled'}><i data-lucide="film"></i><span>代理设置</span></button><button class="hw-btn" type="button" data-project-template ${selectedProject?'':'disabled'}><i data-lucide="settings-2"></i><span>模板设置</span></button><button class="hw-btn" type="button" data-project-add-entity ${selectedProject?'':'disabled'}><i data-lucide="plus"></i><span>新增条目</span></button></div></div>`}
         ${renderRegistryFilterChips()}
-        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area title="Shift+滚轮调整预览大小">${renderRegistryAssetSections(visible, null, selectedProject ? '该项目暂无素材。' : '全部项目暂无素材。')}${renderRegistryPagination()}</div>
+        <div class="content-scroll registry-assets-scroll" data-registry-zoom-area>${renderRegistryAssetSections(visible, null, selectedProject ? '该项目暂无素材。' : '全部项目暂无素材。')}${renderRegistryPagination()}</div>
         ${renderRegistrySelectionBar(null)}
     </section>`;
     if(selectedProject?.id){

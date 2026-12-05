@@ -1142,6 +1142,7 @@ def get_video_frame(
 def get_video_storyboard(
     asset_id: str,
     version: Optional[str] = Query(None),
+    cached_only: bool = Query(False),
     authorization: Optional[str] = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
@@ -1150,7 +1151,10 @@ def get_video_storyboard(
     from gw.media import repository as media_repo
 
     return media_probe.storyboard(
-        asset_id, version, cache_root=media_repo.cache_root_relative()
+        asset_id,
+        version,
+        cache_root=media_repo.cache_root_relative(),
+        cached_only=cached_only,
     )
 
 
