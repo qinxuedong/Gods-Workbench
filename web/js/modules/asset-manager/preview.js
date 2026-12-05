@@ -1389,6 +1389,7 @@ function renderDetailMediaVideoControls(item={}, playerWindow=''){
             </div>
 
 
+
                 <label class="asset-detail-video-root"><span>导出到库</span><select data-detail-video-root hidden tabindex="-1" aria-hidden="true" aria-label="选择导出素材库" ${roots.length ? '' : 'disabled'}>${rootOptions || '<option value="">没有可写素材库</option>'}</select></label></div><footer class="asset-detail-video-bottom-telemetry" aria-label="遥测占位"><span>NEWS：-</span><span>STOCK：-</span><span>BUFFER：-ms（-DROPS）</span></footer>
     </section>`;
 }
