@@ -2941,12 +2941,12 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-asset-group.grouped.is-collapsed::before { display:none; }
 .registry-grid-band:last-child::before,
 .registry-asset-group.grouped:last-child::before { bottom:2px; }
-.registry-grid-group-header { position:relative; min-height:32px; margin:0 0 10px; display:flex; align-items:center; }
+.registry-grid-group-header { position:relative; min-height:28px; margin:0 0 10px; display:flex; align-items:center; }
 .registry-group-title { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:7px; }
 .registry-group-title svg { width:13px; height:13px; flex:0 0 auto; color:var(--gold-dot, #c9a858); }
 .registry-group-title strong { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size:var(--gw-type-label-md); font-weight:950; letter-spacing:.02em; }
 .registry-group-title em { flex:0 0 auto; min-width:24px; height:20px; margin-left:auto; padding:0 7px; border:1px solid rgba(201,168,88,.18); border-radius:4px; background:rgba(201,168,88,.08); color:var(--gold-text, var(--muted)); display:flex; align-items:center; justify-content:center; font-size:var(--gw-type-label-md); font-style:normal; font-weight:900; font-variant-numeric:tabular-nums; }
-.registry-group-collapse-toggle { appearance:none; flex:1 1 auto; width:100%; min-width:0; min-height:32px; padding:0 8px 0 0; border:0; border-radius:4px; background:transparent; color:var(--text); display:flex; align-items:center; gap:8px; font:inherit; text-align:left; cursor:pointer; }
+.registry-group-collapse-toggle { appearance:none; flex:1 1 auto; width:100%; min-width:0; min-height:28px; padding:0 8px 0 0; border:0; border-radius:4px; background:transparent; color:var(--text); display:flex; align-items:center; gap:8px; font:inherit; text-align:left; cursor:pointer; }
 .registry-group-collapse-toggle:hover { background:var(--soft); }
 .registry-group-collapse-toggle:focus-visible { outline:2px solid var(--gold-dot, #c9a858); outline-offset:2px; }
 .registry-group-collapse-icon { width:14px; height:14px; flex:0 0 14px; color:var(--gold-dot, #c9a858); }
