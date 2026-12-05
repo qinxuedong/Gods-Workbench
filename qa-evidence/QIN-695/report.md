@@ -39,13 +39,29 @@
 - 详情画布在 `light` 主题下舞台仍为深色：`.asset-detail-media-canvas-stage{background:#171a18}`、工具栏 `#0d1016`、提示栏 `rgba(24,29,26,.9)` 均为固定深色字面量，属媒体画布的固有深色舞台设计（画布需深色底衬才可辨图），本票只改位置与折叠、不改配色；主题判据以 `html[data-theme]` 与页面背景为准，已通过。
 - **桌面安装版对照未做**：本环境无最新桌面安装包，仅网页运行时。
 
-### 票外 CI 红项归因（与本票无关，建议按 flake 处理）
+### 票外 CI 红项归因（与本票无关，判定为 CI 环境时序 flake）
 
-- 红项：`Python contracts shard b-assets-auth-hygiene` → `test_qin_681_asset_overview_tree_browser.py::test_marker_visible_clickable_and_count_readable_across_widths_and_themes[900-light]`，断言 `light@900: 短线位置几乎没有金色像素 dash_gold=0`。
-- 本票改动文件只有 `web/css/pages/asset-manager.css`、`web/js/modules/asset-manager/media-canvas.js` 与测试/卫生登记，与 QIN-681 的外壳侧栏树无交集。
-- 在精确 head 本地复跑：单例 1 passed；整套 16 passed（29.83s）。读数为 `stageWidth 628 / clip top 224 left 8 right 263 / dashGold 20`，与 CI 失败读数几何完全一致，仅金色像素计数为 0 —— 1.5px 高分隔线在截图取样帧未绘制造成的时序 flake，不是回归。
-- 已在 PR #900 重跑该失败作业复核，重跑结论见下方评论。
+- 红项固定在同一作业 `Python contracts shard b-assets-auth-hygiene`，但**三次运行的失败项各不相同**：
+
+| 运行尝试 | 失败项 | 现象 |
+|---|---|---|
+| 原运行 | `test_qin_692_…ac7_real_page_scroll_top…` | `Page.wait_for_function: Timeout 30000ms exceeded` |
+| 重跑 1 | `test_qin_681_…[900-light]` | `短线位置几乎没有金色像素 dash_gold=0` |
+| 重跑 2 | `test_qin_681_…[900-dark]` + `test_qin_692_…ac7` | 同上金色像素为 0；`scroll_state["selfScrollable"]` 为 false |
+
+每次其余用例均稳（`1564 passed / 23 skipped / 1 xfailed / 1 xpassed`），只在这两台浏览器用例上抖。
+
+- 本票改动文件只有 `web/css/pages/asset-manager.css`（提示栏定位/可点区域）、`web/js/modules/asset-manager/media-canvas.js`（折叠/展开与忽略热区）与测试/卫生登记，既不碰外壳侧栏树，也不碰资产库列表滚动容器。
+- 在精确 head 本地复跑同样用例全部通过：`test_qin_681_…` 整套 16 passed（两次，29.83s），读数 `stageWidth 628 / clip top 224 left 8 right 263 / dashGold 20`，与 CI 失败读数几何**完全一致**，仅金色像素计数为 0；`test_qin_692_…ac7` 与 `[900-dark]` 同时复跑 2 passed（15.01s）。
+- 结论：1.5px 高分隔线的像素取样与列表可滚动判定都依赖渲染落定，CI 高负载下取样帧未绘制完成即取样，属测量时序问题；不是本票回归，也不是 QIN-681 / QIN-692 的功能缺陷。
+- 建议：该两处用例在取样前补「合成/列表落定」等待（属票外加固，另开票处理），本 PR 侧按 flake 重跑即可；重跑三次仍未绿，故 PR #900 当前 CI 门禁尚未满足，请 owner 或 PM 决定重跑时机。
 
 ### 证据
 
 只读证据分支 `qin-695-evidence`：`qa-evidence/QIN-695/`（结果 JSON、三张截图、本报告）。
+
+直链（只读证据分支 `qin-695-evidence`）：
+
+- 结果 JSON：https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-695-evidence/qa-evidence/QIN-695/qa-695-result.json
+- 截图：https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-695-evidence/qa-evidence/QIN-695/695-expanded-1440-dark.png ・ https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-695-evidence/qa-evidence/QIN-695/695-724-dark-expanded.png ・ https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-695-evidence/qa-evidence/QIN-695/695-detail-1920-light-collapsed.png
+- 验收脚本：https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-695-evidence/qa-evidence/QIN-695/qa_695_browser.py
