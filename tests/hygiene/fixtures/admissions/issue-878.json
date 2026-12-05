@@ -3,11 +3,11 @@
   "issue": 878,
   "authorization_basis": "GitHub Issue #878 (QIN-686), PM design approval comment #7254208544, user-confirmed scope 2026-11-29",
   "files": [
-    "tests/e2e/test_qin686_coverflow_product_page.py",
+    "tests/contracts/assets/test_qin_686_coverflow_product_page.py",
     "tests/frontend/qin-589-coverflow-visual.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-878.json",
     "web/css/pages/asset-manager-coverflow.css",
     "web/js/modules/asset-manager/coverflow.js"
   ],
-  "notes": "QIN-686：全屏 Coverflow 改为当前媒体棋盘格查看与底部胶片条，嵌入模式紧凑显示；加入仅作用于预览的缩放、sRGB 通道查看、取样与 5 秒自动浏览。依据审核评论 #7438270980 补官方资产产品页 TestClient + Chrome 回归，覆盖四宽几何与 724px 10px padding；保留真全屏查看器和 Space 透传；快捷键指南未改，基础卫生账本、节点清单和 admission hash 未改。"
+  "notes": "QIN-686：全屏 Coverflow 改为当前媒体棋盘格查看与底部胶片条，嵌入模式紧凑显示；加入仅作用于预览的缩放、sRGB 通道查看、取样与 5 秒自动浏览。依据审核评论 #7438270980 补官方资产产品页 TestClient + Chrome 契约回归，纳入 CI 的 assets 分片并覆盖四宽几何与 724px 10px padding；保留真全屏查看器和 Space 透传；快捷键指南未改，基础卫生账本、节点清单和 admission hash 未改。"
 }

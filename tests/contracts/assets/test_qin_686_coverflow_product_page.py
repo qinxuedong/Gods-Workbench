@@ -2,7 +2,7 @@
 
 from urllib.parse import urlsplit
 
-import pytest
+import playwright.sync_api as browser_api
 from fastapi.testclient import TestClient
 from playwright_support import open_playwright
 
@@ -73,13 +73,8 @@ def _assert_geometry(geometry: dict, page_width: int) -> None:
 
 
 def test_official_asset_product_page_coverflow_padding_at_four_viewports():
-    browser_api = pytest.importorskip("playwright.sync_api")
     with TestClient(app) as client, open_playwright(browser_api) as playwright:
-        try:
-            browser = playwright.chromium.launch(channel="chrome", headless=True)
-        except browser_api.Error as exc:
-            pytest.skip(f"Chrome 不可启动，产品页浏览器证据未取得：{exc}")
-
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
         try:
             page = browser.new_page(viewport={"width": 724, "height": 900})
             page.set_default_timeout(8000)
