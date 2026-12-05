@@ -152,6 +152,7 @@ function createCoverflowRuntime({stageW = 1890, stageH = 958, trackW = 1718, tra
     const listeners = new Map();
     const observers = [];
     const autoplayTimers = new Map();
+    const clipboardWrites = [];
     const scheduleTimeout = (fn, delay, ...args) => {
         const id = setTimeout(() => {
             autoplayTimers.delete(id);
@@ -196,6 +197,7 @@ function createCoverflowRuntime({stageW = 1890, stageH = 958, trackW = 1718, tra
     const context = createContext({
         window,
         document,
+        navigator: {clipboard: {writeText: async value => clipboardWrites.push(value)}},
         Element: FakeElement,
         CustomEvent,
         ResizeObserver: ResizeObserverStub,
@@ -215,7 +217,7 @@ function createCoverflowRuntime({stageW = 1890, stageH = 958, trackW = 1718, tra
         await timer.fn();
         return true;
     };
-    return {context, document, body, window, listeners, observers, autoplayTimers, fireNextAutoplay, CustomEvent: context.CustomEvent};
+    return {context, document, body, window, listeners, observers, autoplayTimers, clipboardWrites, fireNextAutoplay, CustomEvent: context.CustomEvent};
 }
 
 /** 打开全屏 Coverflow（走真实模块 openFullscreen 路径）。 */
@@ -239,6 +241,8 @@ test('全屏新布局：移除 3D 侧卡并保留当前媒体与底部胶片条'
     assert.doesNotMatch(COVERFLOW_CSS, /perspective|rotateY|preserve-3d/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-stage\s*\{[^}]*min-height:\s*0/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-canvas\s*\{[^}]*background-image:\s*linear-gradient/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow-filmstrip\s*\{[^}]*width:\s*100%/);
+    assert.match(COVERFLOW_CSS, /\.gw-coverflow-filmstrip\s*\{[^}]*mask-image:\s*linear-gradient/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-filmstrip-row\s*\{[^}]*grid-template-columns:/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow-overlay\s*\{[^}]*place-items:\s*stretch;\s*padding:\s*10px/);
     assert.match(COVERFLOW_CSS, /\.gw-coverflow--fullscreen\s*\{[^}]*width:\s*100%;\s*height:\s*100%/);
@@ -391,11 +395,16 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
     }
     const sampleButton = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'sample');
     surface.dispatchEvent({type: 'click', target: sampleButton});
-    surface.querySelector('.gw-coverflow-stage').dispatchEvent({type: 'pointermove', target: canvas, clientX: 500, clientY: 300});
+    const stage = surface.querySelector('.gw-coverflow-stage');
+    assert.equal(stage.classList.contains('is-sampling'), true, '吸管模式在舞台显示取样指针状态');
+    stage.dispatchEvent({type: 'pointermove', target: canvas, clientX: 500, clientY: 300});
     assert.equal(surface.querySelector('.gw-coverflow-sample-coordinates').textContent, 'X: 200  |  Y: 100');
     assert.match(surface.querySelector('.gw-coverflow-sample-readout').textContent, /LUMA: #/);
-    surface.querySelector('.gw-coverflow-stage').dispatchEvent({type: 'pointerleave'});
-    assert.equal(surface.querySelector('.gw-coverflow-sample-readout').textContent, 'LUMA: -');
+    stage.dispatchEvent({type: 'click', target: canvas, clientX: 500, clientY: 300, stopPropagation() {}});
+    assert.equal(stage.classList.contains('is-sampling'), false, '点击媒体后退出吸管模式');
+    assert.equal(surface.querySelector('.gw-coverflow-sample-history').children.length, 1, '点击媒体后新增色样');
+    stage.dispatchEvent({type: 'pointerleave'});
+    assert.match(surface.querySelector('.gw-coverflow-sample-readout').textContent, /LUMA: #/, '提交的取样值不会因移出舞台清空');
     const autoplay = surface.querySelector('.gw-coverflow-autoplay');
     surface.dispatchEvent({type: 'click', target: autoplay});
     assert.equal(autoplay.getAttribute('aria-pressed'), 'true');
@@ -411,6 +420,82 @@ test('全屏查看工具：缩放、通道、取样及交互暂停自动浏览',
     assert.equal(runtime.autoplayTimers.size, 1);
     runtime.window.dispatchEvent(new runtime.CustomEvent('gw:asset-coverflow-close', {detail: {mode: 'fullscreen'}}));
     assert.equal(runtime.autoplayTimers.size, 0, '关闭时应清除自动浏览计时器');
+    await tick();
+});
+
+test('吸管色样仅保存在全屏会话内，支持展开、查看、复制与切素材保留', async () => {
+    const runtime = createCoverflowRuntime();
+    openFullscreenInRuntime(runtime);
+    await tick();
+    let surface = runtime.document.body.querySelector('.gw-coverflow');
+    const canvas = surface.querySelector('.gw-coverflow-canvas');
+    canvas.clientWidth = 1000;
+    canvas.clientHeight = 600;
+    const media = surface.querySelector('.gw-coverflow-media');
+    media.naturalWidth = 400;
+    media.naturalHeight = 200;
+    media.dispatchEvent({type: 'load'});
+    const stage = surface.querySelector('.gw-coverflow-stage');
+    const sampleButton = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'sample');
+    for (let index = 0; index < 7; index += 1) {
+        surface.dispatchEvent({type: 'click', target: sampleButton});
+        stage.dispatchEvent({type: 'click', target: canvas, clientX: 500, clientY: 300, stopPropagation() {}});
+    }
+    const history = surface.querySelector('.gw-coverflow-sample-history');
+    assert.equal(history.children.length, 5, '折叠时最多显示最近 5 个色样');
+    const toggle = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'fold-samples');
+    assert.equal(toggle.hidden, false, '超过 5 项时显示展开入口');
+    surface.dispatchEvent({type: 'click', target: toggle});
+    assert.equal(history.children.length, 7, '展开后全部色样可访问');
+    const latestSwatch = history.children.at(-1);
+    surface.dispatchEvent({type: 'click', target: latestSwatch});
+    const details = surface.querySelector('.gw-coverflow-sample-details');
+    assert.equal(details.hidden, false, '点击色样后展开颜色详情');
+    assert.equal(details.querySelector('.gw-coverflow-sample-details-hex').textContent, '#FF0000');
+    assert.equal(details.children[2].textContent, 'RGBA  255, 0, 0, 255');
+    const copy = details.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'copy-sample');
+    surface.dispatchEvent({type: 'click', target: copy});
+    await tick();
+    assert.deepEqual(runtime.clipboardWrites, ['#FF0000'], '一键复制显示通道的 HEX 色值');
+    const next = surface.querySelectorAll('[data-gw-coverflow-action]').find(node => node.dataset.gwCoverflowAction === 'next');
+    surface.dispatchEvent({type: 'click', target: next});
+    assert.equal(surface.querySelector('.gw-coverflow-sample-history').children.length, 7, '切换素材后已展开的色样历史仍保留');
+    runtime.window.dispatchEvent(new runtime.CustomEvent('gw:asset-coverflow-close', {detail: {mode: 'fullscreen'}}));
+    await tick();
+    openFullscreenInRuntime(runtime);
+    await tick();
+    surface = runtime.document.body.querySelector('.gw-coverflow');
+    assert.equal(surface.querySelector('.gw-coverflow-sample-history').children.length, 0, '退出后重新打开不保留旧会话色样');
+    runtime.window.dispatchEvent(new runtime.CustomEvent('gw:asset-coverflow-close', {detail: {mode: 'fullscreen'}}));
+    await tick();
+});
+
+test('Tab 按 RGB→R→G→B→ALPHA→LUMA 循环通道且不拦截原生焦点移动', async () => {
+    const runtime = createCoverflowRuntime();
+    openFullscreenInRuntime(runtime);
+    await tick();
+    const surface = runtime.document.body.querySelector('.gw-coverflow');
+    const stage = surface.querySelector('.gw-coverflow-stage');
+    const expected = ['r', 'g', 'b', 'alpha', 'luma', 'rgb'];
+    for (const channelName of expected) {
+        const event = {
+            type: 'keydown', target: stage, key: 'Tab', shiftKey: false,
+            preventDefault() { this.defaultPrevented = true; },
+            stopPropagation() { this.propagationStopped = true; },
+        };
+        surface.dispatchEvent(event);
+        const selected = surface.querySelectorAll('[data-gw-coverflow-channel]').find(node => node.getAttribute('aria-pressed') === 'true');
+        assert.equal(selected.dataset.gwCoverflowChannel, channelName);
+        assert.notEqual(event.defaultPrevented, true, 'Tab 不 preventDefault');
+        assert.notEqual(event.propagationStopped, true, 'Tab 不 stopPropagation');
+    }
+    const input = runtime.document.createElement('input');
+    input.type = 'text';
+    const editEvent = {type: 'keydown', target: input, key: 'Tab'};
+    surface.dispatchEvent(editEvent);
+    const selected = surface.querySelectorAll('[data-gw-coverflow-channel]').find(node => node.getAttribute('aria-pressed') === 'true');
+    assert.equal(selected.dataset.gwCoverflowChannel, 'rgb', '文本编辑控件中的 Tab 不切换通道');
+    runtime.window.dispatchEvent(new runtime.CustomEvent('gw:asset-coverflow-close', {detail: {mode: 'fullscreen'}}));
     await tick();
 });
 

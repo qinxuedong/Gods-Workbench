@@ -31,6 +31,7 @@ const VIDEO_EXTENSIONS = new Set([
 ]);
 const WINDOW_RADIUS = 3;
 const AUTOPLAY_INTERVAL_MS = 5000;
+const SAMPLE_HISTORY_COLLAPSED_COUNT = 5;
 // 关闭后焦点归还触发控件时打的静默标记：脚本归还的焦点在 Esc / F 关闭路径仍会
 // 命中 :focus-visible，下一次真实键盘 / 指针交互时移除。
 const FOCUS_QUIET_ATTR = 'data-gw-coverflow-focus-quiet';
@@ -305,6 +306,10 @@ function createView(detail, mode) {
         zoomPercent: 100,
         channel: 'rgb',
         sampleEnabled: false,
+        samples: [],
+        samplesExpanded: false,
+        sampleDetailsIndex: -1,
+        filmstripRadius: WINDOW_RADIUS,
         autoplay: false,
         autoplayTimer: null,
         mediaGeneration: 0,
@@ -316,8 +321,9 @@ function offsetIndexes(view) {
     if (!view.items.length) return [];
     const offsets = [];
     const seen = new Set();
+    const radius = view.mode === 'fullscreen' ? filmstripRadius(view) : WINDOW_RADIUS;
     const candidates = [0];
-    for (let distance = 1; distance <= WINDOW_RADIUS; distance += 1) {
+    for (let distance = 1; distance <= radius; distance += 1) {
         candidates.push(-distance, distance);
     }
     candidates.forEach(offset => {
@@ -327,6 +333,14 @@ function offsetIndexes(view) {
         offsets.push({index, offset});
     });
     return offsets.sort((left, right) => left.offset - right.offset);
+}
+
+function filmstripRadius(view) {
+    const filmstrip = view.elements?.filmstrip;
+    const viewportWidth = Number(filmstrip?.clientWidth)
+        || Math.max(320, (Number(window.innerWidth) || 1280) - 390);
+    // 112px 缩略图 + 8px 间距；两端各多留一张，滚动时边缘仍有素材可见。
+    return Math.max(WINDOW_RADIUS, Math.ceil(viewportWidth / 120 / 2) + 1);
 }
 
 function pauseAutoplay(view) {
@@ -439,6 +453,102 @@ function clearSample(view) {
     if (view.elements?.sampleReadout) view.elements.sampleReadout.textContent = (String(view.channel || 'rgb').toUpperCase()) + ': -';
 }
 
+function setChannel(view, channel) {
+    if (!Object.hasOwn(CHANNEL_MATRICES, channel)) return;
+    view.channel = channel;
+    applyChannel(view);
+}
+
+function setSampleMode(view, enabled, {clear = true} = {}) {
+    if (view.mode !== 'fullscreen') return;
+    view.sampleEnabled = Boolean(enabled);
+    view.elements?.stage?.classList.toggle('is-sampling', view.sampleEnabled);
+    view.elements?.sampleButton?.classList.toggle('is-active', view.sampleEnabled);
+    view.elements?.sampleButton?.setAttribute('aria-pressed', String(view.sampleEnabled));
+    if (clear) clearSample(view);
+}
+
+function closeSampleDetails(view) {
+    const details = view.elements?.sampleDetails;
+    if (details) {
+        details.hidden = true;
+        details.setAttribute('hidden', '');
+        details.replaceChildren();
+    }
+    view.sampleDetailsIndex = -1;
+}
+
+function renderSampleHistory(view) {
+    const history = view.elements?.sampleHistory;
+    const toggle = view.elements?.sampleHistoryToggle;
+    if (!history || !toggle) return;
+    history.replaceChildren();
+    const shownSamples = view.samplesExpanded
+        ? view.samples.map((sample, index) => ({sample, index}))
+        : view.samples.slice(0, SAMPLE_HISTORY_COLLAPSED_COUNT).map((sample, index) => ({sample, index}));
+    shownSamples.reverse().forEach(({sample, index}) => {
+        const swatch = document.createElement('button');
+        swatch.type = 'button';
+        swatch.className = 'gw-coverflow-sample-swatch' + (view.sampleDetailsIndex === index ? ' is-selected' : '');
+        swatch.dataset.gwCoverflowSwatchIndex = String(index);
+        swatch.setAttribute('aria-label', '查看取样颜色 ' + sample.hex);
+        swatch.title = sample.hex;
+        swatch.style.backgroundColor = sample.hex;
+        history.append(swatch);
+    });
+    const hasOverflow = view.samples.length > SAMPLE_HISTORY_COLLAPSED_COUNT;
+    toggle.hidden = !hasOverflow;
+    if (!hasOverflow) {
+        toggle.setAttribute('hidden', '');
+        return;
+    }
+    toggle.removeAttribute('hidden');
+    toggle.setAttribute('aria-expanded', String(view.samplesExpanded));
+    toggle.textContent = view.samplesExpanded ? '−' : '+' + (view.samples.length - SAMPLE_HISTORY_COLLAPSED_COUNT);
+    toggle.setAttribute('aria-label', view.samplesExpanded
+        ? '收起取样色样'
+        : '展开其余 ' + (view.samples.length - SAMPLE_HISTORY_COLLAPSED_COUNT) + ' 个取样色样');
+    toggle.title = toggle.getAttribute('aria-label');
+}
+
+function showSampleDetails(view, index) {
+    const sample = view.samples[index];
+    const details = view.elements?.sampleDetails;
+    if (!sample || !details) return;
+    view.sampleDetailsIndex = index;
+    details.replaceChildren();
+    const title = document.createElement('strong');
+    title.className = 'gw-coverflow-sample-details-title';
+    title.textContent = '取样颜色';
+    const hex = document.createElement('code');
+    hex.className = 'gw-coverflow-sample-details-hex';
+    hex.textContent = sample.hex;
+    const rgba = document.createElement('span');
+    rgba.textContent = 'RGBA  ' + sample.sourceRgba.join(', ');
+    const location = document.createElement('span');
+    location.textContent = 'X ' + sample.x + '  ·  Y ' + sample.y + '  ·  ' + sample.channel.toUpperCase();
+    const copy = createButton({className: 'gw-coverflow-sample-copy', label: '复制色值', icon: 'copy', action: 'copy-sample'});
+    copy.dataset.gwCoverflowSampleIndex = String(index);
+    const copyLabel = document.createElement('span');
+    copyLabel.textContent = '复制';
+    copy.append(copyLabel);
+    details.append(title, hex, rgba, location, copy);
+    details.hidden = false;
+    details.removeAttribute('hidden');
+    renderSampleHistory(view);
+}
+
+async function copySampleColor(view, index) {
+    const sample = view.samples[index];
+    if (!sample) return;
+    try {
+        await navigator.clipboard.writeText(sample.hex);
+        status(view, '已复制色值 ' + sample.hex);
+    } catch (_) {
+        status(view, '无法访问剪贴板，请手动复制 ' + sample.hex);
+    }
+}
+
 function applyChannel(view) {
     if (!view.elements?.media || !view.elements?.filterMatrix) return;
     view.elements.filterMatrix.setAttribute('values', CHANNEL_MATRICES[view.channel] || CHANNEL_MATRICES.rgb);
@@ -451,18 +561,18 @@ function applyChannel(view) {
     clearSample(view);
 }
 
-function sampleAtPointer(view, event) {
+function sampleAtPointer(view, event, {commit = false} = {}) {
     const media = view.elements?.media;
     const canvas = view.elements?.canvas;
-    if (!view.sampleEnabled || !media || !canvas) return;
+    if (!view.sampleEnabled || !media || !canvas) return null;
     const size = intrinsicSize(media, viewItem(view));
     const bounds = canvas.getBoundingClientRect?.();
-    if (!size || !bounds?.width || !bounds?.height) return;
+    if (!size || !bounds?.width || !bounds?.height) return null;
     const fit = Math.min(bounds.width / size.width, bounds.height / size.height);
     const scale = view.zoomMode === 'fit' ? fit : view.zoomPercent / 100;
     const x = Math.floor((event.clientX - (bounds.left + bounds.width / 2 - size.width * scale / 2)) / scale);
     const y = Math.floor((event.clientY - (bounds.top + bounds.height / 2 - size.height * scale / 2)) / scale);
-    if (x < 0 || y < 0 || x >= size.width || y >= size.height) { clearSample(view); return; }
+    if (x < 0 || y < 0 || x >= size.width || y >= size.height) { clearSample(view); return null; }
     try {
         const sampleCanvas = document.createElement('canvas');
         sampleCanvas.width = 1;
@@ -470,7 +580,10 @@ function sampleAtPointer(view, event) {
         const context = sampleCanvas.getContext('2d', {willReadFrequently: true});
         if (!context || (media.tagName.toLowerCase() === 'video' && media.readyState < 2)) throw new Error('帧不可读');
         context.drawImage(media, x, y, 1, 1, 0, 0, 1, 1);
-        let [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+        const [sourceR, sourceG, sourceB, a] = context.getImageData(0, 0, 1, 1).data;
+        let r = sourceR;
+        let g = sourceG;
+        let b = sourceB;
         if (view.channel === 'r') g = b = r;
         else if (view.channel === 'g') r = b = g;
         else if (view.channel === 'b') r = g = b;
@@ -479,9 +592,26 @@ function sampleAtPointer(view, event) {
         const hex = [r, g, b].map(value => Number(value).toString(16).padStart(2, '0')).join('').toUpperCase();
         view.elements.sampleCoordinates.textContent = 'X: ' + x + '  |  Y: ' + y;
         view.elements.sampleReadout.textContent = String(view.channel || 'rgb').toUpperCase() + ': #' + hex;
+        const sample = {
+            hex: '#' + hex,
+            rgba: [r, g, b, a],
+            sourceRgba: [sourceR, sourceG, sourceB, a],
+            x,
+            y,
+            channel: view.channel || 'rgb',
+        };
+        if (commit) {
+            view.samples.unshift(sample);
+            view.samplesExpanded = false;
+            closeSampleDetails(view);
+            renderSampleHistory(view);
+            setSampleMode(view, false, {clear: false});
+        }
+        return sample;
     } catch (_) {
         view.elements.sampleCoordinates.textContent = 'X: -  |  Y: -';
-        view.elements.sampleReadout.textContent = 'RGB: 不可用';
+        view.elements.sampleReadout.textContent = String(view.channel || 'rgb').toUpperCase() + ': 不可用';
+        return null;
     }
 }
 
@@ -510,6 +640,7 @@ function renderSlides(view, {focusCurrent = false} = {}) {
     if (!track || !filmstrip) return;
     const current = viewItem(view);
     const total = Math.max(view.items.length, Number(view.total) || 0);
+    view.filmstripRadius = view.mode === 'fullscreen' ? filmstripRadius(view) : WINDOW_RADIUS;
     if (count) count.textContent = current ? (view.currentIndex + 1) + ' / ' + total : '0 / ' + total;
     if (currentName) currentName.textContent = current?.name || '-';
     track.replaceChildren();
@@ -600,6 +731,14 @@ function renderSlides(view, {focusCurrent = false} = {}) {
         button.addEventListener('click', () => selectIndex(view, index, 'filmstrip'));
         filmstrip.append(button);
     });
+    const currentThumb = Array.from(filmstrip.children).find(button => Number(button.dataset.gwCoverflowIndex) === view.currentIndex);
+    if (currentThumb && filmstrip.clientWidth) {
+        const left = Number(currentThumb.offsetLeft);
+        const width = Number(currentThumb.offsetWidth);
+        if (Number.isFinite(left) && Number.isFinite(width)) {
+            filmstrip.scrollLeft = Math.max(0, left - (filmstrip.clientWidth - width) / 2);
+        }
+    }
     if (focusCurrent) requestAnimationFrame(() => view.elements.previous?.focus?.({preventScroll: true}));
 }
 
@@ -610,7 +749,7 @@ function selectIndex(view, nextIndex, reason, {focusCurrent = false} = {}) {
     if (reason !== 'autoplay') pauseAutoplay(view);
     view.currentIndex = normalized;
     if (viewItem(view)?.mediaKind === 'video') pauseAutoplay(view);
-    view.sampleEnabled = false;
+    setSampleMode(view, false);
     clearSample(view);
     renderSlides(view, {focusCurrent});
     announceChange(view, reason);
@@ -658,6 +797,10 @@ async function move(view, delta, reason, {focusCurrent = false} = {}) {
 }
 
 function stagePointerDown(view, event) {
+    if (view.sampleEnabled) {
+        event.stopPropagation();
+        return;
+    }
     if (event.button !== 0 || event.target.closest?.('[data-gw-coverflow-action]')) return;
     if (event.target.closest?.('[data-gw-coverflow-drag-handle]')) {
         event.stopPropagation();
@@ -754,7 +897,10 @@ function closeFullscreen({restoreFocus = false, notify = true} = {}) {
     fullscreenView = null;
     view.closed = true;
     pauseAutoplay(view);
-    view.sampleEnabled = false;
+    setSampleMode(view, false);
+    view.samples.length = 0;
+    view.samplesExpanded = false;
+    closeSampleDetails(view);
     view.stageResizeObserver?.disconnect();
     view.stageResizeObserver = null;
     view.removeNestedBackdropDismiss?.();
@@ -793,6 +939,11 @@ function destroyEmbedded({notify = true} = {}) {
 
 function handleKeydown(view, event) {
     if (event.defaultPrevented) return;
+    if (view.mode === 'fullscreen' && event.key === 'Tab' && !event.shiftKey && !isTextEditingTarget(event.target)) {
+        const channels = Object.keys(CHANNEL_MATRICES);
+        const current = Math.max(0, channels.indexOf(view.channel));
+        setChannel(view, channels[(current + 1) % channels.length]);
+    }
     if (event.key === 'ArrowLeft') {
         event.preventDefault();
         event.stopPropagation();
@@ -822,6 +973,22 @@ function handleKeydown(view, event) {
         event.stopPropagation();
         requestFullscreenClose();
     }
+}
+
+function isTextEditingTarget(target) {
+    if (!target) return false;
+    const tagName = String(target.tagName || '').toLowerCase();
+    if (tagName === 'textarea') return true;
+    if (tagName === 'input') {
+        const type = String(target.type || 'text').toLowerCase();
+        return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden'].includes(type);
+    }
+    for (let node = target; node && node !== document; node = node.parentNode) {
+        if (node.isContentEditable) return true;
+        const value = node.getAttribute?.('contenteditable');
+        if (value !== null && value !== undefined && String(value).toLowerCase() !== 'false') return true;
+    }
+    return false;
 }
 
 function createSurface(view) {
@@ -877,6 +1044,10 @@ function createSurface(view) {
     let tools = null;
     let sampleReadout = null;
     let sampleCoordinates = null;
+    let sampleButton = null;
+    let sampleHistory = null;
+    let sampleHistoryToggle = null;
+    let sampleDetails = null;
     let autoplay = null;
     if (view.mode === 'fullscreen') {
         tools = document.createElement('div');
@@ -926,8 +1097,20 @@ function createSurface(view) {
         channelGroup.append(channelLabel, channelOptions);
         const sampleGroup = document.createElement('div');
         sampleGroup.className = 'gw-coverflow-sample-group';
-        const sampleButton = createButton({className: 'gw-coverflow-tool-button', label: '取样', icon: 'crosshair', action: 'sample'});
-        sampleGroup.append(sampleButton);
+        sampleHistoryToggle = createButton({className: 'gw-coverflow-sample-history-toggle', label: '展开取样色样', action: 'fold-samples'});
+        sampleHistoryToggle.hidden = true;
+        sampleHistoryToggle.setAttribute('hidden', '');
+        sampleHistory = document.createElement('div');
+        sampleHistory.className = 'gw-coverflow-sample-history';
+        sampleHistory.setAttribute('role', 'group');
+        sampleHistory.setAttribute('aria-label', '已取样颜色');
+        sampleDetails = document.createElement('div');
+        sampleDetails.className = 'gw-coverflow-sample-details';
+        sampleDetails.hidden = true;
+        sampleDetails.setAttribute('hidden', '');
+        sampleButton = createButton({className: 'gw-coverflow-tool-button gw-coverflow-sample-button', label: '吸管取样', icon: 'pipette', action: 'sample'});
+        sampleButton.setAttribute('aria-pressed', 'false');
+        sampleGroup.append(sampleHistoryToggle, sampleHistory, sampleDetails, sampleButton);
         tools.append(zoom, channelGroup, sampleGroup);
     }
 
@@ -977,12 +1160,19 @@ function createSurface(view) {
 
     view.container = container;
     view.elements = {container, stage, canvas, track, filmstrip, count, currentName, metadata, previous, next,
-        zoomRange, zoomValue, zoomButtons, channelButtons, sampleCoordinates, sampleReadout, autoplay, filterMatrix: filter.matrix};
+        zoomRange, zoomValue, zoomButtons, channelButtons, sampleCoordinates, sampleReadout, sampleButton,
+        sampleHistory, sampleHistoryToggle, sampleDetails, autoplay, filterMatrix: filter.matrix};
+    renderSampleHistory(view);
     stage.addEventListener('pointerdown', event => stagePointerDown(view, event));
     stage.addEventListener('pointermove', event => { stagePointerMove(view, event); sampleAtPointer(view, event); });
+    stage.addEventListener('click', event => {
+        if (!view.sampleEnabled) return;
+        event.stopPropagation();
+        sampleAtPointer(view, event, {commit: true});
+    });
     stage.addEventListener('pointerup', event => stagePointerEnd(view, event));
     stage.addEventListener('pointercancel', event => stagePointerEnd(view, event));
-    stage.addEventListener('pointerleave', () => clearSample(view));
+    stage.addEventListener('pointerleave', () => { if (view.sampleEnabled) clearSample(view); });
     stage.addEventListener('wheel', event => stageWheel(view, event), {passive: false});
     stage.addEventListener('dblclick', event => {
         const slide = event.target.closest?.('[data-gw-coverflow-slide]');
@@ -1006,10 +1196,17 @@ function createSurface(view) {
     }, true);
     container.addEventListener('click', event => {
         if (view.mode === 'editor') event.stopPropagation();
+        const sampleSwatch = event.target.closest?.('[data-gw-coverflow-swatch-index]');
+        if (sampleSwatch) {
+            const index = Number(sampleSwatch.dataset.gwCoverflowSwatchIndex);
+            if (view.sampleDetailsIndex === index) closeSampleDetails(view);
+            else showSampleDetails(view, index);
+            return;
+        }
+        if (!event.target.closest?.('.gw-coverflow-sample-group')) closeSampleDetails(view);
         const channelButton = event.target.closest?.('[data-gw-coverflow-channel]');
         if (channelButton) {
-            view.channel = channelButton.dataset.gwCoverflowChannel || 'rgb';
-            applyChannel(view);
+            setChannel(view, channelButton.dataset.gwCoverflowChannel || 'rgb');
             return;
         }
         const target = event.target.closest?.('[data-gw-coverflow-action]');
@@ -1024,10 +1221,12 @@ function createSurface(view) {
             view.zoomPercent = Number(action.slice(5));
             applyZoom(view);
         } else if (action === 'sample') {
-            view.sampleEnabled = !view.sampleEnabled;
-            target.classList.toggle('is-active', view.sampleEnabled);
-            target.setAttribute('aria-pressed', String(view.sampleEnabled));
-            clearSample(view);
+            setSampleMode(view, !view.sampleEnabled);
+        } else if (action === 'fold-samples') {
+            view.samplesExpanded = !view.samplesExpanded;
+            renderSampleHistory(view);
+        } else if (action === 'copy-sample') {
+            void copySampleColor(view, Number(target.dataset.gwCoverflowSampleIndex));
         } else if (action === 'autoplay') toggleAutoplay(view);
     });
     if (view.mode === 'editor') {
@@ -1101,14 +1300,18 @@ function openFullscreen(view) {
     requestAnimationFrame(() => surface.querySelector('[data-gw-coverflow-action="close"]')?.focus({preventScroll: true}));
     // 舞台尺寸变化时重新计算 FIT 缩放比例。
     const canvas = view.elements.canvas;
-    view.lastCanvasSize = `${canvas.clientWidth}x${canvas.clientHeight}`;
+    const filmstrip = view.elements.filmstrip;
+    view.lastCanvasSize = `${canvas.clientWidth}x${canvas.clientHeight}:${filmstrip.clientWidth}`;
     view.stageResizeObserver = new ResizeObserver(() => {
-        const size = `${canvas.clientWidth}x${canvas.clientHeight}`;
+        const size = `${canvas.clientWidth}x${canvas.clientHeight}:${filmstrip.clientWidth}`;
         if (view.closed || fullscreenView !== view || size === view.lastCanvasSize) return;
         view.lastCanvasSize = size;
+        const radius = filmstripRadius(view);
+        if (radius !== view.filmstripRadius) renderSlides(view);
         applyZoom(view);
     });
     view.stageResizeObserver.observe(canvas);
+    view.stageResizeObserver.observe(filmstrip);
 }
 
 function mountEmbedded(view) {
