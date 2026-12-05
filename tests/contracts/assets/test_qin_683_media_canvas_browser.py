@@ -1,0 +1,326 @@
+"""QIN-683：用真实 Chrome 和产品参考画布入口验证媒体节点布局与交互。"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+from playwright_support import open_playwright
+
+from gw.api import routes_canvas_closure as routes
+from gw.api import routes_god_canvas
+from gw.api.app import create_app
+from gw.asset_registry import index_jobs, repository as asset_repo
+from gw.canvas_closure.service import CanvasClosureService, SharedFolderService
+from gw.core import storage
+from gw.god_canvas.models import CanvasCreateRequest, CanvasTopologyUpdateRequest
+from gw.god_canvas.service import GodCanvasService
+
+AUTH = {
+    "Authorization": "Bearer cleanroom-test",
+    "X-User-Role": "editor",
+    "Origin": "http://testserver",
+}
+PAGE_URL = "http://testserver/static/pages/assets.html"
+MEDIA_STATE_INIT = r"""
+(() => {
+  const states = new WeakMap();
+  const state = media => {
+    if (!states.has(media)) states.set(media, { paused: true, currentTime: 0 });
+    return states.get(media);
+  };
+  Object.defineProperty(HTMLMediaElement.prototype, 'paused', {
+    configurable: true, get() { return state(this).paused; }
+  });
+  Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+    configurable: true, get() { return state(this).currentTime; },
+    set(value) { state(this).currentTime = Number(value) || 0; }
+  });
+  Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
+    configurable: true, get() { return 20; }
+  });
+  Object.defineProperty(HTMLMediaElement.prototype, 'readyState', {
+    configurable: true, get() { return 4; }
+  });
+  Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', {
+    configurable: true, get() { return 1920; }
+  });
+  Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', {
+    configurable: true, get() { return 1080; }
+  });
+  HTMLMediaElement.prototype.load = function() {};
+  HTMLMediaElement.prototype.play = function() {
+    state(this).paused = false;
+    this.dispatchEvent(new Event('play'));
+    return Promise.resolve();
+  };
+  HTMLMediaElement.prototype.pause = function() {
+    if (!state(this).paused) {
+      state(this).paused = true;
+      this.dispatchEvent(new Event('pause'));
+    }
+  };
+})();
+"""
+
+
+@pytest.fixture()
+def canvas_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("GW_RUNTIME_MODE", "test")
+    monkeypatch.setenv("GW_AUTH_MODE", "local")
+    monkeypatch.setenv("GW_DATA_DIR", str(data))
+    monkeypatch.setenv("GW_LOCAL_AUTH_DB", str(tmp_path / "auth" / "auth.sqlite3"))
+    monkeypatch.setenv("GW_VIDEO_DATA_DIR", str(tmp_path / "video"))
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(tmp_path / "allowed"))
+    monkeypatch.setenv("GW_DISABLE_AGENT_INTEGRATION", "1")
+    monkeypatch.setenv("GW_TEST_ALLOW_CSP_UNSAFE_EVAL", "1")
+
+    storage._ALLOWED_ROOTS_STATE_CACHE = None
+    storage._ALLOWED_ROOTS_STATE_PATH_CACHE = None
+    index_jobs.invalidate_root_facets_cache()
+    asset_repo._REGISTRY_SNAPSHOT_CACHE = None
+    asset_repo._SNAPSHOT_PATHS_CACHE = None
+
+    service = GodCanvasService(seed_golden_fixture=False)
+    shared = SharedFolderService()
+    monkeypatch.setattr(
+        routes,
+        "closure",
+        CanvasClosureService(canvas_service=service, shared_folder_service=shared),
+    )
+    monkeypatch.setattr(routes, "shared_folders", shared)
+    monkeypatch.setattr(routes_god_canvas, "default_god_canvas_service", service)
+    with TestClient(create_app()) as client:
+        yield client, service
+
+
+@pytest.fixture(scope="module")
+def chrome_browser():
+    browser_api = pytest.importorskip("playwright.sync_api")
+    with open_playwright(browser_api) as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except browser_api.Error:
+            try:
+                browser = playwright.chromium.launch(headless=True)
+            except browser_api.Error as exc:
+                pytest.skip(f"Chrome 无法启动，未取得浏览器证据：{exc}")
+        try:
+            yield browser
+        finally:
+            browser.close()
+
+
+def _serve_testclient(client: TestClient, route, canvas_id: str) -> None:
+    request = route.request
+    parsed = urlsplit(request.url)
+    if parsed.hostname != "testserver":
+        route.abort()
+        return
+    path = parsed.path + ("?" + parsed.query if parsed.query else "")
+    response = client.request(
+        request.method,
+        path,
+        headers={**request.all_headers(), **AUTH},
+        content=request.post_data,
+    )
+    body = response.content
+    if parsed.path == "/api/canvas-assets" and response.status_code == 200:
+        payload = response.json()
+        for item in payload.get("items", []):
+            if item.get("canvas_id") == canvas_id and item.get("kind") == "video":
+                item["reference_annotations"] = [
+                    {
+                        "id": "qin683-browser-note",
+                        "x": 1180,
+                        "y": 760,
+                        "width": 280,
+                        "height": 120,
+                        "text": "缩放回归注释",
+                    }
+                ]
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    headers = {"content-type": response.headers.get("content-type", "text/plain")}
+    for name in ("cache-control", "etag", "vary", "location", "content-security-policy"):
+        if response.headers.get(name):
+            headers[name] = response.headers[name]
+    route.fulfill(status=response.status_code, body=body, headers=headers)
+
+
+def _rect_snapshot(frame) -> list[dict[str, float | str]]:
+    return frame.evaluate(
+        """() => [...document.querySelectorAll('.asset-detail-media-canvas-world > [data-detail-media-canvas-node]')]
+          .map(node => {
+            const rect = element => {
+              if (!element) return null;
+              const r = element.getBoundingClientRect();
+              return {x:r.x, y:r.y, width:r.width, height:r.height};
+            };
+            return {
+              id: node.dataset.detailMediaCanvasNode,
+              node: rect(node),
+              card: rect(node.querySelector('[data-detail-video-player-card]')),
+              active: node.classList.contains('is-active'),
+              selected: node.getAttribute('aria-selected'),
+            };
+          })"""
+    )
+
+
+def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
+    canvas_runtime, chrome_browser
+):
+    client, canvas_service = canvas_runtime
+    created = canvas_service.create_canvas(
+        CanvasCreateRequest(project_id="prj-0001", title="QIN-683 浏览器回归"),
+        canvas_kind="reference",
+    )
+    canvas_id = created.canvas_id
+    canvas_service.update_topology(
+        canvas_id,
+        CanvasTopologyUpdateRequest(
+            expected_version=1,
+            references={
+                "reference_canvas": {
+                    "title": "QIN-683 浏览器回归",
+                    "items": [
+                        {
+                            "id": "clip-a",
+                            "name": "clip-a.mp4",
+                            "url": "https://testserver.invalid/clip-a.mp4",
+                            "media_kind": "video",
+                        },
+                        {
+                            "id": "clip-b",
+                            "name": "clip-b.mp4",
+                            "url": "https://testserver.invalid/clip-b.mp4",
+                            "media_kind": "video",
+                        },
+                        {
+                            "id": "still-c",
+                            "name": "still-c.png",
+                            "url": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360'%3E%3Crect width='640' height='360' fill='%23947b45'/%3E%3C/svg%3E",
+                            "media_kind": "image",
+                        },
+                    ],
+                }
+            },
+        ),
+    )
+    first_id = f"{canvas_id}::ref::clip-a"
+    second_id = f"{canvas_id}::ref::clip-b"
+    image_id = f"{canvas_id}::ref::still-c"
+
+    context = chrome_browser.new_context(viewport={"width": 1440, "height": 1000})
+    context.add_init_script(MEDIA_STATE_INIT)
+    page = context.new_page()
+    page.route("**/*", lambda route: _serve_testclient(client, route, canvas_id))
+    try:
+        page.goto(PAGE_URL, wait_until="domcontentloaded", timeout=120000)
+        page.locator("#assetSidebarOverview").click()
+        page.wait_for_function(
+            "() => !!document.querySelector('#assetVaultFrame')?.contentDocument?.getElementById('assetManagerRoot')",
+            timeout=60000,
+        )
+        frame = next(item for item in page.frames if urlsplit(item.url).path.endswith("/asset-manager.html"))
+        canvas_node = f"system:canvas-assets:cat:reference:canvas:{canvas_id}"
+        frame.wait_for_function("() => !!window.GWAssetTreeBridge?.activate", timeout=30000)
+        frame.evaluate("key => window.GWAssetTreeBridge.activate(key)", canvas_node)
+        frame.wait_for_selector(f'[data-canvas-asset-preview="{first_id}"]', timeout=30000)
+        frame.locator(f'[data-canvas-asset-preview="{first_id}"]').first.evaluate("node => node.click()")
+        frame.wait_for_selector('[data-detail-media-canvas-viewport]', timeout=30000)
+        frame.wait_for_function(
+            "ids => ids.every(id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] [data-detail-video-player-card]`))",
+            arg=[first_id, second_id],
+            timeout=30000,
+        )
+
+        world = frame.locator('[data-detail-media-canvas-world]')
+        rows = _rect_snapshot(frame)
+        assert len(rows) == 3
+        video_windows = world.locator('[data-detail-video-player-window]')
+        assert video_windows.count() == 2
+        for window in video_windows.all():
+            geometry = window.evaluate(
+                "node => { const r=node.getBoundingClientRect(); return {ratio:r.width/r.height, fit:node.querySelector('video') && getComputedStyle(node.querySelector('video')).objectFit}; }"
+            )
+            assert geometry["ratio"] == pytest.approx(16 / 9, abs=0.03)
+            assert geometry["fit"] == "contain"
+        first_node = world.locator(f':scope > [data-detail-media-canvas-node="{first_id}"]')
+        second_node = world.locator(f':scope > [data-detail-media-canvas-node="{second_id}"]')
+        assert first_node.get_attribute("aria-selected") == "true"
+        first_node.evaluate("node => node.classList.add('is-video-playing')")
+        first_node.locator('[data-detail-video-player-window]').hover(position={"x": 8, "y": 8})
+        frame.wait_for_function(
+            "id => getComputedStyle(document.querySelector(`.asset-detail-media-canvas-world > [data-detail-media-canvas-node=\"${CSS.escape(id)}\"] .asset-detail-video-center-play-socket`)).opacity === '0'",
+            arg=first_id,
+            timeout=3000,
+        )
+        socket_opacity = first_node.locator(".asset-detail-video-center-play-socket").evaluate(
+            "node => getComputedStyle(node).opacity"
+        )
+        assert socket_opacity == "0"
+
+        second_node.locator("[data-detail-video-player-window]").click(
+            position={"x": 12, "y": 12}
+        )
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"]`)?.classList.contains('is-active')",
+            arg=second_id,
+            timeout=10000,
+        )
+        after_selection = _rect_snapshot(frame)
+        for before, after in zip(rows, after_selection, strict=True):
+            assert before["id"] == after["id"]
+            for kind in ("node", "card"):
+                if before[kind] is None:
+                    assert after[kind] is None
+                    continue
+                for edge in ("x", "y", "width", "height"):
+                    assert after[kind][edge] == pytest.approx(before[kind][edge], abs=0.75)
+        assert next(row for row in after_selection if row["id"] == second_id)["active"]
+        assert next(row for row in after_selection if row["id"] == second_id)["selected"] == "true"
+
+        unset_context = second_node.locator('[data-detail-video-action="set-in"]')
+        unset_context.click(button="right")
+        status = page.locator("[data-gw-topbar-runner]").inner_text()
+        assert "请先设置入点" in status
+
+        image = world.locator(f':scope > [data-detail-media-canvas-node="{image_id}"]')
+        annotation = frame.locator('[data-detail-media-annotation-node="qin683-browser-note"]')
+        assert image.count() == 1 and annotation.count() == 1
+        image_box_before = image.bounding_box()
+        annotation_box_before = annotation.bounding_box()
+        viewport = frame.locator('[data-detail-media-canvas-viewport]')
+        viewport_box = viewport.bounding_box()
+        page.mouse.move(viewport_box["x"] + viewport_box["width"] / 2, viewport_box["y"] + viewport_box["height"] / 2)
+        page.mouse.wheel(0, -120)
+        frame.wait_for_function(
+            "({imageId, before}) => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(imageId)}\"]`)?.getBoundingClientRect().width > before",
+            arg={"imageId": image_id, "before": image_box_before["width"]},
+            timeout=10000,
+        )
+        image_box_after = image.bounding_box()
+        annotation_box_after = annotation.bounding_box()
+        assert image_box_after["width"] > image_box_before["width"]
+        assert annotation_box_after["width"] > annotation_box_before["width"]
+
+        viewport_box = viewport.bounding_box()
+        world_before = world.bounding_box()
+        pan_x = viewport_box["x"] + viewport_box["width"] - 20
+        pan_y = viewport_box["y"] + viewport_box["height"] - 20
+        page.mouse.move(pan_x, pan_y)
+        page.mouse.down(button="middle")
+        page.mouse.move(pan_x + 42, pan_y + 27, steps=4)
+        page.mouse.up(button="middle")
+        world_after = world.bounding_box()
+        assert world_after["x"] - world_before["x"] == pytest.approx(42, abs=2)
+        assert world_after["y"] - world_before["y"] == pytest.approx(27, abs=2)
+    finally:
+        context.close()

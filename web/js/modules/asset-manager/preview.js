@@ -74,7 +74,6 @@ import {
     detailMediaCanvasPersistId,
     detailMediaCanvasSelectedIds,
     detailMediaCanvasSelectionObjectId,
-    detailMediaCanvasSpacePressed,
     detailMediaLutSplitDragEndedAt,
     detailReferenceFromTarget,
     detailVideoStoryboardEnabled,
@@ -2723,7 +2722,7 @@ function startAssetHoverPreview(target){
 function syncDetailVideoControls(video){
     const videoId = video?.closest?.('[data-detail-media-canvas-node]')?.dataset?.detailMediaCanvasNode || '';
     const controls = videoId ? document.querySelector(`.asset-detail-viewer [data-detail-video-controls][data-detail-video-for="${CSS.escape(videoId)}"]`) : null;
-    if(!video) return; const node = video.closest('[data-detail-media-canvas-node]'); if(node && node.isConnected === false) return; const playing=!video.paused && !video.ended && !video.error; node?.classList.toggle('is-video-playing',playing); node?.classList.remove('is-video-center-play-revealed'); if(!controls) return; if(playing){if(typeof startDetailVideoVuMeter==='function') startDetailVideoVuMeter(video,controls);} else if(typeof stopDetailVideoVuMeter==='function') stopDetailVideoVuMeter(video,controls);
+    if(!video) return; const node = video.closest('[data-detail-media-canvas-node]'); if(node && node.isConnected === false) return; const playing=!video.paused && !video.ended && !video.error; node?.classList.toggle('is-video-playing',playing); if(!controls) return; if(playing){if(typeof startDetailVideoVuMeter==='function') startDetailVideoVuMeter(video,controls);} else if(typeof stopDetailVideoVuMeter==='function') stopDetailVideoVuMeter(video,controls);
     const current = Math.max(0, Number(video.currentTime || 0));
     const item = detailViewerVideoItem(controls.dataset.detailVideoFor || '');
     const state = detailViewerVideoState(controls.dataset.detailVideoFor || '');
@@ -3421,7 +3420,10 @@ function handleDetailVideoRangeContextMenu(event){
     const controls=button.closest('[data-detail-video-controls]');
     const videoId=controls?.dataset?.detailVideoFor || '';
     const state=detailViewerVideoState(videoId);
-    if(detailVideoPoint(action==='set-in' ? state.inPoint : state.outPoint) === null) return;
+    if(detailVideoPoint(action==='set-in' ? state.inPoint : state.outPoint) === null){
+        setStatus(action === 'set-in' ? '请先设置入点后再跳转' : '请先设置出点后再跳转');
+        return;
+    }
     seekDetailVideoTimeline(videoId,action==='set-in' ? 'in' : 'out');
 }
 function toggleDetailVideoTranscript(controls,button,videoId){

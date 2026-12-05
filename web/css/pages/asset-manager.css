@@ -515,12 +515,6 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     pointer-events: none;
     transform: translate(-50%, -50%) scale(0.92);
 }
-.asset-detail-media-node.is-video-playing.is-video-center-play-revealed .asset-detail-video-center-play-socket {
-    display: none !important;
-    visibility: hidden;
-    opacity: 0;
-    pointer-events: none;
-}
 .asset-detail-media-node.is-video-playing .asset-detail-video-center-play .asset-detail-video-icon-play { display: none; }
 .asset-detail-media-node.is-video-playing .asset-detail-video-center-play .asset-detail-video-icon-pause { display: block; }
 .asset-detail-media-node:not(.is-video-playing) .asset-detail-video-center-play .asset-detail-video-icon-play { display: block; }

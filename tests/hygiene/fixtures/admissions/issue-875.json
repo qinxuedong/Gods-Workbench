@@ -16,9 +16,17 @@
     "tests/frontend/qin-683-video-preview-player.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-875.json",
-    "tests/contracts/assets/test_qin_692_registry_group_collapse_scroll_ux_browser.py"
+    "tests/contracts/assets/test_qin_692_registry_group_collapse_scroll_ux_browser.py",
+    "tests/contracts/assets/test_qin_683_media_canvas_browser.py"
   ],
   "admitted_files": [],
-  "accepted_test_files": [],
-  "notes": "QIN-683：按设计批准登记本票文件范围；本票复用既有测试文件，未新增准入文档或测试文件。"
+  "accepted_test_files": [
+    {
+      "path": "tests/contracts/assets/test_qin_683_media_canvas_browser.py",
+      "classification": "curated_test_coverage",
+      "authorization_basis": "GitHub Issue #875, review rework comment #7439428188, 2026-12-05",
+      "admission": "accepted"
+    }
+  ],
+  "notes": "QIN-683：按设计批准及 Issue #875 本轮扩展登记本票范围；真实 Chrome 回归覆盖参考画布播放器几何、选中、缩放与中键平移。"
 }
