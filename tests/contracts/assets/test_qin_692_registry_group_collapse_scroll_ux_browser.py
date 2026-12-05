@@ -1010,28 +1010,66 @@ def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers
             )
             # 原子捕获 start：wait_for_function 返回对象（避免 start===0 被当成 falsy），
             # 同时写入 window，避免后续重绘丢掉 dataset 后再读到 NaN。
-            page_start_handle = page.wait_for_function(
-                "() => { const area = document.querySelector('.registry-assets-scroll');"
-                " const button = area?.querySelector('[data-registry-scroll-top]');"
-                " const start = Number(area?.dataset.registryPageScrollStart);"
-                " if (area?.dataset.registryPageScrollMode === 'page'"
-                " && button && button.hidden === false && Number.isFinite(start)) {"
-                " window.__qin692PageScrollStart = start; return {start}; }"
-                " return false; }",
-                timeout=30000,
-            )
+            try:
+                page_start_handle = page.wait_for_function(
+                    "() => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const button = area?.querySelector('[data-registry-scroll-top]');"
+                    " const start = Number(area?.dataset.registryPageScrollStart);"
+                    " if (area?.dataset.registryPageScrollMode === 'page'"
+                    " && button && button.hidden === false && Number.isFinite(start)) {"
+                    " window.__qin692PageScrollStart = start; return {start}; }"
+                    " return false; }",
+                    timeout=30000,
+                )
+            except Exception as exc:
+                failure_state = page.evaluate(
+                    "() => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const scroller = document.scrollingElement || document.documentElement;"
+                    " const button = area?.querySelector('[data-registry-scroll-top]');"
+                    " const rect = area?.getBoundingClientRect();"
+                    " return {pageY:window.scrollY, scrollTop:scroller?.scrollTop,"
+                    " mode:area?.dataset.registryPageScrollMode, storedStart:area?.dataset.registryPageScrollStart,"
+                    " buttonHidden:button?.hidden, areaTop:rect?.top, areaBottom:rect?.bottom,"
+                    " areaHeight:area?.clientHeight, areaScrollHeight:area?.scrollHeight,"
+                    " docHeight:scroller?.scrollHeight, docClientHeight:scroller?.clientHeight,"
+                    " viewportHeight:window.innerHeight}; }"
+                )
+                raise AssertionError(
+                    "QIN-692 AC7 页面滚动后未显示回顶按钮："
+                    + json.dumps(failure_state, ensure_ascii=False, sort_keys=True)
+                ) from exc
             page_start = float(page_start_handle.json_value()["start"])
             assert math.isfinite(page_start)
             page.evaluate("() => document.querySelector('.registry-assets-scroll [data-registry-scroll-top]').click()")
-            page.wait_for_function(
-                "start => { const area = document.querySelector('.registry-assets-scroll');"
-                " const scroller = document.scrollingElement || document.documentElement;"
-                " const expected = Number.isFinite(window.__qin692PageScrollStart)"
-                "  ? window.__qin692PageScrollStart : start;"
-                " return Math.abs(scroller.scrollTop - expected) <= 2"
-                " && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
-                arg=page_start,
-                timeout=30000,
-            )
+            try:
+                page.wait_for_function(
+                    "start => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const scroller = document.scrollingElement || document.documentElement;"
+                    " const expected = Number.isFinite(window.__qin692PageScrollStart)"
+                    "  ? window.__qin692PageScrollStart : start;"
+                    " return Math.abs(scroller.scrollTop - expected) <= 2"
+                    " && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
+                    arg=page_start,
+                    timeout=30000,
+                )
+            except Exception as exc:
+                failure_state = page.evaluate(
+                    "() => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const scroller = document.scrollingElement || document.documentElement;"
+                    " const button = area?.querySelector('[data-registry-scroll-top]');"
+                    " const expected = Number.isFinite(window.__qin692PageScrollStart)"
+                    "  ? window.__qin692PageScrollStart : Number(area?.dataset.registryPageScrollStart);"
+                    " const rect = area?.getBoundingClientRect();"
+                    " return {pageY:window.scrollY, scrollTop:scroller?.scrollTop, expected,"
+                    " delta:Number(scroller?.scrollTop)-expected, mode:area?.dataset.registryPageScrollMode,"
+                    " storedStart:area?.dataset.registryPageScrollStart, buttonHidden:button?.hidden,"
+                    " areaTop:rect?.top, areaBottom:rect?.bottom, areaHeight:area?.clientHeight,"
+                    " areaScrollHeight:area?.scrollHeight, docHeight:scroller?.scrollHeight,"
+                    " docClientHeight:scroller?.clientHeight}; }"
+                )
+                raise AssertionError(
+                    "QIN-692 AC7 页面级回顶后未复位："
+                    + json.dumps(failure_state, ensure_ascii=False, sort_keys=True)
+                ) from exc
         finally:
             context.close()
