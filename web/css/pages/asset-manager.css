@@ -420,10 +420,6 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 .asset-detail-media-canvas-viewport { position:relative; min-width:0; min-height:0; overflow:hidden; cursor:default; outline:none; touch-action:none; }
 .asset-detail-media-canvas-viewport.is-panning { cursor:grabbing; }
 .asset-detail-media-canvas-viewport.is-panning [data-detail-media-canvas-world] { pointer-events:none; }
-.asset-detail-media-canvas-viewport.is-space-panning { cursor:grab !important; }
-.asset-detail-media-canvas-viewport.is-space-panning.is-panning { cursor:grabbing !important; }
-.asset-detail-media-canvas-viewport.is-space-panning * { cursor:grab !important; }
-.asset-detail-media-canvas-viewport.is-space-panning.is-panning * { cursor:grabbing !important; }
 .asset-detail-media-canvas-viewport.is-asset-drag-over { box-shadow:inset 0 0 0 3px var(--sf-cyan); }
 .asset-detail-media-canvas-viewport:focus-visible { box-shadow:inset 0 0 0 2px var(--sf-cyan); }
 .asset-detail-media-canvas-grid { position:absolute; inset:0; pointer-events:none; background-color:#0a0c10; background-image:linear-gradient(rgba(223,195,132,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(223,195,132,.04) 1px,transparent 1px),linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px); background-size:80px 80px,80px 80px,20px 20px,20px 20px; }
@@ -441,7 +437,6 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 .asset-detail-media-node.is-video .asset-detail-video-player-window { pointer-events:auto; border-color:rgba(223,195,132,.38); }
 .asset-detail-media-node .asset-detail-media-node-content { width:100%; height:100%; max-width:none; max-height:none; border-radius:0; object-fit:contain; display:block; pointer-events:none; }
 .asset-detail-media-node > .asset-detail-video-dock { position:relative; inset:auto; width:100%; max-width:none; transform:none; transform-origin:top left; visibility:visible; z-index:20; }
-.asset-detail-media-node:not(.is-selected):not(.is-selected-via-group):not(.is-active) > .asset-detail-video-dock { display:none; }
 
 /* AC1 & AC2: 视频视窗内凹金属框 (Viewport Bezel) 与 中央拟物播放微球 */
 .asset-detail-media-node.is-video .asset-detail-media-node-clip,

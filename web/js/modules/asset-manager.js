@@ -807,7 +807,7 @@ let assetClassifyBusy = false;
 let localClassifyBusy = false;
 let lightboxPanState = null;
 let detailMediaCanvasPanState = null;
-let detailMediaCanvasSpacePressed = false, detailMediaCanvasSpacePending = false, detailMediaCanvasSpaceTimer = 0, detailMediaCanvasSpaceStartedAt = 0, detailMediaCanvasSpaceSurface = '', detailMediaCanvasSpaceTargetId = '', detailMediaCanvasSpaceActiveId = '', detailMediaCanvasSpaceMediaElement = null;
+let detailMediaCanvasSpacePressed = false, detailMediaCanvasSpacePending = false, detailMediaCanvasSpaceSurface = '', detailMediaCanvasSpaceTargetId = '', detailMediaCanvasSpaceActiveId = '', detailMediaCanvasSpaceMediaElement = null;
 let detailMediaCanvasEditState = null;
 let detailMediaCanvasAnnotationSnapshot = null;
 let detailMediaCanvasColorSnapshot = null;
@@ -11224,7 +11224,6 @@ function isBackquoteShortcut(event){
     return isBackquoteKey(event)
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
 }
-const DETAIL_MEDIA_CANVAS_SPACE_HOLD_MS=150;
 function beginDetailSpacePress(surface,targetId='',mediaElement=null,activeId=''){
     if(detailMediaCanvasSpacePending) return false;
     detailMediaCanvasSpacePending=true;
@@ -11232,15 +11231,6 @@ function beginDetailSpacePress(surface,targetId='',mediaElement=null,activeId=''
     detailMediaCanvasSpaceTargetId=String(targetId || '');
     detailMediaCanvasSpaceActiveId=String(activeId || '');
     detailMediaCanvasSpaceMediaElement=mediaElement;
-    detailMediaCanvasSpaceStartedAt=Date.now();
-    if(surface==='canvas' || surface==='canvas-node'){
-        detailMediaCanvasSpaceTimer=setTimeout(()=>{
-            detailMediaCanvasSpaceTimer=0;
-            if(!detailMediaCanvasSpacePending || !['canvas','canvas-node'].includes(detailMediaCanvasSpaceSurface)) return;
-            detailMediaCanvasSpacePressed=true;
-            document.querySelector('[data-detail-media-canvas-viewport]')?.classList.add('is-space-panning');
-        },DETAIL_MEDIA_CANVAS_SPACE_HOLD_MS);
-    }
     return true;
 }
 function currentCoverflowSpaceMedia(){
@@ -11258,23 +11248,17 @@ function toggleCoverflowSpaceMedia(media){
     return true;
 }
 function finishDetailSpacePress(playback=true){
-    if(!detailMediaCanvasSpacePending && !detailMediaCanvasSpacePressed) return;
-    if(detailMediaCanvasSpaceTimer){ clearTimeout(detailMediaCanvasSpaceTimer); detailMediaCanvasSpaceTimer=0; }
+    if(!detailMediaCanvasSpacePending) return;
     const surface=detailMediaCanvasSpaceSurface;
     const targetId=detailMediaCanvasSpaceTargetId;
     const activeId=detailMediaCanvasSpaceActiveId;
     const mediaElement=detailMediaCanvasSpaceMediaElement;
-    const heldFor=Date.now()-detailMediaCanvasSpaceStartedAt;
-    const longCanvasPress=['canvas','canvas-node'].includes(surface) && (detailMediaCanvasSpacePressed || heldFor>=DETAIL_MEDIA_CANVAS_SPACE_HOLD_MS);
-    document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
-    detailMediaCanvasSpacePressed=false;
     detailMediaCanvasSpacePending=false;
     detailMediaCanvasSpaceSurface='';
     detailMediaCanvasSpaceTargetId='';
     detailMediaCanvasSpaceActiveId='';
     detailMediaCanvasSpaceMediaElement=null;
-    detailMediaCanvasSpaceStartedAt=0;
-    if(!playback || longCanvasPress) return;
+    if(!playback) return;
     if(surface==='coverflow'){
         if(mediaElement && currentCoverflowSpaceMedia()===mediaElement) toggleCoverflowSpaceMedia(mediaElement);
         return;
@@ -11432,10 +11416,10 @@ document.addEventListener('keydown', event => {
                     if(playTarget && media){
                         playbackRoute={surface:focusedNode ? 'canvas-node' : 'canvas',targetId:playTarget,media,activeId};
                     } else if(focusedNode){
-                        // 非活动节点的 Space 只保留抓手手势，不播放或切换当前项；Enter 负责激活。
+                        // Space 只播控当前视频；非活动节点不播放或切换当前项，Enter 负责激活。
                         playbackRoute={surface:'canvas-node',targetId:'',media:null,activeId};
                     } else if(!focusedNode){
-                        // 空白画布仍接收 Space 手势以支持长按抓手；短按无媒体时不执行播控。
+                        // 空白画布接收 Space 事件以阻止页面滚动，但没有活动视频时不执行播控。
                         playbackRoute={surface:'canvas',targetId:'',media:null,activeId};
                     }
                 } else if(!detailViewerState.referenceCanvasMode){
