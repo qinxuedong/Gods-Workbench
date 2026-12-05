@@ -1,0 +1,22 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 884,
+  "authorization_basis": "GitHub Issue #884 (QIN-688), PM design approval comment #7255086293, 2026-11-29",
+  "files": [
+    "gw/api/routes_asset_library_b4.py",
+    "gw/asset_library/repository.py",
+    "tests/contracts/assets/test_phase11_b4_asset_library.py",
+    "tests/contracts/assets/test_phase12_pdf.py",
+    "tests/contracts/assets/test_phase12_success_paths.py",
+    "tests/frontend/qin-559-asset-keyboard.test.mjs",
+    "tests/frontend/qin-610-backquote-preview-toggle.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-884.json",
+    "web/css/pages/asset-manager.css",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/preview.js",
+    "web/js/modules/asset-manager/settings.js"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-688：原文件正文读写与可恢复历史、正文格式分流和黑金预览编辑器。复用已登记的 QIN-610 Node 测试，不改 node-files.txt 热点。"
+}
