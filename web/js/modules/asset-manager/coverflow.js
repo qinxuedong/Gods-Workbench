@@ -939,10 +939,16 @@ function destroyEmbedded({notify = true} = {}) {
 
 function handleKeydown(view, event) {
     if (event.defaultPrevented) return;
-    if (view.mode === 'fullscreen' && event.key === 'Tab' && !event.shiftKey && !isTextEditingTarget(event.target)) {
+    if (view.mode === 'fullscreen' && event.key === 'Tab'
+        && !event.ctrlKey && !event.altKey && !event.metaKey
+        && !isTextEditingTarget(event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
         const channels = Object.keys(CHANNEL_MATRICES);
         const current = Math.max(0, channels.indexOf(view.channel));
-        setChannel(view, channels[(current + 1) % channels.length]);
+        const direction = event.shiftKey ? -1 : 1;
+        setChannel(view, channels[(current + direction + channels.length) % channels.length]);
+        return;
     }
     if (event.key === 'ArrowLeft') {
         event.preventDefault();

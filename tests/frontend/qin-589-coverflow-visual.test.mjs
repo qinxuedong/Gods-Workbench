@@ -470,31 +470,50 @@ test('吸管色样仅保存在全屏会话内，支持展开、查看、复制�
     await tick();
 });
 
-test('Tab 按 RGB→R→G→B→ALPHA→LUMA 循环通道且不拦截原生焦点移动', async () => {
+test('全屏 Tab/Shift+Tab 只切换通道并拦截焦点遍历', async () => {
     const runtime = createCoverflowRuntime();
     openFullscreenInRuntime(runtime);
     await tick();
     const surface = runtime.document.body.querySelector('.gw-coverflow');
     const stage = surface.querySelector('.gw-coverflow-stage');
+    const zoom200 = surface.querySelectorAll('[data-gw-coverflow-action]')
+        .find(node => node.dataset.gwCoverflowAction === 'zoom-200');
+    const zoomStateBefore = zoom200.classList.contains('is-active');
     const expected = ['r', 'g', 'b', 'alpha', 'luma', 'rgb'];
     for (const channelName of expected) {
         const event = {
-            type: 'keydown', target: stage, key: 'Tab', shiftKey: false,
+            type: 'keydown', target: zoom200, key: 'Tab', shiftKey: false,
             preventDefault() { this.defaultPrevented = true; },
             stopPropagation() { this.propagationStopped = true; },
         };
         surface.dispatchEvent(event);
         const selected = surface.querySelectorAll('[data-gw-coverflow-channel]').find(node => node.getAttribute('aria-pressed') === 'true');
         assert.equal(selected.dataset.gwCoverflowChannel, channelName);
-        assert.notEqual(event.defaultPrevented, true, 'Tab 不 preventDefault');
-        assert.notEqual(event.propagationStopped, true, 'Tab 不 stopPropagation');
+        assert.equal(event.defaultPrevented, true, 'Tab 阻止默认焦点遍历');
+        assert.equal(event.propagationStopped, true, 'Tab 不冒泡到页面快捷键');
+        assert.equal(zoom200.classList.contains('is-active'), zoomStateBefore, 'Tab 不改变缩放按钮状态');
     }
+    const reverseEvent = {
+        type: 'keydown', target: stage, key: 'Tab', shiftKey: true,
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() { this.propagationStopped = true; },
+    };
+    surface.dispatchEvent(reverseEvent);
+    const reversed = surface.querySelectorAll('[data-gw-coverflow-channel]').find(node => node.getAttribute('aria-pressed') === 'true');
+    assert.equal(reversed.dataset.gwCoverflowChannel, 'luma', 'Shift+Tab 反向切换');
+    assert.equal(reverseEvent.defaultPrevented, true);
+    assert.equal(reverseEvent.propagationStopped, true);
     const input = runtime.document.createElement('input');
     input.type = 'text';
-    const editEvent = {type: 'keydown', target: input, key: 'Tab'};
+    const editEvent = {
+        type: 'keydown', target: input, key: 'Tab',
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() { this.propagationStopped = true; },
+    };
     surface.dispatchEvent(editEvent);
     const selected = surface.querySelectorAll('[data-gw-coverflow-channel]').find(node => node.getAttribute('aria-pressed') === 'true');
-    assert.equal(selected.dataset.gwCoverflowChannel, 'rgb', '文本编辑控件中的 Tab 不切换通道');
+    assert.equal(selected.dataset.gwCoverflowChannel, 'luma', '文本编辑控件中的 Tab 不切换通道');
+    assert.notEqual(editEvent.defaultPrevented, true, '编辑控件保留原生 Tab');
     runtime.window.dispatchEvent(new runtime.CustomEvent('gw:asset-coverflow-close', {detail: {mode: 'fullscreen'}}));
     await tick();
 });
