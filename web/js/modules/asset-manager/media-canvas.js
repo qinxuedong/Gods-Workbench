@@ -627,7 +627,7 @@ function renderDetailMediaCanvasNode(source, item){
     if(!detailViewerState.mediaCanvasLayout[item.id]){
         detailViewerState.mediaCanvasLayout[item.id] = {x:0,y:0,...detailMediaCanvasNaturalSize(item)};
     }
-    const layoutBox=detailViewerState.mediaCanvasLayout[item.id]; const box=detailMediaCanvasDisplayBox(item,layoutBox,source);
+    const layoutBox=detailViewerState.mediaCanvasLayout[item.id]; const box=detailViewerType(source,item)==='video'?{...layoutBox,height:Math.max(1,Number(layoutBox.width||0)*9/16)}:layoutBox;
     const active = item.id === detailViewerState.mediaCanvasActiveId;
     const group = detailMediaCanvasGroupForMember(item.id);
     const objectId = group?.id || item.id;
