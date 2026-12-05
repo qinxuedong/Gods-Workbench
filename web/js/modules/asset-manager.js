@@ -5958,7 +5958,7 @@ function registryAssetExtension(item={}){
 }
 const REGISTRY_ASSET_CATEGORY_EXTENSIONS = Object.freeze({
     image:new Set(['jpg','jpeg','png','gif','webp','bmp','tif','tiff','heic','heif','avif','raw','svg','eps','psd','ai','cdr','hdr','exr']),
-    video:new Set(['mp4','mov','mkv','avi','webm','m4v','flv','wmv']),
+    video:new Set(['mp4','mov','mkv','avi','webm','m4v','flv','wmv','ts']),
     audio:new Set(['mp3','wav','flac','aac','ogg','m4a','aiff','aif','wma','opus']),
     document:new Set(['txt','csv','tsv','json','xml','html','htm','md','markdown','rtf','doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods','pdf','srt','vtt','yaml','yml','ass','ssa']),
     model:new Set(['stl','3mf','obj','fbx','gltf','glb','usd','usdz','step','stp','iges','igs','dxf','ply','3ds','dae','ifc','wrl','vrml','blend','c4d','max','ma','mb','ckpt','safetensors','pt','pth','onnx','gguf']),
