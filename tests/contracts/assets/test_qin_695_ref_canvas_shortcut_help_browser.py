@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -272,7 +273,10 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
 
     # This runner's default asyncio selector portal can miss cross-thread wakeups;
     # uvloop keeps the same TestClient ASGI path live for the real browser route.
-    with TestClient(create_app(), backend_options={"use_uvloop": True}) as client, open_playwright(
+    # Windows（含本机复核）没有 uvloop：anyio 在 use_uvloop=True 时会转而 import
+    # 未安装的 winloop 并直接报错，因此仅非 Windows 平台启用。
+    backend_options = {} if sys.platform == "win32" else {"use_uvloop": True}
+    with TestClient(create_app(), backend_options=backend_options) as client, open_playwright(
         browser_api
     ) as playwright:
         reference_index = client.get("/api/canvas-assets", headers=AUTH)
@@ -416,6 +420,8 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
             assert help_bar.count() == 1, "真实详情画布必须渲染共用帮助栏"
             assert "is-expanded" not in (help_bar.get_attribute("class") or "")
             assert toggle.get_attribute("aria-expanded") == "false"
+            assert toggle.get_attribute("aria-label") == "快捷键提示", "折叠图标必须有稳定无障碍名称"
+            assert toggle.inner_text().strip() == "", "折叠图标不得有可见文字"
             assert not hints.is_visible(), "折叠时帮助提示包装必须不可见"
             assert scale.is_visible() and scale.inner_text().strip().endswith("%"), "折叠时缩放百分比仍可见"
 
@@ -425,6 +431,11 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
 
             toggle_box = toggle.bounding_box()
             assert toggle_box is not None and toggle_box["width"] > 0 and toggle_box["height"] > 0
+            collapsed_scale_box = scale.bounding_box()
+            assert collapsed_scale_box is not None, "折叠时百分比必须有真实几何"
+            assert collapsed_scale_box["x"] >= toggle_box["x"] + toggle_box["width"] - 0.5, (
+                f"折叠时百分比应位于图标右侧：icon={toggle_box!r}, scale={collapsed_scale_box!r}"
+            )
             page.mouse.move(
                 toggle_box["x"] + toggle_box["width"] / 2,
                 toggle_box["y"] + toggle_box["height"] / 2,
@@ -447,6 +458,12 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
                 timeout=10_000,
             )
             assert hints.is_visible(), "展开后帮助提示包装可见"
+            expanded_scale_box = scale.bounding_box()
+            hints_box = hints.bounding_box()
+            assert expanded_scale_box is not None and hints_box is not None
+            assert expanded_scale_box["x"] >= hints_box["x"] + hints_box["width"] - 1, (
+                f"展开后百分比应回到栏尾：hints={hints_box!r}, scale={expanded_scale_box!r}"
+            )
             assert page.evaluate(
                 """() => document.activeElement === document.querySelector(
                     '.asset-detail-viewer [data-detail-media-canvas-viewport]'
@@ -498,6 +515,47 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
                 timeout=10_000,
             )
 
+            # 620px 旧规则曾在窄宽度只留百分比、藏掉提示；724 展开后必须仍是完整 6 段提示。
+            page.set_viewport_size({"width": 724, "height": 900})
+            toggle.click()
+            page.wait_for_function(
+                """() => document.querySelector('.asset-detail-media-canvas-help')?.classList.contains('is-expanded')""",
+                timeout=10_000,
+            )
+            narrow = page.evaluate(
+                """() => {
+                    const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
+                    const help = viewport.querySelector('[data-detail-media-canvas-help]');
+                    const hints = help.querySelector('[data-detail-media-canvas-help-hints]');
+                    const spans = [...hints.querySelectorAll('span')];
+                    const helpRect = help.getBoundingClientRect();
+                    const viewportRect = viewport.getBoundingClientRect();
+                    return {
+                        hintsWidth: hints.getBoundingClientRect().width,
+                        visibleSpans: spans.filter(span => {
+                            const rect = span.getBoundingClientRect();
+                            return rect.width > 0 && rect.height > 0
+                                && getComputedStyle(span).display !== 'none';
+                        }).length,
+                        helpLeft: helpRect.left,
+                        helpRight: helpRect.right,
+                        viewportLeft: viewportRect.left,
+                        viewportRight: viewportRect.right,
+                    };
+                }"""
+            )
+            assert narrow["visibleSpans"] == 6 and narrow["hintsWidth"] > 0, (
+                f"724 宽展开后必须仍显示全部 6 段提示，不得沿用旧藏 span 规则：{narrow!r}"
+            )
+            assert abs(narrow["helpLeft"] - (narrow["viewportLeft"] + 14)) <= 1, narrow
+            assert narrow["helpRight"] <= narrow["viewportRight"] + 1, f"帮助栏不得溢出视口：{narrow!r}"
+            toggle.click()
+            page.wait_for_function(
+                """() => !document.querySelector('.asset-detail-media-canvas-help')?.classList.contains('is-expanded')""",
+                timeout=10_000,
+            )
+            page.set_viewport_size({"width": 1440, "height": 900})
+
             # 真正产品 UI 入口：画布资产卡双击打开由 /api/canvas-assets 接线的参考画布；
             # registry 卡双击打开单素材详情画布。每种来源都测图片、视频及四宽×双主题。
             for mode in ("reference", "detail"):
@@ -524,5 +582,18 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
                                 theme=theme,
                             )
                     close_viewer()
+
+            # 关闭后重新进入必须回到折叠：不记忆、不持久化展开态。
+            open_detail(IMAGE_ASSET_ID)
+            reopened_help = page.locator('.asset-detail-viewer [data-detail-media-canvas-help]')
+            assert "is-expanded" not in (reopened_help.get_attribute("class") or ""), (
+                "重新进入画布必须回到折叠"
+            )
+            assert (
+                reopened_help.locator('[data-detail-media-canvas-help-toggle]').get_attribute(
+                    "aria-expanded"
+                )
+                == "false"
+            )
         finally:
             browser.close()
