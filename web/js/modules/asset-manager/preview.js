@@ -913,7 +913,7 @@ function toggleRegistryDetailPanel(){
     const next = template.content?.firstElementChild;
     if(next){
         panel.replaceWith(next);
-        refreshIcons();
+        refreshIcons(); hydrateVideoStoryboardImages(next);
         scheduleRegistryMasonryLayout();
     } else render();
 }
@@ -1223,19 +1223,19 @@ function videoStoryboardImageUrl(outputName){
     return `/api/download-output?path=${encodeURIComponent(String(outputName || ''))}`;
 }
 function paintVideoStoryboardImage(node, data, style = VIDEO_STORYBOARD_IMAGE_STYLE){
-    if(!node) return;
+    if(!node) return; if(node.dataset?.storyboardImage) return paintDetailVideoStoryboardPanelImage(node, data);
     const image = String(data?.image || '');
     if(!image){
         node.innerHTML = `<span class="asset-video-storyboard-placeholder"><i data-lucide="grid-3x3"></i><small>暂无九宫格</small></span>`;
         refreshIcons();
         return;
     }
-    node.innerHTML = `<img src="${escapeAttr(videoStoryboardImageUrl(image))}" alt="视频九宫格" loading="lazy" style="${style}">`;
+    node.innerHTML = `<img src="${escapeAttr(videoStoryboardImageUrl(image))}" alt="视频九宫格" data-storyboard-grid loading="lazy" style="${style}">`;
     refreshIcons();
 }
 function hydrateVideoStoryboardImages(scope){
     const nodes = scope?.querySelectorAll ? [...scope.querySelectorAll('[data-storyboard-image]')] : [];
-    nodes.forEach(async node => {
+    return Promise.all(nodes.map(async node => {
         const assetId = node.dataset.storyboardImage || '';
         if(!assetId) return;
         const version = node.dataset.storyboardVersion || '';
@@ -1245,16 +1245,16 @@ function hydrateVideoStoryboardImages(scope){
         if(node.dataset.storyboardLoading === '1') return;
         node.dataset.storyboardLoading = '1';
         try{
-            const data = await apiJsonResponse(assetManagerApi.getRegistryVideoStoryboard(assetId));
-            videoStoryboardImageCache.set(key, data || {});
-            paintVideoStoryboardImage(node, data);
+            await hydrateVideoStoryboardImageNode(node);
+            // The node helper owns the shared cache and guarded DOM update.
+            // Keep hydration on the same path for detail and canvas surfaces.
         }catch(err){
-            node.innerHTML = `<span class="asset-video-storyboard-placeholder is-error" title="${escapeAttr(err?.message || '九宫格读取失败')}"><i data-lucide="image-off"></i></span>`;
-            refreshIcons();
+            setVideoStoryboardPanelState(node, 'read-error', err?.message || '');
+            // Keep the cover and let the user retry after unexpected helper errors.
         }finally{
             delete node.dataset.storyboardLoading;
         }
-    });
+    }));
 }
 function detailVideoRemainingRows(rows=[]){
     return rows.filter(([label])=>['存储位置','所属画布'].includes(label));
@@ -1590,7 +1590,7 @@ function renderDetailViewerInspectorContent(item, type, tags, rows, url, extraCo
         ${editableName
             ? `<div class="asset-detail-title"><label class="asset-detail-name-editor"><span>文件名称</span><div><input type="text" value="${escapeAttr(item.name || '')}" data-detail-name-input aria-label="文件名称"><button type="button" data-detail-name-save title="保存文件名称"><i data-lucide="check"></i></button></div></label></div>`
             : ''}
-        ${type === 'video' ? `${renderDetailVideoStoryboardPanel(item,source)}${renderDetailVideoSegments(item,source)}${renderDetailVideoSummary(item,source)}` : ''}
+        ${type === 'video' ? `${renderDetailVideoStoryboardPanel(item,source)}<div class="asset-video-detail">${renderDetailVideoSegments(item,source)}${renderDetailVideoSummary(item,source)}</div>` : ''}
         ${factRows.length ? `<dl class="asset-detail-facts">${renderDetailViewerMetaRows(factRows, item)}</dl>` : ''}
         ${comfyActions}${source === 'registry' ? `<section class="asset-detail-registry-meta">${workflowProvenanceLinks(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>` : (tags.length ? `<section class="asset-detail-tags"><strong>智能分类与标签</strong><div>${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div></section>` : '')}
         ${type === 'text' && detailViewerCanEditText(source, item) ? renderDetailTextVersions() : ''}
@@ -2818,7 +2818,7 @@ async function fetchDetailVideoBlob(url,options={}){
 async function requestDetailVideoFileDestination(filename,mime,extension){
     if(typeof window.showSaveFilePicker === 'function'){
         try {
-            const handle = await window.showSaveFilePicker({suggestedName:filename,types:[{description:extension === '.mp4' ? 'MP4 视频' : 'PNG 图片',accept:{[mime]:[extension]}}]});
+            const handle = await window.showSaveFilePicker({suggestedName:filename,types:[{description:extension === '.mp4' ? 'MP4 视频' : extension === '.jpg' ? 'JPEG 图片' : 'PNG 图片',accept:{[mime]:[extension]}}]});
             return {handle};
         } catch(err){
             if(err?.name === 'AbortError') return null;
@@ -2990,10 +2990,10 @@ async function openDetailVideoStoryboard(button){
     closeDetailVideoStoryboard();
     const overlay = document.createElement('div');
     overlay.className = 'asset-video-storyboard-overlay';
-    overlay.dataset.videoStoryboardOverlay = '';
-    overlay.innerHTML = `<section data-floating-content role="dialog" aria-modal="true" aria-label="视频九宫格预览"><header><div><i data-lucide="grid-3x3"></i><strong>视频九宫格预览</strong></div><button type="button" data-video-storyboard-close aria-label="关闭九宫格预览"><i data-lucide="x"></i></button></header><div class="asset-video-storyboard-slot is-large" data-video-storyboard-large><span class="asset-video-storyboard-placeholder">正在读取九宫格…</span></div></section>`;
+    overlay.dataset.videoStoryboardOverlay = ''; overlay.dataset.videoStoryboardAssetId = assetId;
+    overlay.innerHTML = `<section data-floating-content role="dialog" aria-modal="true" aria-label="视频九宫格预览"><button type="button" data-video-storyboard-close aria-label="关闭九宫格预览"><i data-lucide="x"></i></button><div class="asset-video-storyboard-slot is-large" data-video-storyboard-large><span class="asset-video-storyboard-placeholder">正在读取九宫格…</span></div></section>`;
     document.body.appendChild(overlay);
-    markAssetFloatingSurface(overlay, {surface:'asset-video-storyboard', content:'[role="dialog"]', close:closeDetailVideoStoryboard});
+    markAssetFloatingSurface(overlay, {surface:'asset-video-storyboard', content:'[role="dialog"], [data-video-storyboard-context-menu]', close:closeDetailVideoStoryboard});
     detailViewerState.videoStoryboardExpandedId = assetId;
     refreshIcons();
     requestAnimationFrame(() => overlay.querySelector('[data-video-storyboard-close]')?.focus());
@@ -3001,9 +3001,9 @@ async function openDetailVideoStoryboard(button){
     const version = String(button?.dataset?.storyboardVersion || '');
     const key = videoStoryboardImageKey(assetId, version);
     const cached = videoStoryboardImageCache.get(key);
-    if(cached){ paintVideoStoryboardImage(target, cached, VIDEO_STORYBOARD_LARGE_STYLE); bindDetailVideoStoryboardFit(overlay, target); return; }
+    if(cached?.image){ paintVideoStoryboardImage(target, cached, VIDEO_STORYBOARD_LARGE_STYLE); bindDetailVideoStoryboardFit(overlay, target); return; }
     try{
-        const data = await apiJsonResponse(assetManagerApi.getRegistryVideoStoryboard(assetId));
+        const data = await apiJsonResponse(assetManagerApi.getRegistryVideoStoryboard(assetId, '', {cachedOnly:true}));
         videoStoryboardImageCache.set(key, data || {});
         paintVideoStoryboardImage(target, data, VIDEO_STORYBOARD_LARGE_STYLE);
         bindDetailVideoStoryboardFit(overlay, target);
@@ -3404,54 +3404,24 @@ function videoDescriptionParts(segment={}){
 function renderVideoDescriptionList(overlay, assetId, asset){
     const metadata = asset?.metadata && typeof asset.metadata === 'object' ? asset.metadata : {};
     const segments = Array.isArray(metadata.video_segments) ? metadata.video_segments : [];
-    const existing = overlay.querySelector('[data-vlm-video-description-list]');
-    existing?.remove();
-    if(!segments.length) return;
-    const host = overlay.querySelector('.asset-video-segments-panel')
-        || overlay.querySelector('.asset-detail-inspector-content');
-    if(!host) return;
-    const section = document.createElement('section');
-    section.className = 'asset-detail-versions';
-    section.dataset.vlmVideoDescriptionList = '';
-    section.dataset.assetId = assetId;
-    const header = document.createElement('header');
-    const heading = document.createElement('div');
-    const title = document.createElement('strong');
-    title.textContent = '镜头画面描述';
-    const hint = document.createElement('span');
-    hint.textContent = '摘要与标签';
-    heading.append(title, hint);
-    header.appendChild(heading);
-    section.appendChild(header);
-    const list = document.createElement('div');
-    list.className = 'asset-detail-version-list';
-    segments.forEach((segment, index) => {
+    const panel = overlay.querySelector('.asset-video-segments-panel');
+    if(!segments.length || !panel) return;
+    panel.dataset.vlmVideoDescriptionList = '';
+    panel.dataset.assetId = assetId;
+    panel.querySelectorAll('[data-video-description-cell]').forEach(cell => {
+        const index = Number(cell.dataset.videoDescriptionCell);
+        const segment = segments[index];
         if(!segment || typeof segment !== 'object') return;
         const parts = videoDescriptionParts(segment);
-        const start = Number(segment.start_sec);
-        const end = Number(segment.end_sec);
-        const row = document.createElement('article');
-        row.className = 'asset-detail-version-row';
         const content = document.createElement('div');
-        content.className = 'asset-detail-version-main';
-        const copy = document.createElement('span');
-        copy.className = 'asset-detail-version-copy';
-        const time = document.createElement('strong');
-        time.textContent = `${formatDetailVideoTime(start)}~${formatDetailVideoTime(end)}`;
+        content.className = 'asset-video-description-copy';
         const summary = document.createElement('small');
         summary.textContent = parts.summary || '暂无画面摘要';
-        summary.style.whiteSpace = 'normal';
-        summary.style.overflow = 'visible';
-        summary.style.textOverflow = 'clip';
+        summary.className = 'asset-video-description-summary';
         const tags = document.createElement('small');
-        tags.textContent = parts.tags.length ? `标签：${parts.tags.join(' · ')}` : '暂无标签';
-        tags.style.whiteSpace = 'normal';
-        tags.style.overflow = 'visible';
-        tags.style.textOverflow = 'clip';
-        copy.append(time, summary, tags);
-        content.appendChild(copy);
-        const actions = document.createElement('div');
-        actions.className = 'asset-detail-version-actions';
+        tags.textContent = parts.tags.length ? `标签：${parts.tags.join(' · ')}` : '';
+        tags.className = 'asset-video-description-tags';
+        content.append(summary, tags);
         const copyButton = document.createElement('button');
         copyButton.type = 'button';
         copyButton.className = 'hw-btn';
@@ -3461,12 +3431,9 @@ function renderVideoDescriptionList(overlay, assetId, asset){
         copyButton.dataset.videoDescriptionCopy = '';
         copyButton.dataset.videoDescriptionText = parts.text;
         copyButton.disabled = !parts.text;
-        actions.appendChild(copyButton);
-        row.append(content, actions);
-        list.appendChild(row);
+        cell.classList.toggle('is-empty', !parts.summary && !parts.tags.length);
+        cell.replaceChildren(content, copyButton);
     });
-    section.appendChild(list);
-    host.appendChild(section);
     hydrateVideoDescriptionTimeline(overlay, asset, segments);
 }
 function hydrateVideoDescriptionTimeline(overlay, asset, segments){
@@ -3497,29 +3464,49 @@ async function hydrateVideoDescriptions(overlay, item){
     if(!assetId) return;
     const panel = overlay.querySelector('.asset-video-storyboard-panel');
     const scenePanel = overlay.querySelector('.asset-video-segments-panel');
-    const actionHost = scenePanel || panel?.parentElement;
-    if(actionHost && !actionHost.querySelector('[data-video-description-run]')){
-        const button = document.createElement('button');
+    const actionHost = scenePanel?.querySelector('[data-video-description-action]') || panel?.parentElement;
+    let button = actionHost?.querySelector('[data-video-description-run]');
+    if(actionHost && !button){
+        button = document.createElement('button');
         button.type = 'button';
-        button.className = 'hw-btn hw-btn-gold';
+        button.className = 'hw-btn hw-btn-gold hw-btn-sm';
         button.textContent = '生成画面描述';
         button.dataset.videoDescriptionRun = assetId;
         button.title = '使用已配置的视觉模型生成此视频各镜头的摘要与标签';
-        button.style.marginTop = '8px';
-        button.disabled = true;
+        button.setAttribute('aria-label', '生成画面描述');
+        button.dataset.videoDescriptionConfigured = 'pending';
         actionHost.appendChild(button);
+    }
+    if(button?.dataset.videoDescriptionConfigured === 'pending'){
+        button.disabled = true;
         try{
             const response = await fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
             const settings = await apiJsonResponse(response);
             if(button.isConnected){
-                button.disabled = settings?.configured !== true;
-                if(button.disabled) button.title = '请先在「设置 → 智能检索与媒体分析」中选择可用的视觉模型';
+                button.dataset.videoDescriptionConfigured = settings?.configured === true ? 'true' : 'false';
+                button.disabled = false;
+                if(button.dataset.videoDescriptionConfigured !== 'true') button.title = '未配置视觉模型；点击后可前往「设置 → 智能检索与媒体分析」';
             }
         }catch(_error){
-            button.title = '无法读取 VLM 设置';
+            if(button.isConnected){
+                button.dataset.videoDescriptionConfigured = 'unknown';
+                button.disabled = false;
+                button.title = '无法读取视觉模型配置；点击后可前往设置检查';
+            }
         }
     }
     if(overlay.isConnected) renderVideoDescriptionList(overlay, assetId, item);
+}
+async function hydrateDetailVideoSegmentsPopover(scope, panel){
+    const assetId = String(panel?.dataset.assetId || panel?.querySelector('[data-video-asset-id]')?.dataset.videoAssetId || '').trim();
+    if(!assetId || !panel?.isConnected) return;
+    try{
+        const data = await apiJsonResponse(assetManagerApi.getRegistryAsset(assetId));
+        const item = normalizeRegistryAsset(data.asset || {});
+        if(item.id && panel.isConnected) await hydrateVideoDescriptions(scope, item);
+    }catch(_error){
+        // 即使详情刷新失败，浮窗里的生成按钮仍可按点击时读取的设置给出指引。
+    }
 }
 async function pollVideoDescriptionJob(pollHint){
     const rawUrl = String(pollHint?.url || '');
@@ -3541,6 +3528,28 @@ async function pollVideoDescriptionJob(pollHint){
 async function startVideoDescriptionJob(button){
     const assetId = String(button?.dataset?.videoDescriptionRun || '');
     if(!assetId || button.disabled) return;
+    if(button.dataset.videoDescriptionConfigured === 'pending'){
+        button.disabled = true;
+        try{
+            const response = await fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
+            const settings = await apiJsonResponse(response);
+            button.dataset.videoDescriptionConfigured = settings?.configured === true ? 'true' : 'false';
+        }catch(_error){ button.dataset.videoDescriptionConfigured = 'unknown'; }
+        finally{ if(button.isConnected) button.disabled = false; }
+    }
+    if(button.dataset.videoDescriptionConfigured !== 'true'){
+        const message = button.dataset.videoDescriptionConfigured === 'false'
+            ? '尚未配置可用的视觉模型。是否前往「设置 → 智能检索与媒体分析」？'
+            : '暂时无法读取视觉模型配置。是否前往「设置 → 智能检索与媒体分析」检查？';
+        if(window.confirm(message)){
+            const settingsUrl = '/static/pages/settings.html?section=smart-search';
+            try{
+                if(window.top && window.top !== window){ window.top.location.href = settingsUrl; return; }
+            }catch(_error){}
+            window.location.href = settingsUrl;
+        }
+        return;
+    }
     button.disabled = true;
     setStatus('正在提交单视频镜头描述任务');
     try{
@@ -4092,6 +4101,109 @@ root.addEventListener('dblclick', event => {
     event.preventDefault();
     showDetailPreview(reference.source, reference.id);
 });
+function closeDetailVideoSegmentsPopover(panel){
+    if(!panel) return;
+    panel.hidden = true;
+    panel.classList.remove('is-open');
+    panel.setAttribute('aria-hidden','true');
+    const toggle = panel.closest?.('.asset-video-detail')?.querySelector?.('[data-video-segments-toggle]');
+    toggle?.setAttribute('aria-expanded','false');
+}
+function closeOpenDetailVideoSegmentsPopovers(){
+    document.querySelectorAll('.asset-video-segments-panel.is-open').forEach(closeDetailVideoSegmentsPopover);
+}
+function positionDetailVideoSegmentsPopover(toggle,panel,scope){
+    const rect = toggle.getBoundingClientRect();
+    const detailRect = scope?.getBoundingClientRect?.() || rect;
+    const viewportWidth = Number(window.innerWidth) || document.documentElement?.clientWidth || 0;
+    const viewportHeight = Number(window.innerHeight) || document.documentElement?.clientHeight || 0;
+    const desiredWidth = Number(detailRect.width) || Math.max(0, Number(detailRect.right) - Number(detailRect.left)) || 280;
+    const width = Math.min(desiredWidth, Math.max(0, viewportWidth - 16));
+    const left = Math.max(8, Math.min(Number(detailRect.left) || 0, viewportWidth - width - 8));
+    const below = Math.max(0, viewportHeight - rect.bottom - 8);
+    const above = Math.max(0, rect.top - 8);
+    const openBelow = below >= above;
+    const availableHeight = Math.min(360, Math.max(0, viewportHeight - 16), openBelow ? below : above);
+    panel.style.width = Math.round(width) + 'px';
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.maxHeight = Math.round(availableHeight) + 'px';
+    if(openBelow){
+        panel.style.top = Math.round(rect.bottom + 6) + 'px';
+        panel.style.bottom = 'auto';
+    }else{
+        panel.style.top = 'auto';
+        panel.style.bottom = Math.round(viewportHeight - rect.top + 6) + 'px';
+    }
+}
+function setDetailVideoSegmentsPopoverOpen(scope,open){
+    const panel = scope?.querySelector?.('.asset-video-segments-panel');
+    const toggle = scope?.querySelector?.('[data-video-segments-toggle]');
+    if(!panel || !toggle) return false;
+    if(!open){
+        closeDetailVideoSegmentsPopover(panel);
+        return true;
+    }
+    document.querySelectorAll('.asset-video-segments-panel.is-open').forEach(other => {
+        if(other !== panel) closeDetailVideoSegmentsPopover(other);
+    });
+    // 用实例回调关闭浮窗；data-floating-close 标在容器上会截获内部所有点击。
+    window.FloatingDismissal?.register(panel, {close:() => closeDetailVideoSegmentsPopover(panel), trigger:toggle});
+    panel.hidden = false;
+    panel.classList.add('is-open');
+    panel.setAttribute('aria-hidden','false');
+    toggle.setAttribute('aria-expanded','true');
+    positionDetailVideoSegmentsPopover(toggle,panel,scope);
+    void hydrateDetailVideoSegmentsPopover(scope,panel);
+    return true;
+}
+function handleDetailVideoSegmentsPopoverClick(event){
+    const target = event.target;
+    const toggle = target?.closest?.('[data-video-segments-toggle]');
+    if(toggle){
+        event.preventDefault();
+        const scope = toggle.closest?.('.asset-video-detail');
+        const panel = scope?.querySelector?.('.asset-video-segments-panel');
+        setDetailVideoSegmentsPopoverOpen(scope, !panel?.classList?.contains('is-open'));
+        return true;
+    }
+    if(!target?.closest?.('.asset-video-segments-panel')) closeOpenDetailVideoSegmentsPopovers();
+    return false;
+}
+function markCurrentDetailVideoSegment(button){
+    const panel = button?.closest?.('.asset-video-segments-panel');
+    if(!panel) return;
+    panel.querySelectorAll('.asset-video-segment-chip[aria-current="location"]').forEach(current => {
+        current.classList.remove('is-current');
+        current.removeAttribute('aria-current');
+    });
+    button.classList.add('is-current');
+    button.setAttribute('aria-current','location');
+}
+function handleDetailVideoSegmentJump(button){
+    const rawSec = parseFloat(button?.dataset?.videoJumpSec || '');
+    if(!Number.isFinite(rawSec)) return false;
+    const panel = button.closest?.('.asset-video-segments-panel');
+    const fps = parseFloat(button.dataset.videoFrameRate || '') || 0;
+    const videoId = button.dataset.videoAssetId || '';
+    const currentItem = detailViewerVideoItem(videoId);
+    const effectiveFps = fps || Number(currentItem?.frame_rate || currentItem?.metadata?.frame_rate || 0);
+    const sec = alignTimeToFps(rawSec,effectiveFps);
+    if(!Number.isFinite(sec)) return false;
+    if(panel) markCurrentDetailVideoSegment(button);
+    seekDetailVideoTo(sec,{play:true,videoId,fps:effectiveFps});
+    if(panel) closeDetailVideoSegmentsPopover(panel);
+    return true;
+}
+document.addEventListener('click', event => {
+    if(handleDetailVideoSegmentsPopoverClick(event)) return;
+    const panel = event.target?.closest?.('.asset-video-segments-panel');
+    if(panel) return;
+    closeOpenDetailVideoSegmentsPopovers();
+});
+document.addEventListener('scroll', event => {
+    if(event.target?.closest?.('.asset-video-segments-panel')) return;
+    closeOpenDetailVideoSegmentsPopovers();
+}, true);
 document.addEventListener('click', event => {
     // 【QIN-588】收集箱媒体预览浮层打开时，页面点击委托整体短路（GW-UI-FW-01：
     // 禁止穿透误触发底层元素）；浮层自身的关闭由其内部监听处理。
@@ -4145,7 +4257,7 @@ document.addEventListener('click', event => {
     if(videoDescriptionMarker){ seekVideoDescriptionMarker(videoDescriptionMarker); return; }
     if(event.target.closest?.('[data-video-storyboard-close]') || event.target.matches?.('[data-video-storyboard-overlay]')){ closeDetailVideoStoryboard(); return; }
     const storyboardOpen = event.target.closest?.('[data-detail-video-storyboard-open]');
-    if(storyboardOpen){ openDetailVideoStoryboard(storyboardOpen); return; }
+    if(storyboardOpen){ void activateDetailVideoStoryboard(storyboardOpen); return; }
     if(event.target?.classList?.contains('storage-settings-overlay')){
         const overlayId = event.target.id || '';
         if(overlayId === 'storageSettingsOverlay') closeStorageSettings();
@@ -4185,11 +4297,27 @@ document.addEventListener('click', event => {
         confirmRegistryRecycle().catch(err => setStatus(err.message || '移入回收站失败'));
         return;
     }
+    const detailVideoJump = event.target.closest?.('[data-video-jump-sec]');
+    if(detailVideoJump && event.target.closest?.('.asset-detail-viewer')){
+        event.preventDefault();
+        handleDetailVideoSegmentJump(detailVideoJump);
+        return;
+    }
     const transcriptSeek = event.target.closest?.('[data-detail-transcript-seek]');
     if(transcriptSeek){
         event.preventDefault();
         const start = Number(transcriptSeek.dataset.detailTranscriptSeek);
         const videoId = transcriptSeek.dataset.detailTranscriptVideo || '';
+        const transcriptPanel = transcriptSeek.closest?.('.asset-video-segments-panel');
+        if(transcriptPanel){
+            const segment = [...transcriptPanel.querySelectorAll('.asset-video-segment-chip')].find(button => {
+                const from = Number(button.dataset.videoJumpSec);
+                const to = Number(button.dataset.videoJumpEnd);
+                return Number.isFinite(from) && Number.isFinite(start) && start >= from && start <= to;
+            });
+            if(segment) markCurrentDetailVideoSegment(segment);
+            closeDetailVideoSegmentsPopover(transcriptPanel);
+        }
         if(Number.isFinite(start)) seekDetailVideoTo(start,{play:true,videoId});
         return;
     }
@@ -5137,6 +5265,7 @@ export {
     fitDetailFontLineWidth,
     formatDetailVideoTime,
     hydrateDetailRegistryAsset,
+    hydrateVideoDescriptions,
     isDetailImageVersionSwitchable,
     loadDetailTextVersions,
     loadDetailViewerFileInfo,
@@ -5273,4 +5402,389 @@ document.addEventListener('pointermove', event => {
     progress.title = transcript
         ? `[台词] ${detailTranscriptTime(transcript.start)}–${detailTranscriptTime(transcript.end)} ${transcript.text}`
         : `定位 ${detailTranscriptTime(seconds)}`;
+});
+
+const VIDEO_STORYBOARD_GENERATION_TIMEOUT_MS = 121000;
+const videoStoryboardReadRequests = new Map();
+const videoStoryboardGenerationRequests = new Map();
+const videoStoryboardNodeGenerations = new WeakMap();
+let videoStoryboardGenerationSequence = 0;
+function nextVideoStoryboardNodeGeneration(node){
+    const generation = Number(videoStoryboardNodeGenerations.get(node) || 0) + 1;
+    videoStoryboardNodeGenerations.set(node, generation);
+    return generation;
+}
+function videoStoryboardNodeIsCurrent(node, assetId, version, generation){
+    if(!node || node.dataset.storyboardImage !== assetId
+        || node.dataset.storyboardVersion !== version
+        || node.isConnected === false
+        || videoStoryboardNodeGenerations.get(node) !== generation) return false;
+    const owner = node.ownerDocument || document;
+    const currentNodes = owner.querySelectorAll?.('[data-storyboard-image]');
+    return !currentNodes || [...currentNodes].includes(node);
+}
+function videoStoryboardPanelNodes(assetId, version){
+    return [...(document.querySelectorAll?.('[data-storyboard-image]') || [])]
+        .filter(node => node.dataset.storyboardImage === assetId
+            && node.dataset.storyboardVersion === version
+            && node.isConnected !== false);
+}
+function setVideoStoryboardPanelState(node, state, message=''){
+    if(!node) return;
+    node.dataset.storyboardState = state;
+    const cover = node.querySelector?.('[data-storyboard-cover]');
+    const grid = node.querySelector?.('[data-storyboard-grid]');
+    const status = node.querySelector?.('[data-storyboard-status]');
+    const button = node.closest?.('[data-detail-video-storyboard-open]');
+    const isReady = state === 'ready';
+    if(cover) cover.hidden = isReady;
+    if(grid){
+        grid.hidden = !isReady;
+        if(isReady) grid.removeAttribute('hidden');
+        else grid.setAttribute('hidden', '');
+    }
+    const labels = {
+        checking: ['正在读取视频九宫格', '正在读取九宫格…'],
+        empty: ['点击生成视频九宫格', ''],
+        ready: ['放大查看九宫格', ''],
+        generating: ['正在生成视频九宫格', '正在生成九宫格…'],
+        'read-error': ['视频九宫格读取失败，点击重试', '九宫格读取失败，点击重试'],
+        failed: ['视频九宫格生成失败，点击重试', `生成失败${message ? `：${message}` : ''}，点击封面重试`],
+    };
+    const [label, defaultMessage] = labels[state] || labels.empty;
+    if(status){
+        status.textContent = message || defaultMessage;
+        status.hidden = isReady || !status.textContent;
+        status.classList?.toggle('is-error', state === 'failed' || state === 'read-error');
+    }
+    if(button){
+        button.setAttribute('aria-label', label);
+        button.classList?.toggle('is-ready', isReady);
+        button.classList?.toggle('is-error', state === 'failed' || state === 'read-error');
+        if(state === 'checking' || state === 'generating') button.setAttribute('aria-busy', 'true');
+        else button.removeAttribute('aria-busy');
+        button.disabled = state === 'generating';
+    }
+}
+function readCachedVideoStoryboard(assetId, version){
+    const key = videoStoryboardImageKey(assetId, version);
+    const cached = videoStoryboardImageCache.get(key);
+    if(cached) return Promise.resolve(cached);
+    const pending = videoStoryboardReadRequests.get(key);
+    if(pending) return pending;
+    let request;
+    request = apiJsonResponse(assetManagerApi.getRegistryVideoStoryboard(
+        assetId, '', {cachedOnly:true},
+    )).then(data => {
+        const result = data || {};
+        videoStoryboardImageCache.set(key, result);
+        return result;
+    }).finally(() => {
+        if(videoStoryboardReadRequests.get(key) === request) videoStoryboardReadRequests.delete(key);
+    });
+    videoStoryboardReadRequests.set(key, request);
+    return request;
+}
+async function hydrateVideoStoryboardImageNode(node){
+    const assetId = node?.dataset?.storyboardImage || '';
+    if(!assetId) return null;
+    const version = node.dataset.storyboardVersion || '';
+    const generation = nextVideoStoryboardNodeGeneration(node);
+    if(videoStoryboardGenerationRequests.has(assetId)){
+        setVideoStoryboardPanelState(node, 'generating');
+        return null;
+    }
+    const cached = videoStoryboardImageCache.get(videoStoryboardImageKey(assetId, version));
+    if(cached){
+        if(videoStoryboardNodeIsCurrent(node, assetId, version, generation)) paintVideoStoryboardImage(node, cached);
+        return cached;
+    }
+    setVideoStoryboardPanelState(node, 'checking');
+    try{
+        const data = await readCachedVideoStoryboard(assetId, version);
+        if(videoStoryboardNodeIsCurrent(node, assetId, version, generation)) paintVideoStoryboardImage(node, data);
+        return data;
+    }catch(err){
+        if(videoStoryboardNodeIsCurrent(node, assetId, version, generation)){
+            setVideoStoryboardPanelState(node, 'read-error', err?.message || '九宫格读取失败');
+        }
+        return null;
+    }
+}
+function paintDetailVideoStoryboardPanelImage(node, data){
+    const image = String(data?.image || '');
+    if(image){
+        const grid = node.querySelector?.('[data-storyboard-grid]');
+        if(grid) grid.setAttribute('src', videoStoryboardImageUrl(image));
+        setVideoStoryboardPanelState(node, 'ready');
+    } else {
+        setVideoStoryboardPanelState(node, 'empty');
+    }
+}
+function updateVideoStoryboardPanels(assetId, version, state, message='', data=null){
+    videoStoryboardPanelNodes(assetId, version).forEach(node => {
+        const generation = nextVideoStoryboardNodeGeneration(node);
+        if(!videoStoryboardNodeIsCurrent(node, assetId, version, generation)) return;
+        if(data) paintVideoStoryboardImage(node, data);
+        else setVideoStoryboardPanelState(node, state, message);
+    });
+}
+function videoStoryboardResultOutput(job, submission){
+    const task = job?.task || job || {};
+    const result = task.result || job?.result || submission?.result || {};
+    const item = (result.items || []).find(value => String(value.asset_id || '') === String(submission?.asset_id || ''))
+        || (result.items || [])[0];
+    if(item?.status === 'failed') throw new Error(item.error?.message || '九宫格生成失败');
+    return String(item?.output || result.output || '');
+}
+async function submitAndPollVideoStoryboard(assetId, signal, deadline){
+    const submitted = await apiJsonResponse(assetManagerApi.generateThumbnailStoryboards(
+        {asset_ids:[assetId]}, {signal},
+    ));
+    const task = submitted?.task || {};
+    const pollHint = String(submitted?.poll_hint || task.poll_hint || '');
+    const hintedJobId = pollHint.match(/\/jobs\/([^/?#]+)/)?.[1] || '';
+    const jobId = String(submitted?.job_id || task.job_id || task.id || hintedJobId || '');
+    if(!jobId) throw new Error('生成任务未返回 job_id');
+    while(Date.now() < deadline){
+        const job = await apiJsonResponse(assetManagerApi.getThumbnailJob(jobId, {signal}));
+        const record = job?.task || job || {};
+        const state = String(record.status || record.state || '').toLowerCase();
+        if(['succeeded','success','completed','complete','done'].includes(state)) return {job, submitted};
+        if(['failed','error','cancelled','canceled'].includes(state)){
+            throw new Error(record.message || record.error?.message || record.error || '九宫格生成失败');
+        }
+        await new Promise(resolve => window.setTimeout(resolve, Math.min(750, Math.max(0, deadline - Date.now()))));
+    }
+    throw new Error('九宫格生成超过 121 秒，请重试');
+}
+async function generateDetailVideoStoryboard(button){
+    const assetId = String(button?.dataset?.detailVideoStoryboardOpen || '');
+    const slot = button?.querySelector?.('[data-storyboard-image]');
+    if(!assetId || !slot) return;
+    const version = String(button.dataset.storyboardVersion || slot.dataset.storyboardVersion || '');
+    const existing = videoStoryboardGenerationRequests.get(assetId);
+    if(existing){
+        updateVideoStoryboardPanels(assetId, version, 'generating');
+        return existing.promise;
+    }
+    const token = ++videoStoryboardGenerationSequence;
+    const key = videoStoryboardImageKey(assetId, version);
+    videoStoryboardImageCache.delete(key);
+    updateVideoStoryboardPanels(assetId, version, 'generating');
+    const controller = new AbortController();
+    const deadline = Date.now() + VIDEO_STORYBOARD_GENERATION_TIMEOUT_MS;
+    let timeoutId = null;
+    let generatedData = null;
+    const operation = (async() => {
+        const {job, submitted} = await submitAndPollVideoStoryboard(assetId, controller.signal, deadline);
+        const task = job?.task || job || {};
+        const output = videoStoryboardResultOutput(job, {...submitted, asset_id:assetId});
+        const jobStatus = String(task.status || task.state || '').toLowerCase();
+        const isFailedItem = (task.result?.items || job?.result?.items || []).some(item => (
+            String(item.asset_id || '') === assetId && item.status === 'failed'
+        ));
+        if(isFailedItem) throw new Error('九宫格生成失败');
+        let imageData = null;
+        try { imageData = await readCachedVideoStoryboard(assetId, version); }
+        catch(error){ if(!output) throw error; }
+        if(!imageData?.image && output) imageData = {...(imageData || {}), image:output, image_status:'cached'};
+        if(!imageData?.image) throw new Error(jobStatus ? '任务已结束，但未找到九宫格图片' : '未能读取生成后的九宫格');
+        return imageData;
+    })();
+    const timeout = new Promise((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+            controller.abort();
+            reject(new Error('九宫格生成超过 121 秒，请重试'));
+        }, VIDEO_STORYBOARD_GENERATION_TIMEOUT_MS);
+    });
+    const promise = Promise.race([operation, timeout]);
+    const request = {token, promise};
+    videoStoryboardGenerationRequests.set(assetId, request);
+    try{
+        const data = await promise;
+        videoStoryboardImageCache.set(key, data);
+        updateVideoStoryboardPanels(assetId, version, 'ready', '', data);
+        generatedData = data;
+    }catch(error){
+        updateVideoStoryboardPanels(assetId, version, 'failed', error?.message || '九宫格生成失败');
+        setStatus(error?.message || '九宫格生成失败');
+    }finally{
+        if(timeoutId !== null) window.clearTimeout(timeoutId);
+        if(videoStoryboardGenerationRequests.get(assetId) === request){
+            videoStoryboardGenerationRequests.delete(assetId);
+            // 右栏可能在生成期间重绘成了新版本节点。释放 in-flight 锁后再只读回填，
+            // 否则 hydrate 会因看到仍在生成而退出，节点将一直停留在“正在读取”。
+            const otherVersions = [...(document.querySelectorAll?.('[data-storyboard-image]') || [])]
+                .some(node => node.dataset.storyboardImage === assetId
+                    && node.dataset.storyboardVersion !== version);
+            if(otherVersions) void hydrateVideoStoryboardImages(document);
+        }
+    }
+    if(generatedData && detailVideoStoryboardButtonIsCurrent(button, assetId)
+        && String(button.dataset.storyboardVersion || slot.dataset.storyboardVersion || '') === version
+        && slot.dataset.storyboardState === 'ready') await openDetailVideoStoryboard(button);
+}
+function detailVideoStoryboardButtonIsCurrent(button, assetId){
+    if(!button || button.dataset.detailVideoStoryboardOpen !== assetId || button.isConnected === false) return false;
+    const current = document.querySelectorAll?.('[data-detail-video-storyboard-open]');
+    return !current || [...current].includes(button);
+}
+async function activateDetailVideoStoryboard(button){
+    const assetId = String(button?.dataset?.detailVideoStoryboardOpen || '');
+    const slot = button?.querySelector?.('[data-storyboard-image]');
+    if(!assetId || !slot) return;
+    let state = slot.dataset.storyboardState || 'checking';
+    if(state === 'ready'){
+        await openDetailVideoStoryboard(button);
+        return;
+    }
+    if(state === 'checking' || state === 'read-error'){
+        const data = await hydrateVideoStoryboardImageNode(slot);
+        if(!detailVideoStoryboardButtonIsCurrent(button, assetId)) return;
+        if(data?.image){ await openDetailVideoStoryboard(button); return; }
+        if(!data) return;
+        state = slot.dataset.storyboardState || 'empty';
+    }
+    if(state === 'generating' || videoStoryboardGenerationRequests.has(assetId)) return;
+    await generateDetailVideoStoryboard(button);
+}
+
+function closeDetailVideoStoryboardContextMenu(overlay=document.querySelector('[data-video-storyboard-overlay]')){
+    overlay?.querySelector?.('[data-video-storyboard-context-menu]')?.remove();
+}
+function openDetailVideoStoryboardContextMenu(overlay, clientX, clientY){
+    closeDetailVideoStoryboardContextMenu(overlay);
+    const menu = document.createElement('div');
+    menu.className = 'asset-video-storyboard-context-menu';
+    menu.dataset.videoStoryboardContextMenu = '';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', '视频九宫格图片操作');
+    menu.innerHTML = '<button type="button" role="menuitem" data-video-storyboard-action="copy"><i data-lucide="copy"></i><span>复制图片</span><small>Ctrl+C</small></button><button type="button" role="menuitem" data-video-storyboard-action="save"><i data-lucide="download"></i><span>另存为…</span><small>Ctrl+Shift+S</small></button>';
+    const viewportWidth = Number(window.innerWidth) || 1024;
+    const viewportHeight = Number(window.innerHeight) || 768;
+    const left = Math.max(8, Math.min(Number(clientX) || 0, viewportWidth - 264));
+    const top = Math.max(8, Math.min(Number(clientY) || 0, viewportHeight - 92));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    overlay.appendChild(menu);
+    menu.querySelectorAll('[data-video-storyboard-action]').forEach(button => button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        handleDetailVideoStoryboardAction(button.dataset.videoStoryboardAction || '', overlay);
+    }));
+    refreshIcons();
+    requestAnimationFrame(() => menu.querySelector('button')?.focus?.());
+}
+function detailVideoStoryboardImageSource(overlay){
+    const image = overlay?.querySelector?.('[data-video-storyboard-large] [data-storyboard-grid]');
+    return String(image?.currentSrc || image?.src || image?.getAttribute?.('src') || '');
+}
+async function detailVideoStoryboardEncodedBlob(blob, mimeType){
+    if(String(blob?.type || '').toLowerCase() === mimeType) return blob;
+    if(typeof globalThis.createImageBitmap !== 'function') throw new Error('当前浏览器无法转换九宫格图片');
+    const bitmap = await globalThis.createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = Number(bitmap.width) || 0;
+    canvas.height = Number(bitmap.height) || 0;
+    const context = canvas.getContext('2d');
+    if(!context || !canvas.width || !canvas.height){ bitmap.close?.(); throw new Error('九宫格图片无法转换'); }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const quality = mimeType === 'image/jpeg' ? 0.92 : undefined;
+    return new Promise((resolve, reject) => canvas.toBlob(value => {
+        if(value) resolve(value);
+        else reject(new Error('九宫格图片转换失败'));
+    }, mimeType, quality));
+}
+async function copyDetailVideoStoryboardImage(overlay){
+    const source = detailVideoStoryboardImageSource(overlay);
+    const clipboard = globalThis.navigator?.clipboard;
+    const ClipboardItemType = globalThis.ClipboardItem;
+    if(!source) throw new Error('九宫格图片尚未载入');
+    if(!clipboard?.write || typeof ClipboardItemType !== 'function') throw new Error('当前浏览器不支持复制图片到剪贴板');
+    const pngPromise = fetchDetailVideoBlob(source).then(result => detailVideoStoryboardEncodedBlob(result.blob, 'image/png'));
+    await clipboard.write([new ClipboardItemType({'image/png': pngPromise})]);
+    setStatus('已复制视频九宫格图片');
+}
+function detailVideoStoryboardSaveFilename(overlay){
+    const assetId = String(overlay?.dataset?.videoStoryboardAssetId || 'asset').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return '视频九宫格_' + assetId + '.jpg';
+}
+async function saveDetailVideoStoryboardImage(overlay){
+    const source = detailVideoStoryboardImageSource(overlay);
+    if(!source) throw new Error('九宫格图片尚未载入');
+    const filename = detailVideoStoryboardSaveFilename(overlay);
+    if(typeof window.showSaveFilePicker !== 'function'){
+        const link = document.createElement('a');
+        link.href = source;
+        link.download = filename;
+        link.hidden = true;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setStatus('已另存视频九宫格图片：' + filename);
+        return true;
+    }
+    const destination = await requestDetailVideoFileDestination(filename, 'image/jpeg', '.jpg');
+    if(!destination){ setStatus('已取消另存视频九宫格图片'); return false; }
+    const result = await fetchDetailVideoBlob(source);
+    const jpegBlob = await detailVideoStoryboardEncodedBlob(result.blob, 'image/jpeg');
+    const writer = await destination.handle.createWritable();
+    try{
+        await writer.write(jpegBlob);
+        await writer.close();
+    }catch(error){
+        await writer.abort?.();
+        throw error;
+    }
+    setStatus('已另存视频九宫格图片：' + filename);
+    return true;
+}
+function handleDetailVideoStoryboardAction(action, overlay=document.querySelector('[data-video-storyboard-overlay]')){
+    if(!overlay) return false;
+    closeDetailVideoStoryboardContextMenu(overlay);
+    if(action === 'copy') void copyDetailVideoStoryboardImage(overlay).catch(error => setStatus(error?.message || '九宫格复制失败'));
+    else if(action === 'save') void saveDetailVideoStoryboardImage(overlay).catch(error => setStatus(error?.message || '九宫格另存失败'));
+    else return false;
+    return true;
+}
+function handleDetailVideoStoryboardContextMenu(event){
+    const overlay = event.target?.closest?.('[data-video-storyboard-overlay]');
+    const image = event.target?.closest?.('[data-storyboard-grid]');
+    if(!overlay || !image || !overlay.querySelector?.('[data-video-storyboard-large] [data-storyboard-grid]')) return;
+    event.preventDefault();
+    openDetailVideoStoryboardContextMenu(overlay, event.clientX, event.clientY);
+}
+function handleDetailVideoStoryboardKeyboard(event){
+    const overlay = document.querySelector('[data-video-storyboard-overlay]');
+    if(!overlay) return;
+    const menu = overlay.querySelector('[data-video-storyboard-context-menu]');
+    if(event.key === 'Escape' && menu){
+        event.preventDefault();
+        event.stopImmediatePropagation?.();
+        closeDetailVideoStoryboardContextMenu(overlay);
+        return;
+    }
+    const key = String(event.key || '').toLowerCase();
+    const command = Boolean(event.ctrlKey || event.metaKey);
+    const action = command && !event.altKey && !event.shiftKey && key === 'c'
+        ? 'copy'
+        : command && !event.altKey && event.shiftKey && key === 's' ? 'save' : '';
+    if(!action || !detailVideoStoryboardImageSource(overlay)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation?.();
+    handleDetailVideoStoryboardAction(action, overlay);
+}
+document.addEventListener('contextmenu', handleDetailVideoStoryboardContextMenu, true);
+document.addEventListener('keydown', handleDetailVideoStoryboardKeyboard, true);
+document.addEventListener('click', event => {
+    const action = event.target?.closest?.('[data-video-storyboard-action]');
+    if(action){
+        const overlay = action.closest?.('[data-video-storyboard-overlay]');
+        if(overlay) handleDetailVideoStoryboardAction(action.dataset.videoStoryboardAction || '', overlay);
+        return;
+    }
+    const menu = document.querySelector('[data-video-storyboard-context-menu]');
+    if(menu && !event.target?.closest?.('[data-video-storyboard-context-menu]')) closeDetailVideoStoryboardContextMenu();
 });

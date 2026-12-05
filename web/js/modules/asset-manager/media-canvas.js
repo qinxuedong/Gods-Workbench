@@ -1066,6 +1066,8 @@ function refreshDetailMediaCanvasSidebarDetail(){
     if(!current || detailViewerState.mediaCanvasSidebarView!=='detail') return;
     current.outerHTML=renderDetailMediaCanvasSidebarDetail();
     refreshIcons();
+    const refreshed=document.querySelector('[data-detail-media-sidebar-detail]');
+    if(refreshed) GW_DEFERRED['preview']?.hydrateVideoStoryboardImages(refreshed);
 }
 function captureDetailViewerVideoDock(overlay){
     const dock = overlay?.querySelector?.('[data-detail-video-dock]');
