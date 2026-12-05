@@ -461,6 +461,34 @@ def client():
         yield test_client
 
 
+def _settle_tree(page, timeout_ms=8000):
+    """等字体就绪且树行几何连续两次采样一致。
+
+    CI 负载高时首帧可能在字体/图标就绪前就被截图，且异步树行会在取矩形之后继续重排：
+    矩形与截图错位会让金色像素取样恒为 0。这里只等页面自身稳定，不放宽像素阈值；
+    连续比较放在 ``wait_for_function`` 内由 rAF 轮询完成，不引入固定等待。
+    """
+    page.wait_for_function(
+        "() => !document.fonts || document.fonts.status === 'loaded'", timeout=timeout_ms
+    )
+    page.wait_for_function(
+        """() => {
+            const rows = [...document.querySelectorAll('#assetVaultSidebar [data-asset-tree-entry]')];
+            const signature = [
+                rows.length,
+                rows.map((row) => {
+                    const rect = row.getBoundingClientRect();
+                    return `${Math.round(rect.top)},${Math.round(rect.height)}`;
+                }).join('|'),
+            ].join('#');
+            const previous = window.__qin681TreeSignature;
+            window.__qin681TreeSignature = signature;
+            return previous === signature;
+        }""",
+        timeout=timeout_ms,
+    )
+
+
 def _open_tree(client, browser, width=1440, theme="dark"):
     """打开页面并等到夹具树行全部渲染完成——只等条件，不用固定等待。"""
     page = browser.new_page(viewport={"width": width, "height": 900})
@@ -477,6 +505,7 @@ def _open_tree(client, browser, width=1440, theme="dark"):
         arg=list(REQUIRED_KEYS),
         timeout=15000,
     )
+    _settle_tree(page)
     return page
 
 

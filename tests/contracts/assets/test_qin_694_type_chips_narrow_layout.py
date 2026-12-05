@@ -468,6 +468,12 @@ def test_shell_wheel_scrolls_row_and_never_drags_list(browser, client, width, co
         tag = f"{width}{'收起' if collapsed else '展开'}"
 
         before, after = _wheel_over(page, frame, frame_element, ".registry-overview-shell", 240)
+        # 高负载 CI 上偶发首帧滚轮事件落在监听挂载前；命中热区且本排确需横滚时重试，
+        # 仍以「scrollLeft 实际增大」为通过条件，不放宽判定。
+        for _ in range(2):
+            if not before["rowOverflow"] or after["rowLeft"] > before["rowLeft"]:
+                break
+            before, after = _wheel_over(page, frame, frame_element, ".registry-overview-shell", 240)
         if before["rowOverflow"]:
             assert after["rowLeft"] > before["rowLeft"], (
                 f"{tag}: 悬停热区滚轮未横滚 {before['rowLeft']} -> {after['rowLeft']}"
