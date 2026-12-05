@@ -4,10 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // QIN-606（GitHub #720）：资产总览主卡「资产总量」与「统一资产索引」几何重叠修复。
-// 静态契约：主卡徽标 em 必须携带与「资产总量」small 同款截断三件套，使徽标在列 3
-// 轨道被压缩到固有宽（66px）以下时就地截断，而不是 justify-self:end 左溢压字。
-// 修复前后浏览器量测：1440 重叠 2.27px → 间距 ≥0；1920 相距 45.5px 不回归。
-// 同时护栏 QIN-531 的 13 卡列数、2/3 宽度公式与 QIN-602 的窄视口 span 2 修复不被本票波及。
+// 静态契约：主卡徽标 em 必须携带截断三件套，使徽标在过窄时就地截断，而不是 justify-self:end 左溢压字。
+// QIN-694 后：2/3 不再永远钉死，13 卡单排以固有宽扩展或横滚；徽标省略策略保留，且不得压到「资产总量」。
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
@@ -15,28 +13,26 @@ const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8')
 const vaultCss = read('web/css/pages/asset-vault.css');
 const js = readFileSync(path.join(root, 'web/js/modules/asset-manager.js'), 'utf8');
 
-// AC1/AC2 核心契约：em 截断三件套与 justify-self:end 同块共存。
-// （171~172 行还有一条 color 简写块同样以 .registry-stat-card em 结尾，故锚定 justify-self: end 锁定布局块。）
-const emBlock = vaultCss.match(/\.registry-stat-card em \{[^}]*justify-self: end[^}]*\}/);
-assert.ok(emBlock, 'asset-vault.css 必须定义概览卡徽标 em 布局规则');
+// AC1/AC2 核心契约：主卡徽标截断三件套保留；右对齐锚点仍在通用 em 规则上。
+const emAlign = vaultCss.match(/\.registry-stat-card em \{[^}]*justify-self: end[^}]*\}/);
+assert.ok(emAlign, 'asset-vault.css 必须定义概览卡徽标 em 布局规则');
+assert.match(emAlign[0], /justify-self: end/, '徽标保持右对齐锚点（justify-self: end 不被移除）');
+assert.match(emAlign[0], /white-space: nowrap/, '徽标保持单行文本语义（white-space: nowrap 不被移除）');
+const badgeBlock = vaultCss.match(/\.registry-stat-card\.primary em \{[^}]*\}/);
+assert.ok(badgeBlock, '主卡徽标必须有独立规则');
 for (const declaration of ['max-width: 100%', 'overflow: hidden', 'text-overflow: ellipsis']) {
-  assert.match(emBlock[0], new RegExp(declaration.replace(/[:()]/g, '\\$&')), `徽标 em 规则应包含 ${declaration}（QIN-606 截断三件套）`);
+  assert.match(badgeBlock[0], new RegExp(declaration.replace(/[:()]/g, '\\$&')), `主卡徽标规则应包含 ${declaration}（QIN-606 截断三件套）`);
 }
-assert.match(emBlock[0], /justify-self: end/, '徽标保持右对齐锚点（justify-self: end 不被移除）');
-assert.match(emBlock[0], /white-space: nowrap/, '徽标保持单行文本语义（white-space: nowrap 不被移除）');
 
-// 布局状态护栏 1：QIN-531 的 13 卡列数与 2/3 宽度公式不被本票改动。
+// 布局状态护栏 1 / QIN-694：13 卡单排 + 固有最小宽，2/3 公式仅作为充裕时的收束。
 const statsBlock = vaultCss.match(/\.registry-overview-stats \{([^}]*)\}/);
 assert.ok(statsBlock, '必须定义统计条 grid 容器');
-assert.match(statsBlock[1], /grid-template-columns:\s*2fr repeat\(12, \.95fr\)/, '13 卡列数（主卡 2fr + 12 张 .95fr）保持不变');
-assert.match(statsBlock[1], /2 \/ 3/, 'QIN-531 的 2/3 宽度公式保持不变');
+assert.match(statsBlock[1], /minmax\(max-content,\s*2fr\)\s+repeat\(12,\s*minmax\(max-content,\s*\.95fr\)\)/, '13 卡同排并以固有最小宽为下限');
+assert.match(statsBlock[1], /2 \/ 3/, '空间充裕时仍保留 2/3 收束公式');
 
-// 布局状态护栏 2：QIN-602 的 ≤820px 主卡跨两列修复不被本票改动。
-assert.match(
-  vaultCss,
-  /@media \(max-width: 820px\) \{[\s\S]*?\.registry-overview-stats > \.registry-stat-card\.primary \{\s*grid-column: span 2;[\s\S]*?\}/,
-  'QIN-602 的 ≤820px 主卡 span 2 修复保持不变'
-);
+// 布局状态护栏 2 / QIN-694：取消窄视口主卡跨列，避免打乱 13 卡单排；名称不得再靠省略号挤字。
+assert.doesNotMatch(vaultCss, /\.registry-overview-stats > \.registry-stat-card\.primary \{\s*grid-column: span 2;/, '不得再让主卡跨两列');
+assert.match(vaultCss, /\.registry-stat-card small \{[^}]*min-width: max-content/, '名称须以固有宽为下限，不得再 min-width:0 挤成省略号');
 
 // 渲染模板护栏：主卡徽标文案与三元逻辑不被本票改动（AC 范围外：文案与统计口径）。
 assert.match(

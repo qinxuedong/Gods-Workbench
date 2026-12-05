@@ -119,18 +119,23 @@ html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #registryFacetPo
 html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #registryFacetPopover[popover]:popover-open { display: flex !important; }
 body.gw-signal.gw-page--asset-manager .registry-overview-shell { padding: 9px 10px; background: var(--vault-deck) !important; border-bottom: 1px solid var(--vault-line); }
 body.gw-signal.gw-page--asset-manager .registry-overview-stats {
-    /* QIN-531 验收：整排卡片宽度压到原来的 2/3，卡间距（gap）保持 8px 不变，整排向左对齐、右侧留白。 */
+    /* QIN-694：13 卡保持单排。卡间距 8px 不变。2/3 公式只在固有行宽 I ≤ 收束宽 T 时作为视觉收束；
+       空间不够时先把右侧留白让给卡片（行宽 = min(100%, max(T, I))），仍排不下则横向滚动。
+       百分比与 max-content 在单一 width 上会循环算成 100%，实际行宽由 syncRegistryOverviewStatsLayout 写入。 */
     --registry-stat-gap: 8px;
-    /* QIN-566：13 张卡同排 → 12 个间距（主卡 + 9 类型卡 + 3 顶栏导航入口）。 */
+    /* QIN-566 / QIN-694：13 张卡同排 → 12 个间距（主卡 + 8 类型卡 + 4 顶栏导航入口）。 */
     --registry-stat-gap-count: 12;
     display: grid;
-    /* QIN-566：主卡 2fr，其余 12 张卡统一 .95fr（类型卡与导航入口同宽），「其他」仍紧随「画布」。 */
-    grid-template-columns: 2fr repeat(12, .95fr);
+    /* 固有最小宽为下限；空间充裕时主卡更宽、其余 12 张同宽，把 2/3 带内余宽分给各卡。 */
+    grid-template-columns: minmax(max-content, 2fr) repeat(12, minmax(max-content, .95fr));
     gap: var(--registry-stat-gap);
-    /* 先扣掉 gap 再乘 2/3、最后把 gap 加回：列宽比例不变，每张卡恰为原宽度的三分之二。 */
-    width: calc((100% - var(--registry-stat-gap) * var(--registry-stat-gap-count)) * 2 / 3 + var(--registry-stat-gap) * var(--registry-stat-gap-count));
+    /* 先扣掉 gap 再乘 2/3、最后把 gap 加回，得到空间充裕时的收束宽 T；再与固有宽、100% 取 min/max。 */
+    width: min(100%, max(calc((100% - var(--registry-stat-gap) * var(--registry-stat-gap-count)) * 2 / 3 + var(--registry-stat-gap) * var(--registry-stat-gap-count)), max-content));
+    max-width: 100%;
     margin-inline: 0 auto;
-    overflow: visible;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
     padding: 0;
     border: 0 !important;
     background: transparent !important;
@@ -149,6 +154,7 @@ html body.gw-signal.gw-page--asset-manager .registry-stat-card {
     row-gap: 3px;
     padding: 5px 9px;
     min-height: 44px !important;
+    min-width: max-content;
     /* QIN-531 验收：与下方工具栏按钮互换材质——概览卡接管键帽质感（上亮下暗渐变 + 顶部 1px 高光 + 落影），轮廓更清晰。 */
     border: 1px solid rgb(223 195 132 / .2) !important;
     border-top-color: rgb(255 255 255 / .18) !important;
@@ -173,24 +179,20 @@ html body.gw-signal.gw-page--asset-manager .registry-stat-card em { color: var(-
 html body.gw-signal.gw-page--asset-manager .registry-stat-card strong { color: #fff !important; }
 html body.gw-signal.gw-page--asset-manager .registry-stat-card.is-empty { opacity: .5; }
 body.gw-signal.gw-page--asset-manager .registry-stat-copy { display: contents; }
-body.gw-signal.gw-page--asset-manager .registry-stat-card small { grid-area: 1 / 1 / 2 / 3; display: block; min-width: 0; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vault-muted); font-family:var(--gw-font-body); font-size:var(--gw-type-body-sm); line-height:14px; font-weight:var(--gw-weight-regular); letter-spacing:0;}
-body.gw-signal.gw-page--asset-manager .registry-stat-card strong { grid-area: 2 / 2 / 3 / 3; align-self: center; color: var(--vault-text); font: 700 var(--gw-type-body-md)/16px var(--gw-font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; margin: 0; }
+body.gw-signal.gw-page--asset-manager .registry-stat-card small { grid-area: 1 / 1 / 2 / 3; display: block; min-width: max-content; align-self: center; overflow: visible; white-space: nowrap; color: var(--vault-muted); font-family:var(--gw-font-body); font-size:var(--gw-type-body-sm); line-height:14px; font-weight:var(--gw-weight-regular); letter-spacing:0;}
+body.gw-signal.gw-page--asset-manager .registry-stat-card strong { grid-area: 2 / 2 / 3 / 3; align-self: center; color: var(--vault-text); font: 700 var(--gw-type-body-md)/16px var(--gw-font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; margin: 0; white-space: nowrap; min-width: max-content; }
 
-/* 【QIN-606】徽标与「资产总量」标签同款截断三件套：主卡徽标「统一资产索引」固有宽 66px
-   （6 个 CJK × label-md 11px）恒定，1440 等中等视口下列 3 轨道被压缩到固有宽以下，
-   justify-self:end 会令徽标左溢压到「资产总量」（实测重叠 2.27px）。max-width:100% 让
-   盒宽收缩到 grid 区域宽，就地截断省略，不再左溢；1920 等宽视口区域 ≥66px 不受影响。 */
-body.gw-signal.gw-page--asset-manager .registry-stat-card em { grid-area: 1 / 3 / 2 / 4; display: block; align-self: center; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--vault-meter) !important; font: 700 var(--gw-type-label-md)/14px var(--gw-font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
-body.gw-signal.gw-page--asset-manager .registry-stat-card.primary em { opacity: 1; }
+/* 【QIN-606 / QIN-694】类型卡占比保持完整单行可见。主卡徽标「统一资产索引」仍用截断三件套，
+   避免左溢压到「资产总量」；名称与计数不再靠省略号挤字，空间不够时由整排扩宽或横滚解决。 */
+body.gw-signal.gw-page--asset-manager .registry-stat-card em { grid-area: 1 / 3 / 2 / 4; display: block; align-self: center; justify-self: end; color: var(--vault-meter) !important; font: 700 var(--gw-type-label-md)/14px var(--gw-font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
+body.gw-signal.gw-page--asset-manager .registry-stat-card.primary em { opacity: 1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 body.gw-signal.gw-page--asset-manager .registry-stat-icon { grid-area: 2 / 1 / 3 / 2; width: 16px; height: 16px; border-radius: 0; background: transparent !important; color: var(--stat-type-color) !important; }
 body.gw-signal.gw-page--asset-manager .registry-stat-icon svg { width: 13px; height: 13px; }
 /* 深凹槽底轨 + 水平高光渐变填充（微光扩散阴影），高度 4px。 */
 body.gw-signal.gw-page--asset-manager .registry-stat-meter { grid-area: 2 / 3 / 3 / 4; align-self: center; height: 4px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb,#000 52%,var(--vault-well)); box-shadow: inset 0 1px 2px rgb(0 0 0 / .68); }
 body.gw-signal.gw-page--asset-manager .registry-stat-meter > span { display: block; height: 100%; width: var(--vault-ratio,0%); border-radius: inherit; background: linear-gradient(90deg,color-mix(in srgb,var(--vault-meter) 52%,#000) 0%,var(--vault-meter) 62%,color-mix(in srgb,var(--vault-meter) 68%,#fff) 100%); box-shadow: 0 0 6px color-mix(in srgb,var(--vault-meter) 50%,transparent); }
 /* 【QIN-566】顶栏导航入口卡（项目/剧本/提示词）：单行「图标+名称」，无计数/占比/进度条，不伪造统计。
-   【QIN-580】统计条回到 13 张卡（含 LUT 入口）后，2/3 宽度公式会把「提示词」这类三字标签压成省略号；
-   名称列最小宽度钉在 max-content，网格轨道按内容自然向右借用留白区、最多铺满容器——
-   既不改 2/3 公式与列数（QIN-531/QIN-563 契约），也不靠缩小字号掩盖。 */
+   【QIN-694】名称列保持 max-content，整排按三种宽度模式扩展或横滚，不再靠 2/3 外框把标签挤成省略号。 */
 body.gw-signal.gw-page--asset-manager .registry-stat-card.is-nav { grid-template-columns: 16px minmax(max-content,1fr); grid-template-rows: 1fr; align-content: center; }
 body.gw-signal.gw-page--asset-manager .registry-stat-card.is-nav .registry-stat-icon { grid-area: 1 / 1 / 2 / 2; }
 body.gw-signal.gw-page--asset-manager .registry-stat-card.is-nav .registry-stat-copy { display: block; min-width: 0; }
@@ -328,10 +330,6 @@ body.gw-signal.gw-page--asset-manager .registry-card.asset-type-video .asset-thu
 body.gw-signal.gw-page--asset-manager .registry-vault-footer { flex: 0 0 auto; min-height: 35px; padding: 7px 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--vault-line); background: var(--vault-well); color: var(--vault-muted); font: var(--gw-type-label-md)/18px var(--gw-font-mono); }
 body.gw-signal.gw-page--asset-manager .registry-vault-footer strong { color: var(--vault-accent); }
 body.gw-signal.gw-page--asset-manager :is(#assetBoardTabs,.registry-content) :is(button,input,select):focus-visible { outline: 2px solid var(--vault-accent) !important; outline-offset: 2px !important; }
-@media (max-width: 1200px) {
-    body.gw-signal.gw-page--asset-manager .registry-overview-stats { --registry-stat-gap-count: 3; grid-template-columns: repeat(4,minmax(0,1fr)) !important; }
-    body.gw-signal.gw-page--asset-manager .registry-stat-card.primary { grid-column: auto; }
-}
 @media (max-width: 900px) {
     html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-registry { grid-template-columns: minmax(0,1fr) !important; }
     html.vault-shell-embedded body.gw-signal.gw-page--asset-manager .asset-manager-root-registry > :is(.registry-overview-shell, .registry-content) { grid-column: 1; }
@@ -348,7 +346,6 @@ body.gw-signal.gw-page--asset-manager :is(#assetBoardTabs,.registry-content) :is
 }
 @media (max-width: 480px) {
     body.gw-signal.gw-page--asset-manager .registry-grid { column-gap:8px; row-gap:0; --registry-masonry-gap:8px; }
-    body.gw-signal.gw-page--asset-manager .registry-overview-stats { --registry-stat-gap-count: 1; grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
     body.gw-signal.gw-page--asset-manager .registry-vault-footer { flex-wrap: wrap;   font-family:var(--gw-font-body); font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); font-weight:var(--gw-weight-medium); letter-spacing:0;}
     body.gw-signal.gw-page--asset-manager .registry-toolbar .asset-search-wrap { min-width: 96px; }
 }
@@ -1515,12 +1512,7 @@ html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoo
         flex: 0 0 auto;
         align-self: stretch;
     }
-    /* 【QIN-602】724 下 4 列把主卡压到 113px，「资产总量」被裁到 20px 与右侧「统一资产索引」
-       发生 21px 重叠（读起来是「资产资产索引」）。主卡跨两列给两个标签各自的空间，
-       不改 13 张卡的列数与 QIN-531 的 2/3 宽度公式。 */
-    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager .registry-overview-stats > .registry-stat-card.primary {
-        grid-column: span 2;
-    }
+    /* 【QIN-694】不再把主卡跨两列：统计条始终 13 卡单排，靠固有最小宽与横滚避免「资产总量」被裁切。 */
 }
 
 body.gw-signal.gw-page--asset-manager .registry-grid.registry-masonry-fallback { row-gap:var(--registry-masonry-gap,10px); }
