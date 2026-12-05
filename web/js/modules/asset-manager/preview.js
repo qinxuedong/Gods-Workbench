@@ -1774,6 +1774,7 @@ function renderDetailViewer(){
     const item = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
     if(!item){ closeDetailPreview(); return; }
     const type = detailViewerType(detailViewerState.source, item);
+    const textConsoleMode = type === 'text';
     const tags = detailViewerTags(item);
     const rows = detailViewerMetaRows(detailViewerState.source, item, type);
     const mediaCanvasMode = ['image','video'].includes(type) && (detailMediaCanvasItems().length > 0 || detailViewerState.mediaCanvasLibraryVisible || Boolean(detailViewerState.referenceCanvasId));
@@ -1803,10 +1804,17 @@ function renderDetailViewer(){
     overlay.dataset.x = '0';
     overlay.dataset.y = '0';
     const showMediaLibrary = mediaCanvasMode;
-    const inspector = showMediaLibrary ? renderDetailMediaCanvasLibrary() : renderDetailViewerInspector(item, type, tags, rows, url);
+    const textInspectorOpen = textConsoleMode && Boolean(detailViewerState.textInspectorOpen);
+    const inspector = showMediaLibrary ? renderDetailMediaCanvasLibrary() : (!textConsoleMode || textInspectorOpen ? renderDetailViewerInspector(item, type, tags, rows, url) : '');
     const originLabel = assetBoardById(detailViewerState.originTab)?.name || detailViewerTypeLabel(type);
-    overlay.innerHTML = `<div class="asset-detail-viewer-page ${mediaCanvasMode ? 'is-media-canvas-mode' : ''}" data-floating-content role="dialog" aria-modal="true" aria-label="${escapeAttr(item.name || '素材详情')}">
-        ${mediaCanvasMode ? renderDetailMediaCanvasToolbar(detailViewerState.source, item) : `<header class="asset-detail-viewer-head">
+    const textStatusLabel = detailViewerState.textError ? '读取失败' : detailViewerState.textLoading ? '正在读取' : detailViewerState.textTruncated ? '截断只读' : detailViewerState.textLoaded ? '正文已读取' : '正文待读取';
+    const textEncodingLabel = detailViewerState.textEncoding ? String(detailViewerState.textEncoding).toUpperCase() : '编码待读取';
+    const textAssetRef = String(detailMediaCanvasPersistId(item, detailViewerState.source) || item.id || detailViewerState.id || '未关联资产 ID');
+    overlay.innerHTML = `<div class="asset-detail-viewer-page ${mediaCanvasMode ? 'is-media-canvas-mode' : ''} ${textConsoleMode ? 'asset-detail-text-console-page' : ''}" data-floating-content role="dialog" aria-modal="true" aria-label="${escapeAttr(item.name || '素材详情')}">
+        ${textConsoleMode ? `<header class="asset-detail-console-topbar">
+            <div class="asset-detail-console-system"><span class="asset-detail-console-light"></span><strong>正文详情</strong><span>// ${escapeHtml(item.name || '未命名素材')}</span><span class="asset-detail-console-ref">REF: ${escapeHtml(textAssetRef)}</span></div>
+            <div class="asset-detail-console-top-actions"><span>${escapeHtml(textStatusLabel)}</span><span>${escapeHtml(textEncodingLabel)}</span><button type="button" data-detail-text-inspector-toggle aria-expanded="${textInspectorOpen ? 'true' : 'false'}"><i data-lucide="sliders-horizontal"></i><span>${textInspectorOpen ? '隐藏详情' : detailViewerState.source === 'registry' ? '详情与版本' : '查看详情'}</span></button><button type="button" data-detail-viewer-close aria-label="关闭详情"><i data-lucide="x"></i></button></div>
+        </header>` : mediaCanvasMode ? renderDetailMediaCanvasToolbar(detailViewerState.source, item) : `<header class="asset-detail-viewer-head">
             <nav class="asset-detail-breadcrumb" aria-label="详情路径"><button type="button" data-detail-breadcrumb="home">资产中心</button><i data-lucide="chevron-right"></i><button type="button" data-detail-breadcrumb="origin">${escapeHtml(originLabel)}</button><i data-lucide="chevron-right"></i><strong>${escapeHtml(item.name || '未命名素材')}</strong></nav>
             <div class="asset-detail-head-actions">
                 <span data-detail-position-label>${detailPositionLabel}</span>
@@ -1816,15 +1824,19 @@ function renderDetailViewer(){
                 <button type="button" data-detail-viewer-close aria-label="关闭详情"><i data-lucide="x"></i></button>
             </div>
         </header>`}
-        <div class="asset-detail-viewer-body ${type === 'audio' ? 'asset-detail-audio-layout' : ''} ${mediaCanvasMode ? 'asset-detail-media-canvas-layout' : ''} ${showMediaLibrary ? 'asset-detail-media-library-layout' : ''} ${showMediaLibrary && detailMediaCanvasLibraryCollapsed ? 'asset-detail-media-library-collapsed' : ''} ${detailViewerInspectorCollapsed && !showMediaLibrary ? 'asset-detail-inspector-collapsed' : ''}" ${showMediaLibrary ? `style="--media-library-width:${detailMediaCanvasLibraryWidth}px"` : ''}>
-            <section class="asset-detail-stage ${type === 'audio' ? 'asset-detail-audio-stage' : ''} ${mediaCanvasMode ? 'asset-detail-media-canvas-stage' : ''}">
+        <div class="asset-detail-viewer-body ${type === 'audio' ? 'asset-detail-audio-layout' : ''} ${mediaCanvasMode ? 'asset-detail-media-canvas-layout' : ''} ${showMediaLibrary ? 'asset-detail-media-library-layout' : ''} ${showMediaLibrary && detailMediaCanvasLibraryCollapsed ? 'asset-detail-media-library-collapsed' : ''} ${detailViewerInspectorCollapsed && !showMediaLibrary && !textConsoleMode ? 'asset-detail-inspector-collapsed' : ''} ${textConsoleMode ? `asset-detail-text-console-body ${textInspectorOpen ? 'is-inspector-open' : ''}` : ''}" ${showMediaLibrary ? `style="--media-library-width:${detailMediaCanvasLibraryWidth}px"` : ''}>
+            ${textConsoleMode ? `<section class="asset-detail-stage asset-detail-text-console-stage"><div class="asset-detail-stage-content"><div class="asset-detail-text-console-layout">
+                ${renderDetailViewerMedia(detailViewerState.source, item, type)}
+                ${renderDetailTextConsoleStatus(detailViewerState.source, item)}
+                <footer class="asset-detail-console-footer"><span><i class="asset-detail-console-light"></i>${detailViewerState.source === 'prompt' ? '提示词正文' : '原文件正文'} · ${escapeHtml(detailViewerTypeLabel(type))}</span><span>神工坊 · 资产详情</span></footer>
+            </div></div></section>` : `<section class="asset-detail-stage ${type === 'audio' ? 'asset-detail-audio-stage' : ''} ${mediaCanvasMode ? 'asset-detail-media-canvas-stage' : ''}">
                 ${mediaCanvasMode ? renderDetailMediaCanvas(detailViewerState.source, item) : `
                     <button class="asset-detail-page-nav previous" type="button" data-detail-navigate="-1" ${detailViewerState.index <= 0 ? 'disabled' : ''} aria-label="上一个素材"><i data-lucide="chevron-left"></i></button>
                     <div class="asset-detail-stage-content">${renderDetailViewerMedia(detailViewerState.source, item, type)}</div>
                     <button class="asset-detail-page-nav next" type="button" data-detail-navigate="1" ${detailViewerState.index >= detailViewerState.items.length - 1 ? 'disabled' : ''} aria-label="下一个素材"><i data-lucide="chevron-right"></i></button>
                     ${canZoom ? `<div class="asset-detail-zoom-controls"><button type="button" data-detail-zoom="-1" aria-label="缩小"><i data-lucide="minus"></i></button><button type="button" data-detail-zoom="0">适应</button><button type="button" data-detail-zoom="1" aria-label="放大"><i data-lucide="plus"></i></button></div>` : ''}
                 `}
-            </section>
+            </section>`}
             ${type === 'audio' ? renderDetailAudioPlaylist(item) : ''}
             ${inspector}
         </div>
@@ -2272,7 +2284,7 @@ async function loadDetailViewerText(){
         if(typeof data.content !== 'string') throw new Error('正文响应缺少 content 字段');
         if(detailViewerState !== requestState || !requestState.open || detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) !== key) return;
         const content = data.content;
-        Object.assign(requestState, {text:content, textDraft:content, textTruncated:Boolean(data.truncated), textExpectedVersion:typeof data.expected_version === 'string' ? data.expected_version : null, textEncoding:String(data.encoding || ''), textReadOnly:Boolean(data.read_only), textLimit:Number(data.limit || 0), textLoaded:true, textLoading:false, textError:''});
+        Object.assign(requestState, {text:content, textDraft:content, textTruncated:Boolean(data.truncated), textExpectedVersion:typeof data.expected_version === 'string' ? data.expected_version : null, textEncoding:String(data.encoding || ''), textReadOnly:Boolean(data.read_only), textLimit:Number(data.limit || 0), textBom:Boolean(data.bom), textLoaded:true, textLoading:false, textError:''});
         detailViewerTextCache.set(key, {text:content, truncated:Boolean(data.truncated), expected_version:requestState.textExpectedVersion,
             encoding:requestState.textEncoding, limit:requestState.textLimit, read_only:requestState.textReadOnly});
         renderDetailViewer();
@@ -2532,7 +2544,8 @@ function showDetailPreview(source, id, options={}){
     setDetailViewerState({
         open:true, source, id:item.id, index, items, text:'', textLoading:detailViewerType(source,item)==='text', textError:'', textEditing:false,
         textDraft:'', textTruncated:false, textLoaded:false, textExpectedVersion:null, textEncoding:'', textReadOnly:false,
-        textSaving:false, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1,
+        textSaving:false, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1, textWrapEnabled:false,
+        textInspectorOpen:false, textBom:false, textStatsTimer:null,
         textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
         textVersionEditing:false, textVersionError:'', modelInfo:null, modelInfoLoading:detailViewerType(source, item) === 'model', modelInfoError:'',
         wheelAt:0, audioZoom:1, fontScale:1, fontFit:1, fontLineWidth:0, fontExpanded:detailViewerFontExpandedPreference, fontListScrollTop:0,
@@ -2628,6 +2641,11 @@ function navigateDetailPreview(delta){
     detailViewerState.textReplaceValue = '';
     detailViewerState.textSearchIndex = 0;
     detailViewerState.textZoom = 1;
+    detailViewerState.textWrapEnabled = false;
+    detailViewerState.textInspectorOpen = false;
+    detailViewerState.textBom = false;
+    if(detailViewerState.textStatsTimer) window.clearTimeout(detailViewerState.textStatsTimer);
+    detailViewerState.textStatsTimer = null;
     detailViewerState.textVersions = [];
     detailViewerState.textVersionsLoading = false;
     detailViewerState.selectedTextVersion = null;
@@ -3714,12 +3732,30 @@ function applyDetailMarkdownFormat(format){
     let after = '';
     if(format === 'bold'){ before = '**'; after = '**'; }
     else if(format === 'italic'){ before = '*'; after = '*'; }
-    else if(format === 'heading' || format === 'list'){
+    else if(format === 'heading-1' || format === 'heading-2'){
         const lineStart = textarea.value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-        const prefix = format === 'heading' ? '# ' : '- ';
+        const lineEnd = textarea.value.indexOf('\n', start) < 0 ? textarea.value.length : textarea.value.indexOf('\n', start);
+        const line = textarea.value.slice(lineStart, lineEnd);
+        const content = line.replace(/^#{1,6}\s*/, '');
+        const priorPrefixLength = line.length - content.length;
+        const prefix = format === 'heading-1' ? '# ' : '## ';
+        const replacement = prefix + content;
+        const shift = prefix.length - priorPrefixLength;
+        updateDetailTextValue(textarea, textarea.value.slice(0,lineStart) + replacement + textarea.value.slice(lineEnd), Math.max(lineStart + prefix.length, start + shift), Math.max(lineStart + prefix.length, end + shift));
+        return;
+    }
+    else if(['heading','list','scene'].includes(format)){
+        const lineStart = textarea.value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+        const prefix = format === 'heading-2' ? '## ' : format === 'heading' || format === 'heading-1' ? '# ' : format === 'list' ? '- ' : 'SCENE: ';
         if(textarea.value.slice(lineStart, lineStart + prefix.length) !== prefix){
             updateDetailTextValue(textarea, textarea.value.slice(0, lineStart) + prefix + textarea.value.slice(lineStart), start + prefix.length, end + prefix.length);
         }
+        return;
+    }
+    if(format === 'token'){
+        const token = selected || 'token';
+        const replacement = '{{' + token + '}}';
+        updateDetailTextValue(textarea, textarea.value.slice(0,start) + replacement + textarea.value.slice(end), start + 2, start + 2 + token.length);
         return;
     }
     const selectedText = selected || '文本';
@@ -3780,6 +3816,87 @@ async function copyDetailText(){
         setStatus('复制失败，请检查剪贴板权限');
     }
 }
+function detailTextConsoleStatistics(value){
+    const text = String(value || '');
+    let words = text.length > 250000 ? null : 0;
+    if(text.trim() && words !== null){
+        if(typeof Intl.Segmenter === 'function'){
+            const segmenter = new Intl.Segmenter('zh-CN', {granularity:'word'});
+            for(const part of segmenter.segment(text)) if(part.isWordLike) words += 1;
+        } else {
+            words = (text.match(/[\p{L}\p{N}]+|[^\s]/gu) || []).length;
+        }
+    }
+    const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : unescape(encodeURIComponent(text)).length;
+    return {lines:detailTextLineCount(text), words, bytes};
+}
+function formatDetailTextBytes(value){
+    const bytes = Math.max(0, Number(value) || 0);
+    if(bytes < 1024) return bytes.toLocaleString('zh-CN') + ' B';
+    if(bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+function renderDetailTextConsoleStatus(source, item){
+    const state = detailViewerState;
+    const selectedVersion = state.selectedTextVersion;
+    const content = selectedVersion
+        ? String(selectedVersion.content || '')
+        : state.textEditing ? String(state.textDraft || '') : String(state.text || '');
+    const stats = state.textLoaded || selectedVersion ? detailTextConsoleStatistics(content) : null;
+    const readState = state.textError ? '读取失败' : state.textLoading ? '正在读取' : state.textTruncated ? '截断只读' : state.textLoaded ? '正文已读取' : '等待读取';
+    const sourceLabel = source === 'registry' ? '注册资产原文件' : source === 'prompt' ? '提示词来源' : '当前素材正文';
+    const editable = state.textLoaded && detailViewerCanEditText(source, item) && !state.textReadOnly && !state.textTruncated;
+    const limit = Math.max(0, Number(state.textLimit) || 0);
+    const progress = state.textLoading ? 0 : state.textLoaded ? 100 : 0;
+    const versionCount = Array.isArray(state.textVersions) ? state.textVersions.length : 0;
+    const versionLabel = state.textVersionsLoading ? '读取中…' : state.textVersionError ? '读取失败' : versionCount + ' 个版本';
+    const encodingLabel = state.textEncoding ? String(state.textEncoding).toUpperCase() : '未提供';
+    return `<section class="asset-detail-console-status-cards" aria-label="正文状态与统计">
+        <article class="asset-detail-console-status-card"><header><strong>正文状态</strong><span>${escapeHtml(readState)}</span></header><div class="asset-detail-console-progress" role="presentation"><i style="width:${progress.toFixed(1)}%"></i></div><p>${escapeHtml(sourceLabel)}${limit ? ' · 读取上限 ' + escapeHtml(formatDetailTextBytes(limit)) : ''}${state.textError ? ' · ' + escapeHtml(state.textError) : state.textTruncated ? ' · 已按服务端上限截断' : ''}</p></article>
+        <article class="asset-detail-console-status-card asset-detail-console-live-stats"><header><strong>正文统计</strong><span>按当前显示内容计算</span></header><div class="asset-detail-console-stat-values"><span><strong data-detail-text-stat="lines">${stats ? stats.lines.toLocaleString('zh-CN') : '—'}</strong><small>行</small></span><span><strong data-detail-text-stat="words">${stats?.words === null ? '—' : stats ? stats.words.toLocaleString('zh-CN') : '—'}</strong><small>词</small></span><span><strong data-detail-text-stat="bytes">${stats ? escapeHtml(formatDetailTextBytes(stats.bytes)) : '—'}</strong><small>UTF-8 字节</small></span></div></article>
+        <article class="asset-detail-console-status-card"><header><strong>${source === 'prompt' ? '正文来源与权限' : '原文件与权限'}</strong><span>${editable ? '可编辑' : '只读'}</span></header><p>编码 ${escapeHtml(encodingLabel)} · ${state.textBom ? '含 BOM' : source === 'registry' ? '无 BOM' : 'BOM 未提供'}</p><button type="button" data-detail-text-inspector-toggle aria-expanded="${state.textInspectorOpen ? 'true' : 'false'}">${source === 'registry' ? '详情与版本：' + escapeHtml(versionLabel) : '查看详情'}</button></article>
+    </section>`;
+}
+function updateDetailTextConsoleStats(){
+    const state = detailViewerState;
+    const editor = document.querySelector('[data-detail-text-editor],[data-detail-text-viewer]');
+    if(!state?.open || !editor) return;
+    const stats = detailTextConsoleStatistics(editor.value);
+    document.querySelector('[data-detail-text-stat="lines"]')?.replaceChildren(document.createTextNode(stats.lines.toLocaleString('zh-CN')));
+    document.querySelector('[data-detail-text-stat="words"]')?.replaceChildren(document.createTextNode(stats.words === null ? '—' : stats.words.toLocaleString('zh-CN')));
+    document.querySelector('[data-detail-text-stat="bytes"]')?.replaceChildren(document.createTextNode(formatDetailTextBytes(stats.bytes)));
+}
+function scheduleDetailTextConsoleStats(){
+    const state = detailViewerState;
+    if(!state?.open) return;
+    if(state.textStatsTimer) window.clearTimeout(state.textStatsTimer);
+    state.textStatsTimer = window.setTimeout(() => {
+        if(detailViewerState !== state) return;
+        state.textStatsTimer = null;
+        updateDetailTextConsoleStats();
+    }, 160);
+}
+function setDetailTextZoom(value){
+    const state = detailViewerState;
+    if(!state?.open) return;
+    state.textZoom = Math.max(.75, Math.min(2, Math.round(Number(value || 1) * 10) / 10));
+    const zoom = state.textZoom;
+    const scale = 1 / zoom;
+    const lineHeight = Math.round(zoom * 24);
+    const stage = document.querySelector('[data-detail-text-stage]');
+    const grid = document.querySelector('[data-detail-text-grid]');
+    const textArea = detailTextTextarea();
+    const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
+    stage?.style.setProperty('--detail-text-zoom', String(zoom));
+    if(grid) grid.dataset.detailTextLineHeight = String(lineHeight);
+    if(textArea){ textArea.style.width = (100 * scale) + '%'; textArea.style.height = (100 * scale) + '%'; }
+    if(gutter){ gutter.style.width = (42 * scale) + 'px'; gutter.style.padding = (12 * scale) + 'px ' + (8 * scale) + 'px ' + (12 * scale) + 'px 0'; }
+    const label = document.querySelector('[data-detail-text-zoom="0"]');
+    if(label) label.textContent = Math.round(zoom * 100) + '%';
+    const slider = document.querySelector('[data-detail-text-zoom-slider]');
+    if(slider) slider.value = String(zoom);
+    if(textArea) syncDetailTextGutter(textArea);
+}
 function renderDetailDocumentPreview(source, item, type){
     const url = detailViewerUrl(source, item);
     const extension = assetFileExtension(item);
@@ -3799,7 +3916,7 @@ function renderDetailDocumentPreview(source, item, type){
             const historyActions = historyEditing
                 ? '<button type="button" data-detail-version-edit-cancel><i data-lucide="x"></i><span>取消</span></button><button class="primary" type="button" data-detail-version-edit-save><i data-lucide="save"></i><span>保存版本</span></button>'
                 : '<button type="button" data-detail-version-current><i data-lucide="undo-2"></i><span>返回当前正文</span></button><button type="button" data-detail-version-edit><i data-lucide="pencil"></i><span>编辑此版本</span></button>';
-            return '<div class="asset-detail-copy-shell is-history"><div class="asset-detail-copy-toolbar"><span>历史版本 v' + Number(selectedVersion.version_number || 0) + '</span><div>' + historyActions + '</div></div><div class="asset-detail-text-grid" data-detail-text-grid><pre class="asset-detail-text-gutter" data-detail-text-gutter aria-hidden="true">1</pre><textarea class="asset-detail-copy asset-detail-copy-editor" wrap="off" ' + (historyEditing ? 'data-detail-version-editor' : 'readonly') + ' aria-label="历史版本正文">' + escapeHtml(historyContent) + '</textarea></div></div>';
+            return '<section class="asset-detail-copy-shell asset-detail-console-editor-shell is-history"><header class="asset-detail-console-document-head"><div class="asset-detail-console-document-label"><span class="asset-detail-console-overline">历史正文快照</span><strong>' + escapeHtml(item.name || '未命名文档') + '</strong><span>版本 v' + Number(selectedVersion.version_number || 0) + ' · ' + escapeHtml(String(detailViewerState.textEncoding || '文本').toUpperCase()) + '</span></div><div class="asset-detail-console-version-actions">' + historyActions + '</div></header><div class="asset-detail-console-formatbar" aria-hidden="true"><span>历史版本只读查看</span></div><div class="asset-detail-text-grid" data-detail-text-grid data-detail-text-line-height="24"><pre class="asset-detail-text-gutter" data-detail-text-gutter aria-hidden="true">1</pre><textarea class="asset-detail-copy asset-detail-copy-editor" wrap="off" ' + (historyEditing ? 'data-detail-version-editor' : 'readonly') + ' aria-label="历史版本正文">' + escapeHtml(historyContent) + '</textarea></div></section>';
         }
         if(detailViewerState.textLoading){
             return '<section class="asset-detail-document-message is-loading" role="status"><i data-lucide="loader-2"></i><span>正在读取原文件正文…</span></section>';
@@ -3820,15 +3937,11 @@ function renderDetailDocumentPreview(source, item, type){
             : detailViewerState.textReadOnly || !editable
                 ? '只读预览'
                 : editing ? '正在编辑原文件' : '原文件正文';
-        const actions = editing
-            ? '<button type="button" data-detail-text-cancel ' + (detailViewerState.textSaving ? 'disabled' : '') + '><i data-lucide="x"></i><span>取消</span></button><button class="primary" type="button" data-detail-text-save ' + (detailViewerState.textSaving ? 'disabled' : '') + '><i data-lucide="' + (detailViewerState.textSaving ? 'loader-2' : 'save') + '"></i><span>' + (detailViewerState.textSaving ? '保存中…' : '保存正文') + '</span></button>'
-            : '<button type="button" data-detail-text-copy><i data-lucide="copy"></i><span>复制</span></button><button type="button" data-detail-text-edit ' + (editable ? '' : 'disabled') + '><i data-lucide="pencil"></i><span>编辑正文</span></button>';
-        const markdownTools = editing && ['md','markdown'].includes(extension)
-            ? '<span class="asset-detail-markdown-tools"><button type="button" data-detail-markdown="bold" title="加粗"><strong>B</strong></button><button type="button" data-detail-markdown="italic" title="斜体"><em>I</em></button><button type="button" data-detail-markdown="heading" title="标题">标题</button><button type="button" data-detail-markdown="list" title="列表">列表</button></span>'
-            : '';
+        const toolsDisabled = !editing || detailViewerState.textSaving;
+        const markdownTools = '<div class="asset-detail-markdown-tools" role="toolbar" aria-label="正文格式工具"><button type="button" data-detail-markdown="bold" title="加粗" aria-label="加粗" ' + (toolsDisabled ? 'disabled' : '') + '><strong>B</strong></button><button type="button" data-detail-markdown="italic" title="斜体" aria-label="斜体" ' + (toolsDisabled ? 'disabled' : '') + '><em>I</em></button><button type="button" data-detail-markdown="heading-1" title="一级标题" ' + (toolsDisabled ? 'disabled' : '') + '>H1</button><button type="button" data-detail-markdown="heading-2" title="二级标题" ' + (toolsDisabled ? 'disabled' : '') + '>H2</button><button type="button" data-detail-markdown="list" title="列表" aria-label="插入列表" ' + (toolsDisabled ? 'disabled' : '') + '><i data-lucide="list"></i></button><button type="button" data-detail-markdown="scene" title="插入场景标记" ' + (toolsDisabled ? 'disabled' : '') + '>场景</button><button type="button" data-detail-markdown="token" title="插入变量占位符" ' + (toolsDisabled ? 'disabled' : '') + '>{{Token}}</button></div>';
         const editorTag = editing
-            ? '<textarea class="asset-detail-copy asset-detail-copy-editor" data-detail-text-editor wrap="off" spellcheck="false" ' + (detailViewerState.textSaving ? 'disabled' : '') + ' aria-label="正文编辑器">'
-            : '<textarea class="asset-detail-copy" data-detail-text-viewer wrap="off" readonly aria-label="正文预览">';
+            ? '<textarea class="asset-detail-copy asset-detail-copy-editor" data-detail-text-editor wrap="' + (detailViewerState.textWrapEnabled ? 'soft' : 'off') + '" spellcheck="false" ' + (detailViewerState.textSaving ? 'disabled' : '') + ' aria-label="正文编辑器">'
+            : '<textarea class="asset-detail-copy" data-detail-text-viewer wrap="' + (detailViewerState.textWrapEnabled ? 'soft' : 'off') + '" readonly aria-label="正文预览">';
         const lineNumbers = 12;
         let initialGutter = '';
         for(let line = 1; line <= lineNumbers; line += 1) initialGutter += line + '\n';
@@ -3842,15 +3955,20 @@ function renderDetailDocumentPreview(source, item, type){
         const saveErrorNotice = detailViewerState.textSaveError
             ? '<p class="asset-detail-text-save-error" role="alert">原文件未确认保存：' + escapeHtml(detailViewerState.textSaveError) + '；草稿仍保留在编辑器中。</p>'
             : '';
-        const emptyNotice = text.length ? '' : '<p class="asset-detail-text-empty" role="status">原文件读取成功，正文为空。</p>';
+        const emptyNotice = text.length ? '' : '<p class="asset-detail-text-empty" role="status">正文读取成功，内容为空。</p>';
         const encodingLabel = detailViewerState.textEncoding ? escapeHtml(detailViewerState.textEncoding.toUpperCase()) : '文本';
-        return '<section class="asset-detail-copy-shell ' + (editing ? 'is-editing' : '') + '" data-detail-text-stage style="--detail-text-zoom:' + Number(detailViewerState.textZoom || 1) + '">'
-            + '<header class="asset-detail-copy-toolbar"><div class="asset-detail-text-heading"><strong>' + escapeHtml(item.name || '未命名文档') + '</strong><span>' + escapeHtml(extension.toUpperCase() || '文本') + ' · ' + encodingLabel + ' · ' + readLabel + '</span></div><div class="asset-detail-text-primary-actions">' + actions + '</div></header>'
-            + '<div class="asset-detail-text-tools"><label><span>查找</span><input type="search" data-detail-text-search value="' + escapeAttr(detailViewerState.textSearchQuery || '') + '" placeholder="查找正文" aria-label="查找正文"></label><button type="button" data-detail-text-find-prev title="上一个匹配"><i data-lucide="chevron-up"></i></button><button type="button" data-detail-text-find-next title="下一个匹配"><i data-lucide="chevron-down"></i></button><output data-detail-text-match-count aria-live="polite">' + matchLabel + '</output>'
-            + '<label class="asset-detail-text-replace"><span>替换为</span><input type="text" data-detail-text-replace value="' + escapeAttr(detailViewerState.textReplaceValue || '') + '" placeholder="替换文本" aria-label="替换文本"></label><button type="button" data-detail-text-replace-one ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>替换</button><button type="button" data-detail-text-replace-all ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>全部替换</button>'
-            + '<span class="asset-detail-text-zoom"><button type="button" data-detail-text-zoom="-1" title="缩小">−</button><button type="button" data-detail-text-zoom="0" title="重置缩放">' + Math.round(Number(detailViewerState.textZoom || 1) * 100) + '%</button><button type="button" data-detail-text-zoom="1" title="放大">＋</button></span><span class="asset-detail-text-extra-actions">' + markdownTools + '</span></div>'
-            + truncatedNotice + saveErrorNotice + emptyNotice
-            + '<div class="asset-detail-text-grid" data-detail-text-grid data-detail-text-line-height="24" data-current-line="1"><pre class="asset-detail-text-gutter" data-detail-text-gutter aria-hidden="true">' + initialGutter + '</pre>' + editorTag + escapeHtml(editing ? (detailViewerState.textDraft || '') : text) + '</textarea></div></section>';
+        const toolbarCommands = '<div class="asset-detail-console-commands"><button type="button" data-detail-text-command="undo" title="撤销" aria-label="撤销" ' + (editing ? '' : 'disabled') + '><i data-lucide="undo-2"></i></button><button type="button" data-detail-text-command="redo" title="重做" aria-label="重做" ' + (editing ? '' : 'disabled') + '><i data-lucide="redo-2"></i></button><span>自动换行</span><button type="button" class="asset-detail-console-wrap ' + (detailViewerState.textWrapEnabled ? 'is-active' : '') + '" data-detail-text-wrap aria-pressed="' + (detailViewerState.textWrapEnabled ? 'true' : 'false') + '">' + (detailViewerState.textWrapEnabled ? '开启' : '关闭') + '</button></div>';
+        const lowerActions = '<button type="button" data-detail-text-copy><i data-lucide="copy"></i><span>复制原文</span></button>'
+            + (editing
+                ? '<button type="button" data-detail-text-cancel ' + (detailViewerState.textSaving ? 'disabled' : '') + '><i data-lucide="x"></i><span>取消</span></button><button class="primary" type="button" data-detail-text-save ' + (detailViewerState.textSaving ? 'disabled' : '') + '><i data-lucide="' + (detailViewerState.textSaving ? 'loader-2' : 'save') + '"></i><span>' + (detailViewerState.textSaving ? '保存中…' : '保存正文到原文件') + '</span></button>'
+                : '<button type="button" data-detail-text-edit ' + (editable ? '' : 'disabled') + ' title="' + (editable ? '编辑原文件正文' : '当前素材为只读或正文已截断') + '"><i data-lucide="pencil"></i><span>编辑正文</span></button>');
+        return '<section class="asset-detail-copy-shell asset-detail-console-editor-shell ' + (editing ? 'is-editing' : '') + '" data-detail-text-stage style="--detail-text-zoom:' + Number(detailViewerState.textZoom || 1) + '">'
+            + '<header class="asset-detail-console-document-head"><div class="asset-detail-console-document-label"><span class="asset-detail-console-overline">正文控制台 · ' + (source === 'prompt' ? '提示词当前内容' : '原文件为当前正文来源') + '</span><strong>' + escapeHtml(item.name || '未命名文档') + '</strong><div class="asset-detail-console-file-meta"><span>REF: ' + escapeHtml(String(detailMediaCanvasPersistId(item, source) || item.id || '未关联 ID')) + '</span><span>' + escapeHtml(extension.toUpperCase() || '文本') + '</span><span>' + encodingLabel + (detailViewerState.textBom ? ' · BOM' : '') + '</span><span class="asset-detail-console-write-state ' + (editable ? 'is-editable' : 'is-readonly') + '">' + (editing ? '编辑中' : editable ? '可编辑' : '只读') + '</span></div></div><span class="asset-detail-console-read-label">' + escapeHtml(readLabel) + '</span></header>'
+            + '<div class="asset-detail-console-formatbar">' + markdownTools + toolbarCommands + '</div>'
+            + '<div class="asset-detail-console-notices">' + truncatedNotice + saveErrorNotice + emptyNotice + '</div>'
+            + '<div class="asset-detail-text-grid" data-detail-text-grid data-detail-text-line-height="24" data-current-line="1"><pre class="asset-detail-text-gutter" data-detail-text-gutter aria-hidden="true">' + initialGutter + '</pre>' + editorTag + escapeHtml(editing ? (detailViewerState.textDraft || '') : text) + '</textarea></div>'
+            + '<div class="asset-detail-console-lower"><div class="asset-detail-console-find-row"><label class="asset-detail-console-input"><span>查找</span><input type="search" data-detail-text-search value="' + escapeAttr(detailViewerState.textSearchQuery || '') + '" placeholder="查找正文" aria-label="查找正文"></label><output data-detail-text-match-count aria-live="polite">' + matchLabel + '</output><button type="button" data-detail-text-find-prev title="上一个匹配">上一个</button><button type="button" data-detail-text-find-next title="下一个匹配">下一个</button><label class="asset-detail-console-input asset-detail-console-replace"><span>替换为</span><input type="text" data-detail-text-replace value="' + escapeAttr(detailViewerState.textReplaceValue || '') + '" placeholder="替换文本" aria-label="替换文本"></label><button type="button" data-detail-text-replace-one ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>替换</button><button type="button" data-detail-text-replace-all ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>全部替换</button></div>'
+            + '<div class="asset-detail-console-control-row"><div class="asset-detail-console-scale"><label for="detailTextZoomSlider">缩放</label><button type="button" data-detail-text-zoom="-1" aria-label="缩小正文">−</button><input id="detailTextZoomSlider" type="range" data-detail-text-zoom-slider min="0.75" max="2" step="0.1" value="' + Number(detailViewerState.textZoom || 1) + '"><button type="button" data-detail-text-zoom="1" aria-label="放大正文">＋</button><button type="button" data-detail-text-zoom="0" aria-label="重置缩放">' + Math.round(Number(detailViewerState.textZoom || 1) * 100) + '%</button></div><div class="asset-detail-console-actions">' + lowerActions + '</div></div></div></section>';
     }
 }
 
@@ -5008,6 +5126,33 @@ document.addEventListener('click', event => {
     const lutCompare = event.target.closest?.('[data-detail-lut-compare]');
     if(lutCompare){ setDetailLutCompare(lutCompare.dataset.detailLutCompare || ''); return; }
     if(event.target.closest?.('[data-detail-viewer-close]')){ closeDetailPreview(); return; }
+    if(event.target.closest?.('[data-detail-text-inspector-toggle]')){
+        detailViewerState.textInspectorOpen = !detailViewerState.textInspectorOpen;
+        renderDetailViewer();
+        return;
+    }
+    if(event.target.closest?.('[data-detail-text-wrap]')){
+        detailViewerState.textWrapEnabled = !detailViewerState.textWrapEnabled;
+        const editor = detailTextTextarea();
+        if(editor) editor.wrap = detailViewerState.textWrapEnabled ? 'soft' : 'off';
+        const button = document.querySelector('[data-detail-text-wrap]');
+        if(button){
+            button.textContent = detailViewerState.textWrapEnabled ? '开启' : '关闭';
+            button.classList.toggle('is-active', detailViewerState.textWrapEnabled);
+            button.setAttribute('aria-pressed', String(detailViewerState.textWrapEnabled));
+        }
+        return;
+    }
+    const textCommand = event.target.closest?.('[data-detail-text-command]');
+    if(textCommand){
+        const editor = document.querySelector('[data-detail-text-editor]');
+        if(editor && detailViewerState.textEditing){
+            editor.focus();
+            document.execCommand(textCommand.dataset.detailTextCommand || 'undo');
+            editor.dispatchEvent(new Event('input', {bubbles:true}));
+        }
+        return;
+    }
     if(event.target.closest?.('[data-detail-text-retry]')){ loadDetailViewerText(); return; }
     if(event.target.closest?.('[data-detail-text-copy]')){ copyDetailText(); return; }
     if(event.target.closest?.('[data-detail-text-find-prev]')){ selectDetailTextSearchMatch(-1); return; }
@@ -5018,21 +5163,7 @@ document.addEventListener('click', event => {
     if(textZoom){
         const direction = Number(textZoom.dataset.detailTextZoom || 0);
         const current = Number(detailViewerState.textZoom || 1);
-        detailViewerState.textZoom = direction === 0 ? 1 : Math.max(.75, Math.min(2, Math.round((current + direction * .1) * 10) / 10));
-        const zoom = Number(detailViewerState.textZoom || 1);
-        const scale = 1 / zoom;
-        const lineHeight = Math.round(zoom * 24);
-        const stage = document.querySelector('[data-detail-text-stage]');
-        const grid = document.querySelector('[data-detail-text-grid]');
-        const textArea = detailTextTextarea();
-        const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
-        stage?.style.setProperty('--detail-text-zoom', String(zoom));
-        if(grid) grid.dataset.detailTextLineHeight = String(lineHeight);
-        if(textArea){ textArea.style.width = (100 * scale) + '%'; textArea.style.height = (100 * scale) + '%'; }
-        if(gutter){ gutter.style.width = (42 * scale) + 'px'; gutter.style.padding = (12 * scale) + 'px ' + (8 * scale) + 'px ' + (12 * scale) + 'px 0'; }
-        const label = document.querySelector('[data-detail-text-zoom="0"]');
-        if(label) label.textContent = Math.round(detailViewerState.textZoom * 100) + '%';
-        if(textArea) syncDetailTextGutter(textArea);
+        setDetailTextZoom(direction === 0 ? 1 : current + direction * .1);
         return;
     }
     const markdown = event.target.closest?.('[data-detail-markdown]');
@@ -5191,6 +5322,8 @@ function exitDetailTextEditFromBackquote(editor){
 }
 document.addEventListener('wheel', navigateDetailPreviewWheel, {passive:false});
 document.addEventListener('input', event => {
+    const textZoomSlider = event.target?.closest?.('[data-detail-text-zoom-slider]');
+    if(textZoomSlider){ setDetailTextZoom(textZoomSlider.value); return; }
     const textSearch = event.target?.closest?.('[data-detail-text-search]');
     if(textSearch){
         detailViewerState.textSearchQuery = String(textSearch.value || '');
@@ -5210,6 +5343,7 @@ document.addEventListener('input', event => {
         detailViewerState.textDraft = String(textEditor.value || '');
         syncDetailTextGutter(textEditor);
         updateDetailTextSearchCount();
+        scheduleDetailTextConsoleStats();
         return;
     }
     const textVersionEditor = event.target?.closest?.('[data-detail-version-editor]');
