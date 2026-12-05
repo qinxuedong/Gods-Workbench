@@ -5496,6 +5496,7 @@ function restoreEmbeddedAssetTopbar(seq){
     if(embeddedTopbarPresent()) return;
     root.insertAdjacentHTML('afterbegin', embeddedAssetTopbarMarkup(snapshot));
     markInsertedTopbar();
+    scheduleRegistryOverviewStatsLayout();
     try{
         refreshIcons();
     }catch(error){
@@ -5574,6 +5575,7 @@ function renderActiveAssetView(){
         }
         root.insertAdjacentHTML('afterbegin', `${renderRegistryOverview()}${renderRegistryToolbar(null, toolbarTitle, toolbarSubtitle, {allowUrl:true,hideHeading:activeTab === 'registry' || activeTab === 'projects'})}`);
         markInsertedTopbar();
+        scheduleRegistryOverviewStatsLayout();
         assetViewTopbarSnapshot = {
             seq:viewSeq,
             tab:activeTab,
@@ -5704,6 +5706,7 @@ function render(){
     gwCall('preview', 'hydrateVideoStoryboardImages', document);
     // 【QIN-566】渲染收尾同步外壳侧栏（推送快照 + 持久化入口，仅内嵌金库模式生效）。
     notifyShellTreeSnapshot();
+    scheduleRegistryOverviewStatsLayout();
 }
 function updateSearchQueryFromInput(id, value){
     if(id === 'registrySearch') registryQuery = value || '';
@@ -11675,6 +11678,87 @@ window.addEventListener('blur', () => {
         document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
     }
 });
+const REGISTRY_OVERVIEW_STAT_GAP = 8;
+const REGISTRY_OVERVIEW_STAT_GAP_COUNT = 12;
+function registryOverviewStatsTwoThirdsWidth(availableWidth, gap=REGISTRY_OVERVIEW_STAT_GAP, gapCount=REGISTRY_OVERVIEW_STAT_GAP_COUNT){
+    const area = Math.max(0, Number(availableWidth) || 0);
+    return (area - gap * gapCount) * 2 / 3 + gap * gapCount;
+}
+function planRegistryOverviewStatsRow(availableWidth, intrinsicRowWidth, gap=REGISTRY_OVERVIEW_STAT_GAP, gapCount=REGISTRY_OVERVIEW_STAT_GAP_COUNT){
+    const available = Math.max(0, Number(availableWidth) || 0);
+    const intrinsic = Math.max(0, Number(intrinsicRowWidth) || 0);
+    const constrained = registryOverviewStatsTwoThirdsWidth(available, gap, gapCount);
+    if(intrinsic <= constrained) return {mode:'constrained', width:constrained, scroll:false, available, intrinsic, constrained};
+    if(intrinsic <= available) return {mode:'expanded', width:intrinsic, scroll:false, available, intrinsic, constrained};
+    return {mode:'scroll', width:available, scroll:true, available, intrinsic, constrained};
+}
+let registryOverviewStatsLayoutBusy = false;
+let registryOverviewStatsLayoutObserver = null;
+function registryOverviewShellContentWidth(shell){
+    if(!shell) return 0;
+    const styles = typeof getComputedStyle === 'function' ? getComputedStyle(shell) : null;
+    const padding = (parseFloat(styles?.paddingLeft) || 0) + (parseFloat(styles?.paddingRight) || 0);
+    return Math.max(0, (Number(shell.clientWidth) || 0) - padding);
+}
+function measureRegistryOverviewStatsIntrinsicWidth(stats){
+    if(!stats) return 0;
+    const previousWidth = stats.style.width;
+    const previousGrid = stats.style.gridTemplateColumns;
+    const previousMax = stats.style.maxWidth;
+    stats.style.maxWidth = 'none';
+    stats.style.width = 'max-content';
+    stats.style.gridTemplateColumns = 'max-content repeat(12, max-content)';
+    const width = Math.ceil(Number(stats.scrollWidth) || Number(stats.getBoundingClientRect?.().width) || 0);
+    stats.style.width = previousWidth;
+    stats.style.gridTemplateColumns = previousGrid;
+    stats.style.maxWidth = previousMax;
+    return width;
+}
+function syncRegistryOverviewStatsLayout(scope){
+    if(registryOverviewStatsLayoutBusy) return null;
+    const origin = scope && scope.querySelector ? scope : (typeof root !== 'undefined' && root) || (typeof document !== 'undefined' ? document : null);
+    const shell = origin?.querySelector?.('.registry-overview-shell');
+    const stats = shell?.querySelector?.('.registry-overview-stats');
+    if(!shell || !stats) return null;
+    registryOverviewStatsLayoutBusy = true;
+    try{
+        const available = registryOverviewShellContentWidth(shell);
+        const intrinsic = measureRegistryOverviewStatsIntrinsicWidth(stats);
+        const plan = planRegistryOverviewStatsRow(available, intrinsic);
+        const nextWidth = `${Math.max(0, Math.round(plan.width * 100) / 100)}px`;
+        if(stats.style.width !== nextWidth) stats.style.width = nextWidth;
+        stats.style.maxWidth = '100%';
+        return plan;
+    }finally{
+        registryOverviewStatsLayoutBusy = false;
+    }
+}
+function scheduleRegistryOverviewStatsLayout(){
+    const origin = (typeof root !== 'undefined' && root) || (typeof document !== 'undefined' ? document : null);
+    const shell = origin?.querySelector?.('.registry-overview-shell');
+    if(!shell) return;
+    if(typeof ResizeObserver === 'function'){
+        if(!registryOverviewStatsLayoutObserver){
+            registryOverviewStatsLayoutObserver = new ResizeObserver(() => { syncRegistryOverviewStatsLayout(); });
+        }
+        registryOverviewStatsLayoutObserver.disconnect();
+        registryOverviewStatsLayoutObserver.observe(shell);
+    }
+    syncRegistryOverviewStatsLayout();
+}
+function handleRegistryOverviewStatsWheel(event){
+    const origin = event?.target;
+    const element = origin && origin.nodeType === 1 ? origin : origin?.parentElement;
+    const shell = element?.closest?.('.registry-overview-shell');
+    if(!shell) return;
+    const scroller = shell.querySelector?.('.registry-overview-stats');
+    if(!scroller) return;
+    event.preventDefault();
+    event.stopPropagation?.();
+    const deltaX = Number(event.deltaX || 0);
+    const deltaY = Number(event.deltaY || 0);
+    scroller.scrollLeft += Math.abs(deltaX) > 0.5 ? deltaX : deltaY;
+}
 let registryCardSizeSaveTimer = 0;
 let registryCardSizeLayoutFrame = 0;
 let registryCardSizeVirtualMeasureRevision = 0;
@@ -11710,7 +11794,9 @@ function handleRegistryCardResizeWheel(event){
         setStatus('预览大小 ' + registryCardSize + 'px' + boundary);
     }, 240);
 }
+document.addEventListener('wheel', handleRegistryOverviewStatsWheel, {passive:false});
 document.addEventListener('wheel', handleRegistryCardResizeWheel, {passive:false});
+window.addEventListener('resize', () => { scheduleRegistryOverviewStatsLayout(); });
 document.addEventListener('scroll', event => {
     if(event.target?.matches?.('[data-detail-media-library-grid]')) detailViewerState.mediaCanvasLibraryScrollTop = event.target.scrollTop;
     syncRegistryScrollTopButton();
