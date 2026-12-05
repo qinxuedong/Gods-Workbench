@@ -477,6 +477,13 @@ def _open_tree(client, browser, width=1440, theme="dark"):
         arg=list(REQUIRED_KEYS),
         timeout=15000,
     )
+    page.wait_for_function(
+        """() => document.getAnimations().every((animation) => {
+          const timing = animation.effect?.getComputedTiming();
+          return animation.playState !== 'running' || !timing || timing.iterations === Infinity;
+        })""",
+        timeout=15000,
+    )
     return page
 
 
