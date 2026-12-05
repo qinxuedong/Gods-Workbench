@@ -5970,8 +5970,7 @@ function registryAssetCategory(item={}){
     for(const [category, extensions] of Object.entries(REGISTRY_ASSET_CATEGORY_EXTENSIONS)){
         if(extensions.has(extension)) return category;
     }
-    const kindHints = [item.kind, item.media_type, item.type]
-        .map(value => String(value || '').toLowerCase());
+    const kindHints = [item.kind, item.media_type, item.type].map(value => String(value || '').toLowerCase());
     if(kindHints.includes('text')) return 'document';
     for(const category of ['image','video','audio','document','model','font','lut']){
         if(kindHints.includes(category)) return category;
