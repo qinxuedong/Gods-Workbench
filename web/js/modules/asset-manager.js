@@ -14240,14 +14240,16 @@ function registryGroupHeaderMarkup(section={}, allowGroupCollapse=true){
     const mode = registryGroupMode;
     const groupId = String(section.id || '');
     const fullName = String(section.name ?? '');
-    const pathWithoutTrailingSeparators = fullName.replace(/[\\/]+$/, '');
-    const lastSeparator = Math.max(pathWithoutTrailingSeparators.lastIndexOf('/'), pathWithoutTrailingSeparators.lastIndexOf('\\'));
-    const visibleName = mode === 'folder' && pathWithoutTrailingSeparators
-        ? pathWithoutTrailingSeparators.slice(lastSeparator + 1)
-        : fullName;
-    const titleHint = mode === 'folder' && visibleName !== fullName
-        ? ` title="${escapeAttr(fullName)}"`
-        : '';
+    let visibleName = fullName;
+    let titleHint = '';
+    if(mode === 'folder'){
+        const pathWithoutTrailingSeparators = fullName.replace(/[\\/]+$/, '');
+        if(pathWithoutTrailingSeparators){
+            const lastSeparator = Math.max(pathWithoutTrailingSeparators.lastIndexOf('/'), pathWithoutTrailingSeparators.lastIndexOf('\\'));
+            visibleName = pathWithoutTrailingSeparators.slice(lastSeparator + 1);
+        }
+        if(visibleName !== fullName) titleHint = ` title="${escapeAttr(fullName)}"`;
+    }
     const collapsed = allowGroupCollapse && ['source','folder','custom'].includes(mode)
         && typeof registryCollapsedGroupIds !== 'undefined'
         && Array.isArray(registryCollapsedGroupIds?.[mode])
