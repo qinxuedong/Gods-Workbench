@@ -149,7 +149,7 @@ async def main():
                 for width in widths:
                     for theme in ("dark", "light"):
                         await page.set_viewport_size({"width": width, "height": 960})
-                        await page.evaluate("theme => localStorage.setItem('studio_theme', theme)", theme)
+                        await page.evaluate("theme => { localStorage.setItem('studio_theme', theme); localStorage.setItem('canvas_theme', theme); localStorage.setItem('theme', theme); }", theme)
                         await page.reload(wait_until="domcontentloaded", timeout=60000)
                         await page.locator(f'[data-registry-card="{asset_ids[0]}"]').wait_for(state="visible", timeout=30000)
                         await select_asset(asset_ids[0])
@@ -166,12 +166,13 @@ async def main():
                             const cs=p&&getComputedStyle(p);
                             const rows=[...(p?.querySelectorAll('.asset-video-segment-row')||[])].map(row=>{
                               const a=row.querySelector('.asset-video-segment-chip')?.getBoundingClientRect();
-                              const b=row.querySelector('[data-video-description-cell]')?.getBoundingClientRect();
-                              return {aY:a?.top,bY:b?.top,description:b?.innerText||''};
+                              const b=row.querySelector('[data-video-description-cell]');
+                              const br=b?.getBoundingClientRect();
+                              return {aY:a?.top,bY:br?.top,description:b?.innerText||''};
                             });
                             return {x:r?.x,y:r?.y,width:r?.width,height:r?.height,detailWidth:d?.width,right:r?.right,bottom:r?.bottom,
                               borderWidth:cs?.borderTopWidth,borderRadius:cs?.borderTopLeftRadius,display:cs?.display,
-                              header:p?.querySelector('.asset-video-segments-head')?.innerText,rows};
+                              header:p?.querySelector('.asset-video-segments-head')?.innerText,theme:document.documentElement.getAttribute('data-theme'),rows};
                         }""")
                         assert metrics["display"] == "flex", metrics
                         assert abs(metrics["width"] - metrics["detailWidth"]) <= 1, metrics
@@ -179,7 +180,9 @@ async def main():
                         assert metrics["y"] >= 7 and metrics["bottom"] <= 953, metrics
                         assert metrics["borderWidth"] == "1px" and float(metrics["borderRadius"].replace("px", "")) >= 8, metrics
                         assert len(metrics["rows"]) == 2, metrics
+                        assert metrics["theme"] == theme, metrics
                         assert all(abs(row["aY"] - row["bY"]) <= 2 for row in metrics["rows"]), metrics
+                        assert all(text in metrics["rows"][index]["description"] for index, text in enumerate(("远景", "人物转身"))), metrics
                         assert all("00:00" not in row["description"] and "00:01" not in row["description"] for row in metrics["rows"]), metrics
                         assert "生成画面描述" in metrics["header"] and "fps" not in metrics["header"].lower()
                         assert await panel.locator("[data-video-description-run]").count() == 1
