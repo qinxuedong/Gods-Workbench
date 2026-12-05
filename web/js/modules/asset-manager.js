@@ -3531,14 +3531,14 @@ function renderRegistryAssetSections(items=[], board=null, emptyText='暂无匹�
     const sections = registryGroupedSections(projectedItems, board);
     const grouped = sections.some(section => Boolean(section.name));
     if(registryLayout !== 'list' && !grouped) return `<div class="asset-grid registry-grid">${sections.flatMap(section => section.items).map(renderRegistryCard).join('')}</div>`;
-    // 【QIN-682】分组态：每个非空分组独立成「分节带」，标题行在网格之外（金色竖向引导 + 横线 + 分组名 + 计数），
+    // 【QIN-696】分组态沿用共享分节结构；标题按钮覆盖整行，分组与卡片布局保持原样。
     // 组内仍是既有单流瀑布流与同一套跨行测量口径；列表视图复用同一份标题，旧细线标题下线。
     if(registryLayout !== 'list'){
         return sections.map(section => section.name
-            ? `<section class="registry-grid-band" data-registry-group-name="${escapeAttr(section.name)}">${registryGroupHeaderMarkup(section, allowGroupCollapse)}<div class="asset-grid registry-grid"${registryGroupIsCollapsed(section, allowGroupCollapse) ? ' hidden' : ''}>${section.items.map(renderRegistryCard).join('')}</div></section>`
+            ? `<section class="registry-grid-band${registryGroupIsCollapsed(section, allowGroupCollapse) ? ' is-collapsed' : ''}" data-registry-group-name="${escapeAttr(section.name)}">${registryGroupHeaderMarkup(section, allowGroupCollapse)}<div class="asset-grid registry-grid"${registryGroupIsCollapsed(section, allowGroupCollapse) ? ' hidden' : ''}>${section.items.map(renderRegistryCard).join('')}</div></section>`
             : `<div class="asset-grid registry-grid">${section.items.map(renderRegistryCard).join('')}</div>`).join('');
     }
-    return sections.map(section => `<section class="registry-asset-group ${section.name ? 'grouped' : 'ungrouped'}"${section.name ? ` data-registry-group-name="${escapeAttr(section.name)}"` : ''}>${section.name ? registryGroupHeaderMarkup(section, allowGroupCollapse) : ''}${renderRegistryList(section.items).replace('class="registry-list"', `class="registry-list"${registryGroupIsCollapsed(section, allowGroupCollapse) ? ' hidden' : ''}`)}</section>`).join('');
+    return sections.map(section => `<section class="registry-asset-group ${section.name ? 'grouped' : 'ungrouped'}${section.name && registryGroupIsCollapsed(section, allowGroupCollapse) ? ' is-collapsed' : ''}"${section.name ? ` data-registry-group-name="${escapeAttr(section.name)}"` : ''}>${section.name ? registryGroupHeaderMarkup(section, allowGroupCollapse) : ''}${renderRegistryList(section.items).replace('class="registry-list"', `class="registry-list"${registryGroupIsCollapsed(section, allowGroupCollapse) ? ' hidden' : ''}`)}</section>`).join('');
 }
 function registryHasMoreAssets(){
     return registryPageHasMore;
@@ -14245,26 +14245,34 @@ function registryMasonryEntryIsMeasurable(entry){
     return width > 0 && height > 0;
 }
 
-// 【QIN-682】分组标题统一呈现：金色竖向引导上的节点圆点 + 分组名 + 计数 + 横线。
-// 网格与列表共用同一套语言（对齐左栏 QIN-544 管线：1px 金线 + 5px 圆点）；
-// 分组键仍由 registryGroupedSections() 决定，这里只负责把「看不出来」变成「看得出来」。
+// 【QIN-696】分组标题统一呈现单行切换按钮、组名与计数；分组键由 registryGroupedSections() 决定。
+// 网格、列表与整理看板复用同一标题入口；装饰仅保留展开组的淡色竖向引导。
+// 这里只负责折叠入口、可见标题与计数，不改分组键或折叠状态。
 // 声明放在文件末尾：QIN-631 的原生 select 基线按精确行号钉死，文件中部不得推移既有行号；
 // 函数声明提升，调用点（renderRegistryAssetSections）不受位置影响。
 function registryGroupHeaderMarkup(section={}, allowGroupCollapse=true){
     const mode = registryGroupMode;
     const groupId = String(section.id || '');
+    const fullName = String(section.name ?? '');
+    let visibleName = fullName;
+    let titleHint = '';
+    if(mode === 'folder'){
+        const pathWithoutTrailingSeparators = fullName.replace(/[\\/]+$/, '');
+        if(pathWithoutTrailingSeparators){
+            const lastSeparator = Math.max(pathWithoutTrailingSeparators.lastIndexOf('/'), pathWithoutTrailingSeparators.lastIndexOf('\\'));
+            visibleName = pathWithoutTrailingSeparators.slice(lastSeparator + 1);
+        }
+        if(visibleName !== fullName) titleHint = ` title="${escapeAttr(fullName)}"`;
+    }
     const collapsed = allowGroupCollapse && ['source','folder','custom'].includes(mode)
         && typeof registryCollapsedGroupIds !== 'undefined'
         && Array.isArray(registryCollapsedGroupIds?.[mode])
         && registryCollapsedGroupIds[mode].includes(groupId);
+    const titleMarkup = `<span class="registry-group-title"><i data-lucide="${escapeAttr(section.icon || 'folder')}" aria-hidden="true"></i><strong${titleHint}>${escapeHtml(visibleName)}</strong><em>${section.items.length}</em></span>`;
     const toggle = allowGroupCollapse && Boolean(section.name) && ['source','folder','custom'].includes(mode)
-        ? `<button type="button" class="registry-group-collapse-toggle" data-registry-group-toggle data-registry-group-mode="${escapeAttr(mode)}" data-registry-group-id="${escapeAttr(groupId)}" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${collapsed ? '展开' : '收起'}${escapeAttr(section.name)}"><span aria-hidden="true">${collapsed ? '&gt;' : '⌄'}</span></button>`
-        : '';
-    return `<header class="registry-grid-group-header" role="heading" aria-level="3">
-        ${toggle}<span class="registry-group-title"><i data-lucide="${escapeAttr(section.icon || 'folder')}"></i><strong>${escapeHtml(section.name)}</strong><em>${section.items.length}</em></span>
-        <span class="registry-group-rule" aria-hidden="true"></span>
-    </header>`;
-
+        ? `<button type="button" class="registry-group-collapse-toggle" data-registry-group-toggle data-registry-group-mode="${escapeAttr(mode)}" data-registry-group-id="${escapeAttr(groupId)}" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${collapsed ? '展开' : '收起'}${escapeAttr(fullName)}"><svg class="registry-group-collapse-icon lucide lucide-${collapsed ? 'chevron-right' : 'chevron-down'}" data-lucide="${collapsed ? 'chevron-right' : 'chevron-down'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${collapsed ? 'm9 18 6-6-6-6' : 'm6 9 6 6 6-6'}"></path></svg>${titleMarkup}</button>`
+        : titleMarkup;
+    return `<header class="registry-grid-group-header" role="heading" aria-level="3">${toggle}</header>`;
 }
 
 // 【QIN-682 返工】路径口径收口。索引产物 canonical_relpath 相对「允许根」，而登记来源
@@ -14469,12 +14477,23 @@ function toggleRegistryGroupCollapse(button){
     }
     registryCollapsedGroupIds = candidate;
     const group = button.closest?.('.registry-grid-band, .registry-asset-group');
+    group?.classList?.toggle('is-collapsed', !wasCollapsed);
     const content = Array.from(group?.children || []).find(child => child.classList?.contains('registry-grid') || child.classList?.contains('registry-list'));
     if(content) content.hidden = !wasCollapsed;
     button.setAttribute('aria-expanded', wasCollapsed ? 'true' : 'false');
     button.setAttribute('aria-label', `${wasCollapsed ? '收起' : '展开'}${group?.querySelector?.('.registry-group-title strong')?.textContent || ''}`);
-    const icon = button.querySelector?.('span[aria-hidden="true"]');
-    if(icon) icon.textContent = wasCollapsed ? '⌄' : '>';
+    const chevron = wasCollapsed ? 'chevron-down' : 'chevron-right';
+    const iconPath = wasCollapsed ? 'm6 9 6 6 6-6' : 'm9 18 6-6-6-6';
+    const icon = button.querySelector?.('.registry-group-collapse-icon');
+    if(icon){
+        if(icon.tagName.toLowerCase() !== 'svg'){
+            icon.outerHTML = `<svg class="registry-group-collapse-icon lucide lucide-${chevron}" data-lucide="${chevron}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconPath}"></path></svg>`;
+        } else {
+            icon.setAttribute('class', `registry-group-collapse-icon lucide lucide-${chevron}`);
+            icon.setAttribute('data-lucide', chevron);
+            icon.innerHTML = `<path d="${iconPath}"></path>`;
+        }
+    }
     if(wasCollapsed && typeof scheduleRegistryMasonryLayout === 'function') scheduleRegistryMasonryLayout();
     return true;
 }

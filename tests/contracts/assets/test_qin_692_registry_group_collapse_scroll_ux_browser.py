@@ -309,15 +309,22 @@ def _group_state(frame: Any, mode: str, group_id: str) -> dict[str, Any]:
           const title = section?.querySelector('.registry-group-title strong');
           const guide = section && getComputedStyle(section, '::before');
           const rect = section?.getBoundingClientRect();
+          const icon = button.querySelector('.registry-group-collapse-icon');
+          const chevron = icon?.dataset.lucide
+            || [...(icon?.classList || [])].find(name => name === 'lucide-chevron-right' || name === 'lucide-chevron-down')?.replace('lucide-', '')
+            || '';
           return {
             expanded: button.getAttribute('aria-expanded'),
-            icon: button.querySelector('span[aria-hidden="true"]')?.textContent.trim() || '',
+            icon: chevron,
+            iconTag: icon?.tagName.toLowerCase() || '',
             title: title?.textContent.trim() || '',
+            titleTooltip: title?.getAttribute('title') || '',
             count: section?.querySelector('.registry-group-title em')?.textContent.trim() || '',
             hidden: Boolean(content?.hidden),
             cardIds: [...(section?.querySelectorAll('[data-registry-card]') || [])].map(node => node.dataset.registryCard),
             sectionVisible: Boolean(rect && rect.width > 0 && rect.height > 0),
-            guideVisible: Boolean(guide && guide.content !== 'none' && guide.backgroundImage.includes('gradient')),
+            guideVisible: Boolean(guide && guide.display !== 'none' && guide.content !== 'none' && guide.backgroundImage.includes('gradient')),
+            guideBackgroundImage: guide?.backgroundImage || '',
           };
         }""",
         {"mode": mode, "id": group_id},
@@ -344,10 +351,13 @@ def _assert_group(
 ) -> None:
     assert state is not None
     assert state["expanded"] == ("true" if expanded else "false")
-    assert state["icon"] == ("⌄" if expanded else ">")
+    assert state["icon"] == ("chevron-down" if expanded else "chevron-right")
+    assert state["iconTag"] == "svg"
     assert state["hidden"] is not expanded
     assert state["sectionVisible"]
-    assert state["guideVisible"]
+    assert state["guideVisible"] is expanded
+    if expanded:
+        assert "rgba(201, 168, 88, 0.26)" in state["guideBackgroundImage"]
     assert state["count"] == count
     if title is not None:
         assert state["title"] == title
@@ -525,7 +535,9 @@ def test_qin692_ac1_ac3_real_page_group_ids_titles_and_mode_isolation(
                 ".some(button => button.dataset.registryGroupId === 'shots/day-1')",
                 timeout=30000,
             )
-            _assert_group(_group_state(frame, "folder", "shots/day-1"), expanded=True, title="shots/day-1")
+            folder_state = _group_state(frame, "folder", "shots/day-1")
+            _assert_group(folder_state, expanded=True, title="day-1")
+            assert folder_state["titleTooltip"] == "shots/day-1"
             _assert_group(_group_state(frame, "folder", "根目录"), expanded=True, title="根目录")
             frame.locator(
                 '[data-registry-group-toggle][data-registry-group-mode="folder"][data-registry-group-id="shots/day-1"]'
@@ -734,13 +746,47 @@ def test_qin692_ac3_ac4_real_page_collapse_persists_and_failed_write_is_atomic(
                 f'[data-registry-group-toggle][data-registry-group-mode="source"][data-registry-group-id="{runtime["source_a_id"]}"]'
             )
             toggle.wait_for(state="visible", timeout=30000)
-            toggle.click()
+            click_targets = [
+                toggle.locator(".registry-group-collapse-icon"),
+                toggle.locator(".registry-group-title strong"),
+                toggle.locator(".registry-group-title em"),
+            ]
+            expected_expanded = True
+            for target in click_targets:
+                target.click()
+                expected_expanded = not expected_expanded
+                frame.wait_for_function(
+                    "({id, expanded}) => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+                    ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === String(expanded))",
+                    arg={"id": runtime["source_a_id"], "expanded": expected_expanded},
+                    timeout=10000,
+                )
+                _assert_group(
+                    _group_state(frame, "source", runtime["source_a_id"]),
+                    expanded=expected_expanded,
+                    title="source-a",
+                    card_id="qin692_asset_a",
+                )
+            box = toggle.bounding_box()
+            assert box is not None
+            toggle.click(position={"x": box["width"] - 2, "y": box["height"] / 2})
+            expected_expanded = not expected_expanded
             frame.wait_for_function(
-                "id => [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === 'false' && button.closest('section').querySelector('[data-registry-card]'))",
-                arg=runtime["source_a_id"],
+                "({id, expanded}) => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+                ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === String(expanded))",
+                arg={"id": runtime["source_a_id"], "expanded": expected_expanded},
                 timeout=10000,
             )
+            _assert_group(
+                _group_state(frame, "source", runtime["source_a_id"]),
+                expanded=expected_expanded,
+                title="source-a",
+                card_id="qin692_asset_a",
+            )
+            if expected_expanded:
+                toggle.locator(".registry-group-collapse-icon").click()
+                expected_expanded = False
+            assert expected_expanded is False
             stored = json.loads(frame.evaluate(f"() => localStorage.getItem('{COLLAPSE_KEY}')"))
             assert stored == {"source": [runtime["source_a_id"]], "folder": [], "custom": []}
             _assert_group(

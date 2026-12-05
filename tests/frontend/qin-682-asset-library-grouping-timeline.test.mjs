@@ -13,15 +13,14 @@
 // limitations under the License.
 
 /**
- * QIN-682：资产库预览区分组必须「看得出来」——横线 + 分组名 + 与左栏树一致的金色竖向引导。
+ * QIN-682：资产库预览区按目录分组，保持分组键、卡片归属与筛选语义。
  *
  * 断言面不是源码文本，而是**执行真实渲染函数**（registryGroupedSections /
  * registryGroupHeaderMarkup / renderRegistryAssetSections）后对产出的分节结构做核对：
  * 分组键、标题文案、每组卡片归属、「不分组」不渲染标记、列表同一套语言、
  * 左栏目录筛选（传进来的可见列表即为已筛列表）不被丢弃、组内顺序服从排序。
  *
- * 视觉可读性（标题不被瀑布流压没、金色竖线真实渲染）由真实浏览器证据承担，
- * 本文件只补一条 CSS 契约护栏，防止竖向引导 / 横线被删。
+ * 标题的交互与展示细节由 QIN-696 测试覆盖；本文件保留分组结构的 CSS 契约检查。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -129,7 +128,7 @@ function cardIds(fragment) {
 /** 把网格渲染结果拆成「分节带」序列，便于逐组核对归属。 */
 function parseBands(html) {
     const bands = [];
-    const pattern = /<section class="registry-grid-band" data-registry-group-name="([^"]*)">([\s\S]*?)<\/section>/g;
+    const pattern = /<section class="registry-grid-band[^"]*" data-registry-group-name="([^"]*)">([\s\S]*?)<\/section>/g;
     let match;
     while ((match = pattern.exec(html))) {
         const inner = match[2];
@@ -137,9 +136,9 @@ function parseBands(html) {
         bands.push({
             name: match[1],
             header: headerMatch ? headerMatch[0] : '',
-            title: (headerMatch?.[0].match(/<strong>([^<]*)<\/strong>/) || [])[1] || '',
+            title: (headerMatch?.[0].match(/<strong(?: title="[^"]*")?>([^<]*)<\/strong>/) || [])[1] || '',
+            titleTooltip: (headerMatch?.[0].match(/<strong title="([^"]*)">/) || [])[1] || '',
             count: Number((headerMatch?.[0].match(/<em>(\d+)<\/em>/) || [])[1] || -1),
-            rule: /class="registry-group-rule"/.test(headerMatch?.[0] || ''),
             cards: cardIds(inner),
         });
     }
@@ -215,9 +214,11 @@ test('AC1: 文件夹分组把跨目录的可见列表渲染成多个可读分节
     assert.equal(bands.length, 3, '三个父目录应产生三个分节带');
     assert.deepEqual(bands.map(band => band.name).sort(), ['studio-a/shot-01', 'studio-b/shot-02', '根目录'].sort());
     bands.forEach(band => {
-        assert.equal(band.title, band.name, '标题文案必须与分节带分组名一致');
+        const visibleName = band.name.split(/[\\/]/).filter(Boolean).at(-1) || band.name;
+        assert.equal(band.title, visibleName, '文件夹标题只显示最后一个路径段');
+        assert.equal(band.titleTooltip, visibleName === band.name ? '' : band.name, '完整路径通过 tooltip 保留');
         assert.ok(band.header.includes('registry-grid-group-header'), '每个分节带必须有标题行');
-        assert.ok(band.rule, '标题行必须带横线元素');
+        assert.doesNotMatch(band.header, /registry-group-rule/, '标题行不再渲染横线');
         assert.equal(band.count, band.cards.length, '标题计数必须等于该组卡片数');
         assert.ok(band.cards.length > 0, '不得渲染空分组');
     });
@@ -280,7 +281,7 @@ test('AC3: 自定义分组按名称分节，未加入任何分组的可见项归
     assert.deepEqual(bands.map(band => band.title), ['定妆照', '场景参考', '未分组']);
     assert.deepEqual(bands[0].cards, ['a1', 'a2'], '命名分组只收自己声明的成员');
     assert.deepEqual(bands[2].cards, ['r1', 'b2'], '未归属项归入「未分组」并保持传入顺序');
-    bands.forEach(band => assert.ok(band.rule && band.header, '自定义分组沿用同一套分节语言'));
+    bands.forEach(band => assert.ok(band.header && !band.header.includes('registry-group-rule'), '自定义分组沿用共享单行标题'));
 });
 
 test('AC3: 自定义分组模式不依赖结构卡「合并为组 / 解除组」', () => {
@@ -294,12 +295,12 @@ test('AC3: 自定义分组模式不依赖结构卡「合并为组 / 解除组」
     assert.equal(bands[0].count, FOLDER_ITEMS.length);
 });
 
-test('AC4: 切回「不分组」后标题、横线与竖向引导全部消失，恢复平铺', () => {
+test('AC4: 切回「不分组」后标题与竖向引导全部消失，恢复平铺', () => {
     const ui = makeRenderer({ groupMode: 'none' });
     const html = ui.render(FOLDER_ITEMS);
     assert.doesNotMatch(html, /registry-grid-group-header/, '不分组不得渲染分组标题');
     assert.doesNotMatch(html, /registry-grid-band/, '不分组不得渲染分节带');
-    assert.doesNotMatch(html, /registry-group-rule/, '不分组不得渲染横线');
+    assert.doesNotMatch(html, /registry-group-rule/, '不分组不得渲染旧标题装饰');
     assert.match(html, /^<div class="asset-grid registry-grid">[\s\S]*<\/div>$/, '不分组回到单一瀑布流');
     assert.deepEqual(cardIds(html), FOLDER_ITEMS.map(item => item.id), '平铺顺序服从当前排序');
 });
@@ -311,7 +312,7 @@ test('AC5: 列表视图使用同一套分节语言与分组键', () => {
     assert.equal(groups.length, 3, '列表视图同样按父目录分节');
     groups.forEach(([, name, inner]) => {
         assert.ok(inner.includes('registry-grid-group-header'), '列表分组头复用同一套标题语言');
-        assert.ok(/class="registry-group-rule"/.test(inner), '列表分组头同样带横线');
+        assert.ok(!inner.includes('registry-group-rule'), '列表分组头不渲染旧横线');
         assert.ok(inner.includes('registry-list'), '每个分组仍渲染自己的列表');
     });
     const titles = groups.map(([, name]) => name).sort();
@@ -352,18 +353,14 @@ test('AC6: 分组模式不改变虚拟化边界——分组在场时禁止进入
     assert.equal(ui.virtualizationEnabled(items, null), false);
 });
 
-test('CSS 契约：分节带必须保留 1px 金色竖向引导与标题圆点、横线元素', () => {
+test('CSS 契约：展开分节保留淡色竖向引导，折叠分节隐藏引导且标题铺满整行', () => {
     const guide = CSS.match(/\.registry-grid-band::before,\s*\.registry-asset-group\.grouped::before\s*\{([^}]*)\}/);
     assert.ok(guide, '缺少分节带竖向引导规则');
     assert.match(guide[1], /width:\s*1px/, '竖向引导必须是 1px 细线（对齐左栏管线）');
-    assert.match(guide[1], /rgba\(201,\s*168,\s*88/, '竖向引导必须使用左栏同一支金色');
-    const dot = CSS.match(/\.registry-grid-group-header::before\s*\{([^}]*)\}/);
-    assert.ok(dot, '缺少标题节点圆点规则');
-    assert.match(dot[1], /border-radius:\s*50%/, '节点必须是圆点');
-    assert.match(dot[1], /rgba\(201,\s*168,\s*88|--gold-dot/, '节点圆点必须使用金色语言');
-    const rule = CSS.match(/\.registry-group-rule\s*\{([^}]*)\}/);
-    assert.ok(rule, '缺少标题横线规则');
-    assert.match(rule[1], /height:\s*1px/, '横线必须是 1px');
+    assert.match(guide[1], /rgba\(201,\s*168,\s*88,\s*0?\.26\)/, '竖向引导必须显著淡于旧版');
+    assert.match(CSS, /\.registry-grid-band\.is-collapsed::before,[\s\S]*?\.registry-asset-group\.grouped\.is-collapsed::before\s*\{\s*display:\s*none;/, '折叠分组必须隐藏竖向引导');
+    assert.match(CSS, /\.registry-group-collapse-toggle\s*\{[^}]*width:\s*100%/s, '标题按钮必须铺满整行');
+    assert.doesNotMatch(CSS, /\.registry-grid-group-header::before|\.registry-group-rule\s*\{/, '不得保留标题圆点或横线');
 });
 
 test('登记：本票测试已加入前端清单与洁净室准入分片', () => {
