@@ -140,6 +140,7 @@ test('AC4: 刷新按钮位于搜索前，搜索框宽度为原来的约一半', 
 });
 
 test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () => {
+    const backend = readFileSync(new URL('../../gw/asset_registry/repository.py', import.meta.url), 'utf8');
     const extensionStart = manager.indexOf('const REGISTRY_ASSET_CATEGORY_EXTENSIONS =');
     const categoryStart = manager.indexOf('\nfunction registryAssetCategory(', extensionStart);
     const categoryEnd = manager.indexOf('\nfunction customAssetLibraryIncludesAsset(', categoryStart);
@@ -153,7 +154,7 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
         manager.slice(categoryStart, categoryEnd),
         manager.slice(visualStart, visualEnd),
     ].join('\n');
-    const buildCategory = new Function('assetFileExtension', 'detailViewerType', `${categorySources}\nreturn {category:registryAssetCategory,visual:registryVisualType};`);
+    const buildCategory = new Function('assetFileExtension', 'detailViewerType', `${categorySources}\nreturn {category:registryAssetCategory,visual:registryVisualType,extension:registryAssetExtension};`);
     const classify = buildCategory(
         item => String(item.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '',
         (_source, item) => item.kind === 'text' ? 'text' : ['image','video','audio','document','model','font'].includes(item.kind) ? item.kind : 'other',
@@ -161,6 +162,7 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
     for (const [name, item, expected] of [
         ['frame.png', {kind:'indexed',name:'frame.png'}, 'image'],
         ['clip.mov', {kind:'indexed',name:'clip.mov'}, 'video'],
+        ['transport.ts', {kind:'indexed',name:'transport.ts'}, 'video'],
         ['sound.aiff', {kind:'indexed',name:'sound.aiff'}, 'audio'],
         ['plan.xlsx', {kind:'indexed',name:'plan.xlsx'}, 'document'],
         ['model.glb', {kind:'indexed',name:'model.glb'}, 'model'],
@@ -172,6 +174,23 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
     ]) {
         assert.equal(classify.category(item), expected, name);
         assert.equal(classify.visual(item), expected === 'document' ? 'text' : expected, name);
+    }
+    const frontendDocumentSource = manager.slice(extensionStart, categoryStart)
+        .match(/document:new Set\(\[([^\]]*)\]\)/)?.[1];
+    const backendDocumentSource = backend.match(/"document": frozenset\(\{([\s\S]*?)\}\)/)?.[1];
+    assert.ok(frontendDocumentSource && backendDocumentSource, '前后端文档扩展名表均存在');
+    const frontendDocuments = [...frontendDocumentSource.matchAll(/'([a-z0-9]+)'/g)].map((match) => match[1]).sort();
+    const backendDocuments = [...backendDocumentSource.matchAll(/"([a-z0-9]+)"/g)].map((match) => match[1]).sort();
+    assert.deepEqual(frontendDocuments, backendDocuments, '前后端文档名单必须完全一致');
+    for (const extension of ['txt','csv','tsv','json','xml','html','htm','md','markdown','rtf','doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods','pdf','srt','vtt','yaml','yml','ass','ssa']) {
+        const item = {kind:'indexed',name:`sample.${extension}`};
+        assert.equal(classify.category(item), 'document', extension);
+        assert.equal(classify.visual(item), 'text', extension);
+    }
+    for (const extension of ['zip','7z','rar','tar','gz']) {
+        const item = {kind:'indexed',name:`bundle.${extension}`};
+        assert.equal(classify.category(item), 'other', extension);
+        assert.equal(classify.extension(item), extension, `${extension} 文件徽标仍可读取真实扩展名`);
     }
     assert.match(manager, /\{id:'font', name:'字体'/);
 });
