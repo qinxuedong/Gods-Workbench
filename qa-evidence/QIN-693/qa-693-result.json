@@ -1,0 +1,736 @@
+{
+  "checks": [
+    {
+      "check": "AC1.no_dirs_local",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "AC1.import_request",
+      "ok": true,
+      "detail": [
+        {
+          "method": "POST",
+          "length": 539,
+          "root_id_field": true,
+          "file_field": true,
+          "legacy_path_field": false,
+          "body_head": "------WebKitFormBoundaryKBCya4w9BcnzOUz2\r\nContent-Disposition: form-data; name=\"file\"; filename=\"粘贴图片-20261205152501.png\"\r\nContent-Type: image/png\r\n\r\n�PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000`\u0000\u0000\u0000@\b\u0002\u0000\u0000\u0000jV�Y\u0000\u0000\u0000�IDATx���1\r\u0000!\u0000�@@\r�U \u000b\u0005���p���<{\u000f���\u0001gP0(\u0018\u0014\f\n\u0006\u0005��A��`P0(\u0018\u0014\f\n\u0006\u0005��A"
+        }
+      ]
+    },
+    {
+      "check": "AC1.no_legacy_upload",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "AC1.no_legacy_path_field",
+      "ok": true,
+      "detail": {
+        "method": "POST",
+        "length": 539,
+        "root_id_field": true,
+        "file_field": true,
+        "legacy_path_field": false,
+        "body_head": "------WebKitFormBoundaryKBCya4w9BcnzOUz2\r\nContent-Disposition: form-data; name=\"file\"; filename=\"粘贴图片-20261205152501.png\"\r\nContent-Type: image/png\r\n\r\n�PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000`\u0000\u0000\u0000@\b\u0002\u0000\u0000\u0000jV�Y\u0000\u0000\u0000�IDATx���1\r\u0000!\u0000�@@\r�U \u000b\u0005���p���<{\u000f���\u0001gP0(\u0018\u0014\f\n\u0006\u0005��A��`P0(\u0018\u0014\f\n\u0006\u0005��A"
+      }
+    },
+    {
+      "check": "AC1.status_success",
+      "ok": true,
+      "detail": "已粘贴并导入当前素材库：粘贴图片-20261205152501.png"
+    },
+    {
+      "check": "AC1.object_added_selected",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": false,
+          "aria": "false",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(229, 231, 235)"
+        },
+        {
+          "id": "ast_0001",
+          "selected": true,
+          "aria": "true",
+          "w": 1080,
+          "h": 715.5,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "AC1.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "ast_0001",
+          "selected": true,
+          "aria": "true",
+          "w": 1080,
+          "h": 715.5,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "AC1.registry_cold_read",
+      "ok": true,
+      "detail": [
+        "ast_0001"
+      ]
+    },
+    {
+      "check": "AC5.visible_after_reload",
+      "ok": true,
+      "detail": {
+        "asset": "ast_0001"
+      }
+    },
+    {
+      "check": "AC6.two_objects_added",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 3
+      }
+    },
+    {
+      "check": "AC6.two_assets_persisted",
+      "ok": true,
+      "detail": {
+        "before": 3,
+        "after": 5
+      }
+    },
+    {
+      "check": "AC4.failure_visible",
+      "ok": true,
+      "detail": "导入失败（QA 注入）"
+    },
+    {
+      "check": "AC4.no_object_on_failure",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "check": "AC4.registry_unchanged",
+      "ok": true,
+      "detail": {
+        "before": 5,
+        "after": 5
+      }
+    },
+    {
+      "check": "AC8.copy_frame_clipboard",
+      "ok": true,
+      "detail": {
+        "clip": [
+          "image/png"
+        ],
+        "status": "已复制当前帧 · 0:00"
+      }
+    },
+    {
+      "check": "AC8.frame_file_picker",
+      "ok": true,
+      "detail": [
+        "qa693-video_frame_0.500.png",
+        "blob:212"
+      ]
+    },
+    {
+      "check": "matrix.dark.724.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.dark.724.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 347.578125,
+          "y": 118.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 472,
+          "bottom": 139.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.dark.724.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.dark.724.theme",
+      "ok": true,
+      "detail": {
+        "frame": "dark",
+        "shell": "dark"
+      }
+    },
+    {
+      "check": "matrix.dark.724.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "check": "matrix.dark.900.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.dark.900.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 435.578125,
+          "y": 72.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 560,
+          "bottom": 93.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.dark.900.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.dark.900.theme",
+      "ok": true,
+      "detail": {
+        "frame": "dark",
+        "shell": "dark"
+      }
+    },
+    {
+      "check": "matrix.dark.900.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "check": "matrix.dark.1440.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.dark.1440.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 705.578125,
+          "y": 22.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 830,
+          "bottom": 43.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.dark.1440.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.dark.1440.theme",
+      "ok": true,
+      "detail": {
+        "frame": "dark",
+        "shell": "dark"
+      }
+    },
+    {
+      "check": "matrix.dark.1440.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "check": "matrix.dark.1920.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.dark.1920.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 945.578125,
+          "y": 22.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 1070,
+          "bottom": 43.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.dark.1920.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.dark.1920.theme",
+      "ok": true,
+      "detail": {
+        "frame": "dark",
+        "shell": "dark"
+      }
+    },
+    {
+      "check": "matrix.dark.1920.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "check": "matrix.light.724.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.light.724.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 347.578125,
+          "y": 118.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 472,
+          "bottom": 139.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.light.724.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.light.724.theme",
+      "ok": true,
+      "detail": {
+        "frame": "light",
+        "shell": "light"
+      }
+    },
+    {
+      "check": "matrix.light.724.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "check": "matrix.light.900.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.light.900.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 435.578125,
+          "y": 72.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 560,
+          "bottom": 93.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.light.900.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.light.900.theme",
+      "ok": true,
+      "detail": {
+        "frame": "light",
+        "shell": "light"
+      }
+    },
+    {
+      "check": "matrix.light.900.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "check": "matrix.light.1440.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.light.1440.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 705.578125,
+          "y": 22.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 830,
+          "bottom": 43.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.light.1440.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.light.1440.theme",
+      "ok": true,
+      "detail": {
+        "frame": "light",
+        "shell": "light"
+      }
+    },
+    {
+      "check": "matrix.light.1440.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "check": "matrix.light.1920.selected_visible",
+      "ok": true,
+      "detail": [
+        {
+          "id": "qa693_source",
+          "selected": true,
+          "aria": "true",
+          "w": 129.60000610351562,
+          "h": 86.39999389648438,
+          "visible": true,
+          "within": true,
+          "outline": "rgb(223, 195, 132)"
+        }
+      ]
+    },
+    {
+      "check": "matrix.light.1920.status_visible",
+      "ok": true,
+      "detail": {
+        "status": {
+          "x": 945.578125,
+          "y": 22.703125,
+          "w": 124.421875,
+          "h": 20.59375,
+          "right": 1070,
+          "bottom": 43.296875
+        },
+        "text": "准备就绪",
+        "visible": true
+      }
+    },
+    {
+      "check": "matrix.light.1920.no_old_text",
+      "ok": true,
+      "detail": "准备就绪"
+    },
+    {
+      "check": "matrix.light.1920.theme",
+      "ok": true,
+      "detail": {
+        "frame": "light",
+        "shell": "light"
+      }
+    },
+    {
+      "check": "matrix.light.1920.no_horizontal_overflow",
+      "ok": true,
+      "detail": 0
+    }
+  ],
+  "failures": [],
+  "notes": [
+    "AC8.frame_library_hit: {\"disabled\": true, \"hit\": true, \"hitCls\": \"SPAN\"} ",
+    "AC8.frame_library_disabled: {\"hit\": {\"disabled\": true, \"hit\": true, \"hitCls\": \"SPAN\"}, \"imports\": []} 本夹具下按钮 disabled（缺可写 roots 上下文），浏览器未覆盖该回归路径"
+  ],
+  "matrix": [
+    {
+      "theme": "dark",
+      "width": 724,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 452,
+        "h": 360,
+        "right": 452,
+        "bottom": 442
+      },
+      "docOverflowX": 0,
+      "themeAttr": "dark"
+    },
+    {
+      "theme": "dark",
+      "width": 900,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 628,
+        "h": 360.5,
+        "right": 628,
+        "bottom": 442.5
+      },
+      "docOverflowX": 0,
+      "themeAttr": "dark"
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 724,
+        "h": 702,
+        "right": 724,
+        "bottom": 784
+      },
+      "docOverflowX": 0,
+      "themeAttr": "dark"
+    },
+    {
+      "theme": "dark",
+      "width": 1920,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 1204,
+        "h": 702,
+        "right": 1204,
+        "bottom": 784
+      },
+      "docOverflowX": 0,
+      "themeAttr": "dark"
+    },
+    {
+      "theme": "light",
+      "width": 724,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 452,
+        "h": 360,
+        "right": 452,
+        "bottom": 442
+      },
+      "docOverflowX": 0,
+      "themeAttr": "light"
+    },
+    {
+      "theme": "light",
+      "width": 900,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 628,
+        "h": 360.5,
+        "right": 628,
+        "bottom": 442.5
+      },
+      "docOverflowX": 0,
+      "themeAttr": "light"
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 724,
+        "h": 702,
+        "right": 724,
+        "bottom": 784
+      },
+      "docOverflowX": 0,
+      "themeAttr": "light"
+    },
+    {
+      "theme": "light",
+      "width": 1920,
+      "statusText": "准备就绪",
+      "objects": 1,
+      "selected": 1,
+      "viewport": {
+        "x": 0,
+        "y": 82,
+        "w": 1204,
+        "h": 702,
+        "right": 1204,
+        "bottom": 784
+      },
+      "docOverflowX": 0,
+      "themeAttr": "light"
+    }
+  ],
+  "imports": [
+    {
+      "method": "POST",
+      "length": 539,
+      "root_id_field": true,
+      "file_field": true,
+      "legacy_path_field": false,
+      "body_head": "------WebKitFormBoundaryKBCya4w9BcnzOUz2\r\nContent-Disposition: form-data; name=\"file\"; filename=\"粘贴图片-20261205152501.png\"\r\nContent-Type: image/png\r\n\r\n�PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000`\u0000\u0000\u0000@\b\u0002\u0000\u0000\u0000jV�Y\u0000\u0000\u0000�IDATx���1\r\u0000!\u0000�@@\r�U \u000b\u0005���p���<{\u000f���\u0001gP0(\u0018\u0014\f\n\u0006\u0005��A��`P0(\u0018\u0014\f\n\u0006\u0005��A"
+    },
+    {
+      "method": "POST",
+      "length": 536,
+      "root_id_field": true,
+      "file_field": true,
+      "legacy_path_field": false,
+      "body_head": "------WebKitFormBoundaryPIAunfhK57JYEDqM\r\nContent-Disposition: form-data; name=\"file\"; filename=\"第二张-20261205152505.png\"\r\nContent-Type: image/png\r\n\r\n�PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000`\u0000\u0000\u0000@\b\u0002\u0000\u0000\u0000jV�Y\u0000\u0000\u0000�IDATx���1\r\u0000!\u0000�@@\r�U \u000b\u0005���p����g\u000f���\u0001gP0(\u0018\u0014\f\n\u0006\u0005��A��`P0(\u0018\u0014\f\n\u0006\u0005��A��`"
+    },
+    {
+      "method": "POST",
+      "length": 536,
+      "root_id_field": true,
+      "file_field": true,
+      "legacy_path_field": false,
+      "body_head": "------WebKitFormBoundarykIGzjqmdFaAkNmsp\r\nContent-Disposition: form-data; name=\"file\"; filename=\"第三张-20261205152506.png\"\r\nContent-Type: image/png\r\n\r\n�PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000`\u0000\u0000\u0000@\b\u0002\u0000\u0000\u0000jV�Y\u0000\u0000\u0000�IDATx���1\r\u0000!\u0000�@@\r�U \u000b\u0005���p�����\f���\u0001gP0(\u0018\u0014\f\n\u0006\u0005��A��`P0(\u0018\u0014\f\n\u0006\u0005��A��`"
+    },
+    {
+      "method": "POST",
+      "length": 538,
+      "fail_injected": true,
+      "root_id_field": true,
+      "file_field": true,
+      "legacy_path_field": false
+    }
+  ],
+  "uploads": [],
+  "page_errors": [],
+  "new_asset_id": "ast_0001"
+}

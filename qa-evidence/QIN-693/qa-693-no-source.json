@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "check": "AC3.no_source_message",
+      "ok": true,
+      "detail": "当前素材库没有可写的存储来源，请先选择一个本地素材来源"
+    },
+    {
+      "check": "AC3.no_object_added",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "check": "AC3.no_import_request",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "AC3.no_legacy_upload",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "failures": [],
+  "notes": [],
+  "mode": "no-source",
+  "page_errors": []
+}

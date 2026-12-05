@@ -1,0 +1,87 @@
+{
+  "checks": [
+    {
+      "check": "AC7.slow_1500.in_flight_status",
+      "ok": true,
+      "detail": "正在把剪贴板图片导入当前素材库…"
+    },
+    {
+      "check": "AC7.slow_1500.no_object_before_response",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "during": 1
+      }
+    },
+    {
+      "check": "AC7.slow_1500.completes",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 2
+      }
+    },
+    {
+      "check": "AC7.slow_5000.in_flight_status",
+      "ok": true,
+      "detail": "正在把剪贴板图片导入当前素材库…"
+    },
+    {
+      "check": "AC7.slow_5000.no_object_before_response",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "during": 1
+      }
+    },
+    {
+      "check": "AC7.slow_5000.completes",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 2
+      }
+    },
+    {
+      "check": "AC6.close_during_import",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "check": "AC6.stale_not_on_reopened_canvas",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1,
+        "title": ""
+      }
+    },
+    {
+      "check": "AC6.import_still_persisted",
+      "ok": true,
+      "detail": {
+        "before": 4,
+        "after": 5
+      }
+    },
+    {
+      "check": "AC6.switch_canvas_no_stale_write",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1,
+        "alt": "qa693_async_alt",
+        "title": ""
+      }
+    },
+    {
+      "check": "AC6.switch_keeps_alt_asset",
+      "ok": true,
+      "detail": [
+        "qa693_async_alt"
+      ]
+    }
+  ],
+  "failures": [],
+  "imports": 4
+}
