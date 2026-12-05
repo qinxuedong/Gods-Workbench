@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 899,
+  "authorization_basis": "GitHub Issue #899 (QIN-695), PM confirmation comment #7377231780",
+  "files": [
+    "web/css/pages/asset-manager.css",
+    "web/js/modules/asset-manager/media-canvas.js",
+    "tests/contracts/assets/test_qin_695_ref_canvas_shortcut_help_browser.py",
+    "tests/frontend/qin-695-ref-canvas-shortcut-help-collapse.test.mjs",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-899.json"
+  ],
+  "notes": "QIN-695：参考画布与共用媒体画布的快捷键帮助默认折叠，可在会话内切换并在重绘或换素材时保持状态。新增真实 DOM 行为覆盖及准入分片。"
+}

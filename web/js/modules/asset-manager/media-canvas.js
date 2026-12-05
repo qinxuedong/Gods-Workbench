@@ -775,15 +775,16 @@ function renderDetailMediaCanvas(source, currentItem){
         `--media-outline-size:${2/scale}px`,
         `transform:translate(${x}px,${y}px) scale(${scale})`,
     ].join(';');
-    const helpBar = [
+    const helpExpanded = Boolean(detailViewerState.mediaCanvasHelpExpanded);
+    const helpHints = [
         '<span>左键选择/框选</span>',
         '<span><kbd>Shift</kbd> 加选</span>',
         '<span><kbd>Space</kbd>/中键抓手</span>',
         '<span><kbd>Ctrl+A</kbd> 全选</span>',
         '<span><kbd>Ctrl+C/V</kbd> 复制/粘贴</span>',
         '<span><kbd>Ctrl+Z</kbd> 撤销</span>',
-        `<b data-detail-media-canvas-scale>${Math.round(scale * 100)}%</b>`,
     ].join('');
+    const helpBar = `<button class="asset-detail-media-canvas-help-toggle" type="button" data-detail-media-canvas-help-toggle aria-label="快捷键提示" aria-expanded="${helpExpanded}" title="快捷键提示"><i data-lucide="keyboard" aria-hidden="true"></i></button><div class="asset-detail-media-canvas-help-hints" data-detail-media-canvas-help-hints>${helpHints}</div><b data-detail-media-canvas-scale>${Math.round(scale * 100)}%</b>`;
     return `<div class="asset-detail-media-canvas-shell ${activeVideo ? 'has-video-controls' : ''}" data-detail-media-canvas-shell>
         <div
             class="asset-detail-media-canvas-viewport ${activeVideo ? 'has-video-dock' : ''}" data-detail-media-canvas-viewport tabindex="0" aria-label="无限画布，左键选择或框选，Shift 加选，空格/中键拖动画布，滚轮缩放">
@@ -795,7 +796,7 @@ function renderDetailMediaCanvas(source, currentItem){
                 ${detailMediaCanvasDrawings().map(renderDetailMediaCanvasDrawing).join('')}
                 ${(detailViewerState.mediaCanvasAnnotations || []).map(renderDetailMediaCanvasAnnotation).join('')}
             </div>
-            <div class="asset-detail-media-canvas-help">${helpBar}</div>
+            <div class="asset-detail-media-canvas-help ${helpExpanded ? 'is-expanded' : ''}" data-detail-media-canvas-help>${helpBar}</div>
             <aside class="asset-detail-media-minimap ${detailMediaCanvasMinimapVisible ? '' : 'is-hidden'}" aria-label="画布缩略图" aria-hidden="${!detailMediaCanvasMinimapVisible}">
                 <header><span>画布缩略图</span><b>${items.length}</b><button class="asset-detail-media-minimap-toggle is-active" type="button" data-detail-media-minimap-toggle aria-pressed="true" title="隐藏画布缩略图" aria-label="隐藏画布缩略图"><i data-lucide="eye-off"></i></button></header>
                 <div class="asset-detail-media-minimap-world" style="width:${Math.max(1,metrics.width * minimapScale)}px;height:${Math.max(1,metrics.height * minimapScale)}px">${items.map(value => {
@@ -1484,7 +1485,7 @@ function finishDetailMediaCanvasAnnotationEdit(){
 }
 function beginDetailMediaCanvasPan(event){
     const viewport = event.target.closest?.('[data-detail-media-canvas-viewport]');
-    if(!viewport || event.target.closest?.('[data-detail-annotation-settings-card],.asset-detail-media-minimap,.asset-detail-media-context-menu,.asset-detail-video-dock,.asset-detail-media-annotation-editor,[data-detail-media-lut-split]')) return;
+    if(!viewport || event.target.closest?.('[data-detail-media-canvas-help],[data-detail-annotation-settings-card],.asset-detail-media-minimap,.asset-detail-media-context-menu,.asset-detail-video-dock,.asset-detail-media-annotation-editor,[data-detail-media-lut-split]')) return;
     if(event.button === 1 || (event.button === 0 && detailMediaCanvasSpacePressed)){
         event.preventDefault();
         closeDetailMediaCanvasContextMenu();
@@ -2505,6 +2506,40 @@ function replaceDetailImageEditorCanvasItem(asset,referenceEdit){
 }
 document.addEventListener('pointerdown', event => {
     if(event.target?.matches?.('[data-detail-annotation-color]')) setDetailMediaCanvasColorSnapshot(captureDetailMediaCanvasSnapshot());
+}, true);
+function setDetailMediaCanvasHelpExpanded(expanded, focusViewport=false){
+    const help = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-help]');
+    if(!help) return false;
+    const next = Boolean(expanded);
+    detailViewerState.mediaCanvasHelpExpanded = next;
+    help.classList.toggle('is-expanded',next);
+    help.querySelector('[data-detail-media-canvas-help-toggle]')?.setAttribute('aria-expanded',String(next));
+    if(focusViewport) document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]')?.focus?.({preventScroll:true});
+    return true;
+}
+document.addEventListener('click', event => {
+    const toggle = event.target?.closest?.('[data-detail-media-canvas-help-toggle]');
+    if(!toggle || !detailViewerState.open) return;
+    event.preventDefault?.();
+    setDetailMediaCanvasHelpExpanded(!detailViewerState.mediaCanvasHelpExpanded,true);
+});
+document.addEventListener('mouseleave', event => {
+    const help = event.target;
+    if(!help?.matches?.('[data-detail-media-canvas-help]')) return;
+    // Viewer redraws replace the bar node. A delayed leave from the detached node,
+    // or a leave whose next target is the replacement bar, is not a real exit.
+    if(help !== document.querySelector('.asset-detail-viewer [data-detail-media-canvas-help]')) return;
+    const related = event.relatedTarget;
+    if(related?.closest?.('[data-detail-media-canvas-help]')) return;
+    if(!related){
+        if(help.isConnected === false) return;
+        const rect = help.getBoundingClientRect?.();
+        const x = Number(event.clientX);
+        const y = Number(event.clientY);
+        if(!rect || !(rect.right > rect.left) || !(rect.bottom > rect.top) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+        if(x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return;
+    }
+    setDetailMediaCanvasHelpExpanded(false);
 }, true);
 document.addEventListener('focusout', event => {
     if(detailImageEditorState && event.target?.matches?.('[data-image-editor-inline-text]')){
