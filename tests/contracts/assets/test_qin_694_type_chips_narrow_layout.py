@@ -99,24 +99,57 @@ _ENSURE_STATS_JS = """(payload) => {
       if (strong && counts[name]) strong.textContent = counts[name];
     }
   }
-  if (typeof window.syncRegistryOverviewStatsLayout === 'function') {
-    window.syncRegistryOverviewStatsLayout();
-  }
+  // 产品的布局函数在 ES module 作用域内，测试不直接调用；
+  // 由随后的视口尺寸变化触发模块自身的 resize / ResizeObserver 重算。
+  stats.style.width = '';
   return stats.querySelectorAll('.registry-stat-card').length;
 }"""
 
 _READ_JS = """() => {
   const stats = document.querySelector('.registry-overview-stats');
+  const shell = document.querySelector('.registry-overview-shell');
   const cards = [...document.querySelectorAll('.registry-overview-stats .registry-stat-card')];
   const primary = document.querySelector('.registry-overview-stats .registry-stat-card.primary');
-  if (!stats || cards.length !== 13 || !primary) {
+  if (!stats || !shell || cards.length !== 13 || !primary) {
     return {error: `missing stats cards=${cards.length}`};
   }
+  // 与产品 syncRegistryOverviewStatsLayout 同口径量固有行宽：临时改成 max-content 后读 scrollWidth。
+  const shellCS = getComputedStyle(shell);
+  const pad = (parseFloat(shellCS.paddingLeft) || 0) + (parseFloat(shellCS.paddingRight) || 0);
+  const available = Math.round((shell.clientWidth - pad) * 100) / 100;
+  const saved = {width: stats.style.width, grid: stats.style.gridTemplateColumns, max: stats.style.maxWidth};
+  stats.style.maxWidth = 'none';
+  stats.style.width = 'max-content';
+  stats.style.gridTemplateColumns = 'max-content repeat(12, max-content)';
+  const intrinsic = Math.ceil(Number(stats.scrollWidth) || 0);
+  stats.style.width = saved.width;
+  stats.style.gridTemplateColumns = saved.grid;
+  stats.style.maxWidth = saved.max;
+
   const statsBox = stats.getBoundingClientRect();
   const tops = cards.map((card) => Math.round(card.getBoundingClientRect().top));
   const rows = new Set(tops);
   const cs = getComputedStyle(primary);
   const primaryBox = primary.getBoundingClientRect();
+  const clip = (el) => {
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    return {
+      text: (el.textContent || '').trim(),
+      client: Math.round(el.clientWidth),
+      scroll: Math.round(el.scrollWidth),
+      clipped: el.scrollWidth > el.clientWidth + 1,
+      nowrap: style.whiteSpace === 'nowrap',
+      right: Math.round(el.getBoundingClientRect().right * 100) / 100,
+      left: Math.round(el.getBoundingClientRect().left * 100) / 100,
+    };
+  };
+  const badge = primary.querySelector('em');
+  const label = primary.querySelector('small');
+  const overlap = badge && label
+    ? Math.round((label.getBoundingClientRect().right - badge.getBoundingClientRect().left) * 100) / 100
+    : null;
+  const list = document.querySelector('.registry-assets-scroll');
   return {
     iframeWidth: Math.round(window.innerWidth),
     theme: document.documentElement.dataset.theme || null,
@@ -131,8 +164,29 @@ _READ_JS = """() => {
     statsScrollWidth: stats.scrollWidth,
     overflows: stats.scrollWidth - stats.clientWidth > 1,
     primarySpansRow: primaryBox.width >= statsBox.width - 1,
+    available,
+    intrinsic,
+    inlineWidth: stats.style.width || null,
+    names: cards.map((card) => clip(card.querySelector('small'))),
+    counts: cards.map((card) => clip(card.querySelector('strong'))),
+    ratios: cards.map((card) => clip(card.querySelector('em'))),
+    primaryBadgeLabelOverlapPx: overlap,
+    statsScrollLeft: stats.scrollLeft,
+    listScrollTop: list ? list.scrollTop : null,
+    docScrollY: window.scrollY,
+    cardWidths: cards.map((card) => Math.round(card.getBoundingClientRect().width * 100) / 100),
   };
 }"""
+
+
+def _expected_width_mode(available: float, intrinsic: float) -> tuple[str, float]:
+    """按设计表口径由实测 A / I 推导应有的模式与行宽（gap 8px × 12 间距）。"""
+    constrained = (available - 8 * 12) * 2 / 3 + 8 * 12
+    if intrinsic <= constrained:
+        return "constrained", constrained
+    if intrinsic <= available:
+        return "expanded", intrinsic
+    return "scroll", available
 
 
 def _serve(client, route):
@@ -245,7 +299,15 @@ def _open_shell(client, browser, width, theme, collapsed):
         "() => document.querySelectorAll('.registry-overview-stats .registry-stat-card').length === 13",
         timeout=10000,
     )
-    # 等侧栏与 iframe 宽度稳定后再读布局。
+    # 触发产品模块自身的重算：视口先加 1px 再复原，iframe 宽度变化会驱动 window resize 与
+    # ResizeObserver，从而由真实 syncRegistryOverviewStatsLayout 写入行宽（不暴露测试钩子）。
+    page.set_viewport_size({"width": width + 1, "height": 900})
+    page.set_viewport_size({"width": width, "height": 900})
+    frame.wait_for_function(
+        "() => Boolean(document.querySelector('.registry-overview-stats')?.style.width)",
+        timeout=15000,
+    )
+    # 等侧栏与 iframe 宽度稳定、且行宽写入后再读布局。
     page.wait_for_function(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
     )
@@ -278,7 +340,44 @@ def test_product_shell_type_chips_single_row_no_wrap(browser, client, width, col
         assert not data["primarySpansRow"], (
             f"{tag}: 主卡拉满首行 primary={data['primaryWidth']} stats={data['statsWidth']}"
         )
+
+        available, intrinsic = data["available"], data["intrinsic"]
+        mode, expected_width = _expected_width_mode(available, intrinsic)
+        assert abs(data["statsWidth"] - expected_width) <= 1.5, (
+            f"{tag}: 行宽与实测 A/I/T 不符 mode={mode} width={data['statsWidth']} "
+            f"expected={round(expected_width, 2)} A={available} I={intrinsic} "
+            f"inline={data['inlineWidth']}"
+        )
+        inline = data["inlineWidth"] or ""
+        assert inline.endswith("px"), f"{tag}: 产品布局函数未写入行宽 inline={inline!r}"
+        assert abs(float(inline[:-2]) - expected_width) <= 2, (
+            f"{tag}: 产品写入行宽 {inline} 与期望 {round(expected_width, 2)} 不符"
+            f"（A={available} I={intrinsic} mode={mode}）"
+        )
+        assert data["overflows"] == (mode == "scroll"), (
+            f"{tag}: 横滚与该模式不符 mode={mode} overflows={data['overflows']} "
+            f"scrollWidth={data['statsScrollWidth']} clientWidth={data['statsClientWidth']}"
+        )
+
+        # AC2：名称、计数（含「资产总量」千分位）与类型卡占比必须完整单行可见，不得省略或折行。
+        for group in ("names", "counts", "ratios"):
+            for item in data[group]:
+                if item is None:
+                    continue
+                assert not item["clipped"], (
+                    f"{tag}: {group} 被省略 {item['text']!r} client={item['client']} scroll={item['scroll']}"
+                )
+                assert item["nowrap"], f"{tag}: {group} 未单行 {item['text']!r}"
+        assert data["counts"][0]["text"] == FIXTURE_COUNTS["资产总量"], (
+            f"{tag}: 主卡计数丢了千分位 {data['counts'][0]['text']!r}"
+        )
+        overlap = data["primaryBadgeLabelOverlapPx"]
+        assert overlap is not None and overlap <= 0.5, (
+            f"{tag}: 主卡徽标压到「资产总量」overlap={overlap}px"
+        )
+
         if (width, collapsed) in MUST_SCROLL:
+            assert mode == "scroll", f"{tag}: 窄内容区应为横滚模式，实测 {mode}"
             assert data["overflows"], (
                 f"{tag}: 窄内容区应横滚 scrollWidth={data['statsScrollWidth']} "
                 f"clientWidth={data['statsClientWidth']} iframe={data['iframeWidth']}"
@@ -290,6 +389,112 @@ def test_product_shell_type_chips_single_row_no_wrap(browser, client, width, col
             assert data["iframeWidth"] > 820, (
                 f"{tag}: 宽屏 iframe 不应落入 820px 跨列媒体查询，实际 {data['iframeWidth']}"
             )
+    finally:
+        if page is not None:
+            page.close()
+
+
+def _wheel_over(page, frame, frame_element, selector, dy):
+    """把鼠标移到 iframe 内目标元素中心并派发一次垂直滚轮，返回前后读数。"""
+    target = frame.evaluate(
+        """(sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const box = el.getBoundingClientRect();
+          return {x: box.x + box.width / 2, y: box.y + Math.min(box.height / 2, 40)};
+        }""",
+        selector,
+    )
+    assert target, f"iframe 内找不到 {selector}"
+    origin = frame_element.bounding_box()
+    page.mouse.move(origin["x"] + target["x"], origin["y"] + target["y"])
+    before = frame.evaluate(_WHEEL_READ_JS)
+    if dy:
+        page.mouse.wheel(0, dy)
+    else:
+        page.keyboard.down("Shift")
+        page.mouse.wheel(0, 240)
+        page.keyboard.up("Shift")
+    frame.wait_for_function(
+        "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
+    )
+    return before, frame.evaluate(_WHEEL_READ_JS)
+
+
+_WHEEL_READ_JS = """() => {
+  const stats = document.querySelector('.registry-overview-stats');
+  const list = document.querySelector('.registry-assets-scroll');
+  const card = document.querySelector('.registry-overview-stats .registry-stat-card');
+  return {
+    rowLeft: Math.round(stats.scrollLeft),
+    rowOverflow: stats.scrollWidth > stats.clientWidth + 1,
+    listTop: list ? Math.round(list.scrollTop) : null,
+    docY: Math.round(window.scrollY),
+    cardWidth: card ? Math.round(card.getBoundingClientRect().width * 100) / 100 : null,
+    settings: localStorage.getItem('asset_registry_view_settings_v2'),
+  };
+}"""
+
+
+@pytest.mark.parametrize(
+    "width,collapsed",
+    [(1920, True), (1440, False), (724, False)],
+    ids=["1920收起", "1440展开", "724展开"],
+)
+def test_shell_wheel_scrolls_row_and_never_drags_list(browser, client, width, collapsed):
+    """AC5：悬停统计条热区时垂直滚轮只横滚本排，素材列表与文档滚动都不动。
+
+    覆盖三种宽度：必然横滚的 724 展开、以及 1920 收起 / 1440 展开两个更宽的组合
+    （宽组合下是否横滚由实测 A/I 决定，两种情况都必须拦下滚轮）。
+    """
+    page = None
+    try:
+        page, frame = _open_shell(client, browser, width, "dark", collapsed)
+        data = _read(frame)
+        assert not data.get("error"), f"{data.get('error')}"
+        # 测试态没有登录会话，产品会弹「账号」浮层（.asset-review-layer.auth-open）并带全屏
+        # 遮罩；真实登录用户不会遇到。这里移除遮挡层，保证滚轮命中真实统计条热区。
+        frame.evaluate(
+            "() => document.querySelectorAll('.asset-review-layer').forEach((node) => node.remove())"
+        )
+        frame.wait_for_function(
+            "() => !document.querySelector('.asset-review-layer')", timeout=10000
+        )
+        frame_element = next(
+            el
+            for el in page.query_selector_all("iframe")
+            if "asset-manager.html" in (el.get_attribute("src") or "")
+        )
+        tag = f"{width}{'收起' if collapsed else '展开'}"
+
+        before, after = _wheel_over(page, frame, frame_element, ".registry-overview-shell", 240)
+        if before["rowOverflow"]:
+            assert after["rowLeft"] > before["rowLeft"], (
+                f"{tag}: 悬停热区滚轮未横滚 {before['rowLeft']} -> {after['rowLeft']}"
+            )
+        else:
+            assert after["rowLeft"] == before["rowLeft"], (
+                f"{tag}: 未溢出的排不应位移 {before['rowLeft']} -> {after['rowLeft']}"
+            )
+        assert after["listTop"] == before["listTop"], (
+            f"{tag}: 悬停统计条时素材列表被带动 {before['listTop']} -> {after['listTop']}"
+        )
+        assert after["docY"] == before["docY"], (
+            f"{tag}: 悬停统计条时文档滚动被带动 {before['docY']} -> {after['docY']}"
+        )
+
+        # 悬停素材列表：统计条监听不得介入（本排 scrollLeft 不变），Shift+滚轮也不得改预览存盘。
+        before_list, after_list = _wheel_over(page, frame, frame_element, ".registry-assets-scroll", 240)
+        assert after_list["rowLeft"] == before_list["rowLeft"], (
+            f"{tag}: 悬停列表时统计条被横滚 {before_list['rowLeft']} -> {after_list['rowLeft']}"
+        )
+        assert after_list["settings"] == before_list["settings"], (
+            f"{tag}: 悬停列表滚轮误改了预览设置"
+        )
+        _, after_shift = _wheel_over(page, frame, frame_element, ".registry-overview-shell", 0)
+        assert after_shift["cardWidth"] == before["cardWidth"], (
+            f"{tag}: Shift+悬停热区滚轮改变了卡面尺寸 {before['cardWidth']} -> {after_shift['cardWidth']}"
+        )
     finally:
         if page is not None:
             page.close()
