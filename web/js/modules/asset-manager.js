@@ -6704,7 +6704,7 @@ function renderRegistryDetail(){
             <div class="detail-media"><button class="detail-media-frame detail-media-zoomable" type="button" aria-label="放大预览 ${escapeAttr(item.name || 'asset')}" data-registry-preview="${escapeAttr(item.id)}">${mediaType === 'video' ? `<span class="asset-thumb detail-media-video-thumb">${assetThumb(detailPreviewItem)}</span>` : assetThumb(detailPreviewItem)}</button></div>
             <div class="detail-body">
                 <div class="detail-name">${escapeHtml(item.name || 'asset')}</div>
-                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}` : `<div class="detail-meta-grid">
+                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}<div class="asset-video-detail">${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}</div>` : `<div class="detail-meta-grid">
                     <div class="detail-meta"><span>稳定 ID</span><strong title="${escapeAttr(item.id)}">${escapeHtml(String(item.id).slice(0,8))}</strong></div>
                     <div class="detail-meta"><span>大小</span><strong>${escapeHtml(formatFileSize(item.size))}</strong></div>
                     <div class="detail-meta"><span>关联库</span><strong>${linkedBoards.length}</strong></div>
@@ -9454,6 +9454,19 @@ async function handleClick(event){
     const videoJump = target.closest?.('[data-video-jump-sec]');
     if(videoJump){
         event.stopPropagation();
+        const segmentPanel = videoJump.closest?.('.asset-video-segments-panel');
+        if(segmentPanel){
+            segmentPanel.querySelectorAll('.asset-video-segment-chip[aria-current="location"]').forEach(current => {
+                current.classList.remove('is-current');
+                current.removeAttribute('aria-current');
+            });
+            videoJump.classList.add('is-current');
+            videoJump.setAttribute('aria-current','location');
+            segmentPanel.hidden = true;
+            segmentPanel.classList.remove('is-open');
+            segmentPanel.setAttribute('aria-hidden','true');
+            segmentPanel.closest?.('.asset-video-detail')?.querySelector?.('[data-video-segments-toggle]')?.setAttribute('aria-expanded','false');
+        }
         const rawSec = parseFloat(videoJump.dataset.videoJumpSec);
         const fps = parseFloat(videoJump.dataset.videoFrameRate || '') || 0;
         const assetId = videoJump.dataset.videoAssetId || selectedRegistryAssetId;
@@ -10380,25 +10393,17 @@ function renderDetailVideoSegments(item={}, source=detailViewerState.source){
     if(detailViewerType(source, item) !== 'video') return '';
     const segments = item.metadata?.video_segments || item.video_segments;
     if(!Array.isArray(segments) || !segments.length) return '';
+    const safeId = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
+    const panelId = 'asset-video-segments-' + safeId(source) + '-' + safeId(item.asset_id || item.id);
     const fps = Number(item.frame_rate || item.metadata?.frame_rate || 0);
-    return `<section class="asset-video-segments-panel" aria-label="视频内容场景切片">
-        <div class="asset-video-segments-head">
-            <span class="segments-title"><i data-lucide="clapperboard"></i><strong>场景切片 (${segments.length})</strong></span>
-            <small>${fps ? `${Number.isInteger(fps) ? fps : fps.toFixed(2)} fps` : '点击直接跳帧播放'}</small>
-        </div>
-        <div class="asset-video-segments-grid">
-            ${segments.map((seg) => {
-                const range = formatVideoSegmentRange(seg.start_sec, seg.end_sec);
-                const tags = Array.isArray(seg.tags) ? seg.tags.join(' · ') : '';
-                const lines = Array.isArray(seg.transcript) ? seg.transcript : [];
-                return `<div><button type="button" class="asset-video-segment-chip" data-video-jump-sec="${seg.start_sec}" data-video-jump-end="${seg.end_sec}" data-video-asset-id="${escapeAttr(item.id)}" data-video-frame-rate="${fps || ''}" title="点击跳至 ${range} 起播">
-                    <i data-lucide="play-circle"></i>
-                    <strong>${range}</strong>
-                    ${tags ? `<span class="chip-tags">${escapeHtml(tags)}</span>` : ''}
-                </button>${lines.map(line => `<div class="asset-detail-transcript-line"><button type="button" data-detail-transcript-seek="${Number(line.start_sec)}" data-detail-transcript-video="${escapeAttr(item.id)}">[台词] ${escapeHtml(formatVideoSegmentRange(line.start_sec, line.end_sec))} ${escapeHtml(line.text || '')}</button><button type="button" data-detail-transcript-copy="${escapeAttr(line.text || '')}" aria-label="复制台词">复制</button></div>`).join('')}</div>`;
-            }).join('')}
-        </div>
-    </section>`;
+    const rows = segments.map((seg, index) => {
+        const range = formatVideoSegmentRange(seg.start_sec, seg.end_sec);
+        const tags = Array.isArray(seg.tags) ? seg.tags.join(' · ') : '';
+        const lines = Array.isArray(seg.transcript) ? seg.transcript : [];
+        const transcriptHtml = lines.map(line => '<div class="asset-detail-transcript-line"><button type="button" data-detail-transcript-seek="' + Number(line.start_sec) + '" data-detail-transcript-video="' + escapeAttr(item.id) + '">[台词] ' + escapeHtml(formatVideoSegmentRange(line.start_sec, line.end_sec)) + ' ' + escapeHtml(line.text || '') + '</button><button type="button" data-detail-transcript-copy="' + escapeAttr(line.text || '') + '" aria-label="复制台词">复制</button></div>').join('');
+        return '<div class="asset-video-segment-row" data-video-segment-index="' + index + '"><div class="asset-video-segment-main"><button type="button" class="asset-video-segment-chip" data-video-jump-sec="' + escapeAttr(seg.start_sec) + '" data-video-jump-end="' + escapeAttr(seg.end_sec) + '" data-video-asset-id="' + escapeAttr(item.id) + '" data-video-frame-rate="' + (fps || '') + '" title="点击跳至 ' + escapeAttr(range) + ' 起播"><i data-lucide="play-circle"></i><strong>' + escapeHtml(range) + '</strong>' + (tags ? '<span class="chip-tags">' + escapeHtml(tags) + '</span>' : '') + '</button>' + transcriptHtml + '</div><div class="asset-video-description-cell" data-video-description-cell="' + index + '"><span class="asset-video-description-empty">暂无画面描述</span></div></div>';
+    }).join('');
+    return '<section id="' + escapeAttr(panelId) + '" class="asset-video-segments-panel" data-floating-surface="' + escapeAttr(panelId) + '" data-floating-kind="popover" data-floating-content="self" data-floating-dismiss="none" data-floating-escape="close-only" data-floating-open-class="is-open" aria-label="场景切片与画面描述" hidden aria-hidden="true"><header class="asset-video-segments-head"><strong>场景切片</strong><div class="asset-video-description-action" data-video-description-action><button class="hw-btn hw-btn-gold hw-btn-sm" type="button" data-video-description-run="' + escapeAttr(item.asset_id || item.id) + '" data-video-description-configured="pending" title="使用已配置的视觉模型生成此视频各镜头的摘要与标签" aria-label="生成画面描述">生成画面描述</button></div></header><div class="asset-video-segments-body"><div class="asset-video-segments-grid">' + rows + '</div></div></section>';
 }
 function renderDetailVideoSummary(item={},source=detailViewerState.source){
     if(detailViewerType(source,item)!=='video') return '';
@@ -10408,21 +10413,30 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     const frameRate=Number(item.frame_rate || item.metadata?.frame_rate || 0);
     const versions=Array.isArray(item.versions) ? item.versions : [];
     const linkedBoardCount=registryAssetLinkedBoards(item).length;
+    const segments = item.metadata?.video_segments || item.video_segments;
+    const hasSegments = Array.isArray(segments) && segments.length > 0;
+    const safeId = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
+    const segmentsPopoverId = hasSegments ? 'asset-video-segments-' + safeId(source) + '-' + safeId(item.asset_id || item.id) : '';
     // 【QIN-539 口径 + 用户指示 2026-11-05】视频详情摘要时间行与详情一致：优先文件修改时间，
     // 回退记录更新时间；确无数据时显示「—」，不再出现「未知」。
     const updated=registryModifiedTime(item) || item.updated_at || item.canvas_updated_at || 0;
+    const modified=['修改时间',updated ? formatDate(updated) : '—'];
     const values=[
         ['稳定 ID',assetId ? assetId.slice(0,8) : '未关联',assetId],
         ['格式',assetFileExtension(item).toUpperCase() || 'VIDEO'],
         ['大小',formatFileSize(item.size || 0)],
         ['关联库',String(linkedBoardCount)],
         ['版本',String(Number(item.version_count || versions.length || 0))],
-        ['分辨率',width && height ? `${width} × ${height}` : '读取中'],
-        ['帧率',frameRate ? `${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps` : '读取中'],
+        ['分辨率',width && height ? width + ' × ' + height : '读取中'],
+        ['帧率',frameRate ? (Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)) + ' fps' : '读取中'],
         ['素材来源',detailViewerSourceLabel(source,item)],
-        ['修改时间',updated ? formatDate(updated) : '—'],
     ];
-    return `<dl class="asset-video-summary">${values.map(([label,value,title=''])=>`<div><dt>${escapeHtml(label)}</dt><dd title="${escapeAttr(title || value)}">${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
+    if(!hasSegments) values.push(modified);
+    const cells=values.map(([label,value,title=''])=>'<div><dt>' + escapeHtml(label) + '</dt><dd title="' + escapeAttr(title || value) + '">' + escapeHtml(value) + '</dd></div>').join('');
+    const footer=hasSegments
+        ? '<div class="asset-video-summary-footer"><button id="' + escapeAttr(segmentsPopoverId + '-toggle') + '" type="button" class="asset-video-segments-toggle" data-video-segments-toggle aria-controls="' + escapeAttr(segmentsPopoverId) + '" aria-haspopup="true" aria-expanded="false">场景切片 (' + segments.length + ')</button><dl class="asset-video-summary-modified"><div><dt>修改时间</dt><dd title="' + escapeAttr(modified[1]) + '">' + escapeHtml(modified[1]) + '</dd></div></dl></div>'
+        : '';
+    return '<div class="asset-video-summary"><dl class="asset-video-summary-grid">' + cells + '</dl>' + footer + '</div>';
 }
 function detailMediaCanvasSelectedIds(){
     if(!(detailViewerState.mediaCanvasSelectedIds instanceof Set)){

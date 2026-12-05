@@ -1590,7 +1590,7 @@ function renderDetailViewerInspectorContent(item, type, tags, rows, url, extraCo
         ${editableName
             ? `<div class="asset-detail-title"><label class="asset-detail-name-editor"><span>文件名称</span><div><input type="text" value="${escapeAttr(item.name || '')}" data-detail-name-input aria-label="文件名称"><button type="button" data-detail-name-save title="保存文件名称"><i data-lucide="check"></i></button></div></label></div>`
             : ''}
-        ${type === 'video' ? `${renderDetailVideoStoryboardPanel(item,source)}${renderDetailVideoSegments(item,source)}${renderDetailVideoSummary(item,source)}` : ''}
+        ${type === 'video' ? `${renderDetailVideoStoryboardPanel(item,source)}<div class="asset-video-detail">${renderDetailVideoSegments(item,source)}${renderDetailVideoSummary(item,source)}</div>` : ''}
         ${factRows.length ? `<dl class="asset-detail-facts">${renderDetailViewerMetaRows(factRows, item)}</dl>` : ''}
         ${comfyActions}${source === 'registry' ? `<section class="asset-detail-registry-meta">${workflowProvenanceLinks(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>` : (tags.length ? `<section class="asset-detail-tags"><strong>智能分类与标签</strong><div>${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div></section>` : '')}
         ${type === 'text' && detailViewerCanEditText(source, item) ? renderDetailTextVersions() : ''}
@@ -3404,54 +3404,24 @@ function videoDescriptionParts(segment={}){
 function renderVideoDescriptionList(overlay, assetId, asset){
     const metadata = asset?.metadata && typeof asset.metadata === 'object' ? asset.metadata : {};
     const segments = Array.isArray(metadata.video_segments) ? metadata.video_segments : [];
-    const existing = overlay.querySelector('[data-vlm-video-description-list]');
-    existing?.remove();
-    if(!segments.length) return;
-    const host = overlay.querySelector('.asset-video-segments-panel')
-        || overlay.querySelector('.asset-detail-inspector-content');
-    if(!host) return;
-    const section = document.createElement('section');
-    section.className = 'asset-detail-versions';
-    section.dataset.vlmVideoDescriptionList = '';
-    section.dataset.assetId = assetId;
-    const header = document.createElement('header');
-    const heading = document.createElement('div');
-    const title = document.createElement('strong');
-    title.textContent = '镜头画面描述';
-    const hint = document.createElement('span');
-    hint.textContent = '摘要与标签';
-    heading.append(title, hint);
-    header.appendChild(heading);
-    section.appendChild(header);
-    const list = document.createElement('div');
-    list.className = 'asset-detail-version-list';
-    segments.forEach((segment, index) => {
+    const panel = overlay.querySelector('.asset-video-segments-panel');
+    if(!segments.length || !panel) return;
+    panel.dataset.vlmVideoDescriptionList = '';
+    panel.dataset.assetId = assetId;
+    panel.querySelectorAll('[data-video-description-cell]').forEach(cell => {
+        const index = Number(cell.dataset.videoDescriptionCell);
+        const segment = segments[index];
         if(!segment || typeof segment !== 'object') return;
         const parts = videoDescriptionParts(segment);
-        const start = Number(segment.start_sec);
-        const end = Number(segment.end_sec);
-        const row = document.createElement('article');
-        row.className = 'asset-detail-version-row';
         const content = document.createElement('div');
-        content.className = 'asset-detail-version-main';
-        const copy = document.createElement('span');
-        copy.className = 'asset-detail-version-copy';
-        const time = document.createElement('strong');
-        time.textContent = `${formatDetailVideoTime(start)}~${formatDetailVideoTime(end)}`;
+        content.className = 'asset-video-description-copy';
         const summary = document.createElement('small');
         summary.textContent = parts.summary || '暂无画面摘要';
-        summary.style.whiteSpace = 'normal';
-        summary.style.overflow = 'visible';
-        summary.style.textOverflow = 'clip';
+        summary.className = 'asset-video-description-summary';
         const tags = document.createElement('small');
-        tags.textContent = parts.tags.length ? `标签：${parts.tags.join(' · ')}` : '暂无标签';
-        tags.style.whiteSpace = 'normal';
-        tags.style.overflow = 'visible';
-        tags.style.textOverflow = 'clip';
-        copy.append(time, summary, tags);
-        content.appendChild(copy);
-        const actions = document.createElement('div');
-        actions.className = 'asset-detail-version-actions';
+        tags.textContent = parts.tags.length ? `标签：${parts.tags.join(' · ')}` : '';
+        tags.className = 'asset-video-description-tags';
+        content.append(summary, tags);
         const copyButton = document.createElement('button');
         copyButton.type = 'button';
         copyButton.className = 'hw-btn';
@@ -3461,12 +3431,9 @@ function renderVideoDescriptionList(overlay, assetId, asset){
         copyButton.dataset.videoDescriptionCopy = '';
         copyButton.dataset.videoDescriptionText = parts.text;
         copyButton.disabled = !parts.text;
-        actions.appendChild(copyButton);
-        row.append(content, actions);
-        list.appendChild(row);
+        cell.classList.toggle('is-empty', !parts.summary && !parts.tags.length);
+        cell.replaceChildren(content, copyButton);
     });
-    section.appendChild(list);
-    host.appendChild(section);
     hydrateVideoDescriptionTimeline(overlay, asset, segments);
 }
 function hydrateVideoDescriptionTimeline(overlay, asset, segments){
@@ -3497,29 +3464,49 @@ async function hydrateVideoDescriptions(overlay, item){
     if(!assetId) return;
     const panel = overlay.querySelector('.asset-video-storyboard-panel');
     const scenePanel = overlay.querySelector('.asset-video-segments-panel');
-    const actionHost = scenePanel || panel?.parentElement;
-    if(actionHost && !actionHost.querySelector('[data-video-description-run]')){
-        const button = document.createElement('button');
+    const actionHost = scenePanel?.querySelector('[data-video-description-action]') || panel?.parentElement;
+    let button = actionHost?.querySelector('[data-video-description-run]');
+    if(actionHost && !button){
+        button = document.createElement('button');
         button.type = 'button';
-        button.className = 'hw-btn hw-btn-gold';
+        button.className = 'hw-btn hw-btn-gold hw-btn-sm';
         button.textContent = '生成画面描述';
         button.dataset.videoDescriptionRun = assetId;
         button.title = '使用已配置的视觉模型生成此视频各镜头的摘要与标签';
-        button.style.marginTop = '8px';
-        button.disabled = true;
+        button.setAttribute('aria-label', '生成画面描述');
+        button.dataset.videoDescriptionConfigured = 'pending';
         actionHost.appendChild(button);
+    }
+    if(button?.dataset.videoDescriptionConfigured === 'pending'){
+        button.disabled = true;
         try{
             const response = await fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
             const settings = await apiJsonResponse(response);
             if(button.isConnected){
-                button.disabled = settings?.configured !== true;
-                if(button.disabled) button.title = '请先在「设置 → 智能检索与媒体分析」中选择可用的视觉模型';
+                button.dataset.videoDescriptionConfigured = settings?.configured === true ? 'true' : 'false';
+                button.disabled = false;
+                if(button.dataset.videoDescriptionConfigured !== 'true') button.title = '未配置视觉模型；点击后可前往「设置 → 智能检索与媒体分析」';
             }
         }catch(_error){
-            button.title = '无法读取 VLM 设置';
+            if(button.isConnected){
+                button.dataset.videoDescriptionConfigured = 'unknown';
+                button.disabled = false;
+                button.title = '无法读取视觉模型配置；点击后可前往设置检查';
+            }
         }
     }
     if(overlay.isConnected) renderVideoDescriptionList(overlay, assetId, item);
+}
+async function hydrateDetailVideoSegmentsPopover(scope, panel){
+    const assetId = String(panel?.dataset.assetId || panel?.querySelector('[data-video-asset-id]')?.dataset.videoAssetId || '').trim();
+    if(!assetId || !panel?.isConnected) return;
+    try{
+        const data = await apiJsonResponse(assetManagerApi.getRegistryAsset(assetId));
+        const item = normalizeRegistryAsset(data.asset || {});
+        if(item.id && panel.isConnected) await hydrateVideoDescriptions(scope, item);
+    }catch(_error){
+        // 即使详情刷新失败，浮窗里的生成按钮仍可按点击时读取的设置给出指引。
+    }
 }
 async function pollVideoDescriptionJob(pollHint){
     const rawUrl = String(pollHint?.url || '');
@@ -3541,6 +3528,28 @@ async function pollVideoDescriptionJob(pollHint){
 async function startVideoDescriptionJob(button){
     const assetId = String(button?.dataset?.videoDescriptionRun || '');
     if(!assetId || button.disabled) return;
+    if(button.dataset.videoDescriptionConfigured === 'pending'){
+        button.disabled = true;
+        try{
+            const response = await fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
+            const settings = await apiJsonResponse(response);
+            button.dataset.videoDescriptionConfigured = settings?.configured === true ? 'true' : 'false';
+        }catch(_error){ button.dataset.videoDescriptionConfigured = 'unknown'; }
+        finally{ if(button.isConnected) button.disabled = false; }
+    }
+    if(button.dataset.videoDescriptionConfigured !== 'true'){
+        const message = button.dataset.videoDescriptionConfigured === 'false'
+            ? '尚未配置可用的视觉模型。是否前往「设置 → 智能检索与媒体分析」？'
+            : '暂时无法读取视觉模型配置。是否前往「设置 → 智能检索与媒体分析」检查？';
+        if(window.confirm(message)){
+            const settingsUrl = '/static/pages/settings.html?section=smart-search';
+            try{
+                if(window.top && window.top !== window){ window.top.location.href = settingsUrl; return; }
+            }catch(_error){}
+            window.location.href = settingsUrl;
+        }
+        return;
+    }
     button.disabled = true;
     setStatus('正在提交单视频镜头描述任务');
     try{
@@ -4092,6 +4101,109 @@ root.addEventListener('dblclick', event => {
     event.preventDefault();
     showDetailPreview(reference.source, reference.id);
 });
+function closeDetailVideoSegmentsPopover(panel){
+    if(!panel) return;
+    panel.hidden = true;
+    panel.classList.remove('is-open');
+    panel.setAttribute('aria-hidden','true');
+    const toggle = panel.closest?.('.asset-video-detail')?.querySelector?.('[data-video-segments-toggle]');
+    toggle?.setAttribute('aria-expanded','false');
+}
+function closeOpenDetailVideoSegmentsPopovers(){
+    document.querySelectorAll('.asset-video-segments-panel.is-open').forEach(closeDetailVideoSegmentsPopover);
+}
+function positionDetailVideoSegmentsPopover(toggle,panel,scope){
+    const rect = toggle.getBoundingClientRect();
+    const detailRect = scope?.getBoundingClientRect?.() || rect;
+    const viewportWidth = Number(window.innerWidth) || document.documentElement?.clientWidth || 0;
+    const viewportHeight = Number(window.innerHeight) || document.documentElement?.clientHeight || 0;
+    const desiredWidth = Number(detailRect.width) || Math.max(0, Number(detailRect.right) - Number(detailRect.left)) || 280;
+    const width = Math.min(desiredWidth, Math.max(0, viewportWidth - 16));
+    const left = Math.max(8, Math.min(Number(detailRect.left) || 0, viewportWidth - width - 8));
+    const below = Math.max(0, viewportHeight - rect.bottom - 8);
+    const above = Math.max(0, rect.top - 8);
+    const openBelow = below >= above;
+    const availableHeight = Math.min(360, Math.max(0, viewportHeight - 16), openBelow ? below : above);
+    panel.style.width = Math.round(width) + 'px';
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.maxHeight = Math.round(availableHeight) + 'px';
+    if(openBelow){
+        panel.style.top = Math.round(rect.bottom + 6) + 'px';
+        panel.style.bottom = 'auto';
+    }else{
+        panel.style.top = 'auto';
+        panel.style.bottom = Math.round(viewportHeight - rect.top + 6) + 'px';
+    }
+}
+function setDetailVideoSegmentsPopoverOpen(scope,open){
+    const panel = scope?.querySelector?.('.asset-video-segments-panel');
+    const toggle = scope?.querySelector?.('[data-video-segments-toggle]');
+    if(!panel || !toggle) return false;
+    if(!open){
+        closeDetailVideoSegmentsPopover(panel);
+        return true;
+    }
+    document.querySelectorAll('.asset-video-segments-panel.is-open').forEach(other => {
+        if(other !== panel) closeDetailVideoSegmentsPopover(other);
+    });
+    // 用实例回调关闭浮窗；data-floating-close 标在容器上会截获内部所有点击。
+    window.FloatingDismissal?.register(panel, {close:() => closeDetailVideoSegmentsPopover(panel), trigger:toggle});
+    panel.hidden = false;
+    panel.classList.add('is-open');
+    panel.setAttribute('aria-hidden','false');
+    toggle.setAttribute('aria-expanded','true');
+    positionDetailVideoSegmentsPopover(toggle,panel,scope);
+    void hydrateDetailVideoSegmentsPopover(scope,panel);
+    return true;
+}
+function handleDetailVideoSegmentsPopoverClick(event){
+    const target = event.target;
+    const toggle = target?.closest?.('[data-video-segments-toggle]');
+    if(toggle){
+        event.preventDefault();
+        const scope = toggle.closest?.('.asset-video-detail');
+        const panel = scope?.querySelector?.('.asset-video-segments-panel');
+        setDetailVideoSegmentsPopoverOpen(scope, !panel?.classList?.contains('is-open'));
+        return true;
+    }
+    if(!target?.closest?.('.asset-video-segments-panel')) closeOpenDetailVideoSegmentsPopovers();
+    return false;
+}
+function markCurrentDetailVideoSegment(button){
+    const panel = button?.closest?.('.asset-video-segments-panel');
+    if(!panel) return;
+    panel.querySelectorAll('.asset-video-segment-chip[aria-current="location"]').forEach(current => {
+        current.classList.remove('is-current');
+        current.removeAttribute('aria-current');
+    });
+    button.classList.add('is-current');
+    button.setAttribute('aria-current','location');
+}
+function handleDetailVideoSegmentJump(button){
+    const rawSec = parseFloat(button?.dataset?.videoJumpSec || '');
+    if(!Number.isFinite(rawSec)) return false;
+    const panel = button.closest?.('.asset-video-segments-panel');
+    const fps = parseFloat(button.dataset.videoFrameRate || '') || 0;
+    const videoId = button.dataset.videoAssetId || '';
+    const currentItem = detailViewerVideoItem(videoId);
+    const effectiveFps = fps || Number(currentItem?.frame_rate || currentItem?.metadata?.frame_rate || 0);
+    const sec = alignTimeToFps(rawSec,effectiveFps);
+    if(!Number.isFinite(sec)) return false;
+    if(panel) markCurrentDetailVideoSegment(button);
+    seekDetailVideoTo(sec,{play:true,videoId,fps:effectiveFps});
+    if(panel) closeDetailVideoSegmentsPopover(panel);
+    return true;
+}
+document.addEventListener('click', event => {
+    if(handleDetailVideoSegmentsPopoverClick(event)) return;
+    const panel = event.target?.closest?.('.asset-video-segments-panel');
+    if(panel) return;
+    closeOpenDetailVideoSegmentsPopovers();
+});
+document.addEventListener('scroll', event => {
+    if(event.target?.closest?.('.asset-video-segments-panel')) return;
+    closeOpenDetailVideoSegmentsPopovers();
+}, true);
 document.addEventListener('click', event => {
     // 【QIN-588】收集箱媒体预览浮层打开时，页面点击委托整体短路（GW-UI-FW-01：
     // 禁止穿透误触发底层元素）；浮层自身的关闭由其内部监听处理。
@@ -4185,11 +4297,27 @@ document.addEventListener('click', event => {
         confirmRegistryRecycle().catch(err => setStatus(err.message || '移入回收站失败'));
         return;
     }
+    const detailVideoJump = event.target.closest?.('[data-video-jump-sec]');
+    if(detailVideoJump && event.target.closest?.('.asset-detail-viewer')){
+        event.preventDefault();
+        handleDetailVideoSegmentJump(detailVideoJump);
+        return;
+    }
     const transcriptSeek = event.target.closest?.('[data-detail-transcript-seek]');
     if(transcriptSeek){
         event.preventDefault();
         const start = Number(transcriptSeek.dataset.detailTranscriptSeek);
         const videoId = transcriptSeek.dataset.detailTranscriptVideo || '';
+        const transcriptPanel = transcriptSeek.closest?.('.asset-video-segments-panel');
+        if(transcriptPanel){
+            const segment = [...transcriptPanel.querySelectorAll('.asset-video-segment-chip')].find(button => {
+                const from = Number(button.dataset.videoJumpSec);
+                const to = Number(button.dataset.videoJumpEnd);
+                return Number.isFinite(from) && Number.isFinite(start) && start >= from && start <= to;
+            });
+            if(segment) markCurrentDetailVideoSegment(segment);
+            closeDetailVideoSegmentsPopover(transcriptPanel);
+        }
         if(Number.isFinite(start)) seekDetailVideoTo(start,{play:true,videoId});
         return;
     }
@@ -5137,6 +5265,7 @@ export {
     fitDetailFontLineWidth,
     formatDetailVideoTime,
     hydrateDetailRegistryAsset,
+    hydrateVideoDescriptions,
     isDetailImageVersionSwitchable,
     loadDetailTextVersions,
     loadDetailViewerFileInfo,
