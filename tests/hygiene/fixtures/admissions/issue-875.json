@@ -15,7 +15,8 @@
     "tests/frontend/qin-570-asset-fsviewer.test.mjs",
     "tests/frontend/qin-683-video-preview-player.test.mjs",
     "tests/frontend/node-files.txt",
-    "tests/hygiene/fixtures/admissions/issue-875.json"
+    "tests/hygiene/fixtures/admissions/issue-875.json",
+    "tests/contracts/assets/test_qin_692_registry_group_collapse_scroll_ux_browser.py"
   ],
   "admitted_files": [],
   "accepted_test_files": [],
