@@ -11224,6 +11224,7 @@ function isBackquoteShortcut(event){
     return isBackquoteKey(event)
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
 }
+const DETAIL_MEDIA_CANVAS_SPACE_HOLD_MS=150;
 function beginDetailSpacePress(surface,targetId='',mediaElement=null,activeId=''){
     if(detailMediaCanvasSpacePending) return false;
     detailMediaCanvasSpacePending=true;
@@ -11238,7 +11239,7 @@ function beginDetailSpacePress(surface,targetId='',mediaElement=null,activeId=''
             if(!detailMediaCanvasSpacePending || !['canvas','canvas-node'].includes(detailMediaCanvasSpaceSurface)) return;
             detailMediaCanvasSpacePressed=true;
             document.querySelector('[data-detail-media-canvas-viewport]')?.classList.add('is-space-panning');
-        },300);
+        },DETAIL_MEDIA_CANVAS_SPACE_HOLD_MS);
     }
     return true;
 }
@@ -11264,7 +11265,7 @@ function finishDetailSpacePress(playback=true){
     const activeId=detailMediaCanvasSpaceActiveId;
     const mediaElement=detailMediaCanvasSpaceMediaElement;
     const heldFor=Date.now()-detailMediaCanvasSpaceStartedAt;
-    const longCanvasPress=['canvas','canvas-node'].includes(surface) && (detailMediaCanvasSpacePressed || heldFor>=300);
+    const longCanvasPress=['canvas','canvas-node'].includes(surface) && (detailMediaCanvasSpacePressed || heldFor>=DETAIL_MEDIA_CANVAS_SPACE_HOLD_MS);
     document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
     detailMediaCanvasSpacePressed=false;
     detailMediaCanvasSpacePending=false;
