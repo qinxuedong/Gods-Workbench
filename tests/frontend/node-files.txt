@@ -173,6 +173,7 @@ tests/frontend/qin-684-video-storyboard-always-visible.test.mjs
 tests/frontend/qin-685-scene-slices-compact-row.test.mjs
 tests/frontend/qin-689-preview-version-fingerprint.test.mjs
 tests/frontend/qin-690-folder-instant-switch.test.mjs
+tests/frontend/qin-693-ref-canvas-frame-paste-import.test.mjs
 tests/frontend/qin-694-asset-library-type-chips-narrow-layout.test.mjs
 tests/frontend/qin-695-ref-canvas-shortcut-help-collapse.test.mjs
 tests/frontend/qin-696-registry-group-header-polish.test.mjs

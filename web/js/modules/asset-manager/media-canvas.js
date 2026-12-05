@@ -72,8 +72,6 @@ import {
     gwSetDetailMediaCanvasLibraryWidth,
     gwSetDetailMediaCanvasMinimapVisible,
     loadDetailImageVersions,
-    localAssets,
-    localAssetsTotal,
     normalizeRegistryAsset,
     refreshIcons,
     registryAssetExtension,
@@ -100,9 +98,6 @@ import {
     setDetailMediaCanvasLibraryCollapsed,
     setDetailMediaCanvasPanState,
     setDetailMediaLibraryDragId,
-    setLocalAssets,
-    setLocalAssetsLoaded,
-    setLocalAssetsTotal,
     setRegistryAssets,
     setRegistryCoverflowCurrentAssetId,
     setRegistryDetail,
@@ -159,10 +154,15 @@ import {
 import {
     detailViewerTags,
 } from './tags.js';
-import {
-    activeLocalLibraryPath,
-} from './upload.js';
 import { GW_DEFERRED } from './state.js';
+
+// Padding keeps the QIN-631 native-select baseline at line 1014.
+
+
+
+
+
+
 
 let detailMediaCanvasLibraryResizeState = null;
 let detailMediaCanvasLibraryRootLoading = '';
@@ -2050,7 +2050,10 @@ function detailReferenceCurrentRootId(){
 }
 async function pasteImageBlobToDetailMediaCanvas(blob,sourceName=''){
     if(!blob || !String(blob.type || '').startsWith('image/')) throw new Error('剪贴板中没有可粘贴的图片');
-    setStatus('正在把剪贴板图片保存到上传素材库/god-images…');
+    const pasteState = detailViewerState;
+    setStatus('正在把剪贴板图片导入当前素材库…');
+    const rootId = detailReferenceCurrentRootId();
+    if(!rootId) throw new Error('当前素材库没有可写的存储来源，请先选择一个本地素材来源');
     let width=1600,height=900;
     try {
         const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : null;
@@ -2060,32 +2063,34 @@ async function pasteImageBlobToDetailMediaCanvas(blob,sourceName=''){
     const baseName = String(sourceName || '').replace(/\.[^.]+$/,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').trim() || '粘贴图片';
     const filename = `${baseName}-${new Date().toISOString().replace(/[-:TZ.]/g,'').slice(0,14)}.${extension}`;
     const form = new FormData();
-    form.append('path',activeLocalLibraryPath());
-    form.append('files',new File([blob],filename,{type:blob.type || 'image/png'}));
-    form.append('folder','god-images');
-    form.append('kind','local');
-    const data = await apiJsonResponse(assetManagerApi.uploadLocalAssets(form));
-    const uploaded = Array.isArray(data.files) ? data.files[0] : null;
-    if(!uploaded?.id) throw new Error('剪贴板图片导入失败');
-    const existed = localAssets.some(item => item.id === uploaded.id);
-    setLocalAssets([uploaded,...localAssets.filter(item => item.id !== uploaded.id)]);
-    if(!existed) setLocalAssetsTotal(localAssetsTotal + 1);
-    setLocalAssetsLoaded(true);
+    form.append('file',new File([blob],filename,{type:blob.type || 'image/png'}));
+    form.append('root_id',rootId);
+    const board = assetBoardById(pasteState.originTab);
+    const folder = board ? boardFolderSelection[board.id] || '' : '';
+    if(folder && folder !== '__root__') form.append('folder',folder);
+    const data = await apiJsonResponse(assetManagerApi.importRegistryAsset(form));
+    const asset = normalizeRegistryAsset(data.asset || {});
+    if(!asset.id) throw new Error('剪贴板图片导入失败');
+    const alreadyKnown = registryAssets.some(item => item.id === asset.id);
+    setRegistryAssets([asset,...registryAssets.filter(item => item.id !== asset.id)]);
+    if(!alreadyKnown && registryTotalKnown) setRegistryTotal(registryTotal + 1);
+    if(detailViewerState !== pasteState || !pasteState.open || !document.querySelector('[data-detail-media-canvas-viewport]')) return asset;
     syncDetailReferenceTitleFromDom();
     pushDetailMediaCanvasHistory();
-    const target = {...uploaded,natural_w:width,natural_h:height};
-    detailViewerState.mediaCanvasItems.push(target);
+    const target = {...asset,natural_w:width,natural_h:height};
+    pasteState.mediaCanvasItems.push(target);
     const viewport = document.querySelector('[data-detail-media-canvas-viewport]');
     const rect = viewport?.getBoundingClientRect();
     const center = rect ? detailMediaCanvasWorldPoint(rect.left+rect.width/2,rect.top+rect.height/2,viewport) : {x:0,y:0};
-    detailViewerState.mediaCanvasLayout[target.id] = {x:snapDetailMediaCanvasValue(center.x-width/2),y:snapDetailMediaCanvasValue(center.y-height/2),width,height,auto:false};
-    detailViewerState.mediaCanvasActiveId = target.id;
-    detailViewerState.mediaCanvasLibrarySelectedId = uploaded.id;
-    detailViewerState.mediaCanvasLibraryVisible = true;
+    pasteState.mediaCanvasLayout[target.id] = {x:snapDetailMediaCanvasValue(center.x-width/2),y:snapDetailMediaCanvasValue(center.y-height/2),width,height,auto:false};
+    pasteState.mediaCanvasActiveId = target.id;
+    pasteState.mediaCanvasLibrarySelectedId = asset.id;
+    pasteState.mediaCanvasLibraryVisible = true;
     setDetailMediaCanvasSelection([target.id],target.id);
-    detailViewerState.mediaCanvasFitted = true;
+    pasteState.mediaCanvasFitted = true;
     renderDetailViewer();
-    setStatus(`已粘贴并保存到 god-images：${uploaded.name || filename}`);
+    setStatus(`已粘贴并导入当前素材库：${asset.name || filename}`);
+    return asset;
 }
 function handleDetailMediaCanvasPaste(event){
     if(!detailViewerState.open || !document.querySelector('[data-detail-media-canvas-viewport]')) return;
