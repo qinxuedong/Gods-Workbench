@@ -146,19 +146,26 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
     const categoryEnd = manager.indexOf('\nfunction customAssetLibraryIncludesAsset(', categoryStart);
     const visualStart = manager.indexOf('\nfunction registryVisualType(', categoryStart);
     const visualEnd = manager.indexOf('\nfunction registryMediaAspectStyle(', visualStart);
+    const assetFileExtensionStart = manager.indexOf('function assetFileExtension(');
+    const assetFileExtensionEnd = manager.indexOf('\nfunction assetSupportsImagePreview(', assetFileExtensionStart);
+    const typeIconStart = manager.indexOf('function registryAssetTypeIcon(');
+    const typeIconEnd = manager.indexOf('\nfunction registryFacetKindCount(', typeIconStart);
     const extensionFunctionStart = manager.indexOf('function registryAssetExtension(');
-    assert.ok(extensionStart >= 0 && extensionFunctionStart >= 0 && categoryStart > extensionStart && categoryEnd > categoryStart && visualStart > categoryEnd && visualEnd > visualStart);
+    assert.ok(extensionStart >= 0 && extensionFunctionStart >= 0 && assetFileExtensionStart >= 0 && assetFileExtensionEnd > assetFileExtensionStart && typeIconStart >= 0 && typeIconEnd > typeIconStart && categoryStart > extensionStart && categoryEnd > categoryStart && visualStart > categoryEnd && visualEnd > visualStart);
     const categorySources = [
         manager.slice(extensionFunctionStart, extensionStart),
         manager.slice(extensionStart, categoryStart),
         manager.slice(categoryStart, categoryEnd),
         manager.slice(visualStart, visualEnd),
     ].join('\n');
-    const buildCategory = new Function('assetFileExtension', 'detailViewerType', `${categorySources}\nreturn {category:registryAssetCategory,visual:registryVisualType,extension:registryAssetExtension};`);
-    const classify = buildCategory(
-        item => String(item.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '',
-        (_source, item) => item.kind === 'text' ? 'text' : ['image','video','audio','document','model','font'].includes(item.kind) ? item.kind : 'other',
-    );
+    const buildCategory = new Function([
+        manager.slice(assetFileExtensionStart, assetFileExtensionEnd),
+        functionSource('registryKindIcon'),
+        categorySources,
+        manager.slice(typeIconStart, typeIconEnd),
+        'return {category:registryAssetCategory,visual:registryVisualType,extension:registryAssetExtension,icon:registryAssetTypeIcon};',
+    ].join('\n'));
+    const classify = buildCategory();
     for (const [name, item, expected] of [
         ['frame.png', {kind:'indexed',name:'frame.png'}, 'image'],
         ['clip.mov', {kind:'indexed',name:'clip.mov'}, 'video'],
@@ -188,8 +195,10 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
         assert.equal(classify.visual(item), 'text', extension);
     }
     for (const extension of ['zip','7z','rar','tar','gz']) {
-        const item = {kind:'indexed',name:`bundle.${extension}`};
+        const item = {kind:'indexed',display_path:`samples/bundle.${extension}`};
         assert.equal(classify.category(item), 'other', extension);
+        assert.equal(classify.visual(item), 'other', `${extension} 卡片不走图片类型`);
+        assert.equal(classify.icon(item), 'file', `${extension} 列表图标不走图片类型`);
         assert.equal(classify.extension(item), extension, `${extension} 文件徽标仍可读取真实扩展名`);
     }
     assert.match(manager, /\{id:'font', name:'字体'/);
