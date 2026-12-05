@@ -827,7 +827,7 @@ function captureDetailMediaCanvasNaturalSize(event){
     if(!item || !(width > 0) || !(height > 0)) return;
     const naturalChanged = Number(item.natural_w) !== width || Number(item.natural_h) !== height;
     item.natural_w = width;
-    item.natural_h = height;
+    item.natural_h = height; if(detailViewerType(detailViewerState.source,item) === 'video') return; // 固定 16:9 contain 画框不随源尺寸重排。
     const currentBox = detailViewerState.mediaCanvasLayout?.[id];
     if(currentBox){
         const naturalRatio = width / height;
