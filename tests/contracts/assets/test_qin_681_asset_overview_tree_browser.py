@@ -403,7 +403,7 @@ def _gold_pixel_count(page, box):
         "width": box["w"] + pad * 2,
         "height": box["h"] + pad * 2,
     }
-    png = page.screenshot(clip=clip)
+    png = page.screenshot(clip=clip, animations="disabled")
     image = Image.open(io.BytesIO(png)).convert("RGB")
     count = 0
     for red, green, blue in image.getdata():
