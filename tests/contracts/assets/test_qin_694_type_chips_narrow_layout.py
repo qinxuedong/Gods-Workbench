@@ -395,17 +395,57 @@ def test_product_shell_type_chips_single_row_no_wrap(browser, client, width, col
 
 
 def _wheel_over(page, frame, frame_element, selector, dy):
-    """把鼠标移到 iframe 内目标元素中心并派发一次垂直滚轮，返回前后读数。"""
+    """把鼠标移到 iframe 内目标元素中心并派发一次垂直滚轮，返回前后读数。
+
+    CI 偶发测试态「账号」浮层（.asset-review-layer.auth-open，全屏遮罩）在首次移除后
+    被延迟渲染重新插回，滚轮全部落在遮罩上，表现为热区未横滚。这里每次移动指针前
+    重新移除该测试态浮层，并用 elementFromPoint 确认落点确实在目标元素内。
+    """
+    def _clear_test_overlay() -> None:
+        frame.evaluate(
+            "() => document.querySelectorAll('.asset-review-layer').forEach((node) => node.remove())"
+        )
+
+    _clear_test_overlay()
     target = frame.evaluate(
         """(sel) => {
           const el = document.querySelector(sel);
           if (!el) return null;
           const box = el.getBoundingClientRect();
-          return {x: box.x + box.width / 2, y: box.y + Math.min(box.height / 2, 40)};
+          const x = box.x + box.width / 2;
+          const y = box.y + Math.min(box.height / 2, 40);
+          const node = document.elementFromPoint(x, y);
+          return {
+            x,
+            y,
+            hitsTarget: Boolean(node && (node === el || el.contains(node) || node.closest(sel))),
+            tag: node ? node.className || node.tagName : null,
+          };
         }""",
         selector,
     )
     assert target, f"iframe 内找不到 {selector}"
+    if not target["hitsTarget"]:
+        # 命中测试与移除之间可能又被插回：再清一次并复测，仍被覆盖才算真失败。
+        _clear_test_overlay()
+        target = frame.evaluate(
+            """(sel) => {
+              const el = document.querySelector(sel);
+              if (!el) return null;
+              const box = el.getBoundingClientRect();
+              const x = box.x + box.width / 2;
+              const y = box.y + Math.min(box.height / 2, 40);
+              const node = document.elementFromPoint(x, y);
+              return {
+                x,
+                y,
+                hitsTarget: Boolean(node && (node === el || el.contains(node) || node.closest(sel))),
+                tag: node ? node.className || node.tagName : null,
+              };
+            }""",
+            selector,
+        )
+    assert target and target["hitsTarget"], f"滚轮落点被别的层覆盖 {selector}: {target}"
     origin = frame_element.bounding_box()
     page.mouse.move(origin["x"] + target["x"], origin["y"] + target["y"])
     before = frame.evaluate(_WHEEL_READ_JS)
@@ -468,12 +508,6 @@ def test_shell_wheel_scrolls_row_and_never_drags_list(browser, client, width, co
         tag = f"{width}{'收起' if collapsed else '展开'}"
 
         before, after = _wheel_over(page, frame, frame_element, ".registry-overview-shell", 240)
-        # 高负载 CI 上偶发首帧滚轮事件落在监听挂载前；命中热区且本排确需横滚时重试，
-        # 仍以「scrollLeft 实际增大」为通过条件，不放宽判定。
-        for _ in range(2):
-            if not before["rowOverflow"] or after["rowLeft"] > before["rowLeft"]:
-                break
-            before, after = _wheel_over(page, frame, frame_element, ".registry-overview-shell", 240)
         if before["rowOverflow"]:
             assert after["rowLeft"] > before["rowLeft"], (
                 f"{tag}: 悬停热区滚轮未横滚 {before['rowLeft']} -> {after['rowLeft']}"
