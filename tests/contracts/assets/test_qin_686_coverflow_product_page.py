@@ -1,5 +1,10 @@
-"""QIN-686：从官方资产产品页打开 Coverflow，并在真实 Chrome 回读四宽布局。"""
+"""QIN-686：通过官方资产页入口覆盖 Coverflow 的真实 Chrome 行为。"""
 
+from __future__ import annotations
+
+import re
+import struct
+import zlib
 from urllib.parse import urlsplit
 
 import playwright.sync_api as browser_api
@@ -9,21 +14,68 @@ from playwright_support import open_playwright
 from gw.api.app import app
 
 
+AUTH_HEADERS = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 VIEWPORTS = (724, 900, 1440, 1920)
 
 
+def _png_chunk(kind: bytes, payload: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(payload))
+        + kind
+        + payload
+        + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+    )
+
+
+def _solid_png(width: int, height: int, color: tuple[int, int, int]) -> bytes:
+    """生成不含色域/位深附加元数据、可验证取样值的真 PNG。"""
+    scanline = b"\x00" + bytes(color) * width
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + _png_chunk(b"IDAT", zlib.compress(scanline * height))
+        + _png_chunk(b"IEND", b"")
+    )
+
+
+def _seed_assets(client: TestClient) -> list[tuple[str, str]]:
+    samples = (
+        ("QIN-686-gold.png", 40, 24, (0xC8, 0xA4, 0x5B)),
+        ("QIN-686-blue.png", 32, 20, (0x34, 0x78, 0xC8)),
+        ("QIN-686-green.png", 48, 30, (0x36, 0xA6, 0x78)),
+    )
+    assets = []
+    for name, width, height, color in samples:
+        response = client.post(
+            "/api/asset-registry/assets/import",
+            headers=AUTH_HEADERS,
+            data={"name": name},
+            files={"file": (name, _solid_png(width, height, color), "image/png")},
+        )
+        assert response.status_code == 200, response.text
+        assets.append((response.json()["asset_ids"][0], name))
+    return assets
+
+
 def _serve_test_client(client: TestClient, route) -> None:
-    """将真实 Chrome 的同源请求交给 FastAPI TestClient，拒绝外网请求。"""
+    """将官方页面的同源请求交给隔离 FastAPI TestClient，拒绝外网请求。"""
     parsed = urlsplit(route.request.url)
     if parsed.hostname != "testserver":
         route.abort()
         return
 
     path = parsed.path + ("?" + parsed.query if parsed.query else "")
+    request_headers = route.request.headers
+    headers = {
+        key: request_headers[key]
+        for key in ("authorization", "x-user-role", "content-type", "range")
+        if key in request_headers
+    }
     response = client.request(
         route.request.method,
         path,
         content=route.request.post_data,
+        headers=headers,
     )
     route.fulfill(
         status=response.status_code,
@@ -72,43 +124,60 @@ def _assert_geometry(geometry: dict, page_width: int) -> None:
     assert geometry["scrollWidth"] <= geometry["clientWidth"]
 
 
-def test_official_asset_product_page_coverflow_padding_at_four_viewports():
+def _click_filmstrip_name(surface, name: str) -> None:
+    items = surface.locator("[data-gw-coverflow-filmstrip-item]")
+    for index in range(items.count()):
+        item = items.nth(index)
+        if item.get_attribute("aria-label") == f"切换到 {name}":
+            item.click()
+            return
+    raise AssertionError(f"胶片条中没有素材：{name}")
+
+
+def test_official_asset_product_page_coverflow_behavior_and_four_viewports():
     with TestClient(app) as client, open_playwright(browser_api) as playwright:
+        assets = _seed_assets(client)
+        names = [name for _, name in assets]
         browser = playwright.chromium.launch(channel="chrome", headless=True)
         try:
             page = browser.new_page(viewport={"width": 724, "height": 900})
-            page.set_default_timeout(8000)
+            page.set_default_timeout(10000)
+            page.set_extra_http_headers(AUTH_HEADERS)
+            page.add_init_script(
+                "try { localStorage.removeItem('gw:asset-sidebar-collapsed'); } catch (_) {}"
+            )
             page.route("**/*", lambda route: _serve_test_client(client, route))
             page.goto("http://testserver/static/pages/assets.html", wait_until="load")
             assert page.title()
+            page.locator("#assetVaultSidebar").wait_for(state="visible")
             page.locator("#assetVaultFrame").wait_for(state="attached")
             frame = page.frame_locator("#assetVaultFrame")
             frame.locator("link[href*='asset-manager-coverflow.css']").wait_for(state="attached")
             frame.locator("script[src*='asset-manager/coverflow.js']").wait_for(state="attached")
 
-            # 使用组件公开的打开事件，在官方产品页实际 iframe 中创建真实 Coverflow DOM。
-            frame.locator("body").evaluate(
-                """body => {
-                    const event = new CustomEvent('gw:asset-coverflow-open', {
-                        detail: {
-                            mode: 'fullscreen',
-                            source: 'registry',
-                            scope: 'library',
-                            assets: [{
-                                id: 'ast-qin686-browser-check',
-                                name: 'QIN-686-browser-check.svg',
-                                kind: 'image',
-                                url: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2240%22 height=%2224%22%3E%3Crect width=%2240%22 height=%2224%22 fill=%22%23c8a45b%22/%3E%3C/svg%3E'
-                            }],
-                            currentAssetId: 'ast-qin686-browser-check'
-                        }
-                    });
-                    window.dispatchEvent(event);
-                }"""
+            asset_id, _ = assets[0]
+            card = frame.locator(f'[data-registry-card="{asset_id}"]')
+            card.wait_for(state="visible")
+            # 测试账号的提示遮罩会挡住指针；清除提示层后，后续均走真实产品控件。
+            frame.locator(".asset-review-layer.auth-open").evaluate_all(
+                "layers => layers.forEach(layer => layer.classList.remove('auth-open'))"
             )
+            assert not page.locator("#assetVaultSidebar").evaluate(
+                "sidebar => sidebar.classList.contains('is-collapsed')"
+            )
+
+            # 从真实资产卡片与工具栏进入 Coverflow，并验证 QIN-590 左栏联动。
+            card.click()
+            open_button = frame.locator("[data-registry-coverflow-open]")
+            open_button.wait_for(state="visible")
+            assert open_button.is_enabled()
+            open_button.click()
             surface = frame.locator("[data-gw-coverflow='fullscreen']")
             surface.wait_for(state="visible")
-            frame.locator("[data-gw-coverflow-slide]").wait_for(state="attached")
+            assert page.locator("#assetVaultSidebar").evaluate(
+                "sidebar => sidebar.classList.contains('is-collapsed')"
+            )
+            frame.locator(".gw-coverflow-media").evaluate("media => media.decode()")
 
             results = []
             for width in VIEWPORTS:
@@ -119,7 +188,127 @@ def test_official_asset_product_page_coverflow_padding_at_four_viewports():
                 geometry = _coverflow_geometry(frame)
                 _assert_geometry(geometry, width)
                 results.append({"pageWidth": width, **geometry})
-
             print(f"QIN-686 official product-page Chrome geometry: {results}")
+
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.evaluate(
+                "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+            )
+            media = surface.locator(".gw-coverflow-media")
+            media.evaluate("image => image.decode()")
+            stage = surface.locator(".gw-coverflow-track [data-gw-coverflow-slide]")
+            filmstrip = surface.locator(".gw-coverflow-filmstrip")
+            filmstrip_items = surface.locator("[data-gw-coverflow-filmstrip-item]")
+            current_name = surface.locator(".gw-coverflow-current-name")
+            count = surface.locator(".gw-coverflow-count")
+
+            # 单一中央素材，N 项胶片仅显示缩略图；名称只在顶部当前素材栏出现。
+            assert stage.count() == 1
+            assert filmstrip_items.count() == len(assets)
+            assert current_name.inner_text() in names
+            assert all(name not in filmstrip.inner_text() for name in names)
+            assert int(count.inner_text().split("/")[1]) == len(assets)
+
+            # 点击胶片条及下一张按钮必须同步更新中央图、名称与计数。
+            non_current = surface.locator(
+                "[data-gw-coverflow-filmstrip-item]:not([aria-current='true'])"
+            ).first
+            selected_name = non_current.get_attribute("aria-label").removeprefix("切换到 ")
+            non_current.click()
+            assert current_name.inner_text() == selected_name
+            before_next = int(count.inner_text().split("/")[0])
+            surface.locator("[data-gw-coverflow-action='next']").click()
+            after_next = int(count.inner_text().split("/")[0])
+            assert after_next == before_next % len(assets) + 1
+            assert current_name.inner_text() != selected_name
+            assert stage.count() == 1
+
+            # FIT 保持在画布内；200% 的媒体矩形严格等于固有尺寸的两倍。
+            media = surface.locator(".gw-coverflow-media")
+            media.evaluate("image => image.decode()")
+            intrinsic = media.evaluate(
+                "image => ({width: image.naturalWidth, height: image.naturalHeight})"
+            )
+            surface.locator("[data-gw-coverflow-action='zoom-fit']").click()
+            fit_rect = media.evaluate(
+                "image => ({width: image.getBoundingClientRect().width, height: image.getBoundingClientRect().height})"
+            )
+            canvas_size = surface.locator("[data-gw-coverflow-canvas]").evaluate(
+                "canvas => ({width: canvas.clientWidth, height: canvas.clientHeight})"
+            )
+            assert fit_rect["width"] <= canvas_size["width"] + 1
+            assert fit_rect["height"] <= canvas_size["height"] + 1
+            zoom_200 = surface.locator("[data-gw-coverflow-action='zoom-200']")
+            zoom_200.click()
+            zoom_rect = media.evaluate(
+                "image => ({width: image.getBoundingClientRect().width, height: image.getBoundingClientRect().height})"
+            )
+            assert abs(zoom_rect["width"] - intrinsic["width"] * 2) <= 1
+            assert abs(zoom_rect["height"] - intrinsic["height"] * 2) <= 1
+
+            # R 通道矩阵有效；Tab / Shift+Tab 循环通道且焦点留在原缩放按钮。
+            zoom_200.evaluate("button => button.focus()")
+            page.keyboard.press("Tab")
+            red_channel = surface.locator("[data-gw-coverflow-channel='r']")
+            assert red_channel.get_attribute("aria-pressed") == "true"
+            assert zoom_200.evaluate("button => document.activeElement === button")
+            matrix = surface.locator("feColorMatrix").get_attribute("values")
+            assert matrix.split() == [
+                "1", "0", "0", "0", "0", "1", "0", "0", "0", "0",
+                "1", "0", "0", "0", "0", "0", "0", "0", "1", "0",
+            ]
+            page.keyboard.press("Shift+Tab")
+            assert surface.locator("[data-gw-coverflow-channel='rgb']").get_attribute(
+                "aria-pressed"
+            ) == "true"
+            assert zoom_200.evaluate("button => document.activeElement === button")
+
+            # 当前媒体 ID/尺寸存在，缺失色域和位深保持 '-'。
+            media = surface.locator(".gw-coverflow-media")
+            media.evaluate("image => image.decode()")
+            metadata = surface.locator(".gw-coverflow-metadata-item")
+            fields = metadata.evaluate_all(
+                "items => Object.fromEntries(items.map(item => [item.querySelector('small').textContent, item.querySelector('strong').textContent]))"
+            )
+            assert fields["ID"] != "-"
+            assert fields["尺寸"] == f"{media.evaluate('(image) => image.naturalWidth')} × {media.evaluate('(image) => image.naturalHeight')}"
+            assert fields["色域"] == "-"
+            assert fields["位深"] == "-"
+
+            # 对固定金色 PNG 实际点击吸取；坐标有效且颜色等于像素值。
+            _click_filmstrip_name(surface, "QIN-686-gold.png")
+            media = surface.locator(".gw-coverflow-media")
+            media.evaluate("image => image.decode()")
+            surface.locator("[data-gw-coverflow-channel='rgb']").click()
+            surface.locator("[data-gw-coverflow-action='sample']").click()
+            media.click(position={"x": 20, "y": 12})
+            readout = surface.locator(".gw-coverflow-sample-readout").inner_text()
+            coordinates = surface.locator(".gw-coverflow-sample-coordinates").inner_text()
+            assert "#C8A45B" in readout
+            assert re.search(r"X:\s*\d+\s*\|\s*Y:\s*\d+", coordinates)
+
+            # 任一用户交互会立即暂停 5 秒自动浏览。
+            autoplay = surface.locator("[data-gw-coverflow-action='autoplay']")
+            autoplay.click()
+            assert autoplay.get_attribute("aria-pressed") == "true"
+            surface.locator("[data-gw-coverflow-channel='r']").click()
+            assert autoplay.get_attribute("aria-pressed") == "false"
+
+            # E 走产品中的单图编辑器入口；嵌入模式保留胶片条且隐藏全屏工具。
+            page.keyboard.press("e")
+            embedded = frame.locator("[data-gw-coverflow='editor']")
+            embedded.wait_for(state="visible")
+            assert embedded.locator(".gw-coverflow-filmstrip-item").count() == len(assets)
+            assert embedded.locator(".gw-coverflow-zoom").count() == 0
+            assert embedded.locator(".gw-coverflow-channel").count() == 0
+            assert embedded.locator("[data-gw-coverflow-action='sample']").count() == 0
+            assert not page.locator("#assetVaultSidebar").evaluate(
+                "sidebar => sidebar.classList.contains('is-collapsed')"
+            )
+            assert frame.locator("[data-gw-coverflow='fullscreen']").count() == 0
+            print(
+                "QIN-686 official product-page behavior: real toolbar entry, filmstrip, "
+                "zoom, channels, sampling, autoplay pause, metadata, and editor mode passed"
+            )
         finally:
             browser.close()
