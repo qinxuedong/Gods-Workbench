@@ -627,7 +627,7 @@ function renderDetailMediaCanvasNode(source, item){
     if(!detailViewerState.mediaCanvasLayout[item.id]){
         detailViewerState.mediaCanvasLayout[item.id] = {x:0,y:0,...detailMediaCanvasNaturalSize(item)};
     }
-    const layoutBox=detailViewerState.mediaCanvasLayout[item.id]; const box=detailViewerType(source,item)==='video'?{...layoutBox,height:Math.max(1,Number(layoutBox.width||0)*9/16)}:layoutBox;
+    const layoutBox=detailViewerState.mediaCanvasLayout[item.id]; const box=detailMediaCanvasDisplayBox(item,layoutBox,source);
     const active = item.id === detailViewerState.mediaCanvasActiveId;
     const group = detailMediaCanvasGroupForMember(item.id);
     const objectId = group?.id || item.id;
@@ -1459,7 +1459,7 @@ function selectDetailMediaCanvasItem(id, event={}){
     if(nextIndex >= 0){ detailViewerState.id = nextMediaId; detailViewerState.index = nextIndex; }
     syncDetailMediaCanvasVideoPreload();
     syncDetailMediaCanvasSelectionDom();
-    scheduleDetailMediaCanvasVideoPlayerRepair();
+    if(event.type !== 'pointerdown') scheduleDetailMediaCanvasVideoPlayerRepair();
     refreshDetailMediaCanvasSidebarDetail();
     return selected.has(objectId);
 }
@@ -1715,7 +1715,9 @@ function endDetailMediaCanvasPan(event){
     detailViewerState.mediaCanvasFitted = true;
     setDetailMediaCanvasEditState(null);
     if(state.mode === 'move' && state.moved && state.id === detailViewerState.mediaCanvasActiveId) scheduleDetailMediaVideoDockPosition();
-    if(state.annotationFinished || state.activeChanged) requestAnimationFrame(renderDetailViewer);
+    const needsPlayerRepair = detailMediaCanvasNeedsActiveVideoPlayerRepair();
+    if(needsPlayerRepair) scheduleDetailMediaCanvasVideoPlayerRepair();
+    if(state.annotationFinished || (state.activeChanged && !needsPlayerRepair)) requestAnimationFrame(renderDetailViewer);
 }
 function activateDetailMediaCanvasItem(id, rerender=true, preserveSelection=false){
     if(!id) return;
