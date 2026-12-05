@@ -3076,23 +3076,23 @@ async function toggleDetailVideoFullscreen(){
     }
 }
 function positionDetailMediaVideoDock(){
-    const viewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]'), card=viewport?.querySelector?.('[data-detail-video-player-card]');
-    if(!viewport || !card) return;
-    const node=card.closest?.('[data-detail-media-canvas-node]');
-    const frame=card.querySelector('[data-detail-video-player-window]');
-    const horizontalChrome=30; // 卡片左右内边距与描边。
-    const nodeId=String(node?.dataset?.detailMediaCanvasNode || '');
-    const savedWidth=Number(detailViewerState.mediaCanvasLayout?.[nodeId]?.width || 0);
-    const frameWidth=Math.max(1,savedWidth || Number(node?.offsetWidth || node?.clientWidth || 0));
-    const requestedWidth=frameWidth+horizontalChrome;
-    card.style.maxHeight='none';
-    card.style.overflowY='visible';
-    card.style.overflowX='visible';
-    card.style.transformOrigin='top left';
-    card.style.transform='none';
-    card.style.width=`${requestedWidth}px`;
-    if(frame){ frame.style.height=''; frame.style.aspectRatio='16 / 9'; }
-    if(node){
+    const viewport=document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]'); if(!viewport) return;
+    viewport.querySelectorAll('[data-detail-video-player-card]').forEach(card=>{
+        const node=card.closest?.('[data-detail-media-canvas-node]');
+        const frame=card.querySelector('[data-detail-video-player-window]');
+        const horizontalChrome=30; // 卡片左右内边距与描边。
+        const nodeId=String(node?.dataset?.detailMediaCanvasNode || '');
+        const savedWidth=Number(detailViewerState.mediaCanvasLayout?.[nodeId]?.width || 0);
+        const frameWidth=Math.max(1,savedWidth || Number(node?.offsetWidth || node?.clientWidth || 0));
+        const requestedWidth=frameWidth+horizontalChrome;
+        card.style.maxHeight='none';
+        card.style.overflowY='visible';
+        card.style.overflowX='visible';
+        card.style.transformOrigin='top left';
+        card.style.transform='none';
+        card.style.width=`${requestedWidth}px`;
+        if(frame){ frame.style.height=''; frame.style.aspectRatio='16 / 9'; }
+        if(!node) return;
         const finalCardRect=card.getBoundingClientRect();
         const finalFrameRect=frame?.getBoundingClientRect();
         const visualCardWidth=Math.round(finalCardRect.width);
@@ -3101,8 +3101,8 @@ function positionDetailMediaVideoDock(){
         card.dataset.detailVideoCardVisualWidth=String(visualCardWidth);
         card.dataset.detailVideoCardVisualHeight=String(visualCardHeight);
         card.dataset.detailVideoFrameWidth=String(visualFrameWidth);
-    }
-    card.classList.remove('is-positioning');
+        card.classList.remove('is-positioning');
+    });
 }
 function scheduleDetailMediaVideoDockPosition(){
     if(detailMediaCanvasPositionRaf) return;
@@ -4173,7 +4173,7 @@ function beginDetailImageEditorPointer(event){
     const stage = event.target.closest?.('.asset-image-editor-stage');
     const canvas = event.target.closest?.('[data-image-editor-canvas]');
     if(!state || !stage) return;
-    if(event.button === 1 || (event.button === 0 && detailMediaCanvasSpacePressed)){
+    if(event.button === 1){
         event.preventDefault(); event.stopPropagation();
         detailImageEditorPointer={mode:'pan',pointerId:event.pointerId,target:stage,startClient:{x:event.clientX,y:event.clientY},startPan:{x:Number(state.panX||0),y:Number(state.panY||0)}};
         stage.setPointerCapture?.(event.pointerId); stage.classList.add('is-panning');
