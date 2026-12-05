@@ -1,0 +1,3257 @@
+{
+  "checks": [
+    {
+      "check": "dark.724.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.724.expanded.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.724.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.724.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": null,
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.724.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": null,
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "dark.724.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.724.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.724.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "dark.724.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 432,
+        "actual": 432,
+        "available": 432,
+        "intrinsic": 1200,
+        "inline": "432px"
+      }
+    },
+    {
+      "check": "dark.724.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "dark.724.expanded.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 432,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "dark.724.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.724.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.724.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "dark.724.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.724.collapsed.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.724.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.724.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.724.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "dark.724.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.724.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.724.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "dark.724.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 688,
+        "actual": 688,
+        "available": 688,
+        "intrinsic": 1200,
+        "inline": "688px"
+      }
+    },
+    {
+      "check": "dark.724.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "dark.724.collapsed.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 688,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "dark.724.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.724.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.724.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "dark.900.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.900.expanded.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.900.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.900.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.900.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "dark.900.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.900.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.900.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "dark.900.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 608,
+        "actual": 608,
+        "available": 608,
+        "intrinsic": 1200,
+        "inline": "608px"
+      }
+    },
+    {
+      "check": "dark.900.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "dark.900.expanded.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 608,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "dark.900.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.900.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.900.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "dark.900.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.900.collapsed.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.900.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.900.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.900.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "dark.900.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.900.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.900.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "dark.900.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 864,
+        "actual": 864,
+        "available": 864,
+        "intrinsic": 1200,
+        "inline": "864px"
+      }
+    },
+    {
+      "check": "dark.900.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "dark.900.collapsed.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 864,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "dark.900.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.900.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.900.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "dark.1440.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1440.expanded.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.1440.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.1440.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.1440.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "dark.1440.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.1440.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.1440.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "dark.1440.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 1124,
+        "actual": 1124,
+        "available": 1124,
+        "intrinsic": 1200,
+        "inline": "1124px"
+      }
+    },
+    {
+      "check": "dark.1440.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "dark.1440.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1440.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.1440.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1440.collapsed.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.1440.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.1440.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "dark.1440.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "expected": 1200,
+        "actual": 1200,
+        "available": 1380,
+        "intrinsic": 1200,
+        "inline": "1200px"
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "overflows": false
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.expanded_uses_intrinsic",
+      "ok": true,
+      "detail": {
+        "width": 1200,
+        "intrinsic": 1200,
+        "mode": "expanded"
+      }
+    },
+    {
+      "check": "dark.1440.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1440.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.1440.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "dark.1920.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1920.expanded.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.1920.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.1920.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.1920.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "dark.1920.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.1920.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.1920.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "dark.1920.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "expected": 1200,
+        "actual": 1200,
+        "available": 1604,
+        "intrinsic": 1200,
+        "inline": "1200px"
+      }
+    },
+    {
+      "check": "dark.1920.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "overflows": false
+      }
+    },
+    {
+      "check": "dark.1920.expanded.expanded_uses_intrinsic",
+      "ok": true,
+      "detail": {
+        "width": 1200,
+        "intrinsic": 1200,
+        "mode": "expanded"
+      }
+    },
+    {
+      "check": "dark.1920.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1920.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.1920.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1920.collapsed.theme",
+      "ok": true,
+      "detail": "dark"
+    },
+    {
+      "check": "dark.1920.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 78.6406px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 78.6406px"
+        }
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "dark.1920.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -17.64
+    },
+    {
+      "check": "dark.1920.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "constrained",
+        "expected": 1272.0,
+        "actual": 1272,
+        "available": 1860,
+        "intrinsic": 1200,
+        "inline": "1272px"
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "constrained",
+        "overflows": false
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.constrained_keeps_gutter",
+      "ok": true,
+      "detail": {
+        "statsRight": 1282,
+        "shellRight": 1880,
+        "mode": "constrained"
+      }
+    },
+    {
+      "check": "dark.1920.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "dark.1920.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "dark.1920.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.724.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.724.expanded.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.724.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.724.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.724.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "light.724.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.724.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.724.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "light.724.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 432,
+        "actual": 432,
+        "available": 432,
+        "intrinsic": 1200,
+        "inline": "432px"
+      }
+    },
+    {
+      "check": "light.724.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "light.724.expanded.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 432,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "light.724.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.724.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.724.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.724.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.724.collapsed.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.724.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.724.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.724.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "light.724.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.724.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.724.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "light.724.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 688,
+        "actual": 688,
+        "available": 688,
+        "intrinsic": 1200,
+        "inline": "688px"
+      }
+    },
+    {
+      "check": "light.724.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "light.724.collapsed.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 688,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "light.724.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.724.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.724.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.900.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.900.expanded.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.900.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.900.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.900.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "light.900.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.900.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.900.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "light.900.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 608,
+        "actual": 608,
+        "available": 608,
+        "intrinsic": 1200,
+        "inline": "608px"
+      }
+    },
+    {
+      "check": "light.900.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "light.900.expanded.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 608,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "light.900.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.900.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.900.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.900.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.900.collapsed.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.900.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.900.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.900.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "light.900.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.900.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.900.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "light.900.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 864,
+        "actual": 864,
+        "available": 864,
+        "intrinsic": 1200,
+        "inline": "864px"
+      }
+    },
+    {
+      "check": "light.900.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "light.900.collapsed.narrow_scrolls",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "available": 864,
+        "intrinsic": 1200
+      }
+    },
+    {
+      "check": "light.900.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.900.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.900.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.1440.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1440.expanded.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.1440.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.1440.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.1440.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "light.1440.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.1440.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.1440.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "light.1440.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "expected": 1124,
+        "actual": 1124,
+        "available": 1124,
+        "intrinsic": 1200,
+        "inline": "1124px"
+      }
+    },
+    {
+      "check": "light.1440.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "scroll",
+        "overflows": true
+      }
+    },
+    {
+      "check": "light.1440.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1440.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.1440.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.1440.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1440.collapsed.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.1440.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.1440.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.1440.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "light.1440.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.1440.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.1440.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "light.1440.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "expected": 1200,
+        "actual": 1200,
+        "available": 1380,
+        "intrinsic": 1200,
+        "inline": "1200px"
+      }
+    },
+    {
+      "check": "light.1440.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "overflows": false
+      }
+    },
+    {
+      "check": "light.1440.collapsed.expanded_uses_intrinsic",
+      "ok": true,
+      "detail": {
+        "width": 1200,
+        "intrinsic": 1200,
+        "mode": "expanded"
+      }
+    },
+    {
+      "check": "light.1440.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1440.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.1440.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.1920.expanded.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1920.expanded.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.1920.expanded.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.1920.expanded.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.1920.expanded.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 66px"
+        }
+      }
+    },
+    {
+      "check": "light.1920.expanded.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.1920.expanded.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.1920.expanded.badge_no_overlap",
+      "ok": true,
+      "detail": -5
+    },
+    {
+      "check": "light.1920.expanded.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "expected": 1200,
+        "actual": 1200,
+        "available": 1604,
+        "intrinsic": 1200,
+        "inline": "1200px"
+      }
+    },
+    {
+      "check": "light.1920.expanded.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "expanded",
+        "overflows": false
+      }
+    },
+    {
+      "check": "light.1920.expanded.expanded_uses_intrinsic",
+      "ok": true,
+      "detail": {
+        "width": 1200,
+        "intrinsic": 1200,
+        "mode": "expanded"
+      }
+    },
+    {
+      "check": "light.1920.expanded.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1920.expanded.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.1920.expanded.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "light.1920.collapsed.read_ok",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1920.collapsed.theme",
+      "ok": true,
+      "detail": "light"
+    },
+    {
+      "check": "light.1920.collapsed.single_row_13",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "cards": 13
+      }
+    },
+    {
+      "check": "light.1920.collapsed.card_spec",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 78.6406px"
+        },
+        "rowGap": "8px"
+      }
+    },
+    {
+      "check": "light.1920.collapsed.name_count_sizes",
+      "ok": true,
+      "detail": {
+        "spec": {
+          "minHeight": "44px",
+          "height": 45,
+          "paddingTop": "5px",
+          "paddingLeft": "9px",
+          "radius": "9px",
+          "gap": "5px",
+          "nameFont": "12px",
+          "countFont": "14px",
+          "ratioFont": "11px",
+          "iconBox": {
+            "w": 16,
+            "h": 16
+          },
+          "svgBox": {
+            "w": 13,
+            "h": 13
+          },
+          "gridColumns": "16px 38.5px 78.6406px"
+        }
+      }
+    },
+    {
+      "check": "light.1920.collapsed.no_clip_nowrap",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "check": "light.1920.collapsed.primary_count_commas",
+      "ok": true,
+      "detail": {
+        "text": "7,480",
+        "client": 39,
+        "scroll": 39,
+        "clipped": false,
+        "nowrap": true,
+        "textOverflow": "clip",
+        "overflow": "visible",
+        "font": "14px/16px ui-monospace",
+        "width": 38.5
+      }
+    },
+    {
+      "check": "light.1920.collapsed.badge_no_overlap",
+      "ok": true,
+      "detail": -17.64
+    },
+    {
+      "check": "light.1920.collapsed.width_mode",
+      "ok": true,
+      "detail": {
+        "mode": "constrained",
+        "expected": 1272.0,
+        "actual": 1272,
+        "available": 1860,
+        "intrinsic": 1200,
+        "inline": "1272px"
+      }
+    },
+    {
+      "check": "light.1920.collapsed.overflow_matches_mode",
+      "ok": true,
+      "detail": {
+        "mode": "constrained",
+        "overflows": false
+      }
+    },
+    {
+      "check": "light.1920.collapsed.constrained_keeps_gutter",
+      "ok": true,
+      "detail": {
+        "statsRight": 1282,
+        "shellRight": 1880,
+        "mode": "constrained"
+      }
+    },
+    {
+      "check": "light.1920.collapsed.no_page_overflow",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "light.1920.collapsed.selection_active",
+      "ok": true,
+      "detail": [
+        "图片"
+      ]
+    },
+    {
+      "check": "light.1920.collapsed.selection_kept_after_scroll",
+      "ok": true,
+      "detail": {
+        "active": [
+          "图片"
+        ],
+        "count": {
+          "text": "3,000",
+          "client": 39,
+          "scroll": 39,
+          "clipped": false,
+          "nowrap": true,
+          "textOverflow": "clip",
+          "overflow": "visible",
+          "font": "14px/16px ui-monospace",
+          "width": 38.5
+        },
+        "scrollLeft": 0
+      }
+    },
+    {
+      "check": "wheel.724.expanded.wheel_scrolls_row",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0,
+        "maxSeen": 240,
+        "hit": {
+          "tag": "BUTTON",
+          "cls": "registry-stat-card   ",
+          "inShell": true
+        }
+      }
+    },
+    {
+      "check": "wheel.724.expanded.wheel_list_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.724.expanded.wheel_doc_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.724.expanded.list_wheel_row_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.724.expanded.list_wheel_moves_list",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.724.expanded.shift_wheel_keeps_card_width",
+      "ok": true,
+      "detail": {
+        "before": 150.5,
+        "after": 150.5
+      }
+    },
+    {
+      "check": "wheel.1440.expanded.wheel_scrolls_row",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0,
+        "maxSeen": 76,
+        "hit": {
+          "tag": "BUTTON",
+          "cls": "registry-stat-card   ",
+          "inShell": true
+        }
+      }
+    },
+    {
+      "check": "wheel.1440.expanded.wheel_list_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1440.expanded.wheel_doc_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1440.expanded.list_wheel_row_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1440.expanded.list_wheel_moves_list",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1440.expanded.shift_wheel_keeps_card_width",
+      "ok": true,
+      "detail": {
+        "before": 150.5,
+        "after": 150.5
+      }
+    },
+    {
+      "check": "wheel.1920.collapsed.wheel_no_move_when_fits",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1920.collapsed.wheel_list_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1920.collapsed.wheel_doc_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1920.collapsed.list_wheel_row_untouched",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1920.collapsed.list_wheel_moves_list",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "check": "wheel.1920.collapsed.shift_wheel_keeps_card_width",
+      "ok": true,
+      "detail": {
+        "before": 163.14,
+        "after": 163.14
+      }
+    }
+  ],
+  "failures": [],
+  "rows": [
+    {
+      "theme": "dark",
+      "width": 724,
+      "collapsed": false,
+      "iframeWidth": 452,
+      "mode": "scroll",
+      "available": 432,
+      "intrinsic": 1200,
+      "statsWidth": 432,
+      "inlineWidth": "432px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": null,
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 724,
+      "collapsed": true,
+      "iframeWidth": 708,
+      "mode": "scroll",
+      "available": 688,
+      "intrinsic": 1200,
+      "statsWidth": 688,
+      "inlineWidth": "688px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 900,
+      "collapsed": false,
+      "iframeWidth": 628,
+      "mode": "scroll",
+      "available": 608,
+      "intrinsic": 1200,
+      "statsWidth": 608,
+      "inlineWidth": "608px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 900,
+      "collapsed": true,
+      "iframeWidth": 884,
+      "mode": "scroll",
+      "available": 864,
+      "intrinsic": 1200,
+      "statsWidth": 864,
+      "inlineWidth": "864px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "collapsed": false,
+      "iframeWidth": 1144,
+      "mode": "scroll",
+      "available": 1124,
+      "intrinsic": 1200,
+      "statsWidth": 1124,
+      "inlineWidth": "1124px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 1440,
+      "collapsed": true,
+      "iframeWidth": 1400,
+      "mode": "expanded",
+      "available": 1380,
+      "intrinsic": 1200,
+      "statsWidth": 1200,
+      "inlineWidth": "1200px",
+      "overflows": false,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 1920,
+      "collapsed": false,
+      "iframeWidth": 1624,
+      "mode": "expanded",
+      "available": 1604,
+      "intrinsic": 1200,
+      "statsWidth": 1200,
+      "inlineWidth": "1200px",
+      "overflows": false,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "dark",
+      "width": 1920,
+      "collapsed": true,
+      "iframeWidth": 1880,
+      "mode": "constrained",
+      "available": 1860,
+      "intrinsic": 1200,
+      "statsWidth": 1272,
+      "inlineWidth": "1272px",
+      "overflows": false,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 78.6406px"
+      },
+      "bodyBg": "rgb(9, 10, 13)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 724,
+      "collapsed": false,
+      "iframeWidth": 452,
+      "mode": "scroll",
+      "available": 432,
+      "intrinsic": 1200,
+      "statsWidth": 432,
+      "inlineWidth": "432px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 724,
+      "collapsed": true,
+      "iframeWidth": 708,
+      "mode": "scroll",
+      "available": 688,
+      "intrinsic": 1200,
+      "statsWidth": 688,
+      "inlineWidth": "688px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 900,
+      "collapsed": false,
+      "iframeWidth": 628,
+      "mode": "scroll",
+      "available": 608,
+      "intrinsic": 1200,
+      "statsWidth": 608,
+      "inlineWidth": "608px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 900,
+      "collapsed": true,
+      "iframeWidth": 884,
+      "mode": "scroll",
+      "available": 864,
+      "intrinsic": 1200,
+      "statsWidth": 864,
+      "inlineWidth": "864px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "collapsed": false,
+      "iframeWidth": 1144,
+      "mode": "scroll",
+      "available": 1124,
+      "intrinsic": 1200,
+      "statsWidth": 1124,
+      "inlineWidth": "1124px",
+      "overflows": true,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 1440,
+      "collapsed": true,
+      "iframeWidth": 1400,
+      "mode": "expanded",
+      "available": 1380,
+      "intrinsic": 1200,
+      "statsWidth": 1200,
+      "inlineWidth": "1200px",
+      "overflows": false,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 1920,
+      "collapsed": false,
+      "iframeWidth": 1624,
+      "mode": "expanded",
+      "available": 1604,
+      "intrinsic": 1200,
+      "statsWidth": 1200,
+      "inlineWidth": "1200px",
+      "overflows": false,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 66px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    },
+    {
+      "theme": "light",
+      "width": 1920,
+      "collapsed": true,
+      "iframeWidth": 1880,
+      "mode": "constrained",
+      "available": 1860,
+      "intrinsic": 1200,
+      "statsWidth": 1272,
+      "inlineWidth": "1272px",
+      "overflows": false,
+      "rowCount": 1,
+      "primarySpec": {
+        "minHeight": "44px",
+        "height": 45,
+        "paddingTop": "5px",
+        "paddingLeft": "9px",
+        "radius": "9px",
+        "gap": "5px",
+        "nameFont": "12px",
+        "countFont": "14px",
+        "ratioFont": "11px",
+        "iconBox": {
+          "w": 16,
+          "h": 16
+        },
+        "svgBox": {
+          "w": 13,
+          "h": 13
+        },
+        "gridColumns": "16px 38.5px 78.6406px"
+      },
+      "bodyBg": "rgb(241, 242, 244)",
+      "active": [
+        "图片"
+      ]
+    }
+  ],
+  "page_errors": []
+}
