@@ -633,7 +633,7 @@ function renderDetailMediaCanvasNode(source, item){
     const objectId = group?.id || item.id;
     const grouped = Boolean(group);
     const selected = !grouped && detailMediaCanvasSelectedIds().has(item.id);
-    const selectedViaGroup = Boolean(group && detailMediaCanvasSelectedIds().has(group.id)); const expandedVideoPlayer = type === 'video' && active && (selected || selectedViaGroup);
+    const selectedViaGroup = Boolean(group && detailMediaCanvasSelectedIds().has(group.id)); const hasVideoPlayer = type === 'video';
     const previewFallback = type === 'workflow' ? '' : assetPreviewUrl(url, 2048, item);
     const videoSource = type === 'video' ? assetVideoUrl(url, item) : '';
     const jumpTarget = active && detailViewerState.startTime != null
@@ -657,10 +657,10 @@ function renderDetailMediaCanvasNode(source, item){
     const centerPlay = type === 'video'
         ? `<div class="asset-detail-video-center-play-socket" aria-hidden="true"><button class="asset-detail-video-center-play hw-play-capsule" type="button" data-detail-video-action="toggle" data-detail-video-for="${escapeAttr(item.id)}" aria-label="播放视频" title="播放 / 暂停（Space）"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></button></div>`
         : '';
-    const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9">${media}${centerPlay}</div>` : ''; const videoControls = expandedVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
+    const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9">${media}${centerPlay}</div>` : ''; const videoControls = hasVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
     const handles = ['nw','n','ne','e','se','s','sw','w'].map(direction => `<span class="asset-detail-media-resize-handle handle-${direction}" data-detail-media-resize="${direction}" aria-hidden="true"></span>`).join('');
-    return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${expandedVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${expandedVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
-        ${expandedVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip ${type === 'video' ? 'viewport-bezel asset-detail-video-player-window' : ''}" ${type === 'video' ? 'data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9"' : ''}>${media}${centerPlay}</div>`}${expandedVideoPlayer ? '' : handles}
+    return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${hasVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${hasVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
+        ${hasVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip">${media}${centerPlay}</div>`}${hasVideoPlayer ? '' : handles}
     </article>`;
 }
 function renderDetailMediaCanvasGroup(group){
@@ -763,7 +763,7 @@ function renderDetailMediaCanvas(source, currentItem){
     const y = Number(detailViewerState.mediaCanvasY || 0);
     const activeId = detailViewerState.mediaCanvasActiveId || items[0]?.id || '';
     const activeItem = items.find(item => item.id === activeId) || items[0] || null;
-    const activeGroup=detailMediaCanvasGroupForMember(activeId), activeSelected=detailMediaCanvasSelectedIds().has(activeId) || Boolean(activeGroup && detailMediaCanvasSelectedIds().has(activeGroup.id)), activeVideo = activeItem && detailViewerType(source,activeItem) === 'video' && activeSelected ? activeItem : null;
+    const hasVideo = items.some(item => detailViewerType(source,item) === 'video');
     const minimapScale = Math.min(196 / Math.max(1, metrics.width), 106 / Math.max(1, metrics.height));
     const gridPos = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
     const gridSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
@@ -778,15 +778,15 @@ function renderDetailMediaCanvas(source, currentItem){
     const helpBar = [
         '<span>左键选择/框选</span>',
         '<span><kbd>Shift</kbd> 加选</span>',
-        '<span>短按 <kbd>Space</kbd> 播放/暂停，长按 <kbd>Space</kbd> 或中键抓手</span>',
+        '<span><kbd>Space</kbd> 播放/暂停，中键拖动画布</span>',
         '<span><kbd>Ctrl+A</kbd> 全选</span>',
         '<span><kbd>Ctrl+C/V</kbd> 复制/粘贴</span>',
         '<span><kbd>Ctrl+Z</kbd> 撤销</span>',
         `<b data-detail-media-canvas-scale>${Math.round(scale * 100)}%</b>`,
     ].join('');
-    return `<div class="asset-detail-media-canvas-shell ${activeVideo ? 'has-video-controls' : ''}" data-detail-media-canvas-shell>
+    return `<div class="asset-detail-media-canvas-shell ${hasVideo ? 'has-video-controls' : ''}" data-detail-media-canvas-shell>
         <div
-            class="asset-detail-media-canvas-viewport ${activeVideo ? 'has-video-dock' : ''}" data-detail-media-canvas-viewport tabindex="0" aria-label="无限画布，左键选择或框选，Shift 加选，短按空格播放或暂停，长按空格或中键拖动画布，滚轮缩放">
+            class="asset-detail-media-canvas-viewport ${hasVideo ? 'has-video-dock' : ''}" data-detail-media-canvas-viewport tabindex="0" aria-label="无限画布，左键选择或框选，Shift 加选，空格播放或暂停，中键拖动画布，滚轮缩放">
             <div class="asset-detail-media-canvas-grid ${detailViewerState.mediaCanvasSnap ? '' : 'is-snap-off'}" style="background-position:${gridPos};background-size:${gridSize}" aria-hidden="true"></div>
             <div class="asset-detail-media-canvas-world" data-detail-media-canvas-world style="${worldStyle}">
                 ${detailMediaCanvasGroups().map(renderDetailMediaCanvasGroup).join('')}
@@ -1332,27 +1332,24 @@ function syncDetailMediaCanvasActiveDom(){
         const index = Math.max(0,items.findIndex(item => item.id === activeId));
         position.textContent = items.length ? `${index + 1} / ${items.length}` : '空画布';
     }
-    const activeVideo = activeItem && detailViewerType(detailViewerState.source,activeItem) === 'video';
+    const hasVideo = items.some(item => detailViewerType(detailViewerState.source,item) === 'video');
     syncDetailMediaCanvasVideoPreload();
-    document.querySelector('.asset-detail-viewer [data-detail-media-canvas-shell]')?.classList.toggle('has-video-controls',Boolean(activeVideo));
-    document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]')?.classList.toggle('has-video-dock',Boolean(activeVideo));
+    document.querySelector('.asset-detail-viewer [data-detail-media-canvas-shell]')?.classList.toggle('has-video-controls',Boolean(hasVideo));
+    document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]')?.classList.toggle('has-video-dock',Boolean(hasVideo));
     scheduleDetailMediaCanvasVideoPlayerRepair();
     positionDetailMediaVideoDock();
 }
 function detailMediaCanvasNeedsActiveVideoPlayerRepair(){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
     if(!viewport) return false;
-    const activeId = String(detailViewerState.mediaCanvasActiveId || '');
-    const activeItem = detailMediaCanvasItems().find(item => item.id === activeId);
-    const activeGroup = activeItem ? detailMediaCanvasGroupForMember(activeId) : null;
-    const selected = detailMediaCanvasSelectedIds();
-    const shouldExpand = Boolean(activeItem && detailViewerType(detailViewerState.source,activeItem) === 'video' && (selected.has(activeId) || (activeGroup && selected.has(activeGroup.id))));
+    const videoItems = detailMediaCanvasItems().filter(item => detailViewerType(detailViewerState.source,item) === 'video');
     const expanded = viewport.querySelectorAll('[data-detail-media-canvas-video-expanded]');
-    const playerCard = expanded[0]?.querySelector('[data-detail-video-player-card]');
-    const hasPlaybackControl = Boolean(playerCard?.querySelector('[data-detail-video-action="toggle"]'));
-    return shouldExpand
-        ? expanded.length !== 1 || expanded[0]?.dataset.detailMediaCanvasNode !== activeId || !playerCard || !hasPlaybackControl
-        : expanded.length > 0;
+    if(expanded.length !== videoItems.length) return true;
+    return videoItems.some(item => {
+        const node = [...expanded].find(value => value.dataset.detailMediaCanvasNode === String(item.id));
+        const playerCard = node?.querySelector('[data-detail-video-player-card]');
+        return !playerCard || !playerCard.querySelector('[data-detail-video-action="toggle"]');
+    });
 }
 function scheduleDetailMediaCanvasVideoPlayerRepair(){
     if(!detailMediaCanvasNeedsActiveVideoPlayerRepair() || detailViewerState.mediaCanvasVideoPlayerRepairRaf) return;
@@ -1555,7 +1552,7 @@ function finishDetailMediaCanvasAnnotationEdit(){
 function beginDetailMediaCanvasPan(event){
     const viewport = event.target.closest?.('[data-detail-media-canvas-viewport]');
     if(!viewport || event.target.closest?.('[data-detail-annotation-settings-card],.asset-detail-media-minimap,.asset-detail-media-context-menu,.asset-detail-media-annotation-editor,[data-detail-media-lut-split]')) return;
-    if(event.button === 1 || (event.button === 0 && detailMediaCanvasSpacePressed)){
+    if(event.button === 1){
         event.preventDefault();
         closeDetailMediaCanvasContextMenu();
         setDetailMediaCanvasPanState({

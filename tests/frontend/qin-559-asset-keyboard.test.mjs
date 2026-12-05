@@ -157,7 +157,7 @@ test('全屏 Coverflow 的 Backquote 不进入编辑，F 与 Escape 退出', asy
     }
 });
 
-test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 同步', async () => {
+test('QIN-683：视频卡片与 Space 播控/中键抓手通过真实产品 DOM 同步', async () => {
     const restoreTimers=trackTimers();
     const previousCss=globalThis.CSS;
     globalThis.CSS={escape:value=>String(value).replace(/[^a-zA-Z0-9_-]/g,'\\$&')};
@@ -196,7 +196,7 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         assert.ok(firstCard,'活动且选中的视频节点渲染一体化播放器卡片');
         assert.ok(firstCard.querySelector('[data-detail-video-player-window] video'),'复用现有 video 元素并放在卡内画面窗口');
         assert.equal(firstNode.querySelectorAll('[data-detail-video-controls]').length,1);
-        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'其他未选中的视频不展开播控卡片');
+        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,2,'画布中的每条视频都常驻完整播放器卡片');
         assert.ok(firstCard.querySelector('[data-detail-video-action="stop"]'));
         for(const action of ['set-in','set-out','clear-range','clip-file','clip-library','frame-file','frame-library','frame-copy','transcribe']){
             assert.ok(firstCard.querySelector(`[data-detail-video-action="${action}"]`),`卡片保留 ${action} 控件`);
@@ -234,12 +234,12 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         state.id=items[1].id;
         await host.main.gwCall('preview','renderDetailViewer');
         await wait(20);
-        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,1,'切换选中对象后只保留一张卡片');
+        assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,2,'切换选中对象后所有播放器卡片都保留');
         firstNode=doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"]`);
         const secondNode=doc.querySelector(`[data-detail-media-canvas-node="${items[1].id}"]`);
         const secondVideo=installFakeMediaPlayback(secondNode.querySelector('video.asset-detail-player'));
         const firstVideo=installFakeMediaPlayback(doc.querySelector(`[data-detail-media-canvas-node="${items[0].id}"] video.asset-detail-player`));
-        const secondCard=doc.querySelector('[data-detail-video-player-card]');
+        const secondCard=secondNode.querySelector('[data-detail-video-player-card]');
         assert.equal(secondCard.style.width,`${state.mediaCanvasLayout[items[1].id].width+30}px`,'切换选中视频时保持各自未选中画面尺寸');
         assert.equal(secondCard.querySelector('[data-detail-video-action="jump-in"]'),null,'新视频不渲染独立入点跳转按钮');
         assert.equal(secondCard.querySelector('[data-detail-video-action="jump-out"]'),null,'新视频不渲染独立出点跳转按钮');
@@ -299,12 +299,14 @@ test('QIN-683：视频卡片与 Space 播控/长按抓手通过真实产品 DOM 
         const activeViewport=doc.querySelector('[data-detail-media-canvas-viewport]');
         doc.dispatchEvent({type:'keydown',key:' ',code:'Space',target:secondNode,repeat:false,ctrlKey:false,metaKey:false,altKey:false,isComposing:false,preventDefault(){},stopPropagation(){}});
         await wait(320);
-        assert.ok(activeViewport.classList.contains('is-space-panning'),'长按 300ms 后进入抓手');
-        assert.equal(secondVideo.paused,false,'播放中长按只允许平移，不暂停视频');
+        assert.ok(!activeViewport.classList.contains('is-panning'),'长按 Space 不启动画布抓手');
+        assert.equal(secondVideo.paused,false,'Space 长按时仍只控制播放状态');
         doc.dispatchEvent({type:'keyup',key:' ',code:'Space',target:secondNode});
-        assert.ok(!activeViewport.classList.contains('is-space-panning'),'松键后退出抓手');
-        assert.equal(secondVideo.paused,false,'长按松键不会切换播放状态');
+        await wait(10);
+        assert.ok(!activeViewport.classList.contains('is-panning'),'松开 Space 后画布仍非抓手状态');
+        assert.equal(secondVideo.paused,true,'长按释放仍执行 Space 播放/暂停切换');
 
+        secondVideo.playCalls=0;
         doc.fullscreenElement=secondVideo;
         const fullscreenDown=keyEvent(' ','Space',secondVideo);
         doc.dispatchEvent(fullscreenDown);
