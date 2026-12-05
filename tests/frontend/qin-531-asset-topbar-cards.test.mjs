@@ -171,20 +171,24 @@ assert.doesNotMatch(js, /双击「画布」/, '双击提示必须移除');
 const dblClickOpen = js.slice(js.indexOf("root.addEventListener('dblclick'"), js.indexOf("const groupCard = event.target.closest?.('[data-registry-structure-card][data-registry-structure-type=\"group\"]')"));
 assert.doesNotMatch(dblClickOpen, /data-registry-stat/, '双击监听不得再处理统计卡');
 
-// AC8：整排概览卡宽度压到 2/3，卡间距（gap）保持 8px 不变，整排向左对齐、右侧留白。
-// 宽度公式「扣掉 gap 再乘 2/3、最后把 gap 加回」保证每张卡恰为原宽度的三分之二，而 gap 一像素不动。
+// AC8 / QIN-694：卡间距 8px 与左对齐保持不变。2/3 公式只作为 I ≤ T 时的视觉收束，
+// 并与固有宽、100% 组成三种行宽模式；13 卡保持单排，不再在 1200/480 断点折成 4/2 列。
 const statsBlock = vaultCss.match(/body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats \{([\s\S]*?)\n\}/);
 assert.ok(statsBlock, 'asset-vault.css 必须定义概览统计网格');
 assert.match(statsBlock[1], /--registry-stat-gap: 8px;/, '卡间距令牌应固定为 8px');
+assert.match(statsBlock[1], /--registry-stat-gap-count: 12;/, '13 卡同排应对应 12 个间距');
 assert.match(statsBlock[1], /gap: var\(--registry-stat-gap\);/, '卡间距必须沿用 8px，不得随宽度一起缩放');
 assert.match(
   statsBlock[1],
-  /width: calc\(\(100% - var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\) \* 2 \/ 3 \+ var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\);/,
-  '整排宽度应压到原来的三分之二（gap 不参与缩放）'
+  /calc\(\(100% - var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\) \* 2 \/ 3 \+ var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\)/,
+  '空间充裕时仍使用「扣掉 gap 再乘 2/3、再把 gap 加回」的收束公式'
 );
+assert.match(statsBlock[1], /max-content/, '行宽须能按固有宽扩展');
+assert.match(statsBlock[1], /overflow-x:\s*auto/, '固有宽超过内容区时须横向滚动');
+assert.match(statsBlock[1], /minmax\(max-content,\s*2fr\)\s+repeat\(12,\s*minmax\(max-content,\s*\.95fr\)\)/, '13 卡单排且以固有最小宽为下限');
 assert.match(statsBlock[1], /margin-inline: 0 auto;/, '整排必须向左对齐');
-assert.match(vaultCss, /--registry-stat-gap-count: 3;/, '1200px 断点下 4 列应对应 3 个间距');
-assert.match(vaultCss, /--registry-stat-gap-count: 1;/, '480px 断点下 2 列应对应 1 个间距');
+assert.doesNotMatch(vaultCss, /--registry-stat-gap-count:\s*3;/, '不得再把统计条折成 4 列');
+assert.doesNotMatch(vaultCss, /--registry-stat-gap-count:\s*1;/, '不得再把统计条折成 2 列');
 
 // QIN-538：选中描边、淡底使用类型色，数字和标签保持中性。
 assert.match(vaultCss, /\.registry-stat-card\.active \{\s*border-color: var\(--stat-type-color\) !important;/);

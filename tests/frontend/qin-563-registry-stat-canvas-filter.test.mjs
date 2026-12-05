@@ -14,18 +14,18 @@ const vaultCss = read('web/css/pages/asset-vault.css');
 
 // ---- AC1：统计条同排等宽 ----
 
-// 13 列网格：主卡 2fr，其余 12 张卡统一 .95fr（9 类型卡 + QIN-566 三张导航入口），「其他」不再换行。
+// 13 卡同排：「其他」仍紧随「画布」且不再换行。QIN-694 后以固有最小宽为下限，空间充裕时主卡更宽、其余同宽。
 const statsBlock = vaultCss.match(/body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats \{([\s\S]*?)\n\}/);
 assert.ok(statsBlock, 'asset-vault.css 必须定义概览统计网格');
-assert.match(statsBlock[1], /grid-template-columns:\s*2fr repeat\(12, \.95fr\);/, '统计条应为 13 列：主卡 2fr + 12 张 .95fr 卡');
+assert.match(statsBlock[1], /grid-template-columns:\s*minmax\(max-content, 2fr\) repeat\(12, minmax\(max-content, \.95fr\)\);/, '统计条应为 13 卡单排，并以固有最小宽为下限');
 assert.match(statsBlock[1], /--registry-stat-gap-count: 12;/, '13 列应对应 12 个间距');
-// QIN-531 口径不变：8px 间距令牌与 2/3 宽度公式保持原样。
+// 8px 间距保持；2/3 公式仍作为空间充裕时的收束，而不再永远钉死行宽。
 assert.match(statsBlock[1], /--registry-stat-gap: 8px;/, '卡间距令牌应固定为 8px');
 assert.match(statsBlock[1], /gap: var\(--registry-stat-gap\);/, '卡间距必须沿用 8px 令牌');
 assert.match(
   statsBlock[1],
-  /width: calc\(\(100% - var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\) \* 2 \/ 3 \+ var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\);/,
-  'QIN-531 的 2/3 宽度公式必须保持不变'
+  /calc\(\(100% - var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\) \* 2 \/ 3 \+ var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\)/,
+  '空间充裕时仍使用 QIN-531 的 2/3 收束公式'
 );
 
 // 统计卡数组顺序：其他 紧随 画布。
