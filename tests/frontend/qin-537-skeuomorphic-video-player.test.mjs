@@ -45,7 +45,7 @@ assert.match(
     '中央播放按键必须采用香槟钛金拟物光学微球渐变'
 );
 assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing \.asset-detail-video-center-play-socket/, '播放时平滑隐藏播放微球');
-assert.match(managerCss, /\.asset-detail-media-node\.is-video-playing\.is-video-center-play-revealed \.asset-detail-video-center-play-socket\s*\{[^}]*display:\s*none\s*!important/s, '播放中即使指针悬停状态触发，也保持中央暂停微球隐藏');
+assert.doesNotMatch(managerCss, /is-video-center-play-revealed/, '播放中悬停不再有可触发的中央暂停键状态');
 
 // =========================================================================
 // AC3: 底部控制区沉降式金属凹槽 (Transport Bar Trough) 与激光高光进度条

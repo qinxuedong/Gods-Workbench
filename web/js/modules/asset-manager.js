@@ -807,7 +807,7 @@ let assetClassifyBusy = false;
 let localClassifyBusy = false;
 let lightboxPanState = null;
 let detailMediaCanvasPanState = null;
-let detailMediaCanvasSpacePressed = false, detailMediaCanvasSpacePending = false, detailMediaCanvasSpaceSurface = '', detailMediaCanvasSpaceTargetId = '', detailMediaCanvasSpaceActiveId = '', detailMediaCanvasSpaceMediaElement = null;
+let detailMediaCanvasSpacePending = false, detailMediaCanvasSpaceSurface = '', detailMediaCanvasSpaceTargetId = '', detailMediaCanvasSpaceActiveId = '', detailMediaCanvasSpaceMediaElement = null;
 let detailMediaCanvasEditState = null;
 let detailMediaCanvasAnnotationSnapshot = null;
 let detailMediaCanvasColorSnapshot = null;
@@ -13377,7 +13377,6 @@ export {
     detailMediaCanvasSelectedIds,
     detailMediaCanvasSelectionObjectId,
     detailMediaCanvasSelectionOrder,
-    detailMediaCanvasSpacePressed,
     detailMediaLibraryDragId,
     detailMediaLutCache,
     detailMediaLutDraw,

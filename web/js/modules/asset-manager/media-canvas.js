@@ -60,7 +60,6 @@ import {
     detailMediaCanvasSelectedIds,
     detailMediaCanvasSelectionObjectId,
     detailMediaCanvasSelectionOrder,
-    detailMediaCanvasSpacePressed,
     detailMediaLibraryDragId,
     detailViewerItem,
     detailViewerState,
