@@ -120,7 +120,7 @@
 }
 .gw-coverflow-zoom, .gw-coverflow-channel, .gw-coverflow-sample-group { min-width: 0; display: flex; align-items: center; gap: 6px; }
 .gw-coverflow-zoom {
-    flex-wrap: nowrap; justify-self: start; width: max-content; max-width: 100%; min-height: 34px; padding: 3px 8px; border: 1px solid #292d32;
+    box-sizing: border-box; flex-wrap: nowrap; justify-self: start; width: max-content; max-width: 100%; height: 36px; padding: 3px 8px; border: 1px solid #292d32;
     border-radius: 7px; background: #090b0e;
 }
 .gw-coverflow-zoom-icon { width: 16px; height: 16px; flex: 0 0 auto; color: #d8b86e; }
@@ -139,12 +139,12 @@
     width: 10px; height: 10px; border: 1px solid #e4c77e; border-radius: 50%;
     background: #15130e; box-shadow: 0 0 0 2px rgba(216,184,110,.16);
 }
-.gw-coverflow-zoom-presets { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid #262b31; border-radius: 8px; background: #0b0d10; }
+.gw-coverflow-zoom-presets { display: flex; align-items: center; gap: 2px; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .gw-coverflow-zoom-presets .gw-coverflow-tool-button { min-height: 28px; padding: 0 7px; border-color: transparent; background: transparent; }
 .gw-coverflow-zoom-presets .gw-coverflow-tool-button.is-active { border-color: #6a5b39; color: #e4c77e; background: #211b10; }
 .gw-coverflow-channel { flex-wrap: nowrap; justify-self: center; }
 .gw-coverflow-channel > span { flex: 0 0 auto; color: #83a8dd; font: var(--gw-type-label-md)/1 var(--gw-font-mono); letter-spacing: .06em; }
-.gw-coverflow-channel-options { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid #262b31; border-radius: 8px; background: #0b0d10; }
+.gw-coverflow-channel-options { box-sizing: border-box; display: flex; align-items: center; gap: 2px; height: 36px; padding: 3px; border: 1px solid #262b31; border-radius: 8px; background: #0b0d10; }
 .gw-coverflow-channel-button { min-width: 30px; min-height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #b5bec5; cursor: pointer; font: var(--gw-type-label-md)/1 var(--gw-font-mono); }
 .gw-coverflow-channel-button[data-gw-coverflow-channel="r"] { color: #ff6868; }
 .gw-coverflow-channel-button[data-gw-coverflow-channel="g"] { color: #55dc96; }
