@@ -162,6 +162,7 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
     for (const [name, item, expected] of [
         ['frame.png', {kind:'indexed',name:'frame.png'}, 'image'],
         ['clip.mov', {kind:'indexed',name:'clip.mov'}, 'video'],
+        ['transport.ts', {kind:'indexed',name:'transport.ts'}, 'video'],
         ['sound.aiff', {kind:'indexed',name:'sound.aiff'}, 'audio'],
         ['plan.xlsx', {kind:'indexed',name:'plan.xlsx'}, 'document'],
         ['model.glb', {kind:'indexed',name:'model.glb'}, 'model'],

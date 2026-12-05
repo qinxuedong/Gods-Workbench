@@ -1762,7 +1762,7 @@ _ASSET_CATEGORY_EXTENSIONS = {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif",
         "avif", "raw", "svg", "eps", "psd", "ai", "cdr", "hdr", "exr",
     }),
-    "video": frozenset({"mp4", "mov", "mkv", "avi", "webm", "m4v", "flv", "wmv"}),
+    "video": frozenset({"mp4", "mov", "mkv", "avi", "webm", "m4v", "flv", "wmv", "ts"}),
     "audio": frozenset({"mp3", "wav", "flac", "aac", "ogg", "m4a", "aiff", "aif", "wma", "opus"}),
     "document": frozenset({
         "txt", "csv", "tsv", "json", "xml", "html", "htm", "md", "markdown", "rtf", "doc", "docx",
