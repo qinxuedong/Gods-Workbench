@@ -14566,13 +14566,19 @@ function syncRegistryScrollTopButton(){
 function scrollRegistryAssetsToTop(scrollRoot){
     if(!scrollRoot) return;
     const selfScrollable = Number(scrollRoot.scrollHeight) - Number(scrollRoot.clientHeight) > 8;
-    if(selfScrollable){
+    const hasContainerScroll = Number(scrollRoot.scrollTop) > 1;
+    if(selfScrollable && hasContainerScroll){
         scrollRoot.scrollTop = 0;
-    } else {
-        const pageStart = Number(scrollRoot.dataset.registryPageScrollStart);
-        const target = Number.isFinite(pageStart) ? pageStart : registryPageScrollY() + Number(scrollRoot.getBoundingClientRect().top || 0);
+    }
+    const pageStart = Number(scrollRoot.dataset.registryPageScrollStart);
+    const target = Math.max(0, Number.isFinite(pageStart)
+        ? pageStart
+        : registryPageScrollY() + Number(scrollRoot.getBoundingClientRect().top || 0));
+    // 【QIN-698】整窗重建后的瞬时 flex 未展开窗口内 selfScrollable 可能短暂为 true 但 scrollRoot.scrollTop === 0；
+    // 解除容器/文档分支互斥：容器未滚动或清零后文档仍越过资产区起点时一并复位文档滚动，避免吞掉页面级回顶点击。
+    if(!selfScrollable || !hasContainerScroll || registryPageScrollY() > target + 1){
         const pageScroller = document.scrollingElement || document.documentElement;
-        if(pageScroller) pageScroller.scrollTop = Math.max(0, target);
+        if(pageScroller && registryPageScrollY() > target) pageScroller.scrollTop = target;
     }
     syncRegistryScrollTopButton();
 }
