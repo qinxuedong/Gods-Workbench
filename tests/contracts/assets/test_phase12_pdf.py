@@ -221,24 +221,40 @@ def test_registry_pdf_full_records_duplicate_count_and_unknown_id(count):
         )
 
 
-def test_content_and_delivery_pdf_real_chinese_http_exports():
+def test_content_and_delivery_pdf_real_chinese_http_exports(tmp_path, monkeypatch):
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "delivery.txt"
+    source.write_text("", encoding="utf-8")
     with TestClient(create_app()) as client:
         asset = client.post(
             "/api/asset-registry/assets/import",
             headers=AUTH,
-            json={"items": [{"name": "交付文档", "kind": "document"}]},
+            json={"items": [{"name": "交付文档.txt", "kind": "document"}]},
         ).json()["asset_ids"][0]
+        revision = client.get("/api/asset-registry", headers=AUTH).json()["revision"]
+        registered = client.patch(
+            f"/api/asset-registry/assets/{asset}",
+            headers=AUTH,
+            json={"display_path": str(source), "expected_version": revision},
+        )
+        assert registered.status_code == 200, registered.text
         text = (
             "正文\r\n"
             + "\n".join(f"第{i:03d}行中文原文" for i in range(100))
             + "\n末尾😀"
         )
+        original = client.get("/api/asset-content", params={"asset_id": asset}, headers=AUTH)
+        assert original.status_code == 200, original.text
         assert (
             client.patch(
                 "/api/asset-content",
                 params={"asset_id": asset},
                 headers=AUTH,
-                json={"content": text},
+                json={"asset_id": asset, "content": text,
+                      "expected_version": original.json()["expected_version"]},
             ).status_code
             == 200
         )

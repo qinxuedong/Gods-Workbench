@@ -147,6 +147,7 @@ function registerLocalImage(host, id = 'qin-610-img'){
 function registerLocalText(host, id = 'qin-610-text', content = 'initial text'){
     const asset = {
         id, name:'QIN-610 note.txt', filename:'qin-610-note.txt',
+        asset_id:id,
         path:'notes/qin-610-note.txt',
         kind:'text', mime_type:'text/plain', url:'/assets/qin-610-note.txt',
         content, size:content.length,
@@ -278,11 +279,24 @@ test('AC4：可编辑文本预览中，编辑态按一次 Backquote 退出编辑
             const u = String(url);
             const method = String(init?.method || 'GET').toUpperCase();
             if(u.includes('/api/asset-content') && method === 'GET'){
-                return {ok:true, status:200, json: async () => ({content:'initial text'})};
+                return {ok:true, status:200, json: async () => ({
+                    content:'initial text',
+                    expected_version:'sha256:initial',
+                    encoding:'utf-8',
+                    limit:4 * 1024 * 1024,
+                    truncated:false,
+                    read_only:false,
+                })};
             }
             if(u.includes('/api/asset-content') && (method === 'PATCH' || method === 'PUT' || method === 'POST')){
                 savedBodies.push(JSON.parse(String(init?.body || '{}')));
-                return {ok:true, status:200, json: async () => ({ok:true, size:12, updated_at:Date.now()})};
+                return {ok:true, status:200, json: async () => ({
+                    content:savedBodies.at(-1)?.content || '',
+                    expected_version:'sha256:updated',
+                    ok:true,
+                    size_bytes:String(savedBodies.at(-1)?.content || '').length,
+                    updated_at:Date.now(),
+                })};
             }
             if(u.includes('/api/asset-content/versions')){
                 return {ok:true, status:200, json: async () => ({versions:[]})};
@@ -346,13 +360,375 @@ test('AC4：可编辑文本预览中，编辑态按一次 Backquote 退出编辑
         await wait(30);
         assert.equal(exitDirtyEvent.prevented, true);
         assert.equal(savedBodies.length, 1, '有改动按 Backquote 应触发自动保存');
-        assert.equal(savedBodies[0].text, 'updated text');
+        assert.equal(savedBodies[0].content, 'updated text');
+        assert.equal(savedBodies[0].expected_version, 'sha256:initial');
         assert.equal(host.main.detailViewerState.textEditing, false);
         assert.equal(host.main.detailViewerState.open, true, '保存后应留在预览而非关闭');
     } finally {
         restore();
         host.dispose();
         restoreTimers();
+    }
+});
+
+test('AC6：正文工具使用 asset_id/content 契约，查找替换、行号、缩放与 Markdown 操作可用', async () => {
+    const restoreTimers = trackUnrefTimers();
+    const savedBodies = [];
+    const requests = [];
+    const host = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async (url, init) => {
+            requests.push({url:String(url), method:String(init?.method || 'GET').toUpperCase()});
+            const method = String(init?.method || 'GET').toUpperCase();
+            if(String(url).includes('/api/asset-content/versions')){
+                return {ok:true, status:200, json: async () => ({versions:[]})};
+            }
+            if(String(url).includes('/api/asset-content') && method === 'GET'){
+                return {ok:true, status:200, json: async () => ({
+                    content:'alpha\nbeta alpha',
+                    expected_version:'sha256:initial',
+                    encoding:'utf-8',
+                    limit:4 * 1024 * 1024,
+                    truncated:false,
+                    read_only:false,
+                })};
+            }
+            if(String(url).includes('/api/asset-content') && method === 'PATCH'){
+                const body = JSON.parse(String(init?.body || '{}'));
+                savedBodies.push(body);
+                return {ok:true, status:200, json: async () => ({
+                    content:body.content,
+                    expected_version:'sha256:updated',
+                })};
+            }
+            return {ok:true, status:200, json: async () => ({})};
+        },
+    });
+    const restore = installCanvasAndImageStubs(host.document);
+    try {
+        const {asset} = registerLocalText(host);
+        asset.name = 'QIN-610 note.md';
+        asset.filename = 'qin-610-note.md';
+        await host.main.gwCall('preview', 'showDetailPreview', 'local', asset.id);
+        await wait(35);
+
+        const contentRequest = requests.find(value => value.url.includes('/api/asset-content?'));
+        assert.ok(contentRequest, '应读取正文 API');
+        const query = new URL(contentRequest.url, 'http://localhost').searchParams;
+        assert.equal(query.get('asset_id'), asset.id);
+        assert.equal(query.has('url'), false, '不得把客户端路径传给正文接口');
+        const viewer = host.document.querySelector('[data-detail-text-viewer]');
+        assert.equal(viewer?.textContent, 'alpha\nbeta alpha');
+        // qin-602 harness DOM parser 不会自动将 textarea 文本节点映射到 value。
+        viewer.value = host.main.detailViewerState.text;
+        assert.ok(host.document.querySelector('[data-detail-text-gutter]'), '应显示行号');
+        assert.ok(host.document.querySelector('[data-detail-text-copy]'), '只读态应可复制');
+        assert.ok(host.document.querySelector('[data-detail-text-search]'), '应显示查找工具');
+        assert.ok(host.document.querySelector('[data-detail-text-replace]'), '应显示替换工具');
+
+        const search = host.document.querySelector('[data-detail-text-search]');
+        search.value = 'alpha';
+        host.document.dispatchEvent({type:'input', target:search});
+        assert.equal(host.document.querySelector('[data-detail-text-match-count]')?.textContent, '1 / 2');
+
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-edit]')});
+        await wait(15);
+        const editor = host.document.querySelector('[data-detail-text-editor]');
+        assert.ok(editor, '编辑态应显示编辑器');
+        editor.value = host.main.detailViewerState.textDraft;
+        assert.ok(host.document.querySelector('[data-detail-markdown="bold"]'), 'Markdown 工具应显示加粗操作');
+
+        const replace = host.document.querySelector('[data-detail-text-replace]');
+        replace.value = 'gamma';
+        host.document.dispatchEvent({type:'input', target:replace});
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-replace-all]')});
+        assert.equal(editor.value, 'gamma\nbeta gamma');
+
+        if(typeof editor.setSelectionRange === 'function') editor.setSelectionRange(0, 5);
+        editor.selectionStart = 0;
+        editor.selectionEnd = 5;
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-markdown="bold"]')});
+        assert.equal(editor.value, '**gamma**\nbeta gamma');
+
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-zoom="1"]')});
+        assert.ok(host.main.detailViewerState.textZoom > 1, '缩放按钮应更新字号状态');
+
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-save]')});
+        await wait(40);
+        assert.equal(savedBodies.length, 1);
+        assert.equal(savedBodies[0].asset_id, asset.id);
+        assert.equal(savedBodies[0].content, '**gamma**\nbeta gamma');
+        assert.equal(savedBodies[0].expected_version, 'sha256:initial');
+    } finally {
+        restore();
+        host.dispose();
+        restoreTimers();
+    }
+});
+
+test('AC7：正文读取失败显示重试态，不显示空正文；PDF 与 Office 独立分流', async () => {
+    const restoreTimers = trackUnrefTimers();
+    const host = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async url => {
+            if(String(url).includes('/api/asset-content')){
+                return {ok:false, status:503, json:async () => ({
+                    detail:{code:'FILE_READ_FAILED', message:'素材读取失败，请重试'},
+                })};
+            }
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const restore = installCanvasAndImageStubs(host.document);
+    try {
+        const {asset} = registerLocalText(host);
+        await host.main.gwCall('preview', 'showDetailPreview', 'local', asset.id);
+        await wait(30);
+        assert.equal(host.main.detailViewerState.textLoaded, false);
+        assert.match(host.main.detailViewerState.textError, /暂时不可用|503/);
+        assert.ok(host.document.querySelector('.asset-detail-document-message.is-error'));
+        assert.ok(host.document.querySelector('[data-detail-text-retry]'));
+        assert.equal(host.document.querySelector('[data-detail-text-viewer]'), null);
+
+        const pdf = {
+            id:'pdf-asset',
+            name:'source.pdf',
+            filename:'source.pdf',
+            asset_id:'pdf-asset',
+            kind:'document',
+            url:'/api/asset-registry/assets/pdf-asset/media',
+        };
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', pdf.id, {items:[pdf]});
+        assert.ok(host.document.querySelector('.asset-detail-type-pdf .asset-detail-pdf-frame'));
+        assert.match(host.document.querySelector('.asset-detail-pdf-frame')?.getAttribute('src') || '', /\/media/);
+
+        const office = {
+            id:'office-asset',
+            name:'source.docx',
+            filename:'source.docx',
+            asset_id:'office-asset',
+            kind:'document',
+            url:'/api/asset-registry/assets/office-asset/media',
+        };
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', office.id, {items:[office]});
+        assert.ok(host.document.querySelector('.asset-detail-type-office .asset-detail-office-cover'));
+        assert.ok(host.document.querySelector('[data-detail-office-open]'));
+        assert.ok(host.document.querySelector('[data-detail-office-pdf]'));
+        assert.equal(host.document.querySelector('[data-detail-text-viewer]'), null);
+    } finally {
+        restore();
+        host.dispose();
+        restoreTimers();
+    }
+});
+
+test('AC8：2 秒和 8 秒慢读期间保持读取态，完成后才展示正文', async () => {
+    for(const delay of [2000, 8000]){
+        const restoreTimers = trackUnrefTimers();
+        const host = await createAssetViewHost({
+            tab:'local',
+            fetchImpl: async url => {
+                const value = String(url);
+                if(value.includes('/api/asset-content/versions')) return {ok:true, status:200, json:async () => ({versions:[]})};
+                if(value.includes('/api/asset-content')){
+                    await wait(delay);
+                    return {ok:true, status:200, json:async () => ({
+                        content:`慢读 ${delay}ms 正文`, expected_version:'sha256:slow-read',
+                        encoding:'utf-8', limit:4 * 1024 * 1024, truncated:false, read_only:false,
+                    })};
+                }
+                return {ok:true, status:200, json:async () => ({})};
+            },
+        });
+        const restore = installCanvasAndImageStubs(host.document);
+        try {
+            const {asset} = registerLocalText(host, `slow-read-${delay}`);
+            await host.main.gwCall('preview', 'showDetailPreview', 'local', asset.id);
+            await wait(delay / 2);
+            assert.equal(host.main.detailViewerState.textLoading, true, `${delay}ms 读取未完成时仍应显示读取态`);
+            assert.ok(host.document.querySelector('.asset-detail-document-message.is-loading'));
+            assert.equal(host.document.querySelector('[data-detail-text-viewer]'), null);
+            assert.equal(host.document.querySelector('.asset-detail-text-empty'), null, '未完成读取不得伪装为空正文');
+            await wait(delay / 2 + 150);
+            assert.equal(host.main.detailViewerState.textLoaded, true);
+            assert.equal(host.document.querySelector('[data-detail-text-viewer]')?.textContent, `慢读 ${delay}ms 正文`);
+        } finally {
+            restore();
+            host.dispose();
+            restoreTimers();
+        }
+    }
+}, {timeout:30000});
+
+test('AC9：2 秒和 8 秒慢写期间保留保存中态，成功后再更新正文', async () => {
+    for(const delay of [2000, 8000]){
+        const restoreTimers = trackUnrefTimers();
+        let notifyStarted;
+        const started = new Promise(resolve => { notifyStarted = resolve; });
+        const savedBodies = [];
+        const host = await createAssetViewHost({
+            tab:'local',
+            fetchImpl: async (url, init) => {
+                const value = String(url);
+                const method = String(init?.method || 'GET').toUpperCase();
+                if(value.includes('/api/asset-content/versions')) return {ok:true, status:200, json:async () => ({versions:[]})};
+                if(value.includes('/api/asset-content') && method === 'GET') return {ok:true, status:200, json:async () => ({
+                    content:'保存前正文', expected_version:'sha256:before', encoding:'utf-8',
+                    limit:4 * 1024 * 1024, truncated:false, read_only:false,
+                })};
+                if(value.includes('/api/asset-content') && method === 'PATCH'){
+                    const body = JSON.parse(String(init?.body || '{}'));
+                    savedBodies.push(body);
+                    notifyStarted();
+                    await wait(delay);
+                    return {ok:true, status:200, json:async () => ({content:body.content, expected_version:'sha256:after'})};
+                }
+                return {ok:true, status:200, json:async () => ({})};
+            },
+        });
+        const restore = installCanvasAndImageStubs(host.document);
+        try {
+            const {asset} = registerLocalText(host, `slow-write-${delay}`);
+            await host.main.gwCall('preview', 'showDetailPreview', 'local', asset.id);
+            await wait(30);
+            host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-edit]')});
+            const editor = host.document.querySelector('[data-detail-text-editor]');
+            assert.ok(editor);
+            editor.value = '保存后正文';
+            host.document.dispatchEvent({type:'input', target:editor});
+            host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-save]')});
+            await started;
+            assert.equal(host.main.detailViewerState.textSaving, true);
+            assert.match(host.document.querySelector('[data-detail-text-save]')?.textContent || '', /保存中/);
+            assert.equal(host.main.detailViewerState.text, '保存前正文');
+            await wait(delay / 2);
+            assert.equal(host.main.detailViewerState.textSaving, true, `${delay}ms 写入未完成时仍应显示保存中`);
+            assert.equal(host.main.detailViewerState.text, '保存前正文', '服务端未确认前不可切成已保存正文');
+            await wait(delay / 2 + 150);
+            await wait(30);
+            assert.equal(host.main.detailViewerState.textSaving, false);
+            assert.equal(host.main.detailViewerState.text, '保存后正文');
+            assert.equal(host.main.detailViewerState.textExpectedVersion, 'sha256:after');
+            assert.equal(savedBodies.length, 1);
+        } finally {
+            restore();
+            host.dispose();
+            restoreTimers();
+        }
+    }
+}, {timeout:30000});
+
+test('AC10：切换或关闭素材后，迟到正文响应不能覆盖当前页面', async () => {
+    const restoreTimers = trackUnrefTimers();
+    const pending = new Map();
+    const host = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async url => {
+            const value = String(url);
+            if(value.includes('/api/asset-content/versions')) return {ok:true, status:200, json:async () => ({versions:[]})};
+            if(value.includes('/api/asset-content')){
+                const assetId = new URL(value, 'http://localhost').searchParams.get('asset_id');
+                return await new Promise(resolve => pending.set(assetId, resolve));
+            }
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const restore = installCanvasAndImageStubs(host.document);
+    try {
+        const first = {id:'late-a', asset_id:'late-a', name:'first.txt', filename:'first.txt', kind:'document', mime_type:'text/plain', url:'/api/asset-registry/assets/late-a/media'};
+        const second = {id:'late-b', asset_id:'late-b', name:'second.txt', filename:'second.txt', kind:'document', mime_type:'text/plain', url:'/api/asset-registry/assets/late-b/media'};
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', first.id, {items:[first, second]});
+        await wait(15);
+        assert.ok(pending.has(first.asset_id));
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', second.id, {items:[first, second]});
+        await wait(15);
+        assert.ok(pending.has(second.asset_id));
+        pending.get(second.asset_id)({ok:true, status:200, json:async () => ({content:'当前正文', expected_version:'sha256:b', limit:4194304, truncated:false})});
+        await wait(20);
+        assert.equal(host.main.detailViewerState.text, '当前正文');
+        pending.get(first.asset_id)({ok:true, status:200, json:async () => ({content:'迟到正文', expected_version:'sha256:a', limit:4194304, truncated:false})});
+        await wait(30);
+        assert.equal(host.main.detailViewerState.id, second.id);
+        assert.equal(host.main.detailViewerState.text, '当前正文');
+
+        const closed = {id:'late-closed', asset_id:'late-closed', name:'closed.txt', filename:'closed.txt', kind:'document', mime_type:'text/plain', url:'/api/asset-registry/assets/late-closed/media'};
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', closed.id, {items:[closed]});
+        await wait(15);
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-viewer-close]')});
+        pending.get(closed.asset_id)({ok:true, status:200, json:async () => ({content:'关闭后迟到', expected_version:'sha256:c', limit:4194304, truncated:false})});
+        await wait(30);
+        assert.equal(host.main.detailViewerState.open, false);
+        assert.equal(host.document.querySelector('.asset-detail-viewer'), null);
+    } finally {
+        restore();
+        host.dispose();
+        restoreTimers();
+    }
+});
+
+test('AC11：远程文本只读，保存冲突时保留草稿并显示失败态', async () => {
+    const restoreRemoteTimers = trackUnrefTimers();
+    const remoteHost = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async url => {
+            if(String(url).includes('/api/asset-content/versions')) return {ok:true, status:200, json:async () => ({versions:[]})};
+            if(String(url).includes('/api/asset-content')) return {ok:true, status:200, json:async () => ({
+                content:'远程只读正文', expected_version:'sha256:remote', encoding:'utf-8',
+                limit:4 * 1024 * 1024, truncated:false, read_only:true,
+            })};
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const restoreRemote = installCanvasAndImageStubs(remoteHost.document);
+    try {
+        const remote = {id:'remote-note', asset_id:'remote-note', name:'remote.txt', filename:'remote.txt', is_remote:true, kind:'document', mime_type:'text/plain', url:'/api/asset-registry/assets/remote-note/media'};
+        await remoteHost.main.gwCall('preview', 'showDetailPreview', 'registry', remote.id, {items:[remote]});
+        await wait(30);
+        assert.equal(remoteHost.main.detailViewerState.text, '远程只读正文');
+        assert.equal(remoteHost.main.detailViewerState.textReadOnly, true);
+        assert.ok(remoteHost.document.querySelector('[data-detail-text-edit]')?.hasAttribute('disabled'));
+    } finally {
+        restoreRemote();
+        remoteHost.dispose();
+        restoreRemoteTimers();
+    }
+
+    const restoreFailedTimers = trackUnrefTimers();
+    const failedHost = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async (url, init) => {
+            const value = String(url);
+            const method = String(init?.method || 'GET').toUpperCase();
+            if(value.includes('/api/asset-content/versions')) return {ok:true, status:200, json:async () => ({versions:[]})};
+            if(value.includes('/api/asset-content') && method === 'GET') return {ok:true, status:200, json:async () => ({
+                content:'保存前正文', expected_version:'sha256:before', limit:4 * 1024 * 1024, truncated:false,
+            })};
+            if(value.includes('/api/asset-content') && method === 'PATCH') return {ok:false, status:409, json:async () => ({
+                detail:{code:'VERSION_CONFLICT', message:'原文件已变化，请重新读取后再保存'},
+            })};
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const restoreFailed = installCanvasAndImageStubs(failedHost.document);
+    try {
+        const {asset} = registerLocalText(failedHost, 'save-conflict');
+        await failedHost.main.gwCall('preview', 'showDetailPreview', 'local', asset.id);
+        await wait(30);
+        failedHost.document.dispatchEvent({type:'click', target:failedHost.document.querySelector('[data-detail-text-edit]')});
+        const editor = failedHost.document.querySelector('[data-detail-text-editor]');
+        assert.ok(editor);
+        editor.value = '保留待重试草稿';
+        failedHost.document.dispatchEvent({type:'input', target:editor});
+        failedHost.document.dispatchEvent({type:'click', target:failedHost.document.querySelector('[data-detail-text-save]')});
+        await wait(40);
+        assert.equal(failedHost.main.detailViewerState.textEditing, true);
+        assert.equal(failedHost.main.detailViewerState.textDraft, '保留待重试草稿');
+        assert.ok(failedHost.main.detailViewerState.textSaveError);
+        assert.ok(failedHost.document.querySelector('.asset-detail-text-save-error'));
+    } finally {
+        restoreFailed();
+        failedHost.dispose();
+        restoreFailedTimers();
     }
 });
 
