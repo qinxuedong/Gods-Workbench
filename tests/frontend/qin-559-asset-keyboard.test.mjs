@@ -65,7 +65,7 @@ test('全屏 Coverflow 的 Backquote 不进入编辑，F 与 Escape 退出', asy
         await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager/coverflow.js')).href);
         let editCount = 0;
         let closeCount = 0;
-        globalThis.window.addEventListener('gw:asset-coverflow-edit', () => { editCount += 1; });
+        globalThis.window.addEventListener('gw:asset-coverflow-request-edit', () => { editCount += 1; });
         globalThis.window.addEventListener('gw:asset-coverflow-closed', () => { closeCount += 1; });
 
         globalThis.window.dispatchEvent(new globalThis.window.CustomEvent('gw:asset-coverflow-open', {
