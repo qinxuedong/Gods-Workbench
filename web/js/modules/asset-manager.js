@@ -5095,6 +5095,7 @@ function disconnectRegistryPreviewScheduling(){
     registryMasonryScheduleRevision += 1;
     registryMasonryObserver?.disconnect?.();
     registryMasonryObserver = null;
+    if(typeof disconnectRegistryScrollTopObserver === 'function') disconnectRegistryScrollTopObserver();
 }
 function clearRegistryPreviewObservers(){
     registryPreviewObserver?.disconnect?.();
@@ -5497,6 +5498,7 @@ function restoreEmbeddedAssetTopbar(seq){
     root.insertAdjacentHTML('afterbegin', embeddedAssetTopbarMarkup(snapshot));
     markInsertedTopbar();
     scheduleRegistryOverviewStatsLayout();
+    syncRegistryScrollTopButton();
     try{
         refreshIcons();
     }catch(error){
@@ -5583,6 +5585,7 @@ function renderActiveAssetView(){
             subtitle:toolbarSubtitle,
             hideHeading:activeTab === 'registry' || activeTab === 'projects',
         };
+        syncRegistryScrollTopButton();
     }
 }
 function render(){
@@ -5594,6 +5597,7 @@ function render(){
     lastRenderedAssetTab = activeTab;
     captureRegistrySessionSelection();
     if(embeddedSettingsPage){
+        disconnectRegistryScrollTopObserver();
         gwCall('settings', 'renderGlobalDirectorySettings');
         return;
     }
@@ -8325,9 +8329,11 @@ function renderRegistryManager(){
     syncRegistryFacetLayout();
     // 【QIN-679】整窗渲染路径（嵌入式外壳等）也要按浮窗实测高度留白，与 syncRegistrySelectionDom 同口径。
     syncRegistryDockSpace(root.querySelector('.registry-content'), root.querySelector('.registry-selection-dock'));
-    // 【QIN-698】整窗重建 .registry-assets-scroll 后同步回顶按钮，与 renderFastRegistryFolderContents 保持一致，
-    // 防止初始渲染未建立页面级滚动基线，或异步重绘抹掉已滚动状态下的回顶按钮。
-    syncRegistryScrollTopButton();
+    // 【QIN-698】非嵌入外壳或顶栏已在位时立即同步回顶按钮；vault-shell-embedded 整窗渲染的顶栏由
+    // renderActiveAssetView() 紧随其后 afterbegin 插入并同步，避免插顶栏前以 rect.top=0 抢跑。
+    if(!document.documentElement.classList.contains('vault-shell-embedded') || embeddedTopbarPresent()){
+        syncRegistryScrollTopButton();
+    }
     registryRenderedFolderDomCurrentKey = registryRenderedFolderDomKey(
         root.querySelector('.registry-content'),
         root.querySelector('.registry-assets-scroll'),
@@ -14503,6 +14509,11 @@ function registryGroupIsCollapsed(section={}, allowGroupCollapse=true){
 }
 let registryScrollTopObserver = null;
 let registryScrollTopObservedNode = null;
+function disconnectRegistryScrollTopObserver(){
+    registryScrollTopObserver?.disconnect?.();
+    registryScrollTopObserver = null;
+    registryScrollTopObservedNode = null;
+}
 function registryPageScrollY(){
     return Math.max(0, Number(window.scrollY) || Number(document.scrollingElement?.scrollTop) || Number(document.documentElement?.scrollTop) || 0);
 }
@@ -14510,35 +14521,39 @@ function syncRegistryScrollTopButton(){
     const scrollRoot = root?.querySelector?.('.registry-assets-scroll');
     const button = scrollRoot?.querySelector?.('[data-registry-scroll-top]');
     if(!scrollRoot || !button){
-        registryScrollTopObserver?.disconnect();
-        registryScrollTopObserver = null;
-        registryScrollTopObservedNode = null;
+        disconnectRegistryScrollTopObserver();
         return;
     }
-    // 【QIN-698】整窗重建 .registry-assets-scroll 瞬间，flex 高度可能尚未展开完毕（瞬时 selfScrollable=true）；
-    // 跟随当前 scrollRoot 尺寸变化自动复同步，避免模式卡死在 container 且无滚动事件刷新。
+    // 【QIN-698】整窗重建 .registry-assets-scroll 瞬间，flex 高度或上方顶栏统计条可能尚未收敛完毕；
+    // 跟随当前 scrollRoot 与 root 尺寸变化自动复同步，避免模式卡死在 container 或 start 停留在旧偏移。
     if(typeof ResizeObserver === 'function' && registryScrollTopObservedNode !== scrollRoot){
-        registryScrollTopObserver?.disconnect();
+        disconnectRegistryScrollTopObserver();
         registryScrollTopObservedNode = scrollRoot;
         registryScrollTopObserver = new ResizeObserver(() => { syncRegistryScrollTopButton(); });
         registryScrollTopObserver.observe(scrollRoot);
+        if(root && root !== scrollRoot) registryScrollTopObserver.observe(root);
     }
     const rect = scrollRoot.getBoundingClientRect();
+    if(!scrollRoot.isConnected || (rect.width === 0 && rect.height === 0)){
+        button.hidden = true;
+        return;
+    }
     const pageY = registryPageScrollY();
     const selfScrollable = Number(scrollRoot.scrollHeight) - Number(scrollRoot.clientHeight) > 8;
     if(!selfScrollable){
-        const start = Number(scrollRoot.dataset.registryPageScrollStart);
-        if(scrollRoot.dataset.registryPageScrollMode !== 'page' || !Number.isFinite(start)){
-            scrollRoot.dataset.registryPageScrollMode = 'page';
-            scrollRoot.dataset.registryPageScrollStart = String(pageY + Number(rect.top || 0));
-        }
+        // 页面级滚动下，pageY + rect.top 恒等于资产区相对文档顶部的真实偏移；
+        // 每次同步按实测刷新，确保顶栏 afterbegin 插入或上方统计卡高度变化后 start 始终准确，绝不锁死为 0。
+        const areaDocTop = Math.max(0, pageY + Number(rect.top || 0));
+        scrollRoot.dataset.registryPageScrollMode = 'page';
+        scrollRoot.dataset.registryPageScrollStart = String(areaDocTop);
     } else {
         scrollRoot.dataset.registryPageScrollMode = 'container';
+        delete scrollRoot.dataset.registryPageScrollStart;
     }
     const pageStart = Number(scrollRoot.dataset.registryPageScrollStart);
     const awayFromTop = selfScrollable
         ? Number(scrollRoot.scrollTop) > 1
-        : pageY > (Number.isFinite(pageStart) ? pageStart : pageY + Number(rect.top || 0)) + 1;
+        : pageY > (Number.isFinite(pageStart) ? pageStart : Math.max(0, pageY + Number(rect.top || 0))) + 1;
     const viewportHeight = Math.max(1, Number(window.innerHeight) || 768);
     const viewportWidth = Math.max(1, Number(window.innerWidth) || 1024);
     const visibleTop = Math.max(0, Number(rect.top) || 0);
