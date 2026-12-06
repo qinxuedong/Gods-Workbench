@@ -8325,6 +8325,9 @@ function renderRegistryManager(){
     syncRegistryFacetLayout();
     // 【QIN-679】整窗渲染路径（嵌入式外壳等）也要按浮窗实测高度留白，与 syncRegistrySelectionDom 同口径。
     syncRegistryDockSpace(root.querySelector('.registry-content'), root.querySelector('.registry-selection-dock'));
+    // 【QIN-698】整窗重建 .registry-assets-scroll 后同步回顶按钮，与 renderFastRegistryFolderContents 保持一致，
+    // 防止初始渲染未建立页面级滚动基线，或异步重绘抹掉已滚动状态下的回顶按钮。
+    syncRegistryScrollTopButton();
     registryRenderedFolderDomCurrentKey = registryRenderedFolderDomKey(
         root.querySelector('.registry-content'),
         root.querySelector('.registry-assets-scroll'),
@@ -14498,13 +14501,28 @@ function registryGroupIsCollapsed(section={}, allowGroupCollapse=true){
         && Array.isArray(registryCollapsedGroupIds[mode])
         && registryCollapsedGroupIds[mode].includes(String(section.id || ''));
 }
+let registryScrollTopObserver = null;
+let registryScrollTopObservedNode = null;
 function registryPageScrollY(){
     return Math.max(0, Number(window.scrollY) || Number(document.scrollingElement?.scrollTop) || Number(document.documentElement?.scrollTop) || 0);
 }
 function syncRegistryScrollTopButton(){
     const scrollRoot = root?.querySelector?.('.registry-assets-scroll');
     const button = scrollRoot?.querySelector?.('[data-registry-scroll-top]');
-    if(!scrollRoot || !button) return;
+    if(!scrollRoot || !button){
+        registryScrollTopObserver?.disconnect();
+        registryScrollTopObserver = null;
+        registryScrollTopObservedNode = null;
+        return;
+    }
+    // 【QIN-698】整窗重建 .registry-assets-scroll 瞬间，flex 高度可能尚未展开完毕（瞬时 selfScrollable=true）；
+    // 跟随当前 scrollRoot 尺寸变化自动复同步，避免模式卡死在 container 且无滚动事件刷新。
+    if(typeof ResizeObserver === 'function' && registryScrollTopObservedNode !== scrollRoot){
+        registryScrollTopObserver?.disconnect();
+        registryScrollTopObservedNode = scrollRoot;
+        registryScrollTopObserver = new ResizeObserver(() => { syncRegistryScrollTopButton(); });
+        registryScrollTopObserver.observe(scrollRoot);
+    }
     const rect = scrollRoot.getBoundingClientRect();
     const pageY = registryPageScrollY();
     const selfScrollable = Number(scrollRoot.scrollHeight) - Number(scrollRoot.clientHeight) > 8;
