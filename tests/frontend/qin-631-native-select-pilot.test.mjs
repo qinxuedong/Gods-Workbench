@@ -151,19 +151,19 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1014,
+    "line": 1015,
     "col": 37,
     "pattern": "data-detail-media-library-library"
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1014,
+    "line": 1015,
     "col": 369,
     "pattern": "data-detail-media-library-scope"
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1014,
+    "line": 1015,
     "col": 683,
     "pattern": "data-detail-media-library-sort"
   },

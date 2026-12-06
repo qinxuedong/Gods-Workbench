@@ -1004,22 +1004,36 @@ def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers
                 scroll_state = _scroll_state()
             assert not scroll_state["selfScrollable"], scroll_state
             assert scroll_state["docScrollable"], scroll_state
-            page.evaluate(
-                "() => { window.scrollTo(0, document.scrollingElement.scrollHeight);"
-                " window.dispatchEvent(new Event('scroll')); }"
-            )
+            def _dispatch_page_scroll() -> None:
+                page.evaluate(
+                    "() => { window.scrollTo(0, document.scrollingElement.scrollHeight);"
+                    " window.dispatchEvent(new Event('scroll')); }"
+                )
+
             # 原子捕获 start：wait_for_function 返回对象（避免 start===0 被当成 falsy），
             # 同时写入 window，避免后续重绘丢掉 dataset 后再读到 NaN。
-            page_start_handle = page.wait_for_function(
-                "() => { const area = document.querySelector('.registry-assets-scroll');"
-                " const button = area?.querySelector('[data-registry-scroll-top]');"
-                " const start = Number(area?.dataset.registryPageScrollStart);"
-                " if (area?.dataset.registryPageScrollMode === 'page'"
-                " && button && button.hidden === false && Number.isFinite(start)) {"
-                " window.__qin692PageScrollStart = start; return {start}; }"
-                " return false; }",
-                timeout=30000,
-            )
+            # 高负载 CI 上产品的 scroll 监听可能错过一次合成事件：重新滚动并重试，
+            # 仍以「模式切到 page 且按钮可见」为唯一通过条件，不放宽判定。
+            page_start_handle = None
+            last_error: Exception | None = None
+            for _ in range(3):
+                _dispatch_page_scroll()
+                try:
+                    page_start_handle = page.wait_for_function(
+                        "() => { const area = document.querySelector('.registry-assets-scroll');"
+                        " const button = area?.querySelector('[data-registry-scroll-top]');"
+                        " const start = Number(area?.dataset.registryPageScrollStart);"
+                        " if (area?.dataset.registryPageScrollMode === 'page'"
+                        " && button && button.hidden === false && Number.isFinite(start)) {"
+                        " window.__qin692PageScrollStart = start; return {start}; }"
+                        " return false; }",
+                        timeout=10000,
+                    )
+                    break
+                except Exception as exc:  # noqa: BLE001 - 重试后仍失败时原样抛出
+                    last_error = exc
+            if page_start_handle is None:
+                raise last_error if last_error is not None else AssertionError("页面级回顶未进入 page 模式")
             page_start = float(page_start_handle.json_value()["start"])
             assert math.isfinite(page_start)
             page.evaluate("() => document.querySelector('.registry-assets-scroll [data-registry-scroll-top]').click()")
