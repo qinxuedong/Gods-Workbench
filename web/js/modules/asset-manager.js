@@ -5094,8 +5094,7 @@ function disconnectRegistryPreviewScheduling(){
     registryVirtualScrollFrame = 0;
     registryMasonryScheduleRevision += 1;
     registryMasonryObserver?.disconnect?.();
-    registryMasonryObserver = null;
-    if(typeof disconnectRegistryScrollTopObserver === 'function') disconnectRegistryScrollTopObserver();
+    registryMasonryObserver = null; if(typeof disconnectRegistryScrollTopObserver === 'function') disconnectRegistryScrollTopObserver();
 }
 function clearRegistryPreviewObservers(){
     registryPreviewObserver?.disconnect?.();
@@ -5497,8 +5496,7 @@ function restoreEmbeddedAssetTopbar(seq){
     if(embeddedTopbarPresent()) return;
     root.insertAdjacentHTML('afterbegin', embeddedAssetTopbarMarkup(snapshot));
     markInsertedTopbar();
-    scheduleRegistryOverviewStatsLayout();
-    syncRegistryScrollTopButton();
+    scheduleRegistryOverviewStatsLayout(); syncRegistryScrollTopButton();
     try{
         refreshIcons();
     }catch(error){
@@ -5577,7 +5575,7 @@ function renderActiveAssetView(){
         }
         root.insertAdjacentHTML('afterbegin', `${renderRegistryOverview()}${renderRegistryToolbar(null, toolbarTitle, toolbarSubtitle, {allowUrl:true,hideHeading:activeTab === 'registry' || activeTab === 'projects'})}`);
         markInsertedTopbar();
-        scheduleRegistryOverviewStatsLayout();
+        scheduleRegistryOverviewStatsLayout(); syncRegistryScrollTopButton();
         assetViewTopbarSnapshot = {
             seq:viewSeq,
             tab:activeTab,
@@ -5585,7 +5583,6 @@ function renderActiveAssetView(){
             subtitle:toolbarSubtitle,
             hideHeading:activeTab === 'registry' || activeTab === 'projects',
         };
-        syncRegistryScrollTopButton();
     }
 }
 function render(){
@@ -5597,8 +5594,7 @@ function render(){
     lastRenderedAssetTab = activeTab;
     captureRegistrySessionSelection();
     if(embeddedSettingsPage){
-        disconnectRegistryScrollTopObserver();
-        gwCall('settings', 'renderGlobalDirectorySettings');
+        disconnectRegistryScrollTopObserver(); gwCall('settings', 'renderGlobalDirectorySettings');
         return;
     }
     syncRegistryPreviewScope();
