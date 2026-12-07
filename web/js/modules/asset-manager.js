@@ -5081,7 +5081,7 @@ async function loadAll(){
     const bootstrapOk = await registryBootstrap.then(() => true, () => false);
     if(bootstrapOk && registryRequestId === registryRequestSeq) registryBootstrapError = '';
 }
-function disconnectRegistryPreviewScheduling(){
+function disconnectRegistryPreviewScheduling(keepScrollTopObserver = false){
     registryPreviewScheduleRevision += 1;
     clearRegistryPreviewObservers(); clearRegistryPreviewWatchdogs();
     registryPreviewQueueRevision += 1;
@@ -5094,7 +5094,7 @@ function disconnectRegistryPreviewScheduling(){
     registryVirtualScrollFrame = 0;
     registryMasonryScheduleRevision += 1;
     registryMasonryObserver?.disconnect?.();
-    registryMasonryObserver = null; if(typeof disconnectRegistryScrollTopObserver === 'function') disconnectRegistryScrollTopObserver();
+    registryMasonryObserver = null; if(!keepScrollTopObserver && typeof disconnectRegistryScrollTopObserver === 'function') disconnectRegistryScrollTopObserver();
 }
 function clearRegistryPreviewObservers(){
     registryPreviewObserver?.disconnect?.();
@@ -8406,7 +8406,8 @@ function renderFastRegistryFolderTransition(){
     lastRenderedAssetTab = activeTab;
     captureRegistrySessionSelection();
     syncRegistryPreviewScope();
-    disconnectRegistryPreviewScheduling();
+    // 【QIN-698】快切目录复用同一 .registry-assets-scroll 节点，保留既有 ResizeObserver 避免每次热切重建触发多余排版。
+    disconnectRegistryPreviewScheduling(true);
     registryFocusRestoreId = '';
     savedScrollPositions.registry = 0;
     renderAssetTreeBreadcrumb();
