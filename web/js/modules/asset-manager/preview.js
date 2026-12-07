@@ -4668,6 +4668,19 @@ function detailViewerScrollableCanMove(element, direction){
     if(direction > 0) return element.scrollTop + element.clientHeight < element.scrollHeight - 2;
     return element.scrollTop > 2;
 }
+// 【QIN-688】Shift + 滚轮缩放正文：与缩放滑杆共用 setDetailTextZoom 的唯一入口，
+// 只做 60ms 节流，避免高精度触控板一次手势把档位甩到底。未按下 Shift 时不拦截，
+// 保持正文自身滚动。
+let detailTextWheelAt = 0;
+function adjustDetailTextZoomByWheel(event){
+    event.preventDefault();
+    if(Math.abs(Number(event.deltaY) || 0) < 1) return;
+    const now = Date.now();
+    if(now - detailTextWheelAt < 60) return;
+    detailTextWheelAt = now;
+    const step = event.deltaY < 0 ? .05 : -.05;
+    setDetailTextZoom(Number(detailViewerState.textZoom || 1) + step);
+}
 function navigateDetailPreviewWheel(event){
     if(detailImageEditorState && event.target.closest?.('.asset-image-editor-stage')){
         event.preventDefault();
@@ -4691,6 +4704,11 @@ function navigateDetailPreviewWheel(event){
     const type = detailViewerType(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {});
     if(type === 'audio' && adjustDetailAudioZoom(event)) return;
     if(type === 'font' && adjustDetailFontScale(event)) return;
+    // 【QIN-688】预览文档时 Shift + 滚轮调正文字号；未按 Shift 仍交给原生滚动。
+    if(type === 'text' && event.shiftKey && event.target.closest?.('.asset-detail-text-console-stage')){
+        adjustDetailTextZoomByWheel(event);
+        return;
+    }
     if(type === 'text' || type === 'audio' || type === 'font' || type === 'lut') return;
     const direction = event.deltaY > 0 ? 1 : -1;
     const scrollable = event.target.closest?.('.asset-detail-copy,.asset-detail-inspector,.asset-detail-audio-list,.asset-detail-media-library-grid');

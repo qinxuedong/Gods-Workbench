@@ -957,3 +957,93 @@ def test_qin688_real_shell_wide_zoom_gutter(
             frame.locator("[data-detail-text-cancel]").click()
         finally:
             context.close()
+
+
+def test_qin688_shift_wheel_zooms_text(
+    tmp_path: Path, monkeypatch: Any, chrome_browser: Any
+) -> None:
+    """真 Chrome：文档预览里 Shift + 滚轮缩放正文字号，未按 Shift 仍滚动正文。"""
+    _runtime(tmp_path, monkeypatch, include_states=False)
+    with TestClient(create_app()) as client:
+        context = chrome_browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        page.route("**/*", lambda route: _serve_product(client, route))
+        try:
+            page.goto(
+                f"{BASE_URL}/static/pages/assets.html", wait_until="domcontentloaded", timeout=120000
+            )
+            page.locator("#assetVaultFrame").wait_for(state="visible", timeout=60000)
+            frame = page.frame_locator("#assetVaultFrame")
+            frame.locator("#assetManagerRoot").wait_for(state="attached", timeout=60000)
+            frame.locator("html").evaluate("(el, value) => { el.dataset.theme = value; }", "dark")
+            frame.locator("body").evaluate(
+                "el => el.querySelectorAll('.asset-review-layer.auth-open').forEach(node => node.remove())"
+            )
+            frame.locator('[data-registry-stat="document"]').click()
+            frame.locator('[data-registry-card="qin688_text"]').wait_for(state="visible", timeout=60000)
+            frame.locator('[data-registry-card="qin688_text"]').click()
+            page.keyboard.press("Backquote")
+            viewer = frame.locator("[data-detail-text-viewer]")
+            viewer.wait_for(state="visible", timeout=30000)
+            grid_box = frame.locator("[data-detail-text-grid]").bounding_box()
+            assert grid_box is not None, "正文网格未布局"
+            center_x = grid_box["x"] + grid_box["width"] / 2
+            center_y = grid_box["y"] + grid_box["height"] / 2
+            page.mouse.move(center_x, center_y)
+
+            def zoom_label() -> str:
+                return frame.locator('[data-detail-text-zoom="0"]').inner_text().strip()
+
+            def line_height() -> float:
+                return frame.locator("body").evaluate(
+                    "() => Number(document.querySelector('[data-detail-text-grid]')?.dataset.detailTextLineHeight || 0)"
+                )
+
+            assert zoom_label() == "100%", zoom_label()
+            baseline_line_height = line_height()
+
+            # 未按 Shift：滚轮仍交给正文原生滚动，字号不变。
+            page.mouse.wheel(0, -240)
+            page.wait_for_timeout(120)
+            assert zoom_label() == "100%", zoom_label()
+
+            # Shift + 滚轮向上：字号放大，行高同步。
+            page.keyboard.down("Shift")
+            for _ in range(3):
+                page.mouse.wheel(0, -120)
+                page.wait_for_timeout(140)
+            page.keyboard.up("Shift")
+            page.wait_for_timeout(120)
+            zoomed_in = zoom_label()
+            assert zoomed_in != "100%", zoomed_in
+            assert int(zoomed_in.rstrip("%")) > 100, zoomed_in
+            assert line_height() > baseline_line_height, (baseline_line_height, line_height())
+
+            # Shift + 滚轮向下：字号缩小，回到 100% 时行高与初始一致。
+            page.keyboard.down("Shift")
+            for _ in range(40):
+                page.mouse.wheel(0, 120)
+                page.wait_for_timeout(80)
+            page.keyboard.up("Shift")
+            page.wait_for_timeout(120)
+            shrunk = zoom_label()
+            assert shrunk == "75%", shrunk
+            assert line_height() < baseline_line_height, (baseline_line_height, line_height())
+
+            # 指针移到版本侧栏上：Shift + 滚轮不改变正文字号。
+            frame.locator("[data-detail-text-inspector-toggle]").first.click()
+            frame.locator("[data-detail-inspector]").wait_for(state="visible", timeout=15000)
+            inspector_box = frame.locator("[data-detail-inspector]").bounding_box()
+            assert inspector_box is not None, "版本侧栏未布局"
+            page.mouse.move(
+                inspector_box["x"] + inspector_box["width"] / 2,
+                inspector_box["y"] + inspector_box["height"] / 2,
+            )
+            page.keyboard.down("Shift")
+            page.mouse.wheel(0, -240)
+            page.keyboard.up("Shift")
+            page.wait_for_timeout(150)
+            assert zoom_label() == "75%", zoom_label()
+            page.screenshot(path=str(tmp_path / "qin688-shift-wheel-zoom.png"), full_page=True)
+        finally:
+            context.close()
