@@ -495,10 +495,16 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.deepEqual({x:state.mediaCanvasX,y:state.mediaCanvasY},canvasOffsetBeforeMove,'拖动节点越过视口边界不自动平移或重置画布');
 
         const selectedVideo=installPlayback(secondCard.querySelector('video.asset-detail-player'));
+        const selectedFirstVideo=installPlayback(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] video.asset-detail-player`));
         selectedVideo.readyState=1;
         selectedVideo.currentTime=10;
         selectedVideo.playCalls=0;
         selectedVideo.pauseCalls=0;
+        doc.activeElement=doc.body;
+        const spaceAfterSwitch=dispatchBubbling(doc,doc.body,uiEvent('keydown',{key:' ',code:'Space',repeat:true}));
+        assert.equal(spaceAfterSwitch.defaultPrevented,true,'切换视频后焦点落在 BODY 时 Space 仍由活动播放器接管');
+        assert.equal(selectedVideo.playCalls,0,'重复 Space 不会额外切换当前视频');
+        assert.equal(selectedFirstVideo.paused,true,'切换视频后的 Space 不播放首张视频');
         const volumeSlider=secondCard.querySelector('[data-detail-video-volume]');
         const volumePercent=secondCard.querySelector('[data-detail-video-volume-value]');
         volumeSlider.value='0.35';
@@ -513,9 +519,9 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
             slider.focus();
             dispatchBubbling(doc,slider,uiEvent('click',{detail:1}));
             await wait(10);
-            assert.equal(doc.activeElement,null,'鼠标点击 '+controlName+' 后释放焦点');
-            const spaceAfterSlider=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key:' ',code:'Space'}));
-            dispatchBubbling(doc,secondNode,uiEvent('keyup',{key:' ',code:'Space'}));
+            assert.equal(doc.activeElement,doc.querySelector('[data-detail-media-canvas-viewport]'),'鼠标点击 '+controlName+' 后焦点从控件释放回画布视口');
+            const spaceAfterSlider=dispatchBubbling(doc,doc.activeElement,uiEvent('keydown',{key:' ',code:'Space'}));
+            dispatchBubbling(doc,doc.activeElement,uiEvent('keyup',{key:' ',code:'Space'}));
             await wait(10);
             assert.equal(spaceAfterSlider.defaultPrevented,true,controlName+' 点击后 Space 仍由播放器播控接管');
             assert.equal(selectedVideo.playCalls,1,controlName+' 点击后 Space 可以播放');
@@ -525,9 +531,9 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
             slider.focus();
             dispatchBubbling(doc,slider,uiEvent('pointerup',{pointerId:7,pointerType:'mouse'}));
             await wait(10);
-            assert.equal(doc.activeElement,null,'鼠标拖动结束时 '+controlName+' 释放焦点');
-            const spaceAfterDrag=dispatchBubbling(doc,secondNode,uiEvent('keydown',{key:' ',code:'Space'}));
-            dispatchBubbling(doc,secondNode,uiEvent('keyup',{key:' ',code:'Space'}));
+            assert.equal(doc.activeElement,doc.querySelector('[data-detail-media-canvas-viewport]'),'鼠标拖动结束时 '+controlName+' 焦点从控件释放回画布视口');
+            const spaceAfterDrag=dispatchBubbling(doc,doc.activeElement,uiEvent('keydown',{key:' ',code:'Space'}));
+            dispatchBubbling(doc,doc.activeElement,uiEvent('keyup',{key:' ',code:'Space'}));
             await wait(10);
             assert.equal(spaceAfterDrag.defaultPrevented,true,controlName+' 拖动后 Space 仍由播放器播控接管');
             assert.equal(selectedVideo.playCalls,1,controlName+' 拖动后 Space 可以播放');
@@ -560,7 +566,6 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         await wait(10);
         assert.equal(state.videoRanges[second.id]?.inPoint,12.5,'左键设置入点写入当前视频状态');
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-in]`)?.textContent,'0:12','图标入点按钮更新入点时间');
-        assert.equal(doc.activeElement,null,'鼠标设置入点后释放焦点');
         selectedVideo.currentTime=32.5;
         dispatchBubbling(doc,setOutButton,uiEvent('click',{detail:1}));
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-out]`)?.textContent,'0:32','图标出点按钮更新出点时间');
@@ -633,7 +638,6 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         dispatchBubbling(doc,sceneSliceToggle,uiEvent('click',{detail:1}));
         assert.equal(sceneAxis.hasAttribute('hidden'),true,'再次点击场景切片图标收起时间轴');
 
-        assert.equal(doc.activeElement,null,'鼠标点击场景操作点后释放按钮焦点');
         const longPressDown=dispatchBubbling(doc,playerWindow,uiEvent('keydown',{key:' ',code:'Space'}));
         assert.equal(longPressDown.defaultPrevented,true,'Space 被播放器播控路由接管');
         await wait(180);
@@ -663,7 +667,6 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         dispatchBubbling(doc,transportPlay,uiEvent('click',{detail:1}));
         await wait(10);
         assert.equal(selectedVideo.playCalls,1,'运输栏播放键启动当前播放器视频');
-        assert.equal(doc.activeElement,null,'鼠标点击播放器操作键后释放焦点');
         dispatchBubbling(doc,selectedVideo,uiEvent('play'));
         host.main.gwCallNow('preview','syncDetailVideoControls',selectedVideo);
         await wait(40);

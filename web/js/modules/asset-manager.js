@@ -11406,7 +11406,19 @@ document.addEventListener('keydown', event => {
                 const targetId=String(fullscreenNode?.dataset?.detailMediaCanvasNode || detailViewerState.items[detailViewerState.index]?.id || '');
                 if(targetId) playbackRoute={surface:'detail',targetId,media:fullscreenMedia,activeId:''};
             } else {
-                const canvasViewport=event.target?.closest?.('[data-detail-media-canvas-viewport]');
+                const eventTarget=event.target;
+                const bodyFocusTarget=eventTarget===document.body || eventTarget===document.documentElement;
+                const activeFocusIsEmpty=!document.activeElement || document.activeElement===document.body || document.activeElement===document.documentElement;
+                const canvasFloatingSurfaceOpen=Boolean(
+                    document.querySelector('.asset-detail-viewer [role="menu"]:not([hidden])')
+                    || document.querySelector('.asset-detail-viewer [role="alertdialog"]:not([hidden])')
+                    || document.querySelector('.asset-detail-viewer [data-detail-transcript-popover]:not([hidden])')
+                    || document.querySelector('.asset-detail-media-context-menu:not([hidden])'));
+                const eventCanvasViewport=eventTarget?.closest?.('[data-detail-media-canvas-viewport]');
+                const canvasViewport=eventCanvasViewport && !canvasFloatingSurfaceOpen
+                    ? eventCanvasViewport
+                    : (detailViewerState.referenceCanvasMode && bodyFocusTarget && activeFocusIsEmpty && !canvasFloatingSurfaceOpen
+                        ? document.querySelector('[data-detail-media-canvas-viewport]') : null);
                 if(canvasViewport){
                     const focusedNode=event.target?.closest?.('[data-detail-media-canvas-node]');
                     const activeId=String(detailViewerState.mediaCanvasActiveId || '');
@@ -11610,8 +11622,15 @@ document.addEventListener('keydown', event => {
             if(!event.ctrlKey && !event.metaKey && !event.altKey && ['i','o','x','c','z'].includes(key)){
                 event.preventDefault();
                 const action = key === 'i' ? 'set-in' : key === 'o' ? 'set-out' : key === 'x' ? 'rate-down' : key === 'c' ? 'rate-up' : 'rate-reset';
-                const button = document.querySelector(`.asset-detail-viewer [data-detail-video-action="${action}"]`);
-                if(button) gwCall('preview', 'handleDetailVideoControl', button).catch(err => setStatus(err.message || '视频快捷操作失败'));
+                const activeVideoId=String((detailViewerState.referenceCanvasMode&&detailViewerState.mediaCanvasActiveId) || activeVideoItem?.id || '');
+                const controls=[...document.querySelectorAll('.asset-detail-viewer [data-detail-video-controls]')]
+                    .find(element=>String(element.dataset.detailVideoFor || '')===activeVideoId);
+                if(key==='z'){
+                    if(activeVideoId) gwCall('preview','setDetailVideoRate',0,activeVideoId).catch(err=>setStatus(err.message || '视频快捷操作失败'));
+                } else {
+                    const button=controls?.querySelector(`[data-detail-video-action="${action}"]`);
+                    if(button) gwCall('preview','handleDetailVideoControl',button).catch(err=>setStatus(err.message || '视频快捷操作失败'));
+                }
                 return;
             }
         }

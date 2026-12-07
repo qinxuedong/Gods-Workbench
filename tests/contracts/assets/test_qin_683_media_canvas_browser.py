@@ -30,8 +30,20 @@ MEDIA_STATE_INIT = r"""
 (() => {
   const states = new WeakMap();
   const state = media => {
-    if (!states.has(media)) states.set(media, { paused: true, currentTime: 0 });
+    if (!states.has(media)) {
+      const id = media.closest?.('[data-detail-media-canvas-node]')?.dataset.detailMediaCanvasNode || '';
+      states.set(media, { paused: true, currentTime: 0, duration: id.endsWith('::ref::clip-b') ? 0 : 20 });
+    }
     return states.get(media);
+  };
+  window.__qin683SetDuration = (id, duration) => {
+    const node = [...document.querySelectorAll('[data-detail-media-canvas-node]')]
+      .find(item => item.dataset.detailMediaCanvasNode === id);
+    const media = node?.querySelector('video.asset-detail-player');
+    if (!media) return false;
+    state(media).duration = Number(duration);
+    media.dispatchEvent(new Event('loadedmetadata'));
+    return true;
   };
   Object.defineProperty(HTMLMediaElement.prototype, 'paused', {
     configurable: true, get() { return state(this).paused; }
@@ -41,7 +53,7 @@ MEDIA_STATE_INIT = r"""
     set(value) { state(this).currentTime = Number(value) || 0; }
   });
   Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
-    configurable: true, get() { return 20; }
+    configurable: true, get() { return state(this).duration; }
   });
   Object.defineProperty(HTMLMediaElement.prototype, 'readyState', {
     configurable: true, get() { return 4; }
@@ -135,6 +147,17 @@ def _serve_testclient(client: TestClient, route, canvas_id: str) -> None:
         payload = response.json()
         for item in payload.get("items", []):
             if item.get("canvas_id") == canvas_id and item.get("kind") == "video":
+                metadata = dict(item.get("metadata") or {})
+                if str(item.get("id", "")).endswith("::ref::clip-a"):
+                    item["duration"] = 20
+                    metadata["video_segments"] = [{"start_sec": 10, "summary": "A1", "tags": ["A"]}]
+                elif str(item.get("id", "")).endswith("::ref::clip-b"):
+                    item["duration"] = 0
+                    metadata["video_segments"] = [
+                        {"start_sec": 20, "summary": "B1", "tags": ["B"]},
+                        {"start_sec": 50, "summary": "B2", "tags": ["B"]},
+                    ]
+                item["metadata"] = metadata
                 item["reference_annotations"] = [
                     {
                         "id": "qin683-browser-note",
@@ -370,10 +393,150 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
         assert next(row for row in after_selection if row["id"] == second_id)["active"]
         assert next(row for row in after_selection if row["id"] == second_id)["selected"] == "true"
 
+        first_controls = first_node.locator("[data-detail-video-controls]")
+        second_controls = second_node.locator("[data-detail-video-controls]")
+        frame.wait_for_function(
+            "id => document.activeElement === document.querySelector('[data-detail-media-canvas-viewport]')",
+            timeout=3000,
+        )
+        frame.evaluate("() => document.activeElement?.blur?.()")
+        assert frame.evaluate("() => document.activeElement === document.body") is True
+        page.keyboard.press("Space")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.paused === false",
+            arg=second_id,
+            timeout=3000,
+        )
+        assert second_controls.locator("video.asset-detail-player").evaluate("video => video.paused") is False
+        assert first_controls.locator("video.asset-detail-player").evaluate("video => video.paused") is True
+        page.keyboard.press("Space")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.paused === true",
+            arg=second_id,
+            timeout=3000,
+        )
+
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] [data-video-description-marker]`)?.dataset.videoDescriptionSeek === '10'",
+            arg=first_id,
+            timeout=5000,
+        )
+        assert first_controls.locator("[data-video-description-marker]").count() == 1
+        assert second_controls.locator("[data-video-description-marker]").count() == 0
+        assert frame.evaluate("id => window.__qin683SetDuration(id, 60)", second_id) is True
+        frame.wait_for_function(
+            "id => document.querySelectorAll(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] [data-video-description-marker]`).length === 2",
+            arg=second_id,
+            timeout=5000,
+        )
+        frame.locator(f'[data-detail-media-canvas-node="{second_id}"] video.asset-detail-player').evaluate(
+            "video => { video.currentTime = 25; video.dispatchEvent(new Event('timeupdate')); }"
+        )
+        markers_a = first_controls.locator("[data-video-description-marker]").evaluate_all(
+            "nodes => nodes.map(node => ({time: node.dataset.videoDescriptionSeek, summary: node.title.includes('A1')}))"
+        )
+        markers_b = second_controls.locator("[data-video-description-marker]").evaluate_all(
+            "nodes => nodes.map(node => ({time: node.dataset.videoDescriptionSeek, summary: node.title.includes(node.dataset.videoDescriptionSeek === '20' ? 'B1' : 'B2')}))"
+        )
+        assert markers_a == [{"time": "10", "summary": True}], markers_a
+        assert markers_b == [
+            {"time": "20", "summary": True},
+            {"time": "50", "summary": True},
+        ], markers_b
+
         unset_context = second_node.locator('[data-detail-video-action="set-in"]')
         unset_context.click(button="right")
         status = page.locator("[data-gw-topbar-runner]").inner_text()
         assert "请先设置入点" in status
+
+        second_controls.locator('.asset-detail-video-primary-controls [data-detail-video-action="toggle"]').click()
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.paused === false",
+            arg=second_id,
+            timeout=3000,
+        )
+        frame.wait_for_function(
+            "() => document.activeElement === document.querySelector('[data-detail-media-canvas-viewport]')",
+            timeout=3000,
+        )
+        page.keyboard.press("Space")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.paused === true",
+            arg=second_id,
+            timeout=3000,
+        )
+
+        progress = second_controls.locator("[data-detail-video-progress]")
+        if width >= 1440:
+            progress_box = progress.bounding_box()
+            assert progress_box is not None
+            progress.click(position={"x": progress_box["width"] * 0.25, "y": progress_box["height"] / 2})
+        else:
+            progress.evaluate("node => { node.focus(); node.dispatchEvent(new MouseEvent('click', {bubbles:true, detail:1})); }")
+        frame.wait_for_function(
+            "() => document.activeElement === document.querySelector('[data-detail-media-canvas-viewport]')",
+            timeout=3000,
+        )
+        page.keyboard.press("Space")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.paused === false",
+            arg=second_id,
+            timeout=3000,
+        )
+        page.keyboard.press("Space")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.paused === true",
+            arg=second_id,
+            timeout=3000,
+        )
+
+        frame.locator(f'[data-detail-media-canvas-node="{second_id}"] video.asset-detail-player').evaluate(
+            "video => { video.currentTime = 11; video.dispatchEvent(new Event('timeupdate')); }"
+        )
+        page.keyboard.press("i")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] [data-detail-video-in]`)?.textContent === '0:11'",
+            arg=second_id,
+            timeout=3000,
+        )
+        assert first_controls.locator("[data-detail-video-in]").inner_text() == "--:--"
+        frame.locator(f'[data-detail-media-canvas-node="{second_id}"] video.asset-detail-player').evaluate(
+            "video => { video.currentTime = 33; video.dispatchEvent(new Event('timeupdate')); }"
+        )
+        page.keyboard.press("o")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] [data-detail-video-out]`)?.textContent === '0:33'",
+            arg=second_id,
+            timeout=3000,
+        )
+        assert first_controls.locator("[data-detail-video-out]").inner_text() == "--:--"
+        page.keyboard.press("3")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.playbackRate === 1.5",
+            arg=second_id,
+            timeout=3000,
+        )
+        page.keyboard.press("c")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.playbackRate === 1.6",
+            arg=second_id,
+            timeout=3000,
+        )
+        page.keyboard.press("x")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.playbackRate === 1.5",
+            arg=second_id,
+            timeout=3000,
+        )
+        page.keyboard.press("z")
+        frame.wait_for_function(
+            "id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] video.asset-detail-player`)?.playbackRate === 1",
+            arg=second_id,
+            timeout=3000,
+        )
+        assert first_controls.locator("video.asset-detail-player").evaluate("video => video.playbackRate") == pytest.approx(1)
+        assert second_node.get_attribute("aria-selected") == "true"
+        assert second_node.evaluate("node => node.classList.contains('is-active')") is True
 
         image = world.locator(f':scope > [data-detail-media-canvas-node="{image_id}"]')
         annotation = frame.locator('[data-detail-media-annotation-node="qin683-browser-note"]')

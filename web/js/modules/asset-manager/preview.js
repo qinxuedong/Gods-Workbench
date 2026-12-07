@@ -1823,7 +1823,7 @@ function renderDetailViewer(){
     }
     const previousLibraryScrollTop = overlay.querySelector?.('[data-detail-media-library-grid]')?.scrollTop;
     if(Number.isFinite(previousLibraryScrollTop)) detailViewerState.mediaCanvasLibraryScrollTop = previousLibraryScrollTop;
-    const previousMediaNodes = captureDetailViewerMediaNodes(overlay);
+    const previousMediaNodes = captureDetailViewerMediaNodes(overlay), previousCanvasViewport=overlay.querySelector('[data-detail-media-canvas-viewport]'), restoreCanvasViewportFocus=mediaCanvasMode&&previousCanvasViewport?.contains?.(document.activeElement);
     // 【修复浏览回顶】同一素材的查看器重渲染（详情/标签数据到达、busy 状态切换等）保留查看器内滚动位置；
     // 素材身份变化（用户显式翻页/打开新素材）才允许回顶。媒体库网格与字体列表滚动沿用既有契约，
     // 这里补齐 inspector 内容、正文/舞台与音频列表三个滚动容器。
@@ -1868,7 +1868,7 @@ function renderDetailViewer(){
         const toolbarHeight = Math.round(overlay.querySelector('.asset-detail-media-canvas-toolbar')?.getBoundingClientRect().height || 82);
         overlay.style.setProperty('--detail-canvas-toolbar-height', `${toolbarHeight}px`);
     }
-    restoreDetailViewerMediaNodes(overlay,previousMediaNodes);
+    restoreDetailViewerMediaNodes(overlay,previousMediaNodes);if(restoreCanvasViewportFocus) overlay.querySelector('[data-detail-media-canvas-viewport]')?.focus?.({preventScroll:true});
     overlay.dataset.detailItemId = String(item.id || '');
     if(sameDetailItemRender && previousDetailScrollTops.length){
         // 同一素材重渲染：按捕获顺序恢复 inspector/正文/音频列表滚动，浏览中不自动回顶。
@@ -2767,7 +2767,7 @@ function syncDetailVideoControls(video){
         const videoMetadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
         const videoSegments = Array.isArray(videoMetadata.video_segments) ? videoMetadata.video_segments : [];
         if(duration > 0 && progress.dataset.videoDescriptionDuration !== String(duration)){
-            hydrateVideoDescriptionTimeline(overlay, item, videoSegments);
+            hydrateVideoDescriptionTimeline(controls, item, videoSegments);
         }
     }
     const fill = controls.querySelector('[data-detail-video-fill]');
@@ -3676,19 +3676,28 @@ function renderVideoDescriptionList(overlay, assetId, asset){
     hydrateVideoDescriptionTimeline(overlay, asset, segments);
 }
 function hydrateVideoDescriptionTimeline(overlay, asset, segments){
-    const progress = overlay.querySelector('[data-detail-video-progress]');
+    const videoId=String(asset?.id || '');
+    const controls=String(overlay?.dataset?.detailVideoFor || '')===videoId
+        ? overlay
+        : (typeof overlay?.querySelectorAll==='function'
+            ? [...overlay.querySelectorAll('[data-detail-video-controls]')].find(element=>String(element.dataset.detailVideoFor || '')===videoId)
+            : null);
+    // 兼容旧的单卡测试夹具；真实播放器始终按 videoId 选中目标卡片。
+    const target=controls || (typeof overlay?.querySelectorAll!=='function' ? overlay : null);
+    if(!target) return;
+    const progress = target.querySelector('[data-detail-video-progress]');
     const track = progress?.closest('.asset-detail-video-progress-wrap');
     const axisLookup = typeof track?.querySelector === 'function';
     const axis = axisLookup ? track.querySelector('[data-detail-video-scene-slice-axis]') : track;
     if(!track || !axis) return;
-    const axisToggle=overlay.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
+    const axisToggle=target.querySelector('[data-detail-video-action="toggle-scene-slice-axis"]');
     axis.querySelectorAll('[data-video-description-marker]').forEach(marker => marker.remove());
     const metadata = asset?.metadata && typeof asset.metadata === 'object' ? asset.metadata : {};
     const duration = Number(progress.max) || Number(asset?.duration) || Number(metadata.video_metadata?.duration) || 0;
     if(typeof axis.setAttribute === 'function') axis.setAttribute('hidden','');
     if(!Number.isFinite(duration) || duration <= 0) return;
     progress.dataset.videoDescriptionDuration = String(duration);
-    const videoId = String(axis.dataset?.detailVideoFor || asset?.id || '');
+    const markerVideoId = String(target.dataset?.detailVideoFor || axis.dataset?.detailVideoFor || videoId);
     segments.forEach((segment, index) => {
         const start = Number(segment?.start_sec);
         if(!Number.isFinite(start) || start < 0 || start > duration) return;
@@ -3698,7 +3707,7 @@ function hydrateVideoDescriptionTimeline(overlay, asset, segments){
         marker.className = 'asset-detail-video-scene-slice-dot';
         marker.dataset.videoDescriptionMarker = '';
         marker.dataset.videoDescriptionSeek = String(start);
-        marker.dataset.detailVideoFor = videoId;
+        marker.dataset.detailVideoFor = markerVideoId;
         marker.title = [`镜头 ${formatDetailVideoTime(start)}`, parts.summary, parts.tags.length ? `标签：${parts.tags.join('、')}` : ''].filter(Boolean).join('\n');
         marker.setAttribute('aria-label', `跳至第 ${index + 1} 段镜头：${parts.summary || parts.tags.join('、') || formatDetailVideoTime(start)}`);
         marker.setAttribute('aria-pressed','false');
@@ -4480,8 +4489,12 @@ function releaseDetailVideoPointerFocus(event){
     if(!control || typeof control.blur !== 'function') return;
     window.setTimeout(()=>{
         const active=document.activeElement;
-        const canvas=event.type === 'pointerup' ? event.target?.closest?.('[data-detail-media-canvas-viewport]') : null;
-        if(active===control || (canvas?.contains?.(active) && active?.matches?.('button'))) active.blur();
+        const canvas=event.target?.closest?.('[data-detail-media-canvas-viewport]')
+            || document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
+        if(active===control || (canvas?.contains?.(active) && active?.matches?.('button'))){
+            if(canvas && document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]')===canvas) canvas.focus?.({preventScroll:true});
+            else active.blur();
+        }
     },0);
 }
 document.addEventListener('pointerup',releaseDetailVideoPointerFocus);
@@ -5508,6 +5521,7 @@ GW_DEFERRED['preview'] = {
     generateBoardVideoStoryboards,
     groupDetailImageEditorLayers,
     handleDetailVideoControl,
+    setDetailVideoRate,
     hydrateVideoStoryboardImages,
     markAssetFloatingSurface,
     navigateDetailPreview,
