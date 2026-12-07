@@ -17,7 +17,8 @@
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-875.json",
     "tests/contracts/assets/test_qin_692_registry_group_collapse_scroll_ux_browser.py",
-    "tests/contracts/assets/test_qin_683_media_canvas_browser.py"
+    "tests/contracts/assets/test_qin_683_media_canvas_browser.py",
+    "tests/frontend/qin-695-ref-canvas-shortcut-help-collapse.test.mjs"
   ],
   "admitted_files": [],
   "accepted_test_files": [
