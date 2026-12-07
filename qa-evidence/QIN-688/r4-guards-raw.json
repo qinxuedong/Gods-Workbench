@@ -201,6 +201,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 12,
     "stageZoom": 1
   },
   "724-dark-notice": {
@@ -405,6 +406,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   },
   "724-light-inspector": {
@@ -609,6 +611,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 12,
     "stageZoom": 1
   },
   "724-light-notice": {
@@ -813,6 +816,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   },
   "900-dark-inspector": {
@@ -1017,6 +1021,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 12,
     "stageZoom": 1
   },
   "900-dark-notice": {
@@ -1221,6 +1226,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   },
   "900-light-inspector": {
@@ -1425,6 +1431,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 12,
     "stageZoom": 1
   },
   "900-light-notice": {
@@ -1629,6 +1636,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   },
   "1440-dark-inspector": {
@@ -1833,6 +1841,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 21,
     "stageZoom": 1
   },
   "1440-dark-notice": {
@@ -2037,6 +2046,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   },
   "1440-dark-zoom200": {
@@ -2241,6 +2251,7 @@
     "zoom": 1,
     "zoomLabel": "200%",
     "lineCount": 1004,
+    "renderedLastLine": 12,
     "stageZoom": 2
   },
   "1440-light-inspector": {
@@ -2445,6 +2456,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 21,
     "stageZoom": 1
   },
   "1440-light-notice": {
@@ -2649,6 +2661,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   },
   "1440-light-zoom200": {
@@ -2853,6 +2866,7 @@
     "zoom": 1,
     "zoomLabel": "200%",
     "lineCount": 1004,
+    "renderedLastLine": 12,
     "stageZoom": 2
   },
   "1920-dark-inspector": {
@@ -3057,6 +3071,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 28,
     "stageZoom": 1
   },
   "1920-dark-notice": {
@@ -3261,6 +3276,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   },
   "1920-light-inspector": {
@@ -3465,6 +3481,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 90,
+    "renderedLastLine": 28,
     "stageZoom": 1
   },
   "1920-light-notice": {
@@ -3669,6 +3686,7 @@
     "zoom": 1,
     "zoomLabel": "100%",
     "lineCount": 1,
+    "renderedLastLine": 1,
     "stageZoom": 1
   }
 }
