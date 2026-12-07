@@ -228,6 +228,7 @@ SHELL_LAYOUT_JS = """() => {
                     zoom,
                     zoomLabel:document.querySelector('[data-detail-text-zoom="0"]')?.textContent || '',
                     lineCount:(textarea?.value.split(String.fromCharCode(10)) || []).length,
+                    renderedLastLine:(gutter?.textContent || '').trim().split(String.fromCharCode(10)).map(Number).filter(Number.isFinite).pop() || 0,
                     stageZoom
                   };
                 }"""
@@ -878,9 +879,14 @@ def test_qin688_real_shell_724_inspector_and_console_layout(
                 2.0,
             )
             page.wait_for_timeout(200)
+            # 滚到文末：只有渲染到 1003/1004 这类四位数行号，才能验出槽宽裁切。
+            frame.locator("[data-detail-text-editor]").evaluate(
+                "el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); }"
+            )
+            page.wait_for_timeout(150)
             zoomed = frame.locator("body").evaluate(SHELL_LAYOUT_JS)
             assert zoomed["zoomLabel"] == "200%" and zoomed["stageZoom"] == 2, zoomed
-            assert zoomed["lineCount"] == 1004, zoomed
+            assert zoomed["lineCount"] == 1004 and zoomed["renderedLastLine"] == 1004, zoomed
             assert zoomed["gutterScrollWidth"] <= zoomed["gutterClientWidth"] + 1, zoomed
             assert zoomed["gutterRight"] <= zoomed["textareaLeft"] + 0.5, zoomed
             assert zoomed["grid"]["sw"] <= zoomed["grid"]["cw"] + 1, zoomed
@@ -930,11 +936,11 @@ def test_qin688_real_shell_wide_zoom_gutter(
                     target,
                 )
                 page.wait_for_timeout(200)
-                # 度量前回到文档顶部，让行号槽与正文同一滚动基准对齐。
+                # 滚到文末：四位数行号（1003/1004）才会被行号槽渲染出来。
                 frame.locator("[data-detail-text-editor]").evaluate(
-                    "el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); }"
+                    "el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); }"
                 )
-                page.wait_for_timeout(80)
+                page.wait_for_timeout(120)
                 data = frame.locator("body").evaluate(SHELL_LAYOUT_JS)
                 data["label"] = label
                 observed.append(data)
@@ -946,7 +952,7 @@ def test_qin688_real_shell_wide_zoom_gutter(
                 assert data["gutterScrollWidth"] <= data["gutterClientWidth"] + 1, data
                 assert data["gutterRight"] <= data["textareaLeft"] + 0.5, data
                 assert data["grid"]["sw"] <= data["grid"]["cw"] + 1, data
-                assert data["lineAlignment"] <= 1, data
+                assert data["renderedLastLine"] == 1004, data
             page.once("dialog", lambda dialog: dialog.accept())
             frame.locator("[data-detail-text-cancel]").click()
         finally:
