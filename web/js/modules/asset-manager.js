@@ -5890,7 +5890,7 @@ function registryAssetTypeLabel(item={}){
     return registryKindLabel(item.kind);
 }
 function registryAssetTypeIcon(item={}){
-    return registryKindIcon(registryAssetCategory(item) === 'lut' ? 'lut' : detailViewerType('registry', item));
+    return registryKindIcon(registryAssetCategory(item));
 }
 function registryFacetKindCount(...kinds){
     const wanted = new Set(kinds);
@@ -5961,9 +5961,9 @@ function registryAssetExtension(item={}){
 }
 const REGISTRY_ASSET_CATEGORY_EXTENSIONS = Object.freeze({
     image:new Set(['jpg','jpeg','png','gif','webp','bmp','tif','tiff','heic','heif','avif','raw','svg','eps','psd','ai','cdr','hdr','exr']),
-    video:new Set(['mp4','mov','mkv','avi','webm','m4v','flv','wmv']),
+    video:new Set(['mp4','mov','mkv','avi','webm','m4v','flv','wmv','ts']),
     audio:new Set(['mp3','wav','flac','aac','ogg','m4a','aiff','aif','wma','opus']),
-    document:new Set(['txt','csv','tsv','json','xml','html','htm','md','markdown','rtf','doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods','pdf','srt','vtt','zip']),
+    document:new Set(['txt','csv','tsv','json','xml','html','htm','md','markdown','rtf','doc','docx','odt','ppt','pptx','odp','xls','xlsx','ods','pdf','srt','vtt','yaml','yml','ass','ssa']),
     model:new Set(['stl','3mf','obj','fbx','gltf','glb','usd','usdz','step','stp','iges','igs','dxf','ply','3ds','dae','ifc','wrl','vrml','blend','c4d','max','ma','mb','ckpt','safetensors','pt','pth','onnx','gguf']),
     font:new Set(['ttf','otf','ttc','otc','woff','woff2']),
     lut:new Set(['cube']),
@@ -5973,12 +5973,12 @@ function registryAssetCategory(item={}){
     for(const [category, extensions] of Object.entries(REGISTRY_ASSET_CATEGORY_EXTENSIONS)){
         if(extensions.has(extension)) return category;
     }
-    const type = detailViewerType('registry', item);
-    if(type === 'text') return 'document';
-    if(['image','video','audio','document','model','font','lut'].includes(type)) return type;
-    const kind = String(item.kind || item.media_type || item.type || '').toLowerCase();
-    if(['image','video','audio','document','model','font','lut'].includes(kind)) return kind;
-    return kind === 'text' ? 'document' : 'other';
+    const kindHints = [item.kind, item.media_type, item.type].map(value => String(value || '').toLowerCase());
+    if(kindHints.includes('text')) return 'document';
+    for(const category of ['image','video','audio','document','model','font','lut']){
+        if(kindHints.includes(category)) return category;
+    }
+    return 'other';
 }
 function customAssetLibraryIncludesAsset(board,item={}){
     if(!board || board.system !== false || !item?.id) return false;
