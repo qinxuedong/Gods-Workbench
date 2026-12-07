@@ -8,6 +8,7 @@
     "tests/contracts/assets/test_phase11_b4_asset_library.py",
     "tests/contracts/assets/test_phase12_pdf.py",
     "tests/contracts/assets/test_phase12_success_paths.py",
+    "tests/contracts/assets/test_qin_688_document_preview_editor_browser.py",
     "tests/frontend/qin-559-asset-keyboard.test.mjs",
     "tests/frontend/qin-610-backquote-preview-toggle.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-884.json",
@@ -18,5 +19,5 @@
   ],
   "admitted_files": [],
   "accepted_test_files": [],
-  "notes": "QIN-688：原文件正文读写与可恢复历史、正文格式分流和黑金预览编辑器。复用已登记的 QIN-610 Node 测试，不改 node-files.txt 热点。"
+  "notes": "QIN-688：原文件正文读写与可恢复历史、正文格式分流和黑金预览编辑器。复用已登记的 QIN-610 Node 测试；新增真实 Chrome 契约护栏，仅登记本票分片，不改 node-files.txt 热点。"
 }
