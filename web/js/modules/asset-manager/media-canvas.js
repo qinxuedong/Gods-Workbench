@@ -1552,7 +1552,7 @@ function finishDetailMediaCanvasAnnotationEdit(){
 }
 function beginDetailMediaCanvasPan(event){
     const viewport = event.target.closest?.('[data-detail-media-canvas-viewport]');
-    if(!viewport || event.target.closest?.('[data-detail-media-canvas-help],[data-detail-annotation-settings-card],.asset-detail-media-minimap,.asset-detail-media-context-menu,.asset-detail-video-dock,.asset-detail-media-annotation-editor,[data-detail-media-lut-split]')) return;
+    if(!viewport || event.target.closest?.('[data-detail-media-canvas-help],[data-detail-annotation-settings-card],.asset-detail-media-minimap,.asset-detail-media-context-menu,.asset-detail-media-annotation-editor,[data-detail-media-lut-split]')) return;
     if(event.button === 1){
         event.preventDefault();
         closeDetailMediaCanvasContextMenu();

@@ -173,8 +173,10 @@ def _rect_snapshot(frame) -> list[dict[str, float | str]]:
     )
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("width", [724, 900, 1440, 1920])
 def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
-    canvas_runtime, chrome_browser
+    canvas_runtime, chrome_browser, width, theme
 ):
     client, canvas_service = canvas_runtime
     created = canvas_service.create_canvas(
@@ -217,7 +219,7 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
     second_id = f"{canvas_id}::ref::clip-b"
     image_id = f"{canvas_id}::ref::still-c"
 
-    context = chrome_browser.new_context(viewport={"width": 1440, "height": 1000})
+    context = chrome_browser.new_context(viewport={"width": width, "height": 1000})
     context.add_init_script(MEDIA_STATE_INIT)
     page = context.new_page()
     page.route("**/*", lambda route: _serve_testclient(client, route, canvas_id))
@@ -229,6 +231,19 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
             timeout=60000,
         )
         frame = next(item for item in page.frames if urlsplit(item.url).path.endswith("/asset-manager.html"))
+        def apply_theme(target):
+            target.evaluate(
+                """theme => {
+                  const dark = theme === "dark";
+                  for (const node of [document.documentElement, document.body]) {
+                    node.dataset.theme = theme;
+                    node.classList.toggle("theme-dark", dark);
+                    node.classList.toggle("theme-light", !dark);
+                    node.classList.toggle("studio-theme-dark", dark);
+                  }
+                }""",
+                theme,
+            )
         canvas_node = f"system:canvas-assets:cat:reference:canvas:{canvas_id}"
         frame.wait_for_function("() => !!window.GWAssetTreeBridge?.activate", timeout=30000)
         frame.evaluate("key => window.GWAssetTreeBridge.activate(key)", canvas_node)
@@ -241,8 +256,76 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
             timeout=30000,
         )
 
+        apply_theme(page)
+        apply_theme(frame)
+        assert frame.evaluate("theme => document.documentElement.dataset.theme === theme", theme)
         world = frame.locator('[data-detail-media-canvas-world]')
         rows = _rect_snapshot(frame)
+        ui_readback = frame.evaluate(
+            """theme => ({
+              theme: document.documentElement.dataset.theme,
+              viewport: {width: parent.innerWidth, height: parent.innerHeight},
+              assetFrame: {width: innerWidth, height: innerHeight},
+              canvas: (() => {
+                const rect = document.querySelector("[data-detail-media-canvas-viewport]").getBoundingClientRect();
+                return {width: +rect.width.toFixed(2), height: +rect.height.toFixed(2)};
+              })(),
+              selection: [...document.querySelectorAll("[data-detail-media-canvas-world] > [data-detail-media-canvas-node]")].map(node => {
+                const style = getComputedStyle(node);
+                const playerWindow = node.querySelector("[data-detail-video-player-window]");
+                const playerStyle = playerWindow ? getComputedStyle(playerWindow) : null;
+                return {
+                  id: node.dataset.detailMediaCanvasNode,
+                  active: node.classList.contains("is-active"),
+                  selected: node.getAttribute("aria-selected"),
+                  outline: {style: style.outlineStyle, width: style.outlineWidth, color: style.outlineColor},
+                  selectedFrame: playerStyle ? {borderColor: playerStyle.borderColor, boxShadow: playerStyle.boxShadow} : null,
+                  badges: node.querySelectorAll(".asset-kind-badge,[data-asset-badge],[data-detail-video-status-badge]").length,
+                  offlineMarkers: node.querySelectorAll(".is-offline,[data-offline-status],.asset-rack-root-offline").length
+                };
+              }),
+              videos: [...document.querySelectorAll("[data-detail-video-player-card]")].map(card => {
+                const frame = card.querySelector("[data-detail-video-player-window]");
+                const video = frame?.querySelector("video");
+                const cardRect = card.getBoundingClientRect();
+                const frameRect = frame?.getBoundingClientRect();
+                const viewportRect = document.querySelector("[data-detail-media-canvas-viewport]").getBoundingClientRect();
+                return {
+                  id: card.dataset.detailVideoFor,
+                  card: {width: +cardRect.width.toFixed(2), height: +cardRect.height.toFixed(2)},
+                  frame: {
+                    width: +(frameRect?.width || 0).toFixed(2),
+                    height: +(frameRect?.height || 0).toFixed(2),
+                    ratio: frameRect ? +(frameRect.width / frameRect.height).toFixed(4) : null,
+                    fit: video ? getComputedStyle(video).objectFit : null
+                  },
+                  controls: {
+                    width: +cardRect.width.toFixed(2),
+                    height: +cardRect.height.toFixed(2),
+                    clipped: cardRect.left < viewportRect.left - 1
+                      || cardRect.right > viewportRect.right + 1
+                      || cardRect.top < viewportRect.top - 1
+                      || cardRect.bottom > viewportRect.bottom + 1
+                  }
+                };
+              })
+            })""",
+            theme,
+        )
+        assert ui_readback["theme"] == theme
+        selected_nodes = [item for item in ui_readback["selection"] if item["selected"] == "true"]
+        active_nodes = [item for item in ui_readback["selection"] if item["active"]]
+        assert [item["id"] for item in selected_nodes] == [first_id], ui_readback
+        assert [item["id"] for item in active_nodes] == [first_id], ui_readback
+        assert selected_nodes[0]["selectedFrame"]["borderColor"] == "rgb(223, 195, 132)", ui_readback
+        assert selected_nodes[0]["selectedFrame"]["boxShadow"] != "none", ui_readback
+        assert len(ui_readback["videos"]) == 2
+        for item in ui_readback["videos"]:
+            assert item["frame"]["ratio"] == pytest.approx(16 / 9, abs=0.03), ui_readback
+            assert item["frame"]["fit"] == "contain", ui_readback
+            assert item["controls"]["width"] > 0 and item["controls"]["height"] > 0, ui_readback
+            assert item["controls"]["clipped"] is False, ui_readback
+        print("QIN-683 UI READBACK " + json.dumps(ui_readback, ensure_ascii=False, sort_keys=True))
         assert len(rows) == 3
         video_windows = world.locator('[data-detail-video-player-window]')
         assert video_windows.count() == 2
