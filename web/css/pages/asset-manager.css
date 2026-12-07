@@ -570,7 +570,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
     min-width:0;
     padding:1px 4px 8px;
     border-bottom:1px solid rgba(255,255,255,.08);
-    color:#dfc384;
+    color:var(--gold-primary);
     font:700 var(--gw-type-button-xs)/1.25 var(--gw-font-mono,'JetBrains Mono',monospace);
     letter-spacing:.04em;
 }
@@ -611,13 +611,13 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 .asset-detail-video-dropdown[hidden] { display:none; }
 .asset-detail-video-dropdown-option { display:flex; align-items:center; justify-content:flex-start; width:100%; min-height:28px; margin:0; padding:5px 9px; border:0; border-radius:5px; background:transparent; color:#c6ccd8; font:700 var(--gw-type-button-xs)/1.2 var(--gw-font-mono,'JetBrains Mono',monospace); text-align:left; white-space:nowrap; cursor:pointer; }
 .asset-detail-video-dropdown-option:is(:hover,:focus-visible) { outline:none; background:rgba(223,195,132,.14); color:#f6ead0; }
-.asset-detail-video-dropdown-option.is-selected { background:rgba(223,195,132,.1); color:#dfc384; }
+.asset-detail-video-dropdown-option.is-selected { background:rgba(223,195,132,.1); color:var(--gold-primary); }
 .asset-detail-video-rate-menu-wrap { flex:0 0 auto; }
 .asset-detail-video-rate-menu { right:auto; left:0; min-width:64px; }
 .asset-detail-video-rate-menu .asset-detail-video-dropdown-option { justify-content:center; }
 .asset-detail-video-menu-empty { padding:7px 9px; color:#9199a6; font:600 var(--gw-type-button-xs)/1.3 var(--gw-font-body,sans-serif); white-space:nowrap; }
 .asset-detail-video-remaining { display:inline-flex; gap:4px; margin-left:8px; color:rgba(250,226,200,.56); font-size:inherit; white-space:nowrap; }
-.asset-detail-video-remaining b { color:#dfc384; font:inherit; }
+.asset-detail-video-remaining b { color:var(--gold-primary); font:inherit; }
 
 /* 四角机械内六角紧固螺钉装饰 (.chassis-screw) */
 .chassis-screw {
@@ -723,7 +723,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 }
 .asset-detail-video-transcript-popover[hidden] { display:none; }
 .asset-detail-video-transcript-popover .asset-detail-transcript-timeline { display:grid; gap:8px; margin:0; color:#eddab3; font-size:var(--gw-type-label-md); }
-.asset-detail-video-transcript-popover .asset-detail-transcript-timeline > strong { color:#dfc384; }
+.asset-detail-video-transcript-popover .asset-detail-transcript-timeline > strong { color:var(--gold-primary); }
 .asset-detail-video-transcript-popover .asset-detail-transcript-timeline > div { display:grid; gap:5px; }
 .asset-detail-video-transcript-popover .asset-detail-transcript-line { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
 .asset-detail-video-transcript-popover .asset-detail-transcript-line button { min-width:0; padding:6px 8px; border:1px solid rgba(255,255,255,.08); border-radius:4px; background:#11151b; color:#d6dbe3; }
