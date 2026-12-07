@@ -72,5 +72,5 @@
 ## 当前交付状态
 
 - 最新代码 SHA：`48aa156383e2b005f22234f01773a487f40728b5`
-- 同 SHA CI 6/6 与 CLA 全绿，绑定 §4.1 run；PR 保持 Open / Ready、未合并。Issue 流程标签与独立审核/QA 请求将在证据报告发布后按授权同步更新。
+- 同 SHA CI 6/6 与 CLA 全绿，绑定 §4.1 run；PR 保持 Open / Ready、未合并。Issue #884 的 `needs-fix` 已在 PR 正文、返工回复、同 SHA CI/CLA 与本报告同步后按授权移除，其他流程标签保留；交付评论 [#7485939135](https://github.com/qinxuedong/Gods-Workbench/issues/884#issuecomment-7485939135) 已提请独立审核与 QA 按当前 SHA 验收。
 - PR #888 保持 Open / Ready；不合并，不代打审核通过或 QA通过。
