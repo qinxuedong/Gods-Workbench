@@ -3645,7 +3645,12 @@ function syncDetailTextGutter(textarea){
     const grid = textarea?.closest?.('[data-detail-text-grid]');
     const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
     if(!textarea || !gutter) return;
-    const lineHeight = Number(grid.dataset.detailTextLineHeight || 24);
+    const computedLineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight);
+    const lineHeight = Number.isFinite(computedLineHeight) && computedLineHeight > 0
+        ? computedLineHeight
+        : Number(grid.dataset.detailTextLineHeight || 24);
+    const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
+    grid.dataset.detailTextLineHeight = String(lineHeight);
     const lines = detailTextLineCount(textarea.value);
     const first = Math.min(lines, Math.floor(Math.max(0, textarea.scrollTop) / lineHeight) + 1);
     const visible = Math.max(12, Math.ceil((textarea.clientHeight || 312) / lineHeight) + 3);
@@ -3656,8 +3661,8 @@ function syncDetailTextGutter(textarea){
     gutter.style.transform = 'translateY(' + ((first - 1) * lineHeight - textarea.scrollTop) + 'px)';
     const currentLine = String(1 + (textarea.value.slice(0, textarea.selectionStart || 0).match(/\n/g) || []).length);
     grid.dataset.currentLine = currentLine;
-    grid.style.setProperty('--detail-text-line-height', lineHeight + 'px');
-    grid.style.setProperty('--detail-text-active-top', (12 + (Number(currentLine) - 1) * lineHeight - textarea.scrollTop) + 'px');
+    grid.style.setProperty('--detail-text-line-height', (lineHeight * zoom) + 'px');
+    grid.style.setProperty('--detail-text-active-top', (12 + ((Number(currentLine) - 1) * lineHeight - textarea.scrollTop) * zoom) + 'px');
 }
 function detailTextSearchMatches(text, query){
     const source = String(text || '').toLocaleLowerCase();
@@ -3864,15 +3869,22 @@ function setDetailTextZoom(value){
     state.textZoom = Math.max(.75, Math.min(2, Math.round(Number(value || 1) * 10) / 10));
     const zoom = state.textZoom;
     const scale = 1 / zoom;
-    const lineHeight = Math.round(zoom * 24);
     const stage = document.querySelector('[data-detail-text-stage]');
     const grid = document.querySelector('[data-detail-text-grid]');
     const textArea = detailTextTextarea();
     const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
     stage?.style.setProperty('--detail-text-zoom', String(zoom));
-    if(grid) grid.dataset.detailTextLineHeight = String(lineHeight);
+    const lineHeight = Number.parseFloat(textArea ? getComputedStyle(textArea).lineHeight : '');
+    if(grid && Number.isFinite(lineHeight) && lineHeight > 0) grid.dataset.detailTextLineHeight = String(lineHeight);
     if(textArea){ textArea.style.width = (100 * scale) + '%'; textArea.style.height = (100 * scale) + '%'; }
-    if(gutter){ gutter.style.width = (42 * scale) + 'px'; gutter.style.padding = (12 * scale) + 'px ' + (8 * scale) + 'px ' + (12 * scale) + 'px 0'; }
+    if(gutter){
+        const gutterStyle = getComputedStyle(gutter);
+        const paddingTop = Number.parseFloat(gutterStyle.paddingTop) || 12;
+        const paddingRight = Number.parseFloat(gutterStyle.paddingRight) || 8;
+        const paddingBottom = Number.parseFloat(gutterStyle.paddingBottom) || 12;
+        gutter.style.width = (42 * scale) + 'px';
+        gutter.style.padding = paddingTop + 'px ' + paddingRight + 'px ' + paddingBottom + 'px 0';
+    }
     const label = document.querySelector('[data-detail-text-zoom="0"]');
     if(label) label.textContent = Math.round(zoom * 100) + '%';
     const slider = document.querySelector('[data-detail-text-zoom-slider]');

@@ -252,33 +252,34 @@ def test_qin688_document_console_eight_cell_geometry(
                   const textarea = grid.querySelector('[data-detail-text-viewer]');
                   const gutter = grid.querySelector('[data-detail-text-gutter]');
                   const lineHeight = Number(grid.dataset.detailTextLineHeight || 24);
+                  const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
                   const padding = parseFloat(getComputedStyle(textarea).paddingTop) || 0;
                   const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
-                  const transform = getComputedStyle(gutter).transform;
-                  const translateY = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
                   const read = () => ({
-                    gutterTop: gutter.getBoundingClientRect().top + gutterPadding + translateY,
-                    bodyTop: textarea.getBoundingClientRect().top + padding
-                      - (textarea.scrollTop % lineHeight),
+                    gutterTop: gutter.getBoundingClientRect().top + gutterPadding * zoom,
+                    bodyTop: textarea.getBoundingClientRect().top + padding * zoom
+                      - (textarea.scrollTop % lineHeight) * zoom,
                     lines: gutter.textContent.trim().split('\\n').map(Number),
                     scrollTop: textarea.scrollTop,
                     scrollHeight: textarea.scrollHeight,
                     clientHeight: textarea.clientHeight,
-                    lineHeight
+                    lineHeight,
+                    zoom
                   });
                   const first = read();
                   textarea.scrollTop = textarea.scrollHeight;
                   textarea.dispatchEvent(new Event('scroll'));
                   const last = read();
-                  const lastGutterTop = last.gutterTop + (last.lines.length - 1) * lineHeight;
+                  const lastGutterTop = last.gutterTop + (last.lines.length - 1) * lineHeight * zoom;
                   const lineCount = textarea.value.split('\\n').length;
-                  const lastBodyTop = textarea.getBoundingClientRect().top + padding
-                    + ((lineCount - 1) * lineHeight - textarea.scrollTop);
-                  return {first, last: {...last, lastGutterTop, lastBodyTop}};
+                  const lastBodyTop = textarea.getBoundingClientRect().top + padding * zoom
+                    + ((lineCount - 1) * lineHeight - textarea.scrollTop) * zoom;
+                  return {first, last: {...last, lastGutterTop, lastBodyTop, lineCount}};
                 }"""
             )
             assert abs(line_alignment["first"]["gutterTop"] - line_alignment["first"]["bodyTop"]) <= 1, line_alignment
             assert abs(line_alignment["last"]["lastGutterTop"] - line_alignment["last"]["lastBodyTop"]) <= 1, line_alignment
+            assert line_alignment["last"]["lines"][-1] == line_alignment["last"]["lineCount"], line_alignment
         finally:
             context.close()
 
@@ -311,10 +312,16 @@ def test_qin688_real_browser_editor_states_and_pdf(
             page.locator("[data-detail-text-edit]").click()
             editor = page.locator("[data-detail-text-editor]")
             editor.wait_for(state="visible", timeout=15000)
+            write_state = page.locator(".asset-detail-console-write-state.is-editable")
+            assert write_state.inner_text() == "编辑中"
             page.locator("[data-detail-text-replace]").fill("omega")
             page.locator("[data-detail-text-replace-all]").click()
             assert "omega omega" in editor.input_value()
             assert "alpha" not in editor.input_value()
+            page.locator("[data-detail-text-search]").fill("Line 07 — MIDNIGHT telemetry")
+            page.locator("[data-detail-text-replace]").fill("Line 07 single replacement")
+            page.locator("[data-detail-text-replace-one]").click()
+            assert "Line 07 single replacement" in editor.input_value()
 
             def select_text(text: str) -> None:
                 editor.evaluate(
@@ -345,6 +352,40 @@ def test_qin688_real_browser_editor_states_and_pdf(
             page.locator('[data-detail-text-zoom="1"]').click()
             zoom = editor.evaluate("el => Number.parseFloat(getComputedStyle(el).zoom)")
             assert zoom > 1, zoom
+            zoom_layout = page.evaluate(
+                """() => {
+                  const grid = document.querySelector('[data-detail-text-grid]');
+                  const textarea = grid.querySelector('[data-detail-text-editor]');
+                  const gutter = grid.querySelector('[data-detail-text-gutter]');
+                  const lineHeight = Number(grid.dataset.detailTextLineHeight || 24);
+                  const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
+                  const padding = parseFloat(getComputedStyle(textarea).paddingTop) || 0;
+                  const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
+                  const gutterTop = () => gutter.getBoundingClientRect().top + gutterPadding * zoom;
+                  textarea.scrollTop = 0;
+                  textarea.dispatchEvent(new Event('scroll'));
+                  const firstDiffPx = Math.abs(gutterTop() - textarea.getBoundingClientRect().top - padding * zoom);
+                  textarea.scrollTop = textarea.scrollHeight;
+                  textarea.dispatchEvent(new Event('scroll'));
+                  const gutterLines = gutter.textContent.trim().split('\\n').map(Number);
+                  const lineCount = textarea.value.split('\\n').length;
+                  const lastGutterTop = gutterTop() + (gutterLines.length - 1) * lineHeight * zoom;
+                  const lastEditorTop = textarea.getBoundingClientRect().top + padding * zoom
+                    + ((lineCount - 1) * lineHeight - textarea.scrollTop) * zoom;
+                  return {
+                    overflow: Math.max(grid.scrollWidth - grid.clientWidth,
+                      textarea.scrollWidth - textarea.clientWidth),
+                    firstDiffPx,
+                    lastDiffPx: Math.abs(lastGutterTop - lastEditorTop),
+                    lastGutterLine: gutterLines.at(-1),
+                    lineCount
+                  };
+                }"""
+            )
+            assert zoom_layout["overflow"] <= 1, zoom_layout
+            assert zoom_layout["firstDiffPx"] <= 1, zoom_layout
+            assert zoom_layout["lastDiffPx"] <= 1, zoom_layout
+            assert zoom_layout["lastGutterLine"] == zoom_layout["lineCount"], zoom_layout
             page.locator("[data-detail-text-copy]").click()
             page.wait_for_function(
                 "async () => (await navigator.clipboard.readText()).includes('**selected fragment**')",
@@ -371,19 +412,24 @@ def test_qin688_real_browser_editor_states_and_pdf(
             page.locator('[data-registry-card="qin688_missing"]').click()
             page.keyboard.press("Backquote")
             page.locator('[role="alert"] strong').filter(has_text="正文读取失败").wait_for(timeout=30000)
+            assert page.locator(".asset-detail-document-message.is-error").is_visible()
             assert page.locator("[data-detail-text-retry]").is_visible()
 
             page.locator("[data-detail-viewer-close]").click()
             page.locator('[data-registry-card="qin688_remote"]').click()
             page.keyboard.press("Backquote")
             page.locator('[role="alert"] strong').filter(has_text="正文读取失败").wait_for(timeout=30000)
+            assert page.locator(".asset-detail-document-message.is-error").is_visible()
             assert page.locator('[data-detail-text-edit]').count() == 0
 
             page.locator("[data-detail-viewer-close]").click()
             page.locator('[data-registry-card="qin688_large"]').click()
             page.keyboard.press("Backquote")
-            page.locator(".asset-detail-console-write-state.is-readonly").wait_for(timeout=30000)
+            readonly_state = page.locator(".asset-detail-console-write-state.is-readonly")
+            readonly_state.wait_for(timeout=30000)
+            assert readonly_state.inner_text() == "只读"
             assert page.locator(".asset-detail-console-read-label").inner_text() == "内容超过 4 MB · 截断只读"
+            assert "正文已按" in page.locator(".asset-detail-text-notice").inner_text()
             assert page.locator('[data-detail-text-edit][disabled]').is_visible()
 
             page.locator("[data-detail-viewer-close]").click()
