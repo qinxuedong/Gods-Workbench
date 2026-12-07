@@ -334,36 +334,6 @@ let detailImageEditorOpenGeneration = 0;
 let detailMediaCanvasPositionRaf = 0;
 let detailViewerFontFace = null;
 let detailViewerFontLoadToken = 0;
-let detailTextContentRequestGeneration = 0;
-let detailTextVersionsRequestGeneration = 0;
-let detailTextVersionRequestGeneration = 0;
-let detailTextRestoreRequestGeneration = 0;
-let detailTextCloseObserver = null;
-let detailTextCloseObserverParent = null;
-function invalidateDetailTextRequests(){
-    detailTextContentRequestGeneration += 1;
-    detailTextVersionsRequestGeneration += 1;
-    detailTextVersionRequestGeneration += 1;
-    detailTextRestoreRequestGeneration += 1;
-}
-function observeDetailTextViewerClose(overlay){
-    if(typeof MutationObserver !== 'function' || !overlay?.parentElement) return;
-    const parent = overlay.parentElement;
-    if(detailTextCloseObserver && detailTextCloseObserverParent === parent) return;
-    detailTextCloseObserver?.disconnect();
-    const observer = new MutationObserver(() => {
-        if(detailViewerState.open && document.querySelector('.asset-detail-viewer')) return;
-        invalidateDetailTextRequests();
-        observer.disconnect();
-        if(detailTextCloseObserver === observer){
-            detailTextCloseObserver = null;
-            detailTextCloseObserverParent = null;
-        }
-    });
-    observer.observe(parent, {childList:true});
-    detailTextCloseObserver = observer;
-    detailTextCloseObserverParent = parent;
-}
 function markAssetFloatingSurface(element, {surface, kind='modal', content='self', close, trigger, parent}={}){
     if(!element || !surface) return element;
     const attributes = {
@@ -2297,12 +2267,9 @@ async function loadDetailViewerText(){
     if(!detailViewerState.open) return;
     const requestState = detailViewerState;
     const source = requestState.source;
-    const generation = ++detailTextContentRequestGeneration;
     const item = requestState.items[requestState.index]; if(!item || detailViewerType(requestState.source, item) !== 'text') return;
     const key = detailViewerTextKey(source, item);
-    const isCurrent = () => detailTextContentRequestGeneration === generation
-        && detailViewerState === requestState && requestState.open && requestState.source === source
-        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    const isCurrent = detailTextRequestGuard('content', requestState, source, key);
     if(source === 'prompt'){
         Object.assign(requestState, {text:detailViewerPromptText(item), textDraft:detailViewerPromptText(item), textLoading:false, textLoaded:true, textError:'', textReadOnly:true});
         renderDetailViewer();
@@ -2347,11 +2314,7 @@ async function loadDetailTextVersions(force=false){
     const item = requestState.items[requestState.index];
     if(!item || detailViewerType(requestState.source, item) !== 'text' || !detailViewerCanEditText(requestState.source, item)) return;
     if(requestState.textVersionsLoading || (!force && requestState.textVersions.length)) return;
-    const key = detailViewerTextKey(source, item);
-    const generation = ++detailTextVersionsRequestGeneration;
-    const isCurrent = () => detailTextVersionsRequestGeneration === generation
-        && detailViewerState === requestState && requestState.open && requestState.source === source
-        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    const isCurrent = detailTextRequestGuard('versions', requestState, source, detailViewerTextKey(source, item));
     const {query} = detailTextVersionParams(item);
     requestState.textVersionsLoading = true;
     requestState.textVersionError = '';
@@ -2376,11 +2339,7 @@ async function selectDetailTextVersion(versionId, edit=false){
     const requestState = detailViewerState;
     const source = requestState.source;
     const item = requestState.items[requestState.index];
-    const key = detailViewerTextKey(source, item || {});
-    const generation = ++detailTextVersionRequestGeneration;
-    const isCurrent = () => detailTextVersionRequestGeneration === generation
-        && detailViewerState === requestState && requestState.open && requestState.source === source
-        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    const isCurrent = detailTextRequestGuard('version', requestState, source, detailViewerTextKey(source, item || {}));
     const {query} = detailTextVersionParams(item);
     requestState.textVersionError = '';
     try {
@@ -2422,10 +2381,7 @@ async function deleteDetailTextVersion(versionId){
     const key = detailViewerTextKey(source, item || {});
     const version = requestState.textVersions.find(entry => entry.id === versionId);
     if(!versionId || !window.confirm(`确定删除版本 v${Number(version?.version_number || 0)}？删除后无法恢复。`)) return;
-    const generation = ++detailTextVersionRequestGeneration;
-    const isCurrent = () => detailTextVersionRequestGeneration === generation
-        && detailViewerState === requestState && requestState.open && requestState.source === source
-        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    const isCurrent = detailTextRequestGuard('version', requestState, source, key);
     const {query} = detailTextVersionParams(item);
     await apiJsonResponse(assetManagerApi.deleteAssetContentVersion(versionId, query.toString()));
     if(!isCurrent()) return;
@@ -2440,11 +2396,8 @@ async function restoreDetailTextVersion(versionId){
     const key = detailViewerTextKey(source, item || {});
     const version = requestState.textVersions.find(entry => entry.id === versionId);
     if(!versionId || !window.confirm(`确定将版本 v${Number(version?.version_number || 0)} 恢复为当前正文？系统会保留一条新的恢复记录。`)) return;
-    const generation = ++detailTextRestoreRequestGeneration;
-    detailTextVersionRequestGeneration += 1;
-    const isCurrent = () => detailTextRestoreRequestGeneration === generation
-        && detailViewerState === requestState && requestState.open && requestState.source === source
-        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    const isCurrent = detailTextRequestGuard('restore', requestState, source, key);
+    invalidateDetailTextRequest('version', requestState);
     const {payload, query} = detailTextVersionParams(item);
     if(!requestState.textExpectedVersion) throw new Error('缺少原文件版本指纹，请重新读取正文后再恢复');
     payload.expected_version = requestState.textExpectedVersion;
@@ -2457,28 +2410,13 @@ async function restoreDetailTextVersion(versionId){
     const data = await apiJsonResponse(assetManagerApi.restoreAssetContentVersion(versionId, payload));
     if(!isCurrent()) return;
     const text = typeof data.content === 'string' ? data.content : String(versionSnapshot?.content || '');
-    requestState.text = text;
-    requestState.textDraft = text;
+    requestState.text = text; requestState.textDraft = text;
     requestState.textExpectedVersion = typeof data.expected_version === 'string' ? data.expected_version : null;
     requestState.textLoaded = true;
     requestState.textLoading = false;
     requestState.textError = '';
     requestState.textSaveError = '';
-    requestState.textReadOnly = false;
-    requestState.textTruncated = false;
-    requestState.selectedTextVersion = null;
-    requestState.textVersionEditing = false;
-    requestState.textEditing = false;
-    requestState.textSaving = false;
-    item.updated_at = Date.now();
-    detailViewerTextCache.set(key, {
-        text,
-        truncated:false,
-        expected_version:requestState.textExpectedVersion,
-        encoding:requestState.textEncoding,
-        limit:requestState.textLimit,
-        read_only:false,
-    });
+    applyRestoredDetailText(requestState, item, key, text);
     renderDetailViewer();
     await loadDetailTextVersions(true);
     loadDetailViewerFileInfo();
@@ -2498,10 +2436,9 @@ function startDetailTextEdit(){
     });
 }
 function cancelDetailTextEdit(){
-    if(!detailViewerState.textEditing) return;
-    if(detailViewerState.textSaving) return;
-    if(String(detailViewerState.textDraft || '') !== String(detailViewerState.text || '')
-        && !window.confirm('正文有未保存的修改，确定放弃吗？')) return;
+    if(!detailViewerState.textEditing || detailViewerState.textSaving
+        || (String(detailViewerState.textDraft || '') !== String(detailViewerState.text || '')
+            && !window.confirm('正文有未保存的修改，确定放弃吗？'))) return;
     detailViewerState.textDraft = detailViewerState.text;
     detailViewerState.textSaveError = '';
     detailViewerState.textEditing = false;
@@ -3943,14 +3880,12 @@ function setDetailTextZoom(value){
         return Number.parseFloat(element.dataset[key] || '0');
     };
     const textStyle = textArea ? getComputedStyle(textArea) : null;
-    const baseFontSize = baseMetric(textArea, 'fontSize');
     const baseLineHeight = baseMetric(textArea, 'lineHeight');
     const lineHeight = baseLineHeight * zoom;
     if(grid && Number.isFinite(lineHeight) && lineHeight > 0) grid.dataset.detailTextLineHeight = String(lineHeight);
     if(textArea){
         textArea.style.removeProperty('width');
         textArea.style.removeProperty('height');
-        textArea.style.fontSize = (baseFontSize * zoom) + 'px';
         textArea.style.lineHeight = lineHeight + 'px';
     }
     if(gutter){
@@ -3958,10 +3893,8 @@ function setDetailTextZoom(value){
         const paddingTop = Number.parseFloat(textStyle?.paddingTop || '') || 12;
         const paddingRight = Number.parseFloat(gutterStyle.paddingRight) || 8;
         const paddingBottom = Number.parseFloat(textStyle?.paddingBottom || '') || 12;
-        const gutterFontSize = baseMetric(gutter, 'fontSize');
         const gutterLineHeight = baseMetric(gutter, 'lineHeight') * zoom;
         gutter.style.width = '42px';
-        gutter.style.fontSize = (gutterFontSize * zoom) + 'px';
         gutter.style.lineHeight = gutterLineHeight + 'px';
         gutter.style.padding = paddingTop + 'px ' + paddingRight + 'px ' + paddingBottom + 'px 0';
     }
@@ -6646,4 +6579,39 @@ function renderDetailVideoSceneSliceAxis(item={}, duration=0){
     }).filter(Boolean) : [];
     const safeVideoId=videoId.replace(/[^a-zA-Z0-9_-]/g,'-');
     return `<div id="detail-video-scene-slices-${escapeAttr(safeVideoId)}" class="asset-detail-video-scene-slice-axis" data-detail-video-scene-slice-axis data-detail-video-for="${escapeAttr(videoId)}" role="group" aria-label="场景切片时间轴" ${detailVideoSceneSliceAxisHiddenAttribute(markers.length)}>${markers.join('')}</div>`;
+}
+
+function detailTextRequestGuard(kind, state, source, key){
+    const generations = state.textRequestGenerations || (state.textRequestGenerations = {});
+    const generation = generations[kind] = (Number(generations[kind]) || 0) + 1;
+    return () => generations[kind] === generation && detailViewerState === state && state.open && state.source === source
+        && detailViewerTextKey(source, state.items[state.index] || {}) === key;
+}
+function invalidateDetailTextRequest(kind, state=detailViewerState){
+    const generations = state?.textRequestGenerations || (state.textRequestGenerations = {});
+    generations[kind] = (Number(generations[kind]) || 0) + 1;
+}
+function invalidateDetailTextRequests(state=detailViewerState){
+    for(const kind of ['content','versions','version','restore']) invalidateDetailTextRequest(kind, state);
+}
+function observeDetailTextViewerClose(overlay){
+    if(typeof MutationObserver !== 'function' || !overlay?.parentElement || overlay.dataset.textCloseWatched === 'true') return;
+    overlay.dataset.textCloseWatched = 'true';
+    const state = detailViewerState;
+    const observer = new MutationObserver(() => {
+        if(document.querySelector('.asset-detail-viewer') === overlay) return;
+        invalidateDetailTextRequests(state);
+        observer.disconnect();
+    });
+    observer.observe(overlay.parentElement, {childList:true});
+}
+function applyRestoredDetailText(state, item, key, text){
+    invalidateDetailTextRequest('content', state);
+    invalidateDetailTextRequest('versions', state);
+    Object.assign(state, {textReadOnly:false, textTruncated:false, selectedTextVersion:null,
+        textVersionEditing:false, textEditing:false, textSaving:false});
+    item.updated_at = Date.now();
+    detailViewerTextCache.set(key, {text, truncated:false, expected_version:state.textExpectedVersion,
+        encoding:state.textEncoding, limit:state.textLimit, read_only:false});
+
 }
