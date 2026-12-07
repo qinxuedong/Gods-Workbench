@@ -147,6 +147,108 @@ def _runtime(
     return {"assets": assets, "text_path": text_path, "allowed": allowed}
 
 
+SHELL_LAYOUT_JS = """() => {
+                  const frameWidth = innerWidth;
+                  const body = document.querySelector('.asset-detail-viewer-body');
+                  const inspector = document.querySelector('[data-detail-inspector]');
+                  const stage = document.querySelector('.asset-detail-text-console-stage');
+                  const stageContent = document.querySelector('.asset-detail-text-console-stage .asset-detail-stage-content');
+                  const consoleLayout = document.querySelector('.asset-detail-text-console-layout');
+                  const editorShell = document.querySelector('.asset-detail-console-editor-shell');
+                  const grid = document.querySelector('[data-detail-text-grid]');
+                  const textarea = grid?.querySelector('textarea');
+                  const gutter = grid?.querySelector('[data-detail-text-gutter]');
+                  const cards = [...document.querySelectorAll('.asset-detail-console-status-card')];
+                  const footer = document.querySelector('.asset-detail-console-footer');
+                  const notices = document.querySelector('.asset-detail-console-notices');
+                  const head = document.querySelector('.asset-detail-console-document-head');
+                  const formatbar = document.querySelector('.asset-detail-console-formatbar');
+                  const lower = document.querySelector('.asset-detail-console-lower');
+                  const top = node => {
+                    const rect = node.getBoundingClientRect();
+                    return {
+                      top:rect.top, bottom:rect.bottom, left:rect.left, right:rect.right,
+                      width:rect.width, height:rect.height,
+                      cw:node.clientWidth, ch:node.clientHeight, sw:node.scrollWidth, sh:node.scrollHeight,
+                      squash:node.scrollHeight - node.clientHeight
+                    };
+                  };
+                  const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
+                  const stageZoom = Number.parseFloat(getComputedStyle(
+                    document.querySelector('[data-detail-text-stage]')
+                  ).getPropertyValue('--detail-text-zoom')) || 1;
+                  const padding = parseFloat(getComputedStyle(textarea).paddingTop) || 0;
+                  const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
+                  // 格式栏按钮中心必须命中自己或自己的子节点，命中正文 textarea 即视为被遮挡。
+                  const misses = [];
+                  if(formatbar){
+                    for(const button of formatbar.querySelectorAll('button')){
+                      const rect = button.getBoundingClientRect();
+                      if(rect.width < 1 || rect.height < 1) continue;
+                      const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                      if(!(at && (button === at || button.contains(at)))) misses.push(
+                        (button.dataset.detailTextCommand || button.dataset.detailTextWrap || button.getAttribute('aria-label') || '').trim()
+                      );
+                    }
+                  }
+                  return {
+                    frameWidth,
+                    body:top(body),
+                    stage:top(stage),
+                    stageContent:top(stageContent),
+                    consoleLayout:top(consoleLayout),
+                    editorShell:top(editorShell),
+                    grid:top(grid),
+                    head:top(head),
+                    formatbar:top(formatbar),
+                    lower:top(lower),
+                    footer:footer ? top(footer) : null,
+                    notices:notices ? top(notices) : null,
+                    inspectorCollapsed:inspector.classList.contains('is-collapsed'),
+                    restoreVisible:!!document.querySelector('[data-detail-version-restore]'),
+                    cards:cards.map(top),
+                    buttonMisses:misses,
+                    buttonsBottom:formatbar
+                      ? Math.max(...[...formatbar.querySelectorAll('button')].map(b => b.getBoundingClientRect().bottom))
+                      : null,
+                    contentBottom:footer
+                      ? Math.max(...cards.map(card => card.getBoundingClientRect().bottom), footer.getBoundingClientRect().bottom)
+                      : null,
+                    gutterWidth:gutter.getBoundingClientRect().width,
+                    gutterClientWidth:gutter.clientWidth,
+                    gutterScrollWidth:gutter.scrollWidth,
+                    gutterFontSize:getComputedStyle(gutter).fontSize,
+                    gutterRight:gutter.getBoundingClientRect().right,
+                    textareaLeft:textarea.getBoundingClientRect().left,
+                    lineAlignment:Math.abs(
+                      gutter.getBoundingClientRect().top + gutterPadding
+                      - textarea.getBoundingClientRect().top - padding
+                    ),
+                    lineHeight:Number(grid.dataset.detailTextLineHeight || 0),
+                    zoom,
+                    zoomLabel:document.querySelector('[data-detail-text-zoom="0"]')?.textContent || '',
+                    lineCount:(textarea?.value.split(String.fromCharCode(10)) || []).length,
+                    stageZoom
+                  };
+                }"""
+
+
+def _append_document_asset(tmp_path: Path, asset_id: str, name: str, text: str) -> Path:
+    """在 `_runtime` 之后追加一个文档素材。
+
+    文件名统一以 `zzz-` 开头，保证追加项排在既有 `script.txt` / `zz-next.txt` 之后，
+    不打乱既有详情翻页断言。
+    """
+    path = tmp_path / "allowed" / name
+    path.write_text(text, encoding="utf-8")
+    raw = storage.load(asset_repo.NS_REGISTRY) or asset_repo._blank()
+    raw.setdefault("assets", {})[asset_id] = _seed_asset(asset_id, path)
+    storage.save(asset_repo.NS_REGISTRY, raw)
+    asset_repo._REGISTRY_SNAPSHOT_CACHE = None
+    asset_repo._SNAPSHOT_PATHS_CACHE = None
+    return path
+
+
 def _serve_product(client: TestClient, route: Any) -> None:
     request = route.request
     parsed = urlsplit(request.url)
@@ -355,7 +457,9 @@ def test_qin688_real_browser_editor_states_and_pdf(
                         overflow:Math.max(grid.scrollWidth - grid.clientWidth,
                           textarea.scrollWidth - textarea.clientWidth),
                         editorWidth:textarea.clientWidth,
-                        expectedEditorWidth:grid.clientWidth - 54,
+                        // QIN-688 R3-B2：行号槽宽随缩放与行号位数联动，正文列 = 网格宽 − 槽宽 − 12px 间隔。
+                        expectedEditorWidth:grid.clientWidth - (gutterRect.right - gridRect.left) - 12,
+                        gutterClipped:Math.max(0, gutter.scrollWidth - gutter.clientWidth),
                         gutterOverlap:Math.max(0, gutterRect.right - editorRect.left),
                         firstLineDiff:Math.abs(gutterRect.top + gutterPadding
                           - editorRect.top - padding + initialScrollRemainder),
@@ -384,6 +488,7 @@ def test_qin688_real_browser_editor_states_and_pdf(
                 assert layout["overflow"] <= 1, layout
                 assert layout["editorWidth"] >= layout["expectedEditorWidth"] - 1, layout
                 assert layout["gutterOverlap"] <= 1, layout
+                assert layout["gutterClipped"] <= 1, layout
                 assert layout["firstLineDiff"] <= 1 and layout["lastLineDiff"] <= 1, (
                     layout["firstLineDiff"], layout["lastLineDiff"], layout["gutterTop"],
                     layout["editorTop"], layout["gutterPadding"], layout["padding"], layout["zoom"]
@@ -573,6 +678,7 @@ def test_qin688_real_shell_724_inspector_and_console_layout(
 ) -> None:
     """真实 assets.html 外壳在 724px 下展开版本侧栏后仍完整呈现正文台。"""
     _runtime(tmp_path, monkeypatch, include_states=False, include_next=True)
+    _append_document_asset(tmp_path, "qin688_empty", "zzz-empty.txt", "")
     with TestClient(create_app()) as client:
         loaded = client.get(
             "/api/asset-content", headers=AUTH, params={"asset_id": "qin688_text"}
@@ -650,59 +756,25 @@ def test_qin688_real_shell_724_inspector_and_console_layout(
             frame.locator("[data-detail-inspector]").wait_for(state="visible", timeout=15000)
             frame.locator('[data-detail-version-restore]').wait_for(state="visible", timeout=15000)
 
-            layout = frame.locator("body").evaluate(
-                """() => {
-                  const frameWidth = innerWidth;
-                  const body = document.querySelector('.asset-detail-viewer-body');
-                  const inspector = document.querySelector('[data-detail-inspector]');
-                  const stage = document.querySelector('.asset-detail-text-console-stage');
-                  const stageContent = document.querySelector('.asset-detail-text-console-stage .asset-detail-stage-content');
-                  const consoleLayout = document.querySelector('.asset-detail-text-console-layout');
-                  const editorShell = document.querySelector('.asset-detail-console-editor-shell');
-                  const grid = document.querySelector('[data-detail-text-grid]');
-                  const textarea = grid?.querySelector('[data-detail-text-viewer]');
-                  const gutter = grid?.querySelector('[data-detail-text-gutter]');
-                  const cards = [...document.querySelectorAll('.asset-detail-console-status-card')];
-                  const top = node => {
-                    const rect = node.getBoundingClientRect();
-                    return {top:rect.top, bottom:rect.bottom, width:rect.width, height:rect.height};
-                  };
-                  const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
-                  const stageZoom = Number.parseFloat(getComputedStyle(
-                    document.querySelector('[data-detail-text-stage]')
-                  ).getPropertyValue('--detail-text-zoom')) || 1;
-                  const padding = parseFloat(getComputedStyle(textarea).paddingTop) || 0;
-                  const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
-                  return {
-                    frameWidth,
-                    body:top(body),
-                    stage:top(stage),
-                    stageContent:top(stageContent),
-                    consoleLayout:top(consoleLayout),
-                    editorShell:top(editorShell),
-                    grid:top(grid),
-                    inspectorCollapsed:inspector.classList.contains('is-collapsed'),
-                    restoreVisible:!!document.querySelector('[data-detail-version-restore]'),
-                    cards:cards.map(top),
-                    toolbar:top(document.querySelector('.asset-detail-console-formatbar')),
-                    lower:top(document.querySelector('.asset-detail-console-lower')),
-                    lineAlignment:Math.abs(
-                      gutter.getBoundingClientRect().top + gutterPadding
-                      - textarea.getBoundingClientRect().top - padding
-                    ),
-                    lineHeight:Number(grid.dataset.detailTextLineHeight || 0),
-                    zoom,
-                    stageZoom
-                  };
-                }"""
-            )
+            layout = frame.locator("body").evaluate(SHELL_LAYOUT_JS)
             assert 440 <= layout["frameWidth"] <= 460, layout
             assert layout["inspectorCollapsed"] is False and layout["restoreVisible"], layout
             assert layout["grid"]["height"] >= 120, layout
-            assert layout["toolbar"]["height"] > 0 and layout["lower"]["height"] > 0, layout
+            assert layout["formatbar"]["height"] > 0 and layout["lower"]["height"] > 0, layout
             assert len(layout["cards"]) == 3 and all(card["width"] > 0 for card in layout["cards"]), layout
             assert layout["lineHeight"] > 0 and layout["lineAlignment"] <= 1, layout
             assert layout["stageZoom"] == 1, layout
+            # R3-B1：head / 格式栏 / 下栏零纵向压缩，外壳自身不溢穿，格式栏按钮不被下方正文网格遮挡。
+            assert layout["head"]["squash"] <= 1, layout
+            assert layout["formatbar"]["squash"] <= 1, layout
+            assert layout["lower"]["squash"] <= 1, layout
+            assert layout["editorShell"]["sh"] <= layout["editorShell"]["ch"] + 1, layout
+            assert layout["buttonsBottom"] <= layout["grid"]["top"] + 0.5, layout
+            assert layout["buttonMisses"] == [], layout
+            # 三张状态卡零压缩；页脚与状态卡在不放不下时由正文台自身滚动可达，不能被裁掉。
+            assert all(card["squash"] <= 1 and card["height"] > 0 for card in layout["cards"]), layout
+            assert layout["notices"]["height"] == 0, layout
+            assert layout["stage"]["sh"] + 1 >= layout["contentBottom"] - layout["stage"]["top"], layout
 
             page.screenshot(path=str(tmp_path / f"qin688-shell-724-{theme}.png"), full_page=True)
 
@@ -762,5 +834,120 @@ def test_qin688_real_shell_724_inspector_and_console_layout(
                 frame.locator("[data-detail-text-save]").click()
             assert save_response.value.status == 200
             assert patches and patches[-1]["expected_version"] == next_expected_version, patches[-1:]
+
+            # R3-B1（带提示条场景）：空正文展开详情时，提示条占位后 head / 格式栏 / 正文网格 /
+            # 下栏与三张状态卡同样零压缩、零遮挡、零溢穿。
+            frame.locator("[data-detail-viewer-close]").first.click()
+            page.wait_for_timeout(150)
+            frame.locator('[data-registry-card="qin688_empty"]').click()
+            page.keyboard.press("Backquote")
+            frame.locator("[data-detail-text-viewer]").wait_for(state="visible", timeout=30000)
+            frame.locator("[data-detail-text-inspector-toggle]").first.click()
+            frame.locator("[data-detail-inspector]").wait_for(state="visible", timeout=15000)
+            frame.locator(".asset-detail-text-empty").wait_for(state="visible", timeout=15000)
+            notice_layout = frame.locator("body").evaluate(SHELL_LAYOUT_JS)
+            assert notice_layout["notices"]["height"] > 0, notice_layout
+            assert notice_layout["head"]["squash"] <= 1, notice_layout
+            assert notice_layout["formatbar"]["squash"] <= 1, notice_layout
+            assert notice_layout["lower"]["squash"] <= 1, notice_layout
+            assert notice_layout["editorShell"]["sh"] <= notice_layout["editorShell"]["ch"] + 1, notice_layout
+            assert notice_layout["buttonsBottom"] <= notice_layout["grid"]["top"] + 0.5, notice_layout
+            assert notice_layout["buttonMisses"] == [], notice_layout
+            assert notice_layout["grid"]["height"] >= 120, notice_layout
+            assert all(card["squash"] <= 1 and card["height"] > 0 for card in notice_layout["cards"]), notice_layout
+            assert (
+                notice_layout["stage"]["sh"] + 1
+                >= notice_layout["contentBottom"] - notice_layout["stage"]["top"]
+            ), notice_layout
+
+            # R3-B2：200% 缩放下四位数行号不得被行号槽裁切，也不得压住正文。
+            frame.locator("[data-detail-viewer-close]").first.click()
+            page.wait_for_timeout(150)
+            frame.locator('[data-registry-card="qin688_text"]').click()
+            page.keyboard.press("Backquote")
+            frame.locator("[data-detail-text-viewer]").wait_for(state="visible", timeout=30000)
+            frame.locator("[data-detail-text-inspector-toggle]").first.click()
+            frame.locator("[data-detail-inspector]").wait_for(state="visible", timeout=15000)
+            frame.locator("[data-detail-text-edit]").click()
+            frame.locator("[data-detail-text-editor]").fill(
+                "\n".join(f"第 {index:04d} 行 MIDNIGHT telemetry" for index in range(1, 1005))
+            )
+            page.wait_for_timeout(150)
+            frame.locator("[data-detail-text-zoom-slider]").evaluate(
+                "(el, value) => { el.value = String(value); el.dispatchEvent(new Event('input', {bubbles:true})); }",
+                2.0,
+            )
+            page.wait_for_timeout(200)
+            zoomed = frame.locator("body").evaluate(SHELL_LAYOUT_JS)
+            assert zoomed["zoomLabel"] == "200%" and zoomed["stageZoom"] == 2, zoomed
+            assert zoomed["lineCount"] == 1004, zoomed
+            assert zoomed["gutterScrollWidth"] <= zoomed["gutterClientWidth"] + 1, zoomed
+            assert zoomed["gutterRight"] <= zoomed["textareaLeft"] + 0.5, zoomed
+            assert zoomed["grid"]["sw"] <= zoomed["grid"]["cw"] + 1, zoomed
+            page.screenshot(path=str(tmp_path / f"qin688-shell-724-{theme}-zoom200.png"), full_page=True)
+            page.once("dialog", lambda dialog: dialog.accept())
+            frame.locator("[data-detail-text-cancel]").click()
+        finally:
+            context.close()
+
+
+def test_qin688_real_shell_wide_zoom_gutter(
+    tmp_path: Path, monkeypatch: Any, chrome_browser: Any
+) -> None:
+    """1440 真实外壳：150% / 200% 缩放下四位数行号零水平裁切、零压字。"""
+    _runtime(tmp_path, monkeypatch, include_states=False)
+    with TestClient(create_app()) as client:
+        context = chrome_browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        page.route("**/*", lambda route: _serve_product(client, route))
+        try:
+            page.goto(
+                f"{BASE_URL}/static/pages/assets.html", wait_until="domcontentloaded", timeout=120000
+            )
+            page.locator("#assetVaultFrame").wait_for(state="visible", timeout=60000)
+            frame = page.frame_locator("#assetVaultFrame")
+            frame.locator("#assetManagerRoot").wait_for(state="attached", timeout=60000)
+            frame.locator("html").evaluate("(el, value) => { el.dataset.theme = value; }", "dark")
+            frame.locator("body").evaluate(
+                "el => el.querySelectorAll('.asset-review-layer.auth-open').forEach(node => node.remove())"
+            )
+            frame.locator('[data-registry-stat="document"]').click()
+            frame.locator('[data-registry-card="qin688_text"]').wait_for(state="visible", timeout=60000)
+            frame.locator('[data-registry-card="qin688_text"]').click()
+            page.keyboard.press("Backquote")
+            frame.locator("[data-detail-text-viewer]").wait_for(state="visible", timeout=30000)
+            frame.locator("[data-detail-text-inspector-toggle]").first.click()
+            frame.locator("[data-detail-inspector]").wait_for(state="visible", timeout=15000)
+            frame.locator("[data-detail-text-edit]").click()
+            frame.locator("[data-detail-text-editor]").fill(
+                "\n".join(f"第 {index:04d} 行 MIDNIGHT telemetry" for index in range(1, 1005))
+            )
+            page.wait_for_timeout(150)
+            observed: list[dict[str, Any]] = []
+            for target, label in ((1.5, "150%"), (2.0, "200%")):
+                frame.locator("[data-detail-text-zoom-slider]").evaluate(
+                    "(el, value) => { el.value = String(value); el.dispatchEvent(new Event('input', {bubbles:true})); }",
+                    target,
+                )
+                page.wait_for_timeout(200)
+                # 度量前回到文档顶部，让行号槽与正文同一滚动基准对齐。
+                frame.locator("[data-detail-text-editor]").evaluate(
+                    "el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); }"
+                )
+                page.wait_for_timeout(80)
+                data = frame.locator("body").evaluate(SHELL_LAYOUT_JS)
+                data["label"] = label
+                observed.append(data)
+            page.screenshot(path=str(tmp_path / "qin688-shell-1440-zoom200.png"), full_page=True)
+            for data in observed:
+                assert data["zoomLabel"] == data["label"], data
+                assert data["lineCount"] == 1004, data
+                # 行号槽自身不得出现水平滚动（即多位数行号被裁切），且右边界不越过正文左边界。
+                assert data["gutterScrollWidth"] <= data["gutterClientWidth"] + 1, data
+                assert data["gutterRight"] <= data["textareaLeft"] + 0.5, data
+                assert data["grid"]["sw"] <= data["grid"]["cw"] + 1, data
+                assert data["lineAlignment"] <= 1, data
+            page.once("dialog", lambda dialog: dialog.accept())
+            frame.locator("[data-detail-text-cancel]").click()
         finally:
             context.close()

@@ -10600,13 +10600,16 @@ window.addEventListener('gw:asset-structure-reference-canvas-open', event => {
 });
 function closeDetailPreview(force=false){
     if(detailViewerState.textVersionEditing && !force){
-        gwCall('preview', 'cancelDetailTextVersionEdit');
-        setStatus('已取消版本编辑，再次关闭可退出详情');
+        // QIN-688 R3：只有确实退出编辑态才更新状态栏；用户拒绝放弃草稿时不能写出与画面矛盾的文案。
+        gwCall('preview', 'cancelDetailTextVersionEdit').then(exited => {
+            if(exited !== false) setStatus('已取消版本编辑，再次关闭可退出详情');
+        }).catch(() => {});
         return false;
     }
     if(detailViewerState.textEditing && !force){
-        gwCall('preview', 'cancelDetailTextEdit');
-        setStatus('已取消正文编辑，再次关闭可退出详情');
+        gwCall('preview', 'cancelDetailTextEdit').then(exited => {
+            if(exited !== false) setStatus('已取消正文编辑，再次关闭可退出详情');
+        }).catch(() => {});
         return false;
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});

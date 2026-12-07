@@ -2370,9 +2370,10 @@ function startDetailTextVersionEdit(){
     requestAnimationFrame(() => document.querySelector('[data-detail-version-editor]')?.focus());
 }
 function cancelDetailTextVersionEdit(){
-    if(!detailViewerState.textVersionEditing) return;
+    if(!detailViewerState.textVersionEditing) return false;
     detailViewerState.textVersionEditing = false;
     renderDetailViewer();
+    return true;
 }
 async function deleteDetailTextVersion(versionId){
     const requestState = detailViewerState;
@@ -2436,14 +2437,17 @@ function startDetailTextEdit(){
     });
 }
 function cancelDetailTextEdit(){
-    if(!detailViewerState.textEditing || detailViewerState.textSaving
-        || (String(detailViewerState.textDraft || '') !== String(detailViewerState.text || '')
-            && !window.confirm('正文有未保存的修改，确定放弃吗？'))) return;
+    // QIN-688 R3：返回是否真的退出了编辑态，供顶栏 / Escape 关闭流程区分
+    // 「用户拒绝丢弃草稿」与「已退回只读」，避免状态栏写出与画面矛盾的文案。
+    if(!detailViewerState.textEditing || detailViewerState.textSaving) return false;
+    if(String(detailViewerState.textDraft || '') !== String(detailViewerState.text || '')
+        && !window.confirm('正文有未保存的修改，确定放弃吗？')) return false;
     detailViewerState.textDraft = detailViewerState.text;
     detailViewerState.textSaveError = '';
     detailViewerState.textEditing = false;
     renderDetailViewer();
     requestAnimationFrame(() => document.querySelector('[data-detail-text-edit]')?.focus());
+    return true;
 }
 async function returnFromDetailViewer(destination='origin'){
     const originTab = assetBoardById(detailViewerState.originTab) ? detailViewerState.originTab : activeTab;
@@ -3655,6 +3659,12 @@ function syncDetailTextGutter(textarea){
     const paddingTop = Number.parseFloat(textStyle.paddingTop) || 12;
     grid.dataset.detailTextLineHeight = String(lineHeight);
     const lines = detailTextLineCount(textarea.value);
+    // QIN-688 R3-B2：行号槽宽在 CSS 里按位数计算，位数随实际行数上调，避免四位数以上被裁。
+    const gutterDigits = Math.max(4, String(Math.max(1, lines)).length);
+    if(grid.dataset.detailTextGutterDigits !== String(gutterDigits)){
+        grid.dataset.detailTextGutterDigits = String(gutterDigits);
+        grid.style.setProperty('--detail-text-gutter-digits', String(gutterDigits));
+    }
     const first = Math.min(lines, Math.floor(Math.max(0, textarea.scrollTop) / lineHeight) + 1);
     const visible = Math.max(12, Math.ceil((textarea.clientHeight || 312) / lineHeight) + 3);
     const last = Math.min(lines, first + visible - 1);
@@ -3894,7 +3904,9 @@ function setDetailTextZoom(value){
         const paddingRight = Number.parseFloat(gutterStyle.paddingRight) || 8;
         const paddingBottom = Number.parseFloat(textStyle?.paddingBottom || '') || 12;
         const gutterLineHeight = baseMetric(gutter, 'lineHeight') * zoom;
-        gutter.style.width = '42px';
+        // QIN-688 R3-B2：槽宽与正文列宽由 CSS 按 --detail-text-zoom 与行号位数一起算，
+        // 这里不再写死 42px，否则内联样式会压过样式表，150%–200% 下多位数行号被裁掉。
+        gutter.style.removeProperty('width');
         gutter.style.lineHeight = gutterLineHeight + 'px';
         gutter.style.padding = paddingTop + 'px ' + paddingRight + 'px ' + paddingBottom + 'px 0';
     }
@@ -5133,7 +5145,11 @@ document.addEventListener('click', event => {
     if(lutItem){ navigateDetailLutToId(lutItem.dataset.detailLutItem || ''); return; }
     const lutCompare = event.target.closest?.('[data-detail-lut-compare]');
     if(lutCompare){ setDetailLutCompare(lutCompare.dataset.detailLutCompare || ''); return; }
-    if(event.target.closest?.('[data-detail-viewer-close]')){ invalidateDetailTextRequests(); closeDetailPreview(); return; }
+    if(event.target.closest?.('[data-detail-viewer-close]')){
+        // QIN-688 R3：用户拒绝放弃草稿时详情仍是打开的，此时不能提前作废在途的正文 / 版本请求。
+        if(closeDetailPreview()) invalidateDetailTextRequests();
+        return;
+    }
     if(event.target.closest?.('[data-detail-text-inspector-toggle]')){
         if(!detailViewerState.textInspectorOpen && detailViewerInspectorCollapsed){
             setDetailViewerInspectorCollapsed(false);
