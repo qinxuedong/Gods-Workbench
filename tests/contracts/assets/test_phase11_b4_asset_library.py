@@ -819,6 +819,82 @@ def test_b4_document_write_failures_recover_without_false_history(tmp_path, monk
         assert history[0]["content"] == "历史前态"
 
 
+def test_b4_document_external_change_before_replace_discards_only_own_pending(tmp_path, monkeypatch):
+    """二次 CAS 发现外部写入时清理本次 pending，并返回可恢复的版本冲突。"""
+    from gw.asset_library import repository as content_repo
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "external-race.txt"
+    source.write_text("原始正文", encoding="utf-8")
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        loaded = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id}).json()
+        original_read = content_repo._read_current_file
+        read_count = 0
+
+        def change_before_recheck(path):
+            nonlocal read_count
+            read_count += 1
+            if read_count == 2:
+                source.write_text("外部新正文", encoding="utf-8")
+            return original_read(path)
+
+        monkeypatch.setattr(content_repo, "_read_current_file", change_before_recheck)
+        conflict = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": asset_id,
+            "content": "不能覆盖外部正文",
+            "expected_version": loaded["expected_version"],
+        })
+        assert conflict.status_code == 409
+        assert conflict.json()["detail"]["code"] == "VERSION_CONFLICT"
+        pending = content_repo._content_state().read()["documents"][asset_id].get("pending_write")
+        assert pending is None
+
+        reread = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert reread.status_code == 200, reread.text
+        assert reread.json()["content"] == "外部新正文"
+
+
+def test_b4_document_cleanroom_write_failure_reconciles_external_content(tmp_path, monkeypatch):
+    """真实 API CleanroomException 分支对账并清除本次未知指纹 pending。"""
+    from gw.asset_library import repository as content_repo
+    from gw.core.errors import CleanroomException
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "cleanroom-write-failure.txt"
+    source.write_text("原始正文", encoding="utf-8")
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        loaded = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id}).json()
+
+        def fail_after_external_change(path, _raw):
+            source.write_text("外部新正文", encoding="utf-8")
+            raise CleanroomException(403, "FILE_NOT_WRITABLE", "素材文件不可写")
+
+        monkeypatch.setattr(content_repo, "_atomic_replace_document", fail_after_external_change)
+        rejected = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": asset_id,
+            "content": "不能覆盖外部正文",
+            "expected_version": loaded["expected_version"],
+        })
+        assert rejected.status_code == 403
+        assert rejected.json()["detail"]["code"] == "FILE_NOT_WRITABLE"
+        pending = content_repo._content_state().read()["documents"][asset_id].get("pending_write")
+        assert pending is None
+
+        reread = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert reread.status_code == 200, reread.text
+        assert reread.json()["content"] == "外部新正文"
+
+
 def test_b4_concurrent_batch_moves_allow_only_one_current_version():
     """两个并发移动使用同一素材库版本时，只有一个操作可提交。"""
     with _client() as client:

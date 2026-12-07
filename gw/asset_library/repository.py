@@ -463,6 +463,20 @@ def _finalize_pending_document_write(asset_id: str, operation_id: str) -> dict[s
     return _content_state().mutate(mutate)
 
 
+def _discard_pending_document_write(asset_id: str, operation_id: str) -> bool:
+    """只清除仍属于指定写入操作的待提交记录。"""
+    def discard(raw: dict[str, Any]) -> Any:
+        current_doc = _doc(raw, asset_id)
+        current_pending = current_doc.get("pending_write")
+        if current_pending and current_pending.get("operation_id") == operation_id:
+            current_doc["pending_write"] = None
+            return {"asset_id": asset_id, "discarded": True}
+        return {"asset_id": asset_id, "discarded": False}
+
+    result = _content_state().mutate(discard)
+    return bool(result.get("discarded"))
+
+
 def _reconcile_pending_document_write(asset_id: str, source_path: Path) -> None:
     doc = _content_state().read().get("documents", {}).get(asset_id) or {}
     pending = doc.get("pending_write")
@@ -474,13 +488,7 @@ def _reconcile_pending_document_write(asset_id: str, source_path: Path) -> None:
         raise CleanroomException(503, "CONTENT_WRITE_RECOVERY_PENDING", "原文件暂不可读，保存恢复尚未完成") from exc
     current_fingerprint = _file_fingerprint(current)
     if current_fingerprint == pending.get("old_fingerprint"):
-        def discard(raw: dict[str, Any]) -> Any:
-            current_doc = _doc(raw, asset_id)
-            current_pending = current_doc.get("pending_write")
-            if current_pending and current_pending.get("operation_id") == pending.get("operation_id"):
-                current_doc["pending_write"] = None
-            return {"asset_id": asset_id, "discarded": True}
-        _content_state().mutate(discard)
+        _discard_pending_document_write(asset_id, str(pending.get("operation_id") or ""))
         return
     if current_fingerprint == pending.get("new_fingerprint"):
         _finalize_pending_document_write(asset_id, str(pending.get("operation_id") or ""))
@@ -598,16 +606,26 @@ def set_content(
             # 写入前再次比较，缩小读取后被外部编辑覆盖的窗口。
             latest_bytes, _, _, _ = _read_current_file(path)
             if _file_fingerprint(latest_bytes) != previous_fingerprint:
-                _reconcile_pending_document_write(asset_id, path)
+                _discard_pending_document_write(asset_id, operation_id)
                 raise CleanroomException(409, "VERSION_CONFLICT", "原文件已变化，请重新读取后再保存")
             _atomic_replace_document(path, new_bytes)
-        except CleanroomException:
+        except CleanroomException as exc:
+            try:
+                _reconcile_pending_document_write(asset_id, path)
+            except CleanroomException as recovery_exc:
+                if recovery_exc.code == "CONTENT_WRITE_RECOVERY_CONFLICT":
+                    _discard_pending_document_write(asset_id, operation_id)
+                else:
+                    raise recovery_exc from exc
             raise
         except Exception as exc:
             try:
                 _reconcile_pending_document_write(asset_id, path)
-            except CleanroomException:
-                raise
+            except CleanroomException as recovery_exc:
+                if recovery_exc.code == "CONTENT_WRITE_RECOVERY_CONFLICT":
+                    _discard_pending_document_write(asset_id, operation_id)
+                else:
+                    raise recovery_exc from exc
             raise CleanroomException(503, "FILE_WRITE_FAILED", "素材保存失败，请检查文件后重试") from exc
 
         try:

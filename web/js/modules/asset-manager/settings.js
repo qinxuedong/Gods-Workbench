@@ -3152,18 +3152,29 @@ async function saveDetailTextVersionEdit(){
     const version = detailViewerState.selectedTextVersion;
     const editor = document.querySelector('[data-detail-version-editor]');
     if(!version || !editor) return;
-    const {payload} = detailTextVersionParams();
+    const state = detailViewerState;
+    const source = state.source;
+    const item = state.items[state.index];
+    const key = detailViewerTextKey(source, item || {});
+    const isCurrent = () => detailViewerState === state && state.open && state.source === source
+        && detailViewerTextKey(source, state.items[state.index] || {}) === key;
+    const {payload} = detailTextVersionParams(item);
     const data = await apiJsonResponse(assetManagerApi.updateAssetContentVersion(version.id, {...payload, content:editor.value}));
-    detailViewerState.selectedTextVersion = data.version || {...version, content:editor.value};
-    detailViewerState.textVersionEditing = false;
+    if(!isCurrent()) return;
+    state.selectedTextVersion = data.version || {...version, content:editor.value};
+    state.textVersionEditing = false;
     await loadDetailTextVersions(true);
-    setStatus(`版本 v${Number(version.version_number || 0)} 已保存`);
+    if(isCurrent()) setStatus(`版本 v${Number(version.version_number || 0)} 已保存`);
 }
 async function saveDetailTextEdit(){
     const item = detailViewerState.items[detailViewerState.index];
     const editor = document.querySelector('[data-detail-text-editor]');
     const state = detailViewerState;
     if(!item || !editor || !detailViewerCanEditText(state.source, item) || state.textSaving) return;
+    const source = state.source;
+    const key = detailViewerTextKey(source, item);
+    const isCurrent = () => detailViewerState === state && state.open && state.source === source
+        && detailViewerTextKey(source, state.items[state.index] || {}) === key;
     if(!state.textExpectedVersion) throw new Error('缺少原文件版本指纹，请重新读取正文后再保存');
     const {payload} = detailTextVersionParams(item);
     const content = editor.value;
@@ -3177,7 +3188,7 @@ async function saveDetailTextEdit(){
             content,
             expected_version:state.textExpectedVersion,
         }));
-        if(detailViewerState !== state || !state.open) return;
+        if(!isCurrent()) return;
         if(typeof data.content !== 'string' || typeof data.expected_version !== 'string'){
             throw new Error('保存响应缺少正文或新版本指纹');
         }
@@ -3191,7 +3202,6 @@ async function saveDetailTextEdit(){
         state.textEditing = false;
         state.textSaving = false;
         state.textSaveError = '';
-        const key = detailViewerTextKey(state.source, item);
         detailViewerTextCache.set(key, {
             text:data.content,
             truncated:false,
@@ -3204,13 +3214,15 @@ async function saveDetailTextEdit(){
         renderDetailViewer();
         loadDetailViewerFileInfo();
         await loadDetailTextVersions(true);
-        setStatus('正文已保存到原文件');
+        if(isCurrent()) setStatus('正文已保存到原文件');
     } catch(err){
-        if(detailViewerState === state && state.open){
+        if(isCurrent()){
             state.textSaving = false;
             state.textEditing = true;
             state.textSaveError = err.message || '原文件保存失败，编辑内容已保留';
             renderDetailViewer();
+        } else {
+            return;
         }
         throw err;
     }

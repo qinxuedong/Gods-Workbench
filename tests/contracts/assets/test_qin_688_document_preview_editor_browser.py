@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ DOCUMENT = (
     "Subsection title\nList entry\n"
     + "\n".join(f"Line {index:02d} — MIDNIGHT telemetry" for index in range(7, 91))
 )
+NEXT_DOCUMENT = "next page source\nsecond line\n"
 
 
 @pytest.fixture(scope="module")
@@ -76,7 +78,7 @@ def _seed_asset(asset_id: str, path: Path, kind: str = "document") -> dict[str, 
 
 
 def _runtime(
-    tmp_path: Path, monkeypatch: Any, *, include_states: bool = True
+    tmp_path: Path, monkeypatch: Any, *, include_states: bool = True, include_next: bool = False
 ) -> dict[str, Any]:
     data = tmp_path / "data"
     allowed = tmp_path / "allowed"
@@ -99,6 +101,11 @@ def _runtime(
     text_path = allowed / "script.txt"
     text_path.write_text(DOCUMENT, encoding="utf-8-sig")
     assets = {"qin688_text": _seed_asset("qin688_text", text_path)}
+    next_path = None
+    if include_next:
+        next_path = allowed / "zz-next.txt"
+        next_path.write_text(NEXT_DOCUMENT, encoding="utf-8")
+        assets["qin688_next"] = _seed_asset("qin688_next", next_path)
     if include_states:
         large_path = allowed / "large.txt"
         large_path.write_bytes(b"large document line\n" * 250_000)
@@ -253,6 +260,9 @@ def test_qin688_document_console_eight_cell_geometry(
                   const gutter = grid.querySelector('[data-detail-text-gutter]');
                   const lineHeight = Number(grid.dataset.detailTextLineHeight || 24);
                   const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
+                  const stageZoom = Number.parseFloat(getComputedStyle(
+                    document.querySelector('[data-detail-text-stage]')
+                  ).getPropertyValue('--detail-text-zoom')) || 1;
                   const padding = parseFloat(getComputedStyle(textarea).paddingTop) || 0;
                   const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
                   const read = () => ({
@@ -280,6 +290,7 @@ def test_qin688_document_console_eight_cell_geometry(
             assert abs(line_alignment["first"]["gutterTop"] - line_alignment["first"]["bodyTop"]) <= 1, line_alignment
             assert abs(line_alignment["last"]["lastGutterTop"] - line_alignment["last"]["lastBodyTop"]) <= 1, line_alignment
             assert line_alignment["last"]["lines"][-1] == line_alignment["last"]["lineCount"], line_alignment
+            page.screenshot(path=str(tmp_path / f"qin688-matrix-{width}-{theme}.png"), full_page=True)
         finally:
             context.close()
 
@@ -300,6 +311,89 @@ def test_qin688_real_browser_editor_states_and_pdf(
             _open_detail(page, "qin688_text")
             page.locator("[data-detail-text-viewer]").wait_for(state="visible", timeout=30000)
 
+            def set_zoom(value: float) -> None:
+                page.locator("[data-detail-text-zoom-slider]").evaluate(
+                    """(el, next) => {
+                      el.value = String(next);
+                      el.dispatchEvent(new Event('input', {bubbles:true}));
+                    }""",
+                    value,
+                )
+
+            def zoom_layout(selector: str) -> dict[str, Any]:
+                return page.evaluate(
+                    """selector => {
+                      const grid = document.querySelector('[data-detail-text-grid]');
+                      const textarea = grid.querySelector(selector);
+                      const gutter = grid.querySelector('[data-detail-text-gutter]');
+                      const style = getComputedStyle(textarea);
+                      const stage = document.querySelector('[data-detail-text-stage]');
+                      const zoom = Number.parseFloat(getComputedStyle(stage).getPropertyValue('--detail-text-zoom')) || 1;
+                      const lineHeight = parseFloat(style.lineHeight) || 24;
+                      const padding = parseFloat(style.paddingTop) || 0;
+                      const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
+                      const gridRect = grid.getBoundingClientRect();
+                      const editorRect = textarea.getBoundingClientRect();
+                      const gutterRect = gutter.getBoundingClientRect();
+                      const initialScrollRemainder = textarea.scrollTop % lineHeight;
+                      textarea.setSelectionRange(textarea.value.indexOf('Line 20'), textarea.value.indexOf('Line 20'));
+                      textarea.scrollTop = lineHeight * 8;
+                      textarea.dispatchEvent(new Event('scroll'));
+                      textarea.dispatchEvent(new Event('keyup'));
+                      const activeTop = parseFloat(grid.style.getPropertyValue('--detail-text-active-top'));
+                      const expectedActiveTop = padding + ((20 - 1) * lineHeight - textarea.scrollTop);
+                      textarea.scrollTop = textarea.scrollHeight;
+                      textarea.dispatchEvent(new Event('scroll'));
+                      const lines = gutter.textContent.trim().split('\\n').map(Number);
+                      const lineCount = textarea.value.split('\\n').length;
+                      const lastGutterTop = gutter.getBoundingClientRect().top + gutterPadding
+                        + (lines.length - 1) * lineHeight;
+                      const lastTextTop = textarea.getBoundingClientRect().top + padding
+                        + ((lineCount - 1) * lineHeight - textarea.scrollTop);
+                      return {
+                        zoom,
+                        overflow:Math.max(grid.scrollWidth - grid.clientWidth,
+                          textarea.scrollWidth - textarea.clientWidth),
+                        editorWidth:textarea.clientWidth,
+                        expectedEditorWidth:grid.clientWidth - 54,
+                        gutterOverlap:Math.max(0, gutterRect.right - editorRect.left),
+                        firstLineDiff:Math.abs(gutterRect.top + gutterPadding
+                          - editorRect.top - padding + initialScrollRemainder),
+                        gutterTop:gutterRect.top,
+                        editorTop:editorRect.top,
+                        gutterPadding,
+                        padding,
+                        lastLineDiff:Math.abs(lastGutterTop - lastTextTop),
+                        activeTopDiff:Math.abs(activeTop - expectedActiveTop),
+                        renderedLines:lines.length,
+                        lastRenderedLine:Number(lines.at(-1)),
+                        lineCount,
+                        widthStyle:textarea.style.width,
+                        heightStyle:textarea.style.height,
+                        cssZoom:style.zoom,
+                        gridRect:{width:gridRect.width,height:gridRect.height}
+                      };
+                    }""",
+                    selector,
+                )
+
+            for scale in (0.8, 1.5, 2.0):
+                set_zoom(scale)
+                layout = zoom_layout("[data-detail-text-viewer]")
+                assert abs(layout["zoom"] - scale) <= 0.01, layout
+                assert layout["overflow"] <= 1, layout
+                assert layout["editorWidth"] >= layout["expectedEditorWidth"] - 1, layout
+                assert layout["gutterOverlap"] <= 1, layout
+                assert layout["firstLineDiff"] <= 1 and layout["lastLineDiff"] <= 1, (
+                    layout["firstLineDiff"], layout["lastLineDiff"], layout["gutterTop"],
+                    layout["editorTop"], layout["gutterPadding"], layout["padding"], layout["zoom"]
+                )
+                assert layout["activeTopDiff"] <= 1, layout
+                assert layout["lastRenderedLine"] == layout["lineCount"], layout
+                assert layout["cssZoom"] == "1", layout
+                assert layout["widthStyle"] == "" and layout["heightStyle"] == "", layout
+            set_zoom(1.5)
+
             search = page.locator("[data-detail-text-search]")
             search.fill("alpha")
             assert page.locator("[data-detail-text-match-count]").inner_text() == "1 / 2"
@@ -312,6 +406,16 @@ def test_qin688_real_browser_editor_states_and_pdf(
             page.locator("[data-detail-text-edit]").click()
             editor = page.locator("[data-detail-text-editor]")
             editor.wait_for(state="visible", timeout=15000)
+            assert page.locator('[data-detail-markdown="scene"], [data-detail-markdown="token"]').count() == 0
+            edited_zoom_layout = zoom_layout("[data-detail-text-editor]")
+            assert abs(edited_zoom_layout["zoom"] - 1.5) <= 0.01, edited_zoom_layout
+            assert edited_zoom_layout["overflow"] <= 1, edited_zoom_layout
+            assert edited_zoom_layout["editorWidth"] >= edited_zoom_layout["expectedEditorWidth"] - 1, edited_zoom_layout
+            assert edited_zoom_layout["gutterOverlap"] <= 1, edited_zoom_layout
+            assert edited_zoom_layout["firstLineDiff"] <= 1 and edited_zoom_layout["lastLineDiff"] <= 1, edited_zoom_layout
+            assert edited_zoom_layout["activeTopDiff"] <= 1, edited_zoom_layout
+            assert edited_zoom_layout["widthStyle"] == "" and edited_zoom_layout["heightStyle"] == "", edited_zoom_layout
+            set_zoom(1.0)
             write_state = page.locator(".asset-detail-console-write-state.is-editable")
             assert write_state.inner_text() == "编辑中"
             page.locator("[data-detail-text-replace]").fill("omega")
@@ -350,7 +454,7 @@ def test_qin688_real_browser_editor_states_and_pdf(
             assert "- List entry" in editor.input_value()
 
             page.locator('[data-detail-text-zoom="1"]').click()
-            zoom = editor.evaluate("el => Number.parseFloat(getComputedStyle(el).zoom)")
+            zoom = page.evaluate("() => Number.parseFloat(getComputedStyle(document.querySelector('[data-detail-text-stage]')).getPropertyValue('--detail-text-zoom'))")
             assert zoom > 1, zoom
             zoom_layout = page.evaluate(
                 """() => {
@@ -358,20 +462,22 @@ def test_qin688_real_browser_editor_states_and_pdf(
                   const textarea = grid.querySelector('[data-detail-text-editor]');
                   const gutter = grid.querySelector('[data-detail-text-gutter]');
                   const lineHeight = Number(grid.dataset.detailTextLineHeight || 24);
-                  const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
+                  const stageZoom = Number.parseFloat(getComputedStyle(
+                    document.querySelector('[data-detail-text-stage]')
+                  ).getPropertyValue('--detail-text-zoom')) || 1;
                   const padding = parseFloat(getComputedStyle(textarea).paddingTop) || 0;
                   const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
-                  const gutterTop = () => gutter.getBoundingClientRect().top + gutterPadding * zoom;
+                  const gutterTop = () => gutter.getBoundingClientRect().top + gutterPadding;
                   textarea.scrollTop = 0;
                   textarea.dispatchEvent(new Event('scroll'));
-                  const firstDiffPx = Math.abs(gutterTop() - textarea.getBoundingClientRect().top - padding * zoom);
+                  const firstDiffPx = Math.abs(gutterTop() - textarea.getBoundingClientRect().top - padding);
                   textarea.scrollTop = textarea.scrollHeight;
                   textarea.dispatchEvent(new Event('scroll'));
                   const gutterLines = gutter.textContent.trim().split('\\n').map(Number);
                   const lineCount = textarea.value.split('\\n').length;
-                  const lastGutterTop = gutterTop() + (gutterLines.length - 1) * lineHeight * zoom;
-                  const lastEditorTop = textarea.getBoundingClientRect().top + padding * zoom
-                    + ((lineCount - 1) * lineHeight - textarea.scrollTop) * zoom;
+                  const lastGutterTop = gutterTop() + (gutterLines.length - 1) * lineHeight;
+                  const lastEditorTop = textarea.getBoundingClientRect().top + padding
+                    + ((lineCount - 1) * lineHeight - textarea.scrollTop);
                   return {
                     overflow: Math.max(grid.scrollWidth - grid.clientWidth,
                       textarea.scrollWidth - textarea.clientWidth),
@@ -457,5 +563,204 @@ def test_qin688_real_browser_editor_states_and_pdf(
             assert pdf_responses, "PDF 媒体端点没有通过真实浏览器请求"
             assert pdf_responses[-1]["status"] == 200, pdf_responses[-1]
             assert pdf_responses[-1]["content_type"].startswith("application/pdf"), pdf_responses[-1]
+        finally:
+            context.close()
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_qin688_real_shell_724_inspector_and_console_layout(
+    tmp_path: Path, monkeypatch: Any, chrome_browser: Any, theme: str
+) -> None:
+    """真实 assets.html 外壳在 724px 下展开版本侧栏后仍完整呈现正文台。"""
+    _runtime(tmp_path, monkeypatch, include_states=False, include_next=True)
+    with TestClient(create_app()) as client:
+        loaded = client.get(
+            "/api/asset-content", headers=AUTH, params={"asset_id": "qin688_text"}
+        )
+        assert loaded.status_code == 200, loaded.text
+        saved = client.patch("/api/asset-content", headers=AUTH, json={
+            "asset_id": "qin688_text",
+            "content": DOCUMENT + "\nShell version check",
+            "expected_version": loaded.json()["expected_version"],
+        })
+        assert saved.status_code == 200, saved.text
+        next_loaded = client.get(
+            "/api/asset-content", headers=AUTH, params={"asset_id": "qin688_next"}
+        )
+        assert next_loaded.status_code == 200, next_loaded.text
+        next_expected_version = next_loaded.json()["expected_version"]
+
+        context = chrome_browser.new_context(viewport={"width": 724, "height": 900})
+        page = context.new_page()
+        pending_restores: list[Any] = []
+        patches: list[dict[str, Any]] = []
+        seen_requests: list[tuple[str, str]] = []
+
+        def route_shell_request(route: Any) -> None:
+            request = route.request
+            parsed = urlsplit(request.url)
+            seen_requests.append((request.method, parsed.path))
+            if request.method == "POST" and parsed.path.startswith("/api/asset-content/versions/") and parsed.path.endswith("/restore"):
+                pending_restores.append(route)
+                return
+            if request.method == "PATCH" and parsed.path == "/api/asset-content":
+                patches.append(request.post_data_json)
+            _serve_product(client, route)
+
+        page.route("**/*", route_shell_request)
+        try:
+            page.goto(f"{BASE_URL}/static/pages/assets.html", wait_until="domcontentloaded", timeout=120000)
+            page.locator("#assetVaultFrame").wait_for(state="visible", timeout=60000)
+            frame = page.frame_locator("#assetVaultFrame")
+
+            def press_detail_key(key: str) -> bool:
+                return frame.locator("body").evaluate(
+                    "(body, key) => !body.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}))",
+                    key,
+                )
+
+            def assert_viewer_text(expected: str) -> None:
+                viewer = frame.locator("[data-detail-text-viewer]")
+                viewer.wait_for(state="visible", timeout=10000)
+                for _ in range(40):
+                    if viewer.input_value() == expected:
+                        return
+                    page.wait_for_timeout(50)
+                assert viewer.input_value() == expected
+
+            frame.locator("#assetManagerRoot").wait_for(state="attached", timeout=60000)
+            frame.locator("html").evaluate("(el, value) => { el.dataset.theme = value; }", theme)
+            frame.locator("body").evaluate(
+                "el => el.querySelectorAll('.asset-review-layer.auth-open').forEach(node => node.remove())"
+            )
+            frame.locator('[data-registry-stat="document"]').click()
+            frame.locator('[data-registry-card="qin688_text"]').wait_for(state="visible", timeout=60000)
+            frame.locator('[data-registry-card="qin688_next"]').wait_for(state="visible", timeout=10000)
+            visible_asset_ids = frame.locator("[data-registry-card]").evaluate_all(
+                "nodes => nodes.map(node => node.dataset.registryCard)"
+            )
+            current_index = visible_asset_ids.index("qin688_text")
+            direction = 1 if current_index < len(visible_asset_ids) - 1 else -1
+            next_key = "ArrowRight" if direction > 0 else "ArrowLeft"
+            previous_key = "ArrowLeft" if direction > 0 else "ArrowRight"
+            frame.locator('[data-registry-card="qin688_text"]').click()
+            page.keyboard.press("Backquote")
+            frame.locator("[data-detail-text-viewer]").wait_for(state="visible", timeout=30000)
+            frame.locator("[data-detail-text-inspector-toggle]").first.click()
+            frame.locator("[data-detail-inspector]").wait_for(state="visible", timeout=15000)
+            frame.locator('[data-detail-version-restore]').wait_for(state="visible", timeout=15000)
+
+            layout = frame.locator("body").evaluate(
+                """() => {
+                  const frameWidth = innerWidth;
+                  const body = document.querySelector('.asset-detail-viewer-body');
+                  const inspector = document.querySelector('[data-detail-inspector]');
+                  const stage = document.querySelector('.asset-detail-text-console-stage');
+                  const stageContent = document.querySelector('.asset-detail-text-console-stage .asset-detail-stage-content');
+                  const consoleLayout = document.querySelector('.asset-detail-text-console-layout');
+                  const editorShell = document.querySelector('.asset-detail-console-editor-shell');
+                  const grid = document.querySelector('[data-detail-text-grid]');
+                  const textarea = grid?.querySelector('[data-detail-text-viewer]');
+                  const gutter = grid?.querySelector('[data-detail-text-gutter]');
+                  const cards = [...document.querySelectorAll('.asset-detail-console-status-card')];
+                  const top = node => {
+                    const rect = node.getBoundingClientRect();
+                    return {top:rect.top, bottom:rect.bottom, width:rect.width, height:rect.height};
+                  };
+                  const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
+                  const stageZoom = Number.parseFloat(getComputedStyle(
+                    document.querySelector('[data-detail-text-stage]')
+                  ).getPropertyValue('--detail-text-zoom')) || 1;
+                  const padding = parseFloat(getComputedStyle(textarea).paddingTop) || 0;
+                  const gutterPadding = parseFloat(getComputedStyle(gutter).paddingTop) || 0;
+                  return {
+                    frameWidth,
+                    body:top(body),
+                    stage:top(stage),
+                    stageContent:top(stageContent),
+                    consoleLayout:top(consoleLayout),
+                    editorShell:top(editorShell),
+                    grid:top(grid),
+                    inspectorCollapsed:inspector.classList.contains('is-collapsed'),
+                    restoreVisible:!!document.querySelector('[data-detail-version-restore]'),
+                    cards:cards.map(top),
+                    toolbar:top(document.querySelector('.asset-detail-console-formatbar')),
+                    lower:top(document.querySelector('.asset-detail-console-lower')),
+                    lineAlignment:Math.abs(
+                      gutter.getBoundingClientRect().top + gutterPadding
+                      - textarea.getBoundingClientRect().top - padding
+                    ),
+                    lineHeight:Number(grid.dataset.detailTextLineHeight || 0),
+                    zoom,
+                    stageZoom
+                  };
+                }"""
+            )
+            assert 440 <= layout["frameWidth"] <= 460, layout
+            assert layout["inspectorCollapsed"] is False and layout["restoreVisible"], layout
+            assert layout["grid"]["height"] >= 120, layout
+            assert layout["toolbar"]["height"] > 0 and layout["lower"]["height"] > 0, layout
+            assert len(layout["cards"]) == 3 and all(card["width"] > 0 for card in layout["cards"]), layout
+            assert layout["lineHeight"] > 0 and layout["lineAlignment"] <= 1, layout
+            assert layout["stageZoom"] == 1, layout
+
+            page.screenshot(path=str(tmp_path / f"qin688-shell-724-{theme}.png"), full_page=True)
+
+            # 延迟 A 的恢复响应，切到 B 后再放行；正文、版本指纹和缓存都必须留在各自素材上。
+            page.once("dialog", lambda dialog: dialog.accept())
+            frame.locator("[data-detail-version-restore]").first.click()
+            for _ in range(40):
+                if pending_restores:
+                    break
+                page.wait_for_timeout(50)
+            assert len(pending_restores) == 1, seen_requests[-12:]
+            assert press_detail_key(next_key), "详情翻页键应被当前正文详情处理"
+            frame.locator('.asset-detail-viewer-page[aria-label="zz-next.txt"]').wait_for(
+                state="attached", timeout=10000
+            )
+            assert_viewer_text(NEXT_DOCUMENT)
+            pending_restores[0].fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"content": "A restore response", "expected_version": "sha256:a-restored"}),
+            )
+            page.wait_for_timeout(100)
+            assert frame.locator("[data-detail-text-viewer]").input_value() == NEXT_DOCUMENT
+
+            press_detail_key(previous_key)
+            frame.locator('.asset-detail-viewer-page[aria-label="script.txt"]').wait_for(
+                state="attached", timeout=10000
+            )
+            press_detail_key(next_key)
+            frame.locator('.asset-detail-viewer-page[aria-label="zz-next.txt"]').wait_for(
+                state="attached", timeout=10000
+            )
+            assert_viewer_text(NEXT_DOCUMENT)
+
+            # 拒绝丢弃时，编辑器和未保存草稿仍在；确认后才返回原正文。
+            draft = NEXT_DOCUMENT + "uncommitted"
+            frame.locator("[data-detail-text-edit]").click()
+            editor = frame.locator("[data-detail-text-editor]")
+            editor.fill(draft)
+            cancel_dialogs: list[str] = []
+            page.once("dialog", lambda dialog: (cancel_dialogs.append(dialog.message), dialog.dismiss()))
+            frame.locator("[data-detail-text-cancel]").click()
+            assert cancel_dialogs == ["正文有未保存的修改，确定放弃吗？"], cancel_dialogs
+            assert editor.is_visible() and editor.input_value() == draft
+            page.once("dialog", lambda dialog: (cancel_dialogs.append(dialog.message), dialog.accept()))
+            frame.locator("[data-detail-text-cancel]").click()
+            assert cancel_dialogs[-1] == "正文有未保存的修改，确定放弃吗？", cancel_dialogs
+            assert frame.locator("[data-detail-text-viewer]").input_value() == NEXT_DOCUMENT
+
+            # 再保存 B，用真实 API 验证没有继承 A 的 expected_version。
+            frame.locator("[data-detail-text-edit]").click()
+            frame.locator("[data-detail-text-editor]").fill(NEXT_DOCUMENT + "saved B")
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/asset-content")
+                and response.request.method == "PATCH"
+            ) as save_response:
+                frame.locator("[data-detail-text-save]").click()
+            assert save_response.value.status == 200
+            assert patches and patches[-1]["expected_version"] == next_expected_version, patches[-1:]
         finally:
             context.close()

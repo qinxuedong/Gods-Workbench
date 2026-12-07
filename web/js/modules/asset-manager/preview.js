@@ -334,6 +334,36 @@ let detailImageEditorOpenGeneration = 0;
 let detailMediaCanvasPositionRaf = 0;
 let detailViewerFontFace = null;
 let detailViewerFontLoadToken = 0;
+let detailTextContentRequestGeneration = 0;
+let detailTextVersionsRequestGeneration = 0;
+let detailTextVersionRequestGeneration = 0;
+let detailTextRestoreRequestGeneration = 0;
+let detailTextCloseObserver = null;
+let detailTextCloseObserverParent = null;
+function invalidateDetailTextRequests(){
+    detailTextContentRequestGeneration += 1;
+    detailTextVersionsRequestGeneration += 1;
+    detailTextVersionRequestGeneration += 1;
+    detailTextRestoreRequestGeneration += 1;
+}
+function observeDetailTextViewerClose(overlay){
+    if(typeof MutationObserver !== 'function' || !overlay?.parentElement) return;
+    const parent = overlay.parentElement;
+    if(detailTextCloseObserver && detailTextCloseObserverParent === parent) return;
+    detailTextCloseObserver?.disconnect();
+    const observer = new MutationObserver(() => {
+        if(detailViewerState.open && document.querySelector('.asset-detail-viewer')) return;
+        invalidateDetailTextRequests();
+        observer.disconnect();
+        if(detailTextCloseObserver === observer){
+            detailTextCloseObserver = null;
+            detailTextCloseObserverParent = null;
+        }
+    });
+    observer.observe(parent, {childList:true});
+    detailTextCloseObserver = observer;
+    detailTextCloseObserverParent = parent;
+}
 function markAssetFloatingSurface(element, {surface, kind='modal', content='self', close, trigger, parent}={}){
     if(!element || !surface) return element;
     const attributes = {
@@ -1847,7 +1877,9 @@ function renderDetailViewer(){
         const toolbarHeight = Math.round(overlay.querySelector('.asset-detail-media-canvas-toolbar')?.getBoundingClientRect().height || 82);
         overlay.style.setProperty('--detail-canvas-toolbar-height', `${toolbarHeight}px`);
     }
+    observeDetailTextViewerClose(overlay);
     restoreDetailViewerMediaNodes(overlay,previousMediaNodes);if(restoreCanvasViewportFocus) overlay.querySelector('[data-detail-media-canvas-viewport]')?.focus?.({preventScroll:true});
+
     overlay.dataset.detailItemId = String(item.id || '');
     if(sameDetailItemRender && previousDetailScrollTops.length){
         // 同一素材重渲染：按捕获顺序恢复 inspector/正文/音频列表滚动，浏览中不自动回顶。
@@ -2264,9 +2296,14 @@ async function revealDetailViewerFile(){
 async function loadDetailViewerText(){
     if(!detailViewerState.open) return;
     const requestState = detailViewerState;
+    const source = requestState.source;
+    const generation = ++detailTextContentRequestGeneration;
     const item = requestState.items[requestState.index]; if(!item || detailViewerType(requestState.source, item) !== 'text') return;
-    const key = detailViewerTextKey(requestState.source, item);
-    if(requestState.source === 'prompt'){
+    const key = detailViewerTextKey(source, item);
+    const isCurrent = () => detailTextContentRequestGeneration === generation
+        && detailViewerState === requestState && requestState.open && requestState.source === source
+        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    if(source === 'prompt'){
         Object.assign(requestState, {text:detailViewerPromptText(item), textDraft:detailViewerPromptText(item), textLoading:false, textLoaded:true, textError:'', textReadOnly:true});
         renderDetailViewer();
         return;
@@ -2281,15 +2318,15 @@ async function loadDetailViewerText(){
     renderDetailViewer();
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContent(params.toString()));
+        if(!isCurrent()) return;
         if(typeof data.content !== 'string') throw new Error('正文响应缺少 content 字段');
-        if(detailViewerState !== requestState || !requestState.open || detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) !== key) return;
         const content = data.content;
         Object.assign(requestState, {text:content, textDraft:content, textTruncated:Boolean(data.truncated), textExpectedVersion:typeof data.expected_version === 'string' ? data.expected_version : null, textEncoding:String(data.encoding || ''), textReadOnly:Boolean(data.read_only), textLimit:Number(data.limit || 0), textBom:Boolean(data.bom), textLoaded:true, textLoading:false, textError:''});
         detailViewerTextCache.set(key, {text:content, truncated:Boolean(data.truncated), expected_version:requestState.textExpectedVersion,
             encoding:requestState.textEncoding, limit:requestState.textLimit, read_only:requestState.textReadOnly});
         renderDetailViewer();
     } catch(err){
-        if(detailViewerState === requestState && requestState.open && detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) === key){
+        if(isCurrent()){
             Object.assign(requestState, {textLoading:false, textLoaded:false, textError:err.message || '正文读取失败'});
             renderDetailViewer();
         }
@@ -2306,25 +2343,28 @@ function detailTextVersionParams(item=detailViewerState.items[detailViewerState.
 async function loadDetailTextVersions(force=false){
     if(!detailViewerState.open) return;
     const requestState = detailViewerState;
+    const source = requestState.source;
     const item = requestState.items[requestState.index];
     if(!item || detailViewerType(requestState.source, item) !== 'text' || !detailViewerCanEditText(requestState.source, item)) return;
     if(requestState.textVersionsLoading || (!force && requestState.textVersions.length)) return;
-    const key = detailViewerTextKey(requestState.source, item);
+    const key = detailViewerTextKey(source, item);
+    const generation = ++detailTextVersionsRequestGeneration;
+    const isCurrent = () => detailTextVersionsRequestGeneration === generation
+        && detailViewerState === requestState && requestState.open && requestState.source === source
+        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
     const {query} = detailTextVersionParams(item);
     requestState.textVersionsLoading = true;
     requestState.textVersionError = '';
     renderDetailViewer();
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContentVersions(query.toString()));
-        if(detailViewerState === requestState && requestState.open
-            && detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) === key){
+        if(isCurrent()){
             requestState.textVersions = Array.isArray(data.versions) ? data.versions : [];
             requestState.textVersionsLoading = false;
             renderDetailViewer();
         }
     } catch(err){
-        if(detailViewerState === requestState && requestState.open
-            && detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) === key){
+        if(isCurrent()){
             requestState.textVersionsLoading = false;
             requestState.textVersionError = err.message || '版本读取失败';
             renderDetailViewer();
@@ -2334,21 +2374,25 @@ async function loadDetailTextVersions(force=false){
 async function selectDetailTextVersion(versionId, edit=false){
     if(!versionId || detailViewerState.textEditing) return;
     const requestState = detailViewerState;
+    const source = requestState.source;
     const item = requestState.items[requestState.index];
-    const key = detailViewerTextKey(requestState.source, item || {});
+    const key = detailViewerTextKey(source, item || {});
+    const generation = ++detailTextVersionRequestGeneration;
+    const isCurrent = () => detailTextVersionRequestGeneration === generation
+        && detailViewerState === requestState && requestState.open && requestState.source === source
+        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
     const {query} = detailTextVersionParams(item);
     requestState.textVersionError = '';
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContentVersion(versionId, query.toString()));
-        if(detailViewerState !== requestState || !requestState.open
-            || detailViewerTextKey(requestState.source, requestState.items[requestState.index] || {}) !== key) return;
+        if(!isCurrent()) return;
         if(!data.version || typeof data.version.content !== 'string') throw new Error('版本响应缺少 content 字段');
         requestState.selectedTextVersion = data.version;
         requestState.textVersionEditing = Boolean(edit);
         renderDetailViewer();
         if(edit) requestAnimationFrame(() => document.querySelector('[data-detail-version-editor]')?.focus());
     } catch(err){
-        if(detailViewerState === requestState && requestState.open){
+        if(isCurrent()){
             requestState.textVersionError = err.message || '版本读取失败';
             renderDetailViewer();
         }
@@ -2372,31 +2416,47 @@ function cancelDetailTextVersionEdit(){
     renderDetailViewer();
 }
 async function deleteDetailTextVersion(versionId){
-    const version = detailViewerState.textVersions.find(item => item.id === versionId);
+    const requestState = detailViewerState;
+    const source = requestState.source;
+    const item = requestState.items[requestState.index];
+    const key = detailViewerTextKey(source, item || {});
+    const version = requestState.textVersions.find(entry => entry.id === versionId);
     if(!versionId || !window.confirm(`确定删除版本 v${Number(version?.version_number || 0)}？删除后无法恢复。`)) return;
-    const {query} = detailTextVersionParams();
+    const generation = ++detailTextVersionRequestGeneration;
+    const isCurrent = () => detailTextVersionRequestGeneration === generation
+        && detailViewerState === requestState && requestState.open && requestState.source === source
+        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    const {query} = detailTextVersionParams(item);
     await apiJsonResponse(assetManagerApi.deleteAssetContentVersion(versionId, query.toString()));
-    if(detailViewerState.selectedTextVersion?.id === versionId) returnToCurrentDetailText();
+    if(!isCurrent()) return;
+    if(requestState.selectedTextVersion?.id === versionId) returnToCurrentDetailText();
     await loadDetailTextVersions(true);
     setStatus('文本版本已删除');
 }
 async function restoreDetailTextVersion(versionId){
-    const version = detailViewerState.textVersions.find(item => item.id === versionId);
-    if(!versionId || !window.confirm(`确定将版本 v${Number(version?.version_number || 0)} 恢复为当前正文？系统会保留一条新的恢复记录。`)) return;
     const requestState = detailViewerState;
-    const {payload} = detailTextVersionParams();
+    const source = requestState.source;
+    const item = requestState.items[requestState.index];
+    const key = detailViewerTextKey(source, item || {});
+    const version = requestState.textVersions.find(entry => entry.id === versionId);
+    if(!versionId || !window.confirm(`确定将版本 v${Number(version?.version_number || 0)} 恢复为当前正文？系统会保留一条新的恢复记录。`)) return;
+    const generation = ++detailTextRestoreRequestGeneration;
+    detailTextVersionRequestGeneration += 1;
+    const isCurrent = () => detailTextRestoreRequestGeneration === generation
+        && detailViewerState === requestState && requestState.open && requestState.source === source
+        && detailViewerTextKey(source, requestState.items[requestState.index] || {}) === key;
+    const {payload, query} = detailTextVersionParams(item);
     if(!requestState.textExpectedVersion) throw new Error('缺少原文件版本指纹，请重新读取正文后再恢复');
     payload.expected_version = requestState.textExpectedVersion;
-    let source = detailViewerState.selectedTextVersion?.id === versionId ? detailViewerState.selectedTextVersion : null;
-    if(!source){
-        const {query} = detailTextVersionParams();
+    let versionSnapshot = requestState.selectedTextVersion?.id === versionId ? requestState.selectedTextVersion : null;
+    if(!versionSnapshot){
         const data = await apiJsonResponse(assetManagerApi.getAssetContentVersion(versionId, query.toString()));
-        source = data.version;
+        if(!isCurrent()) return;
+        versionSnapshot = data.version;
     }
     const data = await apiJsonResponse(assetManagerApi.restoreAssetContentVersion(versionId, payload));
-    if(detailViewerState !== requestState || !requestState.open) return;
-    const item = requestState.items[requestState.index];
-    const text = typeof data.content === 'string' ? data.content : String(source?.content || '');
+    if(!isCurrent()) return;
+    const text = typeof data.content === 'string' ? data.content : String(versionSnapshot?.content || '');
     requestState.text = text;
     requestState.textDraft = text;
     requestState.textExpectedVersion = typeof data.expected_version === 'string' ? data.expected_version : null;
@@ -2411,7 +2471,7 @@ async function restoreDetailTextVersion(versionId){
     requestState.textEditing = false;
     requestState.textSaving = false;
     item.updated_at = Date.now();
-    detailViewerTextCache.set(detailViewerTextKey(requestState.source, item), {
+    detailViewerTextCache.set(key, {
         text,
         truncated:false,
         expected_version:requestState.textExpectedVersion,
@@ -2440,6 +2500,8 @@ function startDetailTextEdit(){
 function cancelDetailTextEdit(){
     if(!detailViewerState.textEditing) return;
     if(detailViewerState.textSaving) return;
+    if(String(detailViewerState.textDraft || '') !== String(detailViewerState.text || '')
+        && !window.confirm('正文有未保存的修改，确定放弃吗？')) return;
     detailViewerState.textDraft = detailViewerState.text;
     detailViewerState.textSaveError = '';
     detailViewerState.textEditing = false;
@@ -2541,6 +2603,7 @@ function showDetailPreview(source, id, options={}){
     const mediaCanvasDrawings = initialDetailMediaCanvasDrawings(source,item,mediaCanvasItems);
     const mediaCanvasGroups = initialDetailMediaCanvasGroups(source,item,mediaCanvasItems,mediaCanvasAnnotations,mediaCanvasDrawings);
     const initialMediaCanvasObjectId = mediaCanvasGroups.find(group => group.memberIds.includes(item.id))?.id || item.id;
+    invalidateDetailTextRequests();
     setDetailViewerState({
         open:true, source, id:item.id, index, items, text:'', textLoading:detailViewerType(source,item)==='text', textError:'', textEditing:false,
         textDraft:'', textTruncated:false, textLoaded:false, textExpectedVersion:null, textEncoding:'', textReadOnly:false,
@@ -2607,6 +2670,7 @@ function navigateDetailPreview(delta){
     const currentCanvasId = detailViewerState.mediaCanvasActiveId || '';
     const currentCanvasSelected = currentCanvasId && detailMediaCanvasSelectedIds().has(detailMediaCanvasSelectionObjectId(currentCanvasId));
     document.querySelector('.asset-detail-viewer')?.querySelectorAll('audio,video').forEach(media => media.pause?.());
+    invalidateDetailTextRequests();
     detailViewerState.index = next;
     detailViewerState.id = detailViewerState.items[next]?.id || '';
     if(replaceSingleMediaCanvas){
@@ -2630,7 +2694,7 @@ function navigateDetailPreview(delta){
     Object.assign(detailViewerState, {
         text:'', textDraft:'',
         textLoading:detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'text',
-        textError:'', textEditing:false, textTruncated:false, textLoaded:false,
+        textError:'', textSaveError:'', textEditing:false, textTruncated:false, textLoaded:false,
         textExpectedVersion:null, textEncoding:'', textReadOnly:false, textSaving:false,
         textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1,
         textWrapEnabled:false, textInspectorOpen:false, textBom:false, textStatsTimer:null,
@@ -3645,11 +3709,13 @@ function syncDetailTextGutter(textarea){
     const grid = textarea?.closest?.('[data-detail-text-grid]');
     const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
     if(!textarea || !gutter) return;
-    const computedLineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight);
+    const textStyle = getComputedStyle(textarea);
+    const computedLineHeight = Number.parseFloat(textStyle.lineHeight);
     const lineHeight = Number.isFinite(computedLineHeight) && computedLineHeight > 0
         ? computedLineHeight
         : Number(grid.dataset.detailTextLineHeight || 24);
-    const zoom = Number.parseFloat(getComputedStyle(textarea).zoom) || 1;
+    const zoom = Number.parseFloat(textStyle.zoom) || 1;
+    const paddingTop = Number.parseFloat(textStyle.paddingTop) || 12;
     grid.dataset.detailTextLineHeight = String(lineHeight);
     const lines = detailTextLineCount(textarea.value);
     const first = Math.min(lines, Math.floor(Math.max(0, textarea.scrollTop) / lineHeight) + 1);
@@ -3662,7 +3728,7 @@ function syncDetailTextGutter(textarea){
     const currentLine = String(1 + (textarea.value.slice(0, textarea.selectionStart || 0).match(/\n/g) || []).length);
     grid.dataset.currentLine = currentLine;
     grid.style.setProperty('--detail-text-line-height', (lineHeight * zoom) + 'px');
-    grid.style.setProperty('--detail-text-active-top', (12 + ((Number(currentLine) - 1) * lineHeight - textarea.scrollTop) * zoom) + 'px');
+    grid.style.setProperty('--detail-text-active-top', ((paddingTop + (Number(currentLine) - 1) * lineHeight - textarea.scrollTop) * zoom) + 'px');
 }
 function detailTextSearchMatches(text, query){
     const source = String(text || '').toLocaleLowerCase();
@@ -3677,7 +3743,7 @@ function detailTextSearchMatches(text, query){
     return positions;
 }
 function detailTextTextarea(){
-    return document.querySelector('[data-detail-text-editor],[data-detail-text-viewer]');
+    return document.querySelector('[data-detail-text-editor],[data-detail-text-viewer],[data-detail-version-editor]');
 }
 function updateDetailTextSearchCount(){
     const currentEditor = detailViewerState.textEditing ? detailTextTextarea() : null;
@@ -3731,18 +3797,12 @@ function applyDetailMarkdownFormat(format){
         updateDetailTextValue(textarea, textarea.value.slice(0,lineStart) + replacement + textarea.value.slice(lineEnd), Math.max(lineStart + prefix.length, start + shift), Math.max(lineStart + prefix.length, end + shift));
         return;
     }
-    else if(['heading','list','scene'].includes(format)){
+    else if(format === 'list'){
         const lineStart = textarea.value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-        const prefix = format === 'heading-2' ? '## ' : format === 'heading' || format === 'heading-1' ? '# ' : format === 'list' ? '- ' : 'SCENE: ';
+        const prefix = '- ';
         if(textarea.value.slice(lineStart, lineStart + prefix.length) !== prefix){
             updateDetailTextValue(textarea, textarea.value.slice(0, lineStart) + prefix + textarea.value.slice(lineStart), start + prefix.length, end + prefix.length);
         }
-        return;
-    }
-    if(format === 'token'){
-        const token = selected || 'token';
-        const replacement = '{{' + token + '}}';
-        updateDetailTextValue(textarea, textarea.value.slice(0,start) + replacement + textarea.value.slice(end), start + 2, start + 2 + token.length);
         return;
     }
     const selectedText = selected || '文本';
@@ -3866,23 +3926,43 @@ function scheduleDetailTextConsoleStats(){
 function setDetailTextZoom(value){
     const state = detailViewerState;
     if(!state?.open) return;
-    state.textZoom = Math.max(.75, Math.min(2, Math.round(Number(value || 1) * 10) / 10));
+    state.textZoom = Math.max(.75, Math.min(2, Math.round(Number(value || 1) * 20) / 20));
     const zoom = state.textZoom;
-    const scale = 1 / zoom;
     const stage = document.querySelector('[data-detail-text-stage]');
     const grid = document.querySelector('[data-detail-text-grid]');
     const textArea = detailTextTextarea();
     const gutter = grid?.querySelector?.('[data-detail-text-gutter]');
     stage?.style.setProperty('--detail-text-zoom', String(zoom));
-    const lineHeight = Number.parseFloat(textArea ? getComputedStyle(textArea).lineHeight : '');
+    const baseMetric = (element, property) => {
+        if(!element) return 0;
+        const key = property === 'fontSize' ? 'detailTextBaseFontSize' : 'detailTextBaseLineHeight';
+        if(!element.dataset[key]){
+            const measured = Number.parseFloat(getComputedStyle(element)[property]);
+            if(Number.isFinite(measured) && measured > 0) element.dataset[key] = String(measured);
+        }
+        return Number.parseFloat(element.dataset[key] || '0');
+    };
+    const textStyle = textArea ? getComputedStyle(textArea) : null;
+    const baseFontSize = baseMetric(textArea, 'fontSize');
+    const baseLineHeight = baseMetric(textArea, 'lineHeight');
+    const lineHeight = baseLineHeight * zoom;
     if(grid && Number.isFinite(lineHeight) && lineHeight > 0) grid.dataset.detailTextLineHeight = String(lineHeight);
-    if(textArea){ textArea.style.width = (100 * scale) + '%'; textArea.style.height = (100 * scale) + '%'; }
+    if(textArea){
+        textArea.style.removeProperty('width');
+        textArea.style.removeProperty('height');
+        textArea.style.fontSize = (baseFontSize * zoom) + 'px';
+        textArea.style.lineHeight = lineHeight + 'px';
+    }
     if(gutter){
         const gutterStyle = getComputedStyle(gutter);
-        const paddingTop = Number.parseFloat(gutterStyle.paddingTop) || 12;
+        const paddingTop = Number.parseFloat(textStyle?.paddingTop || '') || 12;
         const paddingRight = Number.parseFloat(gutterStyle.paddingRight) || 8;
-        const paddingBottom = Number.parseFloat(gutterStyle.paddingBottom) || 12;
-        gutter.style.width = (42 * scale) + 'px';
+        const paddingBottom = Number.parseFloat(textStyle?.paddingBottom || '') || 12;
+        const gutterFontSize = baseMetric(gutter, 'fontSize');
+        const gutterLineHeight = baseMetric(gutter, 'lineHeight') * zoom;
+        gutter.style.width = '42px';
+        gutter.style.fontSize = (gutterFontSize * zoom) + 'px';
+        gutter.style.lineHeight = gutterLineHeight + 'px';
         gutter.style.padding = paddingTop + 'px ' + paddingRight + 'px ' + paddingBottom + 'px 0';
     }
     const label = document.querySelector('[data-detail-text-zoom="0"]');
@@ -3932,7 +4012,7 @@ function renderDetailDocumentPreview(source, item, type){
                 ? '只读预览'
                 : editing ? '正在编辑原文件' : '原文件正文';
         const toolsDisabled = !editing || detailViewerState.textSaving;
-        const markdownTools = '<div class="asset-detail-markdown-tools" role="toolbar" aria-label="正文格式工具"><button type="button" data-detail-markdown="bold" title="加粗" aria-label="加粗" ' + (toolsDisabled ? 'disabled' : '') + '><strong>B</strong></button><button type="button" data-detail-markdown="italic" title="斜体" aria-label="斜体" ' + (toolsDisabled ? 'disabled' : '') + '><em>I</em></button><button type="button" data-detail-markdown="heading-1" title="一级标题" ' + (toolsDisabled ? 'disabled' : '') + '>H1</button><button type="button" data-detail-markdown="heading-2" title="二级标题" ' + (toolsDisabled ? 'disabled' : '') + '>H2</button><button type="button" data-detail-markdown="list" title="列表" aria-label="插入列表" ' + (toolsDisabled ? 'disabled' : '') + '><i data-lucide="list"></i></button><button type="button" data-detail-markdown="scene" title="插入场景标记" ' + (toolsDisabled ? 'disabled' : '') + '>场景</button><button type="button" data-detail-markdown="token" title="插入变量占位符" ' + (toolsDisabled ? 'disabled' : '') + '>{{Token}}</button></div>';
+        const markdownTools = '<div class="asset-detail-markdown-tools" role="toolbar" aria-label="正文格式工具"><button type="button" data-detail-markdown="bold" title="加粗" aria-label="加粗" ' + (toolsDisabled ? 'disabled' : '') + '><strong>B</strong></button><button type="button" data-detail-markdown="italic" title="斜体" aria-label="斜体" ' + (toolsDisabled ? 'disabled' : '') + '><em>I</em></button><button type="button" data-detail-markdown="heading-1" title="一级标题" ' + (toolsDisabled ? 'disabled' : '') + '>H1</button><button type="button" data-detail-markdown="heading-2" title="二级标题" ' + (toolsDisabled ? 'disabled' : '') + '>H2</button><button type="button" data-detail-markdown="list" title="列表" aria-label="插入列表" ' + (toolsDisabled ? 'disabled' : '') + '><i data-lucide="list"></i></button></div>';
         const editorTag = editing
             ? '<textarea class="asset-detail-copy asset-detail-copy-editor" data-detail-text-editor wrap="' + (detailViewerState.textWrapEnabled ? 'soft' : 'off') + '" spellcheck="false" ' + (detailViewerState.textSaving ? 'disabled' : '') + ' aria-label="正文编辑器">'
             : '<textarea class="asset-detail-copy" data-detail-text-viewer wrap="' + (detailViewerState.textWrapEnabled ? 'soft' : 'off') + '" readonly aria-label="正文预览">';
@@ -3962,7 +4042,7 @@ function renderDetailDocumentPreview(source, item, type){
             + '<div class="asset-detail-console-notices">' + truncatedNotice + saveErrorNotice + emptyNotice + '</div>'
             + '<div class="asset-detail-text-grid" data-detail-text-grid data-detail-text-line-height="24" data-current-line="1"><pre class="asset-detail-text-gutter" data-detail-text-gutter aria-hidden="true">' + initialGutter + '</pre>' + editorTag + escapeHtml(editing ? (detailViewerState.textDraft || '') : text) + '</textarea></div>'
             + '<div class="asset-detail-console-lower"><div class="asset-detail-console-find-row"><label class="asset-detail-console-input"><span>查找</span><input type="search" data-detail-text-search value="' + escapeAttr(detailViewerState.textSearchQuery || '') + '" placeholder="查找正文" aria-label="查找正文"></label><output data-detail-text-match-count aria-live="polite">' + matchLabel + '</output><button type="button" data-detail-text-find-prev title="上一个匹配">上一个</button><button type="button" data-detail-text-find-next title="下一个匹配">下一个</button><label class="asset-detail-console-input asset-detail-console-replace"><span>替换为</span><input type="text" data-detail-text-replace value="' + escapeAttr(detailViewerState.textReplaceValue || '') + '" placeholder="替换文本" aria-label="替换文本"></label><button type="button" data-detail-text-replace-one ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>替换</button><button type="button" data-detail-text-replace-all ' + (editing && detailViewerState.textSearchQuery ? '' : 'disabled') + '>全部替换</button></div>'
-            + '<div class="asset-detail-console-control-row"><div class="asset-detail-console-scale"><label for="detailTextZoomSlider">缩放</label><button type="button" data-detail-text-zoom="-1" aria-label="缩小正文">−</button><input id="detailTextZoomSlider" type="range" data-detail-text-zoom-slider min="0.75" max="2" step="0.1" value="' + Number(detailViewerState.textZoom || 1) + '"><button type="button" data-detail-text-zoom="1" aria-label="放大正文">＋</button><button type="button" data-detail-text-zoom="0" aria-label="重置缩放">' + Math.round(Number(detailViewerState.textZoom || 1) * 100) + '%</button></div><div class="asset-detail-console-actions">' + lowerActions + '</div></div></div></section>';
+            + '<div class="asset-detail-console-control-row"><div class="asset-detail-console-scale"><label for="detailTextZoomSlider">缩放</label><button type="button" data-detail-text-zoom="-1" aria-label="缩小正文">−</button><input id="detailTextZoomSlider" type="range" data-detail-text-zoom-slider min="0.75" max="2" step="0.05" value="' + Number(detailViewerState.textZoom || 1) + '"><button type="button" data-detail-text-zoom="1" aria-label="放大正文">＋</button><button type="button" data-detail-text-zoom="0" aria-label="重置缩放">' + Math.round(Number(detailViewerState.textZoom || 1) * 100) + '%</button></div><div class="asset-detail-console-actions">' + lowerActions + '</div></div></div></section>';
     }
 }
 
@@ -3976,6 +4056,7 @@ function initializeDetailTextViewer(overlay){
         textArea.addEventListener('select', sync);
         sync();
     }
+    setDetailTextZoom(detailViewerState.textZoom || 1);
     updateDetailTextSearchCount();
 }
 
@@ -5119,8 +5200,12 @@ document.addEventListener('click', event => {
     if(lutItem){ navigateDetailLutToId(lutItem.dataset.detailLutItem || ''); return; }
     const lutCompare = event.target.closest?.('[data-detail-lut-compare]');
     if(lutCompare){ setDetailLutCompare(lutCompare.dataset.detailLutCompare || ''); return; }
-    if(event.target.closest?.('[data-detail-viewer-close]')){ closeDetailPreview(); return; }
+    if(event.target.closest?.('[data-detail-viewer-close]')){ invalidateDetailTextRequests(); closeDetailPreview(); return; }
     if(event.target.closest?.('[data-detail-text-inspector-toggle]')){
+        if(!detailViewerState.textInspectorOpen && detailViewerInspectorCollapsed){
+            setDetailViewerInspectorCollapsed(false);
+            try { localStorage.setItem(ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY, 'false'); } catch(_) {}
+        }
         detailViewerState.textInspectorOpen = !detailViewerState.textInspectorOpen;
         renderDetailViewer();
         return;

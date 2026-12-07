@@ -5112,9 +5112,10 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
 .asset-detail-console-editor-shell .asset-detail-text-notice,.asset-detail-console-editor-shell .asset-detail-text-empty,.asset-detail-console-editor-shell .asset-detail-text-save-error { padding:6px 12px; font-size:var(--gw-type-label-md); }
 .asset-detail-console-editor-shell .asset-detail-text-grid { min-height:0; border:0; background:var(--gw-surface-bg); grid-template-columns:54px minmax(0,1fr); }
 .asset-detail-console-editor-shell .asset-detail-copy { padding:12px 16px; color:var(--gw-text); font-size:var(--gw-type-body-sm); line-height:24px; }
+.asset-detail-console-editor-shell .asset-detail-copy,.asset-detail-console-editor-shell .asset-detail-text-gutter { zoom:1; }
 .asset-detail-console-editor-shell .asset-detail-copy::selection { background:rgba(226,196,120,.38); }
 .asset-detail-console-editor-shell textarea[wrap="soft"] { white-space:pre-wrap; overflow-wrap:anywhere; }
-.asset-detail-console-editor-shell .asset-detail-text-gutter { width:42px; padding:12px 8px 12px 0; border-color:var(--gw-border); color:var(--gw-text-muted); font-size:var(--gw-type-label-md); line-height:24px; }
+.asset-detail-console-editor-shell .asset-detail-text-gutter { width:42px; padding:12px 8px 12px 0; border-color:var(--gw-border); color:var(--gw-text-muted); font-size:var(--gw-type-label-md); line-height:24px; zoom:1; }
 .asset-detail-console-editor-shell .asset-detail-text-grid[data-current-line]::after { left:54px; border-color:rgba(226,196,120,.18); background:rgba(226,196,120,.055); }
 .asset-detail-console-lower { min-width:0; padding:8px 10px 9px; border-top:1px solid var(--gw-border); background:var(--gw-surface-panel); display:grid; gap:8px; }
 .asset-detail-console-find-row { min-width:0; display:grid; grid-template-columns:minmax(130px,1.25fr) auto auto auto minmax(130px,1fr) auto auto; align-items:center; gap:5px; }
@@ -5179,6 +5180,7 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
     .asset-detail-console-replace { grid-column:1/3; }
 }
 @media (max-width:560px) {
+    .asset-detail-text-console-page .asset-detail-viewer-body.is-inspector-open { grid-template-rows:minmax(508px,1fr) minmax(150px,22vh); overflow:auto; }
     .asset-detail-text-console-page { grid-template-rows:auto minmax(0,1fr); }
     .asset-detail-console-topbar { min-height:38px; padding:5px 8px; align-items:flex-start; flex-direction:column; gap:5px; font-size:var(--gw-type-button-xs); }
     .asset-detail-console-system,.asset-detail-console-top-actions { width:100%; justify-content:space-between; gap:6px; }
@@ -5187,6 +5189,7 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
     .asset-detail-text-console-stage .asset-detail-stage-content { padding:6px; }
     .asset-detail-text-console-layout { gap:7px; }
     .asset-detail-console-editor-shell { border-radius:5px; }
+    .asset-detail-console-editor-shell { grid-template-rows:auto auto auto minmax(120px,1fr) auto; }
     .asset-detail-console-document-head { min-height:58px; padding:7px 9px; align-items:flex-start; }
     .asset-detail-console-overline,.asset-detail-console-read-label { font-size:var(--gw-type-button-xs); }
     .asset-detail-console-document-label > strong { font-size:var(--gw-type-body-sm); }
@@ -5195,20 +5198,24 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
     .asset-detail-markdown-tools { flex-wrap:wrap; }
     .asset-detail-console-commands { width:100%; margin:0; justify-content:flex-end; }
     .asset-detail-console-editor-shell .asset-detail-copy { padding:9px 8px; font-size:var(--gw-type-label-md); line-height:22px; }
-    .asset-detail-console-editor-shell .asset-detail-text-gutter { font-size:var(--gw-type-button-xs); line-height:22px; }
+    .asset-detail-console-editor-shell .asset-detail-text-gutter { padding:9px 8px 9px 0; font-size:var(--gw-type-button-xs); line-height:22px; }
     .asset-detail-console-editor-shell .asset-detail-text-grid[data-current-line]::after { height:22px; }
     .asset-detail-console-lower { padding:6px; gap:6px; }
-    .asset-detail-console-find-row { grid-template-columns:minmax(0,1fr) auto auto; }
-    .asset-detail-console-find-row > output { grid-column:2/4; grid-row:1; }
-    .asset-detail-console-find-row > button[data-detail-text-find-prev] { grid-column:2; grid-row:2; }
-    .asset-detail-console-find-row > button[data-detail-text-find-next] { grid-column:3; grid-row:2; }
-    .asset-detail-console-replace { grid-column:1/3; }
+    .asset-detail-console-find-row { grid-template-columns:minmax(0,1fr) auto auto auto; grid-template-rows:auto auto; }
+    .asset-detail-console-find-row > label:first-child { grid-column:1; grid-row:1; }
+    .asset-detail-console-find-row > output { grid-column:2; grid-row:1; }
+    .asset-detail-console-find-row > button[data-detail-text-find-prev] { grid-column:3; grid-row:1; }
+    .asset-detail-console-find-row > button[data-detail-text-find-next] { grid-column:4; grid-row:1; }
+    .asset-detail-console-replace { grid-column:1/3; grid-row:2; }
+    .asset-detail-console-find-row > button[data-detail-text-replace-one] { grid-column:3; grid-row:2; }
+    .asset-detail-console-find-row > button[data-detail-text-replace-all] { grid-column:4; grid-row:2; }
     .asset-detail-console-control-row { align-items:stretch; flex-direction:column; gap:7px; }
     .asset-detail-console-scale { max-width:none; }
     .asset-detail-console-actions { justify-content:stretch; flex-wrap:wrap; }
     .asset-detail-console-actions > button { flex:1 1 auto; }
-    .asset-detail-console-status-cards { grid-template-columns:1fr; gap:5px; }
+    .asset-detail-console-status-cards { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
     .asset-detail-console-status-card { min-height:0; padding:6px 8px; gap:4px; }
-    .asset-detail-console-live-stats { display:none; }
+    .asset-detail-console-status-card > header { align-items:flex-start; flex-direction:column; gap:3px; }
+    .asset-detail-console-stat-values { align-items:flex-start; flex-direction:column; gap:3px; }
     .asset-detail-console-footer { min-height:14px; font-size:var(--gw-type-button-xs); }
 }

@@ -666,6 +666,214 @@ test('AC10：切换或关闭素材后，迟到正文响应不能覆盖当前页�
     }
 });
 
+test('AC10a：A→B→A 后，第一次 A 的迟到正文不得覆盖最新读取', async () => {
+    const restoreTimers = trackUnrefTimers();
+    const pending = new Map();
+    const host = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async url => {
+            const value = String(url);
+            if(value.includes('/api/asset-content/versions')) return {ok:true, status:200, json:async () => ({versions:[]})};
+            if(value.includes('/api/asset-content')){
+                const assetId = new URL(value, 'http://localhost').searchParams.get('asset_id');
+                const requests = pending.get(assetId) || [];
+                pending.set(assetId, requests);
+                return await new Promise(resolve => requests.push(resolve));
+            }
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const restore = installCanvasAndImageStubs(host.document);
+    try {
+        const first = {id:'generation-a', asset_id:'generation-a', name:'first.txt', filename:'first.txt', kind:'document', mime_type:'text/plain'};
+        const second = {id:'generation-b', asset_id:'generation-b', name:'second.txt', filename:'second.txt', kind:'document', mime_type:'text/plain'};
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', first.id, {items:[first, second]});
+        await wait(15);
+        await host.main.gwCall('preview', 'navigateDetailPreview', 1);
+        await wait(15);
+        host.main.detailViewerState.textSaveError = '上一页保存错误';
+        await host.main.gwCall('preview', 'navigateDetailPreview', -1);
+        await wait(15);
+        assert.equal(pending.get(first.asset_id)?.length, 2);
+        assert.equal(host.main.detailViewerState.textSaveError, '', '切页应清掉上一页的保存错误');
+
+        pending.get(first.asset_id)[1]({ok:true, status:200, json:async () => ({content:'最新 A 正文', expected_version:'sha256:a-new', limit:4194304, truncated:false})});
+        await wait(25);
+        pending.get(first.asset_id)[0]({ok:true, status:200, json:async () => ({content:'迟到 A 正文', expected_version:'sha256:a-old', limit:4194304, truncated:false})});
+        pending.get(second.asset_id)[0]({ok:true, status:200, json:async () => ({content:'B 正文', expected_version:'sha256:b', limit:4194304, truncated:false})});
+        await wait(35);
+        assert.equal(host.main.detailViewerState.id, first.id);
+        assert.equal(host.main.detailViewerState.text, '最新 A 正文');
+        assert.equal(host.main.detailViewerState.textExpectedVersion, 'sha256:a-new');
+    } finally {
+        restore();
+        host.dispose();
+        restoreTimers();
+    }
+});
+
+test('AC10b：恢复版本读取期间切页，不写入或污染新素材', async () => {
+    const restoreTimers = trackUnrefTimers();
+    let resolveVersionRead;
+    let restoreCalls = 0;
+    const host = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async (url, init) => {
+            const value = String(url);
+            const method = String(init?.method || 'GET').toUpperCase();
+            if(value.includes('/api/asset-content/versions/revision-a') && method === 'GET'){
+                return await new Promise(resolve => { resolveVersionRead = resolve; });
+            }
+            if(value.includes('/api/asset-content/versions') && method === 'GET'){
+                const assetId = new URL(value, 'http://localhost').searchParams.get('asset_id');
+                return {ok:true, status:200, json:async () => ({versions:assetId === 'restore-a' ? [{id:'revision-a', version_number:1}] : []})};
+            }
+            if(value.includes('/api/asset-content/versions/revision-a/restore')){
+                restoreCalls += 1;
+                return {ok:true, status:200, json:async () => ({content:'A 恢复正文', expected_version:'sha256:a-restored'})};
+            }
+            if(value.includes('/api/asset-content')){
+                const assetId = new URL(value, 'http://localhost').searchParams.get('asset_id');
+                return {ok:true, status:200, json:async () => ({
+                    content:assetId === 'restore-a' ? 'A 当前正文' : 'B 当前正文',
+                    expected_version:assetId === 'restore-a' ? 'sha256:a' : 'sha256:b',
+                    limit:4194304, truncated:false,
+                })};
+            }
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const prevConfirm = globalThis.window.confirm;
+    globalThis.window.confirm = () => true;
+    const restore = installCanvasAndImageStubs(host.document);
+    try {
+        const first = {id:'restore-a', asset_id:'restore-a', name:'first.txt', filename:'first.txt', kind:'document', mime_type:'text/plain'};
+        const second = {id:'restore-b', asset_id:'restore-b', name:'second.txt', filename:'second.txt', kind:'document', mime_type:'text/plain'};
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', first.id, {items:[first, second]});
+        await wait(35);
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-inspector-toggle]')});
+        await wait(15);
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-version-restore="revision-a"]')});
+        await wait(15);
+        assert.equal(typeof resolveVersionRead, 'function');
+        await host.main.gwCall('preview', 'navigateDetailPreview', 1);
+        await wait(35);
+        resolveVersionRead({ok:true, status:200, json:async () => ({version:{id:'revision-a', content:'A 历史正文'}})});
+        await wait(30);
+        assert.equal(restoreCalls, 0, '切页后旧版本读取不得继续提交恢复');
+        assert.equal(host.main.detailViewerState.id, second.id);
+        assert.equal(host.main.detailViewerState.text, 'B 当前正文');
+        assert.equal(host.main.detailViewerState.textExpectedVersion, 'sha256:b');
+    } finally {
+        globalThis.window.confirm = prevConfirm;
+        restore();
+        host.dispose();
+        restoreTimers();
+    }
+});
+
+test('AC10c：恢复接口响应迟到时不把旧正文与版本号写进当前素材', async () => {
+    const restoreTimers = trackUnrefTimers();
+    let resolveRestore;
+    let restoreCalls = 0;
+    const host = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async (url, init) => {
+            const value = String(url);
+            const method = String(init?.method || 'GET').toUpperCase();
+            if(value.includes('/api/asset-content/versions/revision-a/restore')){
+                restoreCalls += 1;
+                return await new Promise(resolve => { resolveRestore = resolve; });
+            }
+            if(value.includes('/api/asset-content/versions/revision-a')){
+                return {ok:true, status:200, json:async () => ({version:{id:'revision-a', content:'A 历史正文'}})};
+            }
+            if(value.includes('/api/asset-content/versions')){
+                const assetId = new URL(value, 'http://localhost').searchParams.get('asset_id');
+                return {ok:true, status:200, json:async () => ({versions:assetId === 'late-restore-a' ? [{id:'revision-a', version_number:1}] : []})};
+            }
+            if(value.includes('/api/asset-content')){
+                const assetId = new URL(value, 'http://localhost').searchParams.get('asset_id');
+                return {ok:true, status:200, json:async () => ({
+                    content:assetId === 'late-restore-a' ? 'A 当前正文' : 'B 当前正文',
+                    expected_version:assetId === 'late-restore-a' ? 'sha256:a' : 'sha256:b',
+                    limit:4194304, truncated:false,
+                })};
+            }
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const previousConfirm = globalThis.window.confirm;
+    globalThis.window.confirm = () => true;
+    const restore = installCanvasAndImageStubs(host.document);
+    try {
+        const first = {id:'late-restore-a', asset_id:'late-restore-a', name:'first.txt', filename:'first.txt', kind:'document', mime_type:'text/plain'};
+        const second = {id:'late-restore-b', asset_id:'late-restore-b', name:'second.txt', filename:'second.txt', kind:'document', mime_type:'text/plain'};
+        await host.main.gwCall('preview', 'showDetailPreview', 'registry', first.id, {items:[first, second]});
+        await wait(35);
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-inspector-toggle]')});
+        await wait(15);
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-version-restore="revision-a"]')});
+        await wait(20);
+        assert.equal(restoreCalls, 1);
+        await host.main.gwCall('preview', 'navigateDetailPreview', 1);
+        await wait(35);
+        resolveRestore({ok:true, status:200, json:async () => ({content:'A 恢复正文', expected_version:'sha256:a-restored'})});
+        await wait(30);
+        assert.equal(host.main.detailViewerState.id, second.id);
+        assert.equal(host.main.detailViewerState.text, 'B 当前正文');
+        assert.equal(host.main.detailViewerState.textExpectedVersion, 'sha256:b');
+        assert.equal(host.main.detailViewerTextCache.get('registry:late-restore-b')?.text, 'B 当前正文');
+    } finally {
+        globalThis.window.confirm = previousConfirm;
+        restore();
+        host.dispose();
+        restoreTimers();
+    }
+});
+
+test('AC6a：取消脏正文草稿前确认，拒绝确认时保留草稿', async () => {
+    const restoreTimers = trackUnrefTimers();
+    const host = await createAssetViewHost({
+        tab:'local',
+        fetchImpl: async (url, init) => {
+            const value = String(url);
+            if(value.includes('/api/asset-content/versions')) return {ok:true, status:200, json:async () => ({versions:[]})};
+            if(value.includes('/api/asset-content') && String(init?.method || 'GET').toUpperCase() === 'GET') return {ok:true, status:200, json:async () => ({
+                content:'取消前正文', expected_version:'sha256:before', limit:4194304, truncated:false,
+            })};
+            return {ok:true, status:200, json:async () => ({})};
+        },
+    });
+    const prevConfirm = globalThis.window.confirm;
+    const restore = installCanvasAndImageStubs(host.document);
+    try {
+        const {asset} = registerLocalText(host, 'cancel-draft');
+        await host.main.gwCall('preview', 'showDetailPreview', 'local', asset.id);
+        await wait(30);
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-edit]')});
+        const editor = host.document.querySelector('[data-detail-text-editor]');
+        assert.ok(editor);
+        editor.value = '尚未保存的草稿';
+        host.document.dispatchEvent({type:'input', target:editor});
+
+        globalThis.window.confirm = () => false;
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-cancel]')});
+        assert.equal(host.main.detailViewerState.textEditing, true);
+        assert.equal(host.main.detailViewerState.textDraft, '尚未保存的草稿');
+
+        globalThis.window.confirm = () => true;
+        host.document.dispatchEvent({type:'click', target:host.document.querySelector('[data-detail-text-cancel]')});
+        assert.equal(host.main.detailViewerState.textEditing, false);
+        assert.equal(host.main.detailViewerState.textDraft, '取消前正文');
+    } finally {
+        globalThis.window.confirm = prevConfirm;
+        restore();
+        host.dispose();
+        restoreTimers();
+    }
+});
+
 test('AC11：远程文本只读，保存冲突时保留草稿并显示失败态', async () => {
     const restoreRemoteTimers = trackUnrefTimers();
     const remoteHost = await createAssetViewHost({
