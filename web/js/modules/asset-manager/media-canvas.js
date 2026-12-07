@@ -762,7 +762,7 @@ function renderDetailMediaCanvas(source, currentItem){
     const y = Number(detailViewerState.mediaCanvasY || 0);
     const activeId = detailViewerState.mediaCanvasActiveId || items[0]?.id || '';
     const activeItem = items.find(item => item.id === activeId) || items[0] || null;
-    const hasVideo = items.some(item => detailViewerType(source,item) === 'video');
+    const hasVideo = Boolean(activeItem && detailViewerType(source,activeItem) === 'video');
     const minimapScale = Math.min(196 / Math.max(1, metrics.width), 106 / Math.max(1, metrics.height));
     const gridPos = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
     const gridSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
@@ -1333,7 +1333,7 @@ function syncDetailMediaCanvasActiveDom(){
         const index = Math.max(0,items.findIndex(item => item.id === activeId));
         position.textContent = items.length ? `${index + 1} / ${items.length}` : '空画布';
     }
-    const hasVideo = items.some(item => detailViewerType(detailViewerState.source,item) === 'video');
+    const hasVideo = Boolean(activeItem && detailViewerType(detailViewerState.source,activeItem) === 'video');
     syncDetailMediaCanvasVideoPreload();
     document.querySelector('.asset-detail-viewer [data-detail-media-canvas-shell]')?.classList.toggle('has-video-controls',Boolean(hasVideo));
     document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]')?.classList.toggle('has-video-dock',Boolean(hasVideo));
