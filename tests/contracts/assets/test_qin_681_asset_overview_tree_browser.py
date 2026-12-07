@@ -403,7 +403,7 @@ def _gold_pixel_count(page, box):
         "width": box["w"] + pad * 2,
         "height": box["h"] + pad * 2,
     }
-    png = page.screenshot(clip=clip)
+    png = page.screenshot(clip=clip, animations="disabled")
     image = Image.open(io.BytesIO(png)).convert("RGB")
     count = 0
     for red, green, blue in image.getdata():
@@ -462,15 +462,23 @@ def client():
 
 
 def _settle_tree(page, timeout_ms=8000):
-    """等字体就绪且树行几何连续两次采样一致。
+    """等字体就绪、有限 CSS 动画结束且树行几何连续两次采样一致。
 
-    CI 负载高时首帧可能在字体/图标就绪前就被截图，且异步树行会在取矩形之后继续重排：
-    矩形与截图错位会让金色像素取样恒为 0。这里只等页面自身稳定，不放宽像素阈值；
-    连续比较放在 ``wait_for_function`` 内由 rAF 轮询完成，不引入固定等待。
+    CI 负载高时首帧可能在字体/图标就绪或响应式过渡结束前就被截图，且异步树行会在取矩形
+    之后继续重排：矩形与截图错位会让金色像素取样恒为 0。这里只等页面自身稳定，不放宽
+    像素阈值；连续比较放在 ``wait_for_function`` 内由 rAF 轮询完成，不引入固定等待。
     """
     page.wait_for_function(
         "() => !document.fonts || document.fonts.status === 'loaded'", timeout=timeout_ms
     )
+    page.wait_for_function(
+        """() => document.getAnimations().every((animation) => {
+            const timing = animation.effect?.getComputedTiming();
+            return animation.playState !== 'running' || !timing || timing.iterations === Infinity;
+        })""",
+        timeout=timeout_ms,
+    )
+    page.evaluate("() => { window.__qin681TreeSignature = ''; }")
     page.wait_for_function(
         """() => {
             const rows = [...document.querySelectorAll('#assetVaultSidebar [data-asset-tree-entry]')];

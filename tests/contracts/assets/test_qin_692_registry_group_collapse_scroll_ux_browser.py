@@ -916,6 +916,155 @@ def test_qin692_ac5_ac6_real_page_zoom_hint_and_product_footer_paging_states(
             assert third.inner_text().strip() == f"当前显示 {len(runtime['assets'])} 项"
 
 
+def _page_scroll_snapshot(target: Any) -> dict[str, Any]:
+    return target.evaluate(
+        """() => {
+          const area = document.querySelector('.registry-assets-scroll');
+          const scroller = document.scrollingElement || document.documentElement;
+          const button = area?.querySelector('[data-registry-scroll-top]');
+          const rect = area?.getBoundingClientRect();
+          const pageY = window.scrollY;
+          return {
+            pageY,
+            scrollTop: scroller?.scrollTop ?? null,
+            areaScrollTop: area?.scrollTop ?? null,
+            maxPageY: scroller ? scroller.scrollHeight - scroller.clientHeight : null,
+            mode: area?.dataset.registryPageScrollMode ?? null,
+            start: area?.dataset.registryPageScrollStart ?? null,
+            buttonHidden: button?.hidden ?? null,
+            areaTop: rect ? Math.round(rect.top) : null,
+            areaBottom: rect ? Math.round(rect.bottom) : null,
+            areaDocTop: rect ? Math.round(pageY + rect.top) : null,
+            selfScrollable: area ? (area.scrollHeight - area.clientHeight > 8) : null,
+            docScrollable: scroller ? (scroller.scrollHeight - scroller.clientHeight > 8) : null,
+            areaHeight: area?.clientHeight ?? null,
+            areaScrollHeight: area?.scrollHeight ?? null,
+            docHeight: scroller?.scrollHeight ?? null,
+            docClientHeight: scroller?.clientHeight ?? null,
+            viewportHeight: window.innerHeight,
+          };
+        }"""
+    )
+
+
+def _wait_boot_deferred_renders_settled(target: Any, timeout_ms: int = 30000, label: str = "首屏延后重绘") -> None:
+    """等待首屏启动后的延后重绘链（延后域队列、注册目录/磁盘子目录、存储设置、收集箱、项目计数）全部落地。"""
+    try:
+        result = target.evaluate(
+            """async timeoutMs => {
+              const mod = await import('/static/js/modules/asset-manager.js');
+              const deadline = performance.now() + timeoutMs;
+              const projectCountsDone = () => {
+                const list = Array.isArray(mod.projects) ? mod.projects : [];
+                const recent = [...list]
+                  .sort((a, b) => new Date(b.updated_at || b.created_at || b.start_at || 0).getTime()
+                    - new Date(a.updated_at || a.created_at || a.start_at || 0).getTime())
+                  .slice(0, 5);
+                return recent.every(p => typeof p?.asset_count === 'number' && Number.isFinite(p.asset_count));
+              };
+              const storageSettingsDone = () => {
+                const st = mod.storageSettingsState;
+                return Boolean(st) && (
+                  (st.revision !== null && Number.isFinite(Number(st.revision)))
+                  || Object.keys(st.defaults || {}).length > 0
+                );
+              };
+              const diskFoldersIdle = () => !mod.registryDiskFolderLoading || mod.registryDiskFolderLoading.size === 0;
+              while (performance.now() < deadline) {
+                const ready = mod.deferredDomainsGateOpen()
+                  && !mod.isRegistryBootstrapPending()
+                  && Boolean(mod.registryRegisteredFoldersLoaded)
+                  && diskFoldersIdle()
+                  && storageSettingsDone()
+                  && Boolean(mod.inboxLoaded)
+                  && projectCountsDone();
+                if (ready) break;
+                await new Promise(resolve => requestAnimationFrame(resolve));
+              }
+              if (mod.deferredDomainsGateOpen()) {
+                const remain = Math.max(500, deadline - performance.now());
+                await Promise.race([
+                  mod.gwCall('settings', 'ensureAssetRackDirectoryIndex').catch(() => null),
+                  new Promise(resolve => setTimeout(resolve, remain)),
+                ]);
+                await Promise.race([
+                  mod.gwLoad('settings').catch(() => null),
+                  new Promise(resolve => setTimeout(resolve, Math.max(500, deadline - performance.now()))),
+                ]);
+              }
+              // 排空已就绪 Promise 的 .then(() => render()) 微任务与两帧布局
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              return {
+                gateOpen: Boolean(mod.deferredDomainsGateOpen()),
+                bootstrapPending: Boolean(mod.isRegistryBootstrapPending()),
+                foldersLoaded: Boolean(mod.registryRegisteredFoldersLoaded),
+                diskFoldersIdle: diskFoldersIdle(),
+                storageReady: storageSettingsDone(),
+                inboxLoaded: Boolean(mod.inboxLoaded),
+                projectCountsDone: projectCountsDone(),
+              };
+            }""",
+            timeout_ms,
+        )
+    except Exception as exc:  # noqa: BLE001 - 失败时附带完整 DOM 快照诊断
+        raise AssertionError(
+            f"QIN-692 AC7 等待{label}异常："
+            + json.dumps(_page_scroll_snapshot(target), ensure_ascii=False, sort_keys=True)
+        ) from exc
+    if not all(
+        (
+            result.get("gateOpen"),
+            not result.get("bootstrapPending"),
+            result.get("foldersLoaded"),
+            result.get("diskFoldersIdle"),
+            result.get("storageReady"),
+            result.get("inboxLoaded"),
+            result.get("projectCountsDone"),
+        )
+    ):
+        snap = _page_scroll_snapshot(target)
+        snap["bootDeferred"] = result
+        raise AssertionError(
+            f"QIN-692 AC7 等待{label}收敛超时："
+            + json.dumps(snap, ensure_ascii=False, sort_keys=True)
+        )
+
+
+def _wait_page_layout_settled(target: Any, timeout_ms: int = 15000, label: str = "页面布局") -> None:
+    """等待字体、卡片图片就绪且容器节点身份与关键几何连续两帧一致，超时附带完整 DOM 快照。"""
+    target.evaluate("() => { window.__qin692LayoutSig = ''; window.__qin692LayoutArea = null; }")
+    try:
+        target.wait_for_function(
+            """() => {
+              if (document.fonts && document.fonts.status !== 'loaded') return false;
+              const area = document.querySelector('.registry-assets-scroll');
+              const scroller = document.scrollingElement || document.documentElement;
+              if (!area || !scroller) return false;
+              const imgs = [...area.querySelectorAll('img')];
+              if (imgs.some(img => !img.complete)) return false;
+              const rect = area.getBoundingClientRect();
+              const sig = [
+                scroller.scrollHeight,
+                scroller.clientHeight,
+                area.scrollHeight,
+                area.clientHeight,
+                Math.round(rect.top),
+              ].join('|');
+              const sameArea = window.__qin692LayoutArea === area;
+              const prev = window.__qin692LayoutSig;
+              window.__qin692LayoutArea = area;
+              window.__qin692LayoutSig = sig;
+              return sameArea && prev === sig;
+            }""",
+            timeout=timeout_ms,
+        )
+    except Exception as exc:  # noqa: BLE001 - 失败时附带完整 DOM 快照诊断
+        raise AssertionError(
+            f"QIN-692 AC7 等待{label}收敛超时："
+            + json.dumps(_page_scroll_snapshot(target), ensure_ascii=False, sort_keys=True)
+        ) from exc
+
+
 def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers(
     tmp_path: Path, monkeypatch: Any, chrome_browser: Any
 ) -> None:
@@ -931,6 +1080,8 @@ def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers
         ) as (_page, frame):
             button = frame.locator(".registry-assets-scroll [data-registry-scroll-top]")
             button.wait_for(state="attached", timeout=30000)
+            _wait_boot_deferred_renders_settled(frame, label="容器级首屏延后重绘")
+            _wait_page_layout_settled(frame, label="容器级初始布局")
             assert button.is_hidden()
             button_attrs = button.evaluate(
                 "node => ({label: node.getAttribute('aria-label'), title: node.getAttribute('title'), text: node.textContent.trim()})"
@@ -943,21 +1094,33 @@ def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers
             )
             assert scroll_state["selfScrollable"], scroll_state
             frame.locator(".registry-assets-scroll").evaluate("area => area.scrollTo(0, area.scrollHeight)")
-            frame.wait_for_function(
-                "() => { const area = document.querySelector('.registry-assets-scroll');"
-                " const button = area?.querySelector('[data-registry-scroll-top]');"
-                " return area?.dataset.registryPageScrollMode === 'container' && area.scrollTop > 1 && !button?.hidden; }",
-                timeout=30000,
-            )
+            try:
+                frame.wait_for_function(
+                    "() => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const button = area?.querySelector('[data-registry-scroll-top]');"
+                    " return area?.dataset.registryPageScrollMode === 'container' && area.scrollTop > 1 && !button?.hidden; }",
+                    timeout=30000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 容器级等待超时同样附带完整 DOM 快照
+                raise AssertionError(
+                    "QIN-692 AC7 容器滚动后未显示回顶按钮："
+                    + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
+                ) from exc
             button.click()
-            frame.wait_for_function(
-                "() => { const area = document.querySelector('.registry-assets-scroll');"
-                " return area?.scrollTop === 0 && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
-                timeout=30000,
-            )
+            try:
+                frame.wait_for_function(
+                    "() => { const area = document.querySelector('.registry-assets-scroll');"
+                    " return area?.scrollTop === 0 && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
+                    timeout=30000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 容器级回顶超时同样附带完整 DOM 快照
+                raise AssertionError(
+                    "QIN-692 AC7 容器级回顶后未复位："
+                    + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
+                ) from exc
 
     # 页面级滚动：独立打开产品模块页（不加 vault=1），短视口 + 少量卡片让容器不可自滚，
-    # 由文档滚动触发回到顶部。外壳 iframe 里窗口往往不随内容增高，无法稳定验证该路径。
+    # 由文档滚动触发回到顶部。外壳 iframe 的页面级滚动由下方专项用例单独覆盖。
     short_runtime = _runtime(tmp_path / "page", monkeypatch, source_a_count=1)
     short_init = _initialization_script(group_mode="source")
     from gw.asset_registry import index_jobs
@@ -982,70 +1145,372 @@ def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers
             assert button.is_hidden()
             assert page.evaluate("() => document.querySelectorAll('[data-registry-card]').length") == len(short_runtime["asset_ids"])
 
-            def _scroll_state() -> dict[str, Any]:
-                return page.evaluate(
-                    "() => { const area = document.querySelector('.registry-assets-scroll');"
-                    " const doc = document.scrollingElement || document.documentElement;"
-                    " return {selfScrollable: area.scrollHeight - area.clientHeight > 8,"
-                    " docScrollable: doc.scrollHeight - doc.clientHeight > 8,"
-                    " area: [area.scrollHeight, area.clientHeight], doc: [doc.scrollHeight, doc.clientHeight]}; }"
+            def _can_pass_page_start(snap: dict[str, Any]) -> bool:
+                max_page_y = snap.get("maxPageY")
+                area_doc_top = snap.get("areaDocTop")
+                return (
+                    snap.get("selfScrollable") is False
+                    and snap.get("docScrollable") is True
+                    and isinstance(max_page_y, (int, float))
+                    and isinstance(area_doc_top, (int, float))
+                    and max_page_y > area_doc_top + 20
                 )
 
-            scroll_state = _scroll_state()
-            for height in (400, 480, 560, 640, 720, 800):
-                if not scroll_state["selfScrollable"] and scroll_state["docScrollable"]:
+            # AC1：首屏延后重绘与整窗渲染完成后无须额外滚动/resize，即应同步建立与真实顶边一致的页面级滚动基线。
+            _wait_boot_deferred_renders_settled(page, label="独立页首屏延后重绘")
+            _wait_page_layout_settled(page, label="独立页初始布局")
+            try:
+                page.wait_for_function(
+                    """() => {
+                      const area = document.querySelector('.registry-assets-scroll');
+                      const button = area?.querySelector('[data-registry-scroll-top]');
+                      const start = Number(area?.dataset.registryPageScrollStart);
+                      const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;
+                      return area?.dataset.registryPageScrollMode === 'page'
+                        && Number.isFinite(start)
+                        && Math.abs(start - areaDocTop) <= 2
+                        && button?.hidden === true;
+                    }""",
+                    timeout=10000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 失败时附带完整 DOM 快照诊断
+                raise AssertionError(
+                    "QIN-692 AC7 初始整窗渲染未建立页面级滚动基线："
+                    + json.dumps(_page_scroll_snapshot(page), ensure_ascii=False, sort_keys=True)
+                ) from exc
+
+            scroll_state = _page_scroll_snapshot(page)
+            for height in (360, 320, 480, 560, 640):
+                if _can_pass_page_start(scroll_state):
                     break
                 page.set_viewport_size({"width": 1100, "height": height})
                 page.evaluate("() => window.dispatchEvent(new Event('resize'))")
-                page.wait_for_function(
-                    "() => document.querySelector('.registry-assets-scroll')",
-                    timeout=5000,
-                )
-                scroll_state = _scroll_state()
+                _wait_page_layout_settled(page, label=f"独立页视口{height}布局")
+                scroll_state = _page_scroll_snapshot(page)
             assert not scroll_state["selfScrollable"], scroll_state
             assert scroll_state["docScrollable"], scroll_state
-            def _dispatch_page_scroll() -> None:
-                page.evaluate(
-                    "() => { window.scrollTo(0, document.scrollingElement.scrollHeight);"
-                    " window.dispatchEvent(new Event('scroll')); }"
-                )
+            assert _can_pass_page_start(scroll_state), (
+                "QIN-692 AC7 文档最大可滚距离未能越过资产区顶边："
+                + json.dumps(scroll_state, ensure_ascii=False, sort_keys=True)
+            )
 
-            # 原子捕获 start：wait_for_function 返回对象（避免 start===0 被当成 falsy），
-            # 同时写入 window，避免后续重绘丢掉 dataset 后再读到 NaN。
-            # 高负载 CI 上产品的 scroll 监听可能错过一次合成事件：重新滚动并重试，
+            # 滚动前确认顶部基线；产品 scroll 监听挂在 document 捕获阶段，显式同步须派发至 document。
+            page.evaluate("() => { window.scrollTo(0, 0); document.dispatchEvent(new Event('scroll')); }")
+            try:
+                page.wait_for_function(
+                    """() => {
+                      const area = document.querySelector('.registry-assets-scroll');
+                      const button = area?.querySelector('[data-registry-scroll-top]');
+                      const start = Number(area?.dataset.registryPageScrollStart);
+                      const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;
+                      return window.scrollY === 0
+                        && area?.dataset.registryPageScrollMode === 'page'
+                        && Number.isFinite(start)
+                        && Math.abs(start - areaDocTop) <= 2
+                        && button?.hidden === true;
+                    }""",
+                    timeout=10000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 失败时附带完整 DOM 快照诊断
+                raise AssertionError(
+                    "QIN-692 AC7 滚动前顶部基线校验失败："
+                    + json.dumps(_page_scroll_snapshot(page), ensure_ascii=False, sort_keys=True)
+                ) from exc
+
+            # 滚到底部并向 document 派发同步事件；原子捕获 start（避免 start===0 被当成 falsy），
             # 仍以「模式切到 page 且按钮可见」为唯一通过条件，不放宽判定。
-            page_start_handle = None
-            last_error: Exception | None = None
-            for _ in range(3):
-                _dispatch_page_scroll()
-                try:
-                    page_start_handle = page.wait_for_function(
-                        "() => { const area = document.querySelector('.registry-assets-scroll');"
-                        " const button = area?.querySelector('[data-registry-scroll-top]');"
-                        " const start = Number(area?.dataset.registryPageScrollStart);"
-                        " if (area?.dataset.registryPageScrollMode === 'page'"
-                        " && button && button.hidden === false && Number.isFinite(start)) {"
-                        " window.__qin692PageScrollStart = start; return {start}; }"
-                        " return false; }",
-                        timeout=10000,
-                    )
-                    break
-                except Exception as exc:  # noqa: BLE001 - 重试后仍失败时原样抛出
-                    last_error = exc
-            if page_start_handle is None:
-                raise last_error if last_error is not None else AssertionError("页面级回顶未进入 page 模式")
+            page.evaluate(
+                "() => { window.scrollTo(0, document.scrollingElement.scrollHeight);"
+                " document.dispatchEvent(new Event('scroll')); }"
+            )
+            try:
+                page_start_handle = page.wait_for_function(
+                    "() => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const button = area?.querySelector('[data-registry-scroll-top]');"
+                    " const start = Number(area?.dataset.registryPageScrollStart);"
+                    " const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;"
+                    " if (area?.dataset.registryPageScrollMode === 'page'"
+                    " && button && button.hidden === false && Number.isFinite(start)"
+                    " && Math.abs(start - areaDocTop) <= 2) {"
+                    " window.__qin692PageScrollStart = start; return {start}; }"
+                    " return false; }",
+                    timeout=15000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 失败时附带完整 DOM 快照诊断
+                raise AssertionError(
+                    "QIN-692 AC7 页面滚动后未显示回顶按钮："
+                    + json.dumps(_page_scroll_snapshot(page), ensure_ascii=False, sort_keys=True)
+                ) from exc
             page_start = float(page_start_handle.json_value()["start"])
             assert math.isfinite(page_start)
-            page.evaluate("() => document.querySelector('.registry-assets-scroll [data-registry-scroll-top]').click()")
-            page.wait_for_function(
-                "start => { const area = document.querySelector('.registry-assets-scroll');"
-                " const scroller = document.scrollingElement || document.documentElement;"
-                " const expected = Number.isFinite(window.__qin692PageScrollStart)"
-                "  ? window.__qin692PageScrollStart : start;"
-                " return Math.abs(scroller.scrollTop - expected) <= 2"
-                " && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
-                arg=page_start,
-                timeout=30000,
+
+            # AC1 滚动中整窗重绘护栏：按钮已可见时通过真实产品控件触发整窗 render() 重建
+            # .registry-assets-scroll，不得补发 scroll/resize 事件，新节点须即时保持 page/start/可见。
+            page.evaluate(
+                "() => { window.__qin698OldArea = document.querySelector('.registry-assets-scroll');"
+                " document.querySelector('[data-registry-aspect-toggle]').click(); }"
             )
+            try:
+                rerender_start_handle = page.wait_for_function(
+                    """() => {
+                      const area = document.querySelector('.registry-assets-scroll');
+                      const button = area?.querySelector('[data-registry-scroll-top]');
+                      const start = Number(area?.dataset.registryPageScrollStart);
+                      const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;
+                      if (area && area !== window.__qin698OldArea
+                        && window.scrollY > areaDocTop + 1
+                        && area.dataset.registryPageScrollMode === 'page'
+                        && Number.isFinite(start)
+                        && Math.abs(start - areaDocTop) <= 2
+                        && button && button.hidden === false) {
+                        window.__qin692PageScrollStart = start;
+                        return {start};
+                      }
+                      return false;
+                    }""",
+                    timeout=10000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 失败时附带完整 DOM 快照诊断
+                snap = _page_scroll_snapshot(page)
+                snap["replaced"] = page.evaluate(
+                    "() => document.querySelector('.registry-assets-scroll') !== window.__qin698OldArea"
+                )
+                raise AssertionError(
+                    "QIN-692 AC7 页面滚动中整窗重绘后回顶按钮或基线未即时同步："
+                    + json.dumps(snap, ensure_ascii=False, sort_keys=True)
+                ) from exc
+            page_start = float(rerender_start_handle.json_value()["start"])
+            assert math.isfinite(page_start)
+
+            page.evaluate("() => document.querySelector('.registry-assets-scroll [data-registry-scroll-top]').click()")
+            try:
+                page.wait_for_function(
+                    "start => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const scroller = document.scrollingElement || document.documentElement;"
+                    " const expected = Number.isFinite(window.__qin692PageScrollStart)"
+                    "  ? window.__qin692PageScrollStart : start;"
+                    " return Math.abs(scroller.scrollTop - expected) <= 2"
+                    " && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
+                    arg=page_start,
+                    timeout=30000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 失败时附带完整 DOM 快照诊断
+                snap = _page_scroll_snapshot(page)
+                snap["expected"] = page_start
+                raise AssertionError(
+                    "QIN-692 AC7 页面级回顶后未复位："
+                    + json.dumps(snap, ensure_ascii=False, sort_keys=True)
+                ) from exc
+
+            # QIN-698 QA-B1 瞬时态护栏：页面已滚到底部时，即使 .registry-assets-scroll 处于重建后
+            # 尚未展开的瞬时 selfScrollable=true（且 scrollTop === 0）窗口，点击回顶按钮也不得吞掉页面级回顶。
+            page.evaluate(
+                "() => { window.scrollTo(0, document.scrollingElement.scrollHeight);"
+                " document.dispatchEvent(new Event('scroll')); }"
+            )
+            try:
+                page.wait_for_function(
+                    "() => { const area = document.querySelector('.registry-assets-scroll');"
+                    " const btn = area?.querySelector('[data-registry-scroll-top]');"
+                    " return area?.dataset.registryPageScrollMode === 'page' && btn && btn.hidden === false; }",
+                    timeout=10000,
+                )
+            except Exception as exc:  # noqa: BLE001 - 失败附快照
+                raise AssertionError(
+                    "QIN-698 瞬时态护栏重滚到底后按钮未显示："
+                    + json.dumps(_page_scroll_snapshot(page), ensure_ascii=False, sort_keys=True)
+                ) from exc
+            transient_result = page.evaluate(
+                """() => {
+                  const area = document.querySelector('.registry-assets-scroll');
+                  const btn = area?.querySelector('[data-registry-scroll-top]');
+                  const scroller = document.scrollingElement || document.documentElement;
+                  const areaDocTop = Math.max(0, window.scrollY + area.getBoundingClientRect().top);
+                  // 模拟整窗重建后容器尚未完全展开（scrollHeight - clientHeight > 8）的瞬时态，同时保持页面仍越过起点。
+                  const constrainedHeight = Math.max(120, Math.floor(area.scrollHeight - 40));
+                  area.style.maxHeight = `${constrainedHeight}px`;
+                  const beforeClickY = window.scrollY;
+                  const transientSelfScrollable = area.scrollHeight - area.clientHeight > 8;
+                  const transientAreaScrollTop = area.scrollTop;
+                  btn.click();
+                  const afterY = scroller ? scroller.scrollTop : window.scrollY;
+                  area.style.maxHeight = '';
+                  return {beforeClickY, areaDocTop, constrainedHeight, transientSelfScrollable, transientAreaScrollTop, afterY};
+                }"""
+            )
+            assert transient_result["transientSelfScrollable"] is True, transient_result
+            assert transient_result["transientAreaScrollTop"] == 0, transient_result
+            assert float(transient_result["beforeClickY"]) > float(transient_result["areaDocTop"]) + 20, transient_result
+            assert abs(float(transient_result["afterY"]) - float(transient_result["areaDocTop"])) <= 2, (
+                "QIN-698 瞬时 selfScrollable=true 窗口吞掉了页面级回顶点击："
+                + json.dumps(transient_result, ensure_ascii=False, sort_keys=True)
+            )
+            _wait_page_layout_settled(page, label="独立页瞬时态护栏恢复")
         finally:
             context.close()
+
+
+def test_qin698_real_shell_page_scroll_start_matches_area_top_and_survives_rerender(
+    tmp_path: Path, monkeypatch: Any, chrome_browser: Any
+) -> None:
+    """QIN-698 B1/B2/B3：真实外壳 assets.html（vault-shell-embedded）页面级滚动起点与整窗重绘/切页清理。"""
+    runtime = _runtime(tmp_path / "shell-page", monkeypatch, source_a_count=20)
+    init = _initialization_script(group_mode="source")
+    from gw.asset_registry import index_jobs
+    if index_jobs._default is not None:
+        index_jobs._default.shutdown()
+        index_jobs._default = None
+
+    with TestClient(create_app()) as client:
+        for width, height in ((724, 700), (900, 700), (1200, 700), (1440, 900)):
+            with _real_product_page(
+                client,
+                chrome_browser,
+                viewport=(width, height),
+                init_script=init,
+                expected_asset_ids=runtime["asset_ids"],
+            ) as (page, frame):
+                page_errors: list[str] = []
+                page.on("pageerror", lambda err: page_errors.append(str(err)))
+                _wait_boot_deferred_renders_settled(frame, label=f"外壳{width}x{height}首屏延后重绘")
+                _wait_page_layout_settled(frame, label=f"外壳{width}x{height}初始布局")
+
+                # 顶栏 afterbegin 插入完成后，start 须等于资产区真实文档顶边（>= 80），严禁错锁为 0。
+                try:
+                    frame.wait_for_function(
+                        """() => {
+                          const area = document.querySelector('.registry-assets-scroll');
+                          const button = area?.querySelector('[data-registry-scroll-top]');
+                          const start = Number(area?.dataset.registryPageScrollStart);
+                          const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;
+                          return area?.dataset.registryPageScrollMode === 'page'
+                            && areaDocTop >= 80
+                            && Number.isFinite(start)
+                            && Math.abs(start - areaDocTop) <= 2
+                            && button?.hidden === true;
+                        }""",
+                        timeout=10000,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 失败附快照
+                    raise AssertionError(
+                        f"QIN-698 外壳 {width}x{height} 初始页面级滚动起点错误："
+                        + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
+                    ) from exc
+
+                # 顶栏区内仅滚动 50px（未越过资产区顶边）不得提前误显回顶按钮。
+                frame.evaluate("() => { window.scrollTo(0, 50); document.dispatchEvent(new Event('scroll')); }")
+                snap_50 = _page_scroll_snapshot(frame)
+                assert snap_50["mode"] == "page", snap_50
+                assert snap_50["buttonHidden"] is True, f"外壳 {width}x{height} 顶栏区 50px 提前误显按钮：{snap_50}"
+                assert abs(float(snap_50["start"]) - float(snap_50["areaDocTop"])) <= 2, snap_50
+
+                # 滚到底部后按钮显示，点击回顶须精确回到资产区顶边而非整页顶部 0。
+                frame.evaluate(
+                    "() => { window.scrollTo(0, document.scrollingElement.scrollHeight);"
+                    " document.dispatchEvent(new Event('scroll')); }"
+                )
+                try:
+                    start_handle = frame.wait_for_function(
+                        """() => {
+                          const area = document.querySelector('.registry-assets-scroll');
+                          const button = area?.querySelector('[data-registry-scroll-top]');
+                          const start = Number(area?.dataset.registryPageScrollStart);
+                          const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;
+                          if (area?.dataset.registryPageScrollMode === 'page'
+                            && button && button.hidden === false
+                            && areaDocTop >= 80
+                            && Math.abs(start - areaDocTop) <= 2) {
+                            return {start, areaDocTop};
+                          }
+                          return false;
+                        }""",
+                        timeout=10000,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 失败附快照
+                    raise AssertionError(
+                        f"QIN-698 外壳 {width}x{height} 滚到底部未显示回顶按钮："
+                        + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
+                    ) from exc
+                expected_top = float(start_handle.json_value()["areaDocTop"])
+                frame.evaluate("() => document.querySelector('.registry-assets-scroll [data-registry-scroll-top]').click()")
+                try:
+                    frame.wait_for_function(
+                        """expected => {
+                          const area = document.querySelector('.registry-assets-scroll');
+                          const scroller = document.scrollingElement || document.documentElement;
+                          return Math.abs(scroller.scrollTop - expected) <= 2
+                            && area?.querySelector('[data-registry-scroll-top]')?.hidden === true;
+                        }""",
+                        arg=expected_top,
+                        timeout=15000,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 失败附快照
+                    snap = _page_scroll_snapshot(frame)
+                    snap["expected"] = expected_top
+                    raise AssertionError(
+                        f"QIN-698 外壳 {width}x{height} 点击回顶未落回资产区顶边："
+                        + json.dumps(snap, ensure_ascii=False, sort_keys=True)
+                    ) from exc
+
+                # 900x700 额外验证：外壳内触发整窗重绘（重建容器 + afterbegin 顶栏）及切页再返回总览。
+                if width == 900:
+                    frame.evaluate(
+                        "() => { window.__qin698ShellOldArea = document.querySelector('.registry-assets-scroll');"
+                        " document.querySelector('[data-registry-simple-toggle]').click(); }"
+                    )
+                    try:
+                        frame.wait_for_function(
+                            """() => {
+                              const area = document.querySelector('.registry-assets-scroll');
+                              const button = area?.querySelector('[data-registry-scroll-top]');
+                              const start = Number(area?.dataset.registryPageScrollStart);
+                              const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;
+                              return area && area !== window.__qin698ShellOldArea
+                                && area.dataset.registryPageScrollMode === 'page'
+                                && areaDocTop >= 80
+                                && Math.abs(start - areaDocTop) <= 2
+                                && button?.hidden === true;
+                            }""",
+                            timeout=10000,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - 失败附快照
+                        snap = _page_scroll_snapshot(frame)
+                        snap["replaced"] = frame.evaluate(
+                            "() => document.querySelector('.registry-assets-scroll') !== window.__qin698ShellOldArea"
+                        )
+                        raise AssertionError(
+                            "QIN-698 外壳整窗重绘后页面级滚动基线未正确同步："
+                            + json.dumps(snap, ensure_ascii=False, sort_keys=True)
+                        ) from exc
+
+                    # 切出总览再返回总览，验证 disconnectRegistryScrollTopObserver 切页清理与恢复无异常。
+                    page.locator("[data-asset-tree-entry='mine:inbox']").click()
+                    frame.wait_for_function(
+                        "() => !document.querySelector('.registry-assets-scroll')",
+                        timeout=15000,
+                    )
+                    page.locator("#assetSidebarOverview").click()
+                    frame.wait_for_function(
+                        "() => Boolean(document.querySelector('.registry-assets-scroll'))",
+                        timeout=15000,
+                    )
+                    _wait_page_layout_settled(frame, label="外壳切页返回总览")
+                    try:
+                        frame.wait_for_function(
+                            """() => {
+                              const area = document.querySelector('.registry-assets-scroll');
+                              const start = Number(area?.dataset.registryPageScrollStart);
+                              const areaDocTop = area ? Math.max(0, window.scrollY + area.getBoundingClientRect().top) : NaN;
+                              return area?.dataset.registryPageScrollMode === 'page'
+                                && areaDocTop >= 80
+                                && Number.isFinite(start)
+                                && Math.abs(start - areaDocTop) <= 2;
+                            }""",
+                            timeout=10000,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - 失败附快照
+                        raise AssertionError(
+                            "QIN-698 外壳切页返回总览后页面级滚动基线未恢复："
+                            + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
+                        ) from exc
+                    assert not page_errors, page_errors
