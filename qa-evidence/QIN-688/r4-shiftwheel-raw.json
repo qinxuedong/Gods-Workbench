@@ -1,0 +1,92 @@
+{
+  "1440-dark-100": {
+    "zoomLabel": "100%",
+    "sliderValue": 1,
+    "fontSize": 12,
+    "lineHeight": 24,
+    "gutterWidth": 42,
+    "scrollTop": 0,
+    "scrollable": 1775
+  },
+  "1440-dark-wheel-noshift": {
+    "zoomLabel": "100%",
+    "sliderValue": 1,
+    "fontSize": 12,
+    "lineHeight": 24,
+    "gutterWidth": 42,
+    "scrollTop": 240,
+    "scrollable": 1775
+  },
+  "1440-dark-shift-up": {
+    "zoomLabel": "115%",
+    "sliderValue": 1.15,
+    "fontSize": 13.8,
+    "lineHeight": 27.6,
+    "gutterWidth": 44.3594,
+    "scrollTop": 0,
+    "scrollable": 2098
+  },
+  "1440-dark-shift-down": {
+    "zoomLabel": "75%",
+    "sliderValue": 0.75,
+    "fontSize": 9,
+    "lineHeight": 18,
+    "gutterWidth": 42,
+    "scrollTop": 0,
+    "scrollable": 1235
+  },
+  "1440-dark-inspector-shift": {
+    "zoomLabel": "75%",
+    "sliderValue": 0.75,
+    "fontSize": 9,
+    "lineHeight": 18,
+    "gutterWidth": 42,
+    "scrollTop": 0,
+    "scrollable": 1235
+  },
+  "1440-light-100": {
+    "zoomLabel": "100%",
+    "sliderValue": 1,
+    "fontSize": 12,
+    "lineHeight": 24,
+    "gutterWidth": 42,
+    "scrollTop": 0,
+    "scrollable": 1775
+  },
+  "1440-light-wheel-noshift": {
+    "zoomLabel": "100%",
+    "sliderValue": 1,
+    "fontSize": 12,
+    "lineHeight": 24,
+    "gutterWidth": 42,
+    "scrollTop": 240,
+    "scrollable": 1775
+  },
+  "1440-light-shift-up": {
+    "zoomLabel": "115%",
+    "sliderValue": 1.15,
+    "fontSize": 13.8,
+    "lineHeight": 27.6,
+    "gutterWidth": 44.3594,
+    "scrollTop": 0,
+    "scrollable": 2098
+  },
+  "1440-light-shift-down": {
+    "zoomLabel": "75%",
+    "sliderValue": 0.75,
+    "fontSize": 9,
+    "lineHeight": 18,
+    "gutterWidth": 42,
+    "scrollTop": 0,
+    "scrollable": 1235
+  },
+  "1440-light-inspector-shift": {
+    "zoomLabel": "75%",
+    "sliderValue": 0.75,
+    "fontSize": 9,
+    "lineHeight": 18,
+    "gutterWidth": 42,
+    "scrollTop": 0,
+    "scrollable": 1235
+  }
+}
