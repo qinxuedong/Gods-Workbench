@@ -179,6 +179,32 @@ def test_official_asset_product_page_coverflow_behavior_and_four_viewports():
             )
             frame.locator(".gw-coverflow-media").evaluate("media => media.decode()")
 
+            # 首尾按钮和非按钮舞台都只能切通道，焦点必须留在原位置。
+            close_button = surface.locator("[data-gw-coverflow-action='close']")
+            assert close_button.evaluate("button => document.activeElement === button")
+            page.keyboard.press("Shift+Tab")
+            assert surface.locator("[data-gw-coverflow-channel='luma']").get_attribute(
+                "aria-pressed"
+            ) == "true"
+            assert close_button.evaluate("button => document.activeElement === button")
+            page.keyboard.press("Tab")
+            assert surface.locator("[data-gw-coverflow-channel='rgb']").get_attribute(
+                "aria-pressed"
+            ) == "true"
+            assert close_button.evaluate("button => document.activeElement === button")
+            stage_focus = surface.locator(".gw-coverflow-stage")
+            stage_focus.evaluate("stage => stage.focus()")
+            page.keyboard.press("Tab")
+            assert surface.locator("[data-gw-coverflow-channel='r']").get_attribute(
+                "aria-pressed"
+            ) == "true"
+            assert stage_focus.evaluate("stage => document.activeElement === stage")
+            page.keyboard.press("Shift+Tab")
+            assert surface.locator("[data-gw-coverflow-channel='rgb']").get_attribute(
+                "aria-pressed"
+            ) == "true"
+            assert stage_focus.evaluate("stage => document.activeElement === stage")
+
             results = []
             for width in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": 900})
@@ -281,18 +307,42 @@ def test_official_asset_product_page_coverflow_behavior_and_four_viewports():
             media.evaluate("image => image.decode()")
             surface.locator("[data-gw-coverflow-channel='rgb']").click()
             surface.locator("[data-gw-coverflow-action='sample']").click()
-            media.click(position={"x": 20, "y": 12})
+            frame.locator("body").evaluate(
+                """body => {
+                    window.__qin686EditRequests = 0;
+                    window.addEventListener('gw:asset-coverflow-request-edit', () => {
+                        window.__qin686EditRequests += 1;
+                    });
+                }"""
+            )
+            media.dblclick(position={"x": 20, "y": 12})
+            assert frame.locator("body").evaluate("body => window.__qin686EditRequests") == 0
             readout = surface.locator(".gw-coverflow-sample-readout").inner_text()
             coordinates = surface.locator(".gw-coverflow-sample-coordinates").inner_text()
             assert "#C8A45B" in readout
             assert re.search(r"X:\s*\d+\s*\|\s*Y:\s*\d+", coordinates)
+            surface.locator("[data-gw-coverflow-swatch-index]").first.click()
+            sample_copy = surface.locator(".gw-coverflow-sample-copy")
+            assert sample_copy.locator("svg").count() == 1
+            assert sample_copy.locator("i[data-lucide]").count() == 0
 
             # 任一用户交互会立即暂停 5 秒自动浏览。
             autoplay = surface.locator("[data-gw-coverflow-action='autoplay']")
             autoplay.click()
             assert autoplay.get_attribute("aria-pressed") == "true"
-            surface.locator("[data-gw-coverflow-channel='r']").click()
+            surface.locator("[data-gw-coverflow-channel='rgb']").click()
+            autoplay.evaluate("button => button.focus()")
+            page.keyboard.press("Tab")
+            assert surface.locator("[data-gw-coverflow-channel='r']").get_attribute(
+                "aria-pressed"
+            ) == "true"
             assert autoplay.get_attribute("aria-pressed") == "false"
+            assert autoplay.evaluate("button => document.activeElement === button")
+            page.keyboard.press("Shift+Tab")
+            assert surface.locator("[data-gw-coverflow-channel='rgb']").get_attribute(
+                "aria-pressed"
+            ) == "true"
+            assert autoplay.evaluate("button => document.activeElement === button")
 
             # E 走产品中的单图编辑器入口；嵌入模式保留胶片条且隐藏全屏工具。
             page.keyboard.press("e")
@@ -302,13 +352,163 @@ def test_official_asset_product_page_coverflow_behavior_and_four_viewports():
             assert embedded.locator(".gw-coverflow-zoom").count() == 0
             assert embedded.locator(".gw-coverflow-channel").count() == 0
             assert embedded.locator("[data-gw-coverflow-action='sample']").count() == 0
+            drag_handle = embedded.locator(".gw-coverflow-drag-handle")
+            assert drag_handle.locator("svg").count() == 1
+            assert drag_handle.locator("i[data-lucide]").count() == 0
+            embedded.locator(
+                "[data-gw-coverflow-filmstrip-item]:not([aria-current='true'])"
+            ).first.click()
+            assert drag_handle.locator("svg").count() == 1
+            assert drag_handle.locator("i[data-lucide]").count() == 0
+            edits_before_embedded_dblclick = frame.locator("body").evaluate(
+                "body => window.__qin686EditRequests"
+            )
+            embedded.locator(".gw-coverflow-media").dblclick()
+            assert frame.locator("body").evaluate(
+                "body => window.__qin686EditRequests"
+            ) == edits_before_embedded_dblclick + 1
             assert not page.locator("#assetVaultSidebar").evaluate(
                 "sidebar => sidebar.classList.contains('is-collapsed')"
             )
             assert frame.locator("[data-gw-coverflow='fullscreen']").count() == 0
+
             print(
                 "QIN-686 official product-page behavior: real toolbar entry, filmstrip, "
-                "zoom, channels, sampling, autoplay pause, metadata, and editor mode passed"
+                "zoom, channel focus boundaries, sampling icons, autoplay pause, metadata, "
+                "editor icons, and embedded double-click editing passed"
             )
+        finally:
+            browser.close()
+
+
+def test_official_fullscreen_coverflow_double_click_opens_image_editor():
+    with TestClient(app) as client, open_playwright(browser_api) as playwright:
+        assets = _seed_assets(client)
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.set_default_timeout(10000)
+            page.set_extra_http_headers(AUTH_HEADERS)
+            page.add_init_script(
+                "try { localStorage.removeItem('gw:asset-sidebar-collapsed'); } catch (_) {}"
+            )
+            page.route("**/*", lambda route: _serve_test_client(client, route))
+            page.goto("http://testserver/static/pages/assets.html", wait_until="load")
+            frame = page.frame_locator("#assetVaultFrame")
+            frame.locator("link[href*='asset-manager-coverflow.css']").wait_for(state="attached")
+            asset_id, _ = assets[0]
+            frame.locator(f'[data-registry-card="{asset_id}"]').wait_for(state="visible")
+            frame.locator(".asset-review-layer.auth-open").evaluate_all(
+                "layers => layers.forEach(layer => layer.classList.remove('auth-open'))"
+            )
+            frame.locator(f'[data-registry-card="{asset_id}"]').click()
+            frame.locator("[data-registry-coverflow-open]").click()
+            fullscreen = frame.locator("[data-gw-coverflow='fullscreen']")
+            fullscreen.wait_for(state="visible")
+            media = fullscreen.locator(".gw-coverflow-media")
+            media.evaluate("image => image.decode()")
+            frame.locator("body").evaluate(
+                """body => {
+                    window.__qin686EditRequests = 0;
+                    window.addEventListener('gw:asset-coverflow-request-edit', () => {
+                        window.__qin686EditRequests += 1;
+                    });
+                }"""
+            )
+            media.dblclick()
+            editor = frame.locator("[data-image-editor-overlay]")
+            editor.wait_for(state="visible")
+            frame.locator("[data-gw-coverflow='editor']").wait_for(state="visible")
+            assert fullscreen.count() == 0
+            assert frame.locator("body").evaluate(
+                "body => window.__qin686EditRequests"
+            ) == 1
+            print("QIN-686 official product-page Chrome: fullscreen double-click opened image editor")
+        finally:
+            browser.close()
+
+
+def test_official_reference_canvas_f_preserves_embedded_coverflow():
+    with TestClient(app) as client, open_playwright(browser_api) as playwright:
+        assets = _seed_assets(client)
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.set_default_timeout(10000)
+            page.set_extra_http_headers(AUTH_HEADERS)
+            page.route("**/*", lambda route: _serve_test_client(client, route))
+            page.goto("http://testserver/static/pages/assets.html", wait_until="load")
+            frame = page.frame_locator("#assetVaultFrame")
+            frame.locator("script[src*='asset-manager.js']").wait_for(state="attached")
+            frame.locator("script[src*='asset-manager/coverflow.js']").wait_for(state="attached")
+            reference_assets = [
+                {
+                    "id": asset_id,
+                    "asset_id": asset_id,
+                    "name": name,
+                    "kind": "image",
+                    "media_type": "image",
+                    "url": f"/api/asset-registry/assets/{asset_id}/media",
+                    "public_url": f"/api/asset-registry/assets/{asset_id}/media",
+                }
+                for asset_id, name in assets
+            ]
+            frame.locator("body").evaluate(
+                """async (body, config) => {
+                    const app = await import('/static/js/modules/asset-manager.js');
+                    const viewer = document.createElement('section');
+                    viewer.className = 'asset-detail-viewer';
+                    viewer.dataset.qin686Reference = '';
+                    const shell = document.createElement('div');
+                    shell.className = 'asset-detail-media-canvas-shell';
+                    const viewport = document.createElement('div');
+                    viewport.dataset.detailMediaCanvasViewport = '';
+                    viewport.tabIndex = 0;
+                    const node = document.createElement('div');
+                    node.dataset.detailMediaCanvasNode = config.assets[0].id;
+                    node.tabIndex = 0;
+                    viewport.append(node);
+                    const toggle = document.createElement('button');
+                    toggle.type = 'button';
+                    toggle.dataset.detailMediaCoverflowToggle = '';
+                    viewer.append(toggle, shell, viewport);
+                    body.append(viewer);
+                    app.setDetailViewerState({
+                        open: true,
+                        source: 'registry',
+                        referenceCanvasMode: true,
+                        referenceCanvasStructureId: 'qin-686-test-reference',
+                        items: config.assets,
+                        mediaCanvasItems: [config.assets[0]],
+                        mediaCanvasSelectedIds: new Set([config.assets[0].id]),
+                        mediaCanvasSelectionOrder: [config.assets[0].id],
+                        mediaCanvasActiveId: config.assets[0].id,
+                        index: 0,
+                    });
+                    await app.gwCall('coverflow-bridge', 'setDetailMediaCanvasCoverflowVisible', true);
+                }""",
+                {"assets": reference_assets},
+            )
+            reference_viewer = frame.locator(".asset-detail-viewer[data-qin686-reference]")
+            reference_host = reference_viewer.locator(".asset-detail-media-canvas-shell")
+            reference_embedded = reference_host.locator("[data-gw-coverflow='editor']")
+            reference_embedded.wait_for(state="visible")
+            reference_toggle = reference_viewer.locator("[data-detail-media-coverflow-toggle]")
+            assert reference_toggle.get_attribute("aria-pressed") == "true"
+            reference_node = reference_viewer.locator("[data-detail-media-canvas-node]")
+            reference_node.focus()
+            assert reference_node.evaluate("node => document.activeElement === node")
+            page.keyboard.press("f")
+            nested_fullscreen = frame.locator("[data-gw-coverflow='fullscreen']")
+            nested_fullscreen.wait_for(state="visible")
+            assert reference_embedded.count() == 1
+            assert "gw-coverflow-embedded-host" in (reference_host.get_attribute("class") or "")
+            assert reference_toggle.get_attribute("aria-pressed") == "true"
+            page.keyboard.press("Escape")
+            nested_fullscreen.wait_for(state="detached")
+            assert reference_embedded.count() == 1
+            assert "gw-coverflow-embedded-host" in (reference_host.get_attribute("class") or "")
+            assert reference_toggle.get_attribute("aria-pressed") == "true"
+            print("QIN-686 official product-page Chrome: reference F preserves embedded Coverflow through close")
         finally:
             browser.close()

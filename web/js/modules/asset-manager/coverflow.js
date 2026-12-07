@@ -455,6 +455,7 @@ function clearSample(view) {
 
 function setChannel(view, channel) {
     if (!Object.hasOwn(CHANNEL_MATRICES, channel)) return;
+    if (view.channel !== channel) pauseAutoplay(view);
     view.channel = channel;
     applyChannel(view);
 }
@@ -533,6 +534,7 @@ function showSampleDetails(view, index) {
     copyLabel.textContent = '复制';
     copy.append(copyLabel);
     details.append(title, hex, rgba, location, copy);
+    refreshIcons(details);
     details.hidden = false;
     details.removeAttribute('hidden');
     renderSampleHistory(view);
@@ -601,6 +603,7 @@ function sampleAtPointer(view, event, {commit = false} = {}) {
             channel: view.channel || 'rgb',
         };
         if (commit) {
+            view.lastSampleCommitAt = Date.now();
             view.samples.unshift(sample);
             view.samplesExpanded = false;
             closeSampleDetails(view);
@@ -651,6 +654,7 @@ function renderSlides(view, {focusCurrent = false} = {}) {
         empty.className = 'gw-coverflow-empty';
         empty.textContent = '当前素材范围没有可展示的图片';
         track.append(empty);
+        refreshIcons(track);
         updateMetadata(view);
         return;
     }
@@ -739,6 +743,7 @@ function renderSlides(view, {focusCurrent = false} = {}) {
             filmstrip.scrollLeft = Math.max(0, left - (filmstrip.clientWidth - width) / 2);
         }
     }
+    refreshIcons(track);
     if (focusCurrent) requestAnimationFrame(() => view.elements.previous?.focus?.({preventScroll: true}));
 }
 
@@ -1181,7 +1186,11 @@ function createSurface(view) {
     stage.addEventListener('pointerleave', () => { if (view.sampleEnabled) clearSample(view); });
     stage.addEventListener('wheel', event => stageWheel(view, event), {passive: false});
     stage.addEventListener('dblclick', event => {
-        const slide = event.target.closest?.('[data-gw-coverflow-slide]');
+        const recentSample = Number(event.detail) > 1
+            && Date.now() - Number(view.lastSampleCommitAt || 0) <= 500;
+        if (view.sampleEnabled || recentSample) return;
+        const slide = event.target?.closest?.('[data-gw-coverflow-slide]')
+            || document.elementFromPoint?.(event.clientX, event.clientY)?.closest?.('[data-gw-coverflow-slide]');
         if (!slide) return;
         selectIndex(view, Number(slide.dataset.gwCoverflowIndex), 'double-click', {focusCurrent: true});
         requestEdit(view);
@@ -1258,12 +1267,12 @@ function createSurface(view) {
 
 function openFullscreen(view) {
     closeFullscreen({notify: false});
-    destroyEmbedded({notify: false});
     // 重新打开即视为一次真实交互：撤掉上一次关闭留下的静默监听与标记。
     clearFocusQuiet();
     const overlay = document.createElement('div');
     overlay.className = 'gw-coverflow-overlay';
     overlay.dataset.gwCoverflowOverlay = '';
+    overlay.dataset.floatingFocusTrap = 'false';
     // QIN-589：舞台改纯深色实底，不再挂模糊大图与 screen 混合遮罩。
     const surface = createSurface(view);
     overlay.append(surface);
