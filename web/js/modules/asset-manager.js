@@ -1158,7 +1158,10 @@ function boardMigrationFingerprint(blockedBoards){
     const list = Array.isArray(blockedBoards) ? blockedBoards : [];
     return list.map(item => `${item?.boardId || ''}::${item?.sourceId || item?.path || ''}::${item?.code || ''}`).sort().join('|');
 }
-const MIGRATION_AUTH_CODES = ['PERMISSION_DENIED', 'ROOT_REMOVED', 'USER_CANCELLED'];
+// QIN-699 M1/C1-3：授权类单列 PERMISSION_DENIED/ROOT_REMOVED；USER_CANCELLED 独立成类，
+// 汇总句归「需要你处理」，禁用「请联系管理员授权」字样（纯路径类同样禁用）。
+const MIGRATION_AUTH_CODES = ['PERMISSION_DENIED', 'ROOT_REMOVED'];
+const MIGRATION_CANCELLED_CODES = ['USER_CANCELLED'];
 const MIGRATION_PATH_CODES = ['RELATIVE_PATH', 'INVALID_PATH', 'NOT_PERMITTED', 'UNRESOLVED', 'UNKNOWN', 'ALIAS_SUGGESTION', 'ROOT_CONFIG_CHANGED', 'INDEX_JOB_FAILED'];
 const MIGRATION_STATUS_CODES = ['INTERRUPTED', 'AUTH_REQUIRED'];
 function boardMigrationSummaryLine(blocked){
@@ -1166,15 +1169,18 @@ function boardMigrationSummaryLine(blocked){
     if(!list.length) return '';
     const codes = new Set(list.map(item => String(item?.code || '')));
     const hasAuth = [...codes].some(code => MIGRATION_AUTH_CODES.includes(code));
+    const hasCancelled = [...codes].some(code => MIGRATION_CANCELLED_CODES.includes(code));
     const hasPath = [...codes].some(code => MIGRATION_PATH_CODES.includes(code));
     const hasPending = [...codes].some(code => MIGRATION_STATUS_CODES.includes(code));
-    if(!hasAuth && !hasPath){
+    const groups = [hasAuth, hasCancelled, hasPath].filter(Boolean).length;
+    if(!groups){
         return hasPending ? '上次迁移被中断，可再次重试；已保留对应看板定义' : '';
     }
     let line;
-    if(hasAuth && !hasPath) line = '部分来源需要授权或恢复已移除的目录后才能迁移，请联系管理员授权后重试';
-    else if(!hasAuth && hasPath) line = '以下旧版来源缺少可直接使用的目录，请指定目录或选择不再迁移';
-    else line = '部分来源需要授权或恢复目录，另一部分需要你指定目录或不再迁移';
+    if(groups > 1) line = '部分来源需要授权或恢复目录，另一部分需要你指定目录或不再迁移';
+    else if(hasAuth) line = '部分来源需要授权或恢复已移除的目录后才能迁移，请联系管理员授权后重试';
+    else if(hasCancelled) line = '部分来源的迁移已被你取消，需要你处理：可重新发起迁移或选择不再迁移';
+    else line = '以下旧版来源缺少可直接使用的目录，请指定目录或选择不再迁移';
     if(hasPending) line += '，另有来源可重试';
     return line;
 }

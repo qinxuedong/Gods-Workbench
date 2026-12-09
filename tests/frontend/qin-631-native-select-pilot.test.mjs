@@ -169,13 +169,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/organize.js",
-    "line": 1112,
+    "line": 1482,
     "col": 37,
     "pattern": "boardSourceExisting"
   },
   {
     "file": "web/js/modules/asset-manager/organize.js",
-    "line": 1659,
+    "line": 2042,
     "col": 20,
     "pattern": "boardFolderCreateRoot"
   },
@@ -199,37 +199,37 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/settings.js",
-    "line": 1453,
+    "line": 1473,
     "col": 79,
     "pattern": "boardProxyDimensions"
   },
   {
     "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2059,
+    "line": 2079,
     "col": 37,
     "pattern": "projectDirectoryTemplateType"
   },
   {
     "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2400,
+    "line": 2420,
     "col": 72,
     "pattern": "thumbnailDirectoryPreset"
   },
   {
     "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2575,
+    "line": 2595,
     "col": 13,
     "pattern": "localCaptionProvider"
   },
   {
     "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2578,
+    "line": 2598,
     "col": 13,
     "pattern": "localCaptionModel"
   },
   {
     "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2921,
+    "line": 2941,
     "col": 21,
     "pattern": "data-avatar-provider"
   },
@@ -241,19 +241,19 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6369,
+    "line": 6458,
     "col": 77,
     "pattern": "registryCanvasTarget"
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6370,
+    "line": 6459,
     "col": 199,
     "pattern": "registryNewCanvasKind"
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6481,
+    "line": 6570,
     "col": 19,
     "pattern": "<select>"
   },

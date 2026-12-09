@@ -867,3 +867,50 @@ test('QIN-699 M2：AUTH_REQUIRED（401，可续跑）与 UNKNOWN（其它 4xx，
         dropTree(treeB);
     }
 });
+
+test('QIN-699 M1/C1-3 负向：USER_CANCELLED 与纯路径场景渲染不含「请联系管理员授权」，取消场景汇总句归「需要你处理」', async () => {
+    // 经迁移落盘的持久 meta（organize.js 迁移/处置写 → migration.blockedBoards）直接驱动渲染路径：
+    // boardMigrationNoticeModel 只读持久 meta，customBoards 留空使迁移冷读 noop、不覆写种子状态。
+    const seedNotice = async (code, reason) => {
+        const net = createMigrationFetch({role: 'admin'});
+        const host = installHost({
+            embedded: false,
+            boards: {
+                order: ['registry'],
+                hidden: [],
+                customBoards: [],
+                migration: {
+                    status: 'partial',
+                    blockedBoards: [{boardId: 'library_x', boardName: '待处理库', path: 'D:\\Team\\Secret', reason, code, sourceId: 'src_x'}],
+                    updatedAt: new Date().toISOString(),
+                },
+            },
+            fetchImpl: net.fetchImpl,
+        });
+        const cleanupHost = patchDocId(host.document);
+        const tree = makeProductTree();
+        try {
+            await loadProduct(tree);
+            await bootProduct(host.document);
+            await waitFor(() => Boolean(host.document.querySelector('[data-board-migration-notice]')));
+            const body = host.document.querySelector('.board-migration-notice-body')?.textContent || '';
+            const persisted = JSON.parse(host.storage.getItem(ASSET_BOARD_KEY) || '{}');
+            return {body, persisted};
+        } finally {
+            cleanupHost();
+            dropTree(tree);
+        }
+    };
+
+    // 场景 A：纯 USER_CANCELLED（来源：organize.js 取消恢复授权 → code=USER_CANCELLED 持久化）
+    const cancelled = await seedNotice('USER_CANCELLED', '你已取消了恢复该目录的授权操作，可重试或选择不再迁移');
+    assert.match(cancelled.body, /你已取消了恢复该目录的授权操作/, 'USER_CANCELLED 明细文案应渲染');
+    assert.match(cancelled.body, /需要你处理/, 'USER_CANCELLED 汇总句应归「需要你处理」类');
+    assert.doesNotMatch(cancelled.body, /请联系管理员授权/, 'USER_CANCELLED 场景渲染结果禁用授权字样');
+    assert.equal(cancelled.persisted.migration?.blockedBoards?.[0]?.code, 'USER_CANCELLED', '冷读 noop 不得改写持久 blockedBoards');
+
+    // 场景 B：纯路径类 RELATIVE_PATH
+    const rel = await seedNotice('RELATIVE_PATH', '旧版来源记录的是相对路径「foo/output」，无法定位磁盘位置');
+    assert.match(rel.body, /以下旧版来源缺少可直接使用的目录/, '纯路径场景应渲染路径类汇总句');
+    assert.doesNotMatch(rel.body, /请联系管理员授权/, '纯路径场景渲染结果禁用授权字样');
+});

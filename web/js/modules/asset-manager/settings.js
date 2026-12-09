@@ -735,6 +735,8 @@ function confirmRestoreRemovedAllowedRoot(root){
         const close = confirmed => {
             if(finished) return;
             finished = true;
+            // QIN-699 M2：唯一的 false 路径就是用户取消恢复，记模块级取消记号供迁移分类消费。
+            if(!confirmed) lastAllowedRootRestoreCancelled = true;
             overlay.remove();
             resolve(Boolean(confirmed));
         };
@@ -844,7 +846,7 @@ async function ensureCreateLibraryPathAllowedRoot(path){
         if(restorationApprovedRootId && !removedRoot) { const error = new Error('资源文件夹授权配置已变化，请重新创建资源库'); error.migrationCode = 'ROOT_CONFIG_CHANGED'; throw error; }
         if(removedRoot){
             if(!restorationApprovedRootId){
-                if(!await confirmRestoreRemovedAllowedRoot(removedRoot)) { lastAllowedRootRestoreCancelled = true; return false; }
+                if(!await confirmRestoreRemovedAllowedRoot(removedRoot)) return false;
                 restorationApprovedRootId = String(removedRoot.id);
             }
             try {

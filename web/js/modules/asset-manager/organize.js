@@ -1449,11 +1449,11 @@ async function attachPathToAssetBoard(boardId, sourceName, path, options={}){
 }
 let boardSourceFocusTarget = null;
 function renderBoardSourceModal(){
-    // QIN-699 重要 8：legacy 上下文只改标题/预填文案，不改默认管道语义。
+    // QIN-699 重要 1：指定目录复用「添加资源文件夹」弹窗（legacy 上下文）。
+    // 弹窗主标题与确认按钮文案保持「添加资源文件夹 / 添加来源」统一不变（QIN-599 AC2 / QIN-596 AC2 契约钉死）；
+    // legacy 上下文只变副标题 / 路径预填与占位提示，不改默认管道语义。
     const legacy = boardSourceState.legacy || null;
-    const legacyTitle = legacy ? '指定资源文件夹目录' : '添加资源文件夹';
-    const legacySubtitle = legacy ? '为该下落后资源库来源指定一个绝对目录；成功后该来源将从待迁移账本中移除。' : '添加一个可上传和分类的素材目录。';
-    const legacyConfirmText = legacy ? '应用目录' : '添加来源';
+    const legacySubtitle = legacy ? '为旧版资源库来源指定一个绝对目录；成功后该来源将从待迁移账本中移除。' : '添加一个可上传和分类的素材目录。';
     let overlay = document.getElementById('boardSourceOverlay');
     if(!boardSourceState.open){ overlay?.remove(); return; }
     if(!overlay){
@@ -1477,7 +1477,7 @@ function renderBoardSourceModal(){
         : '';
     const fieldsDisabled = boardSourceState.saving || boardSourceState.picking || boardSourceState.validating;
     overlay.innerHTML = `<div class="board-source-modal" data-floating-content role="dialog" aria-modal="true" aria-labelledby="boardSourceTitle">
-        <div class="storage-settings-head"><div><strong id="boardSourceTitle">${escapeHtml(legacyTitle)}</strong><span>${escapeHtml(legacySubtitle)}</span></div><button type="button" data-board-source-close aria-label="关闭" ${boardSourceState.saving ? 'disabled' : ''}><i data-lucide="x"></i></button></div>
+        <div class="storage-settings-head"><div><strong id="boardSourceTitle">添加资源文件夹</strong><span>${escapeHtml(legacySubtitle)}</span></div><button type="button" data-board-source-close aria-label="关闭" ${boardSourceState.saving ? 'disabled' : ''}><i data-lucide="x"></i></button></div>
         <div class="board-source-form-wrap"><div class="board-source-form-head"><strong>添加素材路径</strong><span>可选择已有来源，或添加新的本机 / NAS 路径。</span></div><div class="board-source-form">
             <label><span>已有来源</span><select id="boardSourceExisting" class="board-source-select" ${fieldsDisabled ? 'disabled' : ''}><option value="">新建素材路径</option>${localLibraries.map(lib => `<option value="${escapeAttr(lib.id)}" ${boardSourceState.existingId === lib.id ? 'selected' : ''}>${escapeHtml(lib.name)} · ${escapeHtml(lib.path || '')}</option>`).join('')}</select></label>
             <label><span>来源名称</span><input id="boardSourceName" maxlength="40" value="${escapeAttr(boardSourceState.name ?? '用户素材')}" placeholder="例如：NAS 品牌素材" ${fieldsDisabled ? 'disabled' : ''}></label>
@@ -1485,7 +1485,7 @@ function renderBoardSourceModal(){
             ${pickerStatusHtml}
             ${errorHtml}
         </div></div>
-        <div class="board-create-actions"><button class="hw-btn" type="button" data-board-source-editor-cancel ${boardSourceState.saving ? 'disabled' : ''}>关闭</button><button class="hw-btn hw-btn-gold" type="button" data-board-source-confirm ${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'disabled' : ''}><i data-lucide="${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'loader-2' : 'folder-plus'}"></i><span>${boardSourceState.picking ? '正在选择…' : boardSourceState.validating ? '正在检查…' : boardSourceState.saving ? '正在添加…' : legacyConfirmText}</span></button></div>
+        <div class="board-create-actions"><button class="hw-btn" type="button" data-board-source-editor-cancel ${boardSourceState.saving ? 'disabled' : ''}>关闭</button><button class="hw-btn hw-btn-gold" type="button" data-board-source-confirm ${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'disabled' : ''}><i data-lucide="${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'loader-2' : 'folder-plus'}"></i><span>${boardSourceState.picking ? '正在选择…' : boardSourceState.validating ? '正在检查…' : boardSourceState.saving ? '正在添加…' : '添加来源'}</span></button></div>
     </div>`;
     markAssetFloatingSurface(overlay, {surface:'asset-board-source', content:'.board-source-modal', close:closeBoardSourceModal});
     refreshIcons();
@@ -3671,6 +3671,7 @@ GW_DEFERRED['organize'] = {
     openAssetOrganizeDialog,
     openBoardSourceModal,
     openCustomBoardFolderCreateModal,
+    openLegacySourceRepair,
     pasteAssetClipboard,
     refreshCASReadState,
     removeSelectedRegistryAssetsFromGroups,
@@ -3688,6 +3689,7 @@ GW_DEFERRED['organize'] = {
     // 这个函数只在本域定义、此前既未导出也未登记域函数面，主文件裸调必 ReferenceError
     // （从剧本/LUT 等看板点挂载目录即触发）。登记后主文件按统一域网关派发。
     resetBoardSelections,
+    retireLegacySource,
     runAssetBoardOneTimeMigration,
     saveCollapsedLibraryFolders,
     saveHiddenLibraryFolders,
