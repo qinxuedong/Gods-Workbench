@@ -166,7 +166,7 @@ test('快捷键栏默认折叠、可切换、离开收起且缩放文字就地�
     assert.equal(state.mediaCanvasHelpExpanded,false,'离开热区同步清除会话展开态');
 });
 
-test('帮助栏 pointerdown 不框选，栏外仍可框选，Space 抓手在两种状态可用', async t=>{
+test('帮助栏 pointerdown 不框选，栏外仍可框选，Space 仅播控且中键抓手在两种状态可用', async t=>{
     const restoreTimers = trackTimers();
     const restoreImage = installImageLoader();
     const host = await createHost();
@@ -203,13 +203,17 @@ test('帮助栏 pointerdown 不框选，栏外仍可框选，Space 抓手在两�
         const target = host.document.activeElement;
         assert.equal(target,viewport,'点击切换后 Space 事件目标为视口');
         key(host,'keydown',target);
-        assert.ok(viewport.classList.contains('is-space-panning'),'Space 抓手快捷键没有被帮助栏拦截');
-        pointer(host,'pointerdown',viewport,20+(expanded?1:0),{clientX:200,clientY:180});
-        assert.ok(viewport.classList.contains('is-panning'),'Space + 左键启动画布抓手');
-        assert.equal(host.document.querySelector('.asset-detail-media-marquee'),null,'Space 抓手不退化成框选');
-        pointer(host,'pointerup',viewport,20+(expanded?1:0),{clientX:200,clientY:180});
+        assert.equal(viewport.classList.contains('is-space-panning'),false,'Space 不进入画布抓手态');
+        assert.equal(viewport.classList.contains('is-panning'),false,'Space 不触发画布平移');
         key(host,'keyup',target);
         assert.equal(viewport.classList.contains('is-space-panning'),false);
+        const pointerId = 20+(expanded?1:0);
+        pointer(host,'pointerdown',viewport,pointerId,{button:1,clientX:200,clientY:180});
+        assert.ok(viewport.classList.contains('is-panning'),'中键启动画布抓手');
+        pointer(host,'pointermove',viewport,pointerId,{button:1,clientX:240,clientY:210});
+        assert.equal(host.document.querySelector('.asset-detail-media-marquee'),null,'中键抓手不退化成框选');
+        pointer(host,'pointerup',viewport,pointerId,{button:1,clientX:240,clientY:210});
+        assert.equal(viewport.classList.contains('is-panning'),false,'中键抬起后结束抓手态');
     }
 });
 

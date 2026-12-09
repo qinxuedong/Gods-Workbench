@@ -1,0 +1,33 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 875,
+  "authorization_basis": "GitHub Issue #875, PM design approval comment #7254204377, 2026-11-29",
+  "files": [
+    "web/js/modules/asset-manager/preview.js",
+    "web/js/modules/asset-manager/media-canvas.js",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/coverflow.js",
+    "web/css/pages/asset-manager.css",
+    "web/css/pages/asset-vault.css",
+    "docs/guides/KEYBOARD-SHORTCUTS.md",
+    "tests/frontend/qin-537-skeuomorphic-video-player.test.mjs",
+    "tests/frontend/qin-559-asset-keyboard.test.mjs",
+    "tests/frontend/qin-570-asset-fsviewer.test.mjs",
+    "tests/frontend/qin-683-video-preview-player.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-875.json",
+    "tests/contracts/assets/test_qin_692_registry_group_collapse_scroll_ux_browser.py",
+    "tests/contracts/assets/test_qin_683_media_canvas_browser.py",
+    "tests/frontend/qin-695-ref-canvas-shortcut-help-collapse.test.mjs"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [
+    {
+      "path": "tests/contracts/assets/test_qin_683_media_canvas_browser.py",
+      "classification": "curated_test_coverage",
+      "authorization_basis": "GitHub Issue #875, review rework comment #7439428188, 2026-12-05",
+      "admission": "accepted"
+    }
+  ],
+  "notes": "QIN-683：按设计批准及 Issue #875 本轮扩展登记本票范围；真实 Chrome 回归覆盖参考画布播放器几何、选中、缩放与中键平移。"
+}

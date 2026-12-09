@@ -807,7 +807,7 @@ let assetClassifyBusy = false;
 let localClassifyBusy = false;
 let lightboxPanState = null;
 let detailMediaCanvasPanState = null;
-let detailMediaCanvasSpacePressed = false;
+let detailMediaCanvasSpacePending = false, detailMediaCanvasSpaceSurface = '', detailMediaCanvasSpaceTargetId = '', detailMediaCanvasSpaceActiveId = '', detailMediaCanvasSpaceMediaElement = null;
 let detailMediaCanvasEditState = null;
 let detailMediaCanvasAnnotationSnapshot = null;
 let detailMediaCanvasColorSnapshot = null;
@@ -9493,6 +9493,7 @@ async function handleClick(event){
     }
     const registryCard = target.closest?.('[data-registry-card]');
     if(registryCard){
+        registryCard.focus?.({preventScroll:true});
         const id = registryCard.dataset.registryCard || '';
         const visible = activeRegistryVisibleAssets();
         if(event.shiftKey){
@@ -10635,7 +10636,7 @@ function closeDetailPreview(force=false){
     document.body.classList.remove('asset-lightbox-open');
     lightboxPanState = null;
     detailMediaCanvasPanState = null;
-    detailMediaCanvasSpacePressed = false;
+    finishDetailSpacePress(false);
     detailMediaCanvasEditState = null;
     detailMediaCanvasAnnotationSnapshot = null;
     detailMediaCanvasColorSnapshot = null;
@@ -11229,6 +11230,72 @@ function isBackquoteShortcut(event){
     return isBackquoteKey(event)
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
 }
+function beginDetailSpacePress(surface,targetId='',mediaElement=null,activeId=''){
+    if(detailMediaCanvasSpacePending) return false;
+    detailMediaCanvasSpacePending=true;
+    detailMediaCanvasSpaceSurface=surface;
+    detailMediaCanvasSpaceTargetId=String(targetId || '');
+    detailMediaCanvasSpaceActiveId=String(activeId || '');
+    detailMediaCanvasSpaceMediaElement=mediaElement;
+    return true;
+}
+function currentCoverflowSpaceMedia(){
+    const slide=document.querySelector('[data-gw-coverflow-slide].is-current');
+    return slide?.querySelector('video[data-gw-coverflow-media="video"]')
+        || slide?.querySelector('audio[data-gw-coverflow-media="audio"]')
+        || null;
+}
+function toggleCoverflowSpaceMedia(media){
+    if(!media) return false;
+    if(media.paused || media.ended){
+        const playback=media.play?.();
+        playback?.catch?.(err=>setStatus(err.message || '播放失败'));
+    } else media.pause?.();
+    return true;
+}
+function finishDetailSpacePress(playback=true){
+    if(!detailMediaCanvasSpacePending) return;
+    const surface=detailMediaCanvasSpaceSurface;
+    const targetId=detailMediaCanvasSpaceTargetId;
+    const activeId=detailMediaCanvasSpaceActiveId;
+    const mediaElement=detailMediaCanvasSpaceMediaElement;
+    detailMediaCanvasSpacePending=false;
+    detailMediaCanvasSpaceSurface='';
+    detailMediaCanvasSpaceTargetId='';
+    detailMediaCanvasSpaceActiveId='';
+    detailMediaCanvasSpaceMediaElement=null;
+    if(!playback) return;
+    if(surface==='coverflow'){
+        if(mediaElement && currentCoverflowSpaceMedia()===mediaElement) toggleCoverflowSpaceMedia(mediaElement);
+        return;
+    }
+    if(!targetId || !detailViewerState.open) return;
+    if(surface==='canvas'){
+        const selected=detailMediaCanvasSelectedIds().has(detailMediaCanvasSelectionObjectId(targetId));
+        const current=detailViewerState.mediaCanvasActiveId===targetId && selected;
+        const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
+        if(current && item && detailViewerType(detailViewerState.source,item)==='video'){
+            gwCall('preview','toggleDetailPreviewPlayback',targetId);
+        }
+        return;
+    }
+    if(surface==='canvas-node'){
+        const selected=detailMediaCanvasSelectedIds().has(detailMediaCanvasSelectionObjectId(targetId));
+        const unchangedActiveId=detailViewerState.mediaCanvasActiveId===activeId
+            && targetId===activeId && selected;
+        const item=detailMediaCanvasItems().find(value=>String(value.id)===targetId);
+        const video=document.querySelector(`.asset-detail-viewer [data-detail-media-canvas-node="${CSS.escape(targetId)}"] video.asset-detail-player`);
+        if(unchangedActiveId && item && detailViewerType(detailViewerState.source,item)==='video' && video && video===mediaElement){
+            gwCall('preview','toggleDetailPreviewPlayback',targetId);
+        }
+        return;
+    }
+    const item=detailViewerState.items[detailViewerState.index] || {};
+    if(String(item.id || '')!==targetId) return;
+    if(['video','audio'].includes(detailViewerType(detailViewerState.source,item))){
+        gwCall('preview','toggleDetailPreviewPlayback',targetId);
+    }
+}
 document.addEventListener('keydown', event => {
     if(event.key === 'Escape'){
         // 【QIN-580】「套用 LUT」下拉菜单是最外层浮层，ESC 先收它，不直接关详情。
@@ -11322,6 +11389,84 @@ document.addEventListener('keydown', event => {
         || event.target?.isContentEditable
         || Boolean(event.target?.closest?.('[contenteditable]'));
     const interactiveTarget = event.target?.closest?.('button,a,input,textarea,select');
+    const spaceKey=event.key===' ' || event.code==='Space';
+    const focusedCoverflowSlide=event.target?.closest?.('[data-gw-coverflow-slide]');
+    const coverflowSurface=event.target?.closest?.('[data-gw-coverflow]');
+    if(spaceKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing
+        && !keyboardEditing && (!interactiveTarget || focusedCoverflowSlide)){
+        let playbackRoute = null;
+        if(coverflowSurface){
+            const media=currentCoverflowSpaceMedia();
+            if(media) playbackRoute={surface:'coverflow',targetId:'',media,activeId:''};
+        } else if(detailViewerState.open){
+            const fullscreenMedia=document.fullscreenElement?.matches?.('video.asset-detail-player,audio.asset-detail-player')
+                ? document.fullscreenElement : null;
+            if(fullscreenMedia){
+                const fullscreenNode=fullscreenMedia.closest?.('[data-detail-media-canvas-node]');
+                const targetId=String(fullscreenNode?.dataset?.detailMediaCanvasNode || detailViewerState.items[detailViewerState.index]?.id || '');
+                if(targetId) playbackRoute={surface:'detail',targetId,media:fullscreenMedia,activeId:''};
+            } else {
+                const eventTarget=event.target;
+                const bodyFocusTarget=eventTarget===document.body || eventTarget===document.documentElement;
+                const activeFocusIsEmpty=!document.activeElement || document.activeElement===document.body || document.activeElement===document.documentElement;
+                const canvasFloatingSurfaceOpen=Boolean(
+                    document.querySelector('.asset-detail-viewer [role="menu"]:not([hidden])')
+                    || document.querySelector('.asset-detail-viewer [role="alertdialog"]:not([hidden])')
+                    || document.querySelector('.asset-detail-viewer [data-detail-transcript-popover]:not([hidden])')
+                    || document.querySelector('.asset-detail-media-context-menu:not([hidden])'));
+                const eventCanvasViewport=eventTarget?.closest?.('[data-detail-media-canvas-viewport]');
+                const canvasViewport=eventCanvasViewport && !canvasFloatingSurfaceOpen
+                    ? eventCanvasViewport
+                    : (detailViewerState.referenceCanvasMode && bodyFocusTarget && activeFocusIsEmpty && !canvasFloatingSurfaceOpen
+                        ? document.querySelector('[data-detail-media-canvas-viewport]') : null);
+                if(canvasViewport){
+                    const focusedNode=event.target?.closest?.('[data-detail-media-canvas-node]');
+                    const activeId=String(detailViewerState.mediaCanvasActiveId || '');
+                    const focusedNodeId=String(focusedNode?.dataset?.detailMediaCanvasNode || '');
+                    const focusedMatchesActive=!focusedNode || focusedNodeId===activeId;
+                    const activeSelected=Boolean(activeId && detailMediaCanvasSelectedIds().has(detailMediaCanvasSelectionObjectId(activeId)));
+                    const item=detailMediaCanvasItems().find(value=>String(value.id)===activeId);
+                    const playTarget=activeSelected && focusedMatchesActive && item
+                        && detailViewerType(detailViewerState.source,item)==='video' ? activeId : '';
+                    const media=playTarget
+                        ? document.querySelector(`.asset-detail-viewer [data-detail-media-canvas-node="${CSS.escape(playTarget)}"] video.asset-detail-player`)
+                        : null;
+                    if(playTarget && media){
+                        playbackRoute={surface:focusedNode ? 'canvas-node' : 'canvas',targetId:playTarget,media,activeId};
+                    } else if(focusedNode){
+                        // Space 只播控当前视频；非活动节点不播放或切换当前项，Enter 负责激活。
+                        playbackRoute={surface:'canvas-node',targetId:'',media:null,activeId};
+                    } else if(!focusedNode){
+                        // 空白画布接收 Space 事件以阻止页面滚动，但没有活动视频时不执行播控。
+                        playbackRoute={surface:'canvas',targetId:'',media:null,activeId};
+                    }
+                } else if(!detailViewerState.referenceCanvasMode){
+                    const item=detailViewerState.items[detailViewerState.index] || {};
+                    const type=detailViewerType(detailViewerState.source,item);
+                    if(type==='video' || type==='audio'){
+                        const media=document.querySelector(`.asset-detail-viewer ${type}.asset-detail-player`);
+                        if(media) playbackRoute={surface:'detail',targetId:String(item.id || ''),media,activeId:''};
+                    }
+                }
+            }
+        } else {
+            // 单页资产管理器与金库 iframe 都接收素材卡 Space，避免只依赖外层快捷键模块。
+            const registryCard=event.target?.closest?.('[data-registry-card]')
+                || document.activeElement?.closest?.('[data-registry-card]');
+            const registryAssetId=String(registryCard?.dataset?.registryCard || '');
+            if(registryAssetId && !registryAssetId.startsWith('structure:')
+                && registryAssets.some(item=>String(item.id || '')===registryAssetId)){
+                event.preventDefault();
+                if(!event.repeat) prioritizedRegistryPreviewCall('showDetailPreview','registry',registryAssetId);
+                return;
+            }
+        }
+        if(playbackRoute){
+            event.preventDefault();
+            if(!event.repeat) beginDetailSpacePress(playbackRoute.surface,playbackRoute.targetId,playbackRoute.media,playbackRoute.activeId);
+            return;
+        }
+    }
     const editKey = String(event.key || '').toLowerCase() === 'e';
     if(editKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.repeat
         && !keyboardEditing
@@ -11477,8 +11622,15 @@ document.addEventListener('keydown', event => {
             if(!event.ctrlKey && !event.metaKey && !event.altKey && ['i','o','x','c','z'].includes(key)){
                 event.preventDefault();
                 const action = key === 'i' ? 'set-in' : key === 'o' ? 'set-out' : key === 'x' ? 'rate-down' : key === 'c' ? 'rate-up' : 'rate-reset';
-                const button = document.querySelector(`.asset-detail-viewer [data-detail-video-action="${action}"]`);
-                if(button) gwCall('preview', 'handleDetailVideoControl', button).catch(err => setStatus(err.message || '视频快捷操作失败'));
+                const activeVideoId=String((detailViewerState.referenceCanvasMode&&detailViewerState.mediaCanvasActiveId) || activeVideoItem?.id || '');
+                const controls=[...document.querySelectorAll('.asset-detail-viewer [data-detail-video-controls]')]
+                    .find(element=>String(element.dataset.detailVideoFor || '')===activeVideoId);
+                if(key==='z'){
+                    if(activeVideoId) gwCall('preview','setDetailVideoRate',0,activeVideoId).catch(err=>setStatus(err.message || '视频快捷操作失败'));
+                } else {
+                    const button=controls?.querySelector(`[data-detail-video-action="${action}"]`);
+                    if(button) gwCall('preview','handleDetailVideoControl',button).catch(err=>setStatus(err.message || '视频快捷操作失败'));
+                }
                 return;
             }
         }
@@ -11537,7 +11689,7 @@ document.addEventListener('keydown', event => {
             gwCall('coverflow-bridge', 'openDetailMediaCanvasSelectionCoverflow', event.target);
             return;
         }
-        if(focusedMediaNode && !interactiveTarget && ['Enter',' '].includes(event.key)){
+        if(focusedMediaNode && !interactiveTarget && (event.key === 'Enter' || (event.key === ' ' && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey))){
             event.preventDefault();
             gwCall('media-canvas', 'activateDetailMediaCanvasItem', focusedMediaNode.dataset.detailMediaCanvasNode || '');
             return;
@@ -11563,25 +11715,6 @@ document.addEventListener('keydown', event => {
             event.preventDefault();
             if(detailMediaCanvasItems().length > 1) gwCall('media-canvas', 'cycleDetailMediaCanvasItem', event.key === 'ArrowRight' ? 1 : -1);
             else gwCall('preview', 'navigateDetailPreview', event.key === 'ArrowRight' ? 1 : -1);
-            return;
-        }
-        // 空格键处理：画布模式下作为抓手快捷键；常规视频/音频详情模式下作为播放/暂停
-        if((event.key === ' ' || event.code === 'Space') && !event.target.closest?.('button,a,input,textarea,select')){
-            event.preventDefault(); // 始终阻止默认滚动行为
-            const canvasViewport = document.querySelector('[data-detail-media-canvas-viewport]');
-            if(canvasViewport){
-                if(!detailMediaCanvasSpacePressed){
-                    detailMediaCanvasSpacePressed = true;
-                    canvasViewport.classList.add('is-space-panning');
-                }
-                return;
-            }
-            const item = detailViewerState.items[detailViewerState.index] || {};
-            const type = detailViewerType(detailViewerState.source, item);
-            // 只有普通视频或音频查看器才执行播放/暂停操作
-            if(type === 'video' || type === 'audio'){
-                gwCall('preview', 'toggleDetailPreviewPlayback');
-            }
             return;
         }
     }
@@ -11672,17 +11805,19 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('keyup', event => {
     if(event.code === 'Space' || event.key === ' '){
-        if(detailMediaCanvasSpacePressed){
-            detailMediaCanvasSpacePressed = false;
-            document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
-        }
+        finishDetailSpacePress();
     }
 });
+window.addEventListener('gw:shortcut-preview', event => {
+    if(detailViewerState.open) return;
+    const card=event.detail?.item?.closest?.('[data-registry-card]');
+    const assetId=String(card?.dataset?.registryCard || '');
+    if(!assetId || assetId.startsWith('structure:')) return;
+    if(!registryAssets.some(item=>String(item.id || '')===assetId)) return;
+    prioritizedRegistryPreviewCall('showDetailPreview','registry',assetId);
+});
 window.addEventListener('blur', () => {
-    if(detailMediaCanvasSpacePressed){
-        detailMediaCanvasSpacePressed = false;
-        document.querySelector('[data-detail-media-canvas-viewport]')?.classList.remove('is-space-panning');
-    }
+    finishDetailSpacePress(false);
 });
 const REGISTRY_OVERVIEW_STAT_GAP = 8;
 const REGISTRY_OVERVIEW_STAT_GAP_COUNT = 12;
@@ -13261,7 +13396,6 @@ export {
     detailMediaCanvasSelectedIds,
     detailMediaCanvasSelectionObjectId,
     detailMediaCanvasSelectionOrder,
-    detailMediaCanvasSpacePressed,
     detailMediaLibraryDragId,
     detailMediaLutCache,
     detailMediaLutDraw,
