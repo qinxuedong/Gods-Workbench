@@ -756,6 +756,24 @@ const RESOURCE_FOLDER_DRIVE_ROOT_RE = /^[a-zA-Z]:[\\/]{0,1}$/;
 const RESOURCE_FOLDER_UNC_MACHINE_ROOT_RE = /^\\\\[^\\/]+\\{0,1}$/;
 const RESOURCE_FOLDER_POSIX_ROOT_RE = /^[\\/]+$/;
 
+// QIN-699 B4：与后端 normalize_directory_path 等价的只读绝对性谓词（只读预判/文案分类，后端仍是最终门禁）。
+// 盘符+分隔符（X:\...）、UNC 机器名+共享名（\\host\\share...）、单分隔符起始（\x / /x）。
+function isAbsoluteDirectoryPath(value){
+    const v = String(value == null ? '' : value).trim();
+    if(!v || /[\x00-\x1f]/.test(v)) return false;
+    return /^[a-zA-Z]:[\\\/]/.test(v)
+        || /^[\\\/]{2}[^\\\/]+[\\\/]+[^\\\/]+/.test(v)
+        || /^\\[^\\]/.test(v)
+        || /^\/[^\/]/.test(v);
+}
+// QIN-699 M2：「用户取消恢复已移除允许根」的模块级记号（保证实际控制流先于调用方观察）。
+let lastAllowedRootRestoreCancelled = false;
+function consumeAllowedRootRestoreCancelled(){
+    const v = lastAllowedRootRestoreCancelled;
+    lastAllowedRootRestoreCancelled = false;
+    return v;
+}
+
 function describeResourceFolderPathRejection(path){
     // 词法判定作用于原始输入（先于后端 normalize 语义）：命中返回拒绝原因，
     // 未命中返回空串。双端同清单，测试逐条对齐。
@@ -809,7 +827,7 @@ async function ensureCreateLibraryPathAllowedRoot(path){
     // QIN-596 AC5：清单命中即本地拒绝（不发任何请求），对管理员与非管理员
     // 统一生效；服务端三入口为最终门禁。
     const rejection = describeResourceFolderPathRejection(path);
-    if(rejection){ throw new Error(rejection); }
+    if(rejection){ const error = new Error(rejection); error.migrationCode = 'NOT_PERMITTED'; throw error; }
     await loadRegistryPrincipal();
     if(!canManageAllowedRoots()) return true;
     let restorationApprovedRootId = '';
@@ -823,10 +841,10 @@ async function ensureCreateLibraryPathAllowedRoot(path){
         const removedRoot = restorationApprovedRootId
             ? removedRoots.find(root => String(root.id) === restorationApprovedRootId)
             : removedRoots[0];
-        if(restorationApprovedRootId && !removedRoot) throw new Error('资源文件夹授权配置已变化，请重新创建资源库');
+        if(restorationApprovedRootId && !removedRoot) { const error = new Error('资源文件夹授权配置已变化，请重新创建资源库'); error.migrationCode = 'ROOT_CONFIG_CHANGED'; throw error; }
         if(removedRoot){
             if(!restorationApprovedRootId){
-                if(!await confirmRestoreRemovedAllowedRoot(removedRoot)) return false;
+                if(!await confirmRestoreRemovedAllowedRoot(removedRoot)) { lastAllowedRootRestoreCancelled = true; return false; }
                 restorationApprovedRootId = String(removedRoot.id);
             }
             try {
@@ -855,7 +873,7 @@ async function ensureCreateLibraryPathAllowedRoot(path){
             throw error;
         }
     }
-    throw new Error('资源文件夹授权配置已变化，请重新创建资源库');
+    { const error = new Error('资源文件夹授权配置已变化，请重新创建资源库'); error.migrationCode = 'ROOT_CONFIG_CHANGED'; throw error; }
 }
 // 用户显式指定缓存目录这一步本身就是授权许可：与「创建资源库」同口径自动授权资源文件夹，
 // 不让用户先撞一次 403 再点按钮。登记失败不抛错，交给生成链路的提示块说明原因。
@@ -3427,6 +3445,8 @@ export {
     closeThumbnailGenerator,
     confirmRootAliasSuggestion,
     describeResourceFolderPathRejection,
+    isAbsoluteDirectoryPath,
+    consumeAllowedRootRestoreCancelled,
     detailWritableStorageRoots,
     ensureAssetRackDirectoryIndex,
     ensureCreateLibraryPathAllowedRoot,

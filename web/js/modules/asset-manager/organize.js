@@ -355,6 +355,8 @@ import {
     describeResourceFolderPathRejection,
     ensureAssetRackDirectoryIndex,
     ensureCreateLibraryPathAllowedRoot,
+    isAbsoluteDirectoryPath,
+    consumeAllowedRootRestoreCancelled,
     loadAssetRackDiskFolders,
     loadAssetRackRegisteredFolders,
     renderStorageSettingsModal,
@@ -601,24 +603,315 @@ async function acquireBoardMigrationLock(seq, {tabId=ASSET_BOARD_MIGRATION_TAB_I
     }
     return {acquired:false, cancelled:false};
 }
+// QIN-699 重要 8 / B6：优先取绝对 source.path；相对（或为空）时走 id 解析链
+// （localLibraries → extras → 允许根别名），仍失败则返回原值供分类。
 function resolveMigrationSourcePath(source={}){
     const direct = String(source.path || '').trim();
-    if(direct) return direct;
+    if(direct && isAbsoluteDirectoryPath(direct)) return direct;
     const sid = String(source.id || '').trim();
-    if(!sid) return '';
-    const lib = localLibraries.find(item => String(item.id || '') === sid);
-    if(lib?.path) return String(lib.path).trim();
-    const extra = storageExtraLocalEntries().find(item => String(item.id || '') === sid);
-    if(extra?.path) return String(extra.path).trim();
-    const rootItem = (allowedRootSettingsState?.roots || []).find(item => String(item.id || '') === sid || (Array.isArray(item.aliases) && item.aliases.map(String).includes(sid)));
-    return String(rootItem?.path || '').trim();
+    if(sid){
+        const lib = localLibraries.find(item => String(item.id || '') === sid);
+        if(lib?.path) return String(lib.path).trim();
+        const extra = storageExtraLocalEntries().find(item => String(item.id || '') === sid);
+        if(extra?.path) return String(extra.path).trim();
+        const rootItem = (allowedRootSettingsState?.roots || []).find(item => String(item.id || '') === sid || (Array.isArray(item.aliases) && item.aliases.map(String).includes(sid)));
+        if(String(rootItem?.path || '').trim()) return String(rootItem.path).trim();
+    }
+    return direct;
 }
-function writePersistedBoardNavigation(customBoards, migrationMeta){
+// QIN-699 M3：相对路径归一（分隔符统一、去首尾斜杠、casefold）。
+function normalizeRelativePath(value=''){
+    return String(value || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+}
+// QIN-699 M3（审核建议）：单段相对名 + id 链解析结果的整段结尾匹配。
+//   - 通用：absNorm.endsWith('/' + relNorm)
+//   - 盘符根下：结构校验 /^[a-z]:\/[^/]+$/ 后用切片/全等比较（禁止拼正则，目录名含正则元字符不误匹配）
+function matchesRelativePathSegment(relNorm, resolvedPath=''){
+    const absNorm = normalizeRelativePath(resolvedPath);
+    if(!absNorm || !relNorm) return false;
+    if(absNorm === relNorm) return true;
+    if(absNorm.endsWith(`/${relNorm}`)) return true;
+    return /^[a-z]:\/[^/]+$/.test(absNorm) && absNorm.slice(3) === relNorm;
+}
+// QIN-699 重要 1：处置写的短时锁（独立 owner，隔离与迁移主任务锁）。
+let boardMigrationActionBusy = false;
+async function acquireMigrationActionLock(tabId, waitTimeoutMs=25000){
+    const actionOwner = `${tabId}:action:${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    const deadline = Date.now() + Math.max(100, Number(waitTimeoutMs) || 25000);
+    while(Date.now() < deadline){
+        // 同标签在途迁移直接拒绝（调用方也应先判）
+        if(boardMigrationState.running || activeBoardMigration) return {acquired:false, cancelled:false, actionOwner};
+        const current = readMigrationLockRecord();
+        const unowned = !current || !current.owner;
+        const expired = current && Number(current.expiresAt) <= Date.now();
+        if(unowned || expired){
+            const lockPayload = {owner:actionOwner, acquiredAt:Date.now(), expiresAt:Date.now() + 30000};
+            try {
+                localStorage.setItem(ASSET_BOARD_MIGRATION_LOCK_KEY, JSON.stringify(lockPayload));
+                const verified = JSON.parse(localStorage.getItem(ASSET_BOARD_MIGRATION_LOCK_KEY) || 'null');
+                if(verified?.owner === actionOwner && Number(verified.expiresAt) > Date.now()){
+                    return {acquired:true, cancelled:false, actionOwner};
+                }
+            } catch(_) { return {acquired:true, cancelled:false, actionOwner}; }
+        }
+        await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    return {acquired:false, cancelled:false, actionOwner};
+}
+// QIN-699 重要 1：写回前重读校验锁（失主放弃写回）。
+function migrationActionLockIsOurs(actionOwner){
+    try {
+        const raw = JSON.parse(localStorage.getItem(ASSET_BOARD_MIGRATION_LOCK_KEY) || 'null');
+        return Boolean(raw && raw.owner === actionOwner && Number(raw.expiresAt) > Date.now());
+    } catch(_) { return false; }
+}
+function releaseMigrationActionLock(actionOwner){
+    try {
+        const raw = JSON.parse(localStorage.getItem(ASSET_BOARD_MIGRATION_LOCK_KEY) || 'null');
+        if(raw && raw.owner === actionOwner) localStorage.removeItem(ASSET_BOARD_MIGRATION_LOCK_KEY);
+    } catch(_) {}
+}
+// QIN-699 重要 1：处置写共享守卫——同标签 running 直接拒绝 + 独立 action lock（隔离迁移主任务）。
+async function withMigrationActionLock(label, work){
+    if(boardMigrationActionBusy){ setStatus(`旧版资源库迁移处置进行中，请稍后再试`); return; }
+    if(boardMigrationState.running || activeBoardMigration){ setStatus('旧版资源文件夹迁移正在进行，请稍后再试'); return; }
+    const lockResult = await acquireMigrationActionLock(ASSET_BOARD_MIGRATION_TAB_ID, 25000);
+    if(!lockResult.acquired){ setStatus('旧版资源库迁移状态已被其他页面更新，请刷新确认'); return; }
+    boardMigrationActionBusy = true;
+    try {
+        await work(lockResult.actionOwner);
+    } finally {
+        boardMigrationActionBusy = false;
+        releaseMigrationActionLock(lockResult.actionOwner);
+    }
+}
+// QIN-699 重要 1：写回前重读校验持锁——失主即放弃本地写并提示。
+function migrationActionLockLost(actionOwner){
+    // 锁过期/失主：刷新最新状态并提示。
+    try { const fresh = (() => { try { return JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {}; } catch(_) { return {}; } })(); setBoardNavigationState(fresh); } catch(_) {}
+    setStatus('旧版资源库迁移状态已被其他页面更新，请刷新确认');
+    return true;
+}
+// QIN-699 중요 2：处置写后合并写——只动指定的 customBoards + migration 补丁。
+function writeMigrationMetaMerge(customBoards, migrationPatch){
+    writePersistedBoardNavigation(customBoards, migrationPatch);
+    if(typeof renderBoardNavigation === 'function') renderBoardNavigation();
+    if(typeof render === 'function') render();
+}
+// QIN-699 重要 1：指定目录——复用既有「添加资源文件夹」弹窗（legacy 上下文）；
+// 独立 action lock 在开弹窗时获取，在关闭时释放（锁只覆盖本标签本次处置写）。
+async function openLegacySourceRepair(boardId, sourceId){
+    if(boardMigrationActionBusy){ setStatus('旧版资源库迁移处置进行中，请稍后再试'); return; }
+    if(boardMigrationState.running || activeBoardMigration){ setStatus('旧版资源文件夹迁移正在进行，请稍后再试'); return; }
+    const lockResult = await acquireMigrationActionLock(ASSET_BOARD_MIGRATION_TAB_ID, 25000);
+    if(!lockResult.acquired){ setStatus('旧版资源库迁移状态已被其他页面更新，请刷新确认'); return; }
+    try {
+        const state = readBoardNavigationState();
+        const board = (state.customBoards || []).find(item => item.id === boardId);
+        const source = (board?.sources || []).find(item => String(item.id || '') === String(sourceId));
+        if(!board || !source){ setStatus('旧版资源库来源已不存在，请刷新后重试'); releaseMigrationActionLock(lockResult.actionOwner); return; }
+        const direct = String(source.path || '').trim();
+        setBoardSourceState({
+            open:true,
+            legacy:{boardId, sourceId},
+            legacyLockOwner:lockResult.actionOwner,
+            boardId:'',
+            editor:'new',
+            existingId:'',
+            name:String(source.name || '用户素材').trim() || '用户素材',
+            nameCustom:true,
+            pickedValidatedPath:'',
+            path:isAbsoluteDirectoryPath(direct) ? direct : '',
+            error:'',
+            saving:false,
+            picking:false,
+            validating:false,
+            abortController:null,
+            generation:Number(boardSourceState?.generation || 0) + 1,
+        });
+        renderBoardSourceModal();
+    } catch(err){
+        releaseMigrationActionLock(lockResult.actionOwner);
+        throw err;
+    }
+}
+// QIN-699 重要 1/2：指定目录成功后只扣该来源——重读 → 移除 → 重算 → 清指纹 → 刷新。
+function settleLegacySourceMigration(boardId, sourceId, source){
+    const base = (() => { try { return JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {}; } catch(_) { return {}; } })();
+    const boards = (Array.isArray(base.customBoards) ? base.customBoards : [])
+        .map(board => {
+            if(board.id !== boardId) return board;
+            const sources = (board.sources || []).filter(item => String(item.id || '') !== String(sourceId));
+            if(!sources.length) return null;
+            return {...board, sources};
+        })
+        .filter(Boolean);
+    const blockedBoards = (Array.isArray(base.migration?.blockedBoards) ? base.migration.blockedBoards : [])
+        .filter(entry => !(entry.boardId === boardId && String(entry.sourceId || '') === String(sourceId)));
+    const status = boards.length ? 'partial' : 'done';
+    writePersistedBoardNavigation(boards, {
+        status,
+        blockedBoards,
+        updatedAt:new Date().toISOString(),
+        dismissedFingerprint:'',
+        dismissedAt:'',
+        failedMessage:'',
+        lastRun:{status, updatedAt:new Date().toISOString()},
+    });
+    // 内存镜像同步后刷新 facets/侧栏快照
+    const now = {running:false, blockedBoards, failedMessage:'', completed:status === 'done', dismissed:false};
+    setBoardMigrationState(now);
+    void loadAssetAllowedRootPaths({force:true}).then(() => notifyShellTreeSnapshot()).catch(() => null);
+    void refreshRegistryFacetData().catch(() => null);
+    render();
+    notifyShellTreeSnapshot();
+    setStatus(`已为「${source?.name || '该旧来源'}」指定目录，已将其移出待迁移账本。`);
+}
+// QIN-699 重要 1/6：「不再迁移」——只删该条来源，不注销来源/不动允许根/不动索引。
+async function confirmLegacySourceRetire(boardId, sourceId){
+    return new Promise(resolve => {
+        const state = (() => { try { return JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {}; } catch(_) { return {}; } })();
+        const board = (Array.isArray(state.customBoards) ? state.customBoards : []).find(item => item.id === boardId);
+        const source = (board?.sources || []).find(item => String(item.id || '') === String(sourceId));
+        if(!board || !source){ setStatus('旧版资源库来源已不存在，请刷新后重试'); resolve(false); return; }
+        const overlay = document.createElement('div');
+        overlay.className = 'storage-settings-overlay root-restore-confirm-overlay';
+        overlay.innerHTML = `<section class="board-source-modal" data-floating-content role="dialog" aria-modal="true" aria-labelledby="retireConfirmTitle">
+            <header class="storage-settings-head"><div><strong id="retireConfirmTitle">不再迁移该旧来源？</strong><span>将从待迁移账本中移除「${escapeHtml(String(source.name || sourceId))}」，不注销资源文件夹、不动索引。</span></div><button class="hw-btn" type="button" data-retire-cancel aria-label="关闭"><i data-lucide="x"></i></button></header>
+            <p class="board-create-summary">${escapeHtml(String(source.path || sourceId))}</p>
+            <div class="board-create-actions"><button class="hw-btn" type="button" data-retire-cancel>取消</button><button class="hw-btn hw-btn-gold" type="button" data-retire-confirm>不再迁移</button></div>
+        </section>`;
+        let finished = false;
+        const close = confirmed => {
+            if(finished) return;
+            finished = true;
+            overlay.remove();
+            resolve(Boolean(confirmed));
+        };
+        document.body.appendChild(overlay);
+        markAssetFloatingSurface(overlay, {surface:'asset-board-migration-retire-confirm', content:'[role="dialog"]', close:() => close(false)});
+        overlay.addEventListener('click', event => {
+            if(event.target.closest('[data-retire-cancel]')){ close(false); return; }
+            if(event.target.closest('[data-retire-confirm]')) close(true);
+        });
+        refreshIcons();
+    });
+}
+async function retireLegacySource(boardId, sourceId){
+    return withMigrationActionLock('不再迁移', async owner => {
+        const confirmed = await confirmLegacySourceRetire(boardId, sourceId);
+        if(!confirmed) return;
+        if(!migrationActionLockIsOurs(owner)){ migrationActionLockLost(owner); return; }
+        const base = (() => { try { return JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {}; } catch(_) { return {}; } })();
+        const boards = (Array.isArray(base.customBoards) ? base.customBoards : [])
+            .map(board => {
+                if(board.id !== boardId) return board;
+                const sources = (board.sources || []).filter(item => String(item.id || '') !== String(sourceId));
+                if(!sources.length) return null;
+                return {...board, sources};
+            })
+            .filter(Boolean);
+        const blockedBoards = (Array.isArray(base.migration?.blockedBoards) ? base.migration.blockedBoards : [])
+            .filter(entry => !(entry.boardId === boardId && String(entry.sourceId || '') === String(sourceId)));
+        const status = boards.length ? 'partial' : 'done';
+        writePersistedBoardNavigation(boards, {
+            status,
+            blockedBoards,
+            updatedAt:new Date().toISOString(),
+            failedMessage:'',
+            dismissedFingerprint:'',
+            dismissedAt:'',
+            lastRun:{status, updatedAt:new Date().toISOString()},
+        });
+        setBoardMigrationState({running:false, blockedBoards, failedMessage:'', completed:status === 'done', dismissed:false});
+        setStatus('已不再迁移该旧来源，已从待迁移账本中移除。');
+    });
+}
+// 指定目录成功后的回调（供 confirmBoardSource 在 legacy 上下文下调用）。
+function onLegacyRepairConfirmed(boardId, sourceId, source){
+    // 写回前重读校验持锁；已让渡则刷新提示（不覆盖他标签结果）。
+    if(!migrationActionLockIsOurs(boardSourceState.legacyLockOwner || '')){
+        migrationActionLockLost(boardSourceState.legacyLockOwner || '');
+        return;
+    }
+    settleLegacySourceMigration(boardId, sourceId, source);
+}
+
+// QIN-699 M2/C2：失败分类（终态/可续跑）。migrationCode 优先；401 → 可续跑；其它 4xx/未知 → UNKNOWN 终态。
+const MIGRATION_AUTH_REASON = '该文件夹尚未授权，请联系管理员授权后重试';
+const MIGRATION_USER_CANCELLED_REASON = '你已取消了恢复该目录的授权操作，可重试或选择不再迁移';
+const MIGRATION_ROOT_REMOVED_REASON = '该文件夹曾被移出资源库，请在「设置 › 权限」恢复或手动添加';
+const MIGRATION_ALIAS_REASON = '发现映射盘/UNC 别名候选，请手动添加资源文件夹并确认';
+const MIGRATION_CONFIG_CHANGED_REASON = '资源文件夹授权配置已变化，请重新创建资源库';
+const MIGRATION_INDEX_FAILED_REASON = '资源文件夹已登记，但索引任务提交失败';
+const MIGRATION_UNRESOLVED_REASON = '未能解析该来源的物理路径，请检查设置后重试';
+function classifyMigrationFailure(err){
+    const code = String(err?.migrationCode || '').trim().toUpperCase();
+    const status = Number(err?.status) || 0;
+    const codeName = String(err?.code || '').trim().toUpperCase();
+    const message = String(err?.message || '').trim();
+    if(code === 'PERMISSION_DENIED' || status === 403){
+        return {code:'PERMISSION_DENIED', terminal:true, reason:MIGRATION_AUTH_REASON};
+    }
+    if(code === 'AUTH_REQUIRED' || status === 401){
+        return {code:'AUTH_REQUIRED', terminal:false, reason:message || '登录已失效，请重新登录后重试'};
+    }
+    if(code === 'NOT_PERMITTED'){
+        return {code:'NOT_PERMITTED', terminal:true, reason:message || '该路径不可作为资源文件夹'};
+    }
+    if(code === 'ROOT_REMOVED'){
+        return {code:'ROOT_REMOVED', terminal:true, reason:MIGRATION_ROOT_REMOVED_REASON};
+    }
+    if(code === 'USER_CANCELLED'){
+        return {code:'USER_CANCELLED', terminal:true, reason:MIGRATION_USER_CANCELLED_REASON};
+    }
+    if(code === 'ALIAS_SUGGESTION'){
+        return {code:'ALIAS_SUGGESTION', terminal:true, reason:message || MIGRATION_ALIAS_REASON};
+    }
+    if(code === 'ROOT_CONFIG_CHANGED'){
+        return {code:'ROOT_CONFIG_CHANGED', terminal:true, reason:MIGRATION_CONFIG_CHANGED_REASON};
+    }
+    if(code === 'INVALID_PATH' || codeName === 'INVALID_PATH' || (status === 400 && codeName === 'INVALID_PATH')){
+        return {code:'INVALID_PATH', terminal:true, reason:message || '路径不合法'};
+    }
+    if(code === 'INDEX_JOB_FAILED'){
+        return {code:'INDEX_JOB_FAILED', terminal:false, reason:MIGRATION_INDEX_FAILED_REASON};
+    }
+    if(code === 'RELATIVE_PATH'){
+        return {code:'RELATIVE_PATH', terminal:true, reason:message || '相对路径无法直接使用，请指定绝对目录'};
+    }
+    if(status === 409 && codeName === 'VERSION_CONFLICT'){
+        return {code:'INTERRUPTED', terminal:false, reason:'配置已变化，可再次重试'};
+    }
+    if(status === 429){
+        return {code:'INTERRUPTED', terminal:false, reason:message || '请求过于频繁，请稍后重试迁移'};
+    }
+    if(status >= 500){
+        return {code:'INTERRUPTED', terminal:false, reason:message || '迁移被中断，将在下次加载续跑'};
+    }
+    if(!status){
+        // 网络层 TypeError → INTERRUPTED 可续跑；其它无状态码/未知异常 → UNKNOWN 终态
+        const networkText = String(err?.message || '') + ' ' + String(err?.name || '');
+        if(/failed to fetch|networkerror|load failed/i.test(networkText)){
+            return {code:'INTERRUPTED', terminal:false, reason:message || '迁移被中断，将在下次加载续跑'};
+        }
+        return {code:'UNKNOWN', terminal:true, reason:message || '资源文件夹迁移失败'};
+    }
+    // 其它 4xx 与未知异常 → UNKNOWN 终态（禁止复用 UNRESOLVED 文案）
+    return {code:'UNKNOWN', terminal:true, reason:message || '资源文件夹迁移失败'};
+}
+// QIN-699 重要 2 / B4：合并写——只覆盖传入的 migrationPatch 字段，绝不整键覆盖他标签写入。
+function writePersistedBoardNavigation(customBoards, migrationPatch){
+    const base = (() => {
+        try { return JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {}; }
+        catch(_) { return {}; }
+    })();
     const nextState = {
+        ...base,
         order:SYSTEM_ASSET_BOARDS.map(item => item.id),
         hidden:[],
         customBoards,
-        migration:migrationMeta,
+        migration:{...(typeof base.migration === 'object' && base.migration ? base.migration : {}), ...migrationPatch},
     };
     setBoardNavigationState(nextState);
     try { localStorage.setItem(ASSET_BOARD_SETTINGS_KEY, JSON.stringify(nextState)); } catch(_) {}
@@ -676,8 +969,36 @@ async function runAssetBoardOneTimeMigration(options={}){
                 if(key) existingByKey.set(key, lib);
             });
             const uniqueTasks = new Map();
+            const relativeTerminal = new Map();
             stored.customBoards.forEach(board => {
                 (board.sources || []).forEach(source => {
+                    const direct = String(source.path || '').trim();
+                    if(direct && !isAbsoluteDirectoryPath(direct)){
+                        // QIN-699 M3：相对路径先于 id 链判定；多段/含 .. 直接落 RELATIVE_PATH 终态（零写请求）。
+                        const relNorm = normalizeRelativePath(direct);
+                        const isMulti = relNorm.includes('/') || relNorm.split('/').some(seg => seg === '..');
+                        if(isMulti){
+                            const pathKey = pathCompareKey(direct);
+                            const sourceName = String(source.name || `${board.name || '资源文件夹'}素材`).trim() || '用户素材';
+                            relativeTerminal.set(pathKey, {code:'RELATIVE_PATH', terminal:true, reason:`相对路径“${direct}”无法直接使用，请指定绝对目录`, sourceName});
+                            return;
+                        }
+                        // 单段相对目录名：走 id 链解析，整段结尾匹配才允许迁移。
+                        const resolved = resolveMigrationSourcePath(source);
+                        const pathKey = pathCompareKey(resolved);
+                        if(!resolved || !pathKey || !isAbsoluteDirectoryPath(resolved) || !matchesRelativePathSegment(relNorm, resolved)){
+                            relativeTerminal.set(pathKey || pathCompareKey(direct), {code:'RELATIVE_PATH', terminal:true, reason:`相对路径“${direct}”无法直接使用，请指定绝对目录`, sourceName:String(source.name || `${board.name || '资源文件夹'}素材`).trim() || '用户素材'});
+                            return;
+                        }
+                        if(!uniqueTasks.has(pathKey)){
+                            uniqueTasks.set(pathKey, {
+                                pathKey,
+                                path:resolved,
+                                sourceName:String(source.name || `${board.name || '资源文件夹'}素材`).trim() || '用户素材',
+                            });
+                        }
+                        return;
+                    }
                     const resolvedPath = resolveMigrationSourcePath(source);
                     const pathKey = pathCompareKey(resolvedPath);
                     if(!resolvedPath || !pathKey) return;
@@ -692,6 +1013,8 @@ async function runAssetBoardOneTimeMigration(options={}){
             });
 
             const outcomes = new Map();
+            // QIN-699 M3：相对路径终态先于任何请求落盘（零持久请求）。
+            relativeTerminal.forEach((terminal, pathKey) => outcomes.set(pathKey, {ok:false, ...terminal}));
             const pathJobs = [...uniqueTasks.values()].map(async taskInfo => {
                 if(existingByKey.has(taskInfo.pathKey)){
                     outcomes.set(taskInfo.pathKey, {ok:true, alreadyExisted:true});
@@ -699,7 +1022,7 @@ async function runAssetBoardOneTimeMigration(options={}){
                 }
                 const rejection = describeResourceFolderPathRejection(taskInfo.path);
                 if(rejection){
-                    outcomes.set(taskInfo.pathKey, {ok:false, reason:rejection});
+                    outcomes.set(taskInfo.pathKey, {ok:false, code:'NOT_PERMITTED', terminal:true, reason:rejection});
                     return;
                 }
                 const removedMatch = allowedRoots.find(rootItem => (
@@ -713,7 +1036,7 @@ async function runAssetBoardOneTimeMigration(options={}){
                     (pathCompareKey(taskInfo.path) === pathCompareKey(rootItem.path) || pathCompareKey(taskInfo.path).startsWith(`${pathCompareKey(rootItem.path)}/`))
                 ));
                 if(removedMatch && !activeMatch){
-                    outcomes.set(taskInfo.pathKey, {ok:false, reason:'该文件夹曾被移出资源库，请在「设置 › 权限」恢复或手动添加'});
+                    outcomes.set(taskInfo.pathKey, {ok:false, code:'ROOT_REMOVED', terminal:true, reason:'该文件夹曾被移出资源库，请在「设置 › 权限」恢复或手动添加'});
                     return;
                 }
                 try {
@@ -722,10 +1045,16 @@ async function runAssetBoardOneTimeMigration(options={}){
                         convertedCount += 1;
                         outcomes.set(taskInfo.pathKey, {ok:true, source});
                     } else {
-                        outcomes.set(taskInfo.pathKey, {ok:false, reason:'迁移未确认，请手动添加该资源文件夹'});
+                        // attachPathToAssetBoard 返回 null：用户取消恢复确认 vs 其他未确认
+                        if(consumeAllowedRootRestoreCancelled()){
+                            outcomes.set(taskInfo.pathKey, {ok:false, code:'USER_CANCELLED', terminal:true, reason:MIGRATION_USER_CANCELLED_REASON});
+                        } else {
+                            outcomes.set(taskInfo.pathKey, {ok:false, code:'UNRESOLVED', terminal:true, reason:'迁移未确认，请手动添加该资源文件夹'});
+                        }
                     }
                 } catch(err){
-                    outcomes.set(taskInfo.pathKey, {ok:false, reason:err?.message || '资源文件夹迁移失败'});
+                    const classification = classifyMigrationFailure(err);
+                    outcomes.set(taskInfo.pathKey, {ok:false, code:classification.code, terminal:classification.terminal, reason:classification.reason});
                 }
             });
 
@@ -739,6 +1068,31 @@ async function runAssetBoardOneTimeMigration(options={}){
             latest.customBoards.forEach(board => {
                 const pendingSources = [];
                 (board.sources || []).forEach(source => {
+                    // 相对路径：先以相对名判定，不进 id 链外的其他流程（未完结时保留原路径）。
+                    const directPath = String(source.path || '').trim();
+                    if(directPath && !isAbsoluteDirectoryPath(directPath)){
+                        const relNorm = normalizeRelativePath(directPath);
+                        const isMulti = relNorm.includes('/') || relNorm.split('/').some(seg => seg === '..');
+                        const resolved = isMulti ? '' : resolveMigrationSourcePath(source);
+                        const matched = !isMulti && resolved && isAbsoluteDirectoryPath(resolved) && matchesRelativePathSegment(relNorm, resolved);
+                        const targetPath = matched ? resolved : directPath;
+                        const pathKey = pathCompareKey(matched ? resolved : directPath);
+                        const outcome = outcomes.get(pathKey);
+                        if(outcome && outcome.ok){
+                            // id 链解析成功并迁移完成 → 只扣该来源
+                            return;
+                        }
+                        const blockedEntry = outcome ? {
+                            boardId:board.id, boardName:board.name, path:targetPath,
+                            reason:outcome.reason, code:outcome.code || 'RELATIVE_PATH', sourceId:String(source.id || ''),
+                        } : {
+                            boardId:board.id, boardName:board.name, path:targetPath,
+                            reason:`相对路径“${directPath}”无法直接使用，请指定绝对目录`, code:'RELATIVE_PATH', sourceId:String(source.id || ''),
+                        };
+                        pendingSources.push({...source, path:targetPath, migrationState:'needs-attention', migrationReason:blockedEntry.code});
+                        blockedBoards.push(blockedEntry);
+                        return;
+                    }
                     const resolvedPath = resolveMigrationSourcePath(source);
                     const pathKey = pathCompareKey(resolvedPath);
                     if(!resolvedPath || !pathKey){
@@ -749,19 +1103,19 @@ async function runAssetBoardOneTimeMigration(options={}){
                         if(matchedById || !sid || !/^local_extra_|^root_/.test(sid)){
                             return;
                         }
-                        pendingSources.push({...source});
-                        blockedBoards.push({boardId:board.id, boardName:board.name, path:sid, reason:'未能解析该来源的物理路径，请检查设置后重试'});
+                        pendingSources.push({...source, migrationState:'needs-attention', migrationReason:'UNRESOLVED'});
+                        blockedBoards.push({boardId:board.id, boardName:board.name, path:sid, reason:'未能解析该来源的物理路径，请检查设置后重试', code:'UNRESOLVED', sourceId:sid});
                         return;
                     }
                     const outcome = outcomes.get(pathKey);
                     if(!outcome){
-                        pendingSources.push({...source, path:resolvedPath});
-                        blockedBoards.push({boardId:board.id, boardName:board.name, path:resolvedPath, reason:'迁移被中断，将在下次加载续跑'});
+                        pendingSources.push({...source, path:resolvedPath, migrationState:'pending'});
+                        blockedBoards.push({boardId:board.id, boardName:board.name, path:resolvedPath, reason:'迁移被中断，将在下次加载续跑', code:'INTERRUPTED', sourceId:String(source.id || '')});
                         return;
                     }
                     if(!outcome.ok){
-                        pendingSources.push({...source, path:resolvedPath});
-                        blockedBoards.push({boardId:board.id, boardName:board.name, path:resolvedPath, reason:outcome.reason});
+                        pendingSources.push({...source, path:resolvedPath, migrationState:outcome.terminal === false ? 'pending' : 'needs-attention', migrationReason:outcome.code || 'UNKNOWN'});
+                        blockedBoards.push({boardId:board.id, boardName:board.name, path:resolvedPath, reason:outcome.reason, code:outcome.code || 'UNKNOWN', sourceId:String(source.id || '')});
                     }
                 });
                 if(pendingSources.length){
@@ -773,12 +1127,14 @@ async function runAssetBoardOneTimeMigration(options={}){
                 status:remainingBoards.length ? 'partial' : 'done',
                 blockedBoards,
                 updatedAt:new Date().toISOString(),
+                failedMessage:'',
+                lastRun:{status:remainingBoards.length ? 'partial' : 'done', updatedAt:new Date().toISOString()},
             };
             writePersistedBoardNavigation(remainingBoards, migrationMeta);
             setBoardMigrationState({
                 running:false,
                 blockedBoards,
-                failedMessage:blockedBoards.length ? '部分资源库来源尚未授权或迁移失败，对应看板定义已保留；请联系管理员授权后重试。' : '',
+                failedMessage:'',
                 completed:remainingBoards.length === 0,
                 dismissed:false,
             });
@@ -809,6 +1165,8 @@ async function runAssetBoardOneTimeMigration(options={}){
                         boardName:board.name,
                         path:resolveMigrationSourcePath(source) || String(source.id || ''),
                         reason,
+                        code:'INTERRUPTED',
+                        sourceId:String(source.id || ''),
                     });
                 });
             });
@@ -816,6 +1174,8 @@ async function runAssetBoardOneTimeMigration(options={}){
                 status:'partial',
                 blockedBoards:failedBlocked,
                 updatedAt:new Date().toISOString(),
+                failedMessage:reason,
+                lastRun:{status:'partial', updatedAt:new Date().toISOString()},
             });
             setBoardMigrationState({
                 running:false,
@@ -1006,7 +1366,9 @@ async function attachPathToAssetBoard(boardId, sourceName, path, options={}){
         const candidates = Array.isArray(suggestionData?.candidates) ? suggestionData.candidates : [];
         if(candidates.length){
             if(options?.silentMigration){
-                throw new Error('发现映射盘/UNC 别名候选，请手动添加资源文件夹并确认');
+                const aliasErr = new Error('发现映射盘/UNC 别名候选，请手动添加资源文件夹并确认');
+                aliasErr.migrationCode = 'ALIAS_SUGGESTION';
+                throw aliasErr;
             }
             const choice = await confirmRootAliasSuggestion(cleanPath, candidates, suggestionData?.revision);
             if(!choice?.confirmation?.bound) return null;
@@ -1059,7 +1421,10 @@ async function attachPathToAssetBoard(boardId, sourceName, path, options={}){
                     source = {id:existing.id, name:storageCleanName(sourceName || existing.name, existing.name || '用户素材'), path:existing.path};
                 } else if(lastError?.code === 'PATH_OUTSIDE_ALLOWED_ROOTS'){
                     // AC4：非管理员路径未授权 → 明确提示，不显示成功。
-                    throw new Error('该文件夹尚未授权，请联系管理员');
+                    // QIN-699 M1/M2：抛出点显式挂 migrationCode，文案归一化不依赖后端原始 message。
+                    const permErr = new Error('该文件夹尚未授权，请联系管理员');
+                    permErr.migrationCode = 'PERMISSION_DENIED';
+                    throw permErr;
                 } else {
                     throw lastError;
                 }
@@ -1084,6 +1449,11 @@ async function attachPathToAssetBoard(boardId, sourceName, path, options={}){
 }
 let boardSourceFocusTarget = null;
 function renderBoardSourceModal(){
+    // QIN-699 重要 8：legacy 上下文只改标题/预填文案，不改默认管道语义。
+    const legacy = boardSourceState.legacy || null;
+    const legacyTitle = legacy ? '指定资源文件夹目录' : '添加资源文件夹';
+    const legacySubtitle = legacy ? '为该下落后资源库来源指定一个绝对目录；成功后该来源将从待迁移账本中移除。' : '添加一个可上传和分类的素材目录。';
+    const legacyConfirmText = legacy ? '应用目录' : '添加来源';
     let overlay = document.getElementById('boardSourceOverlay');
     if(!boardSourceState.open){ overlay?.remove(); return; }
     if(!overlay){
@@ -1107,15 +1477,15 @@ function renderBoardSourceModal(){
         : '';
     const fieldsDisabled = boardSourceState.saving || boardSourceState.picking || boardSourceState.validating;
     overlay.innerHTML = `<div class="board-source-modal" data-floating-content role="dialog" aria-modal="true" aria-labelledby="boardSourceTitle">
-        <div class="storage-settings-head"><div><strong id="boardSourceTitle">添加资源文件夹</strong><span>添加一个可上传和分类的素材目录。</span></div><button type="button" data-board-source-close aria-label="关闭" ${boardSourceState.saving ? 'disabled' : ''}><i data-lucide="x"></i></button></div>
+        <div class="storage-settings-head"><div><strong id="boardSourceTitle">${escapeHtml(legacyTitle)}</strong><span>${escapeHtml(legacySubtitle)}</span></div><button type="button" data-board-source-close aria-label="关闭" ${boardSourceState.saving ? 'disabled' : ''}><i data-lucide="x"></i></button></div>
         <div class="board-source-form-wrap"><div class="board-source-form-head"><strong>添加素材路径</strong><span>可选择已有来源，或添加新的本机 / NAS 路径。</span></div><div class="board-source-form">
             <label><span>已有来源</span><select id="boardSourceExisting" class="board-source-select" ${fieldsDisabled ? 'disabled' : ''}><option value="">新建素材路径</option>${localLibraries.map(lib => `<option value="${escapeAttr(lib.id)}" ${boardSourceState.existingId === lib.id ? 'selected' : ''}>${escapeHtml(lib.name)} · ${escapeHtml(lib.path || '')}</option>`).join('')}</select></label>
             <label><span>来源名称</span><input id="boardSourceName" maxlength="40" value="${escapeAttr(boardSourceState.name ?? '用户素材')}" placeholder="例如：NAS 品牌素材" ${fieldsDisabled ? 'disabled' : ''}></label>
-            <label class="board-source-path-label"><span>素材路径</span><div class="board-source-path-row"><input id="boardSourcePath" value="${escapeAttr(boardSourceState.path || '')}" placeholder="D:\\Assets 或 NAS 共享目录" ${fieldsDisabled ? 'disabled' : ''}><button class="hw-btn hw-btn-icon" type="button" data-board-source-pick aria-label="选择文件夹" title="选择文件夹" ${fieldsDisabled ? 'disabled' : ''}><i data-lucide="folder-open"></i></button></div></label>
+            <label class="board-source-path-label"><span>素材路径</span><div class="board-source-path-row"><input id="boardSourcePath" value="${escapeAttr(boardSourceState.path || '')}" placeholder="${legacy ? 'D:\\Assets 或 NAS 共享目录（绝对路径，例如 D:\\Assets 或 /mnt/nas/assets）' : 'D:\\Assets 或 NAS 共享目录'}" ${fieldsDisabled ? 'disabled' : ''}><button class="hw-btn hw-btn-icon" type="button" data-board-source-pick aria-label="选择文件夹" title="选择文件夹" ${fieldsDisabled ? 'disabled' : ''}><i data-lucide="folder-open"></i></button></div></label>
             ${pickerStatusHtml}
             ${errorHtml}
         </div></div>
-        <div class="board-create-actions"><button class="hw-btn" type="button" data-board-source-editor-cancel ${boardSourceState.saving ? 'disabled' : ''}>关闭</button><button class="hw-btn hw-btn-gold" type="button" data-board-source-confirm ${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'disabled' : ''}><i data-lucide="${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'loader-2' : 'folder-plus'}"></i><span>${boardSourceState.picking ? '正在选择…' : boardSourceState.validating ? '正在检查…' : boardSourceState.saving ? '正在添加…' : '添加来源'}</span></button></div>
+        <div class="board-create-actions"><button class="hw-btn" type="button" data-board-source-editor-cancel ${boardSourceState.saving ? 'disabled' : ''}>关闭</button><button class="hw-btn hw-btn-gold" type="button" data-board-source-confirm ${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'disabled' : ''}><i data-lucide="${(boardSourceState.saving || boardSourceState.picking || boardSourceState.validating) ? 'loader-2' : 'folder-plus'}"></i><span>${boardSourceState.picking ? '正在选择…' : boardSourceState.validating ? '正在检查…' : boardSourceState.saving ? '正在添加…' : legacyConfirmText}</span></button></div>
     </div>`;
     markAssetFloatingSurface(overlay, {surface:'asset-board-source', content:'.board-source-modal', close:closeBoardSourceModal});
     refreshIcons();
@@ -1129,6 +1499,12 @@ function openBoardSourceModal(boardId='', editor='new'){
     renderBoardSourceModal();
 }
 function closeBoardSourceModal(){
+    // QIN-699 重要 1：legacy 上下文关闭时释放独立 action lock（finally 校验 owner）。
+    if(boardSourceState.legacy){
+        releaseMigrationActionLock(boardSourceState.legacyLockOwner || '');
+        boardSourceState.legacy = null;
+        boardSourceState.legacyLockOwner = '';
+    }
     // QIN-596 §7：关闭弹窗递增 generation 并复位 saving——迟到的返回不再触发
     // 成功文案 / 刷新 / 侧栏重绘；已在途的请求允许服务端完成（阶段B），真实
     // 状态由下次 facets/settings 刷新恢复。
@@ -1174,6 +1550,13 @@ async function confirmBoardSource(options={}){
             if(Number(boardSourceState.generation || 0) !== generation) return;
         }
         if(!source) return;
+        const legacy = boardSourceState.legacy;
+        if(legacy){
+            // QIN-699 重要 1：指定目录成功路径——写回前重读校验锁，再只扣该来源。
+            onLegacyRepairConfirmed(legacy.boardId, legacy.sourceId, source);
+            closeBoardSourceModal();
+            return;
+        }
         closeBoardSourceModal();
         if(source.path && source.id) assetAllowedRootPaths.set(source.id, source.path);
         void loadAssetAllowedRootPaths({force:true}).then(() => notifyShellTreeSnapshot()).catch(() => null);

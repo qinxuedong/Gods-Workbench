@@ -110,10 +110,21 @@ function syncRegistryFacetLayout(){
 registryFacetCompact.addEventListener('change', syncRegistryFacetLayout);
 
 window.addEventListener('storage', event => {
-    if(event.key !== 'prompt_source_settings_v1' || activeTab !== 'prompts') return;
-    selectedPromptId = '';
-    selectedPromptIds.clear();
-    render();
+    // QIN-699 重要 3：按 event.key 分发——跨标签写入只失效本标签只读持久镜像，不触发迁移。
+    if(event.key === 'prompt_source_settings_v1'){
+        if(activeTab !== 'prompts') return;
+        selectedPromptId = '';
+        selectedPromptIds.clear();
+        render();
+        return;
+    }
+    if(event.key === ASSET_BOARD_SETTINGS_KEY || event.key === null){
+        setBoardNavigationState(null);
+        if(boardMigrationState.running) return;
+        hydrateBoardMigrationMirror();
+        render();
+        return;
+    }
 });
 
 const LOCAL_CAPTION_SETTINGS_KEY = 'asset_manager_local_caption_settings_v1';
@@ -1069,7 +1080,7 @@ const ASSET_LIBRARY_PRESETS = [
     {id:'other', name:'其他资源', description:'其他', icon:'package-open', category:'', kinds:[], extensions:[]},
 ];
 function defaultBoardNavigationState(){
-    return {order:SYSTEM_ASSET_BOARDS.map(item => item.id), hidden:[], customBoards:[], migration:{status:'idle', blockedBoards:[], updatedAt:''}};
+    return {order:SYSTEM_ASSET_BOARDS.map(item => item.id), hidden:[], customBoards:[], migration:{status:'idle', blockedBoards:[], updatedAt:'', dismissedFingerprint:'', dismissedAt:'', lastRun:null, failedMessage:''}};
 }
 function normalizeStoredCustomBoards(rawBoards){
     return (Array.isArray(rawBoards) ? rawBoards : []).map(item => {
@@ -1082,7 +1093,7 @@ function normalizeStoredCustomBoards(rawBoards){
             category:String(item?.category || preset.category || ''),
             kinds:[...preset.kinds],
             extensions:[...preset.extensions],
-            sources:(Array.isArray(item?.sources) ? item.sources : []).map(source => ({id:String(source?.id || ''), name:String(source?.name || '用户素材'), path:String(source?.path || ''), hidden:Boolean(source?.hidden)})).filter(source => source.id || source.path),
+            sources:(Array.isArray(item?.sources) ? item.sources : []).map(source => ({id:String(source?.id || ''), name:String(source?.name || '用户素材'), path:String(source?.path || ''), hidden:Boolean(source?.hidden), migrationState:String(source?.migrationState || 'pending'), migrationReason:String(source?.migrationReason || '')})).filter(source => source.id || source.path),
             automaticHidden:Boolean(item?.automaticHidden),
             excludedSourceIds:[...new Set((Array.isArray(item?.excludedSourceIds) ? item.excludedSourceIds : []).map(String).filter(Boolean))],
             system:false,
@@ -1101,11 +1112,22 @@ function readBoardNavigationState(){
         const migration = raw.migration && typeof raw.migration === 'object'
             ? {
                 status:String(raw.migration.status || 'idle'),
-                blockedBoards:Array.isArray(raw.migration.blockedBoards) ? raw.migration.blockedBoards : [],
+                blockedBoards:Array.isArray(raw.migration.blockedBoards) ? raw.migration.blockedBoards.map(entry => ({
+                    boardId:String(entry?.boardId || ''),
+                    boardName:String(entry?.boardName || ''),
+                    path:String(entry?.path || ''),
+                    reason:String(entry?.reason || ''),
+                    code:String(entry?.code || ''),
+                    sourceId:String(entry?.sourceId || ''),
+                })) : [],
                 updatedAt:String(raw.migration.updatedAt || ''),
+                dismissedFingerprint:String(raw.migration.dismissedFingerprint || ''),
+                dismissedAt:String(raw.migration.dismissedAt || ''),
+                lastRun:raw.migration.lastRun && typeof raw.migration.lastRun === 'object' ? raw.migration.lastRun : null,
+                failedMessage:String(raw.migration.failedMessage || ''),
             }
             : {...fallback.migration};
-        const nextState = {order:systemOrder, hidden:[], customBoards, migration};
+        const nextState = {...raw, order:systemOrder, hidden:[], customBoards, migration};
         if(hadHidden){
             try { localStorage.setItem(ASSET_BOARD_SETTINGS_KEY, JSON.stringify(nextState)); } catch(_) {}
         }
@@ -1119,10 +1141,10 @@ function ensureBoardNavigationState(){
     return boardNavigationState;
 }
 function saveBoardNavigationState(){
-    const current = ensureBoardNavigationState();
-    current.order = SYSTEM_ASSET_BOARDS.map(item => item.id);
-    current.hidden = [];
-    try { localStorage.setItem(ASSET_BOARD_SETTINGS_KEY, JSON.stringify(current)); }
+    // QIN-699 重要 2 / B3：合并写——重读 raw 后只改 order/hidden，绝不整键覆盖他标签写入。
+    const raw = (() => { try { return JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {}; } catch(_) { return {}; } })();
+    const next = {...raw, order:SYSTEM_ASSET_BOARDS.map(item => item.id), hidden:[]};
+    try { localStorage.setItem(ASSET_BOARD_SETTINGS_KEY, JSON.stringify(next)); }
     catch(_) {}
 }
 function releaseBoardMigrationLock(owner=ASSET_BOARD_MIGRATION_TAB_ID){
@@ -1131,20 +1153,81 @@ function releaseBoardMigrationLock(owner=ASSET_BOARD_MIGRATION_TAB_ID){
         if(raw && raw.owner === owner) localStorage.removeItem(ASSET_BOARD_MIGRATION_LOCK_KEY);
     } catch(_) {}
 }
-function renderBoardMigrationNotice(){
+// QIN-699 重要 2 / B1：提示条直接读持久 meta，dismissed 走稳定指纹判定。
+function boardMigrationFingerprint(blockedBoards){
+    const list = Array.isArray(blockedBoards) ? blockedBoards : [];
+    return list.map(item => `${item?.boardId || ''}::${item?.sourceId || item?.path || ''}::${item?.code || ''}`).sort().join('|');
+}
+const MIGRATION_AUTH_CODES = ['PERMISSION_DENIED', 'ROOT_REMOVED', 'USER_CANCELLED'];
+const MIGRATION_PATH_CODES = ['RELATIVE_PATH', 'INVALID_PATH', 'NOT_PERMITTED', 'UNRESOLVED', 'UNKNOWN', 'ALIAS_SUGGESTION', 'ROOT_CONFIG_CHANGED', 'INDEX_JOB_FAILED'];
+const MIGRATION_STATUS_CODES = ['INTERRUPTED', 'AUTH_REQUIRED'];
+function boardMigrationSummaryLine(blocked){
+    const list = Array.isArray(blocked) ? blocked : [];
+    if(!list.length) return '';
+    const codes = new Set(list.map(item => String(item?.code || '')));
+    const hasAuth = [...codes].some(code => MIGRATION_AUTH_CODES.includes(code));
+    const hasPath = [...codes].some(code => MIGRATION_PATH_CODES.includes(code));
+    const hasPending = [...codes].some(code => MIGRATION_STATUS_CODES.includes(code));
+    if(!hasAuth && !hasPath){
+        return hasPending ? '上次迁移被中断，可再次重试；已保留对应看板定义' : '';
+    }
+    let line;
+    if(hasAuth && !hasPath) line = '部分来源需要授权或恢复已移除的目录后才能迁移，请联系管理员授权后重试';
+    else if(!hasAuth && hasPath) line = '以下旧版来源缺少可直接使用的目录，请指定目录或选择不再迁移';
+    else line = '部分来源需要授权或恢复目录，另一部分需要你指定目录或不再迁移';
+    if(hasPending) line += '，另有来源可重试';
+    return line;
+}
+// QIN-699 重要 2：提示条读路径——只读不写回，只归一 migration 字段。
+function readBoardMigrationMeta(){
+    try {
+        const raw = JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}');
+        return raw?.migration && typeof raw.migration === 'object' ? raw.migration : {};
+    } catch(_) { return {}; }
+}
+function boardMigrationNoticeModel(){
     if(boardMigrationState.running){
+        return {running:true, blockedBoards:[], failedMessage:'', dismissed:false, fingerprint:'', line:''};
+    }
+    const meta = readBoardMigrationMeta();
+    const blocked = (Array.isArray(meta.blockedBoards) ? meta.blockedBoards : []).map(entry => ({
+        boardId:String(entry?.boardId || ''),
+        boardName:String(entry?.boardName || ''),
+        path:String(entry?.path || ''),
+        reason:String(entry?.reason || ''),
+        code:String(entry?.code || ''),
+        sourceId:String(entry?.sourceId || ''),
+    }));
+    const fingerprint = boardMigrationFingerprint(blocked);
+    const dismissed = Boolean(fingerprint) && String(meta.dismissedFingerprint || '') === fingerprint;
+    const persistedMessage = String(meta.failedMessage || '').trim();
+    const summaryLine = boardMigrationSummaryLine(blocked);
+    return {running:false, blockedBoards:blocked, dismissed, fingerprint, failedMessage:persistedMessage, line:persistedMessage || summaryLine};
+}
+function hydrateBoardMigrationMirror(){
+    const model = boardMigrationNoticeModel();
+    boardMigrationState = {...boardMigrationState, dismissed:model.dismissed};
+    return model;
+}
+function renderBoardMigrationNotice(){
+    const model = boardMigrationNoticeModel();
+    if(model.running){
         return `<div class="board-migration-notice is-running" role="status" data-board-migration-notice><i data-lucide="loader-2"></i><span>正在将旧版资源库来源迁移为资源文件夹，请勿关闭页面…</span></div>`;
     }
-    const blocked = Array.isArray(boardMigrationState.blockedBoards) ? boardMigrationState.blockedBoards : [];
-    const failedMessage = String(boardMigrationState.failedMessage || '').trim();
-    if(boardMigrationState.dismissed || (!blocked.length && !failedMessage)) return '';
-    const detailItems = blocked.map(item => `<li><strong>${escapeHtml(item.boardName || item.boardId || '未命名资源库')}</strong>${item.path ? `（<code>${escapeHtml(item.path)}</code>）` : ''}：${escapeHtml(item.reason || '尚未完成迁移')}</li>`).join('');
+    const blocked = model.blockedBoards || [];
+    const failedMessage = String(model.failedMessage || '').trim();
+    const line = String(model.line || '').trim();
+    if(model.dismissed || (!blocked.length && !failedMessage)) return '';
+    const detailItems = blocked.map(item => {
+        const buttons = item?.sourceId ? `<span class="board-migration-notice-item-actions"><button type="button" class="hw-btn btn-size-sm" data-board-migration-repair="${escapeAttr(item.boardId || '')}::${escapeAttr(item.sourceId)}">指定目录</button><button type="button" class="hw-btn btn-size-sm" data-board-migration-retire="${escapeAttr(item.boardId || '')}::${escapeAttr(item.sourceId)}">不再迁移</button></span>` : '';
+        return `<li><strong>${escapeHtml(item.boardName || item.boardId || '未命名资源库')}</strong>${item.path ? `（<code>${escapeHtml(item.path)}</code>）` : ''}：${escapeHtml(item.reason || '尚未完成迁移')}${buttons}</li>`;
+    }).join('');
     return `<div class="board-migration-notice is-warning" role="alert" data-board-migration-notice>
         <div class="board-migration-notice-body">
             <i data-lucide="alert-triangle"></i>
             <div>
                 <strong>部分旧版资源库尚未完成迁移，已保留其看板定义</strong>
-                <p>${escapeHtml(failedMessage || '请管理员授权相关目录后重试迁移，未授权前不会删除对应看板定义。')}</p>
+                <p>${escapeHtml(line || '请管理员授权相关目录后重试迁移，未授权前不会删除对应看板定义。')}</p>
                 ${detailItems ? `<ul>${detailItems}</ul>` : ''}
             </div>
         </div>
@@ -9140,23 +9223,49 @@ async function handleClick(event){
         return;
     }
     if(target.closest?.('[data-board-migration-retry]')){
-        boardMigrationState = {...boardMigrationState, dismissed:false};
-        void gwCall('organize', 'runAssetBoardOneTimeMigration', {trigger:'retry'}).catch(err => {
+        // QIN-699 重要 2：重试点击前同步清空上一轮的失败横幅（内存态 + 持久 meta），
+        // 避免 waitFor 命中旧横幅的重试按钮而把「重试后」断言变成竞态；任务重新运行后
+        // 由迁移任务自己的渲染链路（running → 完成/失败）覆盖该空态。
+        boardMigrationState = {running:false, blockedBoards:[], failedMessage:'', completed:false, dismissed:false};
+        clearPersistedBoardMigrationFailure();
+        render();
+        // QIN-699 重要 2：重试失败必须经同一合并写补丁路径持久化 failedMessage，
+        // 不只在内存态保留，横幅渲染读持久态才会展示重试失败句。
+        const retryFailed = (reason) => {
+            persistBoardMigrationFailedMessage(reason);
             boardMigrationState = {
                 ...boardMigrationState,
                 running:false,
                 completed:false,
                 dismissed:false,
-                failedMessage:err?.message || '迁移任务启动失败，请点击重试。',
+                failedMessage:reason,
             };
             setStatus('旧版资源库来源迁移失败，已保留原看板定义');
             render();
+        };
+        void gwCall('organize', 'runAssetBoardOneTimeMigration', {trigger:'retry'}).catch(err => {
+            retryFailed(err?.message || '迁移任务启动失败，请点击重试。');
         });
         return;
     }
     if(target.closest?.('[data-board-migration-dismiss]')){
+        const meta = readBoardMigrationMeta();
+        const fingerprint = boardMigrationFingerprint(meta.blockedBoards || []);
+        persistBoardMigrationDismissal(fingerprint);
         boardMigrationState = {...boardMigrationState, dismissed:true};
         render();
+        return;
+    }
+    const repairTarget = target.closest?.('[data-board-migration-repair]');
+    if(repairTarget){
+        const [boardId, sourceId] = String(repairTarget.dataset.boardMigrationRepair || '').split('::');
+        void gwCall('organize', 'openLegacySourceRepair', boardId, sourceId).catch(err => setStatus(err?.message || '指定目录失败'));
+        return;
+    }
+    const retireTarget = target.closest?.('[data-board-migration-retire]');
+    if(retireTarget){
+        const [boardId, sourceId] = String(retireTarget.dataset.boardMigrationRetire || '').split('::');
+        void gwCall('organize', 'retireLegacySource', boardId, sourceId).catch(err => setStatus(err?.message || '不再迁移失败'));
         return;
     }
     if(target.closest?.('[data-registry-bootstrap-retry]')){
@@ -12796,7 +12905,11 @@ document.addEventListener('DOMContentLoaded', () => {
         startRegistryAutomaticIndexPolling();
         // QIN-599 AC1：仅当本地存在待迁移的旧版自定义/来源看板时，在首屏就绪后执行一次性迁移；
         // 冷启动空看板不拉起 organize 延后域，保持 QIN-591 首屏门禁隔离。
-        if(readBoardNavigationState().customBoards.length){
+        // QIN-699 AC1：只在「存在 pending 来源」时触发——终态 needs-attention 不自动续跑。
+        hydrateBoardMigrationMirror();
+        const bootStored = readBoardNavigationState();
+        const bootHasPending = bootStored.customBoards.some(board => (board.sources || []).some(source => String(source?.migrationState || 'pending') !== 'needs-attention'));
+        if(bootHasPending){
             void gwCall('organize', 'runAssetBoardOneTimeMigration', {trigger:'boot'}).catch(err => {
                 boardMigrationState = {
                     ...boardMigrationState,
@@ -12869,6 +12982,39 @@ function setRegistryNavFolder(v){ registryNavFolder = v; }
 function setRegistryRegisteredFolders(v){ registryRegisteredFolders = v; }
 function setRegistryIndexedFolders(v){ registryIndexedFolders = v; }
 function setRegistryRegisteredFoldersLoaded(v){ registryRegisteredFoldersLoaded = v; }
+// QIN-699 重要 2：重试点击前同步清空上一轮的失败横幅（内存态与持久 meta 都不着，
+// 当前标签没有迁移任务在运行时由任务本身的 finally/渲染链路接管 banner 状态）。
+function clearPersistedBoardMigrationFailure(){
+    try{
+        const raw = JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {};
+        const migration = raw.migration && typeof raw.migration === 'object' ? raw.migration : {};
+        raw.migration = {...migration, blockedBoards:[], failedMessage:''};
+        localStorage.setItem(ASSET_BOARD_SETTINGS_KEY, JSON.stringify(raw));
+    }catch(_){}
+}
+// QIN-699 重要 2：重试/启动失败的整体异常句走同一合并写补丁路径持久化，
+// 避免横幅只读持久态时丢失重试失败文案。
+function persistBoardMigrationFailedMessage(reason){
+    const message = String(reason || '').trim();
+    if(!message) return;
+    try{
+        const raw = JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {};
+        const migration = raw.migration && typeof raw.migration === 'object' ? raw.migration : {};
+        raw.migration = {...migration, failedMessage:message, updatedAt:new Date().toISOString()};
+        localStorage.setItem(ASSET_BOARD_SETTINGS_KEY, JSON.stringify(raw));
+    }catch(_){}
+}
+// QIN-699 重要 2：收起也经同一合并写补丁路径持久化 dismissedFingerprint/dismissedAt，
+// 避免横幅只读持久态时被重渲染又复活。
+function persistBoardMigrationDismissal(fingerprint){
+    const fp = String(fingerprint || '').trim();
+    try{
+        const raw = JSON.parse(localStorage.getItem(ASSET_BOARD_SETTINGS_KEY) || '{}') || {};
+        const migration = raw.migration && typeof raw.migration === 'object' ? raw.migration : {};
+        raw.migration = {...migration, dismissedFingerprint:fp, dismissedAt:new Date().toISOString()};
+        localStorage.setItem(ASSET_BOARD_SETTINGS_KEY, JSON.stringify(raw));
+    }catch(_){}
+}
 function setBoardMigrationState(v){ boardMigrationState = v; }
 function bumpBoardMigrationSeq(){
     boardMigrationSeq += 1;
