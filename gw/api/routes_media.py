@@ -306,7 +306,8 @@ def media_preview(
     """
     _read(authorization, x_user_role)
     payload = _query_dict(request)
-    if str(payload.get("metadata") or "").lower() in {"1", "true", "yes"}:
+    cache_only = payload.pop("cache_only", None) == "1"
+    if not cache_only and str(payload.get("metadata") or "").lower() in {"1", "true", "yes"}:
         return media_proxy.descriptor(payload)
 
     accept = request.headers.get("accept")
@@ -334,6 +335,15 @@ def media_preview(
                 content=fast["bytes"],
                 media_type=fast["media_type"],
                 headers=headers,
+            )
+
+        if cache_only:
+            # 来源离线时不做源探测、抽帧或描述符读取，也不缓存失败。
+            # 缺缓存和不可见资产使用同一响应，不泄漏是否登记。
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"detail": {"code": "PREVIEW_CACHE_MISS", "message": "暂无缓存预览"}},
+                headers={"Cache-Control": "private, no-store"},
             )
 
         # 主体隔离：旧路径仍 private + no-cache；ETag 沿用源 stat 与格式。

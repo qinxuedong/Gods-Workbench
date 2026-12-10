@@ -176,3 +176,39 @@ test('QIN-609：失败节点不进虚拟化缓存，避免复用坏图', () => {
     const capture = functionBody('captureRegistryPreviewImages');
     assert.match(capture, /if\(image\.dataset\.registryPreviewFailed === 'true'\) return;/);
 });
+
+test('QIN-701：最终超时立即让出槽位，无需滚动、重绘或收到迟到事件', () => {
+    const setup = new Function('document', `
+        let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
+        const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const applyRegistryVirtualPreviewAspect = () => {}, scheduleRegistryVirtualRemeasure = () => {};
+        const refreshIcons = () => {}, clearRegistryPreviewWatchdog = () => {}, escapeHtml = String;
+        ${functionBody('pumpRegistryPreviewQueue')}
+        ${functionBody('activateRegistryPreviewImage')}
+        ${functionBody('replaceImageWithPreviewUnavailable')}
+        return {activateRegistryPreviewImage, replaceImageWithPreviewUnavailable, active: () => registryPreviewActive};
+    `)({createElement: () => ({})});
+    const image = i => ({
+        isConnected:true, loading:'lazy', complete:false, dataset:{registryPreviewSrc:'/thumb/' + i},
+        listeners:new Map(), src:'',
+        addEventListener(type, fn){ this.listeners.set(type, fn); },
+        removeEventListener(type){ this.listeners.delete(type); },
+        removeAttribute(name){ if(name === 'src') this.src = ''; },
+        replaceWith(fallback){ this.fallback = fallback; this.isConnected = false; },
+    });
+    const images = Array.from({length:7}, (_, i) => image(i));
+    images.forEach((node, index) => setup.activateRegistryPreviewImage(node, index !== 4));
+    assert.equal(setup.active(), 4);
+    assert.equal(images[4].src, '');
+    const late = images[0].listeners.get('load');
+    setup.replaceImageWithPreviewUnavailable(images[0]);
+    assert.equal(images[0].fallback.className, 'asset-file-icon preview-unavailable');
+    assert.equal(images[5].src, '/thumb/5', '在可见队列内先入先出，并优先于预载');
+    assert.equal(images[5].loading, 'eager');
+    assert.equal(images[6].src, '');
+    images[5].listeners.get('load')();
+    assert.equal(images[6].src, '/thumb/6');
+    assert.equal(images[4].src, '');
+    late();
+    assert.equal(setup.active(), 4, '迟到的旧事件不能二次释放槽位');
+});

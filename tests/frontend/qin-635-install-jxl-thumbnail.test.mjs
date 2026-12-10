@@ -159,3 +159,29 @@ test('QIN-635 DoD 慢档 9s/20s 与代际取消：超过 8s 触发回退与可�
   disconnectRegistryPreviewScheduling();
   assert.equal(timers.size, 0);
 });
+
+test('QIN-701：仅已登记离线素材缩略图经队列转为缓存限定 URL', () => {
+    const derive = new Function(functionBody(ASSET_MANAGER, 'registryDeferredPreviewSource')
+        + '\nreturn registryDeferredPreviewSource;')();
+    const node = (src, offline) => ({
+        getAttribute: () => src,
+        hasAttribute: name => offline && name === 'data-registry-cache-only',
+    });
+    const direct = '/api/media-preview?w=256&asset_id=clip&v=fp';
+    assert.equal(derive(node(direct, true)), direct + '&cache_only=1');
+    assert.equal(derive(node(direct, false)), direct);
+    const legacy = '/api/media-preview?w=256&url=legacy';
+    assert.equal(derive(node(legacy, true)), legacy);
+    assert.equal(derive(node('/some-image.svg', true)), '/some-image.svg');
+    assert.match(functionBody(ASSET_MANAGER, 'assetThumb'), /root_availability === 'offline'/);
+    assert.match(functionBody(ASSET_MANAGER, 'deferRegistryPreviewThumb'), /registryDeferredPreviewSource\(image\)/);
+});
+
+test('QIN-701：离线视频缓存未命中不发无效的 WebP 重试，图片仍可回退', () => {
+    const fallback = new Function(functionBody(ASSET_MANAGER, 'withPreviewFallbackUrl')
+        + '\nreturn withPreviewFallbackUrl;')();
+    const url = '/api/media-preview?asset_id=clip&cache_only=1';
+    const poster = {classList:{contains: name => name === 'asset-video-poster'}};
+    assert.equal(fallback(url, poster), '');
+    assert.equal(fallback(url), url + '&fallback=webp');
+});

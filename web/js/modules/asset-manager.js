@@ -1937,22 +1937,22 @@ function assetThumb(item){
     if(workflowSourceId(item)) return workflowThumb(item);
     // 【QIN-554】LUT 卡片直接用「统一样片套该 LUT」的真实像素预览，不用文本图标凑合。
     if(lutPreviewIsAsset(item)) return renderRegistryLutThumb(item);
-    const kind = assetKind(item);
+    const kind = assetKind(item), offline = item.root_availability === 'offline' ? ' data-registry-cache-only' : '';
     // 首帧与视频分层显示，避免浏览器把 video poster 按元素尺寸拉伸。
     if(kind === 'video'){
         const poster = assetPreviewUrl(item.url, 256, item);
-        return `<img class="asset-video-poster" src="${escapeAttr(poster)}" alt="${escapeAttr(item.name || '视频')}" data-preview-fallback="${escapeAttr(assetFileExtension(item).toUpperCase() || 'VIDEO')}" loading="lazy" decoding="async"><video class="asset-video-hover" src="${escapeAttr(assetVideoUrl(item.url, item))}" muted preload="none" playsinline data-asset-hover-preview="video"></video>`;
+        return `<img class="asset-video-poster" src="${escapeAttr(poster)}" alt="${escapeAttr(item.name || '视频')}" ${offline} data-preview-fallback="${escapeAttr(assetFileExtension(item).toUpperCase() || 'VIDEO')}" loading="lazy" decoding="async"><video class="asset-video-hover" src="${escapeAttr(assetVideoUrl(item.url, item))}" muted preload="none" playsinline data-asset-hover-preview="video"></video>`;
     }
     if(kind === 'audio'){
         const cover = assetSupportsImagePreview(item)
-            ? `<img src="${escapeAttr(assetPreviewUrl(item.url, 384, item))}" alt="${escapeAttr(item.name || '音频')}" data-preview-fallback="AUDIO" loading="lazy" decoding="async">`
+            ? `<img src="${escapeAttr(assetPreviewUrl(item.url, 384, item))}" alt="${escapeAttr(item.name || '音频')}" ${offline} data-preview-fallback="AUDIO" loading="lazy" decoding="async">`
             : '<div class="asset-file-icon"><i data-lucide="file-audio"></i><span>音频</span></div>';
         return `${cover}<audio src="${escapeAttr(item.url || item.public_url || '')}" preload="none" data-asset-hover-preview="audio"></audio>`;
     }
     if(assetSupportsImagePreview(item)){
         const format = assetFileExtension(item).toUpperCase() || 'IMAGE';
         const width = kind === 'text' ? 384 : 256;
-        return `<img src="${escapeAttr(assetPreviewUrl(item.url, width, item))}" alt="${escapeAttr(item.name || 'asset')}" data-preview-fallback="${escapeAttr(format)}" loading="lazy" decoding="async">`;
+        return `<img src="${escapeAttr(assetPreviewUrl(item.url, width, item))}" alt="${escapeAttr(item.name || 'asset')}" ${offline} data-preview-fallback="${escapeAttr(format)}" loading="lazy" decoding="async">`;
     }
     if(kind === 'text') return `<div class="asset-file-icon"><i data-lucide="file-text"></i><span>文本</span></div>`;
     return `<div class="asset-file-icon"><i data-lucide="file"></i><span>${escapeHtml(assetFileExtension(item).toUpperCase() || '文件')}</span></div>`;
@@ -3172,7 +3172,7 @@ function deferRegistryPreviewThumb(markup){
     template.innerHTML = raw;
     const scope = template.content || template;
     scope.querySelectorAll('img[src]').forEach(image => {
-        const source = image.getAttribute('src') || '';
+        const source = registryDeferredPreviewSource(image);
         if(!source || source === REGISTRY_PREVIEW_PLACEHOLDER) return;
         image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER);
         image.setAttribute('data-registry-preview-src', source);
@@ -5316,7 +5316,7 @@ function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'und
     }
     if(registryPreviewInteractionCount > 0) return;
     while(registryPreviewActive < REGISTRY_PREVIEW_CONCURRENCY && registryPreviewQueue.length){
-        const image = registryPreviewQueue.shift();
+        const visible = registryPreviewQueue.findLastIndex(node => node.dataset.registryPreviewVisible === 'true'); const image = visible < 0 ? registryPreviewQueue.shift() : registryPreviewQueue.splice(visible, 1)[0];
         if(!image?.isConnected) continue;
         const source = String(image.dataset.registryPreviewSrc || '');
         image.removeAttribute('data-registry-preview-src');
@@ -5362,14 +5362,14 @@ function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'und
         entry.onError = () => entry.finish(false);
         image.addEventListener('load', entry.onLoad, {once:true});
         image.addEventListener('error', entry.onError, {once:true});
-        image.src = source;
-        if(image.complete) queueMicrotask(() => entry.finish(true));
+        image.loading = 'eager'; image.src = source; // 可见性由队列控制，不叠加浏览器懒加载。
+        if(image.complete && image.naturalWidth > 0 && image.currentSrc === image.src) queueMicrotask(() => entry.finish(true));
     }
 }
 function activateRegistryPreviewImage(image, priority=false){
     const source = String(image?.dataset?.registryPreviewSrc || '');
-    if(!source || image.dataset.registryPreviewLoaded === 'true' || image.dataset.registryPreviewQueued === 'true') return false;
-    image.dataset.registryPreviewQueued = 'true';
+    if(!source || image.dataset.registryPreviewLoaded === 'true') return false; if(image.dataset.registryPreviewQueued === 'true'){ if(priority) image.dataset.registryPreviewVisible = 'true'; return false; }
+    image.dataset.registryPreviewQueued = 'true'; image.dataset.registryPreviewVisible = String(priority);
     // 【QIN-609】视口内激活（IO 回调 / fallback 可见激活）插队首，wheel 预载（视口外）保持队尾。
     if(priority) registryPreviewQueue.unshift(image);
     else registryPreviewQueue.push(image);
@@ -11186,7 +11186,7 @@ document.addEventListener('error', event => {
     const image = event.target?.closest?.('img[data-preview-fallback]');
     if(!image) return;
     if(image.dataset.jxlFallbackAttempted !== '1'){
-        const fallbackUrl = withPreviewFallbackUrl(image.getAttribute('src') || image.src || '');
+        const fallbackUrl = withPreviewFallbackUrl(image.getAttribute('src') || image.src || '', image);
         if(fallbackUrl){
             event.stopPropagation();
             image.dataset.jxlFallbackAttempted = '1';
@@ -11227,13 +11227,13 @@ function applyClientJxlFallbackParam(params){
     if(clientJxlSupport === false) params.set('fallback', 'webp');
     else if(clientJxlSupport === null) void detectJxlSupport();
 }
-function withPreviewFallbackUrl(src=''){
+function withPreviewFallbackUrl(src='', image=null){
     const raw = String(src || '');
     if(!raw || !raw.includes('/api/media-preview')) return '';
     try {
         const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'http://localhost';
         const parsed = new URL(raw, base);
-        if(parsed.searchParams.get('fallback') === 'webp') return '';
+        if(parsed.searchParams.get('fallback') === 'webp' || (parsed.searchParams.has('cache_only') && image?.classList?.contains('asset-video-poster'))) return '';
         parsed.searchParams.set('fallback', 'webp');
         return `${parsed.pathname}${parsed.search}`;
     } catch(_) {
@@ -11251,6 +11251,15 @@ function clearRegistryPreviewWatchdogs(){
     for(const timer of registryPreviewWatchdogs.values()) clearTimeout(timer);
     registryPreviewWatchdogs.clear();
 }
+function registryDeferredPreviewSource(image){
+    const raw = image.getAttribute('src') || '';
+    if(!image.hasAttribute('data-registry-cache-only') || !raw.startsWith('/api/media-preview?')) return raw;
+    const params = new URLSearchParams(raw.slice('/api/media-preview?'.length));
+    if(!params.has('asset_id')) return raw;
+    params.set('cache_only', '1');
+    return '/api/media-preview?' + params.toString();
+}
+let registryPreviewUnavailableIconsFrame = 0;
 function replaceImageWithPreviewUnavailable(image){
     if(!image?.isConnected) return;
     clearRegistryPreviewWatchdog(image);
@@ -11258,7 +11267,16 @@ function replaceImageWithPreviewUnavailable(image){
     fallback.className = 'asset-file-icon preview-unavailable';
     fallback.innerHTML = `<i data-lucide="file-image"></i><span>${escapeHtml(image.dataset.previewFallback || '文件')}</span><small>暂无预览</small>`;
     image.replaceWith(fallback);
-    refreshIcons();
+    // 看门狗替换不会触发 load/error，必须主动释放它占用的槽位。
+    const entry = typeof registryPreviewInFlight !== 'undefined' && [...registryPreviewInFlight].find(candidate => candidate.image === image);
+    if(entry){ image.removeAttribute('src'); entry.finish(false); }
+    if(typeof requestAnimationFrame !== 'function') refreshIcons();
+    else if(!registryPreviewUnavailableIconsFrame){
+        registryPreviewUnavailableIconsFrame = requestAnimationFrame(() => {
+            registryPreviewUnavailableIconsFrame = 0;
+            refreshIcons();
+        });
+    }
 }
 function attachRegistryPreviewWatchdog(image, revision=registryPreviewScheduleRevision){
     if(!image || !image.isConnected) return;
@@ -11285,7 +11303,7 @@ function attachRegistryPreviewWatchdog(image, revision=registryPreviewScheduleRe
         registryPreviewWatchdogs.delete(image);
         if(revision !== registryPreviewScheduleRevision || !image.isConnected) return;
         const currentSrc = image.getAttribute('src') || image.src || '';
-        const fallbackUrl = image.dataset.jxlFallbackAttempted !== '1' ? withPreviewFallbackUrl(currentSrc) : '';
+        const fallbackUrl = image.dataset.jxlFallbackAttempted !== '1' ? withPreviewFallbackUrl(currentSrc, image) : '';
         if(fallbackUrl){
             image.dataset.jxlFallbackAttempted = '1';
             attachRegistryPreviewWatchdog(image, revision);
@@ -14265,7 +14283,7 @@ const registrySessionStorageRevisionReady = registrySessionHostReady.then(readRe
 });
 function registryPreviewRecordVersion(item={}){
     const version = [item.version, item.asset_version, item.updated_at, item.indexed_at];
-    return version.some(value => value !== undefined && value !== null && value !== '') ? JSON.stringify(version) : '';
+    return version.some(value => value !== undefined && value !== null && value !== '') ? JSON.stringify([...version, item.root_availability === 'offline']) : '';
 }
 function registryStructurePreviewVersion(structure){
     const members = (structure?.members || []).map(member => {
