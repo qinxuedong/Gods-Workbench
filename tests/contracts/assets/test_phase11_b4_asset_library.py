@@ -523,6 +523,87 @@ def test_b4_library_writes_require_parent_versions_and_batch_ids_are_explicit():
         assert library["version"] > 1
 
 
+def test_qin703_document_read_reuses_registry_snapshot_and_invalidates(tmp_path, monkeypatch):
+    """正文及版本读取复用登记快照，登记变化后仍按最新可见性检查。"""
+    from gw.asset_registry import repository as registry
+    from gw.core import storage
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "note.txt"
+    source.write_text("正文", encoding="utf-8")
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        assert client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id}).status_code == 200
+        original_load = storage.load
+        registry_loads = []
+
+        def counted_load(namespace, default=None):
+            if namespace == registry.NS_REGISTRY:
+                registry_loads.append(namespace)
+            return original_load(namespace, default)
+
+        monkeypatch.setattr(storage, "load", counted_load)
+        for endpoint in ("/api/asset-content", "/api/asset-content/versions"):
+            response = client.get(endpoint, headers=EDITOR, params={"asset_id": asset_id})
+            assert response.status_code == 200
+        assert registry_loads == []
+
+        state = registry.state()
+        raw = state.read()
+        raw["assets"][asset_id]["workflow_owner"] = "another-owner"
+        state.write(raw)
+        response = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert response.status_code == 404
+        assert response.json()["detail"]["code"] == "ASSET_NOT_FOUND"
+        assert len(registry_loads) >= 1
+
+
+def test_qin703_content_lookup_keeps_nas_workspace_scope(tmp_path):
+    """NAS 工作区使用其独立登记表，不能回退到本地缓存。"""
+    from gw.asset_registry import repository as registry
+    from gw.workspaces import context as workspace_context
+
+    workspace = tmp_path / "nas"
+    workspace.mkdir()
+    with workspace_context.bind_execution_context({"workspace_mode": "nas", "result_root": str(workspace)}):
+        raw = registry._blank()
+        raw["assets"]["nas_only"] = registry._plain_asset("nas_only", "note.txt", "document")
+        registry.state().write(raw)
+        assert registry.get_asset_for_content("nas_only")["asset_id"] == "nas_only"
+
+
+def test_qin703_reads_survive_concurrent_registry_updates(tmp_path, monkeypatch):
+    """登记表并发更新时，正文读取仍返回正确的原文件。"""
+    from gw.asset_registry import repository as registry
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "note.txt"
+    source.write_text("并发正文", encoding="utf-8")
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        barrier = threading.Barrier(2)
+
+        def update_registry():
+            barrier.wait()
+            for index in range(12):
+                registry.state().mutate(lambda raw: raw.update({"qin703_probe": index}))
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            updates = executor.submit(update_registry)
+            barrier.wait()
+            for _ in range(12):
+                response = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+                assert response.status_code == 200
+                assert response.json()["content"] == "并发正文"
+            updates.result()
+
+
 def test_b4_content_versions_and_real_pdf(tmp_path, monkeypatch):
     """正文读写真源原文件；CAS、历史恢复与 PDF 导出都按真实结果验证。"""
     allowed = tmp_path / "allowed"
