@@ -195,6 +195,11 @@ def _group_similar_display_paths(names: Sequence[str], similarity_threshold: flo
     candidates = []
     normalized_values = [(value, normalize_filename(value)) for value in names if value]
     normalized_values = [(value, name) for value, name in normalized_values if name]
+    # 先按归一化名预排序：相近名相邻，邻接快速路径可直接并入同一分量，
+    # 避免按注册表顺序逐个跨组精确比对；连通分量与顺序无关，结果不变。
+    normalized_values.sort(
+        key=lambda item: (item[1], unicodedata.normalize("NFKC", item[0]).casefold(), item[0])
+    )
     # 当每项均能连到此前分量时，已证明全部属于一组，无需构建倒排索引。
     if len(normalized_values) > 1:
         for index in range(1, len(normalized_values)):
