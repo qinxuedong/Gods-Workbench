@@ -84,7 +84,7 @@ def _content_asset(asset_id: str) -> tuple[dict[str, Any], Any]:
     """先按当前主体校验素材登记，再从服务端解析受允许根保护的原文件。"""
     from gw.asset_registry import repository as asset_registry_repo
 
-    record = asset_registry_repo.get_asset(asset_id)
+    record = asset_registry_repo.get_asset_for_content(asset_id)
     return record, asset_registry_repo
 
 

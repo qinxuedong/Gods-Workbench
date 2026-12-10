@@ -1757,6 +1757,18 @@ def get_asset(asset_id: str) -> Dict[str, Any]:
     return {**item, "related_assets": _related_assets_for(raw, item)}
 
 
+def get_asset_for_content(asset_id: str) -> Dict[str, Any]:
+    """读取正文所需的登记信息，不构造详情投影。"""
+    context = workspace_context.current_execution_context()
+    if context is None:
+        context = default_workspace_service.build_execution_context()
+    if context.get("workspace_mode") == MODE_NAS and context.get("result_root"):
+        raw = state().read()
+    else:
+        raw = readonly_registry_snapshot()
+    return dict(_require(raw, asset_id))
+
+
 _ASSET_CATEGORY_EXTENSIONS = {
     "image": frozenset({
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif",
