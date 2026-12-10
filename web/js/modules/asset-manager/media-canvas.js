@@ -1342,6 +1342,37 @@ function syncDetailMediaCanvasActiveDom(){
     scheduleDetailMediaCanvasVideoPlayerRepair();
     positionDetailMediaVideoDock();
 }
+function syncDetailMediaCanvasVideoSelectionToolbar(){
+    const activeId = detailViewerState.mediaCanvasActiveId || '';
+    const item = detailMediaCanvasItems().find(value => value.id === activeId);
+    const selectedCount = detailMediaCanvasSelectedIds().size;
+    const toolbar = document.querySelector('.asset-detail-viewer .asset-detail-media-canvas-toolbar');
+    if(!toolbar || !item) return;
+    const filename = toolbar.querySelector('.asset-detail-media-canvas-filename');
+    if(filename){
+        filename.title = item.name || '';
+        const label = filename.querySelector('strong');
+        if(label) label.textContent = item.name || '未命名素材';
+    }
+    const remove = toolbar.querySelector('[data-detail-media-canvas-remove]');
+    if(remove){ remove.dataset.detailMediaCanvasRemove = activeId; remove.disabled = !selectedCount; }
+    const edit = toolbar.querySelector('[data-detail-media-context-action="edit-image"]');
+    if(edit){
+        const editable = Boolean(detailMediaCanvasSingleSelectedImageItem());
+        edit.disabled = !editable;
+        edit.title = editable ? '编辑当前选中图片' : '仅支持单选一张图片';
+    }
+    const group = toolbar.querySelector('[data-detail-media-context-action="group"]');
+    if(group) group.disabled = selectedCount < 2;
+    const ungroup = toolbar.querySelector('[data-detail-media-context-action="ungroup"]');
+    if(ungroup) ungroup.disabled = !detailMediaCanvasSelectionOrder().some(id => detailMediaCanvasGroup(id));
+    const output = toolbar.querySelector('.asset-detail-media-export-tools small');
+    if(output) output.textContent = detailViewerState.mediaCanvasExportScope === 'selection' ? (selectedCount ? `输出已选 ${selectedCount} 项` : '请先选择对象') : '输出全部画布';
+    const overlay = document.querySelector('.asset-detail-viewer');
+    if(overlay) overlay.dataset.detailItemId = String(item.id || '');
+    const page = overlay?.querySelector('.asset-detail-viewer-page');
+    page?.setAttribute('aria-label',item.name || '素材详情');
+}
 function detailMediaCanvasNeedsActiveVideoPlayerRepair(){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
     if(!viewport) return false;
@@ -1582,7 +1613,7 @@ function beginDetailMediaCanvasPan(event){
         const previousActiveId = detailViewerState.mediaCanvasActiveId || '';
         selectDetailMediaCanvasItem(id,event);
         const origin = {...(detailMediaCanvasObjectBox(id) || {})};
-        setDetailMediaCanvasEditState({mode:'resize',viewport,pointerId:event.pointerId,id,handle:handle.dataset.detailMediaResize || 'se',startWorld,origin,moved:false,before:captureDetailMediaCanvasSnapshot(),activeChanged:detailViewerState.mediaCanvasActiveId !== previousActiveId});
+        setDetailMediaCanvasEditState({mode:'resize',viewport,pointerId:event.pointerId,id,handle:handle.dataset.detailMediaResize || 'se',startWorld,origin,moved:false,before:captureDetailMediaCanvasSnapshot(),previousActiveId,activeChanged:detailViewerState.mediaCanvasActiveId !== previousActiveId});
         node.classList.add('is-resizing');
     } else if(node){
         const id = node.dataset.detailMediaObject || '';
@@ -1595,7 +1626,7 @@ function beginDetailMediaCanvasPan(event){
             return;
         }
         const origins = new Map([...detailMediaCanvasSelectedIds()].map(selectedId => [selectedId,{...(detailMediaCanvasObjectBox(selectedId) || {})}]).filter(([,box]) => box.width > 0));
-        setDetailMediaCanvasEditState({mode:'move',viewport,pointerId:event.pointerId,id,startWorld,origins,moved:false,before:captureDetailMediaCanvasSnapshot(),collapseTo:keepMultiSelection ? id : '',activeChanged:detailViewerState.mediaCanvasActiveId !== previousActiveId});
+        setDetailMediaCanvasEditState({mode:'move',viewport,pointerId:event.pointerId,id,startWorld,origins,moved:false,before:captureDetailMediaCanvasSnapshot(),collapseTo:keepMultiSelection ? id : '',previousActiveId,activeChanged:detailViewerState.mediaCanvasActiveId !== previousActiveId});
         node.classList.add('is-moving');
     } else {
         const rect = viewport.getBoundingClientRect();
@@ -1716,7 +1747,18 @@ function endDetailMediaCanvasPan(event){
     if(state.mode === 'move' && state.moved && state.id === detailViewerState.mediaCanvasActiveId) scheduleDetailMediaVideoDockPosition();
     const needsPlayerRepair = detailMediaCanvasNeedsActiveVideoPlayerRepair();
     if(needsPlayerRepair) scheduleDetailMediaCanvasVideoPlayerRepair();
-    if(state.annotationFinished || (state.activeChanged && !needsPlayerRepair)) requestAnimationFrame(renderDetailViewer);
+    const items = detailMediaCanvasItems();
+    const previousItem = items.find(item => item.id === state.previousActiveId);
+    const activeItem = items.find(item => item.id === detailViewerState.mediaCanvasActiveId);
+    const videoSwitch = state.activeChanged && previousItem && activeItem
+        && detailViewerType(detailViewerState.source,previousItem) === 'video'
+        && detailViewerType(detailViewerState.source,activeItem) === 'video';
+    if(state.annotationFinished || (state.activeChanged && !needsPlayerRepair && !videoSwitch)) requestAnimationFrame(renderDetailViewer);
+    else if(videoSwitch && !needsPlayerRepair){
+        // 点选视频只同步活动状态，避免重建整个画布导致所有播放器闪动。
+        syncDetailMediaCanvasActiveDom();
+        syncDetailMediaCanvasVideoSelectionToolbar();
+    }
 }
 function activateDetailMediaCanvasItem(id, rerender=true, preserveSelection=false){
     if(!id) return;

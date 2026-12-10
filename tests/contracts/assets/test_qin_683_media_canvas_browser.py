@@ -228,6 +228,12 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
                             "media_kind": "video",
                         },
                         {
+                            "id": "clip-c",
+                            "name": "clip-c.mp4",
+                            "url": "https://testserver.invalid/clip-c.mp4",
+                            "media_kind": "video",
+                        },
+                        {
                             "id": "still-c",
                             "name": "still-c.png",
                             "url": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360'%3E%3Crect width='640' height='360' fill='%23947b45'/%3E%3C/svg%3E",
@@ -240,6 +246,7 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
     )
     first_id = f"{canvas_id}::ref::clip-a"
     second_id = f"{canvas_id}::ref::clip-b"
+    third_id = f"{canvas_id}::ref::clip-c"
     image_id = f"{canvas_id}::ref::still-c"
 
     context = chrome_browser.new_context(viewport={"width": width, "height": 1000})
@@ -275,7 +282,7 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
         frame.wait_for_selector('[data-detail-media-canvas-viewport]', timeout=30000)
         frame.wait_for_function(
             "ids => ids.every(id => document.querySelector(`[data-detail-media-canvas-node=\"${CSS.escape(id)}\"] [data-detail-video-player-card]`))",
-            arg=[first_id, second_id],
+            arg=[first_id, second_id, third_id],
             timeout=30000,
         )
 
@@ -342,16 +349,16 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
         assert [item["id"] for item in active_nodes] == [first_id], ui_readback
         assert selected_nodes[0]["selectedFrame"]["borderColor"] == "rgb(223, 195, 132)", ui_readback
         assert selected_nodes[0]["selectedFrame"]["boxShadow"] != "none", ui_readback
-        assert len(ui_readback["videos"]) == 2
+        assert len(ui_readback["videos"]) == 3
         for item in ui_readback["videos"]:
             assert item["frame"]["ratio"] == pytest.approx(16 / 9, abs=0.03), ui_readback
             assert item["frame"]["fit"] == "contain", ui_readback
             assert item["controls"]["width"] > 0 and item["controls"]["height"] > 0, ui_readback
             assert item["controls"]["clipped"] is False, ui_readback
         print("QIN-683 UI READBACK " + json.dumps(ui_readback, ensure_ascii=False, sort_keys=True))
-        assert len(rows) == 3
+        assert len(rows) == 4
         video_windows = world.locator('[data-detail-video-player-window]')
-        assert video_windows.count() == 2
+        assert video_windows.count() == 3
         for window in video_windows.all():
             geometry = window.evaluate(
                 "node => { const r=node.getBoundingClientRect(); return {ratio:r.width/r.height, fit:node.querySelector('video') && getComputedStyle(node.querySelector('video')).objectFit}; }"
@@ -373,6 +380,19 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
         )
         assert socket_opacity == "0"
 
+        frame.evaluate("""() => {
+          const world = document.querySelector('[data-detail-media-canvas-world]');
+          const nodes = [...world.querySelectorAll(':scope > [data-detail-media-canvas-node]')];
+          const rect = node => { const r = node.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; };
+          const audit = window.__qin705 = {world,nodes,initial:nodes.map(rect),frames:[],running:true};
+          const tick = () => {
+            if (!audit.running) return;
+            audit.frames.push({same:document.querySelector('[data-detail-media-canvas-world]') === world,
+              nodes:nodes.map(node => ({connected:node.isConnected,rect:rect(node)}))});
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }""")
         second_node.locator("[data-detail-video-player-window]").click(
             position={"x": 12, "y": 12}
         )
@@ -381,6 +401,19 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
             arg=second_id,
             timeout=10000,
         )
+        for target_id in (third_id, first_id, second_id):
+            frame.locator(f'[data-detail-media-canvas-node="{target_id}"] [data-detail-video-player-window]').click(position={"x": 12, "y": 12})
+            frame.wait_for_timeout(80)
+        audit = frame.evaluate("""() => {
+          const a=window.__qin705; a.running=false;
+          return {initial:a.initial,frames:a.frames};
+        }""")
+        assert len(audit["frames"]) >= 4
+        for sample in audit["frames"]:
+            assert sample["same"], "切换视频时画布节点被重建"
+            for old, node in zip(audit["initial"], sample["nodes"], strict=True):
+                assert node["connected"], "切换视频时素材节点被重建"
+                assert node["rect"] == pytest.approx(old, abs=0.75)
         after_selection = _rect_snapshot(frame)
         for before, after in zip(rows, after_selection, strict=True):
             assert before["id"] == after["id"]

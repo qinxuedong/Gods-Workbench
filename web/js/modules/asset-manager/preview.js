@@ -3460,10 +3460,19 @@ function toggleDetailVideoSceneSliceAxis(controls,button){
     const axis=controls?.querySelector?.('[data-detail-video-scene-slice-axis]');
     if(!axis || button?.disabled) return;
     const open=axis.hasAttribute('hidden');
-    if(open) axis.removeAttribute('hidden'); else axis.setAttribute('hidden','');
-    button?.setAttribute?.('aria-expanded',String(open));
-    button?.classList?.toggle('is-active',open);
     setDetailVideoSceneSliceAxisPreference(open);
+    // 所有视频卡片常驻；全局偏好改变时立即同步，无须重建画布。
+    const cards = [...document.querySelectorAll('.asset-detail-viewer [data-detail-video-controls]')];
+    if(!cards.includes(controls)) cards.push(controls);
+    cards.forEach(card => {
+        const targetAxis = card?.querySelector?.('[data-detail-video-scene-slice-axis]');
+        const targetButton = card?.querySelector?.('[data-detail-video-action="toggle-scene-slice-axis"]');
+        if(!targetAxis || !targetButton) return;
+        const visible = open && !targetButton.disabled;
+        if(visible) targetAxis.removeAttribute('hidden'); else targetAxis.setAttribute('hidden','');
+        targetButton.setAttribute('aria-expanded',String(visible));
+        targetButton.classList?.toggle('is-active',visible);
+    });
 }
 let detailVideoAudioContext = null;
 const detailVideoAudioGraphs = new WeakMap();
