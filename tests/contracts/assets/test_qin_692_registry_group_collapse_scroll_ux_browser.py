@@ -18,11 +18,20 @@ from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from playwright_support import open_playwright
+from playwright_support import browser_channel_available, launch_chromium, open_playwright
 
 from gw.api.app import create_app
 from gw.asset_registry import index_jobs, repository as asset_repo
 from gw.core import storage
+
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.skipif(
+        not browser_channel_available(),
+        reason="系统 Chrome 与 Playwright 自带内核均不可用；先安装其一（python -m playwright install chromium）或安装系统 Chrome",
+    ),
+]
+
 
 AUTH = {
     "Authorization": "Bearer cleanroom-test",
@@ -44,12 +53,9 @@ def chrome_browser():
     browser_api = pytest.importorskip("playwright.sync_api")
     with open_playwright(browser_api) as playwright:
         try:
-            browser = playwright.chromium.launch(channel="chrome", headless=True)
-        except browser_api.Error:
-            try:
-                browser = playwright.chromium.launch(headless=True)
-            except browser_api.Error as exc:
-                pytest.skip(f"Chrome 无法启动，未取得浏览器证据：{exc}")
+            browser = launch_chromium(playwright)
+        except browser_api.Error as exc:
+            pytest.skip(f"系统 Chrome 与自带内核均无法启动，未取得浏览器证据：{exc}")
         try:
             yield browser
         finally:

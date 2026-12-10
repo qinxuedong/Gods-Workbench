@@ -413,10 +413,19 @@ def test_root_facets_invalidation_retries_old_flight_waiters_on_new_key(monkeypa
     assert calls == 2
 
 
+@pytest.mark.browser
+@pytest.mark.host_sensitive
 def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
     tmp_path, monkeypatch
 ):
-    """在真实资产页验证暖切行为，并按 QIN-691 统计法做 CI 计时门禁。"""
+    """在真实资产页验证暖切行为，并按 QIN-691 统计法做 CI 计时门禁。
+
+    QIN-700/#910：标记 host_sensitive——墙钟中位数继承共享宿主 IO/CPU 压力，
+    受压时 33ms 门限会误伤无关 PR（受压实测 50.6/43.35ms 超门限；CI 空闲
+    单次 31.1/33.0ms 贴线通过）。本用例不纳入共享宿主门禁（-m "not browser"
+    排除），由专用 CI 分片与共享宿主普通负载窗口下的显式运行守护；
+    33ms 门限与 QIN-691 统计法保持不变。
+    """
     import base64
     import hashlib
     import json
@@ -426,7 +435,7 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
 
     browser_api = pytest.importorskip("playwright.sync_api")
     from fastapi.testclient import TestClient
-    from playwright_support import open_playwright
+    from playwright_support import launch_chromium, open_playwright
 
     from gw.api.app import create_app
     from gw.asset_registry import index_jobs
@@ -505,10 +514,7 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
                     raise AssertionError("临时资产索引未在 120 秒内完成")
 
             with open_playwright(browser_api) as pw:
-                try:
-                    browser = pw.chromium.launch(channel="chrome", headless=True)
-                except browser_api.Error:
-                    browser = pw.chromium.launch(headless=True)
+                browser = launch_chromium(pw)
                 try:
                     context = browser.new_context(viewport={"width": 1440, "height": 900})
                     page = context.new_page()

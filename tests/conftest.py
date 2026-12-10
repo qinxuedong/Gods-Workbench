@@ -172,3 +172,15 @@ def client() -> TestClient:
     from gw.api.app import app
 
     return TestClient(app)
+
+
+def pytest_configure(config):
+    """注册本仓库使用的测试 marker（QIN-700/#910 选择器治理）。"""
+    config.addinivalue_line(
+        "markers",
+        "browser: 需要真实浏览器（Playwright/Chromium）的用例，-m 'not browser' 可排除",
+    )
+    config.addinivalue_line(
+        "markers",
+        "host_sensitive: 计时断言受宿主负载影响，不纳入共享宿主门禁",
+    )

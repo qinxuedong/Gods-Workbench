@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from playwright_support import open_playwright
+from playwright_support import browser_channel_available, launch_chromium, open_playwright
 
 from gw.api import routes_canvas_closure, routes_god_canvas
 from gw.api.app import create_app
@@ -18,6 +18,15 @@ from gw.canvas_closure.service import CanvasClosureService, SharedFolderService
 from gw.core import storage
 from gw.god_canvas.models import CanvasCreateRequest, CanvasTopologyUpdateRequest
 from gw.god_canvas.service import GodCanvasService
+
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.skipif(
+        not browser_channel_available(),
+        reason="系统 Chrome 与 Playwright 自带内核均不可用；先安装其一（python -m playwright install chromium）或安装系统 Chrome",
+    ),
+]
+
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 IMAGE_ASSET_ID = "qin695_help_image"
@@ -292,9 +301,9 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
         }
 
         try:
-            browser = playwright.chromium.launch(channel="chrome", headless=True)
+            browser = launch_chromium(playwright)
         except Exception as exc:
-            pytest.skip(f"Chrome 不可启动，真实页面几何/行为证据未取得：{exc}")
+            pytest.skip(f"系统 Chrome 与自带内核均不可启动，真实页面几何/行为证据未取得：{exc}")
 
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 900})

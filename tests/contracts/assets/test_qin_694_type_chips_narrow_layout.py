@@ -17,9 +17,18 @@ from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from playwright_support import open_playwright
+from playwright_support import browser_channel_available, launch_chromium, open_playwright
 
 from gw.api.app import app
+
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.skipif(
+        not browser_channel_available(),
+        reason="系统 Chrome 与 Playwright 自带内核均不可用；先安装其一（python -m playwright install chromium）或安装系统 Chrome",
+    ),
+]
+
 
 PAGE_URL = "http://testserver/static/pages/assets.html"
 VAULT_MARK = "asset-manager.html"
@@ -210,10 +219,7 @@ def browser():
     """优先用本机/CI 系统 Chrome；无系统 Chrome 时回退 Playwright 自带内核。"""
     browser_api = pytest.importorskip("playwright.sync_api")
     with open_playwright(browser_api) as playwright:
-        try:
-            instance = playwright.chromium.launch(channel="chrome", headless=True)
-        except browser_api.Error:
-            instance = playwright.chromium.launch(headless=True)
+        instance = launch_chromium(playwright)
         try:
             yield instance
         finally:
