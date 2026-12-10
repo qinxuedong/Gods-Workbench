@@ -5240,3 +5240,11 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
     .asset-detail-console-stat-values { align-items:flex-start; flex-direction:column; gap:3px; }
     .asset-detail-console-footer { min-height:14px; font-size:var(--gw-type-button-xs); }
 }
+
+/* 窄窗口先纵向排列中英文样例，避免正文栏被压到逐字换行。 */
+@media (min-width:621px) and (max-width:900px) {
+    .asset-detail-font-split { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(420px,auto) minmax(680px,auto); overflow:auto; }
+    .asset-detail-font-pane-zh { min-height:420px; }
+    .asset-detail-font-secondary { min-height:680px; border-left:0; border-top:1px solid var(--line); }
+    .asset-detail-font-split[data-font-expanded="zh"],.asset-detail-font-split[data-font-expanded="en"],.asset-detail-font-split[data-font-expanded="glyph"] { grid-template-rows:minmax(0,1fr); }
+}

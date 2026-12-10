@@ -211,3 +211,59 @@ test('字体样例使用所选字体并保留系统字形回退', () => {
   assert.match(rule,/var\(--asset-font-preview-family,\s*var\(--gw-font-body\)\)/,selector);
  }
 });
+
+// 直接运行实际字体加载函数，控制 FontFace 的完成次序，验证异步保护与失败反馈。
+async function fontPreviewHarness(){
+ const vm=await import('node:vm');
+ const src=read('web/js/modules/asset-manager/preview.js');
+ const clear=src.slice(src.indexOf('function clearDetailViewerFontFace(){'),src.indexOf('function syncDetailFontLineWidth('));
+ const init=src.slice(src.indexOf('async function initializeDetailFontPreview('),src.indexOf('function detailAudioWaveformPeaks('));
+ const pending=[]; const added=[]; const styles=new Map();
+ const status={textContent:'正在载入当前字体'};
+ const classes=new Set();
+ const root={isConnected:true,querySelector:()=>status,classList:{add:value=>classes.add(value)}};
+ const overlay={querySelector:()=>root,style:{setProperty:(key,value)=>styles.set(key,value),removeProperty:key=>styles.delete(key)}};
+ class DeferredFace {
+  constructor(family,url){this.family=family;this.url=url;}
+  load(){return new Promise((resolve,reject)=>pending.push({face:this,resolve,reject}));}
+ }
+ const context=vm.createContext({FontFace:DeferredFace,document:{fonts:{add:face=>added.push(face),delete:()=>true,ready:Promise.resolve()},querySelector:()=>overlay},requestAnimationFrame:cb=>cb(),applyDetailFontScale:()=>{},fitDetailFontLineWidth:()=>{}});
+ vm.runInContext(`let detailViewerFontLoadToken=0, detailViewerFontFace=null;\n${clear}\n${init}\nglobalThis.load=initializeDetailFontPreview;`,context);
+ return {load:context.load,overlay,status,classes,styles,pending,added};
+}
+
+test('字体请求乱序完成和旧请求失败均不能覆盖最新选择',async()=>{
+ const h=await fontPreviewHarness();
+ const old=h.load(h.overlay,'/old.ttf');
+ const current=h.load(h.overlay,'/new.ttf');
+ h.pending[1].resolve(h.pending[1].face);
+ await current;
+ assert.equal(h.status.textContent,'当前字体已载入');
+ assert.match(h.styles.get('--asset-font-preview-family'),/AssetDetailPreview2/);
+ h.pending[0].resolve(h.pending[0].face);
+ await old;
+ assert.equal(h.added.length,1);
+ assert.match(h.styles.get('--asset-font-preview-family'),/AssetDetailPreview2/);
+ assert.equal(h.status.textContent,'当前字体已载入');
+
+ const stale=h.load(h.overlay,'/stale.ttf');
+ const latest=h.load(h.overlay,'/latest.ttf');
+ h.pending[3].resolve(h.pending[3].face);
+ await latest;
+ h.pending[2].reject(new Error('old failure'));
+ await stale;
+ assert.equal(h.status.textContent,'当前字体已载入');
+ assert.match(h.styles.get('--asset-font-preview-family'),/AssetDetailPreview4/);
+ assert.equal(h.classes.has('is-error'),false);
+});
+
+test('当前字体加载失败显示错误并退回系统字体',async()=>{
+ const h=await fontPreviewHarness();
+ const loading=h.load(h.overlay,'/bad.ttf');
+ h.pending[0].reject(new Error('bad font'));
+ await loading;
+ assert.equal(h.classes.has('is-error'),true);
+ assert.equal(h.status.textContent,'字体载入失败，已显示系统回退字形');
+ assert.equal(h.styles.has('--asset-font-preview-family'),false);
+ assert.equal(h.added.length,0);
+});
