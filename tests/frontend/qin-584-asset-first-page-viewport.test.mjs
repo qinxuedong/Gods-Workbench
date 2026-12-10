@@ -361,3 +361,10 @@ test('AC5: 本票测试与洁净室分片已登记', () => {
         '新增前端测试必须在准入分片登记'
     );
 });
+
+test('QIN-701：分页预算收敛到两个估算视口，不受已加载卡片数影响', () => {
+    const view = dynamicPageSizeHarness({width: 1920, viewportHeight: 1080, top: 180, containerHeight: 32, cardSize: 128});
+    assert.equal(view.size(), 13 * 8 * 2);
+    view.grow(25000);
+    assert.equal(view.size(), 13 * 8 * 2, '保持同一游标分页口径');
+});

@@ -163,13 +163,16 @@ test('QIN-635 DoD 慢档 9s/20s 与代际取消：超过 8s 触发回退与可�
 test('QIN-701：仅已登记离线素材缩略图经队列转为缓存限定 URL', () => {
     const derive = new Function(functionBody(ASSET_MANAGER, 'registryDeferredPreviewSource')
         + '\nreturn registryDeferredPreviewSource;')();
-    const node = (src, offline) => ({
+    const node = (src, offline, online=false) => ({
         getAttribute: () => src,
-        hasAttribute: name => offline && name === 'data-registry-cache-only',
+        hasAttribute: name => (offline && name === 'data-registry-cache-only') || (online && name === 'data-registry-cache-first'),
     });
     const direct = '/api/media-preview?w=256&asset_id=clip&v=fp';
     assert.equal(derive(node(direct, true)), direct + '&cache_only=1');
     assert.equal(derive(node(direct, false)), direct);
+    assert.equal(derive(node(direct, false, true)), direct + '&cache_only=1');
+    const unversioned = '/api/media-preview?w=256&asset_id=clip';
+    assert.equal(derive(node(unversioned, false, true)), unversioned);
     const legacy = '/api/media-preview?w=256&url=legacy';
     assert.equal(derive(node(legacy, true)), legacy);
     assert.equal(derive(node('/some-image.svg', true)), '/some-image.svg');
