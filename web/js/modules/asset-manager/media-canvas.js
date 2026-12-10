@@ -772,7 +772,7 @@ function renderDetailMediaCanvas(source, currentItem){
         `--media-handle-size:${10/scale}px`,
         `--media-handle-half:${-5/scale}px`,
         `--media-outline-size:${2/scale}px`,
-        `zoom:${scale};transform:translate(${x}px,${y}px)`,
+        `zoom:${scale};left:${x}px;top:${y}px`,
     ].join(';');
     const helpExpanded = Boolean(detailViewerState.mediaCanvasHelpExpanded);
     const helpHints = [
@@ -1218,7 +1218,9 @@ function applyDetailMediaCanvasTransform(){
         world.style.setProperty('--media-handle-half',`${-5/scale}px`);
         world.style.setProperty('--media-outline-size',`${2/scale}px`);
     }
-    world.style.transform = `translate(${x}px,${y}px)`;
+    // 缩放和位移都由布局计算，避免合成位移与 zoom 不同步造成单帧跳动。
+    world.style.left = `${x}px`;
+    world.style.top = `${y}px`;
     const grid = document.querySelector('.asset-detail-viewer .asset-detail-media-canvas-grid');
     if(grid){
         grid.style.backgroundPosition = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;

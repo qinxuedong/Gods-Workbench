@@ -557,6 +557,25 @@ def test_qin683_reference_canvas_geometry_selection_zoom_and_controls(
         assert image_box_after["width"] > image_box_before["width"]
         assert annotation_box_after["width"] > annotation_box_before["width"]
 
+        # 连续滚轮下图片、视频共同围绕鼠标锚点缩放，缩放和位移共走布局。
+        anchor_x = viewport_box["x"] + viewport_box["width"] / 2
+        anchor_y = viewport_box["y"] + viewport_box["height"] / 2
+        for delta in (120, 120, 120, -120, -120, -120):
+            before = [image.bounding_box(), first_node.bounding_box()]
+            page.mouse.wheel(0, delta)
+            frame.wait_for_function(
+                "before => Math.abs(document.querySelector('[data-detail-media-canvas-world] [data-detail-media-canvas-node]').getBoundingClientRect().width - before) > 1",
+                arg=before[1]["width"],
+                timeout=10000,
+            )
+            after = [image.bounding_box(), first_node.bounding_box()]
+            for old, new in zip(before, after, strict=True):
+                assert (new["width"] - old["width"]) * delta < 0
+                for axis, dimension, anchor in (("x", "width", anchor_x), ("y", "height", anchor_y)):
+                    relative = (anchor - old[axis]) / old[dimension]
+                    assert new[axis] + relative * new[dimension] == pytest.approx(anchor, abs=2)
+            assert world.evaluate("node => getComputedStyle(node).transform") == "none"
+
         viewport_box = viewport.bounding_box()
         world_before = world.bounding_box()
         pan_x = viewport_box["x"] + viewport_box["width"] - 20
