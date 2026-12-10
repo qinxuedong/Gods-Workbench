@@ -606,6 +606,15 @@ test('必改1 + 建议2：前置 getStorageSettings 返回 500 时退出 running
         const retryBtn = host.document.querySelector('[data-board-migration-retry]');
         const dismissBtn = host.document.querySelector('[data-board-migration-dismiss]');
         assert.ok(retryBtn && dismissBtn, '错误横幅必须渲染真实可点击的重试与收起按钮');
+        // 先断言重试按钮点击后的即时状态：running 必须归零，重渲染横幅应显示失败行而非「正在迁移…」
+        host.root.dispatchEvent({type: 'click', target: retryBtn, preventDefault() {}});
+        assert.equal(main.boardMigrationState.running, false, '点击重试后 running 必须立即归零，不得停留在「正在迁移…」');
+        await waitFor(() => host.document.querySelector('[data-board-migration-retry]'), 2000);
+
+        const retryNoticeText = host.document.querySelector('.board-migration-notice-body')?.textContent || '';
+        assert.match(retryNoticeText, /无法访问旧素材文件夹|尚未完成迁移|迁移失败/, '重试点击后横幅应重渲染为失败行');
+        assert.doesNotMatch(retryNoticeText, /正在将旧版资源库来源迁移/, '重试点击后横幅不得停留在「正在迁移…」');
+
         host.root.dispatchEvent({type: 'click', target: dismissBtn, preventDefault() {}});
         assert.equal(main.boardMigrationState.dismissed, true, '点击收起按钮应置 dismissed=true');
         assert.equal(host.document.querySelector('[data-board-migration-notice]'), null, '收起后提示横幅不再渲染');
@@ -734,4 +743,174 @@ test('必改3：20s 慢迁移期间 setActiveTab 切走立即取消解锁，切�
         cleanupHost();
         dropTree(tree);
     }
+});
+
+test('QIN-699 M3：多段同名相对路径（foo/output）零登记写请求、落 RELATIVE_PATH 终态并保留原看板', async () => {
+    const net = createMigrationFetch({role: 'admin'});
+    const host = installHost({
+        embedded: false,
+        boards: {
+            order: ['registry', 'library_rel'],
+            hidden: [],
+            customBoards: [{id: 'library_rel', name: '多段相对库', preset: 'all', sources: [{id: 'src_rel', name: 'foo/output', path: 'foo/output'}]}],
+        },
+        fetchImpl: net.fetchImpl,
+    });
+    const cleanupHost = patchDocId(host.document);
+    const tree = makeProductTree();
+    try {
+        const main = await loadProduct(tree);
+        main.openDeferredDomainGate();
+        const res = await main.gwCall('organize', 'runAssetBoardOneTimeMigration', {trigger: 'boot'});
+
+        const writePosts = net.requests.filter(r => r.method === 'POST');
+        assert.deepEqual(writePosts, [], '多段相对路径不得产生任何登记/写请求（零写）');
+        assert.equal(res.status, 'partial', '多段相对路径迁移应停在 partial');
+
+        const persisted = JSON.parse(host.storage.getItem(ASSET_BOARD_KEY) || '{}');
+        assert.equal(persisted.customBoards.length, 1, '多段相对路径必须保留原看板定义');
+        assert.equal(persisted.migration?.blockedBoards?.[0]?.code, 'RELATIVE_PATH', '多段相对路径必须落 RELATIVE_PATH 终态');
+        assert.equal(persisted.migration?.blockedBoards?.[0]?.path, 'foo/output');
+    } finally {
+        cleanupHost();
+        dropTree(tree);
+    }
+});
+
+test('QIN-699 M3/审核建议：盘符根下单段相对名（含正则元字符 out+put）走切片比较、允许迁移', async () => {
+    const net = createMigrationFetch({
+        role: 'admin',
+        existingExtras: [{id: 'src_meta', name: 'out+put', path: 'D:\\out+put'}],
+    });
+    const host = installHost({
+        embedded: false,
+        boards: {
+            order: ['registry', 'library_meta'],
+            hidden: [],
+            customBoards: [{id: 'library_meta', name: '元字符目录库', preset: 'all', sources: [{id: 'src_meta', name: 'out+put', path: 'out+put'}]}],
+        },
+        fetchImpl: net.fetchImpl,
+    });
+    const cleanupHost = patchDocId(host.document);
+    const tree = makeProductTree();
+    try {
+        const main = await loadProduct(tree);
+        main.openDeferredDomainGate();
+        const res = await main.gwCall('organize', 'runAssetBoardOneTimeMigration', {trigger: 'boot'});
+
+        const persisted = JSON.parse(host.storage.getItem(ASSET_BOARD_KEY) || '{}');
+        assert.equal(res.status, 'done', '盘符根下含元字符的单段相对名应在整段匹配下迁移成功');
+        assert.deepEqual(persisted.customBoards, [], '迁移成功应将看板定义清空');
+    } finally {
+        cleanupHost();
+        dropTree(tree);
+    }
+});
+
+test('QIN-699 M2：AUTH_REQUIRED（401，可续跑）与 UNKNOWN（其它 4xx，终态）分类', async () => {
+    // 子阶段 A：401 → AUTH_REQUIRED・保持 pending・保留看板
+    const authNet = createMigrationFetch({
+        role: 'admin',
+        onPostRoot: async () => jsonResponse({detail: {code: 'UNAUTHORIZED', message: '登录已失效，请重新登录后重试'}}, 401),
+    });
+    const hostA = installHost({
+        embedded: false,
+        boards: {
+            order: ['registry', 'library_auth'],
+            hidden: [],
+            customBoards: [{id: 'library_auth', name: '401 库', preset: 'all', sources: [{id: 'src_auth', name: '认证目录', path: 'D:\\Assets\\AuthOnly'}]}],
+        },
+        fetchImpl: authNet.fetchImpl,
+    });
+    const cleanupA = patchDocId(hostA.document);
+    const treeA = makeProductTree();
+    try {
+        const mainA = await loadProduct(treeA);
+        mainA.openDeferredDomainGate();
+        const resA = await mainA.gwCall('organize', 'runAssetBoardOneTimeMigration', {trigger: 'boot'});
+        assert.equal(resA.status, 'partial', '401 应停在 partial 且不删看板');
+        const authPersisted = JSON.parse(hostA.storage.getItem(ASSET_BOARD_KEY) || '{}');
+        assert.equal(authPersisted.customBoards.length, 1, '401 失败必须保留原看板定义');
+        assert.equal(authPersisted.migration?.blockedBoards?.[0]?.code, 'AUTH_REQUIRED', '401 应归类为 AUTH_REQUIRED（可续跑）');
+    } finally {
+        cleanupA();
+        dropTree(treeA);
+    }
+
+    // 子阶段 B：422 + 未知 code → UNKNOWN 终态
+    const unknownNet = createMigrationFetch({
+        role: 'admin',
+        onPostRoot: async () => jsonResponse({detail: {code: 'WEIRD_CODE', message: 'Something weird happened'}}, 422),
+    });
+    const hostB = installHost({
+        embedded: false,
+        boards: {
+            order: ['registry', 'library_unknown'],
+            hidden: [],
+            customBoards: [{id: 'library_unknown', name: '未知错误库', preset: 'all', sources: [{id: 'src_unknown', name: '未知目录', path: 'D:\\Assets\\UnknownFail'}]}],
+        },
+        fetchImpl: unknownNet.fetchImpl,
+    });
+    const cleanupB = patchDocId(hostB.document);
+    const treeB = makeProductTree();
+    try {
+        const mainB = await loadProduct(treeB);
+        mainB.openDeferredDomainGate();
+        const resB = await mainB.gwCall('organize', 'runAssetBoardOneTimeMigration', {trigger: 'boot'});
+        assert.equal(resB.status, 'partial', '422 应停在 partial 且不删看板');
+        const unknownPersisted = JSON.parse(hostB.storage.getItem(ASSET_BOARD_KEY) || '{}');
+        assert.equal(unknownPersisted.customBoards.length, 1, '422 失败必须保留原看板定义');
+        assert.equal(unknownPersisted.migration?.blockedBoards?.[0]?.code, 'UNKNOWN', '422 未知 code 应归类为 UNKNOWN 终态');
+        assert.match(unknownPersisted.migration?.blockedBoards?.[0]?.reason || '', /Something weird happened/);
+    } finally {
+        cleanupB();
+        dropTree(treeB);
+    }
+});
+
+test('QIN-699 M1/C1-3 负向：USER_CANCELLED 与纯路径场景渲染不含「请联系管理员授权」，取消场景汇总句归「需要你处理」', async () => {
+    // 经迁移落盘的持久 meta（organize.js 迁移/处置写 → migration.blockedBoards）直接驱动渲染路径：
+    // boardMigrationNoticeModel 只读持久 meta，customBoards 留空使迁移冷读 noop、不覆写种子状态。
+    const seedNotice = async (code, reason) => {
+        const net = createMigrationFetch({role: 'admin'});
+        const host = installHost({
+            embedded: false,
+            boards: {
+                order: ['registry'],
+                hidden: [],
+                customBoards: [],
+                migration: {
+                    status: 'partial',
+                    blockedBoards: [{boardId: 'library_x', boardName: '待处理库', path: 'D:\\Team\\Secret', reason, code, sourceId: 'src_x'}],
+                    updatedAt: new Date().toISOString(),
+                },
+            },
+            fetchImpl: net.fetchImpl,
+        });
+        const cleanupHost = patchDocId(host.document);
+        const tree = makeProductTree();
+        try {
+            await loadProduct(tree);
+            await bootProduct(host.document);
+            await waitFor(() => Boolean(host.document.querySelector('[data-board-migration-notice]')));
+            const body = host.document.querySelector('.board-migration-notice-body')?.textContent || '';
+            const persisted = JSON.parse(host.storage.getItem(ASSET_BOARD_KEY) || '{}');
+            return {body, persisted};
+        } finally {
+            cleanupHost();
+            dropTree(tree);
+        }
+    };
+
+    // 场景 A：纯 USER_CANCELLED（来源：organize.js 取消恢复授权 → code=USER_CANCELLED 持久化）
+    const cancelled = await seedNotice('USER_CANCELLED', '你已取消了恢复该目录的授权操作，可重试或选择不再迁移');
+    assert.match(cancelled.body, /你已取消了恢复该目录的授权操作/, 'USER_CANCELLED 明细文案应渲染');
+    assert.match(cancelled.body, /需要你处理/, 'USER_CANCELLED 汇总句应归「需要你处理」类');
+    assert.doesNotMatch(cancelled.body, /请联系管理员授权/, 'USER_CANCELLED 场景渲染结果禁用授权字样');
+    assert.equal(cancelled.persisted.migration?.blockedBoards?.[0]?.code, 'USER_CANCELLED', '冷读 noop 不得改写持久 blockedBoards');
+
+    // 场景 B：纯路径类 RELATIVE_PATH
+    const rel = await seedNotice('RELATIVE_PATH', '旧版来源记录的是相对路径「foo/output」，无法定位磁盘位置');
+    assert.match(rel.body, /以下旧版来源缺少可直接使用的目录/, '纯路径场景应渲染路径类汇总句');
+    assert.doesNotMatch(rel.body, /请联系管理员授权/, '纯路径场景渲染结果禁用授权字样');
 });
