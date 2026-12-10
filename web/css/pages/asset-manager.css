@@ -1797,11 +1797,11 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .asset-detail-type-font .asset-detail-stage-content { align-items:stretch; padding-top:20px; padding-bottom:20px; }
 .asset-detail-font-workspace { width:min(1540px,100%); height:100%; min-width:0; min-height:0; display:grid; grid-template-columns:minmax(290px,350px) minmax(0,1fr); overflow:hidden; }
 .asset-detail-font-workspace.asset-detail-font-library-collapsed { grid-template-columns:44px minmax(0,1fr); }
-.asset-detail-font-library { position:relative; min-width:0; min-height:0; border:1px solid rgba(31,41,35,.5); border-right:0; background:var(--panel); display:grid; grid-template-columns:44px minmax(0,1fr); overflow:hidden; }
+.asset-detail-font-library { position:relative; min-width:0; min-height:0; border:1px solid var(--line); border-right:0; background:var(--panel); display:grid; grid-template-columns:44px minmax(0,1fr); overflow:hidden; }
 .asset-detail-font-library.is-collapsed { grid-template-columns:44px; }
 .asset-detail-font-library-toggle { width:44px; height:44px; border-right:1px solid var(--line-2); border-bottom:1px solid var(--line-2); background:var(--soft); color:var(--text); display:grid; place-items:center; }
-.asset-detail-font-library-toggle:hover { background:#f05a32; color:#fff; }
-.asset-detail-font-library-toggle:focus-visible { outline:2px solid #f05a32; outline-offset:-3px; }
+.asset-detail-font-library-toggle:hover { background:var(--gold-primary); color:#fff; }
+.asset-detail-font-library-toggle:focus-visible { outline:2px solid var(--gold-primary); outline-offset:-3px; }
 .asset-detail-font-library-toggle svg { width:16px; height:16px; }
 .asset-detail-font-library-content { min-width:0; min-height:0; display:grid; grid-template-rows:58px minmax(0,1fr); }
 .asset-detail-font-library.is-collapsed .asset-detail-font-library-content { display:none; }
@@ -1814,39 +1814,39 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .asset-detail-font-library-list { min-height:0; padding:7px; overflow:auto; }
 .asset-detail-font-library-list button { width:100%; min-height:48px; padding:0 10px; border:1px solid transparent; background:transparent; color:var(--text); display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:center; gap:9px; text-align:left; }
 .asset-detail-font-library-list button:hover { border-color:var(--line); background:var(--soft); }
-.asset-detail-font-library-list button.is-active { border-color:#1f2923; background:#1f2923; color:#f2f4ef; }
-.asset-detail-font-library-list button:focus-visible { outline:2px solid #f05a32; outline-offset:-2px; }
-.asset-detail-font-library-list button svg { width:15px; height:15px; color:#f05a32; }
+.asset-detail-font-library-list button.is-active { border-color:var(--soft-2); background:var(--soft-2); color:var(--text); }
+.asset-detail-font-library-list button:focus-visible { outline:2px solid var(--gold-primary); outline-offset:-2px; }
+.asset-detail-font-library-list button svg { width:15px; height:15px; color:var(--gold-primary); }
 .asset-detail-font-library-list button span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size: var(--gw-type-body-lg); font-weight:850; }
 .asset-detail-font-library-list button small { color:inherit; opacity:.72; font: 800 var(--gw-type-label-md)/1 var(--gw-font-mono); }
-.asset-detail-font-preview { position:relative; width:100%; height:100%; min-width:0; min-height:0; border:1px solid rgba(31,41,35,.5); background:#eef2ea; display:grid; grid-template-rows:44px minmax(0,1fr); overflow:hidden; }
-.asset-detail-font-measure { position:absolute; left:0; top:0; visibility:hidden; pointer-events:none; white-space:nowrap; font-family: var(--gw-font-body); font-size:var(--asset-font-preview-zh-size,23px); line-height:1; letter-spacing:.015em; }
-.asset-detail-font-preview-head { min-width:0; padding:0 14px; border-bottom:1px solid rgba(31,41,35,.35); background:#d6ded3; color:#222b25; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.asset-detail-font-preview { position:relative; width:100%; height:100%; min-width:0; min-height:0; border:1px solid var(--line); background:var(--panel); display:grid; grid-template-rows:44px minmax(0,1fr); overflow:hidden; }
+.asset-detail-font-measure { position:absolute; left:0; top:0; visibility:hidden; pointer-events:none; white-space:nowrap; font-family: var(--asset-font-preview-family, var(--gw-font-body)), var(--gw-font-body); font-size:var(--asset-font-preview-zh-size,23px); line-height:1; letter-spacing:.015em; }
+.asset-detail-font-preview-head { min-width:0; padding:0 14px; border-bottom:1px solid var(--line); background:var(--soft); color:var(--text); display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .asset-detail-font-preview-head > div { min-width:0; display:flex; align-items:center; gap:8px; }
-.asset-detail-font-preview-head svg { width:15px; height:15px; color:#f05a32; }
+.asset-detail-font-preview-head svg { width:15px; height:15px; color:var(--gold-primary); }
 .asset-detail-font-preview-head strong { font-size: var(--gw-type-label-md); font-weight:950; }
-.asset-detail-font-status { min-width:0; color:#47534b; display:flex; align-items:center; gap:7px; font-size: var(--gw-type-label-md); font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.asset-detail-font-status { min-width:0; color:var(--muted); display:flex; align-items:center; gap:7px; font-size: var(--gw-type-label-md); font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .asset-detail-font-status::before { content:""; width:7px; height:7px; flex:0 0 auto; border-radius:50%; background:var(--sf-amber); animation:asset-font-status-pulse 1.2s ease-in-out infinite; }
-.asset-detail-font-status b { color:#222b25; font-size: var(--gw-type-label-md); font-weight:950; }
-.asset-detail-font-status em { color:#657168; font-size: var(--gw-type-label-md); font-style:normal; font-weight:750; }
+.asset-detail-font-status b { color:var(--text); font-size: var(--gw-type-label-md); font-weight:950; }
+.asset-detail-font-status em { color:var(--muted); font-size: var(--gw-type-label-md); font-style:normal; font-weight:750; }
 .asset-detail-font-preview.is-ready .asset-detail-font-status::before { background:var(--sf-mint); animation:none; }
 .asset-detail-font-preview.is-error .asset-detail-font-status { color:#8b2d21; }
 .asset-detail-font-preview.is-error .asset-detail-font-status::before { background:var(--sf-coral); animation:none; }
 .asset-detail-font-split { min-width:0; min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
-.asset-detail-font-pane { min-width:0; min-height:0; background:#f3f6f0; display:grid; grid-template-rows:42px minmax(0,1fr); overflow:hidden; }
+.asset-detail-font-pane { min-width:0; min-height:0; background:var(--panel); display:grid; grid-template-rows:42px minmax(0,1fr); overflow:hidden; }
 .asset-detail-font-pane-zh { grid-column:1; }
-.asset-detail-font-secondary { min-width:0; min-height:0; border-left:1px solid rgba(31,41,35,.42); background:#e8ede5; display:grid; grid-template-rows:minmax(0,1fr) minmax(214px,.46fr); overflow:hidden; }
-.asset-detail-font-pane-en { background:#e8ede5; }
-.asset-detail-font-pane > header { padding:0 16px; border-bottom:1px solid rgba(31,41,35,.22); color:#222b25; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.asset-detail-font-secondary { min-width:0; min-height:0; border-left:1px solid var(--line); background:var(--soft); display:grid; grid-template-rows:minmax(0,1fr) minmax(214px,.46fr); overflow:hidden; }
+.asset-detail-font-pane-en { background:var(--soft); }
+.asset-detail-font-pane > header { padding:0 16px; border-bottom:1px solid var(--line); color:var(--text); display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .asset-detail-font-pane > header > div { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex:1 1 auto; }
 .asset-detail-font-pane > header strong { font-size: var(--gw-type-label-md); font-weight:900; }
-.asset-detail-font-pane > header span { color:#556158; font-size: var(--gw-type-label-md); font-weight:800; }
-.asset-detail-font-expand { flex:0 0 auto; width:28px; height:28px; border:1px solid rgba(31,41,35,.25); border-radius:4px; background:transparent; color:#334039; display:grid; place-items:center; }
-.asset-detail-font-expand:hover { border-color:#f05a32; background:#f05a32; color:#fff; }
-.asset-detail-font-expand:focus-visible { outline:2px solid #f05a32; outline-offset:1px; }
+.asset-detail-font-pane > header span { color:var(--muted); font-size: var(--gw-type-label-md); font-weight:800; }
+.asset-detail-font-expand { flex:0 0 auto; width:28px; height:28px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--text); display:grid; place-items:center; }
+.asset-detail-font-expand:hover { border-color:var(--gold-primary); background:var(--gold-primary); color:#fff; }
+.asset-detail-font-expand:focus-visible { outline:2px solid var(--gold-primary); outline-offset:1px; }
 .asset-detail-font-expand svg { width:13px; height:13px; }
-.asset-detail-font-copy { min-height:0; margin:0; padding:28px 30px 54px; overflow:auto; outline:none; color:#1e2621; font-family: var(--gw-font-body); font-synthesis:none; text-rendering:optimizeLegibility; }
-.asset-detail-font-copy:focus-visible { box-shadow:inset 0 0 0 2px #f05a32; }
+.asset-detail-font-copy { min-height:0; margin:0; padding:28px 30px 54px; overflow:auto; outline:none; color:var(--text); font-family: var(--asset-font-preview-family, var(--gw-font-body)), var(--gw-font-body); font-synthesis:none; text-rendering:optimizeLegibility; }
+.asset-detail-font-copy:focus-visible { box-shadow:inset 0 0 0 2px var(--gold-primary); }
 .asset-detail-font-copy p { max-width:32ch; margin:0 0 1.25em; text-wrap:pretty; }
 .asset-detail-font-copy p:last-child { margin-bottom:0; }
 .asset-detail-font-copy-zh { font-size:var(--asset-font-preview-zh-size,23px); line-height:1.85; letter-spacing:.015em; }
@@ -1854,7 +1854,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .asset-detail-font-copy-zh p { width:var(--asset-font-zh-line-width,100%); max-width:none; text-align:justify; text-align-last:left; overflow-wrap:normal; word-break:normal; }
 .asset-detail-font-copy-en { padding-top:18px; padding-bottom:24px; font-size:var(--asset-font-preview-en-size,29px); line-height:1.18; letter-spacing:.005em; }
 .asset-detail-font-copy-en p { margin-bottom:.62em; }
-.asset-detail-font-specimen { min-width:0; min-height:0; padding:10px 18px 12px; border-top:1px solid rgba(31,41,35,.42); background:var(--soft); overflow:auto; }
+.asset-detail-font-specimen { min-width:0; min-height:0; padding:10px 18px 12px; border-top:1px solid var(--line); background:var(--soft); overflow:auto; }
 .asset-detail-font-specimen > header { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .asset-detail-font-specimen > header div { min-width:0; }
 .asset-detail-font-specimen > header strong { display:block; color:var(--text); font-size: var(--gw-type-body-sm); font-weight:950; }
@@ -1864,7 +1864,7 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .asset-detail-font-specimen-samples { margin-top:8px; border-top:1px solid var(--line); }
 .asset-detail-font-specimen-samples > div { min-width:0; padding:5px 0; border-bottom:1px solid var(--line); }
 .asset-detail-font-specimen-samples span { display:block; margin-bottom:5px; color:var(--muted); font-size: var(--gw-type-label-md); font-weight:900; }
-.asset-detail-font-specimen-samples p,.asset-detail-font-specimen-samples small { min-width:0; margin:0; color:var(--text); display:block; overflow:hidden; white-space:nowrap; font-family: var(--gw-font-body); font-size:var(--asset-font-preview-glyph-size,22px); font-weight:400; line-height:1.2; letter-spacing:.01em; font-variant-ligatures:none; }
+.asset-detail-font-specimen-samples p,.asset-detail-font-specimen-samples small { min-width:0; margin:0; color:var(--text); display:block; overflow:hidden; white-space:nowrap; font-family: var(--asset-font-preview-family, var(--gw-font-body)), var(--gw-font-body); font-size:var(--asset-font-preview-glyph-size,22px); font-weight:400; line-height:1.2; letter-spacing:.01em; font-variant-ligatures:none; }
 .asset-detail-font-specimen-samples small { margin-top:3px; color:var(--muted); font-size:var(--asset-font-preview-glyph-small-size,17px); }
 .asset-detail-font-split[data-font-expanded="zh"] { grid-template-columns:minmax(0,1fr); }
 .asset-detail-font-split[data-font-expanded="zh"] > .asset-detail-font-secondary { display:none; }
@@ -2169,19 +2169,19 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .theme-dark .asset-detail-audio-filebar > span,.theme-dark .asset-detail-audio-player > span { color:#b7c0b9; }
 .theme-dark .asset-detail-waveform-status { color:#b7c0b9; background:#202722; }
 .theme-dark .asset-detail-copy { color:#e8ede7; }
-.theme-dark .asset-detail-font-preview { border-color:#445047; background:#202722; }
-.theme-dark .asset-detail-font-library { border-color:#445047; background:#171d19; }
-.theme-dark .asset-detail-font-library-toggle,.theme-dark .asset-detail-font-library-content > header { border-color:#445047; }
-.theme-dark .asset-detail-font-library-list button.is-active { border-color:#f05a32; background:#f05a32; color:#fff; }
-.theme-dark .asset-detail-font-preview-head { border-color:#445047; background:#202722; color:#e8ede7; }
+.theme-dark .asset-detail-font-preview { border-color:var(--line); background:var(--panel); }
+.theme-dark .asset-detail-font-library { border-color:var(--line); background:var(--panel); }
+.theme-dark .asset-detail-font-library-toggle,.theme-dark .asset-detail-font-library-content > header { border-color:var(--line); }
+.theme-dark .asset-detail-font-library-list button.is-active { border-color:var(--gold-primary); background:var(--soft-2); color:var(--text); }
+.theme-dark .asset-detail-font-preview-head { border-color:var(--line); background:var(--panel); color:var(--text); }
 .theme-dark .asset-detail-font-status,.theme-dark .asset-detail-font-pane > header span { color:#b7c0b9; }
-.theme-dark .asset-detail-font-status b { color:#e8ede7; }
+.theme-dark .asset-detail-font-status b { color:var(--text); }
 .theme-dark .asset-detail-font-status em { color:#9ca89f; }
-.theme-dark .asset-detail-font-pane,.theme-dark .asset-detail-font-secondary,.theme-dark .asset-detail-font-specimen { border-color:#445047; background:#171d19; }
-.theme-dark .asset-detail-font-pane-en,.theme-dark .asset-detail-font-secondary { background:#1d241f; }
-.theme-dark .asset-detail-font-pane > header { border-color:#445047; color:#e8ede7; }
-.theme-dark .asset-detail-font-copy { color:#e8ede7; }
-.theme-dark .asset-detail-font-expand { border-color:#445047; color:#e8ede7; }
+.theme-dark .asset-detail-font-pane,.theme-dark .asset-detail-font-secondary,.theme-dark .asset-detail-font-specimen { border-color:var(--line); background:var(--panel); }
+.theme-dark .asset-detail-font-pane-en,.theme-dark .asset-detail-font-secondary { background:var(--soft); }
+.theme-dark .asset-detail-font-pane > header { border-color:var(--line); color:var(--text); }
+.theme-dark .asset-detail-font-copy { color:var(--text); }
+.theme-dark .asset-detail-font-expand { border-color:var(--line); color:var(--text); }
 @media (max-width:960px){
     .asset-detail-viewer-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(360px,58vh) minmax(260px,42vh); overflow:auto; }
     .asset-detail-viewer-body.asset-detail-media-library-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(360px,58vh) minmax(300px,42vh); }
@@ -5239,4 +5239,12 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
     .asset-detail-console-status-card > header { align-items:flex-start; flex-direction:column; gap:3px; }
     .asset-detail-console-stat-values { align-items:flex-start; flex-direction:column; gap:3px; }
     .asset-detail-console-footer { min-height:14px; font-size:var(--gw-type-button-xs); }
+}
+
+/* 窄窗口先纵向排列中英文样例，避免正文栏被压到逐字换行。 */
+@media (min-width:621px) and (max-width:900px) {
+    .asset-detail-font-split { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(420px,auto) minmax(680px,auto); overflow:auto; }
+    .asset-detail-font-pane-zh { min-height:420px; }
+    .asset-detail-font-secondary { min-height:680px; border-left:0; border-top:1px solid var(--line); }
+    .asset-detail-font-split[data-font-expanded="zh"],.asset-detail-font-split[data-font-expanded="en"],.asset-detail-font-split[data-font-expanded="glyph"] { grid-template-rows:minmax(0,1fr); }
 }

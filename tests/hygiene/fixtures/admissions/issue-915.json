@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 915,
+  "authorization_basis": "GitHub Issue #915 (QIN-704), 相国指派 2026-12-10",
+  "files": [
+    "gw/media/repository.py",
+    "web/css/pages/asset-manager.css",
+    "tests/contracts/assets/test_qin_689_preview_fast_path.py",
+    "tests/frontend/typography-governance.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-915.json"
+  ],
+  "notes": "字体缩略图与详情样式修复，验证异步切换及失败回退。"
+}
