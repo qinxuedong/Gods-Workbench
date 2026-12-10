@@ -1,0 +1,11 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 746,
+  "authorization_basis": "GitHub Issue #746 (QIN-618), PM dispatch 2026-12-10 for MVP1 six-ticket closure",
+  "files": [
+    "gw/asset_registry/governance.py",
+    "tests/contracts/assets/test_qin618_governance_suggestions_scale.py",
+    "tests/hygiene/fixtures/admissions/issue-746.json"
+  ],
+  "notes": "QIN-618：治理建议端点在 5,000+ 资产下的相似名分组改为按归一化名预排序，消除跨组精确比对放大；新增 5,000/10,000 规模延迟与语义等价回归，附准入分片。"
+}
