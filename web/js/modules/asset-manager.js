@@ -11264,12 +11264,18 @@ function registryDeferredPreviewSource(image){
 // 在线先走缓存队列。慢抽帧最多占两槽，给后来的轻请求留位置。
 function takeRegistryPreviewImage(){
     const isFast = node => node.dataset.registryPreviewCold !== 'true';
-    let index = registryPreviewQueue.findLastIndex(node => isFast(node) && node.dataset.registryPreviewVisible === 'true');
+    const isVisible = node => node.dataset.registryPreviewVisible === 'true';
+    const coldActive = [...registryPreviewInFlight].filter(entry => entry.cold).length;
+    let index = registryPreviewQueue.findLastIndex(node => isFast(node) && isVisible(node));
+    // 可见缺图可以先启动一条抽帧，不让大量缓存探测反过来饿死真实出图。
+    if(coldActive < (index < 0 ? 2 : 1)){
+        const visibleCold = registryPreviewQueue.findIndex(node => !isFast(node) && isVisible(node));
+        if(visibleCold >= 0) index = visibleCold;
+    }
     if(index < 0) index = registryPreviewQueue.findIndex(isFast);
     if(index < 0){
-        if([...registryPreviewInFlight].filter(entry => entry.cold).length >= 2) return null;
-        index = registryPreviewQueue.findIndex(node => node.dataset.registryPreviewVisible === 'true');
-        if(index < 0) index = 0;
+        if(coldActive >= 2) return null;
+        index = 0;
     }
     return registryPreviewQueue.splice(index, 1)[0];
 }

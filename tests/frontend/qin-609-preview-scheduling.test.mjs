@@ -242,7 +242,9 @@ test('QIN-701：在线缓存未命中转入冷队列，两路抽帧不妨碍后�
     images.slice(0, 6).forEach(node => setup.activateRegistryPreviewImage(node, true));
     assert.equal(setup.active(), 4);
     const stale = images[0].listeners.get('load');
-    images.slice(0, 4).forEach(node => assert.equal(setup.queueRegistryPreviewCold(node), true));
+    assert.equal(setup.queueRegistryPreviewCold(images[0]), true);
+    assert.equal(images[0].src, '/thumb/0', '第一个可见冷任务无需等所有快请求完成');
+    images.slice(1, 4).forEach(node => assert.equal(setup.queueRegistryPreviewCold(node), true));
     assert.deepEqual(images.slice(0, 4).map(node => node.requests.length), [2, 2, 1, 1]);
     assert.match(images[4].src, /cache_only=1/);
     assert.match(images[5].src, /cache_only=1/);
