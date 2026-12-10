@@ -692,3 +692,36 @@ def test_font_thumbnail_cjk_line_fits_card(monkeypatch):
     monkeypatch.setattr(media_repo, "_draw_centered_text", draw)
     media_repo._font_sample_thumbnail_bytes(font, 256, "png")
     assert measured["永字八法"] <= 256 * 0.82
+
+
+def test_qin701_offline_cache_only_serves_scoped_hit_without_resolving_source(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    runtime = _runtime(tmp_path, monkeypatch)
+    asset = _save_registry(runtime)
+    params = {"asset_id": asset["id"], "w": 256, "v": media_repo._asset_url_fingerprint(asset)}
+    with TestClient(create_app()) as client:
+        generated = client.get("/api/media-preview", headers=AUTH, params=params)
+        assert generated.status_code == 200
+
+        def deny_slow_path(*_args: Any, **_kwargs: Any) -> None:
+            pytest.fail("仅缓存模式不得描述、探测或读取离线源文件")
+
+        monkeypatch.setattr(media_repo, "preview_etag", deny_slow_path)
+        monkeypatch.setattr(media_repo, "preview_bytes", deny_slow_path)
+        from gw.media import proxy
+
+        monkeypatch.setattr(proxy, "descriptor", deny_slow_path)
+        cached = client.get("/api/media-preview", headers=AUTH, params={**params, "cache_only": "1"})
+        assert cached.status_code == 200 and cached.content == generated.content
+        miss = client.get(
+            "/api/media-preview", headers=AUTH,
+            params={**params, "w": 416, "cache_only": "1", "metadata": "true"},
+        )
+        unknown = client.get(
+            "/api/media-preview", headers=AUTH,
+            params={**params, "asset_id": "unknown", "cache_only": "1"},
+        )
+        assert miss.status_code == unknown.status_code == 404
+        assert miss.json() == unknown.json()
+        assert miss.headers["cache-control"] == "private, no-store"

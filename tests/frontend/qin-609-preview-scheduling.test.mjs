@@ -52,6 +52,7 @@ test('QIN-609 运行时：视口内激活插队首，先于先入队的 wheel �
         const REGISTRY_PREVIEW_CONCURRENCY = 4;
         const applyRegistryVirtualPreviewAspect = () => {};
         const scheduleRegistryVirtualRemeasure = () => {};
+        ${functionBody('takeRegistryPreviewImage')}
         ${functionBody('pumpRegistryPreviewQueue')}
         ${functionBody('activateRegistryPreviewImage')}
         return {activate: activateRegistryPreviewImage};`,
@@ -99,6 +100,7 @@ test('QIN-609 运行时：断连项由 pump 清扫释放槽位，切目录后队
         const REGISTRY_PREVIEW_CONCURRENCY = 4;
         const applyRegistryVirtualPreviewAspect = () => {};
         const scheduleRegistryVirtualRemeasure = () => {};
+        ${functionBody('takeRegistryPreviewImage')}
         ${functionBody('pumpRegistryPreviewQueue')}
         ${functionBody('activateRegistryPreviewImage')}
         return {activate: activateRegistryPreviewImage};`,
@@ -175,4 +177,85 @@ test('QIN-609 DoD 代际：断连节点跳过 aspect/remeasure 副作用，槽�
 test('QIN-609：失败节点不进虚拟化缓存，避免复用坏图', () => {
     const capture = functionBody('captureRegistryPreviewImages');
     assert.match(capture, /if\(image\.dataset\.registryPreviewFailed === 'true'\) return;/);
+});
+
+test('QIN-701：最终超时立即让出槽位，无需滚动、重绘或收到迟到事件', () => {
+    const setup = new Function('document', `
+        let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
+        const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const applyRegistryVirtualPreviewAspect = () => {}, scheduleRegistryVirtualRemeasure = () => {};
+        const refreshIcons = () => {}, clearRegistryPreviewWatchdog = () => {}, escapeHtml = String;
+        ${functionBody('takeRegistryPreviewImage')}
+        ${functionBody('pumpRegistryPreviewQueue')}
+        ${functionBody('activateRegistryPreviewImage')}
+        ${functionBody('replaceImageWithPreviewUnavailable')}
+        return {activateRegistryPreviewImage, replaceImageWithPreviewUnavailable, active: () => registryPreviewActive};
+    `)({createElement: () => ({})});
+    const image = i => ({
+        isConnected:true, loading:'lazy', complete:false, dataset:{registryPreviewSrc:'/thumb/' + i},
+        listeners:new Map(), src:'',
+        addEventListener(type, fn){ this.listeners.set(type, fn); },
+        removeEventListener(type){ this.listeners.delete(type); },
+        removeAttribute(name){ if(name === 'src') this.src = ''; },
+        replaceWith(fallback){ this.fallback = fallback; this.isConnected = false; },
+    });
+    const images = Array.from({length:7}, (_, i) => image(i));
+    images.forEach((node, index) => setup.activateRegistryPreviewImage(node, index !== 4));
+    assert.equal(setup.active(), 4);
+    assert.equal(images[4].src, '');
+    const late = images[0].listeners.get('load');
+    setup.replaceImageWithPreviewUnavailable(images[0]);
+    assert.equal(images[0].fallback.className, 'asset-file-icon preview-unavailable');
+    assert.equal(images[5].src, '/thumb/5', '在可见队列内先入先出，并优先于预载');
+    assert.equal(images[5].loading, 'eager');
+    assert.equal(images[6].src, '');
+    images[5].listeners.get('load')();
+    assert.equal(images[6].src, '/thumb/6');
+    assert.equal(images[4].src, '');
+    late();
+    assert.equal(setup.active(), 4, '迟到的旧事件不能二次释放槽位');
+});
+
+test('QIN-701：在线缓存未命中转入冷队列，两路抽帧不妨碍后续缓存请求', () => {
+    const setup = new Function('document', `
+        let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
+        const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const clearRegistryPreviewWatchdog = () => {};
+        const applyRegistryVirtualPreviewAspect = () => {}, scheduleRegistryVirtualRemeasure = () => {};
+        ${functionBody('takeRegistryPreviewImage')}
+        ${functionBody('queueRegistryPreviewCold')}
+        ${functionBody('pumpRegistryPreviewQueue')}
+        ${functionBody('activateRegistryPreviewImage')}
+        return {activateRegistryPreviewImage, queueRegistryPreviewCold, active: () => registryPreviewActive};
+    `)({});
+    const image = i => ({
+        isConnected:true, complete:false, src:'', listeners:new Map(), requests:[],
+        dataset:{registryPreviewSrc:'/thumb/' + i + '?cache_only=1', registryPreviewLiveSrc:'/thumb/' + i},
+        set src(value){ this._src = value; if(value) this.requests.push(value); },
+        get src(){ return this._src || ''; },
+        addEventListener(type, fn){ this.listeners.set(type, fn); },
+        removeEventListener(type){ this.listeners.delete(type); },
+        setAttribute(){},
+        removeAttribute(name){ if(name === 'src') this.src = ''; },
+    });
+    const images = Array.from({length:7}, (_, i) => image(i));
+    images.slice(0, 6).forEach(node => setup.activateRegistryPreviewImage(node, true));
+    assert.equal(setup.active(), 4);
+    const stale = images[0].listeners.get('load');
+    assert.equal(setup.queueRegistryPreviewCold(images[0]), true);
+    assert.equal(images[0].src, '/thumb/0', '第一个可见冷任务无需等所有快请求完成');
+    images.slice(1, 4).forEach(node => assert.equal(setup.queueRegistryPreviewCold(node), true));
+    assert.deepEqual(images.slice(0, 4).map(node => node.requests.length), [2, 2, 1, 1]);
+    assert.match(images[4].src, /cache_only=1/);
+    assert.match(images[5].src, /cache_only=1/);
+    assert.equal(setup.queueRegistryPreviewCold(images[0]), false, '冷阶段不反复退回');
+    stale();
+    assert.equal(setup.active(), 4);
+    setup.activateRegistryPreviewImage(images[6], true);
+    images[4].listeners.get('load')();
+    assert.match(images[6].src, /cache_only=1/, '迟到的缓存工作仍可占用快槽');
+    assert.equal(images[2].requests.length, 1);
+    images[0].listeners.get('load')();
+    assert.equal(images[2].src, '/thumb/2');
+    assert.equal(setup.active(), 4);
 });
