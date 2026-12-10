@@ -638,3 +638,57 @@ def test_confirmed_network_aliases_normalize_drive_paths_without_mount_probes() 
     assert not media_repo._path_is_hidden(
         r"\\server\share\media\visible\preview.png", hidden, allowed
     )
+
+
+def test_font_preview_samples_only_supported_glyphs(tmp_path, monkeypatch):
+    from PIL import ImageFont
+
+    class Mask:
+        def __init__(self, found):
+            self.size = (1, 1)
+            self.found = found
+
+        def __bytes__(self):
+            return b"1" if self.found else b"0"
+
+    class LatinFont:
+        def getlength(self, text):
+            return len(text)
+
+        def getmask(self, char):
+            return Mask(char in "Aa")
+
+    monkeypatch.setattr(ImageFont, "truetype", lambda *_args, **_kwargs: LatinFont())
+    monkeypatch.setattr(media_repo, "_image_font", lambda _size: object())
+    lines = []
+    monkeypatch.setattr(media_repo, "_draw_centered_text", lambda _draw, text, *_args: lines.append(text) or 100)
+    media_repo._font_sample_thumbnail_bytes(tmp_path / "example.ttf", 256, "png")
+    assert lines[0] == "Aa"
+    assert "永字八法" not in lines
+
+
+def test_font_preview_cache_revision_is_font_only(tmp_path):
+    font = tmp_path / "sample.ttf"
+    font.write_bytes(b"font")
+    image = tmp_path / "sample.png"
+    image.write_bytes(b"image")
+    assert media_repo._preview_source_identity(font) != media_repo._preview_source_identity_from_stat(font.stat())
+    assert media_repo._preview_source_identity(image) == media_repo._preview_source_identity_from_stat(image.stat())
+    version = (1, 2, 3, 4)
+    font_asset = {"root_id": "r", "canonical_relpath": "sample.ttf"}
+    image_asset = {"root_id": "r", "canonical_relpath": "sample.png"}
+    assert media_repo._preview_cache_digest(font_asset, version) != media_repo._preview_cache_digest(image_asset, version)
+
+
+def test_font_thumbnail_cjk_line_fits_card(monkeypatch):
+    font = Path(__file__).resolve().parents[3] / "web/vendor/fonts/SourceHanSansCN-Normal.otf"
+    original = media_repo._draw_centered_text
+    measured = {}
+
+    def draw(drawer, text, sample_font, *args):
+        measured[text] = sample_font.getlength(text)
+        return original(drawer, text, sample_font, *args)
+
+    monkeypatch.setattr(media_repo, "_draw_centered_text", draw)
+    media_repo._font_sample_thumbnail_bytes(font, 256, "png")
+    assert measured["永字八法"] <= 256 * 0.82

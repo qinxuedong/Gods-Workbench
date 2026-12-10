@@ -759,7 +759,7 @@ def _encode_jxl_thumbnail(png_bytes: bytes) -> bytes:
 #: QIN-525：缩略图渲染分派。位图走 PIL 重采样，视频抽帧，音频画真实包络，
 #: 字体渲染样张，文档 / Office / 3D / 未知后缀统一绘制类型占位图。
 _AUDIO_SUFFIXES = frozenset({".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a"})
-_FONT_SUFFIXES = frozenset({".ttf", ".otf", ".woff", ".woff2"})
+_FONT_SUFFIXES = frozenset({".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2"})
 _DOCUMENT_SUFFIXES = frozenset(
     {
         ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
@@ -932,12 +932,36 @@ def _font_sample_thumbnail_bytes(path: Path, width: int, image_format: str) -> b
     )
     caption_font = _image_font(max(8, side // 26))
     center_x = side / 2
-    sample_bottom = _draw_centered_text(
-        draw, "Aa", sample_font, _PLACEHOLDER_FG, center_x, side * 0.2
-    )
-    sample_bottom = _draw_centered_text(
-        draw, "永字八法", sample_font, _PLACEHOLDER_FG, center_x, sample_bottom + side * 0.02
-    )
+    # Pillow 缺字时绘制 .notdef；只展示字体真实支持的样例。
+    try:
+        missing = sample_font.getmask("\U0010ffff")
+        missing_signature = (missing.size, bytes(missing))
+    except (OSError, ValueError):
+        return _placeholder_thumbnail_bytes(path, width, image_format, "font")
+
+    def supported(text: str) -> bool:
+        return all(
+            (lambda mask: (mask.size, bytes(mask)) != missing_signature)(sample_font.getmask(char))
+            for char in text
+        )
+
+    lines = [text for text in ("Aa", "永字八法") if supported(text)]
+    if not lines:
+        lines = [char for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" if supported(char)][:4]
+        lines = ["".join(lines)] if lines else []
+    if not lines:
+        return _placeholder_thumbnail_bytes(path, width, image_format, "font")
+    sample_bottom = side * 0.2
+    for line in lines:
+        # 横向字样按卡片宽度缩小，避免四个中文字被两边裁切。
+        line_width = sample_font.getlength(line)
+        line_font = sample_font
+        if line_width > side * 0.82:
+            size = max(1, int(sample_font.size * side * 0.82 / line_width))
+            line_font = sample_font.font_variant(size=size)
+        sample_bottom = _draw_centered_text(
+            draw, line, line_font, _PLACEHOLDER_FG, center_x, sample_bottom
+        ) + side * 0.02
     name = path.stem
     if len(name) > 22:
         name = name[:21] + "…"
@@ -1283,9 +1307,11 @@ def generate_thumbnail(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _preview_source_identity_from_stat(stat: os.stat_result) -> str:
+def _preview_source_identity_from_stat(stat: os.stat_result, path: Path | None = None) -> str:
     """从已取的 stat 结果算源身份摘要，保证 ETag 键与缓存键看到同一份源状态。"""
     raw = "%d:%d" % (stat.st_size, stat.st_mtime_ns)
+    if path is not None and path.suffix.lower() in _FONT_SUFFIXES:
+        raw += ":font-sample-v2"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
 
@@ -1295,7 +1321,7 @@ def _preview_source_identity(path: Path) -> str:
     源文件被替换（哪怕时间戳回拨）都会产生不同摘要，旧缓存不再命中，
     避免把过期图当成本次结果返回。
     """
-    return _preview_source_identity_from_stat(path.stat())
+    return _preview_source_identity_from_stat(path.stat(), path)
 
 
 def _preview_cache_stem(key: str, width: int) -> str:
@@ -1903,7 +1929,7 @@ def _preview_cache_digest(asset: dict[str, Any], version: tuple[int, int, int, i
     canonical = storage.canonical_relpath(str(asset.get("canonical_relpath") or ""))
     identity = "|".join(
         (
-            "qin-689-preview-v1",
+            "qin-689-preview-v1-font-v2" if Path(canonical).suffix.lower() in _FONT_SUFFIXES else "qin-689-preview-v1",
             str(asset.get("root_id") or ""),
             canonical,
             *(str(value) for value in version),
@@ -2060,7 +2086,7 @@ def write_preview_fast_cache(
     )
     if observed != context["scan_version"]:
         return None
-    if descriptor.get("identity") != _preview_source_identity_from_stat(source_version):
+    if descriptor.get("identity") != _preview_source_identity_from_stat(source_version, path):
         return None
     try:
         width = max(64, min(2048, int((payload or {}).get("w") or 256)))
@@ -2381,7 +2407,7 @@ def preview_etag(payload: dict[str, Any]) -> dict[str, Any] | None:
         # 一次 stat 同时喂给 ETag 键与缩略图缓存键：两次 stat 之间源文件若被替换，
         # ETag 与缓存名会来自不同状态；同请求内复用也省掉一次 Windows 文件状态查询。
         stat = path.stat()
-        identity = _preview_source_identity_from_stat(stat)
+        identity = _preview_source_identity_from_stat(stat, path)
         source = storage.relative_display(path)
         key = "|".join(
             (
@@ -2518,7 +2544,7 @@ def preview_bytes(payload: dict[str, Any]) -> dict[str, Any]:
         except OSError:
             pass
 
-    if not video:
+    if not video and path.suffix.lower() not in _FONT_SUFFIXES:
         try:
             canonical = _canonical_generated_hit(
                 settings,

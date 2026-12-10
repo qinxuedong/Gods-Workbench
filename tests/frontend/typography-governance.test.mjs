@@ -201,3 +201,13 @@ test('引用的 --gw-type-* 字阶 token 必须在 hardware-tokens.css 中正式
  const undeclared = used.find(tok => !declaredTypeTokens.has(tok));
  assert.equal(undeclared, '--gw-type-unregistered-fake', '未在 tokens 中登记的 token 必须被判定为 undeclared 并触发 violation');
 });
+
+test('字体样例使用所选字体并保留系统字形回退', () => {
+ const css=read('web/css/pages/asset-manager.css');
+ for(const selector of ['.asset-detail-font-measure', '.asset-detail-font-copy', '.asset-detail-font-specimen-samples p']){
+  const start=css.indexOf(selector);
+  assert.notEqual(start,-1,selector);
+  const rule=css.slice(start,css.indexOf('}',start));
+  assert.match(rule,/var\(--asset-font-preview-family,\s*var\(--gw-font-body\)\)/,selector);
+ }
+});
