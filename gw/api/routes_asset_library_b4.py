@@ -80,6 +80,32 @@ def _optional_int(request: Request, name: str) -> int | None:
     return value
 
 
+def _content_asset(asset_id: str) -> tuple[dict[str, Any], Any]:
+    """先按当前主体校验素材登记，再从服务端解析受允许根保护的原文件。"""
+    from gw.asset_registry import repository as asset_registry_repo
+
+    record = asset_registry_repo.get_asset(asset_id)
+    return record, asset_registry_repo
+
+
+def _content_path(asset_id: str) -> tuple[dict[str, Any], Any, Any]:
+    record, asset_registry_repo = _content_asset(asset_id)
+    source_path = asset_registry_repo.media_file(asset_id)
+    if source_path is None:
+        code = "REMOTE_ASSET_READ_ONLY" if record.get("is_remote") else "FILE_NOT_FOUND"
+        message = "远程素材没有可读取的本地正文" if record.get("is_remote") else "素材原文件不存在或不可读取"
+        raise CleanroomException(404 if code == "FILE_NOT_FOUND" else 403, code, message)
+    safe_path = asset_registry_repo.storage.resolve_within_roots(str(source_path))
+    return record, asset_registry_repo, safe_path
+
+
+def _content_asset_id(request: Request, payload: dict[str, Any] | None = None) -> str:
+    value = (payload or {}).get("asset_id") or request.query_params.get("asset_id")
+    if not isinstance(value, str) or not value.strip():
+        raise CleanroomException(400, "INVALID_REQUEST", "缺少必填参数：asset_id")
+    return value.strip()
+
+
 def _required_payload_version(payload: dict[str, Any]) -> int:
     value = payload.get("expected_version")
     if type(value) is not int or value < 1:
@@ -200,9 +226,15 @@ def get_asset_content(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """读取真实素材内容；未创建时返回显式空态。"""
+    """按已登记素材 ID 读取原文件正文；不接受客户端路径。"""
     _read(authorization, x_user_role)
-    return repo.get_content(_required(request, "asset_id"))
+    asset_id = _required(request, "asset_id")
+    record, _, source_path = _content_path(asset_id)
+    limit = _optional_int(request, "limit") or repo.MAX_DOCUMENT_TEXT_BYTES
+    result = repo.get_content(asset_id, source_path, limit)
+    if record.get("is_remote"):
+        result["read_only"] = True
+    return result
 
 
 @router.patch("/api/asset-content", status_code=status.HTTP_200_OK)
@@ -213,9 +245,16 @@ async def update_asset_content(
 ):
     """写入真实素材内容并生成新版本。"""
     _write(authorization, x_user_role)
-    asset_id = _required(request, "asset_id")
     payload = await _body(request)
-    return repo.set_content(asset_id, str(payload.get("content") or ""))
+    asset_id = _content_asset_id(request, payload)
+    if not isinstance(payload.get("content"), str):
+        raise CleanroomException(400, "INVALID_REQUEST", "content 必须是文本")
+    if not isinstance(payload.get("expected_version"), str):
+        raise CleanroomException(400, "INVALID_REQUEST", "缺少必填参数：expected_version")
+    record, _, source_path = _content_path(asset_id)
+    if record.get("is_remote"):
+        raise CleanroomException(403, "DOCUMENT_READ_ONLY", "远程素材只支持预览")
+    return repo.set_content(asset_id, payload["content"], source_path, payload["expected_version"])
 
 
 @router.get("/api/asset-content/pdf", status_code=status.HTTP_200_OK)
@@ -227,6 +266,7 @@ def get_asset_content_pdf(
     """用纯标准库生成真实合法 PDF 字节流。"""
     _read(authorization, x_user_role)
     asset_id = _required(request, "asset_id")
+    _content_asset(asset_id)
     from urllib.parse import quote
     return Response(content=repo.content_pdf(asset_id), media_type="application/pdf",
                     headers={"Content-Disposition": "inline; filename=content.pdf; filename*=UTF-8''" + quote(asset_id, safe="") + ".pdf"})
@@ -240,7 +280,9 @@ def get_asset_content_versions(
 ):
     """列出真实版本历史（当前版 + 历史版）。"""
     _read(authorization, x_user_role)
-    return repo.list_versions(_required(request, "asset_id"))
+    asset_id = _required(request, "asset_id")
+    _content_asset(asset_id)
+    return repo.list_versions(asset_id)
 
 
 @router.get("/api/asset-content/versions/{version_id}", status_code=status.HTTP_200_OK)
@@ -252,7 +294,9 @@ def get_asset_content_version(
 ):
     """读取指定版本；不存在返回 404。"""
     _read(authorization, x_user_role)
-    return repo.get_version(_required(request, "asset_id"), version_id)
+    asset_id = _required(request, "asset_id")
+    _content_asset(asset_id)
+    return {"version": repo.get_version(asset_id, version_id)}
 
 
 @router.patch("/api/asset-content/versions/{version_id}", status_code=status.HTTP_200_OK)
@@ -264,9 +308,12 @@ async def update_asset_content_version(
 ):
     """修改指定版本内容。"""
     _write(authorization, x_user_role)
-    asset_id = _required(request, "asset_id")
     payload = await _body(request)
-    return repo.update_version(asset_id, version_id, str(payload.get("content") or ""))
+    asset_id = _content_asset_id(request, payload)
+    if not isinstance(payload.get("content"), str):
+        raise CleanroomException(400, "INVALID_REQUEST", "content 必须是文本")
+    _content_asset(asset_id)
+    return {"version": repo.update_version(asset_id, version_id, payload["content"])}
 
 
 @router.delete("/api/asset-content/versions/{version_id}", status_code=status.HTTP_200_OK)
@@ -278,11 +325,13 @@ def delete_asset_content_version(
 ):
     """删除历史版本；当前版本不可删除。"""
     _write(authorization, x_user_role)
-    return repo.delete_version(_required(request, "asset_id"), version_id)
+    asset_id = _required(request, "asset_id")
+    _content_asset(asset_id)
+    return repo.delete_version(asset_id, version_id)
 
 
 @router.post("/api/asset-content/versions/{version_id}/restore", status_code=status.HTTP_200_OK)
-def restore_asset_content_version(
+async def restore_asset_content_version(
     version_id: str,
     request: Request,
     authorization: str | None = Header(None),
@@ -290,7 +339,14 @@ def restore_asset_content_version(
 ):
     """把历史版本恢复为当前版（新增版本号，不改写历史）。"""
     _write(authorization, x_user_role)
-    return repo.restore_version(_required(request, "asset_id"), version_id)
+    payload = await _body(request)
+    asset_id = _content_asset_id(request, payload)
+    if not isinstance(payload.get("expected_version"), str):
+        raise CleanroomException(400, "INVALID_REQUEST", "缺少必填参数：expected_version")
+    record, _, source_path = _content_path(asset_id)
+    if record.get("is_remote"):
+        raise CleanroomException(403, "DOCUMENT_READ_ONLY", "远程素材只支持预览")
+    return repo.restore_version(asset_id, version_id, source_path, payload["expected_version"])
 
 
 # ---------------------------------------------------------------------------

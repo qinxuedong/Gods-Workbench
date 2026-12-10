@@ -411,7 +411,10 @@ test('图像编辑器单次 Backquote 返回预览，指南同步', () => {
     const loadText = functionSource(MANAGER, 'loadDetailViewerText');
     assert.match(closeEditor, /restoreDetailImageEditorCoverflow\(state\)/);
     assert.match(restoreView, /gw:asset-coverflow-open/);
-    assert.match(loadText, /detailViewerFileParams\(detailViewerState\.source, item\)/);
+    assert.match(loadText, /detailTextVersionParams\(item\)\.query/);
+    assert.match(loadText, /params\.set\('limit', String\(4 \* 1024 \* 1024\)\)/);
+    assert.match(loadText, /assetManagerApi\.getAssetContent\(params\.toString\(\)\)/);
+    assert.match(loadText, /typeof data\.content !== 'string'/);
     assert.match(MANAGER, /gwCall\('preview', 'requestCloseDetailImageEditor', '返回素材预览'\)/);
     assert.match(MANAGER, /gwCall\('preview', 'exitDetailTextEditFromBackquote'/);
     assert.doesNotMatch(MANAGER, /detailTextEditorBackquoteInput/);

@@ -67,6 +67,24 @@ def _client() -> TestClient:
     return TestClient(create_app())
 
 
+def _register_text_asset(client: TestClient, path: Path) -> str:
+    imported = client.post(
+        "/api/asset-registry/assets/import",
+        headers=EDITOR,
+        json={"items": [{"name": path.name, "kind": "document"}]},
+    )
+    assert imported.status_code == 200, imported.text
+    asset_id = imported.json()["asset_ids"][0]
+    revision = client.get("/api/asset-registry", headers=EDITOR).json()["revision"]
+    updated = client.patch(
+        f"/api/asset-registry/assets/{asset_id}",
+        headers=EDITOR,
+        json={"display_path": str(path), "expected_version": revision},
+    )
+    assert updated.status_code == 200, updated.text
+    return asset_id
+
+
 def _payload(method: str):
     return {} if method in {"PATCH", "POST", "DELETE", "PUT"} else None
 
@@ -505,36 +523,376 @@ def test_b4_library_writes_require_parent_versions_and_batch_ids_are_explicit():
         assert library["version"] > 1
 
 
-def test_b4_content_versions_and_real_pdf():
-    """内容写→读→版本→恢复→删除 必须真实生效，PDF 必须是合法字节流。"""
+def test_b4_content_versions_and_real_pdf(tmp_path, monkeypatch):
+    """正文读写真源原文件；CAS、历史恢复与 PDF 导出都按真实结果验证。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "note.txt"
+    source.write_text("原始正文", encoding="utf-8")
     with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        original = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert original.status_code == 200, original.text
+        assert original.json()["content"] == "原始正文"
+        assert original.json()["limit"] == 4 * 1024 * 1024
+        assert original.json()["truncated"] is False
+
         first = client.patch("/api/asset-content", headers=EDITOR,
-                             params={"asset_id": "asset_0001"},
-                             json={"content": "第一版"})
+                             json={"asset_id": asset_id, "content": "第一版",
+                                   "expected_version": original.json()["expected_version"]})
         assert first.status_code == 200, first.text
+        assert source.read_text(encoding="utf-8") == "第一版"
         second = client.patch("/api/asset-content", headers=EDITOR,
-                              params={"asset_id": "asset_0001"},
-                              json={"content": "第二版"})
+                              json={"asset_id": asset_id, "content": "第二版",
+                                    "expected_version": first.json()["expected_version"]})
         assert second.status_code == 200
         current = client.get("/api/asset-content", headers=EDITOR,
-                             params={"asset_id": "asset_0001"}).json()
+                             params={"asset_id": asset_id}).json()
         assert current["content"] == "第二版"
+        assert source.read_text(encoding="utf-8") == "第二版"
 
         versions = client.get("/api/asset-content/versions", headers=EDITOR,
-                              params={"asset_id": "asset_0001"}).json()
+                              params={"asset_id": asset_id}).json()
         assert len(versions["versions"]) == 2
-        history_id = [v["version_id"] for v in versions["versions"] if not v["current"]][0]
+        history = next(v for v in versions["versions"] if v["content"] == "原始正文")
+        history_id = history["version_id"]
 
         restored = client.post(f"/api/asset-content/versions/{history_id}/restore",
-                               headers=EDITOR, params={"asset_id": "asset_0001"})
+                               headers=EDITOR, json={"asset_id": asset_id,
+                                                     "expected_version": current["expected_version"]})
         assert restored.status_code == 200, restored.text
-        assert restored.json()["content"] == "第一版"
+        assert restored.json()["content"] == "原始正文"
+        assert source.read_text(encoding="utf-8") == "原始正文"
 
         pdf = client.get("/api/asset-content/pdf", headers=EDITOR,
-                         params={"asset_id": "asset_0001"})
+                         params={"asset_id": asset_id})
         assert pdf.status_code == 200
         assert pdf.content.startswith(b"%PDF-")
         assert pdf.content.rstrip().endswith(b"%%EOF")
+
+
+def test_b4_document_body_is_reloaded_from_original_file_after_app_restart(tmp_path, monkeypatch):
+    """重建应用后仍从原文件读取最后成功写入的正文。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "cold-read.txt"
+    source.write_text("首次正文", encoding="utf-8")
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        before = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id}).json()
+        saved = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": asset_id,
+            "content": "重启后正文",
+            "expected_version": before["expected_version"],
+        })
+        assert saved.status_code == 200, saved.text
+
+    with _client() as restarted:
+        loaded = restarted.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert loaded.status_code == 200, loaded.text
+        assert loaded.json()["content"] == "重启后正文"
+        history = restarted.get("/api/asset-content/versions", headers=EDITOR,
+                               params={"asset_id": asset_id}).json()["versions"]
+        assert len(history) == 1
+        assert history[0]["content"] == "首次正文"
+
+
+@pytest.mark.parametrize(
+    ("encoding", "bom"),
+    [
+        ("utf-8", b""),
+        ("utf-8", b"\xef\xbb\xbf"),
+        ("utf-16-le", b"\xff\xfe"),
+        ("utf-16-be", b"\xfe\xff"),
+        ("gb18030", b""),
+    ],
+)
+def test_b4_document_save_preserves_source_encoding(tmp_path, monkeypatch, encoding, bom):
+    """正文按 UTF BOM、UTF-8、GB18030 顺序识别，并沿用原编码和 BOM 写回。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    original = "中文正文"
+    source = allowed / "encoding.txt"
+    source.write_bytes(bom + original.encode(encoding))
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        read = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert read.status_code == 200, read.text
+        assert read.json()["content"] == original
+        assert read.json()["encoding"] == encoding
+
+        updated_content = original + "已保存"
+        saved = client.patch(
+            "/api/asset-content",
+            headers=EDITOR,
+            json={
+                "asset_id": asset_id,
+                "content": updated_content,
+                "expected_version": read.json()["expected_version"],
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        assert source.read_bytes() == bom + updated_content.encode(encoding)
+
+
+def test_b4_document_cas_truncation_decode_and_path_boundary(tmp_path, monkeypatch):
+    """外部变更不被覆盖；超限、解码失败和客户端路径均失败关闭。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("越界内容", encoding="utf-8")
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "cas.txt"
+    source.write_text("原始内容", encoding="utf-8")
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        read = client.get("/api/asset-content", headers=EDITOR, params={
+            "asset_id": asset_id,
+            "url": str(outside),
+            "path": str(outside),
+        })
+        assert read.status_code == 200, read.text
+        assert read.json()["content"] == "原始内容"
+        source.write_text("外部修改", encoding="utf-8")
+        conflict = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": asset_id,
+            "content": "不应覆盖",
+            "expected_version": read.json()["expected_version"],
+        })
+        assert conflict.status_code == 409
+        assert conflict.json()["detail"]["code"] == "VERSION_CONFLICT"
+        assert source.read_text(encoding="utf-8") == "外部修改"
+
+        large = allowed / "large.txt"
+        large.write_bytes(b"a" * (4 * 1024 * 1024 + 1))
+        large_id = _register_text_asset(client, large)
+        truncated = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": large_id})
+        assert truncated.status_code == 200, truncated.text
+        assert truncated.json()["truncated"] is True
+        assert truncated.json()["read_only"] is True
+        assert truncated.json()["expected_version"] is None
+
+        invalid = allowed / "invalid.txt"
+        invalid.write_bytes(b"\x81")
+        invalid_id = _register_text_asset(client, invalid)
+        decode_error = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": invalid_id})
+        assert decode_error.status_code == 422
+        assert decode_error.json()["detail"]["code"] == "CONTENT_DECODE_FAILED"
+
+        without_asset_id = client.get("/api/asset-content", headers=EDITOR, params={"url": str(outside)})
+        assert without_asset_id.status_code == 400
+
+
+@pytest.mark.parametrize("suffix", [".md", ".csv", ".json", ".srt"])
+def test_b4_document_preview_and_writeback_for_locked_text_formats(tmp_path, monkeypatch, suffix):
+    """票面锁定的 Markdown、表格、结构化文本和字幕可读写原文件。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / ("document" + suffix)
+    source.write_text("原始正文", encoding="utf-8")
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        loaded = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert loaded.status_code == 200, loaded.text
+        assert loaded.json()["content"] == "原始正文"
+        saved = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": asset_id,
+            "content": "已写回原文件",
+            "expected_version": loaded.json()["expected_version"],
+        })
+        assert saved.status_code == 200, saved.text
+        assert source.read_text(encoding="utf-8") == "已写回原文件"
+
+
+def test_b4_rtf_is_readonly_text_extraction_and_large_document_is_not_writable(tmp_path, monkeypatch):
+    """RTF 只抽取文本；截断的 4 MB 正文可见只读且不能提交。"""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    rtf = allowed / "note.rtf"
+    rtf.write_bytes(br"{\rtf1\ansi\ansicpg1252 Hello\par \u25991?}")
+    large = allowed / "large.txt"
+    large.write_bytes(b"a" * (4 * 1024 * 1024 + 1))
+
+    with _client() as client:
+        rtf_id = _register_text_asset(client, rtf)
+        preview = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": rtf_id})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["content"] == "Hello\n文"
+        assert preview.json()["read_only"] is True
+        blocked = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": rtf_id,
+            "content": "不应写入",
+            "expected_version": preview.json()["expected_version"],
+        })
+        assert blocked.status_code == 403
+
+        large_id = _register_text_asset(client, large)
+        truncated = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": large_id})
+        assert truncated.status_code == 200, truncated.text
+        assert truncated.json()["truncated"] is True
+        assert truncated.json()["read_only"] is True
+        rejected = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": large_id,
+            "content": "不应写入",
+            "expected_version": "sha256:stale",
+        })
+        assert rejected.status_code == 413
+        assert large.stat().st_size == 4 * 1024 * 1024 + 1
+
+
+def test_b4_document_write_failures_recover_without_false_history(tmp_path, monkeypatch):
+    """提交失败不伪报成功；部分完成后再次读取可恢复正文与历史一致性。"""
+    from gw.asset_library import repository as content_repo
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    failed_source = allowed / "replace-failed.txt"
+    failed_source.write_text("保留原文", encoding="utf-8")
+    recovery_source = allowed / "history-pending.txt"
+    recovery_source.write_text("历史前态", encoding="utf-8")
+
+    with _client() as client:
+        failed_id = _register_text_asset(client, failed_source)
+        failed_read = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": failed_id}).json()
+        original_replace = content_repo._atomic_replace_document
+
+        def fail_replace(*_args, **_kwargs):
+            raise OSError("simulated replace failure")
+
+        monkeypatch.setattr(content_repo, "_atomic_replace_document", fail_replace)
+        failed = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": failed_id,
+            "content": "不能成功",
+            "expected_version": failed_read["expected_version"],
+        })
+        assert failed.status_code == 503
+        assert failed.json()["detail"]["code"] == "FILE_WRITE_FAILED"
+        assert failed_source.read_text(encoding="utf-8") == "保留原文"
+        monkeypatch.setattr(content_repo, "_atomic_replace_document", original_replace)
+        still_original = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": failed_id})
+        assert still_original.status_code == 200
+        no_history = client.get("/api/asset-content/versions", headers=EDITOR,
+                                params={"asset_id": failed_id}).json()
+        assert no_history["versions"] == []
+
+        recovery_id = _register_text_asset(client, recovery_source)
+        recovery_read = client.get("/api/asset-content", headers=EDITOR,
+                                   params={"asset_id": recovery_id}).json()
+        original_finalize = content_repo._finalize_pending_document_write
+
+        def fail_finalize(*_args, **_kwargs):
+            raise OSError("simulated history commit failure")
+
+        monkeypatch.setattr(content_repo, "_finalize_pending_document_write", fail_finalize)
+        pending = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": recovery_id,
+            "content": "已落盘待恢复",
+            "expected_version": recovery_read["expected_version"],
+        })
+        assert pending.status_code == 503
+        assert pending.json()["detail"]["code"] == "CONTENT_WRITE_RECOVERY_PENDING"
+        assert recovery_source.read_text(encoding="utf-8") == "已落盘待恢复"
+        monkeypatch.setattr(content_repo, "_finalize_pending_document_write", original_finalize)
+        recovered = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": recovery_id})
+        assert recovered.status_code == 200, recovered.text
+        assert recovered.json()["content"] == "已落盘待恢复"
+        history = client.get("/api/asset-content/versions", headers=EDITOR,
+                             params={"asset_id": recovery_id}).json()["versions"]
+        assert len(history) == 1
+        assert history[0]["content"] == "历史前态"
+
+
+def test_b4_document_external_change_before_replace_discards_only_own_pending(tmp_path, monkeypatch):
+    """二次 CAS 发现外部写入时清理本次 pending，并返回可恢复的版本冲突。"""
+    from gw.asset_library import repository as content_repo
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "external-race.txt"
+    source.write_text("原始正文", encoding="utf-8")
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        loaded = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id}).json()
+        original_read = content_repo._read_current_file
+        read_count = 0
+
+        def change_before_recheck(path):
+            nonlocal read_count
+            read_count += 1
+            if read_count == 2:
+                source.write_text("外部新正文", encoding="utf-8")
+            return original_read(path)
+
+        monkeypatch.setattr(content_repo, "_read_current_file", change_before_recheck)
+        conflict = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": asset_id,
+            "content": "不能覆盖外部正文",
+            "expected_version": loaded["expected_version"],
+        })
+        assert conflict.status_code == 409
+        assert conflict.json()["detail"]["code"] == "VERSION_CONFLICT"
+        pending = content_repo._content_state().read()["documents"][asset_id].get("pending_write")
+        assert pending is None
+
+        reread = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert reread.status_code == 200, reread.text
+        assert reread.json()["content"] == "外部新正文"
+
+
+def test_b4_document_cleanroom_write_failure_reconciles_external_content(tmp_path, monkeypatch):
+    """真实 API CleanroomException 分支对账并清除本次未知指纹 pending。"""
+    from gw.asset_library import repository as content_repo
+    from gw.core.errors import CleanroomException
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "cleanroom-write-failure.txt"
+    source.write_text("原始正文", encoding="utf-8")
+
+    with _client() as client:
+        asset_id = _register_text_asset(client, source)
+        loaded = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id}).json()
+
+        def fail_after_external_change(path, _raw):
+            source.write_text("外部新正文", encoding="utf-8")
+            raise CleanroomException(403, "FILE_NOT_WRITABLE", "素材文件不可写")
+
+        monkeypatch.setattr(content_repo, "_atomic_replace_document", fail_after_external_change)
+        rejected = client.patch("/api/asset-content", headers=EDITOR, json={
+            "asset_id": asset_id,
+            "content": "不能覆盖外部正文",
+            "expected_version": loaded["expected_version"],
+        })
+        assert rejected.status_code == 403
+        assert rejected.json()["detail"]["code"] == "FILE_NOT_WRITABLE"
+        pending = content_repo._content_state().read()["documents"][asset_id].get("pending_write")
+        assert pending is None
+
+        reread = client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id})
+        assert reread.status_code == 200, reread.text
+        assert reread.json()["content"] == "外部新正文"
 
 
 def test_b4_concurrent_batch_moves_allow_only_one_current_version():

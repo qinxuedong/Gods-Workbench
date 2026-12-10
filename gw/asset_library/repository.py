@@ -34,7 +34,9 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import shutil
+import stat
 import tempfile
 import threading
 from pathlib import Path, PurePosixPath
@@ -52,6 +54,13 @@ NS_CLASSIFY_JOBS = "asset_classify_jobs"
 NS_CONTENT = "asset_content"
 NS_LOCAL = "local_asset_index"
 NS_AVATAR = "asset_avatar_registry"
+
+MAX_DOCUMENT_TEXT_BYTES = 4 * 1024 * 1024
+DOCUMENT_TEXT_EDITABLE_EXTENSIONS = frozenset({
+    ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml",
+    ".html", ".htm", ".srt", ".vtt", ".ass", ".ssa",
+})
+DOCUMENT_TEXT_PREVIEW_EXTENSIONS = DOCUMENT_TEXT_EDITABLE_EXTENSIONS | {".rtf"}
 
 # 本机素材文件副作用与索引身份校验共用单进程域锁。
 _LOCAL_ASSET_DOMAIN_LOCK = threading.RLock()
@@ -177,51 +186,456 @@ def _content_state() -> storage.JsonState:
 
 
 def _doc(raw: dict[str, Any], asset_id: str) -> dict[str, Any]:
-    return raw["documents"].setdefault(
-        asset_id, {"content": "", "version_id": None, "versions": []}
-    )
+    documents = raw.setdefault("documents", {})
+    doc = documents.setdefault(asset_id, {"versions": [], "sequence": 0})
+    doc.setdefault("versions", [])
+    doc.setdefault("sequence", 0)
+    return doc
 
 
-def get_content(asset_id: str) -> dict[str, Any]:
-    doc = _content_state().read()["documents"].get(asset_id)
-    if doc is None or not doc.get("version_id"):
-        return {
-            "asset_id": asset_id,
-            "content": "",
-            "version_id": None,
-            "data_status": "empty",
-            "data_gaps": ["content_not_created"],
-        }
-    return {
-        "asset_id": asset_id,
-        "content": doc["content"],
-        "version_id": doc["version_id"],
+def _safe_document_path(source_path: str | Path) -> Path:
+    """再次锚定 API 已从注册表解析的素材路径，拒绝越出当前允许根。"""
+    try:
+        path = storage.resolve_within_roots(str(source_path))
+    except CleanroomException:
+        raise
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise CleanroomException(400, "INVALID_PATH", "素材文件路径无效") from exc
+    if not path.is_file():
+        raise CleanroomException(404, "FILE_NOT_FOUND", "素材文件不存在或不可读取")
+    return path
+
+
+def _document_encoding(raw: bytes) -> tuple[str, bytes, bytes]:
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return "utf-8", b"\xef\xbb\xbf", raw[3:]
+    if raw.startswith(b"\xff\xfe"):
+        return "utf-16-le", b"\xff\xfe", raw[2:]
+    if raw.startswith(b"\xfe\xff"):
+        return "utf-16-be", b"\xfe\xff", raw[2:]
+    return "", b"", raw
+
+
+def _decode_document_bytes(raw: bytes, *, truncated: bool = False) -> tuple[str, str, bytes]:
+    encoding, bom, payload = _document_encoding(raw)
+    candidates = [encoding] if encoding else ["utf-8", "gb18030"]
+    last_error: UnicodeDecodeError | None = None
+    for candidate in candidates:
+        try:
+            return payload.decode(candidate, errors="strict"), candidate, bom
+        except UnicodeDecodeError as exc:
+            last_error = exc
+            # 文件只在字节上限截断时，丢弃末尾不完整的一个编码单元；
+            # 中间的非法字节仍按当前候选编码失败，不能掩盖为正常文本。
+            if truncated and exc.end == len(payload) and exc.reason in {
+                "unexpected end of data", "truncated data",
+            }:
+                try:
+                    return payload[:exc.start].decode(candidate, errors="strict"), candidate, bom
+                except UnicodeDecodeError as trailing_error:
+                    last_error = trailing_error
+    raise CleanroomException(
+        422, "CONTENT_DECODE_FAILED", "文件编码无法识别，正文未加载"
+    ) from last_error
+
+
+_RTF_SKIP_DESTINATIONS = frozenset({
+    "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header",
+    "headerl", "headerr", "footer", "footerl", "footerr", "filetbl", "listtable",
+    "listoverridetable", "generator", "themedata", "colorschememapping", "xmlnstbl",
+})
+
+
+def _extract_rtf_text(source: str) -> str:
+    """从 RTF 控制流中提取正文文本，不尝试还原版式。"""
+    codepage_match = re.search(r"\\ansicpg(\d+)", source)
+    codepage = "cp%s" % codepage_match.group(1) if codepage_match else "cp1252"
+    try:
+        "".encode(codepage)
+    except LookupError:
+        codepage = "cp1252"
+
+    output: list[str] = []
+    groups: list[tuple[bool, int]] = []
+    skip_destination = False
+    unicode_fallback = 1
+    fallback_remaining = 0
+    index = 0
+    while index < len(source):
+        char = source[index]
+        if char == "{":
+            prefix = source[index + 1 : index + 40]
+            destination = re.match(r"\\(?:\*\\)?([A-Za-z]+)", prefix)
+            groups.append((skip_destination, unicode_fallback))
+            if destination and destination.group(1).lower() in _RTF_SKIP_DESTINATIONS:
+                skip_destination = True
+            index += 1
+            continue
+        if char == "}":
+            if groups:
+                skip_destination, unicode_fallback = groups.pop()
+                fallback_remaining = 0
+            index += 1
+            continue
+        if char != "\\":
+            if not skip_destination:
+                if fallback_remaining:
+                    fallback_remaining -= 1
+                else:
+                    output.append(char)
+            index += 1
+            continue
+        if index + 1 >= len(source):
+            break
+        escaped = source[index + 1]
+        if skip_destination:
+            index += 2
+            continue
+        if escaped in "\\{}":
+            if fallback_remaining:
+                fallback_remaining -= 1
+            else:
+                output.append(escaped)
+            index += 2
+            continue
+        if escaped == "*":
+            skip_destination = True
+            index += 2
+            continue
+        if escaped == "'" and index + 3 < len(source):
+            hex_value = source[index + 2 : index + 4]
+            if re.fullmatch(r"[0-9a-fA-F]{2}", hex_value):
+                if fallback_remaining:
+                    fallback_remaining -= 1
+                else:
+                    output.append(bytes([int(hex_value, 16)]).decode(codepage, errors="replace"))
+                index += 4
+                continue
+        word = re.match(r"\\([A-Za-z]+)(-?\d+)? ?", source[index:])
+        if not word:
+            if fallback_remaining:
+                fallback_remaining -= 1
+            elif escaped == "~":
+                output.append("\u00a0")
+            elif escaped == "_":
+                output.append("\u2011")
+            elif escaped == "-":
+                output.append("\u00ad")
+            index += 2
+            continue
+        name = word.group(1).lower()
+        number = word.group(2)
+        if name == "u" and number is not None:
+            value = int(number)
+            output.append(chr(value & 0xFFFF))
+            fallback_remaining = unicode_fallback
+        elif name == "uc" and number is not None:
+            unicode_fallback = max(0, int(number))
+        elif name in {"par", "line"}:
+            output.append("\n")
+        elif name == "tab":
+            output.append("\t")
+        elif name == "bin" and number is not None:
+            index += len(word.group(0)) + max(0, int(number))
+            continue
+        index += len(word.group(0))
+    text = "".join(output).replace("\r", "")
+    try:
+        return text.encode("utf-16-le", errors="surrogatepass").decode("utf-16-le")
+    except UnicodeDecodeError:
+        return text
+
+
+def _read_document_snapshot(
+    source_path: str | Path,
+    *,
+    limit: int = MAX_DOCUMENT_TEXT_BYTES,
+    include_bytes: bool = False,
+) -> dict[str, Any]:
+    path = _safe_document_path(source_path)
+    extension = path.suffix.lower()
+    if extension not in DOCUMENT_TEXT_PREVIEW_EXTENSIONS:
+        raise CleanroomException(415, "UNSUPPORTED_DOCUMENT_FORMAT", "该格式不支持正文预览")
+    effective_limit = min(max(1, int(limit)), MAX_DOCUMENT_TEXT_BYTES)
+    try:
+        before = path.stat()
+        with path.open("rb") as stream:
+            raw = stream.read(effective_limit + 1)
+        after = path.stat()
+    except PermissionError as exc:
+        raise CleanroomException(403, "FILE_ACCESS_DENIED", "没有读取该素材的权限") from exc
+    except FileNotFoundError as exc:
+        raise CleanroomException(404, "FILE_NOT_FOUND", "素材文件不存在或不可读取") from exc
+    except OSError as exc:
+        raise CleanroomException(503, "FILE_READ_FAILED", "素材读取失败，请重试") from exc
+    if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+        raise CleanroomException(409, "VERSION_CONFLICT", "读取期间文件发生变化，请重试")
+    truncated = after.st_size > effective_limit or len(raw) > effective_limit
+    payload = raw[:effective_limit] if truncated else raw
+    content, encoding, bom = _decode_document_bytes(payload, truncated=truncated)
+    if extension == ".rtf":
+        content = _extract_rtf_text(content)
+    expected_version = None if truncated else "sha256:" + hashlib.sha256(payload).hexdigest()
+    result = {
+        "content": content,
+        "expected_version": expected_version,
+        "encoding": encoding,
+        "bom": bool(bom),
+        "limit": effective_limit,
+        "truncated": truncated,
+        "size_bytes": after.st_size,
+        "modified_at": int(after.st_mtime),
+        "read_only": truncated or extension not in DOCUMENT_TEXT_EDITABLE_EXTENSIONS,
         "data_status": "ok",
     }
+    if include_bytes:
+        result["_bytes"] = payload
+        result["_path"] = path
+    return result
 
 
-def set_content(asset_id: str, content: str) -> dict[str, Any]:
+def _read_current_file(path: Path) -> tuple[bytes, str, str, bytes]:
+    safe_path = _safe_document_path(path)
+    try:
+        before = safe_path.stat()
+        if before.st_size > MAX_DOCUMENT_TEXT_BYTES:
+            raise CleanroomException(413, "DOCUMENT_TOO_LARGE", "超过 4 MB 的正文只读，不能保存")
+        raw = safe_path.read_bytes()
+        after = safe_path.stat()
+    except PermissionError as exc:
+        raise CleanroomException(403, "FILE_ACCESS_DENIED", "没有写入该素材的权限") from exc
+    except FileNotFoundError as exc:
+        raise CleanroomException(404, "FILE_NOT_FOUND", "素材文件不存在或不可读取") from exc
+    except OSError as exc:
+        raise CleanroomException(503, "FILE_READ_FAILED", "素材读取失败，请重试") from exc
+    if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+        raise CleanroomException(409, "VERSION_CONFLICT", "读取期间文件发生变化，请重试")
+    content, encoding, bom = _decode_document_bytes(raw)
+    return raw, content, encoding, bom
+
+
+def _file_fingerprint(raw: bytes) -> str:
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def _append_history_snapshot(
+    doc: dict[str, Any], asset_id: str, content: str, created_at: str, version_id: str | None = None
+) -> str:
+    doc["sequence"] = int(doc.get("sequence") or 0) + 1
+    identifier = version_id or "ver_%s_%04d" % (asset_id, doc["sequence"])
+    doc["versions"].append({
+        "version_id": identifier,
+        "content": content,
+        "created_at": created_at,
+        "current": False,
+        "version_number": doc["sequence"],
+        "change_type": "正文快照",
+    })
+    return identifier
+
+
+def _finalize_pending_document_write(asset_id: str, operation_id: str) -> dict[str, Any]:
     def mutate(raw: dict[str, Any]) -> Any:
         doc = _doc(raw, asset_id)
-        if doc.get("version_id"):
-            doc["versions"].append(
-                {
-                    "version_id": doc["version_id"],
-                    "content": doc["content"],
-                    "created_at": storage.now_iso(),
-                }
-            )
-        version_id = "ver_%s_%04d" % (asset_id, len(doc["versions"]) + 1)
-        doc["content"] = content
-        doc["version_id"] = version_id
+        pending = doc.get("pending_write")
+        if not pending or pending.get("operation_id") != operation_id:
+            return {"finalized": False, "asset_id": asset_id}
+        history_id = _append_history_snapshot(
+            doc,
+            asset_id,
+            str(pending.get("previous_content") or ""),
+            str(pending.get("created_at") or storage.now_iso()),
+            str(pending.get("history_version_id") or "") or None,
+        )
+        # 仅供旧版 Office PDF 导出端点兼容使用；正文读取始终从原文件取值，
+        # 版本列表仅暴露 versions 历史快照。
+        doc["content_cache"] = str(pending.get("new_content") or "")
+        doc["last_saved_fingerprint"] = str(pending.get("new_fingerprint") or "")
+        doc["pending_write"] = None
         return {
             "asset_id": asset_id,
-            "version_id": version_id,
-            "content": content,
+            "history_version_id": history_id,
+            "expected_version": pending.get("new_fingerprint"),
+            "content": pending.get("new_content", ""),
             "data_status": "ok",
         }
 
     return _content_state().mutate(mutate)
+
+
+def _discard_pending_document_write(asset_id: str, operation_id: str) -> bool:
+    """只清除仍属于指定写入操作的待提交记录。"""
+    def discard(raw: dict[str, Any]) -> Any:
+        current_doc = _doc(raw, asset_id)
+        current_pending = current_doc.get("pending_write")
+        if current_pending and current_pending.get("operation_id") == operation_id:
+            current_doc["pending_write"] = None
+            return {"asset_id": asset_id, "discarded": True}
+        return {"asset_id": asset_id, "discarded": False}
+
+    result = _content_state().mutate(discard)
+    return bool(result.get("discarded"))
+
+
+def _reconcile_pending_document_write(asset_id: str, source_path: Path) -> None:
+    doc = _content_state().read().get("documents", {}).get(asset_id) or {}
+    pending = doc.get("pending_write")
+    if not pending:
+        return
+    try:
+        current = source_path.read_bytes()
+    except OSError as exc:
+        raise CleanroomException(503, "CONTENT_WRITE_RECOVERY_PENDING", "原文件暂不可读，保存恢复尚未完成") from exc
+    current_fingerprint = _file_fingerprint(current)
+    if current_fingerprint == pending.get("old_fingerprint"):
+        _discard_pending_document_write(asset_id, str(pending.get("operation_id") or ""))
+        return
+    if current_fingerprint == pending.get("new_fingerprint"):
+        _finalize_pending_document_write(asset_id, str(pending.get("operation_id") or ""))
+        return
+    raise CleanroomException(
+        409, "CONTENT_WRITE_RECOVERY_CONFLICT", "原文件在保存恢复期间又被修改，系统未覆盖该版本"
+    )
+
+
+def _atomic_replace_document(path: Path, raw: bytes) -> None:
+    temp_path: str | None = None
+    try:
+        original_mode = stat.S_IMODE(path.stat().st_mode)
+        descriptor, temp_path = tempfile.mkstemp(prefix="gw-content-", suffix=".pending", dir=str(path.parent))
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temp_path, original_mode)
+        os.replace(temp_path, path)
+        temp_path = None
+        if os.name != "nt" and hasattr(os, "O_DIRECTORY"):
+            directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    except PermissionError as exc:
+        raise CleanroomException(403, "FILE_NOT_WRITABLE", "素材文件不可写") from exc
+    except OSError as exc:
+        raise CleanroomException(503, "FILE_WRITE_FAILED", "素材保存失败，原文件未确认写入") from exc
+    finally:
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
+def get_content(asset_id: str, source_path: str | Path, limit: int = MAX_DOCUMENT_TEXT_BYTES) -> dict[str, Any]:
+    path = _safe_document_path(source_path)
+    with _LOCAL_ASSET_DOMAIN_LOCK:
+        _reconcile_pending_document_write(asset_id, path)
+        snapshot = _read_document_snapshot(path, limit=limit)
+    return {"asset_id": asset_id, **snapshot}
+
+
+def set_content(
+    asset_id: str,
+    content: str,
+    source_path: str | Path,
+    expected_version: str,
+    *,
+    restored_from: str | None = None,
+) -> dict[str, Any]:
+    if not isinstance(content, str):
+        raise CleanroomException(400, "INVALID_REQUEST", "content 必须是文本")
+    if not isinstance(expected_version, str) or not expected_version.startswith("sha256:"):
+        raise CleanroomException(400, "INVALID_REQUEST", "expected_version 必须是正文版本指纹")
+    path = _safe_document_path(source_path)
+    if path.suffix.lower() not in DOCUMENT_TEXT_EDITABLE_EXTENSIONS:
+        raise CleanroomException(403, "DOCUMENT_READ_ONLY", "该文档格式只支持预览，不能在应用内编辑")
+    if len(content.encode("utf-8")) > MAX_DOCUMENT_TEXT_BYTES:
+        raise CleanroomException(413, "DOCUMENT_TOO_LARGE", "正文超过 4 MB，不能保存")
+
+    with _LOCAL_ASSET_DOMAIN_LOCK:
+        _reconcile_pending_document_write(asset_id, path)
+        previous_bytes, previous_content, encoding, bom = _read_current_file(path)
+        previous_fingerprint = _file_fingerprint(previous_bytes)
+        if previous_fingerprint != expected_version:
+            raise CleanroomException(409, "VERSION_CONFLICT", "原文件已变化，请重新读取后再保存")
+        if previous_content == content:
+            return {
+                "asset_id": asset_id,
+                "content": content,
+                "expected_version": expected_version,
+                "history_version_id": None,
+                "unchanged": True,
+                "data_status": "ok",
+            }
+        try:
+            encoded = content.encode(encoding, errors="strict")
+        except (LookupError, UnicodeEncodeError) as exc:
+            raise CleanroomException(422, "CONTENT_ENCODE_FAILED", "当前正文不能用原文件编码保存") from exc
+        new_bytes = bom + encoded
+        if len(new_bytes) > MAX_DOCUMENT_TEXT_BYTES:
+            raise CleanroomException(413, "DOCUMENT_TOO_LARGE", "正文超过 4 MB，不能保存")
+        new_fingerprint = _file_fingerprint(new_bytes)
+        state = _content_state().read()
+        doc = state.get("documents", {}).get(asset_id) or {}
+        sequence = int(doc.get("sequence") or 0) + 1
+        history_version_id = "ver_%s_%04d" % (asset_id, sequence)
+        operation_id = hashlib.sha256(
+            (asset_id + previous_fingerprint + new_fingerprint + storage.now_iso()).encode("utf-8")
+        ).hexdigest()
+        created_at = storage.now_iso()
+
+        def begin(raw: dict[str, Any]) -> Any:
+            current_doc = _doc(raw, asset_id)
+            if current_doc.get("pending_write"):
+                raise CleanroomException(409, "CONTENT_WRITE_RECOVERY_PENDING", "该素材已有保存恢复任务，请重新读取")
+            current_doc["pending_write"] = {
+                "operation_id": operation_id,
+                "old_fingerprint": previous_fingerprint,
+                "new_fingerprint": new_fingerprint,
+                "previous_content": previous_content,
+                "new_content": content,
+                "history_version_id": history_version_id,
+                "created_at": created_at,
+            }
+            return {"asset_id": asset_id, "pending": True}
+
+        _content_state().mutate(begin)
+        try:
+            # 写入前再次比较，缩小读取后被外部编辑覆盖的窗口。
+            latest_bytes, _, _, _ = _read_current_file(path)
+            if _file_fingerprint(latest_bytes) != previous_fingerprint:
+                _discard_pending_document_write(asset_id, operation_id)
+                raise CleanroomException(409, "VERSION_CONFLICT", "原文件已变化，请重新读取后再保存")
+            _atomic_replace_document(path, new_bytes)
+        except CleanroomException as exc:
+            try:
+                _reconcile_pending_document_write(asset_id, path)
+            except CleanroomException as recovery_exc:
+                if recovery_exc.code == "CONTENT_WRITE_RECOVERY_CONFLICT":
+                    _discard_pending_document_write(asset_id, operation_id)
+                else:
+                    raise recovery_exc from exc
+            raise
+        except Exception as exc:
+            try:
+                _reconcile_pending_document_write(asset_id, path)
+            except CleanroomException as recovery_exc:
+                if recovery_exc.code == "CONTENT_WRITE_RECOVERY_CONFLICT":
+                    _discard_pending_document_write(asset_id, operation_id)
+                else:
+                    raise recovery_exc from exc
+            raise CleanroomException(503, "FILE_WRITE_FAILED", "素材保存失败，请检查文件后重试") from exc
+
+        try:
+            result = _finalize_pending_document_write(asset_id, operation_id)
+        except Exception as exc:
+            raise CleanroomException(
+                503, "CONTENT_WRITE_RECOVERY_PENDING", "原文件已写入，版本记录正在等待恢复；请刷新后确认正文"
+            ) from exc
+        result["restored_from"] = restored_from
+        return result
 
 
 def list_versions(asset_id: str) -> dict[str, Any]:
@@ -229,24 +643,37 @@ def list_versions(asset_id: str) -> dict[str, Any]:
     if doc is None:
         return {"asset_id": asset_id, "versions": [], "data_status": "empty"}
     versions: list[dict[str, Any]] = []
-    if doc.get("version_id"):
-        versions.append(
-            {
-                "version_id": doc["version_id"],
-                "content": doc["content"],
-                "created_at": None,
-                "current": True,
-            }
-        )
-    for entry in doc.get("versions", []):
-        versions.append(
-            {
-                "version_id": entry["version_id"],
-                "content": entry["content"],
-                "created_at": entry["created_at"],
-                "current": False,
-            }
-        )
+    entries = list(doc.get("versions", []))
+    # 升级旧内容库：原 current 记录在该 API 中只按历史快照呈现。
+    legacy_id = doc.get("version_id")
+    if legacy_id and isinstance(doc.get("content"), str) and not any(
+        entry.get("version_id") == legacy_id for entry in entries
+    ):
+        entries.append({
+            "version_id": legacy_id,
+            "content": doc["content"],
+            "created_at": None,
+            "version_number": len(entries) + 1,
+            "change_type": "正文快照",
+        })
+    for index, entry in enumerate(reversed(entries), start=1):
+        version_id = str(entry.get("version_id") or "")
+        if not version_id:
+            continue
+        version_number = entry.get("version_number")
+        if version_number is None:
+            suffix = version_id.rsplit("_", 1)[-1]
+            version_number = int(suffix) if suffix.isdigit() else len(entries) - index + 1
+        versions.append({
+            "id": version_id,
+            "version_id": version_id,
+            "version_number": int(version_number),
+            "content": str(entry.get("content") or ""),
+            "created_at": entry.get("created_at"),
+            "updated_at": entry.get("updated_at"),
+            "change_type": entry.get("change_type") or "正文快照",
+            "current": False,
+        })
     return {"asset_id": asset_id, "versions": versions, "data_status": "ok"}
 
 
@@ -255,14 +682,16 @@ def get_version(asset_id: str, version_id: str) -> dict[str, Any]:
     if doc.get("version_id") == version_id:
         return {
             "asset_id": asset_id,
+            "id": version_id,
             "version_id": version_id,
             "content": doc["content"],
-            "current": True,
+            "current": False,
         }
     for entry in doc.get("versions", []):
         if entry["version_id"] == version_id:
             return {
                 "asset_id": asset_id,
+                "id": version_id,
                 "version_id": version_id,
                 "content": entry["content"],
                 "current": False,
@@ -275,17 +704,19 @@ def update_version(asset_id: str, version_id: str, content: str) -> dict[str, An
         doc = raw["documents"].get(asset_id)
         if doc is None:
             raise CleanroomException(404, "VERSION_NOT_FOUND", "版本不存在")
-        if doc.get("version_id") == version_id:
-            doc["content"] = content
+        for entry in doc.get("versions", []):
+            if entry["version_id"] == version_id:
+                entry["content"] = content
+                entry["updated_at"] = storage.now_iso()
+                break
         else:
-            for entry in doc.get("versions", []):
-                if entry["version_id"] == version_id:
-                    entry["content"] = content
-                    break
+            if doc.get("version_id") == version_id and isinstance(doc.get("content"), str):
+                doc["content"] = content
             else:
                 raise CleanroomException(404, "VERSION_NOT_FOUND", "版本不存在")
         return {
             "asset_id": asset_id,
+            "id": version_id,
             "version_id": version_id,
             "content": content,
             "data_status": "ok",
@@ -299,52 +730,35 @@ def delete_version(asset_id: str, version_id: str) -> dict[str, Any]:
         doc = raw["documents"].get(asset_id)
         if doc is None:
             raise CleanroomException(404, "VERSION_NOT_FOUND", "版本不存在")
-        if doc.get("version_id") == version_id:
-            raise CleanroomException(
-                409, "CANNOT_DELETE_CURRENT_VERSION", "不能删除当前版本"
-            )
         before = len(doc.get("versions", []))
         doc["versions"] = [
             e for e in doc.get("versions", []) if e["version_id"] != version_id
         ]
         if len(doc["versions"]) == before:
-            raise CleanroomException(404, "VERSION_NOT_FOUND", "版本不存在")
+            if doc.get("version_id") == version_id and isinstance(doc.get("content"), str):
+                doc.pop("version_id", None)
+                doc.pop("content", None)
+            else:
+                raise CleanroomException(404, "VERSION_NOT_FOUND", "版本不存在")
         return {"asset_id": asset_id, "version_id": version_id, "deleted": True}
 
     return _content_state().mutate(mutate)
 
 
-def restore_version(asset_id: str, version_id: str) -> dict[str, Any]:
-    def mutate(raw: dict[str, Any]) -> Any:
-        doc = raw["documents"].get(asset_id)
-        if doc is None:
-            raise CleanroomException(404, "VERSION_NOT_FOUND", "版本不存在")
-        content = None
-        for entry in doc.get("versions", []):
-            if entry["version_id"] == version_id:
-                content = entry["content"]
-                break
-        if content is None:
-            raise CleanroomException(404, "VERSION_NOT_FOUND", "版本不存在")
-        if doc.get("version_id"):
-            doc["versions"].append(
-                {
-                    "version_id": doc["version_id"],
-                    "content": doc["content"],
-                    "created_at": storage.now_iso(),
-                }
-            )
-        doc["content"] = content
-        doc["version_id"] = "ver_%s_%04d" % (asset_id, len(doc["versions"]) + 1)
-        return {
-            "asset_id": asset_id,
-            "version_id": doc["version_id"],
-            "content": content,
-            "restored_from": version_id,
-            "data_status": "ok",
-        }
-
-    return _content_state().mutate(mutate)
+def restore_version(
+    asset_id: str,
+    version_id: str,
+    source_path: str | Path,
+    expected_version: str,
+) -> dict[str, Any]:
+    snapshot = get_version(asset_id, version_id)
+    return set_content(
+        asset_id,
+        str(snapshot.get("content") or ""),
+        source_path,
+        expected_version,
+        restored_from=version_id,
+    )
 
 
 def content_pdf(asset_id: str) -> bytes:
@@ -352,7 +766,7 @@ def content_pdf(asset_id: str) -> bytes:
     from gw.core.text_pdf import build_text_pdf
 
     doc = _content_state().read()["documents"].get(asset_id)
-    text = (doc or {}).get("content") or "（该素材暂无已保存内容）"
+    text = (doc or {}).get("content_cache") or (doc or {}).get("content") or "（该素材暂无已保存内容）"
     return build_text_pdf(text)
 
 

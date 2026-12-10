@@ -136,20 +136,42 @@ def test_registered_media_download_zip_hash_and_recycle_readback(tmp_path, monke
         assert client.get(path + "/" + ids[0] + "/media", headers=AUTH).content == payloads["甲.txt"]
 
 
-def test_content_version_get_patch_delete_readback():
+def test_content_version_get_patch_delete_readback(tmp_path, monkeypatch):
     path = "/api/asset-content"
-    params = {"asset_id": "success-path-content"}
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(allowed))
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    source = allowed / "success-path-content.txt"
+    source.write_text("初始正文", encoding="utf-8")
     with TestClient(create_app()) as client:
-        first = client.patch(path, params=params, headers=AUTH, json={"content": "第一版"})
+        imported = client.post("/api/asset-registry/assets/import", headers=AUTH,
+                               json={"items": [{"name": source.name, "kind": "document"}]})
+        assert imported.status_code == 200, imported.text
+        asset_id = imported.json()["asset_ids"][0]
+        registered = client.patch(f"/api/asset-registry/assets/{asset_id}", headers=AUTH, json={
+            "display_path": str(source), "expected_version": _registry_revision(client),
+        })
+        assert registered.status_code == 200, registered.text
+        params = {"asset_id": asset_id}
+        initial = client.get(path, params=params, headers=AUTH)
+        assert initial.status_code == 200, initial.text
+        first = client.patch(path, params=params, headers=AUTH, json={
+            "asset_id": asset_id, "content": "第一版",
+            "expected_version": initial.json()["expected_version"],
+        })
         assert first.status_code == 200, first.text
-        second = client.patch(path, params=params, headers=AUTH, json={"content": "第二版"})
+        second = client.patch(path, params=params, headers=AUTH, json={
+            "asset_id": asset_id, "content": "第二版",
+            "expected_version": first.json()["expected_version"],
+        })
         assert second.status_code == 200, second.text
         versions = client.get(path + "/versions", params=params, headers=AUTH).json()["versions"]
-        old = next(item for item in versions if not item["current"])
+        old = next(item for item in versions if item["content"] == "第一版")
         version_path = path + "/versions/" + old["version_id"]
-        assert client.get(version_path, params=params, headers=AUTH).json()["content"] == "第一版"
+        assert client.get(version_path, params=params, headers=AUTH).json()["version"]["content"] == "第一版"
         assert client.patch(version_path, params=params, headers=AUTH, json={"content": "校正历史"}).status_code == 200
-        assert client.get(version_path, params=params, headers=AUTH).json()["content"] == "校正历史"
+        assert client.get(version_path, params=params, headers=AUTH).json()["version"]["content"] == "校正历史"
         assert client.get(path, params=params, headers=AUTH).json()["content"] == "第二版"
         assert client.delete(version_path, params=params, headers=AUTH).status_code == 200
         assert client.get(version_path, params=params, headers=AUTH).status_code == 404

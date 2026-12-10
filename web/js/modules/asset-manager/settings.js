@@ -3152,31 +3152,80 @@ async function saveDetailTextVersionEdit(){
     const version = detailViewerState.selectedTextVersion;
     const editor = document.querySelector('[data-detail-version-editor]');
     if(!version || !editor) return;
-    const {payload} = detailTextVersionParams();
-    const data = await apiJsonResponse(assetManagerApi.updateAssetContentVersion(version.id, {...payload, text:editor.value}));
-    detailViewerState.selectedTextVersion = data.version || {...version, content:editor.value};
-    detailViewerState.textVersionEditing = false;
+    const state = detailViewerState;
+    const source = state.source;
+    const item = state.items[state.index];
+    const key = detailViewerTextKey(source, item || {});
+    const isCurrent = () => detailViewerState === state && state.open && state.source === source
+        && detailViewerTextKey(source, state.items[state.index] || {}) === key;
+    const {payload} = detailTextVersionParams(item);
+    const data = await apiJsonResponse(assetManagerApi.updateAssetContentVersion(version.id, {...payload, content:editor.value}));
+    if(!isCurrent()) return;
+    state.selectedTextVersion = data.version || {...version, content:editor.value};
+    state.textVersionEditing = false;
     await loadDetailTextVersions(true);
-    setStatus(`版本 v${Number(version.version_number || 0)} 已保存`);
+    if(isCurrent()) setStatus(`版本 v${Number(version.version_number || 0)} 已保存`);
 }
 async function saveDetailTextEdit(){
     const item = detailViewerState.items[detailViewerState.index];
     const editor = document.querySelector('[data-detail-text-editor]');
-    if(!item || !editor || !detailViewerCanEditText(detailViewerState.source, item)) return;
+    const state = detailViewerState;
+    if(!item || !editor || !detailViewerCanEditText(state.source, item) || state.textSaving) return;
+    const source = state.source;
+    const key = detailViewerTextKey(source, item);
+    const isCurrent = () => detailViewerState === state && state.open && state.source === source
+        && detailViewerTextKey(source, state.items[state.index] || {}) === key;
+    if(!state.textExpectedVersion) throw new Error('缺少原文件版本指纹，请重新读取正文后再保存');
     const {payload} = detailTextVersionParams(item);
-    const text = editor.value;
-    const data = await apiJsonResponse(assetManagerApi.updateAssetContent({...payload, text}));
-    const key = detailViewerTextKey(detailViewerState.source, item);
-    detailViewerTextCache.set(key, {text, truncated:false});
-    detailViewerState.text = text;
-    detailViewerState.textEditing = false;
-    detailViewerState.textTruncated = false;
-    item.size = Number(data.size || item.size || 0);
-    item.updated_at = Number(data.updated_at || item.updated_at || Date.now());
+    const content = editor.value;
+    state.textDraft = content;
+    state.textSaving = true;
+    state.textSaveError = '';
     renderDetailViewer();
-    loadDetailViewerFileInfo();
-    await loadDetailTextVersions(true);
-    setStatus('正文已保存到原文件');
+    try {
+        const data = await apiJsonResponse(assetManagerApi.updateAssetContent({
+            ...payload,
+            content,
+            expected_version:state.textExpectedVersion,
+        }));
+        if(!isCurrent()) return;
+        if(typeof data.content !== 'string' || typeof data.expected_version !== 'string'){
+            throw new Error('保存响应缺少正文或新版本指纹');
+        }
+        state.text = data.content;
+        state.textDraft = data.content;
+        state.textExpectedVersion = data.expected_version;
+        state.textTruncated = false;
+        state.textLoaded = true;
+        state.textLoading = false;
+        state.textReadOnly = false;
+        state.textEditing = false;
+        state.textSaving = false;
+        state.textSaveError = '';
+        detailViewerTextCache.set(key, {
+            text:data.content,
+            truncated:false,
+            expected_version:data.expected_version,
+            encoding:state.textEncoding,
+            limit:state.textLimit,
+            read_only:false,
+        });
+        item.updated_at = Date.now();
+        renderDetailViewer();
+        loadDetailViewerFileInfo();
+        await loadDetailTextVersions(true);
+        if(isCurrent()) setStatus('正文已保存到原文件');
+    } catch(err){
+        if(isCurrent()){
+            state.textSaving = false;
+            state.textEditing = true;
+            state.textSaveError = err.message || '原文件保存失败，编辑内容已保留';
+            renderDetailViewer();
+        } else {
+            return;
+        }
+        throw err;
+    }
 }
 async function saveDetailVideoBlobToPath(blob,filename,destination){
     if(destination?.handle){
