@@ -424,7 +424,7 @@ html[data-theme="light"] .asset-detail-annotation-settings-head,body[data-theme=
 .asset-detail-media-canvas-viewport:focus-visible { box-shadow:inset 0 0 0 2px var(--sf-cyan); }
 .asset-detail-media-canvas-grid { position:absolute; inset:0; pointer-events:none; background-color:#0a0c10; background-image:linear-gradient(rgba(223,195,132,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(223,195,132,.04) 1px,transparent 1px),linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px); background-size:80px 80px,80px 80px,20px 20px,20px 20px; }
 .asset-detail-media-canvas-grid.is-snap-off { background-image:none; }
-.asset-detail-media-canvas-world { position:absolute; z-index:1; left:0; top:0; transform-origin:0 0; will-change:transform; user-select:none; }
+.asset-detail-media-canvas-world { position:absolute; z-index:1; left:0; top:0; user-select:none; }
 .asset-detail-media-node { position:absolute; z-index:2; border:1px solid transparent; background:transparent; overflow:visible; cursor:move; }
 .asset-detail-media-node.is-video { box-sizing:border-box; }
 .asset-detail-media-node:hover { border-color:rgba(255,255,255,.52); }

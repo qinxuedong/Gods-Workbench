@@ -446,8 +446,9 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         secondNode=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"]`);
         secondCard=doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-player-card]`);
         assert.notEqual(canvasWorld.style.zoom,worldZoomBeforeZoom,'画布以布局缩放重排文字，不把控件当位图缩放');
-        assert.match(canvasWorld.style.transform,/^translate\(/,'画布平移仍通过独立位移保持锚点');
-        assert.doesNotMatch(canvasWorld.style.transform,/scale\(/,'画布坐标层不再用合成 scale 模糊按钮和文字');
+        assert.equal(canvasWorld.style.transform || '','','画布位移不再通过合成层独立更新');
+        assert.ok(Math.abs(parseFloat(canvasWorld.style.left)-state.mediaCanvasX)<.001,'画布横向位移使用布局坐标');
+        assert.ok(Math.abs(parseFloat(canvasWorld.style.top)-state.mediaCanvasY)<.001,'画布纵向位移使用布局坐标');
         assert.equal(secondCard.style.transform,'none','播放器继承画布缩放，不通过本地变换抵消缩放');
         assert.deepEqual(state.mediaCanvasLayout[second.id],secondLayoutBefore,'滚轮缩放不修改视频画面固有宽高');
         assert.equal(secondCard.style.width,`${secondLayoutBefore.width+30}px`,'播放器外壳按原视频画面宽度留出机壳边距');
