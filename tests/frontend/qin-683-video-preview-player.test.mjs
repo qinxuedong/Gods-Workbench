@@ -184,6 +184,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         secondVideoBeforeMetadata.videoHeight=1920;
         const firstPlayerCardBefore=doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-player-card]`);
         const secondPlayerCardBefore=secondNode.querySelector('[data-detail-video-player-card]');
+        const worldBeforeSelection=doc.querySelector('[data-detail-media-canvas-world]');
         dispatchBubbling(doc,secondFrame,uiEvent('pointerdown',pointer));
         dispatchBubbling(doc,secondVideoBeforeMetadata,uiEvent('loadedmetadata'));
         await wait(25);
@@ -195,6 +196,10 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.strictEqual(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-player-card]`),firstPlayerCardBefore,'指针仍按下时其他播放器 DOM 保持稳定');
         dispatchBubbling(doc,doc,uiEvent('pointerup',pointer));
         await wait(40);
+        assert.ok(doc.querySelector('[data-detail-media-canvas-world]')===worldBeforeSelection,'切换视频并释放后保留画布 DOM，避免整体闪动');
+        initialVideoNodes.forEach(node=>assert.ok(doc.querySelector(`[data-detail-media-canvas-node="${node.dataset.detailMediaCanvasNode}"]`)===node,'切换视频后保留每个视频节点'));
+        assert.equal(doc.querySelector('.asset-detail-media-canvas-filename strong')?.textContent,second.name,'顶栏文件名跟随当前视频');
+        assert.equal(doc.querySelector('[data-detail-media-canvas-remove]')?.dataset.detailMediaCanvasRemove,second.id,'移除按钮目标跟随当前视频');
         assert.equal(host.main.detailViewerState.mediaCanvasActiveId,second.id,'点视频画面空白区域后活动选择跟随目标视频');
         assert.ok(doc.querySelector(`[data-detail-media-canvas-node="${second.id}"] [data-detail-video-player-card]`),'点视频画面后播放器卡跟随目标视频');
         assert.equal(doc.querySelectorAll('[data-detail-video-player-card]').length,3,'切换活动视频不隐藏其他播放器卡');
