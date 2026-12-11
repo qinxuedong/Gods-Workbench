@@ -4892,7 +4892,11 @@ function applyWorkflowProjectSelection(project) {
     localStorage.setItem("workspace_project_id", project.id);
     if (project.name) localStorage.setItem("workspace_project_name", project.name);
   } catch (_) { /* 本地记忆写失败不阻断页面标题与徽标更新 */ }
-  const title = wfGet("workshopProjectTitle");
+  // #workshopProjectTitle 位于顶栏 <header>（workflow.html L85），在 workbenchRoot
+  // （<main id=workflowWorkbench>，L210）之外，wfGet 只查 root 内会恒为 null（QA 真实
+  // 浏览器刀口测诊出此根因）；与 workbench-shell.js 对同一元素的写入先例一致，改用
+  // document.getElementById 全局查找。
+  const title = document.getElementById("workshopProjectTitle");
   if (title) {
     const label = project.name || project.id;
     title.textContent = label ? `${label} · 影视工坊流水线` : "影视工坊流水线";

@@ -4,6 +4,8 @@
  * AC2 项目不足两个时明确反馈、目录失败反馈、快速重复点击在途去重；
  * AC3 画布入口切换清除旧项目画布/版本参数防混用、既有校验语义保留、
  * 本地记忆定位；qin-612 AC3 绑定契约不被改写。
+ * 加固（2026-12-12 QA 刀口测返工）：按真实 workflow.html 嵌套搭 DOM（标题在 header、
+ * 根为 main），运行控制器真实 wfGet 定义而不打桩，验证标题写入的真实 DOM 可达性。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,6 +26,11 @@ function projectSection(source = controllerSource) {
   return source.slice(start);
 }
 
+// 不打桩 wfGet：抽取控制器真实 wfGet 定义随段一同入 VM，配合下方真实 DOM
+// 结构还原其「只查 workbenchRoot 内」语义（QA 刀口测遮蔽根因即在于旧桩）。
+const wfGetMatch = controllerSource.match(/function wfGet\(id\) \{[^\n]*\}/);
+assert.ok(wfGetMatch, '未能定位 wfGet 定义');
+
 const PAGE = 'http://127.0.0.1/static/pages/workflow.html';
 const PROJECTS = [
   { project_id: 'proj-a', name: '神谕之地' },
@@ -31,12 +38,47 @@ const PROJECTS = [
   { project_id: 'proj-c', name: '灰烬岸' },
 ];
 
+function makeEl(tag, attrs = {}, children = []) {
+  const el = {
+    tagName: tag,
+    attrs: { ...attrs },
+    children: [...children],
+    textContent: attrs.text ?? '',
+    querySelector(selector) {
+      if (!selector.startsWith('#')) throw new Error(`harness 不支持选择器：${selector}`);
+      return findById(el, selector.slice(1));
+    },
+  };
+  return el;
+}
+
+function findById(scope, id) {
+  if (scope.attrs.id === id) return scope;
+  for (const child of scope.children) {
+    const hit = findById(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// 真实 workflow.html 顶栏嵌套（QA-测试 2026-12-12 刀口诊断）：#workshopProjectTitle 在
+// <header> 内（workflow.html L85），workbenchRoot 为 <main id=workflowWorkbench>（L210），
+// 标题元素在 root 之外——wfGet（只查 root 内）对其恒为 null，标题写入须经
+// document.getElementById。harness 按此嵌套搭 DOM，不再对 wfGet 打桩。
+function buildTopbarDom() {
+  const titleEl = makeEl('span', { id: 'workshopProjectTitle', text: '《神谕之地》· 影视工坊流水线' });
+  const header = makeEl('header', {}, [makeEl('div', { class: 'topbar' }, [titleEl])]);
+  const main = makeEl('main', { id: 'workflowWorkbench' }, [makeEl('div', { id: 'wfBody' })]);
+  const body = makeEl('body', {}, [header, main]);
+  return { titleEl, header, main, body };
+}
+
 function setupHarness({ projects = PROJECTS, href = PAGE, storage = {}, fetchImpl } = {}) {
   const loc = new URL(href);
   const store = new Map(Object.entries(storage));
   const toasts = [];
   const badges = [];
-  const titleEl = { textContent: '神谕之地 · 影视工坊流水线' };
+  const { titleEl, main, body } = buildTopbarDom();
   const context = {
     URL,
     URLSearchParams,
@@ -62,11 +104,14 @@ function setupHarness({ projects = PROJECTS, href = PAGE, storage = {}, fetchImp
       },
     },
     showToast: (message, isError) => toasts.push({ message, isError: Boolean(isError) }),
-    wfGet: (id) => (id === 'workshopProjectTitle' ? titleEl : null),
     renderProjectContextBadge: () => badges.push(true),
+    // 真实 DOM 可达性：document 全局查找；workbenchRoot/CSS 供真实 wfGet 定义使用。
+    document: { getElementById: (id) => findById(body, id) },
+    workbenchRoot: main,
+    CSS: { escape: (value) => String(value) },
   };
-  runInNewContext(projectSection(), context);
-  return { context, toasts, badges, titleEl, store, loc };
+  runInNewContext(`${wfGetMatch[0]}\n${projectSection()}`, context);
+  return { context, toasts, badges, titleEl, store, loc, main };
 }
 
 const next = (h) => h.context.window.WorkbenchWorkshop.nextProject();
@@ -74,6 +119,7 @@ const prev = (h) => h.context.window.WorkbenchWorkshop.prevProject();
 
 test('QIN-623 AC1：直接打开无参数，箭头进入目录后来回切换，两端项目 ID、标题与项目名一致', async () => {
   const h = setupHarness();
+  assert.equal(h.titleEl.textContent, '《神谕之地》· 影视工坊流水线', '切换前保持 HTML 默认标题');
   await next(h);
   assert.equal(h.loc.searchParams.get('project_id'), 'proj-a', '无记忆时首个箭头确定性进入目录首项');
   assert.equal(h.store.get('workspace_project_id'), 'proj-a');
@@ -121,7 +167,7 @@ test('QIN-623 AC2：项目不足两个时给出明确反馈且不改页面状态
   assert.match(single.toasts[0].message, /仅有 1 个可切换项目/);
   assert.equal(single.toasts[0].isError, true, '反馈为可见提示');
   assert.equal(single.loc.searchParams.get('project_id'), 'only');
-  assert.equal(single.titleEl.textContent, '神谕之地 · 影视工坊流水线');
+  assert.equal(single.titleEl.textContent, '《神谕之地》· 影视工坊流水线', '不改页面状态：标题保持 HTML 默认');
   assert.equal(single.badges.length, 0);
 
   const empty = setupHarness({ projects: [] });
@@ -189,6 +235,15 @@ test('QIN-623 AC3：本地记忆项目参与定位；记忆失效时确定性进
   assert.equal(stale.loc.searchParams.get('project_id'), 'proj-a', '失效记忆不阻塞切换');
   await prev(stale);
   assert.equal(stale.loc.searchParams.get('project_id'), 'proj-c');
+});
+
+test('QIN-623 加固：标题元素在真实结构下位于 workbenchRoot 之外，wfGet 恒 null，标题写入经 document.getElementById', async () => {
+  const h = setupHarness({ href: `${PAGE}?project_id=proj-a` });
+  assert.equal(h.main.querySelector('#workshopProjectTitle'), null, '标题元素确在 workbenchRoot 之外（真实页面结构）');
+  assert.equal(h.context.wfGet('workshopProjectTitle'), null, '真实 wfGet（只查 root 内）够不到标题——QA 刀口测 FAIL 根因');
+  assert.ok(h.context.document.getElementById('workshopProjectTitle'), 'document 全局查找可达标题');
+  await next(h);
+  assert.equal(h.titleEl.textContent, '风暴门 · 影视工坊流水线', '切换后标题更新（真实 DOM 可达性，非打桩遮蔽）');
 });
 
 test('QIN-623 契约：workflow.html 顶栏箭头绑定未被改写且本页装载 workflow-controller（qin-612 AC3）', () => {
