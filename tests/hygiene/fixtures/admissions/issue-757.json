@@ -1,0 +1,12 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 757,
+  "authorization_basis": "GitHub Issue #757 (QIN-623)，兵部准派 2026-12-12，高级产品经理派发",
+  "files": [
+    "web/js/controllers/workflow-controller.js",
+    "tests/frontend/qin-623-workflow-project-switch.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-757.json"
+  ],
+  "notes": "工作流页顶栏项目切换绑定修复：workflow-controller 提供页面级窄切换命名空间承接既有箭头绑定，新增前端回归测试并登记清单。2026-12-12 返工（QA 刀口测 FAIL）：标题写入改用 document.getElementById（顶栏元素在 workbenchRoot 之外），测试按真实 DOM 结构搭建且不打桩 wfGet。"
+}
