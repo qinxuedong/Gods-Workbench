@@ -16,7 +16,7 @@ from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage
 from gw.media import repository as media_repo
-from playwright_support import open_playwright
+from playwright_support import launch_chromium, open_playwright
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 
@@ -341,6 +341,7 @@ def test_matching_fast_etag_returns_304_when_fast_lookup_misses(
     assert not_modified.headers["etag"] == first.headers["etag"]
 
 
+@pytest.mark.browser
 def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
@@ -353,9 +354,9 @@ def test_registry_entry_keeps_preview_urls_stable_and_uses_strong_cache_headers(
     browser_api = pytest.importorskip("playwright.sync_api")
     with TestClient(create_app()) as client, open_playwright(browser_api) as playwright:
         try:
-            browser = playwright.chromium.launch(channel="chrome", headless=True)
+            browser = launch_chromium(playwright)
         except browser_api.Error as exc:
-            pytest.skip(f"Chrome 不可启动，真实入口行为未取得：{exc}")
+            pytest.skip(f"系统 Chrome 与自带内核均不可启动，真实入口行为未取得：{exc}")
         try:
             preview_accept = "image/*"
             page = browser.new_page()

@@ -400,14 +400,11 @@ def test_delete_clears_metadata_files_and_feature_then_regenerates(tmp_path, mon
 @pytest.fixture(scope="module")
 def storyboard_browser():
     """真实 Chromium，覆盖资产库选择与详情栏折叠/展开入口。"""
-    from playwright_support import open_playwright
+    from playwright_support import launch_chromium, open_playwright
 
     browser_api = pytest.importorskip("playwright.sync_api")
     with open_playwright(browser_api) as playwright:
-        try:
-            instance = playwright.chromium.launch(channel="chrome", headless=True)
-        except browser_api.Error:
-            instance = playwright.chromium.launch(headless=True)
+        instance = launch_chromium(playwright)
         try:
             yield instance
         finally:
@@ -464,6 +461,7 @@ def _serve_storyboard_browser_request(client, route, image_path, image_png, read
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 @pytest.mark.parametrize("width", [724, 900, 1440, 1920])
+@pytest.mark.browser
 def test_storyboard_hydrates_after_registry_selection_change_and_detail_toggle(
     storyboard_browser, tmp_path, monkeypatch, width, theme
 ):

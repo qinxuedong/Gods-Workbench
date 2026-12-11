@@ -22,7 +22,16 @@ from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage
 from gw.media import repository as media_repo
-from playwright_support import open_playwright
+from playwright_support import browser_channel_available, launch_chromium, open_playwright
+
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.skipif(
+        not browser_channel_available(),
+        reason="系统 Chrome 与 Playwright 自带内核均不可用；先安装其一（python -m playwright install chromium）或安装系统 Chrome",
+    ),
+]
+
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 PAGE_URL = "http://testserver/static/pages/assets.html"
@@ -309,9 +318,9 @@ def test_ref_canvas_paste_imports_on_real_chrome_product_page(tmp_path: Path, mo
     recorded: dict[str, list] = {"imports": [], "uploads": []}
     with TestClient(create_app()) as client, open_playwright(browser_api) as playwright:
         try:
-            browser = playwright.chromium.launch(channel="chrome", headless=True)
+            browser = launch_chromium(playwright)
         except browser_api.Error as exc:
-            pytest.skip(f"Chrome 不可启动，真实产品页粘贴证据未取得：{exc}")
+            pytest.skip(f"系统 Chrome 与自带内核均不可启动，真实产品页粘贴证据未取得：{exc}")
         try:
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()

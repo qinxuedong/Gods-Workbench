@@ -7,11 +7,21 @@ import struct
 import zlib
 from urllib.parse import urlsplit
 
+import pytest
 import playwright.sync_api as browser_api
 from fastapi.testclient import TestClient
-from playwright_support import open_playwright
+from playwright_support import browser_channel_available, launch_chromium, open_playwright
 
 from gw.api.app import app
+
+
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.skipif(
+        not browser_channel_available(),
+        reason="系统 Chrome 与 Playwright 自带内核均不可用；先安装其一（python -m playwright install chromium）或安装系统 Chrome",
+    ),
+]
 
 
 AUTH_HEADERS = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
@@ -138,7 +148,7 @@ def test_official_asset_product_page_coverflow_behavior_and_four_viewports():
     with TestClient(app) as client, open_playwright(browser_api) as playwright:
         assets = _seed_assets(client)
         names = [name for _, name in assets]
-        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        browser = launch_chromium(playwright)
         try:
             page = browser.new_page(viewport={"width": 724, "height": 900})
             page.set_default_timeout(10000)
@@ -384,7 +394,7 @@ def test_official_asset_product_page_coverflow_behavior_and_four_viewports():
 def test_official_fullscreen_coverflow_double_click_opens_image_editor():
     with TestClient(app) as client, open_playwright(browser_api) as playwright:
         assets = _seed_assets(client)
-        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        browser = launch_chromium(playwright)
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.set_default_timeout(10000)
@@ -431,7 +441,7 @@ def test_official_fullscreen_coverflow_double_click_opens_image_editor():
 def test_official_reference_canvas_f_preserves_embedded_coverflow():
     with TestClient(app) as client, open_playwright(browser_api) as playwright:
         assets = _seed_assets(client)
-        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        browser = launch_chromium(playwright)
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.set_default_timeout(10000)
