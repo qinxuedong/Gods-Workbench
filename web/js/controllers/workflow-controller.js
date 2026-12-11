@@ -4835,3 +4835,100 @@ window.addEventListener('gw-auth-state', (event) => {
 });
 if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", rebindWorkbench, { once: true }); else rebindWorkbench();
 
+/* ==================== QIN-623: 工作流页顶栏项目窄切换 ==================== */
+/**
+ * workflow.html 顶栏左右箭头维持 WorkbenchWorkshop.prevProject/nextProject 绑定
+ * （qin-612 AC3 契约：绑定文案不改写），但本页不装载影视工坊控制器，直接打开时
+ * 箭头调用落空。此处给出同语义的页面级窄实现：切换在真实项目目录
+ * （/api/asset-registry/projects）内循环，成功后写回地址栏 project_id、本地记忆
+ * （workspace_project_id/workspace_project_name）、顶栏项目名与项目上下文徽标；
+ * 目录读取失败或真实项目不足两个时给出明确提示，不静默无动作。
+ * AC3：本页经画布入口携带 canvas_id/project_id 等参数进入时，画布归属原项目——
+ * 切换项目须同时清除 canvas_id/canvas_version/project_version，防止把另一项目
+ * 的画布上下文混入新项目；settleWorkflowProjectContext/requireProjectContext
+ * 的既有校验语义保持不变（本段不改写二者）。
+ */
+
+let workflowProjectSwitchInFlight = false;
+
+function workflowProjectDirectory() {
+  return fetch("/api/asset-registry/projects?archived=false", { credentials: "same-origin" }).then(async (response) => {
+    if (!response || !response.ok) throw new Error("PROJECT_DIRECTORY_UNAVAILABLE");
+    const payload = await response.json();
+    const list = Array.isArray(payload?.projects) ? payload.projects : [];
+    return list
+      .filter((item) => item && !item.archived_at && !item.deleted_at)
+      .map((item) => ({
+        id: String(item.project_id || item.id || "").trim(),
+        name: String(item.name || item.project_name || "").trim(),
+      }))
+      .filter((item) => item.id);
+  });
+}
+
+function currentWorkflowProjectId() {
+  try {
+    const fromUrl = String(new URLSearchParams(window.location.search).get("project_id") || "").trim();
+    if (fromUrl) return fromUrl;
+  } catch (_) { /* URL 读取失败时退回本地记忆 */ }
+  try {
+    return String(localStorage.getItem("workspace_project_id") || "").trim();
+  } catch (_) {
+    return "";
+  }
+}
+
+function applyWorkflowProjectSelection(project) {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set("project_id", project.id);
+    // 画布与版本参数归属原项目上下文，切换项目后必须一并清除（AC3 防混用）。
+    url.searchParams.delete("canvas_id");
+    url.searchParams.delete("canvas_version");
+    url.searchParams.delete("project_version");
+    window.history.replaceState({}, "", url.toString());
+  } catch (_) { /* 地址栏写失败不阻断选择，本地记忆仍会记录 */ }
+  try {
+    localStorage.setItem("workspace_project_id", project.id);
+    if (project.name) localStorage.setItem("workspace_project_name", project.name);
+  } catch (_) { /* 本地记忆写失败不阻断页面标题与徽标更新 */ }
+  const title = wfGet("workshopProjectTitle");
+  if (title) {
+    const label = project.name || project.id;
+    title.textContent = label ? `${label} · 影视工坊流水线` : "影视工坊流水线";
+  }
+  renderProjectContextBadge();
+}
+
+async function switchAdjacentWorkflowProject(direction) {
+  if (workflowProjectSwitchInFlight) return; // 快速重复点击：丢弃后到者，避免乱序写回
+  workflowProjectSwitchInFlight = true;
+  let projects;
+  try {
+    projects = await workflowProjectDirectory();
+  } catch (_) {
+    showToast("项目目录读取失败，请刷新后重试。", true);
+    return;
+  } finally {
+    workflowProjectSwitchInFlight = false;
+  }
+  if (projects.length < 2) {
+    showToast(projects.length === 1 ? "仅有 1 个可切换项目，无法切换。" : "暂无可切换项目。", true);
+    return;
+  }
+  const step = direction < 0 ? -1 : 1;
+  let index = projects.findIndex((item) => item.id === currentWorkflowProjectId());
+  if (index < 0) index = step > 0 ? -1 : 0; // 当前项目不在目录内（未记忆/已失效）：确定性地进入目录
+  const target = projects[(index + step + projects.length) % projects.length];
+  if (!target || target.id === currentWorkflowProjectId()) {
+    showToast("暂无可切换项目。", true);
+    return;
+  }
+  applyWorkflowProjectSelection(target);
+}
+
+// 页面级窄命名空间：仅供本页顶栏箭头绑定使用（见 workflow.html L84/L94）。
+window.WorkbenchWorkshop = Object.freeze({
+  prevProject: () => switchAdjacentWorkflowProject(-1),
+  nextProject: () => switchAdjacentWorkflowProject(1),
+});
