@@ -857,7 +857,7 @@ async function configureCliExecution(){
         }
         if(!window.confirm(`${enabled ? '启用' : '关闭'}服务器本机 CLI 账户操作？该配置影响服务器上的共享账户。`)) return false;
         await requestJson('/api/cli/setup', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_version:data.version, enabled, google_cli:data.google_cli})}, '保存 CLI 配置失败');
-        if(codexCliPanel && !codexCliPanel.hidden) await refreshCodexStatus(false);
+        if(codexCliPanel && !codexCliPanel.hidden) await refreshCodexStatus(false, true);
         else await refreshJimengStatus();
         return enabled;
     } catch(e){
@@ -1072,7 +1072,10 @@ async function loadJimengHelp(){
         jimengHelpOutput.textContent = e.message || String(e);
     }
 }
+let codexStatusRevision = 0;
+let pendingCodexDiscovery = null;
 function setCodexStatus(text, ok=null){
+    codexStatusRevision++;
     if(!codexCliStatus) return;
     codexCliStatus.textContent = text || '未检测';
     codexCliStatus.classList.toggle('ok', ok === true);
@@ -1081,17 +1084,29 @@ function setCodexStatus(text, ok=null){
 function cliObservationText(data){
     return `${data.installed === true ? '路径已发现' : data.installed === false ? '路径未发现' : '路径未观察'} · 执行${data.execution_enabled === true ? '已启用' : data.execution_enabled === false ? '未启用' : '开关未观察'} · 登录${data.logged_in === true ? '已观察' : data.logged_in === false ? '未登录' : '未知'} · 生成${data.generation_ready === true ? '已验证' : '未接入'}`;
 }
-async function refreshCodexStatus(showInfo=true){
+// 重复渲染共享正在进行的路径观察，主动检测、安装及配置变更仍强制重新读取。
+function refreshCodexStatus(showInfo=true, force=false){
+    if(showInfo || force) return readCodexStatus(showInfo);
+    if(!pendingCodexDiscovery){
+        pendingCodexDiscovery = readCodexStatus(false).finally(() => { pendingCodexDiscovery = null; });
+    }
+    return pendingCodexDiscovery;
+}
+async function readCodexStatus(showInfo){
     if(!codexCliPanel || codexCliPanel.hidden) return;
     setCodexStatus('检测中...');
+    const revision = codexStatusRevision;
     try {
         const {data} = await requestJson('/api/codex/status', undefined, '读取 GPT CLI 状态失败');
+        if(revision !== codexStatusRevision) return;
         if(showInfo && !data.installed){ setCodexStatus('路径未发现', null); await installCodexCli(); return; }
         let probe = null;
         if(showInfo && data.installed) probe = (await probeCli('codex', '检测 Codex CLI 失败')).data;
+        if(revision !== codexStatusRevision) return;
         let accountEnabled = null;
         try { const setup = (await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败')).data; if(typeof setup.enabled === 'boolean') accountEnabled = setup.enabled; }
         catch(e) { /* 普通用户无权读取共享账户配置，保持未知。 */ }
+        if(revision !== codexStatusRevision) return;
         setCodexStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(codexCliInfo){
             const parts = [];
@@ -1102,17 +1117,20 @@ async function refreshCodexStatus(showInfo=true){
             codexCliInfo.textContent = parts.join(' · ');
         }
     } catch(e){
+        if(revision !== codexStatusRevision) return;
         setCodexStatus(degradationLabel(e, '检测失败'), false);
         if(codexCliInfo) codexCliInfo.textContent = e.message || String(e);
     }
 }
 async function checkCodexLogin(){
     setCodexStatus('正在检测登录...');
+    const revision = codexStatusRevision;
     try {
         const {data} = await requestJson('/api/cli/codex/login-status', undefined, '读取 Codex 登录状态失败');
+        if(revision !== codexStatusRevision) return;
         const labels = {observed:data.logged_in ? '已观察到登录凭据' : '未登录', execution_disabled:'请先启用 CLI 执行', not_installed:'服务器未发现 Codex', failed:'检测失败，登录状态未知', unknown:'无法确认登录状态'};
         setCodexStatus(labels[data.state] || '登录状态未知', data.state === 'observed' ? data.logged_in : null);
-    } catch(e){ setCodexStatus(e.message || '读取登录状态失败', false); }
+    } catch(e){ if(revision === codexStatusRevision) setCodexStatus(e.message || '读取登录状态失败', false); }
 }
 async function installCodexCli(){
     if(!await mayInstallCli(setCodexStatus)) return false;
@@ -1126,7 +1144,7 @@ async function installCodexCli(){
                 if(data.state === 'done'){
                     const probe = await probeCli('codex', '安装后检测失败');
                     if(probe.data.state !== 'ready'){ setCodexStatus('安装结束，但 CLI 未通过运行检测', false); return false; }
-                    await refreshCodexStatus(false);
+                    await refreshCodexStatus(false, true);
                     setCodexStatus(`可运行${probe.data.version ? ` · ${probe.data.version}` : ''}`, true);
                     return true;
                 }

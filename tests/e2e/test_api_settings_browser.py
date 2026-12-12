@@ -299,6 +299,43 @@ def test_qin706_install_permission_before_dialog(provider, status, action, monke
         assert errors == []
 
 
+def test_qin706_codex_late_discovery_preserves_login(monkeypatch, tmp_path, qin706_cli_fixture):
+    """登录探测完成后，较慢的路径观察不得覆盖最新反馈。"""
+    from gw.api import routes_ai
+
+    release = threading.Event()
+    original = routes_ai.cli_status
+
+    def delayed_status(provider):
+        if provider == "codex":
+            release.wait(timeout=12)
+        return original(provider)
+
+    monkeypatch.setattr(routes_ai, "cli_status", delayed_status)
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[1])
+        frame.locator("body").evaluate("""() => {
+            const refresh = window.refreshCodexStatus;
+            window.discoveryCalls = [];
+            window.refreshCodexStatus = (...args) => {
+                const result = refresh(...args);
+                window.discoveryCalls.push(result);
+                return result;
+            };
+        }""")
+        with page.expect_request("**/api/codex/status"):
+            frame.locator("button[onclick=\"addCliProvider('codex')\"]").click()
+        frame.locator("button[onclick='checkCodexLogin()']").click()
+        status = frame.locator("#codexCliStatus")
+        status.filter(has_text="服务器未发现 Codex").wait_for(timeout=6000)
+        with page.expect_response("**/api/codex/status") as late:
+            release.set()
+        assert late.value.status == 200
+        frame.locator("body").evaluate("() => Promise.all(window.discoveryCalls)")
+        assert status.inner_text() == "服务器未发现 Codex"
+        assert errors == []
+
+
 def test_qin706_google_switch_ignores_previous_install(monkeypatch, tmp_path, qin706_cli_fixture):
     """切换到 Antigravity 后，迟到的 Gemini 安装响应不能污染当前面板。"""
     release = threading.Event()
