@@ -43,7 +43,7 @@ from typing import Any, Union
 from fastapi import APIRouter, Body, Header, Path, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from gw.core.auth import require_authenticated, require_edit_access
+from gw.core.auth import require_authenticated, require_edit_access, require_governance_access
 from gw.core.credentials_vault import CredentialVault
 from gw.core.errors import CleanroomException, ForbiddenException
 from gw.settings import chat as chat_runtime
@@ -518,6 +518,7 @@ def list_providers(
     status_code=status.HTTP_200_OK,
 )
 def replace_providers(
+    request: Request,
     payload: Union[list[Any], dict[str, Any], None] = Body(
         None, description="provider 数组（前端既有调用面）或 {\"providers\": [...]} 包装"
     ),
@@ -534,6 +535,15 @@ def replace_providers(
         raw: Any = payload["providers"]
     else:
         raw = payload
+    if isinstance(raw, list):
+        liblib_fields = ("liblib_access_key", "liblib_secret_key", "clear_liblib_access_key", "clear_liblib_secret_key")
+        modifies_liblib_secret = any(isinstance(item, dict) and any(item.get(key) for key in liblib_fields) for item in raw)
+        existing_liblib = any(item.get("provider_id") == "liblibai" for item in default_provider_service.get_snapshot().providers)
+        keeps_liblib = any(isinstance(item, dict) and (item.get("provider_id") or item.get("id")) == "liblibai" for item in raw)
+        if modifies_liblib_secret or (existing_liblib and not keeps_liblib):
+            require_governance_access(authorization, x_user_role)
+        if modifies_liblib_secret and request.url.scheme != "https" and not _is_loopback_request(request):
+            raise CleanroomException(403, "SECURE_TRANSPORT_REQUIRED", "远程提交 LiblibAI 密钥需要 HTTPS")
     return _credential_vault().replace(raw, expected_version)
 
 

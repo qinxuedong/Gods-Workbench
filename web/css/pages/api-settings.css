@@ -121,6 +121,8 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .cli-guide p { color:var(--text-muted, #aeb7c6); font-size:var(--gw-type-body-sm); line-height:1.5; margin:8px 0; }
 .cli-guide a { overflow-wrap:anywhere; }
 .liblib-guide { margin-top:16px; }
+.liblib-guide label, .liblib-guide input { display:block; width:100%; margin:8px 0; }
+.liblib-guide button { margin-top:8px; }
 .content { min-width:0; padding:16px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); }
 .provider-editor { display:flex; flex-direction:column; gap:20px; }
 .provider-empty-state { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; min-height:320px; text-align:center; }

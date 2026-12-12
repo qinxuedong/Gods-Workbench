@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261212-qin706">
+        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261212-qin706-liblib">
 
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
@@ -68,7 +68,14 @@
                     </div>
                     <details class="cli-guide liblib-guide">
                         <summary class="hw-btn hw-btn-sm w-full">LiblibAI 官网与 API</summary>
-                        <p>官网账号登录尚未接入；API 密钥配置与验证尚未接入。</p>
+                        <p>官网账号登录尚未接入。API 密钥加密保存在服务器；当前无法验证授权。远程提交密钥需要 HTTPS。</p>
+                        <label for="liblibAccessKey">AccessKey</label>
+                        <input id="liblibAccessKey" type="password" autocomplete="new-password" spellcheck="false">
+                        <label for="liblibSecretKey">SecretKey</label>
+                        <input id="liblibSecretKey" type="password" autocomplete="new-password" spellcheck="false">
+                        <button class="hw-btn hw-btn-sm w-full" type="button" onclick="saveLiblibKeys(false)">保存密钥</button>
+                        <button class="hw-btn hw-btn-sm w-full" type="button" onclick="saveLiblibKeys(true)">清除密钥</button>
+                        <p id="liblibCredentialStatus" role="status" aria-live="polite">未配置</p>
                         <a href="https://www.liblib.art/" target="_blank" rel="noopener noreferrer">打开 LiblibAI 官网</a>
                     </details>
                 </aside>
@@ -482,6 +489,6 @@
     
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261212-qin706"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261212-qin706-liblib"></script>
 </body>
 </html>

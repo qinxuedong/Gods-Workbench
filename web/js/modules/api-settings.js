@@ -92,6 +92,43 @@ async function discoverLibtv(){
         status.textContent = '服务器路径检测失败；版本和登录状态未知。';
     }
 }
+function renderLiblibCredentials(){
+    const item = providers.find(entry => entry.id === 'liblibai');
+    const status = document.getElementById('liblibCredentialStatus');
+    if(!status) return;
+    status.textContent = item?.has_liblib_access_key && item?.has_liblib_secret_key
+        ? '已保存，未验证' : (item?.has_liblib_access_key || item?.has_liblib_secret_key ? '密钥不完整，未验证' : '未配置');
+}
+async function saveLiblibKeys(clear){
+    const access = document.getElementById('liblibAccessKey');
+    const secret = document.getElementById('liblibSecretKey');
+    if(!Number.isInteger(providerRevision)) { setStatus('请先重新加载平台设置', 'error'); return; }
+    if(!clear && location.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+        setStatus('远程提交 LiblibAI 密钥需要 HTTPS', 'error'); return;
+    }
+    if(hasUnsavedChanges()) { setStatus('请先保存或放弃其他平台的修改', 'error'); return; }
+    if(!clear && !access.value.trim() && !secret.value.trim()) { setStatus('请输入需要保存的密钥', 'error'); return; }
+    if(clear && !window.confirm('清除服务器保存的 LiblibAI 密钥？')) return;
+    let item = providers.find(entry => entry.id === 'liblibai');
+    const created = !item;
+    if(!item){
+        if(clear) return;
+        item = {id:'liblibai', name:'LiblibAI', base_url:'', protocol:'openai', enabled:false,
+            image_models:[], chat_models:[], video_models:[]};
+        providers.push(item);
+    }
+    item.liblib_access_key = clear ? undefined : access.value.trim() || undefined;
+    item.liblib_secret_key = clear ? undefined : secret.value.trim() || undefined;
+    item._clearLiblibAccessKey = clear;
+    item._clearLiblibSecretKey = clear;
+    const saved = await saveProviders();
+    if(saved){ access.value = ''; secret.value = ''; renderLiblibCredentials(); }
+    else{
+        delete item.liblib_access_key; delete item.liblib_secret_key;
+        delete item._clearLiblibAccessKey; delete item._clearLiblibSecretKey;
+        if(created) providers = providers.filter(entry => entry !== item);
+    }
+}
 const API_PROTOCOLS = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'jimeng', 'codex', 'gemini-cli'];
 const CLI_PROVIDER_PRESETS = {
     jimeng:{id:'jimeng', name:'即梦 CLI', protocol:'jimeng'},
@@ -287,10 +324,10 @@ function updateIdPreview(){
     idPreview.textContent = deriveIdFromName(nameInput.value, item.id);
 }
 function provider(){
-    return visibleProviders().find(item => item.id === selectedId) || visibleProviders()[0] || providers[0];
+    return visibleProviders().find(item => item.id === selectedId) || visibleProviders()[0];
 }
 function isProviderTemporarilyHidden(item){
-    return false;
+    return item.id === 'liblibai';
 }
 function visibleProviders(){
     return (providers || []).filter(item => !isProviderTemporarilyHidden(item));
@@ -1833,6 +1870,7 @@ async function loadProviders(){
         selectedId = visibleProviders().some(item => item.id === previousId)
             ? previousId : (sortedProviders()[0]?.id || '');
         renderEditor();
+        renderLiblibCredentials();
         rememberSavedProviders();
         setStatus('');
     } catch(err) {
@@ -1926,6 +1964,10 @@ async function saveProviders(){
                 volcengine_region:item.id === 'volcengine' ? (item.volcengine_region || VOLCENGINE_DEFAULT_REGION) : '',
                 volcengine_access_key_id:item.volcengine_access_key_id || undefined,
                 volcengine_secret_access_key:item.volcengine_secret_access_key || undefined,
+                liblib_access_key:item.liblib_access_key || undefined,
+                liblib_secret_key:item.liblib_secret_key || undefined,
+                clear_liblib_access_key:item._clearLiblibAccessKey === true,
+                clear_liblib_secret_key:item._clearLiblibSecretKey === true,
                 api_key:item.api_key || undefined,
                 wallet_api_key:item.wallet_api_key || undefined,
                 clear_key:item._clearKey === true,
@@ -1941,6 +1983,8 @@ async function saveProviders(){
             delete item.wallet_api_key;
             delete item.volcengine_access_key_id;
             delete item.volcengine_secret_access_key;
+            delete item.liblib_access_key;
+            delete item.liblib_secret_key;
             delete item._clearKey;
             delete item._clearWalletKey;
             delete item._clearVolcengineAccessKey;

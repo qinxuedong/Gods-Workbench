@@ -19,6 +19,38 @@ from gw.settings import execution_config
 from gw.settings.service import ProviderService
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+GOVERNOR = {"Authorization": "Bearer cleanroom-cli-governor", "X-User-Role": "governor"}
+
+
+def test_liblib_credentials_are_governed_encrypted_and_not_generation(tmp_path, monkeypatch):
+    monkeypatch.setattr(routes_settings, "default_provider_service", ProviderService())
+    item = {"id": "liblibai", "name": "LiblibAI", "enabled": False,
+            "liblib_access_key": "fixture-access-unique", "liblib_secret_key": "fixture-secret-unique"}
+    with TestClient(create_app(), base_url="https://testserver") as client:
+        assert client.put("/api/providers?expected_version=1", json=[item], headers=AUTH).status_code == 403
+        insecure = client.put("http://testserver/api/providers?expected_version=1", json=[item], headers=GOVERNOR)
+        assert insecure.status_code == 403
+        assert insecure.json()["detail"]["code"] == "SECURE_TRANSPORT_REQUIRED"
+        response = client.put("/api/providers?expected_version=1", json=[item], headers=GOVERNOR)
+        assert response.status_code == 200
+        assert response.json()["providers"][0]["has_liblib_access_key"] is True
+        assert response.json()["providers"][0]["has_liblib_secret_key"] is True
+        assert "fixture-access-unique" not in response.text and "fixture-secret-unique" not in response.text
+        persisted = (storage.data_root() / "providers.json").read_bytes()
+        assert b"fixture-access-unique" not in persisted
+        assert b"fixture-secret-unique" not in persisted
+        assert client.put("/api/providers?expected_version=2", json=[], headers=AUTH).status_code == 403
+        assert client.put("/api/providers?expected_version=1", json=[item], headers=GOVERNOR).status_code == 409
+        assert client.put("/api/providers?expected_version=2", json=[{**item, "enabled": True}], headers=GOVERNOR).status_code == 400
+        assert client.put("/api/providers?expected_version=2", json=[{**item, "image_models": ["fixture"]}], headers=GOVERNOR).status_code == 400
+        keep = {"id": "liblibai", "name": "LiblibAI", "enabled": False}
+        assert client.put("/api/providers?expected_version=2", json=[keep], headers=AUTH).status_code == 200
+        clear = {**keep, "clear_liblib_access_key": True, "clear_liblib_secret_key": True}
+        assert client.put("/api/providers?expected_version=3", json=[clear], headers=AUTH).status_code == 403
+        cleared = client.put("/api/providers?expected_version=3", json=[clear], headers=GOVERNOR)
+        assert cleared.status_code == 200
+        assert cleared.json()["providers"][0]["has_liblib_access_key"] is False
+        assert cleared.json()["providers"][0]["has_liblib_secret_key"] is False
 
 
 @pytest.fixture(autouse=True)
