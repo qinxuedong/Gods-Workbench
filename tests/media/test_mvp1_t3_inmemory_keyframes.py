@@ -124,7 +124,10 @@ def test_commit_persists_scanned_video_metadata(monkeypatch) -> None:
     monkeypatch.setattr(scanner, "_check", lambda *_args: None)
     monkeypatch.setattr(repository, "state", lambda: FakeState())
     monkeypatch.setattr(repository, "_asset_sequence_start", lambda _raw: 1)
-    monkeypatch.setattr(repository, "_upsert_asset_search_documents", lambda _assets: [])
+    # index_jobs 提交路径以 frame_decoder 关键字调用（#928 起）；桩须兼容两种签名。
+    monkeypatch.setattr(
+        repository, "_upsert_asset_search_documents", lambda _assets, frame_decoder=None: []
+    )
     monkeypatch.setattr(storage, "now_iso", lambda: "2026-10-27T00:00:00+00:00")
     monkeypatch.setattr(scene_detector, "detect_scenes", lambda _path: _scenes())
     monkeypatch.setattr(
