@@ -399,6 +399,21 @@ def _video_index_data(path: Path) -> tuple[dict, float | None]:
     return {"video_segments": scenes, "video_metadata": video_metadata}, duration
 
 
+def _record_scene_detection_failure(summary, metadata):
+    """汇总资产的检测失败，保留来源 reason_code 和已生成的元数据。"""
+    video_meta = (metadata or {}).get("video_metadata") or {}
+    if video_meta.get("scene_detection_status") != "unavailable":
+        return False
+    summary["failed"] = summary.get("failed", 0) + 1
+    summary["warning"] = True
+    # 进度与收据使用浅拷贝；新分布避免修改已发布的进度快照。
+    reasons = dict(summary.get("scene_detection_failure_reasons", {}))
+    reason = video_meta["reason_code"]
+    reasons[reason] = reasons.get(reason, 0) + 1
+    summary["scene_detection_failure_reasons"] = reasons
+    return True
+
+
 def _roots():
     """解析允许根与来源别名；每个别名保存其根 ID、相对前缀和筛选 ID。"""
     from gw.asset_registry import repository as repo
@@ -3524,8 +3539,12 @@ class IndexJobs:
                 if error is not None:
                     summary["failed"] += 1
                 else:
-                    summary["done"] += 1
                     results[index][kind] = value
+                    scene_failed = kind == "video" and _record_scene_detection_failure(
+                        summary, value["metadata"]
+                    )
+                    if not scene_failed:
+                        summary["done"] += 1
                 needed[index] -= 1
                 if needed[index] == 0:
                     ready.add(index)
@@ -4578,6 +4597,13 @@ class IndexJobs:
                 }
             if receipt_mode == "skip":
                 return result
+            # 单阶段扫描已拿到探测结果；快扫交给富化消费者汇总，避免重复计数。
+            if scan_paths is None and not enrich_pending:
+                scene_summary = {}
+                for item in valid_files:
+                    _record_scene_detection_failure(scene_summary, item.get("metadata"))
+                if scene_summary:
+                    result["enrich"] = scene_summary
             receipts[receipt_id] = result
             if receipt_mode == "write":
                 repo.write_resource_folder_registration_receipt(raw, job)
