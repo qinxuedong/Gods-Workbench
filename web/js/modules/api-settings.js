@@ -764,9 +764,21 @@ function renderJimengLoginBox(data){
     if(uri && userCode){
         try {
             const parsed = new URL(uri);
-            if(parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash){
+            const outer = [...parsed.searchParams.entries()];
+            let official = false;
+            if(parsed.protocol === 'https:' && parsed.hostname === 'jimeng.jianying.com' && !parsed.port &&
+                parsed.pathname === '/ai-tool/cli-auth' && !parsed.username && !parsed.password && !parsed.hash &&
+                outer.length === 2 && parsed.searchParams.getAll('qr_source_aid').length === 1 &&
+                parsed.searchParams.get('qr_source_aid') === '513695' && parsed.searchParams.getAll('verification_uri').length === 1){
+                const inner = new URL(parsed.searchParams.get('verification_uri'));
+                const innerParams = [...inner.searchParams.entries()];
+                official = inner.protocol === 'https:' && inner.hostname === 'jimeng.jianying.com' && !inner.port &&
+                    inner.pathname === '/passport/open/scan_user_code/' && !inner.username && !inner.password && !inner.hash &&
+                    innerParams.length === 1 && innerParams[0][0] === 'user_code' && innerParams[0][1] === userCode && /^[A-Za-z0-9-]{4,64}$/.test(userCode);
+            }
+            if(parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.hash && (official || !parsed.search)){
                 const note = document.createElement('p');
-                note.textContent = '请在新标签页打开 Dreamina 授权页面，并输入下方用户代码。不要将代码分享给他人。';
+                note.textContent = official ? '请本人打开官方授权页面并扫码确认。授权地址含一次性代码，请勿分享。' : '请在新标签页打开 Dreamina 授权页面，并输入下方用户代码。不要将代码分享给他人。';
                 const link = document.createElement('a');
                 link.href = parsed.href;
                 link.target = '_blank';
@@ -774,7 +786,8 @@ function renderJimengLoginBox(data){
                 link.textContent = '打开 Dreamina 授权页面';
                 const codeLabel = document.createElement('strong');
                 codeLabel.textContent = `用户代码：${userCode}`;
-                jimengLoginBox.append(note, link, codeLabel);
+                if(official) jimengLoginBox.append(note, link);
+                else jimengLoginBox.append(note, link, codeLabel);
                 return;
             }
         } catch(_) {}

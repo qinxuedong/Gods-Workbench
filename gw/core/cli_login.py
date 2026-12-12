@@ -25,7 +25,7 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from gw.core.errors import CleanroomException
 
@@ -191,9 +191,47 @@ def run_limited_process(
 
 
 def _allowed_hosts() -> set[str]:
-    """仅接受部署方显式配置的 Dreamina 授权页主机。"""
-    raw = os.environ.get(VERIFICATION_HOSTS_ENV, "")
+    """默认使用已核实的官方主机；显式覆盖不与默认集叠加。"""
+    raw = os.environ.get(VERIFICATION_HOSTS_ENV, "jimeng.jianying.com")
     return {part.strip().rstrip(".").lower() for part in raw.split(",") if part.strip()}
+
+
+def _official_authorization_uri(candidate: str, user_code: str) -> str | None:
+    """只重建隔离实测的官方扫码地址，不透传其他查询参数。"""
+    if VERIFICATION_HOSTS_ENV in os.environ or not candidate or len(candidate) > 2048:
+        return None
+    if any(ord(char) < 0x21 or ord(char) > 0x7E for char in candidate) or "\\" in candidate:
+        return None
+    if re.search(r"%(?![0-9a-fA-F]{2})", candidate) or "#" in candidate:
+        return None
+    try:
+        outer = urlsplit(candidate)
+        if (outer.scheme != "https" or outer.netloc.lower() not in ("jimeng.jianying.com", "jimeng.jianying.com:443")
+                or outer.path != "/ai-tool/cli-auth" or outer.fragment):
+            return None
+        pairs = parse_qsl(outer.query, keep_blank_values=True, strict_parsing=True, max_num_fields=2, errors="strict")
+        if len(pairs) != 2 or {key for key, _ in pairs} != {"qr_source_aid", "verification_uri"}:
+            return None
+        values = dict(pairs)
+        if values["qr_source_aid"] != "513695":
+            return None
+        nested_raw = values["verification_uri"]
+        if (not nested_raw or "\\" in nested_raw or "#" in nested_raw
+                or any(ord(char) < 0x21 or ord(char) > 0x7E for char in nested_raw)
+                or re.search(r"%(?![0-9a-fA-F]{2})", nested_raw)):
+            return None
+        nested = urlsplit(nested_raw)
+        if (nested.scheme != "https" or nested.netloc.lower() not in ("jimeng.jianying.com", "jimeng.jianying.com:443")
+                or nested.path != "/passport/open/scan_user_code/" or nested.fragment):
+            return None
+        inner = parse_qsl(nested.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1, errors="strict")
+        if inner != [("user_code", user_code)]:
+            return None
+        rebuilt_inner = urlunsplit(("https", "jimeng.jianying.com", nested.path, urlencode(inner), ""))
+        return urlunsplit(("https", "jimeng.jianying.com", outer.path,
+                           urlencode((("qr_source_aid", "513695"), ("verification_uri", rebuilt_inner))), ""))
+    except (ValueError, UnicodeError):
+        return None
 
 
 def _validated_verification_uri(candidate: str) -> str | None:
@@ -233,12 +271,14 @@ def parse_authorization_material(output: bytes) -> tuple[str | None, str | None]
     text = output.decode("utf-8", errors="replace")
     uri_match = _FIELD_PATTERNS["verification_uri"].search(text)
     code_match = _FIELD_PATTERNS["user_code"].search(text)
-    verification_uri = (
-        _validated_verification_uri(uri_match.group(1)) if uri_match else None
-    )
     user_code = code_match.group(1).strip() if code_match else None
     if not user_code or not _USER_CODE.fullmatch(user_code):
         user_code = None
+    verification_uri = None
+    if uri_match and user_code:
+        candidate = uri_match.group(1)
+        verification_uri = (_validated_verification_uri(candidate) if VERIFICATION_HOSTS_ENV in os.environ
+                            else _official_authorization_uri(candidate, user_code))
     # 只有 URI 与用户代码均通过校验才显示授权材料，避免部分/混淆输出被误导成登录入口。
     if verification_uri is None or user_code is None:
         return None, None

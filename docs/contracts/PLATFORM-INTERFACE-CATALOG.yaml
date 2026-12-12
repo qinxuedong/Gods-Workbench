@@ -329,7 +329,7 @@ interfaces:
       state: "starting | running | awaiting_authorization | unrecognized_output | logged_in | operation_failed | result_unknown | output_limit_exceeded"
       observed_at: "string | null"
       returncode: "integer | null"
-      verification_uri: "string | null；仅解析命名字段、HTTPS、host来自GW_DREAMINA_VERIFICATION_HOSTS、无userinfo/query/fragment"
+      verification_uri: "string | null；默认仅允许官方固定扫码地址及严格核验的嵌套用户码；显式主机覆盖仅允许无query HTTPS；均拒绝userinfo/fragment和未知参数"
       user_code: "string | null；仅解析命名字段"
       data_status: "degraded | ok | failed"
     errors:
