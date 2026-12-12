@@ -100,6 +100,17 @@ python -m pip install -r requirements.txt
 python -m pip install --require-hashes -r requirements.lock.hashes
 ```
 
+#### Optional: Prefetch the shot embedding model
+
+From the repository root, run this with the service's Python environment before starting the target instance:
+
+```powershell
+python -m pip install --require-hashes -r requirements-embedding.lock
+python -m gw.asset_registry.prefetch_weights
+```
+
+This defaults to the development data root. Add `--prod` for a production instance, or `--test` with the same `GW_DATA_DIR`, `GW_LOCAL_AUTH_DB`, and `GW_VIDEO_DATA_DIR` as the test instance. The command stores the default model under `models/embeddings` in that instance's data directory. The initial download requires network access, and reruns can reuse the same cached revision offline. On failure, the command reports an error and exits nonzero. After prefetching, start the same instance, check that the SQLite vector extension (`sqlite-vec`) is available, enable shot embeddings, and rebuild the search index.
+
 ### 2. Launching the Application
 
 #### Option A: One-Click Startup on Windows (Recommended)

@@ -106,6 +106,17 @@ python -m pip install --require-hashes -r requirements.lock.hashes
 或通过环境变量 `GW_YTDLP_PATH` 指向其可执行文件；程序优先使用该变量指定的文件。
 项目不会自动安装或分发此工具；未安装时，依赖该工具的链接会提示安装，直链和文件收集仍可使用。
 
+#### 可选：预取镜头向量模型
+
+在仓库根目录使用服务的 Python 环境，于目标实例启动前执行：
+
+```powershell
+python -m pip install --require-hashes -r requirements-embedding.lock
+python -m gw.asset_registry.prefetch_weights
+```
+
+默认使用开发态数据根。目标服务使用 `--prod` 时，预取命令也加 `--prod`；测试态加 `--test` 并使用目标实例相同的 `GW_DATA_DIR`、`GW_LOCAL_AUTH_DB` 和 `GW_VIDEO_DATA_DIR`。预取将默认模型保存到该实例的 `data` 根下 `models/embeddings`，已缓存的同一 revision 可离线重跑。初次执行需联网；失败时命令输出错误并返回非零。预取成功后，启动同一实例，确认 SQLite 向量扩展（`sqlite-vec`）可用，再启用镜头向量并重建检索索引。
+
 ### 2. 启动运行
 
 #### 方式一：Windows 一键快速启动（推荐）

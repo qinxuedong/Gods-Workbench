@@ -24,7 +24,11 @@ def test_background_scan_accepts_network_root_resolved_to_unc(
     (root / "sample.mp4").write_bytes(b"metadata-only-scan")
     scanner = object.__new__(index_jobs.IndexJobs)
     scanner.condition = threading.Condition(threading.RLock())
-    monkeypatch.setattr(scanner, "_checkpoint", lambda *_args: None)
+    job = {"scanned": 0}
+    saved_counts = []
+    monkeypatch.setattr(scanner, "_checkpoint", lambda *_args: job)
+    monkeypatch.setattr(scanner, "_save", lambda data: saved_counts.append(data["scanned"]))
+    monkeypatch.setattr(index_jobs, "PROGRESS_MIN_INTERVAL_SECONDS", 0)
     monkeypatch.setattr(storage, "_is_network_path", lambda _path: True)
     original_resolve = Path.resolve
 
@@ -54,6 +58,7 @@ def test_background_scan_accepts_network_root_resolved_to_unc(
 
     assert [item["display_path"] for item in files] == ["sample.mp4"]
     assert files[0]["size_bytes"] == len(b"metadata-only-scan")
+    assert saved_counts == [1]
 
 
 def test_mapped_drive_and_unc_suggestion_is_explicit_and_keeps_root_id(monkeypatch, tmp_path: Path):

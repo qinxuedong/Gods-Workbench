@@ -388,7 +388,7 @@
       "path": "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml",
       "classification": "frozen_interface_contract",
       "authorization_basis": "cleanroom_frozen_input; GitHub_Issue_366_2026-10-28",
-      "sha256": "200b825480fc11f765f97dbbf1c0927835adcdf7076ccb60efc5c7c692a0d408",
+      "sha256": "8a46a309fb9d1e1dd29474bf13df172c107dbb1b1d55ce96c26d44f8d2210360",
       "admission": "accepted"
     },
     {
@@ -1075,7 +1075,7 @@
     {
       "path": "tests/contracts/assets/test_mvp1_t0_alias_offline.py",
       "authorization_basis": "MVP1-T0_Cut_2026-10-26",
-      "sha256": "2f48f5d12b3b38e44283cfafb657cf4bf9e3dda7d8152c8da64e0bd78dbcf32b"
+      "sha256": "e2f8a36799f1ca060a815f3686613372ec9e7575ebe4b0af2aba713cd56d8c82"
     },
     {
       "path": "tests/contracts/settings/test_mvp1_t0_mount_validation.py",
