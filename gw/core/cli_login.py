@@ -613,6 +613,7 @@ class LoginController:
         argv: Sequence[str],
         endpoint: str,
         timeout_seconds: float = SHORT_COMMAND_TIMEOUT_SECONDS,
+        accept_nonzero: bool = False,
     ) -> tuple[dict[str, Any], bytes]:
         """用相同代次/独占控制器执行余额或登出短命令。"""
         with self._lock:
@@ -658,7 +659,7 @@ class LoginController:
                 returncode=returncode,
                 data_status="degraded",
             )
-        if returncode != 0:
+        if returncode != 0 and not accept_nonzero:
             _raise_cli_error(
                 503,
                 "CLI_COMMAND_FAILED",

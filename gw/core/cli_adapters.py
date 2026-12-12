@@ -112,14 +112,16 @@ def codex_login_observation(controller, actor_key: str) -> dict[str, Any]:
     if not read_config()["enabled"]:
         return {"logged_in": None, "state": "execution_disabled"}
     try:
-        _, output = controller.execute_short(actor_key, executable, "login_status", ("login", "status"), "/api/cli/codex/login-status", timeout_seconds=15)
+        state, output = controller.execute_short(actor_key, executable, "login_status", ("login", "status"), "/api/cli/codex/login-status", timeout_seconds=15, accept_nonzero=True)
     except CleanroomException as exc:
         if exc.status_code == 409:
             raise
         return {"logged_in": None, "state": "failed"}
     text = output.decode("utf-8", errors="replace").strip().lower()
-    if text.startswith("logged in"):
+    if state["returncode"] == 0 and text.startswith("logged in"):
         return {"logged_in": True, "state": "observed"}
+    if state["returncode"] == 1 and text == "not logged in":
+        return {"logged_in": False, "state": "observed"}
     return {"logged_in": None, "state": "unknown"}
 
 

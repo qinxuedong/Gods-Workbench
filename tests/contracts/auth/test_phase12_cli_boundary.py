@@ -210,9 +210,9 @@ def test_codex_login_probe_is_governed_and_redacts_output(monkeypatch):
 
     captured = []
     class FakeController:
-        def execute_short(self, actor, executable, operation, argv, endpoint, timeout_seconds):
+        def execute_short(self, actor, executable, operation, argv, endpoint, timeout_seconds, accept_nonzero):
             captured.append([executable, *argv])
-            return {}, b"Logged in using ChatGPT private-fixture"
+            return {"returncode": 0}, b"Logged in using ChatGPT private-fixture"
 
         def shutdown(self):
             pass
@@ -229,9 +229,15 @@ def test_codex_login_probe_is_governed_and_redacts_output(monkeypatch):
         assert captured == [["fixture-codex", "login", "status"]]
     class UnknownController:
         def execute_short(self, *args, **kwargs):
-            return {}, b"unexpected failure"
+            return {"returncode": 1}, b"unexpected failure"
 
     assert cli_adapters.codex_login_observation(UnknownController(), "actor")["logged_in"] is None
+
+    class LoggedOutController:
+        def execute_short(self, *args, **kwargs):
+            return {"returncode": 1}, b"Not logged in"
+
+    assert cli_adapters.codex_login_observation(LoggedOutController(), "actor")["logged_in"] is False
 
 
 def test_codex_authorization_material_requires_official_address():
@@ -253,6 +259,20 @@ def test_codex_device_login_requires_governance_and_enabled(monkeypatch):
         response = client.post("/api/cli/codex/login", headers=GOVERNOR)
         assert response.status_code == 503
         assert response.json()["detail"]["code"] == "CLI_EXECUTION_DISABLED"
+
+
+def test_codex_signed_out_status_is_observed_from_isolated_process(tmp_path, monkeypatch):
+    from gw.core import cli_adapters
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "login").write_text("import sys; print('Not logged in'); sys.exit(1)", encoding="utf-8")
+    monkeypatch.setattr(cli_adapters.shutil, "which", lambda name: sys.executable)
+    monkeypatch.setattr(cli_adapters, "read_config", lambda: {"enabled": True})
+    controller = LoginController(protocol="codex")
+    try:
+        assert cli_adapters.codex_login_observation(controller, "actor") == {"logged_in": False, "state": "observed"}
+    finally:
+        controller.shutdown()
 
 
 def test_codex_install_checks_archive_and_never_extracts_traversal(tmp_path, monkeypatch):
@@ -305,6 +325,10 @@ def test_codex_install_rechecks_managed_binary(tmp_path, monkeypatch):
         member = tarfile.TarInfo("bin/codex.exe")
         member.size = len(content)
         archive.addfile(member, io.BytesIO(content))
+        helper = b"fixture helper"
+        member = tarfile.TarInfo("codex-resources/helper.exe")
+        member.size = len(helper)
+        archive.addfile(member, io.BytesIO(helper))
     fixture = stream.getvalue()
 
     class FakeResponse(io.BytesIO):
@@ -327,6 +351,11 @@ def test_codex_install_rechecks_managed_binary(tmp_path, monkeypatch):
     path = cli_install.codex_installed_path()
     assert path
     from pathlib import Path
+    helper_path = Path(path).parent.parent / "codex-resources" / "helper.exe"
+    helper_path.write_bytes(b"tampered helper")
+    assert cli_install.codex_installed_path() is None
+    helper_path.write_bytes(b"fixture helper")
+    assert cli_install.codex_installed_path() is not None
     Path(path).write_bytes(b"tampered")
     assert cli_install.codex_installed_path() is None
 

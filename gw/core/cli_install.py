@@ -8,6 +8,7 @@ import hashlib
 import os
 import platform
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -53,6 +54,14 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _is_link(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+
+
 def _supported() -> bool:
     return os.name == "nt" and platform.machine().lower() in {"amd64", "x86_64"}
 
@@ -61,7 +70,7 @@ def _directory() -> Path:
     root = storage.data_root()
     result = root / "cli_tools" / "agy" / "1.5.29"
     for part in (root, root / "cli_tools", root / "cli_tools" / "agy", result):
-        if part.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(part)):
+        if _is_link(part):
             raise OSError("安装目录包含链接")
     return result
 
@@ -70,7 +79,7 @@ def _codex_directory() -> Path:
     root = storage.data_root()
     result = root / "cli_tools" / "codex"
     for part in (root, root / "cli_tools", result):
-        if part.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(part)):
+        if _is_link(part):
             raise OSError("安装目录包含链接")
     return result
 
@@ -79,7 +88,7 @@ def _gemini_directory() -> Path:
     root = storage.data_root()
     result = root / "cli_tools" / "gemini"
     for part in (root, root / "cli_tools", result):
-        if part.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(part)):
+        if _is_link(part):
             raise OSError("安装目录包含链接")
     return result
 
@@ -88,7 +97,7 @@ def installed_path() -> str | None:
     """只信任完整摘要匹配的本应用管理安装。"""
     try:
         path = _directory() / "agy.exe"
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > _MAX_BYTES:
+        if _is_link(path) or not path.is_file() or path.stat().st_size > _MAX_BYTES:
             return None
         with path.open("rb") as handle:
             digest = hashlib.file_digest(handle, "sha512").hexdigest()
@@ -183,11 +192,11 @@ def _install() -> None:
 
 
 def codex_installed_path() -> str | None:
-    """从固定摘要包复核可执行文件，不信任可修改的标记文件。"""
+    """从固定摘要包复核所有发行文件，不信任可修改的标记文件。"""
     try:
         root = _codex_directory() / "0.175.0"
         archive, executable = root / "package.tar.gz", root / "bin" / "codex.exe"
-        if root.is_symlink() or archive.is_symlink() or executable.is_symlink():
+        if _is_link(root) or _is_link(archive) or _is_link(executable):
             return None
         if not archive.is_file() or not executable.is_file() or archive.stat().st_size > _MAX_BYTES:
             return None
@@ -195,14 +204,26 @@ def codex_installed_path() -> str | None:
             if hashlib.file_digest(handle, "sha256").hexdigest() != _CODEX_SHA256:
                 return None
         with tarfile.open(archive, "r:gz") as package:
-            member = package.getmember("bin/codex.exe")
-            if not member.isfile() or member.size > _MAX_BYTES:
-                return None
-            source = package.extractfile(member)
-            if source is None:
-                return None
-            with source, executable.open("rb") as installed:
-                return str(executable) if hashlib.file_digest(source, "sha256").digest() == hashlib.file_digest(installed, "sha256").digest() else None
+            found_executable = False
+            for member in package:
+                name = member.name.removeprefix("./").rstrip("/")
+                if name in {"", "."} and member.isdir():
+                    continue
+                parts = _safe_parts(name)
+                path = _checked_managed_path(root, parts)
+                if member.isdir():
+                    continue
+                if not member.isfile() or member.size > _MAX_BYTES or not path.is_file():
+                    return None
+                source = package.extractfile(member)
+                if source is None:
+                    return None
+                with source, path.open("rb") as installed:
+                    if hashlib.file_digest(source, "sha256").digest() != hashlib.file_digest(installed, "sha256").digest():
+                        return None
+                if name == "bin/codex.exe":
+                    found_executable = True
+            return str(executable) if found_executable else None
     except (OSError, ValueError, KeyError, tarfile.TarError):
         return None
 
@@ -318,6 +339,16 @@ def _safe_parts(name: str) -> list[str]:
     return parts
 
 
+def _checked_managed_path(root: Path, parts: list[str]) -> Path:
+    """拒绝受控目录内任一链接或 Windows 目录联接。"""
+    current = root
+    for part in parts:
+        current = current / part
+        if _is_link(current):
+            raise OSError("受控安装包含链接")
+    return current
+
+
 def _download_fixed(url: str, path: Path, algorithm: str, expected: str) -> None:
     host = urllib.parse.urlsplit(url).hostname
     if not host:
@@ -343,8 +374,6 @@ def _download_fixed(url: str, path: Path, algorithm: str, expected: str) -> None
 
 
 def _extract_node(archive: Path, stage: Path) -> None:
-    import stat
-
     with zipfile.ZipFile(archive) as package:
         entries = package.infolist()
         if len(entries) > 10000 or sum(item.file_size for item in entries) > 1024 * 1024 * 1024:
@@ -390,7 +419,7 @@ def gemini_installed() -> bool:
     try:
         root = _gemini_directory() / "0.73.0"
         node_archive, gemini_archive = root / "node.zip", root / "gemini.tgz"
-        if root.is_symlink() or node_archive.is_symlink() or gemini_archive.is_symlink():
+        if _is_link(root) or _is_link(node_archive) or _is_link(gemini_archive):
             return False
         for path, algorithm, expected in ((node_archive, "sha256", _NODE_SHA256), (gemini_archive, "sha512", _GEMINI_SHA512)):
             if not path.is_file() or path.stat().st_size > _MAX_BYTES:
@@ -403,7 +432,7 @@ def gemini_installed() -> bool:
                 parts = _safe_parts(entry.filename)
                 if entry.is_dir():
                     continue
-                path = root.joinpath(*parts)
+                path = _checked_managed_path(root, parts)
                 if path.is_symlink() or not path.is_file():
                     return False
                 with package.open(entry) as source, path.open("rb") as installed:
@@ -416,7 +445,7 @@ def gemini_installed() -> bool:
                     continue
                 if not entry.isfile():
                     return False
-                path = root.joinpath(*parts)
+                path = _checked_managed_path(root, parts)
                 if path.is_symlink() or not path.is_file():
                     return False
                 source = package.extractfile(entry)
