@@ -832,7 +832,8 @@ async function configureCliExecution(){
         }
         if(!window.confirm(`${enabled ? '启用' : '关闭'}服务器本机 CLI 账户操作？该配置影响服务器上的共享账户。`)) return false;
         await requestJson('/api/cli/setup', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_version:data.version, enabled, google_cli:data.google_cli})}, '保存 CLI 配置失败');
-        await refreshJimengStatus();
+        if(codexCliPanel && !codexCliPanel.hidden) await refreshCodexStatus(false);
+        else await refreshJimengStatus();
         return enabled;
     } catch(e){
         if(codexCliPanel && !codexCliPanel.hidden) setCodexStatus(e.message || 'CLI 配置失败', false);
@@ -1037,10 +1038,13 @@ async function refreshCodexStatus(showInfo=true){
         if(showInfo && !data.installed){ await installCodexCli(); return; }
         let probe = null;
         if(showInfo && data.installed) probe = (await requestJson('/api/cli/probe/codex', {method:'POST'}, '检测 Codex CLI 失败')).data;
+        let accountEnabled = null;
+        try { const setup = (await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败')).data; if(typeof setup.enabled === 'boolean') accountEnabled = setup.enabled; }
+        catch(e) { /* 普通用户无权读取共享账户配置，保持未知。 */ }
         setCodexStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ''}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(codexCliInfo){
             const parts = [];
-            parts.push(cliObservationText(data));
+            parts.push(`${data.installed ? '路径已发现' : '路径未发现'} · 账户执行${accountEnabled === null ? '未知' : accountEnabled ? '已启用' : '未启用'} · 帮助执行${data.execution_enabled ? '已启用' : '未启用'} · 登录未知 · 生成未接入`);
             if(data.version) parts.push(data.version);
             if(data.path) parts.push(data.path);
             if(data.message) parts.push(data.message);
