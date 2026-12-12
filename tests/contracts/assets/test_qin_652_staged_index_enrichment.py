@@ -428,32 +428,26 @@ def test_ac2_cancelled_enrichment_is_not_projected_back_to_success(
     assert len(_assets()) == 2, "取消不得回滚已入库快照条目"
 
 
-def test_ac2_video_failure_keeps_asset_and_job_succeeds(index_runtime, monkeypatch):
-    """单视频探测失败：条目保留 + unavailable/reason_code，job 仍 succeeded。"""
+def test_qin_616d_scene_detection_failure_is_reported_in_job(index_runtime, monkeypatch):
+    """检测失败对任务调用方可见，已入库条目及哈希仍保留。"""
+    from gw.core.errors import CleanroomException
+    from gw.media import scene_detector
+
     (index_runtime / "broken.mp4").write_bytes(b"fake-mp4")
     (index_runtime / "ok.txt").write_bytes(b"ok")
 
-    def unavailable(path):
-        return (
-            {
-                "video_segments": [],
-                "video_metadata": {
-                    "scene_detection_status": "unavailable",
-                    "keyframe_status": "unavailable",
-                    "reason_code": "SCENE_DETECTION_FAILED",
-                    "source_url": None,
-                },
-            },
-            None,
+    def fail_detection(_path):
+        raise CleanroomException(
+            503, "SCENE_DETECTION_FAILED", "FFmpeg 无法检测视频镜头"
         )
 
-    monkeypatch.setattr(jobs, "_video_index_data", unavailable)
+    monkeypatch.setattr(scene_detector, "detect_scenes", fail_detection)
     with TestClient(create_app()) as client:
-        created = _submit(client, "qin-652-video-failure", hash_files=True)
+        created = _submit(client, "qin-616d-scene-failure", hash_files=True)
         assert created.status_code == 202, created.text
         final = _wait_job(client, created.json()["job_id"])
-    assert final["status"] == "succeeded", final
-    assert final["result"]["enrich"]["failed"] == 0
+    assert final["status"] != "succeeded"
+    assert final["error_code"] == "SCENE_DETECTION_FAILED"
     broken = next(
         asset for asset in _assets().values() if asset["name"] == "broken.mp4"
     )
