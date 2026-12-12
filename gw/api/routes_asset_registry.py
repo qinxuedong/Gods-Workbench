@@ -532,7 +532,7 @@ _SHOT_VECTOR_EMBEDDER = None
 #: 固化为 tuple，缓存对象不可被下游原地改写），不改变任何排序结果，只改变
 #: 「谁付推理成本」。
 #: ``model_version`` 变更即整表失效；容量上限 LRU 逐出最旧键。
-_QUERY_EMBED_CACHE: "OrderedDict[tuple[str, str, str, str], tuple[float, ...]]" = (
+_QUERY_EMBED_CACHE: OrderedDict[tuple[str, str, str, str], tuple[float, ...]] = (
     OrderedDict()
 )
 _QUERY_EMBED_CACHE_LOCK = threading.RLock()
