@@ -815,7 +815,12 @@ async function installSelectedGoogleCli(){
             const {data} = await requestJson(`/api/cli/install/${selected}`, undefined, '读取安装状态失败');
             setGeminiCliStatus(data.message, data.state === 'failed' ? false : null);
             if(data.state !== 'running'){
-                if(data.state === 'done') await refreshGeminiCliStatus(false);
+                if(data.state === 'done'){
+                    const probe = await requestJson(`/api/cli/probe/${selected}`, {method:'POST'}, '安装后检测失败');
+                    if(probe.data.state !== 'ready'){ setGeminiCliStatus('安装结束，但 CLI 未通过运行检测', false); return; }
+                    await refreshGeminiCliStatus(false, selected);
+                    setGeminiCliStatus(`可运行${probe.data.version ? ` · ${probe.data.version}` : ''}`, true);
+                }
                 return;
             }
             await new Promise(resolve => setTimeout(resolve, 1000));
@@ -1015,8 +1020,14 @@ async function installCodexCli(){
             const {data} = await requestJson('/api/cli/install/codex', undefined, '读取安装状态失败');
             setCodexStatus(data.message, data.state === 'failed' ? false : null);
             if(data.state !== 'running'){
-                if(data.state === 'done') await refreshCodexStatus(false);
-                return data.state === 'done';
+                if(data.state === 'done'){
+                    const probe = await requestJson('/api/cli/probe/codex', {method:'POST'}, '安装后检测失败');
+                    if(probe.data.state !== 'ready'){ setCodexStatus('安装结束，但 CLI 未通过运行检测', false); return false; }
+                    await refreshCodexStatus(false);
+                    setCodexStatus(`可运行${probe.data.version ? ` · ${probe.data.version}` : ''}`, true);
+                    return true;
+                }
+                return false;
             }
             await new Promise(resolve => setTimeout(resolve, 1000));
         }
