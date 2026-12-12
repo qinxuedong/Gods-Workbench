@@ -365,11 +365,9 @@ def test_shot_search_documents_normal_and_degraded_responses(client: TestClient)
         / "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml"
     )
     catalog = yaml.safe_load(catalog_path.read_text(encoding="utf-8"))
-    endpoint = next(
-        entry for entry in catalog["interfaces"]
-        if entry["method"] == "GET" and entry["path"] == SHOT_API
-    )
-    assert endpoint["response_200_examples"] == openapi_examples
+    documented_response = catalog["shot_search_response_200"]
+    assert documented_response["endpoint"] == f"GET {SHOT_API}"
+    assert documented_response["examples"] == openapi_examples
     for name, is_degraded, reason in (
         ("normal", False, None),
         ("degraded", True, "feature_disabled"),
