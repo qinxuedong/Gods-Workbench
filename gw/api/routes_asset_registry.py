@@ -766,7 +766,51 @@ def submit_video_description_job(
     return JSONResponse(accepted, status_code=status.HTTP_202_ACCEPTED)
 
 
-@router.get("/search/shots", summary="镜头级素材检索", status_code=status.HTTP_200_OK)
+@router.get(
+    "/search/shots",
+    summary="镜头级素材检索",
+    status_code=status.HTTP_200_OK,
+    responses={
+        200: {
+            "description": """镜头与转写检索结果（示例均无匹配项）。
+
+正常态：向量轨正常，`vector_track_reason` 为 `null`。
+
+```json
+{
+  "query": "海边日出",
+  "granularity": "shot",
+  "limit": 20,
+  "items": [],
+  "shot_count": 0,
+  "transcript_count": 0,
+  "vector_track_degraded": false,
+  "vector_track_reason": null,
+  "data_status": "ok",
+  "data_gaps": []
+}
+```
+
+降级态：镜头向量开关未启用，原因枚举为 `feature_disabled`，关键词检索仍可用。
+
+```json
+{
+  "query": "海边日出",
+  "granularity": "shot",
+  "limit": 20,
+  "items": [],
+  "shot_count": 0,
+  "transcript_count": 0,
+  "vector_track_degraded": true,
+  "vector_track_reason": "feature_disabled",
+  "data_status": "ok",
+  "data_gaps": []
+}
+```
+""",
+        },
+    },
+)
 def search_registry_shots(
     q: Optional[str] = Query(None),
     limit: Optional[str] = Query(None),

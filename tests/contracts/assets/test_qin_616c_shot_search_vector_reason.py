@@ -14,9 +14,13 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from gw.api import routes_asset_registry
@@ -343,6 +347,45 @@ def test_shot_search_response_keeps_existing_fields(client: TestClient):
     assert body["items"][0]["asset_id"] == asset_id
     assert body["items"][0]["granularity"] == "shot"
     assert body["items"][0]["start_sec"] is not None
+
+
+def test_shot_search_documents_normal_and_degraded_responses(client: TestClient):
+    """AC3：机器可读的两处文档展示相同的完整 HTTP 200 响应。"""
+    openapi = client.get("/openapi.json")
+    assert openapi.status_code == 200
+    response = openapi.json()["paths"][SHOT_API]["get"]["responses"]["200"]
+    normal, degraded = (
+        json.loads(example)
+        for example in re.findall(r"```json\n(.*?)\n```", response["description"], re.S)
+    )
+    openapi_examples = {"normal": normal, "degraded": degraded}
+
+    catalog_path = (
+        Path(__file__).resolve().parents[3]
+        / "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml"
+    )
+    catalog = yaml.safe_load(catalog_path.read_text(encoding="utf-8"))
+    endpoint = next(
+        entry for entry in catalog["interfaces"]
+        if entry["method"] == "GET" and entry["path"] == SHOT_API
+    )
+    assert endpoint["response_200_examples"] == openapi_examples
+    for name, is_degraded, reason in (
+        ("normal", False, None),
+        ("degraded", True, "feature_disabled"),
+    ):
+        assert openapi_examples[name] == {
+            "query": "海边日出",
+            "granularity": "shot",
+            "limit": 20,
+            "items": [],
+            "shot_count": 0,
+            "transcript_count": 0,
+            "vector_track_degraded": is_degraded,
+            "vector_track_reason": reason,
+            "data_status": "ok",
+            "data_gaps": [],
+        }
 
 
 def test_shot_vector_readiness_unit_branches():

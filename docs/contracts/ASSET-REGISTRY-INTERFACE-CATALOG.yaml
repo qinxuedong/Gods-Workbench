@@ -402,6 +402,35 @@ interfaces:
     status: [200, 400, 401, 403, 404, 409, 413, 503]
     response_200: "恢复回收站条目并落盘"
     acceptance: "统一错误包 {detail:{code,message,...}}；写入必须可读回，删除必须不再返回；缺依赖 503 不得静默假成功"
+  - name: get_api_asset_registry_search_shots
+    method: GET
+    path: /api/asset-registry/search/shots
+    body: null
+    status: [200, 400, 401, 503]
+    response_200: "返回镜头和转写检索结果。向量轨正常时 vector_track_reason 为 null；降级时返回 decisions.shot_search_vector_track 中的原因枚举，关键词检索仍可用。两份示例均展示无匹配结果的 HTTP 200 响应。"
+    response_200_examples:
+      normal:
+        query: "海边日出"
+        granularity: shot
+        limit: 20
+        items: []
+        shot_count: 0
+        transcript_count: 0
+        vector_track_degraded: false
+        vector_track_reason: null
+        data_status: ok
+        data_gaps: []
+      degraded:
+        query: "海边日出"
+        granularity: shot
+        limit: 20
+        items: []
+        shot_count: 0
+        transcript_count: 0
+        vector_track_degraded: true
+        vector_track_reason: feature_disabled
+        data_status: ok
+        data_gaps: []
   - name: post_api_asset_registry_reindex
     method: POST
     path: /api/asset-registry/reindex
