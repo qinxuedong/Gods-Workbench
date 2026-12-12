@@ -248,9 +248,12 @@ def parse_authorization_material(output: bytes) -> tuple[str | None, str | None]
 class LoginController:
     """在单服务进程内串行管理 Dreamina 登录/登出/余额命令。"""
 
-    def __init__(self, login_timeout_seconds: float = LOGIN_TIMEOUT_SECONDS):
+    def __init__(self, login_timeout_seconds: float = LOGIN_TIMEOUT_SECONDS, *, protocol: str = "jimeng", login_args: tuple[str, ...] = ("login",), material_parser=parse_authorization_material):
         self._lock = threading.RLock()
         self._login_timeout_seconds = login_timeout_seconds
+        self._protocol = protocol
+        self._login_args = login_args
+        self._material_parser = material_parser
         self._generation = 0
         self._closed = False
         self._owner: str | None = None
@@ -258,6 +261,7 @@ class LoginController:
         self._timer: threading.Timer | None = None
         self._termination_reason: str | None = None
         self._state: dict[str, Any] = self._unknown_state()
+        self._state["protocol"] = protocol
 
     @staticmethod
     def _unknown_state() -> dict[str, Any]:
@@ -346,7 +350,7 @@ class LoginController:
         self._timer = None
         self._termination_reason = None
         self._state = {
-            "protocol": "jimeng",
+            "protocol": self._protocol,
             "running": True,
             "logged_in": None,
             "result_unknown": True,
@@ -368,7 +372,7 @@ class LoginController:
     def _publish_material(
         self, generation: int, process: subprocess.Popen, output: bytes
     ) -> None:
-        uri, user_code = parse_authorization_material(output)
+        uri, user_code = self._material_parser(output)
         with self._lock:
             if (
                 generation == self._generation
@@ -521,13 +525,13 @@ class LoginController:
             if generation is None:
                 return self._snapshot_locked()
         try:
-            process = subprocess.Popen([executable, "login"], **_popen_options())
+            process = subprocess.Popen([executable, *self._login_args], **_popen_options())
         except OSError:
             self._record_start_failure(generation, "login")
             _raise_cli_error(
                 503,
                 "CLI_START_FAILED",
-                "Dreamina CLI 无法启动，未回显本机输出。",
+                "CLI 无法启动，未回显本机输出。",
                 endpoint,
                 result_unknown=False,
             )

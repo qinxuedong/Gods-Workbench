@@ -493,7 +493,7 @@
       "path": "docs/contracts/PLATFORM-INTERFACE-CATALOG.yaml",
       "classification": "frozen_interface_contract",
       "authorization_basis": "cleanroom_frozen_input",
-      "sha256": "67e34c9a57ee36f967cefd00176790700dcbc49d7e05fe58a3b329531e5c99f0",
+      "sha256": "0f235fbba9cf6b3c5e496689aac0b27cc94ff3625468f73f41400cad489e2969",
       "admission": "accepted"
     },
     {

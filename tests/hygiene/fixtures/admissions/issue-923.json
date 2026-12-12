@@ -1,0 +1,22 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 923,
+  "authorization_basis": "GitHub Issue #923 (QIN-706), 用户授权基础账本精确哈希同步",
+  "files": [
+    "gw/core/cli_adapters.py",
+    "gw/core/cli_install.py",
+    "gw/core/cli_login.py",
+    "gw/core/cli_runtime.py",
+    "gw/core/platform.py",
+    "gw/api/routes_ai.py",
+    "web/embeds/api-settings.html",
+    "web/js/modules/api-settings.js",
+    "docs/contracts/PLATFORM-INTERFACE-CATALOG.yaml",
+    "tests/contracts/auth/test_phase12_cli_boundary.py",
+    "tests/contracts/settings/test_phase11_b2_platform.py",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/hygiene/fixtures/admissions/issue-923.json"
+  ],
+  "notes": "按用户授权仅同步平台接口目录的基础账本哈希及账本哈希常量；其他基础登记不变。LibTV 和 LiblibAI 补充设计另待确认。"
+}

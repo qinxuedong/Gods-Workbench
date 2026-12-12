@@ -187,6 +187,7 @@
                                 <p class="jimeng-credit" role="note">这是服务器本机共享账户：治理角色的登录、退出和余额查询会影响同一服务器上的其他使用者。仅支持单进程/单worker部署，不保证多worker或多实例互斥。登录只会启动一次；关闭页面仅停止本页等待，不会取消服务器进程。</p>
                                 <p id="jimengExecutionInfo" class="hint">路径、执行开关、登录观察和生成能力分别验证。</p>
                                 <div class="jimeng-actions">
+                                    <button class="hw-btn" type="button" onclick="configureCliExecution()"><span>配置 CLI 执行</span></button>
                                     <button id="jimengLoginBtn" class="hw-btn hw-btn-gold" type="button" onclick="startJimengLogin()"><i data-lucide="log-in" class="w-3.5 h-3.5"></i><span>登录</span></button>
                                     <button id="jimengCreditBtn" class="hw-btn" type="button" onclick="refreshJimengCredit()"><i data-lucide="wallet-cards" class="w-3.5 h-3.5"></i><span>查询余额</span></button>
                                     <button id="openJimengHelpBtn" class="hw-btn" type="button" onclick="openJimengHelp()" aria-controls="jimengHelpOverlay" data-floating-trigger="jimengHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
@@ -205,20 +206,28 @@
                                 </div>
                                 <div class="jimeng-actions">
                                     <button class="hw-btn hw-btn-gold" type="button" onclick="refreshCodexStatus()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测 CLI</span></button>
+                                    <button class="hw-btn" type="button" onclick="checkCodexLogin()"><span>检测登录</span></button>
+                                    <button class="hw-btn" type="button" onclick="installCodexCli()"><span>安装 CLI</span></button>
+                                    <button class="hw-btn" type="button" onclick="startCodexLogin()"><span>登录</span></button>
+                                    <button class="hw-btn" type="button" onclick="configureCliExecution()"><span>配置 CLI 执行</span></button>
                                     <button id="openCodexHelpBtn" class="hw-btn" type="button" onclick="openCodexHelp()" aria-controls="codexHelpOverlay" data-floating-trigger="codexHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
                                 </div>
                                 <div id="codexCliInfo" class="jimeng-credit"></div>
+                                <div id="codexLoginBox" class="jimeng-output" role="status" aria-live="polite" hidden></div>
                             </div>
                             <div id="geminiCliPanel" class="jimeng-cli-panel" hidden>
                                 <div class="jimeng-cli-head">
                                     <div>
                                         <div class="provider-key-title">Gemini / Antigravity CLI 状态</div>
-                                        <div class="provider-key-desc">命令候选：gemini、gemini-cli、antigravity。路径、执行开关、登录和生成能力分别核对。</div>
+                                        <div class="provider-key-desc">在服务器选择 Gemini CLI 或 Antigravity CLI；二者分别检测。</div>
                                         <div class="jimeng-credit">需要先安装 CLI 文件夹中的依赖。</div>
                                     </div>
                                     <div id="geminiCliStatus" class="jimeng-status-pill">未检测</div>
                                 </div>
                                 <div class="jimeng-actions">
+                                    <select id="googleCliChoice" aria-label="选择 Google CLI" onchange="selectGoogleCli()"><option value="gemini">Gemini CLI</option><option value="agy">Antigravity CLI</option></select>
+                                    <button class="hw-btn" type="button" onclick="installSelectedGoogleCli()"><span>安装所选 CLI</span></button>
+                                    <button class="hw-btn" type="button" onclick="showGoogleLoginGuide()"><span>登录指引</span></button>
                                     <button class="hw-btn hw-btn-gold" type="button" onclick="refreshGeminiCliStatus()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测 CLI</span></button>
                                     <button id="openGeminiHelpBtn" class="hw-btn" type="button" onclick="openGeminiCliHelp()" aria-controls="geminiCliHelpOverlay" data-floating-trigger="geminiCliHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
                                 </div>

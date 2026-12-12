@@ -29,6 +29,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from gw import __version__
+from gw.core import cli_install
 from gw.core.cli_runtime import CLI_CANDIDATES, cli_execution_enabled
 from gw.core.config import load_runtime_auth_config
 from gw.core.errors import CleanroomException
@@ -73,6 +74,8 @@ def cli_status(protocol: str) -> dict:
     """返回 CLI 本机路径观察结果，不把存在路径误报为可用服务。"""
     descriptor = CLI_DESCRIPTORS[protocol]
     path = _find_cli_path(descriptor.command_candidates)
+    if path is None and protocol == "codex":
+        path = cli_install.codex_installed_path()
     installed = path is not None
     execution_enabled = cli_execution_enabled()
     return {
