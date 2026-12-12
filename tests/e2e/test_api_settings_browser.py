@@ -259,6 +259,11 @@ def test_qin706_cli_install_confirm_probe_and_login(entry, login_outcome, monkey
         frame.locator("#codexCliStatus").filter(has_text=expected_status).wait_for()
         assert frame.locator("#codexLoginBox").is_hidden()
         assert frame.locator("#codexLoginBox").inner_text() == ""
+        if login_outcome == "failure":
+            frame.locator("#codexCliPanel details summary").click()
+            guide = frame.locator("#codexCliPanel details").inner_text()
+            assert "./codex.exe login" in guide and "检测登录" in guide
+            assert "同一系统账号" in guide
         assert len(confirmations) >= 3
         assert errors == []
 
@@ -294,6 +299,42 @@ def test_qin706_install_permission_before_dialog(provider, status, action, monke
         assert errors == []
 
 
+def test_qin706_google_switch_ignores_previous_install(monkeypatch, tmp_path, qin706_cli_fixture):
+    """切换到 Antigravity 后，迟到的 Gemini 安装响应不能污染当前面板。"""
+    release = threading.Event()
+    started = threading.Event()
+
+    def pending_status():
+        started.set()
+        release.wait(timeout=12)
+        return {"state": "failed", "message": "Gemini 安装失败"}
+
+    monkeypatch.setattr(cli_install, "gemini_start", lambda: {"state": "running"})
+    monkeypatch.setattr(cli_install, "gemini_status", pending_status)
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[1])
+        page.on("dialog", lambda dialog: dialog.accept())
+        frame.locator("button[onclick=\"addCliProvider('gemini-cli')\"]").click()
+        status = frame.locator("#geminiCliStatus")
+        status.filter(has_text="路径未发现").wait_for()
+        frame.locator("button[onclick='installSelectedGoogleCli()']").click()
+        for _ in range(100):
+            if started.is_set():
+                break
+            page.wait_for_timeout(50)
+        assert started.is_set()
+        choice = frame.locator("#googleCliChoice")
+        choice.select_option("agy")
+        frame.locator("#geminiCliInfo").filter(has_text="agy · 路径未发现").wait_for(timeout=6000)
+        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/cli/install/gemini")) as late:
+            release.set()
+        assert late.value.json()["state"] == "failed"
+        page.wait_for_load_state("networkidle")
+        assert choice.input_value() == "agy"
+        assert status.inner_text() == "路径未发现"
+        assert errors == []
+
+
 def test_qin706_codex_page_leave_clears_authorization(monkeypatch, tmp_path, qin706_cli_fixture):
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, ENTRIES[0])
@@ -314,7 +355,7 @@ def test_qin706_codex_page_leave_clears_authorization(monkeypatch, tmp_path, qin
 def test_qin706_libtv_liblib_save_reload_clear(entry, monkeypatch, tmp_path, qin706_cli_fixture):
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, entry)
-        frame.locator("details.cli-guide:not(.liblib-guide) summary").click()
+        frame.locator("details.cli-guide:has(#libtvDiscoveryStatus) summary").click()
         frame.locator("button[onclick='discoverLibtv()']").click()
         frame.locator("#libtvDiscoveryStatus").filter(has_text="服务器路径未发现").wait_for()
         assert "登录状态未知" in frame.locator("#libtvDiscoveryStatus").inner_text()
@@ -346,7 +387,9 @@ def test_qin706_four_widths_both_themes(provider, panel, entry, monkeypatch, tmp
         frame = open_settings(page, base, entry)
         frame.locator(f"button[onclick=\"addCliProvider('{provider}')\"]").click()
         frame.locator("#" + panel).wait_for(state="visible")
-        frame.locator("details.cli-guide:not(.liblib-guide) summary").click()
+        if provider == "codex":
+            frame.locator("#codexCliPanel details summary").click()
+        frame.locator("details.cli-guide:has(#libtvDiscoveryStatus) summary").click()
         frame.locator(".liblib-guide summary").click()
         for width in (724, 900, 1440, 1920):
             page.set_viewport_size({"width": width, "height": 1000})

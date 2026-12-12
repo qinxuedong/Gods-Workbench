@@ -587,6 +587,7 @@ function renderEditor(){
     document.getElementById('providerEditor').hidden = !item;
     if(!item){
         stopCodexWaiting();
+        googleSelectionGeneration++;
         editorTitle.textContent = tr('api.provider');
         [nameInput, idInput, baseInput, keyInput].forEach(input => { if(input) input.value = ''; });
         [imageModelList, chatModelList, videoModelList].forEach(list => {
@@ -692,6 +693,7 @@ function renderEditor(){
         geminiCliPanel.hidden = !isGeminiCli;
         geminiCliPanel.style.display = isGeminiCli ? 'flex' : 'none';
         if(isGeminiCli) refreshGeminiCliStatus(false);
+        else googleSelectionGeneration++;
     }
     const deleteBtn = document.getElementById('deleteBtn');
     if(deleteBtn) deleteBtn.style.display = 'inline-flex';
@@ -864,14 +866,22 @@ async function configureCliExecution(){
         return false;
     }
 }
+// 切换只停止旧选择的展示和轮询，服务端已确认的安装继续。
+let googleSelectionGeneration = 0;
 async function selectGoogleCli(){
+    const generation = ++googleSelectionGeneration;
     const choice = document.getElementById('googleCliChoice');
     if(!choice) return;
+    const selected = choice.value;
+    setGeminiCliStatus("读取选择中...");
+    if(geminiCliInfo) geminiCliInfo.textContent = "";
     try {
         const {data} = await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败');
-        await requestJson('/api/cli/setup', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_version:data.version, enabled:data.enabled, google_cli:choice.value})}, '保存 CLI 选择失败');
-        await refreshGeminiCliStatus(false, choice.value);
+        if(generation !== googleSelectionGeneration) return;
+        await requestJson('/api/cli/setup', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_version:data.version, enabled:data.enabled, google_cli:selected})}, '保存 CLI 选择失败');
+        if(generation === googleSelectionGeneration) await refreshGeminiCliStatus(false, selected);
     } catch(e){
+        if(generation !== googleSelectionGeneration) return;
         if(e.status === 403){ await refreshGeminiCliStatus(false, choice.value); return; }
         setGeminiCliStatus(e.message || 'CLI 选择失败', false);
     }
@@ -886,40 +896,47 @@ async function mayInstallCli(setStatus){
     }
 }
 async function installSelectedGoogleCli(){
-    if(!await mayInstallCli(setGeminiCliStatus)) return false;
+    const generation = googleSelectionGeneration;
+    const current = () => generation === googleSelectionGeneration;
+    if(!await mayInstallCli((...args) => { if(current()) setGeminiCliStatus(...args); }) || !current()) return false;
     const selected = document.getElementById('googleCliChoice')?.value === 'agy' ? 'agy' : 'gemini';
     const description = selected === 'agy' ? 'Antigravity CLI 1.5.29，下载约 300 MB，安装期间约需 600 MB 空间' : 'Gemini CLI 0.73.0 与隔离 Node 22.24.0，下载约 60 MB，安装期间约需 500 MB 空间；不安装可选组件';
     if(!window.confirm(`将在服务器的神工坊数据目录安装 ${description}（仅 Windows x64），从官方来源下载并校验摘要，不覆盖已有命令。继续吗？`)) return;
     const installPath = selected === 'agy' ? '/api/cli/install/agy' : '/api/cli/install/gemini';
     try {
         await requestJson(installPath, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirmed:true})}, '启动安装失败');
-        for(let i = 0; i < 900; i++){
+        for(let i = 0; i < 900 && current(); i++){
             const {data} = await requestJson(installPath, undefined, '读取安装状态失败');
+            if(!current()) return;
             setGeminiCliStatus(data.message, data.state === 'failed' ? false : null);
             if(data.state !== 'running'){
                 if(data.state === 'done'){
                     const probe = await probeCli(selected, '安装后检测失败');
+                    if(!current()) return;
                     if(probe.data.state !== 'ready'){ setGeminiCliStatus('安装结束，但 CLI 未通过运行检测', false); return; }
                     await refreshGeminiCliStatus(false, selected);
+                    if(!current()) return;
                     setGeminiCliStatus(`可运行${probe.data.version ? ` · ${probe.data.version}` : ''}`, true);
                 }
                 return;
             }
             await new Promise(resolve => setTimeout(resolve, 1000));
         }
-        setGeminiCliStatus('安装仍在进行，请稍后重新检测', null);
-    } catch(e){ setGeminiCliStatus(e.message || '安装失败', false); }
+        if(current()) setGeminiCliStatus('安装仍在进行，请稍后重新检测', null);
+    } catch(e){ if(current()) setGeminiCliStatus(e.message || '安装失败', false); }
 }
 async function showGoogleLoginGuide(){
+    const generation = googleSelectionGeneration;
     const selected = document.getElementById('googleCliChoice')?.value === 'agy' ? 'agy' : 'gemini';
     try {
         const {data} = await requestJson(`/api/cli/login-guide/${selected}`, undefined, '读取登录指引失败');
+        if(generation !== googleSelectionGeneration) return;
         if(!data.argv?.length){ setGeminiCliStatus('服务器未发现所选 CLI，请先安装', false); return; }
         const quote = value => `'${String(value).replaceAll("'", "''")}'`;
         const command = data.shell === 'powershell' ? `Windows PowerShell：& ${data.argv.map(quote).join(' ')}` : `服务器终端程序：${data.argv[0]}${data.argv[1] ? `；参数：${data.argv[1]}` : ''}`;
         if(geminiCliInfo) geminiCliInfo.textContent = `请在服务器终端运行：${command}\n按 CLI 官方提示完成登录；远程部署时本机回调可能无法访问。当前登录状态未知。`;
         setGeminiCliStatus('请在服务器终端完成登录', null);
-    } catch(e){ setGeminiCliStatus(e.message || '读取登录指引失败', false); }
+    } catch(e){ if(generation === googleSelectionGeneration) setGeminiCliStatus(e.message || '读取登录指引失败', false); }
 }
 async function startJimengLogin(){
     if(jimengActionBusy) return;
@@ -1075,7 +1092,7 @@ async function refreshCodexStatus(showInfo=true){
         let accountEnabled = null;
         try { const setup = (await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败')).data; if(typeof setup.enabled === 'boolean') accountEnabled = setup.enabled; }
         catch(e) { /* 普通用户无权读取共享账户配置，保持未知。 */ }
-        setCodexStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ''}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
+        setCodexStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(codexCliInfo){
             const parts = [];
             parts.push(`${data.installed ? '路径已发现' : '路径未发现'} · 账户执行${accountEnabled === null ? '未知' : accountEnabled ? '已启用' : '未启用'} · 帮助执行${data.execution_enabled ? '已启用' : '未启用'} · 登录未知 · 生成未接入`);
@@ -1223,21 +1240,26 @@ function setGeminiCliStatus(text, ok=null){
 }
 async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
     if(!geminiCliPanel || geminiCliPanel.hidden) return;
+    const generation = googleSelectionGeneration;
     setGeminiCliStatus('检测中...');
     try {
         const choice = document.getElementById('googleCliChoice');
         let selected = choice?.value || 'gemini';
         try {
             const config = await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败');
+            if(generation !== googleSelectionGeneration) return;
             selected = selectedOverride || config.data.google_cli;
             if(choice) choice.value = selected;
         } catch(_) { /* 非治理角色仅使用本次界面的选择。 */ }
+        if(generation !== googleSelectionGeneration) return;
         selected = selected === 'agy' ? 'agy' : 'gemini';
         const {data} = await discoverCli(selected, '读取 Gemini / Antigravity CLI 状态失败');
+        if(generation !== googleSelectionGeneration) return;
         if(showInfo && !data.installed){ setGeminiCliStatus('路径未发现', null); await installSelectedGoogleCli(); return; }
         let probe = null;
         if(showInfo && data.installed) probe = (await probeCli(selected, '检测 CLI 失败')).data;
-        setGeminiCliStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ''}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
+        if(generation !== googleSelectionGeneration) return;
+        setGeminiCliStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(geminiCliInfo){
             const parts = [];
             parts.push(`${data.command} · ${data.installed ? '路径已发现' : '路径未发现'} · 可执行与登录状态未知 · 生成未接入`);
@@ -1248,6 +1270,7 @@ async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
             geminiCliInfo.textContent = parts.join(' · ');
         }
     } catch(e){
+        if(generation !== googleSelectionGeneration) return;
         setGeminiCliStatus(degradationLabel(e, '检测失败'), false);
         if(geminiCliInfo) geminiCliInfo.textContent = e.message || String(e);
     }

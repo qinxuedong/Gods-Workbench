@@ -233,6 +233,11 @@
                                     <button id="openCodexHelpBtn" class="hw-btn" type="button" onclick="openCodexHelp()" aria-controls="codexHelpOverlay" data-floating-trigger="codexHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
                                 </div>
                                 <div id="codexCliInfo" class="jimeng-credit"></div>
+                                <details class="cli-guide jimeng-credit">
+                                    <summary>设备授权失败或网页成功但仍未登录？</summary>
+                                    <p>请由管理员在运行神工坊的电脑上，用运行服务的同一系统账号打开终端，执行 <code>codex login</code>，在该电脑的浏览器完成授权。此操作会更改服务器共享账号。</p>
+                                    <p>如果使用神工坊安装的 Windows 版，请在神工坊数据目录下的 <code>cli_tools/codex/0.175.0/bin</code> 中打开 PowerShell，执行 <code>./codex.exe login</code>。等终端显示成功后，返回这里点击“检测登录”。无需向任何人发送授权码。</p>
+                                </details>
                                 <div id="codexLoginBox" class="jimeng-output" role="status" aria-live="polite" hidden></div>
                             </div>
                             <div id="geminiCliPanel" class="jimeng-cli-panel" hidden>
@@ -489,6 +494,6 @@
     
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261212-qin706-device-status"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261213-qin706-selection"></script>
 </body>
 </html>
