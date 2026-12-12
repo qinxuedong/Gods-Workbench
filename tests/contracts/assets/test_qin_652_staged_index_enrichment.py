@@ -428,26 +428,32 @@ def test_ac2_cancelled_enrichment_is_not_projected_back_to_success(
     assert len(_assets()) == 2, "取消不得回滚已入库快照条目"
 
 
-def test_qin_616d_scene_detection_failure_is_reported_in_job(index_runtime, monkeypatch):
-    """检测失败对任务调用方可见，已入库条目及哈希仍保留。"""
-    from gw.core.errors import CleanroomException
-    from gw.media import scene_detector
-
+def test_ac2_video_failure_keeps_asset_and_job_succeeds(index_runtime, monkeypatch):
+    """单视频探测失败：条目保留 + unavailable/reason_code，job 仍 succeeded。"""
     (index_runtime / "broken.mp4").write_bytes(b"fake-mp4")
     (index_runtime / "ok.txt").write_bytes(b"ok")
 
-    def fail_detection(_path):
-        raise CleanroomException(
-            503, "SCENE_DETECTION_FAILED", "FFmpeg 无法检测视频镜头"
+    def unavailable(path):
+        return (
+            {
+                "video_segments": [],
+                "video_metadata": {
+                    "scene_detection_status": "unavailable",
+                    "keyframe_status": "unavailable",
+                    "reason_code": "SCENE_DETECTION_FAILED",
+                    "source_url": None,
+                },
+            },
+            None,
         )
 
-    monkeypatch.setattr(scene_detector, "detect_scenes", fail_detection)
+    monkeypatch.setattr(jobs, "_video_index_data", unavailable)
     with TestClient(create_app()) as client:
-        created = _submit(client, "qin-616d-scene-failure", hash_files=True)
+        created = _submit(client, "qin-652-video-failure", hash_files=True)
         assert created.status_code == 202, created.text
         final = _wait_job(client, created.json()["job_id"])
-    assert final["status"] != "succeeded"
-    assert final["error_code"] == "SCENE_DETECTION_FAILED"
+    assert final["status"] == "succeeded", final
+    assert final["result"]["enrich"]["failed"] == 1
     broken = next(
         asset for asset in _assets().values() if asset["name"] == "broken.mp4"
     )
@@ -455,6 +461,59 @@ def test_qin_616d_scene_detection_failure_is_reported_in_job(index_runtime, monk
         "SCENE_DETECTION_FAILED"
     )
     assert broken.get("sha256"), "视频失败不得影响同条目哈希补齐"
+
+
+@pytest.mark.parametrize("endpoint", ["/reindex", "/index/sync"])
+def test_qin_616d_scene_detection_failures_are_reported_in_job(
+    index_runtime, monkeypatch, endpoint
+):
+    """两个检测分支保留各自的资产 reason，任务详情汇总失败分布。"""
+    from gw.core.errors import CleanroomException
+    from gw.media import scene_detector
+
+    for name in ("bad-probe.mp4", "empty.mp4", "empty-too.mov", "ok.txt"):
+        (index_runtime / name).write_bytes(b"test payload")
+
+    def detect_scenes(path):
+        if path.name == "bad-probe.mp4":
+            raise CleanroomException(503, "MEDIA_PROBE_FAILED", "无法探测视频")
+        return []
+
+    monkeypatch.setattr(scene_detector, "detect_scenes", detect_scenes)
+    with TestClient(create_app()) as client:
+        created = client.post(
+            BASE + endpoint,
+            headers={**AUTH, "Idempotency-Key": "qin-616d-scenes"},
+            json={"background": True, "hash_files": True},
+        )
+        assert created.status_code == 202, created.text
+        final = _wait_job(client, created.json()["job_id"])
+
+    assert final["status"] == "succeeded", final
+    assert final.get("error_code") is None
+    enrich = final["result"]["enrich"]
+    assert enrich["failed"] == 3
+    assert enrich["warning"] is True
+    assert enrich["scene_detection_failure_reasons"] == {
+        "MEDIA_PROBE_FAILED": 1,
+        "SCENE_DETECTION_FAILED": 2,
+    }
+    if endpoint == "/reindex":
+        assert enrich["done"] == 4
+        assert enrich["pending"] == 0
+        assert enrich["total"] == enrich["done"] + enrich["failed"]
+        assets = {asset["name"]: asset for asset in _assets().values()}
+        for name, reason in {
+            "bad-probe.mp4": "MEDIA_PROBE_FAILED",
+            "empty.mp4": "SCENE_DETECTION_FAILED",
+            "empty-too.mov": "SCENE_DETECTION_FAILED",
+        }.items():
+            metadata = assets[name]["metadata"]
+            assert metadata["video_segments"] == []
+            assert metadata["video_metadata"]["scene_detection_status"] == "unavailable"
+            assert metadata["video_metadata"]["reason_code"] == reason
+            assert assets[name]["sha256"] == hashlib.sha256(b"test payload").hexdigest()
+        assert "ok.txt" in assets
 
 
 def test_regression_progress_shape_and_result_counts(index_runtime):
