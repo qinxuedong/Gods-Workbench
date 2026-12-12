@@ -167,6 +167,20 @@ def _credential_vault() -> CredentialVault:
 # ---------------------------------------------------------------------------
 
 
+def _is_direct_loopback_request(request: Request) -> bool:
+    """明文凭据仅允许直连回环，出现代理信息时要求 HTTPS。"""
+    proxy_headers = ("forwarded", "via", "x-real-ip")
+    forwarded = any(
+        name.lower() in proxy_headers or name.lower().startswith("x-forwarded-")
+        for name in request.headers
+    )
+    return (
+        _is_loopback_request(request)
+        and request.url.hostname in {"127.0.0.1", "::1", "localhost"}
+        and not forwarded
+    )
+
+
 @router.get(
     "/api/storage-settings",
     response_model=StorageSettingsSnapshot,
@@ -542,7 +556,7 @@ def replace_providers(
         keeps_liblib = any(isinstance(item, dict) and (item.get("provider_id") or item.get("id")) == "liblibai" for item in raw)
         if modifies_liblib_secret or (existing_liblib and not keeps_liblib):
             require_governance_access(authorization, x_user_role)
-        if modifies_liblib_secret and request.url.scheme != "https" and not _is_loopback_request(request):
+        if modifies_liblib_secret and request.url.scheme != "https" and not _is_direct_loopback_request(request):
             raise CleanroomException(403, "SECURE_TRANSPORT_REQUIRED", "远程提交 LiblibAI 密钥需要 HTTPS")
     return _credential_vault().replace(raw, expected_version)
 

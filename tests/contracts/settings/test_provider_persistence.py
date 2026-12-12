@@ -53,6 +53,43 @@ def test_liblib_credentials_are_governed_encrypted_and_not_generation(tmp_path, 
         assert cleared.json()["providers"][0]["has_liblib_secret_key"] is False
 
 
+@pytest.mark.parametrize(
+    ("base_url", "peer", "proxy_headers", "allowed"),
+    [
+        ("http://127.0.0.1", "127.0.0.1", {}, True),
+        ("http://localhost", "127.0.0.1", {}, True),
+        ("http://localhost", "::1", {}, True),
+        ("http://testserver", "127.0.0.1", {}, False),
+        ("http://localhost", "198.51.100.7", {}, False),
+        ("http://localhost", "127.0.0.1", {"Forwarded": "for=198.51.100.7;proto=http"}, False),
+        ("http://localhost", "127.0.0.1", {"X-Forwarded-For": "198.51.100.7"}, False),
+        ("http://localhost", "127.0.0.1", {"X-Forwarded-Proto": "https"}, False),
+        ("http://localhost", "127.0.0.1", {"X-Real-IP": "198.51.100.7"}, False),
+        ("http://localhost", "127.0.0.1", {"Via": "1.1 proxy.example"}, False),
+        ("https://testserver", "127.0.0.1", {"X-Forwarded-For": "198.51.100.7"}, True),
+    ],
+)
+def test_liblib_transport_requires_https_through_proxy(
+    tmp_path, monkeypatch, base_url, peer, proxy_headers, allowed
+):
+    """回环代理不能把远程明文密钥提交转换为本机例外。"""
+    monkeypatch.setattr(routes_settings, "default_provider_service", ProviderService())
+    item = {
+        "id": "liblibai", "name": "LiblibAI", "enabled": False,
+        "liblib_access_key": "synthetic-access", "liblib_secret_key": "synthetic-secret",
+    }
+    with TestClient(create_app(), base_url=base_url, client=(peer, 12345)) as client:
+        response = client.put(
+            "/api/providers?expected_version=1", json=[item],
+            headers={**GOVERNOR, **proxy_headers},
+        )
+        assert response.status_code == (200 if allowed else 403)
+        if not allowed:
+            assert response.json()["detail"]["code"] == "SECURE_TRANSPORT_REQUIRED"
+            assert client.get("/api/providers", headers=GOVERNOR).json()["revision"] == 1
+        assert "synthetic-secret" not in response.text
+
+
 @pytest.fixture(autouse=True)
 def clear_external_provider_configuration(monkeypatch):
     for name in (

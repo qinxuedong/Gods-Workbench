@@ -1,7 +1,11 @@
 """API设置页浏览器回归：隔离本地账户，不访问真实Provider或个人浏览器。"""
 
 import json
+import hashlib
+import io
 import socket
+import sys
+import tarfile
 import threading
 import time
 from contextlib import contextmanager
@@ -13,6 +17,8 @@ from playwright_support import open_playwright
 
 from gw.api import routes_settings
 from gw.api.app import create_app
+from gw.core import cli_adapters, cli_install, cli_runtime
+from gw.core.cli_login import LoginController
 from gw.settings import native_picker as gw_settings_native_picker
 from gw.settings.service import ProviderService, StorageSettingsService
 
@@ -124,6 +130,249 @@ ENTRIES = [
     "/static/api-settings.html?embedded=1",
     "/static/pages/settings.html?section=api-settings",
 ]
+
+
+@pytest.fixture
+def qin706_cli_fixture(monkeypatch, tmp_path):
+    """保留真实路由、安装器和进程控制，仅隔离发行包与厂商进程。"""
+    script = tmp_path / "cli_fixture.py"
+    release = tmp_path / "release"
+    mode = tmp_path / "mode"
+    mode.write_text("success", encoding="utf-8")
+    script.write_text(
+        "import pathlib, sys, time\n"
+        f"release = pathlib.Path({str(release)!r})\n"
+        f"mode = pathlib.Path({str(mode)!r})\n"
+        "if sys.argv[1:] == ['--version']:\n"
+        "    print('codex-cli 0.175.0', flush=True)\n"
+        "elif sys.argv[1:] == ['login', 'status']:\n"
+        "    print('Not logged in', flush=True); sys.exit(1)\n"
+        "elif sys.argv[1:] == ['login', '--device-auth']:\n"
+        "    print('https://auth.openai.com/codex/device', flush=True)\n"
+        "    print('Enter this one-time code\\nABCD-EFGH', flush=True)\n"
+        "    deadline = time.monotonic() + 20\n"
+        "    while not release.exists() and time.monotonic() < deadline:\n"
+        "        time.sleep(0.02)\n"
+        "    sys.exit(0 if release.exists() and mode.read_text() == 'success' else 1)\n"
+        "else:\n"
+        "    sys.exit(2)\n",
+        encoding="utf-8",
+    )
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        payload = b"synthetic CLI executable"
+        member = tarfile.TarInfo("bin/codex.exe")
+        member.size = len(payload)
+        archive.addfile(member, io.BytesIO(payload))
+    package = stream.getvalue()
+    downloads = []
+    commands = []
+    original_which = cli_install.shutil.which
+    original_popen = cli_install.subprocess.Popen
+
+    class PackageResponse(io.BytesIO):
+        def geturl(self):
+            return cli_install._CODEX_URL
+
+    class PackageOpener:
+        def open(self, request, **kwargs):
+            assert request.full_url == cli_install._CODEX_URL
+            downloads.append(request.full_url)
+            return PackageResponse(package)
+
+    def find_command(command, *args, **kwargs):
+        if command in {"codex", "gemini", "gemini-cli", "antigravity", "agy", "libtv", "dreamina"}:
+            return None
+        return original_which(command, *args, **kwargs)
+
+    def spawn(command, **kwargs):
+        if Path(command[0]).name == "codex.exe":
+            commands.append(command[1:])
+            command = [sys.executable, str(script), *command[1:]]
+        return original_popen(command, **kwargs)
+
+    monkeypatch.setattr(cli_install.shutil, "which", find_command)
+    monkeypatch.setattr(cli_install.subprocess, "Popen", spawn)
+    monkeypatch.setattr(cli_install.urllib.request, "build_opener", lambda *args: PackageOpener())
+    monkeypatch.setattr(cli_install, "_supported", lambda: True)
+    monkeypatch.setattr(cli_install, "_CODEX_SIZE", len(package))
+    monkeypatch.setattr(cli_install, "_CODEX_SHA256", hashlib.sha256(package).hexdigest())
+    monkeypatch.setattr(cli_install, "_codex_state", {"state": "idle", "message": "尚未安装"})
+    controller = LoginController(
+        protocol="codex", login_args=("login", "--device-auth"),
+        material_parser=cli_adapters.parse_codex_material, login_timeout_seconds=20,
+    )
+    monkeypatch.setattr(cli_runtime, "codex_login_controller", controller)
+    from gw.core.runtime_paths import resolve_runtime_paths
+    from gw.core.storage import acquire_data_dir_lock, release_data_dir_lock
+
+    root = resolve_runtime_paths().data_root
+    acquire_data_dir_lock(root)
+    try:
+        yield {"downloads": downloads, "commands": commands, "release": release, "mode": mode}
+    finally:
+        release.touch()
+        controller.shutdown()
+        release_data_dir_lock(root)
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+@pytest.mark.parametrize("login_outcome", ("success", "failure"))
+def test_qin706_cli_install_confirm_probe_and_login(entry, login_outcome, monkeypatch, tmp_path, qin706_cli_fixture):
+    """从真实设置入口经过确认、安装、复检和真实受控子进程轮询。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, entry)
+        frame.locator("button[onclick=\"addCliProvider('codex')\"]").click()
+        frame.locator("#codexCliPanel").wait_for(state="visible")
+        installation = frame.locator("button[onclick='installCodexCli()']")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        frame.locator("button[onclick='refreshCodexStatus()']").click()
+        frame.locator("#codexCliStatus").filter(has_text="路径未发现").wait_for()
+        assert qin706_cli_fixture["downloads"] == []
+        confirmations = []
+
+        def accept(dialog):
+            confirmations.append(dialog.message)
+            dialog.accept()
+
+        page.on("dialog", accept)
+        with page.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/api/cli/install/codex")) as installed:
+            installation.click()
+        assert installed.value.status == 200
+        assert installed.value.request.post_data_json == {"confirmed": True}
+        frame.locator("#codexCliStatus").filter(has_text="可运行").wait_for()
+        assert len(qin706_cli_fixture["downloads"]) == 1
+        assert qin706_cli_fixture["commands"].count(["--version"]) >= 2
+        frame.locator("button[onclick='checkCodexLogin()']").click()
+        frame.locator("#codexCliStatus").filter(has_text="请先启用").wait_for()
+        frame.locator("#codexCliPanel button[onclick='configureCliExecution()']").click()
+        frame.locator("#codexCliInfo").filter(has_text="账户执行已启用").wait_for()
+        frame.locator("button[onclick='checkCodexLogin()']").click()
+        frame.locator("#codexCliStatus").filter(has_text="未登录").wait_for()
+        frame.locator("button[onclick='startCodexLogin()']").click()
+        frame.locator("#codexLoginBox strong").filter(has_text="ABCD-EFGH").wait_for()
+        assert frame.locator("#codexLoginBox a").get_attribute("href") == "https://auth.openai.com/codex/device"
+        assert frame.locator("#codexLoginBox a").get_attribute("rel") == "noopener noreferrer"
+        qin706_cli_fixture["mode"].write_text(login_outcome, encoding="utf-8")
+        qin706_cli_fixture["release"].touch()
+        expected_status = "最近一次登录成功" if login_outcome == "success" else "设备授权失败，登录状态未知"
+        frame.locator("#codexCliStatus").filter(has_text=expected_status).wait_for()
+        assert frame.locator("#codexLoginBox").is_hidden()
+        assert frame.locator("#codexLoginBox").inner_text() == ""
+        assert len(confirmations) >= 3
+        assert errors == []
+
+
+@pytest.mark.parametrize("provider, status, action", [
+    ("codex", "#codexCliStatus", "installCodexCli"),
+    ("gemini-cli", "#geminiCliStatus", "installSelectedGoogleCli"),
+])
+def test_qin706_install_permission_before_dialog(provider, status, action, monkeypatch, tmp_path, qin706_cli_fixture):
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        frame.locator(f"button[onclick=\"addCliProvider('{provider}')\"]").click()
+        frame.locator(status).filter(has_text="路径未发现").wait_for(timeout=6000)
+        dialogs = []
+        page.on("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
+        if provider == "gemini-cli":
+            frame.locator("button[onclick='refreshGeminiCliStatus()']").click()
+            frame.locator(status).filter(has_text="路径未发现").wait_for(timeout=6000)
+            for _ in range(100):
+                if dialogs:
+                    break
+                page.wait_for_timeout(20)
+            assert len(dialogs) == 1
+            dialogs.clear()
+        from gw.core import local_accounts
+
+        with local_accounts.database() as connection:
+            connection.execute("UPDATE local_users SET role='editor' WHERE username='settings_fixture'")
+        frame.locator(f"button[onclick='{action}()']").click()
+        frame.locator(status).filter(has_text="仅治理用户可安装").wait_for(timeout=6000)
+        assert dialogs == []
+        assert qin706_cli_fixture["downloads"] == []
+        assert errors == []
+
+
+def test_qin706_codex_page_leave_clears_authorization(monkeypatch, tmp_path, qin706_cli_fixture):
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        page.on("dialog", lambda dialog: dialog.accept())
+        frame.locator("button[onclick=\"addCliProvider('codex')\"]").click()
+        frame.locator("#codexCliPanel").wait_for(state="visible")
+        frame.locator("button[onclick='startCodexLogin()']").click()
+        frame.locator("#codexLoginBox strong").wait_for()
+        frame.locator("button[onclick=\"addCliProvider('gemini-cli')\"]").click()
+        frame.locator("#geminiCliPanel").wait_for(state="visible")
+        assert frame.locator("#codexLoginBox").is_hidden()
+        assert frame.locator("#codexLoginBox").inner_text() == ""
+        qin706_cli_fixture["release"].touch()
+        assert errors == []
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+def test_qin706_libtv_liblib_save_reload_clear(entry, monkeypatch, tmp_path, qin706_cli_fixture):
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, entry)
+        frame.locator("details.cli-guide:not(.liblib-guide) summary").click()
+        frame.locator("button[onclick='discoverLibtv()']").click()
+        frame.locator("#libtvDiscoveryStatus").filter(has_text="服务器路径未发现").wait_for()
+        assert "登录状态未知" in frame.locator("#libtvDiscoveryStatus").inner_text()
+        frame.locator(".liblib-guide summary").click()
+        frame.locator("#liblibAccessKey").fill("synthetic-access-browser")
+        frame.locator("#liblibSecretKey").fill("synthetic-secret-browser")
+        frame.locator("button[onclick='saveLiblibKeys(false)']").click()
+        frame.locator("#liblibCredentialStatus").filter(has_text="已保存，未验证").wait_for()
+        assert frame.locator("#liblibAccessKey").input_value() == ""
+        assert frame.locator("#liblibSecretKey").input_value() == ""
+        page.reload(wait_until="networkidle")
+        frame.locator("#liblibCredentialStatus").filter(has_text="已保存，未验证").wait_for(state="attached")
+        frame.locator(".liblib-guide summary").click()
+        assert frame.locator("#liblibSecretKey").input_value() == ""
+        page.once("dialog", lambda dialog: dialog.accept())
+        frame.locator("button[onclick='saveLiblibKeys(true)']").click()
+        frame.locator("#liblibCredentialStatus").filter(has_text="未配置").wait_for()
+        assert qin706_cli_fixture["downloads"] == []
+        assert qin706_cli_fixture["commands"] == []
+        assert errors == [] and writes == ["PUT", "PUT"]
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+@pytest.mark.parametrize("provider, panel", [
+    ("codex", "codexCliPanel"), ("jimeng", "jimengCliPanel"), ("gemini-cli", "geminiCliPanel"),
+])
+def test_qin706_four_widths_both_themes(provider, panel, entry, monkeypatch, tmp_path, qin706_cli_fixture):
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, entry)
+        frame.locator(f"button[onclick=\"addCliProvider('{provider}')\"]").click()
+        frame.locator("#" + panel).wait_for(state="visible")
+        frame.locator("details.cli-guide:not(.liblib-guide) summary").click()
+        frame.locator(".liblib-guide summary").click()
+        for width in (724, 900, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 1000})
+            for theme in ("dark", "light"):
+                page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                metrics = frame.locator("body").evaluate("""(body, panel) => {
+                    const ids = [panel, 'libtvDiscoveryStatus', 'liblibAccessKey', 'liblibSecretKey'];
+                    return {
+                        theme:document.documentElement.dataset.theme,
+                        fits:document.documentElement.scrollWidth <= innerWidth + 1,
+                        viewportWidth:innerWidth,
+                        controls:ids.map(id => {
+                            const el = document.getElementById(id), r = el.getBoundingClientRect(), s = getComputedStyle(el);
+                            return {id, width:r.width, left:r.left, right:r.right, visible:r.height>0 && s.visibility==='visible', color:s.color, background:s.backgroundColor};
+                        }),
+                        buttons:[...document.querySelectorAll('#' + panel + ' button, .cli-guide button')].filter(el => el.getClientRects().length).map(el => {
+                            const r = el.getBoundingClientRect(); return {width:r.width, height:r.height};
+                        })
+                    };
+                }""", panel)
+                assert metrics["theme"] == theme
+                assert metrics["fits"], metrics
+                assert all(item["visible"] and item["width"] > 0 and item["left"] >= -1 and item["right"] <= metrics["viewportWidth"] + 1 for item in metrics["controls"]), metrics
+                assert metrics["buttons"] and all(item["width"] >= 28 and item["height"] >= 28 for item in metrics["buttons"]), metrics
+                print(json.dumps({"entry": entry, "width": width, "theme": theme, "metrics": metrics}, ensure_ascii=False))
+        assert errors == []
 
 
 @pytest.mark.parametrize("suffix", ("", "/v1", "/v1/"))

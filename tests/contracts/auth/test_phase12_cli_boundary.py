@@ -416,3 +416,35 @@ def test_gemini_portable_install_rechecks_all_extracted_files(tmp_path, monkeypa
     assert cli_install.gemini_installed() is True
     (tmp_path / "cli_tools" / "gemini" / "0.73.0" / "package" / "bundle" / "gemini.js").write_text("tampered")
     assert cli_install.gemini_installed() is False
+
+
+@pytest.mark.parametrize("role", ["admin", "governor", "editor", "reviewer", "readonly"])
+def test_cli_remote_session_roles(monkeypatch, role):
+    """使用独立账户库、非回环客户端和真实会话验证共享 CLI 边界。"""
+    import secrets
+
+    from gw.core import local_accounts
+
+    monkeypatch.setenv("GW_AUTH_MODE", "local_account")
+    salt = secrets.token_bytes(16)
+    password = secrets.token_hex(16)
+    with local_accounts.database() as database:
+        database.execute(
+            "INSERT INTO local_users (user_id, username, salt, password_hash, role) VALUES (?, ?, ?, ?, ?)",
+            ("fixture", "cli_fixture", salt, local_accounts.password_hash(password, salt), role),
+        )
+    monkeypatch.setenv("GW_ALLOWED_HOSTS", "workbench.example.test")
+    origin = "https://workbench.example.test"
+    with TestClient(create_app(), base_url=origin, client=("192.0.2.12", 50000), headers={"Origin": origin}) as client:
+        login = client.post("/api/asset-auth/local/login", json={"username": "cli_fixture", "password": password})
+        assert login.status_code == 200
+        assert client.get("/api/asset-auth/status").json()["principal"]["role"] == role
+        assert client.get("/api/cli/discovery/libtv").status_code == 200
+        privileged = role in {"admin", "governor"}
+        for path in ("setup", "install/codex", "install/gemini", "install/agy", "login-guide/gemini", "login-guide/agy"):
+            assert client.get("/api/cli/" + path).status_code == (200 if privileged else 403), path
+        if not privileged:
+            for name in ("codex", "gemini", "agy"):
+                assert client.post("/api/cli/install/" + name, json={"confirmed": True}).status_code == 403
+            assert client.post("/api/cli/codex/login").status_code == 403
+            assert client.post("/api/cli/probe/jimeng").status_code == 403

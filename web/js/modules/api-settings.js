@@ -586,6 +586,7 @@ function renderEditor(){
     document.getElementById('providerEmptyState').hidden = Boolean(item);
     document.getElementById('providerEditor').hidden = !item;
     if(!item){
+        stopCodexWaiting();
         editorTitle.textContent = tr('api.provider');
         [nameInput, idInput, baseInput, keyInput].forEach(input => { if(input) input.value = ''; });
         [imageModelList, chatModelList, videoModelList].forEach(list => {
@@ -685,6 +686,7 @@ function renderEditor(){
         codexCliPanel.hidden = !isCodex;
         codexCliPanel.style.display = isCodex ? 'flex' : 'none';
         if(isCodex) refreshCodexStatus(false);
+        else stopCodexWaiting();
     }
     if(geminiCliPanel){
         geminiCliPanel.hidden = !isGeminiCli;
@@ -874,7 +876,17 @@ async function selectGoogleCli(){
         setGeminiCliStatus(e.message || 'CLI 选择失败', false);
     }
 }
+async function mayInstallCli(setStatus){
+    try {
+        await requestJson('/api/cli/setup', undefined, '无法确认安装权限');
+        return true;
+    } catch(e){
+        setStatus(e.status === 403 ? '仅治理用户可安装 CLI' : '无法确认安装权限', false);
+        return false;
+    }
+}
 async function installSelectedGoogleCli(){
+    if(!await mayInstallCli(setGeminiCliStatus)) return false;
     const selected = document.getElementById('googleCliChoice')?.value === 'agy' ? 'agy' : 'gemini';
     const description = selected === 'agy' ? 'Antigravity CLI 1.5.29，下载约 300 MB，安装期间约需 600 MB 空间' : 'Gemini CLI 0.73.0 与隔离 Node 22.24.0，下载约 60 MB，安装期间约需 500 MB 空间；不安装可选组件';
     if(!window.confirm(`将在服务器的神工坊数据目录安装 ${description}（仅 Windows x64），从官方来源下载并校验摘要，不覆盖已有命令。继续吗？`)) return;
@@ -1057,7 +1069,7 @@ async function refreshCodexStatus(showInfo=true){
     setCodexStatus('检测中...');
     try {
         const {data} = await requestJson('/api/codex/status', undefined, '读取 GPT CLI 状态失败');
-        if(showInfo && !data.installed){ await installCodexCli(); return; }
+        if(showInfo && !data.installed){ setCodexStatus('路径未发现', null); await installCodexCli(); return; }
         let probe = null;
         if(showInfo && data.installed) probe = (await probeCli('codex', '检测 Codex CLI 失败')).data;
         let accountEnabled = null;
@@ -1086,6 +1098,7 @@ async function checkCodexLogin(){
     } catch(e){ setCodexStatus(e.message || '读取登录状态失败', false); }
 }
 async function installCodexCli(){
+    if(!await mayInstallCli(setCodexStatus)) return false;
     if(!window.confirm('将在服务器的神工坊数据目录安装 Codex CLI 0.175.0（Windows x64），从 OpenAI 官方发行页下载约 200 MB 并校验 SHA-256；需要额外磁盘空间，不覆盖已有命令。继续吗？')) return false;
     try {
         await requestJson('/api/cli/install/codex', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirmed:true})}, '启动安装失败');
@@ -1109,20 +1122,37 @@ async function installCodexCli(){
     return false;
 }
 let codexLoginPolling = false;
+let codexLoginGeneration = 0;
+function stopCodexWaiting(){
+    codexLoginGeneration += 1;
+    codexLoginPolling = false;
+    const box = document.getElementById('codexLoginBox');
+    if(box){ box.replaceChildren(); box.hidden = true; }
+}
+window.addEventListener('pagehide', stopCodexWaiting);
+document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState === 'hidden') stopCodexWaiting();
+});
 async function startCodexLogin(){
     if(codexLoginPolling) return;
+    const initial = codexLoginGeneration;
     try {
         const path = await requestJson('/api/codex/status', undefined, '读取 Codex 状态失败');
+        if(initial !== codexLoginGeneration) return;
         if(!path.data.installed && !(await installCodexCli())) return;
         const {data} = await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败');
+        if(initial !== codexLoginGeneration) return;
         if(!data.enabled && !(await configureCliExecution())) return;
-    } catch(e){ setCodexStatus(e.message || '读取 CLI 配置失败', false); return; }
+    } catch(e){ if(initial === codexLoginGeneration) setCodexStatus(e.message || '读取 CLI 配置失败', false); return; }
+    if(initial !== codexLoginGeneration) return;
     if(!window.confirm('登录将修改服务器本机共享的 Codex 账户状态，可能影响其他使用者。继续吗？')) return;
     codexLoginPolling = true;
+    const generation = ++codexLoginGeneration;
     const box = document.getElementById('codexLoginBox');
     try {
         let result = await requestJson('/api/cli/codex/login', {method:'POST'}, '启动 Codex 登录失败');
         for(let i = 0; i < 450; i++){
+            if(generation !== codexLoginGeneration) return;
             const data = result.data;
             const canAuthorize = data.running && data.verification_uri === 'https://auth.openai.com/codex/device'
                 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(data.user_code || '');
@@ -1149,6 +1179,7 @@ async function startCodexLogin(){
             }
             setCodexStatus(canAuthorize ? '等待本人授权...' : '正在等待 Codex 返回设备授权码...', null);
             await new Promise(resolve => setTimeout(resolve, 2000));
+            if(generation !== codexLoginGeneration) return;
             if(document.visibilityState === 'hidden'){
                 if(box){ box.replaceChildren(); box.hidden = true; }
                 return;
@@ -1156,10 +1187,9 @@ async function startCodexLogin(){
             result = await requestJson('/api/cli/codex/login', undefined, '读取 Codex 登录状态失败');
         }
         setCodexStatus('等待超时，登录状态未知', null);
-    } catch(e){ setCodexStatus(e.message || 'Codex 登录失败', false); }
+    } catch(e){ if(generation === codexLoginGeneration) setCodexStatus(e.message || 'Codex 登录失败', false); }
     finally {
-        if(box){ box.replaceChildren(); box.hidden = true; }
-        codexLoginPolling = false;
+        if(generation === codexLoginGeneration) stopCodexWaiting();
     }
 }
 function openCodexHelp(){
@@ -1204,7 +1234,7 @@ async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
         } catch(_) { /* 非治理角色仅使用本次界面的选择。 */ }
         selected = selected === 'agy' ? 'agy' : 'gemini';
         const {data} = await discoverCli(selected, '读取 Gemini / Antigravity CLI 状态失败');
-        if(showInfo && !data.installed){ await installSelectedGoogleCli(); return; }
+        if(showInfo && !data.installed){ setGeminiCliStatus('路径未发现', null); await installSelectedGoogleCli(); return; }
         let probe = null;
         if(showInfo && data.installed) probe = (await probeCli(selected, '检测 CLI 失败')).data;
         setGeminiCliStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ''}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);

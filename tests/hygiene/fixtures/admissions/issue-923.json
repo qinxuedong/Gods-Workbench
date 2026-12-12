@@ -3,20 +3,31 @@
   "issue": 923,
   "authorization_basis": "GitHub Issue #923 (QIN-706), 用户授权基础账本精确哈希同步",
   "files": [
+    "docs/contracts/PLATFORM-INTERFACE-CATALOG.yaml",
+    "docs/governance/agent-reports-2026-09-21/P8-A1-FRONTEND-BACKEND-API-GAP.md",
+    "gw/api/routes_ai.py",
+    "gw/api/routes_settings.py",
     "gw/core/cli_adapters.py",
     "gw/core/cli_install.py",
     "gw/core/cli_login.py",
     "gw/core/cli_runtime.py",
     "gw/core/platform.py",
-    "gw/api/routes_ai.py",
-    "web/embeds/api-settings.html",
-    "web/js/modules/api-settings.js",
-    "docs/contracts/PLATFORM-INTERFACE-CATALOG.yaml",
+    "gw/settings/models.py",
+    "gw/settings/service.py",
     "tests/contracts/auth/test_phase12_cli_boundary.py",
+    "tests/contracts/auth/test_phase12_cli_login.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
     "tests/contracts/settings/test_phase11_b2_platform.py",
+    "tests/contracts/settings/test_provider_persistence.py",
+    "tests/e2e/test_api_settings_browser.py",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-537.json",
+    "tests/hygiene/fixtures/admissions/issue-923.json",
     "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
     "tests/hygiene/test_cleanroom_hygiene.py",
-    "tests/hygiene/fixtures/admissions/issue-923.json"
+    "web/css/pages/api-settings.css",
+    "web/embeds/api-settings.html",
+    "web/js/modules/api-settings.js"
   ],
-  "notes": "按用户授权仅同步平台接口目录的基础账本哈希及账本哈希常量；其他基础登记不变。LibTV 和 LiblibAI 补充设计另待确认。"
+  "notes": "v2、v3 与即梦补充设计已确认。用户授权平台接口目录基础哈希和总哈希同步，以及 P8-A1 守卫、报告与 issue-537 中该报告的 SHA-256。"
 }
