@@ -43,7 +43,7 @@ from gw.agent_runtime.models import (
     Version,
     VersionedMutation,
 )
-from gw.core import cli_runtime
+from gw.core import cli_adapters, cli_install, cli_runtime
 from gw.core.auth import (
     require_authenticated,
     require_edit_access,
@@ -64,6 +64,7 @@ async def _platform_ai_lifespan(app):
         yield
     finally:
         cli_runtime.login_controller.shutdown()
+        cli_runtime.codex_login_controller.shutdown()
 
 
 router = APIRouter(tags=["platform-ai"], lifespan=_platform_ai_lifespan)
@@ -87,6 +88,22 @@ class CliHelpRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     command: str = Field("", max_length=2_000)
+
+
+class CliSetupRequest(BaseModel):
+    """由治理角色修改 CLI 专用开关与 Google CLI 选择。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: StrictInt = Field(..., ge=0)
+    enabled: bool
+    google_cli: Literal["gemini", "agy"]
+
+
+class CliInstallRequest(BaseModel):
+    """安装前必须显式确认服务器修改。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: Literal[True]
 
 
 class AgentCreateRunRequest(BaseModel):
@@ -983,6 +1000,179 @@ def chat_agent(
     return _complete_chat(payload, agent=True)
 
 
+@router.get("/api/cli/setup", summary="读取 CLI 引导配置")
+def get_cli_setup(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return {**cli_adapters.read_config(), "environment_override": cli_runtime.cli_execution_enabled()}
+
+
+@router.put("/api/cli/setup", summary="修改 CLI 引导配置")
+def put_cli_setup(
+    payload: CliSetupRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_adapters.update_config(payload.expected_version, payload.enabled, payload.google_cli)
+
+
+@router.get("/api/cli/discovery/{provider}", summary="读取服务器 CLI 路径观察")
+def cli_discovery(
+    provider: Literal["codex", "gemini", "agy", "libtv"],
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_authenticated(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_adapters.discovery(provider)
+
+
+@router.post("/api/cli/probe/{provider}", summary="检查服务器 CLI 是否可运行")
+def cli_probe_version(
+    provider: Literal["jimeng", "codex", "gemini", "agy"],
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    if provider == "jimeng":
+        require_governance_access(authorization, x_user_role)
+    else:
+        require_authenticated(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_adapters.probe_version(provider)
+
+
+@router.get("/api/cli/codex/login-status", summary="观察 Codex 登录状态")
+def codex_login_observation(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_adapters.codex_login_observation(cli_runtime.codex_login_controller, cli_runtime.stable_cli_actor_key(context))
+
+
+@router.get("/api/cli/login-guide/{provider}", summary="读取 Google CLI 服务端登录指引")
+def google_cli_login_guide(
+    provider: Literal["gemini", "agy"],
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_adapters.google_login_guide(provider)
+
+
+@router.post("/api/cli/codex/login", summary="启动 Codex 设备授权")
+def codex_login_start(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    if not cli_adapters.read_config()["enabled"]:
+        raise CleanroomException(503, "CLI_EXECUTION_DISABLED", "请先启用 CLI 账户操作")
+    executable = cli_runtime.find_cli("codex")
+    if not executable:
+        raise CleanroomException(503, "CLI_NOT_FOUND", "服务器未发现 Codex CLI")
+    return cli_runtime.codex_login_controller.start_login(
+        cli_runtime.stable_cli_actor_key(context), executable, "/api/cli/codex/login"
+    )
+
+
+@router.get("/api/cli/codex/login", summary="读取 Codex 授权进程状态")
+def codex_login_progress(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_runtime.codex_login_controller.status(
+        cli_runtime.stable_cli_actor_key(context), "/api/cli/codex/login"
+    )
+
+
+@router.get("/api/cli/install/agy", summary="读取 Antigravity CLI 安装状态")
+def agy_install_status(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_install.status()
+
+
+@router.post("/api/cli/install/agy", summary="安装固定版本 Antigravity CLI")
+def agy_install_start(
+    payload: CliInstallRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_install.start()
+
+
+@router.get("/api/cli/install/codex", summary="读取 Codex CLI 安装状态")
+def codex_install_status(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_install.codex_status()
+
+
+@router.post("/api/cli/install/codex", summary="安装固定版本 Codex CLI")
+def codex_install_start(
+    payload: CliInstallRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_install.codex_start()
+
+
+@router.get("/api/cli/install/gemini", summary="读取 Gemini CLI 安装状态")
+def gemini_install_status(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_install.gemini_status()
+
+
+@router.post("/api/cli/install/gemini", summary="安装固定版本 Gemini CLI")
+def gemini_install_start(
+    payload: CliInstallRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_install.gemini_start()
+
+
 @router.get(
     "/api/codex/status",
     summary="读取 GPT CLI 本机路径观察状态",
@@ -1136,11 +1326,16 @@ def jimeng_status(
     path_observation = cli_status("jimeng")
     account_observation = cli_runtime.jimeng_login_status(context, "/api/jimeng/status")
     result = {**path_observation, **account_observation}
+    result["execution_enabled"] = bool(
+        path_observation["execution_enabled"] or cli_adapters.read_config()["enabled"]
+    )
     result["data_gaps"] = list(
         dict.fromkeys(
             path_observation["data_gaps"] + account_observation.get("data_gaps", [])
         )
     )
+    if result["execution_enabled"]:
+        result["data_gaps"] = [gap for gap in result["data_gaps"] if gap != "cli_execution_disabled"]
     return result
 
 

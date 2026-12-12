@@ -36,7 +36,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from gw.core import storage
+from gw.core import cli_adapters, cli_install, storage
 from gw.core.auth import AuthContext
 from gw.core.cli_login import SHORT_COMMAND_TIMEOUT_SECONDS, LoginController
 from gw.core.errors import CleanroomException, ForbiddenException
@@ -56,6 +56,13 @@ CLI_TIMEOUT_SECONDS = 30
 # Dreamina共享本机账户只由该进程内的单实例控制器管理。
 login_controller = LoginController()
 atexit.register(login_controller.shutdown)
+codex_login_controller = LoginController(
+    login_timeout_seconds=900,
+    protocol="codex",
+    login_args=("login", "--device-auth"),
+    material_parser=cli_adapters.parse_codex_material,
+)
+atexit.register(codex_login_controller.shutdown)
 
 #: 帮助类端点固定参数；调用方提交的 command 文本**只作展示**，绝不进入 argv。
 HELP_ARGV: dict[str, tuple[str, ...]] = {
@@ -85,6 +92,8 @@ def find_cli(protocol: str) -> str | None:
         resolved = shutil.which(name)
         if resolved:
             return resolved
+    if protocol == "codex":
+        return cli_install.codex_installed_path()
     return None
 
 
@@ -201,7 +210,7 @@ def stable_cli_actor_key(context: AuthContext) -> str:
 
 
 def _dreamina_executable(endpoint: str, code: str) -> str:
-    if not cli_execution_enabled():
+    if not cli_execution_enabled() and not cli_adapters.read_config()["enabled"]:
         _unavailable(
             code,
             endpoint,

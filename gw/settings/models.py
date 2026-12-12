@@ -197,10 +197,14 @@ class ProviderEntryRequest(BaseModel):
     wallet_api_key: SecretInput | None = Field(None, repr=False)
     volcengine_access_key_id: SecretInput | None = Field(None, repr=False)
     volcengine_secret_access_key: SecretInput | None = Field(None, repr=False)
+    liblib_access_key: SecretInput | None = Field(None, repr=False)
+    liblib_secret_key: SecretInput | None = Field(None, repr=False)
     clear_key: bool = False
     clear_wallet_key: bool = False
     clear_volcengine_access_key_id: bool = False
     clear_volcengine_secret_access_key: bool = False
+    clear_liblib_access_key: bool = False
+    clear_liblib_secret_key: bool = False
 
     @field_validator("base_url")
     @classmethod
@@ -229,12 +233,24 @@ class ProviderEntryRequest(BaseModel):
             raise ValueError("平台ID缺失或相互冲突")
         if (self.provider_id or self.id) == "legacy_environment":
             raise ValueError("旧环境兼容ID不能由页面创建")
+        is_liblib = (self.provider_id or self.id) == "liblibai"
+        if not is_liblib and (self.liblib_access_key or self.liblib_secret_key or
+                              self.clear_liblib_access_key or self.clear_liblib_secret_key):
+            raise ValueError("LiblibAI 凭据仅限对应平台")
+        if is_liblib and (self.enabled or self.base_url or self.image_models or self.chat_models or self.video_models):
+            raise ValueError("LiblibAI 仅支持凭据配置，不接入生成")
+        if is_liblib and (self.api_key or self.wallet_api_key or self.volcengine_access_key_id or
+                          self.volcengine_secret_access_key or self.clear_key or self.clear_wallet_key or
+                          self.clear_volcengine_access_key_id or self.clear_volcengine_secret_access_key):
+            raise ValueError("LiblibAI 不使用其他平台的凭据字段")
         for models in (self.image_models, self.chat_models, self.video_models):
             if len(set(models)) != len(models):
                 raise ValueError("模型ID不能重复")
         for secret, clear in ((self.api_key, self.clear_key), (self.wallet_api_key, self.clear_wallet_key),
                               (self.volcengine_access_key_id, self.clear_volcengine_access_key_id),
-                              (self.volcengine_secret_access_key, self.clear_volcengine_secret_access_key)):
+                              (self.volcengine_secret_access_key, self.clear_volcengine_secret_access_key),
+                              (self.liblib_access_key, self.clear_liblib_access_key),
+                              (self.liblib_secret_key, self.clear_liblib_secret_key)):
             if secret and (clear or any(ord(ch) < 32 for ch in secret)):
                 raise ValueError("凭据更新意图或格式不合法")
         if len(self.model_names) > 768 or len(self.model_protocols) > 512:

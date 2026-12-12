@@ -82,6 +82,59 @@ const CODEX_DEFAULT_CHAT_MODELS = ['gpt-5.5'];
 const GEMINI_CLI_DEFAULT_IMAGE_MODELS = ['auto'];
 const GEMINI_CLI_DEFAULT_CHAT_MODELS = ['auto'];
 const CLI_PROTOCOLS = new Set(['jimeng', 'codex', 'gemini-cli']);
+function discoverCli(provider, fallbackMessage){
+    return requestJson(`/api/cli/discovery/${provider}`, undefined, fallbackMessage);
+}
+function probeCli(provider, fallbackMessage){
+    return requestJson(`/api/cli/probe/${provider}`, {method:'POST'}, fallbackMessage);
+}
+async function discoverLibtv(){
+    const status = document.getElementById('libtvDiscoveryStatus');
+    status.textContent = '检测服务器路径中…';
+    try{
+        const {data} = await discoverCli('libtv', '检测 LibTV 路径失败');
+        status.textContent = `${data.installed ? '服务器路径已发现' : '服务器路径未发现'}；版本和登录状态未知。`;
+    }catch(error){
+        status.textContent = '服务器路径检测失败；版本和登录状态未知。';
+    }
+}
+function renderLiblibCredentials(){
+    const item = providers.find(entry => entry.id === 'liblibai');
+    const status = document.getElementById('liblibCredentialStatus');
+    if(!status) return;
+    status.textContent = item?.has_liblib_access_key && item?.has_liblib_secret_key
+        ? '已保存，未验证' : (item?.has_liblib_access_key || item?.has_liblib_secret_key ? '密钥不完整，未验证' : '未配置');
+}
+async function saveLiblibKeys(clear){
+    const access = document.getElementById('liblibAccessKey');
+    const secret = document.getElementById('liblibSecretKey');
+    if(!Number.isInteger(providerRevision)) { setStatus('请先重新加载平台设置', 'error'); return; }
+    if(!clear && location.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+        setStatus('远程提交 LiblibAI 密钥需要 HTTPS', 'error'); return;
+    }
+    if(hasUnsavedChanges()) { setStatus('请先保存或放弃其他平台的修改', 'error'); return; }
+    if(!clear && !access.value.trim() && !secret.value.trim()) { setStatus('请输入需要保存的密钥', 'error'); return; }
+    if(clear && !window.confirm('清除服务器保存的 LiblibAI 密钥？')) return;
+    let item = providers.find(entry => entry.id === 'liblibai');
+    const created = !item;
+    if(!item){
+        if(clear) return;
+        item = {id:'liblibai', name:'LiblibAI', base_url:'', protocol:'openai', enabled:false,
+            image_models:[], chat_models:[], video_models:[]};
+        providers.push(item);
+    }
+    item.liblib_access_key = clear ? undefined : access.value.trim() || undefined;
+    item.liblib_secret_key = clear ? undefined : secret.value.trim() || undefined;
+    item._clearLiblibAccessKey = clear;
+    item._clearLiblibSecretKey = clear;
+    const saved = await saveProviders();
+    if(saved){ access.value = ''; secret.value = ''; renderLiblibCredentials(); }
+    else{
+        delete item.liblib_access_key; delete item.liblib_secret_key;
+        delete item._clearLiblibAccessKey; delete item._clearLiblibSecretKey;
+        if(created) providers = providers.filter(entry => entry !== item);
+    }
+}
 const API_PROTOCOLS = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'jimeng', 'codex', 'gemini-cli'];
 const CLI_PROVIDER_PRESETS = {
     jimeng:{id:'jimeng', name:'即梦 CLI', protocol:'jimeng'},
@@ -277,10 +330,10 @@ function updateIdPreview(){
     idPreview.textContent = deriveIdFromName(nameInput.value, item.id);
 }
 function provider(){
-    return visibleProviders().find(item => item.id === selectedId) || visibleProviders()[0] || providers[0];
+    return visibleProviders().find(item => item.id === selectedId) || visibleProviders()[0];
 }
 function isProviderTemporarilyHidden(item){
-    return false;
+    return item.id === 'liblibai';
 }
 function visibleProviders(){
     return (providers || []).filter(item => !isProviderTemporarilyHidden(item));
@@ -533,6 +586,8 @@ function renderEditor(){
     document.getElementById('providerEmptyState').hidden = Boolean(item);
     document.getElementById('providerEditor').hidden = !item;
     if(!item){
+        stopCodexWaiting();
+        googleSelectionGeneration++;
         editorTitle.textContent = tr('api.provider');
         [nameInput, idInput, baseInput, keyInput].forEach(input => { if(input) input.value = ''; });
         [imageModelList, chatModelList, videoModelList].forEach(list => {
@@ -609,7 +664,7 @@ function renderEditor(){
     if(isGeminiCli){
         applyCliProtocolDefaults(item, 'gemini-cli');
         keyInput.placeholder = 'Gemini / Antigravity CLI 不使用 HTTP API Key';
-        keyHint.textContent = '命令候选为 gemini、gemini-cli、antigravity；路径存在不代表登录或生成就绪。';
+        keyHint.textContent = 'Gemini 与 Antigravity 分别检测；路径存在不代表登录或生成就绪。';
     }
     document.body.classList.toggle('show-ms', isModelScope);
     document.body.classList.toggle('show-volcengine', isVolcengine);
@@ -632,11 +687,13 @@ function renderEditor(){
         codexCliPanel.hidden = !isCodex;
         codexCliPanel.style.display = isCodex ? 'flex' : 'none';
         if(isCodex) refreshCodexStatus(false);
+        else stopCodexWaiting();
     }
     if(geminiCliPanel){
         geminiCliPanel.hidden = !isGeminiCli;
         geminiCliPanel.style.display = isGeminiCli ? 'flex' : 'none';
         if(isGeminiCli) refreshGeminiCliStatus(false);
+        else googleSelectionGeneration++;
     }
     const deleteBtn = document.getElementById('deleteBtn');
     if(deleteBtn) deleteBtn.style.display = 'inline-flex';
@@ -717,9 +774,21 @@ function renderJimengLoginBox(data){
     if(uri && userCode){
         try {
             const parsed = new URL(uri);
-            if(parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.search && !parsed.hash){
+            const outer = [...parsed.searchParams.entries()];
+            let official = false;
+            if(parsed.protocol === 'https:' && parsed.hostname === 'jimeng.jianying.com' && !parsed.port &&
+                parsed.pathname === '/ai-tool/cli-auth' && !parsed.username && !parsed.password && !parsed.hash &&
+                outer.length === 2 && parsed.searchParams.getAll('qr_source_aid').length === 1 &&
+                parsed.searchParams.get('qr_source_aid') === '513695' && parsed.searchParams.getAll('verification_uri').length === 1){
+                const inner = new URL(parsed.searchParams.get('verification_uri'));
+                const innerParams = [...inner.searchParams.entries()];
+                official = inner.protocol === 'https:' && inner.hostname === 'jimeng.jianying.com' && !inner.port &&
+                    inner.pathname === '/passport/open/scan_user_code/' && !inner.username && !inner.password && !inner.hash &&
+                    innerParams.length === 1 && innerParams[0][0] === 'user_code' && innerParams[0][1] === userCode && /^[A-Za-z0-9-]{4,64}$/.test(userCode);
+            }
+            if(parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.hash && (official || !parsed.search)){
                 const note = document.createElement('p');
-                note.textContent = '请在新标签页打开 Dreamina 授权页面，并输入下方用户代码。不要将代码分享给他人。';
+                note.textContent = official ? '请本人打开官方授权页面并扫码确认。授权地址含一次性代码，请勿分享。' : '请在新标签页打开 Dreamina 授权页面，并输入下方用户代码。不要将代码分享给他人。';
                 const link = document.createElement('a');
                 link.href = parsed.href;
                 link.target = '_blank';
@@ -727,7 +796,8 @@ function renderJimengLoginBox(data){
                 link.textContent = '打开 Dreamina 授权页面';
                 const codeLabel = document.createElement('strong');
                 codeLabel.textContent = `用户代码：${userCode}`;
-                jimengLoginBox.append(note, link, codeLabel);
+                if(official) jimengLoginBox.append(note, link);
+                else jimengLoginBox.append(note, link, codeLabel);
                 return;
             }
         } catch(_) {}
@@ -748,6 +818,8 @@ function applyJimengObservation(data){
         setJimengStatus('最近一次 login 成功（非实时状态）', true);
     } else if(data?.logged_in === false && data?.last_operation === 'logout'){
         setJimengStatus('最近一次 logout 成功（非实时状态）', false);
+    } else if(data?.last_operation === 'login' && data?.last_operation_failed){
+        setJimengStatus('登录命令异常；可查询余额确认账户当前是否可用', null);
     } else if(data?.last_operation_failed || data?.result_unknown){
         setJimengStatus('最近操作失败或结果未知', null);
     } else {
@@ -773,8 +845,109 @@ async function refreshJimengStatus(){
 function jimengSharedActionConfirmed(action){
     return window.confirm(`${action}会修改服务器本机的 Dreamina 共享账户状态，影响同一服务器上的其他使用者。继续吗？`);
 }
+async function configureCliExecution(){
+    try {
+        const {data} = await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败');
+        const enabled = !data.enabled;
+        if(!enabled && data.environment_override){
+            const message = '服务器环境变量仍强制启用 CLI；请由服务器管理员调整后重启服务。';
+            if(codexCliPanel && !codexCliPanel.hidden) setCodexStatus(message, null);
+            else setJimengStatus(message, null);
+            return false;
+        }
+        if(!window.confirm(`${enabled ? '启用' : '关闭'}服务器本机 CLI 账户操作？该配置影响服务器上的共享账户。`)) return false;
+        await requestJson('/api/cli/setup', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_version:data.version, enabled, google_cli:data.google_cli})}, '保存 CLI 配置失败');
+        if(codexCliPanel && !codexCliPanel.hidden) await refreshCodexStatus(false, true);
+        else await refreshJimengStatus();
+        return enabled;
+    } catch(e){
+        if(codexCliPanel && !codexCliPanel.hidden) setCodexStatus(e.message || 'CLI 配置失败', false);
+        else setJimengStatus(e.message || 'CLI 配置失败', false);
+        return false;
+    }
+}
+// 切换只停止旧选择的展示和轮询，服务端已确认的安装继续。
+let googleSelectionGeneration = 0;
+async function selectGoogleCli(){
+    const generation = ++googleSelectionGeneration;
+    const choice = document.getElementById('googleCliChoice');
+    if(!choice) return;
+    const selected = choice.value;
+    setGeminiCliStatus("读取选择中...");
+    if(geminiCliInfo) geminiCliInfo.textContent = "";
+    try {
+        const {data} = await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败');
+        if(generation !== googleSelectionGeneration) return;
+        await requestJson('/api/cli/setup', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expected_version:data.version, enabled:data.enabled, google_cli:selected})}, '保存 CLI 选择失败');
+        if(generation === googleSelectionGeneration) await refreshGeminiCliStatus(false, selected);
+    } catch(e){
+        if(generation !== googleSelectionGeneration) return;
+        if(e.status === 403){ await refreshGeminiCliStatus(false, choice.value); return; }
+        setGeminiCliStatus(e.message || 'CLI 选择失败', false);
+    }
+}
+async function mayInstallCli(setStatus){
+    try {
+        await requestJson('/api/cli/setup', undefined, '无法确认安装权限');
+        return true;
+    } catch(e){
+        setStatus(e.status === 403 ? '仅治理用户可安装 CLI' : '无法确认安装权限', false);
+        return false;
+    }
+}
+async function installSelectedGoogleCli(){
+    const generation = googleSelectionGeneration;
+    const current = () => generation === googleSelectionGeneration;
+    if(!await mayInstallCli((...args) => { if(current()) setGeminiCliStatus(...args); }) || !current()) return false;
+    const selected = document.getElementById('googleCliChoice')?.value === 'agy' ? 'agy' : 'gemini';
+    const description = selected === 'agy' ? 'Antigravity CLI 1.5.29，下载约 300 MB，安装期间约需 600 MB 空间' : 'Gemini CLI 0.73.0 与隔离 Node 22.24.0，下载约 60 MB，安装期间约需 500 MB 空间；不安装可选组件';
+    if(!window.confirm(`将在服务器的神工坊数据目录安装 ${description}（仅 Windows x64），从官方来源下载并校验摘要，不覆盖已有命令。继续吗？`)) return;
+    const installPath = selected === 'agy' ? '/api/cli/install/agy' : '/api/cli/install/gemini';
+    try {
+        await requestJson(installPath, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirmed:true})}, '启动安装失败');
+        for(let i = 0; i < 900 && current(); i++){
+            const {data} = await requestJson(installPath, undefined, '读取安装状态失败');
+            if(!current()) return;
+            setGeminiCliStatus(data.message, data.state === 'failed' ? false : null);
+            if(data.state !== 'running'){
+                if(data.state === 'done'){
+                    const probe = await probeCli(selected, '安装后检测失败');
+                    if(!current()) return;
+                    if(probe.data.state !== 'ready'){ setGeminiCliStatus('安装结束，但 CLI 未通过运行检测', false); return; }
+                    await refreshGeminiCliStatus(false, selected);
+                    if(!current()) return;
+                    setGeminiCliStatus(`可运行${probe.data.version ? ` · ${probe.data.version}` : ''}`, true);
+                }
+                return;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        if(current()) setGeminiCliStatus('安装仍在进行，请稍后重新检测', null);
+    } catch(e){ if(current()) setGeminiCliStatus(e.message || '安装失败', false); }
+}
+async function showGoogleLoginGuide(){
+    const generation = googleSelectionGeneration;
+    const selected = document.getElementById('googleCliChoice')?.value === 'agy' ? 'agy' : 'gemini';
+    try {
+        const {data} = await requestJson(`/api/cli/login-guide/${selected}`, undefined, '读取登录指引失败');
+        if(generation !== googleSelectionGeneration) return;
+        if(!data.argv?.length){ setGeminiCliStatus('服务器未发现所选 CLI，请先安装', false); return; }
+        const quote = value => `'${String(value).replaceAll("'", "''")}'`;
+        const command = data.shell === 'powershell' ? `Windows PowerShell：& ${data.argv.map(quote).join(' ')}` : `服务器终端程序：${data.argv[0]}${data.argv[1] ? `；参数：${data.argv[1]}` : ''}`;
+        if(geminiCliInfo) geminiCliInfo.textContent = `请在服务器终端运行：${command}\n按 CLI 官方提示完成登录；远程部署时本机回调可能无法访问。当前登录状态未知。`;
+        setGeminiCliStatus('请在服务器终端完成登录', null);
+    } catch(e){ if(generation === googleSelectionGeneration) setGeminiCliStatus(e.message || '读取登录指引失败', false); }
+}
 async function startJimengLogin(){
-    if(jimengActionBusy || !jimengSharedActionConfirmed('登录')) return;
+    if(jimengActionBusy) return;
+    try {
+        const {data} = await requestJson('/api/jimeng/status', undefined, '读取 CLI 状态失败');
+        if(!data.installed){ setJimengStatus('服务器未发现 dreamina，请先按官方指引安装', false); return; }
+        const probe = await probeCli('jimeng', '检测即梦 CLI 失败');
+        if(probe.data.state !== 'ready'){ setJimengStatus('即梦 CLI 无法运行，请检查服务器依赖和权限', false); return; }
+        if(!data.execution_enabled && !(await configureCliExecution())) return;
+    } catch(e){ setJimengStatus(e.message || '读取 CLI 状态失败', false); return; }
+    if(!jimengSharedActionConfirmed('登录')) return;
     clearJimengPoll({invalidate:true, clearBox:true});
     const generation = jimengFlowGeneration;
     jimengPollingEnabled = true;
@@ -899,7 +1072,10 @@ async function loadJimengHelp(){
         jimengHelpOutput.textContent = e.message || String(e);
     }
 }
+let codexStatusRevision = 0;
+let pendingCodexDiscovery = null;
 function setCodexStatus(text, ok=null){
+    codexStatusRevision++;
     if(!codexCliStatus) return;
     codexCliStatus.textContent = text || '未检测';
     codexCliStatus.classList.toggle('ok', ok === true);
@@ -908,23 +1084,147 @@ function setCodexStatus(text, ok=null){
 function cliObservationText(data){
     return `${data.installed === true ? '路径已发现' : data.installed === false ? '路径未发现' : '路径未观察'} · 执行${data.execution_enabled === true ? '已启用' : data.execution_enabled === false ? '未启用' : '开关未观察'} · 登录${data.logged_in === true ? '已观察' : data.logged_in === false ? '未登录' : '未知'} · 生成${data.generation_ready === true ? '已验证' : '未接入'}`;
 }
-async function refreshCodexStatus(showInfo=true){
+// 重复渲染共享正在进行的路径观察，主动检测、安装及配置变更仍强制重新读取。
+function refreshCodexStatus(showInfo=true, force=false){
+    if(showInfo || force) return readCodexStatus(showInfo);
+    if(!pendingCodexDiscovery){
+        pendingCodexDiscovery = readCodexStatus(false).finally(() => { pendingCodexDiscovery = null; });
+    }
+    return pendingCodexDiscovery;
+}
+async function readCodexStatus(showInfo){
     if(!codexCliPanel || codexCliPanel.hidden) return;
     setCodexStatus('检测中...');
+    const revision = codexStatusRevision;
     try {
         const {data} = await requestJson('/api/codex/status', undefined, '读取 GPT CLI 状态失败');
-        setCodexStatus(data.installed ? '路径已发现' : '路径未发现', null);
+        if(revision !== codexStatusRevision) return;
+        if(showInfo && !data.installed){ setCodexStatus('路径未发现', null); await installCodexCli(); return; }
+        let probe = null;
+        if(showInfo && data.installed) probe = (await probeCli('codex', '检测 Codex CLI 失败')).data;
+        if(revision !== codexStatusRevision) return;
+        let accountEnabled = null;
+        try { const setup = (await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败')).data; if(typeof setup.enabled === 'boolean') accountEnabled = setup.enabled; }
+        catch(e) { /* 普通用户无权读取共享账户配置，保持未知。 */ }
+        if(revision !== codexStatusRevision) return;
+        setCodexStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(codexCliInfo){
             const parts = [];
-            parts.push(cliObservationText(data));
+            parts.push(`${data.installed ? '路径已发现' : '路径未发现'} · 账户执行${accountEnabled === null ? '未知' : accountEnabled ? '已启用' : '未启用'} · 帮助执行${data.execution_enabled ? '已启用' : '未启用'} · 登录未知 · 生成未接入`);
             if(data.version) parts.push(data.version);
             if(data.path) parts.push(data.path);
             if(data.message) parts.push(data.message);
             codexCliInfo.textContent = parts.join(' · ');
         }
     } catch(e){
+        if(revision !== codexStatusRevision) return;
         setCodexStatus(degradationLabel(e, '检测失败'), false);
         if(codexCliInfo) codexCliInfo.textContent = e.message || String(e);
+    }
+}
+async function checkCodexLogin(){
+    setCodexStatus('正在检测登录...');
+    const revision = codexStatusRevision;
+    try {
+        const {data} = await requestJson('/api/cli/codex/login-status', undefined, '读取 Codex 登录状态失败');
+        if(revision !== codexStatusRevision) return;
+        const labels = {observed:data.logged_in ? '已观察到登录凭据' : '未登录', execution_disabled:'请先启用 CLI 执行', not_installed:'服务器未发现 Codex', failed:'检测失败，登录状态未知', unknown:'无法确认登录状态'};
+        setCodexStatus(labels[data.state] || '登录状态未知', data.state === 'observed' ? data.logged_in : null);
+    } catch(e){ if(revision === codexStatusRevision) setCodexStatus(e.message || '读取登录状态失败', false); }
+}
+async function installCodexCli(){
+    if(!await mayInstallCli(setCodexStatus)) return false;
+    if(!window.confirm('将在服务器的神工坊数据目录安装 Codex CLI 0.175.0（Windows x64），从 OpenAI 官方发行页下载约 200 MB 并校验 SHA-256；需要额外磁盘空间，不覆盖已有命令。继续吗？')) return false;
+    try {
+        await requestJson('/api/cli/install/codex', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirmed:true})}, '启动安装失败');
+        for(let i = 0; i < 900; i++){
+            const {data} = await requestJson('/api/cli/install/codex', undefined, '读取安装状态失败');
+            setCodexStatus(data.message, data.state === 'failed' ? false : null);
+            if(data.state !== 'running'){
+                if(data.state === 'done'){
+                    const probe = await probeCli('codex', '安装后检测失败');
+                    if(probe.data.state !== 'ready'){ setCodexStatus('安装结束，但 CLI 未通过运行检测', false); return false; }
+                    await refreshCodexStatus(false, true);
+                    setCodexStatus(`可运行${probe.data.version ? ` · ${probe.data.version}` : ''}`, true);
+                    return true;
+                }
+                return false;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        setCodexStatus('安装仍在进行，请稍后重新检测', null);
+    } catch(e){ setCodexStatus(e.message || '安装失败', false); }
+    return false;
+}
+let codexLoginPolling = false;
+let codexLoginGeneration = 0;
+function stopCodexWaiting(){
+    codexLoginGeneration += 1;
+    codexLoginPolling = false;
+    const box = document.getElementById('codexLoginBox');
+    if(box){ box.replaceChildren(); box.hidden = true; }
+}
+window.addEventListener('pagehide', stopCodexWaiting);
+document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState === 'hidden') stopCodexWaiting();
+});
+async function startCodexLogin(){
+    if(codexLoginPolling) return;
+    const initial = codexLoginGeneration;
+    try {
+        const path = await requestJson('/api/codex/status', undefined, '读取 Codex 状态失败');
+        if(initial !== codexLoginGeneration) return;
+        if(!path.data.installed && !(await installCodexCli())) return;
+        const {data} = await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败');
+        if(initial !== codexLoginGeneration) return;
+        if(!data.enabled && !(await configureCliExecution())) return;
+    } catch(e){ if(initial === codexLoginGeneration) setCodexStatus(e.message || '读取 CLI 配置失败', false); return; }
+    if(initial !== codexLoginGeneration) return;
+    if(!window.confirm('登录将修改服务器本机共享的 Codex 账户状态，可能影响其他使用者。继续吗？')) return;
+    codexLoginPolling = true;
+    const generation = ++codexLoginGeneration;
+    const box = document.getElementById('codexLoginBox');
+    try {
+        let result = await requestJson('/api/cli/codex/login', {method:'POST'}, '启动 Codex 登录失败');
+        for(let i = 0; i < 450; i++){
+            if(generation !== codexLoginGeneration) return;
+            const data = result.data;
+            const canAuthorize = data.running && data.verification_uri === 'https://auth.openai.com/codex/device'
+                && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(data.user_code || '');
+            if(box){
+                box.replaceChildren();
+                box.hidden = !data.running;
+                if(canAuthorize){
+                    const link = document.createElement('a');
+                    link.href = data.verification_uri; link.target = '_blank'; link.rel = 'noopener noreferrer';
+                    link.textContent = '打开 OpenAI 授权页面';
+                    const code = document.createElement('strong'); code.textContent = `用户代码：${data.user_code}`;
+                    box.append(link, code);
+                } else if(data.running) box.textContent = '正在等待可验证的授权信息';
+            }
+            if(!data.running){
+                if(data.logged_in === true){
+                    setCodexStatus('最近一次登录成功', true);
+                } else if(data.last_operation_failed){
+                    setCodexStatus('Codex 设备授权失败，登录状态未知。请检查服务器能否访问 OpenAI 后重试。', null);
+                } else {
+                    setCodexStatus('登录未完成，状态未知', null);
+                }
+                return;
+            }
+            setCodexStatus(canAuthorize ? '等待本人授权...' : '正在等待 Codex 返回设备授权码...', null);
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            if(generation !== codexLoginGeneration) return;
+            if(document.visibilityState === 'hidden'){
+                if(box){ box.replaceChildren(); box.hidden = true; }
+                return;
+            }
+            result = await requestJson('/api/cli/codex/login', undefined, '读取 Codex 登录状态失败');
+        }
+        setCodexStatus('等待超时，登录状态未知', null);
+    } catch(e){ if(generation === codexLoginGeneration) setCodexStatus(e.message || 'Codex 登录失败', false); }
+    finally {
+        if(generation === codexLoginGeneration) stopCodexWaiting();
     }
 }
 function openCodexHelp(){
@@ -956,15 +1256,31 @@ function setGeminiCliStatus(text, ok=null){
     geminiCliStatus.classList.toggle('ok', ok === true);
     geminiCliStatus.classList.toggle('bad', ok === false);
 }
-async function refreshGeminiCliStatus(showInfo=true){
+async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
     if(!geminiCliPanel || geminiCliPanel.hidden) return;
+    const generation = googleSelectionGeneration;
     setGeminiCliStatus('检测中...');
     try {
-        const {data} = await requestJson('/api/gemini-cli/status', undefined, '读取 Gemini / Antigravity CLI 状态失败');
-        setGeminiCliStatus(data.installed ? '路径已发现' : '路径未发现', null);
+        const choice = document.getElementById('googleCliChoice');
+        let selected = choice?.value || 'gemini';
+        try {
+            const config = await requestJson('/api/cli/setup', undefined, '读取 CLI 配置失败');
+            if(generation !== googleSelectionGeneration) return;
+            selected = selectedOverride || config.data.google_cli;
+            if(choice) choice.value = selected;
+        } catch(_) { /* 非治理角色仅使用本次界面的选择。 */ }
+        if(generation !== googleSelectionGeneration) return;
+        selected = selected === 'agy' ? 'agy' : 'gemini';
+        const {data} = await discoverCli(selected, '读取 Gemini / Antigravity CLI 状态失败');
+        if(generation !== googleSelectionGeneration) return;
+        if(showInfo && !data.installed){ setGeminiCliStatus('路径未发现', null); await installSelectedGoogleCli(); return; }
+        let probe = null;
+        if(showInfo && data.installed) probe = (await probeCli(selected, '检测 CLI 失败')).data;
+        if(generation !== googleSelectionGeneration) return;
+        setGeminiCliStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(geminiCliInfo){
             const parts = [];
-            parts.push(cliObservationText(data));
+            parts.push(`${data.command} · ${data.installed ? '路径已发现' : '路径未发现'} · 可执行与登录状态未知 · 生成未接入`);
             if(data.command_candidates?.length) parts.push(`命令候选：${data.command_candidates.join(' / ')}`);
             if(data.version) parts.push(data.version);
             if(data.path) parts.push(data.path);
@@ -972,6 +1288,7 @@ async function refreshGeminiCliStatus(showInfo=true){
             geminiCliInfo.textContent = parts.join(' · ');
         }
     } catch(e){
+        if(generation !== googleSelectionGeneration) return;
         setGeminiCliStatus(degradationLabel(e, '检测失败'), false);
         if(geminiCliInfo) geminiCliInfo.textContent = e.message || String(e);
     }
@@ -1661,6 +1978,7 @@ async function loadProviders(){
         selectedId = visibleProviders().some(item => item.id === previousId)
             ? previousId : (sortedProviders()[0]?.id || '');
         renderEditor();
+        renderLiblibCredentials();
         rememberSavedProviders();
         setStatus('');
     } catch(err) {
@@ -1754,6 +2072,10 @@ async function saveProviders(){
                 volcengine_region:item.id === 'volcengine' ? (item.volcengine_region || VOLCENGINE_DEFAULT_REGION) : '',
                 volcengine_access_key_id:item.volcengine_access_key_id || undefined,
                 volcengine_secret_access_key:item.volcengine_secret_access_key || undefined,
+                liblib_access_key:item.liblib_access_key || undefined,
+                liblib_secret_key:item.liblib_secret_key || undefined,
+                clear_liblib_access_key:item._clearLiblibAccessKey === true,
+                clear_liblib_secret_key:item._clearLiblibSecretKey === true,
                 api_key:item.api_key || undefined,
                 wallet_api_key:item.wallet_api_key || undefined,
                 clear_key:item._clearKey === true,
@@ -1769,6 +2091,8 @@ async function saveProviders(){
             delete item.wallet_api_key;
             delete item.volcengine_access_key_id;
             delete item.volcengine_secret_access_key;
+            delete item.liblib_access_key;
+            delete item.liblib_secret_key;
             delete item._clearKey;
             delete item._clearWalletKey;
             delete item._clearVolcengineAccessKey;
