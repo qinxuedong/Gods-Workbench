@@ -29,7 +29,7 @@ from gw.asset_registry import repository as repo
 from gw.asset_registry.embedder import DEFAULT_MODEL_ID
 from gw.core import sqlite_vec_engine as sqlite_vec_engine_module
 from gw.core import storage
-from gw.core.sqlite_vec_engine import SQLiteVecEngine
+from gw.core.sqlite_vec_engine import ShotVectorMatch, SQLiteVecEngine
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 SHOT_API = "/api/asset-registry/search/shots"
@@ -87,6 +87,69 @@ def _install_stub_embedder(monkeypatch) -> list[_StubEmbedder]:
 
     monkeypatch.setattr(embedder_module, "LocalMultimodalEmbedder", _Recording)
     return created
+
+
+class _LazyVersionStubEmbedder(_StubEmbedder):
+    """懒加载版本桩：加载前 ``model_version`` 为 revision 占位（``"main"``），
+    首次 ``encode_text`` 后解析为 ``RESOLVED_VERSION``。对应
+    ``LocalMultimodalEmbedder`` 的 ``__init__``（``model_version=revision``）
+    与 ``_load_backend``（加载后解析为索引真实 commit）行为。"""
+
+    RESOLVED_VERSION = "stub-rev-lazy-resolved"
+
+    def __init__(self, model_id, data_root=None):  # noqa: ANN001
+        super().__init__(model_id, data_root)
+        self.model_version = "main"
+
+    def encode_text(self, text):  # noqa: ANN001
+        self.model_version = self.RESOLVED_VERSION
+        return super().encode_text(text)
+
+
+def _install_lazy_stub_embedder(monkeypatch) -> list[_LazyVersionStubEmbedder]:
+    created: list[_LazyVersionStubEmbedder] = []
+
+    class _Recording(_LazyVersionStubEmbedder):
+        def __init__(self, model_id, data_root=None):  # noqa: ANN001
+            super().__init__(model_id, data_root)
+            created.append(self)
+
+    monkeypatch.setattr(embedder_module, "LocalMultimodalEmbedder", _Recording)
+    return created
+
+
+def _stub_shot_vector_recall(monkeypatch, asset_id: str) -> None:
+    """镜头向量召回桩：查询向量非空时返回该资产两个镜头命中，``None`` 时
+    返回空。夹具文本与查询无词面重叠，降级丢查询向量时召回面整体消失，
+    把「首请求丢命中」的行为差异钉在 items 级而非仅降级标志。"""
+
+    def _no_docs(self, query_vector, *, limit=100):  # noqa: ANN001
+        return []
+
+    def _recall_shots(self, query_vector, *, limit=100):  # noqa: ANN001
+        if not query_vector:
+            return []
+        return [
+            ShotVectorMatch(
+                asset_id=asset_id,
+                shot_index=0,
+                start_sec=0.0,
+                end_sec=6.24,
+                distance=0.1,
+                embedding=(1.0, 0.0),
+            ),
+            ShotVectorMatch(
+                asset_id=asset_id,
+                shot_index=1,
+                start_sec=6.24,
+                end_sec=21.05,
+                distance=0.2,
+                embedding=(0.0, 1.0),
+            ),
+        ]
+
+    monkeypatch.setattr(SQLiteVecEngine, "search_vectors", _no_docs)
+    monkeypatch.setattr(SQLiteVecEngine, "search_shot_vectors", _recall_shots)
 
 
 def _stub_vector_queries(monkeypatch) -> None:
@@ -357,3 +420,89 @@ def test_catalog_declares_perf_decision_and_examples():
     assert degraded["embed_ms"] is None
     assert degraded["docvec_ms"] is None
     assert degraded["shotvec_ms"] is None
+
+
+# ---------------------------------------------------------------------------
+# QA 复测回归钉（QIN-616b / #930）：进程重启后首请求不降级、命中恢复
+# ---------------------------------------------------------------------------
+
+
+def test_first_request_after_restart_not_degraded_and_hits_recover(
+    client: TestClient, monkeypatch
+):
+    """QA 复测（c2bdecf）FAIL 钉死：服务进程重启后首个 ``/search/shots``
+    不得降级丢命中，其后序列与基线逐项一致。
+
+    编码器懒加载时 ``model_version`` 在推理前是 revision 占位（``"main"``），
+    推理完成后才解析为索引真实 commit。缓存键、版本统计与
+    ``expected_model_version`` 比较必须取**推理后**的编码器版本；取推理前
+    快照会让首请求误判版本不符 → ``query_vector_unavailable`` 降级，且夹具
+    与查询无词面重叠时命中整体丢失（第二次请求才恢复、并伴随冗余重推理
+    ——QA A/B 对照抓到的正是该现象）。序列＝QA 复测四请求：首题→重复首题
+    →新题→再查首题。
+    """
+    asset_id = _build_index_with_video(client)
+    _enable_shot_vectors(client)
+    _stub_ready_model_status(monkeypatch)
+    _force_vector_enabled(monkeypatch)
+    _write_index_metadata(
+        model_id=DEFAULT_MODEL_ID,
+        model_version=_LazyVersionStubEmbedder.RESOLVED_VERSION,
+    )
+    _stub_shot_vector_recall(monkeypatch, asset_id)
+    created = _install_lazy_stub_embedder(monkeypatch)
+
+    first_query = "沙漠落日 星辰"
+    fresh_query = "雨夜 街灯 行人"
+
+    def search(query: str) -> dict:
+        response = client.get(SHOT_API, params={"q": query, "limit": 20}, headers=AUTH)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def cache() -> dict:
+        return routes_asset_registry._query_embed_cache_snapshot()
+
+    # 1) 首请求：触发懒加载推理，不得降级、命中必须恢复
+    body = search(first_query)
+    assert body["vector_track_degraded"] is False, "进程重启后首请求不得降级"
+    assert body["vector_track_reason"] is None
+    assert body["items"], "首请求命中不得丢失（向量召回面整体消失即回归）"
+    assert {item["asset_id"] for item in body["items"]} == {asset_id}
+    assert created[0].calls == [first_query]
+    snapshot = cache()
+    assert snapshot["model_version"] == _LazyVersionStubEmbedder.RESOLVED_VERSION, (
+        "缓存版本必须取推理后的编码器版本（懒加载解析值），而非推理前占位"
+    )
+    assert (snapshot["size"], snapshot["hits"], snapshot["misses"]) == (1, 0, 1)
+
+    # 2) 重复首题：精确键命中，不重推理，命中一致
+    before = cache()
+    body = search(first_query)
+    after = cache()
+    assert body["vector_track_degraded"] is False
+    assert body["items"]
+    assert created[0].calls == [first_query], "缓存命中不得再推理"
+    assert (after["hits"] - before["hits"], after["misses"] - before["misses"]) == (1, 0)
+
+    # 3) 新题：独立精确键，miss 推理一次，互不串扰
+    before = cache()
+    body = search(fresh_query)
+    after = cache()
+    assert body["vector_track_degraded"] is False
+    assert created[0].calls == [first_query, fresh_query]
+    assert (after["hits"] - before["hits"], after["misses"] - before["misses"]) == (0, 1)
+    assert after["size"] == 2
+
+    # 4) 再查首题：仍命中，序列中途无版本漂移
+    before = cache()
+    body = search(first_query)
+    after = cache()
+    assert body["vector_track_degraded"] is False
+    assert body["items"]
+    assert created[0].calls == [first_query, fresh_query]
+    assert (after["hits"] - before["hits"], after["misses"] - before["misses"]) == (1, 0)
+
+    final = cache()
+    assert (final["size"], final["hits"], final["misses"]) == (2, 2, 2)
+    assert final["model_version"] == _LazyVersionStubEmbedder.RESOLVED_VERSION

@@ -675,11 +675,22 @@ def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
             # encode_text 现返回 list[float]；入库前固化为 tuple，缓存值
             # 不可被下游原地改写，命中值与现算值逐位一致。
             embedding = tuple(_SHOT_VECTOR_EMBEDDER.encode_text(query))
+            # 懒加载下 model_version 在推理期间才解析为真实 commit（占位 →
+            # 实值）：缓存键、版本统计与期望比较必须取推理后的编码器版本；
+            # 取推理前快照会让进程重启后首个请求误判版本不符 →
+            # query_vector_unavailable 降级丢命中（QIN-616b QA 复测回归）。
+            resolved_version = _SHOT_VECTOR_EMBEDDER.model_version
             with _QUERY_EMBED_CACHE_LOCK:
+                if _QUERY_EMBED_CACHE_STATS["model_version"] != resolved_version:
+                    _QUERY_EMBED_CACHE.clear()
+                    _QUERY_EMBED_CACHE_STATS["model_version"] = resolved_version
+                if resolved_version != actual_version:
+                    cache_key = (key[0], key[1], resolved_version, query)
                 _QUERY_EMBED_CACHE[cache_key] = embedding
                 _QUERY_EMBED_CACHE.move_to_end(cache_key)
                 while len(_QUERY_EMBED_CACHE) > _QUERY_EMBED_CACHE_MAX_ENTRIES:
                     _QUERY_EMBED_CACHE.popitem(last=False)
+            actual_version = resolved_version
         if (
             not expected_model_version
             or actual_version != expected_model_version
