@@ -24,6 +24,14 @@ def test_libtv_discovery_only_observes_path(monkeypatch):
         assert response.status_code == 200
         assert response.json() == {"provider": "libtv", "command": "libtv", "installed": True,
                                    "executable": None, "logged_in": None, "location": "server"}
+        monkeypatch.setattr(cli_adapters.shutil, "which", lambda command: None)
+        response = client.get("/api/cli/discovery/libtv", headers=EDITOR)
+        assert response.status_code == 200
+        assert response.json()["installed"] is False
+        assert response.json()["executable"] is None
+        assert response.json()["logged_in"] is None
+        assert client.post("/api/cli/probe/libtv", headers=EDITOR).status_code == 400
+        assert client.post("/api/cli/install/libtv", headers=GOVERNOR, json={"confirmed": True}).status_code == 404
 
 
 @pytest.mark.parametrize(
