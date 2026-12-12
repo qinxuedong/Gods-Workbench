@@ -1117,10 +1117,12 @@ async function startCodexLogin(){
         let result = await requestJson('/api/cli/codex/login', {method:'POST'}, '启动 Codex 登录失败');
         for(let i = 0; i < 450; i++){
             const data = result.data;
+            const canAuthorize = data.running && data.verification_uri === 'https://auth.openai.com/codex/device'
+                && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(data.user_code || '');
             if(box){
                 box.replaceChildren();
                 box.hidden = !data.running;
-                if(data.running && data.verification_uri === 'https://auth.openai.com/codex/device' && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(data.user_code || '')){
+                if(canAuthorize){
                     const link = document.createElement('a');
                     link.href = data.verification_uri; link.target = '_blank'; link.rel = 'noopener noreferrer';
                     link.textContent = '打开 OpenAI 授权页面';
@@ -1129,10 +1131,16 @@ async function startCodexLogin(){
                 } else if(data.running) box.textContent = '正在等待可验证的授权信息';
             }
             if(!data.running){
-                setCodexStatus(data.logged_in === true ? '最近一次登录成功' : '登录未完成，状态未知', data.logged_in === true ? true : null);
+                if(data.logged_in === true){
+                    setCodexStatus('最近一次登录成功', true);
+                } else if(data.last_operation_failed){
+                    setCodexStatus('Codex 设备授权失败，登录状态未知。请检查服务器能否访问 OpenAI 后重试。', null);
+                } else {
+                    setCodexStatus('登录未完成，状态未知', null);
+                }
                 return;
             }
-            setCodexStatus('等待本人授权...', null);
+            setCodexStatus(canAuthorize ? '等待本人授权...' : '正在等待 Codex 返回设备授权码...', null);
             await new Promise(resolve => setTimeout(resolve, 2000));
             if(document.visibilityState === 'hidden'){
                 if(box){ box.replaceChildren(); box.hidden = true; }
@@ -1142,7 +1150,10 @@ async function startCodexLogin(){
         }
         setCodexStatus('等待超时，登录状态未知', null);
     } catch(e){ setCodexStatus(e.message || 'Codex 登录失败', false); }
-    finally { codexLoginPolling = false; }
+    finally {
+        if(box){ box.replaceChildren(); box.hidden = true; }
+        codexLoginPolling = false;
+    }
 }
 function openCodexHelp(){
     if(!codexHelpOverlay) return;
