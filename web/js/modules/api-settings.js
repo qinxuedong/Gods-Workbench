@@ -808,6 +808,8 @@ function applyJimengObservation(data){
         setJimengStatus('最近一次 login 成功（非实时状态）', true);
     } else if(data?.logged_in === false && data?.last_operation === 'logout'){
         setJimengStatus('最近一次 logout 成功（非实时状态）', false);
+    } else if(data?.last_operation === 'login' && data?.last_operation_failed){
+        setJimengStatus('登录命令异常；可查询余额确认账户当前是否可用', null);
     } else if(data?.last_operation_failed || data?.result_unknown){
         setJimengStatus('最近操作失败或结果未知', null);
     } else {
