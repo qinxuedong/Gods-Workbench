@@ -520,6 +520,47 @@ _SHOT_VECTOR_EMBEDDER_KEY = None
 _SHOT_VECTOR_EMBEDDER = None
 
 
+# QIN-616c：向量轨降级原因枚举（稳定字符串，只增不改；与 GET /search/shots
+# 判定链一一对应，契约测试见 tests/contracts/assets/test_qin_616c_shot_search_vector_reason.py）。
+SHOT_VECTOR_REASON_FEATURE_DISABLED = "feature_disabled"  # 开关未启用
+SHOT_VECTOR_REASON_MODEL_NOT_READY = "model_not_ready"  # 依赖/权重未就绪
+SHOT_VECTOR_REASON_ENGINE_DISABLED = "engine_vector_disabled"  # 引擎向量轨未启用
+SHOT_VECTOR_REASON_INDEX_METADATA_MISSING = "index_metadata_missing"  # 索引元数据未写入
+SHOT_VECTOR_REASON_INDEX_MODEL_ID_MISSING = "index_model_id_missing"  # 索引缺模型 id
+SHOT_VECTOR_REASON_INDEX_DIMENSION_MISMATCH = "index_dimension_mismatch"  # 维数不一致
+SHOT_VECTOR_REASON_INDEX_MODEL_MISMATCH = "index_model_mismatch"  # 索引模型非默认模型
+SHOT_VECTOR_REASON_QUERY_VECTOR_UNAVAILABLE = "query_vector_unavailable"  # 查询向量未计算
+SHOT_VECTOR_REASON_QUERY_VECTOR_ENCODE_ERROR = "query_vector_encode_error"  # 查询向量计算异常
+SHOT_VECTOR_REASON_ENGINE_SEARCH_DEGRADED = "engine_vector_search_degraded"  # 引擎侧查询降级
+
+
+def _shot_vector_readiness(
+    *,
+    feature_enabled: bool,
+    model_status: Dict[str, Any],
+    engine: Any,
+    index_metadata: Any,
+) -> tuple[bool, Optional[str]]:
+    """按判定链顺序评估向量轨就绪性，返回 (ready, reason)。
+
+    reason 为 QIN-616c 枚举字符串，就绪时为 None。判定顺序与历史布尔链一致
+    （开关 → 模型 → 引擎 → 索引元数据 → 模型 id → 维数），不改变降级语义。
+    """
+    if not feature_enabled:
+        return False, SHOT_VECTOR_REASON_FEATURE_DISABLED
+    if not model_status.get("ready"):
+        return False, SHOT_VECTOR_REASON_MODEL_NOT_READY
+    if not engine.vector_enabled:
+        return False, SHOT_VECTOR_REASON_ENGINE_DISABLED
+    if index_metadata is None:
+        return False, SHOT_VECTOR_REASON_INDEX_METADATA_MISSING
+    if not index_metadata.model_id:
+        return False, SHOT_VECTOR_REASON_INDEX_MODEL_ID_MISSING
+    if index_metadata.dimensions != engine.dimensions:
+        return False, SHOT_VECTOR_REASON_INDEX_DIMENSION_MISMATCH
+    return True, None
+
+
 def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
     """按运行时数据根复用本地编码器，避免每次检索重复加载整模型。"""
     global _SHOT_VECTOR_EMBEDDER_KEY, _SHOT_VECTOR_EMBEDDER
@@ -725,7 +766,51 @@ def submit_video_description_job(
     return JSONResponse(accepted, status_code=status.HTTP_202_ACCEPTED)
 
 
-@router.get("/search/shots", summary="镜头级素材检索", status_code=status.HTTP_200_OK)
+@router.get(
+    "/search/shots",
+    summary="镜头级素材检索",
+    status_code=status.HTTP_200_OK,
+    responses={
+        200: {
+            "description": """镜头与转写检索结果（示例均无匹配项）。
+
+正常态：向量轨正常，`vector_track_reason` 为 `null`。
+
+```json
+{
+  "query": "海边日出",
+  "granularity": "shot",
+  "limit": 20,
+  "items": [],
+  "shot_count": 0,
+  "transcript_count": 0,
+  "vector_track_degraded": false,
+  "vector_track_reason": null,
+  "data_status": "ok",
+  "data_gaps": []
+}
+```
+
+降级态：镜头向量开关未启用，原因枚举为 `feature_disabled`，关键词检索仍可用。
+
+```json
+{
+  "query": "海边日出",
+  "granularity": "shot",
+  "limit": 20,
+  "items": [],
+  "shot_count": 0,
+  "transcript_count": 0,
+  "vector_track_degraded": true,
+  "vector_track_reason": "feature_disabled",
+  "data_status": "ok",
+  "data_gaps": []
+}
+```
+""",
+        },
+    },
+)
 def search_registry_shots(
     q: Optional[str] = Query(None),
     limit: Optional[str] = Query(None),
@@ -802,13 +887,11 @@ def search_registry_shots(
             ]
 
         index_metadata = engine.index_metadata()
-        vector_track_ready = bool(
-            feature_enabled
-            and model_status.get("ready")
-            and engine.vector_enabled
-            and index_metadata is not None
-            and index_metadata.model_id
-            and index_metadata.dimensions == engine.dimensions
+        vector_track_ready, vector_track_reason = _shot_vector_readiness(
+            feature_enabled=feature_enabled,
+            model_status=model_status,
+            engine=engine,
+            index_metadata=index_metadata,
         )
         query_vector = None
         if vector_track_ready:
@@ -821,10 +904,15 @@ def search_registry_shots(
                     )
                     if query_vector is None:
                         vector_track_ready = False
+                        vector_track_reason = (
+                            SHOT_VECTOR_REASON_QUERY_VECTOR_UNAVAILABLE
+                        )
                 else:
                     vector_track_ready = False
+                    vector_track_reason = SHOT_VECTOR_REASON_INDEX_MODEL_MISMATCH
             except Exception:
                 vector_track_ready = False
+                vector_track_reason = SHOT_VECTOR_REASON_QUERY_VECTOR_ENCODE_ERROR
 
         results = HybridAssetSearcher(engine).search_shots(
             query,
@@ -893,6 +981,13 @@ def search_registry_shots(
         # ASR FTS 缺失或当前 SQLite 不支持时仍保留既有视觉/关键词检索。
         transcript_items = []
     items = (transcript_items + items)[:bounded_limit]
+    vector_track_degraded = bool(
+        results.vector_track_degraded or not vector_track_ready
+    )
+    response_reason = vector_track_reason
+    if response_reason is None and results.vector_track_degraded:
+        # 向量轨就绪但引擎侧查询降级：原因单独成态，便于客户端区分。
+        response_reason = SHOT_VECTOR_REASON_ENGINE_SEARCH_DEGRADED
     return {
         "query": query,
         "granularity": "shot",
@@ -900,9 +995,8 @@ def search_registry_shots(
         "items": items,
         "shot_count": sum(1 for item in items if item["granularity"] == "shot"),
         "transcript_count": sum(1 for item in items if item["granularity"] == "transcript"),
-        "vector_track_degraded": bool(
-            results.vector_track_degraded or not vector_track_ready
-        ),
+        "vector_track_degraded": vector_track_degraded,
+        "vector_track_reason": response_reason,
         "data_status": DATA_STATUS_OK,
         "data_gaps": [],
     }

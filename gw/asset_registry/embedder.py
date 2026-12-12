@@ -208,9 +208,10 @@ class LocalMultimodalEmbedder:
             processor = AutoProcessor.from_pretrained(self.model_id, **model_options)
             model = AutoModel.from_pretrained(self.model_id, **model_options)
         except Exception as exc:
-            raise EmbeddingUnavailableError(
-                f"本地模型权重不可用: {self.model_id}"
-            ) from exc
+            message = f"本地模型权重不可用: {self.model_id}"
+            if self.model_id == DEFAULT_MODEL_ID and self.revision == DEFAULT_REVISION:
+                message += "；请在 setup 执行 python -m gw.asset_registry.prefetch_weights（使用相同运行态）"
+            raise EmbeddingUnavailableError(message) from exc
         model.to(device)
         model.eval()
         model_version = (
