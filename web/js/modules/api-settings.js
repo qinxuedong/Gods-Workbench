@@ -82,6 +82,16 @@ const CODEX_DEFAULT_CHAT_MODELS = ['gpt-5.5'];
 const GEMINI_CLI_DEFAULT_IMAGE_MODELS = ['auto'];
 const GEMINI_CLI_DEFAULT_CHAT_MODELS = ['auto'];
 const CLI_PROTOCOLS = new Set(['jimeng', 'codex', 'gemini-cli']);
+async function discoverLibtv(){
+    const status = document.getElementById('libtvDiscoveryStatus');
+    status.textContent = '检测服务器路径中…';
+    try{
+        const {data} = await requestJson('/api/cli/discovery/libtv', undefined, '检测 LibTV 路径失败');
+        status.textContent = `${data.installed ? '服务器路径已发现' : '服务器路径未发现'}；版本和登录状态未知。`;
+    }catch(error){
+        status.textContent = '服务器路径检测失败；版本和登录状态未知。';
+    }
+}
 const API_PROTOCOLS = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'jimeng', 'codex', 'gemini-cli'];
 const CLI_PROVIDER_PRESETS = {
     jimeng:{id:'jimeng', name:'即梦 CLI', protocol:'jimeng'},

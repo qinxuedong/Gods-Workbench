@@ -42,7 +42,7 @@ interfaces:
     method: GET
     path: /api/cli/discovery/{provider}
     authorization: "已认证用户。"
-    acceptance: "仅分别观察 codex、gemini、agy 的路径，不证明可执行或登录。"
+    acceptance: "仅分别观察 codex、gemini、agy、libtv 的路径，不证明可执行或登录。"
 
   - name: cli_version_probe
     method: POST

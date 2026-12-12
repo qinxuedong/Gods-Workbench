@@ -1025,7 +1025,7 @@ def put_cli_setup(
 
 @router.get("/api/cli/discovery/{provider}", summary="读取服务器 CLI 路径观察")
 def cli_discovery(
-    provider: Literal["codex", "gemini", "agy"],
+    provider: Literal["codex", "gemini", "agy", "libtv"],
     response: Response,
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),

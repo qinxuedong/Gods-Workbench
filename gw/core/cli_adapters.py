@@ -15,7 +15,7 @@ from gw.core.cli_login import run_limited_process
 from gw.core.errors import CleanroomException
 
 _NAMESPACE = "cli_setup"
-_COMMANDS = {"jimeng": "dreamina", "codex": "codex", "gemini": "gemini", "agy": "agy"}
+_COMMANDS = {"jimeng": "dreamina", "codex": "codex", "gemini": "gemini", "agy": "agy", "libtv": "libtv"}
 
 
 def parse_codex_material(output: bytes) -> tuple[str | None, str | None]:

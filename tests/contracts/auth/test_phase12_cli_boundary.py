@@ -13,6 +13,19 @@ EDITOR = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 GOVERNOR = {"Authorization": "Bearer cleanroom-cli-governor", "X-User-Role": "governor"}
 
 
+def test_libtv_discovery_only_observes_path(monkeypatch):
+    from gw.core import cli_adapters
+
+    monkeypatch.setattr(cli_adapters.shutil, "which", lambda command: "/isolated/libtv" if command == "libtv" else None)
+    monkeypatch.setattr(cli_adapters.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("路径检测不得启动 CLI"))
+    with TestClient(create_app()) as client:
+        assert client.get("/api/cli/discovery/libtv").status_code == 401
+        response = client.get("/api/cli/discovery/libtv", headers=EDITOR)
+        assert response.status_code == 200
+        assert response.json() == {"provider": "libtv", "command": "libtv", "installed": True,
+                                   "executable": None, "logged_in": None, "location": "server"}
+
+
 @pytest.mark.parametrize(
     "path", ["/api/codex/help", "/api/gemini-cli/help", "/api/jimeng/help"]
 )

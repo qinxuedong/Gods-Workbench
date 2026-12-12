@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261026-qin411">
+        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261212-qin706">
 
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
@@ -59,6 +59,8 @@
                                 <summary class="hw-btn hw-btn-sm w-full">LibTV CLI</summary>
                                 <p>在服务器上手动安装 LibTV CLI；登录状态未知。当前不能从此处自动安装或登录。</p>
                                 <p>远程部署时，CLI 和登录操作位于服务器；请按官方说明操作。</p>
+                                <button class="hw-btn hw-btn-sm w-full" type="button" onclick="discoverLibtv()">检测服务器路径</button>
+                                <p id="libtvDiscoveryStatus" role="status" aria-live="polite">路径未检测；版本和登录状态未知。</p>
                                 <a href="https://www.liblib.tv/cli" target="_blank" rel="noopener noreferrer">打开 LibTV 官方安装说明</a>
                             </details>
                             <div class="cli-quick-note">需要先安装 CLI文件夹中的依赖。</div>
@@ -480,6 +482,6 @@
     
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=ui-b3-20261012"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261212-qin706"></script>
 </body>
 </html>
