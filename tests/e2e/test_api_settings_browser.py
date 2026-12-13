@@ -250,8 +250,23 @@ def test_qin706_cli_install_confirm_probe_and_login(entry, login_outcome, monkey
         frame.locator("#codexCliStatus").filter(has_text="已跳过安装").wait_for(timeout=6000)
         assert len(confirmations) == confirmed_count
         assert len(qin706_cli_fixture["downloads"]) == 1
+        # 在安装预检返回前发起登录检测，延迟到达的预检不得覆盖最新反馈。
+        frame.locator("body").evaluate("""() => {
+            const probe = window.probeCli;
+            const gate = new Promise(resolve => { window.releaseProbe = resolve; });
+            window.probeCli = async (...args) => {
+                window.probeCli = probe;
+                const result = await probe(...args);
+                await gate;
+                return result;
+            };
+            window.pendingInstall = window.installCodexCli();
+        }""")
+        frame.locator("#codexCliStatus").filter(has_text="正在检查现有安装").wait_for()
         frame.locator("button[onclick='checkCodexLogin()']").click()
         frame.locator("#codexCliStatus").filter(has_text="请先启用").wait_for()
+        frame.locator("body").evaluate("() => { window.releaseProbe(); return window.pendingInstall; }")
+        assert "请先启用" in frame.locator("#codexCliStatus").inner_text()
         frame.locator("#codexCliPanel button[onclick='configureCliExecution()']").click()
         frame.locator("#codexCliInfo").filter(has_text="账户执行已启用").wait_for()
         frame.locator("button[onclick='checkCodexLogin()']").click()

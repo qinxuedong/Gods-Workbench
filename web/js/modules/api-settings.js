@@ -1156,8 +1156,15 @@ async function checkCodexLogin(){
     } catch(e){ if(revision === codexStatusRevision) setCodexStatus(e.message || '读取登录状态失败', false); }
 }
 async function installCodexCli(){
-    if(!await mayInstallCli(setCodexStatus)) return false;
-    const state = await checkBeforeInstall('codex', setCodexStatus);
+    let revision = ++codexStatusRevision;
+    const update = (...args) => {
+        if(revision !== codexStatusRevision) return;
+        setCodexStatus(...args);
+        revision = codexStatusRevision;
+    };
+    if(!await mayInstallCli(update) || revision !== codexStatusRevision) return false;
+    const state = await checkBeforeInstall('codex', update);
+    if(revision !== codexStatusRevision) return false;
     if(state !== 'missing') return state === 'ready';
     if(!window.confirm('将在服务器的神工坊数据目录安装 Codex CLI 0.175.0（Windows x64），从 OpenAI 官方发行页下载约 200 MB 并校验 SHA-256；需要额外磁盘空间，不覆盖已有命令。继续吗？')) return false;
     try {
