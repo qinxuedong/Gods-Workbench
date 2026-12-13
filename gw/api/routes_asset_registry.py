@@ -660,30 +660,50 @@ def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
         actual_version = _SHOT_VECTOR_EMBEDDER.model_version
         cache_key = (key[0], key[1], actual_version, query)
         embedding = None
+        cleared_cache = False
+        previous_version: Optional[str] = None
         with _QUERY_EMBED_CACHE_LOCK:
-            if _QUERY_EMBED_CACHE_STATS["model_version"] != actual_version:
+            previous_version = _QUERY_EMBED_CACHE_STATS["model_version"]
+            if previous_version is not None and previous_version != actual_version:
                 _QUERY_EMBED_CACHE.clear()
-                _QUERY_EMBED_CACHE_STATS["model_version"] = actual_version
+                cleared_cache = True
             cached = _QUERY_EMBED_CACHE.get(cache_key)
             if cached is not None:
+                _QUERY_EMBED_CACHE_STATS["model_version"] = actual_version
                 _QUERY_EMBED_CACHE.move_to_end(cache_key)
                 _QUERY_EMBED_CACHE_STATS["hits"] += 1
                 embedding = cached
             else:
                 _QUERY_EMBED_CACHE_STATS["misses"] += 1
+                # QIN-616g：首推理（或版本切换）完成前不把占位版本（如 "main"）
+                # 提前写入统计快照，改为暴露 "resolving"，避免并发 /status 误报。
+                if previous_version is None or cleared_cache:
+                    _QUERY_EMBED_CACHE_STATS["model_version"] = "resolving"
         if embedding is None:
             # encode_text 现返回 list[float]；入库前固化为 tuple，缓存值
             # 不可被下游原地改写，命中值与现算值逐位一致。
-            embedding = tuple(_SHOT_VECTOR_EMBEDDER.encode_text(query))
+            try:
+                embedding = tuple(_SHOT_VECTOR_EMBEDDER.encode_text(query))
+            except BaseException:
+                with _QUERY_EMBED_CACHE_LOCK:
+                    if _QUERY_EMBED_CACHE_STATS["model_version"] == "resolving":
+                        _QUERY_EMBED_CACHE_STATS["model_version"] = (
+                            None if cleared_cache else previous_version
+                        )
+                raise
             # 懒加载下 model_version 在推理期间才解析为真实 commit（占位 →
             # 实值）：缓存键、版本统计与期望比较必须取推理后的编码器版本；
             # 取推理前快照会让进程重启后首个请求误判版本不符 →
             # query_vector_unavailable 降级丢命中（QIN-616b QA 复测回归）。
             resolved_version = _SHOT_VECTOR_EMBEDDER.model_version
             with _QUERY_EMBED_CACHE_LOCK:
-                if _QUERY_EMBED_CACHE_STATS["model_version"] != resolved_version:
+                if (
+                    previous_version is not None
+                    and previous_version != resolved_version
+                    and not cleared_cache
+                ):
                     _QUERY_EMBED_CACHE.clear()
-                    _QUERY_EMBED_CACHE_STATS["model_version"] = resolved_version
+                _QUERY_EMBED_CACHE_STATS["model_version"] = resolved_version
                 if resolved_version != actual_version:
                     cache_key = (key[0], key[1], resolved_version, query)
                 _QUERY_EMBED_CACHE[cache_key] = embedding
