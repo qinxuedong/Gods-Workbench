@@ -609,3 +609,95 @@ def test_shot_search_degrades_to_asset_hit_for_assets_without_segments(client: T
     assert body["shot_count"] == 0
     assert body["items"][0]["granularity"] == "asset"
     assert body["items"][0]["start_sec"] is None
+
+
+# ---------------------------------------------------------------------------
+# QIN-616f（Issue #935）：请求级提升契约
+# ---------------------------------------------------------------------------
+
+
+def test_visible_asset_from_snapshot_reuses_provided_removed_root_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """④ 单元：显式传 removed_root_ids 时零重算；不传时回落缓存重算（保留基线行为）。"""
+    calls: list[int] = []
+
+    def fake_removed() -> set[str]:
+        calls.append(1)
+        return {"root-gone"}
+
+    monkeypatch.setattr(repo, "_removed_root_ids_for_search", fake_removed)
+
+    def no_hidden(_asset: dict) -> bool:
+        return False
+
+    snapshot = {
+        "assets": {
+            "a-alive": {"root_id": "root-alive", "root_availability": "active"},
+            "a-gone": {"root_id": "root-gone", "root_availability": "active"},
+        }
+    }
+    # 显式非空集合：命中移除规则 → None，且零重算
+    assert (
+        repo.visible_asset_from_snapshot(
+            snapshot, "a-gone", hidden_filter=no_hidden, removed_root_ids={"root-gone"}
+        )
+        is None
+    )
+    assert calls == []
+    # 显式空集合：未移除 → 返回记录，零重算
+    alive = repo.visible_asset_from_snapshot(
+        snapshot, "a-alive", hidden_filter=no_hidden, removed_root_ids=set()
+    )
+    assert alive is not None
+    assert alive["root_id"] == "root-alive"
+    assert calls == []
+    # root_availability=removed 显式空集合下仍无条件移除
+    flagged = {
+        "assets": {"a-flag": {"root_id": "root-x", "root_availability": "removed"}}
+    }
+    assert (
+        repo.visible_asset_from_snapshot(
+            flagged, "a-flag", hidden_filter=no_hidden, removed_root_ids=set()
+        )
+        is None
+    )
+    assert calls == []
+    # 不传：回落重算（保留基线行为），命中移除集合
+    assert (
+        repo.visible_asset_from_snapshot(snapshot, "a-gone", hidden_filter=no_hidden)
+        is None
+    )
+    assert len(calls) == 1
+
+
+def test_shot_search_hoists_removed_root_ids_per_request(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """④ 集成：单次 GET /search/shots 不得逐命中重算停用来源根。
+
+    提升后调用点预算：handler 一次＋关键词召回内部至多一次＝≤2。旧实现为
+    1＋1＋命中数 次（逐命中 visible_asset_from_snapshot 重算三文件签名），
+    命中 ≥1 时即 ≥3，必被本断言抓住。
+    """
+    segments = [
+        {"start_sec": 0.0, "end_sec": 2.0, "tags": ["风景"], "summary": "海边日出"}
+    ]
+    asset_id = _import_video(client, segments=segments)
+    _build_index(
+        [{"asset_id": asset_id, "title": "海边日出.mp4", "content": "风景 海边 日出"}]
+    )
+    calls = 0
+    real = repo._removed_root_ids_for_search
+
+    def counting() -> set[str]:
+        nonlocal calls
+        calls += 1
+        return real()
+
+    monkeypatch.setattr(repo, "_removed_root_ids_for_search", counting)
+    hits = client.get(SHOT_API, params={"q": "风景"}, headers=AUTH)
+    assert hits.status_code == 200, hits.text
+    body = hits.json()
+    assert body["items"], "查询必须产生命中，否则逐条目循环未被覆盖"
+    assert calls <= 2, f"单次请求重算停用来源根 {calls} 次，提升失效"

@@ -991,10 +991,18 @@ def search_registry_shots(
     # 避免每个候选资产都触发一次整表 JSON 反序列化（QIN-565）。
     registry_snapshot = repo.readonly_registry_snapshot()
     hidden_filter = repo.mounted_asset_hidden_filter()
+    # QIN-616f ④：停用来源根集合按请求提升一次。旧实现里每次
+    # visible_asset_from_snapshot 调用都重算三文件签名，候选补齐、逐命中
+    # 复核与转写补齐都走该函数，签名计算及其伴生的 registry_snapshot
+    # 读取被放大到每请求数十次（replica 归因 81.2ms/请求、58.8 次/请求）。
+    removed_root_ids = repo.removed_root_ids_for_search()
 
     def _asset_is_visible(asset_id: str) -> bool:
         return repo.visible_asset_from_snapshot(
-            registry_snapshot, asset_id, hidden_filter=hidden_filter
+            registry_snapshot,
+            asset_id,
+            hidden_filter=hidden_filter,
+            removed_root_ids=removed_root_ids,
         ) is not None
 
     located: Dict[str, Dict[str, Any]] = {}
@@ -1005,7 +1013,10 @@ def search_registry_shots(
         def _shot_provider(asset_id: str) -> List[Dict[str, Any]]:
             """返回该资产已登记镜头；顺带补齐索引中的内容哈希。"""
             record = repo.visible_asset_from_snapshot(
-                registry_snapshot, asset_id, hidden_filter=hidden_filter
+                registry_snapshot,
+                asset_id,
+                hidden_filter=hidden_filter,
+                removed_root_ids=removed_root_ids,
             )
             if record is None:
                 return []
@@ -1073,7 +1084,18 @@ def search_registry_shots(
     for hit in results.hits:
         if hit.asset_id not in located:
             continue
-        if repo.visible_asset_from_snapshot(registry_snapshot, hit.asset_id) is None:
+        # QIN-616f：复用本次请求已构建的 hidden_filter。旧写法让每条命中都
+        # 在 visible_asset_from_snapshot 内部重建一次挂载根过滤器（每次重建
+        # 都带 root 快照与键计算），命中数即重建次数，纯放大热路径开销。
+        if (
+            repo.visible_asset_from_snapshot(
+                registry_snapshot,
+                hit.asset_id,
+                hidden_filter=hidden_filter,
+                removed_root_ids=removed_root_ids,
+            )
+            is None
+        ):
             continue
         record = located.get(hit.asset_id) or {}
         items.append(
@@ -1103,7 +1125,10 @@ def search_registry_shots(
             for match in search_transcripts(query, limit=bounded_limit):
                 asset_id = str(match.get("asset_id") or "")
                 record = repo.visible_asset_from_snapshot(
-                    registry_snapshot, asset_id, hidden_filter=hidden_filter
+                    registry_snapshot,
+                    asset_id,
+                    hidden_filter=hidden_filter,
+                    removed_root_ids=removed_root_ids,
                 )
                 if record is None:
                     continue
