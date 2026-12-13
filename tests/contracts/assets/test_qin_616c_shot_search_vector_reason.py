@@ -368,11 +368,26 @@ def test_shot_search_documents_normal_and_degraded_responses(client: TestClient)
     documented_response = catalog["shot_search_response_200"]
     assert documented_response["endpoint"] == f"GET {SHOT_API}"
     assert documented_response["examples"] == openapi_examples
+    # QIN-616b/#930 起响应含 perf 分阶段计时观测块（decisions.shot_search_perf_timing）。
+    perf_normal = {
+        "embed_ms": 12.345,
+        "fts_ms": 8.102,
+        "docvec_ms": 5.201,
+        "shotvec_ms": 4.407,
+        "hydrate_ms": 2.03,
+    }
+    perf_degraded = {
+        "embed_ms": None,
+        "fts_ms": 8.102,
+        "docvec_ms": None,
+        "shotvec_ms": None,
+        "hydrate_ms": 2.03,
+    }
     for name, is_degraded, reason in (
         ("normal", False, None),
         ("degraded", True, "feature_disabled"),
     ):
-        assert openapi_examples[name] == {
+        expected = {
             "query": "海边日出",
             "granularity": "shot",
             "limit": 20,
@@ -381,9 +396,11 @@ def test_shot_search_documents_normal_and_degraded_responses(client: TestClient)
             "transcript_count": 0,
             "vector_track_degraded": is_degraded,
             "vector_track_reason": reason,
+            "perf": perf_normal if not is_degraded else perf_degraded,
             "data_status": "ok",
             "data_gaps": [],
         }
+        assert openapi_examples[name] == expected
 
 
 def test_shot_vector_readiness_unit_branches():

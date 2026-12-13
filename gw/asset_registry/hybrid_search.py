@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, overload
@@ -243,6 +244,10 @@ class HybridAssetSearcher:
     def __init__(self, engine: SQLiteVecEngine, *, rrf_k: int = 60) -> None:
         self.engine = engine
         self.rrf_k = _positive_int(rrf_k, "rrf_k")
+        #: 最近一次检索的分阶段耗时（毫秒；QIN-616b 阶段0，纯观测字段）。
+        #: 键：fts_ms / docvec_ms（``search``）与 shotvec_ms / hydrate_ms
+        #: （``search_shots``）。未执行的阶段不写键；不参与任何检索行为。
+        self.last_stage_timings: dict[str, float] = {}
 
     def search(
         self,
@@ -270,8 +275,10 @@ class HybridAssetSearcher:
             "candidate_limit",
         )
 
+        self.last_stage_timings = {}
         candidates: dict[str, _Candidate] = {}
         lexical_rank = 0
+        _stage_started = time.perf_counter()
         for match in self.engine.search_fts(query, limit=candidate_limit):
             if asset_filter is not None and not asset_filter(match.asset_id):
                 continue
@@ -281,10 +288,14 @@ class HybridAssetSearcher:
             candidate.score += 1.0 / (self.rrf_k + rank)
             candidate.lexical_score = match.score
             candidate.lexical_rank = rank
+        self.last_stage_timings["fts_ms"] = (
+            time.perf_counter() - _stage_started
+        ) * 1000.0
 
         vector_track_degraded = False
         if query_vector is not None:
             vector_rank = 0
+            _stage_started = time.perf_counter()
             for match in self.engine.search_vectors(query_vector, limit=candidate_limit):
                 if asset_filter is not None and not asset_filter(match.asset_id):
                     continue
@@ -294,6 +305,9 @@ class HybridAssetSearcher:
                 candidate.score += 1.0 / (self.rrf_k + rank)
                 candidate.vector_distance = match.distance
                 candidate.vector_rank = rank
+            self.last_stage_timings["docvec_ms"] = (
+                time.perf_counter() - _stage_started
+            ) * 1000.0
             vector_track_degraded = self.engine.last_vector_search_degraded
 
         ordered = sorted(candidates.values(), key=lambda item: (-item.score, item.asset_id))
@@ -348,6 +362,7 @@ class HybridAssetSearcher:
                 "candidate_limit",
             ),
         )
+        self.last_stage_timings = {}
         asset_results = self.search(
             query,
             query_vector=query_vector,
@@ -361,9 +376,13 @@ class HybridAssetSearcher:
         )
         shot_vector_matches = []
         if query_vector is not None and hasattr(self.engine, "search_shot_vectors"):
+            _stage_started = time.perf_counter()
             shot_vector_matches = self.engine.search_shot_vectors(
                 query_vector, limit=candidate_limit
             )
+            self.last_stage_timings["shotvec_ms"] = (
+                time.perf_counter() - _stage_started
+            ) * 1000.0
         shot_vector_by_key = {
             (match.asset_id, match.shot_index): (rank, match)
             for rank, match in enumerate(shot_vector_matches, start=1)
@@ -386,13 +405,15 @@ class HybridAssetSearcher:
                 recalled.append((match.asset_id, None))
         tokens = shot_query_tokens(query)
         hits: list[ShotSearchHit] = []
+        _hydrate_total = 0.0
         for asset_id, asset_result in recalled:
             asset_score = asset_result.score if asset_result is not None else 0.0
-            records = (
-                normalize_shot_records(shot_provider(asset_id))
-                if shot_provider is not None
-                else []
-            )
+            if shot_provider is not None:
+                _hydrate_started = time.perf_counter()
+                records = normalize_shot_records(shot_provider(asset_id))
+                _hydrate_total += time.perf_counter() - _hydrate_started
+            else:
+                records = []
             if not records:
                 hits.append(
                     ShotSearchHit(
@@ -456,6 +477,7 @@ class HybridAssetSearcher:
         shot_vector_degraded = bool(
             getattr(self.engine, "last_shot_vector_search_degraded", False)
         )
+        self.last_stage_timings["hydrate_ms"] = _hydrate_total * 1000.0
         return ShotSearchResults(
             hits=tuple(hits),
             vector_track_degraded=(

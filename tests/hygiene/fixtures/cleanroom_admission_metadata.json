@@ -388,7 +388,7 @@
       "path": "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml",
       "classification": "frozen_interface_contract",
       "authorization_basis": "cleanroom_frozen_input; GitHub_Issue_366_2026-10-28",
-      "sha256": "8a46a309fb9d1e1dd29474bf13df172c107dbb1b1d55ce96c26d44f8d2210360",
+      "sha256": "c44a9ccd39c56a2f9628eac00c76eeeaf1d4c25d1b4ce639338059b302b5799f",
       "admission": "accepted"
     },
     {
