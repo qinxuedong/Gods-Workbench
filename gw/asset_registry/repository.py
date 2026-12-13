@@ -312,13 +312,29 @@ def readonly_registry_snapshot() -> Dict[str, Any]:
     return frozen
 
 
+def removed_root_ids_for_search() -> set[str]:
+    """停用来源根公共入口（QIN-616f）：与 ``_removed_root_ids_for_search`` 同口径，
+    复用其按文件签名缓存的结果。镜头检索 handler 据此按请求计算一次后透传给
+    各 ``visible_asset_from_snapshot`` 调用，避免热路径逐项重算三文件签名。
+    """
+    return _removed_root_ids_for_search()
+
+
 def visible_asset_from_snapshot(
-    raw: Dict[str, Any], asset_id: str, *, hidden_filter=None
+    raw: Dict[str, Any],
+    asset_id: str,
+    *,
+    hidden_filter=None,
+    removed_root_ids: Optional[set[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """从只读快照取镜头搜索可见登记；缺失、不可见、来源根移除或扫描排除返回 ``None``。
 
     供镜头检索下钻及最终输出复核使用：除 ``_visible`` 权限判定外，还沿用
     已移除来源根与索引扫描排除规则；跳过来源名、文件 stat、关联摘要等详情装饰。
+
+    QIN-616f（Issue #935）：``removed_root_ids`` 允许调用方传入已算好的停用
+    来源根集合，检索热路径按请求提升一次后复用（旧实现每次调用都重算三文件
+    签名并随签名缓存放大 registry_snapshot 读取）；不传时行为与旧版相同。
     """
     assets = raw.get("assets") if isinstance(raw, dict) else None
     record = assets.get(asset_id) if isinstance(assets, dict) else None
@@ -326,7 +342,9 @@ def visible_asset_from_snapshot(
         hidden_filter = mounted_asset_hidden_filter()
     if not isinstance(record, dict) or not _visible(record) or hidden_filter(record):
         return None
-    if _is_removed_asset(record, _removed_root_ids_for_search()):
+    if removed_root_ids is None:
+        removed_root_ids = _removed_root_ids_for_search()
+    if _is_removed_asset(record, removed_root_ids):
         return None
     if _asset_has_index_excluded_path_component(record):
         return None
