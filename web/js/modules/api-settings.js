@@ -1250,7 +1250,9 @@ async function loadCodexHelp(){
         codexHelpOutput.textContent = e.message || String(e);
     }
 }
+let googleStatusRevision = 0;
 function setGeminiCliStatus(text, ok=null){
+    googleStatusRevision++;
     if(!geminiCliStatus) return;
     geminiCliStatus.textContent = text || '未检测';
     geminiCliStatus.classList.toggle('ok', ok === true);
@@ -1260,6 +1262,7 @@ async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
     if(!geminiCliPanel || geminiCliPanel.hidden) return;
     const generation = googleSelectionGeneration;
     setGeminiCliStatus('检测中...');
+    const revision = googleStatusRevision;
     try {
         const choice = document.getElementById('googleCliChoice');
         let selected = choice?.value || 'gemini';
@@ -1273,11 +1276,13 @@ async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
         selected = selected === 'agy' ? 'agy' : 'gemini';
         const {data} = await discoverCli(selected, '读取 Gemini / Antigravity CLI 状态失败');
         if(generation !== googleSelectionGeneration) return;
+        if(showInfo && revision !== googleStatusRevision) return;
         if(showInfo && !data.installed){ setGeminiCliStatus('路径未发现', null); await installSelectedGoogleCli(); return; }
         let probe = null;
         if(showInfo && data.installed) probe = (await probeCli(selected, '检测 CLI 失败')).data;
         if(generation !== googleSelectionGeneration) return;
-        setGeminiCliStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
+        // 迟到的路径信息可以补全说明，但不能覆盖用户刚收到的权限提示。
+        if(revision === googleStatusRevision) setGeminiCliStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(geminiCliInfo){
             const parts = [];
             parts.push(`${data.command} · ${data.installed ? '路径已发现' : '路径未发现'} · 可执行与登录状态未知 · 生成未接入`);
@@ -1289,6 +1294,7 @@ async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
         }
     } catch(e){
         if(generation !== googleSelectionGeneration) return;
+        if(revision !== googleStatusRevision) return;
         setGeminiCliStatus(degradationLabel(e, '检测失败'), false);
         if(geminiCliInfo) geminiCliInfo.textContent = e.message || String(e);
     }

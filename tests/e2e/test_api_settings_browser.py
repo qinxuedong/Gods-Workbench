@@ -299,6 +299,37 @@ def test_qin706_install_permission_before_dialog(provider, status, action, monke
         assert errors == []
 
 
+def test_qin706_google_late_discovery_keeps_install_denial(monkeypatch, tmp_path, qin706_cli_fixture):
+    """普通用户在 Antigravity 发现期间点安装，权限反馈应持续显示。"""
+    from gw.core import local_accounts
+
+    release = threading.Event()
+    original = cli_adapters.discovery
+
+    def delayed_discovery(provider):
+        if provider == "agy":
+            release.wait(timeout=12)
+        return original(provider)
+
+    monkeypatch.setattr(cli_adapters, "discovery", delayed_discovery)
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[1])
+        frame.locator("button[onclick=\"addCliProvider('gemini-cli')\"]").click()
+        status = frame.locator("#geminiCliStatus")
+        status.filter(has_text="路径未发现").wait_for()
+        with local_accounts.database() as db:
+            db.execute("UPDATE local_users SET role='editor' WHERE username='settings_fixture'")
+        with page.expect_request("**/api/cli/discovery/agy"):
+            frame.locator("#googleCliChoice").select_option("agy")
+        frame.locator("button[onclick='installSelectedGoogleCli()']").click()
+        status.filter(has_text="仅治理用户可安装").wait_for(timeout=6000)
+        release.set()
+        frame.locator("#geminiCliInfo").filter(has_text="agy · 路径未发现").wait_for(timeout=6000)
+        assert "仅治理用户可安装" in status.inner_text()
+        assert qin706_cli_fixture["downloads"] == []
+        assert errors == []
+
+
 def test_qin706_codex_late_discovery_preserves_login(monkeypatch, tmp_path, qin706_cli_fixture):
     """登录探测完成后，较慢的路径观察不得覆盖最新反馈。"""
     from gw.api import routes_ai
