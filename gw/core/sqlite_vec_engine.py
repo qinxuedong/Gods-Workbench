@@ -31,6 +31,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 MAX_SEARCH_LIMIT = 1000
+# QIN-616f：两段式检索第二段按 rowid 批量取 blob 的分片大小（SQLite 参数上限保护）。
+_EMBEDDING_FETCH_CHUNK = 500
 MAX_QUERY_LENGTH = 4096
 
 
@@ -1099,7 +1101,15 @@ class SQLiteVecEngine:
     def search_shot_vectors(
         self, query_vector: Sequence[float], *, limit: int = 100
     ) -> list[ShotVectorMatch]:
-        """直接召回镜头帧向量，并按每镜头最优帧距离聚合。"""
+        """直接召回镜头帧向量，并按每镜头最优帧距离聚合。
+
+        QIN-616f（Issue #935）两段式取回：第一段只跑 KNN 取 rowid 与元数据
+        （不再携带 embedding 大 blob——旧查询让每行 2KB blob 贯穿 CTE/JOIN/
+        窗口函数，宿主 18,767 向量规模下该物化开销即约 20ms/请求）；第二段
+        只为进入最终结果集（≤limit 行）的 rowid 分批取 blob。第一段结果集
+        与旧查询去掉 embedding 列后逐行一致；最终内容、顺序与字段转换
+        （str/int/float 强转、``<dims}f`` 解包）与旧实现相同。
+        """
         self._ensure_open()
         limit = self._validate_limit(limit)
         self._vector_search_state.shot_degraded = False
@@ -1112,15 +1122,15 @@ class SQLiteVecEngine:
             try:
                 rows = self._db.execute(
                     f"""WITH nearest AS (
-                            SELECT rowid, distance, embedding
+                            SELECT rowid, distance
                             FROM {self._SHOT_VECTORS}
                             WHERE embedding MATCH ?
                             ORDER BY distance ASC
                             LIMIT ?
                         ), ranked AS (
-                            SELECT s.asset_id, s.shot_index, s.start_sec, s.end_sec,
+                            SELECT nearest.rowid AS embedding_id,
+                                   s.asset_id, s.shot_index, s.start_sec, s.end_sec,
                                    nearest.distance AS distance,
-                                   nearest.embedding AS embedding,
                                    ROW_NUMBER() OVER (
                                        PARTITION BY s.row_id
                                        ORDER BY nearest.distance ASC, er.sample_index ASC
@@ -1131,13 +1141,29 @@ class SQLiteVecEngine:
                             JOIN mvp1_shots s ON s.row_id=er.shot_row_id
                             WHERE er.content_hash=s.content_hash
                         )
-                        SELECT asset_id, shot_index, start_sec, end_sec, distance, embedding
+                        SELECT embedding_id, asset_id, shot_index, start_sec, end_sec, distance
                         FROM ranked
                         WHERE sample_rank=1
                         ORDER BY distance ASC, asset_id ASC, shot_index ASC
                         LIMIT ?""",  # noqa: S608
                     (vector_blob, min(limit * 3, MAX_SEARCH_LIMIT), limit),
                 ).fetchall()
+                # QIN-616f 第二段：只为进入最终结果集的 rowid 分批取 blob。
+                # 两次执行都在 self._lock 内，中途无并发写。
+                ids = [int(row["embedding_id"]) for row in rows]
+                embeddings_by_id: dict[int, Any] = {}
+                for start in range(0, len(ids), _EMBEDDING_FETCH_CHUNK):
+                    chunk = ids[start : start + _EMBEDDING_FETCH_CHUNK]
+                    placeholders = ",".join("?" * len(chunk))
+                    fetched = self._db.execute(
+                        f"SELECT rowid, embedding FROM {self._SHOT_VECTORS} "
+                        f"WHERE rowid IN ({placeholders})",  # noqa: S608
+                        chunk,
+                    ).fetchall()
+                    for vector_row in fetched:
+                        embeddings_by_id[int(vector_row["rowid"])] = vector_row[
+                            "embedding"
+                        ]
             except (sqlite3.Error, OverflowError, ValueError) as exc:
                 self._vector_search_state.shot_degraded = True
                 logger.warning(
@@ -1147,8 +1173,11 @@ class SQLiteVecEngine:
                 return []
         matches = []
         for row in rows:
-            raw = row["embedding"]
-            if not isinstance(raw, (bytes, bytearray)) or len(raw) != self.dimensions * 4:
+            raw = embeddings_by_id.get(int(row["embedding_id"]))
+            if (
+                not isinstance(raw, (bytes, bytearray))
+                or len(raw) != self.dimensions * 4
+            ):
                 continue
             embedding = struct.unpack(f"<{self.dimensions}f", raw)
             matches.append(
