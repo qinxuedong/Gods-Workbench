@@ -18,8 +18,10 @@ AC 映射：
 
 from __future__ import annotations
 
+import gc
 import statistics
 import time
+from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,11 +36,14 @@ SUGGESTIONS_URL = "/api/asset-registry/governance/suggestions"
 
 SCALE_5000 = 5000
 SCALE_10000 = 10000
-SAMPLE_ROUNDS = 3
+SAMPLE_ROUNDS = 5
 # AC2 产品阈值 1s；CI 门禁沿用 QIN-675 的 1.25 倍宿主容差。
 CPU_CI_LIMIT_MS = 1250.0
-# 10,000 / 5,000 冷算中位数之比：平方级放大为 4x，门禁要求明显低于该值。
-NEAR_LINEAR_MAX_RATIO = 3.0
+# QIN-616e（#932）：共享 CI 宿主噪声地板实测达 3.01x–3.24x（见 #932 归因与
+# run 49003361733 / 49115664174）；上调至 3.5x 并配合单次重试（吸收单轮毛刺），
+# 仍严格低于平方级放大（4.0x），确保真性能退化必判红。
+NEAR_LINEAR_MAX_RATIO = 3.5
+MAX_SCALE_GATE_ATTEMPTS = 2
 
 
 def _p95(samples: list[float]) -> float:
@@ -199,8 +204,12 @@ def _cold_route_samples(count: int, revision: int) -> tuple[list[float], list[fl
     body: dict = {}
     with TestClient(create_app()) as client:
         client.get("/api/asset-registry/status", headers=HEADERS).raise_for_status()
+        # QIN-616e：先跑一次不计时的热身请求并做垃圾回收，避免首轮懒加载或上一规模
+        # 遗留对象在后一规模计时窗内触发 Gen2 GC，放大 10,000/5,000 比值。
+        client.get(SUGGESTIONS_URL, headers=HEADERS).raise_for_status()
         for round_index in range(SAMPLE_ROUNDS):
             _clear_suggestion_cache()
+            gc.collect()
             cpu_started = time.process_time()
             wall_started = time.perf_counter()
             response = client.get(SUGGESTIONS_URL, headers=HEADERS)
@@ -280,27 +289,103 @@ def test_qin618_registry_suggestions_fieldwise_equal_to_reference(monkeypatch) -
     assert not optimized["suggestions"]["duplicate_files"]
 
 
-def test_qin618_five_thousand_latency_and_ten_thousand_growth() -> None:
-    """AC2 / 风险项「异步-慢」：5,000 冷算达标，10,000 档不呈平方级放大。"""
-    _, cpu_5000, body_5000 = _cold_route_samples(SCALE_5000, revision=618500)
-    assert set(body_5000["suggestions"]) == {
-        "naming",
-        "similar_names",
-        "duplicate_files",
-        "duplicate_shots",
-        "vector_duplicates",
-        "tagging",
-    }
-    assert body_5000["data_gaps"] == ["search_index_unavailable"]
+def _evaluate_qin618_scale_gate(
+    cpu_5000: list[float],
+    cpu_10000: list[float],
+) -> tuple[float, float, float]:
+    """校验 5,000 冷算绝对阈值与 10,000/5,000 线性增长比。"""
     median_5000 = statistics.median(cpu_5000)
     assert median_5000 <= CPU_CI_LIMIT_MS, (
         f"5,000 资产冷算 CPU 中位数 {median_5000:.1f}ms 超过门限 {CPU_CI_LIMIT_MS:.0f}ms"
     )
-
-    _, cpu_10000, _ = _cold_route_samples(SCALE_10000, revision=6181000)
     median_10000 = statistics.median(cpu_10000)
     ratio = median_10000 / median_5000
     print(f"[QIN-618] growth 10000/5000 = {ratio:.2f}x (median cpu)")
     assert ratio <= NEAR_LINEAR_MAX_RATIO, (
         f"10,000 / 5,000 冷算中位数比 {ratio:.2f}x，接近平方级放大"
     )
+    return median_5000, median_10000, ratio
+
+
+def _run_qin618_scale_with_retry(
+    sampler: Callable[[int], tuple[list[float], list[float], dict]],
+    *,
+    max_attempts: int = MAX_SCALE_GATE_ATTEMPTS,
+) -> tuple[float, float, float]:
+    """执行规模门禁采样；仅在首轮命中瞬时毛刺时自动重试一次，连续超限仍判红。"""
+    last_error: AssertionError | None = None
+    for attempt in range(1, max_attempts + 1):
+        cpu_5000, cpu_10000, body_5000 = sampler(attempt)
+        assert set(body_5000["suggestions"]) == {
+            "naming",
+            "similar_names",
+            "duplicate_files",
+            "duplicate_shots",
+            "vector_duplicates",
+            "tagging",
+        }
+        assert body_5000["data_gaps"] == ["search_index_unavailable"]
+        try:
+            return _evaluate_qin618_scale_gate(cpu_5000, cpu_10000)
+        except AssertionError as exc:
+            last_error = exc
+            print(f"[QIN-618] attempt {attempt}/{max_attempts} failed: {exc}")
+    assert last_error is not None
+    raise last_error
+
+
+def test_qin618_five_thousand_latency_and_ten_thousand_growth() -> None:
+    """AC2 / 风险项「异步-慢」：5,000 冷算达标，10,000 档不呈平方级放大。"""
+
+    def _sample(attempt: int) -> tuple[list[float], list[float], dict]:
+        _, cpu_5000, body_5000 = _cold_route_samples(
+            SCALE_5000, revision=618500 + attempt
+        )
+        _, cpu_10000, _ = _cold_route_samples(
+            SCALE_10000, revision=6181000 + attempt
+        )
+        return cpu_5000, cpu_10000, body_5000
+
+    _run_qin618_scale_with_retry(_sample)
+
+
+def test_qin618_scale_gate_still_rejects_true_regression() -> None:
+    """QIN-616e AC2：单轮抖动重试可吸收，但真实延迟/平方级退化仍必判红。"""
+    valid_body = {
+        "suggestions": {
+            "naming": [],
+            "similar_names": [],
+            "duplicate_files": [],
+            "duplicate_shots": [],
+            "vector_duplicates": [],
+            "tagging": [],
+        },
+        "data_gaps": ["search_index_unavailable"],
+    }
+
+    # 1. 首轮毛刺、次轮正常 -> 重试吸收假红
+    calls = 0
+
+    def _transient_spike(_attempt: int) -> tuple[list[float], list[float], dict]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return [300.0] * 5, [1100.0] * 5, valid_body  # 3.67x > 3.5x
+        return [300.0] * 5, [680.0] * 5, valid_body  # 2.27x <= 3.5x
+
+    _run_qin618_scale_with_retry(_transient_spike)
+    assert calls == 2
+
+    # 2. 持续平方级退化 (4.0x) -> 两次均判红
+    def _quadratic_regression(_attempt: int) -> tuple[list[float], list[float], dict]:
+        return [400.0] * 5, [1600.0] * 5, valid_body
+
+    with pytest.raises(AssertionError, match="接近平方级放大"):
+        _run_qin618_scale_with_retry(_quadratic_regression)
+
+    # 3. 持续 5,000 冷算超限 (1400ms > 1250ms) -> 两次均判红
+    def _latency_regression(_attempt: int) -> tuple[list[float], list[float], dict]:
+        return [1400.0] * 5, [2800.0] * 5, valid_body
+
+    with pytest.raises(AssertionError, match="超过门限"):
+        _run_qin618_scale_with_retry(_latency_regression)

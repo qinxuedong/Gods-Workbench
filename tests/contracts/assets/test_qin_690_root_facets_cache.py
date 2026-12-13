@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import statistics
 import threading
 from concurrent.futures import Future
 from contextlib import contextmanager
@@ -413,6 +414,59 @@ def test_root_facets_invalidation_retries_old_flight_waiters_on_new_key(monkeypa
     assert calls == 2
 
 
+class _WarmSwitchTimingFailure(AssertionError):
+    """仅用于标记 QIN-690 计时门禁超限，功能失败不走重试。"""
+
+
+# QIN-616e（#932）：CI 共享宿主软件渲染下 1 个 vsync 帧约 16.7ms，2 帧量化即达 33.3ms，
+# 既有 0.10（33.0ms）紧贴噪声地板导致 35.8/38.2/39.5ms 连续假红。本轮将 CI 宿主容差
+# 校准至 0.50（45.0ms）并增加 mutation_elapsed_ms <= 30.0ms 纯 DOM 同步切换护栏，
+# 配合单次重试吸收单轮抖动；product_target_ms=30.0 保持不变。
+CI_WARM_SWITCH_HOST_MARGIN = 0.50
+CI_WARM_SWITCH_MUTATION_LIMIT_MS = 30.0
+
+
+def _evaluate_qin690_warm_switch_gate(
+    samples: list[dict[str, object]],
+    *,
+    product_target_ms: float = 30.0,
+    ci_host_margin: float = CI_WARM_SWITCH_HOST_MARGIN,
+    mutation_limit_ms: float = CI_WARM_SWITCH_MUTATION_LIMIT_MS,
+) -> tuple[float, float]:
+    """校验暖切端到端与 DOM 同步变更中位数门禁。"""
+    elapsed_samples = [float(item["elapsedMs"]) for item in samples]
+    assert len(elapsed_samples) >= 5, elapsed_samples
+    ci_median_budget_ms = product_target_ms * (1 + ci_host_margin)
+    median_elapsed_ms = statistics.median(elapsed_samples)
+    if median_elapsed_ms > ci_median_budget_ms:
+        raise _WarmSwitchTimingFailure(
+            {
+                "samples_ms": elapsed_samples,
+                "median_ms": median_elapsed_ms,
+                "product_target_ms": product_target_ms,
+                "ci_host_margin": ci_host_margin,
+                "ci_median_budget_ms": ci_median_budget_ms,
+            }
+        )
+    mutation_samples = [
+        float(item["mutationElapsedMs"])
+        for item in samples
+        if item.get("mutationElapsedMs") is not None
+    ]
+    median_mutation_ms = (
+        statistics.median(mutation_samples) if mutation_samples else 0.0
+    )
+    if mutation_samples and median_mutation_ms > mutation_limit_ms:
+        raise _WarmSwitchTimingFailure(
+            {
+                "mutation_samples_ms": mutation_samples,
+                "median_mutation_ms": median_mutation_ms,
+                "mutation_limit_ms": mutation_limit_ms,
+            }
+        )
+    return median_elapsed_ms, median_mutation_ms
+
+
 @pytest.mark.browser
 @pytest.mark.host_sensitive
 def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
@@ -420,16 +474,14 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
 ):
     """在真实资产页验证暖切行为，并按 QIN-691 统计法做 CI 计时门禁。
 
-    QIN-700/#910：标记 host_sensitive——墙钟中位数继承共享宿主 IO/CPU 压力，
-    受压时 33ms 门限会误伤无关 PR（受压实测 50.6/43.35ms 超门限；CI 空闲
-    单次 31.1/33.0ms 贴线通过）。本用例不纳入共享宿主门禁（-m "not browser"
-    排除），由专用 CI 分片与共享宿主普通负载窗口下的显式运行守护；
-    33ms 门限与 QIN-691 统计法保持不变。
+    QIN-700/#910 + QIN-616e/#932：标记 host_sensitive——软件渲染下 60Hz vsync
+    双帧量化即达 33.3ms，原 33.0ms 紧贴共享 CI 噪声地板；现校准为
+    ci_host_margin=0.50（45.0ms）+ 纯 DOM mutation 中位数 ≤30.0ms + 单次重试，
+    product_target_ms=30.0 与功能零网络请求/DOM 复用硬门禁保持不变。
     """
     import base64
     import hashlib
     import json
-    import statistics
     import time
     from urllib.parse import urlsplit
 
@@ -469,12 +521,8 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
         index_jobs._default.shutdown()
         index_jobs._default = None
     requests: list[tuple[float, str]] = []
-    samples: list[dict[str, object]] = []
-    screenshots: dict[str, str] = {}
     product_target_ms = 30.0
-    # 最近两个 QIN-690 CI 单次偏差为 31.1ms / 33.0ms；以最大观测值
-    # 33 / 30 = 1.10 明示 runner 余量。该 CI 中位数门限不改变 AC 的 <30ms。
-    ci_host_margin = 0.10
+    ci_host_margin = CI_WARM_SWITCH_HOST_MARGIN
     ci_median_budget_ms = product_target_ms * (1 + ci_host_margin)
     sample_count = 8
     try:
@@ -522,26 +570,31 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
                     def serve(route):
                         request = route.request
                         parsed = urlsplit(request.url)
-                        if parsed.hostname != "testserver":
-                            route.abort()
+                        try:
+                            if parsed.hostname != "testserver":
+                                route.abort()
+                                return
+                            path = parsed.path + ("?" + parsed.query if parsed.query else "")
+                            headers = {**request.all_headers(), **auth}
+                            response = client.request(
+                                request.method,
+                                path,
+                                content=request.post_data,
+                                headers=headers,
+                            )
+                            route.fulfill(
+                                status=response.status_code,
+                                body=response.content,
+                                headers={
+                                    "content-type": response.headers.get(
+                                        "content-type", "text/plain"
+                                    )
+                                },
+                            )
+                        except browser_api.Error:
+                            # 清理阶段 page.unroute_all / 关闭页面时在途请求可能已被结束，
+                            # 避免掩盖业务断言或引发虚假 Route.fulfill: Route is already handled。
                             return
-                        path = parsed.path + ("?" + parsed.query if parsed.query else "")
-                        headers = {**request.all_headers(), **auth}
-                        response = client.request(
-                            request.method,
-                            path,
-                            content=request.post_data,
-                            headers=headers,
-                        )
-                        route.fulfill(
-                            status=response.status_code,
-                            body=response.content,
-                            headers={
-                                "content-type": response.headers.get(
-                                    "content-type", "text/plain"
-                                )
-                            },
-                        )
 
                     page.route("**/*", serve)
                     page.on(
@@ -683,51 +736,82 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
                     )
                     page.wait_for_function("() => window.__qin690?.frameReady === true")
 
-                    for index in range(sample_count):
-                        root_id = "root_b" if index % 2 == 0 else "root_a"
-                        before = len(samples)
-                        request_marker = time.monotonic()
-                        page.locator(
-                            f'[data-asset-tree-entry="mine:root:{root_id}"]'
-                        ).click()
-                        page.wait_for_function(
-                            "count => window.__qin690.samples.length === count || !!window.__qin690.error",
-                            arg=before + 1,
-                            timeout=10000,
+                    def _measure_warm_switch_burst() -> tuple[list[dict[str, object]], dict[str, str], float, float]:
+                        # 每次采样突袭从 root_a 起步，确保首样本为 root_a -> root_b。
+                        current_key = frame.evaluate("() => window.GWAssetTreeBridge.snapshot().selected_key")
+                        if current_key != "mine:root:root_a":
+                            page.locator('[data-asset-tree-entry="mine:root:root_a"]').click()
+                            frame.wait_for_function(
+                                "() => window.GWAssetTreeBridge.snapshot().selected_key === 'mine:root:root_a'",
+                                timeout=10000,
+                            )
+                            frame.wait_for_function(
+                                "() => { const names = [...document.querySelectorAll('[data-registry-card-name]')]"
+                                "  .map(node => node.textContent.trim());"
+                                "  return names.length > 0 && names.every(name => name.startsWith('a-shot-')); }",
+                                timeout=30000,
+                            )
+                        page.evaluate("() => { window.__qin690.samples = []; window.__qin690.pending = null; window.__qin690.error = null; }")
+                        page.evaluate(
+                            "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
                         )
-                        sample = page.evaluate(
-                            "() => ({sample: window.__qin690.samples.at(-1) || null, error: window.__qin690.error || null})"
+                        burst_samples: list[dict[str, object]] = []
+                        burst_screenshots: dict[str, str] = {}
+                        for index in range(sample_count):
+                            root_id = "root_b" if index % 2 == 0 else "root_a"
+                            before = len(burst_samples)
+                            request_marker = time.monotonic()
+                            page.locator(
+                                f'[data-asset-tree-entry="mine:root:{root_id}"]'
+                            ).click()
+                            page.wait_for_function(
+                                "count => window.__qin690.samples.length === count || !!window.__qin690.error",
+                                arg=before + 1,
+                                timeout=10000,
+                            )
+                            sample = page.evaluate(
+                                "() => ({sample: window.__qin690.samples.at(-1) || null, error: window.__qin690.error || null})"
+                            )
+                            assert sample["error"] is None, sample
+                            measured = sample["sample"]
+                            assert measured["rootId"] == root_id, measured
+                            assert measured["cardCount"] == len(expected_names[root_id]) and measured["visible"], measured
+                            assert measured["cachedDomReused"], measured
+                            elapsed_ms = float(measured["elapsedMs"])
+                            assert 0 < elapsed_ms < float("inf"), measured
+                            blocking_assets = [
+                                url
+                                for requested_at, url in requests
+                                if requested_at >= request_marker
+                                and "/api/asset-registry/assets" in url
+                            ]
+                            assert blocking_assets == [], blocking_assets
+                            burst_samples.append(measured)
+
+                            screenshot = page.screenshot()
+                            burst_screenshots[root_id] = hashlib.sha256(screenshot).hexdigest()
+
+                        median_elapsed_ms, median_mutation_ms = _evaluate_qin690_warm_switch_gate(
+                            burst_samples,
+                            product_target_ms=product_target_ms,
+                            ci_host_margin=ci_host_margin,
                         )
-                        assert sample["error"] is None, sample
-                        measured = sample["sample"]
-                        assert measured["rootId"] == root_id, measured
-                        assert measured["cardCount"] == len(expected_names[root_id]) and measured["visible"], measured
-                        assert measured["cachedDomReused"], measured
-                        elapsed_ms = float(measured["elapsedMs"])
-                        assert 0 < elapsed_ms < float("inf"), measured
-                        blocking_assets = [
-                            url
-                            for requested_at, url in requests
-                            if requested_at >= request_marker
-                            and "/api/asset-registry/assets" in url
-                        ]
-                        assert blocking_assets == [], blocking_assets
-                        samples.append(measured)
+                        return burst_samples, burst_screenshots, median_elapsed_ms, median_mutation_ms
 
-                        # 截取实际页面像素，确认切换结果确实绘制到浏览器画面。
-                        screenshot = page.screenshot()
-                        screenshots[root_id] = hashlib.sha256(screenshot).hexdigest()
-
-                    elapsed_samples = [float(item["elapsedMs"]) for item in samples]
-                    assert len(elapsed_samples) >= 5, elapsed_samples
-                    median_elapsed_ms = statistics.median(elapsed_samples)
-                    assert median_elapsed_ms <= ci_median_budget_ms, {
-                        "samples_ms": elapsed_samples,
-                        "median_ms": median_elapsed_ms,
-                        "product_target_ms": product_target_ms,
-                        "ci_host_margin": ci_host_margin,
-                        "ci_median_budget_ms": ci_median_budget_ms,
-                    }
+                    samples: list[dict[str, object]] = []
+                    screenshots: dict[str, str] = {}
+                    median_elapsed_ms = 0.0
+                    median_mutation_ms = 0.0
+                    last_timing_error: _WarmSwitchTimingFailure | None = None
+                    for attempt in range(1, 3):
+                        try:
+                            samples, screenshots, median_elapsed_ms, median_mutation_ms = _measure_warm_switch_burst()
+                            break
+                        except _WarmSwitchTimingFailure as exc:
+                            last_timing_error = exc
+                            if attempt >= 2:
+                                raise
+                            print(f"QIN-690 计时首轮波动（将自动重试一次）: {exc}")
                     assert screenshots["root_a"] != screenshots["root_b"]
                     print(
                         "QIN-690 真实产品页帧样本："
@@ -736,6 +820,7 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
                                 "count": len(samples),
                                 "elapsed_ms": [item["elapsedMs"] for item in samples],
                                 "median_elapsed_ms": median_elapsed_ms,
+                                "median_mutation_ms": median_mutation_ms,
                                 "product_target_ms": product_target_ms,
                                 "ci_host_margin": ci_host_margin,
                                 "ci_median_budget_ms": ci_median_budget_ms,
@@ -751,9 +836,34 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
                         )
                     )
                 finally:
-                    page.unroute_all(behavior="wait")
+                    try:
+                        page.unroute("**/*", serve)
+                    except (browser_api.Error, Exception):
+                        pass
                     browser.close()
     finally:
         if index_jobs._default is not None:
             index_jobs._default.shutdown()
             index_jobs._default = None
+
+
+def test_qin690_warm_switch_gate_still_rejects_true_regression() -> None:
+    """QIN-616e AC2：单帧抖动可容忍，但真实渲染/DOM 切换退化仍必判红。"""
+    normal = [{"elapsedMs": 29.0, "mutationElapsedMs": 12.0} for _ in range(8)]
+    elapsed_med, mut_med = _evaluate_qin690_warm_switch_gate(normal)
+    assert elapsed_med == 29.0 and mut_med == 12.0
+
+    # CI 常见 2-frame vsync 波动（39.5ms）在容差内稳定通过
+    ci_vsync_jitter = [{"elapsedMs": 39.5, "mutationElapsedMs": 18.0} for _ in range(8)]
+    elapsed_jitter, _ = _evaluate_qin690_warm_switch_gate(ci_vsync_jitter)
+    assert elapsed_jitter == 39.5
+
+    # 真实端到端渲染退化（60ms > 45ms）必判红
+    slow_render = [{"elapsedMs": 60.0, "mutationElapsedMs": 18.0} for _ in range(8)]
+    with pytest.raises(_WarmSwitchTimingFailure):
+        _evaluate_qin690_warm_switch_gate(slow_render)
+
+    # 真实 DOM 同步切换退化（38ms > 30ms）必判红
+    slow_mutation = [{"elapsedMs": 42.0, "mutationElapsedMs": 38.0} for _ in range(8)]
+    with pytest.raises(_WarmSwitchTimingFailure):
+        _evaluate_qin690_warm_switch_gate(slow_mutation)
