@@ -520,6 +520,7 @@ def test_qin706_four_widths_both_themes(provider, panel, entry, monkeypatch, tmp
             page.set_viewport_size({"width": width, "height": 1000})
             for theme in ("dark", "light"):
                 page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
                 metrics = frame.locator("body").evaluate("""(body, panel) => {
                     const ids = [panel, 'libtvDiscoveryStatus', 'liblibAccessKey', 'liblibSecretKey'];
                     return {
