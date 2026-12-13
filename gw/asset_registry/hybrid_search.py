@@ -521,32 +521,52 @@ def _fold_adjacent_visual_duplicates(
     return kept
 
 
+def _mmr_key(
+    hit: ShotSearchHit, penalty: float, maximum: float, weight: float
+) -> tuple[float, float, int]:
+    """MMR 选择键：与旧版 lambda 逐项同构——(加权相关 − 惩罚项, 原分数, 镜头序平手)。"""
+    return (
+        weight * (hit.score / maximum) - (1.0 - weight) * penalty,
+        hit.score,
+        -1 if hit.shot_index is None else -hit.shot_index,
+    )
+
+
 def _mmr_rank_shots(
     hits: Sequence[ShotSearchHit], limit: int, *, weight: float = SHOT_MMR_LAMBDA
 ) -> list[ShotSearchHit]:
-    """以融合相关性为主、与已选镜头的最大余弦相似度为惩罚执行 MMR。"""
+    """以融合相关性为主、与已选镜头的最大余弦相似度为惩罚执行 MMR。
+
+    QIN-616f（Issue #935）性能返工：旧版每轮为每个候选重建生成器、对全部已选
+    镜头重算 ``_cosine_similarity``，总代价 O(轮数×候选数×已选数×维度)。本版
+    改为「选中即增量归并惩罚」：每选中一个镜头，只对剩余候选各算一次余弦并取
+    大者并入该候选惩罚值；选择决策仍逐项计算与旧版完全相同的键（``_mmr_key``
+    与旧 lambda 同构，含相同平手规则）。``_cosine_similarity`` 是纯函数，同一
+    参数对增量归并与全量重算得到的浮点值逐位相同，``max`` 对浮点集合精确取
+    大，因此惩罚值、键值与最终顺序和旧版逐位一致——等价性契约见
+    tests/contracts/assets/test_qin_616f_mmr_equivalence.py。
+    """
     if not hits:
         return []
     maximum = max(hit.score for hit in hits) or 1.0
     remaining = list(hits)
+    penalties: list[float] = [0.0] * len(remaining)
     selected: list[ShotSearchHit] = []
     while remaining and len(selected) < limit:
-        best = max(
-            remaining,
-            key=lambda hit: (
-                weight * (hit.score / maximum)
-                - (1.0 - weight)
-                * max(
-                    (
-                        max(0.0, _cosine_similarity(hit.embedding, prior.embedding))
-                        for prior in selected
-                    ),
-                    default=0.0,
-                ),
-                hit.score,
-                -1 if hit.shot_index is None else -hit.shot_index,
-            ),
-        )
-        selected.append(best)
-        remaining.remove(best)
+        best_index = 0
+        best_key = _mmr_key(remaining[0], penalties[0], maximum, weight)
+        for index in range(1, len(remaining)):
+            key = _mmr_key(remaining[index], penalties[index], maximum, weight)
+            if key > best_key:
+                best_index = index
+                best_key = key
+        selected.append(remaining[best_index])
+        best_embedding = remaining[best_index].embedding
+        del remaining[best_index]
+        del penalties[best_index]
+        if remaining and len(selected) < limit:
+            for index, hit in enumerate(remaining):
+                cosine = max(0.0, _cosine_similarity(hit.embedding, best_embedding))
+                if cosine > penalties[index]:
+                    penalties[index] = cosine
     return selected
