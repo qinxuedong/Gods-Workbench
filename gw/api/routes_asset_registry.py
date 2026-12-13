@@ -28,8 +28,11 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import threading
+import time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -380,6 +383,11 @@ MAX_SHOT_SEARCH_LIMIT = 50
 DEFAULT_SHOT_SEARCH_LIMIT = 20
 
 
+def _round_ms(value: Optional[float]) -> Optional[float]:
+    """毫秒观测值统一保留 3 位小数；阶段未执行时如实返回 None。"""
+    return round(value, 3) if value is not None else None
+
+
 def _shot_search_limit(raw: Optional[str]) -> int:
     """按字符串解析镜头检索 limit，缺省 20，越界或非整数返回 400。"""
     if raw is None:
@@ -519,6 +527,76 @@ _SHOT_VECTOR_EMBEDDER_LOCK = threading.RLock()
 _SHOT_VECTOR_EMBEDDER_KEY = None
 _SHOT_VECTOR_EMBEDDER = None
 
+#: QIN-616b 查询嵌入精确键缓存：键 = (数据根, 模型 id, 模型版本, 查询原文)。
+#: 只做精确键，命中值与现算值逐位一致（encode_text 输出为 list，入库前
+#: 固化为 tuple，缓存对象不可被下游原地改写），不改变任何排序结果，只改变
+#: 「谁付推理成本」。
+#: ``model_version`` 变更即整表失效；容量上限 LRU 逐出最旧键。
+_QUERY_EMBED_CACHE: OrderedDict[tuple[str, str, str, str], tuple[float, ...]] = (
+    OrderedDict()
+)
+_QUERY_EMBED_CACHE_LOCK = threading.RLock()
+_QUERY_EMBED_CACHE_MAX_ENTRIES = 512
+_QUERY_EMBED_CACHE_STATS: Dict[str, Any] = {
+    "hits": 0,
+    "misses": 0,
+    "model_version": None,
+}
+
+
+def _query_embed_cache_snapshot() -> Dict[str, Any]:
+    """查询嵌入缓存状态快照（/shot-vectors/status 暴露）。
+
+    bench/QA 逐轮取两次快照差值即得该轮命中数（bench 为串行请求，差值口径
+    无并发歧义）。
+    """
+    with _QUERY_EMBED_CACHE_LOCK:
+        return {
+            "size": len(_QUERY_EMBED_CACHE),
+            "max_entries": _QUERY_EMBED_CACHE_MAX_ENTRIES,
+            "hits": _QUERY_EMBED_CACHE_STATS["hits"],
+            "misses": _QUERY_EMBED_CACHE_STATS["misses"],
+            "model_version": _QUERY_EMBED_CACHE_STATS["model_version"],
+        }
+
+
+def _embedding_runtime_snapshot() -> Dict[str, Any]:
+    """嵌入运行时线程/CUDA 配置快照（QIN-616b 阶段0 env 指纹补项）。
+
+    只读已加载的 torch（sys.modules），不主动触发导入与模型加载；未加载时
+    字段如实为 null。真机 bench 顺序为先跑检索再抓 /shot-vectors/status，
+    此时 torch 已随编码器单例加载，读数完整。
+    """
+    torch_module = sys.modules.get("torch")
+    snapshot: Dict[str, Any] = {
+        "torch_loaded": torch_module is not None,
+        "torch_version": None,
+        "torch_num_threads": None,
+        "torch_num_interop_threads": None,
+        "cuda_available": None,
+        "cuda_device_count": None,
+        "cuda_device_name": None,
+    }
+    if torch_module is None:
+        return snapshot
+    try:
+        snapshot["torch_version"] = str(getattr(torch_module, "__version__", ""))
+        snapshot["torch_num_threads"] = int(torch_module.get_num_threads())
+        snapshot["torch_num_interop_threads"] = int(
+            torch_module.get_num_interop_threads()
+        )
+    except Exception:
+        pass
+    try:
+        cuda = torch_module.cuda
+        snapshot["cuda_available"] = bool(cuda.is_available())
+        if snapshot["cuda_available"]:
+            snapshot["cuda_device_count"] = int(cuda.device_count())
+            snapshot["cuda_device_name"] = str(cuda.get_device_name(0))
+    except Exception:
+        pass
+    return snapshot
+
 
 # QIN-616c：向量轨降级原因枚举（稳定字符串，只增不改；与 GET /search/shots
 # 判定链一一对应，契约测试见 tests/contracts/assets/test_qin_616c_shot_search_vector_reason.py）。
@@ -562,7 +640,13 @@ def _shot_vector_readiness(
 
 
 def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
-    """按运行时数据根复用本地编码器，避免每次检索重复加载整模型。"""
+    """按运行时数据根复用本地编码器，避免每次检索重复加载整模型。
+
+    QIN-616b：模型单例之上加查询嵌入精确键缓存（键含数据根/模型 id/模型
+    版本/查询原文），命中路径不再进入推理；``model_version`` 变更即整表
+    失效，hit/miss 计数经 /shot-vectors/status 暴露。编码与版本校验语义
+    与无缓存时逐位一致（含 ``expected_model_version`` 不符返回 None）。
+    """
     global _SHOT_VECTOR_EMBEDDER_KEY, _SHOT_VECTOR_EMBEDDER
     from gw.asset_registry.embedder import DEFAULT_MODEL_ID, LocalMultimodalEmbedder
 
@@ -573,10 +657,43 @@ def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
             _SHOT_VECTOR_EMBEDDER = LocalMultimodalEmbedder(
                 DEFAULT_MODEL_ID, data_root=storage.data_root()
             )
-        embedding = _SHOT_VECTOR_EMBEDDER.encode_text(query)
+        actual_version = _SHOT_VECTOR_EMBEDDER.model_version
+        cache_key = (key[0], key[1], actual_version, query)
+        embedding = None
+        with _QUERY_EMBED_CACHE_LOCK:
+            if _QUERY_EMBED_CACHE_STATS["model_version"] != actual_version:
+                _QUERY_EMBED_CACHE.clear()
+                _QUERY_EMBED_CACHE_STATS["model_version"] = actual_version
+            cached = _QUERY_EMBED_CACHE.get(cache_key)
+            if cached is not None:
+                _QUERY_EMBED_CACHE.move_to_end(cache_key)
+                _QUERY_EMBED_CACHE_STATS["hits"] += 1
+                embedding = cached
+            else:
+                _QUERY_EMBED_CACHE_STATS["misses"] += 1
+        if embedding is None:
+            # encode_text 现返回 list[float]；入库前固化为 tuple，缓存值
+            # 不可被下游原地改写，命中值与现算值逐位一致。
+            embedding = tuple(_SHOT_VECTOR_EMBEDDER.encode_text(query))
+            # 懒加载下 model_version 在推理期间才解析为真实 commit（占位 →
+            # 实值）：缓存键、版本统计与期望比较必须取推理后的编码器版本；
+            # 取推理前快照会让进程重启后首个请求误判版本不符 →
+            # query_vector_unavailable 降级丢命中（QIN-616b QA 复测回归）。
+            resolved_version = _SHOT_VECTOR_EMBEDDER.model_version
+            with _QUERY_EMBED_CACHE_LOCK:
+                if _QUERY_EMBED_CACHE_STATS["model_version"] != resolved_version:
+                    _QUERY_EMBED_CACHE.clear()
+                    _QUERY_EMBED_CACHE_STATS["model_version"] = resolved_version
+                if resolved_version != actual_version:
+                    cache_key = (key[0], key[1], resolved_version, query)
+                _QUERY_EMBED_CACHE[cache_key] = embedding
+                _QUERY_EMBED_CACHE.move_to_end(cache_key)
+                while len(_QUERY_EMBED_CACHE) > _QUERY_EMBED_CACHE_MAX_ENTRIES:
+                    _QUERY_EMBED_CACHE.popitem(last=False)
+            actual_version = resolved_version
         if (
             not expected_model_version
-            or _SHOT_VECTOR_EMBEDDER.model_version != expected_model_version
+            or actual_version != expected_model_version
         ):
             return None
         return embedding
@@ -617,6 +734,8 @@ def get_shot_vector_status(
         "shot_vector_count": shot_vector_count,
         "degraded": not enabled or not ready,
         "message": message,
+        "query_cache": _query_embed_cache_snapshot(),
+        "runtime": _embedding_runtime_snapshot(),
     }
 
 
@@ -786,10 +905,22 @@ def submit_video_description_job(
   "transcript_count": 0,
   "vector_track_degraded": false,
   "vector_track_reason": null,
+  "perf": {
+    "embed_ms": 12.345,
+    "fts_ms": 8.102,
+    "docvec_ms": 5.201,
+    "shotvec_ms": 4.407,
+    "hydrate_ms": 2.03
+  },
   "data_status": "ok",
   "data_gaps": []
 }
 ```
+
+`perf` 为 QIN-616b 分阶段计时观测（毫秒，纯观测字段、不参与检索行为）：
+`embed_ms`＝查询嵌入（含缓存查表）、`fts_ms`＝关键词召回、`docvec_ms`＝文档级
+向量召回、`shotvec_ms`＝镜头级向量召回、`hydrate_ms`＝镜头下钻取数。向量轨
+未执行时对应阶段为 `null`。
 
 降级态：镜头向量开关未启用，原因枚举为 `feature_disabled`，关键词检索仍可用。
 
@@ -803,6 +934,13 @@ def submit_video_description_job(
   "transcript_count": 0,
   "vector_track_degraded": true,
   "vector_track_reason": "feature_disabled",
+  "perf": {
+    "embed_ms": null,
+    "fts_ms": 8.102,
+    "docvec_ms": null,
+    "shotvec_ms": null,
+    "hydrate_ms": 2.03
+  },
   "data_status": "ok",
   "data_gaps": []
 }
@@ -894,14 +1032,17 @@ def search_registry_shots(
             index_metadata=index_metadata,
         )
         query_vector = None
+        embed_ms = None
         if vector_track_ready:
             try:
                 from gw.asset_registry.embedder import DEFAULT_MODEL_ID
 
                 if index_metadata.model_id == DEFAULT_MODEL_ID:
+                    _embed_started = time.perf_counter()
                     query_vector = _encode_shot_query(
                         query, expected_model_version=index_metadata.model_version
                     )
+                    embed_ms = (time.perf_counter() - _embed_started) * 1000.0
                     if query_vector is None:
                         vector_track_ready = False
                         vector_track_reason = (
@@ -914,7 +1055,8 @@ def search_registry_shots(
                 vector_track_ready = False
                 vector_track_reason = SHOT_VECTOR_REASON_QUERY_VECTOR_ENCODE_ERROR
 
-        results = HybridAssetSearcher(engine).search_shots(
+        searcher = HybridAssetSearcher(engine)
+        results = searcher.search_shots(
             query,
             query_vector=query_vector,
             limit=bounded_limit,
@@ -926,6 +1068,7 @@ def search_registry_shots(
                 query, bounded_limit, raw=registry_snapshot
             ),
         )
+        stage_timings = dict(searcher.last_stage_timings)
     items = []
     for hit in results.hits:
         if hit.asset_id not in located:
@@ -988,6 +1131,13 @@ def search_registry_shots(
     if response_reason is None and results.vector_track_degraded:
         # 向量轨就绪但引擎侧查询降级：原因单独成态，便于客户端区分。
         response_reason = SHOT_VECTOR_REASON_ENGINE_SEARCH_DEGRADED
+    perf_payload = {
+        "embed_ms": _round_ms(embed_ms),
+        "fts_ms": _round_ms(stage_timings.get("fts_ms")),
+        "docvec_ms": _round_ms(stage_timings.get("docvec_ms")),
+        "shotvec_ms": _round_ms(stage_timings.get("shotvec_ms")),
+        "hydrate_ms": _round_ms(stage_timings.get("hydrate_ms")),
+    }
     return {
         "query": query,
         "granularity": "shot",
@@ -997,6 +1147,7 @@ def search_registry_shots(
         "transcript_count": sum(1 for item in items if item["granularity"] == "transcript"),
         "vector_track_degraded": vector_track_degraded,
         "vector_track_reason": response_reason,
+        "perf": perf_payload,
         "data_status": DATA_STATUS_OK,
         "data_gaps": [],
     }
