@@ -373,7 +373,20 @@ def test_codex_install_rechecks_managed_binary(tmp_path, monkeypatch):
     assert path
     from pathlib import Path
     helper_path = Path(path).parent.parent / "codex-resources" / "helper.exe"
+    monkeypatch.setattr(cli_install.tempfile, "mkdtemp", lambda **kw: pytest.fail("已有安装不得创建下载目录"))
+    before = {f: (f.stat().st_mtime_ns, f.read_bytes()) for f in tmp_path.rglob("*") if f.is_file()}
+    cli_install._install_codex()
+    assert cli_install.codex_status()["state"] == "done"
+    assert "跳过" in cli_install.codex_status()["message"]
+    assert before == {f: (f.stat().st_mtime_ns, f.read_bytes()) for f in tmp_path.rglob("*") if f.is_file()}
+    monkeypatch.setattr(cli_install, "run_limited_process", lambda *args, **kwargs: (1, b"", None))
+    cli_install._install_codex()
+    assert cli_install.codex_status()["state"] == "failed"
+    monkeypatch.setattr(cli_install.subprocess, "Popen", lambda *a, **kw: pytest.fail("不得执行被篡改的文件"))
     helper_path.write_bytes(b"tampered helper")
+    cli_install._install_codex()
+    assert cli_install.codex_status()["state"] == "failed"
+    assert "未覆盖" in cli_install.codex_status()["message"]
     assert cli_install.codex_installed_path() is None
     helper_path.write_bytes(b"fixture helper")
     assert cli_install.codex_installed_path() is not None
@@ -414,7 +427,20 @@ def test_gemini_portable_install_rechecks_all_extracted_files(tmp_path, monkeypa
     cli_install._install_gemini()
     assert cli_install.gemini_status()["state"] == "done"
     assert cli_install.gemini_installed() is True
+    monkeypatch.setattr(cli_install.tempfile, "mkdtemp", lambda **kw: pytest.fail("已有安装不得创建下载目录"))
+    before = {f: (f.stat().st_mtime_ns, f.read_bytes()) for f in tmp_path.rglob("*") if f.is_file()}
+    cli_install._install_gemini()
+    assert cli_install.gemini_status()["state"] == "done"
+    assert "跳过" in cli_install.gemini_status()["message"]
+    assert before == {f: (f.stat().st_mtime_ns, f.read_bytes()) for f in tmp_path.rglob("*") if f.is_file()}
+    monkeypatch.setattr(cli_install, "run_limited_process", lambda *args, **kwargs: (1, b"", None))
+    cli_install._install_gemini()
+    assert cli_install.gemini_status()["state"] == "failed"
+    monkeypatch.setattr(cli_install.subprocess, "Popen", lambda *a, **kw: pytest.fail("不得执行被篡改的文件"))
     (tmp_path / "cli_tools" / "gemini" / "0.73.0" / "package" / "bundle" / "gemini.js").write_text("tampered")
+    cli_install._install_gemini()
+    assert cli_install.gemini_status()["state"] == "failed"
+    assert "未覆盖" in cli_install.gemini_status()["message"]
     assert cli_install.gemini_installed() is False
 
 

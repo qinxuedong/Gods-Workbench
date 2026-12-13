@@ -246,6 +246,18 @@ def codex_start() -> dict[str, Any]:
         return {**_codex_state, "provider": "codex", "version": "0.175.0", "supported": True}
 
 
+def _check_codex_version(root: Path) -> None:
+    executable = root / "bin" / "codex.exe"
+    safe_env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH", "PATHEXT") if key in os.environ}
+    options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False, "env": safe_env}
+    if os.name == "nt":
+        options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    process = subprocess.Popen([str(executable), "--version"], **options)
+    code, output, reason = run_limited_process(process, 20, max_bytes=8192)
+    if reason or code != 0 or b"0.175.0" not in output:
+        raise OSError("CLI 启动或版本校验失败")
+
+
 def _install_codex() -> None:
     stage: Path | None = None
     label = "准备服务器目录"
@@ -253,8 +265,18 @@ def _install_codex() -> None:
         parent = _codex_directory()
         parent.mkdir(parents=True, exist_ok=True)
         target = parent / "0.175.0"
-        if target.exists():
-            raise OSError("目标位置已存在")
+        if target.exists() or _is_link(target):
+            with _codex_lock:
+                _codex_state.update(message="正在校验现有安装")
+            if not codex_installed_path():
+                with _codex_lock:
+                    _codex_state.update(state="failed", message="现有安装未通过完整性校验，未覆盖。请检查安装目录后重试")
+                return
+            label = "现有 CLI 运行检查（未覆盖）"
+            _check_codex_version(target)
+            with _codex_lock:
+                _codex_state.update(state="done", message="现有安装校验通过，已跳过安装")
+            return
         stage = Path(tempfile.mkdtemp(prefix="codex-", dir=parent))
         archive = stage / "package.tar.gz"
         label = "下载官方发行包"
@@ -306,15 +328,7 @@ def _install_codex() -> None:
                 else:
                     raise OSError("发行包含不受支持的链接")
         label = "检查 CLI 版本"
-        executable = stage / "bin" / "codex.exe"
-        safe_env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH", "PATHEXT") if key in os.environ}
-        options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False, "env": safe_env}
-        if os.name == "nt":
-            options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        process = subprocess.Popen([str(executable), "--version"], **options)
-        code, output, reason = run_limited_process(process, 20, max_bytes=8192)
-        if reason or code != 0 or b"0.175.0" not in output:
-            raise OSError("CLI 启动或版本校验失败")
+        _check_codex_version(stage)
         label = "写入安装目录"
         os.rename(stage, target)
         stage = None
@@ -477,6 +491,19 @@ def gemini_start() -> dict[str, Any]:
         return {**_gemini_state, "provider": "gemini", "version": "0.73.0", "supported": True}
 
 
+def _check_gemini_version(root: Path) -> None:
+    node = root / "node-v22.24.0-win-x64" / "node.exe"
+    main = root / "package" / "bundle" / "gemini.js"
+    safe_env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH", "PATHEXT") if key in os.environ}
+    options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False, "env": safe_env}
+    if os.name == "nt":
+        options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    process = subprocess.Popen([str(node), str(main), "--version"], **options)
+    code, output, reason = run_limited_process(process, 30, max_bytes=8192)
+    if reason or code != 0 or b"0.73.0" not in output:
+        raise OSError("CLI 启动或版本校验失败")
+
+
 def _install_gemini() -> None:
     stage: Path | None = None
     label = "准备服务器目录"
@@ -484,8 +511,18 @@ def _install_gemini() -> None:
         parent = _gemini_directory()
         parent.mkdir(parents=True, exist_ok=True)
         target = parent / "0.73.0"
-        if target.exists():
-            raise OSError("目标位置已存在")
+        if target.exists() or _is_link(target):
+            with _gemini_lock:
+                _gemini_state.update(message="正在校验现有安装")
+            if not gemini_installed():
+                with _gemini_lock:
+                    _gemini_state.update(state="failed", message="现有安装未通过完整性校验，未覆盖。请检查安装目录后重试")
+                return
+            label = "现有 CLI 运行检查（未覆盖）"
+            _check_gemini_version(target)
+            with _gemini_lock:
+                _gemini_state.update(state="done", message="现有安装校验通过，已跳过安装")
+            return
         stage = Path(tempfile.mkdtemp(prefix="gemini-", dir=parent))
         label = "下载并校验 Node"
         _download_fixed(_NODE_URL, stage / "node.zip", "sha256", _NODE_SHA256)
@@ -495,16 +532,7 @@ def _install_gemini() -> None:
         _extract_node(stage / "node.zip", stage)
         _extract_gemini(stage / "gemini.tgz", stage)
         label = "检查 CLI 版本"
-        node = stage / "node-v22.24.0-win-x64" / "node.exe"
-        main = stage / "package" / "bundle" / "gemini.js"
-        safe_env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "TEMP", "TMP", "PATH", "PATHEXT") if key in os.environ}
-        options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False, "env": safe_env}
-        if os.name == "nt":
-            options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        process = subprocess.Popen([str(node), str(main), "--version"], **options)
-        code, output, reason = run_limited_process(process, 30, max_bytes=8192)
-        if reason or code != 0 or b"0.73.0" not in output:
-            raise OSError("CLI 启动或版本校验失败")
+        _check_gemini_version(stage)
         label = "写入安装目录"
         os.rename(stage, target)
         stage = None

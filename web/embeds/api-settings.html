@@ -232,7 +232,7 @@
                                     <button class="hw-btn" type="button" onclick="configureCliExecution()"><span>配置 CLI 执行</span></button>
                                     <button id="openCodexHelpBtn" class="hw-btn" type="button" onclick="openCodexHelp()" aria-controls="codexHelpOverlay" data-floating-trigger="codexHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
                                 </div>
-                                <div id="codexCliInfo" class="jimeng-credit"></div>
+                                <div id="codexCliInfo" class="jimeng-credit"><span id="codexLoginInfo">登录未知</span> · <span id="codexPathInfo"></span></div>
                                 <details class="cli-guide jimeng-credit">
                                     <summary>设备授权失败或网页成功但仍未登录？</summary>
                                     <p>请由管理员在运行神工坊的电脑上，用运行服务的同一系统账号打开终端，执行 <code>codex login</code>，在该电脑的浏览器完成授权。此操作会更改服务器共享账号。</p>
@@ -494,6 +494,6 @@
     
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261213-qin706-feedback"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261213-qin706-reuse"></script>
 </body>
 </html>

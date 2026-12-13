@@ -146,6 +146,8 @@ def qin706_cli_fixture(monkeypatch, tmp_path):
         "if sys.argv[1:] == ['--version']:\n"
         "    print('codex-cli 0.175.0', flush=True)\n"
         "elif sys.argv[1:] == ['login', 'status']:\n"
+        "    if release.exists() and mode.read_text() == 'success':\n"
+        "        print('Logged in', flush=True); sys.exit(0)\n"
         "    print('Not logged in', flush=True); sys.exit(1)\n"
         "elif sys.argv[1:] == ['login', '--device-auth']:\n"
         "    print('https://auth.openai.com/codex/device', flush=True)\n"
@@ -243,12 +245,19 @@ def test_qin706_cli_install_confirm_probe_and_login(entry, login_outcome, monkey
         frame.locator("#codexCliStatus").filter(has_text="可运行").wait_for()
         assert len(qin706_cli_fixture["downloads"]) == 1
         assert qin706_cli_fixture["commands"].count(["--version"]) >= 2
+        confirmed_count = len(confirmations)
+        installation.click()
+        frame.locator("#codexCliStatus").filter(has_text="已跳过安装").wait_for(timeout=6000)
+        assert len(confirmations) == confirmed_count
+        assert len(qin706_cli_fixture["downloads"]) == 1
         frame.locator("button[onclick='checkCodexLogin()']").click()
         frame.locator("#codexCliStatus").filter(has_text="请先启用").wait_for()
         frame.locator("#codexCliPanel button[onclick='configureCliExecution()']").click()
         frame.locator("#codexCliInfo").filter(has_text="账户执行已启用").wait_for()
         frame.locator("button[onclick='checkCodexLogin()']").click()
         frame.locator("#codexCliStatus").filter(has_text="未登录").wait_for()
+        assert "未登录" in frame.locator("#codexCliInfo").inner_text()
+        assert "登录未知" not in frame.locator("#codexCliInfo").inner_text()
         frame.locator("button[onclick='startCodexLogin()']").click()
         frame.locator("#codexLoginBox strong").filter(has_text="ABCD-EFGH").wait_for()
         assert frame.locator("#codexLoginBox a").get_attribute("href") == "https://auth.openai.com/codex/device"
@@ -259,6 +268,11 @@ def test_qin706_cli_install_confirm_probe_and_login(entry, login_outcome, monkey
         frame.locator("#codexCliStatus").filter(has_text=expected_status).wait_for()
         assert frame.locator("#codexLoginBox").is_hidden()
         assert frame.locator("#codexLoginBox").inner_text() == ""
+        if login_outcome == "success":
+            frame.locator("button[onclick='checkCodexLogin()']").click()
+            frame.locator("#codexCliStatus").filter(has_text="已观察到登录凭据").wait_for()
+            assert "已观察到登录凭据" in frame.locator("#codexCliInfo").inner_text()
+            assert "登录未知" not in frame.locator("#codexCliInfo").inner_text()
         if login_outcome == "failure":
             frame.locator("#codexCliPanel details summary").click()
             guide = frame.locator("#codexCliPanel details").inner_text()
@@ -297,6 +311,34 @@ def test_qin706_install_permission_before_dialog(provider, status, action, monke
         assert dialogs == []
         assert qin706_cli_fixture["downloads"] == []
         assert errors == []
+
+
+@pytest.mark.parametrize("provider", ["gemini", "agy"])
+def test_qin706_google_install_reuses_existing(provider, monkeypatch, tmp_path, qin706_cli_fixture):
+    """已可运行时只复检，不弹安装确认，也不向安装端点提交。"""
+    probes = []
+
+    def ready(name):
+        probes.append(name)
+        return {"provider": name, "state": "ready", "version": "1.2.3"}
+
+    monkeypatch.setattr(cli_adapters, "probe_version", ready)
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[1])
+        frame.locator("button[onclick=\"addCliProvider('gemini-cli')\"]").click()
+        status = frame.locator("#geminiCliStatus")
+        status.filter(has_text="路径未发现").wait_for()
+        if provider == "agy":
+            frame.locator("#googleCliChoice").select_option("agy")
+            frame.locator("#geminiCliInfo").filter(has_text="agy · 路径未发现").wait_for()
+        dialogs, installs = [], []
+        page.on("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
+        page.on("request", lambda req: installs.append(req.url) if "/cli/install/" in req.url else None)
+        frame.locator("button[onclick='installSelectedGoogleCli()']").click()
+        status.filter(has_text="已跳过安装").wait_for(timeout=6000)
+        assert "1.2.3" in status.inner_text()
+        assert probes == [provider]
+        assert dialogs == installs == errors == []
 
 
 def test_qin706_google_late_discovery_keeps_install_denial(monkeypatch, tmp_path, qin706_cli_fixture):

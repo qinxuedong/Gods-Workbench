@@ -45,7 +45,8 @@ const jimengHelpCommand = document.getElementById('jimengHelpCommand');
 const jimengHelpOutput = document.getElementById('jimengHelpOutput');
 const codexCliPanel = document.getElementById('codexCliPanel');
 const codexCliStatus = document.getElementById('codexCliStatus');
-const codexCliInfo = document.getElementById('codexCliInfo');
+const codexCliInfo = document.getElementById('codexPathInfo');
+const codexLoginInfo = document.getElementById('codexLoginInfo');
 const codexHelpOverlay = document.getElementById('codexHelpOverlay');
 const codexHelpCommand = document.getElementById('codexHelpCommand');
 const codexHelpOutput = document.getElementById('codexHelpOutput');
@@ -895,11 +896,30 @@ async function mayInstallCli(setStatus){
         return false;
     }
 }
+// 只有未安装才进入下载确认。已有命令即使运行失败也不得被覆盖。
+async function checkBeforeInstall(provider, setStatus){
+    setStatus('正在检查现有安装...', null);
+    try {
+        const {data} = await probeCli(provider, '检查现有安装失败');
+        if(data.state === 'not_installed'){
+            setStatus('路径未发现', null);
+            return 'missing';
+        }
+        if(data.state === 'ready'){
+            setStatus(`可运行 · ${data.version || '版本未知'} · 已跳过安装`, true);
+            return 'ready';
+        }
+        setStatus('现有 CLI 无法运行，未覆盖。请检查安装后重试', false);
+    } catch(e){ setStatus(e.message || '检查现有安装失败', false); }
+    return 'failed';
+}
 async function installSelectedGoogleCli(){
     const generation = googleSelectionGeneration;
     const current = () => generation === googleSelectionGeneration;
     if(!await mayInstallCli((...args) => { if(current()) setGeminiCliStatus(...args); }) || !current()) return false;
     const selected = document.getElementById('googleCliChoice')?.value === 'agy' ? 'agy' : 'gemini';
+    const state = await checkBeforeInstall(selected, (...args) => { if(current()) setGeminiCliStatus(...args); });
+    if(!current() || state !== 'missing') return;
     const description = selected === 'agy' ? 'Antigravity CLI 1.5.29，下载约 300 MB，安装期间约需 600 MB 空间' : 'Gemini CLI 0.73.0 与隔离 Node 22.24.0，下载约 60 MB，安装期间约需 500 MB 空间；不安装可选组件';
     if(!window.confirm(`将在服务器的神工坊数据目录安装 ${description}（仅 Windows x64），从官方来源下载并校验摘要，不覆盖已有命令。继续吗？`)) return;
     const installPath = selected === 'agy' ? '/api/cli/install/agy' : '/api/cli/install/gemini';
@@ -1110,11 +1130,12 @@ async function readCodexStatus(showInfo){
         setCodexStatus(probe ? (probe.state === 'ready' ? `可运行${probe.version ? ` · ${probe.version}` : ' · 版本未知'}` : '无法运行') : (data.installed ? '路径已发现' : '路径未发现'), probe ? probe.state === 'ready' : null);
         if(codexCliInfo){
             const parts = [];
-            parts.push(`${data.installed ? '路径已发现' : '路径未发现'} · 账户执行${accountEnabled === null ? '未知' : accountEnabled ? '已启用' : '未启用'} · 帮助执行${data.execution_enabled ? '已启用' : '未启用'} · 登录未知 · 生成未接入`);
+            parts.push(`${data.installed ? '路径已发现' : '路径未发现'} · 账户执行${accountEnabled === null ? '未知' : accountEnabled ? '已启用' : '未启用'} · 帮助执行${data.execution_enabled ? '已启用' : '未启用'} · 生成未接入`);
             if(data.version) parts.push(data.version);
             if(data.path) parts.push(data.path);
             if(data.message) parts.push(data.message);
             codexCliInfo.textContent = parts.join(' · ');
+            if(!data.installed || !accountEnabled) codexLoginInfo.textContent = '登录未知';
         }
     } catch(e){
         if(revision !== codexStatusRevision) return;
@@ -1123,17 +1144,21 @@ async function readCodexStatus(showInfo){
     }
 }
 async function checkCodexLogin(){
+    codexLoginInfo.textContent = '登录未知';
     setCodexStatus('正在检测登录...');
     const revision = codexStatusRevision;
     try {
         const {data} = await requestJson('/api/cli/codex/login-status', undefined, '读取 Codex 登录状态失败');
         if(revision !== codexStatusRevision) return;
         const labels = {observed:data.logged_in ? '已观察到登录凭据' : '未登录', execution_disabled:'请先启用 CLI 执行', not_installed:'服务器未发现 Codex', failed:'检测失败，登录状态未知', unknown:'无法确认登录状态'};
+        codexLoginInfo.textContent = data.state === 'observed' ? labels.observed : '登录未知';
         setCodexStatus(labels[data.state] || '登录状态未知', data.state === 'observed' ? data.logged_in : null);
     } catch(e){ if(revision === codexStatusRevision) setCodexStatus(e.message || '读取登录状态失败', false); }
 }
 async function installCodexCli(){
     if(!await mayInstallCli(setCodexStatus)) return false;
+    const state = await checkBeforeInstall('codex', setCodexStatus);
+    if(state !== 'missing') return state === 'ready';
     if(!window.confirm('将在服务器的神工坊数据目录安装 Codex CLI 0.175.0（Windows x64），从 OpenAI 官方发行页下载约 200 MB 并校验 SHA-256；需要额外磁盘空间，不覆盖已有命令。继续吗？')) return false;
     try {
         await requestJson('/api/cli/install/codex', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirmed:true})}, '启动安装失败');
@@ -1181,6 +1206,7 @@ async function startCodexLogin(){
     } catch(e){ if(initial === codexLoginGeneration) setCodexStatus(e.message || '读取 CLI 配置失败', false); return; }
     if(initial !== codexLoginGeneration) return;
     if(!window.confirm('登录将修改服务器本机共享的 Codex 账户状态，可能影响其他使用者。继续吗？')) return;
+    codexLoginInfo.textContent = '登录未知';
     codexLoginPolling = true;
     const generation = ++codexLoginGeneration;
     const box = document.getElementById('codexLoginBox');
@@ -1204,6 +1230,7 @@ async function startCodexLogin(){
             }
             if(!data.running){
                 if(data.logged_in === true){
+                    codexLoginInfo.textContent = '最近一次登录成功';
                     setCodexStatus('最近一次登录成功', true);
                 } else if(data.last_operation_failed){
                     setCodexStatus('Codex 设备授权失败，登录状态未知。请检查服务器能否访问 OpenAI 后重试。', null);
