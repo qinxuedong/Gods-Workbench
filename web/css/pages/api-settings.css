@@ -140,7 +140,7 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .block-title,
 .picker-title { font-size:var(--gw-type-section); font-family:var(--gw-font-display); font-weight:var(--gw-weight-medium); line-height:var(--gw-leading-headline-sm); color:var(--text); }
 .block-desc { margin-top:4px; max-width:75ch; }
-.form { display:flex; flex-direction:column; gap:20px; max-width:960px; }
+.form { display:flex; flex-direction:column; gap:20px; max-width:none; }
 .field { display:flex; flex-direction:column; gap:8px; min-width:0; }
 .label { font-size:var(--gw-type-body); font-weight:500; color:var(--text); }
 .field-frame { display:flex; flex:1; min-width:0; border:0; padding:0; box-shadow:none; background:transparent; }
@@ -200,6 +200,22 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .show-codex .api-key-field,
 .show-gemini-cli .api-base-url-field,
 .show-gemini-cli .api-key-field { display:none; }
+/* 无 HTTP API 的验证和图片配置不占用页面。 */
+.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) :is(#testUrlBtn,#probeAsyncBtn,#fetchModelsBtn,.image-request-mode-wrap) { display:none; }
+.api-settings-page .model-list > .empty { display:inline-flex; align-self:flex-start; width:fit-content; max-width:100%; padding:4px 0; }
+@media (min-width:761px) {
+  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(> .block > .model-list > .empty) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid > .block:has(> .model-list > .empty) {
+    order:1; grid-column:1/-1;
+  }
+  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(#imageModelList > .empty):has(#chatModelList > .empty) > .block:has(> .model-list > .model-row),
+  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(#imageModelList > .empty):has(#videoModelList > .empty) > .block:has(> .model-list > .model-row),
+  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(#chatModelList > .empty):has(#videoModelList > .empty) > .block:has(> .model-list > .model-row) {
+    grid-column:1/-1;
+  }
+}
 .jimeng-cli-panel { display:flex; flex-direction:column; gap:12px; padding-top:16px; border-top:1px solid var(--line); }
 .jimeng-cli-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .jimeng-status-pill { font-size:var(--gw-type-body-sm); color:var(--muted); white-space:nowrap; }
@@ -359,7 +375,7 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 }
 
 /* 保留执行期间新增的CLI输出规则。 */
-.jimeng-cli-panel { grid-column:1/-1; display:none; flex-direction:column; gap:12px; margin-top:2px; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--soft); }
+.jimeng-cli-panel { display:none; flex-direction:column; gap:12px; margin-top:2px; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--soft); }
 .jimeng-cli-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .jimeng-status-pill { height:26px; padding:0 10px; border-radius:8px; border:1px solid var(--line-strong); display:inline-flex; align-items:center; color:var(--muted); background:var(--panel); font-size:var(--gw-type-label-md); font-weight:900; white-space:nowrap; }
 .jimeng-status-pill.ok { color:#15803d; border-color:#86efac; background:#f0fdf4; }
@@ -391,6 +407,26 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
   .provider-key-head { flex-wrap: wrap; }
   .provider-key-title, .jimeng-cli-head { min-width: 0; overflow-wrap: anywhere; }
   .picker-cat-tabs { max-width: 100%; }
+}
+
+/* 宽屏将 CLI 账户面板与名称、协议、状态提示并排；嵌入视口收窄时改回纵排。 */
+.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form {
+  display:grid;
+  grid-template-columns:minmax(240px,1fr) minmax(0,2fr);
+  max-width:none;
+  align-items:start;
+}
+.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .field:first-child { grid-column:1; }
+.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .jimeng-cli-panel {
+  grid-column:2;
+  grid-row:1 / span 3;
+}
+.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .verify-action-row,
+.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > #probeSupportNote { grid-column:1; }
+.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) #openPickerBtn:disabled { display:none; }
+@media (max-width:1149px) {
+  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form { display:flex; flex-direction:column; }
+  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .jimeng-cli-panel { width:100%; }
 }
 
 /* 仅嵌入设置页采用工作台标题与黑底卡片。 */
