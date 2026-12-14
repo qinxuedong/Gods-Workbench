@@ -1063,10 +1063,10 @@ def _thumbnail_bytes(
             resized = image.resize((max(1, int(width)), height))
             buffer = _io.BytesIO()
             if image_format == "webp":
-                # method=6 是最慢档，缩略图上与 4 的体积差不到 2%，耗时差一倍。
-                for quality in (72, 60, 48, 36, 32, 28, 24):
+                # 缩略图场景采用 method=2 与精简档位，避免大图 7 轮反复编码拖慢冷出图。
+                for quality in (68, 48, 32, 24):
                     buffer = _io.BytesIO()
-                    resized.save(buffer, format="WEBP", quality=quality, method=4)
+                    resized.save(buffer, format="WEBP", quality=quality, method=2)
                     if buffer.tell() <= MAX_THUMBNAIL_BYTES or quality == 24:
                         result_bytes = buffer.getvalue()
                         break
@@ -1098,7 +1098,7 @@ def _thumbnail_bytes(
                 resized = resized.resize((reduced_width, reduced_height))
                 if image_format == "webp":
                     buffer = _io.BytesIO()
-                    resized.save(buffer, format="WEBP", quality=24, method=4)
+                    resized.save(buffer, format="WEBP", quality=24, method=2)
                     result_bytes = buffer.getvalue()
                 else:
                     buffer = _io.BytesIO()
@@ -1360,10 +1360,25 @@ def _cached_preview_bytes(target: Path) -> bytes | None:
         return None
     if not data:
         return None
-    if target.suffix.lower() == ".jxl":
+    suffix = target.suffix.lower()
+    if suffix == ".jxl":
         if data.startswith(b"\x00\x00\x00\x0cJXL \r\n\x87\n") or data.startswith(
             b"\xff\x0a"
         ):
+            return data
+        return None
+    if suffix == ".webp":
+        # 原子写落盘已保证写入完整，按 RIFF 容器声明长度与头标记快速验真，免去整图 PIL 解码。
+        if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+            return None
+        declared_size = int.from_bytes(data[4:8], "little") + 8
+        return data if len(data) >= declared_size else None
+    if suffix == ".png":
+        if len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n" and b"IEND" in data[-12:]:
+            return data
+        return None
+    if suffix in (".jpg", ".jpeg"):
+        if len(data) >= 4 and data[:2] == b"\xff\xd8" and data[-2:] == b"\xff\xd9":
             return data
         return None
     Image = _pil()
@@ -1470,7 +1485,7 @@ def _prune_stale_preview_cache(
             continue
 
 
-_PREVIEW_DECODE_CONCURRENCY = max(2, min(4, (os.cpu_count() or 4) // 4 or 1))
+_PREVIEW_DECODE_CONCURRENCY = max(4, min(8, (os.cpu_count() or 4) // 2 or 2))
 _PREVIEW_DECODE_SEMAPHORE = threading.BoundedSemaphore(_PREVIEW_DECODE_CONCURRENCY)
 
 
@@ -2251,7 +2266,14 @@ def _preview_auto_yield_between_items() -> None:
 
 
 def _run_auto_preview_item(asset_id: str) -> None:
-    payload = {"asset_id": asset_id, "w": PREVIEW_ALL_WIDTH}
+    # 桌面端 Chromium/WebView2 原生不支持 JXL；默认配置为 jxl 时预热产出通用 .webp 快缓存，
+    # 避免耗费大量 ffmpeg 进程后仍导致浏览器首次访问全量未命中。
+    payload: dict[str, Any] = {"asset_id": asset_id, "w": PREVIEW_ALL_WIDTH}
+    try:
+        if _thumbnail_format(get_thumbnail_settings()) == "jxl":
+            payload["fallback"] = "webp"
+    except Exception:  # noqa: BLE001 - 设置不可读时沿用默认预热口径
+        pass
     try:
         hit = preview_fast_cache(payload)
         if hit is not None:

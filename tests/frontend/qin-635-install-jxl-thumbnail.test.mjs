@@ -188,3 +188,92 @@ test('QIN-701：离线视频缓存未命中不发无效的 WebP 重试，图片�
     assert.equal(fallback(url, poster), '');
     assert.equal(fallback(url), url + '&fallback=webp');
 });
+
+test('QIN-711：在线图片不加 cache_only 预探测，离线资产与在线视频保持各自策略', () => {
+    const thumbFn = functionBody(ASSET_MANAGER, 'assetThumb');
+    const policyFn = functionBody(ASSET_MANAGER, 'registryAssetPreviewPolicyAttr');
+    assert.match(policyFn, /item\.root_availability === 'available' && kind === 'video'/);
+    const factory = new Function(`
+        let clientJxlSupport = false;
+        let clientJxlProbePromise = null;
+        const JXL_SUPPORT_PROBE_URI = 'data:image/jxl;base64,/woIELASCAgQBABw';
+        let thumbnailCacheVersion = 0;
+        const ASSET_PREVIEW_RENDER_VERSION = '2026.08.01.5';
+        const ASSET_VIDEO_EXTENSIONS = new Set(['mp4']);
+        const ASSET_BROWSER_VIDEO_EXTENSIONS = new Set(['mp4']);
+        const ASSET_PREVIEW_EXTENSIONS = new Set(['png', 'jpg', 'webp']);
+        const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['png', 'jpg', 'webp']);
+        const escapeAttr = s => String(s || '');
+        const escapeHtml = s => String(s || '');
+        const workflowSourceId = () => '';
+        const lutPreviewIsAsset = () => false;
+        const assetKind = item => item.kind || 'image';
+        ${functionBody(ASSET_MANAGER, 'assetFileExtension')}
+        ${functionBody(ASSET_MANAGER, 'assetSupportsImagePreview')}
+        ${functionBody(ASSET_MANAGER, 'detectJxlSupport')}
+        ${functionBody(ASSET_MANAGER, 'applyClientJxlFallbackParam')}
+        ${functionBody(ASSET_MANAGER, 'assetPreviewUrl')}
+        ${functionBody(ASSET_MANAGER, 'assetVideoFingerprintUrl')}
+        ${functionBody(ASSET_MANAGER, 'assetVideoUrl')}
+        ${policyFn}
+        ${thumbFn}
+        return { assetThumb };
+    `);
+    const { assetThumb } = factory();
+    const onlineImg = assetThumb({ id: 'img1', name: 'a.png', kind: 'image', url: '/api/asset-registry/assets/img1/media', root_availability: 'available' });
+    assert.doesNotMatch(onlineImg, /data-registry-cache-first/, '在线图片不得先发 cache_only=1 404 往返');
+    assert.doesNotMatch(onlineImg, /data-registry-cache-only/);
+    const offlineImg = assetThumb({ id: 'img2', name: 'b.png', kind: 'image', url: '/api/asset-registry/assets/img2/media', root_availability: 'offline' });
+    assert.match(offlineImg, /data-registry-cache-only/, '离线图片仍保留 cache_only=1 策略');
+    const onlineVideo = assetThumb({ id: 'vid1', name: 'c.mp4', kind: 'video', url: '/api/asset-registry/assets/vid1/media', root_availability: 'available' });
+    assert.match(onlineVideo, /data-registry-cache-first/, '在线视频仍可先探缓存避免慢抽帧阻塞');
+});
+
+test('QIN-711 S1：透明占位图 load 不得误清看门狗或标记 previewReady', () => {
+    const timers = new Map();
+    let nextTimerId = 1;
+    const cleared = [];
+    const placeholder = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
+    const factory = new Function('setTimeout', 'clearTimeout', `
+        const REGISTRY_PREVIEW_PLACEHOLDER = ${JSON.stringify(placeholder)};
+        const REGISTRY_PREVIEW_TIMEOUT_MS = 8000;
+        const registryPreviewWatchdogs = new Map();
+        let registryPreviewScheduleRevision = 1;
+        const withPreviewFallbackUrl = () => '';
+        const replaceImageWithPreviewUnavailable = () => {};
+        ${functionBody(ASSET_MANAGER, 'clearRegistryPreviewWatchdog')}
+        ${functionBody(ASSET_MANAGER, 'attachRegistryPreviewWatchdog')}
+        return { attachRegistryPreviewWatchdog, registryPreviewWatchdogs };
+    `);
+    const { attachRegistryPreviewWatchdog, registryPreviewWatchdogs } = factory(
+        (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, ms }); return id; },
+        (id) => { cleared.push(id); timers.delete(id); }
+    );
+    const listeners = new Map();
+    const img = {
+        isConnected: true, complete: false, naturalWidth: 0,
+        attrs: { src: '/api/media-preview?w=256&asset_id=a1' },
+        dataset: {},
+        getAttribute(name) { return this.attrs[name] || ''; },
+        setAttribute(name, value) { this.attrs[name] = String(value); },
+        removeAttribute(name) { delete this.attrs[name]; },
+        addEventListener(type, fn) { listeners.set(type, fn); },
+    };
+    attachRegistryPreviewWatchdog(img, 1);
+    assert.equal(registryPreviewWatchdogs.size, 1);
+    const loadListener = listeners.get('load');
+    assert.ok(loadListener);
+
+    // 模拟冷重试把 src 设为透明占位图后触发的占位 load：不得清看门狗或标 previewReady
+    img.attrs.src = placeholder;
+    loadListener();
+    assert.equal(registryPreviewWatchdogs.size, 1, '占位图 load 不得提前清掉看门狗');
+    assert.equal(img.dataset.previewReady, undefined);
+    assert.equal(cleared.length, 0);
+
+    // 真实缩略图 load 完成：清掉看门狗并标 previewReady
+    img.attrs.src = '/api/media-preview?w=256&asset_id=a1';
+    loadListener();
+    assert.equal(registryPreviewWatchdogs.size, 0, '真实缩略图 load 后应清掉看门狗');
+    assert.equal(img.dataset.previewReady, 'true');
+});

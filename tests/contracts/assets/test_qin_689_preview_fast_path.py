@@ -726,3 +726,51 @@ def test_qin701_offline_cache_only_serves_scoped_hit_without_resolving_source(
         assert miss.status_code == unknown.status_code == 404
         assert miss.json() == unknown.json()
         assert miss.headers["cache-control"] == "private, no-store"
+
+
+def test_qin711_auto_prewarm_writes_browser_ready_webp_and_rejects_truncated_riff(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """默认 JXL 配置下自动预热直出通用 .webp 快缓存且不拉起 ffmpeg，读缓存拦截截断 RIFF。"""
+    runtime = _runtime(tmp_path, monkeypatch)
+    asset = _save_registry(runtime)
+    media_repo.patch_thumbnail_settings({"format": "jxl"})
+
+    def fail_jxl_encode(*_args: Any, **_kwargs: Any) -> bytes:
+        raise AssertionError("自动预热默认应直接产出 .webp 快缓存，不得拉起 JXL 编码")
+
+    monkeypatch.setattr(media_repo, "_encode_jxl_thumbnail", fail_jxl_encode)
+    media_repo._run_auto_preview_item(asset["id"])
+
+    version = media_repo._asset_url_fingerprint(asset)
+    assert version
+    hit = media_repo.preview_fast_cache(
+        {"asset_id": asset["id"], "w": 256, "v": version, "fallback": "webp"}
+    )
+    assert hit is not None
+    assert hit["media_type"] == "image/webp"
+    assert hit["cacheable"] is True
+
+    with TestClient(create_app()) as client:
+        response = client.get(
+            "/api/media-preview",
+            headers=AUTH,
+            params={
+                "asset_id": asset["id"],
+                "w": 256,
+                "v": version,
+                "fallback": "webp",
+                "cache_only": "1",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, max-age=86400"
+
+    truncated = tmp_path / "truncated.webp"
+    # 声明 RIFF 载荷长度 200 字节但实际只有 20 字节，必须被快速头校验拦截。
+    truncated.write_bytes(b"RIFF" + (200).to_bytes(4, "little") + b"WEBP" + b"\x00" * 12)
+    assert media_repo._cached_preview_bytes(truncated) is None
+
+    bad_header = tmp_path / "bad-header.webp"
+    bad_header.write_bytes(b"FAKE" + (12).to_bytes(4, "little") + b"WEBP" + b"\x00" * 12)
+    assert media_repo._cached_preview_bytes(bad_header) is None
