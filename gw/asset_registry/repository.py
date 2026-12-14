@@ -40,6 +40,7 @@ import math
 import os
 import re
 import sqlite3
+import struct
 import threading
 import time
 from collections import Counter
@@ -1114,6 +1115,131 @@ def _asset_local_video_path(asset: Dict[str, Any]) -> Optional[Path]:
     return None
 
 
+def _shot_embedding_model_compatible(
+    metadata: Any,
+    *,
+    model_id: str | None = None,
+    model_version: str | None = None,
+) -> bool:
+    """判断已有镜头向量索引元数据是否与当前目标模型兼容。"""
+    if metadata is None or metadata.model_id is None:
+        return True
+    if model_id is not None and metadata.model_id != model_id:
+        return False
+    if (
+        model_version is not None
+        and model_version != "main"
+        and metadata.model_version is not None
+        and metadata.model_version != model_version
+    ):
+        return False
+    return True
+
+
+def _covered_shot_hashes(
+    engine: Any,
+    asset_id: str,
+    *,
+    model_id: str | None = None,
+    model_version: str | None = None,
+) -> set[tuple[int, str]]:
+    """返回指定资产在 SQLite 中已拥有匹配模型向量的 (shot_index, content_hash) 集合。"""
+    db = getattr(engine, "_db", None)
+    lock = getattr(engine, "_lock", None)
+    if db is None or lock is None or not getattr(engine, "vector_enabled", False):
+        return set()
+    index_meta_fn = getattr(engine, "index_metadata", None)
+    if callable(index_meta_fn):
+        metadata = index_meta_fn()
+        if not _shot_embedding_model_compatible(
+            metadata, model_id=model_id, model_version=model_version
+        ):
+            return set()
+    try:
+        with lock:
+            rows = db.execute(
+                """SELECT s.shot_index, s.content_hash
+                   FROM mvp1_shots s
+                   JOIN mvp1_shot_embedding_rows er
+                     ON er.shot_row_id = s.row_id AND er.content_hash = s.content_hash
+                   WHERE s.asset_id = ?
+                   GROUP BY s.row_id, s.shot_index, s.content_hash
+                   HAVING COUNT(er.embedding_id) > 0""",
+                (asset_id,),
+            ).fetchall()
+    except sqlite3.Error:
+        return set()
+    return {(int(row[0]), str(row[1])) for row in rows}
+
+
+def search_index_presence(
+    *, expected_model_id: str | None = None
+) -> tuple[set[str], set[str], set[str]]:
+    """只读检查 SQLite 索引已落盘的文档资产、镜头资产及已有向量资产 ID 集合。"""
+    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    if not db_path.is_file():
+        return set(), set(), set()
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            docs = {
+                str(row[0])
+                for row in conn.execute("SELECT asset_id FROM c18_documents").fetchall()
+            }
+            shots = {
+                str(row[0])
+                for row in conn.execute("SELECT DISTINCT asset_id FROM mvp1_shots").fetchall()
+            }
+            meta = conn.execute(
+                "SELECT model_id FROM mvp1_index_metadata WHERE id=1"
+            ).fetchone()
+            meta_model = None if meta is None else meta[0]
+            if (
+                expected_model_id is not None
+                and meta_model is not None
+                and meta_model != expected_model_id
+            ):
+                vectors: set[str] = set()
+            else:
+                vectors = {
+                    str(row[0])
+                    for row in conn.execute(
+                        """SELECT DISTINCT s.asset_id
+                           FROM mvp1_shots s
+                           JOIN mvp1_shot_embedding_rows er
+                             ON er.shot_row_id = s.row_id AND er.content_hash = s.content_hash"""
+                    ).fetchall()
+                }
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return set(), set(), set()
+    return docs, shots, vectors
+
+
+def count_shots_missing_vectors() -> int:
+    """只读统计当前检索索引中尚缺少对应内容哈希帧向量的镜头数。"""
+    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    if not db_path.is_file():
+        return 0
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            row = conn.execute(
+                """SELECT COUNT(*)
+                   FROM mvp1_shots s
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM mvp1_shot_embedding_rows er
+                       WHERE er.shot_row_id = s.row_id AND er.content_hash = s.content_hash
+                   )"""
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return 0
+    return int(row[0]) if row else 0
+
+
 def refresh_asset_shot_vectors(
     engine: Any,
     asset: Dict[str, Any],
@@ -1121,7 +1247,7 @@ def refresh_asset_shot_vectors(
     embedder: Any = None,
     frame_decoder: Any = None,
 ) -> Dict[str, int]:
-    """内存抽帧、像素去重并逐镜头原子写入向量；失败不影响基础镜头行。"""
+    """内存抽帧、像素去重并逐镜头原子写入向量；已存在匹配向量的镜头直接跳过，失败不影响基础镜头行。"""
     if not _visible(asset):
         return {"shots": 0, "frames": 0, "failed": 0}
     if not getattr(engine, "vector_enabled", False):
@@ -1134,24 +1260,41 @@ def refresh_asset_shot_vectors(
         return {"shots": 0, "frames": 0, "failed": len(segments)}
     if frame_decoder is None:
         return {"shots": 0, "frames": 0, "failed": len(segments)}
-    source = _asset_local_video_path(asset)
-    if source is None:
-        return {"shots": 0, "frames": 0, "failed": len(segments)}
 
-    from PIL import Image
     from gw.asset_registry.embedder import (
         DEFAULT_MODEL_ID,
         MODEL_SPECS,
         LocalMultimodalEmbedder,
     )
+
+    asset_id = str(asset.get("asset_id") or asset.get("id") or "")
+    rows, _skipped = _asset_shot_rows(asset)
+    target_model_id = getattr(embedder, "model_id", None) or DEFAULT_MODEL_ID
+    target_model_version = getattr(embedder, "model_version", None)
+    covered = _covered_shot_hashes(
+        engine,
+        asset_id,
+        model_id=target_model_id,
+        model_version=target_model_version,
+    )
+    pending_rows = [
+        row for row in rows if (row["shot_index"], row["content_hash"]) not in covered
+    ]
+    if not pending_rows:
+        return {"shots": 0, "frames": 0, "failed": 0}
+
+    source = _asset_local_video_path(asset)
+    if source is None:
+        return {"shots": 0, "frames": 0, "failed": len(pending_rows)}
+
+    from PIL import Image
+
     encoder = embedder or LocalMultimodalEmbedder(
         DEFAULT_MODEL_ID, data_root=storage.data_root()
     )
-    rows, _skipped = _asset_shot_rows(asset)
     result = {"shots": 0, "frames": 0, "failed": 0}
     model_switched = False
-    asset_id = str(asset.get("asset_id") or asset.get("id") or "")
-    for row in rows:
+    for row in pending_rows:
         duration = row["end_sec"] - row["start_sec"]
         fractions = (0.2, 0.5, 0.8) if duration > 3.0 else (0.5,)
         seen_pixels: set[str] = set()
@@ -1199,6 +1342,58 @@ def refresh_asset_shot_vectors(
         except Exception:
             result["failed"] += 1
     return result
+
+
+def refresh_missing_shot_vectors(
+    assets: Iterable[Dict[str, Any]],
+    *,
+    frame_decoder: Any = None,
+    checkpoint: Any = None,
+) -> Dict[str, int]:
+    """锁外批量补齐缺失或已变更的镜头帧向量；全部命中已有内容哈希则零推理直接返回。"""
+    summary = {"assets": 0, "shots": 0, "frames": 0, "failed": 0}
+    if frame_decoder is None or not shot_vector_enabled():
+        return summary
+    if not shot_vector_model_status()["ready"]:
+        return summary
+    candidates: List[Dict[str, Any]] = []
+    for asset in assets:
+        if not isinstance(asset, dict) or not _visible(asset):
+            continue
+        metadata = asset.get("metadata")
+        segments = metadata.get("video_segments") if isinstance(metadata, dict) else None
+        if isinstance(segments, list) and segments:
+            candidates.append(asset)
+    if not candidates:
+        return summary
+
+    from gw.asset_registry.embedder import DEFAULT_MODEL_ID, LocalMultimodalEmbedder
+    from gw.core.sqlite_vec_engine import SQLiteVecEngine
+
+    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    if not db_path.is_file():
+        return summary
+
+    with SQLiteVecEngine(db_path) as engine:
+        if not engine.vector_enabled:
+            return summary
+        encoder = LocalMultimodalEmbedder(
+            DEFAULT_MODEL_ID, data_root=storage.data_root()
+        )
+        for asset in candidates:
+            if checkpoint is not None:
+                checkpoint()
+            res = refresh_asset_shot_vectors(
+                engine,
+                asset,
+                embedder=encoder,
+                frame_decoder=frame_decoder,
+            )
+            summary["assets"] += 1
+            summary["shots"] += int(res.get("shots") or 0)
+            summary["frames"] += int(res.get("frames") or 0)
+            summary["failed"] += int(res.get("failed") or 0)
+    return summary
 
 
 def _upsert_asset_search_documents(
@@ -4704,13 +4899,66 @@ def index_sync() -> Dict[str, Any]:
             "revision": raw["revision"], "data_status": DATA_STATUS_OK}
 
 
-def rebuild_search_index(*, frame_decoder: Any = None) -> Dict[str, Any]:
+def _load_reusable_shot_embeddings(
+    db_path: Path, *, expected_model_id: str | None = None
+) -> tuple[Any, Dict[Tuple[str, int, str], List[Dict[str, Any]]]]:
+    """从现有 SQLite 索引只读提取与当前模型兼容的镜头帧向量（rebuild 前安全复刻）。"""
+    if not db_path.is_file():
+        return None, {}
+    from gw.core.sqlite_vec_engine import SQLiteVecEngine
+
+    try:
+        with SQLiteVecEngine(db_path) as old_engine:
+            if not old_engine.vector_enabled:
+                return None, {}
+            old_meta = old_engine.index_metadata()
+            if old_meta is None or not _shot_embedding_model_compatible(
+                old_meta, model_id=expected_model_id
+            ):
+                return None, {}
+            dims = int(old_engine.dimensions)
+            with old_engine._lock:
+                rows = old_engine._db.execute(
+                    """SELECT s.asset_id, s.shot_index, er.content_hash,
+                              er.sample_index, er.sample_sec, v.embedding
+                       FROM mvp1_shot_embedding_rows er
+                       JOIN mvp1_shots s
+                         ON s.row_id = er.shot_row_id AND s.content_hash = er.content_hash
+                       JOIN mvp1_shot_vectors v ON v.rowid = er.embedding_id
+                       ORDER BY s.asset_id, s.shot_index, er.sample_index"""
+                ).fetchall()
+    except Exception:
+        return None, {}
+
+    grouped: Dict[Tuple[str, int, str], List[Dict[str, Any]]] = {}
+    expected_bytes = dims * 4
+    fmt = f"<{dims}f"
+    for row in rows:
+        raw_blob = row[5]
+        if not isinstance(raw_blob, (bytes, bytearray, memoryview)) or len(raw_blob) != expected_bytes:
+            continue
+        key = (str(row[0]), int(row[1]), str(row[2]))
+        grouped.setdefault(key, []).append(
+            {
+                "sample_index": int(row[3]),
+                "sample_sec": float(row[4]),
+                "embedding": list(struct.unpack(fmt, raw_blob)),
+            }
+        )
+    if not grouped:
+        return None, {}
+    return old_meta, grouped
+
+
+def rebuild_search_index(
+    *, frame_decoder: Any = None, sync_vectors: bool = True
+) -> Dict[str, Any]:
     """从 JSON 注册表真源完整重建本地检索索引（MVP1-AC10 重建钩子）。
 
     只读注册表，不改写、不删除任何资产或源文件；索引固定落在三态 data 根
     （MVP1-AC1），先写 .part 临时文件再原子替换，失败清理临时文件并保留旧索引。
-    重建内容：资产文档、镜头级索引行与索引元数据；元数据如实记录当前无嵌入
-    模型（model_id/model_version 为空），维度与向量存储量化格式取自引擎实况。
+    若旧库存在内容哈希与模型未变的镜头帧向量，先无推理复刻进新索引；
+    ``sync_vectors=False`` 时不阻塞于同期抽帧与 CLIP 推理。
     """
     raw = state().read()
     assets = [a for a in raw["assets"].values() if isinstance(a, dict) and _visible(a)]
@@ -4726,6 +4974,7 @@ def rebuild_search_index(*, frame_decoder: Any = None) -> Dict[str, Any]:
         shot_rows.extend(rows)
         skipped_segments += skipped
 
+    from gw.asset_registry.embedder import DEFAULT_MODEL_ID, LocalMultimodalEmbedder
     from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
     db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
@@ -4733,28 +4982,48 @@ def rebuild_search_index(*, frame_decoder: Any = None) -> Dict[str, Any]:
     part_path = db_path.with_name(db_path.stem + ".part" + db_path.suffix)
     if part_path.exists():
         part_path.unlink()
+
+    vector_track_active = shot_vector_enabled() and shot_vector_model_status()["ready"]
+    expected_model_id = DEFAULT_MODEL_ID if vector_track_active else None
+    old_meta, reused_embeddings = _load_reusable_shot_embeddings(
+        db_path, expected_model_id=expected_model_id
+    )
+    engine_kwargs: Dict[str, Any] = {}
+    if old_meta is not None and reused_embeddings and int(old_meta.dimensions) > 0:
+        engine_kwargs["dimensions"] = int(old_meta.dimensions)
+
     try:
-        with SQLiteVecEngine(part_path) as engine:
+        with SQLiteVecEngine(part_path, **engine_kwargs) as engine:
             engine.batch_upsert_documents(documents)
             if shot_rows:
                 engine.batch_upsert_shots(shot_rows)
-            engine.set_index_metadata(
-                model_id=None,
-                model_version=None,
-                dimensions=engine.dimensions,
-                quantization="float32" if engine.vector_enabled else None,
-            )
-            vector_ready = (
-                frame_decoder is not None
-                and shot_vector_enabled()
-                and shot_vector_model_status()["ready"]
-            )
-            if vector_ready:
-                from gw.asset_registry.embedder import (
-                    DEFAULT_MODEL_ID,
-                    LocalMultimodalEmbedder,
+            copied_shots = 0
+            if reused_embeddings and engine.vector_enabled:
+                for row in shot_rows:
+                    key = (str(row["asset_id"]), int(row["shot_index"]), str(row["content_hash"]))
+                    samples = reused_embeddings.get(key)
+                    if samples and engine.replace_shot_embeddings(
+                        asset_id=key[0],
+                        shot_index=key[1],
+                        content_hash=key[2],
+                        samples=samples,
+                    ):
+                        copied_shots += 1
+            if copied_shots and old_meta is not None:
+                engine.set_index_metadata(
+                    model_id=old_meta.model_id,
+                    model_version=old_meta.model_version,
+                    dimensions=engine.dimensions,
+                    quantization="float32" if engine.vector_enabled else None,
                 )
-
+            else:
+                engine.set_index_metadata(
+                    model_id=None,
+                    model_version=None,
+                    dimensions=engine.dimensions,
+                    quantization="float32" if engine.vector_enabled else None,
+                )
+            if sync_vectors and frame_decoder is not None and vector_track_active:
                 shot_embedder = LocalMultimodalEmbedder(
                     DEFAULT_MODEL_ID, data_root=storage.data_root()
                 )
