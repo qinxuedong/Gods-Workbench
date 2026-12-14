@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 944,
+  "authorization_basis": "GitHub Issue #944 (QIN-710), 修复启用镜头向量时 Pass 2 与 rebuild 同步全库重编码",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/repository.py",
+    "tests/contracts/assets/test_qin_710_shot_vector_incremental.py",
+    "tests/hygiene/fixtures/admissions/issue-944.json"
+  ],
+  "notes": "Pass 2 跳过未变更镜头向量、写锁边界解耦与 rebuild 向量复用/异步补齐回归测试准入登记。"
+}

@@ -1214,9 +1214,12 @@ def rebuild_asset_search_index(
     先写临时文件再原子替换，失败保留旧索引并如实返回 500
     ``SEARCH_INDEX_REBUILD_FAILED``。响应只给统计与索引文件名，不回显绝对路径。
     """
-    _edit_auth(authorization, x_user_role)
+    actor = _edit_auth(authorization, x_user_role)
     try:
-        result = repo.rebuild_search_index(frame_decoder=_decode_shot_vector_frame)
+        result = repo.rebuild_search_index(
+            frame_decoder=_decode_shot_vector_frame,
+            sync_vectors=False,
+        )
     except CleanroomException:
         raise
     except Exception as exc:
@@ -1225,7 +1228,7 @@ def rebuild_asset_search_index(
             "SEARCH_INDEX_REBUILD_FAILED",
             "本地检索索引重建失败，已保留原有索引",
         ) from exc
-    return {
+    response = {
         "rebuilt": True,
         "documents": result["documents"],
         "shots": result["shots"],
@@ -1234,6 +1237,33 @@ def rebuild_asset_search_index(
         "data_status": DATA_STATUS_OK,
         "data_gaps": [],
     }
+    if (
+        repo.shot_vector_enabled()
+        and repo.shot_vector_model_status()["ready"]
+        and repo.count_shots_missing_vectors() > 0
+    ):
+        try:
+            accepted = index_jobs.service().submit(
+                "shot_vectors",
+                {},
+                actor,
+                f"rebuild-shot-vectors:{uuid.uuid4().hex}",
+            )
+            response["vector_job_id"] = accepted["job_id"]
+            response["vector_backfill"] = "queued"
+        except CleanroomException as exc:
+            response["vector_backfill"] = "deferred"
+            response["vector_backfill_reason"] = exc.code
+            response["data_gaps"] = ["SHOT_VECTORS_BACKFILL_DEFERRED"]
+        except RuntimeError:
+            response["vector_backfill"] = "deferred"
+            response["vector_backfill_reason"] = "INDEX_EXECUTOR_UNAVAILABLE"
+            response["data_gaps"] = ["SHOT_VECTORS_BACKFILL_DEFERRED"]
+        except Exception:
+            response["vector_backfill"] = "deferred"
+            response["vector_backfill_reason"] = "SHOT_VECTOR_BACKFILL_SUBMIT_FAILED"
+            response["data_gaps"] = ["SHOT_VECTORS_BACKFILL_DEFERRED"]
+    return response
 
 
 @router.get("/assets/{asset_id}", summary="读取素材登记详情", status_code=status.HTTP_200_OK)

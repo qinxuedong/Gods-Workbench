@@ -2871,11 +2871,12 @@ class IndexJobs:
         from gw.asset_registry import repository as repo
         from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
-        root_ids = {
+        requested_roots = {
             str(value)
             for value in (self._checkpoint(job_id, attempt).get("_request") or {}).get("roots") or []
         }
-        root_ids.intersection_update(str(root_id) for root_id in roots)
+        allowed_roots = {str(root_id) for root_id in roots}
+        root_ids = (requested_roots & allowed_roots) if requested_roots else allowed_roots
         snapshot = repo.readonly_registry_snapshot()
         assets = []
         for asset_id, asset in (snapshot.get("assets") or {}).items():
@@ -2913,6 +2914,7 @@ class IndexJobs:
                         asset,
                         embedder=encoder,
                         frame_decoder=_decode_shot_vector_frame,
+                        checkpoint=lambda: self._checkpoint(job_id, attempt),
                     )
                     shots += result["shots"]
                     frames += result["frames"]
@@ -4275,9 +4277,30 @@ class IndexJobs:
         update_only = bool(options.get("update_only"))
         scan_paths = getattr(files, "scan_paths", None)
         receipt_id = f"{job['job_id']}:{job['attempt']}"
+        vector_candidates = {}
+        indexed_docs: set[str] = set()
+        indexed_shot_pairs: dict[str, set[tuple[int, str]]] = {}
+        indexed_vector_pairs: dict[str, set[tuple[int, str]]] = {}
+        vector_active = False
+        if job["_request"]["kind"] == "reindex":
+            vector_active = repo.shot_vector_enabled()
+            expected_model_id = None
+            if vector_active:
+                from gw.asset_registry.embedder import DEFAULT_MODEL_ID
+
+                expected_model_id = DEFAULT_MODEL_ID
+            # 在获取注册表写锁前只读采样检索索引覆盖状况，避免持锁等待 SQLite busy timeout。
+            indexed_docs, indexed_shot_pairs, indexed_vector_pairs = (
+                repo.search_index_presence(expected_model_id=expected_model_id)
+            )
+
+        def _expected_shot_pairs(asset: dict) -> set[tuple[int, str]]:
+            rows, _skipped = repo._asset_shot_rows(asset)
+            return {(int(r["shot_index"]), str(r["content_hash"])) for r in rows}
 
         def commit(raw):
             self._check(job)
+            vector_candidates.clear()
             # QIN-598：事务锁内二次校验允许根、已移出来源与清除墓碑，丢弃迟到扫描结果。
             commit_data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
             purging_ids, _ = repo._purging_root_ids_and_keys(raw, data_root=commit_data_root)
@@ -4311,6 +4334,25 @@ class IndexJobs:
             ]
             receipts = raw.setdefault("index_job_receipts", {})
             if receipt_id in receipts and receipt_mode == "write":
+                if vector_active and job["_request"]["kind"] == "reindex":
+                    # 同 attempt 中断后命中收据重入时，仍检查缺向量的镜头并补入锁外自愈队列。
+                    valid_identities = {
+                        (x["root_id"], x["canonical_relpath"]) for x in valid_files
+                    }
+                    for asset in raw["assets"].values():
+                        if not isinstance(asset, dict):
+                            continue
+                        asset_id = str(asset.get("asset_id") or asset.get("id") or "")
+                        if not asset_id:
+                            continue
+                        identity = (asset.get("root_id"), asset.get("canonical_relpath"))
+                        if identity not in valid_identities:
+                            continue
+                        expected_pairs = _expected_shot_pairs(asset)
+                        if expected_pairs and not (
+                            expected_pairs <= indexed_vector_pairs.get(asset_id, set())
+                        ):
+                            vector_candidates[asset_id] = dict(asset)
                 return receipts[receipt_id]
             by_relpath = {}
             for item in valid_files:
@@ -4533,7 +4575,22 @@ class IndexJobs:
                             updated += 1
                         asset_id = str(existing.get("asset_id") or existing.get("id") or "")
                         if asset_id:
-                            search_documents[asset_id] = existing
+                            expected_pairs = _expected_shot_pairs(existing)
+                            missing_sql = asset_id not in indexed_docs or (
+                                bool(expected_pairs)
+                                and indexed_shot_pairs.get(asset_id, set())
+                                != expected_pairs
+                            )
+                            if changed or missing_sql:
+                                search_documents[asset_id] = existing
+                            if expected_pairs and (
+                                changed
+                                or not (
+                                    expected_pairs
+                                    <= indexed_vector_pairs.get(asset_id, set())
+                                )
+                            ):
+                                vector_candidates[asset_id] = dict(existing)
                         continue
                     if update_only:
                         # QIN-652：富化批次只补齐已存在条目，不产生重复/新增记录。
@@ -4554,13 +4611,20 @@ class IndexJobs:
                     raw["assets"][asset_id] = record
                     known[identity] = record
                     search_documents[asset_id] = record
+                    record_meta = record.get("metadata")
+                    record_segments = (
+                        record_meta.get("video_segments")
+                        if isinstance(record_meta, dict)
+                        else None
+                    )
+                    if isinstance(record_segments, list) and record_segments:
+                        vector_candidates[asset_id] = dict(record)
                     added += 1
                 if added or updated:
                     repo._bump(raw)
-                repo._upsert_asset_search_documents(
-                    search_documents.values(),
-                    frame_decoder=_decode_shot_vector_frame,
-                )
+                # 只在注册表写锁内原子同步轻量文本与镜头元行；重型抽帧与 CLIP 推理移至锁外执行（QIN-710）。
+                if search_documents:
+                    repo._upsert_asset_search_documents(search_documents.values())
                 result = {
                     "indexed": added,
                     "updated": updated,
@@ -4617,10 +4681,17 @@ class IndexJobs:
             else None
         )
         try:
-            return repo.state().mutate(commit)
+            commit_result = repo.state().mutate(commit)
         finally:
             if context_token is not None:
                 workspace_context.reset_execution_context(context_token)
+        if vector_candidates:
+            repo.refresh_missing_shot_vectors(
+                list(vector_candidates.values()),
+                frame_decoder=_decode_shot_vector_frame,
+                checkpoint=lambda: self._check(job),
+            )
+        return commit_result
 
 
 class _ScanFiles(list):
