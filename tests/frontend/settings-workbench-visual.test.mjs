@@ -72,13 +72,13 @@ assert.equal((settings.match(/data-permissions-allowed-roots/g) || []).length, 1
 assert.doesNotMatch(panelHtml('permissions'), /QIN-\d+|开发专用|开发说明/);
 assert.match(panelHtml('smart-search'), /id="assetVlmPrompt"[^>]*rows="6"/);
 assert.match(directoryCss, /\.data-location-summary\s*>\s*div:nth-child\(-n\+3\)[\s\S]*?grid-template-columns:\s*minmax\(96px,\s*120px\) minmax\(0,\s*1fr\)/);
-assert.match(directoryCss, /\.data-location-categories-picker input\[type="checkbox"\][\s\S]*?width:\s*18px !important[\s\S]*?accent-color:\s*#dfc384/);
+assert.match(directoryCss, /\.data-location-categories-picker input\[type="checkbox"\][\s\S]*?width:\s*18px !important[\s\S]*?accent-color:\s*var\(--gold-primary\)/);
 assert.match(directoryCss, /\.data-location-card \.asset-pref-title > button:last-child \{ margin-left: auto/);
 assert.match(directoryModule, /QIN-626[\s\S]*暂不可连接 NAS 工作区/);
 assert.match(apiCss, /\.api-settings-page:is\(\.show-jimeng,\.show-codex,\.show-gemini-cli\) :is\(#testUrlBtn,#probeAsyncBtn,#fetchModelsBtn,\.image-request-mode-wrap\)/);
 assert.match(sharedCss, /min-width:961px\) and \(max-width:1056px\)/);
 assert.match(sharedCss, /\.prompt-source-toggle \.hw-slide-toggle[\s\S]*?width:44px[\s\S]*?height:24px/);
-assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #defaultPage[\s\S]*?background:#fff/);
+assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #defaultPage[\s\S]*?background:var\(--gw-settings-light-control-background\)/);
 assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #remoteBrowserFallback/);
 assert.match(settingsController, /const enabledSettings=readPromptSourceSettings\(\)\.enabled \|\| \{\}/);
 assert.match(settingsController, /if\(snapshotState\) snapshotState\.title/);

@@ -97,13 +97,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/pages/settings.html",
-    "line": 370,
+    "line": 288,
     "col": 15,
     "pattern": "defaultPage"
   },
   {
     "file": "web/pages/settings.html",
-    "line": 455,
+    "line": 373,
     "col": 15,
     "pattern": "teamVisibility"
   },

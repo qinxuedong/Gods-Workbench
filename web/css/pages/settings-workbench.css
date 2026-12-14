@@ -1,5 +1,10 @@
 /* 主设置页仅负责外层导航与配置视窗；不覆盖API内嵌文档的控件样式。 */
 .gw-settings-page > main > div { min-width:0; }
+.gw-settings-page {
+  --gw-settings-field-background: rgb(16, 20, 27);
+  --gw-settings-field-text: rgb(230, 236, 243);
+  --gw-settings-field-border: rgb(55, 65, 80);
+}
 /* 1056px 以下公共侧栏样式会把导航设为整行宽；桌面设置页在 961–1056px 仍需保留左右栏。 */
 @media (min-width:961px) and (max-width:1056px) {
   .gw-settings-page > main > aside.gw-side-bus-unified.gw-side-bus-unified:not(.left-bus-sidebar) {
@@ -59,7 +64,7 @@
 .gw-settings-page [data-panel] :is(.hw-slide-toggle,.hw-btn) { flex-shrink:0; }
 .gw-settings-page [data-panel] :is(input,textarea,select) { min-width:0; max-width:100%; }
 .gw-settings-page [data-panel] :is(button,summary,a,input,textarea,select):focus-visible {
-  outline:2px solid #dfc384; outline-offset:2px;
+  outline:2px solid var(--gold-primary); outline-offset:2px;
 }
 .gw-settings-page [data-panel] .bay-inset > .flex { gap:8px; }
 .gw-settings-page [data-panel] .bay-inset > .flex > div { min-width:0; }
@@ -89,8 +94,8 @@
 .media-settings-grid .bay-inset, .permissions-layout > div { min-width:0; margin:0; }
 .gw-settings-page .media-settings-grid .storage-dir-row { display:grid; align-content:start; gap:6px; min-width:0; }
 .gw-settings-page .media-settings-grid .storage-dir-row :is(input,textarea,select) {
-  width:100%; padding:8px 12px; border:1px solid #374150; border-radius:7px;
-  background:#10141b; color:#e6ecf3; box-sizing:border-box;
+  width:100%; padding:8px 12px; border:1px solid var(--gw-settings-field-border); border-radius:7px;
+  background:var(--gw-settings-field-background); color:var(--gw-settings-field-text); box-sizing:border-box;
 }
 .gw-settings-page .media-settings-grid textarea { resize:vertical; min-height:10rem; }
 .gw-settings-page .media-settings-grid :is(input,textarea)::placeholder { color:#93a1b5; }
@@ -170,18 +175,27 @@
   }
 }
 
+html[data-theme="light"] body.gw-settings-page {
+  --gw-settings-light-control-text: rgb(31, 41, 55);
+  --gw-settings-light-control-background: rgb(255, 255, 255);
+  --gw-settings-light-control-border: rgb(156, 163, 175);
+  --gw-settings-light-muted: rgb(75, 85, 99);
+  --gw-settings-light-gold: rgb(121, 91, 24);
+}
 html[data-theme="light"] .gw-settings-page #defaultPage,
 html[data-theme="light"] .gw-settings-page #teamNaming,
 html[data-theme="light"] .gw-settings-page #teamVisibility,
 html[data-theme="light"] .gw-settings-page [data-panel="smart-search"] :is(input,textarea),
 html[data-theme="light"] .gw-settings-page [data-panel="permissions"] input[type="password"] {
-  color:#1f2937 !important; background:#fff !important; border-color:#9ca3af !important;
+  color:var(--gw-settings-light-control-text) !important;
+  background:var(--gw-settings-light-control-background) !important;
+  border-color:var(--gw-settings-light-control-border) !important;
 }
 html[data-theme="light"] .gw-settings-page :is(.gw-settings-card,.bay-inset) :is(p,.setup-help,.gw-type-body-sm),
 html[data-theme="light"] .gw-settings-page .source-info summary,
 html[data-theme="light"] .gw-settings-page .prompt-source-main > a,
 html[data-theme="light"] .gw-settings-page .media-settings-grid summary {
-  color:#4b5563;
+  color:var(--gw-settings-light-muted);
 }
-html[data-theme="light"] .gw-settings-page .media-settings-grid summary { color:#795b18; }
-html[data-theme="light"] .gw-settings-page #remoteBrowserFallback { color:#4b5563 !important; }
+html[data-theme="light"] .gw-settings-page .media-settings-grid summary { color:var(--gw-settings-light-gold); }
+html[data-theme="light"] .gw-settings-page #remoteBrowserFallback { color:var(--gw-settings-light-muted) !important; }

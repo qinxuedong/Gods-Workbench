@@ -648,21 +648,29 @@ html[data-theme="light"] .directory-page {
   background: transparent;
   color: var(--gw-text, #1f2329);
 }
+html.workspace-embedded[data-theme="light"].directory-settings-page {
+  --directory-light-card: rgb(255, 255, 255);
+  --directory-light-card-border: rgba(15, 23, 42, 0.14);
+  --directory-light-title: rgb(121, 91, 24);
+  --directory-light-muted: rgb(71, 85, 105);
+  --directory-light-label: rgb(51, 65, 85);
+  --directory-light-on-dark-copy: rgb(203, 213, 225);
+}
 html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .asset-pref-section,
 html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .gw-settings-card {
-  background: #fff;
-  border-color: rgba(15, 23, 42, 0.14);
+  background: var(--directory-light-card);
+  border-color: var(--directory-light-card-border);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }
-html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .asset-pref-title { color: #795b18; }
+html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .asset-pref-title { color: var(--directory-light-title); }
 html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page :is(.board-settings-hint,.directory-status,.asset-pref-title small,.data-location-note,.data-location-jobs,.workspace-compat,.allowed-root-info small,.data-location-path) {
-  color: #475569;
+  color: var(--directory-light-muted);
 }
 html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .storage-dir-row > span,
 html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .data-location-target > label > span {
-  color: #334155;
+  color: var(--directory-light-label);
 }
-html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .thumbnail-cache-option small { color: #cbd5e1; }
+html.workspace-embedded[data-theme="light"].directory-settings-page .directory-page .thumbnail-cache-option small { color: var(--directory-light-on-dark-copy); }
 html[data-theme="light"] .directory-page h1,
 html[data-theme="light"] .allowed-roots-title-left,
 html[data-theme="light"] .allowed-root-info strong {
@@ -891,7 +899,7 @@ html[data-theme="light"] .allowed-roots-settings .hw-btn-danger {
   max-height: 18px !important;
   flex: 0 0 18px !important;
   padding: 0 !important;
-  accent-color: #dfc384;
+  accent-color: var(--gold-primary);
 }
 .data-location-check {
   display: flex;

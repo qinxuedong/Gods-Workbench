@@ -440,16 +440,13 @@ function renderWorkspaceSettingsBody(){
     const workspaces = snapshot?.workspaces || [];
     const activeLabel = workspaces.find(item => item.workspace_id === active)?.display_name || '独立本机工作区';
     const compatibility = snapshot?.compatibility || {status:'pending', detail:'兼容检查尚未读取'};
-    const compatibilityDetail = String(compatibility.detail || '待接入').includes('QIN-626')
-        ? '执行端兼容检查尚未完成，暂不可连接 NAS 工作区'
-        : (compatibility.detail || '待接入');
     const modeButtons = workspaces.map(item => `<button type="button" class="hw-btn ${workspaceSettingsState.target === item.workspace_id ? 'hw-btn-gold' : ''}" data-workspace-mode="${escapeAttr(item.workspace_id)}" aria-pressed="${workspaceSettingsState.target === item.workspace_id}" ${busy ? 'disabled' : ''}>${escapeHtml(item.display_name)}</button>`).join('');
     const mappings = (snapshot?.mappings || []).map(item => `<article class="allowed-root-row workspace-mapping-row" data-workspace-mapping="${escapeAttr(item.mapping_id)}"><div class="allowed-root-info"><strong>${escapeHtml(item.logical_source_id)}</strong><code title="共享路径">${escapeHtml(item.access_path)}</code><small>执行机器：${escapeHtml(item.execution_machine_id)} · 核验：${escapeHtml(item.verification?.status || 'pending')} · 核验宿主：${escapeHtml(item.verification?.verified_by || '服务端执行上下文')}</small></div></article>`).join('');
     return `<section class="asset-pref-section workspace-settings" data-workspace-settings aria-busy="${busy}">
         <div class="asset-pref-title"><i data-lucide="hard-drive"></i><span>工作区</span><small>${busy ? '正在处理…' : escapeHtml(activeLabel)}</small></div>
         <p class="board-settings-hint">默认使用独立本机工作区；安装本地后台不会自动加入 NAS。切换需确认，同一客户端只向当前工作区写入。</p>
         <div class="workspace-mode-switch" role="group" aria-label="工作区模式">${modeButtons}<button type="button" class="hw-btn hw-btn-gold" data-workspace-switch="${escapeAttr(workspaceSettingsState.target)}" ${busy || workspaceSettingsState.target === active ? 'disabled' : ''}>${busy ? '处理中…' : '切换工作区'}</button></div>
-        <p class="board-settings-hint workspace-compat">兼容检查：${escapeHtml(compatibility.status === 'compatible' ? '已通过' : compatibilityDetail)}</p>
+        <p class="board-settings-hint workspace-compat">兼容检查：${escapeHtml(compatibility.status === 'compatible' ? '已通过' : (String(compatibility.detail || '待接入').includes('QIN-626') ? '执行端兼容检查尚未完成，暂不可连接 NAS 工作区' : (compatibility.detail || '待接入')))}</p>
         <div class="allowed-root-add"><label class="storage-dir-row"><span>执行机器</span><div class="directory-input-row"><input id="workspaceMapMachine" value="${escapeAttr(workspaceSettingsState.machine)}" autocomplete="off" ${busy ? 'disabled' : ''}></div></label><label class="storage-dir-row"><span>共享路径（服务端可解析）</span><div class="directory-input-row"><input id="workspaceMapPath" value="${escapeAttr(workspaceSettingsState.path)}" autocomplete="off" placeholder="输入执行端可访问的资源文件夹" ${busy ? 'disabled' : ''}></div></label><div class="workspace-mapping-actions"><button type="button" class="hw-btn" data-workspace-map-verify ${busy ? 'disabled' : ''}>核验权限</button><button type="button" class="hw-btn hw-btn-gold" data-workspace-map-add ${busy ? 'disabled' : ''}>登记映射</button></div></div>
         ${workspaceSettingsState.error ? `<p class="allowed-root-error" role="alert">${escapeHtml(workspaceSettingsState.error)}</p>` : ''}
         <div class="allowed-root-list">${mappings || '<p class="directory-status">暂无共享映射</p>'}</div>
