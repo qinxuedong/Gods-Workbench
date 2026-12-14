@@ -1,0 +1,44 @@
+{
+  "issue": 945,
+  "pr": 946,
+  "branch": "qin-711",
+  "head_sha": "bfa3cb0d186c56b9d794ca77e6c0bac21b8ef182",
+  "timing_definition": {
+    "e2e_goto_to_visible_ready_ms": "从 page.goto() 开始至首屏可见缩略图（rect.top <= window.innerHeight + 96）全部 complete && naturalWidth > 0",
+    "cards_mount_to_visible_ready_ms": "从 .registry-card img 节点挂载至首屏可见缩略图全部 complete && naturalWidth > 0"
+  },
+  "browsers": {
+    "chromium": {
+      "e2e_goto_to_visible_ready_ms": 1351.7,
+      "cards_mount_to_visible_ready_ms": 276.4,
+      "missing_src_during_load": 0,
+      "missing_src_after_ready": 0,
+      "preview_requests": 19,
+      "preview_statuses": {
+        "200": 19
+      },
+      "cache_only_requests": 0,
+      "fallback_webp_requests": 19,
+      "session_storage_jxl": "0",
+      "visible_loaded_count": 8,
+      "revisit_network_requests": 11,
+      "revisit_warm_direct_count": 23
+    },
+    "msedge": {
+      "e2e_goto_to_visible_ready_ms": 889.7,
+      "cards_mount_to_visible_ready_ms": 247.8,
+      "missing_src_during_load": 0,
+      "missing_src_after_ready": 0,
+      "preview_requests": 13,
+      "preview_statuses": {
+        "200": 13
+      },
+      "cache_only_requests": 0,
+      "fallback_webp_requests": 13,
+      "session_storage_jxl": "0",
+      "visible_loaded_count": 8,
+      "revisit_network_requests": 5,
+      "revisit_warm_direct_count": 14
+    }
+  }
+}
