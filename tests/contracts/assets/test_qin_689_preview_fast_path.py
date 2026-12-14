@@ -770,3 +770,7 @@ def test_qin711_auto_prewarm_writes_browser_ready_webp_and_rejects_truncated_rif
     # 声明 RIFF 载荷长度 200 字节但实际只有 20 字节，必须被快速头校验拦截。
     truncated.write_bytes(b"RIFF" + (200).to_bytes(4, "little") + b"WEBP" + b"\x00" * 12)
     assert media_repo._cached_preview_bytes(truncated) is None
+
+    bad_header = tmp_path / "bad-header.webp"
+    bad_header.write_bytes(b"FAKE" + (12).to_bytes(4, "little") + b"WEBP" + b"\x00" * 12)
+    assert media_repo._cached_preview_bytes(bad_header) is None

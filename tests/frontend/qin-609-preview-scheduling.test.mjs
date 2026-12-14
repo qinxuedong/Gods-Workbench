@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import test from 'node:test';
+import {
+    MOUNTED_BOARD, dropTree, installHost, loadProduct, makeProductTree, wait,
+} from './qin-602-asset-view-harness.mjs';
 
 const source = readAssetManagerAggregate();
 
 /** 截取具名函数的源码片段，用于断言分支内部行为。 */
 function functionBody(name) {
-    const start = source.indexOf(`function ${name}(`);
+    const asyncPrefix = `async function ${name}(`;
+    const asyncStart = source.indexOf(asyncPrefix);
+    const syncStart = source.indexOf(`function ${name}(`);
+    const start = asyncStart >= 0 && (syncStart < 0 || asyncStart <= syncStart) ? asyncStart : syncStart;
     assert.ok(start > 0, `未找到函数 ${name}`);
     const next = source.indexOf('\nfunction ', start + 1);
     const fallback = source.indexOf('\nasync function ', start + 1);
@@ -50,8 +56,10 @@ test('QIN-609 运行时：视口内激活插队首，先于先入队的 wheel �
         let registryPreviewInteractionCount = 0;
         const registryPreviewInFlight = new Set();
         const REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
         const applyRegistryVirtualPreviewAspect = () => {};
         const scheduleRegistryVirtualRemeasure = () => {};
+        const finalizeRegistryPreviewLayout = () => {};
         ${functionBody('takeRegistryPreviewImage')}
         ${functionBody('pumpRegistryPreviewQueue')}
         ${functionBody('activateRegistryPreviewImage')}
@@ -98,8 +106,10 @@ test('QIN-609 运行时：断连项由 pump 清扫释放槽位，切目录后队
         let registryPreviewInteractionCount = 0;
         const registryPreviewInFlight = new Set();
         const REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
         const applyRegistryVirtualPreviewAspect = () => {};
         const scheduleRegistryVirtualRemeasure = () => {};
+        const finalizeRegistryPreviewLayout = () => {};
         ${functionBody('takeRegistryPreviewImage')}
         ${functionBody('pumpRegistryPreviewQueue')}
         ${functionBody('activateRegistryPreviewImage')}
@@ -183,7 +193,9 @@ test('QIN-701：最终超时立即让出槽位，无需滚动、重绘或收到�
     const setup = new Function('document', `
         let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
         const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
         const applyRegistryVirtualPreviewAspect = () => {}, scheduleRegistryVirtualRemeasure = () => {};
+        const finalizeRegistryPreviewLayout = () => {};
         const refreshIcons = () => {}, clearRegistryPreviewWatchdog = () => {}, escapeHtml = String;
         ${functionBody('takeRegistryPreviewImage')}
         ${functionBody('pumpRegistryPreviewQueue')}
@@ -220,8 +232,10 @@ test('QIN-701：在线缓存未命中转入冷队列，两路抽帧不妨碍后�
     const setup = new Function('document', `
         let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
         const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
         const clearRegistryPreviewWatchdog = () => {};
         const applyRegistryVirtualPreviewAspect = () => {}, scheduleRegistryVirtualRemeasure = () => {};
+        const finalizeRegistryPreviewLayout = () => {};
         ${functionBody('takeRegistryPreviewImage')}
         ${functionBody('queueRegistryPreviewCold')}
         ${functionBody('pumpRegistryPreviewQueue')}
@@ -260,50 +274,394 @@ test('QIN-701：在线缓存未命中转入冷队列，两路抽帧不妨碍后�
     assert.equal(setup.active(), 4);
 });
 
-test('QIN-711：冷重试与取消路径保留占位 src 绝不露破图，热 URL 跳过排队直出', () => {
+test('QIN-711 R1/R3：pump 仅在 finish(true) 写热集合、cancel/冷重试保留占位不删 src、remeasure 按需触发', () => {
     const placeholder = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
-    const setup = new Function('document', `
+    let remeasureCount = 0;
+    const setup = new Function('document', 'onRemeasure', `
         const REGISTRY_PREVIEW_PLACEHOLDER = ${JSON.stringify(placeholder)};
-        const REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
-        const registryPreviewWarmUrls = new Set();
+        var REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
+        var registryPreviewWarmUrls = new Set();
         let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
+        let registryPreviewQueueRevision = 0;
+        let registryAspect = 'original';
         const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
         const clearRegistryPreviewWatchdog = () => {};
-        const applyRegistryVirtualPreviewAspect = () => false, scheduleRegistryVirtualRemeasure = () => {};
-        function rememberRegistryPreviewWarmUrl(url=''){
-            const key = String(url || '').trim();
-            if(!key || key === REGISTRY_PREVIEW_PLACEHOLDER || key.startsWith('data:') || key.includes('cache_only=1')) return;
-            registryPreviewWarmUrls.add(key);
-        }
+        const scheduleRegistryVirtualRemeasure = () => { onRemeasure(); };
+        ${functionBody('ensureRegistryPreviewWarmUrls')}
+        ${functionBody('rememberRegistryPreviewWarmUrl')}
+        ${functionBody('applyRegistryVirtualPreviewAspect')}
+        ${functionBody('finalizeRegistryPreviewLayout')}
         ${functionBody('takeRegistryPreviewImage')}
         ${functionBody('queueRegistryPreviewCold')}
+        ${functionBody('cancelRegistryPreviewWorkForScopeChange')}
         ${functionBody('pumpRegistryPreviewQueue')}
         ${functionBody('activateRegistryPreviewImage')}
-        return {activateRegistryPreviewImage, queueRegistryPreviewCold, rememberRegistryPreviewWarmUrl, registryPreviewWarmUrls};
-    `)({});
-    const makeColdMock = id => ({
-        isConnected: true, complete: false, src: `/thumb/${id}?cache_only=1`, listeners: new Map(),
-        dataset: {registryPreviewSrc: `/thumb/${id}?cache_only=1`, registryPreviewLiveSrc: `/thumb/${id}`},
-        attrs: {src: `/thumb/${id}?cache_only=1`},
-        set src(v) { this._src = v; this.attrs.src = v; },
-        get src() { return this._src || this.attrs.src || ''; },
-        setAttribute(k, v) { this.attrs[k] = v; if (k === 'src') this._src = v; },
-        removeAttribute(k) { if (k === 'src') assert.fail('冷重试期间严禁 removeAttribute(src) 导致破图'); delete this.attrs[k]; },
-        addEventListener(type, fn) { this.listeners.set(type, fn); },
-        removeEventListener(type) { this.listeners.delete(type); },
-    });
-    const cold1 = makeColdMock('c1'), cold2 = makeColdMock('c2'), img = makeColdMock('a');
-    setup.activateRegistryPreviewImage(cold1, true);
-    setup.activateRegistryPreviewImage(cold2, true);
-    setup.activateRegistryPreviewImage(img, true);
-    assert.equal(setup.queueRegistryPreviewCold(cold1), true);
-    assert.equal(setup.queueRegistryPreviewCold(cold2), true);
-    assert.equal(setup.queueRegistryPreviewCold(img), true);
-    assert.equal(img.attrs.src, placeholder, '冷重试排队时必须保留透明占位图而非移除 src');
+        return {
+            activateRegistryPreviewImage,
+            queueRegistryPreviewCold,
+            cancelRegistryPreviewWorkForScopeChange,
+            rememberRegistryPreviewWarmUrl,
+            registryPreviewWarmUrls,
+        };
+    `)({}, () => { remeasureCount += 1; });
 
-    const warmUrl = '/api/media-preview?w=256&asset_id=warm1&v=1.2.3&fallback=webp';
-    setup.rememberRegistryPreviewWarmUrl(warmUrl);
-    assert.ok(setup.registryPreviewWarmUrls.has(warmUrl), '已加载缩略图应记入会话热集合');
-    const defer = functionBody('deferRegistryPreviewThumb');
-    assert.match(defer, /registryPreviewWarmUrls\.has\(original\)/, '命中会话热 URL 必须跳过占位与排队直出');
+    const makeMockImg = (url, {virtual = false, presetAspect = '', w = 200, h = 100} = {}) => {
+        const thumb = {
+            aspect: presetAspect,
+            style: {
+                getPropertyValue(name) { return name === '--asset-media-aspect' ? thumb.aspect : ''; },
+                setProperty(name, value) { if (name === '--asset-media-aspect') thumb.aspect = value; },
+            },
+        };
+        const img = {
+            isConnected: true, complete: false, naturalWidth: w, naturalHeight: h,
+            listeners: new Map(),
+            attrs: {src: placeholder},
+            dataset: {
+                registryPreviewSrc: url.includes('cache_only=1') ? url : url,
+                registryPreviewLiveSrc: url.replace('?cache_only=1', ''),
+            },
+            set src(v) { this._src = v; this.attrs.src = v; },
+            get src() { return this._src || this.attrs.src || ''; },
+            getAttribute(k) { return this.attrs[k] ?? null; },
+            setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'src') this._src = String(v); },
+            removeAttribute(k) {
+                if (k === 'src') assert.fail('排队、冷重试或取消期间严禁 removeAttribute(src) 导致破图');
+                delete this.attrs[k];
+            },
+            addEventListener(type, fn) { this.listeners.set(type, fn); },
+            removeEventListener(type) { this.listeners.delete(type); },
+            closest(selector) {
+                if (selector === '.asset-thumb') return thumb;
+                if (selector === '[data-registry-virtual-grid]') return virtual ? {} : null;
+                return null;
+            },
+        };
+        return {img, thumb};
+    };
+
+    // 1. pump finish(true) 在非虚拟/比例未变时写热集合且不触发 remeasure
+    const okNonVirtual = makeMockImg('/api/media-preview?w=256&asset_id=ok1&v=1');
+    setup.activateRegistryPreviewImage(okNonVirtual.img, true);
+    okNonVirtual.img.listeners.get('load')();
+    assert.equal(setup.registryPreviewWarmUrls.has('/api/media-preview?w=256&asset_id=ok1&v=1'), true);
+    assert.equal(remeasureCount, 0, '比例未变时不得无条件触发虚拟布局重测');
+
+    // 2. 虚拟网格且已有比例时不触发 remeasure；缺失比例时更新纵横比并触发 1 次 remeasure
+    const okPreset = makeMockImg('/api/media-preview?w=256&asset_id=ok2&v=1', {virtual: true, presetAspect: '1.5'});
+    setup.activateRegistryPreviewImage(okPreset.img, true);
+    okPreset.img.listeners.get('load')();
+    assert.equal(remeasureCount, 0, '已有纵横比时不重测');
+
+    const okNewAspect = makeMockImg('/api/media-preview?w=256&asset_id=ok3&v=1', {virtual: true, presetAspect: '', w: 300, h: 150});
+    setup.activateRegistryPreviewImage(okNewAspect.img, true);
+    okNewAspect.img.listeners.get('load')();
+    assert.equal(okNewAspect.thumb.aspect, '2');
+    assert.equal(remeasureCount, 1, '纵横比实际更新时应触发 1 次重测');
+
+    // 3. finish(false) 不写热集合，且触发 1 次 remeasure
+    const failItem = makeMockImg('/api/media-preview?w=256&asset_id=fail1&v=1');
+    setup.activateRegistryPreviewImage(failItem.img, true);
+    failItem.img.listeners.get('error')();
+    assert.equal(setup.registryPreviewWarmUrls.has('/api/media-preview?w=256&asset_id=fail1&v=1'), false);
+    assert.equal(remeasureCount, 2, '加载失败应触发 1 次重测');
+
+    // 4. cancel 不写热集合且设占位 src（不删 src）
+    const cancelItem = makeMockImg('/api/media-preview?w=256&asset_id=cancel1&v=1');
+    setup.activateRegistryPreviewImage(cancelItem.img, true);
+    setup.cancelRegistryPreviewWorkForScopeChange();
+    assert.equal(cancelItem.img.attrs.src, placeholder, '取消在途预览应复位为占位图');
+    assert.equal(setup.registryPreviewWarmUrls.has('/api/media-preview?w=256&asset_id=cancel1&v=1'), false);
+
+    // 5. cache_only=1 / data: 不进热集合，且冷重试保留占位 src
+    setup.rememberRegistryPreviewWarmUrl('/api/media-preview?w=256&asset_id=x&cache_only=1');
+    setup.rememberRegistryPreviewWarmUrl('data:image/png;base64,abc');
+    assert.equal(setup.registryPreviewWarmUrls.has('/api/media-preview?w=256&asset_id=x&cache_only=1'), false);
+    assert.equal(setup.registryPreviewWarmUrls.has('data:image/png;base64,abc'), false);
+
+    const cold1 = makeMockImg('/thumb/c1?cache_only=1');
+    const cold2 = makeMockImg('/thumb/c2?cache_only=1');
+    const cold3 = makeMockImg('/thumb/c3?cache_only=1');
+    setup.activateRegistryPreviewImage(cold1.img, true);
+    setup.activateRegistryPreviewImage(cold2.img, true);
+    setup.activateRegistryPreviewImage(cold3.img, true);
+    assert.equal(setup.queueRegistryPreviewCold(cold1.img), true);
+    assert.equal(setup.queueRegistryPreviewCold(cold2.img), true);
+    assert.equal(setup.queueRegistryPreviewCold(cold3.img), true);
+    assert.equal(cold3.img.attrs.src, placeholder, '冷重试排队时必须保留透明占位图');
+});
+
+test('QIN-711 R1：deferRegistryPreviewThumb 真实执行命中热集合时直出真实 URL 且跳过排队', () => {
+    const placeholder = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
+    const makeImgNode = (attrs) => {
+        const map = new Map(Object.entries(attrs));
+        return {
+            getAttribute: k => map.get(k) ?? null,
+            setAttribute: (k, v) => { map.set(k, String(v)); },
+            hasAttribute: k => map.has(k),
+            removeAttribute: k => { map.delete(k); },
+            dataset: {},
+            _attrs: map,
+        };
+    };
+    let lastImages = [];
+    const fakeDocument = {
+        createElement(tag) {
+            assert.equal(tag, 'template');
+            const holder = {
+                _html: '',
+                content: null,
+                set innerHTML(html) {
+                    this._html = html;
+                    const matches = [...html.matchAll(/<img\b([^>]*)>/gi)];
+                    lastImages = matches.map(m => {
+                        const attrs = {};
+                        for (const attr of m[1].matchAll(/([a-zA-Z0-9_-]+)="([^"]*)"/g)) attrs[attr[1]] = attr[2];
+                        return makeImgNode(attrs);
+                    });
+                },
+                get innerHTML() {
+                    return lastImages.map(img => `<img ${[...img._attrs.entries()].map(([k, v]) => `${k}="${v}"`).join(' ')}>`).join('');
+                },
+                querySelectorAll: () => lastImages,
+            };
+            holder.content = holder;
+            return holder;
+        },
+    };
+    const setup = new Function('document', `
+        const REGISTRY_PREVIEW_PLACEHOLDER = ${JSON.stringify(placeholder)};
+        var REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
+        var registryPreviewWarmUrls = new Set();
+        ${functionBody('ensureRegistryPreviewWarmUrls')}
+        ${functionBody('rememberRegistryPreviewWarmUrl')}
+        ${functionBody('tryReuseWarmRegistryPreviewThumb')}
+        ${functionBody('registryDeferredPreviewSource')}
+        ${functionBody('deferRegistryPreviewThumb')}
+        return { deferRegistryPreviewThumb, rememberRegistryPreviewWarmUrl };
+    `)(fakeDocument);
+
+    const url = '/api/media-preview?w=256&rv=1&asset_id=a1&v=1.2.3&fallback=webp';
+    setup.deferRegistryPreviewThumb(`<img src="${url}" alt="a.png" data-preview-fallback="PNG">`);
+    assert.equal(lastImages[0].getAttribute('src'), placeholder);
+    assert.equal(lastImages[0].getAttribute('data-registry-preview-src'), url);
+    assert.equal(lastImages[0].getAttribute('data-registry-preview-loaded'), 'false');
+
+    setup.rememberRegistryPreviewWarmUrl(url);
+    const warmMarkup = setup.deferRegistryPreviewThumb(`<img src="${url}" alt="a.png" data-preview-fallback="PNG">`);
+    assert.equal(lastImages[0].getAttribute('src'), url, '命中热集合必须保持真实 URL');
+    assert.equal(lastImages[0].hasAttribute('data-registry-preview-src'), false, '命中热集合不得再进入延迟队列');
+    assert.equal(lastImages[0].getAttribute('data-registry-preview-loaded'), 'true');
+    assert.equal(lastImages[0].getAttribute('data-preview-ready'), 'true');
+    assert.equal(lastImages[0].hasAttribute('aria-busy'), false);
+    assert.match(warmMarkup, new RegExp(url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('QIN-711 R1：GWAssetSessionLifecycle 失效与主体变更均清空热集合', async () => {
+    const assetId = 'qin711-life-1';
+    const asset = {
+        id: assetId, asset_id: assetId, name: 'life.png', kind: 'image', media_type: 'image',
+        mime_type: 'image/png', category: 'image', status: 'active', is_remote: false,
+        storage_root_id: 'root1', stored_name: 'life.png', url: `/api/asset-registry/assets/${assetId}/media`,
+        display_path: 'life.png', width: 512, height: 512, size_bytes: 1024, version: 1,
+        updated_at: '2026-12-14T00:00:00Z', root_availability: 'available', metadata: {width: 512, height: 512},
+    };
+    let currentPrincipal = 'user-a';
+    let sessionStatus = 200;
+    const host = installHost({
+        embedded: true, theme: 'dark', boards: MOUNTED_BOARD,
+        fetchImpl: (url) => {
+            const parsed = new URL(String(url), 'http://gods-workbench.test');
+            if (parsed.pathname.endsWith('/api/auth/session')) {
+                if (sessionStatus !== 200) return Promise.resolve(new Response('{"detail":{"code":"UNAUTHORIZED"}}', {status: sessionStatus}));
+                return Promise.resolve(new Response(JSON.stringify({authenticated: true, principal: currentPrincipal, user: {username: currentPrincipal}}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            }
+            if (parsed.pathname.endsWith('/api/storage-settings')) {
+                return Promise.resolve(new Response(JSON.stringify({revision: 1, allowed_roots: []}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            }
+            if (parsed.pathname.endsWith('/api/asset-registry/assets')) {
+                return Promise.resolve(new Response(JSON.stringify({total: 1, items: [asset], limit: 1500, offset: 0, has_more: false, total_known: true}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            }
+            if (parsed.pathname.endsWith('/api/asset-registry/status')) {
+                return Promise.resolve(new Response(JSON.stringify({ready: true, revision: 1, overview: {roots: [], features: []}}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            }
+            return Promise.resolve(new Response(JSON.stringify({items: [], structures: [], kinds: [], roots: [], folders: [], indexed_folders: [], projects: [], presets: []}), {status: 200, headers: {'Content-Type': 'application/json'}}));
+        },
+    });
+    const prevCss = Object.getOwnPropertyDescriptor(globalThis, 'CSS');
+    if (!globalThis.CSS) globalThis.CSS = {escape: v => String(v).replace(/[^a-zA-Z0-9_-]/g, '\\$&')};
+    const proto = Object.getPrototypeOf(host.document.body);
+    const prevInnerHTML = Object.getOwnPropertyDescriptor(proto, 'innerHTML');
+    const prevSrc = Object.getOwnPropertyDescriptor(proto, 'src');
+    const prevCurrentSrc = Object.getOwnPropertyDescriptor(proto, 'currentSrc');
+    const prevIsConnected = Object.getOwnPropertyDescriptor(proto, 'isConnected');
+    const prevQsa = Object.getOwnPropertyDescriptor(proto, 'querySelectorAll');
+    Object.defineProperty(proto, 'innerHTML', {configurable: true, get: prevInnerHTML.get, set(v) {
+        this.childNodes.forEach(n => { n.parentNode = null; });
+        prevInnerHTML.set.call(this, v);
+    }});
+    Object.defineProperty(proto, 'src', {configurable: true, get() { return this.getAttribute('src') || ''; }, set(v) { this.setAttribute('src', String(v)); }});
+    Object.defineProperty(proto, 'currentSrc', {configurable: true, get() { return this.src; }});
+    Object.defineProperty(proto, 'isConnected', {configurable: true, get() { let n = this; while (n) { if (n === host.document.documentElement) return true; n = n.parentNode; } return false; }});
+    proto.querySelectorAll = function(selector) {
+        const m = String(selector).match(/^:scope\s*>\s*(.+)$/);
+        if (m) return this.children.filter(node => node.matches(m[1]));
+        return prevQsa.value.call(this, selector);
+    };
+
+    const tree = makeProductTree();
+    try {
+        const main = await loadProduct(tree);
+        main.openDeferredDomainGate();
+        await main.gwLoadNow('organize');
+        await wait(60);
+        main.setActiveTab('registry');
+        main.setRegistryLoading(false);
+        main.setRegistryAssets([asset]);
+        main.render();
+        const scroll = host.root.querySelector('.registry-assets-scroll');
+        if (scroll) { scroll.clientWidth = 900; scroll.clientHeight = 600; }
+        await wait(40);
+        const img = host.root.querySelector('[data-registry-card] img');
+        assert.ok(img);
+        img.complete = true; img.naturalWidth = 256; img.naturalHeight = 256;
+        img.dispatchEvent({type: 'load', target: img});
+        await wait(10);
+
+        // 切回重绘：热集合命中，跳过占位直出真实 URL
+        main.render();
+        const warmImg = host.root.querySelector('[data-registry-card] img');
+        assert.equal(warmImg.hasAttribute('data-registry-preview-src'), false, '热集合命中时再渲染应跳过延迟队列');
+        assert.equal(warmImg.getAttribute('data-registry-preview-loaded'), 'true');
+
+        // 情况 A：GWAssetSessionLifecycle 会话失效（401）清空热集合
+        await globalThis.GWAssetSessionLifecycle.suspend();
+        sessionStatus = 401;
+        assert.equal(await globalThis.GWAssetSessionLifecycle.resume(), false);
+        main.render();
+        const afterInvalidImg = host.root.querySelector('[data-registry-card] img');
+        assert.equal(afterInvalidImg.hasAttribute('data-registry-preview-src'), true, '会话失效后必须清空热集合，不再直出');
+
+        // 重新预热
+        sessionStatus = 200;
+        if (scroll) { scroll.clientWidth = 900; scroll.clientHeight = 600; }
+        await wait(40);
+        const rewarmImg = host.root.querySelector('[data-registry-card] img');
+        rewarmImg.complete = true; rewarmImg.naturalWidth = 256; rewarmImg.naturalHeight = 256;
+        rewarmImg.dispatchEvent({type: 'load', target: rewarmImg});
+        await wait(10);
+
+        // 情况 B：validateCachedRegistryAssets 检测到主体变更清空热集合
+        await main.refreshRegistryAssets({reuseCache: false});
+        currentPrincipal = 'user-b';
+        await main.refreshRegistryAssets({reuseCache: true});
+        const afterPrincipalImg = host.root.querySelector('[data-registry-card] img');
+        assert.equal(afterPrincipalImg.hasAttribute('data-registry-preview-src'), true, '主体变更后必须清空热集合');
+    } finally {
+        await wait(80);
+        dropTree(tree);
+        Object.defineProperty(proto, 'innerHTML', prevInnerHTML);
+        Object.defineProperty(proto, 'querySelectorAll', prevQsa);
+        if (prevSrc) Object.defineProperty(proto, 'src', prevSrc); else delete proto.src;
+        if (prevCurrentSrc) Object.defineProperty(proto, 'currentSrc', prevCurrentSrc); else delete proto.currentSrc;
+        if (prevIsConnected) Object.defineProperty(proto, 'isConnected', prevIsConnected); else delete proto.isConnected;
+        if (prevCss) Object.defineProperty(globalThis, 'CSS', prevCss); else delete globalThis.CSS;
+    }
+});
+
+test('QIN-711 R1：JXL 探测写 sessionStorage、已有值跳过探针，loadRegistryBootstrap 以真实计时器与 Promise.race 等待且不死等', async () => {
+    const makeStore = (init = {}) => {
+        const map = new Map(Object.entries(init));
+        return { getItem: k => map.get(k) ?? null, setItem: (k, v) => { map.set(k, String(v)); } };
+    };
+    const buildJxl = (store, imageDelayMs = 15, neverSettle = false) => {
+        let probeCount = 0;
+        class FakeImage {
+            constructor() { probeCount += 1; }
+            set src(_v) {
+                if (neverSettle) return;
+                setTimeout(() => { this.onerror?.(); }, imageDelayMs);
+            }
+        }
+        const factory = new Function('sessionStorage', 'Image', 'setTimeout', 'Promise', `
+            const CLIENT_JXL_SUPPORT_STORAGE_KEY = 'gw.client_jxl_support.v1';
+            ${functionBody('readStoredClientJxlSupport')}
+            ${functionBody('detectJxlSupport')}
+            ${functionBody('applyClientJxlFallbackParam')}
+            ${functionBody('startRegistryJxlProbeWait')}
+            ${functionBody('awaitRegistryBootstrapAssets')}
+            return {
+                detectJxlSupport, applyClientJxlFallbackParam, startRegistryJxlProbeWait, awaitRegistryBootstrapAssets,
+                getClientJxlSupport: () => clientJxlSupport,
+            };
+        `);
+        return { api: factory(store, FakeImage, setTimeout, Promise), getProbeCount: () => probeCount };
+    };
+
+    // 1. 首次探测写入 sessionStorage
+    const store1 = makeStore();
+    const env1 = buildJxl(store1, 10, false);
+    assert.equal(await env1.api.detectJxlSupport(), false);
+    assert.equal(env1.getProbeCount(), 1);
+    assert.equal(store1.getItem('gw.client_jxl_support.v1'), '0');
+
+    // 2. 已有 sessionStorage 值时不再新建 Image 探针，直接决定 fallback=webp
+    const store2 = makeStore({'gw.client_jxl_support.v1': '0'});
+    const env2 = buildJxl(store2, 10, false);
+    assert.equal(await env2.api.detectJxlSupport(), false);
+    assert.equal(env2.getProbeCount(), 0, '命中 sessionStorage 缓存时不得再次创建探测 Image');
+    const params = new URLSearchParams();
+    env2.api.applyClientJxlFallbackParam(params);
+    assert.equal(params.get('fallback'), 'webp');
+
+    const makeBootstrapRunner = (jxlApi, onRender) => new Function(
+        'beginRegistryBootstrapRequest', 'registryQueryString', 'registryRequestAbortController',
+        'apiJsonResponse', 'assetManagerApi', 'startRegistryJxlProbeWait', 'awaitRegistryBootstrapAssets',
+        'setRegistryAssetCache', 'registryAssetPageCacheEntry', 'applyRegistryAssetResponse',
+        'render', 'syncRegistryVaultFooter', 'saveRegistrySnapshot', 'scheduleRegistryPrefetch',
+        'getRegistryStatusInFlight', 'refreshRegistryAssetStructures', 'applyRegistryStatusForRequest',
+        'isRegistryAbortError', 'setStatus', 'root', 'activeTab', 'assetBoardById',
+        `let registryLoading = true, registryRequestSeq = 1, registryStructureBootstrapPromise = null;
+        let registryAssets = [{id:'a1'}], registryFacets = {}, registryPresets = [], projects = [];
+        let activeProjectId = '', registryBootstrapCompleted = false;
+        const explicitRegistryProjectContext = false, registryProjectAssetCounts = new Map();
+        const deferredDomainsGateOpen = () => false, renderBoardNavigation = () => {};
+        const renderAssetTreeBreadcrumb = () => {}, markedOverviewMarkup = () => '';
+        const scheduleRegistryProjectCounts = () => {}, renderRegistryProjectList = () => {};
+        const setRegistryProjectCountsLoading = () => {}, gwCall = () => {};
+        ${functionBody('loadRegistryBootstrap')}
+        return loadRegistryBootstrap;`
+    )(
+        () => 1, () => 'q=', null,
+        p => p,
+        {
+            getRegistryAssets: () => new Promise(resolve => setTimeout(() => resolve({items: [{id: 'a1'}]}), 5)),
+            getRegistryFacets: () => Promise.resolve({}),
+            getRegistryStatus: () => Promise.resolve({}),
+            getRegistryPresets: () => Promise.resolve({presets: []}),
+            getRegistryProjects: () => Promise.resolve({projects: []}),
+        },
+        jxlApi.startRegistryJxlProbeWait, jxlApi.awaitRegistryBootstrapAssets,
+        () => {}, x => x, () => {},
+        onRender, () => {}, () => {}, () => {}, () => Promise.resolve({}), () => Promise.resolve(false),
+        () => {}, () => false, err => { throw err; }, {querySelector: () => null}, 'registry', () => null,
+    );
+
+    // 3. loadRegistryBootstrap（真实计时器 + 真实 Promise.race）等待 18ms 探测完成后再 render
+    let renderSupportAtCall = null;
+    const store3 = makeStore();
+    const env3 = buildJxl(store3, 18, false);
+    const runBootstrap = makeBootstrapRunner(env3.api, () => { renderSupportAtCall = env3.api.getClientJxlSupport(); });
+    await runBootstrap(1);
+    assert.equal(renderSupportAtCall, false, 'loadRegistryBootstrap 应等待 JXL 探测完成后再触发首屏 render()');
+
+    // 4. 探测卡死时，真实 40ms Promise.race 超时不死等，仍能落入 render()
+    const store4 = makeStore();
+    const env4 = buildJxl(store4, 0, true);
+    let renderedOnTimeout = false;
+    const runBootstrapTimeout = makeBootstrapRunner(env4.api, () => { renderedOnTimeout = true; });
+    const t0 = Date.now();
+    await runBootstrapTimeout(1);
+    assert.equal(renderedOnTimeout, true, 'JXL 探测超时时 Promise.race 必须放行首屏 render()');
+    assert.ok(Date.now() - t0 >= 30, '必须走真实 40ms 计时器等待');
 });
