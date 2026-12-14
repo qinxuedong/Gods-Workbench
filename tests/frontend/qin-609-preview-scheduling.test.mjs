@@ -259,3 +259,51 @@ test('QIN-701：在线缓存未命中转入冷队列，两路抽帧不妨碍后�
     assert.equal(images[2].src, '/thumb/2');
     assert.equal(setup.active(), 4);
 });
+
+test('QIN-711：冷重试与取消路径保留占位 src 绝不露破图，热 URL 跳过排队直出', () => {
+    const placeholder = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
+    const setup = new Function('document', `
+        const REGISTRY_PREVIEW_PLACEHOLDER = ${JSON.stringify(placeholder)};
+        const REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
+        const registryPreviewWarmUrls = new Set();
+        let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
+        const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
+        const clearRegistryPreviewWatchdog = () => {};
+        const applyRegistryVirtualPreviewAspect = () => false, scheduleRegistryVirtualRemeasure = () => {};
+        function rememberRegistryPreviewWarmUrl(url=''){
+            const key = String(url || '').trim();
+            if(!key || key === REGISTRY_PREVIEW_PLACEHOLDER || key.startsWith('data:') || key.includes('cache_only=1')) return;
+            registryPreviewWarmUrls.add(key);
+        }
+        ${functionBody('takeRegistryPreviewImage')}
+        ${functionBody('queueRegistryPreviewCold')}
+        ${functionBody('pumpRegistryPreviewQueue')}
+        ${functionBody('activateRegistryPreviewImage')}
+        return {activateRegistryPreviewImage, queueRegistryPreviewCold, rememberRegistryPreviewWarmUrl, registryPreviewWarmUrls};
+    `)({});
+    const makeColdMock = id => ({
+        isConnected: true, complete: false, src: `/thumb/${id}?cache_only=1`, listeners: new Map(),
+        dataset: {registryPreviewSrc: `/thumb/${id}?cache_only=1`, registryPreviewLiveSrc: `/thumb/${id}`},
+        attrs: {src: `/thumb/${id}?cache_only=1`},
+        set src(v) { this._src = v; this.attrs.src = v; },
+        get src() { return this._src || this.attrs.src || ''; },
+        setAttribute(k, v) { this.attrs[k] = v; if (k === 'src') this._src = v; },
+        removeAttribute(k) { if (k === 'src') assert.fail('冷重试期间严禁 removeAttribute(src) 导致破图'); delete this.attrs[k]; },
+        addEventListener(type, fn) { this.listeners.set(type, fn); },
+        removeEventListener(type) { this.listeners.delete(type); },
+    });
+    const cold1 = makeColdMock('c1'), cold2 = makeColdMock('c2'), img = makeColdMock('a');
+    setup.activateRegistryPreviewImage(cold1, true);
+    setup.activateRegistryPreviewImage(cold2, true);
+    setup.activateRegistryPreviewImage(img, true);
+    assert.equal(setup.queueRegistryPreviewCold(cold1), true);
+    assert.equal(setup.queueRegistryPreviewCold(cold2), true);
+    assert.equal(setup.queueRegistryPreviewCold(img), true);
+    assert.equal(img.attrs.src, placeholder, '冷重试排队时必须保留透明占位图而非移除 src');
+
+    const warmUrl = '/api/media-preview?w=256&asset_id=warm1&v=1.2.3&fallback=webp';
+    setup.rememberRegistryPreviewWarmUrl(warmUrl);
+    assert.ok(setup.registryPreviewWarmUrls.has(warmUrl), '已加载缩略图应记入会话热集合');
+    const defer = functionBody('deferRegistryPreviewThumb');
+    assert.match(defer, /registryPreviewWarmUrls\.has\(original\)/, '命中会话热 URL 必须跳过占位与排队直出');
+});

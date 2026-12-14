@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 945,
+  "authorization_basis": "GitHub Issue #945 (QIN-711), 用户确认方案并授权实施 2026-12-14",
+  "files": [
+    "gw/media/repository.py",
+    "web/js/modules/asset-manager.js",
+    "tests/contracts/assets/test_qin_689_preview_fast_path.py",
+    "tests/frontend/qin-609-preview-scheduling.test.mjs",
+    "tests/frontend/qin-635-install-jxl-thumbnail.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-945.json"
+  ],
+  "notes": "修复资产库在线缩略图 cache_only 404 破图、默认 JXL/WebP 预热错配及热图重复占位排队问题，保留离线 cache_only 与四并发限流语义。"
+}
