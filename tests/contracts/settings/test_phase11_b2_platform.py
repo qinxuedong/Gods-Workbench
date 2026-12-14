@@ -20,6 +20,20 @@ GOVERNOR = {"Authorization": "Bearer cli-governance-test", "X-User-Role": "gover
 READONLY = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "readonly"}
 
 EXPECTED_PAIRS = {
+    ("GET", "/api/cli/setup"),
+    ("PUT", "/api/cli/setup"),
+    ("GET", "/api/cli/discovery/{provider}"),
+    ("POST", "/api/cli/probe/{provider}"),
+    ("GET", "/api/cli/codex/login-status"),
+    ("GET", "/api/cli/login-guide/{provider}"),
+    ("GET", "/api/cli/codex/login"),
+    ("POST", "/api/cli/codex/login"),
+    ("GET", "/api/cli/install/agy"),
+    ("POST", "/api/cli/install/agy"),
+    ("GET", "/api/cli/install/codex"),
+    ("POST", "/api/cli/install/codex"),
+    ("GET", "/api/cli/install/gemini"),
+    ("POST", "/api/cli/install/gemini"),
     ("POST", "/api/ai/upload"),
     ("GET", "/api/app-info"),
     ("GET", "/api/chat/config"),

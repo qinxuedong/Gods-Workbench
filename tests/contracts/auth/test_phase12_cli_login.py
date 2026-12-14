@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -93,6 +94,49 @@ def test_only_named_allowlisted_https_authorization_fields_are_parsed(
 ):
     monkeypatch.setenv("GW_DREAMINA_VERIFICATION_HOSTS", "auth.example.test")
     assert cli_login.parse_authorization_material(candidate.encode("utf-8")) == expected
+
+
+def _official_fixture(code="ABCDEF1234567890ABCDEF1234567890", *, host="jimeng.jianying.com", inner_extra="", outer_extra=""):
+    inner = f"https://{host}/passport/open/scan_user_code/?{urlencode({'user_code': code})}{inner_extra}"
+    return f"https://jimeng.jianying.com/ai-tool/cli-auth?{urlencode({'qr_source_aid': '513695', 'verification_uri': inner})}{outer_extra}"
+
+
+def test_official_authorization_link_is_rebuilt_and_environment_override_is_preserved(monkeypatch):
+    monkeypatch.delenv("GW_DREAMINA_VERIFICATION_HOSTS", raising=False)
+    code = "ABCDEF1234567890ABCDEF1234567890"
+    candidate = _official_fixture(code)
+    payload = f"verification_uri: {candidate}\nuser_code: {code}\ndevice_code: private-device-code"
+    uri, observed_code = cli_login.parse_authorization_material(payload.encode())
+    assert uri == candidate and observed_code == code
+    assert "private-device-code" not in uri
+    monkeypatch.setenv("GW_DREAMINA_VERIFICATION_HOSTS", "auth.example.test")
+    assert cli_login.parse_authorization_material(payload.encode()) == (None, None)
+    monkeypatch.setenv("GW_DREAMINA_VERIFICATION_HOSTS", "")
+    assert cli_login.parse_authorization_material(payload.encode()) == (None, None)
+
+
+@pytest.mark.parametrize("candidate", [
+    _official_fixture(host="jimeng.jianying.com.evil.test"),
+    _official_fixture(inner_extra="&token=private"),
+    _official_fixture(inner_extra="&user_code=duplicate"),
+    _official_fixture(outer_extra="&token=private"),
+    _official_fixture(outer_extra="&qr_source_aid=513695"),
+    _official_fixture().replace("513695", "999999"),
+    _official_fixture().replace("jimeng.jianying.com/ai-tool", "jimeng.jianying.com.evil.test/ai-tool"),
+    _official_fixture().replace("https://jimeng.jianying.com/ai-tool", "https://user@jimeng.jianying.com/ai-tool"),
+    _official_fixture().replace("/ai-tool/cli-auth?", "/ai-tool/cli-auth?bad=%ZZ&"),
+    _official_fixture() + "#fragment",
+])
+def test_official_authorization_rejects_modified_query_and_origin(monkeypatch, candidate):
+    monkeypatch.delenv("GW_DREAMINA_VERIFICATION_HOSTS", raising=False)
+    payload = f"verification_uri: {candidate}\nuser_code: ABCDEF1234567890ABCDEF1234567890"
+    assert cli_login.parse_authorization_material(payload.encode()) == (None, None)
+
+
+def test_official_authorization_rejects_mismatched_user_code(monkeypatch):
+    monkeypatch.delenv("GW_DREAMINA_VERIFICATION_HOSTS", raising=False)
+    payload = f"verification_uri: {_official_fixture()}\nuser_code: DIFFERENT-CODE"
+    assert cli_login.parse_authorization_material(payload.encode()) == (None, None)
 
 
 def test_initial_and_restarted_observation_are_unknown_and_never_cached(

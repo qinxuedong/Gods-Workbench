@@ -1556,6 +1556,8 @@ class ProviderService:
         "wallet_api_key": ("clear_wallet_key", "has_wallet_key"),
         "volcengine_access_key_id": ("clear_volcengine_access_key_id", "has_volcengine_access_key"),
         "volcengine_secret_access_key": ("clear_volcengine_secret_access_key", "has_volcengine_secret_key"),
+        "liblib_access_key": ("clear_liblib_access_key", "has_liblib_access_key"),
+        "liblib_secret_key": ("clear_liblib_secret_key", "has_liblib_secret_key"),
     }
 
     def __init__(self) -> None:

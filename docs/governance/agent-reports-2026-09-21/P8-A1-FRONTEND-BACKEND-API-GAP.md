@@ -90,3 +90,23 @@ QIN-658 增加本机 ASR 状态、设置与资产任务队列入口。经 PM 在
 - `python -m pytest tests/contracts/projects/test_phase8_frontend_backend_api_gap.py -q`：7 passed。
 - `node --test tests/frontend/*.test.mjs`：1,206 passed；`python -m pytest tests/hygiene -q`：113 passed；`ruff check` 覆盖本票改动 Python 文件：通过。
 - 本次 Draft PR 的 Python 与 Frontend 主 CI jobs 为 `skipped`，CLA Assistant 通过；UI 浏览器截图验收仍待完成。不将本地结果记作 CI 或浏览器通过。
+
+## 2026-12-12 QIN-706 / GitHub #923
+
+设置页通过服务端接口检查和配置 CLI。下列路径加入前端已实现基线与后端路由基线。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET / PUT | `/api/cli/setup` | 读取或按版本更新 CLI 账户操作配置 |
+| GET | `/api/cli/discovery/{provider}` | 发现服务端 Codex、Gemini、Antigravity 或 LibTV CLI 路径 |
+| POST | `/api/cli/probe/{provider}` | 检查受支持的 CLI 能否运行 |
+| GET | `/api/cli/login-guide/{provider}` | 读取 Gemini 或 Antigravity 的服务端登录指引 |
+| GET / POST | `/api/cli/codex/login` | 读取本次登录进度或发起 Codex 设备授权 |
+| GET | `/api/cli/codex/login-status` | 探测 Codex 登录状态 |
+| GET / POST | `/api/cli/install/codex` | 查询安装状态或发起固定版本安装 |
+| GET / POST | `/api/cli/install/gemini` | 查询安装状态或发起 Gemini 与隔离 Node 安装 |
+| GET / POST | `/api/cli/install/agy` | 查询安装状态或发起固定版本 Antigravity 安装 |
+
+旧 `GET /api/gemini-cli/status` 继续注册在后端和接口目录，设置页改用按供应商发现的接口。该旧路由登记在后端路由基线和前端无直接路径引用的契约清单。
+
+验证命令为 `python -m pytest -q tests/contracts/projects/test_phase8_frontend_backend_api_gap.py`。

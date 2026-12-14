@@ -242,10 +242,19 @@ KNOWN_IMPLEMENTED = frozenset(
         # 2026-09-27：页面仅读取真实服务端配置，不在加载时发起计费生成。
         "/api/chat/config",
         "/api/chat/agent",
+        # QIN-706：设置页使用服务端 CLI 配置、安装、探测与登录。
+        "/api/cli/codex/login",
+        "/api/cli/codex/login-status",
+        "/api/cli/discovery/{p}",
+        "/api/cli/install/agy",
+        "/api/cli/install/codex",
+        "/api/cli/install/gemini",
+        "/api/cli/login-guide/{p}",
+        "/api/cli/probe/{p}",
+        "/api/cli/setup",
         "/api/codex/help",
         "/api/codex/status",
         "/api/gemini-cli/help",
-        "/api/gemini-cli/status",
         "/api/jimeng/credit",
         "/api/jimeng/help",
         "/api/jimeng/login/start",
@@ -449,12 +458,24 @@ KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL = frozenset(
         # 2026-09-26 Phase 12 A4：probe-async 返回 poll_hint，但前端当前只读一次性响应，
         # 尚未轮询该任务端点；后端能力已实现，前端侧端到端覆盖待补。
         "GET /api/providers/probe-async/jobs/{p}",
+        # QIN-706：设置页改用独立 CLI 发现接口，旧状态接口供兼容调用。
+        "GET /api/gemini-cli/status",
     ]
 )
 
 #: 后端已实现路由的归一化路径（用于断言后端集合未被意外缩小）
 KNOWN_BACKEND_PATHS = frozenset(
     [
+        "/api/cli/codex/login",
+        "/api/cli/codex/login-status",
+        "/api/cli/discovery/{p}",
+        "/api/cli/install/agy",
+        "/api/cli/install/codex",
+        "/api/cli/install/gemini",
+        "/api/cli/login-guide/{p}",
+        "/api/cli/probe/{p}",
+        "/api/cli/setup",
+        "/api/gemini-cli/status",
         "/api/god_workflow/item/{p}/resolve-definitions",
         "/api/chat/config",
         "/api/asset-library",

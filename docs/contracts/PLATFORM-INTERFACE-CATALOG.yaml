@@ -9,22 +9,106 @@ version: p12-r3-1
 security:
   authentication: "所有端点要求 Authorization Bearer 或 OIDC 服务端 gw_session；缺失返回 401。"
   authorization: "CLI 帮助按 editor 及以上；Dreamina 本机共享账户的 login/logout/user_credit 与状态观察仅限 admin/governor，且登录状态仅限发起主体读取。"
-  no_external_side_effect: "Dreamina 操作仅在 GW_CLI_EXECUTION=1 且唯一候选 dreamina 命令存在时执行；固定 argv；仅支持单进程/单worker，非分布式互斥；上传真实落盘到 GW_DATA_DIR；不回显登录原始输出、device_code、token 或 cookie。"
+  no_external_side_effect: "Dreamina 账户操作仅在 GW_CLI_EXECUTION=1 或治理角色启用专用 CLI 配置且 dreamina 存在时执行；固定 argv；仅支持单进程/单worker；不回显登录原始输出、device_code、token 或 cookie。"
   error_envelope: "错误统一为 {detail: {code, message, ...}}。"
 
 truthfulness:
-  cli_status: "Codex/Gemini仅可观察PATH中命令位置；Dreamina状态只读单进程最后一次操作观测；均不代表实时登录或服务可用。"
+  cli_status: "Codex/Gemini路径观察可包含受控安装；Dreamina状态只读单进程最后一次操作观测；均不代表实时登录或服务可用。"
   not_integrated_codes:
     - CHAT_NOT_INTEGRATED
     - CLI_HELP_NOT_INTEGRATED
     - JIMENG_CREDIT_NOT_INTEGRATED
     - JIMENG_LOGIN_NOT_INTEGRATED
   fail_closed_status: 503
-  cli_execution_gate: "GW_CLI_EXECUTION=1 且 shutil.which() 命中固定候选命令（codex；gemini|gemini-cli|antigravity；Dreamina仅dreamina，拒绝jimeng别名）才真实执行；argv固定；Dreamina login最多300s、其他Dreamina命令最多30s、合并输出最多实际读取64KiB；shell=false；Windows隐藏控制台。"
+  cli_execution_gate: "帮助仍需 GW_CLI_EXECUTION=1；Dreamina 账户操作允许治理角色通过 CLI 专用配置启用，且须发现 dreamina；argv固定；Dreamina login最多300s、其他命令最多30s、合并输出最多64KiB；shell=false；Windows隐藏控制台。"
   cli_execution_errors: "Dreamina执行失败/超时503 CLI_COMMAND_FAILED或CLI_COMMAND_TIMEOUT，不重试、不回显原始输出；非零login只标记last_operation_failed=true且logged_in=null/result_unknown=true，绝不推断false；仅login真实退出0可记录true，仅logout真实退出0可记录false；status 200只表示本进程最后一次操作观察。"
   upload_policy: "multipart/form-data；文件真实落盘 GW_DATA_DIR/ai_uploads，返回稳定 upl_NNNN 与 /api/download-output 下载 URL；空文件 400。"
 
 interfaces:
+  - name: cli_setup
+    method: GET
+    path: /api/cli/setup
+    authorization: "仅 admin/governor；不返回凭据。"
+    body: null
+    acceptance: "专用账户操作许可不放开其他 CLI 帮助或外部执行；旧配置默认 Gemini。"
+
+  - name: cli_setup_update
+    method: PUT
+    path: /api/cli/setup
+    authorization: "仅 admin/governor。"
+    body: "expected_version、enabled、google_cli（gemini | agy）；CAS 冲突返回 409 VERSION_CONFLICT。"
+
+  - name: cli_discovery
+    method: GET
+    path: /api/cli/discovery/{provider}
+    authorization: "已认证用户。"
+    acceptance: "仅分别观察 codex、gemini、agy、libtv 的路径，不证明可执行或登录。"
+
+  - name: cli_version_probe
+    method: POST
+    path: /api/cli/probe/{provider}
+    authorization: "即梦仅 admin/governor；其他 provider 需已认证。"
+    acceptance: "只运行固定版本参数，有界时间和输出；进程成功但版本格式未知时 version 为 null，不回显原始输出。"
+
+  - name: codex_login_observation
+    method: GET
+    path: /api/cli/codex/login-status
+    authorization: "仅 admin/governor；需启用 CLI 账户操作。"
+    acceptance: "固定执行 codex login status，限制时间和输出，不回显原始内容；无法识别的结果为未知。"
+
+  - name: google_cli_login_guide
+    method: GET
+    path: /api/cli/login-guide/{provider}
+    authorization: "仅 admin/governor；不执行登录。"
+    acceptance: "分别提供 gemini 或 agy 的服务器端启动参数，不携带凭据；登录状态保持未知。"
+
+  - name: codex_login_progress
+    method: GET
+    path: /api/cli/codex/login
+    authorization: "仅 admin/governor，且仅发起主体可读取。"
+    acceptance: "只观察进程状态；仅显示官方授权地址和用户码，不暴露敏感原始输出。"
+
+  - name: codex_login_start
+    method: POST
+    path: /api/cli/codex/login
+    authorization: "仅 admin/governor，需启用 CLI 账户操作。"
+    acceptance: "固定执行 codex login --device-auth；同主体在途重入不重复启动。"
+
+  - name: agy_install
+    method: GET
+    path: /api/cli/install/agy
+    authorization: "仅 admin/governor；POST 必须提供 confirmed=true。"
+    acceptance: "仅 Windows x64，固定 Google 发行物和 SHA-512，限制大小和下载时间；保留已有命令和文件；安装状态不证明登录。"
+
+  - name: agy_install_start
+    method: POST
+    path: /api/cli/install/agy
+    authorization: "仅 admin/governor；必须提供 confirmed=true。"
+
+  - name: codex_install
+    method: GET
+    path: /api/cli/install/codex
+    authorization: "仅 admin/governor。"
+    acceptance: "返回固定版本安装任务状态。"
+
+  - name: codex_install_start
+    method: POST
+    path: /api/cli/install/codex
+    authorization: "仅 admin/governor；必须提供 confirmed=true。"
+    acceptance: "仅 Windows x64；下载固定官方发行包，校验摘要并受限解包，不覆盖已有命令或文件。"
+
+  - name: gemini_install
+    method: GET
+    path: /api/cli/install/gemini
+    authorization: "仅 admin/governor。"
+    acceptance: "返回隔离 Node 和 Gemini 的安装状态。"
+
+  - name: gemini_install_start
+    method: POST
+    path: /api/cli/install/gemini
+    authorization: "仅 admin/governor；必须提供 confirmed=true。"
+    acceptance: "仅 Windows x64；校验固定 Node ZIP 和 Gemini npm 包摘要，安全解包并检查版本；不安装可选 npm 依赖，不覆盖已有命令。"
+
   - name: ai_upload
     method: POST
     path: /api/ai/upload
@@ -140,7 +224,7 @@ interfaces:
       generation_ready: false
       generation_status: not_integrated
       data_status: "observed | not_integrated"
-    acceptance: "只查询 PATH，不执行 codex。"
+    acceptance: "查询 PATH 或校验通过的受控安装，不执行 codex。"
 
   - name: codex_help
     method: POST
@@ -245,7 +329,7 @@ interfaces:
       state: "starting | running | awaiting_authorization | unrecognized_output | logged_in | operation_failed | result_unknown | output_limit_exceeded"
       observed_at: "string | null"
       returncode: "integer | null"
-      verification_uri: "string | null；仅解析命名字段、HTTPS、host来自GW_DREAMINA_VERIFICATION_HOSTS、无userinfo/query/fragment"
+      verification_uri: "string | null；默认仅允许官方固定扫码地址及严格核验的嵌套用户码；显式主机覆盖仅允许无query HTTPS；均拒绝userinfo/fragment和未知参数"
       user_code: "string | null；仅解析命名字段"
       data_status: "degraded | ok | failed"
     errors:
