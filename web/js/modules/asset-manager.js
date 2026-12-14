@@ -595,17 +595,6 @@ const REGISTRY_VIRTUAL_WINDOW_SIZE = 120;
 const REGISTRY_VIRTUAL_OVERSCAN_ROWS = 3;
 const REGISTRY_VIRTUAL_GAP = 10;
 const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
-const REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
-const registryPreviewWarmUrls = new Set();
-function rememberRegistryPreviewWarmUrl(url=''){
-    const key = String(url || '').trim();
-    if(!key || key === REGISTRY_PREVIEW_PLACEHOLDER || key.startsWith('data:') || key.includes('cache_only=1')) return;
-    registryPreviewWarmUrls.delete(key);
-    registryPreviewWarmUrls.add(key);
-    while(registryPreviewWarmUrls.size > REGISTRY_PREVIEW_WARM_URL_LIMIT){
-        registryPreviewWarmUrls.delete(registryPreviewWarmUrls.values().next().value);
-    }
-}
 let registryPreviewQueue = [];
 let registryPreviewActive = 0;
 let registryPreviewInteractionCount = 0;
@@ -1948,13 +1937,7 @@ function assetThumb(item){
     if(workflowSourceId(item)) return workflowThumb(item);
     // 【QIN-554】LUT 卡片直接用「统一样片套该 LUT」的真实像素预览，不用文本图标凑合。
     if(lutPreviewIsAsset(item)) return renderRegistryLutThumb(item);
-    const kind = assetKind(item);
-    // 在线视频海报先探缓存避免阻塞快图；在线图片/音频封面直接走 /api/media-preview 一次命中或出图，消除必败的 404 往返。
-    const previewPolicy = item.root_availability === 'offline'
-        ? ' data-registry-cache-only'
-        : (item.root_availability === 'available' && kind === 'video')
-            ? ' data-registry-cache-first'
-            : '';
+    const kind = assetKind(item), previewPolicy = item.root_availability === 'offline' ? ' data-registry-cache-only' : (item.root_availability === 'available' && kind === 'video') ? ' data-registry-cache-first' : '';
     // 首帧与视频分层显示，避免浏览器把 video poster 按元素尺寸拉伸。
     if(kind === 'video'){
         const poster = assetPreviewUrl(item.url, 256, item);
@@ -3190,14 +3173,7 @@ function deferRegistryPreviewThumb(markup){
     const scope = template.content || template;
     scope.querySelectorAll('img[src]').forEach(image => {
         const original = image.getAttribute('src') || ''; const source = registryDeferredPreviewSource(image);
-        if(!source || source === REGISTRY_PREVIEW_PLACEHOLDER) return;
-        if(typeof registryPreviewWarmUrls !== 'undefined' && registryPreviewWarmUrls.has(original)){
-            image.setAttribute('data-registry-preview-loaded', 'true');
-            image.setAttribute('data-preview-ready', 'true');
-            image.setAttribute('loading', 'eager');
-            image.removeAttribute('aria-busy');
-            return;
-        }
+        if(!source || source === REGISTRY_PREVIEW_PLACEHOLDER) return; if(typeof registryPreviewWarmUrls !== 'undefined' && registryPreviewWarmUrls.has(original)){ image.setAttribute('data-registry-preview-loaded', 'true'); image.setAttribute('data-preview-ready', 'true'); image.setAttribute('loading', 'eager'); image.removeAttribute('aria-busy'); return; }
         image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER);
         image.setAttribute('data-registry-preview-src', source);
         image.setAttribute('data-registry-preview-loaded', 'false');
@@ -4242,15 +4218,11 @@ function beginRegistryBootstrapRequest(){
 }
 async function loadRegistryBootstrap(requestId=beginRegistryBootstrapRequest()){
     const queryKey = registryQueryString();
-    const signal = registryRequestAbortController?.signal;
-    const jxlReady = clientJxlSupport === null
-        ? Promise.race([detectJxlSupport(), new Promise(resolve => setTimeout(resolve, 40))])
-        : null;
+    const signal = registryRequestAbortController?.signal, jxlReady = clientJxlSupport === null ? Promise.race([detectJxlSupport(), new Promise(resolve => setTimeout(resolve, 40))]) : null;
     const assetRequest = apiJsonResponse(assetManagerApi.getRegistryAssets(queryKey, signal ? {signal} : {}));
     let secondaryRequest = null;
     try {
-        const assetData = await assetRequest;
-        if(jxlReady) await jxlReady;
+        const assetData = await assetRequest; if(jxlReady) await jxlReady;
         if(requestId !== registryRequestSeq) return false;
         setRegistryAssetCache(queryKey, registryAssetPageCacheEntry(assetData));
         const prevAssetFingerprint = registryAssets.map(a => `${a.id}:${a.updated_at || a.modified_at || 0}:${a.root_availability || ''}`).join(',');
@@ -5304,8 +5276,7 @@ function applyRegistryVirtualPreviewAspect(image){
     if(registryAspect !== 'original' || !image?.naturalWidth || !image?.naturalHeight) return false;
     const thumb = image.closest?.('.asset-thumb');
     if(!thumb || thumb.style.getPropertyValue('--asset-media-aspect')) return false;
-    thumb.style.setProperty('--asset-media-aspect', String(image.naturalWidth / image.naturalHeight));
-    return true;
+    thumb.style.setProperty('--asset-media-aspect', String(image.naturalWidth / image.naturalHeight)); return true;
 }
 function observeRegistryVirtualCards(grid){
     registryVirtualObserver?.disconnect?.();
@@ -5366,8 +5337,7 @@ function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'und
             // 断连节点跳过 aspect/remeasure 副作用（槽位照常释放）。
             if(image.isConnected){ if(entry.retrying){ pumpRegistryPreviewQueue(); return; }
                 if(entry.cancelled){
-                    if(typeof REGISTRY_PREVIEW_PLACEHOLDER !== 'undefined') image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER);
-                    else image.removeAttribute('src');
+                    if(typeof REGISTRY_PREVIEW_PLACEHOLDER !== 'undefined') image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER); else image.removeAttribute('src');
                     image.dataset.registryPreviewSrc = source;
                     image.dataset.registryPreviewQueued = 'false';
                     image.dataset.registryPreviewLoaded = 'false';
@@ -5376,11 +5346,8 @@ function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'und
                 } else {
                     if(success === false) image.dataset.registryPreviewFailed = 'true';
                     else image.removeAttribute('data-registry-preview-failed');
-                    if(success === true && typeof rememberRegistryPreviewWarmUrl === 'function'){
-                        rememberRegistryPreviewWarmUrl(image.getAttribute('src') || source);
-                    }
-                    const aspectUpdated = success !== false && image.closest?.('[data-registry-virtual-grid]') ? applyRegistryVirtualPreviewAspect(image) : false;
-                    if(success === false || aspectUpdated) scheduleRegistryVirtualRemeasure();
+                    if(success === true && typeof rememberRegistryPreviewWarmUrl === 'function') rememberRegistryPreviewWarmUrl(image.getAttribute('src') || source);
+                    if(success === false || (image.closest?.('[data-registry-virtual-grid]') && applyRegistryVirtualPreviewAspect(image))) scheduleRegistryVirtualRemeasure();
                 }
             }
             pumpRegistryPreviewQueue();
@@ -11235,6 +11202,17 @@ document.addEventListener('error', event => {
 }, true);
 
 // ===== QIN-635：JXL 能力探测、请求级回退与慢请求看门狗（置于 6355 行之后以保持存量 select 行号基线） =====
+const REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
+const registryPreviewWarmUrls = new Set();
+function rememberRegistryPreviewWarmUrl(url=''){
+    const key = String(url || '').trim();
+    if(!key || key === REGISTRY_PREVIEW_PLACEHOLDER || key.startsWith('data:') || key.includes('cache_only=1')) return;
+    registryPreviewWarmUrls.delete(key);
+    registryPreviewWarmUrls.add(key);
+    while(registryPreviewWarmUrls.size > REGISTRY_PREVIEW_WARM_URL_LIMIT){
+        registryPreviewWarmUrls.delete(registryPreviewWarmUrls.values().next().value);
+    }
+}
 const CLIENT_JXL_SUPPORT_STORAGE_KEY = 'gw.client_jxl_support.v1';
 function readStoredClientJxlSupport(){
     try {
