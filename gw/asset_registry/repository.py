@@ -1174,11 +1174,15 @@ def _covered_shot_hashes(
 
 def search_index_presence(
     *, expected_model_id: str | None = None
-) -> tuple[set[str], set[str], set[str]]:
-    """只读检查 SQLite 索引已落盘的文档资产、镜头资产及已有向量资产 ID 集合。"""
+) -> tuple[
+    set[str],
+    Dict[str, set[Tuple[int, str]]],
+    Dict[str, set[Tuple[int, str]]],
+]:
+    """只读返回 SQLite 已落盘文档资产集合、及按资产聚合的镜头/已覆盖向量 `(shot_index, content_hash)` 映射。"""
     db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
     if not db_path.is_file():
-        return set(), set(), set()
+        return set(), {}, {}
     try:
         conn = sqlite3.connect(db_path)
         try:
@@ -1186,35 +1190,36 @@ def search_index_presence(
                 str(row[0])
                 for row in conn.execute("SELECT asset_id FROM c18_documents").fetchall()
             }
-            shots = {
-                str(row[0])
-                for row in conn.execute("SELECT DISTINCT asset_id FROM mvp1_shots").fetchall()
-            }
             meta = conn.execute(
                 "SELECT model_id FROM mvp1_index_metadata WHERE id=1"
             ).fetchone()
             meta_model = None if meta is None else meta[0]
-            if (
+            model_compatible = not (
                 expected_model_id is not None
                 and meta_model is not None
                 and meta_model != expected_model_id
-            ):
-                vectors: set[str] = set()
-            else:
-                vectors = {
-                    str(row[0])
-                    for row in conn.execute(
-                        """SELECT DISTINCT s.asset_id
-                           FROM mvp1_shots s
-                           JOIN mvp1_shot_embedding_rows er
-                             ON er.shot_row_id = s.row_id AND er.content_hash = s.content_hash"""
-                    ).fetchall()
-                }
+            )
+            shot_pairs: Dict[str, set[Tuple[int, str]]] = {}
+            vector_pairs: Dict[str, set[Tuple[int, str]]] = {}
+            for row in conn.execute(
+                """SELECT s.asset_id, s.shot_index, s.content_hash,
+                          EXISTS(
+                              SELECT 1 FROM mvp1_shot_embedding_rows er
+                              WHERE er.shot_row_id = s.row_id
+                                AND er.content_hash = s.content_hash
+                          ) AS has_vec
+                   FROM mvp1_shots s"""
+            ).fetchall():
+                aid = str(row[0])
+                pair = (int(row[1]), str(row[2]))
+                shot_pairs.setdefault(aid, set()).add(pair)
+                if model_compatible and bool(row[3]):
+                    vector_pairs.setdefault(aid, set()).add(pair)
         finally:
             conn.close()
     except sqlite3.Error:
-        return set(), set(), set()
-    return docs, shots, vectors
+        return set(), {}, {}
+    return docs, shot_pairs, vector_pairs
 
 
 def count_shots_missing_vectors() -> int:
@@ -1246,8 +1251,9 @@ def refresh_asset_shot_vectors(
     *,
     embedder: Any = None,
     frame_decoder: Any = None,
+    checkpoint: Any = None,
 ) -> Dict[str, int]:
-    """内存抽帧、像素去重并逐镜头原子写入向量；已存在匹配向量的镜头直接跳过，失败不影响基础镜头行。"""
+    """内存抽帧、像素去重并逐镜头原子写入向量；已存在匹配向量的镜头直接跳过，支持镜头级取消检查。"""
     if not _visible(asset):
         return {"shots": 0, "frames": 0, "failed": 0}
     if not getattr(engine, "vector_enabled", False):
@@ -1295,6 +1301,8 @@ def refresh_asset_shot_vectors(
     result = {"shots": 0, "frames": 0, "failed": 0}
     model_switched = False
     for row in pending_rows:
+        if checkpoint is not None:
+            checkpoint()
         duration = row["end_sec"] - row["start_sec"]
         fractions = (0.2, 0.5, 0.8) if duration > 3.0 else (0.5,)
         seen_pixels: set[str] = set()
@@ -1388,6 +1396,7 @@ def refresh_missing_shot_vectors(
                 asset,
                 embedder=encoder,
                 frame_decoder=frame_decoder,
+                checkpoint=checkpoint,
             )
             summary["assets"] += 1
             summary["shots"] += int(res.get("shots") or 0)

@@ -2914,6 +2914,7 @@ class IndexJobs:
                         asset,
                         embedder=encoder,
                         frame_decoder=_decode_shot_vector_frame,
+                        checkpoint=lambda: self._checkpoint(job_id, attempt),
                     )
                     shots += result["shots"]
                     frames += result["frames"]
@@ -4277,6 +4278,25 @@ class IndexJobs:
         scan_paths = getattr(files, "scan_paths", None)
         receipt_id = f"{job['job_id']}:{job['attempt']}"
         vector_candidates = {}
+        indexed_docs: set[str] = set()
+        indexed_shot_pairs: dict[str, set[tuple[int, str]]] = {}
+        indexed_vector_pairs: dict[str, set[tuple[int, str]]] = {}
+        vector_active = False
+        if job["_request"]["kind"] == "reindex":
+            vector_active = repo.shot_vector_enabled()
+            expected_model_id = None
+            if vector_active:
+                from gw.asset_registry.embedder import DEFAULT_MODEL_ID
+
+                expected_model_id = DEFAULT_MODEL_ID
+            # 在获取注册表写锁前只读采样检索索引覆盖状况，避免持锁等待 SQLite busy timeout。
+            indexed_docs, indexed_shot_pairs, indexed_vector_pairs = (
+                repo.search_index_presence(expected_model_id=expected_model_id)
+            )
+
+        def _expected_shot_pairs(asset: dict) -> set[tuple[int, str]]:
+            rows, _skipped = repo._asset_shot_rows(asset)
+            return {(int(r["shot_index"]), str(r["content_hash"])) for r in rows}
 
         def commit(raw):
             self._check(job)
@@ -4314,6 +4334,25 @@ class IndexJobs:
             ]
             receipts = raw.setdefault("index_job_receipts", {})
             if receipt_id in receipts and receipt_mode == "write":
+                if vector_active and job["_request"]["kind"] == "reindex":
+                    # 同 attempt 中断后命中收据重入时，仍检查缺向量的镜头并补入锁外自愈队列。
+                    valid_identities = {
+                        (x["root_id"], x["canonical_relpath"]) for x in valid_files
+                    }
+                    for asset in raw["assets"].values():
+                        if not isinstance(asset, dict):
+                            continue
+                        asset_id = str(asset.get("asset_id") or asset.get("id") or "")
+                        if not asset_id:
+                            continue
+                        identity = (asset.get("root_id"), asset.get("canonical_relpath"))
+                        if identity not in valid_identities:
+                            continue
+                        expected_pairs = _expected_shot_pairs(asset)
+                        if expected_pairs and not (
+                            expected_pairs <= indexed_vector_pairs.get(asset_id, set())
+                        ):
+                            vector_candidates[asset_id] = dict(asset)
                 return receipts[receipt_id]
             by_relpath = {}
             for item in valid_files:
@@ -4355,15 +4394,6 @@ class IndexJobs:
             if job["_request"]["kind"] == "reindex":
                 search_documents = {}
                 next_asset_number = repo._asset_sequence_start(raw)
-                vector_active = repo.shot_vector_enabled()
-                expected_model_id = None
-                if vector_active:
-                    from gw.asset_registry.embedder import DEFAULT_MODEL_ID
-
-                    expected_model_id = DEFAULT_MODEL_ID
-                indexed_docs, indexed_shot_assets, indexed_vector_assets = (
-                    repo.search_index_presence(expected_model_id=expected_model_id)
-                )
                 # 富化批次（update_only）只允许回写富化产物：身份、名称、大小、
                 # 修改时间、类型都属扫描字段，旧批次绝不能覆盖新版本。
                 scan_fields = (
@@ -4545,23 +4575,20 @@ class IndexJobs:
                             updated += 1
                         asset_id = str(existing.get("asset_id") or existing.get("id") or "")
                         if asset_id:
-                            existing_meta = existing.get("metadata")
-                            existing_segments = (
-                                existing_meta.get("video_segments")
-                                if isinstance(existing_meta, dict)
-                                else None
-                            )
-                            has_segments = (
-                                isinstance(existing_segments, list)
-                                and bool(existing_segments)
-                            )
+                            expected_pairs = _expected_shot_pairs(existing)
                             missing_sql = asset_id not in indexed_docs or (
-                                has_segments and asset_id not in indexed_shot_assets
+                                bool(expected_pairs)
+                                and indexed_shot_pairs.get(asset_id, set())
+                                != expected_pairs
                             )
                             if changed or missing_sql:
                                 search_documents[asset_id] = existing
-                            if has_segments and (
-                                changed or asset_id not in indexed_vector_assets
+                            if expected_pairs and (
+                                changed
+                                or not (
+                                    expected_pairs
+                                    <= indexed_vector_pairs.get(asset_id, set())
+                                )
                             ):
                                 vector_candidates[asset_id] = dict(existing)
                         continue

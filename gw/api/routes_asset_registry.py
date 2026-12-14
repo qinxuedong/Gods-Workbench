@@ -1250,8 +1250,19 @@ def rebuild_asset_search_index(
                 f"rebuild-shot-vectors:{uuid.uuid4().hex}",
             )
             response["vector_job_id"] = accepted["job_id"]
-        except (CleanroomException, RuntimeError):
-            pass
+            response["vector_backfill"] = "queued"
+        except CleanroomException as exc:
+            response["vector_backfill"] = "deferred"
+            response["vector_backfill_reason"] = exc.code
+            response["data_gaps"] = ["SHOT_VECTORS_BACKFILL_DEFERRED"]
+        except RuntimeError:
+            response["vector_backfill"] = "deferred"
+            response["vector_backfill_reason"] = "INDEX_EXECUTOR_UNAVAILABLE"
+            response["data_gaps"] = ["SHOT_VECTORS_BACKFILL_DEFERRED"]
+        except Exception:
+            response["vector_backfill"] = "deferred"
+            response["vector_backfill_reason"] = "SHOT_VECTOR_BACKFILL_SUBMIT_FAILED"
+            response["data_gaps"] = ["SHOT_VECTORS_BACKFILL_DEFERRED"]
     return response
 
 
