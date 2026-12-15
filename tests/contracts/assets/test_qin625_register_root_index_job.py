@@ -595,10 +595,15 @@ def test_cold_recovery_uses_atomic_receipt_after_job_status_write_fails(
     original_save = jobs.IndexJobs._save
     original_settle = jobs.IndexJobs._settle_resource_folder_registration
 
-    def fail_success_save(self, job):
-        if job.get("status") == "succeeded":
+    def fail_terminal_save(self, job):
+        if job.get("status") in {"succeeded", "interrupted"}:
             raise OSError("注入收据写入后任务状态落盘失败")
         original_save(self, job)
+
+    def leave_enrichment_pending(self, job, *_args, **_kwargs):
+        # QIN-717：冷退出发生在富化完成前，返回 commit 快照（保留 enrich_pending），
+        # 验证恢复口径不会再把未完成富化投影成 succeeded。
+        return dict(job["result"])
 
     def leave_registration_for_recovery(self, operation_id, *, committed=False):
         if committed:
@@ -606,7 +611,8 @@ def test_cold_recovery_uses_atomic_receipt_after_job_status_write_fails(
             return
         original_settle(self, operation_id, committed=committed)
 
-    monkeypatch.setattr(jobs.IndexJobs, "_save", fail_success_save)
+    monkeypatch.setattr(jobs.IndexJobs, "_save", fail_terminal_save)
+    monkeypatch.setattr(jobs.IndexJobs, "_enrich", leave_enrichment_pending)
     monkeypatch.setattr(
         jobs.IndexJobs,
         "_settle_resource_folder_registration",
@@ -637,7 +643,13 @@ def test_cold_recovery_uses_atomic_receipt_after_job_status_write_fails(
         )
         recovered = jobs.service()
         recovered_state = recovered.store.read()
-        assert recovered_state["jobs"][job_id]["status"] == "succeeded"
+        restored = recovered_state["jobs"][job_id]
+        # QIN-717：富化未完成时冷恢复必须保持可续跑的 interrupted，不再假成功。
+        assert restored["status"] == "interrupted"
+        assert restored["error_code"] == "INDEX_ENRICH_INTERRUPTED"
+        assert restored["status"] in jobs.ACTIONS["retry"]
+        assert restored["result"]["enrich"]["interrupted"] is True
+        assert restored["result"]["enrich"]["interrupt_reason"] == "process_exit"
         assert not recovered_state.get("registration_ops")
         assert (
             recovered_state["jobs"][job_id]["_resource_folder_registration"]["settled"]
