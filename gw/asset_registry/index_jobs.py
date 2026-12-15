@@ -107,8 +107,6 @@ ENRICH_STALL_SECONDS = 600
 # QIN-717：富化通道活跃心跳。哈希按 chunk 上报；视频在 ffmpeg 子进程运行期间
 # 按固定间隔上报。看门狗只认「真实进展」，不再以队列无结果单一口径误杀长任务。
 ENRICH_HEARTBEAT_SECONDS = 15
-# 单个视频条目最长续命一个看门狗周期；超过后停止心跳，真正卡死仍会被 stalled 收敛。
-ENRICH_VIDEO_ACTIVITY_MAX_SECONDS = ENRICH_STALL_SECONDS
 
 
 class _EnrichHeartbeat:
@@ -139,13 +137,15 @@ def _current_enrich_heartbeat():
 class _EnrichVideoLease:
     """视频子进程运行期间的活跃心跳租约。
 
-    只覆盖单条视频探测的阻塞窗口，最长 ``ENRICH_VIDEO_ACTIVITY_MAX_SECONDS``；
+    只覆盖单条视频探测的阻塞窗口，最长两个 ``ENRICH_STALL_SECONDS``；
     超过上限停止续命，避免把真正卡死的 worker 永久伪装成有进展。
     """
 
     def __init__(self, heartbeat):
         self._heartbeat = heartbeat
         self._done = threading.Event()
+        # 续命上限留出两个看门狗周期；阈值被调小时，真卡死仍能按比例收敛。
+        self._max_seconds = ENRICH_STALL_SECONDS * 2
         # 与看门狗阈值联动：生产 600s 下每 15s 上报；窄测把阈值调小时
         # 仍能按比例续命，避免测试为了等心跳而空跑 15 秒。
         self._interval = max(
@@ -158,7 +158,7 @@ class _EnrichVideoLease:
     def _run(self):
         started = time.monotonic()
         while not self._done.wait(self._interval):
-            if time.monotonic() - started >= ENRICH_VIDEO_ACTIVITY_MAX_SECONDS:
+            if time.monotonic() - started >= self._max_seconds:
                 return
             self._heartbeat.beat()
 

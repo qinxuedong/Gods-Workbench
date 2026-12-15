@@ -185,6 +185,38 @@ def test_ac1_long_video_activity_lease_prevents_stall(index_runtime, monkeypatch
     assert job["enrich"]["failed"] == 0
 
 
+def test_ac1_truly_hung_video_still_stalls(index_runtime, monkeypatch):
+    """AC1：续命有上限，单条视频真正卡死超过两条看门狗周期仍应 stalled。"""
+    monkeypatch.setattr(jobs, "ENRICH_STALL_SECONDS", 0.5)
+    (index_runtime / "hung-clip.mp4").write_bytes(b"fake-mp4")
+
+    def hung_video(path):
+        time.sleep(2.0)
+        return (
+            {
+                "video_segments": [{"start_sec": 0.0, "end_sec": 1.0}],
+                "video_metadata": {
+                    "scene_detection_status": "complete",
+                    "keyframe_status": "pending",
+                    "duration_sec": 1.0,
+                },
+            },
+            1.0,
+        )
+
+    monkeypatch.setattr(jobs, "_video_index_data", hung_video)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin-717-hung-video")
+        assert created.status_code == 202, created.text
+        detail = _wait_detail(client, created.json()["job_id"])
+
+    job = detail["job"]
+    assert job["status"] == "interrupted", job
+    assert job["enrich"]["interrupt_reason"] == "stalled"
+    assert detail["actions"]["retry"] is True
+
+
 def test_ac2_stalled_enrich_interrupted_then_retry_skips_done(
     index_runtime, monkeypatch
 ):
