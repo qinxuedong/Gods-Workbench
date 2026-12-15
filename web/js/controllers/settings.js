@@ -74,6 +74,8 @@
     localStorage.setItem(promptSourceKey, JSON.stringify({enabled:settings.enabled || {}, snapshotId:promptSourceManifest?.snapshotId || '', updatedAt:new Date().toISOString()}));
   }
   function promptSourceIsEnabled(sourceId){ return readPromptSourceSettings().enabled?.[sourceId] !== false; }
+  // 快照号必须常显：固定快照无 snapshotId 时回退为「固定快照」，避免出现空标签。
+  function promptSourceStateLabel(snapshotId, enabledCount, total){ const snapshot=snapshotId || '固定快照'; return `${snapshot} · 已启用 ${enabledCount} / ${total} 个来源`; }
   function setPromptSourceState(message){ const state=q('#promptSourceSnapshotState'); if(state) state.textContent=message; }
   function renderPromptSources(){
     const list=q('#promptSourceList');
@@ -104,7 +106,7 @@
     }).join('') || '<div class="prompt-source-loading">清单中没有可用来源。</div>';
     if(window.lucide) window.lucide.createIcons();
     const enabledCount = sources.filter(source => enabledSettings[String(source.id || '')] !== false).length;
-    setPromptSourceState(`已启用 ${enabledCount} / ${sources.length} 个来源`);
+    setPromptSourceState(promptSourceStateLabel(promptSourceManifest.snapshotId, enabledCount, sources.length));
     const snapshotState=q('#promptSourceSnapshotState');
     if(snapshotState) snapshotState.title = promptSourceManifest.snapshotId || '固定快照';
   }

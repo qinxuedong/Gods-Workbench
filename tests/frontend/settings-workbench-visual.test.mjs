@@ -63,6 +63,13 @@ assert.match(apiHtml, /id="openPickerBtn"/);
 assert.match(apiModule, /async function addCliProvider[\s\S]*?await saveProviders\(\)/);
 assert.match(apiModule, /跟随平台/);
 assert.match(apiI18n, /API 平台可从上游读取，CLI 使用其默认模型配置/);
+// QIN-715：静态兜底文案与 i18n 的 zh 文案必须逐字一致，i18n 未生效时不得回退旧句。
+const addProviderHintZh = apiI18n.match(/"api\.addProviderHint":\s*\{\s*zh:\s*"([^"]+)"/)?.[1];
+assert.ok(addProviderHintZh, 'i18n 必须登记 api.addProviderHint 的 zh 文案');
+assert.ok(
+  apiHtml.includes(`data-i18n="api.addProviderHint">${addProviderHintZh}</p>`),
+  '静态兜底文案必须与 api.addProviderHint 的 zh 文案一致'
+);
 assert.match(apiHtml, /点击上方预设将添加或补全模型并自动保存/);
 assert.match(apiHtml, /支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置/);
 assert.match(apiModule, /CLI 本机账户/);
@@ -98,6 +105,20 @@ function extractFunction(source, name) {
   }
   throw new Error(`无法截取函数 ${name}`);
 }
+
+// QIN-715：产品确认快照号常显，状态文本必须同时带快照号与启用计数。
+const promptSourceStateLabel = new Function(`${extractFunction(settingsController, 'promptSourceStateLabel')}\nreturn promptSourceStateLabel;`)();
+assert.equal(
+  promptSourceStateLabel('image-prompt-registry-2026-08-22', 5, 6),
+  'image-prompt-registry-2026-08-22 · 已启用 5 / 6 个来源',
+  '快照号必须常显并带启用计数'
+);
+assert.equal(promptSourceStateLabel('', 1, 2), '固定快照 · 已启用 1 / 2 个来源', '缺 snapshotId 时回退固定快照，不得留空');
+assert.match(
+  settingsController,
+  /setPromptSourceState\(promptSourceStateLabel\(promptSourceManifest\.snapshotId, enabledCount, sources\.length\)\)/,
+  '渲染时必须把快照号写进可见状态文本'
+);
 
 function createSaveHarness({ present, preferences = {} }) {
   const store = new Map();
