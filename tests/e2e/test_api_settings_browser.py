@@ -939,3 +939,330 @@ def test_server_native_picker_fills_field_and_autosaves(monkeypatch, tmp_path):
         assert page.locator("[data-server-directory-browser]").count() == 0
         page.locator("#assetStatus").filter(has_text="保存目录已更新").wait_for()
         assert errors == [] and writes == []
+
+# QIN-713：CLI 平台默认模型显式不可删、空模型 ID 阻止保存、CLI 不呈现 HTTP 探测控件。
+JIMENG_IMAGE_DEFAULTS = ["5.0Pro", "5.0", "4.7", "4.6", "4.5", "4.1", "4.0", "3.1", "3.0"]
+JIMENG_VIDEO_DEFAULTS = [
+    "seedance2.0fast_vip", "seedance2.0_vip", "seedance2.0", "seedance2.0fast", "seedance2.0mini",
+]
+
+
+def add_jimeng_page(frame):
+    """走真实预设按钮添加即梦平台；该预设会自行保存一次，等它落地后再断言增量。"""
+    frame.locator("button[onclick=\"addCliProvider('jimeng')\"]").click()
+    frame.locator("#jimengCliPanel").wait_for(state="visible")
+    frame.locator("#imageModelList .model-row").first.wait_for()
+    frame.locator("#status").filter(has_text="配置已保存").wait_for(state="attached")
+
+
+def settings_save_button(page, frame):
+    """嵌入设置页会把保存键搬进宿主工具条，必须按实际所在文档取用。"""
+    parent_button = page.locator(".api-page-save-btn")
+    if parent_button.count():
+        return parent_button
+    return frame.locator(".api-page-save-btn")
+
+
+def save_settings(page, frame):
+    with expect_providers_put(page) as saved:
+        settings_save_button(page, frame).click()
+    return saved.value
+
+
+def expect_providers_put(page):
+    return page.expect_response(
+        lambda response: (
+            response.request.method == "PUT" and "/api/providers" in response.url
+        )
+    )
+
+
+def read_stored_providers(page, base):
+    response = page.context.request.get(base + "/api/providers")
+    assert response.status == 200, response.text()
+    return {item["id"]: item for item in response.json()["providers"]}
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+def test_qin713_cli_default_models_are_explicitly_locked(entry, monkeypatch, tmp_path):
+    """默认模型只读、删除键禁用；事件通道绕过 DOM 也必须被拒绝，保存后仍为 9/5。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, entry)
+        add_jimeng_page(frame)
+        baseline = len(writes)
+        assert frame.locator("#imageModelList .model-row").count() == 9
+        assert frame.locator("#videoModelList .model-row").count() == 5
+        first = frame.locator("#imageModelList .model-row").first
+        assert first.locator("input").input_value() == "5.0Pro"
+        assert first.locator("input").get_attribute("aria-readonly") == "true"
+        assert first.locator("input").is_editable() is False
+        delete_button = first.locator("button.is-locked")
+        assert delete_button.is_disabled()
+        assert delete_button.get_attribute("title") == "默认模型不可删除"
+        assert first.locator("select.model-protocol-select").is_disabled()
+        bypass = frame.locator("body").evaluate(
+            """() => {
+                removeModel('image', 0);
+                const input = document.querySelector('#imageModelList .model-row input');
+                input.value = 'qin713-renamed';
+                input.dispatchEvent(new Event('input', {bubbles:true}));
+                removeModel('video', 0);
+                return {
+                    imageCount: provider().image_models.length,
+                    imageFirst: provider().image_models[0],
+                    videoCount: provider().video_models.length,
+                    status: document.getElementById('status').textContent
+                };
+            }"""
+        )
+        assert bypass["imageCount"] == 9 and bypass["videoCount"] == 5, bypass
+        assert bypass["imageFirst"] == "5.0Pro", bypass
+        assert "默认模型" in bypass["status"], bypass
+        saved = save_settings(page, frame)
+        assert saved.status == 200, saved.text()
+        stored = read_stored_providers(page, base)["jimeng"]
+        assert stored["image_models"] == JIMENG_IMAGE_DEFAULTS
+        assert stored["video_models"] == JIMENG_VIDEO_DEFAULTS
+        assert errors == [] and len(writes) == baseline + 1
+
+
+def test_qin713_empty_model_row_blocks_save(monkeypatch, tmp_path):
+    """空模型 ID 阻止保存：不发 PUT、出现行内错误并聚焦该行；补齐后可正常保存。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        baseline = len(writes)
+        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        rows = frame.locator("#imageModelList .model-row")
+        assert rows.count() == 10
+        new_input = rows.last.locator("input")
+        assert new_input.evaluate("el => el === document.activeElement"), "新增行必须获得焦点"
+        settings_save_button(page, frame).click()
+        frame.locator("#imageModelList .model-row-error").wait_for(state="visible")
+        assert len(writes) == baseline, "空模型 ID 不得发起保存"
+        assert rows.count() == 10, "校验失败不得丢弃空行"
+        assert frame.locator("#imageModelList .model-row.is-invalid").count() == 1
+        assert frame.locator("#imageModelList .model-row-error").inner_text() == "模型 ID 不能为空"
+        assert new_input.get_attribute("aria-invalid") == "true"
+        assert "模型 ID 为空" in frame.locator("#status").inner_text()
+        new_input.fill("qin713-custom")
+        assert frame.locator("#imageModelList .model-row-error").count() == 0
+        saved = save_settings(page, frame)
+        assert saved.status == 200, saved.text()
+        stored = read_stored_providers(page, base)["jimeng"]
+        assert stored["image_models"] == JIMENG_IMAGE_DEFAULTS + ["qin713-custom"]
+        assert errors == [] and len(writes) == baseline + 1
+
+
+def test_qin713_custom_model_add_delete_roundtrip(monkeypatch, tmp_path):
+    """自定义模型可增可删，默认模型数量与顺序全程不变。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        baseline = len(writes)
+        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        frame.locator("#imageModelList .model-row").last.locator("input").fill("qin713-custom")
+        saved = save_settings(page, frame)
+        assert saved.status == 200, saved.text()
+        assert read_stored_providers(page, base)["jimeng"]["image_models"] == (
+            JIMENG_IMAGE_DEFAULTS + ["qin713-custom"]
+        )
+        frame.locator("#imageModelList .model-row").last.locator("button:not(.is-locked)").click()
+        assert frame.locator("#imageModelList .model-row").count() == 9
+        saved_again = save_settings(page, frame)
+        assert saved_again.status == 200, saved_again.text()
+        stored = read_stored_providers(page, base)["jimeng"]
+        assert stored["image_models"] == JIMENG_IMAGE_DEFAULTS
+        assert stored["video_models"] == JIMENG_VIDEO_DEFAULTS
+        assert errors == [] and len(writes) == baseline + 2
+
+
+def test_qin713_cli_hides_http_probe_controls(monkeypatch, tmp_path):
+    """CLI 协议不呈现 HTTP 目录探测控件，只留一行原因说明；程序化触发也不发请求。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        probe_hits = []
+        page.on(
+            "request",
+            lambda request: (
+                probe_hits.append(request.url)
+                if "/api/providers/" in request.url
+                else None
+            ),
+        )
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        baseline = len(writes)
+        for control in ("#testUrlBtn", "#probeAsyncBtn", "#fetchModelsBtn", "#openPickerBtn"):
+            element = frame.locator(control)
+            assert element.evaluate("el => el.hidden") is True, control
+            assert element.is_hidden(), control
+        assert frame.locator("#modelsToolbarActions").is_hidden()
+        note = frame.locator("#probeSupportNote").inner_text()
+        assert "CLI" in note and "不支持 HTTP 模型目录探测" in note, note
+        # 按钮为 disabled + hidden，click() 不会派发；直接调处理器验证即使被触发也不发请求。
+        status = frame.locator("body").evaluate(
+            """() => {
+                testConnection(); probeAsync(); fetchModels();
+                return document.getElementById('status').textContent;
+            }"""
+        )
+        assert "未接入" in status, status
+        page.wait_for_timeout(400)
+        assert probe_hits == [], probe_hits
+        assert errors == [] and len(writes) == baseline
+
+
+def test_qin713_http_protocol_probe_controls_unchanged(monkeypatch, tmp_path):
+    """HTTP 协议对照：四个控件仍在原位、可点，不被 CLI 改动误伤。"""
+    with settings_browser(monkeypatch, tmp_path, populated=True) as (page, base, errors, writes):
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        page.locator("#providerList .provider-card").first.click()
+        page.locator("#imageModelList").wait_for()
+        for control in ("#testUrlBtn", "#probeAsyncBtn", "#fetchModelsBtn"):
+            button = page.locator(control)
+            assert button.is_visible(), control
+            assert button.evaluate("el => el.hidden") is False, control
+            assert button.is_enabled(), control
+        picker = page.locator("#openPickerBtn")
+        assert picker.is_visible() and picker.evaluate("el => el.hidden") is False
+        assert picker.is_disabled(), "未拉取目录前不得可点"
+        note = page.locator("#probeSupportNote").inner_text()
+        assert "目录探测只验证模型可见性" in note
+        assert errors == [] and writes == []
+
+
+def test_qin713_save_failure_keeps_model_rows(monkeypatch, tmp_path):
+    """保存失败保留编辑中的模型行，不显示成功，也不把半成品写盘。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        baseline = len(writes)
+        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        frame.locator("#imageModelList .model-row").last.locator("input").fill("qin713-keep")
+
+        def fail_write(route):
+            if route.request.method == "PUT":
+                route.fulfill(
+                    status=503,
+                    content_type="application/json",
+                    body=json.dumps(
+                        {"detail": {"code": "FIXTURE_FAILURE", "message": "受控保存失败"}}
+                    ),
+                )
+            else:
+                route.continue_()
+
+        page.route("**/api/providers*", fail_write)
+        with expect_providers_put(page) as failed:
+            settings_save_button(page, frame).click()
+        assert failed.value.status == 503
+        frame.locator("#status").filter(has_text="服务暂时不可用").wait_for(state="attached")
+        rows = frame.locator("#imageModelList .model-row")
+        assert rows.count() == 10
+        assert rows.last.locator("input").input_value() == "qin713-keep"
+        stored = read_stored_providers(page, base)["jimeng"]
+        assert stored["image_models"] == JIMENG_IMAGE_DEFAULTS, "失败不得写入半成品"
+        assert len(writes) == baseline + 1
+        assert errors == []
+
+
+def test_qin713_locked_rows_and_errors_readable_at_four_widths_and_themes(monkeypatch, tmp_path):
+    """AC8：724 / 900 / 1440 / 1920 × light/dark 下禁用态与行内错误可读、不溢出。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        baseline = len(writes)
+        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        settings_save_button(page, frame).click()
+        frame.locator("#imageModelList .model-row-error").wait_for(state="visible")
+        assert len(writes) == baseline
+        for width in (724, 900, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 1000})
+            for theme in ("dark", "light"):
+                page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
+                metrics = frame.locator("body").evaluate(
+                    """() => {
+                        const rect = el => {
+                            const r = el.getBoundingClientRect();
+                            return {w:r.width, h:r.height, left:r.left, right:r.right};
+                        };
+                        const lockedRow = document.querySelector('#imageModelList .model-row.is-locked');
+                        const lockedInput = lockedRow.querySelector('input');
+                        const lockedButton = lockedRow.querySelector('button.is-locked');
+                        const errorEl = document.querySelector('#imageModelList .model-row-error');
+                        return {
+                            theme:document.documentElement.dataset.theme,
+                            viewportWidth:innerWidth,
+                            fits:document.documentElement.scrollWidth <= innerWidth + 1,
+                            locked:{readonly:lockedInput.readOnly, disabled:lockedButton.disabled,
+                                input:rect(lockedInput), button:rect(lockedButton),
+                                value:lockedInput.value},
+                            error:{text:errorEl ? errorEl.textContent : '',
+                                visible:Boolean(errorEl && errorEl.getClientRects().length),
+                                color:errorEl ? getComputedStyle(errorEl).color : '',
+                                box:errorEl ? rect(errorEl) : null},
+                        };
+                    }"""
+                )
+                assert metrics["theme"] == theme, metrics
+                assert metrics["fits"], metrics
+                locked = metrics["locked"]
+                assert locked["readonly"] is True and locked["disabled"] is True, locked
+                assert locked["value"] == "5.0Pro", locked
+                assert locked["input"]["w"] > 0 and locked["button"]["w"] >= 24, locked
+                assert locked["button"]["h"] >= 24, locked
+                assert locked["button"]["left"] >= -1, locked
+                assert locked["button"]["right"] <= metrics["viewportWidth"] + 1, locked
+                error = metrics["error"]
+                assert error["visible"] and error["text"] == "模型 ID 不能为空", error
+                assert error["color"] not in {"", "rgba(0, 0, 0, 0)"}, error
+                assert error["box"]["h"] >= 14 and error["box"]["left"] >= -1, error
+                assert error["box"]["right"] <= metrics["viewportWidth"] + 1, error
+                print(json.dumps({"width": width, "theme": theme, "metrics": metrics}, ensure_ascii=False))
+        assert errors == [] and len(writes) == baseline
+
+
+@pytest.mark.parametrize(
+    ("preset", "image_models", "chat_models"),
+    [
+        ("codex", ["gpt-image-2"], ["gpt-5.5"]),
+        ("gemini-cli", ["auto"], ["auto"]),
+    ],
+)
+def test_qin713_other_cli_protocols_lock_defaults_and_hide_probes(
+    preset, image_models, chat_models, monkeypatch, tmp_path
+):
+    """AC5：codex / gemini-cli 与即梦共用 CLI 入口，默认模型同样显式不可删、探测控件隐藏。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        frame.locator(f"button[onclick=\"addCliProvider('{preset}')\"]").click()
+        frame.locator("#status").filter(has_text="配置已保存").wait_for(state="attached")
+        assert frame.locator("#imageModelList .model-row").count() == len(image_models)
+        assert frame.locator("#chatModelList .model-row").count() == len(chat_models)
+        assert frame.locator("#imageModelList .model-row.is-locked").count() == len(image_models)
+        assert frame.locator("#chatModelList .model-row.is-locked").count() == len(chat_models)
+        locked = frame.locator("#imageModelList .model-row.is-locked").first
+        assert locked.locator("input").get_attribute("aria-readonly") == "true"
+        assert locked.locator("button.is-locked").is_disabled()
+        for control in ("#testUrlBtn", "#probeAsyncBtn", "#fetchModelsBtn", "#openPickerBtn"):
+            assert frame.locator(control).is_hidden(), control
+        assert "不支持 HTTP 模型目录探测" in frame.locator("#probeSupportNote").inner_text()
+        bypass = frame.locator("body").evaluate(
+            """() => {
+                removeModel('image', 0);
+                removeModel('chat', 0);
+                return {
+                    image: provider().image_models,
+                    chat: provider().chat_models,
+                    status: document.getElementById('status').textContent
+                };
+            }"""
+        )
+        assert bypass["image"] == image_models, bypass
+        assert bypass["chat"] == chat_models, bypass
+        assert "默认模型" in bypass["status"], bypass
+        stored = read_stored_providers(page, base)[preset]
+        assert stored["image_models"] == image_models
+        assert stored["chat_models"] == chat_models
+        assert errors == []

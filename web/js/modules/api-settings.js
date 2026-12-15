@@ -83,6 +83,28 @@ const CODEX_DEFAULT_CHAT_MODELS = ['gpt-5.5'];
 const GEMINI_CLI_DEFAULT_IMAGE_MODELS = ['auto'];
 const GEMINI_CLI_DEFAULT_CHAT_MODELS = ['auto'];
 const CLI_PROTOCOLS = new Set(['jimeng', 'codex', 'gemini-cli']);
+// CLI 协议的默认模型清单：产品裁决「默认模型不允许删除」。
+// 表内模型在编辑区显式只读、删除键禁用；保存时仍按此表补全，历史数据缺项也会被补齐。
+const CLI_DEFAULT_MODEL_TABLE = Object.freeze({
+    jimeng:{image_models:JIMENG_DEFAULT_IMAGE_MODELS, video_models:JIMENG_DEFAULT_VIDEO_MODELS, chat_models:[]},
+    codex:{image_models:CODEX_DEFAULT_IMAGE_MODELS, video_models:[], chat_models:CODEX_DEFAULT_CHAT_MODELS},
+    'gemini-cli':{image_models:GEMINI_CLI_DEFAULT_IMAGE_MODELS, video_models:[], chat_models:GEMINI_CLI_DEFAULT_CHAT_MODELS}
+});
+function modelListKey(kind){
+    const value = String(kind || '');
+    if(value === 'image_models' || value === 'video_models' || value === 'chat_models') return value;
+    if(value === 'image') return 'image_models';
+    if(value === 'video') return 'video_models';
+    return 'chat_models';
+}
+function isProtectedCliDefaultModel(item, kind, model){
+    const name = String(model || '').trim();
+    if(!name) return false;
+    const table = CLI_DEFAULT_MODEL_TABLE[String(item?.protocol || '').toLowerCase()];
+    if(!table) return false;
+    const list = table[modelListKey(kind)] || [];
+    return list.includes(name);
+}
 function discoverCli(provider, fallbackMessage){
     return requestJson(`/api/cli/discovery/${provider}`, undefined, fallbackMessage);
 }
@@ -650,10 +672,7 @@ function renderEditor(){
         if(volcRegionInput) volcRegionInput.value = item.volcengine_region || VOLCENGINE_DEFAULT_REGION;
     }
     if(isJimeng){
-        item.base_url = '';
-        item.protocol = 'jimeng';
-        item.image_models = unique([...(item.image_models || []).filter(model => !JIMENG_LEGACY_IMAGE_MODELS.has(String(model || '').trim())), ...JIMENG_DEFAULT_IMAGE_MODELS]);
-        item.video_models = unique([...(item.video_models || []).filter(model => !JIMENG_LEGACY_VIDEO_MODELS.has(String(model || '').trim())), ...JIMENG_DEFAULT_VIDEO_MODELS]);
+        applyCliProtocolDefaults(item, 'jimeng');
         keyInput.placeholder = '即梦 CLI 使用本机 dreamina login，无需 API Key';
         keyHint.textContent = '请先在终端安装 dreamina CLI，并执行 dreamina login';
     }
@@ -1417,22 +1436,28 @@ function supportsHttpModelDiscovery(item){
 function updateProbeAvailability(){
     const item = provider();
     const supported = supportsHttpModelDiscovery(item);
+    const isCli = CLI_PROTOCOLS.has(String(item?.protocol || '').toLowerCase());
+    const busy = providerProbePending || providerSavePending;
     ['testUrlBtn','probeAsyncBtn','fetchModelsBtn'].forEach(id => {
         const button = document.getElementById(id);
-        if(button){
-            button.disabled = !supported || providerProbePending || providerSavePending;
-            button.setAttribute('aria-busy', String(providerProbePending || providerSavePending));
-        }
+        if(!button) return;
+        // CLI 协议没有 HTTP 模型目录可探测：不呈现永久禁用的死按钮，只保留下方原因说明。
+        button.hidden = isCli;
+        button.disabled = !supported || busy;
+        button.setAttribute('aria-busy', String(busy));
     });
+    const toolbarActions = document.getElementById('modelsToolbarActions');
+    if(toolbarActions) toolbarActions.hidden = isCli;
     const notice = document.getElementById('probeSupportNote');
     if(notice) notice.textContent = supported
         ? '目录探测只验证模型可见性；分类为建议，图片、聊天和视频生成能力仍需实际验证。'
-        : CLI_PROTOCOLS.has(item?.protocol)
-        ? 'CLI 使用专用状态面板；添加平台或默认模型不代表已登录或生成就绪。'
+        : isCli
+        ? '该平台使用 CLI，不支持 HTTP 模型目录探测；模型清单在本页维护，登录与生成能力请看上方 CLI 面板。'
         : '当前未接入该协议的模型目录探测；请手动配置控制台模型 ID，生成能力另行验证。';
     const pickerButton = document.getElementById('openPickerBtn');
     if(pickerButton){
-        pickerButton.disabled = !item || lastFetchedProviderId !== item.id || !lastFetchedAll.length;
+        pickerButton.hidden = isCli;
+        pickerButton.disabled = isCli || !item || lastFetchedProviderId !== item.id || !lastFetchedAll.length;
         pickerButton.style.removeProperty('opacity');
     }
 }
@@ -1688,21 +1713,24 @@ const FIXED_PROTOCOL_PROVIDER_IDS = new Set(['modelscope', 'volcengine']);
 function providerSupportsModelProtocol(item){
     return Boolean(item) && !FIXED_PROTOCOL_PROVIDER_IDS.has(item.id);
 }
-function modelProtocolSelectHtml(kind, index, model, item){
+function modelProtocolSelectHtml(kind, index, model, item, locked = false){
     if(!providerSupportsModelProtocol(item)) return '';
     if(kind === 'video') return '';
     const map = (item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {};
     let current = String(map[String(model || '').trim()] || '').toLowerCase();
     const opt = (val, label) => `<option value="${val}" ${current === val ? 'selected' : ''}>${label}</option>`;
-    return `<select class="model-protocol-select" aria-label="${escapeAttr(model || '新模型')} 使用协议" title="该模型使用的协议，默认跟随平台全局协议" onchange="updateModelProtocol('${kind}', ${index}, this.value)">
+    const title = locked ? '默认模型的协议跟随平台，不可修改' : '该模型使用的协议，默认跟随平台全局协议';
+    return `<select class="model-protocol-select" aria-label="${escapeAttr(model || '新模型')} 使用协议" title="${title}"${locked ? ' disabled aria-disabled="true"' : ''} onchange="updateModelProtocol('${kind}', ${index}, this.value)">
         <option value="" ${current === '' ? 'selected' : ''}>跟随平台</option>
         ${opt('openai', 'OpenAI')}
         ${opt('gemini', 'Gemini')}
     </select>`;
 }
+let modelRowErrors = new Set();
+function modelRowErrorKey(key, index){ return `${key}:${index}`; }
 function renderModels(kind){
     const item = provider();
-    const key = kind === 'image' ? 'image_models' : kind === 'video' ? 'video_models' : 'chat_models';
+    const key = modelListKey(kind);
     const list = kind === 'image' ? imageModelList : kind === 'video' ? videoModelList : chatModelList;
     const models = item?.[key] || [];
     if(!models.length){
@@ -1712,14 +1740,21 @@ function renderModels(kind){
     const showProtocol = kind !== 'video' && providerSupportsModelProtocol(item);
     list.innerHTML = models.map((model, index) => {
         const label = modelDisplayName(model, item);
+        const locked = isProtectedCliDefaultModel(item, key, model);
+        const invalid = modelRowErrors.has(modelRowErrorKey(key, index));
+        const kindLabel = kind === 'image' ? '生图' : kind === 'video' ? '视频' : '聊天';
+        const removeButton = locked
+            ? `<button class="hw-btn hw-btn-danger hw-btn-icon btn-size-sm is-locked" type="button" disabled aria-disabled="true" aria-label="默认模型 ${escapeAttr(model)} 不可删除" title="默认模型不可删除"><i data-lucide="lock" class="w-4 h-4"></i></button>`
+            : `<button class="hw-btn hw-btn-danger hw-btn-icon btn-size-sm" type="button" onclick="removeModel('${kind}', ${index})" aria-label="删除模型 ${escapeAttr(model || String(index + 1))}" title="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`;
         return `
-            <div class="model-row${showProtocol ? ' has-protocol' : ''}">
+            <div class="model-row${showProtocol ? ' has-protocol' : ''}${locked ? ' is-locked' : ''}${invalid ? ' is-invalid' : ''}" data-model-index="${index}">
                 <div class="model-id-field">
                     ${label && label !== model ? `<div class="model-display-name">${escapeHtml(label)}</div>` : ''}
-                    <input aria-label="${kind === 'image' ? '生图' : kind === 'video' ? '视频' : '聊天'}模型 ID ${index + 1}" spellcheck="false" autocomplete="off" value="${escapeAttr(model)}" oninput="updateModel('${kind}', ${index}, this.value)">
+                    <input aria-label="${kindLabel}模型 ID ${index + 1}" spellcheck="false" autocomplete="off" value="${escapeAttr(model)}" oninput="updateModel('${kind}', ${index}, this.value, this)"${locked ? ' readonly aria-readonly="true" title="默认模型不可改名"' : ''}${invalid ? ' aria-invalid="true"' : ''}>
+                    ${invalid ? '<div class="model-row-error" role="alert">模型 ID 不能为空</div>' : ''}
                 </div>
-                ${modelProtocolSelectHtml(kind, index, model, item)}
-                <button class="hw-btn hw-btn-danger hw-btn-icon btn-size-sm" type="button" onclick="removeModel('${kind}', ${index})" aria-label="删除模型 ${escapeAttr(model || String(index + 1))}" title="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                ${modelProtocolSelectHtml(kind, index, model, item, locked)}
+                ${removeButton}
             </div>
         `;
     }).join('');
@@ -1915,12 +1950,23 @@ async function clearVolcengineAssetKeys(){
         if(volcSkInput) volcSkInput.value = '';
     }
 }
+function modelListContainer(kind){
+    return kind === 'image' ? imageModelList : kind === 'video' ? videoModelList : chatModelList;
+}
 function addModel(kind){
     const item = provider();
-    const key = kind === 'image' ? 'image_models' : kind === 'video' ? 'video_models' : 'chat_models';
+    if(!item) return;
+    const key = modelListKey(kind);
     item[key] = [...(item[key] || []), ''];
+    modelRowErrors.clear();
     renderModels(kind);
     if(kind === 'image') renderMsLoras();
+    const input = modelListContainer(kind)?.querySelector(`[data-model-index="${item[key].length - 1}"] input`);
+    if(input){
+        input.scrollIntoView({block:'nearest'});
+        input.focus();
+    }
+    setStatus('已新增空模型行，请填写模型 ID 后再保存。');
 }
 function modelProtocolStillUsed(item, name){
     if(!item || !name) return false;
@@ -1952,12 +1998,27 @@ function applyAutoModelProtocols(item){
         }
     });
 }
-function updateModel(kind, index, value){
+function updateModel(kind, index, value, inputEl){
     const item = provider();
-    const key = kind === 'image' ? 'image_models' : kind === 'video' ? 'video_models' : 'chat_models';
+    if(!item) return;
+    const key = modelListKey(kind);
+    if(!Array.isArray(item[key])) return;
     const oldName = String(item[key][index] || '').trim();
     const newName = String(value || '').trim();
+    if(isProtectedCliDefaultModel(item, key, oldName) && newName !== oldName){
+        item[key][index] = oldName;
+        if(inputEl) inputEl.value = oldName;
+        setStatus(`默认模型 ${oldName} 不可改名。`, 'warning');
+        return;
+    }
     item[key][index] = value;
+    const row = inputEl?.closest('.model-row');
+    if(row && newName){
+        row.querySelector('.model-row-error')?.remove();
+        row.classList.remove('is-invalid');
+        inputEl.removeAttribute('aria-invalid');
+        modelRowErrors.delete(modelRowErrorKey(key, index));
+    }
     // 重命名时迁移该模型的协议覆盖
     if(item.model_protocols && typeof item.model_protocols === 'object' && oldName && oldName !== newName){
         if(Object.prototype.hasOwnProperty.call(item.model_protocols, oldName)){
@@ -1995,8 +2056,16 @@ function updateModelProtocol(kind, index, value){
 }
 function removeModel(kind, index){
     const item = provider();
-    const key = kind === 'image' ? 'image_models' : kind === 'video' ? 'video_models' : 'chat_models';
+    if(!item) return;
+    const key = modelListKey(kind);
+    if(!Array.isArray(item[key])) return;
     const removed = String(item[key][index] || '').trim();
+    // 逻辑兜底：默认模型只禁用了删除键，事件通道绕过 DOM 属性时也必须拒绝。
+    if(isProtectedCliDefaultModel(item, key, removed)){
+        setStatus(`默认模型 ${removed} 不可删除；如需新增模型请点「+ 模型」。`, 'warning');
+        return;
+    }
+    modelRowErrors.clear();
     item[key].splice(index, 1);
     // 清理不再使用的协议覆盖
     if(removed && item.model_protocols && typeof item.model_protocols === 'object' && !modelProtocolStillUsed(item, removed)){
@@ -2025,6 +2094,34 @@ async function loadProviders(){
         setStatus(degradationLabel(err, tr('api.loadFailed')));
     }
 }
+// 空模型 ID 必须显式阻止保存：`unique()` 会安静丢弃空串，界面显示 10 行、落盘 9 行，
+// 用户会误判「保存成功」。这里就地给出可读错误并聚焦该行，不发起 PUT。
+function validateModelRows(){
+    for(const item of providers){
+        for(const kind of ['image', 'video', 'chat']){
+            const key = modelListKey(kind);
+            const models = Array.isArray(item[key]) ? item[key] : [];
+            const emptyIndex = models.findIndex(model => !String(model || '').trim());
+            if(emptyIndex < 0) continue;
+            modelRowErrors = new Set([modelRowErrorKey(key, emptyIndex)]);
+            if(item.id !== selectedId){
+                selectedId = item.id;
+                renderEditor();
+            }
+            renderModels(kind);
+            const input = modelListContainer(kind)?.querySelector(`[data-model-index="${emptyIndex}"] input`);
+            if(input){
+                input.scrollIntoView({block:'center'});
+                input.focus();
+            }
+            const kindLabel = kind === 'image' ? '生图' : kind === 'video' ? '视频' : '聊天';
+            setStatus(`${kindLabel}模型第 ${emptyIndex + 1} 行模型 ID 为空：请填写或删除该行后再保存。`, 'error');
+            return false;
+        }
+    }
+    modelRowErrors.clear();
+    return true;
+}
 async function saveProviders(){
     if(providerSavePending) return false;
     if(!Number.isInteger(providerRevision)){
@@ -2033,6 +2130,7 @@ async function saveProviders(){
     }
     syncEditor();
     if(!validateEditor() || !checkAutofillReview()) return false;
+    if(!validateModelRows()) return false;
     providers.forEach(item => {
         // 已登记ID不再重新标准化，否则大小写变化会改变凭据归属。
         item.id = String(item.id || '');
