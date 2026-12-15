@@ -33,6 +33,9 @@ from gw.fonts import sfnt
 #: 分类枚举（顺序即筛选栏展示顺序）
 CATEGORY_ORDER: Tuple[str, ...] = ("sans-serif", "serif", "display", "handwriting", "monospace")
 
+#: 来源枚举（local 优先，其次 Google Fonts、Noto）
+SOURCE_ORDER: Tuple[str, ...] = ("local", "google-fonts", "noto")
+
 #: 语言代码 → 中英文展示名（确定性内置映射，不编造；未收录 code 原样显示）
 LANGUAGE_LABELS: Dict[str, Dict[str, str]] = {
     "en": {"zh": "英文", "en": "English"},
@@ -65,6 +68,35 @@ def reset_cache() -> None:
 
 def _language_label(code: str) -> Dict[str, str]:
     return dict(LANGUAGE_LABELS.get(code, {"zh": code, "en": code}))
+
+
+def unified_local_face(face: Dict[str, Any]) -> Dict[str, Any]:
+    """把本地解析结果转换为三源统一 face 模型（QIN-708 §2.2.1）。"""
+    asset_id = str(face.get("asset_id") or "")
+    face_index = int(face.get("face_index") or 0)
+    return {
+        "face_key": f"local:{asset_id}#{face_index}",
+        "origin": "local",
+        "asset_id": asset_id,
+        "face_index": face_index,
+        "subfamily": face.get("subfamily"),
+        "weight_class": face.get("weight_class"),
+        "width_class": face.get("width_class"),
+        "style": "italic" if face.get("italic") else "normal",
+        "italic": bool(face.get("italic")),
+        "postscript_name": face.get("postscript_name"),
+        "format": face.get("format") or "",
+        "variable": bool(face.get("variable")),
+        "parsed": bool(face.get("parsed")),
+        "parse_error": face.get("parse_error"),
+        "url": f"/api/asset-registry/assets/{asset_id}/media",
+        "size": 0,
+        "sha256": None,
+        "entry_id": None,
+        "cached": True,
+        "installed": True,
+        "system": False,
+    }
 
 
 def _family_identity(name: str) -> Tuple[str, str]:
@@ -145,6 +177,13 @@ def _asset_display_name(asset: Dict[str, Any]) -> str:
     return Path(display).stem if display else ""
 
 
+def _installed_families() -> List[Dict[str, Any]]:
+    """已安装托管家族（账本为空时无额外条目）。"""
+    from gw.fonts import install as font_install
+
+    return font_install.installed_families()
+
+
 def build_library() -> Dict[str, Any]:
     """构建完整字库目录响应（families + facets）。"""
     assets = _collect_font_assets()
@@ -222,23 +261,11 @@ def build_library() -> Dict[str, Any]:
             "family_name": entry["family_name"],
             "category": category,
             "source": "local",
+            "origin": "local",
             "installed": True,
-            "faces": [
-                {
-                    "asset_id": face.get("asset_id"),
-                    "face_index": int(face.get("face_index") or 0),
-                    "subfamily": face.get("subfamily"),
-                    "weight_class": face.get("weight_class"),
-                    "width_class": face.get("width_class"),
-                    "italic": bool(face.get("italic")),
-                    "postscript_name": face.get("postscript_name"),
-                    "format": face.get("format") or "",
-                    "variable": bool(face.get("variable")),
-                    "parsed": bool(face.get("parsed")),
-                    "parse_error": face.get("parse_error"),
-                }
-                for face in faces
-            ],
+            "system": False,
+            "preview": {"available": True, "cached": True},
+            "faces": [unified_local_face(face) for face in faces],
             "variable_axes": list(entry["axes"].values()),
             "scripts": list(entry["scripts"]),
             "languages": list(languages),
@@ -248,13 +275,23 @@ def build_library() -> Dict[str, Any]:
             "license": entry["license"],
             "license_url": entry["license_url"],
             "copyright": entry["copyright"],
+            "entry_ids": [],
+            "sample_script": "",
         })
 
+    result_families.sort(key=lambda family: family["family_name"].casefold())
+    known = {family["family_id"] for family in result_families}
+    for family in _installed_families():
+        if family["family_id"] in known:
+            continue
+        known.add(family["family_id"])
+        result_families.append(family)
     result_families.sort(key=lambda family: family["family_name"].casefold())
 
     category_counts = {category: 0 for category in CATEGORY_ORDER}
     script_counts: Dict[str, int] = {}
     language_counts: Dict[str, int] = {}
+    source_counts: Dict[str, int] = {source: 0 for source in SOURCE_ORDER}
     for family in result_families:
         category = family["category"]
         category_counts[category] = category_counts.get(category, 0) + 1
@@ -262,6 +299,8 @@ def build_library() -> Dict[str, Any]:
             script_counts[script] = script_counts.get(script, 0) + 1
         for language in family["languages"]:
             language_counts[language] = language_counts.get(language, 0) + 1
+        source = str(family.get("source") or "local")
+        source_counts[source] = source_counts.get(source, 0) + 1
 
     facets = {
         "categories": [
@@ -281,7 +320,9 @@ def build_library() -> Dict[str, Any]:
             }
             for language, count in sorted(language_counts.items(), key=lambda item: (-item[1], item[0]))
         ],
-        "sources": [{"id": "local", "count": len(result_families)}],
+        "sources": [
+            {"id": source, "count": source_counts.get(source, 0)} for source in SOURCE_ORDER
+        ],
     }
     return {
         "data_status": "ok",

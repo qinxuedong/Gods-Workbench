@@ -50,6 +50,10 @@ from gw.asset_registry.service import (
 from gw.core import jxl_tool, storage
 from gw.media import lut_render
 from gw.fonts import service as fonts_service
+from gw.fonts import cache as font_cache
+from gw.fonts import catalog as font_catalog
+from gw.fonts import downloader as font_downloader
+from gw.fonts import install as font_install
 from gw.core.auth import require_authenticated, require_edit_access, require_governance_access
 from gw.core.errors import CleanroomException
 from gw.projects_hub.service import (
@@ -3178,12 +3182,162 @@ def get_font_family(
     authorization: Optional[str] = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """单个字体家族详情；不存在返回 404 FONT_FAMILY_NOT_FOUND。"""
+    """三源同构详情：本地 → 已安装托管 → 在线索引；均不存在 404。"""
     require_authenticated(authorization, x_user_role)
-    family = fonts_service.get_family(family_id)
+    family = font_catalog.get_family_detail(family_id)
     if family is None:
         raise CleanroomException(404, "FONT_FAMILY_NOT_FOUND", "字体家族不存在")
     return {"family": family, "data_status": "ok"}
+
+
+@fonts_router.get(
+    "/catalog", summary="读取合并后的在线字库目录", status_code=status.HTTP_200_OK
+)
+def get_font_catalog(
+    source: str = Query(""),
+    q: str = Query(""),
+    category: str = Query(""),
+    language: str = Query(""),
+    script: str = Query(""),
+    show: str = Query("all"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(60, ge=1, le=120),
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """三源去重合并 + 稀疏分页；``total``/``facets`` 为单一真源。"""
+    require_authenticated(authorization, x_user_role)
+    return font_catalog.build_catalog(
+        source=source,
+        category=category,
+        language=language,
+        script=script,
+        query=q,
+        show=show,
+        offset=offset,
+        limit=limit,
+    )
+
+
+@fonts_router.post("/preview", summary="确保单个字面预览缓存", status_code=status.HTTP_200_OK)
+async def post_font_preview(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """按需拉取最小字面并做 size/sha256 校验后落预览缓存。"""
+    require_authenticated(authorization, x_user_role)
+    body = await _json_body(request)
+    family_id = str(body.get("family_id") or "")
+    face_key = str(body.get("face_key") or "")
+    return font_catalog.ensure_preview(family_id, face_key)
+
+
+@fonts_router.get("/cache/{name}", summary="读取字体预览缓存", status_code=status.HTTP_200_OK)
+def get_font_cache(
+    name: str,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """内容寻址缓存字节，强缓存；不存在 404 FONT_CACHE_MISS。"""
+    require_authenticated(authorization, x_user_role)
+    if not re.fullmatch(r"[0-9a-f]{64}\.[a-z0-9]{1,8}", name):
+        raise CleanroomException(404, "FONT_CACHE_MISS", "预览缓存不存在")
+    path = font_cache.preview_dir() / name
+    if not path.is_file():
+        raise CleanroomException(404, "FONT_CACHE_MISS", "预览缓存不存在")
+    return FileResponse(
+        path,
+        media_type=_media_type(path),
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@fonts_router.post("/install", summary="安装字体家族到托管目录", status_code=status.HTTP_200_OK)
+async def post_font_install(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """逐面下载/复制 + 校验后原子落盘；同 sha256 幂等。"""
+    require_authenticated(authorization, x_user_role)
+    body = await _json_body(request)
+    family_id = str(body.get("family_id") or "")
+    face_keys = body.get("face_keys")
+    selected = [str(item) for item in face_keys] if isinstance(face_keys, list) else []
+    system = bool(body.get("system"))
+    return font_catalog.install_family(family_id, selected, system=system)
+
+
+@fonts_router.get("/installed", summary="读取已安装托管字体", status_code=status.HTTP_200_OK)
+def get_font_installed(
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    require_authenticated(authorization, x_user_role)
+    return font_install.list_installed()
+
+
+@fonts_router.get(
+    "/installed/{entry_id}/file", summary="读取已安装字体字节", status_code=status.HTTP_200_OK
+)
+def get_font_installed_file(
+    entry_id: str,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    require_authenticated(authorization, x_user_role)
+    path = font_install.file_for_entry(entry_id)
+    return FileResponse(path, media_type=_media_type(path))
+
+
+@fonts_router.patch(
+    "/installed/{entry_id}", summary="切换系统字体副本", status_code=status.HTTP_200_OK
+)
+async def patch_font_installed(
+    entry_id: str,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    require_authenticated(authorization, x_user_role)
+    body = await _json_body(request)
+    if not isinstance(body.get("system"), bool):
+        raise CleanroomException(400, "INVALID_REQUEST", "必须提供布尔 system")
+    return font_install.set_system(entry_id, bool(body.get("system")))
+
+
+@fonts_router.delete(
+    "/installed/{entry_id}", summary="卸载托管字体", status_code=status.HTTP_200_OK
+)
+def delete_font_installed(
+    entry_id: str,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    require_authenticated(authorization, x_user_role)
+    return font_install.uninstall(entry_id)
+
+
+@fonts_router.get("/settings", summary="读取字体下载设置", status_code=status.HTTP_200_OK)
+def get_font_settings(
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    require_authenticated(authorization, x_user_role)
+    return {"data_status": "ok", "settings": font_downloader.get_settings()}
+
+
+@fonts_router.put("/settings", summary="更新字体下载设置", status_code=status.HTTP_200_OK)
+async def put_font_settings(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    require_authenticated(authorization, x_user_role)
+    body = await _json_body(request)
+    settings = font_downloader.update_settings(body)
+    return {"data_status": "ok", "settings": settings}
 
 
 __all__ = ["router", "unassigned_router", "fonts_router"]

@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-// QIN-707：字体库独立工作区（QIN-591 延后域模块 'fonts'）。
+// QIN-707 / QIN-708：字体库独立工作区（QIN-591 延后域模块 'fonts'）。
 // 顶层零 DOM 依赖：仅 import、常量、GW_DEFERRED 注册与函数声明，
 // document / window / FontFace 只在函数体内访问，保证 Node 无 DOM 环境可真实 ESM import。
-// 结构：左共享树面板（renderAssetTreePanel）+ 工作区顶部页签/搜索（全部字库 Browse / 已安装 Installed）
+// 结构：左共享树面板 + 工作区顶部页签/搜索（全部字库 Browse / 已安装 Installed）
 // + 中字体筛选栏 + 右虚拟滚动样张舞台（FontFace 仅按当前渲染窗口调度）。
+// QIN-708：Browse 改走 /api/fonts/catalog 视口页稀疏加载，Installed 按需拉 /api/fonts/library。
 
 import {
     activeTab,
@@ -36,12 +37,22 @@ import { markAssetFloatingSurface } from './preview.js';
 import { GW_DEFERRED } from './state.js';
 
 const FONTS_LIBRARY_URL = '/api/fonts/library';
+const FONTS_CATALOG_URL = '/api/fonts/catalog';
+const FONTS_PREVIEW_URL = '/api/fonts/preview';
+const FONTS_INSTALL_URL = '/api/fonts/install';
+const FONTS_INSTALLED_URL = '/api/fonts/installed';
+const FONTS_SETTINGS_URL = '/api/fonts/settings';
 const FONTS_MEDIA_PREFIX = '/api/asset-registry/assets/';
 const FONTS_ROW_HEIGHT = 148;
 const FONTS_OVERSCAN = 4;
 const FONTS_FACE_LRU_LIMIT = 64;
 const FONTS_STAGE_FALLBACK_VIEWPORT = 720;
 const FONTS_DETAIL_SURFACE = 'asset-font-detail';
+const FONTS_SETTINGS_SURFACE = 'asset-font-settings';
+const FONTS_PAGE_LIMIT = 60;
+const FONTS_PAGE_CACHE_LIMIT = 24;
+const FONTS_PAGE_CONCURRENCY = 2;
+const FONTS_SEARCH_DEBOUNCE_MS = 200;
 
 const FONTS_CATEGORY_LABELS = {
     'sans-serif': '无衬线',
@@ -75,7 +86,11 @@ const FONTS_SHOW_OPTIONS = [
     {id: 'not-installed', label: '未安装'},
 ];
 
-const FONTS_SOURCE_LABELS = {local: '本地字体'};
+const FONTS_SOURCE_LABELS = {
+    local: '本地字体',
+    'google-fonts': 'Google Fonts',
+    noto: 'Noto',
+};
 
 const FONTS_PRESETS = [
     {id: 'zh', label: '句式 Sentence', text: '天地玄黄 宇宙洪荒 日月盈昃 辰宿列张'},
@@ -109,12 +124,42 @@ let fontsViewSeq = 0;
 let fontsLifecycle = 'idle';
 let fontsError = '';
 let fontsData = {
-    data_status: 'idle',
     total: 0,
     face_total: 0,
     families: [],
     facets: {categories: [], scripts: [], languages: [], sources: []},
 };
+let fontsCatalog = {
+    status: 'idle',
+    limit: FONTS_PAGE_LIMIT,
+    total: 0,
+    installedTotal: 0,
+    faceTotal: 0,
+    pages: new Map(),
+    loading: new Set(),
+    queue: [],
+    facets: {categories: [], scripts: [], languages: [], sources: []},
+    error: '',
+    signature: '',
+    offline: false,
+};
+let fontsLibrary = {
+    status: 'idle',
+    total: 0,
+    faceTotal: 0,
+    families: [],
+    facets: {categories: [], scripts: [], languages: [], sources: []},
+    error: '',
+};
+let fontsSettings = {
+    system_install_default: false,
+    mirror_base_url: '',
+    proxy_url: '',
+    preview_cache_limit_bytes: 0,
+};
+let fontsSettingsOpen = false;
+let fontsSettingsLoaded = false;
+let fontsPreviewEnabled = false;
 let fontsTab = 'browse';
 let fontsFilters = {
     category: '',
@@ -130,33 +175,46 @@ let fontsSpecimen = {
     size: 44,
 };
 let fontsScrollTop = 0;
-let fontsVisibleFamilies = [];
 let fontsRenderedRange = {start: -1, end: -1};
 let fontsDetailFamilyId = '';
 let fontsAxes = {};
 let fontsFaceGeneration = 0;
 let fontsListenersBound = false;
 let fontsLoadingInFlight = false;
+let fontsSearchTimer = null;
 const fontsLoadedFaces = new Map();
 const fontsPendingFaces = new Set();
 const fontsFaceLru = [];
+const fontsActionLocks = new Set();
+const fontsPreviewFailed = new Set();
 
-function fontsCssName(face) {
-    const asset = String(face?.asset_id || '').replace(/[^a-zA-Z0-9_-]/g, '-');
-    return `gwfont-${asset}-${Number(face?.face_index || 0)}`;
+function fontsEmptyFacets() {
+    return {categories: [], scripts: [], languages: [], sources: []};
 }
 
 function fontsFaceKey(face) {
+    const explicit = String(face?.face_key || '');
+    if (explicit) return explicit;
     return `${String(face?.asset_id || '')}#${Number(face?.face_index || 0)}`;
 }
 
+function fontsCssName(face) {
+    if (face?.asset_id) {
+        const asset = String(face.asset_id).replace(/[^a-zA-Z0-9_-]/g, '-');
+        return `gwfont-${asset}-${Number(face?.face_index || 0)}`;
+    }
+    return `gwfont-${fontsFaceKey(face).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+}
+
 function fontsFaceUrl(face) {
+    const url = String(face?.url || '');
+    if (url) return url;
     return `${FONTS_MEDIA_PREFIX}${encodeURIComponent(String(face?.asset_id || ''))}/media`;
 }
 
 function fontsPrimaryFace(family) {
     const faces = Array.isArray(family?.faces) ? family.faces : [];
-    const parsed = faces.filter(face => face && face.parsed !== false && face.asset_id);
+    const parsed = faces.filter(face => face && face.parsed !== false && (face.face_key || face.asset_id || face.sha256));
     return parsed.find(face => !face.italic && Number(face.weight_class) === 400)
         || parsed[0]
         || null;
@@ -188,25 +246,84 @@ function fontsFamilySearchText(family) {
     ].filter(Boolean).join(' ').toLowerCase();
 }
 
-function fontsFilteredFamilies() {
-    const category = fontsFilters.category;
-    const language = fontsFilters.language;
-    const script = fontsFilters.script;
-    const source = fontsFilters.source;
-    const show = fontsFilters.show;
+let fontsInstalledCache = {signature: '', families: []};
+
+function fontsStageRowCount() {
+    if (fontsTab === 'installed') return fontsInstalledFamilies().length;
+    return Number(fontsCatalog.total || 0);
+}
+
+function fontsInstalledFamilies() {
+    const signature = fontsSignature();
+    if (fontsInstalledCache.signature === signature) return fontsInstalledCache.families;
     const needle = String(fontsFilters.query || '').trim().toLowerCase();
-    return (Array.isArray(fontsData.families) ? fontsData.families : []).filter(family => {
+    const families = (Array.isArray(fontsLibrary.families) ? fontsLibrary.families : []).filter(family => {
         if (!family) return false;
-        if (fontsTab === 'installed' && family.installed !== true) return false;
-        if (category && family.category !== category) return false;
-        if (language && !(Array.isArray(family.languages) && family.languages.includes(language))) return false;
-        if (script && !(Array.isArray(family.scripts) && family.scripts.includes(script))) return false;
-        if (source && family.source !== source) return false;
-        if (show === 'installed' && family.installed !== true) return false;
-        if (show === 'not-installed' && family.installed === true) return false;
+        if (fontsFilters.category && family.category !== fontsFilters.category) return false;
+        if (fontsFilters.language && !(Array.isArray(family.languages) && family.languages.includes(fontsFilters.language))) return false;
+        if (fontsFilters.script && !(Array.isArray(family.scripts) && family.scripts.includes(fontsFilters.script))) return false;
+        if (fontsFilters.source && family.source !== fontsFilters.source) return false;
+        if (fontsFilters.show === 'not-installed') return false;
         if (needle && !fontsFamilySearchText(family).includes(needle)) return false;
         return true;
     });
+    fontsInstalledCache = {signature, families};
+    return families;
+}
+
+function fontsFamilyAt(index) {
+    const position = Number(index);
+    if (!Number.isFinite(position) || position < 0) return null;
+    if (fontsTab === 'installed') return fontsInstalledFamilies()[position] || null;
+    const limit = fontsCatalog.limit;
+    const pageIndex = Math.floor(position / limit);
+    const page = fontsCatalog.pages.get(pageIndex);
+    if (!page || page.status !== 'ready') return null;
+    return page.families[position - pageIndex * limit] || null;
+}
+
+function fontsFindFamily(familyId) {
+    const id = String(familyId || '');
+    if (!id) return null;
+    if (fontsTab === 'installed') {
+        return fontsLibrary.families.find(family => family?.family_id === id) || null;
+    }
+    for (const page of fontsCatalog.pages.values()) {
+        if (page.status !== 'ready') continue;
+        const hit = page.families.find(family => family?.family_id === id);
+        if (hit) return hit;
+    }
+    return null;
+}
+
+function fontsCurrentFacets() {
+    if (fontsTab === 'installed') return fontsLibrary.facets || fontsEmptyFacets();
+    return fontsCatalog.facets || fontsEmptyFacets();
+}
+
+function fontsSignature() {
+    return JSON.stringify([
+        fontsFilters.category,
+        fontsFilters.language,
+        fontsFilters.script,
+        fontsFilters.source,
+        fontsFilters.show,
+        fontsFilters.query,
+    ]);
+}
+
+function fontsCatalogQuery(offset) {
+    const params = [
+        `offset=${Number(offset || 0)}`,
+        `limit=${fontsCatalog.limit}`,
+        `source=${encodeURIComponent(fontsFilters.source)}`,
+        `q=${encodeURIComponent(fontsFilters.query)}`,
+        `category=${encodeURIComponent(fontsFilters.category)}`,
+        `language=${encodeURIComponent(fontsFilters.language)}`,
+        `script=${encodeURIComponent(fontsFilters.script)}`,
+        `show=${encodeURIComponent(fontsFilters.show)}`,
+    ];
+    return `${FONTS_CATALOG_URL}?${params.join('&')}`;
 }
 
 function fontsStageWindow(total) {
@@ -236,6 +353,12 @@ function fontsLoadedFaceReady(key) {
     return fontsLoadedFaces.has(key);
 }
 
+function fontsSourceBadge(family) {
+    const source = String(family?.source || '');
+    if (!source || source === 'local') return '';
+    return `<em class="asset-fonts-badge is-source">${escapeHtml(FONTS_SOURCE_LABELS[source] || source)}</em>`;
+}
+
 function renderFontsFamilyRow(family, index) {
     const faces = Array.isArray(family?.faces) ? family.faces : [];
     const primary = fontsPrimaryFace(family);
@@ -257,6 +380,7 @@ function renderFontsFamilyRow(family, index) {
             </div>
             <div class="asset-fonts-row-actions">
                 ${family.installed ? '<em class="asset-fonts-badge is-installed">已安装</em>' : '<em class="asset-fonts-badge">未安装</em>'}
+                ${fontsSourceBadge(family)}
                 ${(Array.isArray(family.variable_axes) && family.variable_axes.length) ? '<em class="asset-fonts-badge is-variable">可变字体</em>' : ''}
                 <button type="button" class="hw-btn asset-fonts-detail-btn" data-fonts-detail-open="${escapeAttr(family.family_id)}"><i data-lucide="info"></i><span>详情</span></button>
             </div>
@@ -265,40 +389,54 @@ function renderFontsFamilyRow(family, index) {
     </article>`;
 }
 
-function paintFontsStageWindow(visible, start, end) {
+function fontsSkeletonRow(index) {
+    return `<div class="asset-fonts-skeleton-row" data-fonts-skeleton="${index}" style="height:${FONTS_ROW_HEIGHT}px" aria-hidden="true"></div>`;
+}
+
+function paintFontsStageWindow(visibleCount, start, end, force = false) {
     const rowsEl = root.querySelector?.('[data-fonts-stage-rows]');
     if (!rowsEl) return;
-    if (fontsRenderedRange.start === start && fontsRenderedRange.end === end) return;
+    if (!force && fontsRenderedRange.start === start && fontsRenderedRange.end === end) return;
     fontsRenderedRange = {start, end};
     rowsEl.style.transform = `translateY(${start * FONTS_ROW_HEIGHT}px)`;
-    rowsEl.innerHTML = visible.slice(start, end).map((family, offset) => renderFontsFamilyRow(family, start + offset)).join('');
+    const parts = [];
+    for (let index = start; index < end; index += 1) {
+        const family = fontsFamilyAt(index);
+        parts.push(family ? renderFontsFamilyRow(family, index) : fontsSkeletonRow(index));
+    }
+    rowsEl.innerHTML = parts.join('');
     scheduleFontsVisibleFaces();
     refreshFontsIcons();
+    ensureFontsCatalogPages(start, end);
 }
 
 function paintFontsStageRows() {
     const scrollEl = root.querySelector?.('[data-fonts-stage-scroll]');
     if (!scrollEl) return;
-    const visible = fontsFilteredFamilies();
-    fontsVisibleFamilies = visible;
+    const total = fontsStageRowCount();
     paintFontsMatchedCount();
     fontsRenderedRange = {start: -1, end: -1};
+    const loading = fontsTab === 'installed'
+        ? fontsLibrary.status === 'loading'
+        : fontsCatalog.status === 'loading';
+    const error = fontsTab === 'installed' ? fontsLibrary.error : fontsCatalog.error;
+    const lifecycle = fontsLifecycle === 'idle' ? 'loading' : fontsLifecycle;
     let markup = '';
-    if (fontsLifecycle === 'loading' && !(fontsData.families || []).length) {
-        markup = '<div class="asset-fonts-state" data-fonts-loading role="status"><i data-lucide="loader-circle"></i><strong>正在读取本地字体…</strong><span>解析字体元数据与家族信息</span></div>';
-    } else if (fontsLifecycle === 'error') {
-        markup = `<div class="asset-fonts-state is-error" data-fonts-error role="alert"><i data-lucide="triangle-alert"></i><strong>字体库加载失败</strong><span>${escapeHtml(fontsError || '请稍后重试')}</span><button class="hw-btn hw-btn-gold" type="button" data-fonts-retry>重试</button></div>`;
-    } else if (fontsFilters.show === 'not-installed' && !visible.length) {
-        markup = '<div class="asset-fonts-state" data-fonts-not-installed-empty><i data-lucide="cloud-download"></i><strong>在线字库将在后续版本接入</strong><span>当前仅展示本机已登记字体</span></div>';
-    } else if (!visible.length) {
+    if (lifecycle === 'loading' && !total) {
+        markup = '<div class="asset-fonts-state" data-fonts-loading role="status"><i data-lucide="loader-circle"></i><strong>正在读取字库索引…</strong><span>合并本地、已安装与在线字体家族</span></div>';
+    } else if (lifecycle === 'error' && !total) {
+        markup = `<div class="asset-fonts-state is-error" data-fonts-error role="alert"><i data-lucide="triangle-alert"></i><strong>字体库加载失败</strong><span>${escapeHtml(fontsError || error || '请稍后重试')}</span><button class="hw-btn hw-btn-gold" type="button" data-fonts-retry>重试</button></div>`;
+    } else if (fontsFilters.show === 'not-installed' && !total && !loading) {
+        markup = '<div class="asset-fonts-state" data-fonts-not-installed-empty><i data-lucide="cloud-download"></i><strong>未安装的在线字体需先获取预览或安装</strong><span>切换「全部字体」可浏览在线字库索引</span></div>';
+    } else if (!total && !loading) {
         markup = '<div class="asset-fonts-state" data-fonts-empty><i data-lucide="type"></i><strong>没有匹配的字体家族</strong><span>可清空筛选或搜索关键词后重试</span></div>';
     } else {
-        markup = `<div class="asset-fonts-stage-spacer" data-fonts-stage-spacer style="height:${visible.length * FONTS_ROW_HEIGHT}px"><div class="asset-fonts-stage-rows" data-fonts-stage-rows></div></div>`;
+        markup = `<div class="asset-fonts-stage-spacer" data-fonts-stage-spacer style="height:${fontsStageRowCount() * FONTS_ROW_HEIGHT}px"><div class="asset-fonts-stage-rows" data-fonts-stage-rows></div></div>`;
     }
     scrollEl.innerHTML = markup;
-    if (fontsLifecycle === 'ready' && visible.length) {
-        const {start, end} = fontsStageWindow(visible.length);
-        paintFontsStageWindow(visible, start, end);
+    if (total) {
+        const {start, end} = fontsStageWindow(total);
+        paintFontsStageWindow(total, start, end, true);
     }
     scrollEl.scrollTop = fontsScrollTop;
     refreshFontsIcons();
@@ -309,10 +447,146 @@ function handleFontsStageScroll(event) {
     if (!scrollEl?.matches?.('[data-fonts-stage-scroll]')) return;
     if (activeTab !== 'fonts') return;
     fontsScrollTop = Math.max(0, Number(scrollEl.scrollTop || 0));
-    const visible = fontsFilteredFamilies();
-    if (!visible.length) return;
-    const {start, end} = fontsStageWindow(visible.length);
-    paintFontsStageWindow(visible, start, end);
+    const total = fontsStageRowCount();
+    if (!total) return;
+    const {start, end} = fontsStageWindow(total);
+    paintFontsStageWindow(total, start, end);
+}
+
+function trimFontsCatalogPages() {
+    if (fontsCatalog.pages.size <= FONTS_PAGE_CACHE_LIMIT) return;
+    const currentPage = Math.floor(fontsScrollTop / FONTS_ROW_HEIGHT / fontsCatalog.limit);
+    const candidates = [...fontsCatalog.pages.keys()]
+        .filter(pageIndex => !fontsCatalog.loading.has(pageIndex))
+        .sort((left, right) => Math.abs(right - currentPage) - Math.abs(left - currentPage));
+    while (fontsCatalog.pages.size > FONTS_PAGE_CACHE_LIMIT && candidates.length) {
+        const pageIndex = candidates.shift();
+        fontsCatalog.pages.delete(pageIndex);
+    }
+}
+
+function pumpFontsCatalogQueue() {
+    while (fontsCatalog.loading.size < FONTS_PAGE_CONCURRENCY && fontsCatalog.queue.length) {
+        const pageIndex = fontsCatalog.queue.shift();
+        void fetchFontsCatalogPage(pageIndex);
+    }
+}
+
+function ensureFontsCatalogPages(start, end) {
+    if (fontsTab !== 'browse' || fontsCatalog.status === 'idle') return;
+    const limit = fontsCatalog.limit;
+    const first = Math.max(0, Math.floor(start / limit));
+    const last = Math.max(first, Math.floor(Math.max(0, end - 1) / limit));
+    for (let pageIndex = first; pageIndex <= last; pageIndex += 1) {
+        if (pageIndex * limit >= fontsCatalog.total) break;
+        const page = fontsCatalog.pages.get(pageIndex);
+        if (page && (page.status === 'ready' || page.status === 'error')) continue;
+        if (fontsCatalog.loading.has(pageIndex) || fontsCatalog.queue.includes(pageIndex)) continue;
+        fontsCatalog.queue.push(pageIndex);
+    }
+    pumpFontsCatalogQueue();
+    trimFontsCatalogPages();
+}
+
+async function fetchFontsCatalogPage(pageIndex) {
+    const seq = fontsFetchSeq;
+    const signature = fontsCatalog.signature;
+    fontsCatalog.loading.add(pageIndex);
+    try {
+        const response = await fetch(fontsCatalogQuery(pageIndex * fontsCatalog.limit), {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {Accept: 'application/json'},
+        });
+        const payload = await apiJsonResponse(response);
+        if (seq !== fontsFetchSeq || signature !== fontsCatalog.signature) return;
+        if (activeTab !== 'fonts' || fontsTab !== 'browse') return;
+        const families = Array.isArray(payload?.families) ? payload.families : [];
+        fontsCatalog.pages.set(pageIndex, {status: 'ready', families});
+        if (pageIndex === 0) {
+            fontsCatalog.status = 'ready';
+            fontsCatalog.error = '';
+            fontsCatalog.total = Number(payload?.total || 0);
+            fontsCatalog.installedTotal = Number(payload?.installed_total || 0);
+            fontsCatalog.faceTotal = Number(payload?.face_total || 0);
+            fontsCatalog.facets = normalizeFontsFacets(payload?.facets);
+            fontsCatalog.offline = Boolean(payload?.offline);
+            fontsData = {
+                total: fontsCatalog.total,
+                face_total: fontsCatalog.faceTotal,
+                families,
+                facets: fontsCatalog.facets,
+            };
+            fontsLifecycle = 'ready';
+            fontsError = '';
+            pruneFontsFilters();
+        }
+        paintFontsTopbar();
+        paintFontsFilterSections();
+        paintFontsStageChrome();
+        paintFontsFooter();
+        paintFontsStageRows();
+        if (pageIndex === 0) notifyFontsTopbarSubtitle();
+    } catch (error) {
+        if (seq !== fontsFetchSeq || signature !== fontsCatalog.signature) return;
+        fontsCatalog.pages.set(pageIndex, {status: 'error', families: []});
+        if (pageIndex === 0) {
+            fontsCatalog.status = 'error';
+            fontsCatalog.error = String(error?.message || '字体库加载失败');
+            fontsCatalog.total = 0;
+            fontsCatalog.installedTotal = 0;
+            fontsLifecycle = 'error';
+            fontsError = fontsCatalog.error;
+            setStatus?.('字体库加载失败', {tone: 'error'});
+        }
+        paintFontsWorkspace();
+    } finally {
+        fontsCatalog.loading.delete(pageIndex);
+        pumpFontsCatalogQueue();
+    }
+}
+
+async function fetchFontsCatalogFirstPage() {
+    fontsCatalog.pages.clear();
+    fontsCatalog.loading.clear();
+    fontsCatalog.queue.length = 0;
+    fontsCatalog.status = 'loading';
+    fontsCatalog.signature = fontsSignature();
+    const seq = ++fontsFetchSeq;
+    fontsLoadingInFlight = true;
+    fontsLifecycle = fontsLifecycle === 'error' ? 'loading' : fontsLifecycle;
+    paintFontsWorkspace();
+    await fetchFontsCatalogPage(0);
+    if (seq === fontsFetchSeq) fontsLoadingInFlight = false;
+}
+
+async function fetchFontsLibrary() {
+    const seq = fontsFetchSeq;
+    fontsLibrary.status = 'loading';
+    fontsLibrary.error = '';
+    paintFontsWorkspace();
+    try {
+        const response = await fetch(FONTS_LIBRARY_URL, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {Accept: 'application/json'},
+        });
+        const payload = await apiJsonResponse(response);
+        if (seq !== fontsFetchSeq || activeTab !== 'fonts' || fontsTab !== 'installed') return;
+        fontsLibrary.status = 'ready';
+        fontsLibrary.total = Number(payload?.total || 0);
+        fontsLibrary.faceTotal = Number(payload?.face_total || 0);
+        fontsLibrary.families = Array.isArray(payload?.families) ? payload.families : [];
+        fontsLibrary.facets = normalizeFontsFacets(payload?.facets);
+        fontsInstalledCache = {signature: '', families: []};
+        paintFontsWorkspace();
+    } catch (error) {
+        if (seq !== fontsFetchSeq || activeTab !== 'fonts') return;
+        fontsLibrary.status = 'error';
+        fontsLibrary.error = String(error?.message || '字体库加载失败');
+        paintFontsWorkspace();
+        setStatus?.('字体库加载失败', {tone: 'error'});
+    }
 }
 
 function fontsMarkFaceState(key, state) {
@@ -349,17 +623,25 @@ function fontsEvictFaces() {
     }
 }
 
-function fontsLoadFace(face, generation) {
-    if (!face || !face.asset_id || face.parsed === false) return;
-    if (typeof document === 'undefined' || typeof FontFace === 'undefined' || !document.fonts) return;
+async function fontsRemoteFaceUrl(face, generation, familyId) {
+    const response = await fetch(FONTS_PREVIEW_URL, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
+        body: JSON.stringify({family_id: String(familyId || ''), face_key: fontsFaceKey(face)}),
+    });
+    if (generation !== fontsFaceGeneration) return '';
+    const payload = await apiJsonResponse(response);
+    return String(payload?.url || '');
+}
+
+function fontsAttachFace(face, generation, url) {
     const key = fontsFaceKey(face);
-    if (fontsLoadedFaces.has(key) || fontsPendingFaces.has(key)) return;
-    fontsPendingFaces.add(key);
     const cssName = fontsCssName(face);
     const weight = Number(face.weight_class) > 0 ? Number(face.weight_class) : 400;
     let fontFace;
     try {
-        fontFace = new FontFace(cssName, `url("${fontsFaceUrl(face)}")`, {
+        fontFace = new FontFace(cssName, `url("${url || fontsFaceUrl(face)}")`, {
             weight: String(weight),
             style: face.italic ? 'italic' : 'normal',
         });
@@ -387,23 +669,55 @@ function fontsLoadFace(face, generation) {
     });
 }
 
+function fontsLoadFace(face, generation, familyId) {
+    if (!face || face.parsed === false) return;
+    if (!(face.face_key || face.asset_id || face.sha256)) return;
+    if (typeof document === 'undefined' || typeof FontFace === 'undefined' || !document.fonts) return;
+    const origin = String(face.origin || 'local');
+    if (origin !== 'local' && !fontsPreviewEnabled) return;
+    const key = fontsFaceKey(face);
+    if (fontsLoadedFaces.has(key) || fontsPendingFaces.has(key) || fontsPreviewFailed.has(key)) return;
+    fontsPendingFaces.add(key);
+    if (origin !== 'local' && !face.cached) {
+        fontsRemoteFaceUrl(face, generation, familyId).then(url => {
+            if (generation !== fontsFaceGeneration || activeTab !== 'fonts') {
+                fontsPendingFaces.delete(key);
+                return;
+            }
+            if (!url) {
+                fontsPendingFaces.delete(key);
+                return;
+            }
+            fontsAttachFace(face, generation, url);
+        }).catch(() => {
+            fontsPendingFaces.delete(key);
+            fontsPreviewFailed.add(key);
+            fontsMarkFaceState(key, 'error');
+        });
+        return;
+    }
+    fontsAttachFace(face, generation, '');
+}
+
 function scheduleFontsVisibleFaces() {
     if (activeTab !== 'fonts') return;
     const generation = fontsFaceGeneration;
     // 【QIN-707 审核 B2】仅对当前渲染窗口（start..end，含 overscan）调度默认字面，
     // 不遍历全部筛选结果；离开窗口的家族交由 LRU（上限 64）淘汰。
     const start = Math.max(0, Number(fontsRenderedRange.start));
-    const end = Math.min(fontsVisibleFamilies.length, Number(fontsRenderedRange.end));
+    const end = Math.max(start, Number(fontsRenderedRange.end));
     for (let index = start; index < end; index += 1) {
-        const family = fontsVisibleFamilies[index];
+        const family = fontsFamilyAt(index);
         if (!family) continue;
         const primary = fontsPrimaryFace(family);
-        if (primary) fontsLoadFace(primary, generation);
+        if (primary) fontsLoadFace(primary, generation, family.family_id);
     }
     if (fontsDetailFamilyId) {
-        const family = (fontsData.families || []).find(item => item.family_id === fontsDetailFamilyId);
+        const family = fontsFindFamily(fontsDetailFamilyId);
         if (family) {
-            for (const face of Array.isArray(family.faces) ? family.faces : []) fontsLoadFace(face, generation);
+            for (const face of Array.isArray(family.faces) ? family.faces : []) {
+                fontsLoadFace(face, generation, family.family_id);
+            }
         }
     }
 }
@@ -417,6 +731,7 @@ function fontsReleaseAllFaces() {
     fontsLoadedFaces.clear();
     fontsFaceLru.length = 0;
     fontsPendingFaces.clear();
+    fontsPreviewFailed.clear();
 }
 
 function fontsFilterChip(kind, value, label, count, extra = '') {
@@ -425,8 +740,8 @@ function fontsFilterChip(kind, value, label, count, extra = '') {
 }
 
 function renderFontsFilterSections() {
-    const facets = fontsData.facets || {};
-    const categories = [`<button type="button" class="asset-fonts-chip ${fontsFilters.category ? '' : 'is-active'}" data-fonts-filter-category="" aria-pressed="${fontsFilters.category ? 'false' : 'true'}"><span>全部</span><small>${Number(fontsData.total || (Array.isArray(fontsData.families) ? fontsData.families.length : 0) || 0)}</small></button>`]
+    const facets = fontsCurrentFacets();
+    const categories = [`<button type="button" class="asset-fonts-chip ${fontsFilters.category ? '' : 'is-active'}" data-fonts-filter-category="" aria-pressed="${fontsFilters.category ? 'false' : 'true'}"><span>全部</span><small>${Number(fontsStageRowCount() || 0)}</small></button>`]
         .concat((Array.isArray(facets.categories) ? facets.categories : [])
             .map(item => fontsFilterChip('category', item.id, FONTS_CATEGORY_LABELS[item.id] || item.id, item.count)))
         .join('');
@@ -450,13 +765,14 @@ function renderFontsFilterSections() {
         return `<button type="button" class="asset-fonts-chip ${active ? 'is-active' : ''}" data-fonts-filter-show="${escapeAttr(item.id)}" aria-pressed="${active}"><span>${escapeHtml(item.label)}</span></button>`;
     }).join('');
     const hasFilter = Boolean(fontsFilters.category || fontsFilters.language || fontsFilters.script || fontsFilters.source || fontsFilters.query || fontsFilters.show !== 'all');
+    const systemChecked = fontsSettings.system_install_default ? 'true' : 'false';
     return `<section class="asset-fonts-filter-group" aria-label="分类"><h4>分类</h4><div class="asset-fonts-chip-list">${categories}</div></section>
         <section class="asset-fonts-filter-group" aria-label="语言"><h4>语言</h4><div class="asset-fonts-chip-list">${languages}</div></section>
         <section class="asset-fonts-filter-group" aria-label="文字"><h4>文字</h4><div class="asset-fonts-chip-list">${scripts}</div></section>
         <section class="asset-fonts-filter-group" aria-label="来源"><h4>来源</h4><div class="asset-fonts-chip-list">${sources}</div></section>
         <section class="asset-fonts-filter-group" aria-label="显示"><h4>显示</h4><div class="asset-fonts-chip-list">${showOptions}</div></section>
         <section class="asset-fonts-filter-group" aria-label="系统字体"><h4>系统字体</h4>
-            <button type="button" class="asset-fonts-switch" role="switch" aria-checked="false" aria-disabled="true" data-fonts-system-fonts title="系统字体由操作系统管理，本版本只读展示"><span class="asset-fonts-switch-track" aria-hidden="true"></span><span class="asset-fonts-switch-copy"><strong>系统字体</strong><small>只读 · 由操作系统管理</small></span></button>
+            <button type="button" class="asset-fonts-switch ${fontsSettings.system_install_default ? 'is-on' : ''}" role="switch" aria-checked="${systemChecked}" data-fonts-system-fonts title="同步安装到系统字体目录 · 默认关闭"><span class="asset-fonts-switch-track" aria-hidden="true"></span><span class="asset-fonts-switch-copy"><strong>系统字体</strong><small>同步安装到系统字体目录 · 默认关闭</small></span></button>
         </section>
         ${hasFilter ? '<button type="button" class="hw-btn asset-fonts-filter-clear" data-fonts-filter-clear><i data-lucide="filter-x"></i><span>清空筛选</span></button>' : ''}`;
 }
@@ -474,18 +790,21 @@ function renderFontsStageToolbar() {
         return `<button type="button" class="asset-fonts-preset ${active ? 'is-active' : ''}" data-fonts-preset="${escapeAttr(preset.id)}" aria-pressed="${active}">${escapeHtml(preset.label)}</button>`;
     }).join('');
     const size = Number(fontsSpecimen.size) || 44;
-    const matched = fontsFilteredFamilies().length;
+    const matched = fontsStageRowCount();
+    const previewChecked = fontsPreviewEnabled ? 'true' : 'false';
     return `<div class="asset-fonts-toolbar">
         <div class="asset-fonts-presets" role="group" aria-label="样张预设">${presets}</div>
         <label class="asset-fonts-specimen-input"><span>样张文本</span><input type="text" data-fonts-specimen-text value="${escapeAttr(fontsSpecimen.text)}" maxlength="120" aria-label="样张文本" placeholder="输入要预览的文字"></label>
         <label class="asset-fonts-size"><span>字号</span><input type="range" min="14" max="120" step="1" value="${size}" data-fonts-size aria-label="样张字号"><output data-fonts-size-value>${size}px</output></label>
+        <button type="button" class="asset-fonts-switch asset-fonts-preview-toggle ${fontsPreviewEnabled ? 'is-on' : ''}" role="switch" aria-checked="${previewChecked}" data-fonts-preview-toggle title="开启后按渲染窗口下载在线字体预览"><span class="asset-fonts-switch-track" aria-hidden="true"></span><span class="asset-fonts-switch-copy"><strong>在线预览</strong><small>默认关闭 · 开启后按窗口下载</small></span></button>
         <span class="asset-fonts-toolbar-count">当前筛选 <strong data-fonts-matched="${matched}">${matched.toLocaleString('zh-CN')}</strong> 个家族</span>
+        <button class="hw-btn asset-fonts-settings-btn" type="button" data-fonts-settings-open title="字体设置" aria-label="字体设置"><i data-lucide="settings"></i><span>设置</span></button>
         <button class="hw-btn asset-fonts-refresh" type="button" data-fonts-refresh title="刷新字体库" aria-label="刷新字体库"><i data-lucide="refresh-cw"></i><span>刷新</span></button>
     </div>`;
 }
 
 function paintFontsMatchedCount() {
-    const matched = fontsVisibleFamilies.length;
+    const matched = fontsStageRowCount();
     const node = root.querySelector?.('[data-fonts-matched]');
     if (!node) return;
     node.setAttribute?.('data-fonts-matched', String(matched));
@@ -500,9 +819,15 @@ function paintFontsStageChrome() {
 }
 
 function renderFontsFooter() {
-    const total = Number(fontsData.total || 0);
-    const faceTotal = Number(fontsData.face_total || 0);
-    return `<span>共 <strong data-fonts-total="${total}">${total.toLocaleString('zh-CN')}</strong> 个家族</span><span>${faceTotal.toLocaleString('zh-CN')} 个字面 · 本地字体库</span>`;
+    const total = fontsStageRowCount();
+    const faceTotal = fontsTab === 'installed'
+        ? Number(fontsLibrary.faceTotal || 0)
+        : Number(fontsCatalog.faceTotal || 0);
+    const scope = fontsTab === 'installed' ? '已安装托管字体' : '本地 + 在线字库索引';
+    const offline = fontsCatalog.offline
+        ? '<em class="asset-fonts-offline" data-fonts-offline-hint>离线模式：仅显示索引与已缓存字面</em>'
+        : '';
+    return `<span>共 <strong data-fonts-total="${total}">${total.toLocaleString('zh-CN')}</strong> 个家族</span><span>${faceTotal.toLocaleString('zh-CN')} 个字面 · ${scope}</span>${offline}`;
 }
 
 function paintFontsFooter() {
@@ -513,7 +838,7 @@ function paintFontsFooter() {
 
 function renderFontsHeading() {
     const subtitle = fontsLifecycle === 'ready'
-        ? `字体库 · ${Number(fontsData.total || 0).toLocaleString('zh-CN')} 个家族`
+        ? `字体库 · ${Number(fontsCatalog.total || 0).toLocaleString('zh-CN')} 个家族`
         : '字体库';
     return `<div class="content-toolbar registry-toolbar asset-fonts-heading"><div class="content-heading"><strong>字体库</strong><span>${escapeHtml(subtitle)}</span></div></div>`;
 }
@@ -530,9 +855,10 @@ function renderFontsTopbarMarkup() {
 }
 
 function fontsTabCounts() {
-    const families = Array.isArray(fontsData.families) ? fontsData.families : [];
-    const installed = families.filter(family => family && family.installed === true).length;
-    const browse = families.length || Number(fontsData.total || 0);
+    const browse = Number(fontsCatalog.total || 0);
+    const installed = fontsCatalog.status === 'ready'
+        ? Number(fontsCatalog.installedTotal || 0)
+        : Number(fontsLibrary.total || 0);
     return {browse, installed};
 }
 
@@ -560,42 +886,72 @@ function paintFontsWorkspace() {
     paintFontsStageRows();
     paintFontsFooter();
     syncFontsDetail();
+    syncFontsSettings();
 }
 
 function repaintFontsStageList() {
+    if (fontsTab === 'installed' && fontsLibrary.status === 'ready') {
+        // 已安装集合很小且完整在前端：页内筛选/搜索只重排，不重复请求 /library。
+        fontsScrollTop = 0;
+        fontsFaceGeneration += 1;
+        fontsReleaseAllFaces();
+        paintFontsWorkspace();
+        return;
+    }
+    const signature = fontsSignature();
+    const tabReady = fontsTab === 'installed'
+        ? fontsLibrary.status === 'ready'
+        : (fontsCatalog.status === 'ready' && fontsCatalog.pages.has(0));
+    if (signature === fontsCatalog.signature && tabReady) {
+        // 同签名重复操作不产生冗余请求（服务器端筛选下每次真实变更才 +1）。
+        fontsScrollTop = 0;
+        fontsFaceGeneration += 1;
+        fontsReleaseAllFaces();
+        paintFontsWorkspace();
+        return;
+    }
     fontsScrollTop = 0;
     fontsFaceGeneration += 1;
+    fontsReleaseAllFaces();
+    fontsFetchSeq += 1;
+    fontsCatalog.signature = fontsSignature();
+    fontsCatalog.pages.clear();
+    fontsCatalog.loading.clear();
+    fontsCatalog.queue.length = 0;
     const scrollEl = root.querySelector?.('[data-fonts-stage-scroll]');
     if (scrollEl) scrollEl.scrollTop = 0;
-    paintFontsStageRows();
-    paintFontsFooter();
+    if (fontsTab === 'installed') {
+        fontsLibrary.status = 'loading';
+        paintFontsWorkspace();
+        void fetchFontsLibrary();
+        return;
+    }
+    fontsCatalog.total = 0;
+    fontsCatalog.faceTotal = 0;
+    fontsCatalog.status = 'loading';
+    paintFontsWorkspace();
+    void fetchFontsCatalogFirstPage();
 }
 
 function notifyFontsTopbarSubtitle() {
     if (typeof document === 'undefined' || !document.documentElement.classList.contains('vault-shell-embedded')) return;
     const seq = fontsViewSeq;
     if (!seq || seq !== assetViewRenderSeq || activeTab !== 'fonts') return;
-    updateAssetViewTopbarSubtitle(seq, `字体库 · ${Number(fontsData.total || 0).toLocaleString('zh-CN')} 个家族`);
+    updateAssetViewTopbarSubtitle(seq, `字体库 · ${Number(fontsCatalog.total || 0).toLocaleString('zh-CN')} 个家族`);
 }
 
-function normalizeFontsLibrary(payload) {
-    const facets = payload?.facets && typeof payload.facets === 'object' ? payload.facets : {};
+function normalizeFontsFacets(facets) {
+    const value = facets && typeof facets === 'object' ? facets : {};
     return {
-        data_status: String(payload?.data_status || 'ok'),
-        total: Number(payload?.total || 0),
-        face_total: Number(payload?.face_total || 0),
-        families: Array.isArray(payload?.families) ? payload.families : [],
-        facets: {
-            categories: Array.isArray(facets.categories) ? facets.categories : [],
-            scripts: Array.isArray(facets.scripts) ? facets.scripts : [],
-            languages: Array.isArray(facets.languages) ? facets.languages : [],
-            sources: Array.isArray(facets.sources) ? facets.sources : [],
-        },
+        categories: Array.isArray(value.categories) ? value.categories : [],
+        scripts: Array.isArray(value.scripts) ? value.scripts : [],
+        languages: Array.isArray(value.languages) ? value.languages : [],
+        sources: Array.isArray(value.sources) ? value.sources : [],
     };
 }
 
 function pruneFontsFilters() {
-    const facets = fontsData.facets || {};
+    const facets = fontsCurrentFacets();
     if (fontsFilters.category && !(facets.categories || []).some(item => item.id === fontsFilters.category)) fontsFilters.category = '';
     if (fontsFilters.language && !(facets.languages || []).some(item => item.id === fontsFilters.language)) fontsFilters.language = '';
     if (fontsFilters.script && !(facets.scripts || []).some(item => item.id === fontsFilters.script)) fontsFilters.script = '';
@@ -603,14 +959,20 @@ function pruneFontsFilters() {
 }
 
 async function ensureFontsLibrary(force = false) {
-    if (!force && (fontsLifecycle === 'ready' || fontsLoadingInFlight)) return;
+    if (!force && (fontsCatalog.status === 'ready' || fontsLoadingInFlight)) return;
     const seq = ++fontsFetchSeq;
     fontsLoadingInFlight = true;
+    fontsCatalog.status = 'loading';
+    fontsCatalog.error = '';
+    fontsCatalog.signature = fontsSignature();
+    fontsCatalog.pages.clear();
+    fontsCatalog.loading.clear();
+    fontsCatalog.queue.length = 0;
     fontsLifecycle = 'loading';
     fontsError = '';
     paintFontsWorkspace();
     try {
-        const response = await fetch(FONTS_LIBRARY_URL, {
+        const response = await fetch(fontsCatalogQuery(0), {
             method: 'GET',
             credentials: 'same-origin',
             headers: {Accept: 'application/json'},
@@ -618,7 +980,20 @@ async function ensureFontsLibrary(force = false) {
         const payload = await apiJsonResponse(response);
         if (seq !== fontsFetchSeq || activeTab !== 'fonts') return;
         fontsLoadingInFlight = false;
-        fontsData = normalizeFontsLibrary(payload);
+        const families = Array.isArray(payload?.families) ? payload.families : [];
+        fontsCatalog.pages.set(0, {status: 'ready', families});
+        fontsCatalog.status = 'ready';
+        fontsCatalog.total = Number(payload?.total || 0);
+        fontsCatalog.installedTotal = Number(payload?.installed_total || 0);
+        fontsCatalog.faceTotal = Number(payload?.face_total || 0);
+        fontsCatalog.facets = normalizeFontsFacets(payload?.facets);
+        fontsCatalog.offline = Boolean(payload?.offline);
+        fontsData = {
+            total: fontsCatalog.total,
+            face_total: fontsCatalog.faceTotal,
+            families,
+            facets: fontsCatalog.facets,
+        };
         pruneFontsFilters();
         fontsLifecycle = 'ready';
         fontsError = '';
@@ -628,6 +1003,7 @@ async function ensureFontsLibrary(force = false) {
     } catch (error) {
         if (seq !== fontsFetchSeq || activeTab !== 'fonts') return;
         fontsLoadingInFlight = false;
+        fontsCatalog.status = 'error';
         fontsLifecycle = 'error';
         fontsError = String(error?.message || '字体库加载失败');
         paintFontsWorkspace();
@@ -663,7 +1039,7 @@ function renderFontsManager() {
 
 function fontsDetailFamily() {
     if (!fontsDetailFamilyId) return null;
-    return (fontsData.families || []).find(family => family.family_id === fontsDetailFamilyId) || null;
+    return fontsFindFamily(fontsDetailFamilyId);
 }
 
 function fontsDetailValue(value, fallback = '未标注') {
@@ -682,6 +1058,28 @@ function renderFontsDetailAxes(family) {
             return `<label class="asset-fonts-axis"><span>${escapeHtml(FONTS_AXIS_LABELS[axis.tag] || axis.tag)} <small>${escapeHtml(axis.tag)}</small></span><input type="range" min="${Number(axis.min)}" max="${Number(axis.max)}" step="0.5" value="${value}" data-fonts-axis="${escapeAttr(axis.tag)}" data-fonts-axis-family="${escapeAttr(family.family_id)}" aria-label="${escapeAttr(`${family.family_name} ${axis.tag}`)}"><output data-fonts-axis-value="${escapeAttr(axis.tag)}">${value}</output></label>`;
         }).join('')}</div>
     </section>`;
+}
+
+function fontsFaceStatusLabel(face) {
+    if (face?.system) return '系统已装';
+    if (face?.installed) return '已安装';
+    if (face?.cached) return '已缓存';
+    return '未缓存';
+}
+
+function renderFontsDetailFaceActions(family, face) {
+    const key = fontsFaceKey(face);
+    const origin = String(face?.origin || 'local');
+    const installButton = face?.installed
+        ? ''
+        : `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-face-install="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}">安装</button>`;
+    const uninstallButton = face?.entry_id
+        ? `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-uninstall-entry="${escapeAttr(face.entry_id)}">卸载</button>`
+        : '';
+    const previewButton = origin === 'local'
+        ? ''
+        : `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-face-preview="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}">预览</button>`;
+    return `<span class="asset-fonts-face-status">${escapeHtml(fontsFaceStatusLabel(face))}</span>${previewButton}${installButton}${uninstallButton}`;
 }
 
 function renderFontsDetailFaces(family) {
@@ -704,6 +1102,7 @@ function renderFontsDetailFaces(family) {
             return `<article class="asset-fonts-detail-face">
                 <header><strong>${escapeHtml(subfamily)}</strong><span>${escapeHtml(meta)}</span></header>
                 <p class="asset-fonts-detail-specimen" data-fonts-detail-face="${escapeAttr(key)}" data-fonts-face-key="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}" data-fonts-face-state="${state}" style="font-family:'${escapeAttr(cssName)}', var(--gw-font-body); font-weight:${weight};${fontsFaceState(family.family_id) ? ` font-variation-settings:${escapeAttr(fontsFaceState(family.family_id))};` : ''}">${escapeHtml(fontsSpecimen.text || FONTS_PRESETS[0].text)}</p>
+                <div class="asset-fonts-detail-face-actions">${renderFontsDetailFaceActions(family, face)}</div>
                 ${face.parsed === false ? `<small class="asset-fonts-detail-fallback">元数据降级：${escapeHtml(face.parse_error || '解析失败')}</small>` : ''}
             </article>`;
         }).join('')}</div>
@@ -727,11 +1126,16 @@ function renderFontsDetailOverlay(family) {
         return label ? `${label} / ${code}` : code;
     }).join('、');
     const categoryLabel = FONTS_CATEGORY_LABELS[family.category] || family.category || '未标注';
+    const canUninstall = Boolean(family.installed && (family.entry_ids?.length || family.origin === 'installed'));
     return `<div class="asset-fonts-detail-layer" data-fonts-detail-layer>
         <aside class="asset-fonts-detail" role="dialog" aria-modal="true" aria-label="${escapeAttr(family.family_name || '未命名字体')} 字体家族详情" data-fonts-detail="${escapeAttr(family.family_id)}">
             <header class="asset-fonts-detail-head">
                 <div><strong>${escapeHtml(family.family_name || '未命名字体')}</strong><span>${escapeHtml(categoryLabel)} · ${faces.length} 个字面 · ${family.installed ? '已安装' : '未安装'}</span></div>
-                <button type="button" class="hw-btn hw-btn-icon" data-fonts-detail-close aria-label="关闭详情" title="关闭详情"><i data-lucide="x"></i></button>
+                <div class="asset-fonts-detail-head-actions">
+                    <button type="button" class="hw-btn hw-btn-gold" data-fonts-install-family="${escapeAttr(family.family_id)}">安装整族</button>
+                    ${canUninstall ? `<button type="button" class="hw-btn" data-fonts-uninstall-family="${escapeAttr(family.family_id)}">卸载</button>` : ''}
+                    <button type="button" class="hw-btn hw-btn-icon" data-fonts-detail-close aria-label="关闭详情" title="关闭详情"><i data-lucide="x"></i></button>
+                </div>
             </header>
             <div class="asset-fonts-detail-scroll">
                 ${collection ? '<p class="asset-fonts-detail-note" data-fonts-collection-note>集合字体默认字面：预览按集合默认字面渲染，逐字面元数据来自真实解析。</p>' : ''}
@@ -754,6 +1158,15 @@ function renderFontsDetailOverlay(family) {
             </div>
         </aside>
     </div>`;
+}
+
+function fontsFloatingSurfaceOptions(surface, content, onClose) {
+    return {
+        surface,
+        kind: 'modal',
+        content,
+        close: onClose,
+    };
 }
 
 function syncFontsDetail() {
@@ -785,10 +1198,105 @@ function syncFontsDetail() {
     scheduleFontsVisibleFaces();
 }
 
+function renderFontsSettingsOverlay() {
+    const limitMb = Math.max(0, Math.round(Number(fontsSettings.preview_cache_limit_bytes || 0) / (1024 * 1024)));
+    return `<div class="asset-fonts-settings-layer" data-fonts-settings-layer>
+        <aside class="asset-fonts-settings" role="dialog" aria-modal="true" aria-label="字体设置">
+            <header class="asset-fonts-settings-head"><strong>字体设置</strong><button type="button" class="hw-btn hw-btn-icon" data-fonts-settings-close aria-label="关闭设置"><i data-lucide="x"></i></button></header>
+            <label class="asset-fonts-setting"><span>镜像基础地址</span><input type="text" data-fonts-setting-mirror value="${escapeAttr(fontsSettings.mirror_base_url || '')}" placeholder="https://mirror.example.com/fonts"></label>
+            <label class="asset-fonts-setting"><span>代理地址</span><input type="text" data-fonts-setting-proxy value="${escapeAttr(fontsSettings.proxy_url || '')}" placeholder="http://127.0.0.1:7890"></label>
+            <label class="asset-fonts-setting"><span>预览缓存配额（MB）</span><input type="number" min="16" max="10240" step="16" data-fonts-setting-cache value="${limitMb}"></label>
+            <label class="asset-fonts-setting is-inline"><input type="checkbox" data-fonts-setting-system ${fontsSettings.system_install_default ? 'checked' : ''}><span>安装时默认同步到系统字体目录</span></label>
+            <footer class="asset-fonts-settings-foot"><span data-fonts-settings-status></span><button type="button" class="hw-btn hw-btn-gold" data-fonts-settings-save>保存</button></footer>
+        </aside>
+    </div>`;
+}
+
+function syncFontsSettings() {
+    const host = root.querySelector?.('[data-fonts-workspace]');
+    if (!host) return;
+    const existing = host.querySelector('[data-fonts-settings-layer]');
+    if (!fontsSettingsOpen) {
+        if (existing) existing.remove();
+        return;
+    }
+    if (existing) existing.remove();
+    host.insertAdjacentHTML('beforeend', renderFontsSettingsOverlay());
+    const layer = host.querySelector('[data-fonts-settings-layer]');
+    if (layer) {
+        markAssetFloatingSurface(layer, fontsFloatingSurfaceOptions(
+            FONTS_SETTINGS_SURFACE,
+            '.asset-fonts-settings',
+            () => closeFontsSettings(),
+        ));
+    }
+    refreshFontsIcons();
+}
+
+async function loadFontsSettings() {
+    try {
+        const response = await fetch(FONTS_SETTINGS_URL, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {Accept: 'application/json'},
+        });
+        const payload = await apiJsonResponse(response);
+        if (payload?.settings && typeof payload.settings === 'object') {
+            fontsSettings = {...fontsSettings, ...payload.settings};
+            fontsSettingsLoaded = true;
+        }
+    } catch (_) {
+        // 设置读取失败不阻塞字体浏览；保存时会再次校验。
+    }
+}
+
+async function saveFontsSettings(patch) {
+    try {
+        const response = await fetch(FONTS_SETTINGS_URL, {
+            method: 'PUT',
+            credentials: 'same-origin',
+            headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
+            body: JSON.stringify(patch || {}),
+        });
+        const payload = await apiJsonResponse(response);
+        if (payload?.settings && typeof payload.settings === 'object') {
+            fontsSettings = {...fontsSettings, ...payload.settings};
+            fontsSettingsLoaded = true;
+        }
+        paintFontsFilterSections();
+        paintFontsStageChrome();
+        return true;
+    } catch (error) {
+        setStatus?.(String(error?.message || '字体设置保存失败'), {tone: 'error'});
+        return false;
+    }
+}
+
+async function setFontsSystemPreference(value) {
+    fontsSettings.system_install_default = Boolean(value);
+    paintFontsFilterSections();
+    paintFontsStageChrome();
+    await saveFontsSettings({system_install_default: Boolean(value)});
+}
+
+function openFontsSettings() {
+    fontsSettingsOpen = true;
+    syncFontsSettings();
+    if (!fontsSettingsLoaded) {
+        void loadFontsSettings().then(() => syncFontsSettings());
+    }
+}
+
+function closeFontsSettings() {
+    fontsSettingsOpen = false;
+    const existing = root.querySelector?.('[data-fonts-settings-layer]');
+    if (existing) existing.remove();
+}
+
 function openFontFamilyDetail(familyId) {
     const id = String(familyId || '');
     if (!id) return;
-    const family = (fontsData.families || []).find(item => item.family_id === id);
+    const family = fontsFindFamily(id);
     if (!family) return;
     fontsDetailFamilyId = id;
     if (!fontsAxes[id]) fontsAxes[id] = {};
@@ -856,13 +1364,160 @@ function clearFontsFilters() {
     repaintFontsStageList();
 }
 
+async function installFontsFamily(familyId, faceKeys = [], system = null) {
+    const key = `install:${familyId}`;
+    if (fontsActionLocks.has(key)) return false;
+    fontsActionLocks.add(key);
+    try {
+        const body = {
+            family_id: String(familyId || ''),
+            face_keys: Array.isArray(faceKeys) ? faceKeys : [],
+            system: system === null ? Boolean(fontsSettings.system_install_default) : Boolean(system),
+        };
+        const response = await fetch(FONTS_INSTALL_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
+            body: JSON.stringify(body),
+        });
+        const payload = await apiJsonResponse(response);
+        refreshFontsAfterMutation();
+        setStatus?.(`已安装 ${Number(payload?.entries?.length || 0)} 个字面`, {tone: 'success'});
+        return true;
+    } catch (error) {
+        setStatus?.(String(error?.message || '字体安装失败'), {tone: 'error'});
+        return false;
+    } finally {
+        fontsActionLocks.delete(key);
+    }
+}
+
+async function uninstallFontsEntry(entryId) {
+    const key = `uninstall:${entryId}`;
+    if (fontsActionLocks.has(key)) return false;
+    fontsActionLocks.add(key);
+    try {
+        const response = await fetch(`${FONTS_INSTALLED_URL}/${encodeURIComponent(entryId)}`, {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: {Accept: 'application/json'},
+        });
+        await apiJsonResponse(response);
+        refreshFontsAfterMutation();
+        setStatus?.('已卸载字体', {tone: 'success'});
+        return true;
+    } catch (error) {
+        setStatus?.(String(error?.message || '卸载失败'), {tone: 'error'});
+        return false;
+    } finally {
+        fontsActionLocks.delete(key);
+    }
+}
+
+async function uninstallFontsFamily(familyId) {
+    const family = fontsFindFamily(familyId);
+    if (!family) return false;
+    const entryIds = [...new Set((family.faces || []).map(face => String(face.entry_id || '')).filter(Boolean))];
+    if (!entryIds.length) return false;
+    for (const entryId of entryIds) {
+        await uninstallFontsEntry(entryId);
+    }
+    closeFontFamilyDetail();
+    return true;
+}
+
+function refreshFontsAfterMutation() {
+    fontsFetchSeq += 1;
+    fontsCatalog.pages.clear();
+    fontsCatalog.loading.clear();
+    fontsCatalog.queue.length = 0;
+    fontsCatalog.total = 0;
+    fontsCatalog.faceTotal = 0;
+    fontsPreviewFailed.clear();
+    if (fontsTab === 'installed') {
+        fontsLibrary.status = 'loading';
+        paintFontsWorkspace();
+        void fetchFontsLibrary();
+        return;
+    }
+    fontsCatalog.status = 'loading';
+    paintFontsWorkspace();
+    void fetchFontsCatalogFirstPage();
+}
+
 function handleFontsClick(event) {
     const target = event?.target;
     if (!target?.closest) return;
     const workspace = target.closest('[data-fonts-workspace]');
     if (!workspace) return;
-    if (target.closest('[data-fonts-system-fonts]')) {
-        // 系统字体开关：只读展示，无存储与网络副作用。
+    const systemSwitch = target.closest('[data-fonts-system-fonts]');
+    if (systemSwitch) {
+        void setFontsSystemPreference(!fontsSettings.system_install_default);
+        return;
+    }
+    const previewToggle = target.closest('[data-fonts-preview-toggle]');
+    if (previewToggle) {
+        fontsPreviewEnabled = !fontsPreviewEnabled;
+        paintFontsFilterSections();
+        paintFontsStageChrome();
+        paintFontsStageRows();
+        return;
+    }
+    if (target.closest('[data-fonts-settings-open]')) {
+        openFontsSettings();
+        return;
+    }
+    if (target.closest('[data-fonts-settings-close]')) {
+        closeFontsSettings();
+        return;
+    }
+    if (target.closest('[data-fonts-settings-save]')) {
+        const mirror = root.querySelector?.('[data-fonts-setting-mirror]')?.value || '';
+        const proxy = root.querySelector?.('[data-fonts-setting-proxy]')?.value || '';
+        const cacheMb = Number(root.querySelector?.('[data-fonts-setting-cache]')?.value || 0);
+        const system = Boolean(root.querySelector?.('[data-fonts-setting-system]')?.checked);
+        void saveFontsSettings({
+            mirror_base_url: mirror,
+            proxy_url: proxy,
+            preview_cache_limit_bytes: Math.max(16, Math.round(cacheMb || 256)) * 1024 * 1024,
+            system_install_default: system,
+        }).then(ok => {
+            const node = root.querySelector?.('[data-fonts-settings-status]');
+            if (node) node.textContent = ok ? '已保存' : '保存失败';
+        });
+        return;
+    }
+    const previewFace = target.closest('[data-fonts-face-preview]');
+    if (previewFace) {
+        fontsPreviewEnabled = true;
+        paintFontsStageChrome();
+        const familyId = previewFace.dataset.fontsFaceFamily || '';
+        const faceKey = previewFace.dataset.fontsFacePreview || '';
+        const family = fontsFindFamily(familyId);
+        const face = (family?.faces || []).find(item => fontsFaceKey(item) === faceKey);
+        if (face) fontsLoadFace(face, fontsFaceGeneration, familyId);
+        return;
+    }
+    const installFace = target.closest('[data-fonts-face-install]');
+    if (installFace) {
+        const familyId = installFace.dataset.fontsFaceFamily || '';
+        const faceKey = installFace.dataset.fontsFaceInstall || '';
+        void installFontsFamily(familyId, [faceKey]);
+        return;
+    }
+    const installFamily = target.closest('[data-fonts-install-family]');
+    if (installFamily) {
+        void installFontsFamily(installFamily.dataset.fontsInstallFamily || '', []);
+        return;
+    }
+    const uninstallEntry = target.closest('[data-fonts-uninstall-entry]');
+    if (uninstallEntry) {
+        void uninstallFontsEntry(uninstallEntry.dataset.fontsUninstallEntry || '');
+        return;
+    }
+    const uninstallFamily = target.closest('[data-fonts-uninstall-family]');
+    if (uninstallFamily) {
+        void uninstallFontsFamily(uninstallFamily.dataset.fontsUninstallFamily || '');
         return;
     }
     const detailClose = target.closest('[data-fonts-detail-close]');
@@ -919,8 +1574,23 @@ function handleFontsClick(event) {
         return;
     }
     if (target.closest('[data-fonts-refresh]') || target.closest('[data-fonts-retry]')) {
-        void ensureFontsLibrary(true);
+        if (fontsTab === 'installed') {
+            fontsFetchSeq += 1;
+            void fetchFontsLibrary();
+        } else {
+            void ensureFontsLibrary(true);
+        }
     }
+}
+
+function scheduleFontsSearchRepaint() {
+    fontsFetchSeq += 1;
+    if (fontsSearchTimer) clearTimeout(fontsSearchTimer);
+    fontsSearchTimer = setTimeout(() => {
+        fontsSearchTimer = null;
+        if (activeTab !== 'fonts') return;
+        repaintFontsStageList();
+    }, FONTS_SEARCH_DEBOUNCE_MS);
 }
 
 function handleFontsInput(event) {
@@ -928,8 +1598,12 @@ function handleFontsInput(event) {
     if (!target?.matches) return;
     if (target.matches('[data-fonts-search]')) {
         fontsFilters.query = String(target.value || '');
+        fontsCatalog.total = 0;
+        fontsCatalog.faceTotal = 0;
+        fontsInstalledCache = {signature: '', families: []};
         paintFontsFilterSections();
-        repaintFontsStageList();
+        paintFontsMatchedCount();
+        scheduleFontsSearchRepaint();
         return;
     }
     if (target.matches('[data-fonts-specimen-text]')) {
@@ -992,6 +1666,15 @@ function cancelFontsAsyncOperations() {
     fontsLoadingInFlight = false;
     fontsReleaseAllFaces();
     closeFontFamilyDetail();
+    closeFontsSettings();
+    if (fontsSearchTimer) {
+        clearTimeout(fontsSearchTimer);
+        fontsSearchTimer = null;
+    }
+    fontsCatalog.pages.clear();
+    fontsCatalog.loading.clear();
+    fontsCatalog.queue.length = 0;
+    fontsLibrary.status = 'idle';
     if (fontsLifecycle === 'loading') fontsLifecycle = 'idle';
     fontsViewSeq = 0;
     fontsScrollTop = 0;

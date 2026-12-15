@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import struct
@@ -197,6 +198,13 @@ def _runtime(tmp_path: Path, monkeypatch: Any) -> Dict[str, Path]:
     roots = tmp_path / "roots"
     data.mkdir()
     roots.mkdir()
+    index_dir = tmp_path / "font-indexes"
+    index_dir.mkdir()
+    # QIN-708：浏览器夹具注入空在线索引，保持纯本地 6/7 计数与筛选证据不变。
+    (index_dir / "sources.json").write_text(
+        json.dumps({"schema": 1, "version": "fixture", "indexes": []}, ensure_ascii=False),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("GW_RUNTIME_MODE", "test")
     monkeypatch.setenv("GW_AUTH_MODE", "local")
     monkeypatch.setenv("GW_DATA_DIR", str(data))
@@ -204,7 +212,8 @@ def _runtime(tmp_path: Path, monkeypatch: Any) -> Dict[str, Path]:
     monkeypatch.setenv("GW_VIDEO_DATA_DIR", str(tmp_path / "video"))
     monkeypatch.setenv("GW_ALLOWED_ROOTS", str(roots))
     monkeypatch.setenv("GW_DISABLE_AGENT_INTEGRATION", "1")
-    return {"data": data, "roots": roots}
+    monkeypatch.setenv("GW_FONT_INDEX_DIR", str(index_dir))
+    return {"data": data, "roots": roots, "indexes": index_dir}
 
 
 def _register_asset(asset_id: str, source: Path, kind: str) -> Dict[str, Any]:
@@ -485,6 +494,20 @@ def _library_request_count(page: Any) -> int:
     )
 
 
+def _catalog_request_count(page: Any) -> int:
+    return page.evaluate(
+        """() => performance.getEntriesByType('resource')
+            .filter(entry => /\\/api\\/fonts\\/catalog(\\?|$)/.test(entry.name)).length"""
+    )
+
+
+def _font_media_request_count(page: Any) -> int:
+    return page.evaluate(
+        """() => performance.getEntriesByType('resource')
+            .filter(entry => /\\/api\\/(?:fonts\\/cache|asset-registry\\/assets\\/[^/]+\\/media)(\\?|$)/.test(entry.name)).length"""
+    )
+
+
 def _storage_snapshot(page: Any) -> Dict[str, Dict[str, str]]:
     return page.evaluate(
         """() => {
@@ -746,14 +769,45 @@ def _run_entry_scenario(browser: Any, client: TestClient) -> None:
 _UNINSTALLED_FAMILY_SCRIPT = """
 (() => {
     const realFetch = window.fetch.bind(window);
+    window.__qin708KnownFamilies = [];
+    const rewrite = (url, payload) => {
+        if (url.includes('/api/fonts/catalog')) {
+            if (Array.isArray(payload.families) && payload.families.length) {
+                window.__qin708KnownFamilies = payload.families.map(family => Object.assign({}, family));
+            }
+            payload.families = (payload.families || []).map(family =>
+                family && family.family_name === 'Serif Test' ? Object.assign({}, family, {installed: false}) : family
+            );
+            if (typeof payload.installed_total === 'number' && payload.installed_total > 0) {
+                payload.installed_total -= 1;
+            }
+            if (url.includes('show=not-installed')) {
+                const serif = (window.__qin708KnownFamilies || []).find(family => family.family_name === 'Serif Test');
+                if (serif) {
+                    payload.families = [Object.assign({}, serif, {installed: false})];
+                    payload.total = 1;
+                    payload.face_total = (serif.faces || []).length;
+                }
+            }
+            return payload;
+        }
+        if (url.includes('/api/fonts/library')) {
+            const removed = (payload.families || []).filter(family => family && family.family_name === 'Serif Test');
+            payload.families = (payload.families || []).filter(family => !(family && family.family_name === 'Serif Test'));
+            payload.total = Math.max(0, Number(payload.total || 0) - removed.length);
+            payload.face_total = Math.max(
+                0,
+                Number(payload.face_total || 0) - removed.reduce((count, family) => count + (family.faces || []).length, 0),
+            );
+            return payload;
+        }
+        return payload;
+    };
     window.fetch = async (input, init) => {
         const url = typeof input === 'string' ? input : (input && input.url) || '';
         const response = await realFetch(input, init);
-        if (!url.includes('/api/fonts/library')) return response;
-        const payload = await response.clone().json();
-        payload.families = (payload.families || []).map(family =>
-            family && family.family_name === 'Serif Test' ? Object.assign({}, family, {installed: false}) : family
-        );
+        if (!url.includes('/api/fonts/catalog') && !url.includes('/api/fonts/library')) return response;
+        const payload = rewrite(url, await response.clone().json());
         return new Response(JSON.stringify(payload), {
             status: 200,
             headers: {'Content-Type': 'application/json'},
@@ -889,6 +943,14 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         _enter_fonts(page)
         _wait_fonts_ready(page, 6)
         _wait_matched(page, 6)
+        catalog_calls = [_catalog_request_count(page)]
+
+        def _expect_catalog_request(label: str) -> None:
+            current = _catalog_request_count(page)
+            assert current == catalog_calls[0] + 1, (
+                f"{label} 应恰好新增 1 次 /api/fonts/catalog 请求：{catalog_calls[0]} → {current}"
+            )
+            catalog_calls[0] = current
 
         # 语言 facet 双名标签（code / 中文名 / 英文名）
         language_chip = page.locator('[data-fonts-filter-language="zh"]')
@@ -901,14 +963,17 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         # 语言筛选：zh → 3 个家族（Source Han Sans CN / Alpha One / Beta Two）
         language_chip.click()
         _wait_matched(page, 3)
+        _expect_catalog_request("语言筛选")
         assert set(_visible_family_names(page)) == {"Source Han Sans CN", "Alpha One", "Beta Two"}
         assert page.locator('[data-fonts-filter-language="zh"]').get_attribute("aria-pressed") == "true"
         page.locator('[data-fonts-filter-language="zh"]').click()
         _wait_matched(page, 6)
+        _expect_catalog_request("取消语言筛选")
 
         # 分类筛选：serif → 仅 Serif Test；显式「全部」chip 恢复全部
         page.locator('[data-fonts-filter-category="serif"]').click()
         _wait_matched(page, 1)
+        _expect_catalog_request("分类筛选")
         assert _visible_family_names(page) == ["Serif Test"]
         all_category = page.locator('[data-fonts-filter-category=""]')
         assert all_category.count() == 1, "分类筛选必须提供显式「全部」入口"
@@ -916,27 +981,33 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         assert all_category.get_attribute("aria-pressed") == "false"
         all_category.click()
         _wait_matched(page, 6)
+        _expect_catalog_request("恢复全部分类")
         assert all_category.get_attribute("aria-pressed") == "true"
 
         # 文字筛选：cyrillic → Source Han Sans CN / Serif Test
         page.locator('[data-fonts-filter-script="cyrillic"]').click()
         _wait_matched(page, 2)
+        _expect_catalog_request("文字筛选")
         assert set(_visible_family_names(page)) == {"Source Han Sans CN", "Serif Test"}
         page.locator('[data-fonts-filter-script="cyrillic"]').click()
         _wait_matched(page, 6)
+        _expect_catalog_request("取消文字筛选")
 
-        # 来源筛选：local → 全部 6 个
+        # 来源筛选：local → 全部 6 个（在线来源计数为 0）
         page.locator('[data-fonts-filter-source="local"]').click()
         _wait_matched(page, 6)
+        _expect_catalog_request("来源筛选")
         assert page.locator('[data-fonts-filter-source="local"]').get_attribute("aria-pressed") == "true"
         page.locator('[data-fonts-filter-source="local"]').click()
         _wait_matched(page, 6)
+        _expect_catalog_request("取消来源筛选")
 
         # 语言双名检索：code / 中文名 / 英文名命中同一族集合（ru / 俄文 / Russian → 2）
         search_results: Dict[str, List[str]] = {}
         for needle in ("ru", "俄文", "Russian"):
             page.fill('[data-fonts-search]', needle)
             _wait_matched(page, 2)
+            _expect_catalog_request(f"搜索 {needle}")
             search_results[needle] = _visible_family_names(page)
             assert set(search_results[needle]) == {"Source Han Sans CN", "Serif Test"}, (
                 f"搜索 {needle!r} 应命中同一族集合：{search_results[needle]}"
@@ -946,40 +1017,75 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         assert clear_button.count() == 1
         clear_button.click()
         _wait_matched(page, 6)
+        _expect_catalog_request("清空筛选")
         assert page.locator('[data-fonts-search]').input_value() == ""
-        assert _library_request_count(page) == 1, "纯筛选/搜索不得重新请求字体库 API"
+        assert _library_request_count(page) == 0, "Browse 页签纯筛选/搜索必须走 /catalog，不得请求 /library"
 
         # 显示：未安装 → 空态文案；已安装 → 全部；全部 → 全部
         page.locator('[data-fonts-filter-show="not-installed"]').click()
         page.wait_for_function(
             "() => Boolean(document.querySelector('[data-fonts-not-installed-empty]'))", timeout=10_000
         )
+        _expect_catalog_request("未安装筛选")
         empty_text = page.locator('[data-fonts-not-installed-empty]').inner_text()
-        assert "在线字库将在后续版本接入" in empty_text
-        assert "当前仅展示本机已登记字体" in empty_text
+        assert "未安装的在线字体需先获取预览或安装" in empty_text
+        assert "切换「全部字体」可浏览在线字库索引" in empty_text
         assert page.locator('[data-fonts-family-row]').count() == 0
         assert page.locator('[data-fonts-matched]').get_attribute("data-fonts-matched") == "0"
         page.locator('[data-fonts-filter-show="installed"]').click()
         _wait_matched(page, 6)
+        assert _library_request_count(page) == 1, "已安装筛选进入 Installed 页签应请求一次 /library"
         assert page.locator('[data-fonts-family-row]').count() == 6
         page.locator('[data-fonts-filter-show="all"]').click()
         _wait_matched(page, 6)
+        _expect_catalog_request("全部筛选")
 
-        # 系统字体开关：只读（aria-disabled），点击无存储与网络副作用
+        # 同签名重复点击（分类「全部」已是当前值）不得产生冗余请求
+        same_before = _catalog_request_count(page)
+        page.locator('[data-fonts-filter-category=""]').click()
+        _settle_frames(page)
+        assert _catalog_request_count(page) == same_before, "同签名重复操作不得重复请求 /catalog"
+
+        # 系统字体开关：默认关闭且可写，仅写 /api/fonts/settings，无字体文件请求、无本地存储
         switch = page.locator('[data-fonts-system-fonts]')
         assert switch.get_attribute("role") == "switch"
         assert switch.get_attribute("aria-checked") == "false"
-        assert switch.get_attribute("aria-disabled") == "true"
-        assert "只读" in switch.inner_text()
-        assert "只读" in (switch.get_attribute("title") or "")
+        assert switch.get_attribute("aria-disabled") is None
+        assert "同步安装到系统字体目录" in switch.inner_text()
+        assert "同步安装到系统字体目录" in (switch.get_attribute("title") or "")
         storage_before = _storage_snapshot(page)
-        requests_before = _library_request_count(page)
+        catalog_before = _catalog_request_count(page)
+        library_before = _library_request_count(page)
+        media_before = _font_media_request_count(page)
+        page.evaluate(
+            """() => {
+                window.__qin708SettingsWrites = 0;
+                const realFetch = window.fetch.bind(window);
+                window.fetch = (input, init) => {
+                    const url = typeof input === 'string' ? input : (input && input.url) || '';
+                    const method = String(init?.method || 'GET').toUpperCase();
+                    if (url.includes('/api/fonts/settings') && method === 'PUT') window.__qin708SettingsWrites += 1;
+                    return realFetch(input, init);
+                };
+            }"""
+        )
         switch.click(force=True)
-        _settle_frames(page)
-        assert page.locator('[data-fonts-system-fonts]').get_attribute("aria-checked") == "false"
-        assert page.locator('[data-fonts-system-fonts]').get_attribute("aria-disabled") == "true"
-        assert _storage_snapshot(page) == storage_before, "只读系统字体开关不得写入本地存储"
-        assert _library_request_count(page) == requests_before, "只读系统字体开关不得触发网络请求"
+        page.wait_for_function(
+            "() => document.querySelector('[data-fonts-system-fonts]').getAttribute('aria-checked') === 'true'",
+            timeout=10_000,
+        )
+        page.wait_for_function("() => window.__qin708SettingsWrites >= 1", timeout=10_000)
+        assert page.evaluate("() => window.__qin708SettingsWrites") == 1
+        assert _catalog_request_count(page) == catalog_before, "系统开关不得重取字库索引"
+        assert _library_request_count(page) == library_before, "系统开关不得请求本地字库接口"
+        assert _font_media_request_count(page) == media_before, "系统开关不得触发字体文件请求"
+        assert _storage_snapshot(page) == storage_before, "系统开关不得写入本地存储"
+        page.locator('[data-fonts-system-fonts]').click(force=True)
+        page.wait_for_function(
+            "() => document.querySelector('[data-fonts-system-fonts]').getAttribute('aria-checked') === 'false'",
+            timeout=10_000,
+        )
+        page.wait_for_function("() => window.__qin708SettingsWrites >= 2", timeout=10_000)
     finally:
         page.close()
 
@@ -1011,7 +1117,8 @@ def _face_load_stats(page: Any) -> Dict[str, Any]:
             };
             const rowFaceKeys = [...document.querySelectorAll('[data-fonts-family-row] [data-fonts-face-key]')]
                 .map(node => node.dataset.fontsFaceKey)
-                .filter(Boolean);
+                .filter(Boolean)
+                .map(key => String(key).replace(/^local:/, ''));
             const media = performance.getEntriesByType('resource')
                 .filter(entry => /\\/api\\/asset-registry\\/assets\\/[^/]+\\/media(\\?|$)/.test(entry.name))
                 .map(entry => entry.name);
@@ -1044,7 +1151,8 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
         _wait_matched(page, 326)
         _wait_window_faces_ready(page)
         _settle_frames(page)
-        assert _library_request_count(page) == 1
+        assert _catalog_request_count(page) == 1
+        assert _library_request_count(page) == 0
 
         window = page.evaluate(
             """() => {
@@ -1183,7 +1291,8 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
         )
         assert sizes and all(size == "60px" for size in sizes), sizes
 
-        # 筛选变化重置滚动到顶部且不重新请求 API
+        # 筛选变化重置滚动到顶部且仅新增一次 /catalog 请求
+        catalog_before_narrow = _catalog_request_count(page)
         page.fill('[data-fonts-search]', "Bulk Family 0200")
         _wait_matched(page, 1)
         narrowed = page.evaluate(
@@ -1197,7 +1306,8 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
         assert narrowed["scrollTop"] == 0
         assert narrowed["indices"] == [0]
         assert narrowed["names"] == ["Bulk Family 0200"]
-        assert _library_request_count(page) == 1
+        assert _catalog_request_count(page) == catalog_before_narrow + 1, "筛选变更应恰好新增 1 次 /catalog 请求"
+        assert _library_request_count(page) == 0
         page.locator('[data-fonts-filter-clear]').click()
         _wait_matched(page, 326)
         assert page.locator('[data-fonts-stage-scroll]').evaluate("el => el.scrollTop") == 0
@@ -1207,29 +1317,34 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
 
 _API_OUT_OF_ORDER_SCRIPT = """
 (() => {
-    window.__qin707LibraryCalls = 0;
-    window.__qin707StaleServed = false;
+    window.__qin708CatalogCalls = 0;
+    window.__qin708StaleServed = false;
     window.__qin707AddedFaces = [];
     window.__qin707DeletedFaces = [];
     const realFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
         const url = typeof input === 'string' ? input : (input && input.url) || '';
-        if (url.includes('/api/fonts/library')) {
-            window.__qin707LibraryCalls += 1;
-            if (window.__qin707LibraryCalls === 1) {
+        if (url.includes('/api/fonts/catalog')) {
+            window.__qin708CatalogCalls += 1;
+            if (window.__qin708CatalogCalls === 1) {
                 return new Promise(resolve => {
                     setTimeout(() => {
-                        window.__qin707StaleServed = true;
+                        window.__qin708StaleServed = true;
                         resolve(new Response(JSON.stringify({
                             data_status: 'ok',
                             total: 99,
+                            installed_total: 99,
                             face_total: 99,
+                            offset: 0,
+                            limit: 60,
                             families: [{
                                 family_id: 'stale000000000000',
                                 family_name: 'STALE FAMILY',
                                 category: 'sans-serif',
                                 source: 'local',
+                                origin: 'local',
                                 installed: true,
+                                system: false,
                                 faces: [],
                                 variable_axes: [],
                                 scripts: [],
@@ -1242,6 +1357,8 @@ _API_OUT_OF_ORDER_SCRIPT = """
                                 copyright: null,
                             }],
                             facets: {categories: [], scripts: [], languages: [], sources: []},
+                            index_version: 'fixture',
+                            offline: false,
                         }), {status: 200, headers: {'content-type': 'application/json'}}));
                     }, 700);
                 });
@@ -1327,17 +1444,17 @@ def _run_async_scenario(browser: Any, client: TestClient) -> None:
     try:
         _wait_registry_ready(page)
         _enter_fonts(page)
-        page.wait_for_function("() => window.__qin707LibraryCalls >= 1", timeout=10_000)
+        page.wait_for_function("() => window.__qin708CatalogCalls >= 1", timeout=10_000)
         # 首次字体库请求在途时离开，再进入触发第二次请求（真实数据）
         page.locator('#assetBoardTabs [data-tab="registry"]').click()
         page.wait_for_function("() => !document.querySelector('[data-fonts-workspace]')", timeout=20_000)
         _enter_fonts(page)
         _wait_fonts_ready(page, 1)
-        page.wait_for_function("() => window.__qin707StaleServed === true", timeout=10_000)
+        page.wait_for_function("() => window.__qin708StaleServed === true", timeout=10_000)
         _settle_frames(page)
         after_stale = page.evaluate(
             """() => ({
-                calls: window.__qin707LibraryCalls,
+                calls: window.__qin708CatalogCalls,
                 matched: document.querySelector('[data-fonts-matched]')?.dataset.fontsMatched,
                 total: document.querySelector('[data-fonts-total]')?.dataset.fontsTotal,
                 names: [...document.querySelectorAll('.asset-fonts-row-title strong')].map(node => node.textContent.trim()),

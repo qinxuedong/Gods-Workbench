@@ -1,0 +1,32 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 942,
+  "authorization_basis": "GitHub Issue #942 (QIN-708), PM 设计表 v4 确认并授权实施 2026-12-15",
+  "files": [
+    "THIRD_PARTY_NOTICES.md",
+    "gw/api/routes_asset_registry.py",
+    "gw/fonts/cache.py",
+    "gw/fonts/catalog.py",
+    "gw/fonts/downloader.py",
+    "gw/fonts/indexes/google-fonts.json",
+    "gw/fonts/indexes/noto.json",
+    "gw/fonts/indexes/sources.json",
+    "gw/fonts/install.py",
+    "gw/fonts/os_fonts.py",
+    "gw/fonts/service.py",
+    "web/css/pages/asset-manager.css",
+    "web/js/modules/asset-manager/fonts.js",
+    "tests/contracts/assets/test_qin_707_font_workspace.py",
+    "tests/contracts/assets/test_qin_707_font_workspace_browser.py",
+    "tests/contracts/assets/test_qin_708_font_catalog.py",
+    "tests/contracts/assets/test_qin_708_font_downloader.py",
+    "tests/contracts/assets/test_qin_708_font_install.py",
+    "tests/contracts/assets/test_qin_708_font_online_browser.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-707-font-workspace.test.mjs",
+    "tests/frontend/qin-708-font-online-catalog.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-942.json"
+  ],
+  "notes": "引入 Google/Noto 纯 JSON 字库索引与对象存储无关的本地优先在线字库能力：三源合并目录、按需预览缓存、SHA-256 校验安装、系统字体开关与崩溃恢复对账；索引上游固定 commit 并在加载期逐字节校验。"
+}

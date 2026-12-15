@@ -506,7 +506,10 @@ def test_service_aggregates_families_facets_and_degrades(
         {"id": "handwriting", "count": 0},
         {"id": "monospace", "count": 0},
     ]
-    assert facets["sources"] == [{"id": "local", "count": 6}]
+    source_facet = {item["id"]: item["count"] for item in facets["sources"]}
+    assert source_facet["local"] == 6
+    assert source_facet.get("google-fonts", 0) == 0
+    assert source_facet.get("noto", 0) == 0
     language_facet = {item["id"]: item for item in facets["languages"]}
     assert language_facet["zh"]["label_zh"] == "中文"
     assert language_facet["zh"]["label_en"] == "Chinese"
@@ -671,7 +674,10 @@ def test_fonts_api_library_family_and_media_mime(tmp_path: Path, monkeypatch: py
         assert family["language_labels"]["zh"] == {"zh": "中文", "en": "Chinese"}
         facets = library["facets"]
         assert facets["categories"][0] == {"id": "sans-serif", "count": 1}
-        assert facets["sources"] == [{"id": "local", "count": 1}]
+        source_facet = {item["id"]: item["count"] for item in facets["sources"]}
+        assert source_facet["local"] == 1
+        assert source_facet.get("google-fonts", 0) == 0
+        assert source_facet.get("noto", 0) == 0
         language_facet = {item["id"]: item for item in facets["languages"]}
         assert language_facet["zh"]["label_zh"] == "中文"
         assert language_facet["zh"]["label_en"] == "Chinese"

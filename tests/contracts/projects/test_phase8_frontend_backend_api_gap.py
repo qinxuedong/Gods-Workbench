@@ -164,6 +164,12 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/canvases/{p}/restore",
         # 2026-12-15 QIN-707（issue #941）：本地字体库只读端点（字体工作区消费家族目录）。
         "/api/fonts/library",
+        # 2026-12-15 QIN-708（issue #942）：在线字库目录、预览、安装与设置端点。
+        "/api/fonts/catalog",
+        "/api/fonts/preview",
+        "/api/fonts/install",
+        "/api/fonts/installed",
+        "/api/fonts/settings",
         # 2026-10-08：Agent task recovery uses the authorized Workbench job lookup.
         "/api/jobs/{p}",
         "/api/observability",
@@ -506,6 +512,15 @@ KNOWN_BACKEND_PATHS = frozenset(
         # 2026-12-15 QIN-707（issue #941）：本地字体库只读端点（家族目录与家族详情）。
         "/api/fonts/library",
         "/api/fonts/families/{p}",
+        # 2026-12-15 QIN-708（issue #942）：在线字库目录/预览/安装/设置（字体工作区唯一数据源）。
+        "/api/fonts/catalog",
+        "/api/fonts/preview",
+        "/api/fonts/install",
+        "/api/fonts/installed",
+        "/api/fonts/installed/{p}",
+        "/api/fonts/installed/{p}/file",
+        "/api/fonts/cache/{p}",
+        "/api/fonts/settings",
         "/api/jobs/{p}",
         # 2026-09-22 Phase 10B：观测阶段新增 8 个 GET 路由。
         "/api/observability",

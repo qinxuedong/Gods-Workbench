@@ -1,0 +1,185 @@
+# -*- coding: utf-8 -*-
+# Copyright 2026 qinxuedong (Gods-Workbench Authors)
+# SPDX-License-Identifier: FSL-1.1-Apache-2.0
+#
+# Licensed under the Functional Source License, Version 1.1, Apache 2.0
+# Future License (the "License"); you may not use this file except in
+# compliance with the License. You may obtain a copy of the License at
+#     https://fsl.software/
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""QIN-708：系统字体目录安装适配（冲突不覆盖、仅删自家条目、可对账）。
+
+测试通过 ``GW_OS_FONT_DIR`` 注入 ``tmp_path``，此时不写宿主注册表，
+只以账本 + 目录文件判定 ``system_state``；生产环境在 Windows 写 HKCU 注册项。
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Any, Dict
+
+from gw.core.errors import CleanroomException
+
+_ENV_OVERRIDE = "GW_OS_FONT_DIR"
+
+
+def os_font_dir() -> Path:
+    """返回用户级系统字体目录（测试可完全注入）。"""
+    override = os.environ.get(_ENV_OVERRIDE, "").strip()
+    if override:
+        path = Path(override)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+    if sys.platform.startswith("win"):
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        path = Path(base) / "Microsoft" / "Windows" / "Fonts"
+    elif sys.platform == "darwin":
+        path = Path.home() / "Library" / "Fonts"
+    else:
+        path = Path.home() / ".local" / "share" / "fonts"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def uses_registry() -> bool:
+    return not os.environ.get(_ENV_OVERRIDE, "").strip()
+
+
+def os_file_name(sha256: str, fmt: str) -> str:
+    suffix = "".join(ch for ch in str(fmt or "").lower() if ch.isalnum())
+    return f"gw-{sha256[:16]}.{suffix}" if suffix else f"gw-{sha256[:16]}"
+
+
+def install_file(source: Path, *, sha256: str, fmt: str) -> Dict[str, Any]:
+    """把已校验副本写入系统字体目录；同名非本账本文件一律冲突拒绝。"""
+    target = os_font_dir() / os_file_name(sha256, fmt)
+    part = target.with_name(target.name + ".part")
+    try:
+        data = source.read_bytes()
+    except OSError as exc:
+        raise CleanroomException(503, "OS_FONT_WRITE_FAILED", "读取字库副本失败") from exc
+    if target.exists():
+        try:
+            same = target.read_bytes() == data
+        except OSError:
+            same = False
+        if not same:
+            raise CleanroomException(409, "OS_FONT_CONFLICT", "系统字体目录存在同名文件")
+    try:
+        part.write_bytes(data)
+        os.replace(part, target)
+    except OSError as exc:
+        _safe_unlink(part)
+        raise CleanroomException(503, "OS_FONT_WRITE_FAILED", "写入系统字体目录失败") from exc
+    registry_name = ""
+    if uses_registry() and sys.platform.startswith("win"):
+        registry_name = f"{Path(target.name).stem} (TrueType)"
+        try:
+            _write_registry(registry_name, target)
+        except OSError as exc:
+            _safe_unlink(target)
+            raise CleanroomException(503, "OS_FONT_WRITE_FAILED", "写入系统字体注册表失败") from exc
+    return {"os_file_name": target.name, "registry_value_name": registry_name}
+
+
+def remove_file(*, os_file_name: str, registry_value_name: str = "") -> None:
+    if not os_file_name:
+        return
+    target = os_font_dir() / Path(os_file_name).name
+    if registry_value_name and uses_registry() and sys.platform.startswith("win"):
+        try:
+            _delete_registry(registry_value_name)
+        except OSError as exc:
+            raise CleanroomException(503, "OS_FONT_REMOVE_FAILED", "删除系统字体注册项失败") from exc
+    try:
+        if target.exists():
+            target.unlink()
+    except OSError as exc:
+        raise CleanroomException(503, "OS_FONT_REMOVE_FAILED", "删除系统字体副本失败") from exc
+
+
+def inspect(*, os_file_name: str, registry_value_name: str = "") -> str:
+    """返回 ``ok`` / ``partial`` / ``missing``；用于崩溃恢复对账。"""
+    if not os_file_name:
+        return "missing"
+    target = os_font_dir() / Path(os_file_name).name
+    file_state = target.is_file()
+    if not uses_registry() or not sys.platform.startswith("win"):
+        return "ok" if file_state else "missing"
+    if not registry_value_name:
+        return "partial" if file_state else "missing"
+    try:
+        registered = _registry_exists(registry_value_name)
+    except OSError:
+        registered = False
+    if file_state and registered:
+        return "ok"
+    if file_state or registered:
+        return "partial"
+    return "missing"
+
+
+def _registry_key():
+    import winreg  # pragma: no cover - 仅 Windows 生产路径
+
+    return winreg, winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts"
+
+
+def _write_registry(value_name: str, target: Path) -> None:  # pragma: no cover - Windows
+    winreg, root, subkey = _registry_key()
+    with winreg.CreateKey(root, subkey) as key:
+        winreg.SetValueEx(key, value_name, 0, winreg.REG_SZ, str(target))
+
+
+def _delete_registry(value_name: str) -> None:  # pragma: no cover - Windows
+    winreg, root, subkey = _registry_key()
+    try:
+        with winreg.OpenKey(root, subkey, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, value_name)
+    except FileNotFoundError:
+        return
+
+
+def _registry_exists(value_name: str) -> bool:  # pragma: no cover - Windows
+    winreg, root, subkey = _registry_key()
+    try:
+        with winreg.OpenKey(root, subkey) as key:
+            winreg.QueryValueEx(key, value_name)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def _safe_unlink(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def copy_into_managed(source: Path, dest_dir: Path, *, sha256: str, fmt: str) -> Path:
+    """把本机已登记字体复制为托管副本（内容寻址），供系统安装与卸载共用。"""
+    suffix = "".join(ch for ch in str(fmt or "").lower() if ch.isalnum())
+    name = f"{sha256}.{suffix}" if suffix else sha256
+    target = dest_dir / name
+    if target.is_file():
+        return target
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    try:
+        shutil.copyfile(source, part)
+        os.replace(part, target)
+    except OSError as exc:
+        _safe_unlink(part)
+        raise CleanroomException(503, "OS_FONT_WRITE_FAILED", "复制字库到托管目录失败") from exc
+    return target
