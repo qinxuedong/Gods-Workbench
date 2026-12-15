@@ -2,14 +2,16 @@
 
 覆盖设计表 v2 §6 的浏览器证据（AC1–AC5）：
 - AC1：首屏未加载 fonts.js；顶栏「字体」卡与左树 system:fonts 均进入独立工作区且不施加
-  registry 筛选；双页签切换；外壳 selected_key 与左树高亮；刷新后恢复 fonts 页签；
+  registry 筛选；工作区顶部「全部字库（Browse）/ 已安装（Installed）」双页签与顶部搜索框
+  （独立用例 test_fonts_top_browse_installed_tabs_and_search 断言切换后列表/计数/选中态/滚动重置）；
+  资产库看板页签（registry ↔ fonts）来回切换；外壳 selected_key 与左树高亮；刷新后恢复 fonts 页签；
   嵌入态（vault=1）异步副标题「字体库 · N 个家族」且不出现第二排顶栏；13 卡护栏。
 - AC2：筛选栏逐项（分类/语言/文字/来源/显示）；语言按 code/中文名/英文名命中同一族；
   系统字体开关只读且无存储/网络副作用；show=not-installed 空态文案。
-- AC3：样张预设/文本/字号；300+ 家族虚拟滚动 DOM 行数有界；延迟 API 乱序响应不落地；
-  延迟 FontFace 回包不串台；离页 document.fonts 无残留。
-- AC4：详情浮层 GW-UI-FW-01（data-floating-surface）、多字重样张、可变轴滑杆、无值「未标注」、
-  TTC 集合字体默认字面标注。
+- AC3：样张预设/文本/字号；300+ 家族虚拟滚动 DOM 行数有界且 FontFace/媒体请求仅按当前渲染窗口加载
+  （不整批加载/重载）；延迟 API 乱序响应不落地；延迟 FontFace 回包不串台；离页 document.fonts 无残留。
+- AC4：详情浮层 GW-UI-FW-01（data-floating-surface）、多字重样张、可变轴滑杆、文字系统字段、
+  无值「未标注」、TTC 集合字体默认字面标注；点击列表行与键盘 Enter 打开详情。
 - AC5：724/900/1440/1920 × 深/浅主题无横向溢出、对比度可读、240px 机架中栏契约保持。
 """
 
@@ -518,8 +520,20 @@ def _contrast_ratio(foreground: str, background: str) -> float:
     return (high + 0.05) / (low + 0.05)
 
 
+def _wait_window_faces_ready(page: Any, timeout: int = 30_000) -> None:
+    page.wait_for_function(
+        """() => {
+            const nodes = [...document.querySelectorAll('[data-fonts-family-row] [data-fonts-face-key]')]
+                .filter(node => node.dataset.fontsFaceKey);
+            return nodes.length > 0
+                && nodes.every(node => ['ready', 'error'].includes(node.dataset.fontsFaceState));
+        }""",
+        timeout=timeout,
+    )
+
+
 # ---------------------------------------------------------------------------
-# AC1：入口 / 树高亮 / 刷新恢复 / 嵌入态顶栏 / 13 卡护栏
+# AC1：入口 / 顶部双页签 / 树高亮 / 刷新恢复 / 嵌入态顶栏 / 13 卡护栏
 # ---------------------------------------------------------------------------
 
 
@@ -661,7 +675,8 @@ def _run_entry_scenario(browser: Any, client: TestClient) -> None:
         assert restored["bridgeSelectedKey"] == "system:fonts"
         assert restored["rows"] == 6
 
-        # 5) 双页签来回切换：registry ↔ fonts 均可恢复渲染
+        # 5) 资产库看板页签来回切换（registry ↔ fonts 看板页签，非工作区顶部 Browse/Installed 页签）：
+        #    registry ↔ fonts 均可恢复渲染
         page.locator('#assetBoardTabs [data-tab="registry"]').click()
         page.wait_for_function("() => !document.querySelector('[data-fonts-workspace]')", timeout=20_000)
         page.locator('#assetBoardTabs [data-tab="fonts"]').click()
@@ -724,6 +739,136 @@ def _run_entry_scenario(browser: Any, client: TestClient) -> None:
 
 
 # ---------------------------------------------------------------------------
+# AC1：工作区顶部 Browse/Installed 双页签 + 顶部搜索框 + 与左侧 Show 筛选镜像
+# ---------------------------------------------------------------------------
+
+
+_UNINSTALLED_FAMILY_SCRIPT = """
+(() => {
+    const realFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        const response = await realFetch(input, init);
+        if (!url.includes('/api/fonts/library')) return response;
+        const payload = await response.clone().json();
+        payload.families = (payload.families || []).map(family =>
+            family && family.family_name === 'Serif Test' ? Object.assign({}, family, {installed: false}) : family
+        );
+        return new Response(JSON.stringify(payload), {
+            status: 200,
+            headers: {'Content-Type': 'application/json'},
+        });
+    };
+})();
+"""
+
+
+def test_fonts_top_browse_installed_tabs_and_search(
+    tmp_path: Path, monkeypatch: Any, browser: Any
+) -> None:
+    runtime = _runtime(tmp_path, monkeypatch)
+    _seed_dataset(runtime)
+    with TestClient(create_app(), backend_options={}) as client:
+        _run_top_tabs_scenario(browser, client)
+
+
+def _run_top_tabs_scenario(browser: Any, client: TestClient) -> None:
+    page = _open_page(browser, client, PAGE_URL, init_script=_UNINSTALLED_FAMILY_SCRIPT)
+    try:
+        _wait_registry_ready(page)
+        _enter_fonts(page)
+        _wait_fonts_ready(page, 6)
+        _wait_matched(page, 6)
+
+        initial = page.evaluate(
+            """() => ({
+                topbar: Boolean(document.querySelector('[data-fonts-topbar]')),
+                searchInTopbar: Boolean(document.querySelector('[data-fonts-topbar] [data-fonts-search]')),
+                browseSelected: document.querySelector('[data-fonts-tab="browse"]')?.getAttribute('aria-selected'),
+                installedSelected: document.querySelector('[data-fonts-tab="installed"]')?.getAttribute('aria-selected'),
+                browseText: document.querySelector('[data-fonts-tab="browse"]')?.textContent.replace(/\\s+/g, ' ').trim() ?? '',
+                installedText: document.querySelector('[data-fonts-tab="installed"]')?.textContent.replace(/\\s+/g, ' ').trim() ?? '',
+                browseCount: document.querySelector('[data-fonts-tab-count="browse"]')?.textContent,
+                installedCount: document.querySelector('[data-fonts-tab-count="installed"]')?.textContent,
+                rows: document.querySelectorAll('[data-fonts-family-row]').length,
+            })"""
+        )
+        assert initial["topbar"] is True, "工作区顶部必须存在页签/搜索栏"
+        assert initial["searchInTopbar"] is True, "按家族名称实时搜索框必须位于工作区顶部"
+        assert "全部字库" in initial["browseText"] and "Browse" in initial["browseText"], initial["browseText"]
+        assert "已安装" in initial["installedText"] and "Installed" in initial["installedText"], initial["installedText"]
+        assert initial["browseSelected"] == "true"
+        assert initial["installedSelected"] == "false"
+        assert initial["browseCount"] == "6", initial
+        assert initial["installedCount"] == "5", initial
+        assert initial["rows"] == 6
+
+        # 顶部「已安装（Installed）」页签：仅 5 个已安装家族，左侧显示筛选同步 installed
+        page.locator('[data-fonts-tab="installed"]').click()
+        _wait_matched(page, 5)
+        installed_state = page.evaluate(
+            """() => ({
+                browseSelected: document.querySelector('[data-fonts-tab="browse"]')?.getAttribute('aria-selected'),
+                installedSelected: document.querySelector('[data-fonts-tab="installed"]')?.getAttribute('aria-selected'),
+                showInstalled: document.querySelector('[data-fonts-filter-show="installed"]')?.getAttribute('aria-pressed'),
+                names: [...document.querySelectorAll('.asset-fonts-row-title strong')].map(node => node.textContent.trim()),
+                scrollTop: document.querySelector('[data-fonts-stage-scroll]').scrollTop,
+                matched: document.querySelector('[data-fonts-matched]')?.dataset.fontsMatched,
+            })"""
+        )
+        assert installed_state["installedSelected"] == "true"
+        assert installed_state["browseSelected"] == "false"
+        assert installed_state["showInstalled"] == "true"
+        assert installed_state["matched"] == "5"
+        assert "Serif Test" not in installed_state["names"]
+        assert len(installed_state["names"]) == 5
+        assert installed_state["scrollTop"] == 0
+
+        # 顶部「全部字库（Browse）」页签：恢复 6 个家族，显示筛选回到 all
+        page.locator('[data-fonts-tab="browse"]').click()
+        _wait_matched(page, 6)
+        browse_state = page.evaluate(
+            """() => ({
+                browseSelected: document.querySelector('[data-fonts-tab="browse"]')?.getAttribute('aria-selected'),
+                installedSelected: document.querySelector('[data-fonts-tab="installed"]')?.getAttribute('aria-selected'),
+                showAll: document.querySelector('[data-fonts-filter-show="all"]')?.getAttribute('aria-pressed'),
+                names: [...document.querySelectorAll('.asset-fonts-row-title strong')].map(node => node.textContent.trim()),
+                scrollTop: document.querySelector('[data-fonts-stage-scroll]').scrollTop,
+            })"""
+        )
+        assert browse_state["browseSelected"] == "true"
+        assert browse_state["installedSelected"] == "false"
+        assert browse_state["showAll"] == "true"
+        assert "Serif Test" in browse_state["names"]
+        assert len(browse_state["names"]) == 6
+        assert browse_state["scrollTop"] == 0
+
+        # 左侧「显示」筛选与顶部页签双向镜像：installed → Installed；not-installed → Browse 范围
+        page.locator('[data-fonts-filter-show="installed"]').click()
+        _wait_matched(page, 5)
+        assert page.locator('[data-fonts-tab="installed"]').get_attribute("aria-selected") == "true"
+        assert page.locator('[data-fonts-tab="browse"]').get_attribute("aria-selected") == "false"
+        page.locator('[data-fonts-filter-show="not-installed"]').click()
+        _wait_matched(page, 1)
+        assert _visible_family_names(page) == ["Serif Test"]
+        assert page.locator('[data-fonts-tab="browse"]').get_attribute("aria-selected") == "true"
+        assert page.locator('[data-fonts-tab="installed"]').get_attribute("aria-selected") == "false"
+        page.locator('[data-fonts-filter-show="all"]').click()
+        _wait_matched(page, 6)
+
+        # 顶部搜索框：按家族名称实时搜索，清空后恢复且不重新请求字体库
+        page.fill('[data-fonts-search]', "Serif Test")
+        _wait_matched(page, 1)
+        assert _visible_family_names(page) == ["Serif Test"]
+        page.locator('[data-fonts-filter-clear]').click()
+        _wait_matched(page, 6)
+        assert page.locator('[data-fonts-search]').input_value() == ""
+        assert _library_request_count(page) == 1, "页签/搜索切换不得重新请求字体库 API"
+    finally:
+        page.close()
+
+
+# ---------------------------------------------------------------------------
 # AC2：筛选 / 双名检索 / 只读系统字体开关 / 未安装空态
 # ---------------------------------------------------------------------------
 
@@ -761,12 +906,17 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         page.locator('[data-fonts-filter-language="zh"]').click()
         _wait_matched(page, 6)
 
-        # 分类筛选：serif → 仅 Serif Test
+        # 分类筛选：serif → 仅 Serif Test；显式「全部」chip 恢复全部
         page.locator('[data-fonts-filter-category="serif"]').click()
         _wait_matched(page, 1)
         assert _visible_family_names(page) == ["Serif Test"]
-        page.locator('[data-fonts-filter-category="serif"]').click()
+        all_category = page.locator('[data-fonts-filter-category=""]')
+        assert all_category.count() == 1, "分类筛选必须提供显式「全部」入口"
+        assert "全部" in all_category.inner_text()
+        assert all_category.get_attribute("aria-pressed") == "false"
+        all_category.click()
         _wait_matched(page, 6)
+        assert all_category.get_attribute("aria-pressed") == "true"
 
         # 文字筛选：cyrillic → Source Han Sans CN / Serif Test
         page.locator('[data-fonts-filter-script="cyrillic"]').click()
@@ -839,6 +989,43 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
 # ---------------------------------------------------------------------------
 
 
+_FACE_LOAD_TRACKER_SCRIPT = """
+(() => {
+    window.__qin707FaceConstructed = [];
+    const NativeFontFace = window.FontFace;
+    window.FontFace = function(family, source, descriptors) {
+        window.__qin707FaceConstructed.push({family: String(family), source: String(source)});
+        return new NativeFontFace(family, source, descriptors);
+    };
+})();
+"""
+
+
+def _face_load_stats(page: Any) -> Dict[str, Any]:
+    return page.evaluate(
+        """() => {
+            const constructed = window.__qin707FaceConstructed || [];
+            const toKey = name => {
+                const match = /^gwfont-(.+)-(\\d+)$/.exec(String(name || ''));
+                return match ? `${match[1]}#${match[2]}` : String(name || '');
+            };
+            const rowFaceKeys = [...document.querySelectorAll('[data-fonts-family-row] [data-fonts-face-key]')]
+                .map(node => node.dataset.fontsFaceKey)
+                .filter(Boolean);
+            const media = performance.getEntriesByType('resource')
+                .filter(entry => /\\/api\\/asset-registry\\/assets\\/[^/]+\\/media(\\?|$)/.test(entry.name))
+                .map(entry => entry.name);
+            return {
+                constructed: constructed.map(item => item.family),
+                faceKeys: constructed.map(item => toKey(item.family)),
+                rowFaceKeys,
+                rows: document.querySelectorAll('[data-fonts-family-row]').length,
+                mediaRequests: media.length,
+            };
+        }"""
+    )
+
+
 def test_fonts_virtual_scroll_and_specimen_controls(
     tmp_path: Path, monkeypatch: Any, browser: Any
 ) -> None:
@@ -849,12 +1036,14 @@ def test_fonts_virtual_scroll_and_specimen_controls(
 
 
 def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
-    page = _open_page(browser, client, PAGE_URL)
+    page = _open_page(browser, client, PAGE_URL, init_script=_FACE_LOAD_TRACKER_SCRIPT)
     try:
         _wait_registry_ready(page)
         _enter_fonts(page)
         _wait_fonts_ready(page, 326)
         _wait_matched(page, 326)
+        _wait_window_faces_ready(page)
+        _settle_frames(page)
         assert _library_request_count(page) == 1
 
         window = page.evaluate(
@@ -882,6 +1071,18 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
         assert window["indices"] == list(range(window["indices"][0], window["indices"][0] + window["rows"]))
         assert window["indices"][0] == 0
 
+        # 【审核 B2】FontFace 仅按当前渲染窗口调度：构造数与媒体请求数与可视窗同阶，不整批加载全部家族
+        initial_faces = _face_load_stats(page)
+        initial_constructed = initial_faces["constructed"]
+        assert len(initial_constructed) >= 1, initial_faces
+        assert len(initial_constructed) <= window["rows"] + 1, (
+            f"进入字体库仅渲染 {window['rows']} 行，却构造了 {len(initial_constructed)} 个 FontFace"
+        )
+        assert len(initial_constructed) < 40, f"不得为全部 326 个家族加载 FontFace：{len(initial_constructed)}"
+        assert len(set(initial_constructed)) == len(initial_constructed), "初始窗口不得重复构造同一 FontFace"
+        assert set(initial_faces["faceKeys"]).issubset(set(initial_faces["rowFaceKeys"])), initial_faces
+        assert 1 <= initial_faces["mediaRequests"] <= len(initial_constructed) + 1, initial_faces
+
         # 滚动到第 200 行：窗口平移且 DOM 行数仍有界
         page.evaluate(
             """() => {
@@ -892,6 +1093,8 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
         page.wait_for_function(
             "() => Boolean(document.querySelector('[data-fonts-row-index=\"200\"]'))", timeout=10_000
         )
+        _wait_window_faces_ready(page)
+        _settle_frames(page)
         scrolled = page.evaluate(
             """() => {
                 const rows = [...document.querySelectorAll('[data-fonts-family-row]')];
@@ -913,7 +1116,27 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
         assert "translateY(" in scrolled["transform"]
         assert scrolled["matched"] == "326"
 
-        # 样张预设：英文
+        # 【审核 B2】滚动后新增加载仅限新进入窗口的家族，不出现整批重载
+        scrolled_faces = _face_load_stats(page)
+        scrolled_constructed = scrolled_faces["constructed"]
+        new_constructed = scrolled_constructed[len(initial_constructed):]
+        assert len(new_constructed) >= 1, scrolled_faces
+        assert len(new_constructed) <= scrolled["rows"] + 1, (
+            f"滚动窗口仅 {scrolled['rows']} 行，却新构造了 {len(new_constructed)} 个 FontFace"
+        )
+        assert len(scrolled_constructed) <= len(initial_constructed) + scrolled["rows"] + 1
+        assert len(scrolled_constructed) < 80, (
+            f"滚动后累计构造 {len(scrolled_constructed)} 个 FontFace，疑似整批加载/重载"
+        )
+        assert len(set(scrolled_constructed)) == len(scrolled_constructed), (
+            "同一 FontFace 不得因滚动被整批重新构造"
+        )
+        visited_keys = set(initial_faces["rowFaceKeys"]) | set(scrolled_faces["rowFaceKeys"])
+        assert set(scrolled_faces["faceKeys"]).issubset(visited_keys), scrolled_faces
+        assert scrolled_faces["mediaRequests"] <= len(scrolled_constructed) + 2, scrolled_faces
+        assert scrolled_faces["mediaRequests"] - initial_faces["mediaRequests"] <= len(new_constructed) + 1
+
+        # 样张预设：字母表 Alphabet
         page.locator('[data-fonts-preset="en"]').click()
         english_text = "The quick brown fox jumps over the lazy dog"
         page.wait_for_function(
@@ -1233,13 +1456,19 @@ def _run_detail_scenario(browser: Any, client: TestClient) -> None:
                 "() => Boolean(document.querySelector('[data-fonts-detail-layer]'))", timeout=10_000
             )
 
+        def open_detail_by_row(family_name: str) -> None:
+            row(family_name).locator(".asset-fonts-row-title strong").click()
+            page.wait_for_function(
+                "() => Boolean(document.querySelector('[data-fonts-detail-layer]'))", timeout=10_000
+            )
+
         def wait_detail_closed() -> None:
             page.wait_for_function(
                 "() => !document.querySelector('[data-fonts-detail-layer]')", timeout=10_000
             )
 
-        # 1) 可变字体详情：GW-UI-FW-01 标记 + 可变轴滑杆
-        open_detail("Variable Sans")
+        # 1) 可变字体详情：点击列表行打开；GW-UI-FW-01 标记 + 可变轴滑杆
+        open_detail_by_row("Variable Sans")
         layer_attrs = page.evaluate(
             """() => {
                 const layer = document.querySelector('[data-fonts-detail-layer]');
@@ -1267,7 +1496,7 @@ def _run_detail_scenario(browser: Any, client: TestClient) -> None:
         assert attrs.get("data-floating-dismiss") == "outside", attrs
         assert attrs.get("data-floating-escape") == "close-only", attrs
         assert layer_attrs["dialogRole"] == "dialog"
-        assert layer_attrs["ariaModal"] == "false"
+        assert layer_attrs["ariaModal"] == "true"
         assert layer_attrs["axis"] == {"min": "100", "max": "900", "value": "400", "output": "400"}, layer_attrs
 
         # 拖动可变轴：输出与行/详情样张的 font-variation-settings 同步
@@ -1299,11 +1528,15 @@ def _run_detail_scenario(browser: Any, client: TestClient) -> None:
         page.locator("[data-fonts-detail-close]").click()
         wait_detail_closed()
 
-        # 2) TTC 集合：按 total 计一次并标注「集合字体默认字面」；Esc 关闭浮层
+        # 2) TTC 集合：按 total 计一次并标注「集合字体默认字面」；聚焦列表行按 Enter 打开；Esc 关闭浮层
         alpha_row_text = row("Alpha One").inner_text()
         assert "集合字体默认字面" in alpha_row_text, alpha_row_text
         assert "TTC" in alpha_row_text, alpha_row_text
-        open_detail("Alpha One")
+        row("Alpha One").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => Boolean(document.querySelector('[data-fonts-detail-layer]'))", timeout=10_000
+        )
         collection = page.evaluate(
             """() => ({
                 note: document.querySelector('[data-fonts-collection-note]')?.textContent ?? '',
@@ -1355,6 +1588,8 @@ def _run_detail_scenario(browser: Any, client: TestClient) -> None:
         assert multi["faces"][0]["text"] == multi["faces"][1]["text"]
         assert multi["meta"]["分类"] == "无衬线"
         assert multi["meta"]["来源"] == "本地字体"
+        assert "文字系统" in multi["meta"], multi["meta"]
+        assert "拉丁" in multi["meta"]["文字系统"] and "汉字" in multi["meta"]["文字系统"], multi["meta"]
         assert multi["meta"]["设计师"]
         assert "SIL Open Font License" in multi["meta"]["授权"]
         assert "Adobe" in multi["meta"]["版权"]
@@ -1381,9 +1616,9 @@ def _run_detail_scenario(browser: Any, client: TestClient) -> None:
         )
         assert "元数据降级" in degraded["fallback"], degraded
         assert "WOFF2_BROTLI_UNAVAILABLE" in degraded["fallback"], degraded
-        for field in ("设计师", "厂商", "授权", "授权链接", "版权", "语言"):
+        for field in ("设计师", "厂商", "授权", "授权链接", "版权", "语言", "文字系统"):
             assert degraded["meta"][field] == "未标注", f"{field} 无值应显示未标注：{degraded['meta']}"
-        assert len(degraded["empty"]) >= 6, degraded
+        assert len(degraded["empty"]) >= 7, degraded
         page.locator("[data-fonts-detail-close]").click()
         wait_detail_closed()
 
@@ -1416,6 +1651,7 @@ _LAYOUT_REPORT = """
     };
     const root = q('#assetManagerRoot');
     const workspace = q('[data-fonts-workspace]');
+    const topbar = q('[data-fonts-topbar]');
     const filters = q('[data-fonts-filters]');
     const stage = q('[data-fonts-stage]');
     const scroll = q('[data-fonts-stage-scroll]');
@@ -1452,6 +1688,8 @@ _LAYOUT_REPORT = """
         gridColumns: root ? getComputedStyle(root).gridTemplateColumns : '',
         rackRuleColumns,
         workspace: box(workspace),
+        topbar: box(topbar),
+        topbarOverflow: topbar ? topbar.scrollWidth - topbar.clientWidth : null,
         filters: box(filters),
         stage: box(stage),
         scroll: box(scroll),
@@ -1537,11 +1775,12 @@ def _run_layout_scenario(browser: Any, client: TestClient, width: int, theme: st
         assert report["docScrollWidth"] <= width + 1, f"{context}; 文档横向溢出 {report}"
         assert report["bodyScrollWidth"] <= width + 1, f"{context}; body 横向溢出 {report}"
         assert report["workspace"] and report["workspace"]["right"] <= width + 1, context
-        for key in ("filters", "stage", "toolbar", "row"):
+        for key in ("topbar", "filters", "stage", "toolbar", "row"):
             rect = report[key]
             assert rect is not None, f"{context}; 缺少 {key}"
             assert rect["width"] > 0 and rect["height"] > 0, f"{context}; {key}={rect}"
             assert rect["left"] >= -0.5 and rect["right"] <= width + 1, f"{context}; {key} 越界 {rect}"
+        assert report["topbarOverflow"] <= 0, f"{context}; 顶部页签栏横向溢出 {report['topbarOverflow']}"
         assert abs(report["row"]["height"] - ROW_HEIGHT) <= 1, f"{context}; 行高应为 {ROW_HEIGHT}: {report['row']}"
         assert report["filtersOverflow"] <= 0, f"{context}; 筛选栏横向溢出 {report['filtersOverflow']}"
         assert report["stageOverflow"] <= 0, f"{context}; 舞台横向溢出 {report['stageOverflow']}"

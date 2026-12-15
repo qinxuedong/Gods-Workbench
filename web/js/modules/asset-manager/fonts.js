@@ -17,7 +17,8 @@
 // QIN-707：字体库独立工作区（QIN-591 延后域模块 'fonts'）。
 // 顶层零 DOM 依赖：仅 import、常量、GW_DEFERRED 注册与函数声明，
 // document / window / FontFace 只在函数体内访问，保证 Node 无 DOM 环境可真实 ESM import。
-// 三栏结构：左共享树面板（renderAssetTreePanel）+ 中字体筛选栏 + 右虚拟滚动样张舞台。
+// 结构：左共享树面板（renderAssetTreePanel）+ 工作区顶部页签/搜索（全部字库 Browse / 已安装 Installed）
+// + 中字体筛选栏 + 右虚拟滚动样张舞台（FontFace 仅按当前渲染窗口调度）。
 
 import {
     activeTab,
@@ -63,6 +64,11 @@ const FONTS_SCRIPT_LABELS = {
     thai: '泰文',
 };
 
+const FONTS_TABS = [
+    {id: 'browse', label: '全部字库', en: 'Browse'},
+    {id: 'installed', label: '已安装', en: 'Installed'},
+];
+
 const FONTS_SHOW_OPTIONS = [
     {id: 'all', label: '全部字体'},
     {id: 'installed', label: '已安装'},
@@ -72,10 +78,10 @@ const FONTS_SHOW_OPTIONS = [
 const FONTS_SOURCE_LABELS = {local: '本地字体'};
 
 const FONTS_PRESETS = [
-    {id: 'zh', label: '中文', text: '天地玄黄 宇宙洪荒 日月盈昃 辰宿列张'},
-    {id: 'en', label: '英文', text: 'The quick brown fox jumps over the lazy dog'},
-    {id: 'num', label: '数字', text: '0123456789 ¥$€£ 9876543210'},
-    {id: 'mix', label: '中英混排', text: '神工坊 Gods-Workbench 字体样张 AaBbCc 123'},
+    {id: 'zh', label: '句式 Sentence', text: '天地玄黄 宇宙洪荒 日月盈昃 辰宿列张'},
+    {id: 'en', label: '字母表 Alphabet', text: 'The quick brown fox jumps over the lazy dog'},
+    {id: 'num', label: '数字 Numerals', text: '0123456789 ¥$€£ 9876543210'},
+    {id: 'custom', label: '自定义', text: '神工坊 Gods-Workbench 字体样张 AaBbCc 123'},
 ];
 
 const FONTS_WEIGHT_LABELS = {
@@ -109,6 +115,7 @@ let fontsData = {
     families: [],
     facets: {categories: [], scripts: [], languages: [], sources: []},
 };
+let fontsTab = 'browse';
 let fontsFilters = {
     category: '',
     language: '',
@@ -190,6 +197,7 @@ function fontsFilteredFamilies() {
     const needle = String(fontsFilters.query || '').trim().toLowerCase();
     return (Array.isArray(fontsData.families) ? fontsData.families : []).filter(family => {
         if (!family) return false;
+        if (fontsTab === 'installed' && family.installed !== true) return false;
         if (category && family.category !== category) return false;
         if (language && !(Array.isArray(family.languages) && family.languages.includes(language))) return false;
         if (script && !(Array.isArray(family.scripts) && family.scripts.includes(script))) return false;
@@ -241,7 +249,7 @@ function renderFontsFamilyRow(family, index) {
     const collection = faces.some(face => ['ttc', 'otc'].includes(String(face?.format || '').toLowerCase()));
     const categoryLabel = FONTS_CATEGORY_LABELS[family.category] || family.category || '未标注';
     const faceState = faceKey && fontsLoadedFaceReady(faceKey) ? 'ready' : '';
-    return `<article class="asset-fonts-row" data-fonts-family-row="${escapeAttr(family.family_id)}" data-fonts-row-index="${index}" style="height:${FONTS_ROW_HEIGHT}px">
+    return `<article class="asset-fonts-row" data-fonts-family-row="${escapeAttr(family.family_id)}" data-fonts-row-index="${index}" tabindex="0" aria-label="${escapeAttr(`${family.family_name || '未命名字体'} 家族详情`)}" style="height:${FONTS_ROW_HEIGHT}px">
         <header class="asset-fonts-row-head">
             <div class="asset-fonts-row-title">
                 <strong>${escapeHtml(family.family_name || '未命名字体')}</strong>
@@ -273,6 +281,7 @@ function paintFontsStageRows() {
     if (!scrollEl) return;
     const visible = fontsFilteredFamilies();
     fontsVisibleFamilies = visible;
+    paintFontsMatchedCount();
     fontsRenderedRange = {start: -1, end: -1};
     let markup = '';
     if (fontsLifecycle === 'loading' && !(fontsData.families || []).length) {
@@ -287,7 +296,7 @@ function paintFontsStageRows() {
         markup = `<div class="asset-fonts-stage-spacer" data-fonts-stage-spacer style="height:${visible.length * FONTS_ROW_HEIGHT}px"><div class="asset-fonts-stage-rows" data-fonts-stage-rows></div></div>`;
     }
     scrollEl.innerHTML = markup;
-    if (fontsLifecycle === 'ready' && visible.length && fontsFilters.show !== 'not-installed') {
+    if (fontsLifecycle === 'ready' && visible.length) {
         const {start, end} = fontsStageWindow(visible.length);
         paintFontsStageWindow(visible, start, end);
     }
@@ -301,7 +310,7 @@ function handleFontsStageScroll(event) {
     if (activeTab !== 'fonts') return;
     fontsScrollTop = Math.max(0, Number(scrollEl.scrollTop || 0));
     const visible = fontsFilteredFamilies();
-    if (!visible.length || fontsFilters.show === 'not-installed') return;
+    if (!visible.length) return;
     const {start, end} = fontsStageWindow(visible.length);
     paintFontsStageWindow(visible, start, end);
 }
@@ -381,7 +390,13 @@ function fontsLoadFace(face, generation) {
 function scheduleFontsVisibleFaces() {
     if (activeTab !== 'fonts') return;
     const generation = fontsFaceGeneration;
-    for (const family of fontsVisibleFamilies) {
+    // 【QIN-707 审核 B2】仅对当前渲染窗口（start..end，含 overscan）调度默认字面，
+    // 不遍历全部筛选结果；离开窗口的家族交由 LRU（上限 64）淘汰。
+    const start = Math.max(0, Number(fontsRenderedRange.start));
+    const end = Math.min(fontsVisibleFamilies.length, Number(fontsRenderedRange.end));
+    for (let index = start; index < end; index += 1) {
+        const family = fontsVisibleFamilies[index];
+        if (!family) continue;
         const primary = fontsPrimaryFace(family);
         if (primary) fontsLoadFace(primary, generation);
     }
@@ -411,9 +426,10 @@ function fontsFilterChip(kind, value, label, count, extra = '') {
 
 function renderFontsFilterSections() {
     const facets = fontsData.facets || {};
-    const categories = (Array.isArray(facets.categories) ? facets.categories : [])
-        .map(item => fontsFilterChip('category', item.id, FONTS_CATEGORY_LABELS[item.id] || item.id, item.count))
-        .join('') || '<span class="asset-fonts-filter-empty">暂无分类</span>';
+    const categories = [`<button type="button" class="asset-fonts-chip ${fontsFilters.category ? '' : 'is-active'}" data-fonts-filter-category="" aria-pressed="${fontsFilters.category ? 'false' : 'true'}"><span>全部</span><small>${Number(fontsData.total || (Array.isArray(fontsData.families) ? fontsData.families.length : 0) || 0)}</small></button>`]
+        .concat((Array.isArray(facets.categories) ? facets.categories : [])
+            .map(item => fontsFilterChip('category', item.id, FONTS_CATEGORY_LABELS[item.id] || item.id, item.count)))
+        .join('');
     const languages = (Array.isArray(facets.languages) ? facets.languages : [])
         .map(item => fontsFilterChip(
             'language',
@@ -458,12 +474,22 @@ function renderFontsStageToolbar() {
         return `<button type="button" class="asset-fonts-preset ${active ? 'is-active' : ''}" data-fonts-preset="${escapeAttr(preset.id)}" aria-pressed="${active}">${escapeHtml(preset.label)}</button>`;
     }).join('');
     const size = Number(fontsSpecimen.size) || 44;
+    const matched = fontsFilteredFamilies().length;
     return `<div class="asset-fonts-toolbar">
         <div class="asset-fonts-presets" role="group" aria-label="样张预设">${presets}</div>
         <label class="asset-fonts-specimen-input"><span>样张文本</span><input type="text" data-fonts-specimen-text value="${escapeAttr(fontsSpecimen.text)}" maxlength="120" aria-label="样张文本" placeholder="输入要预览的文字"></label>
-        <label class="asset-fonts-size"><span>字号</span><input type="range" min="16" max="96" step="1" value="${size}" data-fonts-size aria-label="样张字号"><output data-fonts-size-value>${size}px</output></label>
+        <label class="asset-fonts-size"><span>字号</span><input type="range" min="14" max="120" step="1" value="${size}" data-fonts-size aria-label="样张字号"><output data-fonts-size-value>${size}px</output></label>
+        <span class="asset-fonts-toolbar-count">当前筛选 <strong data-fonts-matched="${matched}">${matched.toLocaleString('zh-CN')}</strong> 个家族</span>
         <button class="hw-btn asset-fonts-refresh" type="button" data-fonts-refresh title="刷新字体库" aria-label="刷新字体库"><i data-lucide="refresh-cw"></i><span>刷新</span></button>
     </div>`;
+}
+
+function paintFontsMatchedCount() {
+    const matched = fontsVisibleFamilies.length;
+    const node = root.querySelector?.('[data-fonts-matched]');
+    if (!node) return;
+    node.setAttribute?.('data-fonts-matched', String(matched));
+    node.textContent = matched.toLocaleString('zh-CN');
 }
 
 function paintFontsStageChrome() {
@@ -475,9 +501,8 @@ function paintFontsStageChrome() {
 
 function renderFontsFooter() {
     const total = Number(fontsData.total || 0);
-    const matched = fontsVisibleFamilies.length;
     const faceTotal = Number(fontsData.face_total || 0);
-    return `<span>匹配 <strong data-fonts-matched="${matched}">${matched.toLocaleString('zh-CN')}</strong> / 共 <strong data-fonts-total="${total}">${total.toLocaleString('zh-CN')}</strong> 个家族</span><span>${faceTotal.toLocaleString('zh-CN')} 个字面 · 本地字体库</span>`;
+    return `<span>共 <strong data-fonts-total="${total}">${total.toLocaleString('zh-CN')}</strong> 个家族</span><span>${faceTotal.toLocaleString('zh-CN')} 个字面 · 本地字体库</span>`;
 }
 
 function paintFontsFooter() {
@@ -493,11 +518,43 @@ function renderFontsHeading() {
     return `<div class="content-toolbar registry-toolbar asset-fonts-heading"><div class="content-heading"><strong>字体库</strong><span>${escapeHtml(subtitle)}</span></div></div>`;
 }
 
+function renderFontsTopbarMarkup() {
+    const tabs = FONTS_TABS.map(tab => {
+        const active = fontsTab === tab.id;
+        return `<button type="button" class="asset-fonts-tab ${active ? 'is-active' : ''}" role="tab" data-fonts-tab="${escapeAttr(tab.id)}" aria-selected="${active}" title="${escapeAttr(`${tab.label}（${tab.en}）`)}"><span>${escapeHtml(tab.label)}</span><em>${escapeHtml(tab.en)}</em><small data-fonts-tab-count="${escapeAttr(tab.id)}">0</small></button>`;
+    }).join('');
+    return `<div class="asset-fonts-topbar" data-fonts-topbar>
+        <div class="asset-fonts-tabs" role="tablist" aria-label="字库范围">${tabs}</div>
+        <label class="asset-fonts-top-search"><i data-lucide="search"></i><input type="search" data-fonts-search value="${escapeAttr(fontsFilters.query)}" placeholder="按字体家族名称搜索" aria-label="搜索字体家族"></label>
+    </div>`;
+}
+
+function fontsTabCounts() {
+    const families = Array.isArray(fontsData.families) ? fontsData.families : [];
+    const installed = families.filter(family => family && family.installed === true).length;
+    const browse = families.length || Number(fontsData.total || 0);
+    return {browse, installed};
+}
+
+function paintFontsTopbar() {
+    const counts = fontsTabCounts();
+    const tabs = root.querySelectorAll?.('[data-fonts-tab]') || [];
+    for (const tab of tabs) {
+        const id = tab.dataset?.fontsTab || '';
+        const active = id === fontsTab;
+        tab.classList?.toggle?.('is-active', active);
+        tab.setAttribute?.('aria-selected', String(active));
+        const count = tab.querySelector?.('[data-fonts-tab-count]');
+        if (count) count.textContent = String(Number(counts[id] || 0));
+    }
+    const searchInput = root.querySelector?.('[data-fonts-search]');
+    if (searchInput && searchInput.value !== fontsFilters.query) searchInput.value = fontsFilters.query;
+}
+
 function paintFontsWorkspace() {
     const layout = root.querySelector?.('[data-fonts-layout]');
     if (!layout) return;
-    const searchInput = root.querySelector?.('[data-fonts-search]');
-    if (searchInput && searchInput.value !== fontsFilters.query) searchInput.value = fontsFilters.query;
+    paintFontsTopbar();
     paintFontsFilterSections();
     paintFontsStageChrome();
     paintFontsStageRows();
@@ -587,11 +644,9 @@ function renderFontsManager() {
     root.innerHTML = `${renderAssetTreePanel()}
     <section class="asset-panel asset-content asset-fonts-content" data-fonts-workspace style="--asset-font-preview-glyph-size:${Number(fontsSpecimen.size) || 44}px">
         ${embeddedVault ? '' : renderFontsHeading()}
+        ${renderFontsTopbarMarkup()}
         <div class="asset-fonts-layout" data-fonts-layout>
             <aside class="asset-fonts-filters" data-fonts-filters aria-label="字体筛选">
-                <div class="asset-fonts-filter-search">
-                    <label><i data-lucide="search"></i><input type="search" data-fonts-search value="${escapeAttr(fontsFilters.query)}" placeholder="搜索家族 / 语言（中英文）" aria-label="搜索字体家族"></label>
-                </div>
                 <div class="asset-fonts-filter-sections" data-fonts-filter-sections></div>
             </aside>
             <section class="asset-fonts-stage-panel" data-fonts-stage aria-label="字体样张舞台">
@@ -666,9 +721,14 @@ function renderFontsDetailOverlay(family) {
         if (label?.zh) return `${label.zh}${label.en ? ` / ${label.en}` : ''}`;
         return code;
     }).join('、');
+    const scripts = Array.isArray(family.scripts) ? family.scripts : [];
+    const scriptText = scripts.map(code => {
+        const label = FONTS_SCRIPT_LABELS[code];
+        return label ? `${label} / ${code}` : code;
+    }).join('、');
     const categoryLabel = FONTS_CATEGORY_LABELS[family.category] || family.category || '未标注';
     return `<div class="asset-fonts-detail-layer" data-fonts-detail-layer>
-        <aside class="asset-fonts-detail" role="dialog" aria-modal="false" aria-label="${escapeAttr(family.family_name || '未命名字体')} 字体家族详情" data-fonts-detail="${escapeAttr(family.family_id)}">
+        <aside class="asset-fonts-detail" role="dialog" aria-modal="true" aria-label="${escapeAttr(family.family_name || '未命名字体')} 字体家族详情" data-fonts-detail="${escapeAttr(family.family_id)}">
             <header class="asset-fonts-detail-head">
                 <div><strong>${escapeHtml(family.family_name || '未命名字体')}</strong><span>${escapeHtml(categoryLabel)} · ${faces.length} 个字面 · ${family.installed ? '已安装' : '未安装'}</span></div>
                 <button type="button" class="hw-btn hw-btn-icon" data-fonts-detail-close aria-label="关闭详情" title="关闭详情"><i data-lucide="x"></i></button>
@@ -683,6 +743,7 @@ function renderFontsDetailOverlay(family) {
                         <div><dt>分类</dt><dd>${escapeHtml(categoryLabel)}</dd></div>
                         <div><dt>来源</dt><dd>${escapeHtml(FONTS_SOURCE_LABELS[family.source] || family.source || '未标注')}</dd></div>
                         <div><dt>语言</dt><dd>${languageText ? escapeHtml(languageText) : '<span class="asset-fonts-meta-empty">未标注</span>'}</dd></div>
+                        <div><dt>文字系统</dt><dd>${scriptText ? escapeHtml(scriptText) : '<span class="asset-fonts-meta-empty">未标注</span>'}</dd></div>
                         <div><dt>设计师</dt><dd>${fontsDetailValue(family.designer)}</dd></div>
                         <div><dt>厂商</dt><dd>${fontsDetailValue(family.manufacturer)}</dd></div>
                         <div><dt>授权</dt><dd>${fontsDetailValue(family.license)}</dd></div>
@@ -766,16 +827,31 @@ function toggleFontsFilter(kind, value) {
     repaintFontsStageList();
 }
 
+function setFontsTab(tabId) {
+    const next = tabId === 'installed' ? 'installed' : 'browse';
+    fontsTab = next;
+    if (next === 'installed') {
+        fontsFilters.show = 'installed';
+    } else if (fontsFilters.show === 'installed') {
+        fontsFilters.show = 'all';
+    }
+    paintFontsTopbar();
+    paintFontsFilterSections();
+    repaintFontsStageList();
+}
+
 function setFontsShow(value) {
     fontsFilters.show = FONTS_SHOW_OPTIONS.some(item => item.id === value) ? value : 'all';
+    fontsTab = fontsFilters.show === 'installed' ? 'installed' : 'browse';
+    paintFontsTopbar();
     paintFontsFilterSections();
     repaintFontsStageList();
 }
 
 function clearFontsFilters() {
     fontsFilters = {category: '', language: '', script: '', source: '', show: 'all', query: ''};
-    const searchInput = root.querySelector?.('[data-fonts-search]');
-    if (searchInput) searchInput.value = '';
+    fontsTab = 'browse';
+    paintFontsTopbar();
     paintFontsFilterSections();
     repaintFontsStageList();
 }
@@ -797,6 +873,17 @@ function handleFontsClick(event) {
     const detailOpen = target.closest('[data-fonts-detail-open]');
     if (detailOpen) {
         openFontFamilyDetail(detailOpen.dataset.fontsDetailOpen || '');
+        return;
+    }
+    // 【QIN-707 审核 B3】点击列表行任意非交互区域同样打开家族详情（保留「详情」按钮可达性）。
+    const rowNode = target.closest('[data-fonts-family-row]');
+    if (rowNode && !target.closest('button, a, input, select, textarea')) {
+        openFontFamilyDetail(rowNode.dataset.fontsFamilyRow || '');
+        return;
+    }
+    const tabButton = target.closest('[data-fonts-tab]');
+    if (tabButton) {
+        setFontsTab(tabButton.dataset.fontsTab || 'browse');
         return;
     }
     const clear = target.closest('[data-fonts-filter-clear]');
@@ -855,7 +942,7 @@ function handleFontsInput(event) {
         return;
     }
     if (target.matches('[data-fonts-size]')) {
-        const size = Math.max(16, Math.min(96, Number(target.value) || 44));
+        const size = Math.max(14, Math.min(120, Number(target.value) || 44));
         fontsSpecimen.size = size;
         const output = root.querySelector?.('[data-fonts-size-value]');
         if (output) output.textContent = `${size}px`;
@@ -878,12 +965,23 @@ function handleFontsInput(event) {
     }
 }
 
+function handleFontsKeydown(event) {
+    const key = event?.key;
+    if (key !== 'Enter' && key !== ' ') return;
+    const target = event?.target;
+    if (!target?.matches?.('[data-fonts-family-row]')) return;
+    if (activeTab !== 'fonts') return;
+    event.preventDefault?.();
+    openFontFamilyDetail(target.dataset?.fontsFamilyRow || '');
+}
+
 function ensureFontsDelegatedListeners() {
     if (fontsListenersBound) return;
     if (typeof document === 'undefined') return;
     fontsListenersBound = true;
     document.addEventListener('click', handleFontsClick);
     document.addEventListener('input', handleFontsInput);
+    document.addEventListener('keydown', handleFontsKeydown);
     document.addEventListener('scroll', handleFontsStageScroll, true);
 }
 

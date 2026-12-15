@@ -5256,6 +5256,18 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
 html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-root-fonts > .asset-content { grid-column:2; }
 .asset-fonts-content { position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; gap:0; padding:0; overflow:hidden; }
 .asset-fonts-heading { flex:0 0 auto; margin:12px 12px 0; }
+.asset-fonts-topbar { flex:0 0 auto; min-width:0; display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin:10px 12px 0; }
+.asset-fonts-tabs { display:inline-flex; flex-wrap:wrap; gap:4px; padding:3px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.asset-fonts-tab { min-height:32px; display:inline-flex; align-items:center; gap:6px; padding:0 12px; border:1px solid transparent; border-radius:9px; background:transparent; color:var(--muted); font-size:var(--gw-type-label-md); font-weight:800; }
+.asset-fonts-tab em { color:var(--faint); font-size:var(--gw-type-label-sm); font-style:normal; font-weight:700; }
+.asset-fonts-tab small { min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:var(--soft-2); color:var(--muted); display:inline-flex; align-items:center; justify-content:center; font-size:var(--gw-type-button-xs, 10px); font-weight:850; }
+.asset-fonts-tab:hover { color:var(--text); border-color:var(--line); }
+.asset-fonts-tab.is-active { border-color:var(--gold-primary); background:rgba(223,195,132,.16); color:var(--gold-light, var(--text)); }
+.asset-fonts-tab.is-active em { color:var(--muted); }
+.asset-fonts-top-search { min-width:180px; flex:1 1 240px; display:flex; align-items:center; gap:7px; min-height:38px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--muted); }
+.asset-fonts-top-search:focus-within { border-color:var(--gold-primary); box-shadow:0 0 0 2px rgba(223,195,132,.18); }
+.asset-fonts-top-search svg { width:14px; height:14px; flex:0 0 auto; }
+.asset-fonts-top-search input { min-width:0; flex:1 1 auto; height:36px; border:0; outline:0; background:transparent; color:var(--text); font-size:var(--gw-type-label-md); font-weight:700; }
 .asset-fonts-layout { flex:1 1 auto; min-width:0; min-height:0; display:grid; grid-template-columns:272px minmax(0,1fr); gap:12px; padding:12px; overflow:hidden; }
 .asset-fonts-filters { min-width:0; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:10px; padding:12px; border:1px solid var(--line); border-radius:14px; background:var(--card); }
 .asset-fonts-filter-search label { display:flex; align-items:center; gap:7px; min-height:36px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--muted); }
@@ -5292,10 +5304,13 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-ro
 .asset-fonts-size input[type="range"] { width:110px; accent-color:var(--gold-primary); }
 .asset-fonts-size output { min-width:42px; color:var(--text); font-family:var(--gw-font-mono); font-size:var(--gw-type-label-sm); font-weight:800; text-align:right; }
 .asset-fonts-refresh { flex:0 0 auto; }
+.asset-fonts-toolbar-count { color:var(--muted); font-size:var(--gw-type-label-sm); font-weight:800; white-space:nowrap; }
+.asset-fonts-toolbar-count strong { color:var(--text); font-weight:850; }
 .asset-fonts-stage-scroll { flex:1 1 auto; min-width:0; min-height:0; overflow:auto; position:relative; border:1px solid var(--line); border-radius:14px; background:var(--panel); }
 .asset-fonts-stage-spacer { position:relative; width:100%; }
 .asset-fonts-stage-rows { position:absolute; top:0; left:0; right:0; will-change:transform; }
-.asset-fonts-row { min-width:0; display:flex; flex-direction:column; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); overflow:hidden; }
+.asset-fonts-row { min-width:0; display:flex; flex-direction:column; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); overflow:hidden; cursor:pointer; }
+.asset-fonts-row:focus-visible { outline:2px solid var(--gold-primary); outline-offset:-2px; }
 .asset-fonts-row-head { flex:0 0 auto; min-width:0; display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
 .asset-fonts-row-title { min-width:0; display:flex; flex-direction:column; gap:3px; }
 .asset-fonts-row-title strong { color:var(--text); font-size:var(--gw-type-body-md); font-weight:850; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -5352,10 +5367,14 @@ html[data-theme="light"] .asset-fonts-detail-layer,body[data-theme="light"] .ass
 }
 @media (max-width:900px) {
     .asset-fonts-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
-    .asset-fonts-filters { max-height:216px; }
+    .asset-fonts-filters { max-height:min(48vh, 360px); gap:8px; padding:8px 10px; }
+    .asset-fonts-filter-sections { gap:8px; }
+    .asset-fonts-chip { min-height:24px; padding:2px 7px; }
     .asset-fonts-size input[type="range"] { width:84px; }
 }
 @media (max-width:724px) {
+    .asset-fonts-topbar { margin:8px 8px 0; }
+    .asset-fonts-tab { padding:0 9px; }
     .asset-fonts-layout { padding:8px; gap:8px; }
     .asset-fonts-toolbar { padding:8px 10px; }
     .asset-fonts-row { padding:10px 12px; }
