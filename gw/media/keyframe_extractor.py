@@ -31,6 +31,7 @@ from PIL import Image
 
 from gw.core.errors import CleanroomException
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
+from gw.media.scene_detector import ffmpeg_hwaccel_args, ffmpeg_hwaccel_mode
 
 _PROCESS_TIMEOUT_SECONDS = 120
 _THUMBNAIL_WIDTH = 320
@@ -227,7 +228,13 @@ def extract_keyframes(
             "image2",
             str(stage_dir / "scene_%03d.webp"),
         ]
-        result = _run(args)
+        hwaccel_mode = ffmpeg_hwaccel_mode()
+        if hwaccel_mode:
+            result = _run(ffmpeg_hwaccel_args(args, hwaccel_mode))
+            if result.returncode != 0:
+                result = _run(args)
+        else:
+            result = _run(args)
         if result.returncode != 0 and "Unrecognized option '/filter:v'" in (
             result.stderr or ""
         ):
@@ -291,6 +298,19 @@ def extract_keyframes(
     return {"metadata": registry_metadata, "sprite": sprite_name}
 
 
+def _decode_frame_once(args: list[str]) -> subprocess.CompletedProcess[bytes]:
+    """执行一次单帧解码；超时/启动失败统一按媒体进程失败收口。"""
+    try:
+        return subprocess.run(
+            args,
+            capture_output=True,
+            timeout=_PROCESS_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        _fail(503, "MEDIA_PROCESS_FAILED", "本地媒体处理进程失败")
+
+
 def decode_keyframe_to_memory(video_path: str | Path, at_sec: float) -> bytes:
     """经 ``ffmpeg -f image2pipe`` 把指定时刻单帧解码为内存 PNG bytes。
 
@@ -312,31 +332,30 @@ def decode_keyframe_to_memory(video_path: str | Path, at_sec: float) -> bytes:
         _fail(400, "INVALID_KEYFRAME_TIMESTAMP", "关键帧时刻必须是有限非负秒数")
 
     ffmpeg = _tool("ffmpeg")
-    try:
-        result = subprocess.run(
-            [
-                ffmpeg,
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-ss",
-                f"{float(at_sec):.3f}",
-                "-i",
-                str(path),
-                "-frames:v",
-                "1",
-                "-f",
-                "image2pipe",
-                "-vcodec",
-                "png",
-                "-",
-            ],
-            capture_output=True,
-            timeout=_PROCESS_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        _fail(503, "MEDIA_PROCESS_FAILED", "本地媒体处理进程失败")
+    base_args = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{float(at_sec):.3f}",
+        "-i",
+        str(path),
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "-",
+    ]
+    hwaccel_mode = ffmpeg_hwaccel_mode()
+    if hwaccel_mode:
+        result = _decode_frame_once(ffmpeg_hwaccel_args(base_args, hwaccel_mode))
+        if result.returncode != 0 or not result.stdout:
+            result = _decode_frame_once(base_args)
+    else:
+        result = _decode_frame_once(base_args)
     if result.returncode != 0 or not result.stdout:
         _fail(503, "KEYFRAME_EXTRACTION_FAILED", "FFmpeg 无法解码关键帧到内存")
     try:

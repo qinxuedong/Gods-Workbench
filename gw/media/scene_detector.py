@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -31,6 +32,42 @@ _VIDEO_SUFFIXES = frozenset(
 )
 _SCENE_TIME = re.compile(r"\bpts_time:([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)")
 _PROCESS_TIMEOUT_SECONDS = 120
+# QIN-716：可选硬件解码（默认关闭=软解）。显式设置 GW_FFMPEG_HWACCEL 时先尝试
+# 硬解，失败/不可用时自动回退软解；无效值按关闭处理。
+HWACCEL_ENV = "GW_FFMPEG_HWACCEL"
+_HWACCEL_MODES = frozenset(
+    {
+        "auto",
+        "cuda",
+        "d3d11va",
+        "dxva2",
+        "qsv",
+        "vaapi",
+        "videotoolbox",
+        "vdpau",
+        "d3d12va",
+    }
+)
+_HWACCEL_DISABLED = frozenset({"", "none", "off", "software", "false", "0"})
+
+
+def ffmpeg_hwaccel_mode() -> str | None:
+    """读取可选硬件解码模式；默认/无效值返回 None（软解）。"""
+    raw = os.environ.get(HWACCEL_ENV, "").strip().lower()
+    if raw in _HWACCEL_DISABLED:
+        return None
+    return raw if raw in _HWACCEL_MODES else None
+
+
+def ffmpeg_hwaccel_args(args: list[str], mode: str | None) -> list[str]:
+    """在输入参数 ``-i`` 前插入 ``-hwaccel <mode>``；未启用时返回原参数副本。"""
+    if not mode:
+        return list(args)
+    try:
+        index = args.index("-i")
+    except ValueError:
+        return list(args)
+    return [*args[:index], "-hwaccel", mode, *args[index:]]
 
 
 def _fail(status: int, code: str, message: str) -> None:
@@ -146,28 +183,33 @@ def detect_scenes(
     duration = metadata["duration_sec"]
     threshold_text = f"{score:.6f}".rstrip("0").rstrip(".")
     scene_filter = f"select='gt(scene,{threshold_text})',showinfo"
-    result = _run(
-        [
-            _tool("ffmpeg"),
-            "-hide_banner",
-            "-threads",
-            "2",
-            "-filter_threads",
-            "2",
-            "-i",
-            str(path),
-            "-map",
-            "0:v:0",
-            "-vf",
-            f"scale=320:-2:flags=fast_bilinear,{scene_filter}",
-            "-an",
-            "-sn",
-            "-dn",
-            "-f",
-            "null",
-            "-",
-        ]
-    )
+    base_args = [
+        _tool("ffmpeg"),
+        "-hide_banner",
+        "-threads",
+        "2",
+        "-filter_threads",
+        "2",
+        "-i",
+        str(path),
+        "-map",
+        "0:v:0",
+        "-vf",
+        f"scale=320:-2:flags=fast_bilinear,{scene_filter}",
+        "-an",
+        "-sn",
+        "-dn",
+        "-f",
+        "null",
+        "-",
+    ]
+    hwaccel_mode = ffmpeg_hwaccel_mode()
+    result = None
+    if hwaccel_mode:
+        result = _run(ffmpeg_hwaccel_args(base_args, hwaccel_mode))
+    if result is None or result.returncode != 0:
+        # 未启用硬解或硬解失败（不支持/驱动异常）时回退软解，输出语义不变。
+        result = _run(base_args)
     if result.returncode != 0:
         _fail(503, "SCENE_DETECTION_FAILED", "FFmpeg 无法检测视频镜头")
 
@@ -203,4 +245,4 @@ def detect_scenes(
     ]
 
 
-__all__ = ["detect_scenes"]
+__all__ = ["detect_scenes", "ffmpeg_hwaccel_args", "ffmpeg_hwaccel_mode"]

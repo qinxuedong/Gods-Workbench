@@ -1271,6 +1271,7 @@ def refresh_asset_shot_vectors(
         DEFAULT_MODEL_ID,
         MODEL_SPECS,
         LocalMultimodalEmbedder,
+        resolve_image_batch_size,
     )
 
     asset_id = str(asset.get("asset_id") or asset.get("id") or "")
@@ -1300,28 +1301,55 @@ def refresh_asset_shot_vectors(
     )
     result = {"shots": 0, "frames": 0, "failed": 0}
     model_switched = False
-    for row in pending_rows:
-        if checkpoint is not None:
-            checkpoint()
-        duration = row["end_sec"] - row["start_sec"]
-        fractions = (0.2, 0.5, 0.8) if duration > 3.0 else (0.5,)
-        seen_pixels: set[str] = set()
-        samples = []
-        try:
-            for sample_index, fraction in enumerate(fractions):
-                sample_sec = row["start_sec"] + duration * fraction
+    # QIN-716：镜头帧先按窗口缓冲、再批量编码（同尺寸分组在 embedder 内完成），
+    # 批量不可用或失败时逐帧回退，保持单帧失败隔离与既有输出语义。
+    batch_encoder = getattr(encoder, "encode_images", None)
+    window_limit = resolve_image_batch_size(getattr(encoder, "batch_size", None))
+    pending: list[dict[str, Any]] = []
+    buffered_frames = 0
+
+    def flush_pending() -> None:
+        nonlocal model_switched, buffered_frames
+        if not pending:
+            return
+        frames = [
+            frame
+            for entry in pending
+            for _sample_index, _sample_sec, frame in entry["frames"]
+        ]
+        embeddings: list[Any] | None = None
+        if frames and callable(batch_encoder):
+            try:
+                embeddings = list(batch_encoder(frames))
+            except Exception:  # noqa: BLE001 - 批量失败降级逐帧，不丢整窗结果
+                embeddings = None
+            if embeddings is not None and len(embeddings) != len(frames):
+                embeddings = None
+        if frames and embeddings is None:
+            embeddings = []
+            for frame in frames:
                 try:
-                    encoded = frame_decoder(source, sample_sec)
-                    with Image.open(io.BytesIO(encoded)) as decoded:
-                        frame = decoded.convert("RGB")
-                    pixel_hash = hashlib.sha256(
-                        f"{frame.width}x{frame.height}:".encode("ascii")
-                        + frame.tobytes()
-                    ).hexdigest()
-                    if pixel_hash in seen_pixels:
+                    embeddings.append(encoder.encode_image(frame))
+                except Exception:  # noqa: BLE001 - 单帧失败只记该帧
+                    embeddings.append(None)
+        cursor = 0
+        for entry in pending:
+            row = entry["row"]
+            entry_embeddings: list[tuple[int, float, Any]] = []
+            for sample_index, sample_sec, _frame in entry["frames"]:
+                embedding = (
+                    embeddings[cursor]
+                    if embeddings is not None and cursor < len(embeddings)
+                    else None
+                )
+                cursor += 1
+                entry_embeddings.append((sample_index, sample_sec, embedding))
+            try:
+                samples = []
+                for sample_index, sample_sec, embedding in entry_embeddings:
+                    if embedding is None:
+                        result["failed"] += 1
                         continue
-                    seen_pixels.add(pixel_hash)
-                    embedding = encoder.encode_image(frame)
                     if not model_switched:
                         engine.switch_embedding_model(
                             model_id=encoder.model_id,
@@ -1336,19 +1364,52 @@ def refresh_asset_shot_vectors(
                             "embedding": embedding,
                         }
                     )
+                if samples and engine.replace_shot_embeddings(
+                    asset_id=asset_id,
+                    shot_index=row["shot_index"],
+                    content_hash=row["content_hash"],
+                    samples=samples,
+                ):
+                    result["shots"] += 1
+                    result["frames"] += len(samples)
+            except Exception:  # noqa: BLE001 - 单镜头写失败只记一次
+                result["failed"] += 1
+        pending.clear()
+        buffered_frames = 0
+
+    for row in pending_rows:
+        if checkpoint is not None:
+            checkpoint()
+        duration = row["end_sec"] - row["start_sec"]
+        fractions = (0.2, 0.5, 0.8) if duration > 3.0 else (0.5,)
+        seen_pixels: set[str] = set()
+        frames: list[tuple[int, float, Any]] = []
+        try:
+            for sample_index, fraction in enumerate(fractions):
+                sample_sec = row["start_sec"] + duration * fraction
+                try:
+                    encoded = frame_decoder(source, sample_sec)
+                    with Image.open(io.BytesIO(encoded)) as decoded:
+                        frame = decoded.convert("RGB")
+                    pixel_hash = hashlib.sha256(
+                        f"{frame.width}x{frame.height}:".encode("ascii")
+                        + frame.tobytes()
+                    ).hexdigest()
+                    if pixel_hash in seen_pixels:
+                        continue
+                    seen_pixels.add(pixel_hash)
+                    frames.append((sample_index, sample_sec, frame))
                 except Exception:
                     result["failed"] += 1
                     continue
-            if samples and engine.replace_shot_embeddings(
-                asset_id=asset_id,
-                shot_index=row["shot_index"],
-                content_hash=row["content_hash"],
-                samples=samples,
-            ):
-                result["shots"] += 1
-                result["frames"] += len(samples)
         except Exception:
             result["failed"] += 1
+            continue
+        pending.append({"row": row, "frames": frames})
+        buffered_frames += len(frames)
+        if buffered_frames >= window_limit:
+            flush_pending()
+    flush_pending()
     return result
 
 
