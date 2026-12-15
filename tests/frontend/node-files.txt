@@ -179,6 +179,7 @@ tests/frontend/qin-693-ref-canvas-frame-paste-import.test.mjs
 tests/frontend/qin-694-asset-library-type-chips-narrow-layout.test.mjs
 tests/frontend/qin-695-ref-canvas-shortcut-help-collapse.test.mjs
 tests/frontend/qin-696-registry-group-header-polish.test.mjs
+tests/frontend/qin-707-font-workspace.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

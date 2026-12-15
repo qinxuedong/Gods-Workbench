@@ -162,6 +162,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/canvases",
         "/api/canvases/{p}",
         "/api/canvases/{p}/restore",
+        # 2026-12-15 QIN-707（issue #941）：本地字体库只读端点（字体工作区消费家族目录）。
+        "/api/fonts/library",
         # 2026-10-08：Agent task recovery uses the authorized Workbench job lookup.
         "/api/jobs/{p}",
         "/api/observability",
@@ -501,6 +503,9 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/canvases/{p}/tasks",
         "/api/canvases/{p}/workflow/export",
         "/api/canvases/{p}/workflow/import",
+        # 2026-12-15 QIN-707（issue #941）：本地字体库只读端点（家族目录与家族详情）。
+        "/api/fonts/library",
+        "/api/fonts/families/{p}",
         "/api/jobs/{p}",
         # 2026-09-22 Phase 10B：观测阶段新增 8 个 GET 路由。
         "/api/observability",

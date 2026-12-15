@@ -110,3 +110,16 @@ QIN-658 增加本机 ASR 状态、设置与资产任务队列入口。经 PM 在
 旧 `GET /api/gemini-cli/status` 继续注册在后端和接口目录，设置页改用按供应商发现的接口。该旧路由登记在后端路由基线和前端无直接路径引用的契约清单。
 
 验证命令为 `python -m pytest -q tests/contracts/projects/test_phase8_frontend_backend_api_gap.py`。
+
+## 2026-12-15 QIN-707 / GitHub #941
+
+资产库新增本地字体库独立工作区，前端消费只读字体家族目录端点。下列路径加入前端已实现基线与后端路由基线。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/fonts/library` | 读取本地已登记字体资产的家族目录（只读，需登录） |
+| GET | `/api/fonts/families/{family_id}` | 读取单个字体家族详情（只读，不存在返回 404 `FONT_FAMILY_NOT_FOUND`） |
+
+两条路由由 `gw/api/routes_asset_registry.py` 内的 `fonts_router` 承载（`APIRouter(prefix="/api/fonts")`），业务逻辑在 `gw/fonts/service.py`；按结构护栏「同一领域不新增平行路由载体」不新建 `gw/api/routes_fonts.py`。`KNOWN_UNIMPLEMENTED` 保持不变。
+
+验证命令为 `python -m pytest -q tests/contracts/projects/test_phase8_frontend_backend_api_gap.py`。
