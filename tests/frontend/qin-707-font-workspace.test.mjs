@@ -192,7 +192,6 @@ test('卫生登记：node-files.txt 与 issue-941 分片覆盖本票全部新增
         'gw/fonts/__init__.py',
         'gw/fonts/sfnt.py',
         'gw/fonts/service.py',
-        'gw/api/routes_fonts.py',
         'gw/api/app.py',
         'gw/api/routes_asset_registry.py',
         'web/js/modules/asset-manager.js',
@@ -201,13 +200,19 @@ test('卫生登记：node-files.txt 与 issue-941 分片覆盖本票全部新增
         'tests/frontend/qin-527-custom-library-rack.test.mjs',
         'tests/frontend/qin-544-asset-tree-panel.test.mjs',
         'tests/frontend/qin-591-domain-gate.test.mjs',
+        'tests/frontend/qin-599-remove-asset-boards.test.mjs',
+        'tests/frontend/qin-631-native-select-pilot.test.mjs',
         'tests/frontend/asset-manager-aggregate.mjs',
         'tests/frontend/qin-707-font-workspace.test.mjs',
         'tests/frontend/node-files.txt',
         'tests/contracts/assets/test_qin_707_font_workspace.py',
         'tests/contracts/assets/test_qin_707_font_workspace_browser.py',
+        'tests/contracts/projects/test_phase8_frontend_backend_api_gap.py',
+        'docs/governance/agent-reports-2026-09-21/P8-A1-FRONTEND-BACKEND-API-GAP.md',
+        'tests/hygiene/fixtures/admissions/issue-537.json',
         'tests/hygiene/fixtures/admissions/issue-941.json',
     ]) {
         assert.ok(files.has(required), `issue-941 分片缺少登记：${required}`);
     }
+    assert.ok(!files.has('gw/api/routes_fonts.py'), '结构护栏禁止新增平行路由载体，分片不得登记 routes_fonts.py');
 });
