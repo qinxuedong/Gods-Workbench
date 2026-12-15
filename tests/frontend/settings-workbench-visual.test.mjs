@@ -83,4 +83,50 @@ assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #remoteBr
 assert.match(settingsController, /const enabledSettings=readPromptSourceSettings\(\)\.enabled \|\| \{\}/);
 assert.match(settingsController, /if\(snapshotState\) snapshotState\.title/);
 
+// QIN-714：workbench shell 顶栏替换后 #saveState 不存在，保存状态写入必须判空且不影响偏好落盘。
+function extractFunction(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `应存在函数 ${name}`);
+  const braceStart = source.indexOf('{', start);
+  let depth = 0;
+  for (let i = braceStart; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`无法截取函数 ${name}`);
+}
+
+function createSaveHarness({ present, preferences = {} }) {
+  const store = new Map();
+  const timers = [];
+  const stateNode = present ? { textContent: 'LOCAL SETTINGS' } : null;
+  const q = selector => (selector === '#saveState' ? stateNode : null);
+  const localStorage = {
+    setItem: (k, v) => store.set(k, String(v)),
+    getItem: k => (store.has(k) ? store.get(k) : null),
+  };
+  const setTimeoutFn = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  const source = `${extractFunction(settingsController, 'setSaveState')}\n${extractFunction(settingsController, 'save')}\nreturn { save };`;
+  const factory = new Function('localStorage', 'key', 'preferences', 'q', 'setTimeout', source);
+  const { save } = factory(localStorage, 'workspace_preferences', preferences, q, setTimeoutFn);
+  return { save, store, timers, stateNode };
+}
+
+const missingSaveState = createSaveHarness({ present: false, preferences: { restore_page: true } });
+assert.doesNotThrow(() => missingSaveState.save(), '#saveState 缺失时保存不得抛错');
+assert.deepEqual(JSON.parse(missingSaveState.store.get('workspace_preferences')), { restore_page: true });
+assert.equal(missingSaveState.timers.length, 1);
+assert.doesNotThrow(() => missingSaveState.timers[0].fn(), '#saveState 缺失时延迟恢复状态不得抛错');
+
+const presentSaveState = createSaveHarness({ present: true });
+presentSaveState.save();
+assert.equal(presentSaveState.stateNode.textContent, 'SAVED');
+assert.equal(presentSaveState.timers.length, 1);
+assert.equal(presentSaveState.timers[0].ms, 900);
+presentSaveState.timers[0].fn();
+assert.equal(presentSaveState.stateNode.textContent, 'LOCAL SETTINGS');
+
 console.log('QIN-411 settings workbench visual contracts passed');

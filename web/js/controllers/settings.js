@@ -62,7 +62,8 @@
   let preferences = {};
   let promptSourceManifest = null;
   try { preferences = JSON.parse(localStorage.getItem(key) || '{}'); } catch(e) {}
-  function save(){localStorage.setItem(key,JSON.stringify(preferences));q('#saveState').textContent='SAVED';setTimeout(()=>q('#saveState').textContent='LOCAL SETTINGS',900);}
+  function setSaveState(text){const state=q('#saveState');if(state) state.textContent=text;}
+  function save(){localStorage.setItem(key,JSON.stringify(preferences));setSaveState('SAVED');setTimeout(()=>setSaveState('LOCAL SETTINGS'),900);}
   function readPromptSourceSettings(){
     try {
       const value = JSON.parse(localStorage.getItem(promptSourceKey) || '{}');
