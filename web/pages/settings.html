@@ -39,88 +39,6 @@
     /* 分区按钮仅保留布局，材质来自共享 Pill。 */
     [data-section] { justify-content: flex-start; }
 
-    /* 提示词来源行条拟物卡片 */
-    .prompt-source-row {
-      display: grid;
-      grid-template-columns: 44px minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 12px;
-      padding: 12px 14px;
-      border-radius: 12px;
-      background: #080a0e;
-      border: 1px solid rgba(223, 195, 132, 0.12);
-      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.95);
-      transition: all 0.15s ease;
-    }
-    .prompt-source-row.is-disabled {
-      opacity: 0.55;
-      filter: grayscale(0.6);
-    }
-    .prompt-source-row:hover {
-      border-color: rgba(223, 195, 132, 0.35);
-    }
-    .prompt-source-title {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .prompt-source-badge {
-      font-size: var(--gw-type-body-sm);
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: rgba(223, 195, 132, 0.15);
-      color: #dfc384;
-      border: 1px solid rgba(223, 195, 132, 0.3);
-      font-family: var(--gw-font-mono);
-    }
-    .prompt-source-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 5px;
-      font-family: var(--gw-font-mono);
-      font-size: var(--gw-type-body-sm);
-      color: #94a3b8;
-    }
-    .prompt-source-actions details {
-      position: relative;
-    }
-    .prompt-source-actions summary {
-      cursor: pointer;
-      outline: none;
-      font-size: var(--gw-type-body-md);
-      color: #dfc384;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid rgba(223, 195, 132, 0.2);
-      background: #0e1117;
-      list-style: none;
-    }
-    .prompt-source-actions summary::-webkit-details-marker {
-      display: none;
-    }
-    .prompt-source-details {
-      position: absolute;
-      right: 0;
-      top: 32px;
-      width: 280px;
-      padding: 10px;
-      border-radius: 8px;
-      background: #0d1017;
-      border: 1px solid rgba(223, 195, 132, 0.3);
-      box-shadow: 0 10px 25px rgba(0,0,0,0.9);
-      z-index: 30;
-      font-family: var(--gw-font-mono);
-      font-size: var(--gw-type-body-sm);
-      color: #cbd5e1;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .prompt-source-details code {
-      color: #dfc384;
-      word-break: break-all;
-    }
   </style>
 </head>
 <body class="gw-shell gw-settings-page bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col justify-between select-none overflow-hidden px-5 gw-type-body-md">
@@ -348,9 +266,9 @@
         <div class="gw-settings-panel-head">
           <h2 class="text-slate-100 flex items-center space-x-2 gw-type-title">
             <i data-lucide="sliders" class="w-5 h-5 text-[#dfc384]"></i>
-            <span>通用工作台与工程环境设置</span>
+            <span>通用与外观偏好</span>
           </h2>
-          <p class="gw-type-body-md text-slate-400 mt-1 font-mono">启动偏好、视觉主题、团队命名规则与系统状态</p>
+          <p class="gw-type-body-sm text-slate-400 mt-1">启动与外观偏好自动保存。团队偏好需单独保存。</p>
         </div>
         <!-- 四大拟物硬件控制槽 -->
         <div class="grid grid-cols-2 gap-4">
@@ -365,7 +283,7 @@
             <div class="flex items-center justify-between">
               <div>
                 <strong class="gw-type-body-sm text-slate-200 block">默认启动页</strong>
-                <p class="gw-type-body-md text-slate-400">打开工作台时首先加载的视图</p>
+                <p class="gw-type-body-md text-slate-400">关闭「恢复上次页面」后生效</p>
               </div>
               <select id="defaultPage" class="bg-[#0e1117] border border-white/10 rounded-lg px-2.5 py-1 gw-type-body-md text-slate-200 focus:outline-none focus:border-[#dfc384]">
                 <option value="index">首页 · 控制台</option>
@@ -390,7 +308,7 @@
             <div class="flex items-center justify-between pt-1">
               <div>
                 <strong class="gw-type-body-sm text-slate-200 block">恢复上次页面</strong>
-                <p class="gw-type-body-md text-slate-400">重新打开时自动定位到最近工作位置</p>
+                <p class="gw-type-body-md text-slate-400">开启后优先返回上次访问的页面</p>
               </div>
               <button class="toggle hw-slide-toggle on" data-setting="restore_page" aria-label="恢复上次页面" aria-pressed="true">
                 <span class="hw-slide-peg" aria-hidden="true"></span>
@@ -409,7 +327,7 @@
             <div class="flex items-center justify-between">
               <div>
                 <strong class="gw-type-body-sm text-slate-200 block">深色模式 (曜石香槟金)</strong>
-                <p class="gw-type-body-md text-slate-400">切换全局界面拟物暗黑科技主题</p>
+                <p class="gw-type-body-md text-slate-400">在深色与浅色主题之间切换</p>
               </div>
               <button class="toggle hw-slide-toggle on" id="themeToggle" aria-label="深色模式" aria-pressed="true">
                 <span class="hw-slide-peg" aria-hidden="true"></span>
@@ -461,7 +379,7 @@
 
             <!-- 保存同步操作 -->
             <div class="flex items-center justify-between pt-2 border-t border-white/5">
-              <span class="gw-type-body-sm font-mono text-slate-500">端点: /api/asset-registry/preferences/team</span>
+                <span class="gw-type-body-sm text-slate-400">修改后保存，同步给团队成员</span>
               <button class="hw-btn hw-btn-gold gw-type-body-md transition" id="btnSaveTeamPrefs">
                 保存同步
               </button>
@@ -483,7 +401,7 @@
           </div>
 
           <!-- 槽 5: 连接远端工作台 (NAS / 服务器) -->
-          <div class="bay-inset p-4 rounded-xl space-y-3.5 col-start-1" id="remoteWorkspaceCard">
+          <div class="bay-inset p-4 rounded-xl space-y-3.5 remote-settings" id="remoteWorkspaceCard">
             <div class="flex items-center justify-between pb-2 border-b border-white/5">
               <div class="flex items-center space-x-2">
                 <i data-lucide="network" class="w-4 h-4 text-[#dfc384]"></i>
@@ -494,7 +412,7 @@
 
             <!-- 非桌面宿主降级提示 -->
             <div id="remoteBrowserFallback" class="hidden p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-200 gw-type-body-md">
-              当前运行于独立浏览器。连接远端工作台请使用桌面客户端，或直接在浏览器地址栏输入目标工作台网址。
+              在浏览器地址栏输入工作台网址即可访问。扫描局域网和切换服务器请使用桌面客户端。
             </div>
 
             <!-- 远端连接操作区 -->
@@ -554,82 +472,89 @@
             <i data-lucide="scan-search" class="w-5 h-5 text-[#dfc384]"></i>
             <span>智能检索与媒体分析</span>
           </h2>
-          <p class="gw-type-body-md text-slate-400 mt-1">镜头视觉向量使用本机模型；关闭后停止新编码与向量召回，并保留已生成向量。</p>
+          <p class="gw-type-body-sm text-slate-400 mt-1">检索与转写选项自动保存。修改提示词后，请分别保存分类和镜头描述设置。</p>
         </div>
-        <div class="bay-inset p-4 rounded-xl space-y-4 max-w-3xl">
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <strong class="gw-type-body-sm text-slate-200 block">镜头视觉向量</strong>
-              <p class="gw-type-body-md text-slate-400">默认关闭。启用后，索引视频会按镜头抽帧并写入本地 SQLite-vec。</p>
+        <div class="media-settings-grid">
+          <div class="media-local">
+            <div class="bay-inset p-4 rounded-xl space-y-4">
+              <div class="flex items-center justify-between gap-4">
+                <div>
+                  <strong class="gw-type-body-sm text-slate-200 block">镜头视觉向量</strong>
+                  <p class="gw-type-body-md text-slate-400">按镜头提取画面特征，在本机搜索相似镜头。关闭后保留已有向量。</p>
+                </div>
+                <button type="button" id="shotVectorToggle" class="toggle hw-slide-toggle" aria-label="镜头视觉向量" aria-pressed="false">
+                  <span class="hw-slide-peg" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div class="border-t border-white/10 pt-3 space-y-1">
+                <strong class="gw-type-body-sm text-slate-200 block">本地模型状态</strong>
+                <p id="shotVectorStatus" class="gw-type-body-md text-slate-400" role="status" aria-live="polite">正在检查本地依赖与模型缓存…</p>
+                <p id="shotVectorCount" class="gw-type-body-sm text-slate-500">已存帧向量：—</p>
+                <p class="gw-type-body-sm text-slate-400">模型未就绪时仍可使用关键词搜索。</p>
+              </div>
             </div>
-            <button type="button" id="shotVectorToggle" class="toggle hw-slide-toggle" aria-label="镜头视觉向量" aria-pressed="false">
-              <span class="hw-slide-peg" aria-hidden="true"></span>
-            </button>
-          </div>
-          <div class="border-t border-white/10 pt-3 space-y-1">
-            <strong class="gw-type-body-sm text-slate-200 block">本地模型状态</strong>
-            <p id="shotVectorStatus" class="gw-type-body-md text-slate-400" role="status" aria-live="polite">正在检查本地依赖与模型缓存…</p>
-            <p id="shotVectorCount" class="gw-type-body-sm text-slate-500">已存帧向量：—</p>
-            <p class="gw-type-body-sm text-slate-500">不会自动下载模型。缺少依赖或缓存时，搜索继续使用关键词，并标记向量轨降级。</p>
-          </div>
-        </div>
-        <div class="bay-inset p-4 rounded-xl space-y-4 max-w-3xl mt-4" data-asr-settings>
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <strong class="gw-type-body-sm text-slate-200 block">语音台词转写（ASR）</strong>
-              <p class="gw-type-body-md text-slate-400">启用后可从视频详情或资源根菜单手动提交转写任务。</p>
+            <div class="bay-inset p-4 rounded-xl space-y-4" data-asr-settings>
+              <div class="flex items-center justify-between gap-4">
+                <div>
+                  <strong class="gw-type-body-sm text-slate-200 block">语音台词转写（ASR）</strong>
+                  <p class="gw-type-body-md text-slate-400">启用后可从视频详情或资源根菜单手动提交转写任务。</p>
+                </div>
+                <button type="button" id="asrToggle" class="toggle hw-slide-toggle" aria-label="语音台词转写" aria-pressed="false">
+                  <span class="hw-slide-peg" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-white/10 pt-3">
+                <label class="gw-type-body-sm text-slate-300">识别引擎
+                  <select id="asrEngine" data-gw-select class="gw-native-select-input mt-1 w-full">
+                    <option value="funasr">FunASR · 中文推荐</option>
+                    <option value="faster-whisper">faster-whisper · 多语种</option>
+                  </select>
+                </label>
+                <label class="gw-type-body-sm text-slate-300">本地模型
+                  <select id="asrModel" data-gw-select class="gw-native-select-input mt-1 w-full"></select>
+                </label>
+              </div>
+              <div class="border-t border-white/10 pt-3 space-y-1">
+                <strong class="gw-type-body-sm text-slate-200 block">本地 ASR 状态</strong>
+                <p id="asrStatus" class="gw-type-body-md text-slate-400" role="status" aria-live="polite">正在检查可选依赖与模型…</p>
+                <details class="setup-help">
+                  <summary>安装说明与模型目录</summary>
+                  <p id="asrInstallHint" class="gw-type-body-sm text-slate-400"></p>
+                  <p class="gw-type-body-sm text-slate-400">模型目录 <code>&lt;data_root&gt;/models/asr/&lt;engine&gt;/&lt;model&gt;</code></p>
+                </details>
+              </div>
             </div>
-            <button type="button" id="asrToggle" class="toggle hw-slide-toggle" aria-label="语音台词转写" aria-pressed="false">
-              <span class="hw-slide-peg" aria-hidden="true"></span>
-            </button>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-white/10 pt-3">
-            <label class="gw-type-body-sm text-slate-300">识别引擎
-              <select id="asrEngine" data-gw-select class="gw-native-select-input mt-1 w-full">
-                <option value="funasr">FunASR · 中文推荐</option>
-                <option value="faster-whisper">faster-whisper · 多语种</option>
-              </select>
-            </label>
-            <label class="gw-type-body-sm text-slate-300">本地模型
-              <select id="asrModel" data-gw-select class="gw-native-select-input mt-1 w-full"></select>
-            </label>
-          </div>
-          <div class="border-t border-white/10 pt-3 space-y-1">
-            <strong class="gw-type-body-sm text-slate-200 block">本地 ASR 状态</strong>
-            <p id="asrStatus" class="gw-type-body-md text-slate-400" role="status" aria-live="polite">正在检查可选依赖与模型…</p>
-            <p id="asrInstallHint" class="gw-type-body-sm text-slate-500"></p>
-            <p class="gw-type-body-sm text-slate-500">服务不会自动安装依赖或下载模型。模型目录：&lt;data_root&gt;/models/asr/&lt;engine&gt;/&lt;model&gt;。</p>
-          </div>
-        </div>
-        <div class="bay-inset p-4 rounded-xl space-y-4 max-w-3xl mt-4" data-smart-media-ai>
-          <div>
-            <strong class="gw-type-body-sm text-slate-200 block">AI 分类与镜头画面描述</strong>
-            <p class="gw-type-body-md text-slate-400 mt-1">平台凭据继续由「API 与密钥配置」管理。VLM 自动打标默认关闭；开启后只处理之后新建或更新的视频镜头。</p>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label class="storage-dir-row"><span>视觉平台</span><select id="assetAiProvider" data-gw-select class="gw-native-select-input" disabled><option value="">正在读取…</option></select></label>
-            <label class="storage-dir-row"><span>视觉模型</span><select id="assetAiModel" data-gw-select class="gw-native-select-input" disabled><option value="">正在读取…</option></select></label>
-            <label class="storage-dir-row md:col-span-2"><span>图片反推提示词</span><input id="assetAiCaptionPrompt" type="text" maxlength="1000" placeholder="描述图片"></label>
-            <label class="storage-dir-row md:col-span-2"><span>智能分类追加要求</span><input id="assetAiClassifyPrompt" type="text" maxlength="2000" placeholder="例如：镜头焦段、商业用途、产品材质"></label>
-            <label class="storage-dir-row md:col-span-2"><span>VLM 镜头描述提示词</span><textarea id="assetVlmPrompt" rows="3" maxlength="4000" placeholder="准确描述画面中的主体、动作、场景和可读文字。"></textarea></label>
-          </div>
-          <div class="flex items-center justify-between gap-4 border-t border-white/10 pt-3">
-            <div><strong class="gw-type-body-sm text-slate-200 block">VLM 镜头自动打标</strong><p class="gw-type-body-md text-slate-400">仅对开关开启后的新建或更新镜头触发；历史视频须从资源文件夹菜单显式补跑。</p></div>
-            <button type="button" id="assetVlmAutoToggle" class="toggle hw-slide-toggle" aria-label="VLM 镜头自动打标" aria-pressed="false"><span class="hw-slide-peg" aria-hidden="true"></span></button>
-          </div>
-          <div class="flex items-center justify-between gap-4 border-t border-white/10 pt-3">
-            <div><strong class="gw-type-body-sm text-slate-200 block">一键 AI 智能分类</strong><p class="gw-type-body-md text-slate-400">保留既有图片分类后台动作与规则设置；关闭时停止当前分类任务。</p></div>
-            <button type="button" id="assetAiAutoToggle" class="toggle hw-slide-toggle" aria-label="一键 AI 智能分类" aria-pressed="false"><span class="hw-slide-peg" aria-hidden="true"></span></button>
-          </div>
-          <details>
-            <summary class="gw-type-body-sm text-slate-300 cursor-pointer">智能分类 JSON 规则</summary>
-            <textarea id="assetAiClassificationRule" class="w-full mt-2 p-3 rounded bg-black/40 border border-white/10 text-slate-200 font-mono gw-type-body-sm" rows="6" placeholder="正在读取规则…"></textarea>
-          </details>
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="assetAiRuleReset" class="hw-btn"><i data-lucide="rotate-ccw"></i><span>恢复内置规则</span></button>
-            <button type="button" id="assetAiSave" class="hw-btn"><i data-lucide="save"></i><span>保存 AI 分类设置</span></button>
-            <button type="button" id="assetVlmSave" class="hw-btn hw-btn-gold"><i data-lucide="save"></i><span>保存 VLM 设置</span></button>
-            <span id="assetAiSettingsStatus" class="gw-type-body-sm text-slate-400" role="status" aria-live="polite">正在读取设置…</span>
+          <div class="bay-inset p-4 rounded-xl space-y-4" data-smart-media-ai>
+            <div>
+              <strong class="gw-type-body-sm text-slate-200 block">AI 分类与镜头画面描述</strong>
+              <p class="gw-type-body-md text-slate-400 mt-1">在「API 与密钥配置」中管理视觉平台的账户和密钥。</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label class="storage-dir-row"><span>视觉平台</span><select id="assetAiProvider" data-gw-select class="gw-native-select-input" disabled><option value="">正在读取…</option></select></label>
+              <label class="storage-dir-row"><span>视觉模型</span><select id="assetAiModel" data-gw-select class="gw-native-select-input" disabled><option value="">正在读取…</option></select></label>
+              <label class="storage-dir-row md:col-span-2"><span>图片反推提示词</span><input id="assetAiCaptionPrompt" type="text" maxlength="1000" placeholder="描述图片"></label>
+              <label class="storage-dir-row md:col-span-2"><span>智能分类追加要求</span><input id="assetAiClassifyPrompt" type="text" maxlength="2000" placeholder="例如：镜头焦段、商业用途、产品材质"></label>
+              <label class="storage-dir-row md:col-span-2"><span>VLM 镜头描述提示词</span><textarea id="assetVlmPrompt" rows="6" maxlength="4000" placeholder="准确描述画面中的主体、动作、场景和可读文字。"></textarea></label>
+            </div>
+            <div class="flex items-center justify-between gap-4 border-t border-white/10 pt-3">
+              <div><strong class="gw-type-body-sm text-slate-200 block">VLM 镜头自动打标</strong><p class="gw-type-body-md text-slate-400">只处理新建或更新的镜头。历史视频可在资源文件夹菜单中手动补跑。</p></div>
+              <button type="button" id="assetVlmAutoToggle" class="toggle hw-slide-toggle" aria-label="VLM 镜头自动打标" aria-pressed="false"><span class="hw-slide-peg" aria-hidden="true"></span></button>
+            </div>
+            <div class="flex items-center justify-between gap-4 border-t border-white/10 pt-3">
+              <div><strong class="gw-type-body-sm text-slate-200 block">一键 AI 智能分类</strong><p class="gw-type-body-md text-slate-400">按分类规则处理图片。关闭时会停止当前分类任务。</p></div>
+              <button type="button" id="assetAiAutoToggle" class="toggle hw-slide-toggle" aria-label="一键 AI 智能分类" aria-pressed="false"><span class="hw-slide-peg" aria-hidden="true"></span></button>
+            </div>
+            <details>
+              <summary class="gw-type-body-sm text-slate-300 cursor-pointer">智能分类 JSON 规则</summary>
+              <textarea id="assetAiClassificationRule" class="w-full mt-2 p-3 rounded bg-black/40 border border-white/10 text-slate-200 font-mono gw-type-body-sm" rows="6" placeholder="正在读取规则…"></textarea>
+            </details>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="assetAiRuleReset" class="hw-btn"><i data-lucide="rotate-ccw"></i><span>恢复内置规则</span></button>
+              <button type="button" id="assetAiSave" class="hw-btn"><i data-lucide="save"></i><span>保存 AI 分类设置</span></button>
+              <button type="button" id="assetVlmSave" class="hw-btn hw-btn-gold"><i data-lucide="save"></i><span>保存 VLM 设置</span></button>
+              <span id="assetAiSettingsStatus" class="gw-type-body-sm text-slate-400" role="status" aria-live="polite">正在读取设置…</span>
+            </div>
           </div>
         </div>
       </section>
@@ -640,24 +565,18 @@
           <div>
             <h2 class="text-slate-100 flex items-center space-x-2 gw-type-title">
               <i data-lucide="sparkles" class="w-5 h-5 text-[#dfc384]"></i>
-              <span>本地提示词来源快照管理</span>
+              <span>提示词来源</span>
             </h2>
-            <p class="gw-type-body-md text-slate-400 mt-0.5">管理随应用分发的本地提示词源。所有条目来自固定本地快照，离线纯本地运行。</p>
+              <p class="gw-type-body-sm text-slate-400 mt-1">提示词来自随应用分发的本地快照。关闭来源后，资产库与画布会立即隐藏对应条目。</p>
           </div>
-          <span id="promptSourceSnapshotState" class="px-2.5 py-1 rounded bg-black/50 border border-white/10 font-mono gw-type-body-sm text-[#dfc384]">正在读取</span>
-        </div>
-
-        <!-- 政策说明框 -->
-        <div class="bay-inset p-4 rounded-xl gw-settings-card mb-4 flex items-center space-x-3 border border-[#dfc384]/20">
-          <i data-lucide="shield-check" class="w-5 h-5 text-[#dfc384] shrink-0"></i>
-          <div class="gw-type-body-sm text-slate-300">
-            <strong class="text-slate-100 block">固定本地快照策略</strong>
-            <span class="text-slate-400 gw-type-body-sm">仅读取 <code>/static/prompt-registry/</code> 内的 manifest 和来源文件，关闭来源后资产中心与画布会立即隐藏对应条目。</span>
+          <div class="source-tools">
+            <span id="promptSourceSnapshotState" class="gw-type-body-sm text-slate-400" role="status">正在读取</span>
+            <button type="button" class="hw-btn" data-prompt-source-reload="all"><i data-lucide="refresh-cw"></i>重新读取本地快照</button>
           </div>
         </div>
-
+        <div class="source-head" aria-hidden="true"><span>启用</span><span>提示词来源</span><span>条目</span><span>许可协议</span><span>快照</span></div>
         <!-- 动态来源列表容器 -->
-        <div id="promptSourceList" class="space-y-2.5 flex-1 overflow-y-auto pr-1">
+        <div id="promptSourceList" class="gw-settings-card">
           <div class="bay-inset p-4 rounded-xl text-center gw-type-body-sm font-mono text-slate-400">
             正在读取本地来源清单…
           </div>
@@ -670,13 +589,11 @@
           <div>
             <h2 class="text-slate-100 flex items-center space-x-2 gw-type-title">
               <i data-lucide="key" class="w-4 h-4 text-[#dfc384]"></i>
-              <span>API 平台与大模型密钥配置</span>
+              <span>API 与密钥配置</span>
             </h2>
-            <p class="gw-type-body-md text-slate-400 mt-0.5 font-mono">配置各推理服务商地址、模型矩阵、即梦/GPT/Antigravity CLI 及本地密钥环境</p>
+            <p class="gw-type-body-sm text-slate-400 mt-1">选择平台，配置账户与可用模型。编辑后请保存，登录和安装操作会立即执行。</p>
           </div>
-          <div class="flex items-center space-x-2">
-            <span class="px-2 py-0.5 rounded bg-black/60 border border-white/10 font-mono gw-type-body-sm text-[#dfc384]">SECURE ENV</span>
-          </div>
+          <div class="flex items-center space-x-2"></div>
         </div>
         <div class="flex-1 w-full h-full min-h-0 overflow-hidden relative">
           <iframe id="iframeApiSettings" src="/static/api-settings.html?embedded=1" class="w-full h-full border-0 bg-transparent" title="API与密钥配置视窗"></iframe>
@@ -689,121 +606,106 @@
           <div>
             <h2 class="text-slate-100 flex items-center space-x-2 gw-type-title">
               <i data-lucide="users" class="w-4 h-4 text-[#dfc384]"></i>
-              <span>团队协同席位与资产权限治理</span>
+              <span>席位与资产权限</span>
             </h2>
-            <p class="gw-type-body-md text-slate-400 mt-0.5 font-mono">真实路由: /api/asset-auth/teams · /api/asset-auth/users</p>
+            <p class="gw-type-body-sm text-slate-400 mt-1">查看当前账户、团队成员及资源文件夹的访问权限。</p>
           </div>
           <div class="flex items-center space-x-2">
-            <span class="px-2 py-0.5 rounded bg-black/60 border border-[#dfc384]/30 font-mono gw-type-body-sm text-[#eddab3]">AUTH & RBAC</span>
             <button type="button" onclick="HardwareDeck.loadTeamModalData('panelTeamList')" class="hw-btn hw-btn-gold gw-type-body-md flex items-center space-x-1" title="刷新席位列表">
               <i data-lucide="refresh-cw" class="w-3 h-3"></i>
-              <span>刷新状态</span>
+              <span>刷新成员</span>
             </button>
           </div>
         </div>
-        <div class="flex-1 w-full h-full min-h-0 overflow-y-auto relative space-y-4">
-          <!-- 快捷直达卡片 -->
-          <div class="grid grid-cols-2 gap-3">
-            <a href="/static/pages/collab.html" class="bay-inset p-4 rounded-xl gw-settings-card flex items-center justify-between group hover:border-[#dfc384]/40 transition">
-              <div class="flex items-center space-x-2.5">
-                <div class="w-8 h-8 rounded-lg bg-[#dfc384]/15 border border-[#dfc384]/30 flex items-center justify-center text-[#eddab3]">
-                  <i data-lucide="network" class="w-4 h-4"></i>
-                </div>
-                <div>
-                  <div class="font-bold text-slate-200 group-hover:text-[#eddab3] transition gw-type-body-sm">实时协同工作台</div>
-                  <div class="gw-type-body-sm font-mono text-slate-400">/static/pages/collab.html</div>
-                </div>
-              </div>
-              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 group-hover:text-[#eddab3] transition"></i>
-            </a>
-
-            <a href="/static/pages/assets.html" class="bay-inset p-4 rounded-xl gw-settings-card flex items-center justify-between group hover:border-[#dfc384]/40 transition">
-              <div class="flex items-center space-x-2.5">
-                <div class="w-8 h-8 rounded-lg bg-[#dfc384]/15 border border-[#dfc384]/30 flex items-center justify-center text-[#eddab3]">
-                  <i data-lucide="shield-alert" class="w-4 h-4"></i>
-                </div>
-                <div>
-                  <div class="font-bold text-slate-200 group-hover:text-[#eddab3] transition gw-type-body-sm">权限与团队审批</div>
-                  <div class="gw-type-body-sm font-mono text-slate-400">/static/pages/assets.html</div>
-                </div>
-              </div>
-              <i data-lucide="external-link" class="w-4 h-4 text-slate-500 group-hover:text-[#eddab3] transition"></i>
-            </a>
-          </div>
-
-          <!-- 当前登录席位状态与权限详情 -->
-          <div class="bay-inset p-4 rounded-xl gw-settings-card space-y-2">
-            <div class="flex items-center justify-between gw-type-body-sm font-bold text-slate-200 pb-2 border-b border-white/5">
-              <div class="flex items-center space-x-2">
-                <i data-lucide="shield-check" class="w-4 h-4 text-[#dfc384]"></i>
-                <span>当前席位凭据与治理策略</span>
-              </div>
-              <span class="gw-type-body-sm font-mono text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20" id="settingsSessionBadge" data-gw-degradation="not_integrated">SESSION 读取中…</span>
-            </div>
-            <div class="grid grid-cols-3 gap-2 gw-type-body-sm">
-              <div class="p-2 rounded-lg bg-black/40 border border-white/5">
-                <div class="gw-type-body-sm text-slate-400 font-mono">席位角色</div>
-                <div class="font-bold text-slate-400 mt-0.5" id="settingsSeatRole" data-gw-degradation="not_integrated">读取 /api/asset-auth/status…</div>
-              </div>
-              <div class="p-2 rounded-lg bg-black/40 border border-white/5">
-                <div class="gw-type-body-sm text-slate-400 font-mono">鉴权通道</div>
-                <div class="font-bold text-slate-400 mt-0.5" id="settingsAuthChannel" data-gw-degradation="not_integrated">读取中…</div>
-              </div>
-              <div class="p-2 rounded-lg bg-black/40 border border-white/5">
-                <div class="gw-type-body-sm text-slate-400 font-mono">响应延时</div>
-                <div class="font-bold text-slate-400 font-mono mt-0.5" id="settingsAuthLatency" data-gw-degradation="not_integrated">未测量</div>
-              </div>
-            </div>
-          </div>
-
-          <div id="localRecoverySettings" class="bay-inset p-4 rounded-xl gw-settings-card space-y-3 hidden">
-            <div>
-              <h3 class="gw-type-body-md font-bold text-slate-100">本地账户恢复码</h3>
-              <p class="gw-type-body-sm text-slate-400 mt-1">重新生成会立即作废旧恢复码。新码只显示一次，请保存或打印。</p>
-            </div>
-            <form id="localRecoveryRegenerationForm" class="grid gap-2 sm:grid-cols-[1fr_auto]" onsubmit="HardwareDeck.handleRecoveryCodeRegeneration(event)">
-              <label class="sr-only" for="settingsRecoveryCurrentPassword">当前账户密码</label>
-              <input id="settingsRecoveryCurrentPassword" name="current_password" type="password" autocomplete="current-password" required maxlength="128" placeholder="输入当前账户密码" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100">
-              <button type="submit" class="hw-btn hw-btn-gold">重新生成恢复码</button>
-              <p id="settingsRecoveryError" class="gw-type-body-sm text-red-300 hidden sm:col-span-2" role="alert"></p>
-            </form>
-            <div id="settingsRecoveryCodes" class="hidden space-y-2" aria-live="polite">
-              <p class="gw-type-body-sm text-amber-200">请现在保存以下恢复码；关闭后无法再次查看。</p>
-              <ol id="settingsRecoveryCodeList" class="grid sm:grid-cols-2 gap-1 font-mono gw-type-body-sm text-slate-100"></ol>
-              <div class="flex flex-wrap gap-2">
-                <button id="settingsRecoveryCopyAll" type="button" class="hw-btn" onclick="HardwareDeck.copyRecoveryCodes(document.getElementById('settingsRecoveryCodeList'), this, document.getElementById('settingsRecoveryCopyStatus'))">复制全部</button>
-                <button type="button" class="hw-btn" onclick="HardwareDeck.dismissRecoveryCodes()">我已保存，隐藏恢复码</button>
-              </div>
-              <p id="settingsRecoveryCopyStatus" class="gw-type-body-sm text-slate-300" role="status" aria-live="polite"></p>
-            </div>
-          </div>
-
-          <div id="permissionsAllowedRootsMount" class="hidden bay-inset p-4 rounded-xl gw-settings-card space-y-2" data-permissions-allowed-roots hidden></div>
-
-          <!-- 动态团队席位成员列表 (对接 /api/asset-auth/teams 与 /api/asset-auth/users) -->
-          <div class="bay-inset p-4 rounded-xl gw-settings-card space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="gw-type-body-sm font-bold text-[#dfc384] font-mono">团队空间与席位成员</span>
-              <span class="gw-type-body-sm font-mono text-slate-500">未接入时明说「未接入」，不伪造席位</span>
-            </div>
-            <div id="panelTeamList" class="space-y-2">
-              <div class="bay-inset p-2.5 rounded-xl flex items-center justify-between border-l-2 border-[#dfc384]">
+        <div class="permissions-layout flex-1 w-full min-h-0 overflow-y-auto">
+          <div class="permissions-account">
+            <!-- 快捷直达卡片 -->
+            <div class="grid grid-cols-2 gap-3">
+              <a href="/static/pages/collab.html" class="bay-inset p-4 rounded-xl gw-settings-card flex items-center justify-between group hover:border-[#dfc384]/40 transition">
                 <div class="flex items-center space-x-2.5">
-                  <div class="w-7 h-7 rounded-full bg-[#dfc384] text-black font-bold flex items-center justify-center gw-type-body-sm">AD</div>
+                  <div class="w-8 h-8 rounded-lg bg-[#dfc384]/15 border border-[#dfc384]/30 flex items-center justify-center text-[#eddab3]">
+                    <i data-lucide="network" class="w-4 h-4"></i>
+                  </div>
                   <div>
-                    <div class="font-bold text-slate-400 gw-type-body-sm">席位列表待读取</div>
-                    <div class="gw-type-body-sm font-mono text-slate-500">未接入时本行会明说「未接入」，不伪造管理员席位</div>
+                    <div class="font-bold text-slate-200 group-hover:text-[#eddab3] transition gw-type-body-sm">实时协同工作台</div>
+                    <div class="gw-type-body-sm font-mono text-slate-400">进入团队协作空间</div>
                   </div>
                 </div>
-                <span class="gw-type-body-sm font-mono text-amber-300" data-gw-degradation="not_integrated">未接入</span>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 group-hover:text-[#eddab3] transition"></i>
+              </a>
+
+              <a href="/static/pages/assets.html" class="bay-inset p-4 rounded-xl gw-settings-card flex items-center justify-between group hover:border-[#dfc384]/40 transition">
+                <div class="flex items-center space-x-2.5">
+                  <div class="w-8 h-8 rounded-lg bg-[#dfc384]/15 border border-[#dfc384]/30 flex items-center justify-center text-[#eddab3]">
+                    <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="font-bold text-slate-200 group-hover:text-[#eddab3] transition gw-type-body-sm">权限与团队审批</div>
+                    <div class="gw-type-body-sm font-mono text-slate-400">前往资产库管理权限</div>
+                  </div>
+                </div>
+                <i data-lucide="external-link" class="w-4 h-4 text-slate-500 group-hover:text-[#eddab3] transition"></i>
+              </a>
+            </div>
+
+            <!-- 当前登录席位状态与权限详情 -->
+            <div class="bay-inset p-4 rounded-xl gw-settings-card space-y-2">
+              <div class="flex items-center justify-between gw-type-body-sm font-bold text-slate-200 pb-2 border-b border-white/5">
+                <div class="flex items-center space-x-2">
+                  <i data-lucide="shield-check" class="w-4 h-4 text-[#dfc384]"></i>
+                  <span>当前账户</span>
+                </div>
+                <span class="gw-type-body-sm font-mono text-amber-300 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20" id="settingsSessionBadge" data-gw-degradation="not_integrated">正在读取账户…</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 gw-type-body-sm">
+                <div class="p-2 rounded-lg bg-black/40 border border-white/5">
+                  <div class="gw-type-body-sm text-slate-400 font-mono">席位角色</div>
+                  <div class="font-bold text-slate-400 mt-0.5" id="settingsSeatRole" data-gw-degradation="not_integrated">读取中…</div>
+                </div>
+                <div class="p-2 rounded-lg bg-black/40 border border-white/5">
+                  <div class="gw-type-body-sm text-slate-400 font-mono">登录方式</div>
+                  <div class="font-bold text-slate-400 mt-0.5" id="settingsAuthChannel" data-gw-degradation="not_integrated">读取中…</div>
+                </div>
+                <div class="p-2 rounded-lg bg-black/40 border border-white/5">
+                  <div class="gw-type-body-sm text-slate-400 font-mono">响应时间</div>
+                  <div class="font-bold text-slate-400 font-mono mt-0.5" id="settingsAuthLatency" data-gw-degradation="not_integrated">未测量</div>
+                </div>
+              </div>
+            </div>
+
+            <div id="localRecoverySettings" class="bay-inset p-4 rounded-xl gw-settings-card space-y-3 hidden">
+              <div>
+                <h3 class="gw-type-body-md font-bold text-slate-100">本地账户恢复码</h3>
+                <p class="gw-type-body-sm text-slate-400 mt-1">重新生成会立即作废旧恢复码。新码只显示一次，请保存或打印。</p>
+              </div>
+              <form id="localRecoveryRegenerationForm" class="grid gap-2 sm:grid-cols-[1fr_auto]" onsubmit="HardwareDeck.handleRecoveryCodeRegeneration(event)">
+                <label class="sr-only" for="settingsRecoveryCurrentPassword">当前账户密码</label>
+                <input id="settingsRecoveryCurrentPassword" name="current_password" type="password" autocomplete="current-password" required maxlength="128" placeholder="输入当前账户密码" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100">
+                <button type="submit" class="hw-btn hw-btn-gold">重新生成恢复码</button>
+                <p id="settingsRecoveryError" class="gw-type-body-sm text-red-300 hidden sm:col-span-2" role="alert"></p>
+              </form>
+              <div id="settingsRecoveryCodes" class="hidden space-y-2" aria-live="polite">
+                <p class="gw-type-body-sm text-amber-200">请现在保存以下恢复码；关闭后无法再次查看。</p>
+                <ol id="settingsRecoveryCodeList" class="grid sm:grid-cols-2 gap-1 font-mono gw-type-body-sm text-slate-100"></ol>
+                <div class="flex flex-wrap gap-2">
+                  <button id="settingsRecoveryCopyAll" type="button" class="hw-btn" onclick="HardwareDeck.copyRecoveryCodes(document.getElementById('settingsRecoveryCodeList'), this, document.getElementById('settingsRecoveryCopyStatus'))">复制全部</button>
+                  <button type="button" class="hw-btn" onclick="HardwareDeck.dismissRecoveryCodes()">我已保存，隐藏恢复码</button>
+                </div>
+                <p id="settingsRecoveryCopyStatus" class="gw-type-body-sm text-slate-300" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+
+            <!-- 动态团队席位成员列表 (对接 /api/asset-auth/teams 与 /api/asset-auth/users) -->
+            <div class="bay-inset p-4 rounded-xl gw-settings-card space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="gw-type-body-sm font-bold text-[#dfc384] font-mono">团队空间与席位成员</span>
+              </div>
+              <div id="panelTeamList" class="space-y-2" aria-live="polite">
+                <p class="gw-type-body-sm text-slate-400" role="status">正在读取团队和席位…</p>
               </div>
             </div>
           </div>
-
-          <div class="pt-2 border-t border-white/10 flex items-center justify-between gw-type-body-sm font-mono text-slate-500">
-            <span>团队与用户管理 API: /api/asset-auth/teams · /api/asset-auth/users</span>
-            <span>Gods' Workbench 安全鉴权模块</span>
-          </div>
+          <div id="permissionsAllowedRootsMount" class="hidden bay-inset p-4 rounded-xl gw-settings-card space-y-2" data-permissions-allowed-roots hidden></div>
         </div>
       </section>
 
@@ -918,8 +820,10 @@
         window.GWNativeSelect?.sync?.(model);
         toggle.classList.toggle('on', current.enabled === true);
         toggle.setAttribute('aria-pressed', String(current.enabled === true));
-        statusNode.textContent = value?.message || '本机 ASR 状态暂不可用';
-        hintNode.textContent = value?.install_hint || '';
+        const hint = value?.install_hint || '';
+        const message = value?.message || '';
+        statusNode.textContent = (hint && message.endsWith(hint) ? message.slice(0, -hint.length).trim() : message) || '本机 ASR 状态暂不可用';
+        hintNode.textContent = hint;
       };
       const request = async (url, options) => {
         const response = await fetch(url, {credentials:'same-origin', headers:{Accept:'application/json', ...(options?.headers || {})}, ...options});

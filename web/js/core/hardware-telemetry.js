@@ -1087,9 +1087,9 @@
       if (degraded) {
         const kind = this.authState.degradation === 'unavailable' ? 'service_unavailable' : 'not_integrated';
         const label = kind === 'service_unavailable' ? '认证服务暂不可用' : '认证端点未接入';
-        setText(badge, 'SESSION · ' + label);
+        setText(badge, label);
         setText(roleEl, label);
-        setText(chanEl, '未取到真实凭据状态');
+        setText(chanEl, '无法获取登录方式');
         setText(latEl, '未测量');
         mark(badge, kind, label);
         mark(roleEl, kind, label);
@@ -1101,22 +1101,22 @@
       const user = this.authState.authenticated ? this.authState.principal : null;
       if (user) {
         const who = user.display_name || user.username || '已登录';
-        setText(badge, 'SESSION · ' + who);
+        setText(badge, who);
         setText(roleEl, roleLabels[user.role] || user.role || '已登录');
       } else {
-        setText(badge, 'SESSION · 未登录');
+        setText(badge, '未登录');
         setText(roleEl, '访客（未登录）');
       }
       clear(badge);
       clear(roleEl);
 
       const mode = String(this.authState.auth_mode || 'unknown');
-      setText(chanEl, mode === 'local_account' ? '本地账户（真实会话）'
-        : (mode === 'oidc' ? 'OIDC（真实 IdP）' : mode + '（后端声明）'));
+      setText(chanEl, mode === 'local_account' ? '本地账户'
+        : (mode === 'oidc' ? '单点登录 (OIDC)' : mode));
       clear(chanEl);
 
       if (Number.isFinite(this.authState.latencyMs)) {
-        setText(latEl, this.authState.latencyMs + ' ms（实测 HTTP ' + (this.authState.degradationStatus || 200) + '）');
+        setText(latEl, this.authState.latencyMs + ' ms');
         clear(latEl);
       } else {
         setText(latEl, '未测量');
@@ -1981,6 +1981,12 @@
       const containers = targets.map(id => document.getElementById(id)).filter(Boolean);
       if (containers.length === 0) return;
       const degradation = window.GWDegradation;
+      containers.forEach(c => {
+        if (c.id === 'panelTeamList') {
+          c.removeAttribute('data-gw-degradation');
+          c.textContent = '正在读取团队和席位…';
+        }
+      });
 
       const renderNotice = (kind, status) => {
         const isUnavailable = kind === 'service_unavailable';
@@ -1990,7 +1996,14 @@
             <span class="block">${isUnavailable ? '后端服务暂时不可用，请稍后重试' : '该功能尚未接入后端（未纳入当前切片）'}</span>
             <span class="block mt-0.5 gw-type-body-sm text-slate-500">/api/asset-auth/teams · /api/asset-auth/users（HTTP ${status}）</span>
           </div>`;
-        containers.forEach(c => c.innerHTML = html);
+        containers.forEach(c => {
+          if (c.id === 'panelTeamList') {
+            c.dataset.gwDegradation = kind;
+            c.textContent = isUnavailable || !status ? '暂时无法读取团队成员，请稍后刷新。' : '团队成员服务尚未接入。';
+          } else {
+            c.innerHTML = html;
+          }
+        });
         if (window.lucide) window.lucide.createIcons();
       };
 

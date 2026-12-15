@@ -11,6 +11,9 @@ const directoryModule = readAssetManagerAggregate();
 const directoryCss = read('web/css/pages/directory-settings.css');
 const apiHtml = read('web/embeds/api-settings.html');
 const apiCss = read('web/css/pages/api-settings.css');
+const apiModule = read('web/js/modules/api-settings.js');
+const apiI18n = read('web/js/modules/i18n/api-settings.js');
+const settingsController = read('web/js/controllers/settings.js');
 const sharedCss = read('web/css/pages/settings-workbench.css');
 
 function panelHtml(name) {
@@ -45,5 +48,39 @@ assert.match(apiCss, /\.workspace-embedded\s+\.api-settings-page\s+\.content\s*\
 assert.match(apiCss, /\.workspace-embedded\s+\.api-settings-page\s+\.block\s*\{[^}]*background:var\(--gw-settings-card-background\)/s);
 assert.match(sharedCss, /\.gw-settings-panel-head\s*\{/);
 assert.match(sharedCss, /\.gw-settings-card\s*\{/);
+
+// 六个设置面板各自保留关键入口与状态，避免视觉收敛时误删操作。
+assert.match(panelHtml('general'), /id="defaultPage"/);
+assert.match(panelHtml('general'), /data-setting="restore_page"/);
+assert.match(panelHtml('directories'), /asset-manager\.html\?settings=directories&embedded=1/);
+assert.match(panelHtml('smart-search'), /id="assetVlmPrompt"/);
+assert.match(panelHtml('smart-search'), /id="shotVectorToggle"/);
+assert.match(panelHtml('prompt-sources'), /data-prompt-source-reload="all"/);
+assert.match(settingsController, /data-prompt-source-toggle/);
+assert.match(panelHtml('api-settings'), /api-settings\.html\?embedded=1/);
+assert.match(apiHtml, /id="protocolInput"/);
+assert.match(apiHtml, /id="openPickerBtn"/);
+assert.match(apiModule, /async function addCliProvider[\s\S]*?await saveProviders\(\)/);
+assert.match(apiModule, /跟随平台/);
+assert.match(apiI18n, /API 平台可从上游读取，CLI 使用其默认模型配置/);
+assert.match(apiHtml, /点击上方预设将添加或补全模型并自动保存/);
+assert.match(apiHtml, /支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置/);
+assert.match(apiModule, /CLI 本机账户/);
+assert.match(panelHtml('permissions'), /id="settingsRecoveryCurrentPassword"/);
+assert.match(panelHtml('permissions'), /data-permissions-allowed-roots/);
+assert.equal((settings.match(/data-permissions-allowed-roots/g) || []).length, 1);
+assert.doesNotMatch(panelHtml('permissions'), /QIN-\d+|开发专用|开发说明/);
+assert.match(panelHtml('smart-search'), /id="assetVlmPrompt"[^>]*rows="6"/);
+assert.match(directoryCss, /\.data-location-summary\s*>\s*div:nth-child\(-n\+3\)[\s\S]*?grid-template-columns:\s*minmax\(96px,\s*120px\) minmax\(0,\s*1fr\)/);
+assert.match(directoryCss, /\.data-location-categories-picker input\[type="checkbox"\][\s\S]*?width:\s*18px !important[\s\S]*?accent-color:\s*var\(--gold-primary\)/);
+assert.match(directoryCss, /\.data-location-card \.asset-pref-title > button:last-child \{ margin-left: auto/);
+assert.match(directoryModule, /QIN-626[\s\S]*暂不可连接 NAS 工作区/);
+assert.match(apiCss, /\.api-settings-page:is\(\.show-jimeng,\.show-codex,\.show-gemini-cli\) :is\(#testUrlBtn,#probeAsyncBtn,#fetchModelsBtn,\.image-request-mode-wrap\)/);
+assert.match(sharedCss, /min-width:961px\) and \(max-width:1056px\)/);
+assert.match(sharedCss, /\.prompt-source-toggle \.hw-slide-toggle[\s\S]*?width:44px[\s\S]*?height:24px/);
+assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #defaultPage[\s\S]*?background:var\(--gw-settings-light-control-background\)/);
+assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #remoteBrowserFallback/);
+assert.match(settingsController, /const enabledSettings=readPromptSourceSettings\(\)\.enabled \|\| \{\}/);
+assert.match(settingsController, /if\(snapshotState\) snapshotState\.title/);
 
 console.log('QIN-411 settings workbench visual contracts passed');

@@ -1,6 +1,16 @@
 /* 主设置页仅负责外层导航与配置视窗；不覆盖API内嵌文档的控件样式。 */
 .gw-settings-page > main > div { min-width:0; }
-.gw-settings-page > main [data-panel] h2 { font-size:var(--gw-type-section);  font-weight:var(--gw-weight-medium); line-height:var(--gw-leading-headline-sm);}
+.gw-settings-page {
+  --gw-settings-field-background: rgb(16, 20, 27);
+  --gw-settings-field-text: rgb(230, 236, 243);
+  --gw-settings-field-border: rgb(55, 65, 80);
+}
+/* 1056px 以下公共侧栏样式会把导航设为整行宽；桌面设置页在 961–1056px 仍需保留左右栏。 */
+@media (min-width:961px) and (max-width:1056px) {
+  .gw-settings-page > main > aside.gw-side-bus-unified.gw-side-bus-unified:not(.left-bus-sidebar) {
+    width:15rem; flex:0 0 15rem; height:100%;
+  }
+}
 @media (max-width:960px) {
   .gw-settings-page .topbar-master-deck .recessed-deck-slot > #navPillsGroup { max-width:calc(100% - 96px); }
   .gw-settings-page .topbar-master-deck .recessed-deck-slot > .gw-shell-right { max-width:88px; gap:8px; }
@@ -26,7 +36,6 @@
 .gw-settings-page > main > aside nav button { line-height:var(--gw-leading-body-md); font-weight:var(--gw-weight-medium); }
 .gw-settings-page > main [data-panel] .bay-inset input { line-height:var(--gw-leading-body-md) !important; }
 
-.gw-settings-page [data-panel="prompt-sources"] .prompt-source-title strong { font-size:var(--gw-type-body-md); line-height:var(--gw-leading-body-md); font-weight:var(--gw-weight-medium); }
 
 .gw-settings-page > main [data-panel] p.gw-type-body-sm { font-weight:var(--gw-weight-regular); line-height:var(--gw-leading-body-sm); }
 
@@ -47,9 +56,146 @@
   box-shadow:var(--gw-settings-card-shadow);
 }
 
-@media (max-width:600px) {
-  .gw-settings-page [data-panel="general"] > .grid { grid-template-columns:minmax(0,1fr); }
-  .gw-settings-page .prompt-source-title { flex-wrap:wrap; }
-  .gw-settings-page .prompt-source-row { grid-template-columns:32px minmax(0,1fr); }
-  .gw-settings-page .prompt-source-actions { grid-column:2; justify-self:start; }
+/* 跨页共用的内容宽度与间距。只约束设置页，不改变顶栏和其他工具的宽度。 */
+.gw-settings-page > main { width:100%; max-width:1960px; margin-inline:auto; }
+.gw-settings-page [data-panel] { min-width:0; }
+.gw-settings-page .gw-settings-panel-head { flex-wrap:wrap; gap:10px; }
+.gw-settings-page .gw-settings-panel-head h2 { color:#f1e2bd; }
+.gw-settings-page [data-panel] :is(.hw-slide-toggle,.hw-btn) { flex-shrink:0; }
+.gw-settings-page [data-panel] :is(input,textarea,select) { min-width:0; max-width:100%; }
+.gw-settings-page [data-panel] :is(button,summary,a,input,textarea,select):focus-visible {
+  outline:2px solid var(--gold-primary); outline-offset:2px;
 }
+.gw-settings-page [data-panel] .bay-inset > .flex { gap:8px; }
+.gw-settings-page [data-panel] .bay-inset > .flex > div { min-width:0; }
+.gw-settings-page [data-panel] .bay-inset :is(strong.block,h3,.font-bold.text-slate-200) {
+  font-size:var(--gw-type-body-md); line-height:var(--gw-leading-body-md); font-weight:var(--gw-weight-medium);
+}
+.gw-settings-page [data-panel] :is(.bay-inset,.gw-settings-panel-head) p.text-slate-400 {
+  font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm);
+  font-weight:var(--gw-weight-regular); margin-top:4px; overflow-wrap:anywhere;
+}
+.gw-settings-page [data-panel="general"] > .grid { gap:16px; }
+.gw-settings-page [data-panel="general"] h3,
+.gw-settings-page .media-settings-grid .bay-inset > div:first-child strong { color:#edd4a2; }
+.gw-settings-page #teamNaming { width: min(52%, 28rem); }
+.gw-settings-page .remote-settings { grid-column:1/-1; }
+.gw-settings-page #remoteWorkspaceControls[hidden] { display:none; }
+.gw-settings-page #remoteBrowserFallback { background:transparent; border:0; padding:0; color:#acb8ca; }
+.gw-settings-page #systemInfo .summary-stat { align-items:baseline; gap:12px; }
+.gw-settings-page #systemInfo .summary-stat strong { overflow-wrap:anywhere; text-align:right; }
+
+/* 本机检索和转写为即时选项，右栏是各自需要保存的生成设置。 */
+.media-settings-grid, .permissions-layout {
+  display:grid; grid-template-columns:minmax(0, 4fr) minmax(0, 5fr);
+  align-items:start; align-content:start; gap:16px;
+}
+.media-local, .permissions-account { display:grid; gap:16px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.media-settings-grid .bay-inset, .permissions-layout > div { min-width:0; margin:0; }
+.gw-settings-page .media-settings-grid .storage-dir-row { display:grid; align-content:start; gap:6px; min-width:0; }
+.gw-settings-page .media-settings-grid .storage-dir-row :is(input,textarea,select) {
+  width:100%; padding:8px 12px; border:1px solid var(--gw-settings-field-border); border-radius:7px;
+  background:var(--gw-settings-field-background); color:var(--gw-settings-field-text); box-sizing:border-box;
+}
+.gw-settings-page .media-settings-grid textarea { resize:vertical; min-height:10rem; }
+.gw-settings-page .media-settings-grid :is(input,textarea)::placeholder { color:#93a1b5; }
+.gw-settings-page .media-settings-grid summary { cursor:pointer; color:#dfc384; width:fit-content; padding-block:4px; }
+.gw-settings-page .media-settings-grid .setup-help { margin-top:10px; }
+.gw-settings-page #asrInstallHint { user-select:text; }
+.permissions-layout:not(:has(#permissionsAllowedRootsMount:not([hidden]))) { grid-template-columns:1fr; }
+.permissions-account :is(.grid,.gw-settings-card,#panelTeamList) { min-width:0; overflow-wrap:anywhere; }
+.permissions-account #panelTeamList { font-size:var(--gw-type-body-md); }
+.permissions-account #panelTeamList > .flex { flex-wrap:wrap; gap:6px; }
+.permissions-account #panelTeamList .font-bold { font-size:var(--gw-type-body-md); }
+.permissions-account #settingsSessionBadge { max-width:55%; }
+.permissions-account :is(#settingsSeatRole,#settingsAuthLatency,#settingsAuthChannel) {
+  font-size:var(--gw-type-body-md); font-weight:var(--gw-weight-medium); color:#e4ebf5;
+}
+
+/* 清单只有一个刷新入口。详情随所在行展开，最后一行也可完整滚入视口。 */
+.gw-settings-page [data-panel="prompt-sources"] {
+  --source-columns:50px minmax(0,1fr) minmax(80px,12%) minmax(100px,16%) 74px;
+}
+.source-tools { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.gw-settings-page .source-head, .gw-settings-page .prompt-source-row {
+  display:grid; grid-template-columns:var(--source-columns); gap:12px; align-items:center;
+  padding:16px 20px; min-width:0; overflow-wrap:anywhere;
+}
+.gw-settings-page .source-head { padding-block:10px; color:#c8b587; font-size:var(--gw-type-body-sm); }
+.gw-settings-page .prompt-source-row { background:transparent; border:0; border-radius:0; }
+.gw-settings-page .prompt-source-row + .prompt-source-row { border-top:1px solid rgb(255 255 255 / 8%); }
+.gw-settings-page .prompt-source-row:hover { background:rgb(223 195 132 / 4%); }
+.gw-settings-page .prompt-source-row.is-disabled .prompt-source-main strong { color:#98a5b7; }
+.gw-settings-page .prompt-source-main { display:flex; gap:6px 16px; align-items:center; flex-wrap:wrap; min-width:0; }
+.gw-settings-page .prompt-source-toggle .hw-slide-toggle {
+  width:44px; min-width:44px; height:24px; min-height:24px; flex:0 0 44px;
+}
+.gw-settings-page .prompt-source-main strong { font-weight:var(--gw-weight-medium); }
+.gw-settings-page .prompt-source-main > a { color:#bdc9d8; margin:0; font-size:var(--gw-type-body-sm); }
+.gw-settings-page .prompt-source-main > a:hover { color:#edd4a2; text-decoration:underline; }
+.gw-settings-page :is(.source-count,.source-license) { color:#b2bfd0; font-variant-numeric:tabular-nums; }
+.source-info { min-width:0; }
+.source-info summary { color:#dfc384; cursor:pointer; padding:6px 0; }
+.source-info[open] { grid-column:1/-1; }
+.source-info[open] summary { margin-left:auto; width:max-content; }
+.source-info > div { display:grid; gap:5px; background:rgb(255 255 255 / 4%); padding:12px; user-select:text; font-size:var(--gw-type-body-sm); color:#abbacf; }
+@media (max-width:1360px) {
+  .permissions-layout, .media-settings-grid { grid-template-columns:minmax(0,1fr); }
+  .media-local { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .gw-settings-page [data-panel="general"] > .grid { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:1100px) {
+  .media-local { grid-template-columns:minmax(0,1fr); }
+  .gw-settings-page .source-head { display:none; }
+  .gw-settings-page .prompt-source-row { grid-template-columns:44px 1fr 1fr 62px; gap:6px 12px; padding:12px; }
+  .prompt-source-main { grid-column:2/-1; }
+  .source-count { grid-column:2; }
+  .gw-settings-page .source-license, .gw-settings-page .source-count { font-size:var(--gw-type-body-sm); }
+}
+@media (max-width:600px) {
+  body.gw-settings-page { padding-inline:0; }
+  .gw-settings-page > main { padding-inline:6px; }
+  .gw-settings-page > main > div { padding:12px; }
+  .gw-settings-page [data-panel="general"] .bay-inset > .flex { flex-wrap:wrap; }
+  .gw-settings-page [data-panel="general"] .bay-inset > .flex > div:has(strong) { flex:1 1 55%; }
+  .gw-settings-page #teamNaming { width:100%; }
+  .permissions-account > .grid, .permissions-account .grid-cols-3 { grid-template-columns:minmax(0,1fr); }
+  .gw-settings-page .prompt-source-row { grid-template-columns:44px minmax(0,1fr) auto; }
+  .gw-settings-page .source-info { grid-column:2/-1; }
+}
+@media (max-width:480px) {
+  .gw-settings-page > main > aside nav.settings-index {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; align-items:stretch;
+  }
+  .gw-settings-page > main > aside nav.settings-index > button {
+    width:100%; min-width:0; min-height:40px; height:auto; padding:6px; gap:5px; white-space:normal;
+  }
+  .gw-settings-page > main > aside nav.settings-index > button > span {
+    min-width:0; white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; line-height:1.25;
+  }
+}
+
+html[data-theme="light"] body.gw-settings-page {
+  --gw-settings-light-control-text: rgb(31, 41, 55);
+  --gw-settings-light-control-background: rgb(255, 255, 255);
+  --gw-settings-light-control-border: rgb(156, 163, 175);
+  --gw-settings-light-muted: rgb(75, 85, 99);
+  --gw-settings-light-gold: rgb(121, 91, 24);
+}
+html[data-theme="light"] .gw-settings-page #defaultPage,
+html[data-theme="light"] .gw-settings-page #teamNaming,
+html[data-theme="light"] .gw-settings-page #teamVisibility,
+html[data-theme="light"] .gw-settings-page [data-panel="smart-search"] :is(input,textarea),
+html[data-theme="light"] .gw-settings-page [data-panel="permissions"] input[type="password"] {
+  color:var(--gw-settings-light-control-text) !important;
+  background:var(--gw-settings-light-control-background) !important;
+  border-color:var(--gw-settings-light-control-border) !important;
+}
+html[data-theme="light"] .gw-settings-page :is(.gw-settings-card,.bay-inset) :is(p,.setup-help,.gw-type-body-sm),
+html[data-theme="light"] .gw-settings-page .source-info summary,
+html[data-theme="light"] .gw-settings-page .prompt-source-main > a,
+html[data-theme="light"] .gw-settings-page .media-settings-grid summary {
+  color:var(--gw-settings-light-muted);
+}
+html[data-theme="light"] .gw-settings-page .media-settings-grid summary { color:var(--gw-settings-light-gold); }
+html[data-theme="light"] .gw-settings-page #remoteBrowserFallback { color:var(--gw-settings-light-muted) !important; }

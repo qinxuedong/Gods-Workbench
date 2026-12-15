@@ -19,7 +19,7 @@
     window.StudioI18n.register({
         "api.title": { zh: "API 设置", en: "API Settings" },
         "api.subtitle": { zh: "管理平台地址、模型列表和 Key。密钥在本地加密保存，不回显原文。", en: "Manage provider URLs, models and keys. Keys are encrypted locally and never returned." },
-        "api.addProviderHint": { zh: "点击左侧“新增平台”，配置请求地址、密钥和模型。", en: "Choose Add provider to configure the endpoint, key and models." },
+        "api.addProviderHint": { zh: "添加后选择平台，按协议配置地址、密钥和模型。CLI 预设位于侧栏单独区域。", en: "Add a provider, then configure its endpoint, key and models. CLI presets appear separately in the sidebar." },
         "api.addProvider": { zh: "新增平台", en: "Add Provider" },
         "api.getApi": { zh: "获取API", en: "Get API" },
         "api.cliSettings": { zh: "CLI 设置", en: "CLI Settings" },
@@ -53,7 +53,7 @@
         "api.noModels": { zh: "暂无模型", en: "No models" },
         "api.noProviders": { zh: "尚未添加平台，选择「新增平台」开始配置。", en: "No providers yet. Choose Add Provider to start." },
         "api.modelsTitle": { zh: "模型列表", en: "Model List" },
-        "api.modelsDesc": { zh: "从上游 API 自动拉取所有可用模型并按类型分类（image / chat / video）", en: "Fetch all available upstream models and classify them by type (image / chat / video)." },
+        "api.modelsDesc": { zh: "维护平台可用模型；支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置。", en: "Manage available models. Supported API platforms can fetch upstream catalogs; CLI uses its default model configuration." },
         "api.volcengineEndpointTip": { zh: "火山聊天模型建议填写方舟控制台中的推理接入点 ID（ep-...）。", en: "For Volcengine chat, prefer the Ark inference endpoint ID (ep-...)." },
         "api.volcengineArkKey": { zh: "方舟 API Key · 生成视频", en: "Ark API Key · Video generation" },
         "api.volcengineArkKeyDesc": { zh: "用于 Seedance 2.0 生成接口，Authorization: Bearer。", en: "Used by Seedance 2.0 generation APIs with Authorization: Bearer." },

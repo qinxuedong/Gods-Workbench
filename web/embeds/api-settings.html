@@ -63,7 +63,7 @@
                                 <p id="libtvDiscoveryStatus" role="status" aria-live="polite">路径未检测；版本和登录状态未知。</p>
                                 <a href="https://www.liblib.tv/cli" target="_blank" rel="noopener noreferrer">打开 LibTV 官方安装说明</a>
                             </details>
-                            <div class="cli-quick-note">检查与安装均在服务器执行；安装开始后关闭页面，任务仍会继续至完成、失败或超时。</div>
+                            <div class="cli-quick-note">点击上方预设将添加或补全模型并自动保存。检查与安装在服务器执行，关闭页面不会中止安装。</div>
                         </div>
                     </div>
                     <details class="cli-guide liblib-guide">
@@ -300,7 +300,7 @@
                     <div id="modelsHead" class="block models-toolbar">
                         <div>
                             <div class="block-title" data-i18n="api.modelsTitle">模型列表</div>
-                            <div class="block-desc" data-i18n="api.modelsDesc">从上游 API 自动拉取所有可用模型并按类型分类（image / chat / video）</div>
+                            <div class="block-desc" data-i18n="api.modelsDesc">维护平台可用模型；支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置。</div>
                         </div>
                         <div class="models-toolbar-actions">
                             <button id="fetchModelsBtn" class="hw-btn hw-btn-gold" type="button" onclick="fetchModels()">

@@ -532,7 +532,7 @@ function renderProviderList(){
                 <span class="provider-mark"><i data-lucide="${item.has_key ? 'key-round' : 'key'}" class="w-4 h-4"></i></span>
                 <span class="provider-info">
                     <div class="provider-name">${escapeHtml(item.name || item.id)}</div>
-                    <div class="provider-meta">${escapeHtml(item.base_url || '未配置地址')}</div>
+                    <div class="provider-meta">${escapeHtml(item.base_url || (CLI_PROTOCOLS.has(String(item.protocol || '').toLowerCase()) ? 'CLI 本机账户' : '未配置地址'))}</div>
                 </span>
                 <span class="provider-side-meta">
                     <span class="provider-status-dot"></span>
@@ -1695,7 +1695,7 @@ function modelProtocolSelectHtml(kind, index, model, item){
     let current = String(map[String(model || '').trim()] || '').toLowerCase();
     const opt = (val, label) => `<option value="${val}" ${current === val ? 'selected' : ''}>${label}</option>`;
     return `<select class="model-protocol-select" aria-label="${escapeAttr(model || '新模型')} 使用协议" title="该模型使用的协议，默认跟随平台全局协议" onchange="updateModelProtocol('${kind}', ${index}, this.value)">
-        <option value="" ${current === '' ? 'selected' : ''}>默认</option>
+        <option value="" ${current === '' ? 'selected' : ''}>跟随平台</option>
         ${opt('openai', 'OpenAI')}
         ${opt('gemini', 'Gemini')}
     </select>`;

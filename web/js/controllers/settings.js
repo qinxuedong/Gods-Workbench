@@ -77,21 +77,35 @@
   function renderPromptSources(){
     const list=q('#promptSourceList');
     if(!list || !promptSourceManifest) return;
-    const settings=readPromptSourceSettings();
     const sources=Array.isArray(promptSourceManifest.sources) ? promptSourceManifest.sources : [];
+    const enabledSettings=readPromptSourceSettings().enabled || {};
     list.innerHTML=sources.map(source=>{
       const id=String(source.id || '');
-      const enabled=promptSourceIsEnabled(id);
+      const enabled=enabledSettings[id] !== false;
       const sourcePath=String(source.path || '').replace(/^\/+/, '');
       return `<article class="prompt-source-row ${enabled ? '' : 'is-disabled'}">
-        <div class="prompt-source-toggle"><button type="button" class="toggle hw-slide-toggle ${enabled ? 'on' : ''}" role="switch" aria-checked="${enabled}" aria-label="${enabled ? '停用来源' : '启用来源'}" data-prompt-source-toggle="${esc(id)}" title="${enabled ? '停用来源' : '启用来源'}"><span class="hw-slide-peg" aria-hidden="true"></span></button></div>
-        <div class="prompt-source-main"><div class="prompt-source-title"><strong>${esc(source.name || id)}</strong><span class="prompt-source-badge">本地</span></div><a href="${esc(source.homepage || '#')}" target="_blank" rel="noopener">${esc(source.homepage || '无主页')}</a><div class="prompt-source-meta"><span>${Number(source.count || 0)} 条</span><span>${esc(source.license || '未声明许可证')}</span><span>本地正常</span><span>SHA-256 ${esc(String(source.sha256 || '').slice(0, 12))}…</span></div></div>
-        <div class="prompt-source-actions"><details><summary>查看内容</summary><div class="prompt-source-details"><span>快照文件：<code>${esc(sourcePath)}</code></span><span>快照时间：${esc(promptSourceManifest.generatedAt || '—')}</span><span>来源状态：${enabled ? '已启用' : '已停用'}</span></div></details><button type="button" class="hw-btn btn-size-sm" data-prompt-source-reload="${esc(id)}">重新读取本地快照</button></div>
+        <div class="prompt-source-toggle"><button type="button" class="toggle hw-slide-toggle ${enabled ? 'on' : ''}" role="switch" aria-checked="${enabled}" aria-label="${enabled ? '停用来源' : '启用来源'} ${esc(source.name || id)}" data-prompt-source-toggle="${esc(id)}" title="${enabled ? '停用来源' : '启用来源'}"><span class="hw-slide-peg" aria-hidden="true"></span></button></div>
+        <div class="prompt-source-main">
+          <strong>${esc(source.name || id)}</strong>
+          ${source.homepage ? `<a href="${esc(source.homepage)}" target="_blank" rel="noopener" aria-label="打开 ${esc(source.name || id)} 主页">来源主页 ↗</a>` : ''}
+        </div>
+        <span class="source-count">${Number(source.count || 0)} 条</span>
+        <span class="source-license">${esc(source.license || '未声明许可证')}</span>
+        <details class="source-info">
+          <summary>详情</summary>
+          <div>
+            <span>快照文件 <code>${esc(sourcePath)}</code></span>
+            <span>快照时间 ${esc(promptSourceManifest.generatedAt || '—')}</span>
+            <span>SHA-256 <code>${esc(source.sha256 || '—')}</code></span>
+          </div>
+        </details>
       </article>`;
     }).join('') || '<div class="prompt-source-loading">清单中没有可用来源。</div>';
     if(window.lucide) window.lucide.createIcons();
-    const snapshot=promptSourceManifest.snapshotId || '固定快照';
-    setPromptSourceState(`${snapshot} · ${sources.length} 个来源`);
+    const enabledCount = sources.filter(source => enabledSettings[String(source.id || '')] !== false).length;
+    setPromptSourceState(`已启用 ${enabledCount} / ${sources.length} 个来源`);
+    const snapshotState=q('#promptSourceSnapshotState');
+    if(snapshotState) snapshotState.title = promptSourceManifest.snapshotId || '固定快照';
   }
   async function loadPromptSources(){
     const list=q('#promptSourceList');
@@ -188,6 +202,8 @@
       settings.enabled={...(settings.enabled || {}),[sourceToggle.dataset.promptSourceToggle]:!promptSourceIsEnabled(sourceToggle.dataset.promptSourceToggle)};
       writePromptSourceSettings(settings);
       renderPromptSources();
+      const toggles = document.querySelectorAll('[data-prompt-source-toggle]');
+      Array.from(toggles).find(button => button.dataset.promptSourceToggle === sourceToggle.dataset.promptSourceToggle)?.focus({preventScroll:true});
       return;
     }
     const sourceReload=event.target.closest('[data-prompt-source-reload]');
@@ -263,7 +279,9 @@
     const invoke = window.__TAURI__?.core?.invoke;
     if (typeof invoke !== 'function') {
       if (fallback) fallback.classList.remove('hidden');
-      if (bridgeStatus) bridgeStatus.textContent = '浏览器环境 (未连接客户端)';
+      if (bridgeStatus) bridgeStatus.textContent = '浏览器模式';
+      const controls = q('#remoteWorkspaceControls');
+      if (controls) controls.hidden = true;
       if (btnConnect) btnConnect.disabled = true;
       if (inputUrl) inputUrl.disabled = true;
       if (btnScan) btnScan.disabled = true;
