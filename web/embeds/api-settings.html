@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261212-qin706-liblib">
+        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261215-qin713-models">
 
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
@@ -302,7 +302,7 @@
                             <div class="block-title" data-i18n="api.modelsTitle">模型列表</div>
                             <div class="block-desc" data-i18n="api.modelsDesc">维护平台可用模型；支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置。</div>
                         </div>
-                        <div class="models-toolbar-actions">
+                        <div id="modelsToolbarActions" class="models-toolbar-actions">
                             <button id="fetchModelsBtn" class="hw-btn hw-btn-gold" type="button" onclick="fetchModels()">
                                 <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i><span data-i18n="api.fetchModels">拉取模型</span>
                             </button>
@@ -494,6 +494,6 @@
     
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261213-qin706-reuse"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261215-qin713-models"></script>
 </body>
 </html>
