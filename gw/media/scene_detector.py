@@ -31,6 +31,7 @@ _VIDEO_SUFFIXES = frozenset(
 )
 _SCENE_TIME = re.compile(r"\bpts_time:([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)")
 _PROCESS_TIMEOUT_SECONDS = 120
+_MAX_SCENE_TIMEOUT_SECONDS = 7200
 
 
 def _fail(status: int, code: str, message: str) -> None:
@@ -54,7 +55,14 @@ def _tool(name: str) -> str:
     return path
 
 
-def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
+def _run(
+    args: list[str], timeout_seconds: int | None = None
+) -> subprocess.CompletedProcess[str]:
+    timeout = (
+        _PROCESS_TIMEOUT_SECONDS
+        if timeout_seconds is None
+        else max(_PROCESS_TIMEOUT_SECONDS, int(timeout_seconds))
+    )
     try:
         return subprocess.run(
             args,
@@ -62,7 +70,7 @@ def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=_PROCESS_TIMEOUT_SECONDS,
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -146,6 +154,10 @@ def detect_scenes(
     duration = metadata["duration_sec"]
     threshold_text = f"{score:.6f}".rstrip("0").rstrip(".")
     scene_filter = f"select='gt(scene,{threshold_text})',showinfo"
+    scene_timeout = min(
+        _MAX_SCENE_TIMEOUT_SECONDS,
+        max(_PROCESS_TIMEOUT_SECONDS, int(duration * 2) + _PROCESS_TIMEOUT_SECONDS),
+    )
     result = _run(
         [
             _tool("ffmpeg"),
@@ -166,7 +178,8 @@ def detect_scenes(
             "-f",
             "null",
             "-",
-        ]
+        ],
+        timeout_seconds=scene_timeout,
     )
     if result.returncode != 0:
         _fail(503, "SCENE_DETECTION_FAILED", "FFmpeg 无法检测视频镜头")

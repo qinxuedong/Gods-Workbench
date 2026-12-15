@@ -1,0 +1,12 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 965,
+  "authorization_basis": "GitHub Issue #965 (QIN-718), 修复超长视频突破 1200s 续命上限导致整批中断及同进程 retry 误报 INDEX_ROOTS_CHANGED",
+  "files": [
+    "gw/asset_registry/index_jobs.py",
+    "gw/media/scene_detector.py",
+    "tests/contracts/assets/test_qin_718_long_video_and_retry_roots.py",
+    "tests/hygiene/fixtures/admissions/issue-965.json"
+  ],
+  "notes": "大视频动态续命租约与按时长放宽 ffmpeg 超时、retry/脏缓存自愈及回归测试准入登记。"
+}
