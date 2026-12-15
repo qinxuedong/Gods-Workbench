@@ -178,6 +178,12 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .model-id-field { min-width:0; flex:1; }
 .model-display-name {  color:var(--muted); margin-bottom:4px;  font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
 .model-protocol-select { flex:0 1 160px; max-width:160px; }
+/* 默认模型（CLI 协议）显式只读，并在行内说明为什么删不掉；不再靠保存时回灌。 */
+.model-row.is-locked .model-id-field input { color:var(--muted); border-style:dashed; }
+.model-row.is-locked .model-protocol-select { opacity:.7; }
+.model-row .hw-btn.is-locked[disabled] { opacity:.45; cursor:not-allowed; }
+.model-row.is-invalid .model-id-field input { border-color:var(--gw-error); }
+.model-row-error { margin-top:6px; color:var(--gw-error); font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); }
 .models-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
 .models-toolbar .block-head { margin-bottom:0; }
 .inline-code { color:var(--text); overflow-wrap:anywhere; }
