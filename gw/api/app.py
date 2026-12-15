@@ -31,6 +31,7 @@ from gw.api.routes_ai import router as ai_router
 from gw.api.routes_asset_library import router as asset_library_router
 from gw.api.routes_asset_library_b4 import router as asset_library_b4_router
 from gw.api.routes_asset_registry import router as asset_registry_router
+from gw.api.routes_asset_registry import fonts_router
 from gw.api.routes_asset_collect import router as asset_collect_router
 from gw.api.routes_asset_registry import unassigned_router as asset_unassigned_router
 from gw.api.routes_asset_review_b6 import router as asset_review_b6_router
@@ -41,7 +42,6 @@ from gw.api.routes_decision import router as decision_router
 from gw.api.routes_entities import router as entities_router
 from gw.api.routes_episode_pipeline_b7 import router as episode_pipeline_b7_router
 from gw.api.routes_export import router as export_router
-from gw.api.routes_fonts import router as fonts_router
 from gw.api.routes_god_canvas import jobs_router
 from gw.api.routes_god_canvas import router as god_canvas_router
 from gw.api.routes_local_accounts import router as local_accounts_router

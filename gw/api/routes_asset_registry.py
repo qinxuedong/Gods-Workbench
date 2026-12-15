@@ -49,6 +49,7 @@ from gw.asset_registry.service import (
 )
 from gw.core import jxl_tool, storage
 from gw.media import lut_render
+from gw.fonts import service as fonts_service
 from gw.core.auth import require_authenticated, require_edit_access, require_governance_access
 from gw.core.errors import CleanroomException
 from gw.projects_hub.service import (
@@ -3143,4 +3144,46 @@ async def move_unassigned_asset_to_project(
                                       asset_owner_key(context), role=context.role)
 
 
-__all__ = ["router", "unassigned_router"]
+# ---------------------------------------------------------------------------
+# QIN-707：本地字体库只读路由（/api/fonts）。
+# 按结构护栏「同一领域不新增平行路由载体」约束，由既有资产域路由模块承载，
+# 不新建 gw/api/routes_fonts.py；业务逻辑全部在 gw/fonts/service.py。
+# ---------------------------------------------------------------------------
+fonts_router = APIRouter(
+    prefix="/api/fonts",
+    tags=["fonts"],
+    dependencies=[Depends(asset_request_scope)],
+)
+
+
+@fonts_router.get(
+    "/library", summary="读取本地字体家族目录", status_code=status.HTTP_200_OK
+)
+def get_font_library(
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """本地字库家族目录（只读、需认证；未认证 401）。"""
+    require_authenticated(authorization, x_user_role)
+    return fonts_service.build_library()
+
+
+@fonts_router.get(
+    "/families/{family_id}",
+    summary="读取单个字体家族详情",
+    status_code=status.HTTP_200_OK,
+)
+def get_font_family(
+    family_id: str,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """单个字体家族详情；不存在返回 404 FONT_FAMILY_NOT_FOUND。"""
+    require_authenticated(authorization, x_user_role)
+    family = fonts_service.get_family(family_id)
+    if family is None:
+        raise CleanroomException(404, "FONT_FAMILY_NOT_FOUND", "字体家族不存在")
+    return {"family": family, "data_status": "ok"}
+
+
+__all__ = ["router", "unassigned_router", "fonts_router"]
