@@ -63,6 +63,13 @@ assert.match(apiHtml, /id="openPickerBtn"/);
 assert.match(apiModule, /async function addCliProvider[\s\S]*?await saveProviders\(\)/);
 assert.match(apiModule, /跟随平台/);
 assert.match(apiI18n, /API 平台可从上游读取，CLI 使用其默认模型配置/);
+// QIN-715：静态兜底文案与 i18n 的 zh 文案必须逐字一致，i18n 未生效时不得回退旧句。
+const addProviderHintZh = apiI18n.match(/"api\.addProviderHint":\s*\{\s*zh:\s*"([^"]+)"/)?.[1];
+assert.ok(addProviderHintZh, 'i18n 必须登记 api.addProviderHint 的 zh 文案');
+assert.ok(
+  apiHtml.includes(`data-i18n="api.addProviderHint">${addProviderHintZh}</p>`),
+  '静态兜底文案必须与 api.addProviderHint 的 zh 文案一致'
+);
 assert.match(apiHtml, /点击上方预设将添加或补全模型并自动保存/);
 assert.match(apiHtml, /支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置/);
 assert.match(apiModule, /CLI 本机账户/);
@@ -82,5 +89,65 @@ assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #defaultP
 assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #remoteBrowserFallback/);
 assert.match(settingsController, /const enabledSettings=readPromptSourceSettings\(\)\.enabled \|\| \{\}/);
 assert.match(settingsController, /if\(snapshotState\) snapshotState\.title/);
+
+// QIN-714：workbench shell 顶栏替换后 #saveState 不存在，保存状态写入必须判空且不影响偏好落盘。
+function extractFunction(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `应存在函数 ${name}`);
+  const braceStart = source.indexOf('{', start);
+  let depth = 0;
+  for (let i = braceStart; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`无法截取函数 ${name}`);
+}
+
+// QIN-715：产品确认快照号常显，状态文本必须同时带快照号与启用计数。
+const promptSourceStateLabel = new Function(`${extractFunction(settingsController, 'promptSourceStateLabel')}\nreturn promptSourceStateLabel;`)();
+assert.equal(
+  promptSourceStateLabel('image-prompt-registry-2026-08-22', 5, 6),
+  'image-prompt-registry-2026-08-22 · 已启用 5 / 6 个来源',
+  '快照号必须常显并带启用计数'
+);
+assert.equal(promptSourceStateLabel('', 1, 2), '固定快照 · 已启用 1 / 2 个来源', '缺 snapshotId 时回退固定快照，不得留空');
+assert.match(
+  settingsController,
+  /setPromptSourceState\(promptSourceStateLabel\(promptSourceManifest\.snapshotId, enabledCount, sources\.length\)\)/,
+  '渲染时必须把快照号写进可见状态文本'
+);
+
+function createSaveHarness({ present, preferences = {} }) {
+  const store = new Map();
+  const timers = [];
+  const stateNode = present ? { textContent: 'LOCAL SETTINGS' } : null;
+  const q = selector => (selector === '#saveState' ? stateNode : null);
+  const localStorage = {
+    setItem: (k, v) => store.set(k, String(v)),
+    getItem: k => (store.has(k) ? store.get(k) : null),
+  };
+  const setTimeoutFn = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  const source = `${extractFunction(settingsController, 'setSaveState')}\n${extractFunction(settingsController, 'save')}\nreturn { save };`;
+  const factory = new Function('localStorage', 'key', 'preferences', 'q', 'setTimeout', source);
+  const { save } = factory(localStorage, 'workspace_preferences', preferences, q, setTimeoutFn);
+  return { save, store, timers, stateNode };
+}
+
+const missingSaveState = createSaveHarness({ present: false, preferences: { restore_page: true } });
+assert.doesNotThrow(() => missingSaveState.save(), '#saveState 缺失时保存不得抛错');
+assert.deepEqual(JSON.parse(missingSaveState.store.get('workspace_preferences')), { restore_page: true });
+assert.equal(missingSaveState.timers.length, 1);
+assert.doesNotThrow(() => missingSaveState.timers[0].fn(), '#saveState 缺失时延迟恢复状态不得抛错');
+
+const presentSaveState = createSaveHarness({ present: true });
+presentSaveState.save();
+assert.equal(presentSaveState.stateNode.textContent, 'SAVED');
+assert.equal(presentSaveState.timers.length, 1);
+assert.equal(presentSaveState.timers[0].ms, 900);
+presentSaveState.timers[0].fn();
+assert.equal(presentSaveState.stateNode.textContent, 'LOCAL SETTINGS');
 
 console.log('QIN-411 settings workbench visual contracts passed');
