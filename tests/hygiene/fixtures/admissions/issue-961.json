@@ -1,0 +1,11 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 961,
+  "authorization_basis": "GitHub Issue #961 (QIN-717), 修复富化阶段 600s 看门狗误杀长视频与未完成富化被标 succeeded 锁死续跑",
+  "files": [
+    "gw/asset_registry/index_jobs.py",
+    "tests/contracts/assets/test_qin_717_enrich_watchdog.py",
+    "tests/hygiene/fixtures/admissions/issue-961.json"
+  ],
+  "notes": "富化活跃心跳（哈希按 chunk、视频子进程租约）与 stalled/进程退出/异常时收敛为可续跑 interrupted 的回归测试准入登记。"
+}

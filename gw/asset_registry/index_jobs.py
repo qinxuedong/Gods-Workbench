@@ -104,6 +104,72 @@ ENRICH_BATCH_SIZE = 20
 ENRICH_BATCH_INTERVAL_SECONDS = 1.5
 # 单条目长时间无结果才视为卡死；暂停时长不计入，取消另有 _checkpoint 即时生效。
 ENRICH_STALL_SECONDS = 600
+# QIN-717：富化通道活跃心跳。哈希按 chunk 上报；视频在 ffmpeg 子进程运行期间
+# 按固定间隔上报。看门狗只认「真实进展」，不再以队列无结果单一口径误杀长任务。
+ENRICH_HEARTBEAT_SECONDS = 15
+# 单个视频条目最长续命一个看门狗周期；超过后停止心跳，真正卡死仍会被 stalled 收敛。
+ENRICH_VIDEO_ACTIVITY_MAX_SECONDS = ENRICH_STALL_SECONDS
+
+
+class _EnrichHeartbeat:
+    """富化活跃心跳：线程安全、单调时钟，只在真实进展或子进程存活期间推进。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._last = time.monotonic()
+
+    def beat(self):
+        with self._lock:
+            self._last = time.monotonic()
+
+    def last(self):
+        with self._lock:
+            return self._last
+
+
+# worker 线程绑定当前任务的心跳。``_enrich_hash_value`` 保持既有签名，
+# 在既有 monkeypatch 场景里仍从同一线程取到心跳，无需改测试桩。
+_ENRICH_ACTIVITY = threading.local()
+
+
+def _current_enrich_heartbeat():
+    return getattr(_ENRICH_ACTIVITY, "heartbeat", None)
+
+
+class _EnrichVideoLease:
+    """视频子进程运行期间的活跃心跳租约。
+
+    只覆盖单条视频探测的阻塞窗口，最长 ``ENRICH_VIDEO_ACTIVITY_MAX_SECONDS``；
+    超过上限停止续命，避免把真正卡死的 worker 永久伪装成有进展。
+    """
+
+    def __init__(self, heartbeat):
+        self._heartbeat = heartbeat
+        self._done = threading.Event()
+        # 与看门狗阈值联动：生产 600s 下每 15s 上报；窄测把阈值调小时
+        # 仍能按比例续命，避免测试为了等心跳而空跑 15 秒。
+        self._interval = max(
+            0.05, min(ENRICH_HEARTBEAT_SECONDS, ENRICH_STALL_SECONDS / 4.0)
+        )
+        self._thread = threading.Thread(
+            target=self._run, name="gw-enrich-activity", daemon=True
+        )
+
+    def _run(self):
+        started = time.monotonic()
+        while not self._done.wait(self._interval):
+            if time.monotonic() - started >= ENRICH_VIDEO_ACTIVITY_MAX_SECONDS:
+                return
+            self._heartbeat.beat()
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc):
+        self._done.set()
+        self._thread.join(timeout=1.0)
+        return False
 
 
 def _enrich_hash_concurrency() -> int:
@@ -1663,19 +1729,28 @@ class IndexJobs:
                         # 快照条目本身保留，取消语义优先。
                         continue
                     if isinstance(receipt, dict) and receipt.get("enrich_pending"):
-                        # QIN-652：进程在富化阶段退出时仍按既有「有收据即成功」
-                        # 口径恢复，但如实标注富化未完成，retry 按跳过条件补齐。
+                        # QIN-717：进程在富化阶段退出时任务并未完成，必须收敛为
+                        # 可续跑的 interrupted；沿用「有收据即成功」会把 pending
+                        # 任务标成 succeeded 并锁死 retry。
                         receipt = dict(receipt)
                         receipt.pop("enrich_pending", None)
                         enrich = dict(receipt.get("enrich") or job.get("enrich") or {})
                         enrich["interrupted"] = True
+                        enrich["interrupt_reason"] = "process_exit"
                         receipt["enrich"] = enrich
-                    job.update(
-                        status="succeeded",
-                        phase="completed",
-                        result=receipt,
-                        error_code=None,
-                    )
+                        job.update(
+                            status="interrupted",
+                            phase="interrupted",
+                            result=receipt,
+                            error_code="INDEX_ENRICH_INTERRUPTED",
+                        )
+                    else:
+                        job.update(
+                            status="succeeded",
+                            phase="completed",
+                            result=receipt,
+                            error_code=None,
+                        )
                 elif job["status"] not in TERMINAL:
                     job.update(
                         status="interrupted",
@@ -3196,13 +3271,21 @@ class IndexJobs:
 
         path = Path(task["path"])
         stat_info = task["stat"]
+        heartbeat = _current_enrich_heartbeat()
         if stat_info.st_size > _HASH_LIMIT_BYTES:
             return {
-                "sha256": self._sampled_hash(job_id, attempt, path, stat_info),
+                "sha256": self._sampled_hash(
+                    job_id, attempt, path, stat_info, heartbeat
+                ),
                 "hash_mode": HASH_MODE_SAMPLED,
             }
         digest = self._hash(
-            job_id, attempt, path, stat_info, ENRICH_HASH_CHUNK_BYTES
+            job_id,
+            attempt,
+            path,
+            stat_info,
+            ENRICH_HASH_CHUNK_BYTES,
+            heartbeat,
         )
         return {
             "sha256": digest,
@@ -3224,9 +3307,17 @@ class IndexJobs:
             self._checkpoint(job_id, attempt)
         return False
 
-    def _enrich_worker(self, kind, pending, completed, stop, job_id, attempt, tasks):
-        """通道 worker：在条目边界检查暂停/取消，失败只上报不整单失败。"""
+    def _enrich_worker(
+        self, kind, pending, completed, stop, job_id, attempt, tasks, heartbeat
+    ):
+        """通道 worker：在条目边界检查暂停/取消，失败只上报不整单失败。
+
+        QIN-717：哈希路径由 ``_hash`` 按 chunk 上报心跳；视频路径在 ffmpeg
+        子进程运行期间由 ``_EnrichVideoLease`` 定期续命，避免单文件耗时
+        超过 ``ENRICH_STALL_SECONDS`` 被误判卡死。
+        """
         gate = _enrich_gate(kind)
+        _ENRICH_ACTIVITY.heartbeat = heartbeat
         while not stop.is_set():
             try:
                 index = pending.get(timeout=0.2)
@@ -3250,11 +3341,12 @@ class IndexJobs:
                 if not acquired:
                     return
                 try:
-                    value = (
-                        self._enrich_video_value(task)
-                        if kind == "video"
-                        else self._enrich_hash_value(task, job_id, attempt)
-                    )
+                    if kind == "video":
+                        with _EnrichVideoLease(heartbeat):
+                            value = self._enrich_video_value(task)
+                    else:
+                        value = self._enrich_hash_value(task, job_id, attempt)
+                    heartbeat.beat()
                     completed.put((index, kind, value, None))
                 except _Stopped:
                     # 取消/新尝试/停机：不是条目失败，不得计入 enrich.failed。
@@ -3468,6 +3560,7 @@ class IndexJobs:
                 job, files, snapshot_result, summary
             )
 
+        heartbeat = _EnrichHeartbeat()
         video_pool = ThreadPoolExecutor(
             max_workers=ENRICH_VIDEO_CONCURRENCY,
             thread_name_prefix="gw-enrich-video",
@@ -3485,6 +3578,7 @@ class IndexJobs:
                 job_id,
                 attempt,
                 tasks,
+                heartbeat,
             )
             for _ in range(ENRICH_VIDEO_CONCURRENCY)
         ] + [
@@ -3497,11 +3591,12 @@ class IndexJobs:
                 job_id,
                 attempt,
                 tasks,
+                heartbeat,
             )
             for _ in range(hash_workers)
         ]
         last_flush = time.monotonic()
-        last_progress = last_flush
+        heartbeat.beat()
         last_progress_save = last_flush
         abort_reason = None
         try:
@@ -3523,9 +3618,11 @@ class IndexJobs:
                         # paused 时 worker 在 _checkpoint 阻塞等恢复，暂停时长
                         # 不计入「无进展」，避免 600s 看门狗误停并翻转终态。
                         if current_job["status"] == "paused":
-                            last_progress = time.monotonic()
+                            heartbeat.beat()
                     now = time.monotonic()
-                    if now - last_progress > ENRICH_STALL_SECONDS:
+                    # QIN-717：只看真实进展心跳；哈希 chunk 与视频子进程存活
+                    # 都会推进心跳，不再因单个大文件耗时超过阈值误判 stalled。
+                    if now - heartbeat.last() > ENRICH_STALL_SECONDS:
                         stop.set()
                         abort_reason = "stalled"
                         break
@@ -3537,7 +3634,7 @@ class IndexJobs:
                     continue
                 received += 1
                 summary["pending"] -= 1
-                last_progress = time.monotonic()
+                heartbeat.beat()
                 if error is not None:
                     summary["failed"] += 1
                 else:
@@ -3575,21 +3672,15 @@ class IndexJobs:
             for future in futures:
                 with suppress(Exception):
                     future.exception()
-        # 取消/接管/停机导致未收齐时，如实留下 pending，不伪造完成。
+        # 取消/接管/停机/看门狗导致未收齐时，如实留下 pending，不伪造完成。
         summary["pending"] = max(0, total - received)
         if received < total:
             reason = abort_reason or self._enrich_abort_reason(job_id, attempt)
-            if reason is None:
-                # 任务仍在 running：仅看门狗停池，按已批准口径写终态并标注中断。
-                summary["interrupted"] = True
-                summary["interrupt_reason"] = "stalled"
-                return self._finalize_enrich_result(
-                    job, files, snapshot_result, summary
-                )
             summary["interrupted"] = True
-            summary["interrupt_reason"] = reason
-            # 取消/新尝试/停机：收据保留 enrich_pending，绝不写终态收据，
-            # 否则 _committed_truth 会把 cancelled 投影回 succeeded。
+            summary["interrupt_reason"] = reason or "stalled"
+            # QIN-717：看门狗停池时任务仍在 running，但富化未完成绝不能写
+            # 终态收据——否则 _committed_truth 会把它投影回 succeeded 并锁死
+            # retry。保留 snapshot_result 的 enrich_pending，由 _run 标 interrupted。
             return self._pending_enrich_result(snapshot_result, summary)
         # 收齐也要复核：取消可能恰在最后一个结果之后、收据写入之前到达。
         reason = self._enrich_abort_reason(job_id, attempt)
@@ -3773,18 +3864,30 @@ class IndexJobs:
             result = self._enrich(
                 job, files, enrich_tasks, result, summary, pre_commit_existing
             )
-            if result.get("enrich", {}).get("interrupted") is not True:
+            enrich_summary = (
+                result.get("enrich") if isinstance(result.get("enrich"), dict) else {}
+            )
+            try:
+                enrich_pending_count = int(enrich_summary.get("pending") or 0)
+            except (TypeError, ValueError):
+                enrich_pending_count = 0
+            # AC2：只要富化标记中断或仍有 pending，就不得报 succeeded。
+            interrupted = (
+                enrich_summary.get("interrupted") is True
+                or enrich_pending_count > 0
+            )
+            if not interrupted:
                 result["auto_video_descriptions"] = self._enqueue_auto_video_descriptions(
                     job, files, enrich_tasks, pre_commit_existing
                 )
             with self.condition:
                 job = self._checkpoint(job_id, attempt)
                 job.update(
-                    status="succeeded",
-                    phase="completed",
+                    status="interrupted" if interrupted else "succeeded",
+                    phase="interrupted" if interrupted else "completed",
                     result=result,
                     scanned=len(files),
-                    error_code=None,
+                    error_code="INDEX_ENRICH_INTERRUPTED" if interrupted else None,
                     enrich=dict(summary),
                 )
                 job["version"] += 1
@@ -3801,28 +3904,37 @@ class IndexJobs:
                     return
                 # 注册表已提交而任务状态落盘失败时，以同事务收据为准。
                 receipt = self._receipt_from_registry(job)
+                enrich_interrupted = False
                 if isinstance(receipt, dict) and receipt.get("enrich_pending"):
                     # 富化阶段异常：收据只是快照态，如实标注未补齐，不伪造完成。
+                    # QIN-717：未完成富化必须收敛为可续跑的 interrupted，而不是
+                    # 让「有收据」的旧口径把任务投影成 succeeded。
                     receipt = dict(receipt)
                     receipt.pop("enrich_pending", None)
                     enrich = dict(receipt.get("enrich") or job.get("enrich") or {})
                     enrich["interrupted"] = True
+                    enrich["interrupt_reason"] = "exception"
                     receipt["enrich"] = enrich
-                job.update(
-                    status="succeeded"
-                    if receipt
-                    else ("interrupted" if self.closed else "failed"),
-                    phase="completed"
-                    if receipt
-                    else ("interrupted" if self.closed else "failed"),
-                    result=receipt,
-                    error_code=None
-                    if receipt
-                    else (
+                    enrich_interrupted = True
+                if enrich_interrupted:
+                    status, phase = "interrupted", "interrupted"
+                    error_code = "INDEX_ENRICH_INTERRUPTED"
+                elif receipt:
+                    status, phase = "succeeded", "completed"
+                    error_code = None
+                else:
+                    status = "interrupted" if self.closed else "failed"
+                    phase = status
+                    error_code = (
                         exc.code
                         if isinstance(exc, CleanroomException)
                         else "INDEX_EXECUTION_FAILED"
-                    ),
+                    )
+                job.update(
+                    status=status,
+                    phase=phase,
+                    result=receipt,
+                    error_code=error_code,
                 )
                 job["version"] += 1
                 # 恢复时只相信注册表收据，禁止重新提交。
@@ -3879,8 +3991,20 @@ class IndexJobs:
         finally:
             iterator.close()
 
-    def _hash(self, job_id, attempt, path, expected, chunk_bytes=1024 * 1024):
-        """完整 sha256；分块大小可由富化通道按位置参数放宽，防篡改三件套不变。"""
+    def _hash(
+        self,
+        job_id,
+        attempt,
+        path,
+        expected,
+        chunk_bytes=1024 * 1024,
+        heartbeat=None,
+    ):
+        """完整 sha256；分块大小可由富化通道按位置参数放宽，防篡改三件套不变。
+
+        QIN-717：富化通道传入 ``heartbeat`` 时按 chunk 上报真实读盘进展，
+        大文件哈希耗时超过看门狗阈值也不会被误判 stalled。
+        """
         with self.condition:
             self._checkpoint(job_id, attempt)
             # 与 scandir 分支一致：映射盘上 resolve() 返回 UNC 而 absolute() 保留
@@ -3908,6 +4032,8 @@ class IndexJobs:
                     chunk = handle.read(chunk_bytes)
                 if not chunk:
                     break
+                if heartbeat is not None:
+                    heartbeat.beat()
                 digest.update(chunk)
             final = os.fstat(handle.fileno())
             if (final.st_size, final.st_mtime_ns) != (
@@ -3919,7 +4045,7 @@ class IndexJobs:
             handle.close()
         return digest.hexdigest()
 
-    def _sampled_hash(self, job_id, attempt, path, expected):
+    def _sampled_hash(self, job_id, attempt, path, expected, heartbeat=None):
         """超限文件采样哈希：首尾 4MiB + 长度（QIN-561 基线口径，QIN-564）。
 
         完整 sha256 对 >512MiB 文件代价过高；采样值经域分离前缀 + 定长
@@ -3956,7 +4082,10 @@ class IndexJobs:
                 handle.seek(offset)
                 with self.condition:
                     self._checkpoint(job_id, attempt)
-                digest.update(handle.read(_HASH_SAMPLE_BYTES))
+                sample = handle.read(_HASH_SAMPLE_BYTES)
+                if heartbeat is not None:
+                    heartbeat.beat()
+                digest.update(sample)
             final = os.fstat(handle.fileno())
             if (final.st_size, final.st_mtime_ns) != (
                 expected.st_size,
