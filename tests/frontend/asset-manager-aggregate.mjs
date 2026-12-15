@@ -33,6 +33,8 @@
 // storage.js/formatters.js/path-utils.js/workflow-assets.js/provenance.js/
 // collect-provenance.js/lut-preview.js/coverflow.js）的内容从未属于原 asset-manager.js
 // 的源文本，不参与本聚合。
+// QIN-707 补充：仅 QIN-591 单体拆分产物进入聚合序列；新增的独立延后域模块（如 fonts.js）
+// 不进入 ASSET_MANAGER_FILES，由自身测试文件直接读取源文件断言。
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

@@ -41,6 +41,7 @@ from gw.api.routes_decision import router as decision_router
 from gw.api.routes_entities import router as entities_router
 from gw.api.routes_episode_pipeline_b7 import router as episode_pipeline_b7_router
 from gw.api.routes_export import router as export_router
+from gw.api.routes_fonts import router as fonts_router
 from gw.api.routes_god_canvas import jobs_router
 from gw.api.routes_god_canvas import router as god_canvas_router
 from gw.api.routes_local_accounts import router as local_accounts_router
@@ -514,6 +515,7 @@ def create_app(*, agent_integration_factory=None) -> FastAPI:
     app.include_router(prompt_library_b8_router)
     app.include_router(public_b9_router)
     app.include_router(asset_registry_router)
+    app.include_router(fonts_router)
     app.include_router(asset_collect_router)
     app.include_router(asset_unassigned_router)
     app.include_router(transfer_router)

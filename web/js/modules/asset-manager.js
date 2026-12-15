@@ -1042,10 +1042,12 @@ const SYSTEM_ASSET_BOARDS = [
     {id:'prompts', name:'提示词', icon:'text-cursor-input', system:true},
     // 【QIN-580】LUT 从统计卡升级为独立子页面：紧跟在「提示词」之后，与导航入口同构。
     {id:'lut', name:'LUT 库', icon:'palette', system:true},
+    // 【QIN-707】字体库：紧跟在「LUT 库」之后、画布资产之前，独立工作区入口。
+    {id:'fonts', name:'字体库', icon:'type', system:true},
     {id:'canvas-assets', name:'画布资产', icon:'layout-dashboard', system:true},
 ];
 // QIN-549：治理建议由资产工具栏顶栏入口打开，不再占用左侧看板。
-const SYSTEM_BOARD_RACK_TABS = ['scripts','projects','workflows','prompts','lut','canvas-assets'];
+const SYSTEM_BOARD_RACK_TABS = ['scripts','projects','workflows','prompts','lut','fonts','canvas-assets'];
 const SCRIPT_ASSET_STORAGE_KEY = 'gwb_script_assets_v1';
 let scriptArchiveItems = [];
 function readScriptWorkspaceAssets(){
@@ -5578,6 +5580,16 @@ function markInsertedTopbar(){
     // insertAdjacentHTML 的原模板串，改成「生成时带属性」会无谓扩大本票范围。
     for(const node of [...root.children].slice(0, 2)) node.setAttribute('data-asset-view-topbar', '');
 }
+function updateAssetViewTopbarSubtitle(seq, subtitle){
+    // 【QIN-707】异步副标题受控入口：代际不符或非字体库页签一律丢弃，只做局部文本更新。
+    if(seq !== assetViewRenderSeq || activeTab !== 'fonts') return;
+    const text = String(subtitle ?? '');
+    if(assetViewTopbarSnapshot?.seq === seq) assetViewTopbarSnapshot.subtitle = text;
+    if(!document.documentElement.classList.contains('vault-shell-embedded')) return;
+    if(!embeddedTopbarPresent()) return;
+    const node = root.querySelector('.content-heading span');
+    if(node && node.textContent !== text) node.textContent = text;
+}
 function restoreEmbeddedAssetTopbar(seq){
     const snapshot = assetViewTopbarSnapshot;
     if(!snapshot || snapshot.seq !== seq || seq !== assetViewRenderSeq || snapshot.tab !== activeTab) return;
@@ -5637,6 +5649,7 @@ function renderActiveAssetView(){
     else if(activeTab === 'projects') runAssetViewRenderer(viewSeq, 'organize', gwLoad('organize'), m => m.renderProjectManager());
     else if(activeTab === 'prompts') runAssetViewRenderer(viewSeq, 'organize', gwLoad('organize'), m => m.renderPromptManager());
     else if(activeTab === 'lut') runAssetViewRenderer(viewSeq, 'lut', gwLoad('lut'), m => m.renderLutManager());
+    else if(activeTab === 'fonts') runAssetViewRenderer(viewSeq, 'fonts', gwLoad('fonts'), m => m.renderFontsManager());
     else if(activeTab === 'workflows') runAssetViewRenderer(viewSeq, 'organize', gwLoad('organize'), m => m.renderWorkflowManager());
     else if(activeTab === 'inbox') runAssetViewRenderer(viewSeq, 'inbox', gwLoad('inbox'), m => m.renderInboxManager());
     else if(activeTab === 'local') runAssetViewRenderer(viewSeq, 'upload', gwLoad('upload'), m => m.renderLocalManager());
@@ -5653,6 +5666,9 @@ function renderActiveAssetView(){
         if(activeTab === 'registry'){
             toolbarTitle = registryCategoryLabel(registryStatCategory);
             toolbarSubtitle = registryTotalSummary(registryVisibleAssets().length);
+        } else if(activeTab === 'fonts'){
+            toolbarTitle = '字体库';
+            toolbarSubtitle = '字体库';
         } else if(activeTab === 'projects'){
             toolbarTitle = '项目素材';
             const selectedProj = (registryProjectFilterId && registryProjectFilterId !== '__all__')
@@ -5679,6 +5695,9 @@ function render(){
     if(lastRenderedAssetTab === 'lut' && activeTab !== 'lut'){
         GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
         GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
+    }
+    if(lastRenderedAssetTab === 'fonts' && activeTab !== 'fonts'){
+        GW_DEFERRED.fonts?.cancelFontsAsyncOperations?.();
     }
     lastRenderedAssetTab = activeTab;
     captureRegistrySessionSelection();
@@ -5735,7 +5754,7 @@ function render(){
     const customLibraryActive = assetBoardById(activeTab)?.system === false;
     const systemRackActive = systemBoardRackActive();
     const pageClass = String(activeTab || 'assets').replace(/[^a-z0-9_-]/gi, '-');
-    root.className = `asset-manager-root asset-tree-layout asset-manager-root-page-${pageClass}${activeTab === 'local' ? ' asset-manager-root-local' : ''}${activeTab === 'registry' ? ' asset-manager-root-registry' : ''}${customLibraryActive ? ' asset-manager-root-library' : ''}${customLibraryActive && registryDetailPanelCollapsed ? ' registry-detail-collapsed' : ''}${activeTab === 'lut' && registryDetailPanelCollapsed ? ' registry-detail-collapsed' : ''}${systemRackActive ? ' asset-manager-root-rack' : ''}`;
+    root.className = `asset-manager-root asset-tree-layout asset-manager-root-page-${pageClass}${activeTab === 'local' ? ' asset-manager-root-local' : ''}${activeTab === 'registry' ? ' asset-manager-root-registry' : ''}${customLibraryActive ? ' asset-manager-root-library' : ''}${customLibraryActive && registryDetailPanelCollapsed ? ' registry-detail-collapsed' : ''}${activeTab === 'lut' && registryDetailPanelCollapsed ? ' registry-detail-collapsed' : ''}${activeTab === 'fonts' ? ' asset-manager-root-fonts' : ''}${systemRackActive ? ' asset-manager-root-rack' : ''}`;
     gwCall('preview', 'syncRegistryDetailGridWidth');
     renderActiveAssetView();
     if(activeTab === 'registry' || customLibraryActive) renderRegistryFreshNotice();
@@ -6027,7 +6046,9 @@ function renderRegistryOverviewStats(){
             ? activeTab === stat.id
             : (stat.id === 'reference-canvas'
                 ? activeTab === 'canvas-assets'
-                : activeTab === 'registry' && registryStatCategory === stat.id);
+                : stat.id === 'font'
+                    ? activeTab === 'fonts'
+                    : activeTab === 'registry' && registryStatCategory === stat.id);
         if(stat.nav){
             // 【QIN-566】导航入口卡：只承载目的地与选中态，不输出计数/占比/进度条（不伪造统计数据）。
             return `<button type="button" class="registry-stat-card is-nav ${active ? 'active' : ''}" data-registry-nav="${escapeAttr(stat.id)}" aria-label="${escapeAttr(stat.name)}" title="${escapeAttr(stat.name)}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${escapeHtml(stat.name)}</small></span></button>`;
@@ -7069,8 +7090,8 @@ function assetTreeSelectedPathKeys(){
     return new Set(assetTreeKeyPath(selected).concat([selected]));
 }
 function assetTreeSystemBoards(){
-    // AC2：系统资源树顶层节点（剧本/画布/提示词）；工作流入口删除（独立页面），系统资源只读
-    return ['scripts', 'canvas-assets', 'prompts'].map(id => assetBoardById(id)).filter(Boolean);
+    // AC2：系统资源树顶层节点（剧本/画布/提示词/字体库）；工作流入口删除（独立页面），系统资源只读
+    return ['scripts', 'canvas-assets', 'prompts', 'fonts'].map(id => assetBoardById(id)).filter(Boolean);
 }
 function assetTreeUserBoards(){
     // QIN-599 AC2：用户建资源库看板与自动来源看板已删除，我的资源树仅保留收集箱与资源文件夹。
@@ -7529,6 +7550,8 @@ function gwAssetTreeEntryKey(){
         }
         return `mine:board:${board.id}`;
     }
+    // 【QIN-707】系统看板统一返回稳定入口键：外壳据此高亮左树节点，sessionStorage 刷新恢复可用。
+    if(board && board.system) return `system:${board.id}`;
     return '';
 }
 function folderHiddenStatesForKey(rootId, relPath='', parentHidden=false, facetHidden=false){
@@ -9292,6 +9315,16 @@ async function handleClick(event){
     const registryStat = target.closest?.('[data-registry-stat]');
     if(registryStat){
         const category = registryStat.dataset.registryStat || '';
+        if(category === 'font'){
+            // 【QIN-707】字体统计卡进入独立字体库工作区，不施加 registry 分类筛选（与画布卡同构）。
+            registryStatCategory = '';
+            assetTreeSelectedKey = 'system:fonts';
+            assetTreeExpanded.add('system:fonts');
+            activeTab = 'fonts';
+            saveAssetTreeState();
+            render();
+            return;
+        }
         if(category === 'reference-canvas'){
             // 【QIN-563】单击「画布」统计卡：直接筛选展示全部画布资产（智能+普通+参考），不再要求双击。
             // 树选中态同步到「画布资产」节点下的「全部画布」分类子节点。
@@ -13113,7 +13146,8 @@ function setActiveTab(v){
             abortRegistryAssetRequests();
         }
         GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
-        lastRenderedAssetTab = v;
+        // 【QIN-707】离开字体库时保留 lastRenderedAssetTab，让 render() 顶部离页清理统一生效。
+        if(activeTab !== 'fonts') lastRenderedAssetTab = v;
         GW_DEFERRED.organize?.invalidateResourceFolderAction?.();
         if(boardMigrationState.running){
             cancelActiveBoardMigration();
@@ -13331,6 +13365,7 @@ const GW_DOMAIN_LOADERS = {
     'legacy': () => import('./asset-manager/legacy-pages.js'),
     'preview': () => import('./asset-manager/preview.js'),
     'lut': () => import('./asset-manager/lut.js'),
+    'fonts': () => import('./asset-manager/fonts.js'),
     'batch': () => import('./asset-manager/batch.js'),
     'recycle': () => import('./asset-manager/recycle.js'),
     'inbox': () => import('./asset-manager/inbox.js'),
@@ -13623,6 +13658,7 @@ export {
     assetTreeExpanded,
     assetTreeSelectedKey,
     assetVideoUrl,
+    assetViewRenderSeq,
     avatarRegisterProvider,
     boardCollapsedFolders,
     boardFolderCreateState,
@@ -13960,6 +13996,7 @@ export {
     renderRegistryRelations,
     renderRegistrySelectionBar,
     renderRegistryToolbar,
+    updateAssetViewTopbarSubtitle,
     reportRegistryWriteRefreshFailure,
     requireExpectedVersion,
     resetRegistryScroll,

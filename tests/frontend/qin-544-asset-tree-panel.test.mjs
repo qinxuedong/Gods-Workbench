@@ -102,7 +102,7 @@ function renderAssetTreePanelForTest(){
     return panel();
 }
 
-test('AC1/AC2: 单栏树面板实际渲染系统标签、展开项目与三个系统节点', () => {
+test('AC1/AC2: 单栏树面板实际渲染系统标签、展开项目与四个系统节点', () => {
     const markup = renderAssetTreePanelForTest();
     assert.match(markup, /aria-label="资产导航树"/);
     assert.match(markup, /data-asset-tree-view="system"/);
@@ -136,7 +136,7 @@ test('AC2: 系统资源树只读：项目层级完整、剧本/画布/提示词�
     assert.match(systemTree, /assetTreeSystemBoards\(\)/, '系统看板节点应接入');
     assert.match(systemTree, /board\.id === 'prompts' \? '提示词库' : board\.name/, '提示词节点标签应与票面一致');
     const boards = functionSource('assetTreeSystemBoards');
-    assert.match(boards, /\['scripts', 'canvas-assets', 'prompts'\]/, '剧本/画布/提示词平级');
+    assert.match(boards, /\['scripts', 'canvas-assets', 'prompts', 'fonts'\]/, '剧本/画布/提示词/字体库平级');
     assert.ok(!boards.includes('workflows'), '系统资源树不得有工作流入口');
     const branch = functionSource('renderAssetTreeProjectsBranch');
     assert.match(branch, /system:projects/, '项目分支节点 key 应使用 system:projects 前缀');

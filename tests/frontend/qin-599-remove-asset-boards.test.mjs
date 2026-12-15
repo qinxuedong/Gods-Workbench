@@ -225,13 +225,13 @@ test('AC2/AC3/AC4/AC5/AC7：系统分类入口固定显示、清除 hidden、移
 
         const persisted = JSON.parse(host.storage.getItem(ASSET_BOARD_KEY) || '{}');
         assert.deepEqual(persisted.hidden, [], 'QIN-599 AC4：已存储的 hidden 偏好必须被强制清空');
-        assert.equal(main.visibleAssetBoards().length, 7, '全部 7 个系统分类入口固定可见');
+        assert.equal(main.visibleAssetBoards().length, 8, '全部 8 个系统分类入口固定可见（QIN-707 新增字体库）');
         assert.equal(main.allAssetBoards().every(b => b.system === true), true, 'allAssetBoards 仅包含系统分类入口');
 
         const tabsMarkup = host.document.getElementById('assetBoardTabs')?.innerHTML || '';
         assert.match(tabsMarkup, /\+ 添加资源文件夹/, '统一创建按钮文案为 + 添加资源文件夹');
         assert.doesNotMatch(tabsMarkup, /library_old|source_library_|draggable="true"|data-board-drag/, '导航条不含旧版看板、自动来源看板与拖拽属性');
-        for (const id of ['registry', 'scripts', 'projects', 'workflows', 'prompts', 'lut', 'canvas-assets']) {
+        for (const id of ['registry', 'scripts', 'projects', 'workflows', 'prompts', 'lut', 'fonts', 'canvas-assets']) {
             assert.ok(tabsMarkup.includes(`data-tab="${id}"`), `系统入口 ${id} 必须固定渲染`);
         }
 

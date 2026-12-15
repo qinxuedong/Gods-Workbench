@@ -241,19 +241,19 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6458,
+    "line": 6479,
     "col": 77,
     "pattern": "registryCanvasTarget"
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6459,
+    "line": 6480,
     "col": 199,
     "pattern": "registryNewCanvasKind"
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6570,
+    "line": 6591,
     "col": 19,
     "pattern": "<select>"
   },

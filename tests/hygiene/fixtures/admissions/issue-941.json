@@ -1,0 +1,28 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 941,
+  "authorization_basis": "GitHub Issue #941 (QIN-707), PM 设计表 v2 确认并授权实施 2026-12-15",
+  "files": [
+    "gw/fonts/__init__.py",
+    "gw/fonts/sfnt.py",
+    "gw/fonts/service.py",
+    "gw/api/routes_fonts.py",
+    "gw/api/app.py",
+    "gw/api/routes_asset_registry.py",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/fonts.js",
+    "web/css/pages/asset-manager.css",
+    "tests/frontend/qin-527-custom-library-rack.test.mjs",
+    "tests/frontend/qin-544-asset-tree-panel.test.mjs",
+    "tests/frontend/qin-591-domain-gate.test.mjs",
+    "tests/frontend/qin-599-remove-asset-boards.test.mjs",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/frontend/asset-manager-aggregate.mjs",
+    "tests/frontend/qin-707-font-workspace.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/contracts/assets/test_qin_707_font_workspace.py",
+    "tests/contracts/assets/test_qin_707_font_workspace_browser.py",
+    "tests/hygiene/fixtures/admissions/issue-941.json"
+  ],
+  "notes": "新增本地字体元数据解析包与只读字体库接口，资产库新增字体库独立工作区（左树+筛选+虚拟滚动样张舞台）、系统看板入口键统一为 system:<id>、第 15 个延后域 fonts 与受控顶栏副标题入口。"
+}

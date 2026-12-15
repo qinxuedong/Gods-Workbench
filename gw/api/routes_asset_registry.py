@@ -1444,6 +1444,9 @@ def _media_type(path) -> str:
         ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8",
         # QIN-554：Cube LUT 是纯文本查找表，按文本下发便于预览直接解析。
         ".cube": "text/plain; charset=utf-8",
+        # QIN-707：字体文件按标准字体 MIME 下发，浏览器 FontFace 按同源 URL 加载。
+        ".ttf": "font/ttf", ".otf": "font/otf", ".woff": "font/woff",
+        ".woff2": "font/woff2", ".ttc": "font/collection", ".otc": "font/collection",
     }.get(suffix, "application/octet-stream")
 
 
