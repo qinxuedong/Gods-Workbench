@@ -5283,10 +5283,13 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-ro
 .asset-fonts-chip.is-active { border-color:var(--gold-primary); background:rgba(223,195,132,.16); color:var(--gold-light, var(--text)); }
 .asset-fonts-chip small { min-width:16px; height:16px; padding:0 4px; border-radius:999px; background:var(--soft-2); color:var(--muted); display:inline-flex; align-items:center; justify-content:center; font-size:var(--gw-type-button-xs, 10px); font-weight:850; }
 .asset-fonts-filter-empty { color:var(--faint); font-size:var(--gw-type-label-sm); }
-.asset-fonts-switch { display:flex; align-items:center; gap:9px; width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--muted); text-align:left; cursor:not-allowed; }
+.asset-fonts-switch { display:flex; align-items:center; gap:9px; width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--muted); text-align:left; cursor:pointer; }
 .asset-fonts-switch[aria-disabled="true"] { opacity:.78; }
+.asset-fonts-switch[aria-checked="true"] { border-color:var(--gold-primary); background:rgba(223,195,132,.12); }
 .asset-fonts-switch-track { position:relative; width:30px; height:16px; flex:0 0 30px; border-radius:999px; background:var(--soft-2); border:1px solid var(--line-2); }
-.asset-fonts-switch-track::after { content:""; position:absolute; top:1px; left:1px; width:12px; height:12px; border-radius:50%; background:var(--faint); }
+.asset-fonts-switch-track::after { content:""; position:absolute; top:1px; left:1px; width:12px; height:12px; border-radius:50%; background:var(--faint); transition:left .15s ease, background .15s ease; }
+.asset-fonts-switch[aria-checked="true"] .asset-fonts-switch-track { border-color:var(--gold-primary); background:rgba(223,195,132,.32); }
+.asset-fonts-switch[aria-checked="true"] .asset-fonts-switch-track::after { left:15px; background:var(--gold-primary); }
 .asset-fonts-switch-copy { min-width:0; display:flex; flex-direction:column; gap:2px; }
 .asset-fonts-switch-copy strong { color:var(--text); font-size:var(--gw-type-label-md); font-weight:800; }
 .asset-fonts-switch-copy small { color:var(--faint); font-size:var(--gw-type-label-sm); font-weight:700; }
@@ -5360,6 +5363,31 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-ro
 .asset-fonts-meta dt { color:var(--faint); font-size:var(--gw-type-label-sm); font-weight:750; }
 .asset-fonts-meta dd { margin:0; min-width:0; color:var(--text); font-size:var(--gw-type-label-md); font-weight:650; overflow-wrap:anywhere; }
 .asset-fonts-meta-empty { color:var(--faint); font-weight:650; }
+.asset-fonts-badge.is-source { border-color:rgba(125,211,252,.3); color:var(--muted); }
+.asset-fonts-skeleton-row { padding:12px 14px; border-bottom:1px solid var(--line); background:linear-gradient(90deg, var(--soft) 25%, var(--soft-2) 37%, var(--soft) 63%); background-size:400% 100%; animation:asset-fonts-skeleton 1.4s ease infinite; }
+@keyframes asset-fonts-skeleton { 0% { background-position:100% 50%; } 100% { background-position:0 50%; } }
+.asset-fonts-preview-toggle { width:auto; min-width:168px; }
+.asset-fonts-settings-btn { flex:0 0 auto; }
+.asset-fonts-detail-head-actions { flex:0 0 auto; display:flex; align-items:center; gap:6px; }
+.asset-fonts-detail-head > div.asset-fonts-detail-head-actions { flex-direction:row; align-items:center; }
+.asset-fonts-detail-face-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.asset-fonts-face-action { min-height:26px; height:26px; padding:0 9px; font-size:var(--gw-type-label-sm); }
+.asset-fonts-face-status { color:var(--faint); font-size:var(--gw-type-label-sm); font-weight:750; }
+.asset-fonts-face-status.is-error { color:var(--danger); }
+.asset-fonts-face-retry { border-color:rgba(248,113,113,.42); color:var(--danger); }
+.asset-fonts-badge.is-face-error { border-color:rgba(248,113,113,.42); color:var(--danger); }
+.asset-fonts-face-retry[hidden],.asset-fonts-badge[hidden] { display:none; }
+.asset-fonts-offline { color:var(--danger); font-size:var(--gw-type-label-sm); font-weight:750; }
+.asset-fonts-settings-layer { position:absolute; inset:0; z-index:34; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(4,6,10,.42); }
+.asset-fonts-settings { width:min(420px,100%); max-height:100%; display:flex; flex-direction:column; gap:10px; padding:14px; overflow:auto; border:1px solid var(--line); border-radius:16px; background:var(--panel); color:var(--text); box-shadow:0 18px 48px var(--shadow); }
+.asset-fonts-settings-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.asset-fonts-settings-head strong { font-size:var(--gw-type-body-lg); font-weight:850; }
+.asset-fonts-setting { display:flex; flex-direction:column; gap:5px; color:var(--muted); font-size:var(--gw-type-label-sm); font-weight:750; }
+.asset-fonts-setting input[type="text"],.asset-fonts-setting input[type="number"] { height:32px; padding:0 9px; border:1px solid var(--line); border-radius:9px; background:var(--soft); color:var(--text); outline:0; font-size:var(--gw-type-label-md); font-weight:700; }
+.asset-fonts-setting input:focus { border-color:var(--gold-primary); }
+.asset-fonts-setting.is-inline { flex-direction:row; align-items:center; gap:8px; }
+.asset-fonts-settings-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; color:var(--faint); font-size:var(--gw-type-label-sm); font-weight:700; }
+html[data-theme="light"] .asset-fonts-settings-layer,body[data-theme="light"] .asset-fonts-settings-layer,html.theme-light .asset-fonts-settings-layer { background:rgba(15,23,42,.18); }
 html[data-theme="light"] .asset-fonts-detail-layer,body[data-theme="light"] .asset-fonts-detail-layer,html.theme-light .asset-fonts-detail-layer { background:rgba(15,23,42,.18); }
 @media (max-width:1280px) {
     .asset-fonts-layout { grid-template-columns:236px minmax(0,1fr); gap:10px; padding:10px; }
@@ -5379,6 +5407,8 @@ html[data-theme="light"] .asset-fonts-detail-layer,body[data-theme="light"] .ass
     .asset-fonts-toolbar { padding:8px 10px; }
     .asset-fonts-row { padding:10px 12px; }
     .asset-fonts-row-actions .asset-fonts-badge { display:none; }
+    /* 失败徽标属于状态告警，窄屏也必须可见，不得随装饰徽标一起隐藏。 */
+    .asset-fonts-row-actions .asset-fonts-badge.is-face-error { display:inline-flex; }
     .asset-fonts-detail-layer { padding:8px; }
     .asset-fonts-detail { width:100%; }
 }

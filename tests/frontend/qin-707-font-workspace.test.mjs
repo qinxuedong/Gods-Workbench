@@ -137,15 +137,20 @@ test('AC2/AC3: 筛选双名检索、系统字体只读、虚拟滚动与 FontFac
     assert.match(searchText, /label\?\.en/, '语言英文名必须参与检索');
     assert.match(searchText, /\.toLowerCase\(\)/, '检索必须大小写不敏感');
 
-    assert.match(FONTS, /role="switch" aria-checked="false" aria-disabled="true" data-fonts-system-fonts/, '系统字体开关必须 aria-disabled 只读');
+    assert.match(FONTS, /role="switch" aria-checked="\$\{systemChecked\}" data-fonts-system-fonts/, '系统字体开关必须默认关闭且可写');
+    assert.doesNotMatch(FONTS, /aria-disabled="true" data-fonts-system-fonts/, '系统字体开关不得再标记为只读禁用');
     assert.match(FONTS, /data-fonts-filter-category=""[^>]*><span>全部<\/span>/, '分类筛选必须提供显式「全部」chip');
-    assert.match(FONTS, /只读 · 由操作系统管理/, '系统字体开关必须展示只读文案');
+    assert.match(FONTS, /默认关闭 · 仅本工作区可用/, '系统字体开关必须展示可写偏好文案');
+    assert.doesNotMatch(FONTS, /只读 · 由操作系统管理/, '旧的只读文案不得再出现');
     assert.match(
         functionSource(FONTS, 'handleFontsClick'),
-        /if \(target\.closest\('\[data-fonts-system-fonts\]'\)\) \{\s*\n\s*\/\/ 系统字体开关：只读展示，无存储与网络副作用。\s*\n\s*return;/,
-        '点击系统字体开关不得产生任何副作用'
+        /const systemSwitch = target\.closest\('\[data-fonts-system-fonts\]'\);[\s\S]*?setFontsSystemPreference\(/,
+        '点击系统字体开关必须进入可写偏好分支'
     );
-    assert.match(FONTS, /在线字库将在后续版本接入/, '未安装筛选必须给出后续接入空态');
+    const systemPreference = functionSource(FONTS, 'setFontsSystemPreference');
+    assert.match(systemPreference, /saveFontsSettings\(\{system_install_default:/, '系统字体开关只写 /api/fonts/settings');
+    assert.doesNotMatch(systemPreference, /localStorage|document\.fonts/, '系统字体开关不得写本地存储或字体文件');
+    assert.match(FONTS, /未安装的在线字体需先获取预览或安装/, '未安装筛选必须给出真实空态文案');
     assert.match(FONTS, /data-fonts-not-installed-empty/, '未安装空态必须带稳定标记');
 
     assert.match(FONTS, /const FONTS_FACE_LRU_LIMIT = 64;/, 'FontFace LRU 上限必须为 64');
@@ -160,7 +165,9 @@ test('AC2/AC3: 筛选双名检索、系统字体只读、虚拟滚动与 FontFac
     assert.match(FONTS, /数字 Numerals/, '样张预设须包含数字 Numerals');
     assert.match(FONTS, /当前筛选 <strong data-fonts-matched/, '当前筛选族数须显示在样张控制条');
     assert.match(functionSource(FONTS, 'fontsStageWindow'), /FONTS_OVERSCAN/, '可视窗必须带 overscan');
-    assert.match(functionSource(FONTS, 'paintFontsStageRows'), /visible\.length \* FONTS_ROW_HEIGHT/, 'spacer 高度须按家族总数计算');
+    const paintRows = functionSource(FONTS, 'paintFontsStageRows');
+    assert.match(paintRows, /fontsStageRowCount\(\) \* FONTS_ROW_HEIGHT/, 'spacer 高度须按家族总数计算');
+    assert.doesNotMatch(paintRows, /visible\.length \* FONTS_ROW_HEIGHT/, '不得再按可视行数计算 spacer');
     assert.match(functionSource(FONTS, 'fontsEvictFaces'), /document\.fonts\.delete/, 'LRU 淘汰须从 document.fonts 移除');
     assert.match(functionSource(FONTS, 'fontsReleaseAllFaces'), /document\.fonts\.delete/, '离页释放须从 document.fonts 移除');
     const cancel = functionSource(FONTS, 'cancelFontsAsyncOperations');

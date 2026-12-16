@@ -202,3 +202,18 @@ You are free to share and adapt the material for any purpose, even commercially,
 - `backend/licenses/Gods-Workbench/LICENSE`：本项目的 `FSL-1.1-Apache-2.0` 主代码许可全文。
 
 随包边界：安装包不包含 ComfyUI、FFmpeg / ffprobe 可执行文件、AI 模型权重或视频素材；FFmpeg 仍由运行期定位并在缺失时失败关闭。升级与卸载默认保留用户数据根与许可清单，不静默迁移用户素材或模型。
+
+---
+
+## 7. 字库索引数据（QIN-708 / Apache-2.0）
+
+本章记录随源代码分发、**不包含任何字体文件**的索引数据。字体二进制仅在用户显式预览或安装时按需下载并逐字节校验，许可证原文随安装写入本机数据目录。
+
+| 数据 | 来源 | 固定提交 | 文件大小 / SHA-256 | 许可 |
+| :--- | :--- | :--- | :--- | :--- |
+| `gw/fonts/indexes/sources.json` | [storytold/craft-font-index](https://github.com/storytold/craft-font-index) | `3f2bc2447d657d80a050f3cdf9072e92f65c368d` | 826 B / `743cfb4c57176befe8190108efcba43f315de33e747b15ec8694c0625a14c24f` | Apache-2.0 |
+| `gw/fonts/indexes/google-fonts.json` | 同上（索引自述提交 `45e3d5269e4a17d823f6d84470bc084dc5ae46f6`） | `3f2bc2447d657d80a050f3cdf9072e92f65c368d` | 5,672,345 B / `89ec33d9c7644963f24c9d749787af85c347b94c3586a5f3a5bd22fe6ae6f8eb` | Apache-2.0 |
+| `gw/fonts/indexes/noto.json` | 同上（索引自述提交 `93fac8abebe6c7fed0c5b7d2456d8fa484fa146c`） | `3f2bc2447d657d80a050f3cdf9072e92f65c368d` | 123,691 B / `3c9a615d287f9a4e5a745ce94748dd10dbbcf4eb75370e98456e47534629da55` | Apache-2.0 |
+
+- 用途：离线浏览 Google Fonts（2,040 族 / 3,781 文件）与 Noto（30 族 / 130 文件）的家族元数据、语言/脚本归一与许可信息。
+- 边界：索引原样引入、加载期逐字节校验，不在仓库或安装包内分发字体二进制；单个字体的实际授权（如 OFL）以其家族 `license` / `license_file` 元数据为准，并在安装时保存许可证原文。
