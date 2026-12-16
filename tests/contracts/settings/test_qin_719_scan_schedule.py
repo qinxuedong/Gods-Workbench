@@ -91,6 +91,14 @@ def test_scan_schedule_put_validates_and_enforces_cas(tmp_path):
         assert invalid_interval.status_code == 400
         assert invalid_interval.json()["detail"]["code"] == "INVALID_SCAN_SCHEDULE"
 
+        invalid_interval_upper = client.put(
+            BASE + "/scan-schedule",
+            headers=EDITOR,
+            json={"expected_version": 1, "mode": "interval", "interval_minutes": 10081},
+        )
+        assert invalid_interval_upper.status_code == 400
+        assert invalid_interval_upper.json()["detail"]["code"] == "INVALID_SCAN_SCHEDULE"
+
         missing_version = client.put(
             BASE + "/scan-schedule",
             headers=EDITOR,
@@ -148,6 +156,18 @@ def test_scan_schedule_next_epoch_for_daily_and_interval():
     interval_next = jobs._scan_schedule_next_epoch("interval", "02:30", 30, now)
     assert interval_next == now + 30 * 60
     assert jobs._scan_schedule_next_epoch("off", "02:30", 30, now) is None
+
+
+def test_scan_schedule_interval_accepts_declared_upper_bound():
+    with TestClient(create_app()) as client:
+        saved = client.put(
+            BASE + "/scan-schedule",
+            headers=EDITOR,
+            json={"expected_version": 1, "mode": "interval", "interval_minutes": 10080},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["interval_minutes"] == 10080
+        assert saved.json()["next_run_at"] is not None
 
 
 def _prepare_due_scheduler(due: float, *, interval_minutes: int = 5):
