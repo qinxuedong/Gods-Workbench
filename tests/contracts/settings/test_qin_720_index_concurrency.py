@@ -114,6 +114,7 @@ def _submit(client, key, **payload):
 def test_device_and_storage_probe_detects_cpu_memory_cuda_and_network(tmp_path, monkeypatch):
     import psutil
 
+    monkeypatch.setattr(jobs.os, "cpu_count", lambda: 24)
     monkeypatch.setattr(
         psutil,
         "cpu_count",
