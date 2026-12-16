@@ -961,8 +961,8 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         # 语言 facet 双名标签（code / 中文名 / 英文名）
         language_chip = page.locator('[data-fonts-filter-language="zh"]')
         assert language_chip.get_attribute("data-fonts-language-code") == "zh"
-        assert language_chip.get_attribute("data-fonts-language-zh") == "中文"
-        assert language_chip.get_attribute("data-fonts-language-en") == "Chinese"
+        assert language_chip.get_attribute("data-fonts-language-zh") == "中文（未细分）"
+        assert language_chip.get_attribute("data-fonts-language-en") == "Chinese (undetermined)"
         chip_text = language_chip.inner_text()
         assert "中文" in chip_text and "Chinese" in chip_text, chip_text
 
@@ -1276,7 +1276,9 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
             arg=custom_text,
             timeout=10_000,
         )
-        assert page.locator('[data-fonts-preset][aria-pressed="true"]').count() == 0
+        # QIN-709：手输样张即切到「自定义」预设（不再是无选中态）。
+        assert page.locator('[data-fonts-preset][aria-pressed="true"]').count() == 1
+        assert page.locator('[data-fonts-preset="custom"]').get_attribute("aria-pressed") == "true"
 
         # 字号滑杆：输出与行样张同步
         page.evaluate(
@@ -1942,3 +1944,4 @@ def _run_layout_scenario(browser: Any, client: TestClient, width: int, theme: st
         )
     finally:
         page.close()
+

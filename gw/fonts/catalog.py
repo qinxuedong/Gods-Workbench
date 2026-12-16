@@ -40,10 +40,11 @@ from gw.fonts import service as fonts_service
 #: 索引目录（默认包内），测试与排障可用 ``GW_FONT_INDEX_DIR`` 覆写为绝对路径。
 DEFAULT_INDEX_DIR = Path(__file__).resolve().parent / "indexes"
 
-#: ``sources.json`` 冻结 sha256（826 字节，上游 3f2bc244 提交）。
-SOURCES_JSON_SHA256 = "743cfb4c57176befe8190108efcba43f315de33e747b15ec8694c0625a14c24f"
+#: ``sources.json`` 冻结 size / sha256（QIN-709 追加 ``cn-fonts`` 索引后为 1,204 字节）。
+SOURCES_JSON_SIZE = 1204
+SOURCES_JSON_SHA256 = "fe75e354c0983297373bce922319ca26f3eadbb4018d1df434ef68c05fc3b548"
 
-#: 两个索引的冻结 size / sha256（与 ``sources.json`` 登记值一致）。
+#: 三个索引的冻结 size / sha256（与 ``sources.json`` 登记值一致）。
 EXPECTED_INDEXES: Dict[str, Dict[str, Any]] = {
     "google-fonts": {
         "file": "google-fonts.json",
@@ -55,13 +56,37 @@ EXPECTED_INDEXES: Dict[str, Dict[str, Any]] = {
         "size": 123_691,
         "sha256": "3c9a615d287f9a4e5a745ce94748dd10dbbcf4eb75370e98456e47534629da55",
     },
+    "cn-fonts": {
+        "file": "cn-fonts.json",
+        "size": 21_888,
+        "sha256": "72dc06eab432749ea9da15b4f9d454d434527620e67bf249b8181118426b13f0",
+    },
 }
 
 #: 上游 source id → 对外来源枚举。
-SOURCE_ID_MAP = {"google/fonts": "google-fonts", "notofonts": "noto"}
+SOURCE_ID_MAP = {"google/fonts": "google-fonts", "notofonts": "noto", "cn-fonts": "cn-fonts"}
 
-#: 来源展示顺序（local 优先，其次 Google Fonts，最后 Noto）。
-SOURCE_ORDER: Tuple[str, ...] = ("local", "google-fonts", "noto")
+#: 来源展示顺序（local 优先，其次 Google Fonts、Noto，最后国内开源中文字体）。
+SOURCE_ORDER: Tuple[str, ...] = ("local", "google-fonts", "noto", "cn-fonts")
+
+#: 语言筛选置顶顺序（中文简/繁与未细分在前），其余按计数降序。
+LANGUAGE_PINNED_ORDER: Tuple[str, ...] = ("zh_Hans", "zh_Hant", "zh", "en", "ja", "ko")
+
+#: 中文地区变体的连字符/大小写变体 → 索引原生死下划线 ID。
+_LANGUAGE_CANONICAL = {
+    "zh-hans": "zh_Hans",
+    "zh_hans": "zh_Hans",
+    "zh-hant": "zh_Hant",
+    "zh_hant": "zh_Hant",
+    "zh-cn": "zh_Hans",
+    "zh-sg": "zh_Hans",
+    "zh-tw": "zh_Hant",
+    "zh-hk": "zh_Hant",
+    "zh-mo": "zh_Hant",
+}
+
+#: 地区变体归一到基码，用于 facets 计数与本地字体兼容。
+_LANGUAGE_BASE_OF_VARIANT = {"zh_Hans": "zh", "zh_Hant": "zh"}
 
 CATEGORY_MAP = {
     "SANS_SERIF": "sans-serif",
@@ -157,29 +182,55 @@ def _decode_json(raw: bytes) -> Dict[str, Any]:
 
 
 def _source_meta(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """提取下载模板与默认仓库/引用；``file_urls`` 缺失时回落到 base_url。"""
+    """提取下载模板与默认仓库/引用；``url_templates`` 优先于 ``file_urls``。
+
+    ``url_templates`` 区分 ``repo``（仓库文件树）与 ``release``（GitHub Releases
+    附件）两类地址；``file_urls`` / ``base_url`` 的既有语义完全保留。
+    """
     info = payload.get("source_info") if isinstance(payload.get("source_info"), dict) else {}
-    templates: List[str] = []
+    kinds: Dict[str, List[str]] = {}
+    templates_raw = info.get("url_templates")
+    if isinstance(templates_raw, dict):
+        for kind in ("repo", "release"):
+            items = [
+                str(item or "").strip()
+                for item in templates_raw.get(kind) or []
+                if "{path}" in str(item or "")
+            ]
+            if items:
+                kinds[kind] = items
+    default_templates: List[str] = []
     for item in info.get("file_urls") or []:
         text = str(item or "").strip()
         if text and "{path}" in text:
-            templates.append(text)
-    if not templates:
+            default_templates.append(text)
+    if not default_templates:
         for key in ("base_url", "fallback_base_url"):
             base = str(payload.get(key) or "").strip().rstrip("/")
             if base:
-                templates.append(f"{base}/{{path}}")
+                default_templates.append(f"{base}/{{path}}")
+    if default_templates:
+        kinds.setdefault("repo", default_templates)
     return {
-        "templates": templates,
+        "templates": kinds.get("repo") or [],
+        "templates_by_kind": kinds,
         "repo": str(payload.get("repo") or info.get("repo") or ""),
         "ref": str(payload.get("ref") or payload.get("commit") or ""),
     }
 
 
-def _render_bases(meta: Dict[str, Any], repo: str, ref: str) -> Dict[str, str]:
-    """把 ``file_urls`` 模板渲染为候选基础地址；首个模板为 jsdelivr，其余为 direct。"""
+def _render_bases(
+    meta: Dict[str, Any], repo: str, ref: str, kind: str = "repo"
+) -> Dict[str, str]:
+    """把模板渲染为候选基础地址。
+
+    ``repo`` 类首个模板为 jsdelivr、其余为 direct；``release`` 类只产出 direct，
+    绝不把 Releases 附件伪装成 jsdelivr 源。
+    """
+    by_kind = meta.get("templates_by_kind") or {}
+    templates = by_kind.get(kind) or (meta.get("templates") or [] if kind == "repo" else [])
     bases: Dict[str, str] = {}
-    for index, template in enumerate(meta.get("templates") or []):
+    for index, template in enumerate(templates):
         text = (
             str(template)
             .replace("{repo}", repo)
@@ -189,7 +240,7 @@ def _render_bases(meta: Dict[str, Any], repo: str, ref: str) -> Dict[str, str]:
         )
         if not text:
             continue
-        key = "jsdelivr" if index == 0 else "direct"
+        key = "jsdelivr" if (kind == "repo" and index == 0) else "direct"
         bases.setdefault(key, text)
     return bases
 
@@ -209,7 +260,7 @@ def load_indexes() -> Dict[str, Any]:
     sources_bytes = sources_path.read_bytes()
     # 默认包内索引必须匹配冻结大小与摘要；测试/排障覆写目录只校验清单内部一致性。
     if directory == DEFAULT_INDEX_DIR:
-        if len(sources_bytes) != 826:
+        if len(sources_bytes) != SOURCES_JSON_SIZE:
             raise CleanroomException(503, "FONT_INDEX_INTEGRITY", "字体索引清单大小校验失败")
         if hashlib.sha256(sources_bytes).hexdigest() != SOURCES_JSON_SHA256:
             raise CleanroomException(503, "FONT_INDEX_INTEGRITY", "字体索引清单摘要校验失败")
@@ -272,6 +323,52 @@ def _language_base(language_id: Any) -> str:
     return text.split("_", 1)[0]
 
 
+def _canonical_language(code: Any) -> str:
+    """语言入参归一：连字符/大小写变体统一到索引原生的下划线 ID。"""
+    text = str(code or "").strip()
+    if not text:
+        return ""
+    return _LANGUAGE_CANONICAL.get(text.casefold(), text)
+
+
+def _language_facet_ids(family: Dict[str, Any]) -> List[str]:
+    """家族在「语言」筛选里的归属。
+
+    中文按地区变体拆分；仅解析出基码 ``zh``（典型为本地 sfnt 字体）时单独归入
+    ``zh``「未细分」，不并入简体/繁体，避免凭空推断字形归属。
+    """
+    bases = [str(item) for item in family.get("languages") or [] if item]
+    variants = [
+        str(item)
+        for item in family.get("language_ids") or []
+        if str(item) in _LANGUAGE_BASE_OF_VARIANT
+    ]
+    result: List[str] = []
+    if variants:
+        result.extend(sorted(set(variants)))
+    elif "zh" in bases:
+        result.append("zh")
+    for base in bases:
+        if base == "zh":
+            continue
+        if base not in result:
+            result.append(base)
+    return result
+
+
+def _language_matches(family: Dict[str, Any], language: str) -> bool:
+    """筛选命中规则：中文变体按全码、未细分按「仅有基码」、其余按基码/全码。"""
+    if not language:
+        return True
+    bases = [str(item) for item in family.get("languages") or []]
+    ids = [str(item) for item in family.get("language_ids") or []]
+    if language in _LANGUAGE_BASE_OF_VARIANT:
+        return language in ids
+    if language == "zh":
+        return "zh" in bases and not any(item in _LANGUAGE_BASE_OF_VARIANT for item in ids)
+    return language in bases or language in ids
+
+
 def _ext_format(path: str) -> str:
     suffix = Path(path).suffix.lower().lstrip(".")
     return suffix or ""
@@ -316,12 +413,15 @@ def _normalize_index_families(
             if CATEGORY_MAP.get(str(item))
         ]
         category = categories[0] if categories else "sans-serif"
+        distribution = _distribution(raw)
         faces: List[Dict[str, Any]] = []
         for index, file_entry in enumerate(raw.get("files") or []):
             face = _index_face(file_entry, source_key, index, normalized_name)
             if face is not None:
                 faces.append(face)
-        if not faces:
+        # QIN-709：guide 家族仅登记官方获取信息，允许空 faces 进入目录；
+        # 其余来源（无 distribution 字段）保持「无字面即跳过」的既有行为。
+        if not faces and distribution != "guide":
             continue
         result.append(
             {
@@ -332,7 +432,10 @@ def _normalize_index_families(
                 "origin": "catalog",
                 "installed": False,
                 "system": False,
-                "preview": {"available": True, "cached": any(face["cached"] for face in faces)},
+                "preview": {
+                    "available": distribution != "guide",
+                    "cached": any(face["cached"] for face in faces),
+                },
                 "faces": faces,
                 "variable_axes": [axis for face in faces for axis in face.pop("_axes", [])],
                 "scripts": scripts,
@@ -346,16 +449,29 @@ def _normalize_index_families(
                 "license_file": raw.get("license_file") or None,
                 "license_url": None,
                 "designer": raw.get("designer"),
+                "designer_zh": raw.get("designer_zh"),
                 "manufacturer": None,
                 "copyright": raw.get("copyright"),
                 "sample_script": _normalize_script(raw.get("sample_script")),
+                "sample_text_zh": raw.get("sample_text_zh"),
                 "tags": list(raw.get("tags") or []),
+                "distribution": distribution,
+                "distribution_note": raw.get("distribution_note"),
+                "official_url": str(raw.get("official_url") or ""),
+                "archive": raw.get("archive") if isinstance(raw.get("archive"), dict) else None,
+                "url_kind": str(raw.get("url_kind") or "repo"),
                 "index_commit": commit,
                 "repo": str(raw.get("repo") or ""),
                 "ref": str(raw.get("ref") or ""),
             }
         )
     return result
+
+
+def _distribution(raw: Dict[str, Any]) -> str:
+    """家族分发级别；缺省 ``direct`` 以兼容 google / noto 既有索引。"""
+    value = str(raw.get("distribution") or "direct").strip().lower()
+    return "guide" if value == "guide" else "direct"
 
 
 def _index_face(
@@ -403,6 +519,7 @@ def _index_face(
         "italic": italic,
         "postscript_name": postscript_name,
         "format": fmt,
+        "role": str(file_entry.get("role") or "font"),
         "variable": bool(axes),
         "parsed": True,
         "parse_error": None,
@@ -523,7 +640,7 @@ def _filtered(
             continue
         if category and family.get("category") != category:
             continue
-        if language and language not in (family.get("languages") or []):
+        if language and not _language_matches(family, _canonical_language(language)):
             continue
         if script and script not in (family.get("scripts") or []):
             continue
@@ -548,11 +665,20 @@ def _facets(families: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             category_counts[category] += 1
         for script in family.get("scripts") or []:
             script_counts[script] = script_counts.get(script, 0) + 1
-        for language in family.get("languages") or []:
+        for language in _language_facet_ids(family):
             language_counts[language] = language_counts.get(language, 0) + 1
         source = family.get("source")
         if source in source_counts:
             source_counts[source] += 1
+
+    def language_sort_key(item: Tuple[str, int]) -> Tuple[int, int, str]:
+        language, count = item
+        try:
+            pinned = LANGUAGE_PINNED_ORDER.index(language)
+        except ValueError:
+            pinned = len(LANGUAGE_PINNED_ORDER)
+        return (pinned, -count, language)
+
     return {
         "categories": [
             {"id": category, "count": category_counts.get(category, 0)}
@@ -569,7 +695,7 @@ def _facets(families: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
                 "label_zh": fonts_service._language_label(language)["zh"],
                 "label_en": fonts_service._language_label(language)["en"],
             }
-            for language, count in sorted(language_counts.items(), key=lambda item: (-item[1], item[0]))
+            for language, count in sorted(language_counts.items(), key=language_sort_key)
         ],
         "sources": [
             {"id": source, "count": source_counts.get(source, 0)} for source in SOURCE_ORDER
@@ -602,28 +728,47 @@ def _refresh_family(family: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def download_bases(source_key: str, family: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
-    """返回指定来源（可带家族级 repo/ref 覆盖）的下载基础地址。"""
+    """返回指定来源（可带家族级 repo/ref 与 ``url_kind`` 覆盖）的下载基础地址。"""
     bundle = load_indexes()
     meta = (bundle.get("sources") or {}).get(str(source_key))
     if not meta:
         return {}
     payload = family if isinstance(family, dict) else {}
+    if str(payload.get("distribution") or "direct") == "guide":
+        # guide 家族只登记官方获取信息，不渲染任何下载基址。
+        return {}
     repo = str(payload.get("repo") or meta.get("repo") or "")
     ref = str(payload.get("ref") or meta.get("ref") or "")
-    return _render_bases(meta, repo, ref)
+    if not repo or not ref:
+        # 厂商字体 guide 家族没有仓库与标签：不渲染出无效地址。
+        return {}
+    kind = "release" if str(payload.get("url_kind") or "repo") == "release" else "repo"
+    bases = _render_bases(meta, repo, ref, kind)
+    if kind == "release" and bases.get("direct"):
+        # Releases 附件用独立键表达，不与仓库树的 jsdelivr/direct 混淆。
+        return {"release": bases["direct"]}
+    return bases
 
 
 def license_bases(source_key: str, family: Dict[str, Any]) -> Dict[str, str]:
-    """许可证文件可能来自独立仓库/标签（如 Noto CJK），优先按声明渲染。"""
+    """许可证文件通常仍在仓库树；``license_file.url_kind`` 可显式改为 Releases 附件。"""
     bundle = load_indexes()
     meta = (bundle.get("sources") or {}).get(str(source_key))
     if not meta:
         return {}
     family = family if isinstance(family, dict) else {}
+    if str(family.get("distribution") or "direct") == "guide":
+        return {}
     license_file = family.get("license_file") if isinstance(family.get("license_file"), dict) else {}
     repo = str(license_file.get("repo") or family.get("repo") or meta.get("repo") or "")
     ref = str(license_file.get("ref") or family.get("ref") or meta.get("ref") or "")
-    return _render_bases(meta, repo, ref)
+    if not repo or not ref:
+        return {}
+    kind = "release" if str(license_file.get("url_kind") or "repo") == "release" else "repo"
+    bases = _render_bases(meta, repo, ref, kind)
+    if kind == "release" and bases.get("direct"):
+        return {"release": bases["direct"]}
+    return bases
 
 
 def build_catalog(    *,
@@ -708,11 +853,36 @@ def _find_face(family: Dict[str, Any], face_key: str) -> Optional[Dict[str, Any]
     return None
 
 
+def _require_previewable(family: Dict[str, Any]) -> None:
+    """guide 家族在查 face 之前前置拦截：授权不允许程序化下载。"""
+    if str(family.get("distribution") or "direct") == "guide":
+        raise CleanroomException(
+            409,
+            "FONT_NOT_DISTRIBUTABLE",
+            "该字体授权不允许程序化下载，请按官方指引获取后在本地导入",
+        )
+
+
+def _select_preview_face(family: Dict[str, Any], face: Dict[str, Any]) -> Dict[str, Any]:
+    """同字重优先取 ``role=preview`` 的轻量字面（如 woff2），否则回退完整字体。"""
+    if str(face.get("role") or "font") == "preview":
+        return face
+    weight = face.get("weight_class")
+    style = str(face.get("style") or "normal")
+    for candidate in family.get("faces") or []:
+        if str(candidate.get("role") or "font") != "preview":
+            continue
+        if candidate.get("weight_class") == weight and str(candidate.get("style") or "normal") == style:
+            return candidate
+    return face
+
+
 def ensure_preview(family_id: str, face_key: str) -> Dict[str, Any]:
     """确保单个字面可预览：命中缓存直接返回，否则按源顺序下载并校验。"""
     family = get_family_detail(family_id)
     if family is None:
         raise CleanroomException(404, "FONT_FAMILY_NOT_FOUND", "字体家族不存在")
+    _require_previewable(family)
     face = _find_face(family, face_key)
     if face is None:
         raise CleanroomException(400, "FONT_FACE_NOT_FOUND", "字面不存在")
@@ -726,12 +896,15 @@ def ensure_preview(family_id: str, face_key: str) -> Dict[str, Any]:
             "format": str(face.get("format") or ""),
             "url": str(face.get("url") or ""),
             "cached": True,
+            "preview_kind": "full",
             "source": str(family.get("source") or origin),
         }
+    face = _select_preview_face(family, face)
     sha256 = str(face.get("sha256") or "")
     fmt = str(face.get("format") or "")
     size = int(face.get("size") or 0)
     rel_path = str(face.get("source_path") or "")
+    preview_kind = "woff2" if fmt == "woff2" else "full"
     if font_cache.cache_exists(sha256, fmt, size):
         return {
             "family_id": family_id,
@@ -741,6 +914,7 @@ def ensure_preview(family_id: str, face_key: str) -> Dict[str, Any]:
             "format": fmt,
             "url": f"/api/fonts/cache/{sha256}.{fmt}",
             "cached": True,
+            "preview_kind": preview_kind,
             "source": str(face.get("source") or ""),
         }
     staging = Path(tempfile.mkdtemp(prefix="gw-font-preview-"))
@@ -765,6 +939,7 @@ def ensure_preview(family_id: str, face_key: str) -> Dict[str, Any]:
         "format": fmt,
         "url": f"/api/fonts/cache/{sha256}.{fmt}",
         "cached": True,
+        "preview_kind": preview_kind,
         "source": str(face.get("source") or ""),
     }
 
@@ -774,6 +949,7 @@ def install_family(family_id: str, face_keys: Sequence[str], *, system: bool = F
     family = get_family_detail(family_id)
     if family is None:
         raise CleanroomException(404, "FONT_FAMILY_NOT_FOUND", "字体家族不存在")
+    _require_previewable(family)
     faces = list(family.get("faces") or [])
     if face_keys:
         wanted = set(face_keys)

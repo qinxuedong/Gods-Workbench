@@ -33,13 +33,15 @@ from gw.fonts import sfnt
 #: 分类枚举（顺序即筛选栏展示顺序）
 CATEGORY_ORDER: Tuple[str, ...] = ("sans-serif", "serif", "display", "handwriting", "monospace")
 
-#: 来源枚举（local 优先，其次 Google Fonts、Noto）
-SOURCE_ORDER: Tuple[str, ...] = ("local", "google-fonts", "noto")
+#: 来源枚举（local 优先，其次 Google Fonts、Noto、国内开源中文字体）
+SOURCE_ORDER: Tuple[str, ...] = ("local", "google-fonts", "noto", "cn-fonts")
 
 #: 语言代码 → 中英文展示名（确定性内置映射，不编造；未收录 code 原样显示）
 LANGUAGE_LABELS: Dict[str, Dict[str, str]] = {
     "en": {"zh": "英文", "en": "English"},
-    "zh": {"zh": "中文", "en": "Chinese"},
+    "zh": {"zh": "中文（未细分）", "en": "Chinese (undetermined)"},
+    "zh_Hans": {"zh": "简体中文", "en": "Simplified Chinese"},
+    "zh_Hant": {"zh": "繁体中文", "en": "Traditional Chinese"},
     "ja": {"zh": "日文", "en": "Japanese"},
     "ko": {"zh": "韩文", "en": "Korean"},
     "ru": {"zh": "俄文", "en": "Russian"},
