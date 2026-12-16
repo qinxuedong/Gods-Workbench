@@ -16,12 +16,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import math
 import re
 import subprocess
+import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from gw.core.errors import CleanroomException
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
@@ -32,6 +34,29 @@ _VIDEO_SUFFIXES = frozenset(
 _SCENE_TIME = re.compile(r"\bpts_time:([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)")
 _PROCESS_TIMEOUT_SECONDS = 120
 _MAX_SCENE_TIMEOUT_SECONDS = 7200
+_TIMEOUT_OBSERVER_LOCAL = threading.local()
+
+
+def scene_timeout_seconds(duration_sec: float) -> int:
+    """根据视频时长计算单次切镜 ffmpeg 超时上限（秒）。"""
+    return min(
+        _MAX_SCENE_TIMEOUT_SECONDS,
+        max(
+            _PROCESS_TIMEOUT_SECONDS,
+            int(duration_sec * 2) + _PROCESS_TIMEOUT_SECONDS,
+        ),
+    )
+
+
+@contextmanager
+def observe_scene_timeout(callback: Callable[[int], None]):
+    """在当前线程内监听 detect_scenes 计算出的单视频切镜超时预算。"""
+    previous = getattr(_TIMEOUT_OBSERVER_LOCAL, "callback", None)
+    _TIMEOUT_OBSERVER_LOCAL.callback = callback
+    try:
+        yield
+    finally:
+        _TIMEOUT_OBSERVER_LOCAL.callback = previous
 
 
 def _fail(status: int, code: str, message: str) -> None:
@@ -154,10 +179,10 @@ def detect_scenes(
     duration = metadata["duration_sec"]
     threshold_text = f"{score:.6f}".rstrip("0").rstrip(".")
     scene_filter = f"select='gt(scene,{threshold_text})',showinfo"
-    scene_timeout = min(
-        _MAX_SCENE_TIMEOUT_SECONDS,
-        max(_PROCESS_TIMEOUT_SECONDS, int(duration * 2) + _PROCESS_TIMEOUT_SECONDS),
-    )
+    scene_timeout = scene_timeout_seconds(duration)
+    observer = getattr(_TIMEOUT_OBSERVER_LOCAL, "callback", None)
+    if callable(observer):
+        observer(scene_timeout)
     result = _run(
         [
             _tool("ffmpeg"),

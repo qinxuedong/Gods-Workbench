@@ -135,28 +135,28 @@ def _current_enrich_heartbeat():
 
 
 _ENRICH_VIDEO_LEASE_LARGE_BYTES = 64 * 1024 * 1024
-_ENRICH_VIDEO_LEASE_STEP_BYTES = 512 * 1024 * 1024
 _ENRICH_VIDEO_LEASE_MAX_MULTIPLIER = 12
 
 
 class _EnrichVideoLease:
     """视频子进程运行期间的活跃心跳租约。
 
-    基础上限为两个 ``ENRICH_STALL_SECONDS``；对多 GB 大视频按文件大小线性
-    放宽上限（最高 12 个看门狗周期），避免网络盘长视频切镜突破 1200s 误杀整批；
-    同时保留有界上限，防止真正卡死的 worker 永久伪装成有进展。
+    基础上限为两个 ``ENRICH_STALL_SECONDS``；对 ``>= 64 MiB`` 大视频直接对齐
+    最大切镜超时窗口（12x），同时在 ``detect_scenes`` 探测到视频时长后通过
+    ``extend_to`` 动态联动同一 ``scene_timeout`` 预算，确保中小体积/低码率
+    长视频在 ffmpeg 存活且未到自身超时前不被看门狗误判 ``stalled``。
     """
 
     def __init__(self, heartbeat, *, size_bytes: int = 0):
         self._heartbeat = heartbeat
         self._done = threading.Event()
+        self._budget_lock = threading.Lock()
         base_max = ENRICH_STALL_SECONDS * 2
         if size_bytes >= _ENRICH_VIDEO_LEASE_LARGE_BYTES:
-            extra_steps = (size_bytes + _ENRICH_VIDEO_LEASE_STEP_BYTES - 1) // _ENRICH_VIDEO_LEASE_STEP_BYTES
-            multiplier = min(_ENRICH_VIDEO_LEASE_MAX_MULTIPLIER, 2 + extra_steps)
-            self._max_seconds = ENRICH_STALL_SECONDS * multiplier
+            self._max_seconds = ENRICH_STALL_SECONDS * _ENRICH_VIDEO_LEASE_MAX_MULTIPLIER
         else:
-            # 小文件或未提供大小时维持 2x 上限，保持真卡死测试的快速收敛。
+            # 小文件或未提供大小时维持 2x 上限，保持真卡死测试的快速收敛；
+            # 若实际进入 detect_scenes 且视频时长较长，extend_to 会动态抬升上限。
             self._max_seconds = base_max
         # 与看门狗阈值联动：生产 600s 下每 15s 上报；窄测把阈值调小时
         # 仍能按比例续命，避免测试为了等心跳而空跑 15 秒。
@@ -167,10 +167,26 @@ class _EnrichVideoLease:
             target=self._run, name="gw-enrich-activity", daemon=True
         )
 
+    def extend_to(self, budget_seconds: float) -> None:
+        """按当前视频切镜实际超时预算抬升续命上限，不低于既有上限。"""
+        try:
+            target = float(budget_seconds)
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(target) or target <= 0:
+            return
+        with self._budget_lock:
+            if target > self._max_seconds:
+                self._max_seconds = target
+
+    def _current_max_seconds(self) -> float:
+        with self._budget_lock:
+            return self._max_seconds
+
     def _run(self):
         started = time.monotonic()
         while not self._done.wait(self._interval):
-            if time.monotonic() - started >= self._max_seconds:
+            if time.monotonic() - started >= self._current_max_seconds():
                 return
             self._heartbeat.beat()
 
@@ -3370,10 +3386,13 @@ class IndexJobs:
                     return
                 try:
                     if kind == "video":
+                        from gw.media.scene_detector import observe_scene_timeout
+
                         stat_info = task.get("stat")
                         size_bytes = int(getattr(stat_info, "st_size", 0) or 0)
-                        with _EnrichVideoLease(heartbeat, size_bytes=size_bytes):
-                            value = self._enrich_video_value(task)
+                        with _EnrichVideoLease(heartbeat, size_bytes=size_bytes) as lease:
+                            with observe_scene_timeout(lease.extend_to):
+                                value = self._enrich_video_value(task)
                     else:
                         value = self._enrich_hash_value(task, job_id, attempt)
                     heartbeat.beat()

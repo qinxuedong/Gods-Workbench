@@ -142,27 +142,30 @@ def test_ac1_large_video_lease_scales_beyond_2x_stall_window(index_runtime, monk
 def test_ac1_single_video_timeout_isolates_failure_without_stalling_batch(
     index_runtime, monkeypatch
 ):
-    """AC1：单视频切镜超时仅标记该视频失败并跳过，整批任务继续完成不中断。"""
+    """AC1：单视频 ffmpeg 真实 TimeoutExpired 仅标记该视频失败并跳过，整批继续完成。"""
     (index_runtime / "a-timeout.mp4").write_bytes(b"timeout-video")
     (index_runtime / "b-ok.mp4").write_bytes(b"ok-video")
 
-    def fake_detect(path):
-        if path.name == "a-timeout.mp4":
-            raise jobs.CleanroomException(
-                503, "MEDIA_PROCESS_FAILED", "本地媒体处理进程失败"
+    def fake_run(args, **kwargs):
+        cmd_text = " ".join(str(part) for part in args)
+        if "ffprobe" in str(args[0]):
+            return subprocess.CompletedProcess(
+                args,
+                0,
+                stdout=json.dumps(
+                    {
+                        "streams": [{"codec_name": "h264", "width": 1920, "height": 1080}],
+                        "format": {"duration": "12.0", "bit_rate": "5000000"},
+                    }
+                ),
+                stderr="",
             )
-        return [
-            {
-                "shot_index": 0,
-                "start_sec": 0.0,
-                "end_sec": 2.0,
-                "width": 1920,
-                "height": 1080,
-                "codec": "h264",
-            }
-        ]
+        if "a-timeout.mp4" in cmd_text:
+            raise subprocess.TimeoutExpired(cmd=args, timeout=kwargs.get("timeout", 120))
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="pts_time:1.5\n")
 
-    monkeypatch.setattr(scene_detector, "detect_scenes", fake_detect)
+    monkeypatch.setattr(scene_detector, "_tool", lambda name: name)
+    monkeypatch.setattr(scene_detector.subprocess, "run", fake_run)
     monkeypatch.setattr(jobs, "_video_frame_rate", lambda _p: 24.0)
 
     with TestClient(create_app()) as client:
@@ -175,9 +178,115 @@ def test_ac1_single_video_timeout_isolates_failure_without_stalling_batch(
     assert job["enrich"].get("interrupted") is not True
     assert job["enrich"]["done"] == 1
     assert job["enrich"]["failed"] == 1
+    assert job["enrich"]["scene_detection_failure_reasons"] == {
+        "MEDIA_PROCESS_FAILED": 1
+    }
     assets = {a["name"]: a for a in repo.state().read()["assets"].values()}
-    assert assets["a-timeout.mp4"]["metadata"]["video_metadata"]["scene_detection_status"] == "unavailable"
-    assert assets["b-ok.mp4"]["metadata"]["video_metadata"]["scene_detection_status"] == "complete"
+    assert (
+        assets["a-timeout.mp4"]["metadata"]["video_metadata"]["scene_detection_status"]
+        == "unavailable"
+    )
+    assert (
+        assets["a-timeout.mp4"]["metadata"]["video_metadata"]["reason_code"]
+        == "MEDIA_PROCESS_FAILED"
+    )
+    assert (
+        assets["b-ok.mp4"]["metadata"]["video_metadata"]["scene_detection_status"]
+        == "complete"
+    )
+
+
+def test_ac1_2gb_video_lease_covers_full_scene_timeout_window(
+    index_runtime, monkeypatch
+):
+    """AC1(B1)：2 GiB 中等体积视频耗时超过旧 6x 阶梯窗口，仍不得误判 stalled。"""
+    monkeypatch.setattr(jobs, "ENRICH_STALL_SECONDS", 0.25)
+    (index_runtime / "medium-2gb.mp4").write_bytes(b"fake-2gb-mp4")
+
+    def fake_video(self, task):
+        # 1.95s 超过旧 6x 阶梯容忍窗口（1.5s + 0.25s = 1.75s），但在 12x（3.0s）内。
+        time.sleep(1.95)
+        return {
+            "metadata": {
+                "video_segments": [{"start_sec": 0.0, "end_sec": 10.0}],
+                "video_metadata": {
+                    "scene_detection_status": "complete",
+                    "keyframe_status": "pending",
+                    "duration_sec": 10.0,
+                },
+            },
+            "duration": 10.0,
+        }
+
+    monkeypatch.setattr(jobs.IndexJobs, "_enrich_video_value", fake_video)
+    original_enrich = jobs.IndexJobs._enrich
+
+    def patched_enrich(self, job, files, tasks, snapshot_result, summary, pre_commit_existing):
+        for task in tasks:
+            if str(task.get("canonical_relpath") or "") == "medium-2gb.mp4":
+                real_stat = task["stat"]
+                task["stat"] = SimpleNamespace(
+                    st_size=2 * 1024 * 1024 * 1024,
+                    st_mtime_ns=real_stat.st_mtime_ns,
+                    st_ino=real_stat.st_ino,
+                    st_dev=real_stat.st_dev,
+                )
+        return original_enrich(
+            self, job, files, tasks, snapshot_result, summary, pre_commit_existing
+        )
+
+    monkeypatch.setattr(jobs.IndexJobs, "_enrich", patched_enrich)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin-718-2gb-window")
+        assert created.status_code == 202, created.text
+        detail = _wait_detail(client, created.json()["job_id"])
+
+    job = detail["job"]
+    assert job["status"] == "succeeded", job
+    assert job["enrich"].get("interrupted") is not True
+    assert job["enrich"]["done"] == 1
+    assert job["enrich"]["failed"] == 0
+
+
+def test_ac1_low_bitrate_long_duration_extends_lease_to_scene_timeout(
+    index_runtime, monkeypatch
+):
+    """AC1(B1)：小体积/低码率长时长视频通过 observe_scene_timeout 联动抬升租约上限。"""
+    monkeypatch.setattr(jobs, "ENRICH_STALL_SECONDS", 0.25)
+    (index_runtime / "low-bitrate-long.mp4").write_bytes(b"small-file")
+
+    def fake_run(args, **kwargs):
+        if "ffprobe" in str(args[0]):
+            return subprocess.CompletedProcess(
+                args,
+                0,
+                stdout=json.dumps(
+                    {
+                        "streams": [{"codec_name": "h264", "width": 1280, "height": 720}],
+                        "format": {"duration": "3600.0", "bit_rate": "500000"},
+                    }
+                ),
+                stderr="",
+            )
+        # 1.2s 远超小文件 2x 容忍窗口（0.5s + 0.25s = 0.75s），但已由 duration=3600s 抬升租约。
+        time.sleep(1.2)
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="pts_time:5.0\n")
+
+    monkeypatch.setattr(scene_detector, "_tool", lambda name: name)
+    monkeypatch.setattr(scene_detector.subprocess, "run", fake_run)
+    monkeypatch.setattr(jobs, "_video_frame_rate", lambda _p: 24.0)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin-718-low-bitrate-long")
+        assert created.status_code == 202, created.text
+        detail = _wait_detail(client, created.json()["job_id"])
+
+    job = detail["job"]
+    assert job["status"] == "succeeded", job
+    assert job["enrich"].get("interrupted") is not True
+    assert job["enrich"]["done"] == 1
+    assert job["enrich"]["failed"] == 0
 
 
 def test_ac1_scene_detector_scales_ffmpeg_timeout_by_duration(tmp_path, monkeypatch):
