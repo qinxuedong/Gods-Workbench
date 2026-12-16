@@ -69,6 +69,12 @@ _HASH_SAMPLE_BYTES = 4 * 1024 * 1024
 # 采样哈希域分离前缀：摘要输入与完整 sha256（纯文件字节流）结构不同，
 # 理论碰撞空间互斥；查重组按值分组时两种模式不会交叉误配。
 _SAMPLED_HASH_DOMAIN = b"gw-asset-registry-sampled-sha256-v1"
+# QIN-721：跨根搬家/本地拷至 NAS 的轻量内容采样指纹。文件大小 + 头/中/尾
+# 各 32KiB 小块（只读打开，不改源文件），用于反查资产库中已算出的全量哈希、
+# 切镜元数据与镜头向量，命中唯一一致内容实体时直接继承。
+_CONTENT_FINGERPRINT_SAMPLE_BYTES = 32 * 1024
+_CONTENT_FINGERPRINT_DOMAIN = b"gw-asset-registry-content-fingerprint-v1"
+CONTENT_FINGERPRINT_FIELD = "content_fingerprint"
 # hash_mode 诚实标记（QIN-564 AC1/AC3）：完整哈希素材登记 "full"，
 # 超限采样素材登记 "sampled"，查重侧按标记区分降级口径。
 HASH_MODE_FULL = "full"
@@ -508,6 +514,214 @@ def _video_index_data(path: Path) -> tuple[dict, float | None]:
     if frame_rate is not None:
         video_metadata["frame_rate"] = frame_rate
     return {"video_segments": scenes, "video_metadata": video_metadata}, duration
+
+
+def _content_fingerprint_layout(size: int) -> list[tuple[int, int]]:
+    """头/中/尾三块采样区间（offset, length），只依赖文件大小。"""
+    size = max(0, int(size))
+    sample = _CONTENT_FINGERPRINT_SAMPLE_BYTES
+    if size == 0:
+        return [(0, 0), (0, 0), (0, 0)]
+    middle_offset = max(0, size // 2 - sample // 2)
+    tail_offset = max(0, size - sample)
+    return [
+        (0, min(sample, size)),
+        (middle_offset, min(sample, size - middle_offset)),
+        (tail_offset, min(sample, size - tail_offset)),
+    ]
+
+
+def _empty_reuse_stats(fingerprint_unavailable: int = 0) -> dict:
+    """QIN-721 跨根复用统计口径（条目级，仅统计本次富化任务条目）。"""
+    return {
+        "reused": 0,
+        "pending_compute": 0,
+        "partial_reused": 0,
+        "skipped": 0,
+        "ambiguous": 0,
+        "hash_reused": 0,
+        "video_reused": 0,
+        "fingerprint_unavailable": int(fingerprint_unavailable or 0),
+    }
+
+
+def _reuse_scope_ids(job: dict) -> dict:
+    """把任务作用域根/来源 ID 带进 result.reuse，供目录设置按资源文件夹展示。"""
+    request = job.get("_request") if isinstance(job, dict) else None
+    root_ids: set[str] = set()
+    storage_root_ids: set[str] = set()
+    scopes = request.get("scopes") if isinstance(request, dict) else None
+    if isinstance(scopes, list):
+        for scope in scopes:
+            if not isinstance(scope, dict):
+                continue
+            if scope.get("root_id"):
+                root_ids.add(str(scope["root_id"]))
+            if scope.get("storage_root_id"):
+                storage_root_ids.add(str(scope["storage_root_id"]))
+    if isinstance(request, dict):
+        for root_id in request.get("roots") or []:
+            if root_id:
+                root_ids.add(str(root_id))
+    return {
+        "root_ids": sorted(root_ids),
+        "storage_root_ids": sorted(storage_root_ids),
+    }
+
+
+def _reuse_entry_from_asset(asset: dict) -> dict | None:
+    """从注册表资产抽出用于跨根复用的紧凑条目；只收有指纹且可继承的字段。"""
+    fingerprint = str(asset.get(CONTENT_FINGERPRINT_FIELD) or "").strip().lower()
+    if not fingerprint:
+        return None
+    size_bytes = asset.get("size_bytes")
+    if isinstance(size_bytes, bool) or not isinstance(size_bytes, int):
+        return None
+    raw_sha = str(asset.get("sha256") or "").strip().lower()
+    full_sha256 = (
+        raw_sha
+        if asset.get("hash_mode") == HASH_MODE_FULL
+        and re.fullmatch(r"[0-9a-f]{64}", raw_sha)
+        else None
+    )
+    video_payload_json = None
+    video_signature = None
+    metadata = asset.get("metadata")
+    if isinstance(metadata, dict):
+        video_meta = metadata.get("video_metadata")
+        segments = metadata.get("video_segments")
+        if (
+            isinstance(video_meta, dict)
+            and video_meta.get("scene_detection_status") == "complete"
+            and isinstance(segments, list)
+            and segments
+        ):
+            try:
+                plain_segments = json.loads(
+                    json.dumps(segments, ensure_ascii=False)
+                )
+                plain_video_meta = json.loads(
+                    json.dumps(video_meta, ensure_ascii=False)
+                )
+                timing = []
+                for segment in plain_segments:
+                    if not isinstance(segment, dict):
+                        raise ValueError("invalid segment")
+                    start = float(segment["start_sec"])
+                    end = float(segment["end_sec"])
+                    if not math.isfinite(start) or not math.isfinite(end) or end <= start:
+                        raise ValueError("invalid segment range")
+                    timing.append((round(start, 3), round(end, 3)))
+                duration = asset.get("duration")
+                if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+                    duration = plain_video_meta.get("duration_sec")
+                if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+                    duration = None
+                if duration is not None and not math.isfinite(float(duration)):
+                    duration = None
+                detail = video_detail_fields({"video_metadata": plain_video_meta})
+                signature_payload = {
+                    "timing": timing,
+                    "duration": duration,
+                    "detail": detail,
+                }
+                video_signature = hashlib.sha256(
+                    json.dumps(
+                        signature_payload, sort_keys=True, separators=(",", ":")
+                    ).encode("utf-8")
+                ).hexdigest()
+                video_payload_json = json.dumps(
+                    {
+                        "video_segments": plain_segments,
+                        "video_metadata": plain_video_meta,
+                        "duration": duration,
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            except (KeyError, TypeError, ValueError):
+                video_payload_json = None
+                video_signature = None
+    if not full_sha256 and not video_payload_json:
+        return None
+    return {
+        "fingerprint": fingerprint,
+        "asset_id": str(asset.get("asset_id") or asset.get("id") or ""),
+        "root_id": str(asset.get("root_id") or ""),
+        "canonical_relpath": str(asset.get("canonical_relpath") or ""),
+        "size_bytes": size_bytes,
+        "full_sha256": full_sha256,
+        "video_signature": video_signature,
+        "video_payload_json": video_payload_json,
+    }
+
+
+def _resolve_reuse_match(
+    candidates: list[dict], *, size_bytes: int, identity: tuple[str, str]
+) -> dict | None:
+    """按同大小 + 同采样指纹从候选中裁决唯一一致内容实体。
+
+    - 多个候选的全量 sha256 冲突 → 判定指纹歧义，整条放弃继承（安全回退）；
+    - 候选镜头时间轴签名冲突 → 切镜结果不可信，仅放弃切镜继承；
+    - 一致候选可继承已算出的全量 sha256 与切镜元数据；无可用字段时返回 None。
+    """
+    eligible = [
+        candidate
+        for candidate in candidates
+        if candidate.get("size_bytes") == size_bytes
+        and (
+            (candidate.get("root_id") or ""),
+            (candidate.get("canonical_relpath") or ""),
+        )
+        != identity
+    ]
+    if not eligible:
+        return None
+    full_hashes = {
+        candidate["full_sha256"]
+        for candidate in eligible
+        if candidate.get("full_sha256")
+    }
+    if len(full_hashes) > 1:
+        return {
+            "full_sha256": None,
+            "video": None,
+            "ambiguous": True,
+            "video_ambiguous": False,
+        }
+    chosen_hash = next(iter(full_hashes)) if full_hashes else None
+    complete_videos = [
+        candidate
+        for candidate in eligible
+        if candidate.get("video_signature") and candidate.get("video_payload_json")
+    ]
+    video = None
+    video_ambiguous = False
+    if complete_videos:
+        signatures = {candidate["video_signature"] for candidate in complete_videos}
+        if len(signatures) > 1:
+            video_ambiguous = True
+        else:
+            chosen = sorted(
+                complete_videos,
+                key=lambda candidate: (
+                    candidate.get("asset_id") or "",
+                    candidate.get("root_id") or "",
+                    candidate.get("canonical_relpath") or "",
+                ),
+            )[0]
+            try:
+                video = json.loads(chosen["video_payload_json"])
+            except (TypeError, ValueError):
+                video = None
+    if not chosen_hash and video is None and not video_ambiguous:
+        return None
+    return {
+        "full_sha256": chosen_hash,
+        "video": video,
+        "ambiguous": False,
+        "video_ambiguous": video_ambiguous,
+    }
 
 
 def _record_scene_detection_failure(summary, metadata):
@@ -3508,6 +3722,9 @@ class IndexJobs:
             result.pop("hashed", None)
             result.pop("hash_sampled_oversize", None)
         result["enrich"] = dict(summary)
+        reuse_stats = getattr(files, "reuse_stats", None)
+        if isinstance(reuse_stats, dict):
+            result["reuse"] = {**reuse_stats, **_reuse_scope_ids(job)}
         self._write_receipt_result(job, result)
         return result
 
@@ -3534,11 +3751,37 @@ class IndexJobs:
             return "failed"
         return None
 
-    def _pending_enrich_result(self, snapshot_result, summary):
+    def _pending_enrich_result(self, snapshot_result, summary, *, files=None, job=None):
         """取消/接管/停机：收据保持快照态（含 enrich_pending），不写终态收据。"""
         result = dict(snapshot_result)
         result["enrich"] = dict(summary)
+        reuse_stats = getattr(files, "reuse_stats", None) if files is not None else None
+        if isinstance(reuse_stats, dict) and isinstance(job, dict):
+            result["reuse"] = {**reuse_stats, **_reuse_scope_ids(job)}
         return result
+
+    def _build_reuse_index(self, files, tasks):
+        """QIN-721：为本次富化任务按采样指纹构建既有富化资产索引一次。"""
+        if not any(
+            str(files[task["index"]].get(CONTENT_FINGERPRINT_FIELD) or "").strip()
+            for task in tasks
+        ):
+            return {}
+        from gw.asset_registry import repository as repo
+
+        try:
+            snapshot = repo.readonly_registry_snapshot()
+        except Exception:
+            return {}
+        index: dict[str, list[dict]] = {}
+        for asset in (snapshot.get("assets") or {}).values():
+            if not isinstance(asset, dict) or not repo._visible(asset):
+                continue
+            entry = _reuse_entry_from_asset(asset)
+            if entry is None:
+                continue
+            index.setdefault(entry["fingerprint"], []).append(entry)
+        return index
 
     def _enrich(self, job, files, tasks, snapshot_result, summary, pre_commit_existing):
         """双通道并发补齐视频元数据与哈希，按批次增量落盘。
@@ -3569,6 +3812,13 @@ class IndexJobs:
         received = 0
         total = int(summary["total"])
 
+        reuse_index = self._build_reuse_index(files, tasks)
+        reuse_stats = _empty_reuse_stats(
+            getattr(files, "fingerprint_unavailable", 0)
+        )
+        reuse_applied: dict[int, bool] = {}
+        ambiguous_indexes: set[int] = set()
+
         for index, task in enumerate(tasks):
             item = files[task["index"]]
             current = existing.get(
@@ -3581,8 +3831,49 @@ class IndexJobs:
             unchanged = _same_file_version(
                 current.get("scan_version"), item.get("scan_version")
             )
+            current_metadata = current.get("metadata")
+            if not isinstance(current_metadata, dict):
+                current_metadata = {}
+            current_video_meta = current_metadata.get("video_metadata")
+            if not isinstance(current_video_meta, dict):
+                current_video_meta = {}
+            hash_skipped = bool(
+                task["want_hash"] and current.get("sha256") and unchanged
+            )
+            video_skipped = bool(
+                task["want_video"]
+                and current_video_meta.get("scene_detection_status") == "complete"
+                and unchanged
+            )
+            # QIN-721：需要重活时先按轻量采样指纹反查已有资产；仅同大小且唯一
+            # 一致内容实体才继承，冲突/异常一律回退正常富化。
+            reuse_match = None
+            if (task["want_hash"] and not hash_skipped) or (
+                task["want_video"] and not video_skipped
+            ):
+                fingerprint = str(
+                    item.get(CONTENT_FINGERPRINT_FIELD) or ""
+                ).strip().lower()
+                candidates = reuse_index.get(fingerprint) if fingerprint else None
+                if candidates:
+                    try:
+                        reuse_match = _resolve_reuse_match(
+                            candidates,
+                            size_bytes=int(item.get("size_bytes") or 0),
+                            identity=(
+                                str(task["root_id"]),
+                                str(task["canonical_relpath"]),
+                            ),
+                        )
+                    except Exception:
+                        reuse_match = None
+                    if reuse_match and (
+                        reuse_match.get("ambiguous")
+                        or reuse_match.get("video_ambiguous")
+                    ):
+                        ambiguous_indexes.add(index)
             if task["want_hash"]:
-                if current.get("sha256") and unchanged:
+                if hash_skipped:
                     for field in ("sha256", "hash_mode", "full_sha256_cache"):
                         if field in current:
                             item[field] = current[field]
@@ -3591,19 +3882,30 @@ class IndexJobs:
                     summary["skipped"] += 1
                     summary["done"] += 1
                     summary["pending"] -= 1
+                elif reuse_match and reuse_match.get("full_sha256"):
+                    digest = str(reuse_match["full_sha256"])
+                    item["sha256"] = digest
+                    item["hash_mode"] = HASH_MODE_FULL
+                    try:
+                        from gw.asset_registry.dedup_confirm import (
+                            build_full_sha256_cache,
+                        )
+
+                        item["full_sha256_cache"] = build_full_sha256_cache(
+                            digest, task["stat"], source="index_reuse"
+                        )
+                    except Exception:
+                        item.pop("full_sha256_cache", None)
+                    needed[index] -= 1
+                    received += 1
+                    summary["done"] += 1
+                    summary["pending"] -= 1
+                    reuse_applied[index] = True
+                    reuse_stats["hash_reused"] += 1
                 else:
                     hash_pending.put(index)
             if task["want_video"]:
-                current_metadata = current.get("metadata")
-                if not isinstance(current_metadata, dict):
-                    current_metadata = {}
-                video_meta = current_metadata.get("video_metadata")
-                if not isinstance(video_meta, dict):
-                    video_meta = {}
-                if (
-                    video_meta.get("scene_detection_status") == "complete"
-                    and unchanged
-                ):
+                if video_skipped:
                     metadata = dict(item.get("metadata") or {})
                     for field in ("video_segments", "video_metadata"):
                         if field in current_metadata:
@@ -3616,10 +3918,46 @@ class IndexJobs:
                     summary["skipped"] += 1
                     summary["done"] += 1
                     summary["pending"] -= 1
+                elif reuse_match and reuse_match.get("video"):
+                    video_payload = reuse_match["video"]
+                    metadata = dict(item.get("metadata") or {})
+                    metadata["video_segments"] = copy.deepcopy(
+                        video_payload.get("video_segments") or []
+                    )
+                    metadata["video_metadata"] = copy.deepcopy(
+                        video_payload.get("video_metadata") or {}
+                    )
+                    item["metadata"] = metadata
+                    duration = video_payload.get("duration")
+                    if duration is not None:
+                        item["duration"] = duration
+                    item.update(video_detail_fields(metadata))
+                    needed[index] -= 1
+                    received += 1
+                    summary["done"] += 1
+                    summary["pending"] -= 1
+                    reuse_applied[index] = True
+                    reuse_stats["video_reused"] += 1
                 else:
                     video_pending.put(index)
+            if reuse_applied.get(index):
+                if needed[index] == 0:
+                    # 复用填补的条目不依赖 worker，直接进入合并落盘队列。
+                    ready.add(index)
+                else:
+                    reuse_stats["partial_reused"] += 1
+            elif needed[index] == 0:
+                reuse_stats["skipped"] += 1
             # 两个重活都命中跳过时 existing 已是现值，不加入待落盘集合；
             # 有计算结果的条目在结果到达、needed 归零时才进入 ready。
+        reuse_stats["reused"] = sum(
+            1 for index in reuse_applied if needed.get(index, 0) == 0
+        )
+        reuse_stats["pending_compute"] = sum(
+            1 for value in needed.values() if value > 0
+        )
+        reuse_stats["ambiguous"] = len(ambiguous_indexes)
+        files.reuse_stats = reuse_stats
         if received >= total:
             self._save_enrich_progress(job, summary)
             if ready:
@@ -3751,13 +4089,17 @@ class IndexJobs:
             # QIN-717：看门狗停池时任务仍在 running，但富化未完成绝不能写
             # 终态收据——否则 _committed_truth 会把它投影回 succeeded 并锁死
             # retry。保留 snapshot_result 的 enrich_pending，由 _run 标 interrupted。
-            return self._pending_enrich_result(snapshot_result, summary)
+            return self._pending_enrich_result(
+                snapshot_result, summary, files=files, job=job
+            )
         # 收齐也要复核：取消可能恰在最后一个结果之后、收据写入之前到达。
         reason = self._enrich_abort_reason(job_id, attempt)
         if reason is not None:
             summary["interrupted"] = True
             summary["interrupt_reason"] = reason
-            return self._pending_enrich_result(snapshot_result, summary)
+            return self._pending_enrich_result(
+                snapshot_result, summary, files=files, job=job
+            )
         return self._finalize_enrich_result(job, files, snapshot_result, summary)
 
     def _run(self, job_id, attempt):
@@ -4166,6 +4508,55 @@ class IndexJobs:
             handle.close()
         return digest.hexdigest()
 
+    def _content_fingerprint(self, job_id, attempt, path, expected):
+        """QIN-721 轻量内容采样指纹：大小 + 头/中/尾小块（只读、防篡改）。
+
+        与全量 sha256 / 超限采样哈希使用不同域分离前缀，不参与查重摘要口径；
+        打开句柄后与读取结束后两次 fstat 校验，绝不写入源文件。
+        """
+        size = int(expected.st_size)
+        with self.condition:
+            self._checkpoint(job_id, attempt)
+            if (
+                path.resolve() != path.absolute()
+                and not storage._is_network_path(str(path))
+            ):
+                _error(403, "INDEX_PATH_CHANGED", "指纹源路径已改变")
+            handle = path.open("rb")
+            actual = os.fstat(handle.fileno())
+            if (actual.st_ino, actual.st_dev, actual.st_size) != (
+                expected.st_ino,
+                expected.st_dev,
+                expected.st_size,
+            ):
+                handle.close()
+                _error(409, "INDEX_FILE_CHANGED", "指纹源文件已改变")
+        digest = hashlib.sha256()
+        digest.update(_CONTENT_FINGERPRINT_DOMAIN)
+        digest.update(struct.pack("<Q", size))
+        try:
+            for offset, length in _content_fingerprint_layout(size):
+                digest.update(struct.pack("<Q", offset))
+                digest.update(struct.pack("<Q", length))
+                if length <= 0:
+                    continue
+                with self.condition:
+                    self._checkpoint(job_id, attempt)
+                    handle.seek(offset)
+                    sample = handle.read(length)
+                if len(sample) != length:
+                    _error(409, "INDEX_FILE_CHANGED", "指纹采样读取长度不一致")
+                digest.update(sample)
+            final = os.fstat(handle.fileno())
+            if (final.st_size, final.st_mtime_ns) != (
+                expected.st_size,
+                expected.st_mtime_ns,
+            ):
+                _error(409, "INDEX_FILE_CHANGED", "指纹计算期间文件已改变")
+        finally:
+            handle.close()
+        return digest.hexdigest()
+
     def _scan(self, job_id, attempt, roots, request):
         from gw.asset_registry import repository as repo
 
@@ -4179,6 +4570,7 @@ class IndexJobs:
         scan_paths = {}
         # QIN-600：只在重建索引时读生成元数据；sync 只做差集统计，不碰文件内容。
         want_generation = request.get("kind") == "reindex"
+        fingerprint_unavailable = 0
         generation_stats = {
             "scanned_images": 0,
             "with_metadata": 0,
@@ -4367,6 +4759,22 @@ class IndexJobs:
                                     generation_stats["comfyui_tagged"] += 1
                                 if generation.get("truncated"):
                                     generation_stats["truncated"] += 1
+                        if want_generation:
+                            # QIN-721：重建索引时记录轻量内容采样指纹，供跨根搬家/
+                            # 拷贝到 NAS 后反查已富化资产；只读采样，失败安全回退
+                            # 正常富化（不把源盘不可读升级为整单失败）。
+                            try:
+                                item[CONTENT_FINGERPRINT_FIELD] = (
+                                    self._content_fingerprint(
+                                        job_id, attempt, path, info
+                                    )
+                                )
+                            except OSError:
+                                fingerprint_unavailable += 1
+                            except CleanroomException as exc:
+                                if exc.code != "INDEX_FILE_CHANGED":
+                                    raise
+                                fingerprint_unavailable += 1
                         if request["hash_files"] and not fast_scan:
                             # QIN-564：超限文件不再 413 fail-fast 整单失败，
                             # 改走首尾 4MiB + 长度的采样哈希并诚实标记 hash_mode。
@@ -4444,6 +4852,7 @@ class IndexJobs:
         scanned.generation_stats = generation_stats
         scanned.enrich_tasks = enrich_tasks
         scanned.scan_paths = scan_paths if fast_scan else None
+        scanned.fingerprint_unavailable = fingerprint_unavailable
         return scanned
 
     def _commit(self, job, files, generation_stats=None):
@@ -4607,6 +5016,7 @@ class IndexJobs:
                         "hash_mode",
                         "modified_at",
                         "kind",
+                        CONTENT_FINGERPRINT_FIELD,
                     )
                 )
                 cache_breaking_fields = {
@@ -4664,6 +5074,7 @@ class IndexJobs:
                                 "sha256",
                                 "hash_mode",
                                 "full_sha256_cache",
+                                "content_fingerprint",
                                 "duration",
                                 "width",
                                 "height",
@@ -4849,6 +5260,19 @@ class IndexJobs:
                         for x in valid_files
                         if x.get("hash_mode") == HASH_MODE_SAMPLED
                     )
+                # QIN-721：无富化任务的 reindex 也补零值复用统计，且必须与收据
+                # 同一次提交写入，保证任务投影与注册表收据逐字段一致。
+                if (
+                    job["_request"].get("kind") == "reindex"
+                    and not enrich_pending
+                    and "reuse" not in result
+                ):
+                    result["reuse"] = {
+                        **_empty_reuse_stats(
+                            getattr(files, "fingerprint_unavailable", 0)
+                        ),
+                        **_reuse_scope_ids(job),
+                    }
             else:
                 scoped = {x for x in known if x[0] in job["_request"]["roots"]}
                 result = {
@@ -4900,7 +5324,13 @@ class _ScanFiles(list):
     因此统计与富化清单挂在列表子类的属性上，而不是把返回值改成元组。
     """
 
-    __slots__ = ("generation_stats", "enrich_tasks", "scan_paths")
+    __slots__ = (
+        "generation_stats",
+        "enrich_tasks",
+        "scan_paths",
+        "fingerprint_unavailable",
+        "reuse_stats",
+    )
 
 
 class _Stopped(Exception):

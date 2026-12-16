@@ -1737,7 +1737,7 @@ function renderAllowedRootsSettings(){
         const actions = root.active
             ? `${root.aliasCandidates.map(candidate => `<button type="button" class="hw-btn" data-storage-root-alias-confirm="${escapeAttr(root.id)}" data-storage-root-alias-path="${escapeAttr(candidate.path || '')}" ${!canManageAllowedRoots() || allowedRootSettingsState.saving ? 'disabled' : ''}>确认别名：${escapeHtml(candidate.path || '')}</button>`).join('')}${canOperateActiveRoot ? `<button type="button" class="hw-btn" data-resource-folder-remove="${escapeAttr(root.id)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>移出资源库</button><button type="button" class="hw-btn hw-btn-danger" data-storage-root-purge-prompt="${escapeAttr(root.id)}" data-root-path="${escapeAttr(root.path)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>清除索引</button>` : ''}`
             : `${removable ? `${purgeIncomplete ? '' : `<button type="button" class="hw-btn hw-btn-gold" data-storage-root-restore="${escapeAttr(root.id)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>恢复</button>`}<button type="button" class="hw-btn hw-btn-danger" data-storage-root-purge-prompt="${escapeAttr(root.id)}" data-root-path="${escapeAttr(root.path)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>清除索引</button>` : ''}`;
-        return `<article class="${rowClass}" data-allowed-root="${escapeAttr(root.id)}"><div class="allowed-root-info"><strong>${escapeHtml(resourceFolderDisplayName(root))}</strong><code title="${escapeAttr(root.path)}">${escapeHtml(root.path)}</code><small class="allowed-root-status allowed-root-status--${escapeAttr(root.availability)}">${escapeHtml(status)}${root.availabilityReason ? ` · ${escapeHtml(root.availabilityReason)}` : ''}</small>${root.availabilityMessage ? `<small>${escapeHtml(root.availabilityMessage)}</small>` : ''}${root.aliases.map(alias => `<small>已确认路径别名：<code>${escapeHtml(alias)}</code></small>`).join('')}</div><div class="allowed-root-actions">${actions}</div></article>`;
+        return `<article class="${rowClass}" data-allowed-root="${escapeAttr(root.id)}"><div class="allowed-root-info"><strong>${escapeHtml(resourceFolderDisplayName(root))}</strong><code title="${escapeAttr(root.path)}">${escapeHtml(root.path)}</code><small class="allowed-root-status allowed-root-status--${escapeAttr(root.availability)}">${escapeHtml(status)}${root.availabilityReason ? ` · ${escapeHtml(root.availabilityReason)}` : ''}</small>${root.availabilityMessage ? `<small>${escapeHtml(root.availabilityMessage)}</small>` : ''}${typeof renderAllowedRootReuseLine === 'function' ? renderAllowedRootReuseLine(root) : ''}${root.aliases.map(alias => `<small>已确认路径别名：<code>${escapeHtml(alias)}</code></small>`).join('')}</div><div class="allowed-root-actions">${actions}</div></article>`;
     }).join('');
     const allowedRootPicker = canBrowseServerDirectories()
         ? '<button type="button" class="hw-btn hw-btn-icon directory-picker-btn" data-directory-picker="' + ALLOWED_ROOT_FIELD_KEY + '" title="浏览服务器目录" aria-label="浏览服务器资源文件夹"><i data-lucide="folder-open"></i></button>'
@@ -1745,7 +1745,7 @@ function renderAllowedRootsSettings(){
     const addForm = canManageAllowedRoots()
         ? `<div class="allowed-root-add"><label class="storage-dir-row"><span>服务器绝对路径</span><div class="directory-input-row"><input id="allowedRootPath" value="" autocomplete="off" placeholder="输入资源文件夹路径">${allowedRootPicker}</div></label><button type="button" class="hw-btn hw-btn-gold" data-storage-root-add ${allowedRootSettingsState.saving ? 'disabled' : ''}>添加资源文件夹</button></div>`
         : '<p class="board-settings-hint">只读账户可以查看资源文件夹及其状态。</p>';
-    return `<section class="asset-pref-section allowed-roots-settings" data-allowed-roots-settings><div class="asset-pref-title allowed-roots-title-row"><div class="allowed-roots-title-left"><i data-lucide="folder-check"></i><span>资源文件夹</span><small>${canManageAllowedRoots() ? '管理员管理' : '只读'}</small></div></div><p class="board-settings-hint">移出资源库只撤销扫描授权并保留索引；清除索引不可恢复，但不会删除源文件。</p>${allowedRootSettingsState.error ? `<p class="allowed-root-error" role="alert">${escapeHtml(allowedRootSettingsState.error)}</p>` : ''}${addForm}<div class="allowed-root-list">${entries || '<p class="directory-status">暂无资源文件夹</p>'}</div>${pendingPurgeRoot ? renderPurgeConfirmModal() : ''}</section>`;
+    return `<section class="asset-pref-section allowed-roots-settings" data-allowed-roots-settings><div class="asset-pref-title allowed-roots-title-row"><div class="allowed-roots-title-left"><i data-lucide="folder-check"></i><span>资源文件夹</span><small>${canManageAllowedRoots() ? '管理员管理' : '只读'}</small></div></div><p class="board-settings-hint">移出资源库只撤销扫描授权并保留索引；清除索引不可恢复，但不会删除源文件。</p>${allowedRootSettingsState.error ? `<p class="allowed-root-error" role="alert">${escapeHtml(allowedRootSettingsState.error)}</p>` : ''}${typeof renderAllowedRootReuseSummary === 'function' ? renderAllowedRootReuseSummary() : ''}${addForm}<div class="allowed-root-list">${entries || '<p class="directory-status">暂无资源文件夹</p>'}</div>${pendingPurgeRoot ? renderPurgeConfirmModal() : ''}</section>`;
 }
 function renderGlobalDirectorySettings(){
     captureWorkspaceMappingForm();
@@ -1764,7 +1764,7 @@ function renderGlobalDirectorySettings(){
             : '正在读取目录设置…';
         const leftColumnHtml = `
         <div class="directory-cards-column directory-cards-column--left">
-        ${renderDataLocationCard()}
+        ${renderDataLocationCard()}${typeof renderDirectoryReuseSummaryCard === 'function' ? renderDirectoryReuseSummaryCard() : ''}
         </div>`;
         const rightColumnHtml = `
         <div class="directory-cards-column directory-cards-column--right">
@@ -3485,6 +3485,52 @@ GW_DEFERRED['settings'] = {
     writeLocalCaptionSettings,
 };
 
+function rootReuseStatsFromRegistry(){
+    const jobs = Array.isArray(registryStatus?.jobs) ? registryStatus.jobs : [];
+    const byRoot = new Map();
+    let latest = null;
+    const timeOf = job => String(job?.created_at || job?.updated_at || '');
+    for(const job of jobs){
+        const reuse = job?.result?.reuse;
+        if(!job || job.job_type !== 'asset.index' || !reuse || typeof reuse !== 'object') continue;
+        if(!latest || timeOf(job) >= timeOf(latest.job)) latest = {job, reuse};
+        const keys = new Set([
+            ...(Array.isArray(reuse.root_ids) ? reuse.root_ids : []),
+            ...(Array.isArray(reuse.storage_root_ids) ? reuse.storage_root_ids : []),
+        ].map(value => String(value || '')).filter(Boolean));
+        for(const key of keys){
+            const previous = byRoot.get(key);
+            if(!previous || timeOf(job) >= timeOf(previous.job)) byRoot.set(key, {job, reuse});
+        }
+    }
+    return {latest, byRoot};
+}
+function formatRootReuseStatsText(reuse){
+    if(!reuse || typeof reuse !== 'object') return '命中复用 0 条 / 新增待算 0 条';
+    const reusedValue = Number(reuse.reused);
+    const pendingValue = Number(reuse.pending_compute);
+    const reused = Number.isFinite(reusedValue) ? Math.max(0, reusedValue) : 0;
+    const pending = Number.isFinite(pendingValue) ? Math.max(0, pendingValue) : 0;
+    return `命中复用 ${reused} 条 / 新增待算 ${pending} 条`;
+}
+function renderAllowedRootReuseSummary(){
+    const stats = rootReuseStatsFromRegistry();
+    if(!stats.latest) return '';
+    return `<p class="allowed-root-reuse-summary" data-root-reuse-summary>最近一次挂载/迁移索引：<strong>${escapeHtml(formatRootReuseStatsText(stats.latest.reuse))}</strong></p>`;
+}
+function renderAllowedRootReuseLine(root){
+    const reuse = rootReuseStatsFromRegistry().byRoot.get(String(root.id));
+    if(!reuse) return '';
+    return `<small class="allowed-root-reuse-stats" data-root-reuse-stats="${escapeAttr(root.id)}">最近一次挂载/迁移索引：${escapeHtml(formatRootReuseStatsText(reuse.reuse))}</small>`;
+}
+function renderDirectoryReuseSummaryCard(){
+    const stats = rootReuseStatsFromRegistry();
+    const text = formatRootReuseStatsText(stats.latest?.reuse);
+    const hint = stats.latest
+        ? '最近一次挂载/迁移索引结果：同内容素材自动继承已算出的哈希、切镜元数据与镜头向量。'
+        : '尚未执行挂载/迁移索引；完成后在此显示命中复用与新增待算条数。';
+    return `<section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card directory-reuse-summary-card" data-directory-reuse-summary><div class="asset-pref-title"><i data-lucide="history"></i><span>挂载 / 迁移复用统计</span><small>最近一次</small></div><p class="directory-reuse-stats" data-directory-reuse-stats>${escapeHtml(text)}</p><p class="board-settings-hint">${escapeHtml(hint)}</p></section>`;
+}
 export {
     addWorkspaceMapping,
     applyAllowedRootSettingsData,

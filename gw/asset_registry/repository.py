@@ -1172,6 +1172,120 @@ def _covered_shot_hashes(
     return {(int(row[0]), str(row[1])) for row in rows}
 
 
+def _reuse_shot_embeddings_by_content_hash(
+    engine: Any,
+    asset_id: str,
+    pending_rows: List[Dict[str, Any]],
+    *,
+    model_id: str | None = None,
+    model_version: str | None = None,
+) -> tuple[List[Dict[str, Any]], int, int]:
+    """QIN-721：按镜头内容哈希复刻其他资产既有向量，零抽帧零编码。
+
+    同一检索索引中模型元数据兼容时，直接从其他资产同 ``content_hash`` 的
+    向量行复制到当前资产待补齐镜头；查不到或读取异常原样返回待处理行，
+    由调用方回退正常抽帧与编码，不改变既有语义。
+    """
+    if not pending_rows:
+        return pending_rows, 0, 0
+    db = getattr(engine, "_db", None)
+    lock = getattr(engine, "_lock", None)
+    if db is None or lock is None or not getattr(engine, "vector_enabled", False):
+        return pending_rows, 0, 0
+    index_meta_fn = getattr(engine, "index_metadata", None)
+    if not callable(index_meta_fn):
+        return pending_rows, 0, 0
+    try:
+        metadata = index_meta_fn()
+    except Exception:
+        return pending_rows, 0, 0
+    if metadata is None or getattr(metadata, "model_id", None) is None:
+        return pending_rows, 0, 0
+    if not _shot_embedding_model_compatible(
+        metadata, model_id=model_id, model_version=model_version
+    ):
+        return pending_rows, 0, 0
+    dimensions = int(getattr(metadata, "dimensions", 0) or 0)
+    if dimensions <= 0:
+        dimensions = int(getattr(engine, "dimensions", 0) or 0)
+    if dimensions <= 0:
+        return pending_rows, 0, 0
+    hashes: List[str] = []
+    seen: set[str] = set()
+    for row in pending_rows:
+        content_hash = str(row.get("content_hash") or "")
+        if content_hash and content_hash not in seen:
+            seen.add(content_hash)
+            hashes.append(content_hash)
+    if not hashes:
+        return pending_rows, 0, 0
+    expected_bytes = dimensions * 4
+    fmt = f"<{dimensions}f"
+    reusable: Dict[str, List[Dict[str, Any]]] = {}
+    try:
+        for start in range(0, len(hashes), 400):
+            chunk_hashes = hashes[start:start + 400]
+            placeholders = ",".join("?" for _ in chunk_hashes)
+            with lock:
+                rows = db.execute(
+                    f"""SELECT s.asset_id, er.content_hash, er.sample_index,
+                               er.sample_sec, v.embedding
+                        FROM mvp1_shot_embedding_rows er
+                        JOIN mvp1_shots s
+                          ON s.row_id = er.shot_row_id
+                         AND s.content_hash = er.content_hash
+                        JOIN mvp1_shot_vectors v ON v.rowid = er.embedding_id
+                        WHERE er.content_hash IN ({placeholders})
+                          AND s.asset_id != ?
+                        ORDER BY s.asset_id ASC, er.sample_index ASC""",
+                    (*chunk_hashes, asset_id),
+                ).fetchall()
+            source_by_hash: Dict[str, str] = {}
+            for source_asset, content_hash, sample_index, sample_sec, blob in rows:
+                content_hash = str(content_hash)
+                source_asset = str(source_asset)
+                owner = source_by_hash.setdefault(content_hash, source_asset)
+                if owner != source_asset:
+                    continue
+                if (
+                    not isinstance(blob, (bytes, bytearray, memoryview))
+                    or len(blob) != expected_bytes
+                ):
+                    continue
+                reusable.setdefault(content_hash, []).append(
+                    {
+                        "sample_index": int(sample_index),
+                        "sample_sec": float(sample_sec),
+                        "embedding": list(struct.unpack(fmt, blob)),
+                    }
+                )
+    except Exception:
+        return pending_rows, 0, 0
+    if not reusable:
+        return pending_rows, 0, 0
+    remaining: List[Dict[str, Any]] = []
+    copied_shots = 0
+    copied_frames = 0
+    for row in pending_rows:
+        samples = reusable.get(str(row.get("content_hash") or ""))
+        if samples:
+            try:
+                copied = engine.replace_shot_embeddings(
+                    asset_id=asset_id,
+                    shot_index=int(row["shot_index"]),
+                    content_hash=str(row["content_hash"]),
+                    samples=samples,
+                )
+            except Exception:
+                copied = False
+            if copied:
+                copied_shots += 1
+                copied_frames += len(samples)
+                continue
+        remaining.append(row)
+    return remaining, copied_shots, copied_frames
+
+
 def search_index_presence(
     *, expected_model_id: str | None = None
 ) -> tuple[
@@ -1290,16 +1404,33 @@ def refresh_asset_shot_vectors(
     if not pending_rows:
         return {"shots": 0, "frames": 0, "failed": 0}
 
+    # QIN-721：同一镜头内容哈希已有其他资产的向量时直接复刻，不抽帧不编码。
+    pending_rows, reused_shots, reused_frames = (
+        _reuse_shot_embeddings_by_content_hash(
+            engine,
+            asset_id,
+            pending_rows,
+            model_id=target_model_id,
+            model_version=target_model_version,
+        )
+    )
+    if not pending_rows:
+        return {"shots": reused_shots, "frames": reused_frames, "failed": 0}
+
     source = _asset_local_video_path(asset)
     if source is None:
-        return {"shots": 0, "frames": 0, "failed": len(pending_rows)}
+        return {
+            "shots": reused_shots,
+            "frames": reused_frames,
+            "failed": len(pending_rows),
+        }
 
     from PIL import Image
 
     encoder = embedder or LocalMultimodalEmbedder(
         DEFAULT_MODEL_ID, data_root=storage.data_root()
     )
-    result = {"shots": 0, "frames": 0, "failed": 0}
+    result = {"shots": reused_shots, "frames": reused_frames, "failed": 0}
     model_switched = False
     # QIN-716：镜头帧先按窗口缓冲、再批量编码（同尺寸分组在 embedder 内完成），
     # 批量不可用或失败时逐帧回退，保持单帧失败隔离与既有输出语义。
