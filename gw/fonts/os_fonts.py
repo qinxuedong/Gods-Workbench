@@ -25,11 +25,18 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Set, Tuple
 
 from gw.core.errors import CleanroomException
 
 _ENV_OVERRIDE = "GW_OS_FONT_DIR"
+
+#: 冲突扫描只识别字体文件后缀，且上限 200 个，避免大字体目录拖慢安装。
+_FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2")
+_MAX_SCAN_FILES = 200
+
+#: 本产品自建副本统一加 ``gw-`` 前缀，扫描时据此区分「本账本副本」与用户字体。
+_OWN_PREFIX = "gw-"
 
 
 def os_font_dir() -> Path:
@@ -59,8 +66,69 @@ def os_file_name(sha256: str, fmt: str) -> str:
     return f"gw-{sha256[:16]}.{suffix}" if suffix else f"gw-{sha256[:16]}"
 
 
+def _font_names(path: Path) -> Tuple[Set[str], Set[str]]:
+    """解析字体文件内的家族名与 PostScript 名（小写）；不可解析时返回空集。"""
+    from gw.fonts import sfnt
+
+    try:
+        faces = sfnt.parse_font_file(path, "os-font-conflict-scan")
+    except Exception:  # noqa: BLE001 - 非 sfnt / 损坏文件不参与冲突判定
+        return set(), set()
+    families = {
+        str(face.get("family_name") or "").strip().casefold()
+        for face in faces
+        if str(face.get("family_name") or "").strip()
+    }
+    postscripts = {
+        str(face.get("postscript_name") or "").strip().casefold()
+        for face in faces
+        if str(face.get("postscript_name") or "").strip()
+    }
+    return families, postscripts
+
+
+def _scan_dir_conflict(target: Path, families: Set[str], postscripts: Set[str]) -> None:
+    """扫描系统字体目录中「非本账本」字体，家族名或 PostScript 名命中即拒绝覆盖。"""
+    if not families and not postscripts:
+        return
+    scanned = 0
+    for path in os_font_dir().iterdir():
+        if scanned >= _MAX_SCAN_FILES:
+            return
+        if path == target or not path.is_file():
+            continue
+        if path.name.startswith(_OWN_PREFIX) or path.suffix.lower() not in _FONT_SUFFIXES:
+            continue
+        scanned += 1
+        other_families, other_postscripts = _font_names(path)
+        if (postscripts & other_postscripts) or (families & other_families):
+            raise CleanroomException(409, "OS_FONT_CONFLICT", "系统字体目录已存在同名字体")
+
+
+def _registry_conflict(families: Set[str], postscripts: Set[str]) -> bool:  # pragma: no cover - 仅 Windows
+    winreg, root, subkey = _registry_key()
+    try:
+        with winreg.OpenKey(root, subkey) as key:
+            _name, value_count, _modified = winreg.QueryInfoKey(key)
+            names: List[str] = []
+            for index in range(value_count):
+                try:
+                    names.append(str(winreg.EnumValue(key, index)[0]))
+                except OSError:
+                    continue
+    except FileNotFoundError:
+        return False
+    for value_name in names:
+        stem = value_name.split(" (", 1)[0].strip().casefold()
+        if not stem or stem.startswith(_OWN_PREFIX):
+            continue
+        if stem in postscripts or stem in families:
+            return True
+    return False
+
+
 def install_file(source: Path, *, sha256: str, fmt: str) -> Dict[str, Any]:
-    """把已校验副本写入系统字体目录；同名非本账本文件一律冲突拒绝。"""
+    """把已校验副本写入系统字体目录；同名或同名字体（非本账本）一律冲突拒绝。"""
     target = os_font_dir() / os_file_name(sha256, fmt)
     part = target.with_name(target.name + ".part")
     try:
@@ -74,6 +142,10 @@ def install_file(source: Path, *, sha256: str, fmt: str) -> Dict[str, Any]:
             same = False
         if not same:
             raise CleanroomException(409, "OS_FONT_CONFLICT", "系统字体目录存在同名文件")
+    families, postscripts = _font_names(source)
+    _scan_dir_conflict(target, families, postscripts)
+    if uses_registry() and sys.platform.startswith("win") and _registry_conflict(families, postscripts):
+        raise CleanroomException(409, "OS_FONT_CONFLICT", "系统字体注册表已存在同名字体")
     try:
         part.write_bytes(data)
         os.replace(part, target)

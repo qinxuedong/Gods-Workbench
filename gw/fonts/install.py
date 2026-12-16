@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from gw.asset_registry import repository as repo
 from gw.core import storage
@@ -99,20 +99,48 @@ def reconcile(*, force: bool = False) -> Dict[str, Any]:
         if not ok:
             missing.append(str(entry.get("entry_id") or ""))
     os_ledger = _os_ledger()
+    installed_ids = {str(entry.get("entry_id") or "") for entry in ledger["entries"]}
+    orphaned: List[str] = []
     partial: List[str] = []
     for entry in os_ledger["entries"]:
+        entry_id = str(entry.get("entry_id") or "")
+        if entry_id not in installed_ids:
+            # 「OS 账本有、托管账本无」＝上次安装未提交的孤儿，必须先清掉不可见副作用。
+            orphaned.append(entry_id)
+            try:
+                os_fonts.remove_file(
+                    os_file_name=str(entry.get("os_file_name") or ""),
+                    registry_value_name=str(entry.get("registry_value_name") or ""),
+                )
+            except CleanroomException:
+                pass
+            continue
         state = os_fonts.inspect(
             os_file_name=str(entry.get("os_file_name") or ""),
             registry_value_name=str(entry.get("registry_value_name") or ""),
         )
         if state != "ok":
-            partial.append(str(entry.get("entry_id") or ""))
+            partial.append(entry_id)
+    if orphaned:
+        drop = set(orphaned)
+
+        def drop_mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+            state["entries"] = [
+                item
+                for item in state.get("entries", [])
+                if str(item.get("entry_id") or "") not in drop
+            ]
+            state["revision"] = int(state.get("revision") or 1) + 1
+            return state
+
+        _os_state().mutate(drop_mutator)
     with _LOCK:
         _reconcile_state[root] = True
     return {
         "cleaned_parts": cleaned,
         "missing_entries": missing,
         "partial_system_entries": partial,
+        "orphaned_system_entries": orphaned,
         "skipped": False,
     }
 
@@ -245,25 +273,69 @@ def _resolve_local_source(face: Dict[str, Any]) -> Optional[Path]:
     return Path(path) if path else None
 
 
-def _ensure_license(family: Dict[str, Any], bases: Dict[str, str]) -> Optional[str]:
+def _ensure_license(family: Dict[str, Any], bases: Dict[str, str]) -> Tuple[str, Optional[Path]]:
+    """下载并校验许可证原文；声明存在但获取失败时直接拒绝安装，绝不静默放行。"""
     license_file = family.get("license_file")
     if not isinstance(license_file, dict):
-        return None
+        return "", None
     sha256 = str(license_file.get("sha256") or "")
     path_in_repo = str(license_file.get("path") or "")
     if not sha256 or not path_in_repo:
-        return None
+        return "", None
     target = _license_path(sha256)
     if target.is_file():
-        return sha256
-    downloaded = font_downloader.download_optional(
-        path_in_repo=path_in_repo,
-        bases=bases,
-        expected_sha256=sha256,
-        expected_size=int(license_file.get("size") or 0),
-        dest_dir=font_cache.licenses_dir(),
-    )
-    return sha256 if downloaded is not None else None
+        return sha256, None
+    try:
+        downloaded = font_downloader.download_verified(
+            path_in_repo=path_in_repo,
+            bases=bases,
+            expected_sha256=sha256,
+            expected_size=int(license_file.get("size") or 0),
+            fmt="txt",
+            dest_dir=font_cache.licenses_dir(),
+        )
+    except CleanroomException as exc:
+        raise CleanroomException(
+            503, "FONT_LICENSE_UNAVAILABLE", "字体许可证获取失败，已拒绝安装"
+        ) from exc
+    return sha256, downloaded
+
+
+def _rollback(files: Iterable[Path], os_entry_ids: Iterable[str], license_path: Optional[Path]) -> None:
+    """撤销本轮已写入的系统副本、OS 账本条目与新建托管文件（尽力而为，不掩盖原始异常）。"""
+    for entry_id in reversed(list(os_entry_ids)):
+        existing = next(
+            (
+                item
+                for item in _os_ledger()["entries"]
+                if str(item.get("entry_id") or "") == entry_id
+            ),
+            None,
+        )
+        if existing:
+            try:
+                os_fonts.remove_file(
+                    os_file_name=str(existing.get("os_file_name") or ""),
+                    registry_value_name=str(existing.get("registry_value_name") or ""),
+                )
+            except CleanroomException:
+                pass
+        try:
+            _remove_os_entry(entry_id)
+        except Exception:  # noqa: BLE001 - 回滚阶段不得再抛
+            pass
+    for path in files:
+        try:
+            if path.is_file():
+                path.unlink()
+        except OSError:
+            continue
+    if license_path is not None:
+        try:
+            if license_path.is_file():
+                license_path.unlink()
+        except OSError:
+            pass
 
 
 def install_faces(
@@ -272,73 +344,87 @@ def install_faces(
     *,
     system: bool,
     bases: Dict[str, str],
+    license_bases: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """逐面下载/复制 + 校验后原子落盘，并写账本（同摘要幂等）。"""
+    """全或无安装：逐面下载/复制 + 校验后落盘，任一失败回滚本轮副作用。"""
     selected = [face for face in faces if isinstance(face, dict)]
     if not selected:
         raise CleanroomException(400, "FONT_FACE_NOT_FOUND", "未选择任何字面")
-    license_sha = _ensure_license(family, bases) if family.get("origin") == "catalog" else None
     created: List[Dict[str, Any]] = []
-    for face in selected:
-        sha256 = str(face.get("sha256") or "")
-        fmt = str(face.get("format") or "")
-        if not sha256:
-            raise CleanroomException(400, "FONT_FACE_NOT_FOUND", "字面缺少摘要")
-        target = managed_path(sha256, fmt)
-        if not target.is_file():
-            origin = str(face.get("origin") or "")
-            if origin == "local":
-                source = _resolve_local_source(face)
-                if source is None or not source.is_file():
-                    raise CleanroomException(400, "FONT_FACE_NOT_FOUND", "本地字面文件不可读")
-                os_fonts.copy_into_managed(source, font_cache.installed_dir(), sha256=sha256, fmt=fmt)
-            else:
-                font_downloader.download_verified(
-                    path_in_repo=str(face.get("source_path") or ""),
-                    bases=bases,
-                    expected_sha256=sha256,
-                    expected_size=int(face.get("size") or 0),
-                    fmt=fmt,
-                    dest_dir=font_cache.installed_dir(),
-                )
-        entry_id = entry_id_for(sha256)
-        os_entry: Dict[str, Any] = {}
-        if system:
-            os_entry = os_fonts.install_file(target, sha256=sha256, fmt=fmt)
-        entry = {
-            "entry_id": entry_id,
-            "family_id": str(family.get("family_id") or ""),
-            "family_name": str(family.get("family_name") or ""),
-            "category": str(family.get("category") or "sans-serif"),
-            "source": str(family.get("source") or ""),
-            "designer": family.get("designer"),
-            "license": family.get("license"),
-            "file_name": target.name,
-            "sha256": sha256,
-            "size": int(face.get("size") or (target.stat().st_size if target.is_file() else 0)),
-            "format": fmt,
-            "subfamily": face.get("subfamily"),
-            "weight": face.get("weight_class"),
-            "italic": bool(face.get("italic")),
-            "postscript_name": face.get("postscript_name"),
-            "system": bool(system),
-            "installed_at": storage.now_iso(),
-            "license_sha256": license_sha,
-        }
-        created.append(entry)
-        if os_entry:
-            _upsert_os_entry(entry_id, entry, os_entry)
+    created_files: List[Path] = []
+    os_entry_ids: List[str] = []
+    license_sha = ""
+    license_path: Optional[Path] = None
+    try:
+        if family.get("origin") == "catalog":
+            license_sha, license_path = _ensure_license(family, license_bases or bases)
+        for face in selected:
+            sha256 = str(face.get("sha256") or "")
+            fmt = str(face.get("format") or "")
+            if not sha256:
+                raise CleanroomException(400, "FONT_FACE_NOT_FOUND", "字面缺少摘要")
+            target = managed_path(sha256, fmt)
+            if not target.is_file():
+                origin = str(face.get("origin") or "")
+                if origin == "local":
+                    source = _resolve_local_source(face)
+                    if source is None or not source.is_file():
+                        raise CleanroomException(400, "FONT_FACE_NOT_FOUND", "本地字面文件不可读")
+                    os_fonts.copy_into_managed(
+                        source, font_cache.installed_dir(), sha256=sha256, fmt=fmt
+                    )
+                else:
+                    font_downloader.download_verified(
+                        path_in_repo=str(face.get("source_path") or ""),
+                        bases=bases,
+                        expected_sha256=sha256,
+                        expected_size=int(face.get("size") or 0),
+                        fmt=fmt,
+                        dest_dir=font_cache.installed_dir(),
+                    )
+                created_files.append(target)
+            entry_id = entry_id_for(sha256)
+            os_entry: Dict[str, Any] = {}
+            if system:
+                os_entry = os_fonts.install_file(target, sha256=sha256, fmt=fmt)
+            entry = {
+                "entry_id": entry_id,
+                "family_id": str(family.get("family_id") or ""),
+                "family_name": str(family.get("family_name") or ""),
+                "category": str(family.get("category") or "sans-serif"),
+                "source": str(family.get("source") or ""),
+                "designer": family.get("designer"),
+                "license": family.get("license"),
+                "file_name": target.name,
+                "sha256": sha256,
+                "size": int(face.get("size") or (target.stat().st_size if target.is_file() else 0)),
+                "format": fmt,
+                "subfamily": face.get("subfamily"),
+                "weight": face.get("weight_class"),
+                "italic": bool(face.get("italic")),
+                "postscript_name": face.get("postscript_name"),
+                "system": bool(system),
+                "installed_at": storage.now_iso(),
+                "license_sha256": license_sha,
+            }
+            created.append(entry)
+            if os_entry:
+                _upsert_os_entry(entry_id, entry, os_entry)
+                os_entry_ids.append(entry_id)
 
-    def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
-        entries = state.setdefault("entries", [])
-        by_id = {str(item.get("entry_id") or ""): item for item in entries if isinstance(item, dict)}
-        for entry in created:
-            by_id[entry["entry_id"]] = entry
-        state["entries"] = list(by_id.values())
-        state["revision"] = int(state.get("revision") or 1) + 1
-        return state
+        def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+            entries = state.setdefault("entries", [])
+            by_id = {str(item.get("entry_id") or ""): item for item in entries if isinstance(item, dict)}
+            for entry in created:
+                by_id[entry["entry_id"]] = entry
+            state["entries"] = list(by_id.values())
+            state["revision"] = int(state.get("revision") or 1) + 1
+            return state
 
-    _installed_state().mutate(mutator)
+        _installed_state().mutate(mutator)
+    except BaseException:
+        _rollback(created_files, os_entry_ids, license_path)
+        raise
     return {"data_status": "ok", "entries": created, "total": len(created)}
 
 

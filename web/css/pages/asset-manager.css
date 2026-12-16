@@ -5373,6 +5373,10 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-ro
 .asset-fonts-detail-face-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .asset-fonts-face-action { min-height:26px; height:26px; padding:0 9px; font-size:var(--gw-type-label-sm); }
 .asset-fonts-face-status { color:var(--faint); font-size:var(--gw-type-label-sm); font-weight:750; }
+.asset-fonts-face-status.is-error { color:var(--danger); }
+.asset-fonts-face-retry { border-color:rgba(248,113,113,.42); color:var(--danger); }
+.asset-fonts-badge.is-face-error { border-color:rgba(248,113,113,.42); color:var(--danger); }
+.asset-fonts-face-retry[hidden],.asset-fonts-badge[hidden] { display:none; }
 .asset-fonts-offline { color:var(--danger); font-size:var(--gw-type-label-sm); font-weight:750; }
 .asset-fonts-settings-layer { position:absolute; inset:0; z-index:34; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(4,6,10,.42); }
 .asset-fonts-settings { width:min(420px,100%); max-height:100%; display:flex; flex-direction:column; gap:10px; padding:14px; overflow:auto; border:1px solid var(--line); border-radius:16px; background:var(--panel); color:var(--text); box-shadow:0 18px 48px var(--shadow); }

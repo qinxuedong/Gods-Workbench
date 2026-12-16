@@ -32,6 +32,8 @@ from test_qin_707_font_workspace_browser import (
     open_playwright,
 )
 
+AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+
 VENDOR_FONTS = Path(__file__).resolve().parents[3] / "web" / "vendor" / "fonts"
 ALPHA = (VENDOR_FONTS / "SourceHanSansCN-Normal.otf").read_bytes()
 GAMMA = (VENDOR_FONTS / "SourceHanSansCN-Bold.otf").read_bytes()
@@ -45,8 +47,16 @@ BODIES = {
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
+    fail_alpha = True
+
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 约定
         path = self.path.split("?", 1)[0].lstrip("/")
+        if path == "ofl/Alpha/Alpha-Regular.ttf" and _Handler.fail_alpha:
+            # 首次预览失败，用于验证失败可见与重试链路。
+            _Handler.fail_alpha = False
+            self.send_response(503)
+            self.end_headers()
+            return
         body = BODIES.get(path)
         if body is None:
             self.send_response(404)
@@ -157,6 +167,7 @@ def _write_index(directory: Path) -> None:
 
 @pytest.fixture()
 def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _Handler.fail_alpha = True
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -243,12 +254,30 @@ def test_online_catalog_preview_install_and_uninstall(browser, live) -> None:
         ) == 0
 
         page.locator("[data-fonts-preview-toggle]").click()
-        page.wait_for_function("() => window.__qin708PreviewPosts >= 1", timeout=15_000)
+        # 首次 Alpha 预览由 Mock 返回 503：失败必须可见并给出重试。
         page.wait_for_function(
-            "() => Boolean(document.querySelector('[data-fonts-face-state=\"ready\"]'))", timeout=15_000
+            "() => Boolean(document.querySelector('[data-fonts-face-error-key]:not([hidden])'))",
+            timeout=20_000,
         )
-        assert page.evaluate("() => window.__qin708PreviewPosts") >= 1
-        assert (runtime["data"] / "fonts" / "preview" / f"{_sha(ALPHA)}.ttf").is_file()
+        badge_text = page.evaluate(
+            "() => document.querySelector('[data-fonts-face-error-key]:not([hidden])')?.textContent.trim()"
+        )
+        assert badge_text == "预览失败"
+        assert not (runtime["data"] / "fonts" / "preview" / f"{_sha(ALPHA)}.ttf").is_file(), "失败不得落缓存"
+
+        page.locator('[data-fonts-family-row]:has-text("Catalog Alpha") [data-fonts-detail-open]').first.click()
+        page.wait_for_selector("[data-fonts-face-retry]:not([hidden])", timeout=10_000)
+        assert "预览失败" in page.locator("[data-fonts-face-status-key]").first.text_content()
+        page.locator("[data-fonts-face-retry]:not([hidden])").first.click()
+        page.wait_for_function(
+            """() => window.__qin708PreviewPosts >= 2
+                && document.querySelectorAll('[data-fonts-face-state="ready"]').length >= 2""",
+            timeout=20_000,
+        )
+        assert (runtime["data"] / "fonts" / "preview" / f"{_sha(ALPHA)}.ttf").is_file(), "重试后必须落缓存"
+        page.locator("[data-fonts-detail-close]").first.click()
+        page.wait_for_function("() => !document.querySelector('[data-fonts-detail-layer]')", timeout=10_000)
+        assert page.evaluate("() => window.__qin708PreviewPosts") >= 2
 
         page.locator('[data-fonts-detail-open]').first.click()
         page.wait_for_selector("[data-fonts-detail]", timeout=10_000)
@@ -277,5 +306,19 @@ def test_online_catalog_preview_install_and_uninstall(browser, live) -> None:
             """() => [...document.querySelectorAll('[data-fonts-family-row]')].filter(
                 node => node.textContent.includes('已安装')).length"""
         ) == 0
+
+        # 持久化的系统字体默认值必须在进入工作区时即加载（而非仅打开设置浮层）。
+        updated = client.put(
+            "/api/fonts/settings", json={"system_install_default": True}, headers=AUTH
+        )
+        assert updated.status_code == 200
+        page.reload(wait_until="domcontentloaded")
+        _wait_registry_ready(page)
+        _enter_fonts(page)
+        _wait_fonts_ready(page, 2)
+        page.wait_for_function(
+            """() => document.querySelector('[data-fonts-system-fonts]')?.getAttribute('aria-checked') === 'true'""",
+            timeout=20_000,
+        )
     finally:
         page.close()

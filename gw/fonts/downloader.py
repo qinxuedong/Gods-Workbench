@@ -224,12 +224,17 @@ def _download_once(url: str, part: Path, expected_size: int, proxy_url: str) -> 
     written = 0
     request = urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench-font/1.0"})
     try:
-        response = _opener(proxy_url).open(request, timeout=read_timeout())
+        response = _opener(proxy_url).open(request, timeout=connect_timeout())
     except urllib.error.HTTPError as exc:
         raise _FetchFailure("FONT_UPSTREAM_UNAVAILABLE", f"上游返回 {exc.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
         raise _FetchFailure("FONT_OFFLINE", f"上游不可达：{reason}") from None
+    # 连接已建立：把套接字超时切到读超时，连接超时只约束建连与首包。
+    try:
+        response.fp.raw._sock.settimeout(read_timeout())
+    except (AttributeError, OSError, ValueError):
+        pass
     length = response.headers.get("content-length")
     if length and str(length).isdigit() and int(length) > MAX_FILE_BYTES:
         response.close()
@@ -272,6 +277,21 @@ def _single_flight(key: str):
     return event, False
 
 
+_LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+
+
+def _guard_test_mode(urls: List[str]) -> None:
+    """测试态未注入镜像时只放行回环地址，绝不触达真实字体上游。"""
+    if os.environ.get("GW_RUNTIME_MODE", "").strip() != "test":
+        return
+    if _override_bases() is not None:
+        return
+    for url in urls:
+        host = urlparse(url).hostname or ""
+        if host not in _LOOPBACK_HOSTS:
+            raise CleanroomException(503, "FONT_OFFLINE", "测试态禁止访问真实字体上游")
+
+
 def download_verified(
     *,
     path_in_repo: str,
@@ -295,9 +315,7 @@ def download_verified(
     urls = source_urls(path_in_repo, bases)
     if not urls:
         raise CleanroomException(503, "FONT_OFFLINE", "没有可用的字体下载源")
-    if os.environ.get("GW_RUNTIME_MODE", "").strip() == "test" and _override_bases() is None:
-        # 测试态未显式注入镜像：绝不触达真实外网。
-        raise CleanroomException(503, "FONT_OFFLINE", "测试态禁止访问真实字体上游")
+    _guard_test_mode(urls)
 
     key = sha256
     event, owner = _single_flight(key)
@@ -350,25 +368,3 @@ def _safe_unlink(path: Path) -> None:
             path.unlink()
     except OSError:
         pass
-
-
-def download_optional(
-    *,
-    path_in_repo: str,
-    bases: Dict[str, str],
-    expected_sha256: str,
-    expected_size: int,
-    dest_dir: Path,
-) -> Optional[Path]:
-    """许可证等可选资源：失败返回 ``None``，不伪造成已获取。"""
-    try:
-        return download_verified(
-            path_in_repo=path_in_repo,
-            bases=bases,
-            expected_sha256=expected_sha256,
-            expected_size=expected_size,
-            fmt="txt",
-            dest_dir=dest_dir,
-        )
-    except CleanroomException:
-        return None

@@ -99,6 +99,46 @@ test('AC4 安装/卸载/系统开关/设置只走服务端 API', () => {
     assert.match(CSS, /asset-fonts-skeleton-row/);
 });
 
+test('AC5 预览失败可见可重试，点击预览即先清失败标记', () => {
+    assert.match(FONTS, /data-fonts-face-retry/);
+    assert.match(FONTS, /data-fonts-face-status-key/);
+    assert.match(FONTS, /data-fonts-face-error-key/);
+    assert.match(FONTS, /预览失败/);
+    const retry = functionSource(FONTS, 'fontsRetryFace');
+    assert.ok(
+        retry.indexOf('fontsPreviewFailed.delete(key)') < retry.indexOf('fontsLoadFace('),
+        '重试必须先清失败标记再加载'
+    );
+    const click = functionSource(FONTS, 'handleFontsClick');
+    assert.match(click, /target\.closest\('\[data-fonts-face-retry\]'\)/);
+    const previewAt = click.indexOf("target.closest('[data-fonts-face-preview]')");
+    assert.ok(previewAt >= 0);
+    assert.ok(
+        click.indexOf('fontsPreviewFailed.delete(faceKey)') > previewAt,
+        '点击预览必须清掉该字面的失败标记后才加载'
+    );
+    const mark = functionSource(FONTS, 'fontsMarkFaceState');
+    assert.match(mark, /node\.textContent = failed \? '预览失败'/, '失败态必须有可见文案');
+    assert.match(mark, /data-fonts-face-retry/);
+    assert.match(CSS, /asset-fonts-face-status\.is-error/);
+    assert.match(CSS, /asset-fonts-face-retry\[hidden\]/);
+});
+
+test('AC5 设置在工作区初始化即加载，安装使用已加载值', () => {
+    const ensure = functionSource(FONTS, 'ensureFontsSettings');
+    assert.match(ensure, /loadFontsSettings\(\)/);
+    const render = functionSource(FONTS, 'renderFontsManager');
+    assert.ok(render.includes('ensureFontsSettings()'), '进入字体工作区必须加载持久化设置');
+    assert.ok(
+        render.indexOf('ensureFontsSettings()') < render.indexOf('ensureFontsLibrary()'),
+        '设置加载必须先于字库请求'
+    );
+    const install = functionSource(FONTS, 'installFontsFamily');
+    assert.match(install, /await ensureFontsSettings\(\)/);
+    assert.match(install, /fontsSettings\.system_install_default/);
+    assert.match(functionSource(FONTS, 'openFontsSettings'), /ensureFontsSettings\(\)/);
+});
+
 test('卫生登记：issue-942 分片与 node-files.txt 字典序包含本票用例', () => {
     assert.ok(existsSync(SHARD_URL), '缺少 issue-942 卫生分片');
     const shard = JSON.parse(readFileSync(SHARD_URL, 'utf8'));

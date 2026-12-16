@@ -372,6 +372,7 @@ function renderFontsFamilyRow(family, index) {
     const collection = faces.some(face => ['ttc', 'otc'].includes(String(face?.format || '').toLowerCase()));
     const categoryLabel = FONTS_CATEGORY_LABELS[family.category] || family.category || '未标注';
     const faceState = faceKey && fontsLoadedFaceReady(faceKey) ? 'ready' : '';
+    const faceFailed = Boolean(faceKey && fontsPreviewFailed.has(faceKey));
     return `<article class="asset-fonts-row" data-fonts-family-row="${escapeAttr(family.family_id)}" data-fonts-row-index="${index}" tabindex="0" aria-label="${escapeAttr(`${family.family_name || '未命名字体'} 家族详情`)}" style="height:${FONTS_ROW_HEIGHT}px">
         <header class="asset-fonts-row-head">
             <div class="asset-fonts-row-title">
@@ -381,6 +382,7 @@ function renderFontsFamilyRow(family, index) {
             <div class="asset-fonts-row-actions">
                 ${family.installed ? '<em class="asset-fonts-badge is-installed">已安装</em>' : '<em class="asset-fonts-badge">未安装</em>'}
                 ${fontsSourceBadge(family)}
+                <em class="asset-fonts-badge is-face-error" data-fonts-face-error-key="${escapeAttr(faceKey)}"${faceFailed ? '' : ' hidden'}>预览失败</em>
                 ${(Array.isArray(family.variable_axes) && family.variable_axes.length) ? '<em class="asset-fonts-badge is-variable">可变字体</em>' : ''}
                 <button type="button" class="hw-btn asset-fonts-detail-btn" data-fonts-detail-open="${escapeAttr(family.family_id)}"><i data-lucide="info"></i><span>详情</span></button>
             </div>
@@ -597,6 +599,23 @@ function fontsMarkFaceState(key, state) {
         node.classList?.toggle?.('is-face-ready', state === 'ready');
         node.classList?.toggle?.('is-face-error', state === 'error');
     }
+    // 失败必须可见：详情状态文案、详情重试按钮、行内失败徽标同步切换。
+    for (const node of root.querySelectorAll?.('[data-fonts-face-status-key]') || []) {
+        if (node.dataset?.fontsFaceStatusKey !== key) continue;
+        const failed = state === 'error';
+        node.classList?.toggle?.('is-error', failed);
+        node.textContent = failed ? '预览失败' : String(node.dataset?.fontsFaceStatusLabel || '');
+    }
+    for (const node of root.querySelectorAll?.('[data-fonts-face-retry]') || []) {
+        if (node.dataset?.fontsFaceRetry !== key) continue;
+        if (state === 'error') node.removeAttribute?.('hidden');
+        else node.setAttribute?.('hidden', '');
+    }
+    for (const node of root.querySelectorAll?.('[data-fonts-face-error-key]') || []) {
+        if (node.dataset?.fontsFaceErrorKey !== key) continue;
+        if (state === 'error') node.removeAttribute?.('hidden');
+        else node.setAttribute?.('hidden', '');
+    }
 }
 
 function fontsEvictFaces() {
@@ -686,6 +705,8 @@ function fontsLoadFace(face, generation, familyId) {
             }
             if (!url) {
                 fontsPendingFaces.delete(key);
+                fontsPreviewFailed.add(key);
+                fontsMarkFaceState(key, 'error');
                 return;
             }
             fontsAttachFace(face, generation, url);
@@ -697,6 +718,20 @@ function fontsLoadFace(face, generation, familyId) {
         return;
     }
     fontsAttachFace(face, generation, '');
+}
+
+function fontsRetryFace(familyId, faceKey) {
+    const key = String(faceKey || '');
+    if (!key) return;
+    // 重试必须先清掉失败标记，否则 fontsLoadFace 会因命中该集合直接返回。
+    fontsPreviewFailed.delete(key);
+    fontsMarkFaceState(key, '');
+    const family = fontsFindFamily(familyId);
+    const face = (family?.faces || []).find(item => fontsFaceKey(item) === key);
+    if (!face) return;
+    fontsPreviewEnabled = true;
+    paintFontsStageChrome();
+    fontsLoadFace(face, fontsFaceGeneration, familyId);
 }
 
 function scheduleFontsVisibleFaces() {
@@ -1034,6 +1069,7 @@ function renderFontsManager() {
     </section>`;
     ensureFontsDelegatedListeners();
     paintFontsWorkspace();
+    void ensureFontsSettings();
     void ensureFontsLibrary();
 }
 
@@ -1060,7 +1096,8 @@ function renderFontsDetailAxes(family) {
     </section>`;
 }
 
-function fontsFaceStatusLabel(face) {
+function fontsFaceStatusLabel(face, failed = false) {
+    if (failed) return '预览失败';
     if (face?.system) return '系统已装';
     if (face?.installed) return '已安装';
     if (face?.cached) return '已缓存';
@@ -1070,16 +1107,21 @@ function fontsFaceStatusLabel(face) {
 function renderFontsDetailFaceActions(family, face) {
     const key = fontsFaceKey(face);
     const origin = String(face?.origin || 'local');
+    const failed = fontsPreviewFailed.has(key);
+    const label = fontsFaceStatusLabel(face);
     const installButton = face?.installed
         ? ''
         : `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-face-install="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}">安装</button>`;
     const uninstallButton = face?.entry_id
         ? `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-uninstall-entry="${escapeAttr(face.entry_id)}">卸载</button>`
         : '';
+    const retryButton = origin === 'local'
+        ? ''
+        : `<button type="button" class="hw-btn asset-fonts-face-action asset-fonts-face-retry" data-fonts-face-retry="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}"${failed ? '' : ' hidden'}>重试预览</button>`;
     const previewButton = origin === 'local'
         ? ''
         : `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-face-preview="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}">预览</button>`;
-    return `<span class="asset-fonts-face-status">${escapeHtml(fontsFaceStatusLabel(face))}</span>${previewButton}${installButton}${uninstallButton}`;
+    return `<span class="asset-fonts-face-status${failed ? ' is-error' : ''}" data-fonts-face-status-key="${escapeAttr(key)}" data-fonts-face-status-label="${escapeAttr(label)}">${escapeHtml(failed ? '预览失败' : label)}</span>${retryButton}${previewButton}${installButton}${uninstallButton}`;
 }
 
 function renderFontsDetailFaces(family) {
@@ -1272,6 +1314,17 @@ async function saveFontsSettings(patch) {
     }
 }
 
+async function ensureFontsSettings() {
+    // 工作区一进入就必须拿到持久化设置（尤其 system_install_default），
+    // 否则安装会用本地默认 false 覆盖用户偏好。
+    if (fontsSettingsLoaded) return fontsSettings;
+    await loadFontsSettings();
+    paintFontsFilterSections();
+    paintFontsStageChrome();
+    syncFontsSettings();
+    return fontsSettings;
+}
+
 async function setFontsSystemPreference(value) {
     fontsSettings.system_install_default = Boolean(value);
     paintFontsFilterSections();
@@ -1283,7 +1336,7 @@ function openFontsSettings() {
     fontsSettingsOpen = true;
     syncFontsSettings();
     if (!fontsSettingsLoaded) {
-        void loadFontsSettings().then(() => syncFontsSettings());
+        void ensureFontsSettings().then(() => syncFontsSettings());
     }
 }
 
@@ -1369,6 +1422,7 @@ async function installFontsFamily(familyId, faceKeys = [], system = null) {
     if (fontsActionLocks.has(key)) return false;
     fontsActionLocks.add(key);
     try {
+        if (system === null && !fontsSettingsLoaded) await ensureFontsSettings();
         const body = {
             family_id: String(familyId || ''),
             face_keys: Array.isArray(faceKeys) ? faceKeys : [],
@@ -1487,12 +1541,23 @@ function handleFontsClick(event) {
         });
         return;
     }
+    const retryFace = target.closest('[data-fonts-face-retry]');
+    if (retryFace) {
+        fontsRetryFace(
+            retryFace.dataset.fontsFaceFamily || '',
+            retryFace.dataset.fontsFaceRetry || '',
+        );
+        return;
+    }
     const previewFace = target.closest('[data-fonts-face-preview]');
     if (previewFace) {
         fontsPreviewEnabled = true;
         paintFontsStageChrome();
         const familyId = previewFace.dataset.fontsFaceFamily || '';
         const faceKey = previewFace.dataset.fontsFacePreview || '';
+        // 点击预览等同用户主动重试：先清失败标记，再重新加载该字面。
+        fontsPreviewFailed.delete(faceKey);
+        fontsMarkFaceState(faceKey, '');
         const family = fontsFindFamily(familyId);
         const face = (family?.faces || []).find(item => fontsFaceKey(item) === faceKey);
         if (face) fontsLoadFace(face, fontsFaceGeneration, familyId);

@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import hashlib
+import http.server
 import json
+import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
@@ -19,6 +21,47 @@ from gw.core.errors import CleanroomException
 from gw.fonts import catalog as font_catalog
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+
+TEMPLATE_BODY = b"OTTO" + b"7" * 96
+TEMPLATE_FACE_PATH = "Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf"
+TEMPLATE_LICENSE = b"OFL 1.1 template fixture"
+
+
+class _TemplateHandler(http.server.BaseHTTPRequestHandler):
+    paths: List[str] = []
+
+    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 约定
+        path = self.path.split("?", 1)[0]
+        _TemplateHandler.paths.append(path)
+        if path.startswith("/jsd/"):
+            self.send_response(500)
+            self.end_headers()
+            return
+        if path.startswith("/raw/"):
+            body = TEMPLATE_LICENSE if path.endswith("/LICENSE") else TEMPLATE_BODY
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def log_message(self, *args: Any) -> None:
+        return
+
+
+@pytest.fixture()
+def template_server() -> str:
+    _TemplateHandler.paths = []
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _TemplateHandler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_port}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 LANGUAGES = [
     {"id": "en_Latn", "name": "English"},
@@ -98,6 +141,80 @@ def _write_index(directory: Path, sources: Dict[str, List[Dict[str, Any]]]) -> P
         encoding="utf-8",
     )
     return sources_path
+
+
+def _write_template_index(directory: Path, base: str) -> None:
+    """模拟 noto.json：无 base_url，仅 source_info.file_urls 模板 + 家族级 repo/ref。"""
+    directory.mkdir(parents=True, exist_ok=True)
+    family = {
+        "family": "Noto Template",
+        "categories": ["SANS_SERIF"],
+        "languages": [0],
+        "scripts": ["Latn"],
+        "sample_script": "Latn",
+        "license": "OFL",
+        "license_path": "LICENSE",
+        "license_file": {
+            "path": "LICENSE",
+            "size": len(TEMPLATE_LICENSE),
+            "sha256": hashlib.sha256(TEMPLATE_LICENSE).hexdigest(),
+            "repo": "notofonts/noto-cjk",
+            "ref": "Sans2.004",
+        },
+        "designer": "Template Designer",
+        "repo": "notofonts/noto-cjk",
+        "ref": "Sans2.004",
+        "files": [
+            {
+                "path": TEMPLATE_FACE_PATH,
+                "size": len(TEMPLATE_BODY),
+                "sha256": hashlib.sha256(TEMPLATE_BODY).hexdigest(),
+                "style": "normal",
+                "weight": 400,
+                "axes": [],
+                "postscript": ["NotoSansCJKsc-Regular"],
+                "instances": [],
+            }
+        ],
+    }
+    payload = {
+        "schema": 1,
+        "repo": "notofonts/notofonts.github.io",
+        "ref": "commit-noto",
+        "commit": "commit-noto",
+        "source_info": {
+            "id": "notofonts",
+            "name": "Noto",
+            "file_urls": [
+                f"{base}/jsd/{{repo}}@{{ref}}/{{path}}",
+                f"{base}/raw/{{repo}}/{{ref}}/{{path}}",
+            ],
+        },
+        "languages": LANGUAGES,
+        "scripts": ["Latn"],
+        "families": [family],
+    }
+    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    (directory / "noto.json").write_bytes(raw)
+    sources_path = directory / "sources.json"
+    sources_path.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "version": "fixture-templates",
+                "indexes": [
+                    {
+                        "source": "notofonts",
+                        "path": "indexes/noto.json",
+                        "size": len(raw),
+                        "sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
 
 def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, index_dir: Path | None = None) -> Dict[str, Path]:
@@ -240,6 +357,41 @@ def test_catalog_endpoint_reports_integrity_error(tmp_path: Path, monkeypatch: p
         assert corrupted.json()["detail"]["code"] == "FONT_INDEX_INTEGRITY"
 
 
+def test_preview_over_quota_reports_disk_space(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    """单文件超过配额时必须 507 且不留下「cached:true 的坏 URL」。"""
+    test_client, runtime = client
+    family = test_client.get("/api/fonts/catalog", headers=AUTH).json()["families"][0]
+    face = family["faces"][0]
+    size = int(face["size"])
+
+    def _fake_download(*, path_in_repo, bases, expected_sha256, expected_size, fmt, dest_dir):
+        target = Path(dest_dir) / f"{expected_sha256}.{fmt}"
+        target.write_bytes(b"x" * int(expected_size or size))
+        return target
+
+    monkeypatch.setattr(font_catalog.font_downloader, "download_verified", _fake_download)
+    monkeypatch.setattr(font_catalog.font_downloader, "cache_limit_bytes", lambda: 16)
+    overflow = test_client.post(
+        "/api/fonts/preview",
+        json={"family_id": family["family_id"], "face_key": face["face_key"]},
+        headers=AUTH,
+    )
+    assert overflow.status_code == 507
+    assert overflow.json()["detail"]["code"] == "FONT_DISK_SPACE"
+    preview_dir = runtime["data"] / "fonts" / "preview"
+    assert not [path for path in preview_dir.glob("*") if path.is_file()], "超配额不得落任何缓存文件"
+
+    monkeypatch.setattr(font_catalog.font_downloader, "cache_limit_bytes", lambda: 256 * 1024 * 1024)
+    ok = test_client.post(
+        "/api/fonts/preview",
+        json={"family_id": family["family_id"], "face_key": face["face_key"]},
+        headers=AUTH,
+    )
+    assert ok.status_code == 200
+    assert ok.json()["cached"] is True
+    assert (preview_dir / f"{ok.json()['sha256']}.{ok.json()['format']}").is_file()
+
+
 def test_default_index_matches_frozen_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GW_FONT_INDEX_DIR", raising=False)
     monkeypatch.setenv("GW_RUNTIME_MODE", "test")
@@ -254,3 +406,76 @@ def test_default_index_matches_frozen_contract(monkeypatch: pytest.MonkeyPatch) 
     )
     assert font_catalog.EXPECTED_INDEXES["google-fonts"]["size"] == 5_672_345
     assert font_catalog.EXPECTED_INDEXES["noto"]["size"] == 123_691
+
+
+def test_default_index_noto_and_cjk_have_download_bases(monkeypatch: pytest.MonkeyPatch) -> None:
+    """真实索引下 Noto（含 CJK 分仓家族）必须能解析出下载基础地址。"""
+    monkeypatch.delenv("GW_FONT_INDEX_DIR", raising=False)
+    monkeypatch.setenv("GW_RUNTIME_MODE", "test")
+    font_catalog.reset_cache()
+    bundle = font_catalog.load_indexes()
+
+    noto_bases = font_catalog.download_bases("noto")
+    assert noto_bases["jsdelivr"].startswith("https://cdn.jsdelivr.net/gh/notofonts/")
+    assert noto_bases["direct"].startswith("https://raw.githubusercontent.com/notofonts/")
+    google_bases = font_catalog.download_bases("google-fonts")
+    assert "google/fonts@" in google_bases["jsdelivr"]
+
+    cjk = next(family for family in bundle["families"] if family.get("repo"))
+    cjk_bases = font_catalog.download_bases("noto", cjk)
+    assert f"noto-cjk@{cjk['ref']}" in cjk_bases["jsdelivr"]
+    assert cjk["ref"] in cjk_bases["direct"]
+
+    for family in bundle["families"]:
+        bases = font_catalog.download_bases(family["source"], family)
+        assert bases.get("jsdelivr") and bases.get("direct"), family["family_name"]
+
+
+def test_file_url_templates_render_family_and_license_bases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, template_server: str
+) -> None:
+    index_dir = tmp_path / "font-indexes"
+    _write_template_index(index_dir, template_server)
+    _runtime(tmp_path, monkeypatch, index_dir=index_dir)
+    bundle = font_catalog.load_indexes()
+    family = bundle["families"][0]
+
+    # 源级默认：payload repo/ref。
+    assert font_catalog.download_bases("noto") == {
+        "jsdelivr": f"{template_server}/jsd/notofonts/notofonts.github.io@commit-noto",
+        "direct": f"{template_server}/raw/notofonts/notofonts.github.io/commit-noto",
+    }
+    # 家族级 repo/ref 覆盖（Noto CJK 走独立仓库与标签）。
+    assert font_catalog.download_bases("noto", family) == {
+        "jsdelivr": f"{template_server}/jsd/notofonts/noto-cjk@Sans2.004",
+        "direct": f"{template_server}/raw/notofonts/noto-cjk/Sans2.004",
+    }
+    # 许可证按 license_file 声明的仓库/标签渲染。
+    assert font_catalog.license_bases("noto", family)["jsdelivr"].endswith(
+        "/jsd/notofonts/noto-cjk@Sans2.004"
+    )
+
+
+def test_preview_downloads_via_index_templates_without_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, template_server: str
+) -> None:
+    """未注入 GW_FONT_SOURCE_BASES 时，预览必须按索引模板真实回退下载。"""
+    monkeypatch.delenv("GW_FONT_SOURCE_BASES", raising=False)
+    index_dir = tmp_path / "font-indexes"
+    _write_template_index(index_dir, template_server)
+    _runtime(tmp_path, monkeypatch, index_dir=index_dir)
+    with TestClient(create_app()) as test_client:
+        family = test_client.get("/api/fonts/catalog", headers=AUTH).json()["families"][0]
+        preview = test_client.post(
+            "/api/fonts/preview",
+            json={"family_id": family["family_id"], "face_key": family["faces"][0]["face_key"]},
+            headers=AUTH,
+        )
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["cached"] is True
+        cached = test_client.get(preview.json()["url"], headers=AUTH)
+        assert cached.status_code == 200
+        assert cached.content == TEMPLATE_BODY
+    requested = " ".join(_TemplateHandler.paths)
+    assert "/jsd/notofonts/noto-cjk@Sans2.004/" in requested
+    assert f"/raw/notofonts/noto-cjk/Sans2.004/{TEMPLATE_FACE_PATH}" in requested

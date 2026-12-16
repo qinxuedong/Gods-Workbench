@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from gw.core import storage
+from gw.core.errors import CleanroomException
 
 DEFAULT_LIMIT_BYTES = 256 * 1024 * 1024
 _LOCK = threading.Lock()
@@ -113,39 +114,83 @@ def evict(limit_bytes: int) -> int:
     return removed
 
 
-def store(data: bytes, sha256: str, fmt: str, limit_bytes: int) -> Path:
-    """先淘汰后写；写入原子化（``.part`` → replace）。"""
-    directory = preview_dir()
-    target = directory / file_name(sha256, fmt)
-    part = target.with_name(target.name + ".part")
-    with _LOCK:
-        try:
-            part.write_bytes(data)
-            os.replace(part, target)
-        finally:
-            if part.exists():
-                try:
-                    part.unlink()
-                except OSError:
-                    pass
-    evict(limit_bytes)
-    return target
+def _safe_unlink(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
 
 
-def store_from_path(source: Path, sha256: str, fmt: str, limit_bytes: int) -> Path:
-    """把已校验的临时文件移入缓存（同分区优先 replace）。"""
+def admit(source: Path, sha256: str, fmt: str, limit_bytes: int) -> Path:
+    """把已校验文件纳入缓存：先算大小与配额，再淘汰他人后原子移入。
+
+    新文件自身超过配额时直接 ``507 FONT_DISK_SPACE``，绝不先写入再把自己淘汰掉。
+    """
     target = preview_dir() / file_name(sha256, fmt)
+    limit = int(limit_bytes)
+    try:
+        size = source.stat().st_size
+    except OSError as exc:
+        _safe_unlink(source)
+        raise CleanroomException(503, "FONT_CACHE_WRITE_FAILED", "预览缓存暂存文件不可读") from exc
     with _LOCK:
+        if target.is_file():
+            # 已缓存：刷新 mtime 视为最近使用，丢弃本次临时副本。
+            _safe_unlink(source)
+            try:
+                os.utime(target, None)
+            except OSError:
+                pass
+            return target
+        if size > limit:
+            _safe_unlink(source)
+            raise CleanroomException(507, "FONT_DISK_SPACE", "预览缓存配额不足，请调大配额")
+        entries = sorted(
+            (item for item in _entries() if item[2] != target), key=lambda item: item[0]
+        )
+        current = sum(item[1] for item in entries)
+        for _, entry_size, path in entries:
+            if current + size <= limit:
+                break
+            try:
+                path.unlink()
+            except OSError:
+                continue
+            current -= entry_size
+        if current + size > limit:
+            _safe_unlink(source)
+            raise CleanroomException(507, "FONT_DISK_SPACE", "预览缓存配额不足，请调大配额")
         try:
             os.replace(source, target)
         except OSError:
-            target.write_bytes(source.read_bytes())
             try:
-                source.unlink()
-            except OSError:
-                pass
-    evict(limit_bytes)
+                target.write_bytes(source.read_bytes())
+            except OSError as exc:
+                _safe_unlink(target)
+                _safe_unlink(source)
+                raise CleanroomException(
+                    503, "FONT_CACHE_WRITE_FAILED", "写入预览缓存失败"
+                ) from exc
+            _safe_unlink(source)
     return target
+
+
+def store(data: bytes, sha256: str, fmt: str, limit_bytes: int) -> Path:
+    """字节写入：先落 ``.part`` 暂存，再经 :func:`admit` 统一做配额判定。"""
+    target = preview_dir() / file_name(sha256, fmt)
+    part = target.with_name(target.name + ".part")
+    try:
+        part.write_bytes(data)
+    except OSError as exc:
+        _safe_unlink(part)
+        raise CleanroomException(503, "FONT_CACHE_WRITE_FAILED", "写入预览缓存失败") from exc
+    return admit(part, sha256, fmt, limit_bytes)
+
+
+def store_from_path(source: Path, sha256: str, fmt: str, limit_bytes: int) -> Path:
+    """把已校验的临时文件移入缓存（配额判定与原子移入由 :func:`admit` 承担）。"""
+    return admit(source, sha256, fmt, limit_bytes)
 
 
 def cleanup_partials() -> int:

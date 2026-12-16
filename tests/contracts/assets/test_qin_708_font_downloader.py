@@ -239,6 +239,106 @@ def test_cache_quota_and_part_cleanup(tmp_path: Path, monkeypatch: pytest.Monkey
     assert not leftover.exists()
 
 
+def test_connect_timeout_governs_connection_phase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: str
+) -> None:
+    """连接超时必须真的作用在建连/首包阶段：慢首包按连接超时失败并回退下一源。"""
+    runtime = _runtime(tmp_path, monkeypatch, [f"{server}/slow", f"{server}/ok"])
+    monkeypatch.setenv("GW_FONT_CONNECT_TIMEOUT", "0.3")
+    monkeypatch.setenv("GW_FONT_READ_TIMEOUT", "3")
+    monkeypatch.setenv("GW_FONT_TOTAL_TIMEOUT", "6")
+    result = font_downloader.download_verified(
+        path_in_repo="ofl/Iota/Iota.ttf",
+        bases={},
+        expected_sha256=SHA256,
+        expected_size=len(PAYLOAD),
+        fmt="ttf",
+        dest_dir=runtime["data"] / "preview",
+    )
+    assert result.read_bytes() == PAYLOAD
+    assert _Handler.hits.get("/slow/ofl/Iota/Iota.ttf") == 1
+    assert _Handler.hits.get("/ok/ofl/Iota/Iota.ttf") == 1
+
+
+class _FakeSock:
+    def __init__(self) -> None:
+        self.timeouts: List[float] = []
+
+    def settimeout(self, value: float) -> None:
+        self.timeouts.append(value)
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes) -> None:
+        self.headers = {"content-length": str(len(body))}
+        self._body = body
+        self._offset = 0
+        self.sock = _FakeSock()
+        self.fp = type("_Fp", (), {})()
+        self.fp.raw = type("_Raw", (), {"_sock": self.sock})()
+
+    def read(self, size: int) -> bytes:
+        chunk = self._body[self._offset:self._offset + size]
+        self._offset += len(chunk)
+        return chunk
+
+    def close(self) -> None:
+        return
+
+
+def test_read_timeout_switches_after_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = _runtime(tmp_path, monkeypatch, ["http://127.0.0.1:9/ok"])
+    monkeypatch.setenv("GW_FONT_CONNECT_TIMEOUT", "0.7")
+    monkeypatch.setenv("GW_FONT_READ_TIMEOUT", "2.5")
+    response = _FakeResponse(PAYLOAD)
+    captured: Dict[str, Any] = {}
+
+    class _Opener:
+        def open(self, request, timeout=None):  # noqa: ANN001 - 伪造 opener
+            captured["timeout"] = timeout
+            return response
+
+    monkeypatch.setattr(font_downloader, "_opener", lambda proxy: _Opener())
+    result = font_downloader.download_verified(
+        path_in_repo="ofl/Kappa/Kappa.ttf",
+        bases={},
+        expected_sha256=SHA256,
+        expected_size=len(PAYLOAD),
+        fmt="ttf",
+        dest_dir=runtime["data"] / "preview",
+    )
+    assert result.read_bytes() == PAYLOAD
+    assert captured["timeout"] == 0.7, "建连阶段必须使用 connect_timeout"
+    assert response.sock.timeouts == [2.5], "建连成功后套接字必须切到 read_timeout"
+
+
+def test_cache_admit_rejects_oversized_and_evicts_others_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = _runtime(tmp_path, monkeypatch, [])
+    kept = font_cache.store(b"k" * 32, "k" * 64, "ttf", 1024)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    oversized = staging / "huge.ttf"
+    oversized.write_bytes(b"h" * 2048)
+    with pytest.raises(CleanroomException) as error:
+        font_cache.admit(oversized, "h" * 64, "ttf", 1024)
+    assert error.value.status_code == 507
+    assert error.value.code == "FONT_DISK_SPACE"
+    assert kept.is_file(), "新文件超配额时不得淘汰既有缓存"
+    assert not oversized.exists(), "超配额暂存文件必须清理"
+
+    font_cache.store(b"a" * 40, "a" * 64, "ttf", 4096)
+    font_cache.store(b"b" * 40, "b" * 64, "ttf", 4096)
+    incoming = staging / "incoming.ttf"
+    incoming.write_bytes(b"n" * 60)
+    admitted = font_cache.admit(incoming, "n" * 64, "ttf", 100)
+    assert admitted.is_file() and admitted.read_bytes() == b"n" * 60
+    assert font_cache.total_bytes() <= 100, "先淘汰他人再原子移入，总量不得超配额"
+
+
 def test_test_mode_never_hits_real_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _runtime(tmp_path, monkeypatch, [])
     monkeypatch.delenv("GW_FONT_SOURCE_BASES", raising=False)

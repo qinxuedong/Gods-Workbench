@@ -25,6 +25,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -154,6 +156,44 @@ def _decode_json(raw: bytes) -> Dict[str, Any]:
     return payload
 
 
+def _source_meta(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """提取下载模板与默认仓库/引用；``file_urls`` 缺失时回落到 base_url。"""
+    info = payload.get("source_info") if isinstance(payload.get("source_info"), dict) else {}
+    templates: List[str] = []
+    for item in info.get("file_urls") or []:
+        text = str(item or "").strip()
+        if text and "{path}" in text:
+            templates.append(text)
+    if not templates:
+        for key in ("base_url", "fallback_base_url"):
+            base = str(payload.get(key) or "").strip().rstrip("/")
+            if base:
+                templates.append(f"{base}/{{path}}")
+    return {
+        "templates": templates,
+        "repo": str(payload.get("repo") or info.get("repo") or ""),
+        "ref": str(payload.get("ref") or payload.get("commit") or ""),
+    }
+
+
+def _render_bases(meta: Dict[str, Any], repo: str, ref: str) -> Dict[str, str]:
+    """把 ``file_urls`` 模板渲染为候选基础地址；首个模板为 jsdelivr，其余为 direct。"""
+    bases: Dict[str, str] = {}
+    for index, template in enumerate(meta.get("templates") or []):
+        text = (
+            str(template)
+            .replace("{repo}", repo)
+            .replace("{ref}", ref)
+            .replace("{path}", "")
+            .rstrip("/")
+        )
+        if not text:
+            continue
+        key = "jsdelivr" if index == 0 else "direct"
+        bases.setdefault(key, text)
+    return bases
+
+
 def load_indexes() -> Dict[str, Any]:
     """加载并校验三份索引，返回合并视图（进程内缓存）。"""
     directory = index_dir()
@@ -178,6 +218,7 @@ def load_indexes() -> Dict[str, Any]:
     families: List[Dict[str, Any]] = []
     commits: Dict[str, str] = {}
     bases: Dict[str, Dict[str, str]] = {}
+    sources_meta: Dict[str, Dict[str, Any]] = {}
     seen: set[str] = set()
     for entry in sources.get("indexes") or []:
         if not isinstance(entry, dict):
@@ -196,14 +237,9 @@ def load_indexes() -> Dict[str, Any]:
         _verify_file(path, size=size, sha256=sha256)
         payload = _read_json(path)
         commits[source_key] = str(payload.get("commit") or entry.get("commit") or "")
-        repo_name = str(payload.get("repo") or "")
-        ref = str(payload.get("ref") or payload.get("commit") or "")
-        bases[source_key] = {
-            "jsdelivr": str(payload.get("base_url") or ""),
-            "direct": str(payload.get("fallback_base_url") or ""),
-            "repo": repo_name,
-            "ref": ref,
-        }
+        meta = _source_meta(payload)
+        sources_meta[source_key] = meta
+        bases[source_key] = _render_bases(meta, meta["repo"], meta["ref"])
         families.extend(
             _normalize_index_families(payload, source_key, str(payload.get("commit") or ""))
         )
@@ -213,6 +249,7 @@ def load_indexes() -> Dict[str, Any]:
         "version": str(sources.get("version") or ""),
         "commits": commits,
         "bases": bases,
+        "sources": sources_meta,
         "families": families,
         "family_count": len(families),
     }
@@ -314,6 +351,8 @@ def _normalize_index_families(
                 "sample_script": _normalize_script(raw.get("sample_script")),
                 "tags": list(raw.get("tags") or []),
                 "index_commit": commit,
+                "repo": str(raw.get("repo") or ""),
+                "ref": str(raw.get("ref") or ""),
             }
         )
     return result
@@ -515,10 +554,29 @@ def _refresh_family(family: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
-def download_bases(source_key: str) -> Dict[str, str]:
-    """返回指定来源的下载基础地址（jsdelivr / direct）。"""
-    bases = load_indexes().get("bases") or {}
-    return dict(bases.get(str(source_key)) or {})
+def download_bases(source_key: str, family: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    """返回指定来源（可带家族级 repo/ref 覆盖）的下载基础地址。"""
+    bundle = load_indexes()
+    meta = (bundle.get("sources") or {}).get(str(source_key))
+    if not meta:
+        return {}
+    payload = family if isinstance(family, dict) else {}
+    repo = str(payload.get("repo") or meta.get("repo") or "")
+    ref = str(payload.get("ref") or meta.get("ref") or "")
+    return _render_bases(meta, repo, ref)
+
+
+def license_bases(source_key: str, family: Dict[str, Any]) -> Dict[str, str]:
+    """许可证文件可能来自独立仓库/标签（如 Noto CJK），优先按声明渲染。"""
+    bundle = load_indexes()
+    meta = (bundle.get("sources") or {}).get(str(source_key))
+    if not meta:
+        return {}
+    family = family if isinstance(family, dict) else {}
+    license_file = family.get("license_file") if isinstance(family.get("license_file"), dict) else {}
+    repo = str(license_file.get("repo") or family.get("repo") or meta.get("repo") or "")
+    ref = str(license_file.get("ref") or family.get("ref") or meta.get("ref") or "")
+    return _render_bases(meta, repo, ref)
 
 
 def build_catalog(    *,
@@ -638,15 +696,20 @@ def ensure_preview(family_id: str, face_key: str) -> Dict[str, Any]:
             "cached": True,
             "source": str(face.get("source") or ""),
         }
-    font_downloader.download_verified(
-        path_in_repo=rel_path,
-        bases=download_bases(str(face.get("source") or "")),
-        expected_sha256=sha256,
-        expected_size=size,
-        fmt=fmt,
-        dest_dir=font_cache.preview_dir(),
-    )
-    font_cache.evict(font_downloader.cache_limit_bytes())
+    staging = Path(tempfile.mkdtemp(prefix="gw-font-preview-"))
+    try:
+        downloaded = font_downloader.download_verified(
+            path_in_repo=rel_path,
+            bases=download_bases(str(face.get("source") or ""), family),
+            expected_sha256=sha256,
+            expected_size=size,
+            fmt=fmt,
+            dest_dir=staging,
+        )
+        # 先判定配额再移入：超配额直接 507，绝不留下「返回 cached 但文件已被删」的坏 URL。
+        font_cache.admit(downloaded, sha256, fmt, font_downloader.cache_limit_bytes())
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return {
         "family_id": family_id,
         "face_key": face_key,
@@ -674,7 +737,8 @@ def install_family(family_id: str, face_keys: Sequence[str], *, system: bool = F
         family,
         faces,
         system=bool(system),
-        bases=download_bases(str(family.get("source") or "")),
+        bases=download_bases(str(family.get("source") or ""), family),
+        license_bases=license_bases(str(family.get("source") or ""), family),
     )
     result["family_id"] = family_id
     result["installed_total"] = sum(
