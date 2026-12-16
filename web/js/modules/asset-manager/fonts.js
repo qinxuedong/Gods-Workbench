@@ -886,7 +886,8 @@ function fontsReleaseAllFaces() {
     fontsLoadedFaces.clear();
     fontsFaceLru.length = 0;
     fontsPendingFaces.clear();
-    fontsPreviewFailed.clear();
+    // 失败标记只随换页/筛选重绘保留，离页时由 cancelFontsAsyncOperations 统一清理：
+    // 否则大体积字面（需点击预览）在重绘后会丢失「预览失败 + 重试」入口。
 }
 
 function fontsFilterChip(kind, value, label, count, extra = '') {

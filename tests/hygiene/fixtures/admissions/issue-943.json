@@ -17,6 +17,7 @@
     "tests/contracts/assets/test_qin_707_font_workspace.py",
     "tests/contracts/assets/test_qin_707_font_workspace_browser.py",
     "tests/contracts/assets/test_qin_708_font_catalog.py",
+    "tests/contracts/assets/test_qin_708_font_online_browser.py",
     "tests/frontend/qin-709-cn-font-preview.test.mjs",
     "tests/frontend/qin-707-font-workspace.test.mjs",
     "tests/frontend/node-files.txt",
