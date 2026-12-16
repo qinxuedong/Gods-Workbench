@@ -91,8 +91,12 @@ def _scan_dir_conflict(target: Path, families: Set[str], postscripts: Set[str]) 
     """扫描系统字体目录中「非本账本」字体，家族名或 PostScript 名命中即拒绝覆盖。"""
     if not families and not postscripts:
         return
+    try:
+        candidates = list(os_font_dir().iterdir())
+    except OSError:
+        return
     scanned = 0
-    for path in os_font_dir().iterdir():
+    for path in candidates:
         if scanned >= _MAX_SCAN_FILES:
             return
         if path == target or not path.is_file():
