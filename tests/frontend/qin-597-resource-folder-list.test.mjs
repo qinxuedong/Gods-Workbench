@@ -23,12 +23,13 @@ function loadSettingsRenderer(roots) {
   const source = sliceBetween(settings, 'function renderAllowedRootsSettings()', 'function renderGlobalDirectorySettings()');
   const factory = new Function(
     'allowedRootSettingsState','canManageAllowedRoots','escapeAttr','escapeHtml','pendingPurgeRoot',
-    'renderPurgeConfirmModal','canBrowseServerDirectories','ALLOWED_ROOT_FIELD_KEY','resourceFolderDisplayName',
+    'renderPurgeConfirmModal','canBrowseServerDirectories','ALLOWED_ROOT_FIELD_KEY','resourceFolderDisplayName','directoryScanState',
     `${source}; return renderAllowedRootsSettings;`
   );
   return factory(
     {roots, saving:false, error:''}, () => true, value => String(value), value => String(value),
-    null, () => '', () => false, 'allowed-root-path', loadResourceFolderDisplayName()
+    null, () => '', () => false, 'allowed-root-path', loadResourceFolderDisplayName(),
+    {submitting:'', message:'', error:''}
   )();
 }
 

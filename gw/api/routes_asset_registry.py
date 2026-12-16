@@ -2389,6 +2389,25 @@ def reindex_registry(
     return repo.reindex(_version(_payload(payload)))
 
 
+@router.get("/scan-schedule", summary="读取定时增量扫描配置", status_code=status.HTTP_200_OK)
+def get_scan_schedule(
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    _read_auth(authorization, x_user_role)
+    return index_jobs.scan_schedule_snapshot()
+
+
+@router.put("/scan-schedule", summary="更新定时增量扫描配置", status_code=status.HTTP_200_OK)
+def put_scan_schedule(
+    payload: Optional[Dict[str, Any]] = Body(None),
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    _edit_auth(authorization, x_user_role)
+    return index_jobs.update_scan_schedule(_payload(payload))
+
+
 def _root_alias_candidate(path: Path, source: Dict[str, Any], bound: Any) -> Optional[Dict[str, str]]:
     """只为已登记且经文件系统确认的来源生成别名候选。"""
     source_id = str(source.get("id") or "")

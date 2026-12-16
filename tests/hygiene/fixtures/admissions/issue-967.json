@@ -1,0 +1,20 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 967,
+  "authorization_basis": "GitHub Issue #967 (QIN-719) 正文授权实施",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/index_jobs.py",
+    "web/js/modules/asset-manager/settings.js",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/settings/test_qin_719_scan_schedule.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-475-settings-ui-polish.test.mjs",
+    "tests/frontend/qin-597-resource-folder-list.test.mjs",
+    "tests/frontend/qin-598-allowed-roots-permissions.test.mjs",
+    "tests/frontend/qin-649-cleanup-mount-and-directory-settings.test.mjs",
+    "tests/frontend/qin-719-directory-settings-polish.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-967.json"
+  ],
+  "notes": "目录设置收口：资源文件夹挂载列表迁回目录设置、扫描新增/重新扫描入口、定时夜间增量扫描开关与单进程调度器（在途索引任务安全跳过）；同步更新旧断言与前后端契约基线。"
+}
