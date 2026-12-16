@@ -290,6 +290,18 @@ def test_default_cn_index_is_frozen_and_well_formed(monkeypatch: pytest.MonkeyPa
         assert family["preview"]["available"] is False
 
 
+def test_preview_face_prefers_lightweight_woff2_role() -> None:
+    """同字重同风格存在 role=preview 的 woff2 时必须优先选面。"""
+    regular = {"face_key": "a", "role": "font", "weight_class": 400, "style": "normal", "format": "ttf"}
+    regular_preview = {"face_key": "b", "role": "preview", "weight_class": 400, "style": "normal", "format": "woff2"}
+    bold_preview = {"face_key": "c", "role": "preview", "weight_class": 700, "style": "normal", "format": "woff2"}
+    assert font_catalog._select_preview_face({"faces": [regular, bold_preview, regular_preview]}, regular)["format"] == "woff2"
+    bold = {"face_key": "d", "role": "font", "weight_class": 700, "style": "normal", "format": "ttf"}
+    assert font_catalog._select_preview_face({"faces": [regular, bold_preview, bold]}, bold)["format"] == "woff2"
+    # 没有预览专用字面时回退完整字体。
+    assert font_catalog._select_preview_face({"faces": [regular]}, regular)["face_key"] == "a"
+
+
 def test_release_bases_do_not_pretend_to_be_jsdelivr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mock_server: str
 ) -> None:

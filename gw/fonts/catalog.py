@@ -231,9 +231,12 @@ def _render_bases(
     templates = by_kind.get(kind) or (meta.get("templates") or [] if kind == "repo" else [])
     bases: Dict[str, str] = {}
     for index, template in enumerate(templates):
+        raw_template = str(template)
+        # 模板需要 repo/ref 但调用方没给时跳过，避免渲染出 ``gh/@`` 这类空段地址。
+        if ("{repo}" in raw_template and not repo) or ("{ref}" in raw_template and not ref):
+            continue
         text = (
-            str(template)
-            .replace("{repo}", repo)
+            raw_template.replace("{repo}", repo)
             .replace("{ref}", ref)
             .replace("{path}", "")
             .rstrip("/")

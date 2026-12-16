@@ -637,13 +637,19 @@ function fontsMarkFaceState(key, state) {
         node.dataset.fontsFaceState = state;
         node.classList?.toggle?.('is-face-ready', state === 'ready');
         node.classList?.toggle?.('is-face-error', state === 'error');
+        node.classList?.toggle?.('is-face-downloading', state === 'downloading');
     }
     // 失败必须可见：详情状态文案、详情重试按钮、行内失败徽标同步切换。
     for (const node of root.querySelectorAll?.('[data-fonts-face-status-key]') || []) {
         if (node.dataset?.fontsFaceStatusKey !== key) continue;
         const failed = state === 'error';
         node.classList?.toggle?.('is-error', failed);
-        node.textContent = failed ? '预览失败' : String(node.dataset?.fontsFaceStatusLabel || '');
+        node.classList?.toggle?.('is-downloading', state === 'downloading');
+        if (state === 'downloading') {
+            node.textContent = '下载中…';
+        } else {
+            node.textContent = failed ? '预览失败' : String(node.dataset?.fontsFaceStatusLabel || '');
+        }
     }
     for (const node of root.querySelectorAll?.('[data-fonts-face-retry]') || []) {
         if (node.dataset?.fontsFaceRetry !== key) continue;
@@ -757,6 +763,28 @@ function fontsPreviewNeedsExplicitClick(face) {
     return Number(face?.size || 0) > FONTS_AUTO_PREVIEW_MAX_BYTES;
 }
 
+function fontsPreviewCtaLabel(face) {
+    return `点击预览 · 首次需下载 ${fontsFormatMb(face?.size)}`;
+}
+
+function fontsSetPreviewDownloading(key, face, active) {
+    // 确定性「下载中 · 体积」反馈（同步 POST 无进度，绝不伪造百分比）。
+    for (const node of root.querySelectorAll?.('[data-fonts-preview-cta]') || []) {
+        if (node.dataset?.fontsPreviewCta !== key) continue;
+        if (active) {
+            node.classList?.add?.('is-preview-downloading');
+            node.textContent = `下载中 · ${fontsFormatMb(face?.size)}`;
+            node.setAttribute?.('aria-busy', 'true');
+            if ('disabled' in node) node.disabled = true;
+        } else {
+            node.classList?.remove?.('is-preview-downloading');
+            node.textContent = fontsPreviewCtaLabel(face);
+            node.removeAttribute?.('aria-busy');
+            if ('disabled' in node) node.disabled = false;
+        }
+    }
+}
+
 function fontsEnqueuePreview(face, familyId, options = {}) {
     const explicit = Boolean(options.explicit);
     if (!face || face.parsed === false) return;
@@ -771,6 +799,11 @@ function fontsEnqueuePreview(face, familyId, options = {}) {
     if (fontsPreviewQueue.some(item => item.key === key)) return;
     if (fontsPreviewActive.has(key)) return;
     fontsPendingFaces.add(key);
+    if (origin === 'local' || face.cached) {
+        // 本地/已缓存字面直接同步挂载，保持改动前的立即加载时序（不进并发队列）。
+        fontsAttachFace(face, fontsFaceGeneration, '');
+        return;
+    }
     fontsPreviewQueue.push({key, face, familyId: String(familyId || ''), generation: fontsFaceGeneration});
     fontsPumpPreviewQueue();
 }
@@ -787,7 +820,8 @@ function fontsPumpPreviewQueue() {
             fontsPendingFaces.delete(item.key);
             fontsMarkFaceState(item.key, 'error');
         }).finally(() => {
-            fontsPreviewActive.delete(item.key);
+            // 按 item 身份收尾：取消后同 key 重新入队时不得误删新的活跃项。
+            if (fontsPreviewActive.get(item.key) === item) fontsPreviewActive.delete(item.key);
             fontsPumpPreviewQueue();
         });
     }
@@ -810,6 +844,9 @@ async function fontsRunPreview(item) {
     }
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     if (controller) fontsPreviewAborts.add(controller);
+    // 同步 POST 无进度：只给确定性「下载中 · 体积」，绝不显示百分比。
+    fontsMarkFaceState(key, 'downloading');
+    fontsSetPreviewDownloading(key, face, true);
     try {
         const url = await fontsRemoteFaceUrl(face, generation, familyId, controller?.signal);
         if (generation !== fontsFaceGeneration || activeTab !== 'fonts') {
@@ -826,11 +863,16 @@ async function fontsRunPreview(item) {
     } catch (error) {
         fontsPendingFaces.delete(key);
         // 取消不算失败：不写 fontsPreviewFailed，重来可选。
-        if (error?.name === 'AbortError' || generation !== fontsFaceGeneration) return;
+        if (error?.name === 'AbortError' || generation !== fontsFaceGeneration) {
+            fontsMarkFaceState(key, '');
+            return;
+        }
         fontsPreviewFailed.add(key);
         fontsMarkFaceState(key, 'error');
     } finally {
         if (controller) fontsPreviewAborts.delete(controller);
+        fontsSetPreviewDownloading(key, face, false);
+        if (!fontsLoadedFaces.has(key) && !fontsPreviewFailed.has(key)) fontsMarkFaceState(key, '');
     }
 }
 
@@ -886,8 +928,8 @@ function fontsReleaseAllFaces() {
     fontsLoadedFaces.clear();
     fontsFaceLru.length = 0;
     fontsPendingFaces.clear();
-    // 失败标记只随换页/筛选重绘保留，离页时由 cancelFontsAsyncOperations 统一清理：
-    // 否则大体积字面（需点击预览）在重绘后会丢失「预览失败 + 重试」入口。
+    // 失败标记不在此清理：换页/筛选重绘后仍需保留「预览失败 + 重试」入口，
+    // 离页时由 cancelFontsAsyncOperations 统一清理。
 }
 
 function fontsFilterChip(kind, value, label, count, extra = '') {
@@ -1341,7 +1383,7 @@ function renderFontsDetailOverlay(family) {
                 <div><strong>${escapeHtml(family.family_name || '未命名字体')}</strong><span>${escapeHtml(categoryLabel)} · ${faces.length} 个字面 · ${family.installed ? '已安装' : '未安装'}</span></div>
                 <div class="asset-fonts-detail-head-actions">
                     ${guide
-                        ? '<button type="button" class="hw-btn hw-btn-gold" data-fonts-install-family="${escapeAttr(family.family_id)}" disabled aria-disabled="true" title="该字体不允许程序化下载">安装整族</button>'
+                        ? `<button type="button" class="hw-btn hw-btn-gold" data-fonts-install-family="${escapeAttr(family.family_id)}" disabled aria-disabled="true" title="该字体不允许程序化下载">安装整族</button>`
                         : `<button type="button" class="hw-btn hw-btn-gold" data-fonts-install-family="${escapeAttr(family.family_id)}">安装整族</button>`}
                     ${canUninstall ? `<button type="button" class="hw-btn" data-fonts-uninstall-family="${escapeAttr(family.family_id)}">卸载</button>` : ''}
                     <button type="button" class="hw-btn hw-btn-icon" data-fonts-detail-close aria-label="关闭详情" title="关闭详情"><i data-lucide="x"></i></button>
@@ -1975,6 +2017,8 @@ function cancelFontsAsyncOperations() {
     // 离页清理：在途 API 响应与 FontFace 加载全部作废，已注入的字体从 document.fonts 移除。
     fontsFetchSeq += 1;
     fontsInvalidateFaces();
+    // 离页统一清理失败标记：重进字体库时允许重新自动预览（瞬时故障可自愈）。
+    fontsPreviewFailed.clear();
     fontsLoadingInFlight = false;
     closeFontFamilyDetail();
     closeFontsSettings();

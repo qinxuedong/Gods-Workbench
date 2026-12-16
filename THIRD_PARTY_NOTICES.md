@@ -240,4 +240,4 @@ You are free to share and adapt the material for any purpose, even commercially,
 
 - `guide` 家族在索引内仅登记 `official_url` / `distribution_note` 与实际发行包的大小/摘要（`archive` 字段），**不镜像、不程序化拉取**；详情页只提供只读地址与复制按钮，引导用户自行下载后本地导入。
 - `direct` 家族的发行物摘要取自上游 Release 资产元数据，并由 `tools/build_cn_font_index.py --verify` 在开发期复核；运行期仍以索引内的 `size` / `sha256` 逐字节校验，校验失败即拒绝落盘。
-
+- `guide` 家族的 `archive` 摘要：得意黑（Smiley Sans）v2.0.1 的 zip 上游未提供 GitHub `digest`，本仓库在 2026-12-16 一次性下载该 5.8 MB 发行包本地计算 SHA-256 后登记；其余 `guide` 家族（更纱黑体 / Maple Mono / 朱雀仿宋）的摘要直接取自 GitHub API 的 `digest` 字段。

@@ -709,4 +709,3 @@ def test_font_media_type_mapping() -> None:
     for name, expected in mapping.items():
         assert routes_asset_registry._media_type(Path(name)) == expected
     assert routes_asset_registry._media_type(Path("a.png")) == "image/png"
-

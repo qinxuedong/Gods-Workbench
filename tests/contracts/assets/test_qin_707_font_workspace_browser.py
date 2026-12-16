@@ -1968,4 +1968,3 @@ def _run_layout_scenario(browser: Any, client: TestClient, width: int, theme: st
         )
     finally:
         page.close()
-

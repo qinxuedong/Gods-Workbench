@@ -111,6 +111,39 @@ test('AC1 内置索引与卫生登记齐备', () => {
     assert.match(NODE_FILES, /qin-709-cn-font-preview\.test\.mjs/, 'node 测试须登记到 node-files.txt');
 });
 
+test('AC3 下载中只给确定性「下载中 · 体积」，不伪造百分比', () => {
+    const runPreview = functionSource(FONTS, 'fontsRunPreview');
+    assert.match(runPreview, /fontsMarkFaceState\(key, 'downloading'\)/, '下载开始必须写入 downloading 状态');
+    assert.match(runPreview, /fontsSetPreviewDownloading\(key, face, true\)/, 'CTA 必须进入下载中态');
+    assert.match(runPreview, /finally[\s\S]*?fontsSetPreviewDownloading\(key, face, false\)/, '成功/失败/取消都必须清理下载中态');
+    assert.match(FONTS, /下载中 · \$\{fontsFormatMb\(face\?\.size\)\}/, '文案必须是「下载中 · 体积」');
+    assert.doesNotMatch(FONTS, /下载中[^\n`]{0,40}%/, '不得出现百分比');
+    assert.match(FONTS, /is-preview-downloading/, '必须使用约定的下载中类名');
+    assert.match(CSS, /\.asset-fonts-preview-cta\.is-preview-downloading/, '缺少下载中样式');
+    assert.match(functionSource(FONTS, 'fontsMarkFaceState'), /is-face-downloading/, '行状态须标记下载中');
+    assert.match(functionSource(FONTS, 'fontsMarkFaceState'), /'下载中…'/, '详情状态须显示下载中文案');
+});
+
+test('AC2 guide 安装按钮的 data 属性必须真实插值', () => {
+    assert.doesNotMatch(FONTS, /'<button[^']*data-fonts-install-family="\$\{/, '单引号字符串内不得出现未求值占位');
+    const overlay = functionSource(FONTS, 'renderFontsDetailOverlay');
+    assert.match(overlay, /data-fonts-install-family="\$\{escapeAttr\(family\.family_id\)\}" disabled aria-disabled="true"/, 'guide 分支须为模板字符串并插入真实 ID');
+});
+
+test('离页清理失败标记，重进字体库可重新自动预览', () => {
+    assert.match(functionSource(FONTS, 'cancelFontsAsyncOperations'), /fontsPreviewFailed\.clear\(\)/, '离页必须清失败标记');
+    assert.doesNotMatch(functionSource(FONTS, 'fontsReleaseAllFaces'), /fontsPreviewFailed\.clear\(\)/, '筛选重绘不得清失败标记，否则重试入口丢失');
+});
+
+test('本地/已缓存字面同步挂载，队列收尾按身份判定', () => {
+    assert.match(
+        FONTS,
+        /if \(origin === 'local' \|\| face\.cached\) \{[\s\S]{0,160}?fontsAttachFace\(face, fontsFaceGeneration, ''\);/,
+        '本地/已缓存字面不得排队等待远程并发'
+    );
+    assert.match(functionSource(FONTS, 'fontsPumpPreviewQueue'), /fontsPreviewActive\.get\(item\.key\) === item/, '收尾必须按 item 身份删除');
+});
+
 test('AC2/AC3 样式与数据标记齐备', () => {
     assert.match(CSS, /\.asset-fonts-preview-cta/, '缺少点击预览按钮样式');
     assert.match(CSS, /\.asset-fonts-badge\.is-guide/, '缺少官方获取徽标样式');
