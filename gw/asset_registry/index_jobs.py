@@ -134,18 +134,30 @@ def _current_enrich_heartbeat():
     return getattr(_ENRICH_ACTIVITY, "heartbeat", None)
 
 
+_ENRICH_VIDEO_LEASE_LARGE_BYTES = 64 * 1024 * 1024
+_ENRICH_VIDEO_LEASE_MAX_MULTIPLIER = 12
+
+
 class _EnrichVideoLease:
     """视频子进程运行期间的活跃心跳租约。
 
-    只覆盖单条视频探测的阻塞窗口，最长两个 ``ENRICH_STALL_SECONDS``；
-    超过上限停止续命，避免把真正卡死的 worker 永久伪装成有进展。
+    基础上限为两个 ``ENRICH_STALL_SECONDS``；对 ``>= 64 MiB`` 大视频直接对齐
+    最大切镜超时窗口（12x），同时在 ``detect_scenes`` 探测到视频时长后通过
+    ``extend_to`` 动态联动同一 ``scene_timeout`` 预算，确保中小体积/低码率
+    长视频在 ffmpeg 存活且未到自身超时前不被看门狗误判 ``stalled``。
     """
 
-    def __init__(self, heartbeat):
+    def __init__(self, heartbeat, *, size_bytes: int = 0):
         self._heartbeat = heartbeat
         self._done = threading.Event()
-        # 续命上限留出两个看门狗周期；阈值被调小时，真卡死仍能按比例收敛。
-        self._max_seconds = ENRICH_STALL_SECONDS * 2
+        self._budget_lock = threading.Lock()
+        base_max = ENRICH_STALL_SECONDS * 2
+        if size_bytes >= _ENRICH_VIDEO_LEASE_LARGE_BYTES:
+            self._max_seconds = ENRICH_STALL_SECONDS * _ENRICH_VIDEO_LEASE_MAX_MULTIPLIER
+        else:
+            # 小文件或未提供大小时维持 2x 上限，保持真卡死测试的快速收敛；
+            # 若实际进入 detect_scenes 且视频时长较长，extend_to 会动态抬升上限。
+            self._max_seconds = base_max
         # 与看门狗阈值联动：生产 600s 下每 15s 上报；窄测把阈值调小时
         # 仍能按比例续命，避免测试为了等心跳而空跑 15 秒。
         self._interval = max(
@@ -155,10 +167,26 @@ class _EnrichVideoLease:
             target=self._run, name="gw-enrich-activity", daemon=True
         )
 
+    def extend_to(self, budget_seconds: float) -> None:
+        """按当前视频切镜实际超时预算抬升续命上限，不低于既有上限。"""
+        try:
+            target = float(budget_seconds)
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(target) or target <= 0:
+            return
+        with self._budget_lock:
+            if target > self._max_seconds:
+                self._max_seconds = target
+
+    def _current_max_seconds(self) -> float:
+        with self._budget_lock:
+            return self._max_seconds
+
     def _run(self):
         started = time.monotonic()
         while not self._done.wait(self._interval):
-            if time.monotonic() - started >= self._max_seconds:
+            if time.monotonic() - started >= self._current_max_seconds():
                 return
             self._heartbeat.beat()
 
@@ -1809,7 +1837,7 @@ class IndexJobs:
         except (CleanroomException, OSError, ValueError):
             return None
 
-    def _check(self, job):
+    def _check(self, job, *, refresh_roots: bool = False):
         if (
             self.closed
             or _runtime_path_configuration() != self._runtime_path_configuration
@@ -1827,34 +1855,50 @@ class IndexJobs:
                 job_ids.add(str(scope["storage_root_id"]))
 
         cache_key = self._root_snapshot_key()
-        cached = self._root_snapshot_cache.get(cache_key) if cache_key else None
-        if cached is None:
+        if refresh_roots and cache_key:
+            self._root_snapshot_cache.pop(cache_key, None)
+
+        def _compute_snapshot():
             data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
             purging_ids, _ = repo._purging_root_ids_and_keys(data_root=data_root)
             removed_ids = repo._removed_root_ids(data_root=data_root) if data_root is not None else set()
-            blocked_ids = purging_ids | removed_ids
-            if job_ids & blocked_ids:
-                _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已移除或正在清除")
-            canonical, aliases = _roots()
-            fingerprint = _root_configuration_fingerprint(aliases)
-            legacy_fingerprint = _legacy_root_configuration_fingerprint(aliases)
+            blocked = purging_ids | removed_ids
+            can, aliases = _roots()
+            fp = _root_configuration_fingerprint(aliases)
+            legacy_fp = _legacy_root_configuration_fingerprint(aliases)
             if cache_key:
                 self._root_snapshot_cache[cache_key] = (
-                    fingerprint,
-                    legacy_fingerprint,
-                    canonical,
-                    blocked_ids,
+                    fp,
+                    legacy_fp,
+                    can,
+                    blocked,
                 )
                 if len(self._root_snapshot_cache) > MAX_ACTIVE:
                     self._root_snapshot_cache.pop(next(iter(self._root_snapshot_cache)))
+            return fp, legacy_fp, can, blocked
+
+        cached = self._root_snapshot_cache.get(cache_key) if cache_key else None
+        if cached is None:
+            fingerprint, legacy_fingerprint, canonical, blocked_ids = _compute_snapshot()
         else:
             if len(cached) == 4:
                 fingerprint, legacy_fingerprint, canonical, blocked_ids = cached
             else:
                 fingerprint, legacy_fingerprint, canonical = cached
                 blocked_ids = set()
-            if job_ids & blocked_ids:
-                _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已移除或正在清除")
+
+        # 命中缓存时若校验即将报 403，先绕过缓存重新核实一次，防止瞬时抖动写入的
+        # 脏快照持续锁死同进程 retry 或后续 reindex。
+        if cached is not None and (
+            (job_ids & blocked_ids)
+            or job["_fingerprint"] not in {fingerprint, legacy_fingerprint}
+        ):
+            if cache_key:
+                self._root_snapshot_cache.pop(cache_key, None)
+            fingerprint, legacy_fingerprint, canonical, blocked_ids = _compute_snapshot()
+
+        if job_ids & blocked_ids:
+            _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已移除或正在清除")
         if job["_fingerprint"] not in {fingerprint, legacy_fingerprint}:
             _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已改变")
         return canonical
@@ -2879,7 +2923,7 @@ class IndexJobs:
                             scope["storage_root_id"] = retry_registration["source_id"]
                         if scope.get("root_id") == registration.get("root_id"):
                             scope["root_id"] = retry_registration["root_id"]
-                self._check(job)
+                self._check(job, refresh_roots=True)
                 job.update(
                     status="queued",
                     phase="queued",
@@ -3342,8 +3386,15 @@ class IndexJobs:
                     return
                 try:
                     if kind == "video":
-                        with _EnrichVideoLease(heartbeat):
-                            value = self._enrich_video_value(task)
+                        observe_scene_timeout = importlib.import_module(
+                            "gw.media.scene_detector"
+                        ).observe_scene_timeout
+
+                        stat_info = task.get("stat")
+                        size_bytes = int(getattr(stat_info, "st_size", 0) or 0)
+                        with _EnrichVideoLease(heartbeat, size_bytes=size_bytes) as lease:
+                            with observe_scene_timeout(lease.extend_to):
+                                value = self._enrich_video_value(task)
                     else:
                         value = self._enrich_hash_value(task, job_id, attempt)
                     heartbeat.beat()
