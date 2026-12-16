@@ -24,6 +24,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
@@ -31,12 +32,15 @@ from gw.core.errors import CleanroomException
 
 _ENV_OVERRIDE = "GW_OS_FONT_DIR"
 
-#: 冲突扫描只识别字体文件后缀，且上限 120 个，兼顾覆盖率与安装耗时。
+#: 冲突扫描识别这些字体后缀，目录内其余文件直接跳过；不设数量上限，杜绝绕过。
 _FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2")
-_MAX_SCAN_FILES = 120
 
 #: 本产品自建副本统一加 ``gw-`` 前缀，扫描时据此区分「本账本副本」与用户字体。
 _OWN_PREFIX = "gw-"
+
+#: 按 (mtime, size) 缓存解析结果，避免多字面安装重复解析同一目录。
+_IDENTITY_LOCK = threading.Lock()
+_IDENTITY_CACHE: Dict[str, Tuple[int, int, Tuple[Set[str], Set[str]]]] = {}
 
 
 def os_font_dir() -> Path:
@@ -71,6 +75,17 @@ def _font_names(path: Path) -> Tuple[Set[str], Set[str]]:
     from gw.fonts import sfnt
 
     try:
+        stat = path.stat()
+    except OSError:
+        return set(), set()
+    key = str(path)
+    signature = (int(stat.st_mtime_ns), int(stat.st_size))
+    with _IDENTITY_LOCK:
+        hit = _IDENTITY_CACHE.get(key)
+    if hit is not None and hit[0] == signature[0] and hit[1] == signature[1]:
+        families, postscripts = hit[2]
+        return set(families), set(postscripts)
+    try:
         faces = sfnt.parse_font_file(path, "os-font-conflict-scan")
     except Exception:  # noqa: BLE001 - 非 sfnt / 损坏文件不参与冲突判定
         return set(), set()
@@ -84,6 +99,8 @@ def _font_names(path: Path) -> Tuple[Set[str], Set[str]]:
         for face in faces
         if str(face.get("postscript_name") or "").strip()
     }
+    with _IDENTITY_LOCK:
+        _IDENTITY_CACHE[key] = (signature[0], signature[1], (families, postscripts))
     return families, postscripts
 
 
@@ -95,15 +112,11 @@ def _scan_dir_conflict(target: Path, families: Set[str], postscripts: Set[str]) 
         candidates = list(os_font_dir().iterdir())
     except OSError:
         return
-    scanned = 0
     for path in candidates:
-        if scanned >= _MAX_SCAN_FILES:
-            return
         if path == target or not path.is_file():
             continue
         if path.name.startswith(_OWN_PREFIX) or path.suffix.lower() not in _FONT_SUFFIXES:
             continue
-        scanned += 1
         other_families, other_postscripts = _font_names(path)
         if (postscripts & other_postscripts) or (families & other_families):
             raise CleanroomException(409, "OS_FONT_CONFLICT", "系统字体目录已存在同名字体")

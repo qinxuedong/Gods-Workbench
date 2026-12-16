@@ -193,7 +193,7 @@ def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     font_install.reset_reconcile_state()
     try:
         with TestClient(create_app()) as client:
-            yield client, {"data": data, "roots": roots}
+            yield client, {"data": data, "roots": roots, "osfonts": tmp_path / "osfonts"}
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -265,6 +265,23 @@ def test_online_catalog_preview_install_and_uninstall(browser, live) -> None:
         assert badge_text == "预览失败"
         assert not (runtime["data"] / "fonts" / "preview" / f"{_sha(ALPHA)}.ttf").is_file(), "失败不得落缓存"
 
+        # 724px 最窄支持宽度下，失败徽标也必须真实可见（不被响应式规则隐藏）。
+        page.set_viewport_size({"width": 724, "height": 900})
+        _settle_frames(page)
+        narrow = page.evaluate(
+            """() => {
+                const node = document.querySelector('[data-fonts-face-error-key]:not([hidden])');
+                if (!node) return null;
+                const rect = node.getBoundingClientRect();
+                return {width: rect.width, display: getComputedStyle(node).display};
+            }"""
+        )
+        assert narrow is not None
+        assert narrow["display"] != "none", "724 窄屏不得隐藏预览失败徽标"
+        assert narrow["width"] > 0
+        page.set_viewport_size({"width": 1440, "height": 900})
+        _settle_frames(page)
+
         page.locator('[data-fonts-family-row]:has-text("Catalog Alpha") [data-fonts-detail-open]').first.click()
         page.wait_for_selector("[data-fonts-face-retry]:not([hidden])", timeout=10_000)
         assert "预览失败" in page.locator("[data-fonts-face-status-key]").first.text_content()
@@ -294,6 +311,20 @@ def test_online_catalog_preview_install_and_uninstall(browser, live) -> None:
         )
         assert installed_rows == 1
         assert not any(runtime["roots"].rglob("*")), "在线安装不得写入用户素材目录"
+
+        # 详情浮层必须提供系统字体开关，并能对已安装家族真实写入系统目录。
+        page.locator('[data-fonts-family-row]:has-text("已安装") [data-fonts-detail-open]').first.click()
+        page.wait_for_selector("[data-fonts-family-system]", timeout=10_000)
+        assert page.locator("[data-fonts-family-system]").get_attribute("aria-checked") == "false"
+        page.locator("[data-fonts-family-system]").click()
+        page.wait_for_function(
+            """() => document.querySelector('[data-fonts-family-system]')?.getAttribute('aria-checked') === 'true'""",
+            timeout=20_000,
+        )
+        osfonts = runtime["osfonts"]
+        assert list(osfonts.glob("gw-*.ttf")), "详情开关必须真实写入系统字体目录"
+        page.locator("[data-fonts-detail-close]").first.click()
+        page.wait_for_function("() => !document.querySelector('[data-fonts-detail-layer]')", timeout=10_000)
 
         page.locator('[data-fonts-family-row]:has-text("已安装") [data-fonts-detail-open]').first.click()
         page.wait_for_selector("[data-fonts-uninstall-family]", timeout=10_000)

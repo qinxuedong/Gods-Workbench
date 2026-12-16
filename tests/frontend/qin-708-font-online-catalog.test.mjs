@@ -139,6 +139,27 @@ test('AC5 设置在工作区初始化即加载，安装使用已加载值', () =
     assert.match(functionSource(FONTS, 'openFontsSettings'), /ensureFontsSettings\(\)/);
 });
 
+test('AC5 详情浮层提供系统字体开关并对已安装家族发 PATCH', () => {
+    assert.match(FONTS, /data-fonts-family-system/);
+    const toggle = functionSource(FONTS, 'toggleFontsFamilySystem');
+    assert.match(toggle, /method: 'PATCH'/);
+    assert.match(toggle, /FONTS_INSTALLED_URL/);
+    assert.match(toggle, /system: next/);
+    assert.match(
+        functionSource(FONTS, 'renderFontsDetailOverlay'),
+        /renderFontsDetailSystemToggle\(family\)/,
+        '详情浮层必须渲染系统字体开关'
+    );
+    assert.match(functionSource(FONTS, 'renderFontsDetailSystemToggle'), /role="switch"/);
+    assert.match(functionSource(FONTS, 'handleFontsClick'), /target\.closest\('\[data-fonts-family-system\]'\)/);
+    assert.doesNotMatch(FONTS, /同步安装到系统字体目录 · 默认关闭/, '开关文案必须随状态刷新');
+    assert.match(
+        CSS,
+        /\.asset-fonts-row-actions \.asset-fonts-badge\.is-face-error \{ display:inline-flex; \}/,
+        '724 窄屏必须保留失败徽标'
+    );
+});
+
 test('卫生登记：issue-942 分片与 node-files.txt 字典序包含本票用例', () => {
     assert.ok(existsSync(SHARD_URL), '缺少 issue-942 卫生分片');
     const shard = JSON.parse(readFileSync(SHARD_URL, 'utf8'));

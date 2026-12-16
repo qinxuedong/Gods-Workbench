@@ -385,7 +385,13 @@ def install_faces(
                 created_files.append(target)
             entry_id = entry_id_for(sha256)
             os_entry: Dict[str, Any] = {}
+            os_new = False
             if system:
+                # 仅本轮新写入的 OS 副本才纳入回滚：既有系统副本不得被失败回滚误删。
+                os_new = not any(
+                    str(item.get("entry_id") or "") == entry_id
+                    for item in _os_ledger()["entries"]
+                )
                 os_entry = os_fonts.install_file(target, sha256=sha256, fmt=fmt)
             entry = {
                 "entry_id": entry_id,
@@ -410,7 +416,8 @@ def install_faces(
             created.append(entry)
             if os_entry:
                 _upsert_os_entry(entry_id, entry, os_entry)
-                os_entry_ids.append(entry_id)
+                if os_new:
+                    os_entry_ids.append(entry_id)
 
         def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
             entries = state.setdefault("entries", [])

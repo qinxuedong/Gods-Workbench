@@ -426,15 +426,58 @@ def _local_families() -> List[Dict[str, Any]]:
     return list(fonts_service.build_library()["families"])
 
 
+def _merge_installed_faces(
+    family: Dict[str, Any], overlay: Dict[str, Any]
+) -> Dict[str, Any]:
+    """在线家族叠加已安装字面：按 sha256 逐面合并，未安装字面继续可见可装。"""
+    installed_by_sha = {
+        str(face.get("sha256") or ""): face
+        for face in overlay.get("faces") or []
+        if str(face.get("sha256") or "")
+    }
+    faces: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for face in family.get("faces") or []:
+        item = dict(face)
+        sha256 = str(item.get("sha256") or "")
+        installed_face = installed_by_sha.get(sha256)
+        if installed_face is not None:
+            seen.add(sha256)
+            item["installed"] = True
+            item["system"] = bool(installed_face.get("system"))
+            item["entry_id"] = installed_face.get("entry_id")
+            item["cached"] = True
+            item["parsed"] = True
+            if installed_face.get("url"):
+                item["url"] = str(installed_face["url"])
+        faces.append(item)
+    for sha256, installed_face in installed_by_sha.items():
+        if sha256 in seen:
+            continue
+        faces.append(dict(installed_face))
+    merged = dict(family)
+    merged["faces"] = faces
+    merged["origin"] = "catalog"
+    merged["installed"] = True
+    merged["system"] = bool(overlay.get("system"))
+    merged["entry_ids"] = list(overlay.get("entry_ids") or [])
+    return merged
+
+
 def _merge_families() -> List[Dict[str, Any]]:
-    """三源按 family_id 去重合并：local > installed > catalog。"""
+    """三源按 family_id 去重合并：local > installed+catalog > catalog。"""
     merged: Dict[str, Dict[str, Any]] = {}
     for family in load_indexes()["families"]:
         # 同一家族在多个上游出现时保留先出现者（sources.json 顺序：google 优先于 noto）。
         merged.setdefault(family["family_id"], family)
-    for family in _installed_overlay().values():
-        merged[family["family_id"]] = family
+    for overlay in _installed_overlay().values():
+        family_id = str(overlay.get("family_id") or "")
+        base = merged.get(family_id)
+        merged[family_id] = _merge_installed_faces(base, overlay) if base else overlay
     for family in _local_families():
+        if family.get("origin") == "installed":
+            # 安装态已由 overlay 逐面合并，不能再让 library 的仅已安装视图覆盖在线字面。
+            continue
         merged[family["family_id"]] = family
     return sorted(merged.values(), key=lambda item: item["family_name"].casefold())
 
@@ -540,7 +583,11 @@ def _refresh_family(family: Dict[str, Any]) -> Dict[str, Any]:
     any_cached = False
     for face in family.get("faces") or []:
         item = dict(face)
-        if item.get("origin") == "catalog" and item.get("sha256"):
+        if (
+            item.get("origin") == "catalog"
+            and item.get("sha256")
+            and item.get("installed") is not True
+        ):
             item["cached"] = font_cache.cache_exists(
                 str(item["sha256"]), str(item.get("format") or ""), int(item.get("size") or 0)
             )
@@ -633,16 +680,16 @@ def build_catalog(    *,
 
 
 def get_family_detail(family_id: str) -> Optional[Dict[str, Any]]:
-    """按 family_id 依次在 local → installed → catalog 三源查找。"""
+    """按 family_id 依次在 local → catalog+installed 合并 → installed 查找。"""
     local = fonts_service.get_family(family_id)
-    if local is not None:
+    if local is not None and local.get("origin") != "installed":
         return local
     overlay = _installed_overlay().get(family_id)
+    online = catalog_family(family_id)
+    if online is not None:
+        return _merge_installed_faces(online, overlay) if overlay is not None else dict(online)
     if overlay is not None:
         return overlay
-    for family in load_indexes()["families"]:
-        if family["family_id"] == family_id:
-            return dict(family)
     return None
 
 

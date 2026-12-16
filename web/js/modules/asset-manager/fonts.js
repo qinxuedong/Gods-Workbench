@@ -807,7 +807,7 @@ function renderFontsFilterSections() {
         <section class="asset-fonts-filter-group" aria-label="来源"><h4>来源</h4><div class="asset-fonts-chip-list">${sources}</div></section>
         <section class="asset-fonts-filter-group" aria-label="显示"><h4>显示</h4><div class="asset-fonts-chip-list">${showOptions}</div></section>
         <section class="asset-fonts-filter-group" aria-label="系统字体"><h4>系统字体</h4>
-            <button type="button" class="asset-fonts-switch ${fontsSettings.system_install_default ? 'is-on' : ''}" role="switch" aria-checked="${systemChecked}" data-fonts-system-fonts title="同步安装到系统字体目录 · 默认关闭"><span class="asset-fonts-switch-track" aria-hidden="true"></span><span class="asset-fonts-switch-copy"><strong>系统字体</strong><small>同步安装到系统字体目录 · 默认关闭</small></span></button>
+            <button type="button" class="asset-fonts-switch ${fontsSettings.system_install_default ? 'is-on' : ''}" role="switch" aria-checked="${systemChecked}" data-fonts-system-fonts title="${fontsSettings.system_install_default ? '新安装默认写入系统字体目录' : '新安装默认仅本工作区可用'}" aria-label="新安装默认同步到系统字体目录：${fontsSettings.system_install_default ? '已开启' : '已关闭'}"><span class="asset-fonts-switch-track" aria-hidden="true"></span><span class="asset-fonts-switch-copy"><strong>系统字体</strong><small>${fontsSettings.system_install_default ? '已开启 · 新安装写入系统字体目录' : '默认关闭 · 仅本工作区可用'}</small></span></button>
         </section>
         ${hasFilter ? '<button type="button" class="hw-btn asset-fonts-filter-clear" data-fonts-filter-clear><i data-lucide="filter-x"></i><span>清空筛选</span></button>' : ''}`;
 }
@@ -1151,6 +1151,16 @@ function renderFontsDetailFaces(family) {
     </section>`;
 }
 
+function renderFontsDetailSystemToggle(family) {
+    const entryIds = Array.isArray(family.entry_ids) ? family.entry_ids.filter(Boolean) : [];
+    if (!family.installed || !entryIds.length) return '';
+    const on = Boolean(family.system);
+    return `<section class="asset-fonts-detail-block" aria-label="系统字体副本">
+        <header class="asset-fonts-detail-block-head"><strong>系统字体</strong><span>${on ? '已写入系统字体目录' : '仅本工作区可用'}</span></header>
+        <button type="button" class="asset-fonts-switch ${on ? 'is-on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" data-fonts-family-system="${escapeAttr(family.family_id)}" title="切换该系统家族的字体副本" aria-label="系统字体副本：${on ? '已开启' : '已关闭'}"><span class="asset-fonts-switch-track" aria-hidden="true"></span><span class="asset-fonts-switch-copy"><strong>系统字体${on ? '已开启' : '已关闭'}</strong><small>切换后立即写入或移除系统字体目录</small></span></button>
+    </section>`;
+}
+
 function renderFontsDetailOverlay(family) {
     const faces = Array.isArray(family.faces) ? family.faces : [];
     const collection = faces.some(face => ['ttc', 'otc'].includes(String(face?.format || '').toLowerCase()));
@@ -1180,6 +1190,7 @@ function renderFontsDetailOverlay(family) {
                 </div>
             </header>
             <div class="asset-fonts-detail-scroll">
+                ${renderFontsDetailSystemToggle(family)}
                 ${collection ? '<p class="asset-fonts-detail-note" data-fonts-collection-note>集合字体默认字面：预览按集合默认字面渲染，逐字面元数据来自真实解析。</p>' : ''}
                 ${renderFontsDetailFaces(family)}
                 ${renderFontsDetailAxes(family)}
@@ -1480,6 +1491,42 @@ async function uninstallFontsFamily(familyId) {
     return true;
 }
 
+async function toggleFontsFamilySystem(familyId) {
+    const family = fontsFindFamily(familyId);
+    if (!family || !family.installed) return false;
+    const entryIds = [...new Set((family.entry_ids || []).map(item => String(item || '')).filter(Boolean))];
+    if (!entryIds.length) return false;
+    const key = `system:${familyId}`;
+    if (fontsActionLocks.has(key)) return false;
+    const next = !family.system;
+    fontsActionLocks.add(key);
+    try {
+        for (const entryId of entryIds) {
+            const response = await fetch(`${FONTS_INSTALLED_URL}/${encodeURIComponent(entryId)}`, {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
+                body: JSON.stringify({system: next}),
+            });
+            await apiJsonResponse(response);
+        }
+        family.system = next;
+        for (const face of family.faces || []) {
+            if (face.installed) face.system = next;
+        }
+        // 只重绘行与详情，不整页重取，避免把已打开的详情浮层一起清掉。
+        paintFontsStageRows();
+        syncFontsDetail();
+        setStatus?.(next ? '已写入系统字体目录' : '已从系统字体目录移除', {tone: 'success'});
+        return true;
+    } catch (error) {
+        setStatus?.(String(error?.message || '系统字体切换失败'), {tone: 'error'});
+        return false;
+    } finally {
+        fontsActionLocks.delete(key);
+    }
+}
+
 function refreshFontsAfterMutation() {
     fontsFetchSeq += 1;
     fontsCatalog.pages.clear();
@@ -1507,6 +1554,11 @@ function handleFontsClick(event) {
     const systemSwitch = target.closest('[data-fonts-system-fonts]');
     if (systemSwitch) {
         void setFontsSystemPreference(!fontsSettings.system_install_default);
+        return;
+    }
+    const familySystemSwitch = target.closest('[data-fonts-family-system]');
+    if (familySystemSwitch) {
+        void toggleFontsFamilySystem(familySystemSwitch.dataset.fontsFamilySystem || '');
         return;
     }
     const previewToggle = target.closest('[data-fonts-preview-toggle]');

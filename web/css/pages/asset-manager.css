@@ -5407,6 +5407,8 @@ html[data-theme="light"] .asset-fonts-detail-layer,body[data-theme="light"] .ass
     .asset-fonts-toolbar { padding:8px 10px; }
     .asset-fonts-row { padding:10px 12px; }
     .asset-fonts-row-actions .asset-fonts-badge { display:none; }
+    /* 失败徽标属于状态告警，窄屏也必须可见，不得随装饰徽标一起隐藏。 */
+    .asset-fonts-row-actions .asset-fonts-badge.is-face-error { display:inline-flex; }
     .asset-fonts-detail-layer { padding:8px; }
     .asset-fonts-detail { width:100%; }
 }

@@ -140,7 +140,7 @@ test('AC2/AC3: 筛选双名检索、系统字体只读、虚拟滚动与 FontFac
     assert.match(FONTS, /role="switch" aria-checked="\$\{systemChecked\}" data-fonts-system-fonts/, '系统字体开关必须默认关闭且可写');
     assert.doesNotMatch(FONTS, /aria-disabled="true" data-fonts-system-fonts/, '系统字体开关不得再标记为只读禁用');
     assert.match(FONTS, /data-fonts-filter-category=""[^>]*><span>全部<\/span>/, '分类筛选必须提供显式「全部」chip');
-    assert.match(FONTS, /同步安装到系统字体目录 · 默认关闭/, '系统字体开关必须展示可写偏好文案');
+    assert.match(FONTS, /默认关闭 · 仅本工作区可用/, '系统字体开关必须展示可写偏好文案');
     assert.doesNotMatch(FONTS, /只读 · 由操作系统管理/, '旧的只读文案不得再出现');
     assert.match(
         functionSource(FONTS, 'handleFontsClick'),

@@ -452,6 +452,91 @@ def test_reconcile_missing_and_partial_cleanup(client) -> None:
     assert not part.exists(), "对账必须清理崩溃残留 .part"
 
 
+def test_partial_install_keeps_remaining_faces_visible_and_installable(client) -> None:
+    """只装一个字面后，同族其余字面必须仍在目录/详情可见并可补装。"""
+    test_client, _ = client
+    family = _family(test_client)
+    keys = [face["face_key"] for face in family["faces"]]
+    assert len(keys) == 2
+    first = test_client.post(
+        "/api/fonts/install",
+        json={"family_id": family["family_id"], "face_keys": [keys[0]], "system": False},
+        headers=AUTH,
+    )
+    assert first.status_code == 200
+
+    merged = next(
+        item
+        for item in test_client.get("/api/fonts/catalog", headers=AUTH).json()["families"]
+        if item["family_id"] == family["family_id"]
+    )
+    assert len(merged["faces"]) == 2, "已安装叠加不得吞掉未安装字面"
+    flags = {face["face_key"]: face["installed"] for face in merged["faces"]}
+    assert flags[keys[0]] is True and flags[keys[1]] is False
+
+    detail = test_client.get(f"/api/fonts/families/{family['family_id']}", headers=AUTH).json()
+    assert len(detail["family"]["faces"]) == 2
+    assert detail["family"]["installed"] is True
+
+    second = test_client.post(
+        "/api/fonts/install",
+        json={"family_id": family["family_id"], "face_keys": [keys[1]], "system": False},
+        headers=AUTH,
+    )
+    assert second.status_code == 200, second.text
+    assert test_client.get("/api/fonts/installed", headers=AUTH).json()["total"] == 2
+
+
+def test_rollback_keeps_previously_installed_system_copies(client) -> None:
+    """整族补装失败时，先前已写入的系统副本与 OS 账本必须原样保留。"""
+    test_client, runtime = client
+    family = _family(test_client)
+    keys = [face["face_key"] for face in family["faces"]]
+    first = test_client.post(
+        "/api/fonts/install",
+        json={"family_id": family["family_id"], "face_keys": [keys[0]], "system": True},
+        headers=AUTH,
+    )
+    assert first.status_code == 200
+    os_dir = runtime["osfonts"]
+    assert len(list(os_dir.glob("gw-*.ttf"))) == 1
+
+    _Handler.fail.add("ofl/Alpha/Alpha-Bold.ttf")
+    failed = test_client.post(
+        "/api/fonts/install",
+        json={"family_id": family["family_id"], "face_keys": [], "system": True},
+        headers=AUTH,
+    )
+    assert failed.status_code == 503
+    assert len(list(os_dir.glob("gw-*.ttf"))) == 1, "回滚不得删除此前已存在的系统副本"
+    os_ledger = storage.JsonState(
+        font_install.OS_LEDGER_NAMESPACE, lambda: {"revision": 1, "entries": []}
+    ).read()
+    assert len(os_ledger["entries"]) == 1
+    installed = test_client.get("/api/fonts/installed", headers=AUTH).json()
+    assert installed["total"] == 1
+    assert installed["entries"][0]["system"] is True
+
+
+def test_conflict_scan_has_no_file_count_cap(vendor_client) -> None:
+    """系统目录塞满占位字体也不能让冲突字体逃过扫描。"""
+    test_client, runtime = vendor_client
+    os_dir = runtime["osfonts"]
+    for index in range(130):
+        (os_dir / f"placeholder-{index:03d}.ttf").write_bytes(b"OTTO" + b"0" * 32)
+    conflict = os_dir / "zzz-user-conflict.otf"
+    conflict.write_bytes(VENDOR_BODIES["ofl/Vendor/Vendor.otf"])
+    family = _family(test_client)
+    response = test_client.post(
+        "/api/fonts/install",
+        json={"family_id": family["family_id"], "face_keys": [], "system": True},
+        headers=AUTH,
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "OS_FONT_CONFLICT"
+    assert not list(os_dir.glob("gw-*.otf")), "冲突时不得写入系统副本"
+
+
 def test_license_failure_rejects_install(client) -> None:
     """许可证声明存在但拉取失败：必须拒绝安装且不落任何字体副本。"""
     test_client, runtime = client

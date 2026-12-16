@@ -448,7 +448,13 @@ def _wait_registry_ready(page: Any) -> None:
 
 
 def _enter_fonts(page: Any) -> None:
-    page.locator('[data-registry-stat="font"]').click()
+    selector = '[data-registry-stat="font"]'
+    page.wait_for_selector(selector, state="visible", timeout=20_000)
+    try:
+        page.locator(selector).first.click(timeout=5_000)
+    except Exception:  # noqa: BLE001 - 资产总览重绘会让统计卡节点 detach
+        _settle_frames(page)
+        page.evaluate("""() => document.querySelector('[data-registry-stat="font"]')?.click()""")
     page.wait_for_function("() => Boolean(document.querySelector('[data-fonts-workspace]'))", timeout=20_000)
 
 
@@ -1051,8 +1057,8 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         assert switch.get_attribute("role") == "switch"
         assert switch.get_attribute("aria-checked") == "false"
         assert switch.get_attribute("aria-disabled") is None
-        assert "同步安装到系统字体目录" in switch.inner_text()
-        assert "同步安装到系统字体目录" in (switch.get_attribute("title") or "")
+        assert "仅本工作区可用" in switch.inner_text()
+        assert "仅本工作区可用" in (switch.get_attribute("title") or "")
         storage_before = _storage_snapshot(page)
         catalog_before = _catalog_request_count(page)
         library_before = _library_request_count(page)
