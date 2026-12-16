@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 960,
+  "authorization_basis": "GitHub Issue #960 (QIN-716), 全库入库吞吐优化：视频切镜并发/硬解与 CLIP 镜头向量批量推理；用户 2026-12-15 确认最小扩权（repository.py 调用点与 keyframe_extractor.py 抽帧硬解回退，测试放 tests/contracts/assets/）",
+  "files": [
+    "gw/asset_registry/embedder.py",
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/repository.py",
+    "gw/media/scene_detector.py",
+    "gw/media/keyframe_extractor.py",
+    "tests/contracts/assets/test_qin_716_ingest_throughput.py",
+    "tests/hygiene/fixtures/admissions/issue-960.json"
+  ],
+  "notes": "CLIP 图像/镜头帧批量推理（batch_size 可配、显存安全、与单帧数值等价）、镜头向量调用点批量接入与逐帧回退、视频富化并发可配 1..4 与 ffmpeg 可选硬解回退软解的回归测试准入登记。"
+}

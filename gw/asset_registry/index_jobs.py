@@ -93,10 +93,13 @@ ACTIONS = {
 }
 
 # QIN-652：快扫入库后，视频探测与文件哈希在后台受控并发补齐。
-# PM 裁决（issue #812）：视频镜头检测并发固定为 1，避免多个 ffmpeg 全片软解
+# PM 裁决（issue #812）：视频镜头检测并发默认固定为 1，避免多个 ffmpeg 全片软解
 # 同时吃满多核；文件哈希并发默认 2，仅哈希通道可由环境变量在 1..4 调整。
-# 不扩编 gw/media/*，也不改 ffmpeg 线程参数。
+# QIN-716：视频通道保持默认保守 1，但允许经 GW_INDEX_VIDEO_CONCURRENCY 在 1..4
+# 显式调优（全局闸门同步生效）；不扩编 gw/media/* 的进程模型。
 ENRICH_VIDEO_CONCURRENCY = 1
+ENRICH_VIDEO_CONCURRENCY_MAX = 4
+ENRICH_VIDEO_CONCURRENCY_ENV = "GW_INDEX_VIDEO_CONCURRENCY"
 ENRICH_HASH_CONCURRENCY_DEFAULT = 2
 ENRICH_HASH_CONCURRENCY_MAX = 4
 ENRICH_HASH_CHUNK_BYTES = 8 * 1024 * 1024
@@ -201,13 +204,23 @@ class _EnrichVideoLease:
 
 
 def _enrich_hash_concurrency() -> int:
-    """哈希通道并发数；视频通道恒为 1，不受此值影响。"""
+    """哈希通道并发数；视频通道不受此值影响（见 ``_enrich_video_concurrency``）。"""
     raw = os.environ.get("GW_INDEX_ENRICH_CONCURRENCY", "")
     try:
         value = int(raw)
     except (TypeError, ValueError):
         return ENRICH_HASH_CONCURRENCY_DEFAULT
     return max(1, min(ENRICH_HASH_CONCURRENCY_MAX, value))
+
+
+def _enrich_video_concurrency() -> int:
+    """视频通道并发数：默认保守 1，可经环境变量在 1..4 显式调优。"""
+    raw = os.environ.get(ENRICH_VIDEO_CONCURRENCY_ENV, "").strip()
+    try:
+        value = int(raw) if raw else int(ENRICH_VIDEO_CONCURRENCY)
+    except (TypeError, ValueError):
+        value = int(ENRICH_VIDEO_CONCURRENCY)
+    return max(1, min(ENRICH_VIDEO_CONCURRENCY_MAX, value))
 
 
 # 扫描期落盘的文件版本指纹键。旧记录的 `modified_at` 只有秒级精度，同秒等长
@@ -248,8 +261,8 @@ def _same_file_version(left: object, right: object) -> bool:
 class _EnrichGate:
     """跨任务富化通道闸门：进程内同一通道并发数不超过 ``limit``。
 
-    PM 裁决（issue #812）的并发上限是**全局**口径：视频 1 / 哈希 2。
-    每个任务各建线程池时，两个并发索引任务会同时跑 2 个视频探测、4 个哈希，
+    并发上限是**全局**口径（视频默认 1、可配 1..4；哈希默认 2）。
+    每个任务各建线程池时，两个并发索引任务会同时跑出双倍探测/哈希，
     因此把上限收到进程级闸门上，池大小只决定「谁在等闸门」。
     """
 
@@ -288,7 +301,11 @@ _ENRICH_GATES_LOCK = threading.Lock()
 
 def _enrich_gate(kind: str) -> _EnrichGate:
     """取（必要时创建）通道闸门；上限每次按当前配置对齐。"""
-    limit = ENRICH_VIDEO_CONCURRENCY if kind == "video" else _enrich_hash_concurrency()
+    limit = (
+        _enrich_video_concurrency()
+        if kind == "video"
+        else _enrich_hash_concurrency()
+    )
     with _ENRICH_GATES_LOCK:
         gate = _ENRICH_GATES.get(kind)
         if gate is None:
@@ -3301,7 +3318,7 @@ class IndexJobs:
         return {"queued": sum(item["assets"] for item in queued if not item.get("error_code")), "roots": queued}
 
     # ------------------------------------------------------------------
-    # QIN-652：快扫入库后的后台富化（视频探测并发 1 / 文件哈希并发 N）
+    # QIN-652 / QIN-716：快扫入库后的后台富化（视频探测并发可配 1..4 / 文件哈希并发 N）
     # ------------------------------------------------------------------
 
     def _enrich_video_value(self, task):
@@ -3533,7 +3550,9 @@ class IndexJobs:
         秒级 ``modified_at`` 不参与判定。
         """
         job_id, attempt = job["job_id"], job["attempt"]
+        video_workers = _enrich_video_concurrency()
         hash_workers = _enrich_hash_concurrency()
+        summary["video_concurrency"] = video_workers
         summary["hash_concurrency"] = hash_workers
         existing = pre_commit_existing or {}
 
@@ -3613,7 +3632,7 @@ class IndexJobs:
 
         heartbeat = _EnrichHeartbeat()
         video_pool = ThreadPoolExecutor(
-            max_workers=ENRICH_VIDEO_CONCURRENCY,
+            max_workers=video_workers,
             thread_name_prefix="gw-enrich-video",
         )
         hash_pool = ThreadPoolExecutor(
@@ -3631,7 +3650,7 @@ class IndexJobs:
                 tasks,
                 heartbeat,
             )
-            for _ in range(ENRICH_VIDEO_CONCURRENCY)
+            for _ in range(video_workers)
         ] + [
             hash_pool.submit(
                 self._enrich_worker,
@@ -3714,7 +3733,7 @@ class IndexJobs:
                 self._flush_enrich_batch(job, files, tasks, ready, results, summary)
         finally:
             stop.set()
-            for _ in range(ENRICH_VIDEO_CONCURRENCY):
+            for _ in range(video_workers):
                 video_pending.put(None)
             for _ in range(hash_workers):
                 hash_pending.put(None)
@@ -3826,7 +3845,7 @@ class IndexJobs:
                     "failed": 0,
                     "skipped": 0,
                     "pending": total_units,
-                    "video_concurrency": ENRICH_VIDEO_CONCURRENCY,
+                    "video_concurrency": _enrich_video_concurrency(),
                     "hash_concurrency": _enrich_hash_concurrency(),
                 }
             with self.condition:

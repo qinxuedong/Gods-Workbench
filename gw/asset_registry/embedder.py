@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,11 @@ MODEL_SPECS = {
     "google/siglip-base-patch16-224": 768,
 }
 DEFAULT_REVISION = "main"
+# QIN-716：图像/镜头帧批量推理配置。默认 8 张一批（GPU 显存安全且显著减少
+# 前向次数），可由构造参数或环境变量在 1..64 显式调优；1 等价于逐帧推理。
+EMBEDDING_BATCH_SIZE_ENV = "GW_EMBEDDING_BATCH_SIZE"
+EMBEDDING_BATCH_SIZE_DEFAULT = 8
+EMBEDDING_BATCH_SIZE_MAX = 64
 
 
 class EmbeddingUnavailableError(RuntimeError):
@@ -86,9 +92,122 @@ class _TransformersBackend:
             features = self.model.get_image_features(**batch)
         return _first_vector(features, self.torch)
 
+    def encode_images(
+        self, images: Sequence[Any], batch_size: int = EMBEDDING_BATCH_SIZE_DEFAULT
+    ) -> list[list[float]]:
+        """批量编码图像；同尺寸分组后按 ``batch_size`` 分块，结果与逐帧等价。
+
+        不同尺寸混批会被处理器 padding 改变像素值，无法与单帧推理数值等价，
+        因此按 ``(宽, 高)`` 分组；组内保持原始顺序。显存不足时自动二分降批，
+        单张仍 OOM 时如实抛出，由调用方逐帧回退。
+        """
+        items = list(images)
+        if not items:
+            return []
+        vectors: list[list[float] | None] = [None] * len(items)
+        groups: dict[tuple[int, int], list[int]] = {}
+        for index, image in enumerate(items):
+            groups.setdefault(_image_size_key(image), []).append(index)
+        step = max(1, int(batch_size))
+        for indices in groups.values():
+            for start in range(0, len(indices), step):
+                chunk_indices = indices[start : start + step]
+                chunk_vectors = self._encode_image_batch(
+                    [items[index] for index in chunk_indices]
+                )
+                if len(chunk_vectors) != len(chunk_indices):
+                    raise RuntimeError("批量图像编码返回数量与输入不一致")
+                for index, vector in zip(chunk_indices, chunk_vectors, strict=True):
+                    vectors[index] = vector
+        if any(vector is None for vector in vectors):
+            raise RuntimeError("批量图像编码结果不完整")
+        return [vector for vector in vectors if vector is not None]
+
+    def _encode_image_batch(self, images: list[Any]) -> list[list[float]]:
+        try:
+            batch = self.processor(images=images, return_tensors="pt")
+            batch = {key: value.to(self.device) for key, value in batch.items()}
+            with self.torch.inference_mode():
+                features = self.model.get_image_features(**batch)
+            return features.detach().to(
+                device="cpu", dtype=self.torch.float32
+            ).tolist()
+        except RuntimeError as exc:
+            if not _is_out_of_memory_error(exc) or len(images) <= 1:
+                raise
+            _release_accelerator_cache(self.torch)
+            middle = len(images) // 2
+            return self._encode_image_batch(
+                images[:middle]
+            ) + self._encode_image_batch(images[middle:])
+
 
 def _first_vector(features: Any, torch: Any) -> list[float]:
     return features[0].detach().to(device="cpu", dtype=torch.float32).tolist()
+
+
+def _image_size_key(image: Any) -> tuple[int, int]:
+    size = getattr(image, "size", None)
+    if isinstance(size, (tuple, list)) and len(size) == 2:
+        try:
+            return (int(size[0]), int(size[1]))
+        except (TypeError, ValueError):
+            pass
+    return (-1, -1)
+
+
+def _is_out_of_memory_error(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return (
+        "out of memory" in message
+        or "cuda oom" in message
+        or "cudnn_status_alloc_failed" in message
+    )
+
+
+def _release_accelerator_cache(torch: Any) -> None:
+    cuda = getattr(torch, "cuda", None)
+    if cuda is None:
+        return
+    try:
+        available = bool(cuda.is_available())
+    except Exception:  # noqa: BLE001 - 缓存释放仅尽力而为，不得掩盖原始 OOM
+        available = False
+    if available and callable(getattr(cuda, "empty_cache", None)):
+        cuda.empty_cache()
+
+
+def resolve_image_batch_size(value: int | None = None) -> int:
+    """解析图像批量大小：显式参数 > 环境变量 > 保守默认值，范围 1..64。"""
+    if value is not None:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 1 <= value <= EMBEDDING_BATCH_SIZE_MAX
+        ):
+            raise ValueError(
+                f"batch_size 必须是 1..{EMBEDDING_BATCH_SIZE_MAX} 的整数"
+            )
+        return value
+    raw = os.environ.get(EMBEDDING_BATCH_SIZE_ENV, "").strip()
+    if raw:
+        try:
+            env_value = int(raw)
+        except ValueError:
+            env_value = 0
+        if 1 <= env_value <= EMBEDDING_BATCH_SIZE_MAX:
+            return env_value
+    return EMBEDDING_BATCH_SIZE_DEFAULT
+
+
+def _encode_backend_images(
+    backend: _EmbeddingBackend, images: Sequence[Any], batch_size: int
+) -> list[Sequence[float]]:
+    """优先走后端批量入口；未实现批量（如测试替身）时逐帧回退。"""
+    batch_fn = getattr(backend, "encode_images", None)
+    if callable(batch_fn):
+        return list(batch_fn(images, batch_size))
+    return [backend.encode_image(image) for image in images]
 
 
 def normalize_embedding(values: Sequence[float], dimensions: int) -> tuple[float, ...]:
@@ -171,11 +290,14 @@ class LocalMultimodalEmbedder:
         revision: str = DEFAULT_REVISION,
         device: str | None = None,
         backend: _EmbeddingBackend | None = None,
+        batch_size: int | None = None,
     ) -> None:
         if model_id not in MODEL_SPECS:
             raise ValueError(f"不支持的嵌入模型: {model_id}")
         if not isinstance(revision, str) or not revision.strip():
             raise ValueError("revision 必须是非空字符串")
+        if batch_size is not None:
+            resolve_image_batch_size(batch_size)
         self.model_id = model_id
         self.model_version = revision
         self.dimensions = MODEL_SPECS[model_id]
@@ -183,6 +305,7 @@ class LocalMultimodalEmbedder:
         self.device = device
         self._data_root = data_root
         self._backend = backend
+        self.batch_size = batch_size
         if backend is not None and backend.model_version:
             self.model_version = backend.model_version
 
@@ -248,6 +371,27 @@ class LocalMultimodalEmbedder:
         return normalize_embedding(
             self._get_backend().encode_image(image), self.dimensions
         )
+
+    def encode_images(
+        self, images: Sequence[Any], *, batch_size: int | None = None
+    ) -> list[tuple[float, ...]]:
+        """批量编码图像/镜头帧；输出顺序与输入一致，并与单帧 ``encode_image`` 等价。"""
+        if isinstance(images, (str, bytes, bytearray)):
+            raise ValueError("images 必须是图像序列")
+        items = list(images)
+        if any(image is None for image in items):
+            raise ValueError("image 不能为空")
+        if not items:
+            return []
+        step = resolve_image_batch_size(
+            batch_size if batch_size is not None else self.batch_size
+        )
+        raw_vectors = _encode_backend_images(self._get_backend(), items, step)
+        if len(raw_vectors) != len(items):
+            raise RuntimeError("批量图像编码返回数量与输入不一致")
+        return [
+            normalize_embedding(vector, self.dimensions) for vector in raw_vectors
+        ]
 
     def index_document(
         self,
