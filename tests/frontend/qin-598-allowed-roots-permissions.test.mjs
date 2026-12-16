@@ -100,32 +100,38 @@ async function bootPermissionsProduct({ mode = 'permissions', role = 'admin', ro
   return { host, document: host.document, tree, main, postedMessages };
 }
 
-test('AC6/AC7 真实入口：目录设置右栏移除允许根，权限子页仅管理员渲染允许根且文案遵守 QIN-597', async () => {
-  // 1. ?settings=directories&embedded=1：右栏仅保留项目目录模板，不渲染允许根
+test('QIN-719 真实入口：目录设置收口允许根挂载列表与扫描入口，权限子页仅保留迁移提示', async () => {
+  // 1. ?settings=directories&embedded=1：挂载列表、可达状态、管理入口与扫描入口回到目录设置
   const dirRun = await bootPermissionsProduct({ mode: 'directories', role: 'admin' });
   try {
+    await wait(60);
     const overlay = dirRun.document.getElementById('storageSettingsOverlay');
     const rightCol = overlay.querySelector('.directory-cards-column--right');
     assert.ok(rightCol, '目录设置右栏存在');
-    assert.match(rightCol.innerHTML, /项目目录模板|project-workspace-settings/);
-    assert.equal(overlay.querySelector('[data-allowed-roots-settings]'), null, '目录设置页不得再渲染允许根设置区');
-  } finally {
-    dropTree(dirRun.tree);
-  }
-
-  // 2. ?settings=permissions&embedded=1（admin）：正确渲染在线/已移除/PURGE_INCOMPLETE 与系统只读根边界
-  const permAdmin = await bootPermissionsProduct({ mode: 'permissions', role: 'admin' });
-  try {
-    const overlay = permAdmin.document.getElementById('storageSettingsOverlay');
-    assert.match(overlay.innerHTML, /允许根权限管理/);
-    assert.ok(overlay.querySelector('[data-allowed-roots-settings]'), '管理员在权限子页可见允许根卡片');
-    assert.ok(overlay.querySelector('.allowed-root-row--removed'), '已移除根具备明显区分样式类');
+    assert.ok(overlay.querySelector('[data-allowed-roots-settings]'), '目录设置页渲染资源文件夹挂载列表');
+    assert.ok(overlay.querySelector('.allowed-root-row--removed'), '已移除目录具备明显区分样式类');
     assert.match(overlay.innerHTML, /清除未完成/);
     assert.equal(overlay.querySelector('[data-storage-root-restore="root_inc"]'), null, 'PURGE_INCOMPLETE 不得显示恢复按钮');
     assert.ok(overlay.querySelector('[data-storage-root-purge-prompt="root_inc"]'), 'PURGE_INCOMPLETE 保留重试清除索引按钮');
     assert.equal(overlay.querySelector('[data-resource-folder-remove="root_sys"]'), null, '系统根无移出按钮');
     assert.equal(overlay.querySelector('[data-storage-root-purge-prompt="root_sys"]'), null, '系统根无清除按钮');
+    assert.ok(overlay.querySelector('[data-directory-scan-settings]'), '目录设置页存在扫描新增入口区');
+    assert.ok(overlay.querySelector('[data-directory-scan-all]'), '存在全库扫描新增按钮');
+    assert.ok(overlay.querySelector('[data-directory-scan-root="root_0123456789abcdef01234567"]'), '单个已挂载来源存在扫描新增按钮');
+    assert.ok(overlay.querySelector('[data-directory-schedule-settings]'), '目录设置页存在定时增量扫描配置区');
+    assert.match(rightCol.innerHTML, /项目目录模板|project-workspace-settings/);
     assert.doesNotMatch(overlay.innerHTML, /已移除登记目录|登记允许根/);
+  } finally {
+    dropTree(dirRun.tree);
+  }
+
+  // 2. ?settings=permissions&embedded=1（admin）：挂载列表已迁出，仅显示迁移提示与前往入口
+  const permAdmin = await bootPermissionsProduct({ mode: 'permissions', role: 'admin' });
+  try {
+    const overlay = permAdmin.document.getElementById('storageSettingsOverlay');
+    assert.equal(overlay.querySelector('[data-allowed-roots-settings]'), null, '权限子页不得再渲染资源文件夹挂载列表');
+    assert.ok(overlay.querySelector('[data-allowed-roots-migrated]'), '权限子页显示迁移提示');
+    assert.match(overlay.innerHTML, /目录设置/);
     assert.ok(permAdmin.postedMessages.some(item => item.msg?.type === 'gw-permissions-roots-height' && item.msg.height >= 220), '渲染后向父容器上报自适应高度');
   } finally {
     dropTree(permAdmin.tree);
@@ -145,7 +151,7 @@ test('AC6/AC7 真实入口：目录设置右栏移除允许根，权限子页仅
 test('异步慢延迟（3s）：purge 请求结束前保持 saving=true 且禁用动作按钮，完成后才更新状态', { timeout: 15000 }, async () => {
   let revision = 2;
   const run = await bootPermissionsProduct({
-    mode: 'permissions',
+    mode: 'directories',
     role: 'admin',
     routesHandler: async (url, init) => {
       if (init?.method === 'DELETE' && url.includes('/purge')) {
@@ -181,7 +187,7 @@ test('异步慢延迟（3s）：purge 请求结束前保持 saving=true 且禁�
 test('异步慢延迟（20s）与离页取消：进行中切出权限页后迟到响应不写回状态或覆盖文案', { timeout: 35000 }, async () => {
   let resolveSlowFetch;
   const run = await bootPermissionsProduct({
-    mode: 'permissions',
+    mode: 'directories',
     role: 'admin',
     routesHandler: async (url, init) => {
       if (init?.method === 'DELETE' && url.includes('/purge')) {
@@ -224,7 +230,7 @@ test('异步慢延迟（20s）与离页取消：进行中切出权限页后迟�
 test('写后刷新失败：移除允许根成功但 storage-settings 回读 500 时显式报错', async () => {
   let failStorageRefresh = false;
   const run = await bootPermissionsProduct({
-    mode: 'permissions',
+    mode: 'directories',
     role: 'admin',
     routesHandler: async (url, init) => {
       if (url.includes('/api/storage-settings/roots') && init?.method === 'DELETE') {

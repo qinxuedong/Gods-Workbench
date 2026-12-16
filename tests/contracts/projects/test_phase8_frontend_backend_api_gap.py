@@ -346,6 +346,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/asset-registry/video-descriptions/settings",
         "/api/asset-registry/settings/features/{p}",
         "/api/asset-registry/settings/index-automation",
+        # 2026-12-16 QIN-719（issue #967）：目录设置定时/夜间增量扫描配置。
+        "/api/asset-registry/scan-schedule",
         "/api/asset-registry/status",
         "/api/asset-registry/workspace-jobs/{p}",
         "/api/asset-registry/workspace-jobs/{p}/{p}",
@@ -655,6 +657,8 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/asset-registry/video-descriptions/settings",
         "/api/asset-registry/settings/features/{p}",
         "/api/asset-registry/settings/index-automation",
+        # 2026-12-16 QIN-719（issue #967）：目录设置定时/夜间增量扫描配置。
+        "/api/asset-registry/scan-schedule",
         "/api/asset-registry/status",
         "/api/asset-registry/workspace-jobs/{p}",
         "/api/asset-registry/workspace-jobs/{p}/{p}",

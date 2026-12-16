@@ -20,7 +20,9 @@ assert.match(directoryCss, /@media\s*\(max-width:\s*700px\)[\s\S]*?\.directory-c
 assert.match(assetManager, /class="directory-cards-column directory-cards-column--left"[\s\S]*renderDataLocationCard\(\)[\s\S]*class="directory-cards-column directory-cards-column--right"[\s\S]*renderProjectWorkspaceSettingsBody\(\)[\s\S]*renderAssetThumbnailCacheDirectoryBody\(\)[\s\S]*renderWorkspaceSettingsBody\(\)/);
 assert.doesNotMatch(assetManager, /data-board-directories-settings[\s\S]*<span>客户端与默认目录<\/span>/);
 assert.doesNotMatch(assetManager, /<span>上传与生成(目录)?<\/span>/);
-assert.doesNotMatch(assetManager, /class="directory-cards-column directory-cards-column--right"[\s\S]*?renderAllowedRootsSettings\(\)/);
+// QIN-719：资源文件夹挂载列表、扫描入口与定时扫描收口回目录设置右栏顶部；右栏仍保留项目工作区→缓存目录→工作区顺序。
+assert.match(assetManager, /class="directory-cards-column directory-cards-column--right"[\s\S]*?renderAllowedRootsSettings\(\)/);
+assert.match(assetManager, /class="directory-cards-column directory-cards-column--right"[\s\S]*?renderDirectoryScanSettings\(\)[\s\S]*?renderDirectoryScheduleSettings\(\)[\s\S]*?renderProjectWorkspaceSettingsBody\(\)[\s\S]*?renderAssetThumbnailCacheDirectoryBody\(\)[\s\S]*?renderWorkspaceSettingsBody\(\)/);
 assert.doesNotMatch(assetManager, /<span>回收站目录<\/span>/);
 
 // 2. 仅设置页嵌入态改用设置卡片黑底，并隐藏重复的 iframe 详情头。
