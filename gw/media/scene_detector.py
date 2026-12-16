@@ -206,9 +206,13 @@ def detect_scenes(
     hwaccel_mode = ffmpeg_hwaccel_mode()
     result = None
     if hwaccel_mode:
-        result = _run(ffmpeg_hwaccel_args(base_args, hwaccel_mode))
+        try:
+            result = _run(ffmpeg_hwaccel_args(base_args, hwaccel_mode))
+        except CleanroomException:
+            # 硬解超时/进程异常不直接失败，交由下方软解兜底重试。
+            result = None
     if result is None or result.returncode != 0:
-        # 未启用硬解或硬解失败（不支持/驱动异常）时回退软解，输出语义不变。
+        # 未启用硬解或硬解失败（不支持/驱动异常/超时）时回退软解，输出语义不变。
         result = _run(base_args)
     if result.returncode != 0:
         _fail(503, "SCENE_DETECTION_FAILED", "FFmpeg 无法检测视频镜头")

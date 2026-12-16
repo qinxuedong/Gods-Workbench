@@ -46,6 +46,7 @@ from gw.asset_registry.embedder import (
     LocalMultimodalEmbedder,
     _TransformersBackend,
 )
+from gw.core.errors import CleanroomException
 from gw.media import scene_detector
 
 BASE = "/api/asset-registry"
@@ -726,6 +727,178 @@ def test_ac2_keyframe_decode_hwaccel_falls_back_to_software(tmp_path, monkeypatc
     assert keyframe_extractor.decode_keyframe_to_memory(video, 1.5) == png
     assert len(calls) == 1
     assert "-hwaccel" not in calls[0]
+
+
+def test_ac2_scene_detector_hwaccel_timeout_falls_back_to_software(
+    tmp_path, monkeypatch
+):
+    video = tmp_path / "fixture.mp4"
+    video.write_bytes(b"test input")
+    calls: list[list[str]] = []
+
+    def fake_run(args, **_kwargs):
+        calls.append(list(args))
+        if "ffprobe" in args[0]:
+            return subprocess.CompletedProcess(
+                args,
+                0,
+                stdout=(
+                    '{"streams":[{"codec_name":"h264","width":160,"height":90}],'
+                    '"format":{"duration":"2.000000","bit_rate":"1000000"}}'
+                ),
+                stderr="",
+            )
+        if "-hwaccel" in args:
+            raise subprocess.TimeoutExpired(args, 1)
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            stdout="",
+            stderr=(
+                "[Parsed_showinfo_1] n: 10 pts: 1000 pts_time:1.000000 "
+                "fmt:yuv420p s:160x90\n"
+            ),
+        )
+
+    monkeypatch.setenv("GW_FFMPEG_HWACCEL", "cuda")
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr("gw.media.scene_detector.subprocess.run", fake_run)
+
+    scenes = scene_detector.detect_scenes(video)
+
+    assert [scene["end_sec"] for scene in scenes] == [1.0, 2.0]
+    ffmpeg_calls = [call for call in calls if "ffmpeg" in call[0]]
+    assert len(ffmpeg_calls) == 2
+    assert "-hwaccel" in ffmpeg_calls[0]
+    assert "-hwaccel" not in ffmpeg_calls[1]
+
+
+def test_ac2_keyframe_decode_hwaccel_timeout_falls_back_to_software(
+    tmp_path, monkeypatch
+):
+    from gw.media import keyframe_extractor
+
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+    png = _png_bytes((10, 20, 30))
+    calls: list[list[str]] = []
+
+    def fake_run(args, **_kwargs):
+        calls.append(list(args))
+        if "-hwaccel" in args:
+            raise subprocess.TimeoutExpired(args, 1)
+        return subprocess.CompletedProcess(args, 0, stdout=png, stderr=b"")
+
+    monkeypatch.setenv("GW_FFMPEG_HWACCEL", "cuda")
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr("gw.media.keyframe_extractor.subprocess.run", fake_run)
+
+    data = keyframe_extractor.decode_keyframe_to_memory(video, 1.5)
+
+    assert data == png
+    assert len(calls) == 2
+    assert "-hwaccel" in calls[0]
+    assert "-hwaccel" not in calls[1]
+
+    calls.clear()
+
+    def always_timeout(args, **_kwargs):
+        calls.append(list(args))
+        raise subprocess.TimeoutExpired(args, 1)
+
+    monkeypatch.setattr("gw.media.keyframe_extractor.subprocess.run", always_timeout)
+    with pytest.raises(CleanroomException) as failed:
+        keyframe_extractor.decode_keyframe_to_memory(video, 1.5)
+    assert failed.value.code == "MEDIA_PROCESS_FAILED"
+    assert len(calls) == 2
+
+
+def test_ac2_extract_keyframes_hwaccel_partial_failure_retries_clean_stage(
+    tmp_path, monkeypatch
+):
+    from gw.media import keyframe_extractor
+
+    video = tmp_path / "scene.mp4"
+    video.write_bytes(b"fixture-not-a-real-mp4")
+    output_dir = tmp_path / "keyframes"
+    calls: list[list[str]] = []
+
+    def fake_run(args):
+        calls.append(list(args))
+        pattern = Path(args[-1])
+        frames_dir = pattern.parent
+        if "-hwaccel" in args:
+            frames_dir.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (64, 64), (200, 0, 0)).save(
+                pattern.with_name("scene_001.webp"), format="WEBP"
+            )
+            return subprocess.CompletedProcess(args, 1, stderr="hw crash")
+        existing = sorted(frames_dir.glob("scene_*.webp"))
+        assert existing == [], existing
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        for index in (1, 2):
+            Image.new("RGB", (64, 64), (0, 40 * index, 0)).save(
+                pattern.with_name(f"scene_{index:03d}.webp"), format="WEBP"
+            )
+        return subprocess.CompletedProcess(args, 0, stderr="")
+
+    monkeypatch.setenv("GW_FFMPEG_HWACCEL", "cuda")
+    monkeypatch.setattr(keyframe_extractor, "_tool", lambda _name: "ffmpeg-test-double")
+    monkeypatch.setattr(keyframe_extractor, "_run", fake_run)
+
+    result = keyframe_extractor.extract_keyframes(
+        video,
+        [
+            {"start_sec": 0.0, "end_sec": 1.0, "tags": []},
+            {"start_sec": 1.0, "end_sec": 2.0, "tags": []},
+        ],
+        output_dir,
+    )
+
+    assert result["sprite"] == "scene_sprite.webp"
+    assert len(calls) == 2
+    assert "-hwaccel" in calls[0]
+    assert "-hwaccel" not in calls[1]
+    assert (output_dir / "scene_001.webp").is_file()
+    assert (output_dir / "scene_002.webp").is_file()
+    assert (output_dir / "metadata.json").is_file()
+    assert not list(output_dir.glob("frames_*"))
+
+
+def test_ac2_extract_keyframes_hwaccel_timeout_falls_back_to_software(
+    tmp_path, monkeypatch
+):
+    from gw.media import keyframe_extractor
+
+    video = tmp_path / "scene.mp4"
+    video.write_bytes(b"fixture-not-a-real-mp4")
+    output_dir = tmp_path / "keyframes"
+    calls: list[list[str]] = []
+
+    def fake_run(args):
+        calls.append(list(args))
+        if "-hwaccel" in args:
+            raise CleanroomException(503, "MEDIA_PROCESS_FAILED", "本地媒体处理进程失败")
+        pattern = Path(args[-1])
+        pattern.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (64, 64), (10, 20, 30)).save(
+            pattern.with_name("scene_001.webp"), format="WEBP"
+        )
+        return subprocess.CompletedProcess(args, 0, stderr="")
+
+    monkeypatch.setenv("GW_FFMPEG_HWACCEL", "cuda")
+    monkeypatch.setattr(keyframe_extractor, "_tool", lambda _name: "ffmpeg-test-double")
+    monkeypatch.setattr(keyframe_extractor, "_run", fake_run)
+
+    result = keyframe_extractor.extract_keyframes(
+        video, [{"start_sec": 0.0, "end_sec": 1.0, "tags": []}], output_dir
+    )
+
+    assert result["sprite"] == "scene_sprite.webp"
+    assert len(calls) == 2
+    assert "-hwaccel" in calls[0]
+    assert "-hwaccel" not in calls[1]
+    assert (output_dir / "scene_001.webp").is_file()
 
 
 # ----------------------------------------------------------------------

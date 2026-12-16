@@ -202,47 +202,92 @@ def extract_keyframes(
         with filter_script.open("x", encoding="utf-8", newline="\n") as output:
             output.write(filter_chain)
 
-        args = [
-            ffmpeg,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-n",
-            "-threads",
-            "2",
-            "-filter_threads",
-            "2",
-            "-i",
-            str(path),
-            "-/filter:v",
-            str(filter_script),
-            "-fps_mode",
-            "passthrough",
-            "-start_number",
-            "1",
-            "-c:v",
-            "libwebp",
-            "-quality",
-            "75",
-            "-f",
-            "image2",
-            str(stage_dir / "scene_%03d.webp"),
-        ]
-        hwaccel_mode = ffmpeg_hwaccel_mode()
-        if hwaccel_mode:
-            result = _run(ffmpeg_hwaccel_args(args, hwaccel_mode))
-            if result.returncode != 0:
+        def _expected_paths(frames_dir: Path) -> list[Path]:
+            return [
+                frames_dir / f"scene_{index:03d}.webp"
+                for index in range(1, len(metadata) + 1)
+            ]
+
+        def _extract_args(frames_dir: Path, filter_option: str) -> list[str]:
+            return [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-n",
+                "-threads",
+                "2",
+                "-filter_threads",
+                "2",
+                "-i",
+                str(path),
+                filter_option,
+                str(filter_script),
+                "-fps_mode",
+                "passthrough",
+                "-start_number",
+                "1",
+                "-c:v",
+                "libwebp",
+                "-quality",
+                "75",
+                "-f",
+                "image2",
+                str(frames_dir / "scene_%03d.webp"),
+            ]
+
+        def _attempt(
+            frames_dir: Path, mode: str | None
+        ) -> subprocess.CompletedProcess[str] | None:
+            """在独立帧目录运行一次抽取；超时/进程异常返回 None 以便回退软解。"""
+            frames_dir.mkdir(exist_ok=True)
+            args = _extract_args(frames_dir, "-/filter:v")
+            if mode:
+                args = ffmpeg_hwaccel_args(args, mode)
+            try:
                 result = _run(args)
-        else:
-            result = _run(args)
-        if result.returncode != 0 and "Unrecognized option '/filter:v'" in (
-            result.stderr or ""
-        ):
-            args[args.index("-/filter:v")] = "-filter_script:v"
-            result = _run(args)
-        staged_paths = [stage_dir / f"scene_{index:03d}.webp" for index in range(1, len(metadata) + 1)]
+                if result.returncode != 0 and "Unrecognized option '/filter:v'" in (
+                    result.stderr or ""
+                ):
+                    args = _extract_args(frames_dir, "-filter_script:v")
+                    if mode:
+                        args = ffmpeg_hwaccel_args(args, mode)
+                    result = _run(args)
+            except CleanroomException:
+                return None
+            return result
+
+        def _attempt_succeeded(
+            frames_dir: Path, result: subprocess.CompletedProcess[str] | None
+        ) -> bool:
+            if result is None or result.returncode != 0:
+                return False
+            actual = sorted(
+                frames_dir.glob("scene_*.webp"),
+                key=lambda item: int(item.stem.removeprefix("scene_")),
+            )
+            return actual == _expected_paths(frames_dir)
+
+        # QIN-716：硬解与软解各用独立帧目录。硬解半成品失败或超时后，软解在
+        # 干净目录重试，不会被残留帧与 ``-n``（不覆盖）语义阻断。
+        hw_dir = stage_dir / "hw"
+        sw_dir = stage_dir / "sw"
+        hwaccel_mode = ffmpeg_hwaccel_mode()
+        result = None
+        frames_dir = sw_dir
+        if hwaccel_mode:
+            hw_result = _attempt(hw_dir, hwaccel_mode)
+            if _attempt_succeeded(hw_dir, hw_result):
+                result = hw_result
+                frames_dir = hw_dir
+        if result is None:
+            result = _attempt(sw_dir, None)
+            frames_dir = sw_dir
+        if result is None:
+            _fail(503, "MEDIA_PROCESS_FAILED", "本地媒体处理进程失败")
+        staged_paths = _expected_paths(frames_dir)
         actual_paths = sorted(
-            stage_dir.glob("scene_*.webp"),
+            frames_dir.glob("scene_*.webp"),
             key=lambda item: int(item.stem.removeprefix("scene_")),
         )
         if (
@@ -350,11 +395,14 @@ def decode_keyframe_to_memory(video_path: str | Path, at_sec: float) -> bytes:
         "-",
     ]
     hwaccel_mode = ffmpeg_hwaccel_mode()
+    result = None
     if hwaccel_mode:
-        result = _decode_frame_once(ffmpeg_hwaccel_args(base_args, hwaccel_mode))
-        if result.returncode != 0 or not result.stdout:
-            result = _decode_frame_once(base_args)
-    else:
+        try:
+            result = _decode_frame_once(ffmpeg_hwaccel_args(base_args, hwaccel_mode))
+        except CleanroomException:
+            # 硬解超时/启动失败同样回退软解，避免单次硬解故障直接失败。
+            result = None
+    if result is None or result.returncode != 0 or not result.stdout:
         result = _decode_frame_once(base_args)
     if result.returncode != 0 or not result.stdout:
         _fail(503, "KEYFRAME_EXTRACTION_FAILED", "FFmpeg 无法解码关键帧到内存")
