@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -177,8 +178,28 @@ def _release_accelerator_cache(torch: Any) -> None:
         cuda.empty_cache()
 
 
+def _current_job_image_batch_size() -> int | None:
+    """读取索引任务线程上下文中的生效批量大小，避免嵌入器跨任务共享全局状态。"""
+    jobs_module = sys.modules.get("gw.asset_registry.index_jobs")
+    getter = getattr(jobs_module, "_current_index_concurrency", None)
+    if not callable(getter):
+        return None
+    try:
+        context = getter()
+    except Exception:
+        return None
+    if not isinstance(context, dict):
+        return None
+    value = context.get("embedding_batch_size")
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if not 1 <= value <= EMBEDDING_BATCH_SIZE_MAX:
+        return None
+    return value
+
+
 def resolve_image_batch_size(value: int | None = None) -> int:
-    """解析图像批量大小：显式参数 > 环境变量 > 保守默认值，范围 1..64。"""
+    """解析图像批量大小：显式参数 > 索引任务上下文 > 环境变量 > 保守默认值，范围 1..64。"""
     if value is not None:
         if (
             isinstance(value, bool)
@@ -189,6 +210,9 @@ def resolve_image_batch_size(value: int | None = None) -> int:
                 f"batch_size 必须是 1..{EMBEDDING_BATCH_SIZE_MAX} 的整数"
             )
         return value
+    context_value = _current_job_image_batch_size()
+    if context_value is not None:
+        return context_value
     raw = os.environ.get(EMBEDDING_BATCH_SIZE_ENV, "").strip()
     if raw:
         try:

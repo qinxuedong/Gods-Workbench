@@ -1,0 +1,20 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 968,
+  "authorization_basis": "GitHub Issue #968 (QIN-720) 正文授权实施",
+  "files": [
+    "gw/api/routes_settings.py",
+    "gw/asset_registry/embedder.py",
+    "gw/asset_registry/index_jobs.py",
+    "gw/core/storage.py",
+    "web/js/modules/asset-manager/settings.js",
+    "tests/contracts/assets/test_qin_652_staged_index_enrichment.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/settings/test_qin_720_index_concurrency.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-649-cleanup-mount-and-directory-settings.test.mjs",
+    "tests/frontend/qin-720-index-concurrency-settings.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-968.json"
+  ],
+  "notes": "设备与存储链路自检测、自动匹配并发档位、手动覆盖范围校验与配置持久化；新增目录设置并发控件与后端契约测试，并按新行为调整旧断言与前后端契约基线。"
+}
