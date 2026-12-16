@@ -739,9 +739,6 @@ def download_bases(source_key: str, family: Optional[Dict[str, Any]] = None) -> 
         return {}
     repo = str(payload.get("repo") or meta.get("repo") or "")
     ref = str(payload.get("ref") or meta.get("ref") or "")
-    if not repo or not ref:
-        # 厂商字体 guide 家族没有仓库与标签：不渲染出无效地址。
-        return {}
     kind = "release" if str(payload.get("url_kind") or "repo") == "release" else "repo"
     bases = _render_bases(meta, repo, ref, kind)
     if kind == "release" and bases.get("direct"):
@@ -762,8 +759,6 @@ def license_bases(source_key: str, family: Dict[str, Any]) -> Dict[str, str]:
     license_file = family.get("license_file") if isinstance(family.get("license_file"), dict) else {}
     repo = str(license_file.get("repo") or family.get("repo") or meta.get("repo") or "")
     ref = str(license_file.get("ref") or family.get("ref") or meta.get("ref") or "")
-    if not repo or not ref:
-        return {}
     kind = "release" if str(license_file.get("url_kind") or "repo") == "release" else "repo"
     bases = _render_bases(meta, repo, ref, kind)
     if kind == "release" and bases.get("direct"):
