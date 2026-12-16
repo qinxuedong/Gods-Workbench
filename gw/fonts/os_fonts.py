@@ -31,9 +31,9 @@ from gw.core.errors import CleanroomException
 
 _ENV_OVERRIDE = "GW_OS_FONT_DIR"
 
-#: 冲突扫描只识别字体文件后缀，且上限 200 个，避免大字体目录拖慢安装。
+#: 冲突扫描只识别字体文件后缀，且上限 120 个，兼顾覆盖率与安装耗时。
 _FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2")
-_MAX_SCAN_FILES = 200
+_MAX_SCAN_FILES = 120
 
 #: 本产品自建副本统一加 ``gw-`` 前缀，扫描时据此区分「本账本副本」与用户字体。
 _OWN_PREFIX = "gw-"
