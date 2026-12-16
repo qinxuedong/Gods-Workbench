@@ -3386,7 +3386,9 @@ class IndexJobs:
                     return
                 try:
                     if kind == "video":
-                        from gw.media.scene_detector import observe_scene_timeout
+                        observe_scene_timeout = importlib.import_module(
+                            "gw.media.scene_detector"
+                        ).observe_scene_timeout
 
                         stat_info = task.get("stat")
                         size_bytes = int(getattr(stat_info, "st_size", 0) or 0)
