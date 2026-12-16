@@ -265,6 +265,8 @@ def test_qin_721_reuses_shot_vectors_without_encoding(tmp_path, monkeypatch):
         assert len(rows_a) == 2
         seeded = [0.25] * embedder_module.MODEL_SPECS[embedder_module.DEFAULT_MODEL_ID]
         with SQLiteVecEngine(db_path) as engine:
+            if not engine.vector_enabled:
+                pytest.skip("sqlite-vec 当前不可用")
             engine.switch_embedding_model(
                 model_id=embedder_module.DEFAULT_MODEL_ID,
                 model_version="main",

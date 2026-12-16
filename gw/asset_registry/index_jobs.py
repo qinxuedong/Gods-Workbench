@@ -4246,17 +4246,6 @@ class IndexJobs:
                     result = self._commit(job, files, generation_stats)
                 finally:
                     job.pop("_enrich_commit_options", None)
-                if (
-                    request.get("kind") == "reindex"
-                    and not enrich_tasks
-                    and "reuse" not in result
-                ):
-                    result["reuse"] = {
-                        **_empty_reuse_stats(
-                            getattr(files, "fingerprint_unavailable", 0)
-                        ),
-                        **_reuse_scope_ids(job),
-                    }
                 if enrich_tasks:
                     job.update(phase="indexed", result=result, enrich=dict(summary))
                 else:
@@ -5271,6 +5260,19 @@ class IndexJobs:
                         for x in valid_files
                         if x.get("hash_mode") == HASH_MODE_SAMPLED
                     )
+                # QIN-721：无富化任务的 reindex 也补零值复用统计，且必须与收据
+                # 同一次提交写入，保证任务投影与注册表收据逐字段一致。
+                if (
+                    job["_request"].get("kind") == "reindex"
+                    and not enrich_pending
+                    and "reuse" not in result
+                ):
+                    result["reuse"] = {
+                        **_empty_reuse_stats(
+                            getattr(files, "fingerprint_unavailable", 0)
+                        ),
+                        **_reuse_scope_ids(job),
+                    }
             else:
                 scoped = {x for x in known if x[0] in job["_request"]["roots"]}
                 result = {
