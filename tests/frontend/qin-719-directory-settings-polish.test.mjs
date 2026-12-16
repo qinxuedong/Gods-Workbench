@@ -149,6 +149,7 @@ test('AC1/AC2/AC3 目录设置渲染挂载列表、全库与单来源扫描入�
     assert.match(overlay.innerHTML, /每日夜间固定时段/);
     assert.match(overlay.innerHTML, /自定义间隔/);
     assert.match(overlay.innerHTML, /关闭/);
+    assert.match(overlay.innerHTML, /id="directoryScanScheduleMode"[^>]*data-gw-select[^>]*class="gw-native-select-input"/, '新增下拉使用公共原生下拉组件规范');
     assert.ok(run.captured.some(item => item.method === 'GET' && item.url.endsWith('/api/asset-registry/scan-schedule')), '进入目录设置读取定时扫描配置');
   } finally {
     dropTree(run.tree);

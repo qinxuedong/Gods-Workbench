@@ -1713,205 +1713,6 @@ function renderPurgeConfirmModal(){
     </div>`;
 }
 
-const directoryScanState = {submitting:'', message:'', error:''};
-const directoryScheduleState = {loading:false, saving:false, loaded:false, error:'', message:'', snapshot:null};
-let directoryScanBindingsReady = false;
-
-function ensureDirectoryScanBindings(){
-    if(directoryScanBindingsReady || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
-    directoryScanBindingsReady = true;
-    document.addEventListener('click', event => {
-        const target = event.target?.closest?.('[data-directory-scan-all],[data-directory-scan-root],[data-directory-schedule-save],[data-directory-schedule-reload]');
-        if(!target) return;
-        event.preventDefault?.();
-        if(target.closest?.('[data-directory-scan-all]')){ void submitDirectoryScan(''); return; }
-        const rootScanButton = target.closest?.('[data-directory-scan-root]');
-        if(rootScanButton){
-            const rootId = rootScanButton.getAttribute?.('data-directory-scan-root') || rootScanButton.dataset?.directoryScanRoot || '';
-            void submitDirectoryScan(rootId);
-            return;
-        }
-        if(target.closest?.('[data-directory-schedule-save]')){ void saveDirectoryScheduleSettings(); return; }
-        if(target.closest?.('[data-directory-schedule-reload]')){ directoryScheduleState.error = ''; directoryScheduleState.loaded = false; void loadDirectoryScheduleSettings(); }
-    });
-    document.addEventListener('change', event => {
-        if(event.target?.closest?.('#directoryScanScheduleMode')) syncDirectoryScheduleFieldVisibility();
-    });
-}
-
-async function submitDirectoryScan(rootId=''){
-    const target = String(rootId || '');
-    if(directoryScanState.submitting) return;
-    directoryScanState.submitting = target ? `root:${target}` : 'all';
-    directoryScanState.error = '';
-    directoryScanState.message = '';
-    renderGlobalDirectorySettings();
-    try {
-        const payload = {background:true, hash_files:true, max_files:250000};
-        if(target) payload.roots = [target];
-        const nonce = (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
-            ? globalThis.crypto.randomUUID()
-            : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-        const idempotencyKey = `${target ? `directory-scan:${target}` : 'directory-scan:all'}:${nonce}`;
-        const data = await apiJsonResponse(assetManagerApi.reindexAssetSource(payload, {
-            headers:{'Idempotency-Key': idempotencyKey}
-        }));
-        const jobId = data?.job_id || data?.job?.job_id || '';
-        directoryScanState.message = target
-            ? `已提交该资源文件夹的扫描新增任务${jobId ? `（${jobId}）` : ''}`
-            : `已提交全库扫描新增任务${jobId ? `（${jobId}）` : ''}`;
-        setStatus?.(directoryScanState.message);
-    } catch(error) {
-        directoryScanState.error = `扫描提交失败：${error?.message || error}`;
-        setStatus?.(directoryScanState.error);
-    } finally {
-        directoryScanState.submitting = '';
-        renderGlobalDirectorySettings();
-    }
-}
-
-function renderDirectoryScanSettings(){
-    ensureDirectoryScanBindings();
-    if(!canManageAllowedRoots()) return '';
-    const busy = Boolean(directoryScanState.submitting);
-    const statusText = directoryScanState.error
-        ? `<p class="allowed-root-error" role="alert">${escapeHtml(directoryScanState.error)}</p>`
-        : directoryScanState.message
-            ? `<p class="board-settings-hint directory-scan-status" role="status">${escapeHtml(directoryScanState.message)}</p>`
-            : '';
-    return `<section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card" data-directory-scan-settings>
-        <div class="asset-pref-title"><i data-lucide="refresh-cw"></i><span>扫描新增 / 重新扫描</span></div>
-        <p class="board-settings-hint">外部新增素材后，可触发全库或单个资源文件夹的增量扫描；扫描在后台任务中执行，可在任务中心查看进度。</p>
-        <div class="allowed-root-actions directory-scan-actions"><button type="button" class="hw-btn hw-btn-gold" data-directory-scan-all ${busy ? 'disabled' : ''}><i data-lucide="${directoryScanState.submitting === 'all' ? 'loader-2' : 'refresh-cw'}"></i><span>${directoryScanState.submitting === 'all' ? '正在提交…' : '全库扫描新增'}</span></button></div>
-        ${statusText}
-    </section>`;
-}
-
-async function loadDirectoryScheduleSettings(){
-    if(directoryScheduleState.loading) return;
-    directoryScheduleState.loading = true;
-    directoryScheduleState.error = '';
-    try {
-        const data = await apiJsonResponse(assetManagerHttp.request('/api/asset-registry/scan-schedule', {
-            method:'GET', credentials:'same-origin'
-        }));
-        directoryScheduleState.snapshot = data || null;
-        directoryScheduleState.loaded = true;
-    } catch(error) {
-        directoryScheduleState.error = `定时扫描配置读取失败：${error?.message || error}`;
-        directoryScheduleState.loaded = true;
-    } finally {
-        directoryScheduleState.loading = false;
-        renderGlobalDirectorySettings();
-    }
-}
-
-function syncDirectoryScheduleFieldVisibility(){
-    if(typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-    const modeEl = document.getElementById('directoryScanScheduleMode');
-    if(!modeEl) return;
-    const mode = String(modeEl.value || 'off');
-    const dailyField = document.getElementById('directoryScanScheduleDailyField');
-    const intervalField = document.getElementById('directoryScanScheduleIntervalField');
-    if(dailyField) dailyField.hidden = mode !== 'daily';
-    if(intervalField) intervalField.hidden = mode !== 'interval';
-}
-
-function renderDirectoryScheduleSettings(){
-    ensureDirectoryScanBindings();
-    if(!canManageAllowedRoots()) return '';
-    const snapshot = directoryScheduleState.snapshot;
-    const busy = directoryScheduleState.loading || directoryScheduleState.saving;
-    let body = '';
-    if(!directoryScheduleState.loaded && !directoryScheduleState.error){
-        body = '<p class="board-settings-hint" role="status">正在读取定时扫描配置…</p>';
-        if(!directoryScheduleState.loading) void loadDirectoryScheduleSettings();
-    } else if(directoryScheduleState.error && !snapshot){
-        body = `<p class="allowed-root-error" role="alert">${escapeHtml(directoryScheduleState.error)}</p><button type="button" class="hw-btn" data-directory-schedule-reload>重试读取</button>`;
-    } else {
-        const mode = String(snapshot?.mode || 'off');
-        const dailyTime = String(snapshot?.daily_time || '02:30');
-        const intervalMinutes = Number(snapshot?.interval_minutes) || 60;
-        const lastOutcome = String(snapshot?.last_outcome || '');
-        const lastMessage = String(snapshot?.last_message || '');
-        const outcomeLabel = lastOutcome === 'submitted' ? '已提交' : lastOutcome === 'skipped_active_job' ? '已跳过' : lastOutcome === 'failed' ? '失败' : '';
-        const runtimeLines = [
-            snapshot?.next_run_at ? `下次触发（UTC）：${escapeHtml(String(snapshot.next_run_at))}` : '',
-            snapshot?.last_triggered_at ? `上次触发（UTC）：${escapeHtml(String(snapshot.last_triggered_at))}` : '',
-            lastOutcome ? `上次结果：${escapeHtml(outcomeLabel || lastOutcome)}${snapshot?.last_job_id ? `（${escapeHtml(String(snapshot.last_job_id))}）` : ''}` : '',
-            lastMessage ? escapeHtml(lastMessage) : ''
-        ].filter(Boolean);
-        body = `
-        <div class="directory-schedule-form">
-            <label class="storage-dir-row"><span>扫描模式</span><select id="directoryScanScheduleMode" ${busy ? 'disabled' : ''}>
-                <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
-                <option value="daily" ${mode === 'daily' ? 'selected' : ''}>每日夜间固定时段</option>
-                <option value="interval" ${mode === 'interval' ? 'selected' : ''}>自定义间隔</option>
-            </select></label>
-            <label id="directoryScanScheduleDailyField" class="storage-dir-row" ${mode === 'daily' ? '' : 'hidden'}><span>每日夜间时间（服务器本地时间）</span><input id="directoryScanScheduleDailyTime" type="time" value="${escapeAttr(dailyTime)}" ${busy ? 'disabled' : ''}></label>
-            <label id="directoryScanScheduleIntervalField" class="storage-dir-row" ${mode === 'interval' ? '' : 'hidden'}><span>自定义间隔（分钟，5–10080）</span><input id="directoryScanScheduleInterval" type="number" min="5" max="10080" value="${escapeAttr(String(intervalMinutes))}" ${busy ? 'disabled' : ''}></label>
-            <div class="allowed-root-actions"><button type="button" class="hw-btn hw-btn-gold" data-directory-schedule-save ${busy ? 'disabled' : ''}><i data-lucide="${directoryScheduleState.saving ? 'loader-2' : 'save'}"></i><span>${directoryScheduleState.saving ? '正在保存…' : '保存定时扫描配置'}</span></button></div>
-        </div>
-        ${directoryScheduleState.error ? `<p class="allowed-root-error" role="alert">${escapeHtml(directoryScheduleState.error)}</p>` : ''}
-        ${directoryScheduleState.message ? `<p class="board-settings-hint directory-schedule-status" role="status">${escapeHtml(directoryScheduleState.message)}</p>` : ''}
-        ${runtimeLines.length ? `<div class="board-settings-hint directory-schedule-runtime">${runtimeLines.map(line => `<div>${line}</div>`).join('')}</div>` : ''}`;
-    }
-    return `<section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card" data-directory-schedule-settings>
-        <div class="asset-pref-title"><i data-lucide="clock"></i><span>定时夜间增量扫描</span></div>
-        <p class="board-settings-hint">可按每日夜间固定时段或自定义间隔自动执行增量 reindex；已有在途索引任务时会安全跳过，不重复入队。</p>
-        ${body}
-    </section>`;
-}
-
-async function saveDirectoryScheduleSettings(){
-    if(directoryScheduleState.saving) return;
-    const snapshot = directoryScheduleState.snapshot;
-    if(!snapshot || !Number(snapshot.revision)){
-        directoryScheduleState.error = '定时扫描配置尚未读取完成，请重试读取';
-        renderGlobalDirectorySettings();
-        return;
-    }
-    const modeValue = typeof document !== 'undefined' ? String(document.getElementById('directoryScanScheduleMode')?.value || 'off') : String(snapshot.mode || 'off');
-    const dailyTimeValue = typeof document !== 'undefined' ? String(document.getElementById('directoryScanScheduleDailyTime')?.value || snapshot.daily_time || '02:30') : String(snapshot.daily_time || '02:30');
-    const intervalRaw = typeof document !== 'undefined' ? document.getElementById('directoryScanScheduleInterval')?.value : String(snapshot.interval_minutes || 60);
-    const payload = {
-        expected_version: Number(snapshot.revision),
-        mode: modeValue,
-        daily_time: dailyTimeValue,
-        interval_minutes: Number(intervalRaw)
-    };
-    directoryScheduleState.saving = true;
-    directoryScheduleState.error = '';
-    directoryScheduleState.message = '';
-    renderGlobalDirectorySettings();
-    try {
-        const data = await apiJsonResponse(assetManagerHttp.request('/api/asset-registry/scan-schedule', {
-            method:'PUT',
-            credentials:'same-origin',
-            headers:{'Content-Type':'application/json'},
-            body:JSON.stringify(payload)
-        }));
-        directoryScheduleState.snapshot = data || null;
-        directoryScheduleState.loaded = true;
-        directoryScheduleState.message = payload.mode === 'off' ? '已关闭定时增量扫描' : '定时增量扫描配置已保存';
-        setStatus?.(directoryScheduleState.message);
-    } catch(error) {
-        directoryScheduleState.error = `定时扫描配置保存失败：${error?.message || error}`;
-        setStatus?.(directoryScheduleState.error);
-    } finally {
-        directoryScheduleState.saving = false;
-        renderGlobalDirectorySettings();
-    }
-}
-
-function renderAllowedRootsMigratedNotice(){
-    return `<section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card" data-allowed-roots-migrated>
-        <div class="asset-pref-title"><i data-lucide="folder-check"></i><span>资源文件夹管理已迁至「目录设置」</span></div>
-        <p class="board-settings-hint">资源文件夹的挂载列表、别名确认、可达状态及扫描新增入口已统一收口到 设置 → 目录设置。</p>
-        <a class="hw-btn hw-btn-gold" href="/static/pages/settings.html?section=directories" target="_top"><i data-lucide="folder-cog"></i><span>前往目录设置</span></a>
-    </section>`;
-}
-
 function renderAllowedRootsSettings(){
     if(!canManageAllowedRoots()) return '';
     const statusLabel = root => root.availability === 'available' ? '在线'
@@ -1933,12 +1734,8 @@ function renderAllowedRootsSettings(){
         // Legacy contract markers remain source-level only; visible copy is the resource-folder terminology.
         // 系统根（只读）
         // root.active ? root.aliasCandidates.map
-        const scanBusy = Boolean(directoryScanState.submitting);
-        const scanButton = root.active
-            ? `<button type="button" class="hw-btn" data-directory-scan-root="${escapeAttr(root.id)}" ${root.availability !== 'available' || scanBusy ? 'disabled' : ''}><i data-lucide="${directoryScanState.submitting === `root:${root.id}` ? 'loader-2' : 'refresh-cw'}"></i><span>${directoryScanState.submitting === `root:${root.id}` ? '提交中…' : '扫描新增'}</span></button>`
-            : '';
         const actions = root.active
-            ? `${root.aliasCandidates.map(candidate => `<button type="button" class="hw-btn" data-storage-root-alias-confirm="${escapeAttr(root.id)}" data-storage-root-alias-path="${escapeAttr(candidate.path || '')}" ${!canManageAllowedRoots() || allowedRootSettingsState.saving ? 'disabled' : ''}>确认别名：${escapeHtml(candidate.path || '')}</button>`).join('')}${scanButton}${canOperateActiveRoot ? `<button type="button" class="hw-btn" data-resource-folder-remove="${escapeAttr(root.id)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>移出资源库</button><button type="button" class="hw-btn hw-btn-danger" data-storage-root-purge-prompt="${escapeAttr(root.id)}" data-root-path="${escapeAttr(root.path)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>清除索引</button>` : ''}`
+            ? `${root.aliasCandidates.map(candidate => `<button type="button" class="hw-btn" data-storage-root-alias-confirm="${escapeAttr(root.id)}" data-storage-root-alias-path="${escapeAttr(candidate.path || '')}" ${!canManageAllowedRoots() || allowedRootSettingsState.saving ? 'disabled' : ''}>确认别名：${escapeHtml(candidate.path || '')}</button>`).join('')}${root.active ? `<button type="button" class="hw-btn" data-directory-scan-root="${escapeAttr(root.id)}" ${root.availability !== 'available' || directoryScanState.submitting ? 'disabled' : ''}><i data-lucide="${directoryScanState.submitting === `root:${root.id}` ? 'loader-2' : 'refresh-cw'}"></i><span>${directoryScanState.submitting === `root:${root.id}` ? '提交中…' : '扫描新增'}</span></button>` : ''}${canOperateActiveRoot ? `<button type="button" class="hw-btn" data-resource-folder-remove="${escapeAttr(root.id)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>移出资源库</button><button type="button" class="hw-btn hw-btn-danger" data-storage-root-purge-prompt="${escapeAttr(root.id)}" data-root-path="${escapeAttr(root.path)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>清除索引</button>` : ''}`
             : `${removable ? `${purgeIncomplete ? '' : `<button type="button" class="hw-btn hw-btn-gold" data-storage-root-restore="${escapeAttr(root.id)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>恢复</button>`}<button type="button" class="hw-btn hw-btn-danger" data-storage-root-purge-prompt="${escapeAttr(root.id)}" data-root-path="${escapeAttr(root.path)}" ${allowedRootSettingsState.saving ? 'disabled' : ''}>清除索引</button>` : ''}`;
         return `<article class="${rowClass}" data-allowed-root="${escapeAttr(root.id)}"><div class="allowed-root-info"><strong>${escapeHtml(resourceFolderDisplayName(root))}</strong><code title="${escapeAttr(root.path)}">${escapeHtml(root.path)}</code><small class="allowed-root-status allowed-root-status--${escapeAttr(root.availability)}">${escapeHtml(status)}${root.availabilityReason ? ` · ${escapeHtml(root.availabilityReason)}` : ''}</small>${root.availabilityMessage ? `<small>${escapeHtml(root.availabilityMessage)}</small>` : ''}${root.aliases.map(alias => `<small>已确认路径别名：<code>${escapeHtml(alias)}</code></small>`).join('')}</div><div class="allowed-root-actions">${actions}</div></article>`;
     }).join('');
@@ -1971,10 +1768,7 @@ function renderGlobalDirectorySettings(){
         </div>`;
         const rightColumnHtml = `
         <div class="directory-cards-column directory-cards-column--right">
-        ${renderAllowedRootsSettings()}
-        ${renderDirectoryScanSettings()}
-        ${renderDirectoryScheduleSettings()}
-        ${renderProjectWorkspaceSettingsBody()}
+        ${renderAllowedRootsSettings()}${renderDirectoryScanSettings()}${renderDirectoryScheduleSettings()}${renderProjectWorkspaceSettingsBody()}
         <section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card">${renderAssetThumbnailCacheDirectoryBody()}</section>
         ${renderWorkspaceSettingsBody()}
         </div>`;
@@ -3610,6 +3404,205 @@ function scheduleAvatarPoll(id, providerId){
 }
 
 // 【QIN-591】域函数面注册：主文件 gwCall('settings', fn) 经由此对象分派。
+const directoryScanState = {submitting:'', message:'', error:''};
+const directoryScheduleState = {loading:false, saving:false, loaded:false, error:'', message:'', snapshot:null};
+let directoryScanBindingsReady = false;
+
+function ensureDirectoryScanBindings(){
+    if(directoryScanBindingsReady || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    directoryScanBindingsReady = true;
+    document.addEventListener('click', event => {
+        const target = event.target?.closest?.('[data-directory-scan-all],[data-directory-scan-root],[data-directory-schedule-save],[data-directory-schedule-reload]');
+        if(!target) return;
+        event.preventDefault?.();
+        if(target.closest?.('[data-directory-scan-all]')){ void submitDirectoryScan(''); return; }
+        const rootScanButton = target.closest?.('[data-directory-scan-root]');
+        if(rootScanButton){
+            const rootId = rootScanButton.getAttribute?.('data-directory-scan-root') || rootScanButton.dataset?.directoryScanRoot || '';
+            void submitDirectoryScan(rootId);
+            return;
+        }
+        if(target.closest?.('[data-directory-schedule-save]')){ void saveDirectoryScheduleSettings(); return; }
+        if(target.closest?.('[data-directory-schedule-reload]')){ directoryScheduleState.error = ''; directoryScheduleState.loaded = false; void loadDirectoryScheduleSettings(); }
+    });
+    document.addEventListener('change', event => {
+        if(event.target?.closest?.('#directoryScanScheduleMode')) syncDirectoryScheduleFieldVisibility();
+    });
+}
+
+async function submitDirectoryScan(rootId=''){
+    const target = String(rootId || '');
+    if(directoryScanState.submitting) return;
+    directoryScanState.submitting = target ? `root:${target}` : 'all';
+    directoryScanState.error = '';
+    directoryScanState.message = '';
+    renderGlobalDirectorySettings();
+    try {
+        const payload = {background:true, hash_files:true, max_files:250000};
+        if(target) payload.roots = [target];
+        const nonce = (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
+            ? globalThis.crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        const idempotencyKey = `${target ? `directory-scan:${target}` : 'directory-scan:all'}:${nonce}`;
+        const data = await apiJsonResponse(assetManagerApi.reindexAssetSource(payload, {
+            headers:{'Idempotency-Key': idempotencyKey}
+        }));
+        const jobId = data?.job_id || data?.job?.job_id || '';
+        directoryScanState.message = target
+            ? `已提交该资源文件夹的扫描新增任务${jobId ? `（${jobId}）` : ''}`
+            : `已提交全库扫描新增任务${jobId ? `（${jobId}）` : ''}`;
+        setStatus?.(directoryScanState.message);
+    } catch(error) {
+        directoryScanState.error = `扫描提交失败：${error?.message || error}`;
+        setStatus?.(directoryScanState.error);
+    } finally {
+        directoryScanState.submitting = '';
+        renderGlobalDirectorySettings();
+    }
+}
+
+function renderDirectoryScanSettings(){
+    ensureDirectoryScanBindings();
+    if(!canManageAllowedRoots()) return '';
+    const busy = Boolean(directoryScanState.submitting);
+    const statusText = directoryScanState.error
+        ? `<p class="allowed-root-error" role="alert">${escapeHtml(directoryScanState.error)}</p>`
+        : directoryScanState.message
+            ? `<p class="board-settings-hint directory-scan-status" role="status">${escapeHtml(directoryScanState.message)}</p>`
+            : '';
+    return `<section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card" data-directory-scan-settings>
+        <div class="asset-pref-title"><i data-lucide="refresh-cw"></i><span>扫描新增 / 重新扫描</span></div>
+        <p class="board-settings-hint">外部新增素材后，可触发全库或单个资源文件夹的增量扫描；扫描在后台任务中执行，可在任务中心查看进度。</p>
+        <div class="allowed-root-actions directory-scan-actions"><button type="button" class="hw-btn hw-btn-gold" data-directory-scan-all ${busy ? 'disabled' : ''}><i data-lucide="${directoryScanState.submitting === 'all' ? 'loader-2' : 'refresh-cw'}"></i><span>${directoryScanState.submitting === 'all' ? '正在提交…' : '全库扫描新增'}</span></button></div>
+        ${statusText}
+    </section>`;
+}
+
+async function loadDirectoryScheduleSettings(){
+    if(directoryScheduleState.loading) return;
+    directoryScheduleState.loading = true;
+    directoryScheduleState.error = '';
+    try {
+        const data = await apiJsonResponse(assetManagerHttp.request('/api/asset-registry/scan-schedule', {
+            method:'GET', credentials:'same-origin'
+        }));
+        directoryScheduleState.snapshot = data || null;
+        directoryScheduleState.loaded = true;
+    } catch(error) {
+        directoryScheduleState.error = `定时扫描配置读取失败：${error?.message || error}`;
+        directoryScheduleState.loaded = true;
+    } finally {
+        directoryScheduleState.loading = false;
+        renderGlobalDirectorySettings();
+    }
+}
+
+function syncDirectoryScheduleFieldVisibility(){
+    if(typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const modeEl = document.getElementById('directoryScanScheduleMode');
+    if(!modeEl) return;
+    const mode = String(modeEl.value || 'off');
+    const dailyField = document.getElementById('directoryScanScheduleDailyField');
+    const intervalField = document.getElementById('directoryScanScheduleIntervalField');
+    if(dailyField) dailyField.hidden = mode !== 'daily';
+    if(intervalField) intervalField.hidden = mode !== 'interval';
+}
+
+function renderDirectoryScheduleSettings(){
+    ensureDirectoryScanBindings();
+    if(!canManageAllowedRoots()) return '';
+    const snapshot = directoryScheduleState.snapshot;
+    const busy = directoryScheduleState.loading || directoryScheduleState.saving;
+    let body = '';
+    if(!directoryScheduleState.loaded && !directoryScheduleState.error){
+        body = '<p class="board-settings-hint" role="status">正在读取定时扫描配置…</p>';
+        if(!directoryScheduleState.loading) void loadDirectoryScheduleSettings();
+    } else if(directoryScheduleState.error && !snapshot){
+        body = `<p class="allowed-root-error" role="alert">${escapeHtml(directoryScheduleState.error)}</p><button type="button" class="hw-btn" data-directory-schedule-reload>重试读取</button>`;
+    } else {
+        const mode = String(snapshot?.mode || 'off');
+        const dailyTime = String(snapshot?.daily_time || '02:30');
+        const intervalMinutes = Number(snapshot?.interval_minutes) || 60;
+        const lastOutcome = String(snapshot?.last_outcome || '');
+        const lastMessage = String(snapshot?.last_message || '');
+        const outcomeLabel = lastOutcome === 'submitted' ? '已提交' : lastOutcome === 'skipped_active_job' ? '已跳过' : lastOutcome === 'failed' ? '失败' : '';
+        const runtimeLines = [
+            snapshot?.next_run_at ? `下次触发（UTC）：${escapeHtml(String(snapshot.next_run_at))}` : '',
+            snapshot?.last_triggered_at ? `上次触发（UTC）：${escapeHtml(String(snapshot.last_triggered_at))}` : '',
+            lastOutcome ? `上次结果：${escapeHtml(outcomeLabel || lastOutcome)}${snapshot?.last_job_id ? `（${escapeHtml(String(snapshot.last_job_id))}）` : ''}` : '',
+            lastMessage ? escapeHtml(lastMessage) : ''
+        ].filter(Boolean);
+        body = `
+        <div class="directory-schedule-form">
+            <label class="storage-dir-row"><span>扫描模式</span><select id="directoryScanScheduleMode" data-gw-select class="gw-native-select-input" ${busy ? 'disabled' : ''}>
+                <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
+                <option value="daily" ${mode === 'daily' ? 'selected' : ''}>每日夜间固定时段</option>
+                <option value="interval" ${mode === 'interval' ? 'selected' : ''}>自定义间隔</option>
+            </select></label>
+            <label id="directoryScanScheduleDailyField" class="storage-dir-row" ${mode === 'daily' ? '' : 'hidden'}><span>每日夜间时间（服务器本地时间）</span><input id="directoryScanScheduleDailyTime" type="time" value="${escapeAttr(dailyTime)}" ${busy ? 'disabled' : ''}></label>
+            <label id="directoryScanScheduleIntervalField" class="storage-dir-row" ${mode === 'interval' ? '' : 'hidden'}><span>自定义间隔（分钟，5–10080）</span><input id="directoryScanScheduleInterval" type="number" min="5" max="10080" value="${escapeAttr(String(intervalMinutes))}" ${busy ? 'disabled' : ''}></label>
+            <div class="allowed-root-actions"><button type="button" class="hw-btn hw-btn-gold" data-directory-schedule-save ${busy ? 'disabled' : ''}><i data-lucide="${directoryScheduleState.saving ? 'loader-2' : 'save'}"></i><span>${directoryScheduleState.saving ? '正在保存…' : '保存定时扫描配置'}</span></button></div>
+        </div>
+        ${directoryScheduleState.error ? `<p class="allowed-root-error" role="alert">${escapeHtml(directoryScheduleState.error)}</p>` : ''}
+        ${directoryScheduleState.message ? `<p class="board-settings-hint directory-schedule-status" role="status">${escapeHtml(directoryScheduleState.message)}</p>` : ''}
+        ${runtimeLines.length ? `<div class="board-settings-hint directory-schedule-runtime">${runtimeLines.map(line => `<div>${line}</div>`).join('')}</div>` : ''}`;
+    }
+    return `<section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card" data-directory-schedule-settings>
+        <div class="asset-pref-title"><i data-lucide="clock"></i><span>定时夜间增量扫描</span></div>
+        <p class="board-settings-hint">可按每日夜间固定时段或自定义间隔自动执行增量 reindex；已有在途索引任务时会安全跳过，不重复入队。</p>
+        ${body}
+    </section>`;
+}
+
+async function saveDirectoryScheduleSettings(){
+    if(directoryScheduleState.saving) return;
+    const snapshot = directoryScheduleState.snapshot;
+    if(!snapshot || !Number(snapshot.revision)){
+        directoryScheduleState.error = '定时扫描配置尚未读取完成，请重试读取';
+        renderGlobalDirectorySettings();
+        return;
+    }
+    const modeValue = typeof document !== 'undefined' ? String(document.getElementById('directoryScanScheduleMode')?.value || 'off') : String(snapshot.mode || 'off');
+    const dailyTimeValue = typeof document !== 'undefined' ? String(document.getElementById('directoryScanScheduleDailyTime')?.value || snapshot.daily_time || '02:30') : String(snapshot.daily_time || '02:30');
+    const intervalRaw = typeof document !== 'undefined' ? document.getElementById('directoryScanScheduleInterval')?.value : String(snapshot.interval_minutes || 60);
+    const payload = {
+        expected_version: Number(snapshot.revision),
+        mode: modeValue,
+        daily_time: dailyTimeValue,
+        interval_minutes: Number(intervalRaw)
+    };
+    directoryScheduleState.saving = true;
+    directoryScheduleState.error = '';
+    directoryScheduleState.message = '';
+    renderGlobalDirectorySettings();
+    try {
+        const data = await apiJsonResponse(assetManagerHttp.request('/api/asset-registry/scan-schedule', {
+            method:'PUT',
+            credentials:'same-origin',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(payload)
+        }));
+        directoryScheduleState.snapshot = data || null;
+        directoryScheduleState.loaded = true;
+        directoryScheduleState.message = payload.mode === 'off' ? '已关闭定时增量扫描' : '定时增量扫描配置已保存';
+        setStatus?.(directoryScheduleState.message);
+    } catch(error) {
+        directoryScheduleState.error = `定时扫描配置保存失败：${error?.message || error}`;
+        setStatus?.(directoryScheduleState.error);
+    } finally {
+        directoryScheduleState.saving = false;
+        renderGlobalDirectorySettings();
+    }
+}
+
+function renderAllowedRootsMigratedNotice(){
+    return `<section class="asset-pref-section bay-inset p-4 rounded-xl gw-settings-card" data-allowed-roots-migrated>
+        <div class="asset-pref-title"><i data-lucide="folder-check"></i><span>资源文件夹管理已迁至「目录设置」</span></div>
+        <p class="board-settings-hint">资源文件夹的挂载列表、别名确认、可达状态及扫描新增入口已统一收口到 设置 → 目录设置。</p>
+        <a class="hw-btn hw-btn-gold" href="/static/pages/settings.html?section=directories" target="_top"><i data-lucide="folder-cog"></i><span>前往目录设置</span></a>
+    </section>`;
+}
+
 GW_DEFERRED['settings'] = {
     addWorkspaceMapping,
     applyAllowedRootSettingsData,
