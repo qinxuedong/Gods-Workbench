@@ -544,7 +544,7 @@ def test_qin_721_resolve_reuse_match_rules():
 
 def test_qin_721_directory_settings_shows_reuse_stats_contract():
     settings_path = (
-        Path(__file__).resolve().parents[2]
+        Path(__file__).resolve().parents[3]
         / "web"
         / "js"
         / "modules"

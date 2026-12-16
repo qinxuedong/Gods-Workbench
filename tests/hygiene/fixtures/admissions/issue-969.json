@@ -6,7 +6,7 @@
     "gw/asset_registry/index_jobs.py",
     "gw/asset_registry/repository.py",
     "web/js/modules/asset-manager/settings.js",
-    "tests/asset_registry/test_qin_721_cross_root_reuse.py",
+    "tests/contracts/assets/test_qin_721_cross_root_reuse.py",
     "tests/hygiene/fixtures/admissions/issue-969.json"
   ],
   "notes": "轻量内容采样指纹、跨根富化成果继承（全量 sha256 / 视频切镜 / 镜头向量按 content_hash 复刻）、目录设置复用统计展示与回归测试准入登记。"
