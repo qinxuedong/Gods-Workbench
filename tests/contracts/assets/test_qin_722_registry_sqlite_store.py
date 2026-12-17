@@ -932,3 +932,27 @@ def test_receipt_section_read_write_never_loads_or_rewrites_whole_registry(
     assert state["index_job_receipts"]["job_qin722:1"]["updated"] == 5
     assert state["assets"]["ast_0001"]["name"] == "ast_0001.mp4"
     assert registry_store.read_change_seq(db_path) == 3
+
+
+def test_readonly_snapshot_readers_do_not_churn_data_directory_mtime(
+    registry_runtime: dict[str, Path],
+) -> None:
+    """只读快照不得反复增删 WAL/SHM 边车；否则来源根缓存键会因目录 mtime 抖动死循环。"""
+    raw = _legacy_payload(
+        registry_runtime,
+        {"ast_0001": _asset("ast_0001")},
+        revision=4,
+    )
+    _seed_legacy(registry_runtime, raw)
+    repo.state().mutate(lambda state: state.setdefault("outbox", {}))
+    db_path = _db_path(registry_runtime)
+    registry_store.close_cached_writers()
+
+    # 首次只读打开允许一次性建立边车文件；此后重复读取不得再改动所在目录元数据。
+    assert repo.readonly_registry_snapshot()["revision"] == 4
+    data_dir = registry_runtime["data_dir"]
+    before = os.stat(data_dir).st_mtime_ns
+    for _ in range(3):
+        assert repo.readonly_registry_snapshot()["revision"] == 4
+        assert registry_store.read_change_seq(db_path) == 1
+    assert os.stat(data_dir).st_mtime_ns == before

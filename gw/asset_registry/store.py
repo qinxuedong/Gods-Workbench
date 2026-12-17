@@ -141,7 +141,21 @@ def _connect(db_path: Path) -> sqlite3.Connection:
 
 
 def _connect_reader(db_path: Path) -> sqlite3.Connection:
-    conn = _connect(db_path)
+    """只读连接。
+
+    使用 ``mode=ro`` URI：除不取写锁外，只读连接关闭时不会删除 WAL/SHM
+    边车文件，避免每次只读快照都改动所在目录的 mtime（来源根缓存键包含
+    目录 stat 签名，否则会误判路径持续变化并在 root_facets 中反复重试）。
+    """
+    try:
+        uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+    except ValueError:
+        conn = _connect(db_path)
+    else:
+        conn = sqlite3.connect(
+            uri, uri=True, timeout=_BUSY_TIMEOUT_SECONDS, isolation_level=None
+        )
+    conn.execute("PRAGMA busy_timeout=%d" % int(_BUSY_TIMEOUT_SECONDS * 1000))
     conn.execute("PRAGMA query_only=ON")
     return conn
 
