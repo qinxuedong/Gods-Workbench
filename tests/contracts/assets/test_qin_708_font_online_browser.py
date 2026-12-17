@@ -254,6 +254,10 @@ def test_online_catalog_preview_install_and_uninstall(browser, live) -> None:
         ) == 0
 
         page.locator("[data-fonts-preview-toggle]").click()
+        # QIN-709：超过 8 MiB 的字面不再随窗口自动下载，需显式点击预览（本票新增 CTA 入口）。
+        cta = page.locator("[data-fonts-preview-cta]")
+        if cta.count():
+            cta.first.click()
         # 首次 Alpha 预览由 Mock 返回 503：失败必须可见并给出重试。
         page.wait_for_function(
             "() => Boolean(document.querySelector('[data-fonts-face-error-key]:not([hidden])'))",

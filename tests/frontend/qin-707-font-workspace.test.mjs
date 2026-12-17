@@ -172,14 +172,14 @@ test('AC2/AC3: 筛选双名检索、系统字体只读、虚拟滚动与 FontFac
     assert.match(functionSource(FONTS, 'fontsReleaseAllFaces'), /document\.fonts\.delete/, '离页释放须从 document.fonts 移除');
     const cancel = functionSource(FONTS, 'cancelFontsAsyncOperations');
     assert.match(cancel, /fontsFetchSeq \+= 1;/, '离页须作废在途 API 代际');
-    assert.match(cancel, /fontsFaceGeneration \+= 1;/, '离页须作废在途 FontFace 代际');
-    assert.match(cancel, /fontsReleaseAllFaces\(\);/, '离页须释放全部 FontFace');
-    assert.match(functionSource(FONTS, 'fontsLoadFace'), /generation !== fontsFaceGeneration \|\| activeTab !== 'fonts'/, 'FontFace 回包必须校验代际与页签');
+    assert.match(cancel, /fontsInvalidateFaces\(\);/, '离页须统一作废 FontFace 代际并释放字体');
+    assert.match(functionSource(FONTS, 'fontsInvalidateFaces'), /fontsCancelPreviewWork\(\);[\s\S]*?fontsReleaseAllFaces\(\);/, '统一收口：先取消队列与在途请求，再释放 FontFace');
+    assert.match(functionSource(FONTS, 'fontsRunPreview'), /generation !== fontsFaceGeneration \|\| activeTab !== 'fonts'/, 'FontFace 回包必须校验代际与页签');
     const ensure = functionSource(FONTS, 'ensureFontsLibrary');
     assert.match(ensure, /seq !== fontsFetchSeq \|\| activeTab !== 'fonts'/, 'API 回包必须校验请求代际与页签');
     assert.match(ensure, /notifyFontsTopbarSubtitle\(\);/, '数据落地后必须刷新顶栏副标题');
     assert.match(functionSource(FONTS, 'notifyFontsTopbarSubtitle'), /updateAssetViewTopbarSubtitle\(/, '顶栏副标题必须经受控入口写入');
-    assert.match(functionSource(FONTS, 'repaintFontsStageList'), /fontsScrollTop = 0;[\s\S]*?fontsFaceGeneration \+= 1;/, '筛选变化须回到顶部并 bump FontFace 代际');
+    assert.match(functionSource(FONTS, 'repaintFontsStageList'), /fontsScrollTop = 0;[\s\S]*?fontsInvalidateFaces\(\);/, '筛选变化须回到顶部并统一作废 FontFace 代际');
 });
 
 test('AC4: 详情浮层 GW-UI-FW-01 标记、可变轴滑杆与无值「未标注」', () => {

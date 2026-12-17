@@ -1,0 +1,28 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 943,
+  "authorization_basis": "GitHub Issue #943 (QIN-709), PM 设计表 v2 确认并授权实施 2026-12-16",
+  "files": [
+    "gw/fonts/catalog.py",
+    "gw/fonts/downloader.py",
+    "gw/fonts/service.py",
+    "gw/fonts/indexes/cn-fonts.json",
+    "gw/fonts/indexes/sources.json",
+    "tools/build_cn_font_index.py",
+    "web/js/modules/asset-manager/fonts.js",
+    "web/css/pages/asset-manager.css",
+    "THIRD_PARTY_NOTICES.md",
+    "tests/contracts/assets/test_qin_709_cn_font_catalog.py",
+    "tests/contracts/assets/test_qin_709_cn_font_download.py",
+    "tests/contracts/assets/test_qin_707_font_workspace.py",
+    "tests/contracts/assets/test_qin_707_font_workspace_browser.py",
+    "tests/contracts/assets/test_qin_708_font_catalog.py",
+    "tests/contracts/assets/test_qin_708_font_online_browser.py",
+    "tests/frontend/qin-709-cn-font-preview.test.mjs",
+    "tests/frontend/qin-708-font-online-catalog.test.mjs",
+    "tests/frontend/qin-707-font-workspace.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-943.json"
+  ],
+  "notes": "新增国内开源中文字体索引 cn-fonts（纯 JSON 元数据，零字体二进制）、guide 授权分级与 409 前置拦截、GitHub Releases 资产的 url_templates/url_kind 多源回退、大体积字面点击预览阈值与并发 ≤2 的统一预览队列、中文简/繁语言维度与中文试排自动切换。"
+}

@@ -90,14 +90,21 @@ const FONTS_SOURCE_LABELS = {
     local: '本地字体',
     'google-fonts': 'Google Fonts',
     noto: 'Noto',
+    'cn-fonts': '国内开源中文字体',
 };
 
 const FONTS_PRESETS = [
     {id: 'zh', label: '句式 Sentence', text: '天地玄黄 宇宙洪荒 日月盈昃 辰宿列张'},
+    {id: 'zh-hans', label: '简体试排 Simplified', text: '天地玄黄，宇宙洪荒。己已巳 戊戌戍 未末 2026 年 12 月', lang: 'zh'},
+    {id: 'zh-hant', label: '繁体试排 Traditional', text: '天地玄黃，宇宙洪荒。己已巳 戊戌戍 未末 ２０２６ 年 １２ 月', lang: 'zh'},
     {id: 'en', label: '字母表 Alphabet', text: 'The quick brown fox jumps over the lazy dog'},
     {id: 'num', label: '数字 Numerals', text: '0123456789 ¥$€£ 9876543210'},
     {id: 'custom', label: '自定义', text: '神工坊 Gods-Workbench 字体样张 AaBbCc 123'},
 ];
+
+//: 语言筛选没有具体族时，中文家族也默认切到中文试排。
+const FONTS_CHINESE_LANGUAGES = new Set(['zh', 'zh_Hans', 'zh_Hant', 'zh-hans', 'zh-hant']);
+const FONTS_CHINESE_PRESET_BY_LANGUAGE = {zh_Hans: 'zh-hans', 'zh-hans': 'zh-hans', zh_Hant: 'zh-hant', 'zh-hant': 'zh-hant'};
 
 const FONTS_WEIGHT_LABELS = {
     100: 'Thin',
@@ -173,6 +180,7 @@ let fontsSpecimen = {
     preset: 'zh',
     text: FONTS_PRESETS[0].text,
     size: 44,
+    dirty: false,
 };
 let fontsScrollTop = 0;
 let fontsRenderedRange = {start: -1, end: -1};
@@ -187,6 +195,13 @@ const fontsPendingFaces = new Set();
 const fontsFaceLru = [];
 const fontsActionLocks = new Set();
 const fontsPreviewFailed = new Set();
+// QIN-709：统一预览队列（并发 ≤2）与显式取消，避免大体积 CJK 字体并发直下。
+const fontsPreviewQueue = [];
+const fontsPreviewActive = new Map();
+const fontsPreviewAborts = new Set();
+// QIN-709：超过该体积的字面不随窗口自动下载，改为用户显式点击预览。
+const FONTS_AUTO_PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+const FONTS_PREVIEW_CONCURRENCY = 2;
 
 function fontsEmptyFacets() {
     return {categories: [], scripts: [], languages: [], sources: []};
@@ -359,13 +374,27 @@ function fontsSourceBadge(family) {
     return `<em class="asset-fonts-badge is-source">${escapeHtml(FONTS_SOURCE_LABELS[source] || source)}</em>`;
 }
 
+function fontsFormatMb(value) {
+    const bytes = Number(value || 0);
+    if (!bytes) return '未知体积';
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fontsNeedsExplicitPreview(family, face) {
+    if (!face) return false;
+    if (String(family?.distribution || 'direct') === 'guide') return false;
+    if (face.origin === 'local' || face.cached) return false;
+    return fontsPreviewNeedsExplicitClick(face);
+}
+
 function renderFontsFamilyRow(family, index) {
     const faces = Array.isArray(family?.faces) ? family.faces : [];
+    const guide = String(family?.distribution || 'direct') === 'guide';
     const primary = fontsPrimaryFace(family);
     const cssName = primary ? fontsCssName(primary) : '';
     const weight = primary && Number(primary.weight_class) > 0 ? Number(primary.weight_class) : 400;
     const faceKey = primary ? fontsFaceKey(primary) : '';
-    const style = primary
+    const style = primary && !guide
         ? `font-family:'${escapeAttr(cssName)}', var(--gw-font-body); font-weight:${weight};${fontsFaceState(family.family_id) ? ` font-variation-settings:${escapeAttr(fontsFaceState(family.family_id))};` : ''}`
         : '';
     const formats = [...new Set(faces.map(face => String(face?.format || '').toUpperCase()).filter(Boolean))].join(' / ') || '未标注';
@@ -373,17 +402,27 @@ function renderFontsFamilyRow(family, index) {
     const categoryLabel = FONTS_CATEGORY_LABELS[family.category] || family.category || '未标注';
     const faceState = faceKey && fontsLoadedFaceReady(faceKey) ? 'ready' : '';
     const faceFailed = Boolean(faceKey && fontsPreviewFailed.has(faceKey));
-    return `<article class="asset-fonts-row" data-fonts-family-row="${escapeAttr(family.family_id)}" data-fonts-row-index="${index}" tabindex="0" aria-label="${escapeAttr(`${family.family_name || '未命名字体'} 家族详情`)}" style="height:${FONTS_ROW_HEIGHT}px">
+    const needsClick = fontsNeedsExplicitPreview(family, primary);
+    const cta = needsClick
+        ? `<button type="button" class="hw-btn asset-fonts-preview-cta" data-fonts-preview-cta="${escapeAttr(faceKey)}" data-fonts-face-family="${escapeAttr(family.family_id)}" title="该字体体积较大，点击后才下载预览">点击预览 · 首次需下载 ${escapeHtml(fontsFormatMb(primary?.size))}</button>`
+        : '';
+    const guideBadge = guide ? '<em class="asset-fonts-badge is-guide">官方获取</em>' : '';
+    const rowMeta = guide
+        ? `目录收录 · ${escapeHtml(family.license || '许可待核')}`
+        : `${faces.length} 个字面 · ${escapeHtml(formats)}${collection ? ' · 集合字体默认字面' : ''}`;
+    return `<article class="asset-fonts-row${guide ? ' is-guide' : ''}" data-fonts-family-row="${escapeAttr(family.family_id)}" data-fonts-row-index="${index}" data-fonts-distribution="${escapeAttr(family?.distribution || 'direct')}" tabindex="0" aria-label="${escapeAttr(`${family.family_name || '未命名字体'} 家族详情`)}" style="height:${FONTS_ROW_HEIGHT}px">
         <header class="asset-fonts-row-head">
             <div class="asset-fonts-row-title">
                 <strong>${escapeHtml(family.family_name || '未命名字体')}</strong>
-                <span>${escapeHtml(categoryLabel)} · ${faces.length} 个字面 · ${escapeHtml(formats)}${collection ? ' · 集合字体默认字面' : ''}</span>
+                <span>${escapeHtml(categoryLabel)} · ${rowMeta}</span>
             </div>
             <div class="asset-fonts-row-actions">
                 ${family.installed ? '<em class="asset-fonts-badge is-installed">已安装</em>' : '<em class="asset-fonts-badge">未安装</em>'}
+                ${guideBadge}
                 ${fontsSourceBadge(family)}
                 <em class="asset-fonts-badge is-face-error" data-fonts-face-error-key="${escapeAttr(faceKey)}"${faceFailed ? '' : ' hidden'}>预览失败</em>
                 ${(Array.isArray(family.variable_axes) && family.variable_axes.length) ? '<em class="asset-fonts-badge is-variable">可变字体</em>' : ''}
+                ${cta}
                 <button type="button" class="hw-btn asset-fonts-detail-btn" data-fonts-detail-open="${escapeAttr(family.family_id)}"><i data-lucide="info"></i><span>详情</span></button>
             </div>
         </header>
@@ -598,13 +637,19 @@ function fontsMarkFaceState(key, state) {
         node.dataset.fontsFaceState = state;
         node.classList?.toggle?.('is-face-ready', state === 'ready');
         node.classList?.toggle?.('is-face-error', state === 'error');
+        node.classList?.toggle?.('is-face-downloading', state === 'downloading');
     }
     // 失败必须可见：详情状态文案、详情重试按钮、行内失败徽标同步切换。
     for (const node of root.querySelectorAll?.('[data-fonts-face-status-key]') || []) {
         if (node.dataset?.fontsFaceStatusKey !== key) continue;
         const failed = state === 'error';
         node.classList?.toggle?.('is-error', failed);
-        node.textContent = failed ? '预览失败' : String(node.dataset?.fontsFaceStatusLabel || '');
+        node.classList?.toggle?.('is-downloading', state === 'downloading');
+        if (state === 'downloading') {
+            node.textContent = '下载中…';
+        } else {
+            node.textContent = failed ? '预览失败' : String(node.dataset?.fontsFaceStatusLabel || '');
+        }
     }
     for (const node of root.querySelectorAll?.('[data-fonts-face-retry]') || []) {
         if (node.dataset?.fontsFaceRetry !== key) continue;
@@ -642,12 +687,13 @@ function fontsEvictFaces() {
     }
 }
 
-async function fontsRemoteFaceUrl(face, generation, familyId) {
+async function fontsRemoteFaceUrl(face, generation, familyId, signal) {
     const response = await fetch(FONTS_PREVIEW_URL, {
         method: 'POST',
         credentials: 'same-origin',
         headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
         body: JSON.stringify({family_id: String(familyId || ''), face_key: fontsFaceKey(face)}),
+        signal,
     });
     if (generation !== fontsFaceGeneration) return '';
     const payload = await apiJsonResponse(response);
@@ -688,36 +734,151 @@ function fontsAttachFace(face, generation, url) {
     });
 }
 
-function fontsLoadFace(face, generation, familyId) {
+function fontsPreviewAbortAll() {
+    for (const controller of fontsPreviewAborts) {
+        try {
+            controller.abort();
+        } catch (_) {
+            // 取消失败不影响后续队列清理。
+        }
+    }
+    fontsPreviewAborts.clear();
+}
+
+function fontsCancelPreviewWork() {
+    // 只作废在途请求与等待队列，已加载 FontFace 保留（样张/字号变更后继续可用）。
+    fontsFaceGeneration += 1;
+    fontsPreviewQueue.length = 0;
+    fontsPreviewActive.clear();
+    fontsPendingFaces.clear();
+    fontsPreviewAbortAll();
+}
+
+function fontsInvalidateFaces() {
+    fontsCancelPreviewWork();
+    fontsReleaseAllFaces();
+}
+
+function fontsPreviewNeedsExplicitClick(face) {
+    return Number(face?.size || 0) > FONTS_AUTO_PREVIEW_MAX_BYTES;
+}
+
+function fontsPreviewCtaLabel(face) {
+    return `点击预览 · 首次需下载 ${fontsFormatMb(face?.size)}`;
+}
+
+function fontsSetPreviewDownloading(key, face, active) {
+    // 确定性「下载中 · 体积」反馈（同步 POST 无进度，绝不伪造百分比）。
+    for (const node of root.querySelectorAll?.('[data-fonts-preview-cta]') || []) {
+        if (node.dataset?.fontsPreviewCta !== key) continue;
+        if (active) {
+            node.classList?.add?.('is-preview-downloading');
+            node.textContent = `下载中 · ${fontsFormatMb(face?.size)}`;
+            node.setAttribute?.('aria-busy', 'true');
+            if ('disabled' in node) node.disabled = true;
+        } else {
+            node.classList?.remove?.('is-preview-downloading');
+            node.textContent = fontsPreviewCtaLabel(face);
+            node.removeAttribute?.('aria-busy');
+            if ('disabled' in node) node.disabled = false;
+        }
+    }
+}
+
+function fontsEnqueuePreview(face, familyId, options = {}) {
+    const explicit = Boolean(options.explicit);
     if (!face || face.parsed === false) return;
     if (!(face.face_key || face.asset_id || face.sha256)) return;
     if (typeof document === 'undefined' || typeof FontFace === 'undefined' || !document.fonts) return;
     const origin = String(face.origin || 'local');
     if (origin !== 'local' && !fontsPreviewEnabled) return;
+    // 大体积 CJK 字面不随渲染窗口自动下载，必须由用户显式点击。
+    if (!explicit && origin !== 'local' && !face.cached && fontsPreviewNeedsExplicitClick(face)) return;
     const key = fontsFaceKey(face);
     if (fontsLoadedFaces.has(key) || fontsPendingFaces.has(key) || fontsPreviewFailed.has(key)) return;
+    if (fontsPreviewQueue.some(item => item.key === key)) return;
+    if (fontsPreviewActive.has(key)) return;
     fontsPendingFaces.add(key);
-    if (origin !== 'local' && !face.cached) {
-        fontsRemoteFaceUrl(face, generation, familyId).then(url => {
-            if (generation !== fontsFaceGeneration || activeTab !== 'fonts') {
-                fontsPendingFaces.delete(key);
-                return;
-            }
-            if (!url) {
-                fontsPendingFaces.delete(key);
-                fontsPreviewFailed.add(key);
-                fontsMarkFaceState(key, 'error');
-                return;
-            }
-            fontsAttachFace(face, generation, url);
-        }).catch(() => {
+    if (origin === 'local' || face.cached) {
+        // 本地/已缓存字面直接同步挂载，保持改动前的立即加载时序（不进并发队列）。
+        fontsAttachFace(face, fontsFaceGeneration, '');
+        return;
+    }
+    fontsPreviewQueue.push({key, face, familyId: String(familyId || ''), generation: fontsFaceGeneration});
+    fontsPumpPreviewQueue();
+}
+
+function fontsPumpPreviewQueue() {
+    while (fontsPreviewActive.size < FONTS_PREVIEW_CONCURRENCY && fontsPreviewQueue.length) {
+        const item = fontsPreviewQueue.shift();
+        if (item.generation !== fontsFaceGeneration) {
+            fontsPendingFaces.delete(item.key);
+            continue;
+        }
+        fontsPreviewActive.set(item.key, item);
+        fontsRunPreview(item).catch(() => {
+            fontsPendingFaces.delete(item.key);
+            fontsMarkFaceState(item.key, 'error');
+        }).finally(() => {
+            // 按 item 身份收尾：取消后同 key 重新入队时不得误删新的活跃项。
+            if (fontsPreviewActive.get(item.key) === item) fontsPreviewActive.delete(item.key);
+            fontsPumpPreviewQueue();
+        });
+    }
+}
+
+async function fontsRunPreview(item) {
+    const {key, face, familyId, generation} = item;
+    const origin = String(face.origin || 'local');
+    if (generation !== fontsFaceGeneration) {
+        fontsPendingFaces.delete(key);
+        return;
+    }
+    if (origin !== 'local' && !fontsPreviewEnabled) {
+        fontsPendingFaces.delete(key);
+        return;
+    }
+    if (origin === 'local' || face.cached) {
+        fontsAttachFace(face, generation, '');
+        return;
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (controller) fontsPreviewAborts.add(controller);
+    // 同步 POST 无进度：只给确定性「下载中 · 体积」，绝不显示百分比。
+    fontsMarkFaceState(key, 'downloading');
+    fontsSetPreviewDownloading(key, face, true);
+    try {
+        const url = await fontsRemoteFaceUrl(face, generation, familyId, controller?.signal);
+        if (generation !== fontsFaceGeneration || activeTab !== 'fonts') {
+            fontsPendingFaces.delete(key);
+            return;
+        }
+        if (!url) {
             fontsPendingFaces.delete(key);
             fontsPreviewFailed.add(key);
             fontsMarkFaceState(key, 'error');
-        });
-        return;
+            return;
+        }
+        fontsAttachFace(face, generation, url);
+    } catch (error) {
+        fontsPendingFaces.delete(key);
+        // 取消不算失败：不写 fontsPreviewFailed，重来可选。
+        if (error?.name === 'AbortError' || generation !== fontsFaceGeneration) {
+            fontsMarkFaceState(key, '');
+            return;
+        }
+        fontsPreviewFailed.add(key);
+        fontsMarkFaceState(key, 'error');
+    } finally {
+        if (controller) fontsPreviewAborts.delete(controller);
+        fontsSetPreviewDownloading(key, face, false);
+        if (!fontsLoadedFaces.has(key) && !fontsPreviewFailed.has(key)) fontsMarkFaceState(key, '');
     }
-    fontsAttachFace(face, generation, '');
+}
+
+function fontsLoadFace(face, generation, familyId) {
+    // 兼容既有调用点：所有入口统一入队，不允许绕过并发上限。
+    fontsEnqueuePreview(face, familyId);
 }
 
 function fontsRetryFace(familyId, faceKey) {
@@ -731,7 +892,8 @@ function fontsRetryFace(familyId, faceKey) {
     if (!face) return;
     fontsPreviewEnabled = true;
     paintFontsStageChrome();
-    fontsLoadFace(face, fontsFaceGeneration, familyId);
+    // 重试与「点击预览」同权：显式触发，可越过体积阈值但仍受并发 ≤2 约束。
+    fontsEnqueuePreview(face, familyId, {explicit: true});
 }
 
 function scheduleFontsVisibleFaces() {
@@ -766,7 +928,8 @@ function fontsReleaseAllFaces() {
     fontsLoadedFaces.clear();
     fontsFaceLru.length = 0;
     fontsPendingFaces.clear();
-    fontsPreviewFailed.clear();
+    // 失败标记不在此清理：换页/筛选重绘后仍需保留「预览失败 + 重试」入口，
+    // 离页时由 cancelFontsAsyncOperations 统一清理。
 }
 
 function fontsFilterChip(kind, value, label, count, extra = '') {
@@ -928,8 +1091,7 @@ function repaintFontsStageList() {
     if (fontsTab === 'installed' && fontsLibrary.status === 'ready') {
         // 已安装集合很小且完整在前端：页内筛选/搜索只重排，不重复请求 /library。
         fontsScrollTop = 0;
-        fontsFaceGeneration += 1;
-        fontsReleaseAllFaces();
+        fontsInvalidateFaces();
         paintFontsWorkspace();
         return;
     }
@@ -940,14 +1102,12 @@ function repaintFontsStageList() {
     if (signature === fontsCatalog.signature && tabReady) {
         // 同签名重复操作不产生冗余请求（服务器端筛选下每次真实变更才 +1）。
         fontsScrollTop = 0;
-        fontsFaceGeneration += 1;
-        fontsReleaseAllFaces();
+        fontsInvalidateFaces();
         paintFontsWorkspace();
         return;
     }
     fontsScrollTop = 0;
-    fontsFaceGeneration += 1;
-    fontsReleaseAllFaces();
+    fontsInvalidateFaces();
     fontsFetchSeq += 1;
     fontsCatalog.signature = fontsSignature();
     fontsCatalog.pages.clear();
@@ -1118,9 +1278,12 @@ function renderFontsDetailFaceActions(family, face) {
     const retryButton = origin === 'local'
         ? ''
         : `<button type="button" class="hw-btn asset-fonts-face-action asset-fonts-face-retry" data-fonts-face-retry="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}"${failed ? '' : ' hidden'}>重试预览</button>`;
+    const needsClick = fontsNeedsExplicitPreview(family, face);
     const previewButton = origin === 'local'
         ? ''
-        : `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-face-preview="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}">预览</button>`;
+        : needsClick
+            ? `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-preview-cta="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}">点击预览 · 首次需下载 ${escapeHtml(fontsFormatMb(face?.size))}</button>`
+            : `<button type="button" class="hw-btn asset-fonts-face-action" data-fonts-face-preview="${escapeAttr(key)}" data-fonts-face-family="${escapeAttr(family.family_id)}">预览</button>`;
     return `<span class="asset-fonts-face-status${failed ? ' is-error' : ''}" data-fonts-face-status-key="${escapeAttr(key)}" data-fonts-face-status-label="${escapeAttr(label)}">${escapeHtml(failed ? '预览失败' : label)}</span>${retryButton}${previewButton}${installButton}${uninstallButton}`;
 }
 
@@ -1161,8 +1324,43 @@ function renderFontsDetailSystemToggle(family) {
     </section>`;
 }
 
+async function copyFontsOfficialUrl(button, url) {
+    if (!url) return;
+    const label = button.textContent || '复制链接';
+    let copied = false;
+    try {
+        if (navigator?.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+            copied = true;
+        }
+    } catch (_) {
+        copied = false;
+    }
+    button.textContent = copied ? '已复制' : '复制失败，请手动选择';
+    setTimeout(() => {
+        button.textContent = label;
+    }, 1600);
+}
+
+function renderFontsDetailDistribution(family) {
+    const guide = String(family?.distribution || 'direct') === 'guide';
+    if (!guide) return '';
+    const officialUrl = String(family?.official_url || '');
+    const note = String(family?.distribution_note || '该字体授权不允许程序化下载。');
+    return `<section class="asset-fonts-detail-block is-guide" aria-label="官方获取">
+        <header class="asset-fonts-detail-block-head"><strong>官方获取</strong><span>本工作区不镜像该字体</span></header>
+        <p class="asset-fonts-detail-note">${escapeHtml(note)}</p>
+        <div class="asset-fonts-official">
+            <code class="asset-fonts-official-url" data-fonts-official-url>${escapeHtml(officialUrl || '未登记官方地址')}</code>
+            <button type="button" class="hw-btn" data-fonts-official-copy="${escapeAttr(officialUrl)}"${officialUrl ? '' : ' disabled'}>复制链接</button>
+        </div>
+        <p class="asset-fonts-detail-note">本地导入：将字体文件下载后加入任一素材库字体来源，即会以「本地字体」来源出现在本工作区。</p>
+    </section>`;
+}
+
 function renderFontsDetailOverlay(family) {
     const faces = Array.isArray(family.faces) ? family.faces : [];
+    const guide = String(family?.distribution || 'direct') === 'guide';
     const collection = faces.some(face => ['ttc', 'otc'].includes(String(face?.format || '').toLowerCase()));
     const languages = Array.isArray(family.languages) ? family.languages : [];
     const labels = family.language_labels && typeof family.language_labels === 'object' ? family.language_labels : {};
@@ -1184,12 +1382,15 @@ function renderFontsDetailOverlay(family) {
             <header class="asset-fonts-detail-head">
                 <div><strong>${escapeHtml(family.family_name || '未命名字体')}</strong><span>${escapeHtml(categoryLabel)} · ${faces.length} 个字面 · ${family.installed ? '已安装' : '未安装'}</span></div>
                 <div class="asset-fonts-detail-head-actions">
-                    <button type="button" class="hw-btn hw-btn-gold" data-fonts-install-family="${escapeAttr(family.family_id)}">安装整族</button>
+                    ${guide
+                        ? `<button type="button" class="hw-btn hw-btn-gold" data-fonts-install-family="${escapeAttr(family.family_id)}" disabled aria-disabled="true" title="该字体不允许程序化下载">安装整族</button>`
+                        : `<button type="button" class="hw-btn hw-btn-gold" data-fonts-install-family="${escapeAttr(family.family_id)}">安装整族</button>`}
                     ${canUninstall ? `<button type="button" class="hw-btn" data-fonts-uninstall-family="${escapeAttr(family.family_id)}">卸载</button>` : ''}
                     <button type="button" class="hw-btn hw-btn-icon" data-fonts-detail-close aria-label="关闭详情" title="关闭详情"><i data-lucide="x"></i></button>
                 </div>
             </header>
             <div class="asset-fonts-detail-scroll">
+                ${renderFontsDetailDistribution(family)}
                 ${renderFontsDetailSystemToggle(family)}
                 ${collection ? '<p class="asset-fonts-detail-note" data-fonts-collection-note>集合字体默认字面：预览按集合默认字面渲染，逐字面元数据来自真实解析。</p>' : ''}
                 ${renderFontsDetailFaces(family)}
@@ -1364,6 +1565,12 @@ function openFontFamilyDetail(familyId) {
     if (!family) return;
     fontsDetailFamilyId = id;
     if (!fontsAxes[id]) fontsAxes[id] = {};
+    // 中文家族默认切到中文试排（用户手动改过样张则不覆盖）。
+    const scripts = Array.isArray(family.scripts) ? family.scripts : [];
+    if (scripts.includes('han') || scripts.includes('Hani')) {
+        const variants = Array.isArray(family.language_ids) ? family.language_ids : [];
+        applyFontsChineseSpecimen(variants.includes('zh_Hant') ? 'zh_Hant' : 'zh_Hans');
+    }
     syncFontsDetail();
 }
 
@@ -1392,9 +1599,26 @@ function syncFontsPresetButtons() {
     }
 }
 
+function applyFontsChineseSpecimen(languageCode) {
+    // 用户手动编辑过样张后不再自动覆盖。
+    if (fontsSpecimen.dirty) return;
+    const code = String(languageCode || '');
+    const presetId = FONTS_CHINESE_PRESET_BY_LANGUAGE[code]
+        || (FONTS_CHINESE_LANGUAGES.has(code) ? 'zh' : '');
+    if (!presetId) return;
+    const matched = FONTS_PRESETS.find(item => item.id === presetId);
+    if (!matched || fontsSpecimen.preset === matched.id) return;
+    fontsSpecimen.preset = matched.id;
+    fontsSpecimen.text = matched.text;
+    const input = root.querySelector?.('[data-fonts-specimen-text]');
+    if (input) input.value = matched.text;
+    syncFontsPresetButtons();
+}
+
 function toggleFontsFilter(kind, value) {
     if (!(kind in fontsFilters)) return;
     fontsFilters[kind] = fontsFilters[kind] === value ? '' : value;
+    if (kind === 'language') applyFontsChineseSpecimen(fontsFilters.language);
     paintFontsFilterSections();
     repaintFontsStageList();
 }
@@ -1564,9 +1788,14 @@ function handleFontsClick(event) {
     const previewToggle = target.closest('[data-fonts-preview-toggle]');
     if (previewToggle) {
         fontsPreviewEnabled = !fontsPreviewEnabled;
+        if (!fontsPreviewEnabled) {
+            // 关闭在线预览：作废在途请求与等待队列，已加载字面保留避免闪回。
+            fontsCancelPreviewWork();
+        }
         paintFontsFilterSections();
         paintFontsStageChrome();
         paintFontsStageRows();
+        scheduleFontsVisibleFaces();
         return;
     }
     if (target.closest('[data-fonts-settings-open]')) {
@@ -1601,18 +1830,23 @@ function handleFontsClick(event) {
         );
         return;
     }
-    const previewFace = target.closest('[data-fonts-face-preview]');
+    const previewFace = target.closest('[data-fonts-face-preview], [data-fonts-preview-cta]');
     if (previewFace) {
         fontsPreviewEnabled = true;
         paintFontsStageChrome();
         const familyId = previewFace.dataset.fontsFaceFamily || '';
-        const faceKey = previewFace.dataset.fontsFacePreview || '';
+        const faceKey = previewFace.dataset.fontsFacePreview || previewFace.dataset.fontsPreviewCta || '';
         // 点击预览等同用户主动重试：先清失败标记，再重新加载该字面。
         fontsPreviewFailed.delete(faceKey);
         fontsMarkFaceState(faceKey, '');
         const family = fontsFindFamily(familyId);
         const face = (family?.faces || []).find(item => fontsFaceKey(item) === faceKey);
-        if (face) fontsLoadFace(face, fontsFaceGeneration, familyId);
+        if (face) fontsEnqueuePreview(face, familyId, {explicit: true});
+        return;
+    }
+    const officialCopy = target.closest('[data-fonts-official-copy]');
+    if (officialCopy) {
+        void copyFontsOfficialUrl(officialCopy, officialCopy.dataset.fontsOfficialCopy || '');
         return;
     }
     const installFace = target.closest('[data-fonts-face-install]');
@@ -1681,11 +1915,12 @@ function handleFontsClick(event) {
         if (matched) {
             fontsSpecimen.preset = matched.id;
             fontsSpecimen.text = matched.text;
+            fontsSpecimen.dirty = false;
             const input = root.querySelector?.('[data-fonts-specimen-text]');
             if (input) input.value = matched.text;
             syncFontsPresetButtons();
             fontsScrollTop = 0;
-            fontsFaceGeneration += 1;
+            fontsCancelPreviewWork();
             paintFontsStageRows();
         }
         return;
@@ -1724,11 +1959,13 @@ function handleFontsInput(event) {
         return;
     }
     if (target.matches('[data-fonts-specimen-text]')) {
-        fontsSpecimen.preset = '';
+        fontsSpecimen.preset = 'custom';
         fontsSpecimen.text = String(target.value || '');
+        // 用户手动改过样张后，语言切换不再自动覆盖文本。
+        fontsSpecimen.dirty = true;
         syncFontsPresetButtons();
         fontsScrollTop = 0;
-        fontsFaceGeneration += 1;
+        fontsCancelPreviewWork();
         paintFontsStageRows();
         return;
     }
@@ -1779,9 +2016,10 @@ function ensureFontsDelegatedListeners() {
 function cancelFontsAsyncOperations() {
     // 离页清理：在途 API 响应与 FontFace 加载全部作废，已注入的字体从 document.fonts 移除。
     fontsFetchSeq += 1;
-    fontsFaceGeneration += 1;
+    fontsInvalidateFaces();
+    // 离页统一清理失败标记：重进字体库时允许重新自动预览（瞬时故障可自愈）。
+    fontsPreviewFailed.clear();
     fontsLoadingInFlight = false;
-    fontsReleaseAllFaces();
     closeFontFamilyDetail();
     closeFontsSettings();
     if (fontsSearchTimer) {

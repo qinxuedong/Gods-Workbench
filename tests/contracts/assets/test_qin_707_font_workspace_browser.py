@@ -514,6 +514,28 @@ def _font_media_request_count(page: Any) -> int:
     )
 
 
+def _wait_font_media_quiet(page: Any, idle_ms: int = 600, timeout_ms: int = 15_000) -> None:
+    """等待后台字面请求静默。
+
+    QIN-709 起预览队列并发上限为 2，窗口内的字面会分批完成；测量「开关不得触发新请求」
+    前必须先等队列排空，否则会把上一批仍在途的请求算进本次操作的增量。
+    """
+    stable = 0
+    last = -1
+    elapsed = 0
+    while elapsed < timeout_ms:
+        current = _font_media_request_count(page)
+        if current == last:
+            stable += 200
+            if stable >= idle_ms:
+                return
+        else:
+            stable = 0
+            last = current
+        page.wait_for_timeout(200)
+        elapsed += 200
+
+
 def _storage_snapshot(page: Any) -> Dict[str, Dict[str, str]]:
     return page.evaluate(
         """() => {
@@ -961,8 +983,8 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         # 语言 facet 双名标签（code / 中文名 / 英文名）
         language_chip = page.locator('[data-fonts-filter-language="zh"]')
         assert language_chip.get_attribute("data-fonts-language-code") == "zh"
-        assert language_chip.get_attribute("data-fonts-language-zh") == "中文"
-        assert language_chip.get_attribute("data-fonts-language-en") == "Chinese"
+        assert language_chip.get_attribute("data-fonts-language-zh") == "中文（未细分）"
+        assert language_chip.get_attribute("data-fonts-language-en") == "Chinese (undetermined)"
         chip_text = language_chip.inner_text()
         assert "中文" in chip_text and "Chinese" in chip_text, chip_text
 
@@ -1060,6 +1082,8 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         assert "仅本工作区可用" in switch.inner_text()
         assert "仅本工作区可用" in (switch.get_attribute("title") or "")
         storage_before = _storage_snapshot(page)
+        # 先等预览队列排空，避免把上一批在途字面请求计入系统开关的增量。
+        _wait_font_media_quiet(page)
         catalog_before = _catalog_request_count(page)
         library_before = _library_request_count(page)
         media_before = _font_media_request_count(page)
@@ -1276,7 +1300,9 @@ def _run_virtual_scroll_scenario(browser: Any, client: TestClient) -> None:
             arg=custom_text,
             timeout=10_000,
         )
-        assert page.locator('[data-fonts-preset][aria-pressed="true"]').count() == 0
+        # QIN-709：手输样张即切到「自定义」预设（不再是无选中态）。
+        assert page.locator('[data-fonts-preset][aria-pressed="true"]').count() == 1
+        assert page.locator('[data-fonts-preset="custom"]').get_attribute("aria-pressed") == "true"
 
         # 字号滑杆：输出与行样张同步
         page.evaluate(

@@ -76,8 +76,14 @@ test('AC3 在线预览默认关闭，开启后才按窗口请求 /preview', () =
     assert.match(FONTS, /let fontsPreviewEnabled = false/);
     assert.match(FONTS, /data-fonts-preview-toggle/);
     const loadFace = functionSource(FONTS, 'fontsLoadFace');
-    assert.match(loadFace, /origin !== 'local' && !fontsPreviewEnabled\) return/, '默认关闭时不得构造在线 FontFace');
-    assert.match(loadFace, /generation !== fontsFaceGeneration \|\| activeTab !== 'fonts'/);
+    // QIN-709：关闭态与代际校验下沉到统一入队/执行函数，语义等价。
+    assert.match(
+        FONTS,
+        /if \(origin !== 'local' && !fontsPreviewEnabled\) return;/,
+        '默认关闭时不得入队在线字面，也就不会构造在线 FontFace'
+    );
+    assert.match(loadFace, /fontsEnqueuePreview\(face, familyId\)/, '加载入口统一转入队函数');
+    assert.match(functionSource(FONTS, 'fontsRunPreview'), /generation !== fontsFaceGeneration \|\| activeTab !== 'fonts'/);
     assert.match(functionSource(FONTS, 'fontsRemoteFaceUrl'), /body: JSON\.stringify\(\{family_id: String\(familyId \|\| ''\), face_key: fontsFaceKey\(face\)\}\)/);
     assert.match(FONTS, /data-fonts-face-key/);
 });
@@ -106,12 +112,12 @@ test('AC5 预览失败可见可重试，点击预览即先清失败标记', () =
     assert.match(FONTS, /预览失败/);
     const retry = functionSource(FONTS, 'fontsRetryFace');
     assert.ok(
-        retry.indexOf('fontsPreviewFailed.delete(key)') < retry.indexOf('fontsLoadFace('),
+        retry.indexOf('fontsPreviewFailed.delete(key)') < retry.indexOf('fontsEnqueuePreview('),
         '重试必须先清失败标记再加载'
     );
     const click = functionSource(FONTS, 'handleFontsClick');
     assert.match(click, /target\.closest\('\[data-fonts-face-retry\]'\)/);
-    const previewAt = click.indexOf("target.closest('[data-fonts-face-preview]')");
+    const previewAt = click.indexOf("target.closest('[data-fonts-face-preview], [data-fonts-preview-cta]')");
     assert.ok(previewAt >= 0);
     assert.ok(
         click.indexOf('fontsPreviewFailed.delete(faceKey)') > previewAt,

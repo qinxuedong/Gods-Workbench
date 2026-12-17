@@ -471,7 +471,7 @@ def test_service_aggregates_families_facets_and_degrades(
     assert [face["weight_class"] for face in source["faces"]] == [400, 700]
     assert source["category"] == "sans-serif"
     assert {"en", "zh"}.issubset(set(source["languages"]))
-    assert source["language_labels"]["zh"] == {"zh": "中文", "en": "Chinese"}
+    assert source["language_labels"]["zh"] == {"zh": "中文（未细分）", "en": "Chinese (undetermined)"}
     assert source["language_labels"]["en"] == {"zh": "英文", "en": "English"}
 
     pair = by_name["Alpha One"]
@@ -511,8 +511,8 @@ def test_service_aggregates_families_facets_and_degrades(
     assert source_facet.get("google-fonts", 0) == 0
     assert source_facet.get("noto", 0) == 0
     language_facet = {item["id"]: item for item in facets["languages"]}
-    assert language_facet["zh"]["label_zh"] == "中文"
-    assert language_facet["zh"]["label_en"] == "Chinese"
+    assert language_facet["zh"]["label_zh"] == "中文（未细分）"
+    assert language_facet["zh"]["label_en"] == "Chinese (undetermined)"
     assert language_facet["zh"]["count"] >= 4
 
     family = fonts_service.get_family(source["family_id"])
@@ -671,7 +671,7 @@ def test_fonts_api_library_family_and_media_mime(tmp_path: Path, monkeypatch: py
         assert family["family_id"] and len(family["family_id"]) == 16
         assert [face["asset_id"] for face in family["faces"]] == [normal_id, bold_id]
         assert [face["weight_class"] for face in family["faces"]] == [350, 700]
-        assert family["language_labels"]["zh"] == {"zh": "中文", "en": "Chinese"}
+        assert family["language_labels"]["zh"] == {"zh": "中文（未细分）", "en": "Chinese (undetermined)"}
         facets = library["facets"]
         assert facets["categories"][0] == {"id": "sans-serif", "count": 1}
         source_facet = {item["id"]: item["count"] for item in facets["sources"]}
@@ -679,8 +679,8 @@ def test_fonts_api_library_family_and_media_mime(tmp_path: Path, monkeypatch: py
         assert source_facet.get("google-fonts", 0) == 0
         assert source_facet.get("noto", 0) == 0
         language_facet = {item["id"]: item for item in facets["languages"]}
-        assert language_facet["zh"]["label_zh"] == "中文"
-        assert language_facet["zh"]["label_en"] == "Chinese"
+        assert language_facet["zh"]["label_zh"] == "中文（未细分）"
+        assert language_facet["zh"]["label_en"] == "Chinese (undetermined)"
 
         detail_response = client.get(f"/api/fonts/families/{family['family_id']}", headers=AUTH)
         assert detail_response.status_code == 200, detail_response.text

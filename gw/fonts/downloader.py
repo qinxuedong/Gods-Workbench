@@ -184,7 +184,11 @@ def _override_bases() -> Optional[List[str]]:
 
 
 def source_urls(path_in_repo: str, bases: Dict[str, str]) -> List[str]:
-    """按设置顺序返回候选 URL（jsdelivr → mirror → direct）。"""
+    """按设置顺序返回候选 URL（jsdelivr → mirror → direct）。
+
+    ``bases["release"]`` 存在时为 GitHub Releases 附件：jsDelivr 不代理
+    Release 附件，故该段自动跳过，镜像以「代理完整 URL」形态出现。
+    """
     relative = str(path_in_repo or "").lstrip("/")
     if not relative:
         return []
@@ -193,12 +197,21 @@ def source_urls(path_in_repo: str, bases: Dict[str, str]) -> List[str]:
         return [f"{base}/{relative}" for base in override]
     settings = get_settings()
     order = settings.get("source_order") or list(SOURCE_ORDER_ALLOWED)
+    mirror_base = str(settings.get("mirror_base_url") or "").rstrip("/")
     candidates: List[str] = []
+    release_base = str(bases.get("release") or "").rstrip("/")
+    if release_base:
+        for source in order:
+            if source == "mirror" and mirror_base:
+                candidates.append(f"{mirror_base}/{release_base}/{relative}")
+            elif source == "direct":
+                candidates.append(f"{release_base}/{relative}")
+        return candidates
     for source in order:
         if source == "jsdelivr" and bases.get("jsdelivr"):
             candidates.append(f"{bases['jsdelivr'].rstrip('/')}/{relative}")
-        elif source == "mirror" and settings.get("mirror_base_url"):
-            candidates.append(f"{settings['mirror_base_url'].rstrip('/')}/{relative}")
+        elif source == "mirror" and mirror_base:
+            candidates.append(f"{mirror_base}/{relative}")
         elif source == "direct" and bases.get("direct"):
             candidates.append(f"{bases['direct'].rstrip('/')}/{relative}")
     return candidates

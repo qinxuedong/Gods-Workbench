@@ -274,7 +274,7 @@ def test_catalog_merges_dedupes_filters_and_paginates(client) -> None:
     assert payload["families"][0]["source"] == "google-fonts"
     facets = payload["facets"]
     sources = {item["id"]: item["count"] for item in facets["sources"]}
-    assert sources == {"local": 0, "google-fonts": 2, "noto": 1}
+    assert sources == {"local": 0, "google-fonts": 2, "noto": 1, "cn-fonts": 0}
     assert {item["id"]: item["count"] for item in facets["languages"]}["ru"] == 1
     assert {item["id"]: item["count"] for item in facets["scripts"]}["korean"] == 1
     assert {item["id"]: item["count"] for item in facets["categories"]}["serif"] == 1
@@ -397,15 +397,16 @@ def test_default_index_matches_frozen_contract(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("GW_RUNTIME_MODE", "test")
     font_catalog.reset_cache()
     bundle = font_catalog.load_indexes()
-    assert bundle["family_count"] == 2070
-    assert bundle["version"] == "1.2"
+    assert bundle["family_count"] == 2088
+    assert bundle["version"] == "1.3"
     assert bundle["commits"]["google-fonts"] == "45e3d5269e4a17d823f6d84470bc084dc5ae46f6"
     assert bundle["commits"]["noto"] == "93fac8abebe6c7fed0c5b7d2456d8fa484fa146c"
     assert font_catalog.SOURCES_JSON_SHA256 == (
-        "743cfb4c57176befe8190108efcba43f315de33e747b15ec8694c0625a14c24f"
+        "fe75e354c0983297373bce922319ca26f3eadbb4018d1df434ef68c05fc3b548"
     )
     assert font_catalog.EXPECTED_INDEXES["google-fonts"]["size"] == 5_672_345
     assert font_catalog.EXPECTED_INDEXES["noto"]["size"] == 123_691
+    assert font_catalog.EXPECTED_INDEXES["cn-fonts"]["size"] == 21_888
 
 
 def test_default_index_noto_and_cjk_have_download_bases(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -421,13 +422,23 @@ def test_default_index_noto_and_cjk_have_download_bases(monkeypatch: pytest.Monk
     google_bases = font_catalog.download_bases("google-fonts")
     assert "google/fonts@" in google_bases["jsdelivr"]
 
-    cjk = next(family for family in bundle["families"] if family.get("repo"))
+    cjk = next(family for family in bundle["families"] if family.get("source") == "noto" and family.get("repo"))
     cjk_bases = font_catalog.download_bases("noto", cjk)
     assert f"noto-cjk@{cjk['ref']}" in cjk_bases["jsdelivr"]
     assert cjk["ref"] in cjk_bases["direct"]
 
     for family in bundle["families"]:
         bases = font_catalog.download_bases(family["source"], family)
+        if family.get("distribution") == "guide":
+            # QIN-709：guide 家族只登记官方获取，不得产生下载基址。
+            assert bases == {}, family["family_name"]
+            assert family.get("official_url"), family["family_name"]
+            continue
+        if family.get("url_kind") == "release":
+            # QIN-709：Releases 附件不伪装 jsdelivr，只给 release 基址。
+            assert list(bases) == ["release"], family["family_name"]
+            assert bases["release"].startswith("https://github.com/"), family["family_name"]
+            continue
         assert bases.get("jsdelivr") and bases.get("direct"), family["family_name"]
 
 

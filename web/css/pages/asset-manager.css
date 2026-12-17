@@ -5341,6 +5341,17 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout.asset-manager-ro
 .asset-fonts-detail-scroll { flex:1 1 auto; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:12px; padding:12px 14px 16px; }
 .asset-fonts-detail-note { margin:0; padding:8px 10px; border:1px solid rgba(223,195,132,.32); border-radius:10px; background:rgba(223,195,132,.08); color:var(--muted); font-size:var(--gw-type-label-sm); font-weight:700; line-height:1.45; }
 .asset-fonts-detail-block { min-width:0; display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.asset-fonts-badge.is-guide { border-color:rgba(223,195,132,.42); color:var(--gold-light, var(--text)); }
+.asset-fonts-row.is-guide { background:linear-gradient(90deg, rgba(223,195,132,.05), transparent 42%); }
+.asset-fonts-row.is-guide .asset-fonts-row-specimen { color:var(--faint); font-family:var(--gw-font-body); font-weight:600; font-size:var(--gw-type-body); }
+.asset-fonts-preview-cta { flex:0 0 auto; height:24px; padding:0 10px; border-radius:999px; border:1px solid rgba(223,195,132,.42); background:rgba(223,195,132,.1); color:var(--gold-light, var(--text)); font-size:var(--gw-type-button-xs, 10px); font-weight:800; white-space:nowrap; cursor:pointer; }
+.asset-fonts-preview-cta:hover { border-color:rgba(223,195,132,.66); background:rgba(223,195,132,.18); }
+.asset-fonts-preview-cta.is-preview-downloading { cursor:progress; opacity:.85; border-style:dashed; }
+.asset-fonts-row-specimen.is-face-downloading { opacity:.72; }
+.asset-fonts-face-status.is-downloading { color:var(--gold-light, var(--text)); }
+.asset-fonts-detail-block.is-guide { border-color:rgba(223,195,132,.4); }
+.asset-fonts-official { display:flex; align-items:center; gap:8px; min-width:0; }
+.asset-fonts-official-url { flex:1 1 auto; min-width:0; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:var(--text); font-size:var(--gw-type-label-sm); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:all; }
 .asset-fonts-detail-block-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
 .asset-fonts-detail-block-head strong { color:var(--text); font-size:var(--gw-type-label-md); font-weight:850; }
 .asset-fonts-detail-block-head span { color:var(--faint); font-size:var(--gw-type-label-sm); font-weight:700; }
