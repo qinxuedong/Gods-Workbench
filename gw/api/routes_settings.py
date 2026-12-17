@@ -886,3 +886,35 @@ def get_data_location_restart_hint(
 ):
     _data_location_admin(authorization, x_user_role)
     return data_location_service.restart_hint()
+
+
+@router.get(
+    "/api/settings/index-concurrency",
+    summary="读取索引并发自检结果与生效并发配置",
+    status_code=status.HTTP_200_OK,
+)
+def get_index_concurrency(
+    refresh: bool = Query(False),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    require_authenticated(authorization, x_user_role)
+    from gw.asset_registry import index_jobs
+
+    return index_jobs.index_concurrency_snapshot(refresh_probe=refresh)
+
+
+@router.put(
+    "/api/settings/index-concurrency",
+    summary="保存索引并发模式与手动并发档位（CAS）",
+    status_code=status.HTTP_200_OK,
+)
+def put_index_concurrency(
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    require_edit_access(authorization, x_user_role)
+    from gw.asset_registry import index_jobs
+
+    return index_jobs.update_index_concurrency(payload if isinstance(payload, dict) else {})

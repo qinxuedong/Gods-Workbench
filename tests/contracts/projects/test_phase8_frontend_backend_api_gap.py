@@ -196,6 +196,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/storage-settings/roots/{p}/restore",
         # 2026-10-28 QIN-432：目录设置服务端原生选择器（仅回环管理员）。
         "/api/settings/directories/pick-native",
+        # 2026-12-16 QIN-720（issue #968）：设备/存储链路自检与索引并发配置。
+        "/api/settings/index-concurrency",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",
@@ -543,6 +545,8 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/storage-settings/browse",
         # 2026-10-28 QIN-432：目录设置服务端原生选择器（仅回环管理员）。
         "/api/settings/directories/pick-native",
+        # 2026-12-16 QIN-720（issue #968）：设备/存储链路自检与索引并发配置。
+        "/api/settings/index-concurrency",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",

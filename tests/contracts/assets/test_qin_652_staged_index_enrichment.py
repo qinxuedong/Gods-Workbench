@@ -117,6 +117,8 @@ def test_ac1_snapshot_is_queryable_while_enrichment_is_still_running(
     index_runtime, monkeypatch
 ):
     """AC1：基础条目全部入库且可查询时，富化尚未完成（未持 sha256）。"""
+    monkeypatch.setenv("GW_INDEX_VIDEO_CONCURRENCY", "1")
+    monkeypatch.setenv("GW_INDEX_ENRICH_CONCURRENCY", "2")
     _make_files(index_runtime, 6)
     gate = threading.Event()
     original = jobs.IndexJobs._enrich_hash_value
@@ -203,7 +205,9 @@ def test_ac2_enriched_assets_match_single_phase_scan(index_runtime, monkeypatch)
 def test_ac2_video_channel_is_serial_and_hash_channel_is_bounded(
     index_runtime, monkeypatch
 ):
-    """PM 裁决：视频镜头检测并发恒为 1，文件哈希并发为 2（真实运行时观测）。"""
+    """显式锁定 1/2 时视频镜头检测并发为 1、文件哈希并发为 2（真实运行时观测）。"""
+    monkeypatch.setenv("GW_INDEX_VIDEO_CONCURRENCY", "1")
+    monkeypatch.setenv("GW_INDEX_ENRICH_CONCURRENCY", "2")
     for index in range(4):
         (index_runtime / f"clip-{index}.mp4").write_bytes(b"fake-mp4")
     (index_runtime / "still.txt").write_bytes(b"still")

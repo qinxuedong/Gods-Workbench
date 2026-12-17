@@ -38,7 +38,7 @@ import tempfile
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -2194,3 +2194,137 @@ def data_dir_lock_held_by_foreign_process(root: Path) -> bool:
     if is_data_dir_lock_held(root):
         return False
     return _lock_file_actively_held(root / ".gw-data.lock")
+
+
+# ---------------------------------------------------------------------------
+# QIN-720 存储链路探测：判定目标挂载路径为本地磁盘还是远端网络共享
+# ---------------------------------------------------------------------------
+_NETWORK_FILESYSTEM_MARKERS = (
+    "cifs",
+    "smb",
+    "nfs",
+    "sshfs",
+    "davfs",
+    "afpfs",
+    "webdav",
+    "rclone",
+    "9p",
+    "ceph",
+    "gluster",
+)
+
+
+def _disk_partition_info(raw_path: str) -> tuple[str, str, str]:
+    """返回路径所在分区的 (fstype, device, mountpoint)；无法判定时返回空串。"""
+    normalized = normalize_directory_path(raw_path)
+    key = physical_path_key(normalized)
+    try:
+        import psutil
+
+        partitions = psutil.disk_partitions(all=True)
+    except Exception:
+        partitions = []
+    best: tuple[int, str, str, str] | None = None
+    for partition in partitions:
+        mountpoint = str(getattr(partition, "mountpoint", "") or "")
+        if not mountpoint:
+            continue
+        try:
+            mp_key = physical_path_key(mountpoint)
+        except CleanroomException:
+            continue
+        root = mp_key.rstrip("/\\")
+        separator = "\\" if ntpath.splitdrive(mp_key)[0] else "/"
+        prefix = root + separator
+        if key == mp_key or key.startswith(prefix):
+            if best is None or len(mp_key) > best[0]:
+                best = (
+                    len(mp_key),
+                    str(getattr(partition, "fstype", "") or ""),
+                    str(getattr(partition, "device", "") or ""),
+                    mountpoint,
+                )
+    if best is None and os.name != "nt":
+        try:
+            with open("/proc/self/mounts", encoding="utf-8", errors="ignore") as handle:
+                for line in handle:
+                    parts = line.split()
+                    if len(parts) < 3:
+                        continue
+                    device, mountpoint, fstype = parts[0], parts[1], parts[2]
+                    try:
+                        mp_key = physical_path_key(mountpoint)
+                    except CleanroomException:
+                        continue
+                    if key == mp_key or key.startswith(mp_key.rstrip("/") + "/"):
+                        if best is None or len(mp_key) > best[0]:
+                            best = (len(mp_key), fstype, device, mountpoint)
+        except OSError:
+            pass
+    if best is None:
+        return "", "", ""
+    return best[1], best[2], best[3]
+
+
+def _is_network_filesystem(fstype: str, device: str) -> bool:
+    """按文件系统类型与设备标识识别 SMB/UNC/NFS 等远端网络共享。"""
+    normalized_fstype = str(fstype or "").strip().lower()
+    if any(marker in normalized_fstype for marker in _NETWORK_FILESYSTEM_MARKERS):
+        return True
+    normalized_device = str(device or "").strip().replace("\\", "/")
+    if normalized_device.startswith("//") and not normalized_device.startswith(
+        ("//?/", "//./")
+    ):
+        return True
+    if re.match(r"^[^/\s]+:/", normalized_device):
+        return True
+    return False
+
+
+def describe_storage_link(raw_path: str) -> dict[str, Any]:
+    """判定单个挂载路径为本地磁盘还是远端网络共享。"""
+    normalized = normalize_directory_path(raw_path)
+    fstype, device, mountpoint = _disk_partition_info(normalized)
+    network = _is_network_path(normalized) or _is_network_filesystem(fstype, device)
+    return {
+        "path": normalized,
+        "transport": "network" if network else "local",
+        "network": network,
+        "filesystem": fstype or ("smb" if network else "unknown"),
+        "mountpoint": mountpoint,
+    }
+
+
+def probe_storage_links(paths: Iterable[str] | None = None) -> dict[str, Any]:
+    """汇总目标挂载路径的存储链路判定（本地磁盘 / 远端网络共享）。"""
+    if paths is None:
+        try:
+            raw_paths = [str(root) for root in allowed_roots()]
+        except Exception:
+            raw_paths = []
+    else:
+        raw_paths = [str(item) for item in paths if str(item or "").strip()]
+    mounts: list[dict[str, Any]] = []
+    for raw_path in raw_paths:
+        if not raw_path.strip():
+            continue
+        try:
+            mounts.append(describe_storage_link(raw_path))
+        except (CleanroomException, OSError, RuntimeError, ValueError):
+            mounts.append(
+                {
+                    "path": str(raw_path),
+                    "transport": "unknown",
+                    "network": False,
+                    "filesystem": "unknown",
+                    "mountpoint": "",
+                }
+            )
+    has_network = any(bool(mount.get("network")) for mount in mounts)
+    known = [mount for mount in mounts if mount.get("transport") in {"local", "network"}]
+    transport = "network" if has_network else ("local" if known else "unknown")
+    return {
+        "transport": transport,
+        "has_network_mount": has_network,
+        "mounts": mounts,
+    }
