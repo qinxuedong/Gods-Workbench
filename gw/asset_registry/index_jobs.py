@@ -265,6 +265,147 @@ def _same_file_version(left: object, right: object) -> bool:
     return True
 
 
+_CACHE_BREAKING_FIELDS = {
+    "storage_root_id",
+    "canonical_relpath",
+    "size_bytes",
+    "sha256",
+    "hash_mode",
+    "modified_at",
+}
+
+
+def _merge_reindexed_fields(
+    existing: dict,
+    item: dict,
+    *,
+    update_only: bool,
+    was_lut: bool,
+    version_changed: bool,
+    item_version: object,
+) -> bool:
+    """把单条扫描/富化结果合并进既有资产（QIN-722 从 ``_commit_items`` 抽取）。
+
+    逐字段语义与既有 ``update_only`` 合并完全一致：不处理 ``updated_at``、
+    检索文档与向量候选标记，由调用方根据返回值 ``changed`` 决定。
+    """
+    changed = False
+    cache_invalidated = False
+    if version_changed and item_version is not None:
+        # 扫到新版本：旧哈希/镜头结果描述的是上一份内容，必须先失效再等富化补齐。
+        for stale in (
+            "sha256",
+            "hash_mode",
+            "full_sha256_cache",
+            "content_fingerprint",
+            "duration",
+            "width",
+            "height",
+            "frame_rate",
+        ):
+            existing.pop(stale, None)
+        stale_metadata = existing.get("metadata")
+        if isinstance(stale_metadata, dict):
+            stale_metadata.pop("video_segments", None)
+            stale_metadata.pop("video_metadata", None)
+        existing["scan_version"] = item_version
+        changed = True
+    scan_fields = (
+        ("sha256", "hash_mode")
+        if update_only
+        else (
+            "storage_root_id",
+            "canonical_relpath",
+            "name",
+            "size_bytes",
+            "sha256",
+            "hash_mode",
+            "modified_at",
+            "kind",
+            CONTENT_FINGERPRINT_FIELD,
+        )
+    )
+    for field in scan_fields:
+        if field in item and existing.get(field) != item[field]:
+            existing[field] = item.get(field)
+            changed = True
+            if field in _CACHE_BREAKING_FIELDS:
+                cache_invalidated = True
+    if cache_invalidated and "full_sha256_cache" in existing:
+        existing.pop("full_sha256_cache", None)
+    if "full_sha256_cache" in item and item.get("hash_mode") == HASH_MODE_FULL:
+        prev_cache = existing.get("full_sha256_cache")
+        next_cache = item["full_sha256_cache"]
+        same_version = (
+            isinstance(prev_cache, dict)
+            and isinstance(next_cache, dict)
+            and all(
+                prev_cache.get(k) == next_cache.get(k)
+                for k in ("sha256", "size_bytes", "mtime_ns", "ino", "dev", "verified")
+            )
+        )
+        if not same_version:
+            existing["full_sha256_cache"] = next_cache
+            changed = True
+    elif (
+        item.get("hash_mode") == HASH_MODE_SAMPLED
+        and "full_sha256_cache" in existing
+        and cache_invalidated
+    ):
+        existing.pop("full_sha256_cache", None)
+    if was_lut and "kind" not in item:
+        existing["kind"] = "indexed"
+        changed = True
+    if "metadata" in item:
+        current_metadata = existing.get("metadata")
+        if not isinstance(current_metadata, dict):
+            current_metadata = existing["metadata"] = {}
+        scanned_metadata = item["metadata"]
+        scanned_video = scanned_metadata.get("video_metadata", {})
+        current_video = current_metadata.get("video_metadata", {})
+        if (
+            scanned_video.get("scene_detection_status") == "complete"
+            or not current_video
+        ):
+            for field in ("video_segments", "video_metadata"):
+                if current_metadata.get(field) != scanned_metadata.get(field):
+                    current_metadata[field] = scanned_metadata.get(field)
+                    changed = True
+            # 与前端详情面板的读取口径对齐：顶层投影必须与 metadata 同源。
+            for detail_field, detail_value in video_detail_fields(
+                scanned_metadata
+            ).items():
+                if existing.get(detail_field) != detail_value:
+                    existing[detail_field] = detail_value
+                    changed = True
+        if "lut" in scanned_metadata:
+            if current_metadata.get("lut") != scanned_metadata["lut"]:
+                current_metadata["lut"] = scanned_metadata["lut"]
+                changed = True
+        elif was_lut and "lut" in current_metadata:
+            current_metadata.pop("lut")
+            changed = True
+        # QIN-600：只替换 generation 这一个键；扫描不到时不删旧值。
+        # QIN-601：现值来源是 gw-workflow 时按 §2.6 合并，不翻回 embedded。
+        if "generation" in scanned_metadata:
+            merged_generation = _merge_generation_metadata(
+                current_metadata.get("generation"),
+                scanned_metadata["generation"],
+            )
+            if current_metadata.get("generation") != merged_generation:
+                current_metadata["generation"] = merged_generation
+                changed = True
+    elif was_lut:
+        current_metadata = existing.get("metadata")
+        if isinstance(current_metadata, dict) and "lut" in current_metadata:
+            current_metadata.pop("lut")
+            changed = True
+    if "duration" in item and existing.get("duration") != item["duration"]:
+        existing["duration"] = item["duration"]
+        changed = True
+    return changed
+
+
 class _EnrichGate:
     """跨任务富化通道闸门：进程内同一通道并发数不超过 ``limit``。
 
@@ -1962,6 +2103,9 @@ class IndexJobs:
         self._runtime_path_configuration = _runtime_path_configuration()
         self._lifecycle_hooks_lock = threading.Lock()
         self._lifecycle_hooks: dict[str, dict[str, Any]] = {}
+        self._enrich_search_engine_lock = threading.Lock()
+        self._enrich_search_engine: Any = None
+        self._enrich_search_engine_key: str | None = None
         self.closed = False
         self._recover()
 
@@ -2062,6 +2206,7 @@ class IndexJobs:
             self.closed = True
             self.condition.notify_all()
         self.executor.shutdown(wait=True, cancel_futures=True)
+        self._close_enrich_search_engine()
 
     def active_job_count(self):
         """活动索引任务数；供迁移前确认无后台复制/写入。"""
@@ -2085,10 +2230,18 @@ class IndexJobs:
                     state_files.append(None)
                 else:
                     state_files.append((info.st_mtime_ns, info.st_size))
+            # QIN-722：SQLite 主存储激活后，旧 JSON 不再随注册表写入变化，
+            # 根配置缓存签名必须同时纳入 SQLite 提交序号（change_seq）。
+            from gw.asset_registry import store as registry_store
+
+            sqlite_change_seq = registry_store.read_change_seq(
+                self.root / registry_store.REGISTRY_DB_FILENAME
+            )
             return _digest(
                 {
                     "allowed_roots": os.environ.get(storage.ALLOWED_ROOTS_ENV, ""),
                     "state_files": state_files,
+                    "registry_sqlite_change_seq": sqlite_change_seq,
                 }
             )
         except (CleanroomException, OSError, ValueError):
@@ -2244,12 +2397,10 @@ class IndexJobs:
             workspace_context.set_execution_context(stored) if stored is not None else None
         )
         try:
-            return (
-                repo.state()
-                .read()
-                .get("index_job_receipts", {})
-                .get(f"{job['job_id']}:{job['attempt']}")
-            )
+            receipts = repo.read_registry_section("index_job_receipts", {})
+            if not isinstance(receipts, dict):
+                return None
+            return receipts.get(f"{job['job_id']}:{job['attempt']}")
         finally:
             if token is not None:
                 workspace_context.reset_execution_context(token)
@@ -3718,8 +3869,11 @@ class IndexJobs:
 
         receipt_id = f"{job['job_id']}:{job['attempt']}"
 
-        def update(raw):
-            raw.setdefault("index_job_receipts", {})[receipt_id] = result
+        def update(receipts):
+            if not isinstance(receipts, dict):
+                receipts = {}
+            receipts[receipt_id] = result
+            return receipts
 
         execution_context = self._reverify_workspace_context(job)
         token = (
@@ -3728,7 +3882,8 @@ class IndexJobs:
             else None
         )
         try:
-            return repo.state().mutate(update)
+            # QIN-722：SQLite 激活时只写 index_job_receipts section，不加载/重写全库。
+            return repo.update_registry_section("index_job_receipts", update)
         finally:
             if token is not None:
                 workspace_context.reset_execution_context(token)
@@ -4916,7 +5071,60 @@ class IndexJobs:
         indexed_shot_pairs: dict[str, set[tuple[int, str]]] = {}
         indexed_vector_pairs: dict[str, set[tuple[int, str]]] = {}
         vector_active = False
-        if job["_request"]["kind"] == "reindex":
+        presence_precomputed = False
+        if (
+            update_only
+            and receipt_mode == "skip"
+            and job["_request"]["kind"] == "reindex"
+            and generation_stats is None
+        ):
+            # QIN-722：富化批次在 SQLite 已激活时只按身份查询/合并本批既有行，
+            # 不加载全库、不整库重写；先准备执行上下文与单次路径，避免重复解析。
+            execution_context = self._reverify_workspace_context(job)
+            context_token = (
+                workspace_context.set_execution_context(execution_context)
+                if execution_context
+                else None
+            )
+            try:
+                state_obj = repo.state()
+                data_root = storage.data_root()
+                vector_active = repo.shot_vector_enabled()
+                expected_model_id = None
+                if vector_active:
+                    from gw.asset_registry.embedder import DEFAULT_MODEL_ID
+
+                    expected_model_id = DEFAULT_MODEL_ID
+                indexed_docs, indexed_shot_pairs, indexed_vector_pairs = (
+                    repo.search_index_presence(
+                        expected_model_id=expected_model_id, data_root=data_root
+                    )
+                )
+                presence_precomputed = True
+                incremental = self._commit_enrich_batch_incremental(
+                    job,
+                    files,
+                    indexed_docs,
+                    indexed_shot_pairs,
+                    indexed_vector_pairs,
+                    state_obj=state_obj,
+                    vector_active=vector_active,
+                    data_root=data_root,
+                )
+            finally:
+                if context_token is not None:
+                    workspace_context.reset_execution_context(context_token)
+            if incremental is not None:
+                batch_result, batch_vector_candidates = incremental
+                if vector_active and batch_vector_candidates:
+                    repo.refresh_missing_shot_vectors(
+                        list(batch_vector_candidates.values()),
+                        frame_decoder=_decode_shot_vector_frame,
+                        checkpoint=lambda: self._check(job),
+                    )
+                return batch_result
+
+        if job["_request"]["kind"] == "reindex" and not presence_precomputed:
             vector_active = repo.shot_vector_enabled()
             expected_model_id = None
             if vector_active:
@@ -5030,29 +5238,6 @@ class IndexJobs:
                 next_asset_number = repo._asset_sequence_start(raw)
                 # 富化批次（update_only）只允许回写富化产物：身份、名称、大小、
                 # 修改时间、类型都属扫描字段，旧批次绝不能覆盖新版本。
-                scan_fields = (
-                    ("sha256", "hash_mode")
-                    if update_only
-                    else (
-                        "storage_root_id",
-                        "canonical_relpath",
-                        "name",
-                        "size_bytes",
-                        "sha256",
-                        "hash_mode",
-                        "modified_at",
-                        "kind",
-                        CONTENT_FINGERPRINT_FIELD,
-                    )
-                )
-                cache_breaking_fields = {
-                    "storage_root_id",
-                    "canonical_relpath",
-                    "size_bytes",
-                    "sha256",
-                    "hash_mode",
-                    "modified_at",
-                }
                 for item in valid_files:
                     identity = (item["root_id"], item["canonical_relpath"])
                     existing = known.get(identity)
@@ -5088,124 +5273,15 @@ class IndexJobs:
                                 or not _same_file_version(current_version, item_version)
                             ):
                                 continue
-                        changed = False
-                        cache_invalidated = False
                         was_lut = existing.get("kind") == "lut"
-                        if version_changed and item_version is not None:
-                            # 扫到新版本：旧哈希/镜头结果描述的是上一份内容，
-                            # 必须先失效再等富化补齐；否则富化失败或取消后，
-                            # 下一次 reindex 会把「新文件信息 + 旧结果」判成
-                            # 未变化而永久跳过。
-                            for stale in (
-                                "sha256",
-                                "hash_mode",
-                                "full_sha256_cache",
-                                "content_fingerprint",
-                                "duration",
-                                "width",
-                                "height",
-                                "frame_rate",
-                            ):
-                                existing.pop(stale, None)
-                            stale_metadata = existing.get("metadata")
-                            if isinstance(stale_metadata, dict):
-                                stale_metadata.pop("video_segments", None)
-                                stale_metadata.pop("video_metadata", None)
-                            existing["scan_version"] = item_version
-                            changed = True
-                        for field in scan_fields:
-                            if field in item and existing.get(field) != item[field]:
-                                existing[field] = item.get(field)
-                                changed = True
-                                if field in cache_breaking_fields:
-                                    cache_invalidated = True
-                        if cache_invalidated and "full_sha256_cache" in existing:
-                            existing.pop("full_sha256_cache", None)
-                        if (
-                            "full_sha256_cache" in item
-                            and item.get("hash_mode") == HASH_MODE_FULL
-                        ):
-                            prev_cache = existing.get("full_sha256_cache")
-                            next_cache = item["full_sha256_cache"]
-                            same_version = (
-                                isinstance(prev_cache, dict)
-                                and isinstance(next_cache, dict)
-                                and all(
-                                    prev_cache.get(k) == next_cache.get(k)
-                                    for k in ("sha256", "size_bytes", "mtime_ns", "ino", "dev", "verified")
-                                )
-                            )
-                            if not same_version:
-                                existing["full_sha256_cache"] = next_cache
-                                changed = True
-                        elif (
-                            item.get("hash_mode") == HASH_MODE_SAMPLED
-                            and "full_sha256_cache" in existing
-                            and cache_invalidated
-                        ):
-                            existing.pop("full_sha256_cache", None)
-                        if was_lut and "kind" not in item:
-                            existing["kind"] = "indexed"
-                            changed = True
-                        if "metadata" in item:
-                            current_metadata = existing.get("metadata")
-                            if not isinstance(current_metadata, dict):
-                                current_metadata = existing["metadata"] = {}
-                            scanned_metadata = item["metadata"]
-                            scanned_video = scanned_metadata.get("video_metadata", {})
-                            current_video = current_metadata.get("video_metadata", {})
-                            if (
-                                scanned_video.get("scene_detection_status") == "complete"
-                                or not current_video
-                            ):
-                                for field in ("video_segments", "video_metadata"):
-                                    if current_metadata.get(field) != scanned_metadata.get(
-                                        field
-                                    ):
-                                        current_metadata[field] = scanned_metadata.get(
-                                            field
-                                        )
-                                        changed = True
-                                # 与前端详情面板的读取口径对齐：顶层投影必须与
-                                # metadata 同源，避免出现「元数据补齐了、详情仍读取中」。
-                                for detail_field, detail_value in video_detail_fields(
-                                    scanned_metadata
-                                ).items():
-                                    if existing.get(detail_field) != detail_value:
-                                        existing[detail_field] = detail_value
-                                        changed = True
-                            if "lut" in scanned_metadata:
-                                if current_metadata.get("lut") != scanned_metadata["lut"]:
-                                    current_metadata["lut"] = scanned_metadata["lut"]
-                                    changed = True
-                            elif was_lut and "lut" in current_metadata:
-                                current_metadata.pop("lut")
-                                changed = True
-                            # QIN-600：只替换 generation 这一个键；扫描不到时不删旧值
-                            # （GW 产物登记写入的提示词不会被无元数据的重扫清掉）。
-                            # QIN-601：现值来源是 gw-workflow 时按 §2.6 合并，不翻回
-                            # embedded，has_* 取或。
-                            if "generation" in scanned_metadata:
-                                merged_generation = _merge_generation_metadata(
-                                    current_metadata.get("generation"),
-                                    scanned_metadata["generation"],
-                                )
-                                if (
-                                    current_metadata.get("generation")
-                                    != merged_generation
-                                ):
-                                    current_metadata["generation"] = merged_generation
-                                    changed = True
-                        elif was_lut:
-                            current_metadata = existing.get("metadata")
-                            if isinstance(current_metadata, dict) and "lut" in current_metadata:
-                                current_metadata.pop("lut")
-                                changed = True
-                        if "duration" in item and existing.get("duration") != item[
-                            "duration"
-                        ]:
-                            existing["duration"] = item["duration"]
-                            changed = True
+                        changed = _merge_reindexed_fields(
+                            existing,
+                            item,
+                            update_only=update_only,
+                            was_lut=was_lut,
+                            version_changed=version_changed,
+                            item_version=item_version,
+                        )
                         if changed:
                             existing["updated_at"] = storage.now_iso()
                             updated += 1
@@ -5341,6 +5417,265 @@ class IndexJobs:
                 checkpoint=lambda: self._check(job),
             )
         return commit_result
+
+    def _get_enrich_search_engine(self, data_root):
+        """为连续富化批次复用检索索引写连接，避免每批重复关闭检查点。"""
+        from gw.asset_registry import repository as repo
+        from gw.core.sqlite_vec_engine import SQLiteVecEngine
+
+        base_root = Path(data_root) if data_root is not None else self.root
+        db_path = base_root / repo.ASSET_SEARCH_INDEX_FILENAME
+        key = str(db_path.resolve())
+        with self._enrich_search_engine_lock:
+            if (
+                self._enrich_search_engine is not None
+                and self._enrich_search_engine_key == key
+            ):
+                return self._enrich_search_engine
+            old_engine = self._enrich_search_engine
+            self._enrich_search_engine = None
+            self._enrich_search_engine_key = None
+        if old_engine is not None:
+            try:
+                old_engine.close()
+            except Exception:
+                pass
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        engine = SQLiteVecEngine(db_path)
+        with self._enrich_search_engine_lock:
+            if (
+                self._enrich_search_engine is not None
+                and self._enrich_search_engine_key == key
+            ):
+                existing = self._enrich_search_engine
+                engine.close()
+                return existing
+            if self._enrich_search_engine is None and not self.closed:
+                self._enrich_search_engine = engine
+                self._enrich_search_engine_key = key
+                return engine
+        engine.close()
+        raise CleanroomException(409, "INDEX_JOBS_CLOSED", "索引任务服务已关闭")
+
+    def _close_enrich_search_engine(self) -> None:
+        with self._enrich_search_engine_lock:
+            engine = self._enrich_search_engine
+            self._enrich_search_engine = None
+            self._enrich_search_engine_key = None
+        if engine is not None:
+            try:
+                engine.close()
+            except Exception:
+                pass
+
+    def _commit_enrich_batch_incremental(
+        self,
+        job,
+        files,
+        indexed_docs,
+        indexed_shot_pairs,
+        indexed_vector_pairs,
+        *,
+        state_obj=None,
+        vector_active: bool = True,
+        data_root=None,
+    ):
+        """QIN-722：富化批次在 SQLite 注册表上的行级增量合并。
+
+        与 ``_commit_items`` 的 ``update_only + receipt_mode=skip + reindex``
+        语义等价：只合并已存在资产（按 (root_id, canonical_relpath) 定位），
+        不新增记录、不加载全库、不重写未变更资产行。事务不可用时返回 ``None``
+        供调用方回退到通用提交路径。
+        """
+        from gw.asset_registry import repository as repo
+
+        vector_candidates: dict[str, Any] = {}
+        if state_obj is None:
+            state_obj = repo.state()
+        with state_obj.asset_batch_transaction() as tx:
+            if tx is None:
+                return None
+            self._check(job)
+            # 锁内二次校验允许根、已移出来源与清除墓碑，丢弃迟到扫描结果。
+            purging_section = tx.get_section("purging_roots", {})
+            purging_raw = (
+                purging_section if isinstance(purging_section, dict) else {}
+            )
+            purging_ids, _ = repo._purging_root_ids_and_keys(
+                {"purging_roots": purging_raw}
+            )
+            commit_data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+            if commit_data_root is not None:
+                data_path = Path(commit_data_root)
+                excluded_ids = repo._extract_removed_root_ids(
+                    repo._read_json_snapshot_no_lock(data_path / "allowed_roots.json"),
+                    repo._read_json_snapshot_no_lock(
+                        data_path / "storage_settings.json"
+                    ),
+                    {"purging_roots": purging_raw},
+                )
+            else:
+                excluded_ids = repo._removed_root_ids()
+            removed_ids = excluded_ids
+            blocked_ids = purging_ids | removed_ids
+            scoped_root_ids = {
+                str(s.get("root_id") or "")
+                for s in (job.get("_request", {}).get("scopes") or [])
+                if s.get("root_id")
+            }
+            scoped_source_ids = {
+                str(s.get("storage_root_id") or "")
+                for s in (job.get("_request", {}).get("scopes") or [])
+                if s.get("storage_root_id")
+            }
+            live_root_ids = (
+                {storage.root_identity_id(r) for r in storage.allowed_roots()}
+                if scoped_root_ids
+                else set()
+            )
+            if (scoped_root_ids | scoped_source_ids) & blocked_ids or (
+                scoped_root_ids
+                and any(rid not in live_root_ids for rid in scoped_root_ids)
+            ):
+                _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已移除或正在清除")
+            valid_files = [
+                item
+                for item in files
+                if str(item.get("root_id") or "") not in blocked_ids
+                and str(item.get("storage_root_id") or "") not in blocked_ids
+                and (
+                    not scoped_root_ids
+                    or str(item.get("root_id") or "") in live_root_ids
+                )
+            ]
+            by_relpath: dict[str, list[dict]] = {}
+            for item in valid_files:
+                by_relpath.setdefault(item["canonical_relpath"], []).append(item)
+            updated = 0
+            mutated_db = False
+            search_documents: dict[str, dict] = {}
+            for item in valid_files:
+                root_id = item["root_id"]
+                canonical_relpath = item["canonical_relpath"]
+                found = tx.find_asset_by_identity(root_id, canonical_relpath)
+                if found is None:
+                    matches = by_relpath.get(canonical_relpath) or []
+                    if (
+                        job["_request"].get("legacy_identity_scan_complete")
+                        and len(matches) == 1
+                    ):
+                        found = tx.find_unidentified_asset_by_relpath(canonical_relpath)
+                if found is None:
+                    # update_only：只补齐已存在条目，绝不新增记录。
+                    continue
+                asset_id, existing = found
+                if not asset_id:
+                    asset_id = str(
+                        existing.get("asset_id") or existing.get("id") or ""
+                    )
+                backfilled = False
+                if not existing.get("root_id"):
+                    existing["root_id"] = root_id
+                    existing["storage_root_id"] = item.get("storage_root_id")
+                    backfilled = True
+                if not existing.get("canonical_relpath"):
+                    existing["canonical_relpath"] = canonical_relpath
+                    backfilled = True
+                item_version = item.get("scan_version")
+                version_changed = not _same_file_version(
+                    existing.get("scan_version"), item_version
+                )
+                if version_changed:
+                    if backfilled and asset_id:
+                        tx.upsert_asset(asset_id, existing)
+                        mutated_db = True
+                    continue
+                was_lut = existing.get("kind") == "lut"
+                changed = _merge_reindexed_fields(
+                    existing,
+                    item,
+                    update_only=True,
+                    was_lut=was_lut,
+                    version_changed=False,
+                    item_version=item_version,
+                )
+                if changed:
+                    existing["updated_at"] = storage.now_iso()
+                    updated += 1
+                if (changed or backfilled) and asset_id:
+                    tx.upsert_asset(asset_id, existing)
+                    mutated_db = True
+                if vector_active and asset_id:
+                    expected_pairs = {
+                        (int(r["shot_index"]), str(r["content_hash"]))
+                        for r in repo._asset_shot_rows(existing)[0]
+                    }
+                    missing_sql = asset_id not in indexed_docs or (
+                        bool(expected_pairs)
+                        and indexed_shot_pairs.get(asset_id, set()) != expected_pairs
+                    )
+                    if changed or missing_sql:
+                        search_documents[asset_id] = existing
+                    if expected_pairs and (
+                        changed
+                        or not (
+                            expected_pairs
+                            <= indexed_vector_pairs.get(asset_id, set())
+                        )
+                    ):
+                        vector_candidates[asset_id] = dict(existing)
+                elif asset_id:
+                    expected_pairs = {
+                        (int(r["shot_index"]), str(r["content_hash"]))
+                        for r in repo._asset_shot_rows(existing)[0]
+                    }
+                    missing_sql = asset_id not in indexed_docs or (
+                        bool(expected_pairs)
+                        and indexed_shot_pairs.get(asset_id, set()) != expected_pairs
+                    )
+                    if changed or missing_sql:
+                        search_documents[asset_id] = existing
+            revision = tx.get_section("revision", 1)
+            try:
+                revision = int(revision)
+            except (TypeError, ValueError):
+                revision = 1
+            if updated > 0:
+                revision += 1
+                tx.set_section("revision", revision)
+            if mutated_db:
+                tx.bump_change_seq()
+            if search_documents:
+                # 锁内提交前同步轻量检索行（与全量提交路径同一口径）。
+                search_engine = self._get_enrich_search_engine(data_root)
+                try:
+                    repo._upsert_asset_search_documents(
+                        search_documents.values(),
+                        data_root=data_root,
+                        engine=search_engine,
+                    )
+                except BaseException:
+                    # 失败后丢弃可能处于异常状态的连接，下次批次重新打开。
+                    self._close_enrich_search_engine()
+                    raise
+            result = {
+                "indexed": 0,
+                "updated": updated,
+                "scanned": len(valid_files),
+                "revision": revision,
+            }
+            if job["_request"].get("hash_files"):
+                result["hashed"] = sum(
+                    1
+                    for x in valid_files
+                    if x.get("hash_mode") == HASH_MODE_FULL
+                )
+                result["hash_sampled_oversize"] = sum(
+                    1
+                    for x in valid_files
+                    if x.get("hash_mode") == HASH_MODE_SAMPLED
+                )
+            return result, vector_candidates
 
 
 class _ScanFiles(list):

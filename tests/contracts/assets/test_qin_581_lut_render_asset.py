@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from gw.asset_registry import repository as asset_repo
+from gw.asset_registry import store as registry_store
 from gw.core import storage
 from gw.core.asset_visibility import asset_owner_key
 from gw.core.auth import require_authenticated
@@ -600,19 +601,20 @@ def test_json_commit_failure_leaves_no_orphan_file_or_search_document(
     before_docs = _search_document_count()
     output_root = storage.data_root() / "media_output" / "lut_render" / source["id"]
 
-    real_save = storage.save
+    # QIN-722：注册表提交改由 SQLite 事务承担，失败注入点对准统一提交接缝。
+    real_commit = registry_store.commit_registry_transaction
     fired: list[bool] = []
 
-    def flaky_save(namespace: str, payload) -> None:
-        if namespace == asset_repo.NS_REGISTRY and not fired:
+    def flaky_commit(conn) -> None:
+        if not fired:
             fired.append(True)
-            raise OSError("injected json commit failure")
-        return real_save(namespace, payload)
+            raise OSError("injected registry commit failure")
+        return real_commit(conn)
 
     # 局部补丁必须用 context：``undo()`` 会把 conftest 注入的环境补丁一起撤掉，
     # 认证模式退回本地账户后后续请求全部 401（第 1 轮已踩过）。
     with monkeypatch.context() as patch:
-        patch.setattr(storage, "save", flaky_save)
+        patch.setattr(registry_store, "commit_registry_transaction", flaky_commit)
         with pytest.raises(OSError):
             _render(client, source["id"], WARM, 1.0)
 
@@ -736,13 +738,15 @@ def test_json_failure_removes_own_file_but_keeps_committed_document(
         client, "qin581_path_race_other.png", _image_bytes(), "image/png"
     )
     before_docs = _search_document_count()
-    real_save = storage.save
+    real_commit = registry_store.commit_registry_transaction
     fired: list[bool] = []
     captured: dict = {}
 
-    def flaky_save(namespace: str, payload) -> None:
-        if namespace == asset_repo.NS_REGISTRY and not fired:
+    def flaky_commit(conn) -> None:
+        if not fired:
             fired.append(True)
+            # 先回滚本笔未提交事务，再模拟并发另一笔成功提交（同一 asset_id 复用）。
+            conn.execute("ROLLBACK")
             pending = _pending_render_files(source["id"])
             path = pending[-1]
             asset_id = path.name.split("_v001")[0]
@@ -758,11 +762,11 @@ def test_json_failure_removes_own_file_but_keeps_committed_document(
                 other_path.stat().st_size,
             )
             captured.update({"own": path, "other": other_path, "id": asset_id})
-            raise OSError("injected json commit failure")
-        return real_save(namespace, payload)
+            raise OSError("injected registry commit failure")
+        return real_commit(conn)
 
     with monkeypatch.context() as patched:
-        patched.setattr(storage, "save", flaky_save)
+        patched.setattr(registry_store, "commit_registry_transaction", flaky_commit)
         with pytest.raises(OSError):
             _render(client, source["id"], WARM, 1.0)
 
@@ -780,22 +784,22 @@ def test_search_cleanup_failure_is_observable_and_retryable(
     _ensure_luts(client)
     source = _upload(client, "qin581_cleanup_fault.png", _image_bytes(), "image/png")
     before_docs = _search_document_count()
-    real_save = storage.save
+    real_commit = registry_store.commit_registry_transaction
     fired: list[bool] = []
     attempts: list[list[str]] = []
 
-    def flaky_save(namespace: str, payload) -> None:
-        if namespace == asset_repo.NS_REGISTRY and not fired:
+    def flaky_commit(conn) -> None:
+        if not fired:
             fired.append(True)
-            raise OSError("injected json commit failure")
-        return real_save(namespace, payload)
+            raise OSError("injected registry commit failure")
+        return real_commit(conn)
 
     def broken_delete(asset_ids, *, strict=False):
         attempts.append(list(asset_ids))
         raise RuntimeError("injected search delete failure")
 
     with monkeypatch.context() as patched:
-        patched.setattr(storage, "save", flaky_save)
+        patched.setattr(registry_store, "commit_registry_transaction", flaky_commit)
         patched.setattr(asset_repo, "delete_asset_search_documents", broken_delete)
         with caplog.at_level(logging.ERROR, logger=asset_repo.__name__):
             with pytest.raises(OSError):
@@ -966,22 +970,22 @@ def test_replay_after_id_reuse_keeps_concurrent_artifacts(
     source = _upload(client, "qin581_replay.png", _image_bytes(), "image/png")
     other_source = _upload(client, "qin581_replay_other.png", _image_bytes(), "image/png")
     before_docs = _search_document_count()
-    real_save = storage.save
+    real_commit = registry_store.commit_registry_transaction
     fired: list[bool] = []
     attempts: list[list[str]] = []
 
-    def flaky_save(namespace: str, payload) -> None:
-        if namespace == asset_repo.NS_REGISTRY and not fired:
+    def flaky_commit(conn) -> None:
+        if not fired:
             fired.append(True)
-            raise OSError("injected json commit failure")
-        return real_save(namespace, payload)
+            raise OSError("injected registry commit failure")
+        return real_commit(conn)
 
     def broken_delete(asset_ids, *, strict=False):
         attempts.append(list(asset_ids))
         raise RuntimeError("injected search delete failure")
 
     with monkeypatch.context() as patched:
-        patched.setattr(storage, "save", flaky_save)
+        patched.setattr(registry_store, "commit_registry_transaction", flaky_commit)
         patched.setattr(asset_repo, "delete_asset_search_documents", broken_delete)
         with pytest.raises(OSError):
             _render(client, source["id"], WARM, 1.0)
