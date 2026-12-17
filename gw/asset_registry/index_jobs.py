@@ -2207,6 +2207,10 @@ class IndexJobs:
             self.condition.notify_all()
         self.executor.shutdown(wait=True, cancel_futures=True)
         self._close_enrich_search_engine()
+        # QIN-722：释放富化热路径缓存的 SQLite 写连接，避免关停/重置后残留文件句柄。
+        from gw.asset_registry import store as registry_store
+
+        registry_store.close_cached_writers()
 
     def active_job_count(self):
         """活动索引任务数；供迁移前确认无后台复制/写入。"""
@@ -6097,6 +6101,10 @@ def shutdown():
     _shutdown_scan_schedule()
     if _default is not None:
         _default.shutdown()
+    # QIN-722：即使未创建默认索引实例，也确保释放富化热路径的缓存写连接。
+    from gw.asset_registry import store as registry_store
+
+    registry_store.close_cached_writers()
     try:
         from gw.asset_registry.dedup_confirm import shutdown as shutdown_dedup_confirm
 
@@ -6111,10 +6119,19 @@ def _active_job_count():
     return _default.active_job_count()
 
 
+def _quiesce_asset_index_writes():
+    """QIN-722：写窗口静默时释放富化缓存的 SQLite 写连接，避免迁移/清理被句柄阻塞。"""
+    from gw.asset_registry import store as registry_store
+
+    registry_store.close_cached_writers()
+
+
 def _register_write_window_host():
     from gw.core.write_window import get_write_window
 
-    get_write_window().register_host("asset_index", _active_job_count)
+    get_write_window().register_host(
+        "asset_index", _active_job_count, quiesce=_quiesce_asset_index_writes
+    )
 
 
 _register_write_window_host()

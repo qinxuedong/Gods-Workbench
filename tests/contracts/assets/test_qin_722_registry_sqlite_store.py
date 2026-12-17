@@ -956,3 +956,122 @@ def test_readonly_snapshot_readers_do_not_churn_data_directory_mtime(
         assert repo.readonly_registry_snapshot()["revision"] == 4
         assert registry_store.read_change_seq(db_path) == 1
     assert os.stat(data_dir).st_mtime_ns == before
+
+
+def test_replace_full_evicts_cached_writer_and_releases_database_files(
+    registry_runtime: dict[str, Path],
+) -> None:
+    """整库替换前必须驱逐缓存的写连接，保证 Windows 下库文件与边车可移动/删除。"""
+    raw = _legacy_payload(
+        registry_runtime,
+        {"ast_0001": _asset("ast_0001")},
+        revision=4,
+    )
+    _seed_legacy(registry_runtime, raw)
+    repo.state().mutate(lambda state: state.setdefault("outbox", {}))
+    db_path = _db_path(registry_runtime)
+    key = registry_store._writer_cache_key(db_path)
+
+    with repo.state().asset_batch_transaction() as tx:
+        assert tx is not None
+        tx.set_section("cache_probe", {"ok": True})
+    assert key in registry_store._WRITER_CACHE
+
+    payload = repo.state().read()
+    payload["outbox"]["after_replace"] = True
+    registry_store.replace_full(
+        db_path,
+        payload,
+        legacy_signature=registry_store.file_signature(_json_path(registry_runtime)),
+    )
+    assert key not in registry_store._WRITER_CACHE
+
+    for candidate in (
+        db_path,
+        Path(str(db_path) + "-wal"),
+        Path(str(db_path) + "-shm"),
+    ):
+        candidate.unlink(missing_ok=True)
+        assert not candidate.exists()
+
+
+def test_enrich_cached_writer_released_on_shutdown(
+    registry_runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """富化热路径关闭索引服务后缓存写连接必须释放，库文件可立即无锁移动。"""
+    record = _asset("ast_0001", metadata={})
+    raw = _legacy_payload(registry_runtime, {"ast_0001": record}, revision=4)
+    _seed_legacy(registry_runtime, raw)
+    repo.state().mutate(lambda state: state.setdefault("outbox", {}))
+    db_path = _db_path(registry_runtime)
+    key = registry_store._writer_cache_key(db_path)
+
+    scanner = _scanner(registry_runtime, monkeypatch)
+    result = _flush(
+        scanner,
+        _job(),
+        [
+            _enrich_item(
+                record,
+                sha256="a" * 64,
+                hash_mode="full",
+                metadata={"video_metadata": {"width": 1280, "height": 720}},
+            )
+        ],
+        monkeypatch,
+    )
+    assert result["updated"] == 1
+    assert key in registry_store._WRITER_CACHE
+
+    class _NoopExecutor:
+        def shutdown(self, **kwargs):
+            return None
+
+    scanner.executor = _NoopExecutor()
+    scanner.shutdown()
+    assert key not in registry_store._WRITER_CACHE
+
+    for candidate in (
+        db_path,
+        Path(str(db_path) + "-wal"),
+        Path(str(db_path) + "-shm"),
+    ):
+        candidate.unlink(missing_ok=True)
+        assert not candidate.exists()
+
+
+def test_write_window_quiesce_releases_enrich_cached_writer(
+    registry_runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """写窗口静默宿主回调必须释放富化缓存的 SQLite 写连接。"""
+    record = _asset("ast_0001", metadata={})
+    raw = _legacy_payload(registry_runtime, {"ast_0001": record}, revision=4)
+    _seed_legacy(registry_runtime, raw)
+    repo.state().mutate(lambda state: state.setdefault("outbox", {}))
+    db_path = _db_path(registry_runtime)
+    key = registry_store._writer_cache_key(db_path)
+
+    scanner = _scanner(registry_runtime, monkeypatch)
+    result = _flush(
+        scanner,
+        _job(),
+        [_enrich_item(record, sha256="b" * 64, hash_mode="full")],
+        monkeypatch,
+    )
+    assert result["updated"] == 1
+    assert key in registry_store._WRITER_CACHE
+
+    jobs._register_write_window_host()
+    window = write_window.get_write_window()
+    window.begin_quiescing(reason="test_quiesce")
+    try:
+        assert key not in registry_store._WRITER_CACHE
+        for candidate in (
+            db_path,
+            Path(str(db_path) + "-wal"),
+            Path(str(db_path) + "-shm"),
+        ):
+            candidate.unlink(missing_ok=True)
+            assert not candidate.exists()
+    finally:
+        window.reset_open(reason="test_quiesce_done")

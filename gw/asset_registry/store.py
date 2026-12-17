@@ -204,6 +204,7 @@ def _remove_inactive_db_files(db_path: Path) -> None:
     """迁移失败后清理刚创建且未激活的库文件，避免留下半截磁盘文件。"""
     if db_is_active(db_path):
         return
+    evict_cached_writer(db_path)
     for candidate in (
         db_path,
         Path(str(db_path) + "-wal"),
@@ -251,6 +252,15 @@ def _take_cached_writer(db_path: Path) -> Optional[sqlite3.Connection]:
         return conn
 
 
+def evict_cached_writer(db_path: Path) -> None:
+    """关闭并移除指定注册表库的缓存写连接。
+
+    整库替换、清理、关闭与写窗口静默前调用，避免 Windows 下残留
+    ``.sqlite3``/``-wal``/``-shm`` 文件句柄，也避免删除重建后复用旧连接。
+    """
+    _discard_writer(_take_cached_writer(db_path))
+
+
 def _store_cached_writer(db_path: Path, conn: sqlite3.Connection) -> None:
     key = _writer_cache_key(db_path)
     evicted: List[sqlite3.Connection] = []
@@ -285,7 +295,7 @@ def _discard_writer(conn: Optional[sqlite3.Connection]) -> None:
 
 
 def close_cached_writers() -> None:
-    """测试与关停清理：关闭所有缓存的 SQLite 写连接，释放 WAL/文件句柄。"""
+    """关闭所有缓存的 SQLite 写连接，释放关停、写窗口静默与整库替换前的文件句柄。"""
     with _WRITER_CACHE_LOCK:
         conns = list(_WRITER_CACHE.values())
         _WRITER_CACHE.clear()
@@ -615,6 +625,7 @@ def replace_full(
     - 已激活库（外部 JSON 重导入 / ``write()``）：在原 change_seq 基础上 +1。
     """
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    evict_cached_writer(db_path)
     conn = _connect(db_path)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -833,6 +844,7 @@ class RegistryState:
                 if not isinstance(payload, dict):
                     raise TypeError("注册表状态必须为对象")
                 signature = file_signature(self._json_path())
+                evict_cached_writer(db_path)
                 replace_full(db_path, payload, legacy_signature=signature)
                 return
             self._legacy_state.write(payload)
