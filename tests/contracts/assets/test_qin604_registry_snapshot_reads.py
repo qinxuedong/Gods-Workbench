@@ -36,6 +36,7 @@ from PIL import Image
 
 from gw.api.app import create_app
 from gw.asset_registry import repository as repo
+from gw.asset_registry import store as registry_store
 from gw.asset_registry.hybrid_search import normalize_shot_records
 from gw.core import storage
 from gw.media import repository as media_repo
@@ -242,15 +243,17 @@ def test_ac3_slow_concurrent_write_does_not_block_reads_or_expose_half_write(
         item["asset_id"] for item in repo.list_assets(200, 0, None, None, None)["items"]
     }
 
-    original_replace = os.replace
+    # QIN-722：注册表主存储改为 SQLite（WAL），写入屏障挂在统一的提交接缝上；
+    # 保留原有「写事务挂起期间并发读不被阻塞、且看不到半写/未提交数据」断言。
+    original_commit = registry_store.commit_registry_transaction
     entered = threading.Event()
 
-    def slow_replace(src, dst):
+    def slow_commit(conn):
         entered.set()
         time.sleep(0.25)
-        return original_replace(src, dst)
+        return original_commit(conn)
 
-    monkeypatch.setattr(storage.os, "replace", slow_replace)
+    monkeypatch.setattr(registry_store, "commit_registry_transaction", slow_commit)
     errors: list[BaseException] = []
 
     def writer() -> None:
@@ -265,7 +268,7 @@ def test_ac3_slow_concurrent_write_does_not_block_reads_or_expose_half_write(
 
     thread = threading.Thread(target=writer, daemon=True)
     thread.start()
-    assert entered.wait(2.0), "写入未进入 replace 阶段"
+    assert entered.wait(2.0), "写入未进入注册表提交阶段"
     started = time.perf_counter()
     mid = repo.list_assets(200, 0, None, None, None)
     elapsed = time.perf_counter() - started

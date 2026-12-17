@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 974,
+  "authorization_basis": "GitHub Issue #974 (QIN-722), 资产注册表 SQLite 行级增量存储与富化热路径去写放大",
+  "files": [
+    "gw/asset_registry/store.py",
+    "gw/asset_registry/repository.py",
+    "gw/asset_registry/index_jobs.py",
+    "tests/contracts/assets/test_qin_722_registry_sqlite_store.py",
+    "tests/contracts/assets/test_qin604_registry_snapshot_reads.py",
+    "tests/contracts/assets/test_qin_581_lut_render_asset.py",
+    "tests/contracts/assets/test_qin_621_lut_library_import_delete_preview.py",
+    "tests/contracts/assets/test_phase11_b4_asset_library.py",
+    "tests/contracts/observability/test_phase12_audit_outbox.py",
+    "tests/hygiene/fixtures/admissions/issue-974.json"
+  ],
+  "notes": "新增 SQLite 注册表主存储与旧 JSON 兼容门面、富化批次行级增量合并与收据 section 读写、既有写入屏障/提交失败注入点与快照读计数最小适配（QIN-604/QIN-581/QIN-621/phase11_b4/phase12_audit_outbox）、200k 级性能与正确性契约测试及卫生准入分片。"
+}

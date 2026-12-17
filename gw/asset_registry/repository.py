@@ -55,6 +55,7 @@ from gw.core import storage
 from gw.cinematography.schema import MasterEntityType
 from gw.asset_registry import audit_sink
 from gw.asset_registry import media_probe
+from gw.asset_registry import store as registry_store
 from gw.asset_registry.models import CinematographyAssetFilters
 from gw.asset_registry.service import normalize_asset_query, parse_utc_datetime
 from gw.core.errors import CleanroomException
@@ -101,15 +102,80 @@ def _blank() -> Dict[str, Any]:
     }
 
 
-def state() -> storage.JsonState:
-    _recover_user_lut_import()
+def state() -> registry_store.RegistryState:
+    """注册表状态门面（QIN-722）：SQLite 行级主存储 + 旧 JSON 兼容读写。"""
+    data_root = storage.data_root()
+    _recover_user_lut_import(data_root)
     context = workspace_context.current_execution_context()
     if context is None:
         context = default_workspace_service.build_execution_context()
     if context.get("workspace_mode") == MODE_NAS and context.get("result_root"):
         # NAS 工作区的注册表写入落到映射后的结果根；本机工作区保持既有单一数据根。
-        return workspace_context.json_state(context["result_root"], NS_REGISTRY, _blank)
-    return storage.JsonState(NS_REGISTRY, _blank)
+        root = Path(str(context["result_root"]))
+        legacy = workspace_context.json_state(root, NS_REGISTRY, _blank)
+        return registry_store.RegistryState(
+            root, NS_REGISTRY, _blank, legacy_state=legacy, global_storage=False
+        )
+    return registry_store.RegistryState(
+        data_root,
+        NS_REGISTRY,
+        _blank,
+        legacy_state=storage.JsonState(NS_REGISTRY, _blank),
+        global_storage=True,
+    )
+
+
+def registry_sqlite_active() -> bool:
+    """注册表 SQLite 主存储是否已激活（不触发惰性迁移）。"""
+    checker = getattr(state(), "sqlite_active", None)
+    if not callable(checker):
+        return False
+    try:
+        return bool(checker())
+    except Exception:
+        return False
+
+
+def read_registry_section(name: str, default: Any = None) -> Any:
+    """只读单个注册表顶层 section；SQLite 激活时只读该 section 行，不加载全库。"""
+    current = state()
+    checker = getattr(current, "sqlite_active", None)
+    reader = getattr(current, "read_section", None)
+    if callable(checker) and callable(reader):
+        try:
+            active = bool(checker())
+        except Exception:
+            active = False
+        if active:
+            return reader(name, default)
+    raw = current.read()
+    if isinstance(raw, dict):
+        return raw.get(name, default)
+    return default
+
+
+def update_registry_section(name: str, updater: Any) -> Any:
+    """单 section 级读改写；SQLite 激活时只写该 section 行，否则走旧 mutate 语义。"""
+    current = state()
+    checker = getattr(current, "sqlite_active", None)
+    updater_method = getattr(current, "update_section", None)
+    if callable(checker) and callable(updater_method):
+        try:
+            active = bool(checker())
+        except Exception:
+            active = False
+        if active:
+            return updater_method(name, updater)
+
+    def mutate(raw: Dict[str, Any]) -> Any:
+        base = raw.get(name)
+        if base is None:
+            base = {}
+        result = updater(base)
+        raw[name] = base if result is None else result
+        return result
+
+    return current.mutate(mutate)
 
 
 def resource_folder_registration_receipt(snapshot: dict[str, Any], receipt_id: str) -> dict[str, Any] | None:
@@ -280,6 +346,21 @@ def _registry_snapshot_signature(path: Path) -> Tuple[str, int, int, int]:
     )
 
 
+def _registry_storage_signature(registry_path: Path) -> Tuple[Any, ...]:
+    """注册表存储签名（QIN-722）：SQLite 激活时纳入 change_seq，否则沿用 JSON 文件签名。"""
+    db_path = registry_store.db_path_for_registry(registry_path)
+    seq = registry_store.read_change_seq(db_path)
+    json_signature = _registry_snapshot_signature(registry_path)
+    if seq is not None:
+        return (
+            "sqlite",
+            os.path.normcase(os.path.abspath(db_path)),
+            int(seq),
+            json_signature,
+        )
+    return ("json", json_signature)
+
+
 def readonly_registry_snapshot() -> Dict[str, Any]:
     """返回只读注册表快照，同一文件版本内复用已解析的 JSON 对象。
 
@@ -293,10 +374,42 @@ def readonly_registry_snapshot() -> Dict[str, Any]:
     与 ``JsonState.read`` 相同的空表且**不写缓存**，下一次请求继续读盘。
     读盘仍只经 ``storage.load`` 一次（``load_with_status`` 委托），因此
     ``storage.load`` 的调用次数即可精确代表注册表解析次数。
+
+    QIN-722：SQLite 主存储激活时改走单只读事务读取并按 ``change_seq`` 缓存
+    （任何提交都会推进变更号令缓存失效）；SQLite 未激活时完全保留上述旧路径。
     """
     global _REGISTRY_SNAPSHOT_CACHE
     _recover_user_lut_import()
     path, _ = _snapshot_paths()
+    db_path = registry_store.db_path_for_registry(path)
+    if registry_store.read_change_seq(db_path) is not None:
+        # 常见路径（无外部新 JSON）不取注册表写锁：WAL 读事务与写事务互不阻塞；
+        # 仅在确实检测到外部新 JSON 时才进锁做整库重导入。
+        try:
+            if registry_store.external_json_changed(path):
+                with storage.namespace_lock(NS_REGISTRY):
+                    registry_store.sync_external_json_locked(
+                        path, NS_REGISTRY, strict=False, global_storage=True
+                    )
+        except Exception:
+            pass
+        seq = registry_store.read_change_seq(db_path)
+        if seq is not None:
+            db_key = os.path.normcase(os.path.abspath(db_path))
+            signature = ("sqlite", db_key, int(seq))
+            with _REGISTRY_SNAPSHOT_LOCK:
+                cached = _REGISTRY_SNAPSHOT_CACHE
+            if cached is not None and cached[0] == signature:
+                return cached[1]
+            pair = registry_store.read_full_with_seq(db_path)
+            if pair is not None:
+                raw, seq_after = pair
+                after = ("sqlite", db_key, int(seq_after))
+                frozen = _freeze_snapshot(raw)
+                if after == signature:
+                    with _REGISTRY_SNAPSHOT_LOCK:
+                        _REGISTRY_SNAPSHOT_CACHE = (after, frozen)
+                return frozen
     before = _registry_snapshot_signature(path)
     with _REGISTRY_SNAPSHOT_LOCK:
         cached = _REGISTRY_SNAPSHOT_CACHE
@@ -464,7 +577,7 @@ def _removed_root_ids_for_search() -> set[str]:
     storage_settings_path = registry_path.parent / "storage_settings.json"
     signature = (
         _registry_snapshot_signature(allowed_roots_path),
-        _registry_snapshot_signature(registry_path),
+        _registry_storage_signature(registry_path),
         _registry_snapshot_signature(storage_settings_path),
     )
     with _REMOVED_ROOTS_CACHE_LOCK:
@@ -619,10 +732,19 @@ def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
     `local_extra_*` 的资产）及 `asset_registry.json` 中的 `purging_roots` 墓碑。
     """
     if data_root is not None:
+        # QIN-722：SQLite 激活时只读 purging_roots section，不加载旧 JSON 全量。
+        db_path = registry_store.db_path_for_registry(Path(data_root) / "asset_registry.json")
+        if registry_store.read_change_seq(db_path) is not None:
+            sections = registry_store.read_sections(db_path, ("purging_roots",))
+            reg_state: Dict[str, Any] = {
+                "purging_roots": sections.get("purging_roots") or {}
+            }
+        else:
+            reg_state = _read_json_snapshot_no_lock(data_root / "asset_registry.json")
         return _extract_removed_root_ids(
             _read_json_snapshot_no_lock(data_root / "allowed_roots.json"),
             _read_json_snapshot_no_lock(data_root / "storage_settings.json"),
-            _read_json_snapshot_no_lock(data_root / "asset_registry.json"),
+            reg_state,
         )
     try:
         allowed_state = storage._allowed_roots_state()
@@ -1026,6 +1148,62 @@ def _sync_asset_shot_rows(
     return len(rows)
 
 
+def _sync_asset_shot_rows_batch(
+    engine: Any,
+    assets: Iterable[Dict[str, Any]],
+    *,
+    embedder: Any = None,
+    frame_decoder: Any = None,
+    vector_ready: bool = False,
+) -> int:
+    """批量刷新多个资产的镜头行；无旧镜头残留时合并为单事务写入。
+
+    QIN-722：富化批次逐资产调用 ``replace_asset_shots`` 会触发每资产一次
+    独立提交；这里先探测各资产既有镜头序号，无残留时收集到
+    ``batch_upsert_shots`` 一次提交，仅在确实需要删除旧镜头或超出探测上限
+    时回退逐资产原子替换，语义与 ``_sync_asset_shot_rows`` 保持一致。
+    """
+    pending_rows: List[Dict[str, Any]] = []
+    vector_jobs: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]] = []
+    total_rows = 0
+    for asset in assets:
+        metadata = asset.get("metadata")
+        if not isinstance(metadata, dict):
+            continue
+        if not isinstance(metadata.get("video_segments"), list):
+            continue
+        asset_id = str(asset.get("asset_id") or asset.get("id") or "").strip()
+        if not asset_id:
+            continue
+        rows, _skipped = _asset_shot_rows(asset)
+        total_rows += len(rows)
+        if not rows:
+            engine.replace_asset_shots(asset_id, [])
+            continue
+        probe_limit = 1000
+        existing = engine.list_shots(asset_id=asset_id, limit=probe_limit)
+        existing_indexes = {int(record.shot_index) for record in existing}
+        new_indexes = {int(row["shot_index"]) for row in rows}
+        if existing_indexes - new_indexes or len(existing) >= probe_limit:
+            engine.replace_asset_shots(asset_id, rows)
+        else:
+            pending_rows.extend(rows)
+        if vector_ready and frame_decoder is not None:
+            vector_jobs.append((asset, rows))
+    if pending_rows:
+        engine.batch_upsert_shots(pending_rows)
+    for asset, rows in vector_jobs:
+        try:
+            refresh_asset_shot_vectors(
+                engine, asset, embedder=embedder, frame_decoder=frame_decoder
+            )
+        except Exception as exc:
+            _LOGGER.warning(
+                "镜头向量生成降级，基础索引已保留：%s", type(exc).__name__
+            )
+    return total_rows
+
+
 def shot_vector_enabled() -> bool:
     """读取镜头向量开关；缺少设置时默认关闭。"""
     value = storage.load(_SHOT_VECTOR_SETTINGS_NAMESPACE, {})
@@ -1287,14 +1465,15 @@ def _reuse_shot_embeddings_by_content_hash(
 
 
 def search_index_presence(
-    *, expected_model_id: str | None = None
+    *, expected_model_id: str | None = None, data_root: Optional[Path] = None
 ) -> tuple[
     set[str],
     Dict[str, set[Tuple[int, str]]],
     Dict[str, set[Tuple[int, str]]],
 ]:
     """只读返回 SQLite 已落盘文档资产集合、及按资产聚合的镜头/已覆盖向量 `(shot_index, content_hash)` 映射。"""
-    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    base_root = Path(data_root) if data_root is not None else storage.data_root()
+    db_path = base_root / ASSET_SEARCH_INDEX_FILENAME
     if not db_path.is_file():
         return set(), {}, {}
     try:
@@ -1597,8 +1776,71 @@ def refresh_missing_shot_vectors(
     return summary
 
 
+def _configure_search_index_engine(engine: Any) -> None:
+    """为检索索引连接启用 WAL + NORMAL，降低富化批次逐提交 fsync 开销。
+
+    检索索引是可重建的派生数据；持久化档位与注册表 SQLite 保持一致。
+    只通过公开属性缺失时安全跳过，兼容测试替身引擎。
+    """
+    connection = getattr(engine, "_db", None)
+    if connection is None:
+        return
+    try:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=NORMAL")
+    except sqlite3.Error:
+        return
+
+
+def _write_asset_search_documents_with_engine(
+    engine: Any,
+    documents: Dict[str, Dict[str, str]],
+    records: List[Dict[str, Any]],
+    *,
+    frame_decoder: Any = None,
+    base_root: Path,
+) -> List[bool]:
+    """用已打开的检索索引连接写入文档、镜头行与索引元数据。"""
+    _configure_search_index_engine(engine)
+    results = engine.batch_upsert_documents(list(documents.values()))
+    vector_ready = (
+        frame_decoder is not None
+        and shot_vector_enabled()
+        and shot_vector_model_status()["ready"]
+    )
+    shot_embedder = None
+    if vector_ready:
+        from gw.asset_registry.embedder import (
+            DEFAULT_MODEL_ID,
+            LocalMultimodalEmbedder,
+        )
+
+        shot_embedder = LocalMultimodalEmbedder(
+            DEFAULT_MODEL_ID, data_root=base_root
+        )
+    _sync_asset_shot_rows_batch(
+        engine,
+        records,
+        embedder=shot_embedder,
+        frame_decoder=frame_decoder,
+        vector_ready=vector_ready,
+    )
+    if engine.index_metadata() is None:
+        engine.set_index_metadata(
+            model_id=None,
+            model_version=None,
+            dimensions=engine.dimensions,
+            quantization="float32" if engine.vector_enabled else None,
+        )
+    return results
+
+
 def _upsert_asset_search_documents(
-    assets: Any, *, frame_decoder: Any = None
+    assets: Any,
+    *,
+    frame_decoder: Any = None,
+    data_root: Optional[Path] = None,
+    engine: Any = None,
 ) -> List[bool]:
     """把资产文档、镜头行与索引元数据写入本地检索索引。
 
@@ -1608,6 +1850,7 @@ def _upsert_asset_search_documents(
     并按资产整组替换；索引元数据仅在缺失时补写诚实值（无嵌入模型则模型字段为
     空），不覆盖已登记嵌入模型的既有元数据。
 
+    ``engine`` 可由长生命周期批处理调用方复用；不传时按单次写入打开并关闭连接。
     写入失败一律抛 ``CleanroomException``：调用方的 ``state().mutate()`` 随之放弃
     提交，不产生「注册表已入库、检索索引缺失」的半成功状态。
     """
@@ -1624,48 +1867,32 @@ def _upsert_asset_search_documents(
 
     from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
-    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    base_root = Path(data_root) if data_root is not None else storage.data_root()
+    db_path = base_root / ASSET_SEARCH_INDEX_FILENAME
     try:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        with SQLiteVecEngine(db_path) as engine:
-            results = engine.batch_upsert_documents(list(documents.values()))
-            vector_ready = (
-                frame_decoder is not None
-                and shot_vector_enabled()
-                and shot_vector_model_status()["ready"]
+        if engine is not None:
+            return _write_asset_search_documents_with_engine(
+                engine,
+                documents,
+                records,
+                frame_decoder=frame_decoder,
+                base_root=base_root,
             )
-            shot_embedder = None
-            if vector_ready:
-                from gw.asset_registry.embedder import (
-                    DEFAULT_MODEL_ID,
-                    LocalMultimodalEmbedder,
-                )
-
-                shot_embedder = LocalMultimodalEmbedder(
-                    DEFAULT_MODEL_ID, data_root=storage.data_root()
-                )
-            for asset in records:
-                _sync_asset_shot_rows(
-                    engine,
-                    asset,
-                    embedder=shot_embedder,
-                    frame_decoder=frame_decoder,
-                    vector_ready=vector_ready,
-                )
-            if engine.index_metadata() is None:
-                engine.set_index_metadata(
-                    model_id=None,
-                    model_version=None,
-                    dimensions=engine.dimensions,
-                    quantization="float32" if engine.vector_enabled else None,
-                )
+        with SQLiteVecEngine(db_path) as owned_engine:
+            return _write_asset_search_documents_with_engine(
+                owned_engine,
+                documents,
+                records,
+                frame_decoder=frame_decoder,
+                base_root=base_root,
+            )
     except CleanroomException:
         raise
     except Exception as exc:
         raise CleanroomException(
             500, "SEARCH_INDEX_WRITE_FAILED", "本地检索索引写入失败，入库已中止"
         ) from exc
-    return results
 
 
 def _storage_source_for_location(
@@ -4891,11 +5118,20 @@ def _purging_root_ids_and_keys(
         resolved_data_root = (
             data_root if data_root is not None else _index_scan_runtime_data_root()
         )
-        snapshot = (
-            _read_json_snapshot_no_lock(resolved_data_root / "asset_registry.json")
-            if resolved_data_root is not None
-            else {}
-        )
+        if resolved_data_root is not None:
+            # QIN-722：SQLite 激活时只读 purging_roots section，不加载旧 JSON 全量。
+            db_path = registry_store.db_path_for_registry(
+                Path(resolved_data_root) / "asset_registry.json"
+            )
+            if registry_store.read_change_seq(db_path) is not None:
+                sections = registry_store.read_sections(db_path, ("purging_roots",))
+                snapshot = {"purging_roots": sections.get("purging_roots") or {}}
+            else:
+                snapshot = _read_json_snapshot_no_lock(
+                    resolved_data_root / "asset_registry.json"
+                )
+        else:
+            snapshot = {}
     purging = snapshot.get("purging_roots") or {}
     ids: set[str] = set()
     keys: set[str] = set()
@@ -5697,10 +5933,11 @@ def _durable_lut_write(path: Path, data: bytes) -> None:
         os.fsync(handle.fileno())
 
 
-def _recover_user_lut_import() -> None:
+def _recover_user_lut_import(data_root: Optional[Path] = None) -> None:
     from gw.asset_registry import builtin_luts
 
-    root = builtin_luts.user_lut_dir()
+    base_root = Path(data_root) if data_root is not None else storage.data_root()
+    root = base_root / "registry_uploads" / builtin_luts.USER_LUT_UPLOAD_SUBDIR
     journal = root / ".lut-import.json"
     if not journal.is_file():
         return
@@ -5713,7 +5950,19 @@ def _recover_user_lut_import() -> None:
             raise ValueError("LUT 导入恢复记录的目标文件名无效")
         backup = root / ".lut-import.backup"
         stage = root / ".lut-import.tmp"
-        registry, ok = storage.load_with_status(NS_REGISTRY, None)
+        # QIN-722：SQLite 激活时只读 lut_import_commit section，不加载全量旧 JSON。
+        # 此处位于 state() 之前，直接探测库/读 section，避免递归调用 state()。
+        db_path = registry_store.db_path_for_registry(
+            storage.file_for(NS_REGISTRY)
+        )
+        if registry_store.read_change_seq(db_path) is not None:
+            sections = registry_store.read_sections(db_path, ("lut_import_commit",))
+            registry: Optional[Dict[str, Any]] = {
+                "lut_import_commit": sections.get("lut_import_commit")
+            }
+            ok = True
+        else:
+            registry, ok = storage.load_with_status(NS_REGISTRY, None)
         if not ok:
             raise OSError("无法读取注册表以恢复 LUT 导入")
         if (registry or {}).get("lut_import_commit") != intent["id"]:

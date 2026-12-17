@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from gw.api.app import create_app
 from gw.asset_registry import repository as repo, audit_sink
+from gw.asset_registry import store as registry_store
 from gw.core import storage
 from gw.core.errors import CleanroomException
 
@@ -82,18 +83,16 @@ def test_sink_failure_keeps_failed_event_and_retry_same_content(monkeypatch):
 def test_ack_then_registry_commit_failure_can_retry_without_duplicate(monkeypatch):
     with TestClient(create_app()) as client:
         deleted = source_event(client)
-        original = storage.JsonState.write
-        def fail_registry(self, payload):
-            if self.namespace == repo.NS_REGISTRY:
-                raise OSError("注入源事务提交失败")
-            return original(self, payload)
-        monkeypatch.setattr(storage.JsonState, "write", fail_registry)
+        original = registry_store.commit_registry_transaction
+        def fail_registry(conn):
+            raise OSError("注入源事务提交失败")
+        monkeypatch.setattr(registry_store, "commit_registry_transaction", fail_registry)
         with pytest.raises(OSError):
             repo.reconcile_audit_outbox()
         assert repo.state().read()["outbox"][deleted["event_id"]]["state"] == "pending"
         first_receipt = copy.deepcopy(audit_sink.state().read()["receipts"])
         assert len(first_receipt) == 1
-        monkeypatch.setattr(storage.JsonState, "write", original)
+        monkeypatch.setattr(registry_store, "commit_registry_transaction", original)
         assert repo.reconcile_audit_outbox()["count"] == 1
         assert audit_sink.state().read()["receipts"] == first_receipt
 
