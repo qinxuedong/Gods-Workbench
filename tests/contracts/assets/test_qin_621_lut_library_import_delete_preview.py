@@ -297,6 +297,7 @@ def test_concurrent_same_name_has_single_winner(client: TestClient):
 
 def test_overwrite_recovers_after_publication_before_commit(client: TestClient, monkeypatch):
     from gw.asset_registry import repository
+    from gw.asset_registry import store as registry_store
 
     original = repository.import_user_lut_bytes("recover.cube", VALID_CUBE, client_request_id="original")
     replacement = VALID_CUBE.replace(b"Test QIN621", b"Else QIN621")
@@ -312,7 +313,7 @@ def test_overwrite_recovers_after_publication_before_commit(client: TestClient, 
     import pytest
 
     with monkeypatch.context() as patch:
-        patch.setattr(repository.storage.JsonState, "mutate", interrupted_commit)
+        patch.setattr(registry_store.RegistryState, "mutate", interrupted_commit)
         with pytest.raises(OSError, match="interrupted before registry commit"):
             repository.import_user_lut_bytes(
                 "recover.cube", replacement, conflict_resolution="overwrite", client_request_id="retry",

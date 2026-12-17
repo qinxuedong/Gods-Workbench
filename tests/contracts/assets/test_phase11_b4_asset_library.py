@@ -526,7 +526,7 @@ def test_b4_library_writes_require_parent_versions_and_batch_ids_are_explicit():
 def test_qin703_document_read_reuses_registry_snapshot_and_invalidates(tmp_path, monkeypatch):
     """正文及版本读取复用登记快照，登记变化后仍按最新可见性检查。"""
     from gw.asset_registry import repository as registry
-    from gw.core import storage
+    from gw.asset_registry import store as registry_store
 
     allowed = tmp_path / "allowed"
     allowed.mkdir()
@@ -537,15 +537,14 @@ def test_qin703_document_read_reuses_registry_snapshot_and_invalidates(tmp_path,
     with _client() as client:
         asset_id = _register_text_asset(client, source)
         assert client.get("/api/asset-content", headers=EDITOR, params={"asset_id": asset_id}).status_code == 200
-        original_load = storage.load
+        original_load = registry_store.read_full_with_seq
         registry_loads = []
 
-        def counted_load(namespace, default=None):
-            if namespace == registry.NS_REGISTRY:
-                registry_loads.append(namespace)
-            return original_load(namespace, default)
+        def counted_load(db_path):
+            registry_loads.append(db_path)
+            return original_load(db_path)
 
-        monkeypatch.setattr(storage, "load", counted_load)
+        monkeypatch.setattr(registry_store, "read_full_with_seq", counted_load)
         for endpoint in ("/api/asset-content", "/api/asset-content/versions"):
             response = client.get(endpoint, headers=EDITOR, params={"asset_id": asset_id})
             assert response.status_code == 200
