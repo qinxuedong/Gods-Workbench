@@ -1,0 +1,687 @@
+# Copyright 2026 qinxuedong (Gods-Workbench Authors)
+# SPDX-License-Identifier: FSL-1.1-Apache-2.0
+#
+# Licensed under the Functional Source License, Version 1.1, Apache 2.0
+# Future License (the "License"); you may not use this file except in
+# compliance with the License. You may obtain a copy of the License at
+#     https://fsl.software/
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""QIN-723：扫描热路径性能、扫描断点续扫与 retry 连续失败上限契约测试。
+
+票面 AC：
+- AC1（扫描热路径性能）：SQLite 后端下消除每文件重复读库/写放大，read_change_seq
+  调用次数受控而非 O(N)，_JobState 缓存提供深拷贝隔离且写失败时失效。
+- AC2（扫描断点续扫）：支持按批次增量落盘与基线复用，中途 cancel 后 retry 不归零且
+  跳过已入库未变更文件的指纹/LUT 重复计算；仅变更文件重算；资源目录注册禁用中途落盘；
+  已有批次提交时文件错误文案如实告知；序列号分配跨越 ast_9999 -> ast_10000 数值递增。
+- AC3（可解释/可配置 retry 上限）：同因连续失败达上限返回 HTTP 409 INDEX_RETRY_EXHAUSTED
+  并在 detail().action_reasons.retry 暴露已用/上限/错误码；不同错误码重置计数；
+  人工取消/进程重启/富化中断不消耗次数；GW_INDEX_JOB_MAX_RETRY_FAILURES 随任务快照生效，
+  旧任务 JSON 无新字段时兼容冷读。
+"""
+
+import json
+import os
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from gw.api.app import create_app
+from gw.asset_registry import generation_metadata
+from gw.asset_registry import index_jobs as jobs
+from gw.asset_registry import repository as repo
+from gw.asset_registry import store as registry_store
+from gw.core import storage
+
+BASE = "/api/asset-registry"
+AUTH = {"Authorization": "Bearer qin723-owner", "X-User-Role": "editor"}
+
+
+@pytest.fixture(autouse=True)
+def index_runtime(tmp_path, monkeypatch):
+    root = tmp_path / "sources"
+    root.mkdir()
+    data_dir = tmp_path / "gw-data"
+    data_dir.mkdir()
+    monkeypatch.setenv("GW_AUTH_MODE", "local")
+    monkeypatch.setenv("GW_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(root))
+    monkeypatch.delenv("GW_INDEX_JOB_MAX_RETRY_FAILURES", raising=False)
+    monkeypatch.delenv("GW_INDEX_SCAN_BATCH_SIZE", raising=False)
+    monkeypatch.delenv("GW_INDEX_ENRICH_CONCURRENCY", raising=False)
+    repo._REGISTRY_SNAPSHOT_CACHE = None
+    repo._SNAPSHOT_PATHS_CACHE = None
+    repo._REMOVED_ROOTS_CACHE = None
+    if jobs._default:
+        jobs._default.shutdown()
+    jobs._default = None
+    # Activate SQLite primary store before scan (matches normal initialized workspace)
+    repo.state().mutate(lambda current: current)
+    assert repo.registry_sqlite_active()
+    yield root
+    registry_store.close_cached_writers()
+    repo._REGISTRY_SNAPSHOT_CACHE = None
+    repo._SNAPSHOT_PATHS_CACHE = None
+    repo._REMOVED_ROOTS_CACHE = None
+    if jobs._default:
+        jobs._default.shutdown()
+    jobs._default = None
+
+
+def _read_detail(client, job_id):
+    return client.get(f"{BASE}/workspace-jobs/{job_id}", headers=AUTH).json()
+
+
+def _wait_detail(client, job_id, deadline_seconds=25):
+    deadline = time.monotonic() + deadline_seconds
+    while time.monotonic() < deadline:
+        detail = _read_detail(client, job_id)
+        if detail["job"]["status"] in jobs.TERMINAL:
+            return detail
+        time.sleep(0.02)
+    pytest.fail("后台索引任务未及时结束")
+
+
+def _submit(client, key, **payload):
+    return client.post(
+        BASE + "/reindex",
+        headers={**AUTH, "Idempotency-Key": key},
+        json={"background": True, **payload},
+    )
+
+
+def _operate(client, job_id, action):
+    detail = _read_detail(client, job_id)
+    version = detail["job"]["version"]
+    return client.post(
+        f"{BASE}/workspace-jobs/{job_id}/{action}",
+        headers=AUTH,
+        json={"expected_version": version},
+    )
+
+
+def _write_png(path, tag: str):
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + tag.encode("utf-8") * 64)
+
+
+def _write_cube(path, title: str):
+    path.write_text(
+        f'TITLE "{title}"\n'
+        "LUT_3D_SIZE 2\n"
+        "0.0 0.0 0.0\n"
+        "1.0 0.0 0.0\n"
+        "0.0 1.0 0.0\n"
+        "1.0 1.0 0.0\n"
+        "0.0 0.0 1.0\n"
+        "1.0 0.0 1.0\n"
+        "0.0 1.0 1.0\n"
+        "1.0 1.0 1.0\n",
+        encoding="utf-8",
+    )
+
+
+# ---------------------------------------------------------------------------
+# AC1: SQLite scan hot-path performance & _JobState cache safety
+# ---------------------------------------------------------------------------
+
+
+def test_ac1_sqlite_scan_change_seq_bounded_not_per_file(index_runtime, monkeypatch):
+    """AC1：SQLite 扫描阶段 read_change_seq 受 stat 缓存与采样窗口控制，不随文件数线性放大。"""
+    for idx in range(40):
+        _write_png(index_runtime / f"img_{idx:03d}.png", f"p{idx}")
+
+    in_scan = False
+    scan_calls = 0
+    orig_read_change_seq = registry_store.read_change_seq
+    orig_scan = jobs.IndexJobs._scan
+
+    def counted_read_change_seq(*args, **kwargs):
+        nonlocal scan_calls
+        if in_scan:
+            scan_calls += 1
+        return orig_read_change_seq(*args, **kwargs)
+
+    def wrapped_scan(self, *args, **kwargs):
+        nonlocal in_scan
+        in_scan = True
+        try:
+            return orig_scan(self, *args, **kwargs)
+        finally:
+            in_scan = False
+
+    monkeypatch.setattr(registry_store, "read_change_seq", counted_read_change_seq)
+    monkeypatch.setattr(jobs.IndexJobs, "_scan", wrapped_scan)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-ac1-seq", hash_files=True)
+        assert created.status_code == 202, created.text
+        detail = _wait_detail(client, created.json()["job_id"])
+
+    job = detail["job"]
+    assert job["status"] == "succeeded", job
+    assert job["result"]["scanned"] == 40
+    assert job["result"]["indexed"] == 40
+    # Pre-fix called read_change_seq ~5x per file (~200+ for 40 files); now O(1)/bounded.
+    assert scan_calls <= 10, f"read_change_seq during _scan called too many times: {scan_calls}"
+
+
+def test_ac1_job_state_cache_deepcopy_isolation_and_write_failure_invalidation(
+    tmp_path, monkeypatch
+):
+    """AC1：_JobState.read 返回深拷贝隔离外部修改；write 落盘失败时清除缓存避免脏读。"""
+    st = jobs._JobState(
+        "qin723_test_job_state", lambda: {"sequence": 0, "jobs": {}, "keys": {}}
+    )
+    st.write(
+        {"sequence": 1, "jobs": {"j1": {"status": "queued", "nested": {"v": 1}}}, "keys": {}}
+    )
+
+    snap1 = st.read()
+    snap1["jobs"]["j1"]["nested"]["v"] = 999
+    snap2 = st.read()
+    assert snap2["jobs"]["j1"]["nested"]["v"] == 1
+
+    # Simulate atomic write failure and verify cache is invalidated
+    def boom(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError, match="disk full"):
+        st.write({"sequence": 2, "jobs": {"j1": {"status": "corrupted"}}, "keys": {}})
+
+    snap3 = st.read()
+    assert snap3["jobs"]["j1"]["status"] == "queued"
+    assert snap3["jobs"]["j1"]["nested"]["v"] == 1
+
+
+# ---------------------------------------------------------------------------
+# AC2: Resumable scan progress, incremental batch flush & baseline reuse
+# ---------------------------------------------------------------------------
+
+
+def test_ac2_incremental_batch_flush_cancel_and_retry_resumes_without_recomputing(
+    index_runtime, monkeypatch
+):
+    """AC2：中途取消保留已提交批次与进度；retry 续扫跳过已入库文件指纹与 LUT 重算。"""
+    monkeypatch.setenv("GW_INDEX_SCAN_BATCH_SIZE", "5")
+    for idx in range(12):
+        _write_png(index_runtime / f"shot_{idx:03d}.png", f"shot-{idx}")
+    _write_cube(index_runtime / "aaa_look.cube", "Look A")
+    _write_cube(index_runtime / "zzz_look.cube", "Look Z")
+
+    first_batch_committed = threading.Event()
+    cancel_sent = threading.Event()
+    orig_commit_batch = jobs.IndexJobs._commit_scan_batch_incremental
+    batch_commit_count = 0
+
+    def hooked_commit_batch(self, *args, **kwargs):
+        nonlocal batch_commit_count
+        result = orig_commit_batch(self, *args, **kwargs)
+        batch_commit_count += 1
+        if batch_commit_count == 1:
+            first_batch_committed.set()
+            cancel_sent.wait(timeout=10)
+        return result
+
+    monkeypatch.setattr(jobs.IndexJobs, "_commit_scan_batch_incremental", hooked_commit_batch)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-ac2-resume", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+
+        assert first_batch_committed.wait(timeout=10), "首个增量批次未及时提交"
+        cancelled = _operate(client, job_id, "cancel")
+        assert cancelled.status_code in (200, 202), cancelled.text
+        cancel_sent.set()
+
+        detail_after_cancel = _wait_detail(client, job_id)
+        job_cancelled = detail_after_cancel["job"]
+        assert job_cancelled["status"] == "cancelled", job_cancelled
+        scanned_at_cancel = int(job_cancelled["progress"]["scanned"])
+        assert scanned_at_cancel >= 5
+
+        # Committed batch is already visible in SQLite with revision >= 1 and no final receipt.
+        snapshot = repo.readonly_registry_snapshot()
+        committed_assets = list((snapshot.get("assets") or {}).values())
+        assert len(committed_assets) >= 5
+        assert int(snapshot.get("revision") or 0) >= 1
+        assert len(snapshot.get("receipts") or []) == 0
+
+        # Restore original batch commit hook and count fingerprint calls on retry.
+        monkeypatch.setattr(jobs.IndexJobs, "_commit_scan_batch_incremental", orig_commit_batch)
+        fp_calls = 0
+        orig_fp = jobs.IndexJobs._content_fingerprint
+
+        def counted_fp(self, *args, **kwargs):
+            nonlocal fp_calls
+            fp_calls += 1
+            return orig_fp(self, *args, **kwargs)
+
+        monkeypatch.setattr(jobs.IndexJobs, "_content_fingerprint", counted_fp)
+
+        retried = _operate(client, job_id, "retry")
+        assert retried.status_code in (200, 202), retried.text
+        # Progress floor must not reset to 0 on retry
+        assert int(retried.json()["job"]["progress"]["scanned"]) >= scanned_at_cancel
+
+        detail_after_retry = _wait_detail(client, job_id)
+        job_done = detail_after_retry["job"]
+        assert job_done["status"] == "succeeded", job_done
+        assert job_done["result"]["scanned"] == 14
+        assert job_done["result"]["indexed"] == 14
+        # Already-committed files (>=5) skipped _content_fingerprint
+        assert fp_calls <= 14 - len(committed_assets), (
+            f"expected <= {14 - len(committed_assets)} fingerprint calls, got {fp_calls}"
+        )
+
+        # Second full reindex on unchanged corpus should skip all fingerprints & LUT parses.
+        fp_calls = 0
+        lut_calls = 0
+        from gw.asset_registry import lut_cube
+
+        orig_lut = lut_cube.parse_lut_cube_file
+
+        def counted_lut(*args, **kwargs):
+            nonlocal lut_calls
+            lut_calls += 1
+            return orig_lut(*args, **kwargs)
+
+        monkeypatch.setattr(lut_cube, "parse_lut_cube_file", counted_lut)
+
+        created2 = _submit(client, "qin723-ac2-reuse-all", hash_files=True)
+        assert created2.status_code == 202, created2.text
+        detail2 = _wait_detail(client, created2.json()["job_id"])
+        assert detail2["job"]["status"] == "succeeded", detail2
+        assert detail2["job"]["result"]["scanned"] == 14
+        assert fp_calls == 0
+        assert lut_calls == 0
+
+
+def test_ac2_modified_file_inside_unchanged_dir_recomputes_only_modified(
+    index_runtime, monkeypatch
+):
+    """AC2：目录未改但单个文件变更时，仅对变更文件重算指纹并更新记录。"""
+    p1 = index_runtime / "a.png"
+    p2 = index_runtime / "b.png"
+    p3 = index_runtime / "c.png"
+    _write_png(p1, "one")
+    _write_png(p2, "two")
+    _write_png(p3, "three")
+
+    with TestClient(create_app()) as client:
+        r1 = _submit(client, "qin723-ac2-mod-1", hash_files=True)
+        assert r1.status_code == 202
+        d1 = _wait_detail(client, r1.json()["job_id"])
+        assert d1["job"]["status"] == "succeeded"
+
+        # Modify only p2 (different size & mtime)
+        p2.write_bytes(b"\x89PNG\r\n\x1a\n" + b"updated-content-payload" * 120)
+
+        fp_paths = []
+        orig_fp = jobs.IndexJobs._content_fingerprint
+
+        def tracked_fp(self, job_id, attempt, path, expected):
+            fp_paths.append(os.path.basename(str(path)))
+            return orig_fp(self, job_id, attempt, path, expected)
+
+        monkeypatch.setattr(jobs.IndexJobs, "_content_fingerprint", tracked_fp)
+
+        r2 = _submit(client, "qin723-ac2-mod-2", hash_files=True)
+        assert r2.status_code == 202
+        d2 = _wait_detail(client, r2.json()["job_id"])
+        assert d2["job"]["status"] == "succeeded"
+        assert d2["job"]["result"]["scanned"] == 3
+        assert fp_paths == ["b.png"]
+
+
+def test_ac2_resource_folder_registration_disables_incremental_batch_flush(
+    index_runtime, monkeypatch
+):
+    """AC2：_resource_folder_registration 场景禁用中途增量落盘，取消后不留半成品资产。"""
+    monkeypatch.setenv("GW_INDEX_SCAN_BATCH_SIZE", "2")
+    sub = index_runtime / "pack"
+    sub.mkdir()
+    for idx in range(6):
+        _write_png(sub / f"r_{idx}.png", f"reg-{idx}")
+
+    hit_third = threading.Event()
+    cancel_done = threading.Event()
+    seen = 0
+    orig_fp = jobs.IndexJobs._content_fingerprint
+
+    def slow_fp(self, *args, **kwargs):
+        nonlocal seen
+        seen += 1
+        if seen == 3:
+            hit_third.set()
+            cancel_done.wait(timeout=10)
+        return orig_fp(self, *args, **kwargs)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_content_fingerprint", slow_fp)
+
+    with TestClient(create_app()) as client:
+        client.get(f"{BASE}/workspace-jobs", headers=AUTH)
+        mgr = jobs._default
+        assert mgr is not None
+        auth = jobs.AuthContext(role="editor", subject="qin723-owner", mode="local")
+        created = mgr.submit(
+            "reindex",
+            {
+                "root_ids": [],
+                "hash_files": True,
+            },
+            auth,
+            "qin723-ac2-rf-reg",
+            _registration_context={"operation_id": "op_rf_test_1", "folder_id": "rf_test_1"},
+        )
+        job_id = created["job_id"]
+        assert hit_third.wait(timeout=10)
+        ver = mgr.detail(job_id, auth)["job"]["version"]
+        mgr.operate(job_id, "cancel", dict(expected_version=ver), auth)
+        cancel_done.set()
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if mgr.detail(job_id, auth)["job"]["status"] in jobs.TERMINAL:
+                break
+            time.sleep(0.02)
+        assert mgr.detail(job_id, auth)["job"]["status"] == "cancelled"
+
+        snapshot = repo.readonly_registry_snapshot()
+        assert len(snapshot.get("assets") or {}) == 0
+
+
+def test_ac2_file_errors_honest_message_after_committed_batches(index_runtime, monkeypatch):
+    """AC2：已有增量批次提交后发生文件读取错误，INDEX_FILE_ERRORS 文案如实说明已提交批次。"""
+    monkeypatch.setenv("GW_INDEX_SCAN_BATCH_SIZE", "2")
+    for idx in range(5):
+        _write_png(index_runtime / f"f_{idx:02d}.png", f"file-{idx}")
+
+    orig_extract = generation_metadata.extract_generation
+    count = 0
+
+    def fail_on_fourth(path, *args, **kwargs):
+        nonlocal count
+        count += 1
+        if count == 4:
+            raise PermissionError("simulated unreadable file")
+        return orig_extract(path, *args, **kwargs)
+
+    monkeypatch.setattr(generation_metadata, "extract_generation", fail_on_fourth)
+
+    captured_errors = []
+    orig_error = jobs._error
+
+    def capture_error(status, code, message, **extra):
+        captured_errors.append((code, message))
+        return orig_error(status, code, message, **extra)
+
+    monkeypatch.setattr(jobs, "_error", capture_error)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-ac2-file-err", hash_files=True)
+        assert created.status_code == 202
+        detail = _wait_detail(client, created.json()["job_id"])
+
+    job = detail["job"]
+    assert job["status"] == "failed", job
+    assert job["error_code"] == "INDEX_FILE_ERRORS"
+    file_err_msgs = [msg for code, msg in captured_errors if code == "INDEX_FILE_ERRORS"]
+    assert file_err_msgs, captured_errors
+    assert "未提交不完整索引" not in file_err_msgs[-1]
+    assert "已安全落盘" in file_err_msgs[-1]
+
+
+def test_ac2_numeric_sequence_allocation_past_ast_9999(index_runtime):
+    """AC2：数值序水位分配跨越 ast_9999 时正确递增至 ast_10000，避免字典序回绕。"""
+    with repo.state().asset_batch_transaction() as tx:
+        assert tx is not None
+        tx.upsert_asset(
+            "ast_9999",
+            {
+                "asset_id": "ast_9999",
+                "root_id": "root_test",
+                "relpath": "x.png",
+                "canonical_relpath": "x.png",
+                "status": "active",
+            },
+        )
+        tx.set_section("sequences", {"asset": "ast_9999"})
+
+    with repo.state().asset_batch_transaction() as tx:
+        assert tx is not None
+        start_seq = repo.allocate_asset_sequence_in_tx(tx, 3)
+        seq_section = tx.get_section("sequences", {})
+
+    assert start_seq == 10000
+    assert [f"ast_{start_seq + i:04d}" for i in range(3)] == [
+        "ast_10000",
+        "ast_10001",
+        "ast_10002",
+    ]
+    assert seq_section.get("ast_10002") is True
+
+
+# ---------------------------------------------------------------------------
+# AC3: Explainable/configurable retry cap (INDEX_RETRY_EXHAUSTED)
+# ---------------------------------------------------------------------------
+
+
+def test_ac3_retry_cap_same_reason_returns_409_and_detail_reason(index_runtime, monkeypatch):
+    """AC3：同因连续失败达上限返回 HTTP 409 INDEX_RETRY_EXHAUSTED，detail 返回明确禁用原因。"""
+    monkeypatch.setenv("GW_INDEX_JOB_MAX_RETRY_FAILURES", "2")
+    _write_png(index_runtime / "one.png", "one")
+
+    def always_boom(self, *args, **kwargs):
+        raise RuntimeError("simulated scan crash")
+
+    monkeypatch.setattr(jobs.IndexJobs, "_scan", always_boom)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-ac3-cap")
+        assert created.status_code == 202
+        job_id = created.json()["job_id"]
+
+        d1 = _wait_detail(client, job_id)
+        assert d1["job"]["status"] == "failed"
+        assert d1["job"]["consecutive_failures"] == 1
+        assert d1["job"]["max_attempts"] == 2
+        assert d1["actions"]["retry"] is True
+
+        # Retry #1 -> fails with same error -> reaches cap (2/2)
+        r1 = _operate(client, job_id, "retry")
+        assert r1.status_code in (200, 202), r1.text
+        d2 = _wait_detail(client, job_id)
+        assert d2["job"]["status"] == "failed"
+        assert d2["job"]["consecutive_failures"] == 2
+        assert d2["actions"]["retry"] is False
+        reason = d2["action_reasons"]["retry"]
+        assert "2/2" in reason
+        assert "INDEX_EXECUTION_FAILED" in reason
+
+        # Retry #2 -> rejected with HTTP 409 INDEX_RETRY_EXHAUSTED
+        r2 = _operate(client, job_id, "retry")
+        assert r2.status_code == 409, r2.text
+        body = r2.json()
+        detail_err = body.get("detail") or body.get("error") or {}
+        assert detail_err.get("code") == "INDEX_RETRY_EXHAUSTED"
+        assert "2/2" in str(detail_err.get("message") or "")
+
+
+def test_ac3_different_error_code_resets_consecutive_failures(index_runtime, monkeypatch):
+    """AC3：不同错误码重置同因连续失败计数，成功后归零。"""
+    monkeypatch.setenv("GW_INDEX_JOB_MAX_RETRY_FAILURES", "2")
+    _write_png(index_runtime / "two.png", "two")
+
+    orig_scan = jobs.IndexJobs._scan
+    stage = {"n": 0}
+
+    def staged_scan(self, *args, **kwargs):
+        stage["n"] += 1
+        if stage["n"] == 1:
+            jobs._error(503, "INDEX_ERR_A", "err a")
+        if stage["n"] == 2:
+            jobs._error(503, "INDEX_ERR_B", "err b")
+        return orig_scan(self, *args, **kwargs)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_scan", staged_scan)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-ac3-diff")
+        assert created.status_code == 202
+        job_id = created.json()["job_id"]
+
+        d1 = _wait_detail(client, job_id)
+        assert d1["job"]["status"] == "failed"
+        assert d1["job"]["consecutive_failures"] == 1
+        assert d1["job"]["last_failure_code"] == "INDEX_ERR_A"
+
+        r1 = _operate(client, job_id, "retry")
+        assert r1.status_code in (200, 202), r1.text
+        d2 = _wait_detail(client, job_id)
+        assert d2["job"]["status"] == "failed"
+        assert d2["job"]["consecutive_failures"] == 1
+        assert d2["job"]["last_failure_code"] == "INDEX_ERR_B"
+        assert d2["actions"]["retry"] is True
+
+        r2 = _operate(client, job_id, "retry")
+        assert r2.status_code in (200, 202), r2.text
+        d3 = _wait_detail(client, job_id)
+        assert d3["job"]["status"] == "succeeded"
+        assert d3["job"]["consecutive_failures"] == 0
+        assert d3["job"]["last_failure_code"] is None
+
+
+def test_ac3_cancel_and_interrupted_do_not_consume_retry_cap(index_runtime, monkeypatch):
+    """AC3：人工取消与服务重启/富化中断不消耗 retry 次数，可连续重试超过上限。"""
+    monkeypatch.setenv("GW_INDEX_JOB_MAX_RETRY_FAILURES", "2")
+    _write_png(index_runtime / "three.png", "three")
+
+    entered = threading.Event()
+    release = threading.Event()
+    orig_scan = jobs.IndexJobs._scan
+
+    def blocking_scan(self, *args, **kwargs):
+        entered.set()
+        release.wait(timeout=10)
+        return orig_scan(self, *args, **kwargs)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_scan", blocking_scan)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-ac3-cancel-loop")
+        assert created.status_code == 202
+        job_id = created.json()["job_id"]
+
+        # Cancel & retry 3 consecutive times (> cap of 2)
+        for _ in range(3):
+            assert entered.wait(timeout=10)
+            c = _operate(client, job_id, "cancel")
+            assert c.status_code in (200, 202), c.text
+            release.set()
+            d = _wait_detail(client, job_id)
+            assert d["job"]["status"] == "cancelled"
+            assert d["actions"]["retry"] is True
+            assert int(d["job"].get("consecutive_failures") or 0) == 0
+
+            entered.clear()
+            release.clear()
+            r = _operate(client, job_id, "retry")
+            assert r.status_code in (200, 202), r.text
+
+        # Let final attempt succeed
+        release.set()
+        d_final = _wait_detail(client, job_id)
+        assert d_final["job"]["status"] == "succeeded"
+
+        # Also verify interrupted job with consecutive_failures >= limit is still retryable
+        mgr = jobs._default
+        assert mgr is not None
+        ok, reason, code = mgr._retry_eligibility(
+            {
+                "status": "interrupted",
+                "error_code": "INDEX_PROCESS_INTERRUPTED",
+                "max_attempts": 2,
+                "consecutive_failures": 5,
+                "last_failure_code": "INDEX_EXECUTION_FAILED",
+            }
+        )
+        assert ok is True
+        assert reason is None
+        assert code is None
+
+
+def test_ac3_legacy_job_json_cold_read_and_max_attempts_snapshot(index_runtime, monkeypatch):
+    """AC3：max_attempts 在提交时快照；旧任务 JSON 缺新字段时冷读兼容默认上限 5。"""
+    monkeypatch.setenv("GW_INDEX_JOB_MAX_RETRY_FAILURES", "3")
+    _write_png(index_runtime / "four.png", "four")
+
+    def boom(self, *args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(jobs.IndexJobs, "_scan", boom)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-ac3-snap")
+        assert created.status_code == 202
+        job_id = created.json()["job_id"]
+        d1 = _wait_detail(client, job_id)
+        assert d1["job"]["max_attempts"] == 3
+
+        # Change env after submission; existing job keeps snapshot 3
+        monkeypatch.setenv("GW_INDEX_JOB_MAX_RETRY_FAILURES", "1")
+        d2 = _read_detail(client, job_id)
+        assert d2["job"]["max_attempts"] == 3
+        assert d2["actions"]["retry"] is True
+
+        # Strip new fields from persisted job JSON on disk to simulate pre-QIN-723 legacy state
+        mgr = jobs._default
+        assert mgr is not None
+        state_path = storage.file_for(mgr.store.namespace)
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        for key in ("max_attempts", "consecutive_failures", "last_failure_code", "_scan_checkpoint"):
+            raw["jobs"][job_id].pop(key, None)
+        state_path.write_text(json.dumps(raw), encoding="utf-8")
+        # Reset cache to force cold read
+        mgr.store._cache_sig = None
+        mgr.store._cache_data = None
+
+        d3 = _read_detail(client, job_id)
+        assert d3["job"]["status"] == "failed"
+        assert d3["actions"]["retry"] is True
+
+
+def test_ac3_dispatch_executor_unavailable_counts_failure(index_runtime, monkeypatch):
+    """AC3：_dispatch 执行器不可用导致的失败同样计入同因连续失败计数。"""
+    monkeypatch.setenv("GW_INDEX_JOB_MAX_RETRY_FAILURES", "2")
+    _write_png(index_runtime / "five.png", "five")
+
+    with TestClient(create_app()) as client:
+        # Ensure manager is initialized
+        client.get(f"{BASE}/workspace-jobs", headers=AUTH)
+        mgr = jobs._default
+        assert mgr is not None
+
+        def broken_submit(*_args, **_kwargs):
+            raise RuntimeError("executor closed")
+
+        monkeypatch.setattr(mgr.executor, "submit", broken_submit)
+
+        created = _submit(client, "qin723-ac3-dispatch")
+        assert created.status_code == 202
+        job_id = created.json()["job_id"]
+
+        d1 = _read_detail(client, job_id)
+        assert d1["job"]["status"] == "failed"
+        assert d1["job"]["error_code"] == "INDEX_EXECUTOR_UNAVAILABLE"
+        assert d1["job"]["consecutive_failures"] == 1
+        assert d1["job"]["last_failure_code"] == "INDEX_EXECUTOR_UNAVAILABLE"

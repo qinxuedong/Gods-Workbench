@@ -1,0 +1,12 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 976,
+  "authorization_basis": "GitHub Issue #976 (QIN-723), 扫描热路径性能优化、扫描阶段断点续扫与 retry 连续失败上限",
+  "files": [
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/repository.py",
+    "tests/contracts/assets/test_qin_723_index_resume_and_scan_perf.py",
+    "tests/hygiene/fixtures/admissions/issue-976.json"
+  ],
+  "notes": "消除 QIN-722 SQLite 扫描热路径读放大（_JobState 缓存、change_seq stat 缓存、0.25s 检查点采样、只读扫描基线复用）、实现扫描阶段分批增量提交与 retry 断点续扫（含数值序 ast_ 分配）、新增同因连续失败 retry 上限（HTTP 409 INDEX_RETRY_EXHAUSTED，默认 5 次可配）及对应契约测试与卫生准入分片。"
+}
