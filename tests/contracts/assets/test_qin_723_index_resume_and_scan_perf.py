@@ -652,8 +652,7 @@ def test_ac3_legacy_job_json_cold_read_and_max_attempts_snapshot(index_runtime, 
             raw["jobs"][job_id].pop(key, None)
         state_path.write_text(json.dumps(raw), encoding="utf-8")
         # Reset cache to force cold read
-        mgr.store._cache_sig = None
-        mgr.store._cache_data = None
+        mgr.store.invalidate_cache()
 
         d3 = _read_detail(client, job_id)
         assert d3["job"]["status"] == "failed"
@@ -685,3 +684,136 @@ def test_ac3_dispatch_executor_unavailable_counts_failure(index_runtime, monkeyp
         assert d1["job"]["error_code"] == "INDEX_EXECUTOR_UNAVAILABLE"
         assert d1["job"]["consecutive_failures"] == 1
         assert d1["job"]["last_failure_code"] == "INDEX_EXECUTOR_UNAVAILABLE"
+def test_b1_enrich_cancel_immediate_retry_cross_thread_keeps_counts_and_no_fallback(
+    index_runtime, monkeypatch
+):
+    """B1：取消富化后立即 retry（跨线程写连接缓存），保留前序 indexed 基数且不静默回退 _commit_items。"""
+    _write_png(index_runtime / "a.png", "a")
+    _write_png(index_runtime / "b.png", "b")
+
+    enrich_entered = threading.Event()
+    release_attempt1 = threading.Event()
+    orig_enrich = jobs.IndexJobs._enrich
+    orig_commit_items = jobs.IndexJobs._commit_items
+    non_update_commit_items_calls = 0
+
+    def wrapped_enrich(self, job, *args, **kwargs):
+        if job.get("attempt") == 1:
+            enrich_entered.set()
+            release_attempt1.wait(timeout=5.0)
+        return orig_enrich(self, job, *args, **kwargs)
+
+    def spy_commit_items(self, job, files, generation_stats=None, options=None, **kwargs):
+        nonlocal non_update_commit_items_calls
+        if not (isinstance(options, dict) and options.get("update_only")):
+            non_update_commit_items_calls += 1
+        return orig_commit_items(
+            self, job, files, generation_stats, options, **kwargs
+        )
+
+    monkeypatch.setattr(jobs.IndexJobs, "_enrich", wrapped_enrich)
+    monkeypatch.setattr(jobs.IndexJobs, "_commit_items", spy_commit_items)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin723-b1-cross-thread", hash_files=True)
+        assert created.status_code == 202
+        job_id = created.json()["job_id"]
+        assert enrich_entered.wait(timeout=10.0)
+
+        cancel_res = _operate(client, job_id, "cancel")
+        assert cancel_res.status_code == 200
+        d_cancelled = _wait_detail(client, job_id)
+        assert d_cancelled["job"]["status"] == "cancelled"
+
+        # 不等 attempt 1 线程退出，立即发起 retry，迫使另一线程接单触发跨线程写连接缓存场景
+        retry_res = _operate(client, job_id, "retry")
+        assert retry_res.status_code == 200
+        try:
+            d_final = _wait_detail(client, job_id)
+        finally:
+            release_attempt1.set()
+
+        assert d_final["job"]["status"] == "succeeded"
+        assert d_final["job"]["result"]["indexed"] == 2
+        assert d_final["job"]["result"]["scanned"] == 2
+        assert non_update_commit_items_calls == 0
+
+
+def test_b2_baseline_hit_backfills_missing_fingerprint_and_lut(
+    index_runtime, monkeypatch
+):
+    """B2：基线命中但旧记录缺 content_fingerprint / metadata.lut 时，重扫补齐落盘且二次重扫零重算。"""
+    _write_png(index_runtime / "pic.png", "pic")
+    _write_cube(index_runtime / "look.cube", "Look")
+
+    with TestClient(create_app()) as client:
+        c1 = _submit(client, "qin723-b2-init", hash_files=True)
+        assert c1.status_code == 202
+        d1 = _wait_detail(client, c1.json()["job_id"])
+        assert d1["job"]["status"] == "succeeded"
+        assert d1["job"]["result"]["indexed"] == 2
+
+        # 模拟旧库记录：保留相同 scan_version，删除 PNG 的 content_fingerprint 与 .cube 的 metadata.lut
+        def _strip_fields(state):
+            for rec in (state.get("assets") or {}).values():
+                if not isinstance(rec, dict):
+                    continue
+                rel = str(rec.get("canonical_relpath") or "")
+                if rel.endswith("pic.png"):
+                    rec.pop(jobs.CONTENT_FINGERPRINT_FIELD, None)
+                elif rel.endswith("look.cube"):
+                    meta = rec.get("metadata")
+                    if isinstance(meta, dict):
+                        meta.pop("lut", None)
+
+        repo.state().mutate(_strip_fields)
+
+        fp_paths: list[str] = []
+        lut_calls = 0
+        orig_fp = jobs.IndexJobs._content_fingerprint
+        from gw.asset_registry import lut_cube
+
+        orig_lut = lut_cube.parse_lut_cube_file
+
+        def spy_fp(self, job_id, attempt, path, info):
+            fp_paths.append(path.name)
+            return orig_fp(self, job_id, attempt, path, info)
+
+        def spy_lut(path):
+            nonlocal lut_calls
+            lut_calls += 1
+            return orig_lut(path)
+
+        monkeypatch.setattr(jobs.IndexJobs, "_content_fingerprint", spy_fp)
+        monkeypatch.setattr(lut_cube, "parse_lut_cube_file", spy_lut)
+
+        # 第一次重扫：应补齐落盘且 updated == 2
+        c2 = _submit(client, "qin723-b2-backfill", hash_files=True)
+        assert c2.status_code == 202
+        d2 = _wait_detail(client, c2.json()["job_id"])
+        assert d2["job"]["status"] == "succeeded"
+        assert d2["job"]["result"]["updated"] == 2
+        assert fp_paths == ["pic.png"]
+        assert lut_calls == 1
+
+        snap = repo.readonly_registry_snapshot()
+        assets_by_rel = {
+            str(r.get("canonical_relpath") or ""): r
+            for r in (snap.get("assets") or {}).values()
+            if isinstance(r, dict)
+        }
+        assert assets_by_rel["pic.png"].get(jobs.CONTENT_FINGERPRINT_FIELD)
+        assert isinstance(
+            (assets_by_rel["look.cube"].get("metadata") or {}).get("lut"), dict
+        )
+
+        # 第二次重扫：已补齐，应零重算、零更新
+        fp_paths.clear()
+        lut_calls = 0
+        c3 = _submit(client, "qin723-b2-steady", hash_files=True)
+        assert c3.status_code == 202
+        d3 = _wait_detail(client, c3.json()["job_id"])
+        assert d3["job"]["status"] == "succeeded"
+        assert d3["job"]["result"]["updated"] == 0
+        assert fp_paths == []
+        assert lut_calls == 0

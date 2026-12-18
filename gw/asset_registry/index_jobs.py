@@ -5253,10 +5253,16 @@ class IndexJobs:
                     job.pop("_enrich_commit_options", None)
                 if enrich_tasks:
                     cp_committed = dict(job.get("_scan_checkpoint") or {})
+                    prev_indexed = int(cp_committed.get("committed_indexed") or 0)
+                    prev_updated = int(cp_committed.get("committed_updated") or 0)
+                    merged_indexed = max(prev_indexed, int(result.get("indexed") or 0))
+                    merged_updated = max(prev_updated, int(result.get("updated") or 0))
                     cp_committed["roots_fingerprint"] = str(job.get("_fingerprint") or "")
                     cp_committed["snapshot_committed"] = True
-                    cp_committed["committed_indexed"] = int(result.get("indexed") or 0)
-                    cp_committed["committed_updated"] = int(result.get("updated") or 0)
+                    cp_committed["committed_indexed"] = merged_indexed
+                    cp_committed["committed_updated"] = merged_updated
+                    result["indexed"] = merged_indexed
+                    result["updated"] = merged_updated
                     job["_scan_checkpoint"] = cp_committed
                     job.update(phase="indexed", result=result, enrich=dict(summary))
                 else:
@@ -5800,6 +5806,7 @@ class IndexJobs:
                             and isinstance(base_record.get("metadata"), dict)
                             else {}
                         )
+                        backfill_needed = False
                         if path.suffix.lower() == ".cube":
                             if unchanged_in_baseline and "lut" in base_meta:
                                 item["kind"] = "lut"
@@ -5815,6 +5822,8 @@ class IndexJobs:
                                     item["metadata"] = {
                                         "lut": parse_lut_cube_file(path)
                                     }
+                                    if unchanged_in_baseline:
+                                        backfill_needed = True
                                 except LutCubeError as exc:
                                     _error(422, exc.code, str(exc))
                         if path.suffix.lower() in VIDEO_SUFFIXES and not fast_scan:
@@ -5824,7 +5833,6 @@ class IndexJobs:
                                 item["duration"] = duration
                             # 详情面板读顶层字段；与富化批次同一投影口径。
                             item.update(video_detail_fields(video_metadata))
-                        generation_backfill_needed = False
                         if want_generation and generation_metadata.is_supported_image(
                             path
                         ):
@@ -5855,7 +5863,7 @@ class IndexJobs:
                                         != baseline_root_key
                                     )
                                 ):
-                                    generation_backfill_needed = True
+                                    backfill_needed = True
                         if want_generation:
                             reused_fp = (
                                 base_record.get(CONTENT_FINGERPRINT_FIELD)
@@ -5870,11 +5878,12 @@ class IndexJobs:
                                 # 拷贝到 NAS 后反查已富化资产；只读采样，失败安全回退
                                 # 正常富化（不把源盘不可读升级为整单失败）。
                                 try:
-                                    item[CONTENT_FINGERPRINT_FIELD] = (
-                                        self._content_fingerprint(
-                                            job_id, attempt, path, info
-                                        )
+                                    computed_fp = self._content_fingerprint(
+                                        job_id, attempt, path, info
                                     )
+                                    item[CONTENT_FINGERPRINT_FIELD] = computed_fp
+                                    if unchanged_in_baseline and computed_fp:
+                                        backfill_needed = True
                                 except OSError:
                                     fingerprint_unavailable += 1
                                 except CleanroomException as exc:
@@ -5904,7 +5913,7 @@ class IndexJobs:
                         files.append(item)
                         if fast_scan:
                             scan_paths[identity] = path
-                        if allow_incremental_batches and (not unchanged_in_baseline or generation_backfill_needed):
+                        if allow_incremental_batches and (not unchanged_in_baseline or backfill_needed):
                             dirty_batch.append(item)
                             if len(dirty_batch) >= scan_batch_size:
                                 with self.condition:
@@ -5957,6 +5966,9 @@ class IndexJobs:
                                                     self._save(live_job)
                                         with self.condition:
                                             self._checkpoint(job_id, attempt)
+                                    else:
+                                        dirty_batch = []
+                                        allow_incremental_batches = False
                         want_video = path.suffix.lower() in VIDEO_SUFFIXES
                         want_hash = bool(request["hash_files"])
                         # 只有确实需要后台重活的文件才进富化清单：非哈希、
@@ -6271,21 +6283,43 @@ class IndexJobs:
             if execution_context
             else None
         )
+        from gw.asset_registry import store as registry_store
+
+        check_root = data_root or getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+        res = None
         try:
-            with state_obj.asset_batch_transaction() as tx:
-                if tx is None:
-                    return None
-                self._check(job)
-                res = self._apply_scan_batch_in_tx(
-                    tx,
-                    job,
-                    batch_items,
-                    scan_paths=scan_paths,
-                    data_root=data_root,
-                    seq_cache=seq_cache,
-                )
-                if res["mutated"]:
-                    new_seq = tx.bump_change_seq()
+            for tx_attempt in range(2):
+                with state_obj.asset_batch_transaction() as tx:
+                    if tx is None:
+                        sqlite_active = (
+                            check_root is not None
+                            and registry_store.read_change_seq(
+                                Path(check_root) / registry_store.REGISTRY_DB_FILENAME
+                            )
+                            is not None
+                        )
+                        if not sqlite_active:
+                            return None
+                        if tx_attempt == 0:
+                            registry_store.close_cached_writers()
+                            continue
+                        _error(
+                            503,
+                            "INDEX_REGISTRY_BUSY",
+                            "资产注册表写连接暂时不可用，请重试",
+                        )
+                    self._check(job)
+                    res = self._apply_scan_batch_in_tx(
+                        tx,
+                        job,
+                        batch_items,
+                        scan_paths=scan_paths,
+                        data_root=data_root,
+                        seq_cache=seq_cache,
+                    )
+                    if res["mutated"]:
+                        new_seq = tx.bump_change_seq()
+                    break
         except BaseException:
             with self._scan_seq_cache_lock:
                 self._scan_seq_cache.clear()
@@ -6321,68 +6355,89 @@ class IndexJobs:
             if execution_context
             else None
         )
+        from gw.asset_registry import store as registry_store
+
+        result = None
         try:
-            with state_obj.asset_batch_transaction() as tx:
-                if tx is None:
-                    return None
-                self._check(job)
-                receipts = tx.get_section("index_job_receipts", {})
-                if not isinstance(receipts, dict):
-                    receipts = {}
-                if receipt_id in receipts:
-                    return receipts[receipt_id]
-                valid_files = self._validate_tx_roots_and_filter(tx, job, files)
-                tail_res = self._apply_scan_batch_in_tx(
-                    tx,
-                    job,
-                    tail_items,
-                    scan_paths=scan_paths,
-                    data_root=data_root,
-                    seq_cache=seq_cache,
-                )
-                revision_raw = tx.get_section("revision", 1)
-                try:
-                    revision = int(revision_raw)
-                except (TypeError, ValueError):
-                    revision = 1
-                cp = job.get("_scan_checkpoint") if isinstance(job.get("_scan_checkpoint"), dict) else {}
-                result = {
-                    "indexed": int(cp.get("committed_indexed") or 0) + int(tail_res["indexed"]),
-                    "updated": int(cp.get("committed_updated") or 0) + int(tail_res["updated"]),
-                    "scanned": len(valid_files),
-                    "revision": revision,
-                }
-                if generation_stats is not None:
-                    result["generation"] = dict(generation_stats)
-                if enrich_pending:
-                    result["enrich_pending"] = True
-                if job["_request"].get("hash_files"):
-                    result["hashed"] = sum(
-                        1 for x in valid_files if x.get("hash_mode") == HASH_MODE_FULL
+            for tx_attempt in range(2):
+                with state_obj.asset_batch_transaction() as tx:
+                    if tx is None:
+                        sqlite_active = (
+                            data_root is not None
+                            and registry_store.read_change_seq(
+                                Path(data_root) / registry_store.REGISTRY_DB_FILENAME
+                            )
+                            is not None
+                        )
+                        if not sqlite_active:
+                            return None
+                        if tx_attempt == 0:
+                            registry_store.close_cached_writers()
+                            continue
+                        _error(
+                            503,
+                            "INDEX_REGISTRY_BUSY",
+                            "资产注册表写连接暂时不可用，请重试",
+                        )
+                    self._check(job)
+                    receipts = tx.get_section("index_job_receipts", {})
+                    if not isinstance(receipts, dict):
+                        receipts = {}
+                    if receipt_id in receipts:
+                        return receipts[receipt_id]
+                    valid_files = self._validate_tx_roots_and_filter(tx, job, files)
+                    tail_res = self._apply_scan_batch_in_tx(
+                        tx,
+                        job,
+                        tail_items,
+                        scan_paths=scan_paths,
+                        data_root=data_root,
+                        seq_cache=seq_cache,
                     )
-                    result["hash_sampled_oversize"] = sum(
-                        1 for x in valid_files if x.get("hash_mode") == HASH_MODE_SAMPLED
-                    )
-                if (
-                    job["_request"].get("kind") == "reindex"
-                    and not enrich_pending
-                    and "reuse" not in result
-                ):
-                    result["reuse"] = {
-                        **_empty_reuse_stats(
-                            getattr(files, "fingerprint_unavailable", 0)
-                        ),
-                        **_reuse_scope_ids(job),
+                    revision_raw = tx.get_section("revision", 1)
+                    try:
+                        revision = int(revision_raw)
+                    except (TypeError, ValueError):
+                        revision = 1
+                    cp = job.get("_scan_checkpoint") if isinstance(job.get("_scan_checkpoint"), dict) else {}
+                    result = {
+                        "indexed": int(cp.get("committed_indexed") or 0) + int(tail_res["indexed"]),
+                        "updated": int(cp.get("committed_updated") or 0) + int(tail_res["updated"]),
+                        "scanned": len(valid_files),
+                        "revision": revision,
                     }
-                if scan_paths is None and not enrich_pending:
-                    scene_summary = {}
-                    for item in valid_files:
-                        _record_scene_detection_failure(scene_summary, item.get("metadata"))
-                    if scene_summary:
-                        result["enrich"] = scene_summary
-                receipts[receipt_id] = result
-                tx.set_section("index_job_receipts", receipts)
-                new_seq = tx.bump_change_seq()
+                    if generation_stats is not None:
+                        result["generation"] = dict(generation_stats)
+                    if enrich_pending:
+                        result["enrich_pending"] = True
+                    if job["_request"].get("hash_files"):
+                        result["hashed"] = sum(
+                            1 for x in valid_files if x.get("hash_mode") == HASH_MODE_FULL
+                        )
+                        result["hash_sampled_oversize"] = sum(
+                            1 for x in valid_files if x.get("hash_mode") == HASH_MODE_SAMPLED
+                        )
+                    if (
+                        job["_request"].get("kind") == "reindex"
+                        and not enrich_pending
+                        and "reuse" not in result
+                    ):
+                        result["reuse"] = {
+                            **_empty_reuse_stats(
+                                getattr(files, "fingerprint_unavailable", 0)
+                            ),
+                            **_reuse_scope_ids(job),
+                        }
+                    if scan_paths is None and not enrich_pending:
+                        scene_summary = {}
+                        for item in valid_files:
+                            _record_scene_detection_failure(scene_summary, item.get("metadata"))
+                        if scene_summary:
+                            result["enrich"] = scene_summary
+                    receipts[receipt_id] = result
+                    tx.set_section("index_job_receipts", receipts)
+                    new_seq = tx.bump_change_seq()
+                    break
         except BaseException:
             with self._scan_seq_cache_lock:
                 self._scan_seq_cache.clear()
