@@ -644,6 +644,185 @@ def _asset_sequence_start(raw: Dict[str, Any]) -> int:
     return int(next_id[len("ast_"):])
 
 
+_SCAN_BASELINE_TOP_FIELDS = (
+    "asset_id",
+    "root_id",
+    "storage_root_id",
+    "canonical_relpath",
+    "size_bytes",
+    "modified_at",
+    "scan_version",
+    "content_fingerprint",
+    "sha256",
+    "hash_mode",
+    "full_sha256_cache",
+    "duration",
+)
+_SCAN_BASELINE_META_FIELDS = (
+    "generation",
+    "video_metadata",
+    "video_segments",
+    "lut",
+)
+
+
+def _project_scan_baseline_record(
+    asset: Any, *, fallback_asset_id: str = ""
+) -> Optional[Tuple[Tuple[str, str], Dict[str, Any]]]:
+    if not isinstance(asset, dict):
+        return None
+    root_id = str(asset.get("root_id") or "")
+    canonical_relpath = str(asset.get("canonical_relpath") or "")
+    if not root_id or not canonical_relpath:
+        return None
+    projected: Dict[str, Any] = {}
+    for field in _SCAN_BASELINE_TOP_FIELDS:
+        if field in asset:
+            projected[field] = asset[field]
+    if not projected.get("asset_id") and fallback_asset_id:
+        projected["asset_id"] = fallback_asset_id
+    source_meta = asset.get("metadata")
+    if isinstance(source_meta, dict):
+        meta_proj = {
+            field: source_meta[field]
+            for field in _SCAN_BASELINE_META_FIELDS
+            if field in source_meta
+        }
+        if meta_proj:
+            projected["metadata"] = meta_proj
+    return (root_id, canonical_relpath), projected
+
+
+def read_scan_baseline(
+    root_ids: Optional[Iterable[str]] = None,
+    *,
+    data_root: Optional[Path] = None,
+) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """QIN-723：扫描与续跑轻量基线只读投影。
+
+    SQLite 激活时通过单只读连接按目标 root_id 投影最小字段集合，避免加载无关根
+    与冗余字段；JSON 模式下回退 readonly_registry_snapshot() 并按同一字段集投影。
+    """
+    scoped_roots: Optional[List[str]] = None
+    if root_ids is not None:
+        scoped_roots = sorted({str(r) for r in root_ids if str(r or "")})
+        if not scoped_roots:
+            return {}
+
+    if data_root is not None:
+        registry_path = Path(data_root) / f"{NS_REGISTRY}.json"
+    else:
+        registry_path, _ = _snapshot_paths()
+    db_path = registry_store.db_path_for_registry(registry_path)
+
+    if registry_store.read_change_seq(db_path) is not None:
+        try:
+            if registry_store.external_json_changed(registry_path):
+                with storage.namespace_lock(NS_REGISTRY):
+                    registry_store.sync_external_json_locked(
+                        registry_path,
+                        NS_REGISTRY,
+                        strict=False,
+                        global_storage=(data_root is None),
+                    )
+        except Exception:
+            pass
+        if registry_store.read_change_seq(db_path) is not None:
+            import sqlite3
+
+            uri = f"file:{Path(db_path).resolve().as_posix()}?mode=ro"
+            conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+            try:
+                conn.execute("PRAGMA query_only = ON")
+                conn.execute("PRAGMA busy_timeout = 5000")
+                if scoped_roots is not None:
+                    placeholders = ",".join("?" for _ in scoped_roots)
+                    rows = conn.execute(
+                        "SELECT asset_id, payload FROM registry_assets "
+                        f"WHERE root_id IN ({placeholders}) ORDER BY rowid",
+                        tuple(scoped_roots),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT asset_id, payload FROM registry_assets ORDER BY rowid"
+                    ).fetchall()
+                baseline: Dict[Tuple[str, str], Dict[str, Any]] = {}
+                for asset_id, payload in rows:
+                    try:
+                        asset = json.loads(payload)
+                    except (TypeError, ValueError):
+                        continue
+                    pair = _project_scan_baseline_record(
+                        asset, fallback_asset_id=str(asset_id or "")
+                    )
+                    if pair is not None:
+                        baseline[pair[0]] = pair[1]
+                return baseline
+            except sqlite3.Error:
+                pass
+            finally:
+                conn.close()
+
+    snapshot = readonly_registry_snapshot()
+    assets = snapshot.get("assets", {}) if isinstance(snapshot, dict) else {}
+    scoped_set = set(scoped_roots) if scoped_roots is not None else None
+    baseline = {}
+    for asset_id, asset in assets.items():
+        if not isinstance(asset, dict):
+            continue
+        if scoped_set is not None and str(asset.get("root_id") or "") not in scoped_set:
+            continue
+        pair = _project_scan_baseline_record(
+            asset, fallback_asset_id=str(asset_id or "")
+        )
+        if pair is not None:
+            baseline[pair[0]] = pair[1]
+    return baseline
+
+
+def allocate_asset_sequence_in_tx(
+    tx: Any,
+    count: int,
+    *,
+    cache: Optional[Dict[str, Any]] = None,
+) -> int:
+    """QIN-723：在 SQLite 注册表行级事务内按数值口径分配连续 ast_XXXX 序号。
+
+    在 repository.py 模块边界内隔离对 ``tx._conn`` 的访问；仅在首次或检测到
+    ``change_seq`` 被外部写者推进时查询主键覆盖索引 ``asset_id``，并将本次分配的
+    最高键写回 ``sequences`` section。调用方在 ``tx.bump_change_seq()`` 且事务提交
+    成功后将 ``cache["expected_change_seq"]`` 同步为新序号，后续批次即可 O(1) 递增。
+    """
+    if count <= 0:
+        return 0
+    current_change_seq = tx.get_meta("change_seq", 0)
+    if (
+        isinstance(cache, dict)
+        and isinstance(cache.get("next_seq"), int)
+        and int(cache["next_seq"]) >= 1
+        and cache.get("expected_change_seq") == current_change_seq
+    ):
+        start = int(cache["next_seq"])
+    else:
+        sequences_raw = tx.get_section("sequences", {})
+        seq_keys = list(sequences_raw.keys()) if isinstance(sequences_raw, dict) else []
+        rows = tx._conn.execute(
+            "SELECT asset_id FROM registry_assets WHERE asset_id LIKE 'ast_%'"
+        ).fetchall()
+        asset_keys = [str(row[0]) for row in rows if row and row[0]]
+        next_id = storage.next_sequence("ast_", [*seq_keys, *asset_keys])
+        start = int(next_id[len("ast_"):])
+    highest_key = f"ast_{start + count - 1:04d}"
+    sequences = tx.get_section("sequences", {})
+    if not isinstance(sequences, dict):
+        sequences = {}
+    sequences[highest_key] = True
+    tx.set_section("sequences", sequences)
+    if isinstance(cache, dict):
+        cache["pending_next_seq"] = start + count
+    return start
+
+
 def _bump(raw: Dict[str, Any]) -> int:
     raw["revision"] = int(raw.get("revision", 1)) + 1
     return raw["revision"]

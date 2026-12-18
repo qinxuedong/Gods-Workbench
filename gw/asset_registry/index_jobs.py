@@ -90,6 +90,41 @@ VIDEO_SUFFIXES = frozenset(
 # 视频探针/哈希可能耗时数秒，只按批次落盘会让运行中的 scanned 恒为 0。
 PROGRESS_MIN_INTERVAL_SECONDS = 0.2
 PROGRESS_BATCH_SIZE = 25
+# QIN-723：同因连续失败重试上限与扫描期增量批落库参数（均可经环境变量调优）。
+DEFAULT_MAX_RETRY_FAILURES = 5
+MAX_RETRY_FAILURES_MIN = 1
+MAX_RETRY_FAILURES_MAX = 100
+MAX_RETRY_FAILURES_ENV = "GW_INDEX_JOB_MAX_RETRY_FAILURES"
+SCAN_CHECKPOINT_BATCH_SIZE_DEFAULT = 500
+SCAN_CHECKPOINT_BATCH_SIZE_ENV = "GW_INDEX_SCAN_BATCH_SIZE"
+SCAN_CHECK_CACHE_TTL_SECONDS = 0.25
+_INTERRUPT_ERROR_CODES = frozenset(
+    {"INDEX_PROCESS_INTERRUPTED", "INDEX_ENRICH_INTERRUPTED", "INDEX_CANCELLED"}
+)
+
+
+def _configured_max_retry_failures() -> int:
+    raw = os.environ.get(MAX_RETRY_FAILURES_ENV)
+    if raw is None or not str(raw).strip():
+        return DEFAULT_MAX_RETRY_FAILURES
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return DEFAULT_MAX_RETRY_FAILURES
+    if value < MAX_RETRY_FAILURES_MIN or value > MAX_RETRY_FAILURES_MAX:
+        return DEFAULT_MAX_RETRY_FAILURES
+    return value
+
+
+def _configured_scan_batch_size() -> int:
+    raw = os.environ.get(SCAN_CHECKPOINT_BATCH_SIZE_ENV)
+    if raw is None or not str(raw).strip():
+        return SCAN_CHECKPOINT_BATCH_SIZE_DEFAULT
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return SCAN_CHECKPOINT_BATCH_SIZE_DEFAULT
+    return value if value >= 1 else SCAN_CHECKPOINT_BATCH_SIZE_DEFAULT
 # 温和节流：大目录扫描时每处理 50 个文件在锁外让出 5ms 时间片，避免单核 CPU
 # 持续打满并与预览请求/主服务事件循环竞争资源；小库（<50 项）零开销。
 SCAN_THROTTLE_EVERY = 50
@@ -2523,6 +2558,30 @@ def _transaction_lock(path) -> threading.RLock:
 class _JobState(storage.JsonState):
     """任务真源损坏时失败关闭，不能回退空表复用稳定ID。"""
 
+    def __init__(self, namespace: str, default_factory):
+        super().__init__(namespace, default_factory)
+        self._cache_lock = threading.Lock()
+        self._cache_sig = None
+        self._cache_state = None
+
+    @staticmethod
+    def _stat_sig(path: Path):
+        try:
+            info = path.stat()
+        except OSError:
+            return None
+        return (
+            os.path.normcase(os.path.abspath(path)),
+            info.st_mtime_ns,
+            info.st_size,
+            getattr(info, "st_ino", 0),
+        )
+
+    def invalidate_cache(self) -> None:
+        with self._cache_lock:
+            self._cache_sig = None
+            self._cache_state = None
+
     def _retry_io(self, operation):
         """执行一次 I/O，仅对瞬时共享冲突做有界重试。
 
@@ -2543,6 +2602,11 @@ class _JobState(storage.JsonState):
 
     def read(self):
         path = storage.file_for(self.namespace)
+        before_sig = self._stat_sig(path)
+        if before_sig is not None:
+            with self._cache_lock:
+                if self._cache_sig == before_sig and self._cache_state is not None:
+                    return copy.deepcopy(self._cache_state)
 
         def load_state():
             if not path.exists():
@@ -2563,14 +2627,31 @@ class _JobState(storage.JsonState):
                 _error(503, "INDEX_STORE_INVALID", "索引任务持久状态不可读取")
 
         try:
-            return self._retry_io(load_state)
+            raw = self._retry_io(load_state)
         except PermissionError:
             # 重试预算内仍被占用：明确报存储不可读，不回落空状态复用稳定 ID。
             _error(503, "INDEX_STORE_INVALID", "索引任务持久状态不可读取")
+        after_sig = self._stat_sig(path)
+        if after_sig is not None and after_sig == before_sig:
+            with self._cache_lock:
+                self._cache_sig = after_sig
+                self._cache_state = copy.deepcopy(raw)
+        elif after_sig is None:
+            self.invalidate_cache()
+        return raw
 
     def _write_locked(self, payload) -> None:
         """调用方已持事务锁时的落盘体；含单次 I/O 及其有界重试预算。"""
         self._retry_io(lambda: storage.save(self.namespace, payload))
+
+    def _refresh_cache_after_write(self, path: Path, payload) -> None:
+        sig = self._stat_sig(path)
+        if sig is not None:
+            with self._cache_lock:
+                self._cache_sig = sig
+                self._cache_state = copy.deepcopy(payload)
+        else:
+            self.invalidate_cache()
 
     def write(self, payload) -> None:
         """整份快照替换：事务锁包住单次落盘及其重试预算。
@@ -2579,8 +2660,14 @@ class _JobState(storage.JsonState):
         后提交者按先到先得整体覆盖，不属于 lost update（那是读-改-写事务之间
         的概念）。现有调用点均在 IndexJobs 的任务锁内构造 payload。
         """
-        with _transaction_lock(storage.file_for(self.namespace)):
-            self._write_locked(payload)
+        path = storage.file_for(self.namespace)
+        with _transaction_lock(path):
+            try:
+                self._write_locked(payload)
+            except BaseException:
+                self.invalidate_cache()
+                raise
+            self._refresh_cache_after_write(path, payload)
 
     def mutate(self, mutator):
         """事务锁内完成读-改-写，退避期间不持文件锁。
@@ -2590,10 +2677,16 @@ class _JobState(storage.JsonState):
         文件锁逐次获取。每个事务恰好获取一次事务锁（写入体不再重复获取），
         mutator 恰好执行一次，锁内不重读，不会覆盖并发提交。
         """
-        with _transaction_lock(storage.file_for(self.namespace)):
+        path = storage.file_for(self.namespace)
+        with _transaction_lock(path):
             state = self.read()
             result = mutator(state)
-            self._write_locked(state)
+            try:
+                self._write_locked(state)
+            except BaseException:
+                self.invalidate_cache()
+                raise
+            self._refresh_cache_after_write(path, state)
             return result
 
 
@@ -2615,6 +2708,11 @@ class IndexJobs:
         self._enrich_search_engine_lock = threading.Lock()
         self._enrich_search_engine: Any = None
         self._enrich_search_engine_key: str | None = None
+        self._sqlite_seq_cache_lock = threading.Lock()
+        self._sqlite_seq_cache: dict[str, tuple[Any, Any]] = {}
+        self._scan_check_verified_at: dict[tuple[str, int], float] = {}
+        self._scan_seq_cache_lock = threading.Lock()
+        self._scan_seq_cache: dict[str, Any] = {}
         self.closed = False
         self._recover()
 
@@ -2716,6 +2814,20 @@ class IndexJobs:
             self.condition.notify_all()
         self.executor.shutdown(wait=True, cancel_futures=True)
         self._close_enrich_search_engine()
+        seq_lock = getattr(self, "_sqlite_seq_cache_lock", None)
+        if seq_lock is not None:
+            with seq_lock:
+                getattr(self, "_sqlite_seq_cache", {}).clear()
+        scan_seq_lock = getattr(self, "_scan_seq_cache_lock", None)
+        if scan_seq_lock is not None:
+            with scan_seq_lock:
+                getattr(self, "_scan_seq_cache", {}).clear()
+        verified_map = getattr(self, "_scan_check_verified_at", None)
+        if isinstance(verified_map, dict):
+            verified_map.clear()
+        store_obj = getattr(self, "store", None)
+        if store_obj is not None and hasattr(store_obj, "invalidate_cache"):
+            store_obj.invalidate_cache()
         # QIN-722：释放富化热路径缓存的 SQLite 写连接，避免关停/重置后残留文件句柄。
         from gw.asset_registry import store as registry_store
 
@@ -2743,13 +2855,41 @@ class IndexJobs:
                     state_files.append(None)
                 else:
                     state_files.append((info.st_mtime_ns, info.st_size))
-            # QIN-722：SQLite 主存储激活后，旧 JSON 不再随注册表写入变化，
-            # 根配置缓存签名必须同时纳入 SQLite 提交序号（change_seq）。
+            # QIN-722 / QIN-723：SQLite 主存储激活后，根配置缓存签名须纳入
+            # change_seq；按主库与 WAL 文件 stat 签名缓存序号，避免扫描热路径
+            # 每文件多次开关只读 SQLite 连接。
             from gw.asset_registry import store as registry_store
 
-            sqlite_change_seq = registry_store.read_change_seq(
-                self.root / registry_store.REGISTRY_DB_FILENAME
-            )
+            db_path = self.root / registry_store.REGISTRY_DB_FILENAME
+            wal_path = Path(f"{db_path}-wal")
+            try:
+                db_info = db_path.stat()
+                db_stat = (db_info.st_mtime_ns, db_info.st_size)
+            except OSError:
+                db_stat = None
+            try:
+                wal_info = wal_path.stat()
+                wal_stat = (wal_info.st_mtime_ns, wal_info.st_size)
+            except OSError:
+                wal_stat = None
+            if db_stat is None:
+                sqlite_change_seq = None
+            else:
+                db_key = os.path.normcase(os.path.abspath(db_path))
+                stat_sig = (db_stat, wal_stat)
+                seq_lock = getattr(self, "_sqlite_seq_cache_lock", None)
+                seq_cache = getattr(self, "_sqlite_seq_cache", None)
+                cached = None
+                if seq_lock is not None and isinstance(seq_cache, dict):
+                    with seq_lock:
+                        cached = seq_cache.get(db_key)
+                if cached is not None and cached[0] == stat_sig:
+                    sqlite_change_seq = cached[1]
+                else:
+                    sqlite_change_seq = registry_store.read_change_seq(db_path)
+                    if seq_lock is not None and isinstance(seq_cache, dict):
+                        with seq_lock:
+                            seq_cache[db_key] = (stat_sig, sqlite_change_seq)
             return _digest(
                 {
                     "allowed_roots": os.environ.get(storage.ALLOWED_ROOTS_ENV, ""),
@@ -3016,25 +3156,82 @@ class IndexJobs:
         }
         return public
 
+    def _retry_eligibility(self, job) -> tuple[bool, str | None, str | None]:
+        """QIN-723：统一判定任务是否允许 retry。
+
+        以任务内 max_attempts 快照为准（旧任务默认 5）；服务重启/人工取消/富化中断
+        不消耗连续失败次数；仅同因连续失败达上限时返回 INDEX_RETRY_EXHAUSTED。
+        """
+        status = str(job.get("status") or "")
+        if status not in ACTIONS["retry"]:
+            return False, "当前状态或权限不允许此操作", "INDEX_ACTION_CONFLICT"
+        error_code = str(job.get("error_code") or "")
+        if status in {"interrupted", "cancelled"} or error_code in _INTERRUPT_ERROR_CODES:
+            return True, None, None
+        limit = int(job.get("max_attempts") or DEFAULT_MAX_RETRY_FAILURES)
+        used = int(job.get("consecutive_failures") or 0)
+        if used >= limit:
+            reason_code = str(job.get("last_failure_code") or error_code or "UNKNOWN")
+            return (
+                False,
+                f"同一原因连续失败已达上限（{used}/{limit}，错误码：{reason_code}）",
+                "INDEX_RETRY_EXHAUSTED",
+            )
+        return True, None, None
+
+    def _mark_job_failed(self, job, *, error_code: str, phase: str = "failed", **extra):
+        """QIN-723：统一失败状态迁移助手，维护同因连续失败计数。"""
+        code = str(error_code or "INDEX_EXECUTION_FAILED")
+        prev_code = job.get("last_failure_code")
+        prev_count = int(job.get("consecutive_failures") or 0)
+        if prev_code == code:
+            consecutive = prev_count + 1
+        else:
+            consecutive = 1
+        job.update(
+            status="failed",
+            phase=phase,
+            error_code=code,
+            consecutive_failures=consecutive,
+            last_failure_code=code,
+            **extra,
+        )
+
+    def _mark_job_succeeded(self, job, *, phase: str = "completed", **extra):
+        """QIN-723：统一成功状态迁移助手，清零连续失败计数与扫描断点。"""
+        job.update(
+            status="succeeded",
+            phase=phase,
+            error_code=None,
+            consecutive_failures=0,
+            last_failure_code=None,
+            **extra,
+        )
+        job.pop("_scan_checkpoint", None)
+
     def detail(self, job_id, auth):
         with self.lock:
             job = self._job(job_id, auth)
             writable = auth.role in EDIT_ROLES
+            retry_ok, retry_reason, _ = self._retry_eligibility(job)
             actions = {
                 a: writable
                 and job["status"] in states
-                and (a != "retry" or job["attempt"] < 5)
+                and (a != "retry" or retry_ok)
                 for a, states in ACTIONS.items()
             }
+            action_reasons = {}
+            for a, ok in actions.items():
+                if not ok:
+                    if a == "retry" and writable and retry_reason:
+                        action_reasons[a] = retry_reason
+                    else:
+                        action_reasons[a] = "当前状态或权限不允许此操作"
             view = self.public(job)
             return {
                 "job": view,
                 "actions": actions,
-                "action_reasons": {
-                    a: "当前状态或权限不允许此操作"
-                    for a, ok in actions.items()
-                    if not ok
-                },
+                "action_reasons": action_reasons,
                 "data_status": view["data_status"],
                 "data_gaps": view["data_gaps"],
                 "next_action": view["next_action"],
@@ -3586,7 +3783,9 @@ class IndexJobs:
                 "phase": "queued",
                 "version": 1,
                 "attempt": 1,
-                "max_attempts": 5,
+                "max_attempts": _configured_max_retry_failures(),
+                "consecutive_failures": 0,
+                "last_failure_code": None,
                 "created_at": storage.now_iso(),
                 "updated_at": storage.now_iso(),
                 "scanned": 0,
@@ -3627,11 +3826,7 @@ class IndexJobs:
         try:
             self.executor.submit(self._run, job["job_id"], job["attempt"])
         except RuntimeError:
-            job.update(
-                status="failed",
-                phase="failed",
-                error_code="INDEX_EXECUTOR_UNAVAILABLE",
-            )
+            self._mark_job_failed(job, error_code="INDEX_EXECUTOR_UNAVAILABLE")
             job["version"] += 1
             self._save(job)
 
@@ -3822,9 +4017,15 @@ class IndexJobs:
                     self._settle_resource_folder_registration(operation_id)
                     job = self._job(job_id, auth)
                     registration = job.get("_resource_folder_registration") or {}
-            if job["status"] not in ACTIONS[action] or (
-                action == "retry" and job["attempt"] >= 5
-            ):
+            if action == "retry":
+                retry_ok, retry_reason, retry_code = self._retry_eligibility(job)
+                if not retry_ok:
+                    _error(
+                        409,
+                        retry_code or "INDEX_ACTION_CONFLICT",
+                        retry_reason or "当前任务状态不允许此操作",
+                    )
+            elif job["status"] not in ACTIONS[action]:
                 _error(409, "INDEX_ACTION_CONFLICT", "当前任务状态不允许此操作")
             if action == "retry":
                 if (
@@ -3845,11 +4046,38 @@ class IndexJobs:
                         if scope.get("root_id") == registration.get("root_id"):
                             scope["root_id"] = retry_registration["root_id"]
                 self._check(job, refresh_roots=True)
+                prev_status = str(job.get("status") or "")
+                prev_scanned = int(job.get("scanned") or 0)
+                prev_result = job.get("result") if isinstance(job.get("result"), dict) else None
+                cp = job.get("_scan_checkpoint")
+                cp = dict(cp) if isinstance(cp, dict) else {}
+                if prev_status == "failed":
+                    # 失败重试强制重置 snapshot_committed 与错误计数，完整重扫与校验。
+                    cp["snapshot_committed"] = False
+                    next_scanned = prev_scanned if int(cp.get("committed_batches") or 0) > 0 else 0
+                else:
+                    # 中断/取消续跑：保留已扫基数与前序收据/批次累计计数。
+                    if (
+                        prev_result is not None
+                        and int(cp.get("committed_indexed") or 0) == 0
+                        and int(cp.get("committed_updated") or 0) == 0
+                        and (
+                            int(prev_result.get("indexed") or 0) > 0
+                            or int(prev_result.get("updated") or 0) > 0
+                        )
+                    ):
+                        cp["committed_indexed"] = int(prev_result.get("indexed") or 0)
+                        cp["committed_updated"] = int(prev_result.get("updated") or 0)
+                    next_scanned = prev_scanned
+                if cp:
+                    job["_scan_checkpoint"] = cp
+                new_attempt = job["attempt"] + 1
+                self._scan_check_verified_at.pop((job_id, job["attempt"]), None)
                 job.update(
                     status="queued",
                     phase="queued",
-                    attempt=job["attempt"] + 1,
-                    scanned=0,
+                    attempt=new_attempt,
+                    scanned=next_scanned,
                     error_count=0,
                     result=None,
                     error_code=None,
@@ -3884,16 +4112,38 @@ class IndexJobs:
                 self._dispatch(job)
             return self.detail(job_id, auth)
 
-    def _checkpoint(self, job_id, attempt):
+    def _checkpoint(self, job_id, attempt, *, scan_hot_path: bool = False):
         with self.condition:
             while True:
                 job = self.store.read()["jobs"][job_id]
                 if job["attempt"] != attempt or job["status"] in TERMINAL:
                     raise _Stopped()
-                self._check(job)
+                if scan_hot_path:
+                    if (
+                        self.closed
+                        or _runtime_path_configuration() != self._runtime_path_configuration
+                    ):
+                        _error(409, "INDEX_PROCESS_INTERRUPTED", "任务执行环境已停止")
+                    key = (job_id, attempt)
+                    now = time.monotonic()
+                    last_verified = self._scan_check_verified_at.get(key)
+                    if (
+                        last_verified is None
+                        or now - last_verified >= SCAN_CHECK_CACHE_TTL_SECONDS
+                    ):
+                        self._check(job)
+                        self._scan_check_verified_at[key] = now
+                else:
+                    self._check(job)
                 if job["status"] != "paused":
                     return job
                 self.condition.wait(0.2)
+
+    def _hot_checkpoint(self, job_id, attempt):
+        """扫描热路径检查点：若测试覆写了实例级 _checkpoint，则只传 2 个位置参数。"""
+        if "_checkpoint" in getattr(self, "__dict__", {}):
+            return self._checkpoint(job_id, attempt)
+        return self._checkpoint(job_id, attempt, scan_hot_path=True)
 
     def _reverify_workspace_context(self, job):
         """执行时刻重新核验映射，历史 verified 标记不作为放行依据。"""
@@ -4838,14 +5088,21 @@ class IndexJobs:
                 with self.condition:
                     job = self._checkpoint(job_id, attempt)
                     failed = int(result.get("failed") or 0)
-                    job.update(
-                        status="failed" if failed else "succeeded",
-                        phase="failed" if failed else "completed",
-                        scanned=int(result.get("assets") or 0),
-                        error_count=failed,
-                        result=result,
-                        error_code="VIDEO_DESCRIPTION_FAILED" if failed else None,
-                    )
+                    if failed:
+                        self._mark_job_failed(
+                            job,
+                            error_code="VIDEO_DESCRIPTION_FAILED",
+                            scanned=int(result.get("assets") or 0),
+                            error_count=failed,
+                            result=result,
+                        )
+                    else:
+                        self._mark_job_succeeded(
+                            job,
+                            scanned=int(result.get("assets") or 0),
+                            error_count=0,
+                            result=result,
+                        )
                     job["version"] += 1
                     self._save(job)
                     self.condition.notify_all()
@@ -4854,12 +5111,10 @@ class IndexJobs:
                 result = self._run_shot_vector_rebuild(job_id, attempt, roots)
                 with self.condition:
                     job = self._checkpoint(job_id, attempt)
-                    job.update(
-                        status="succeeded",
-                        phase="completed",
+                    self._mark_job_succeeded(
+                        job,
                         scanned=result["assets"],
                         result=result,
-                        error_code=None,
                     )
                     job["version"] += 1
                     self._save(job)
@@ -4869,14 +5124,21 @@ class IndexJobs:
                 result = self._run_asr_transcription(job_id, attempt, request)
                 with self.condition:
                     job = self._checkpoint(job_id, attempt)
-                    job.update(
-                        status="failed" if result["failed"] else "succeeded",
-                        phase="failed" if result["failed"] else "completed",
-                        scanned=result["assets"],
-                        error_count=result["failed"],
-                        result=result,
-                        error_code="ASR_TRANSCRIPTION_FAILED" if result["failed"] else None,
-                    )
+                    if result["failed"]:
+                        self._mark_job_failed(
+                            job,
+                            error_code="ASR_TRANSCRIPTION_FAILED",
+                            scanned=result["assets"],
+                            error_count=result["failed"],
+                            result=result,
+                        )
+                    else:
+                        self._mark_job_succeeded(
+                            job,
+                            scanned=result["assets"],
+                            error_count=0,
+                            result=result,
+                        )
                     job["version"] += 1
                     self._save(job)
                     self.condition.notify_all()
@@ -4909,6 +5171,14 @@ class IndexJobs:
                 job.update(phase="indexing", scanned=len(files))
                 self._save(job)
                 if job["error_count"]:
+                    cp_err = job.get("_scan_checkpoint") or {}
+                    committed_batches = int(cp_err.get("committed_batches") or 0)
+                    if committed_batches > 0:
+                        _error(
+                            503,
+                            "INDEX_FILE_ERRORS",
+                            f"扫描存在不可读取文件，已停止后续提交（此前已安全落盘 {committed_batches} 个健康批次，修复后重试可复用）",
+                        )
                     _error(
                         503,
                         "INDEX_FILE_ERRORS",
@@ -4917,27 +5187,17 @@ class IndexJobs:
                 # 提交必须与取消/暂停在同一线程锁内线性化：
                 # test_commit_wins_cancel_never_reports_cancelled 覆盖该不变量，
                 # 不能在提交期间放开任务锁。
-                # 提交前先取幂等基线（只保留判定所需字段的快照，避免提交
-                #  mutate 原地修改同一 dict 造成基线漂移）。
+                # QIN-723：直接复用 _scan 已读取的轻量基线构造 pre_commit_existing，
+                # 避免提交前再次全库加载 readonly_registry_snapshot()。
                 pre_commit_existing = {}
                 if enrich_tasks:
-                    from gw.asset_registry import repository as repo
-
-                    try:
-                        for asset in (
-                            repo.readonly_registry_snapshot().get("assets", {}).values()
-                        ):
-                            if not isinstance(asset, dict):
-                                continue
+                    scan_baseline = getattr(files, "baseline", None)
+                    if isinstance(scan_baseline, dict):
+                        for identity, asset in scan_baseline.items():
                             source_metadata = asset.get("metadata")
                             if not isinstance(source_metadata, dict):
                                 source_metadata = {}
-                            pre_commit_existing[
-                                (
-                                    str(asset.get("root_id") or ""),
-                                    str(asset.get("canonical_relpath") or ""),
-                                )
-                            ] = {
+                            pre_commit_existing[identity] = {
                                 "size_bytes": asset.get("size_bytes"),
                                 "modified_at": asset.get("modified_at"),
                                 "scan_version": asset.get("scan_version"),
@@ -4951,8 +5211,39 @@ class IndexJobs:
                                     if field in source_metadata
                                 },
                             }
-                    except Exception:
-                        pre_commit_existing = {}
+                    else:
+                        from gw.asset_registry import repository as repo
+
+                        try:
+                            for asset in (
+                                repo.readonly_registry_snapshot().get("assets", {}).values()
+                            ):
+                                if not isinstance(asset, dict):
+                                    continue
+                                source_metadata = asset.get("metadata")
+                                if not isinstance(source_metadata, dict):
+                                    source_metadata = {}
+                                pre_commit_existing[
+                                    (
+                                        str(asset.get("root_id") or ""),
+                                        str(asset.get("canonical_relpath") or ""),
+                                    )
+                                ] = {
+                                    "size_bytes": asset.get("size_bytes"),
+                                    "modified_at": asset.get("modified_at"),
+                                    "scan_version": asset.get("scan_version"),
+                                    "sha256": asset.get("sha256"),
+                                    "hash_mode": asset.get("hash_mode"),
+                                    "full_sha256_cache": asset.get("full_sha256_cache"),
+                                    "duration": asset.get("duration"),
+                                    "metadata": {
+                                        field: source_metadata[field]
+                                        for field in ("video_segments", "video_metadata")
+                                        if field in source_metadata
+                                    },
+                                }
+                        except Exception:
+                            pre_commit_existing = {}
                 job["_enrich_commit_options"] = {
                     "enrich_pending": bool(enrich_tasks)
                 }
@@ -4961,14 +5252,24 @@ class IndexJobs:
                 finally:
                     job.pop("_enrich_commit_options", None)
                 if enrich_tasks:
+                    cp_committed = dict(job.get("_scan_checkpoint") or {})
+                    prev_indexed = int(cp_committed.get("committed_indexed") or 0)
+                    prev_updated = int(cp_committed.get("committed_updated") or 0)
+                    merged_indexed = max(prev_indexed, int(result.get("indexed") or 0))
+                    merged_updated = max(prev_updated, int(result.get("updated") or 0))
+                    cp_committed["roots_fingerprint"] = str(job.get("_fingerprint") or "")
+                    cp_committed["snapshot_committed"] = True
+                    cp_committed["committed_indexed"] = merged_indexed
+                    cp_committed["committed_updated"] = merged_updated
+                    result["indexed"] = merged_indexed
+                    result["updated"] = merged_updated
+                    job["_scan_checkpoint"] = cp_committed
                     job.update(phase="indexed", result=result, enrich=dict(summary))
                 else:
-                    job.update(
-                        status="succeeded",
-                        phase="completed",
+                    self._mark_job_succeeded(
+                        job,
                         result=result,
                         scanned=len(files),
-                        error_code=None,
                     )
                 job["version"] += 1
                 self._save(job)
@@ -5008,14 +5309,22 @@ class IndexJobs:
                 )
             with self.condition:
                 job = self._checkpoint(job_id, attempt)
-                job.update(
-                    status="interrupted" if interrupted else "succeeded",
-                    phase="interrupted" if interrupted else "completed",
-                    result=result,
-                    scanned=len(files),
-                    error_code="INDEX_ENRICH_INTERRUPTED" if interrupted else None,
-                    enrich=dict(summary),
-                )
+                if interrupted:
+                    job.update(
+                        status="interrupted",
+                        phase="interrupted",
+                        result=result,
+                        scanned=len(files),
+                        error_code="INDEX_ENRICH_INTERRUPTED",
+                        enrich=dict(summary),
+                    )
+                else:
+                    self._mark_job_succeeded(
+                        job,
+                        result=result,
+                        scanned=len(files),
+                        enrich=dict(summary),
+                    )
                 job["version"] += 1
                 self._save(job)
                 self.condition.notify_all()
@@ -5043,25 +5352,36 @@ class IndexJobs:
                     receipt["enrich"] = enrich
                     enrich_interrupted = True
                 if enrich_interrupted:
-                    status, phase = "interrupted", "interrupted"
-                    error_code = "INDEX_ENRICH_INTERRUPTED"
+                    job.update(
+                        status="interrupted",
+                        phase="interrupted",
+                        result=receipt,
+                        error_code="INDEX_ENRICH_INTERRUPTED",
+                    )
                 elif receipt:
-                    status, phase = "succeeded", "completed"
-                    error_code = None
+                    self._mark_job_succeeded(job, result=receipt)
+                elif self.closed:
+                    job.update(
+                        status="interrupted",
+                        phase="interrupted",
+                        result=receipt,
+                        error_code=(
+                            exc.code
+                            if isinstance(exc, CleanroomException)
+                            else "INDEX_PROCESS_INTERRUPTED"
+                        ),
+                    )
                 else:
-                    status = "interrupted" if self.closed else "failed"
-                    phase = status
                     error_code = (
                         exc.code
                         if isinstance(exc, CleanroomException)
                         else "INDEX_EXECUTION_FAILED"
                     )
-                job.update(
-                    status=status,
-                    phase=phase,
-                    result=receipt,
-                    error_code=error_code,
-                )
+                    self._mark_job_failed(
+                        job,
+                        error_code=error_code,
+                        result=receipt,
+                    )
                 job["version"] += 1
                 # 恢复时只相信注册表收据，禁止重新提交。
                 with suppress(Exception):
@@ -5094,7 +5414,7 @@ class IndexJobs:
         try:
             while True:
                 with self.condition:
-                    self._checkpoint(job_id, attempt)
+                    self._hot_checkpoint(job_id, attempt)
                     try:
                         child = next(iterator)
                     except StopIteration:
@@ -5230,7 +5550,7 @@ class IndexJobs:
         """
         size = int(expected.st_size)
         with self.condition:
-            self._checkpoint(job_id, attempt)
+            self._hot_checkpoint(job_id, attempt)
             if (
                 path.resolve() != path.absolute()
                 and not storage._is_network_path(str(path))
@@ -5254,10 +5574,8 @@ class IndexJobs:
                 digest.update(struct.pack("<Q", length))
                 if length <= 0:
                     continue
-                with self.condition:
-                    self._checkpoint(job_id, attempt)
-                    handle.seek(offset)
-                    sample = handle.read(length)
+                handle.seek(offset)
+                sample = handle.read(length)
                 if len(sample) != length:
                     _error(409, "INDEX_FILE_CHANGED", "指纹采样读取长度不一致")
                 digest.update(sample)
@@ -5301,6 +5619,47 @@ class IndexJobs:
             {"root_id": root_id, "prefix": "", "storage_root_id": root_id}
             for root_id in request["roots"]
         ]
+        scan_data_root_init = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+        scoped_root_ids_all = [str(s["root_id"]) for s in scopes if s.get("root_id")]
+        baseline_root_key = (
+            self._root_snapshot_key()
+            if getattr(self, "root", None) is not None
+            else None
+        )
+        baseline: dict[tuple[str, str], dict[str, Any]] = {}
+        if want_generation:
+            try:
+                baseline = repo.read_scan_baseline(
+                    scoped_root_ids_all, data_root=scan_data_root_init
+                )
+            except Exception:
+                baseline = {}
+        store_obj = getattr(self, "store", None)
+        with self.condition:
+            initial_job = (
+                store_obj.read()["jobs"].get(job_id)
+                if store_obj is not None
+                else None
+            )
+            resume_scanned_floor = int((initial_job or {}).get("scanned") or 0)
+            has_registration = bool((initial_job or {}).get("_resource_folder_registration"))
+            job_fingerprint = str((initial_job or {}).get("_fingerprint") or "")
+        from gw.asset_registry import store as registry_store
+
+        sqlite_active = (
+            store_obj is not None
+            and scan_data_root_init is not None
+            and registry_store.read_change_seq(
+                Path(scan_data_root_init) / registry_store.REGISTRY_DB_FILENAME
+            )
+            is not None
+        )
+        allow_incremental_batches = (
+            fast_scan and want_generation and not has_registration and sqlite_active
+        )
+        scan_batch_size = _configured_scan_batch_size()
+        dirty_batch: list[dict[str, Any]] = []
+        committed_in_scan: set[tuple[str, str]] = set()
         for scope in scopes:
             root_id = scope["root_id"]
             root = roots[root_id]
@@ -5433,19 +5792,40 @@ class IndexJobs:
                             # 复用过期哈希/镜头数据。
                             "scan_version": _file_version(info),
                         }
-                        if path.suffix.lower() == ".cube":
-                            from gw.asset_registry.lut_cube import (
-                                LutCubeError,
-                                parse_lut_cube_file,
+                        identity = (root_id, item["canonical_relpath"])
+                        base_record = baseline.get(identity) if want_generation else None
+                        unchanged_in_baseline = (
+                            base_record is not None
+                            and _same_file_version(
+                                base_record.get("scan_version"), item["scan_version"]
                             )
-
-                            try:
+                        )
+                        base_meta = (
+                            base_record.get("metadata")
+                            if isinstance(base_record, dict)
+                            and isinstance(base_record.get("metadata"), dict)
+                            else {}
+                        )
+                        backfill_needed = False
+                        if path.suffix.lower() == ".cube":
+                            if unchanged_in_baseline and "lut" in base_meta:
                                 item["kind"] = "lut"
-                                item["metadata"] = {
-                                    "lut": parse_lut_cube_file(path)
-                                }
-                            except LutCubeError as exc:
-                                _error(422, exc.code, str(exc))
+                                item["metadata"] = {"lut": base_meta["lut"]}
+                            else:
+                                from gw.asset_registry.lut_cube import (
+                                    LutCubeError,
+                                    parse_lut_cube_file,
+                                )
+
+                                try:
+                                    item["kind"] = "lut"
+                                    item["metadata"] = {
+                                        "lut": parse_lut_cube_file(path)
+                                    }
+                                    if unchanged_in_baseline:
+                                        backfill_needed = True
+                                except LutCubeError as exc:
+                                    _error(422, exc.code, str(exc))
                         if path.suffix.lower() in VIDEO_SUFFIXES and not fast_scan:
                             video_metadata, duration = _video_index_data(path)
                             item["metadata"] = video_metadata
@@ -5459,6 +5839,8 @@ class IndexJobs:
                             # QIN-600：只读元数据段（不解码像素）。失败只计 warning，
                             # 不影响该文件入库；文件不可读的 OSError 仍走下方既有
                             # error_count 路径。无元数据时不写该键（AC4）。
+                            # QIN-723：保留既有 generation 提取与补齐/并发写合并契约，
+                            # 不因基线命中跳过 extract_generation。
                             generation, warnings = (
                                 generation_metadata.extract_generation(path)
                             )
@@ -5473,22 +5855,41 @@ class IndexJobs:
                                     generation_stats["comfyui_tagged"] += 1
                                 if generation.get("truncated"):
                                     generation_stats["truncated"] += 1
+                                if unchanged_in_baseline and (
+                                    base_meta.get("generation") != generation
+                                    or (
+                                        baseline_root_key is not None
+                                        and self._root_snapshot_key()
+                                        != baseline_root_key
+                                    )
+                                ):
+                                    backfill_needed = True
                         if want_generation:
-                            # QIN-721：重建索引时记录轻量内容采样指纹，供跨根搬家/
-                            # 拷贝到 NAS 后反查已富化资产；只读采样，失败安全回退
-                            # 正常富化（不把源盘不可读升级为整单失败）。
-                            try:
-                                item[CONTENT_FINGERPRINT_FIELD] = (
-                                    self._content_fingerprint(
+                            reused_fp = (
+                                base_record.get(CONTENT_FINGERPRINT_FIELD)
+                                if unchanged_in_baseline
+                                and isinstance(base_record, dict)
+                                else None
+                            )
+                            if isinstance(reused_fp, str) and reused_fp:
+                                item[CONTENT_FINGERPRINT_FIELD] = reused_fp
+                            else:
+                                # QIN-721：重建索引时记录轻量内容采样指纹，供跨根搬家/
+                                # 拷贝到 NAS 后反查已富化资产；只读采样，失败安全回退
+                                # 正常富化（不把源盘不可读升级为整单失败）。
+                                try:
+                                    computed_fp = self._content_fingerprint(
                                         job_id, attempt, path, info
                                     )
-                                )
-                            except OSError:
-                                fingerprint_unavailable += 1
-                            except CleanroomException as exc:
-                                if exc.code != "INDEX_FILE_CHANGED":
-                                    raise
-                                fingerprint_unavailable += 1
+                                    item[CONTENT_FINGERPRINT_FIELD] = computed_fp
+                                    if unchanged_in_baseline and computed_fp:
+                                        backfill_needed = True
+                                except OSError:
+                                    fingerprint_unavailable += 1
+                                except CleanroomException as exc:
+                                    if exc.code != "INDEX_FILE_CHANGED":
+                                        raise
+                                    fingerprint_unavailable += 1
                         if request["hash_files"] and not fast_scan:
                             # QIN-564：超限文件不再 413 fail-fast 整单失败，
                             # 改走首尾 4MiB + 长度的采样哈希并诚实标记 hash_mode。
@@ -5511,7 +5912,63 @@ class IndexJobs:
                                 )
                         files.append(item)
                         if fast_scan:
-                            scan_paths[(root_id, item["canonical_relpath"])] = path
+                            scan_paths[identity] = path
+                        if allow_incremental_batches and (not unchanged_in_baseline or backfill_needed):
+                            dirty_batch.append(item)
+                            if len(dirty_batch) >= scan_batch_size:
+                                with self.condition:
+                                    live_job = self._checkpoint(job_id, attempt)
+                                    can_flush = int(live_job.get("error_count") or 0) == 0
+                                if can_flush:
+                                    batch_res = self._commit_scan_batch_incremental(
+                                        live_job,
+                                        dirty_batch,
+                                        scan_paths=scan_paths,
+                                        data_root=scan_data_root,
+                                    )
+                                    if batch_res is not None:
+                                        for flushed_item in dirty_batch:
+                                            flushed_id = (
+                                                flushed_item["root_id"],
+                                                flushed_item["canonical_relpath"],
+                                            )
+                                            committed_in_scan.add(flushed_id)
+                                            baseline[flushed_id] = dict(flushed_item)
+                                        dirty_batch = []
+                                        if baseline_root_key is not None:
+                                            baseline_root_key = self._root_snapshot_key()
+                                        with suppress(OSError):
+                                            with self.condition:
+                                                live_job = self.store.read()["jobs"].get(job_id)
+                                                if live_job and live_job.get("attempt") == attempt:
+                                                    cp = dict(
+                                                        live_job.get("_scan_checkpoint") or {}
+                                                    )
+                                                    cp["roots_fingerprint"] = job_fingerprint
+                                                    cp["snapshot_committed"] = bool(
+                                                        cp.get("snapshot_committed")
+                                                    )
+                                                    cp["committed_batches"] = (
+                                                        int(cp.get("committed_batches") or 0) + 1
+                                                    )
+                                                    cp["committed_indexed"] = (
+                                                        int(cp.get("committed_indexed") or 0)
+                                                        + int(batch_res["indexed"])
+                                                    )
+                                                    cp["committed_updated"] = (
+                                                        int(cp.get("committed_updated") or 0)
+                                                        + int(batch_res["updated"])
+                                                    )
+                                                    live_job["_scan_checkpoint"] = cp
+                                                    live_job["scanned"] = max(
+                                                        resume_scanned_floor, len(files)
+                                                    )
+                                                    self._save(live_job)
+                                        with self.condition:
+                                            self._checkpoint(job_id, attempt)
+                                    else:
+                                        dirty_batch = []
+                                        allow_incremental_batches = False
                         want_video = path.suffix.lower() in VIDEO_SUFFIXES
                         want_hash = bool(request["hash_files"])
                         # 只有确实需要后台重活的文件才进富化清单：非哈希、
@@ -5544,8 +6001,8 @@ class IndexJobs:
                             # 绝不把状态盘抖动算成素材文件不可读而整单失败（INDEX_FILE_ERRORS）。
                             with suppress(OSError):
                                 with self.condition:
-                                    job = self._checkpoint(job_id, attempt)
-                                    job["scanned"] = len(files)
+                                    job = self._hot_checkpoint(job_id, attempt)
+                                    job["scanned"] = max(resume_scanned_floor, len(files))
                                     self._save(job)
                             progress_saved_at = now
                         if (
@@ -5567,6 +6024,10 @@ class IndexJobs:
         scanned.enrich_tasks = enrich_tasks
         scanned.scan_paths = scan_paths if fast_scan else None
         scanned.fingerprint_unavailable = fingerprint_unavailable
+        scanned.baseline = baseline if want_generation else None
+        scanned.dirty_tail = dirty_batch if allow_incremental_batches else None
+        scanned.committed_in_scan = committed_in_scan if allow_incremental_batches else None
+        scanned.allow_final_tx = allow_incremental_batches
         return scanned
 
     def _commit(self, job, files, generation_stats=None):
@@ -5575,11 +6036,421 @@ class IndexJobs:
         QIN-652：后台富化批次走 ``_commit_items`` 而非 ``_commit``，使既有
         「一次索引任务一次提交」契约（含对 ``_commit`` 的 monkeypatch 计数）
         不被批次增量落盘打破。
+        QIN-723：SQLite 激活且无登记回滚需求的 reindex 快扫走行级尾批 + 汇总收据
+        提交 ``_commit_scan_final_tx``，避免 247k 库终态再次触发全库加载。
         """
         options = job.get("_enrich_commit_options") or {}
-        result = self._commit_items(job, files, generation_stats, options)
+        result = None
+        if (
+            job.get("_request", {}).get("kind") == "reindex"
+            and not job.get("_resource_folder_registration")
+            and getattr(files, "allow_final_tx", False)
+        ):
+            result = self._commit_scan_final_tx(job, files, generation_stats, options)
+        if result is None:
+            result = self._commit_items(job, files, generation_stats, options)
         # 提交已成功；自动预热器会等活动索引任务归零后再重读注册表。
         self._notify_lifecycle_hooks("after_commit")
+        return result
+
+    def _validate_tx_roots_and_filter(self, tx, job, items):
+        """锁内二次校验允许根、已移出来源与清除墓碑，返回合法条目列表。"""
+        from gw.asset_registry import repository as repo
+
+        purging_section = tx.get_section("purging_roots", {})
+        purging_raw = purging_section if isinstance(purging_section, dict) else {}
+        purging_ids, _ = repo._purging_root_ids_and_keys(
+            {"purging_roots": purging_raw}
+        )
+        commit_data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+        if commit_data_root is not None:
+            data_path = Path(commit_data_root)
+            removed_ids = repo._extract_removed_root_ids(
+                repo._read_json_snapshot_no_lock(data_path / "allowed_roots.json"),
+                repo._read_json_snapshot_no_lock(data_path / "storage_settings.json"),
+                {"purging_roots": purging_raw},
+            )
+        else:
+            removed_ids = repo._removed_root_ids()
+        blocked_ids = purging_ids | removed_ids
+        scoped_root_ids = {
+            str(s.get("root_id") or "")
+            for s in (job.get("_request", {}).get("scopes") or [])
+            if s.get("root_id")
+        }
+        scoped_source_ids = {
+            str(s.get("storage_root_id") or "")
+            for s in (job.get("_request", {}).get("scopes") or [])
+            if s.get("storage_root_id")
+        }
+        live_root_ids = (
+            {storage.root_identity_id(r) for r in storage.allowed_roots()}
+            if scoped_root_ids
+            else set()
+        )
+        if (scoped_root_ids | scoped_source_ids) & blocked_ids or (
+            scoped_root_ids
+            and any(rid not in live_root_ids for rid in scoped_root_ids)
+        ):
+            _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已移除或正在清除")
+        return [
+            item
+            for item in items
+            if str(item.get("root_id") or "") not in blocked_ids
+            and str(item.get("storage_root_id") or "") not in blocked_ids
+            and (
+                not scoped_root_ids
+                or str(item.get("root_id") or "") in live_root_ids
+            )
+        ]
+
+    def _apply_scan_batch_in_tx(
+        self,
+        tx,
+        job,
+        batch_items,
+        *,
+        scan_paths=None,
+        data_root=None,
+        seq_cache=None,
+    ):
+        """QIN-723：扫描期增量批与终态尾批共享的 SQLite 行级写入核心。
+
+        统一处理：锁内根校验、legacy 无 root_id 回填/ambiguous/repair_queue、
+        非 update_only 版本变化锁内 lstat 复核、数值序列分配、revision 递增、
+        轻量检索文档幂等 upsert（异常关闭 search engine）。
+        """
+        from gw.asset_registry import repository as repo
+
+        valid_items = self._validate_tx_roots_and_filter(tx, job, batch_items)
+        if not valid_items:
+            return {"indexed": 0, "updated": 0, "mutated": False}
+        by_relpath: dict[str, list[dict]] = {}
+        for item in valid_items:
+            by_relpath.setdefault(item["canonical_relpath"], []).append(item)
+        repair_queue = tx.get_section("identity_repair_queue", [])
+        if not isinstance(repair_queue, list):
+            repair_queue = []
+        repair_queue_dirty = False
+        legacy_complete = bool(job.get("_request", {}).get("legacy_identity_scan_complete"))
+
+        # 第一遍：定位已有记录与 legacy 回填/ambiguous，统计需新建资产数以一次分配序列区间。
+        resolved_entries: list[tuple[dict, tuple[str, dict] | None]] = []
+        new_count = 0
+        handled_legacy_relpaths: set[str] = set()
+        for item in valid_items:
+            root_id = item["root_id"]
+            canonical_relpath = item["canonical_relpath"]
+            found = tx.find_asset_by_identity(root_id, canonical_relpath)
+            if found is None and canonical_relpath not in handled_legacy_relpaths:
+                handled_legacy_relpaths.add(canonical_relpath)
+                unidentified = [
+                    (aid, rec)
+                    for aid, rec in tx.find_assets_by_relpath(canonical_relpath)
+                    if isinstance(rec, dict) and not rec.get("root_id")
+                ]
+                if unidentified:
+                    matches = by_relpath.get(canonical_relpath) or []
+                    if legacy_complete and len(matches) == 1:
+                        last_bound = None
+                        for aid, rec in unidentified:
+                            rec["root_id"] = root_id
+                            rec["storage_root_id"] = item.get("storage_root_id")
+                            rec["canonical_relpath"] = canonical_relpath
+                            tx.upsert_asset(aid, rec)
+                            last_bound = (aid, rec)
+                        found = last_bound
+                    else:
+                        for aid, rec in unidentified:
+                            rec["identity_status"] = "ambiguous"
+                            tx.upsert_asset(aid, rec)
+                            if aid and aid not in repair_queue:
+                                repair_queue.append(aid)
+                                repair_queue_dirty = True
+            if found is None:
+                new_count += 1
+            resolved_entries.append((item, found))
+
+        if repair_queue_dirty:
+            tx.set_section("identity_repair_queue", repair_queue)
+
+        next_asset_number = (
+            repo.allocate_asset_sequence_in_tx(tx, new_count, cache=seq_cache)
+            if new_count > 0
+            else 0
+        )
+        added = 0
+        updated = 0
+        mutated_db = repair_queue_dirty
+        search_documents: dict[str, dict] = {}
+        for item, found in resolved_entries:
+            identity = (item["root_id"], item["canonical_relpath"])
+            if found is not None:
+                asset_id, existing = found
+                item_version = item.get("scan_version")
+                version_changed = not _same_file_version(
+                    existing.get("scan_version"), item_version
+                )
+                if version_changed and scan_paths is not None:
+                    path = scan_paths.get(identity)
+                    try:
+                        current_stat = path.lstat() if path is not None else None
+                    except OSError:
+                        current_stat = None
+                    current_version = _file_version(current_stat) if current_stat else {}
+                    if isinstance(item_version, dict):
+                        for field in ("ino", "dev"):
+                            if item_version.get(field) == 0:
+                                current_version[field] = 0
+                    if (
+                        current_stat is None
+                        or not stat.S_ISREG(current_stat.st_mode)
+                        or getattr(current_stat, "st_file_attributes", 0) & 0x400
+                        or not _same_file_version(current_version, item_version)
+                    ):
+                        continue
+                was_lut = existing.get("kind") == "lut"
+                changed = _merge_reindexed_fields(
+                    existing,
+                    item,
+                    update_only=False,
+                    was_lut=was_lut,
+                    version_changed=version_changed,
+                    item_version=item_version,
+                )
+                if changed:
+                    existing["updated_at"] = storage.now_iso()
+                    updated += 1
+                    if asset_id:
+                        tx.upsert_asset(asset_id, existing)
+                        search_documents[asset_id] = existing
+                        mutated_db = True
+                continue
+            asset_id = f"ast_{next_asset_number:04d}"
+            next_asset_number += 1
+            asset_kind = item.get("kind", "indexed")
+            record = repo._plain_asset(
+                asset_id,
+                item["name"],
+                asset_kind,
+                **{k: v for k, v in item.items() if k not in {"name", "kind"}},
+            )
+            tx.upsert_asset(asset_id, record)
+            search_documents[asset_id] = record
+            added += 1
+            mutated_db = True
+
+        if added > 0 or updated > 0:
+            revision_raw = tx.get_section("revision", 1)
+            try:
+                revision = int(revision_raw)
+            except (TypeError, ValueError):
+                revision = 1
+            tx.set_section("revision", revision + 1)
+
+        if search_documents:
+            search_engine = self._get_enrich_search_engine(data_root)
+            try:
+                repo._upsert_asset_search_documents(
+                    search_documents.values(),
+                    data_root=data_root,
+                    engine=search_engine,
+                )
+            except BaseException:
+                self._close_enrich_search_engine()
+                raise
+
+        return {"indexed": added, "updated": updated, "mutated": mutated_db}
+
+    def _commit_scan_batch_incremental(
+        self,
+        job,
+        batch_items,
+        *,
+        scan_paths=None,
+        data_root=None,
+    ):
+        """QIN-723：扫描期行级增量批落盘（不写终态收据）。"""
+        from gw.asset_registry import repository as repo
+
+        state_obj = repo.state()
+        with self._scan_seq_cache_lock:
+            seq_cache = self._scan_seq_cache
+        new_seq = None
+        execution_context = self._reverify_workspace_context(job)
+        context_token = (
+            workspace_context.set_execution_context(execution_context)
+            if execution_context
+            else None
+        )
+        from gw.asset_registry import store as registry_store
+
+        check_root = data_root or getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+        res = None
+        try:
+            for tx_attempt in range(2):
+                with state_obj.asset_batch_transaction() as tx:
+                    if tx is None:
+                        sqlite_active = (
+                            check_root is not None
+                            and registry_store.read_change_seq(
+                                Path(check_root) / registry_store.REGISTRY_DB_FILENAME
+                            )
+                            is not None
+                        )
+                        if not sqlite_active:
+                            return None
+                        if tx_attempt == 0:
+                            registry_store.close_cached_writers()
+                            continue
+                        _error(
+                            503,
+                            "INDEX_REGISTRY_BUSY",
+                            "资产注册表写连接暂时不可用，请重试",
+                        )
+                    self._check(job)
+                    res = self._apply_scan_batch_in_tx(
+                        tx,
+                        job,
+                        batch_items,
+                        scan_paths=scan_paths,
+                        data_root=data_root,
+                        seq_cache=seq_cache,
+                    )
+                    if res["mutated"]:
+                        new_seq = tx.bump_change_seq()
+                    break
+        except BaseException:
+            with self._scan_seq_cache_lock:
+                self._scan_seq_cache.clear()
+            raise
+        finally:
+            if context_token is not None:
+                workspace_context.reset_execution_context(context_token)
+        if new_seq is not None:
+            with self._scan_seq_cache_lock:
+                pending = self._scan_seq_cache.pop("pending_next_seq", None)
+                if pending is not None:
+                    self._scan_seq_cache["next_seq"] = pending
+                self._scan_seq_cache["expected_change_seq"] = new_seq
+        return res
+
+    def _commit_scan_final_tx(self, job, files, generation_stats, options):
+        """QIN-723：SQLite 激活的 reindex 终态尾批 + 汇总收据行级提交。"""
+        from gw.asset_registry import repository as repo
+
+        receipt_id = f"{job['job_id']}:{job['attempt']}"
+        enrich_pending = bool(options.get("enrich_pending"))
+        scan_paths = getattr(files, "scan_paths", None)
+        dirty_tail = getattr(files, "dirty_tail", None)
+        tail_items = list(dirty_tail) if isinstance(dirty_tail, list) else list(files)
+        data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+        state_obj = repo.state()
+        with self._scan_seq_cache_lock:
+            seq_cache = self._scan_seq_cache
+        new_seq = None
+        execution_context = self._reverify_workspace_context(job)
+        context_token = (
+            workspace_context.set_execution_context(execution_context)
+            if execution_context
+            else None
+        )
+        from gw.asset_registry import store as registry_store
+
+        result = None
+        try:
+            for tx_attempt in range(2):
+                with state_obj.asset_batch_transaction() as tx:
+                    if tx is None:
+                        sqlite_active = (
+                            data_root is not None
+                            and registry_store.read_change_seq(
+                                Path(data_root) / registry_store.REGISTRY_DB_FILENAME
+                            )
+                            is not None
+                        )
+                        if not sqlite_active:
+                            return None
+                        if tx_attempt == 0:
+                            registry_store.close_cached_writers()
+                            continue
+                        _error(
+                            503,
+                            "INDEX_REGISTRY_BUSY",
+                            "资产注册表写连接暂时不可用，请重试",
+                        )
+                    self._check(job)
+                    receipts = tx.get_section("index_job_receipts", {})
+                    if not isinstance(receipts, dict):
+                        receipts = {}
+                    if receipt_id in receipts:
+                        return receipts[receipt_id]
+                    valid_files = self._validate_tx_roots_and_filter(tx, job, files)
+                    tail_res = self._apply_scan_batch_in_tx(
+                        tx,
+                        job,
+                        tail_items,
+                        scan_paths=scan_paths,
+                        data_root=data_root,
+                        seq_cache=seq_cache,
+                    )
+                    revision_raw = tx.get_section("revision", 1)
+                    try:
+                        revision = int(revision_raw)
+                    except (TypeError, ValueError):
+                        revision = 1
+                    cp = job.get("_scan_checkpoint") if isinstance(job.get("_scan_checkpoint"), dict) else {}
+                    result = {
+                        "indexed": int(cp.get("committed_indexed") or 0) + int(tail_res["indexed"]),
+                        "updated": int(cp.get("committed_updated") or 0) + int(tail_res["updated"]),
+                        "scanned": len(valid_files),
+                        "revision": revision,
+                    }
+                    if generation_stats is not None:
+                        result["generation"] = dict(generation_stats)
+                    if enrich_pending:
+                        result["enrich_pending"] = True
+                    if job["_request"].get("hash_files"):
+                        result["hashed"] = sum(
+                            1 for x in valid_files if x.get("hash_mode") == HASH_MODE_FULL
+                        )
+                        result["hash_sampled_oversize"] = sum(
+                            1 for x in valid_files if x.get("hash_mode") == HASH_MODE_SAMPLED
+                        )
+                    if (
+                        job["_request"].get("kind") == "reindex"
+                        and not enrich_pending
+                        and "reuse" not in result
+                    ):
+                        result["reuse"] = {
+                            **_empty_reuse_stats(
+                                getattr(files, "fingerprint_unavailable", 0)
+                            ),
+                            **_reuse_scope_ids(job),
+                        }
+                    if scan_paths is None and not enrich_pending:
+                        scene_summary = {}
+                        for item in valid_files:
+                            _record_scene_detection_failure(scene_summary, item.get("metadata"))
+                        if scene_summary:
+                            result["enrich"] = scene_summary
+                    receipts[receipt_id] = result
+                    tx.set_section("index_job_receipts", receipts)
+                    new_seq = tx.bump_change_seq()
+                    break
+        except BaseException:
+            with self._scan_seq_cache_lock:
+                self._scan_seq_cache.clear()
+            raise
+        finally:
+            if context_token is not None:
+                workspace_context.reset_execution_context(context_token)
+        if new_seq is not None:
+            with self._scan_seq_cache_lock:
+                pending = self._scan_seq_cache.pop("pending_next_seq", None)
+                if pending is not None:
+                    self._scan_seq_cache["next_seq"] = pending
+                self._scan_seq_cache["expected_change_seq"] = new_seq
         return result
 
     def _commit_items(self, job, files, generation_stats, options):
@@ -6224,6 +7095,10 @@ class _ScanFiles(list):
         "scan_paths",
         "fingerprint_unavailable",
         "reuse_stats",
+        "baseline",
+        "dirty_tail",
+        "committed_in_scan",
+        "allow_final_tx",
     )
 
 
