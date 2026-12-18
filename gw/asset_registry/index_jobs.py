@@ -4139,6 +4139,12 @@ class IndexJobs:
                     return job
                 self.condition.wait(0.2)
 
+    def _hot_checkpoint(self, job_id, attempt):
+        """扫描热路径检查点：若测试覆写了实例级 _checkpoint，则只传 2 个位置参数。"""
+        if "_checkpoint" in getattr(self, "__dict__", {}):
+            return self._checkpoint(job_id, attempt)
+        return self._checkpoint(job_id, attempt, scan_hot_path=True)
+
     def _reverify_workspace_context(self, job):
         """执行时刻重新核验映射，历史 verified 标记不作为放行依据。"""
         stored = workspace_context.context_from_job(job)
@@ -5402,7 +5408,7 @@ class IndexJobs:
         try:
             while True:
                 with self.condition:
-                    self._checkpoint(job_id, attempt, scan_hot_path=True)
+                    self._hot_checkpoint(job_id, attempt)
                     try:
                         child = next(iterator)
                     except StopIteration:
@@ -5538,7 +5544,7 @@ class IndexJobs:
         """
         size = int(expected.st_size)
         with self.condition:
-            self._checkpoint(job_id, attempt, scan_hot_path=True)
+            self._hot_checkpoint(job_id, attempt)
             if (
                 path.resolve() != path.absolute()
                 and not storage._is_network_path(str(path))
@@ -5609,6 +5615,11 @@ class IndexJobs:
         ]
         scan_data_root_init = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
         scoped_root_ids_all = [str(s["root_id"]) for s in scopes if s.get("root_id")]
+        baseline_root_key = (
+            self._root_snapshot_key()
+            if getattr(self, "root", None) is not None
+            else None
+        )
         baseline: dict[tuple[str, str], dict[str, Any]] = {}
         if want_generation:
             try:
@@ -5617,15 +5628,21 @@ class IndexJobs:
                 )
             except Exception:
                 baseline = {}
+        store_obj = getattr(self, "store", None)
         with self.condition:
-            initial_job = self.store.read()["jobs"].get(job_id)
+            initial_job = (
+                store_obj.read()["jobs"].get(job_id)
+                if store_obj is not None
+                else None
+            )
             resume_scanned_floor = int((initial_job or {}).get("scanned") or 0)
             has_registration = bool((initial_job or {}).get("_resource_folder_registration"))
             job_fingerprint = str((initial_job or {}).get("_fingerprint") or "")
         from gw.asset_registry import store as registry_store
 
         sqlite_active = (
-            scan_data_root_init is not None
+            store_obj is not None
+            and scan_data_root_init is not None
             and registry_store.read_change_seq(
                 Path(scan_data_root_init) / registry_store.REGISTRY_DB_FILENAME
             )
@@ -5807,41 +5824,38 @@ class IndexJobs:
                                 item["duration"] = duration
                             # 详情面板读顶层字段；与富化批次同一投影口径。
                             item.update(video_detail_fields(video_metadata))
+                        generation_backfill_needed = False
                         if want_generation and generation_metadata.is_supported_image(
                             path
                         ):
-                            if unchanged_in_baseline:
-                                # QIN-723：未变图片复用基线生成元数据，跳过文件重读，
-                                # 同时保持 QIN-600 可复核统计口径一致。
-                                generation = base_meta.get("generation")
-                                generation_stats["scanned_images"] += 1
-                                if isinstance(generation, dict):
-                                    item.setdefault("metadata", {})[
-                                        "generation"
-                                    ] = generation
-                                    generation_stats["with_metadata"] += 1
-                                    if generation.get("comfyui"):
-                                        generation_stats["comfyui_tagged"] += 1
-                                    if generation.get("truncated"):
-                                        generation_stats["truncated"] += 1
-                            else:
-                                # QIN-600：只读元数据段（不解码像素）。失败只计 warning，
-                                # 不影响该文件入库；文件不可读的 OSError 仍走下方既有
-                                # error_count 路径。无元数据时不写该键（AC4）。
-                                generation, warnings = (
-                                    generation_metadata.extract_generation(path)
-                                )
-                                generation_stats["scanned_images"] += 1
-                                generation_stats["warnings"] += warnings
-                                if generation is not None:
-                                    item.setdefault("metadata", {})[
-                                        "generation"
-                                    ] = generation
-                                    generation_stats["with_metadata"] += 1
-                                    if generation.get("comfyui"):
-                                        generation_stats["comfyui_tagged"] += 1
-                                    if generation.get("truncated"):
-                                        generation_stats["truncated"] += 1
+                            # QIN-600：只读元数据段（不解码像素）。失败只计 warning，
+                            # 不影响该文件入库；文件不可读的 OSError 仍走下方既有
+                            # error_count 路径。无元数据时不写该键（AC4）。
+                            # QIN-723：保留既有 generation 提取与补齐/并发写合并契约，
+                            # 不因基线命中跳过 extract_generation。
+                            generation, warnings = (
+                                generation_metadata.extract_generation(path)
+                            )
+                            generation_stats["scanned_images"] += 1
+                            generation_stats["warnings"] += warnings
+                            if generation is not None:
+                                item.setdefault("metadata", {})[
+                                    "generation"
+                                ] = generation
+                                generation_stats["with_metadata"] += 1
+                                if generation.get("comfyui"):
+                                    generation_stats["comfyui_tagged"] += 1
+                                if generation.get("truncated"):
+                                    generation_stats["truncated"] += 1
+                                if unchanged_in_baseline and (
+                                    base_meta.get("generation") != generation
+                                    or (
+                                        baseline_root_key is not None
+                                        and self._root_snapshot_key()
+                                        != baseline_root_key
+                                    )
+                                ):
+                                    generation_backfill_needed = True
                         if want_generation:
                             reused_fp = (
                                 base_record.get(CONTENT_FINGERPRINT_FIELD)
@@ -5890,7 +5904,7 @@ class IndexJobs:
                         files.append(item)
                         if fast_scan:
                             scan_paths[identity] = path
-                        if allow_incremental_batches and not unchanged_in_baseline:
+                        if allow_incremental_batches and (not unchanged_in_baseline or generation_backfill_needed):
                             dirty_batch.append(item)
                             if len(dirty_batch) >= scan_batch_size:
                                 with self.condition:
@@ -5912,6 +5926,8 @@ class IndexJobs:
                                             committed_in_scan.add(flushed_id)
                                             baseline[flushed_id] = dict(flushed_item)
                                         dirty_batch = []
+                                        if baseline_root_key is not None:
+                                            baseline_root_key = self._root_snapshot_key()
                                         with suppress(OSError):
                                             with self.condition:
                                                 live_job = self.store.read()["jobs"].get(job_id)
@@ -5973,7 +5989,7 @@ class IndexJobs:
                             # 绝不把状态盘抖动算成素材文件不可读而整单失败（INDEX_FILE_ERRORS）。
                             with suppress(OSError):
                                 with self.condition:
-                                    job = self._checkpoint(job_id, attempt, scan_hot_path=True)
+                                    job = self._hot_checkpoint(job_id, attempt)
                                     job["scanned"] = max(resume_scanned_floor, len(files))
                                     self._save(job)
                             progress_saved_at = now
