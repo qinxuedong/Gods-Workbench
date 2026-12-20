@@ -280,6 +280,23 @@ RH 链接解析不要求先保存或云端运行；平台未提供完整原图�
 
 ---
 
+## 💖 支持项目与赞助者
+
+如果 **神工坊（Gods-Workbench）** 为您的创作带来了帮助，欢迎通过爱发电支持作者继续开发与维护（所有赞助将用于日常研发、多模型测试与基础设施支出）：
+
+[![Sponsor on Afdian](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-Sponsor%20%E8%B5%9E%E5%8A%A9%E9%A1%B9%E7%9B%AE-946ce6?style=for-the-badge)](https://ifdian.net/a/godsworkbench)
+
+- **鸣谢与署名**：赞助时可在备注中留下您的 GitHub ID 或希望展示的署名，名单将定期自动同步至下方。
+- **早期支持者回馈**：您的爱发电支持记录将被长期保留，未来项目若推出增值服务或实现商业化收益，将作为作者自愿性质的「早期支持者感恩回馈」依据（非投资或收益承诺）。
+
+### 致谢名单
+
+<!-- SPONSORS:START -->
+_暂无记录，欢迎通过上方入口成为第一位支持者！_
+<!-- SPONSORS:END -->
+
+---
+
 ## 📈 Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=qinxuedong/Gods-Workbench&type=Date)](https://star-history.com/#qinxuedong/Gods-Workbench&Date)

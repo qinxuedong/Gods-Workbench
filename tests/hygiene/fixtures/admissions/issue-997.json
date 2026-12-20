@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 997,
+  "authorization_basis": "GitHub Issue #997 (QIN-733), 接入爱发电赞助入口与自动同步支持者名单",
+  "files": [
+    ".github/FUNDING.yml",
+    ".github/workflows/sync-sponsors.yml",
+    "README.md",
+    "README_EN.md",
+    "tools/sync_sponsors.py",
+    "tests/contracts/observability/test_qin_733_sync_sponsors.py",
+    "tests/hygiene/fixtures/admissions/issue-997.json"
+  ],
+  "notes": "新增 .github/FUNDING.yml、README 中英文赞助区块与支持者占位区、标准库同步脚本 tools/sync_sponsors.py、定时工作流 .github/workflows/sync-sponsors.yml 及契约单元测试。"
+}

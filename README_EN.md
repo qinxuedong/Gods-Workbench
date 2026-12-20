@@ -226,6 +226,23 @@ To guarantee that user assets remain completely untangled from source code revis
 
 ---
 
+## 💖 Support & Sponsors
+
+If **Gods-Workbench** helps your creative workflow, consider supporting ongoing development and maintenance via Afdian (all contributions go toward R&D, multi-model testing, and infrastructure):
+
+[![Sponsor on Afdian](https://img.shields.io/badge/Afdian-Sponsor%20Project-946ce6?style=for-the-badge)](https://ifdian.net/a/godsworkbench)
+
+- **Acknowledgment**: Leave your GitHub ID or preferred display name in the sponsorship note—your name will be synced automatically to the list below.
+- **Early Supporter Appreciation**: Your sponsorship record is retained long-term as a basis for voluntary creator appreciation perks if commercial or value-added services are introduced in the future (not an investment or profit-sharing commitment).
+
+### Sponsors
+
+<!-- SPONSORS:START -->
+_No sponsors yet — be the first to support the project!_
+<!-- SPONSORS:END -->
+
+---
+
 ## 📈 Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=qinxuedong/Gods-Workbench&type=Date)](https://star-history.com/#qinxuedong/Gods-Workbench&Date)
