@@ -47,6 +47,10 @@ class GateState(StrEnum):
 
 # 显式白名单：pending 可确认/要求修改/退回；changes_requested 重做后回到
 # pending 再次请求；approved 与 rolled_back 为终态，无任何出边。
+# T6d（#414）联动注记：当前下游 service._stage_capability_gate_state 等按同一
+# (run_id, kind) 仅存在 1 条记录（len(records) == 1）判定门禁状态；若 T6d 支持
+# 回退重做/多轮门禁，须与 lifecycle / service 协同调整（例如绑定
+# stage_attempt_id / artifact_version_id），本票不擅自放宽终态拓扑或单记录约束。
 _ALLOWED_TRANSITIONS: dict[GateState, frozenset[GateState]] = {
     GateState.pending: frozenset(
         {GateState.approved, GateState.changes_requested, GateState.rolled_back}
@@ -102,9 +106,12 @@ def require_gate_for_tool(
     """工具执行前的门禁校验：metered/unknown 成本未批准即拒绝（fail closed）。
 
     ``free`` 工具不受门禁限制；``gate_state`` 为 ``None`` 表示尚未建立门禁，
-    对非 free 工具一律视为未批准。
+    对非 free 工具一律视为未批准。对象缺失 ``cost_state`` 属性或取值非法时
+    按 ``ToolCostState.unknown`` 处理并 fail closed，不默认放行。
     """
-    cost_state = getattr(registration, "cost_state", ToolCostState.free)
+    cost_state = getattr(registration, "cost_state", ToolCostState.unknown)
+    if not isinstance(cost_state, ToolCostState):
+        cost_state = ToolCostState.unknown
     if cost_state is ToolCostState.free:
         return
     if gate_state is not GateState.approved:
@@ -151,7 +158,11 @@ class GateStore:
         self.database = (
             database if isinstance(database, SQLiteDatabase) else SQLiteDatabase(database)
         )
-        self._initialize()
+        # 对齐 SQLiteDatabase.__init__：只读窗口内避开建表 DDL，读取既有台账仍可用。
+        from gw.core.write_window import writes_blocked
+
+        if not writes_blocked():
+            self._initialize()
 
     def _initialize(self) -> None:
         with self.database.connect() as connection:
@@ -283,7 +294,7 @@ class GateStore:
                     "history": (*current.history, entry),
                 }
             )
-            connection.execute(
+            cursor = connection.execute(
                 "UPDATE agent_gates SET state=?, version=?, history_json=?"
                 " WHERE gate_id=? AND version=?",
                 (
@@ -294,6 +305,12 @@ class GateStore:
                     current.version.root,
                 ),
             )
+            if cursor.rowcount != 1:
+                raise DomainError(
+                    ErrorCode.REVISION_CONFLICT,
+                    "The gate version changed; reload state before deciding again.",
+                    request_id=request_id,
+                )
             self.database.close_commit(connection)
             return updated
         except Exception:

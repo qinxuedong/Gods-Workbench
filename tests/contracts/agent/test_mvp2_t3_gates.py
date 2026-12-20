@@ -1,11 +1,15 @@
 """QIN-441（MVP2-T3）Agent 门禁状态机契约测试。
 
 覆盖票面 AC1~AC5：合法/非法转移、expected_version 乐观锁、同一 SQLite
-文件重建后的状态与历史恢复、转移历史追加、metered/unknown 工具 fail closed。
+文件重建后的状态与历史恢复、转移历史追加、metered/unknown 工具 fail closed；
+并覆盖重开复审返工项：缺 ``cost_state`` 属性 fail closed、只读写窗口避让、
+CAS ``UPDATE`` 的 ``rowcount`` 校验与并发转移。
 """
 
 from __future__ import annotations
 
+import sqlite3
+import threading
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -30,6 +34,7 @@ from gw.agent_runtime.models import (
 )
 from gw.agent_runtime.policy import ToolRegistration
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
+from gw.core.write_window import get_write_window, reset_write_window
 
 
 @pytest.fixture
@@ -60,6 +65,26 @@ def _registration(cost_state: ToolCostState) -> ToolRegistration:
         return None
 
     return ToolRegistration(name="tool-" + uuid.uuid4().hex, handler=handler, cost_state=cost_state)
+
+
+class _BareRegistration:
+    """缺少 ``cost_state`` 属性的注册对象；复审项要求按 unknown fail closed。"""
+
+
+class _InvalidCostRegistration:
+    cost_state = "free"
+
+
+def _enter_read_only_window():
+    reset_write_window()
+    window = get_write_window()
+    token = window.begin_quiescing(reason="qin441-read-only-test")
+    assert token
+    window.mark_frozen()
+    window.mark_switching()
+    window.mark_read_only(reason="qin441-read-only-test")
+    assert window.writes_blocked()
+    return window
 
 
 def _host_capabilities(cost_state: ToolCostState) -> HostToolCapabilities:
@@ -382,6 +407,134 @@ def test_host_tool_capabilities_registrations_are_supported(cost_state):
     require_gate_for_tool(
         registration, GateState.approved, request_id="req-gate-approved"
     )
+
+
+@pytest.mark.parametrize(
+    "gate_state", [None, GateState.pending, GateState.changes_requested, GateState.rolled_back]
+)
+def test_missing_cost_state_attribute_fails_closed(gate_state):
+    with pytest.raises(DomainError) as exc:
+        require_gate_for_tool(
+            _BareRegistration(), gate_state, request_id="req-missing-cost"
+        )
+    assert exc.value.code is ErrorCode.MANUAL_REVIEW_REQUIRED
+
+
+def test_missing_cost_state_attribute_passes_only_with_approved_gate():
+    require_gate_for_tool(
+        _BareRegistration(), GateState.approved, request_id="req-missing-cost-approved"
+    )
+
+
+@pytest.mark.parametrize(
+    "gate_state", [None, GateState.pending, GateState.changes_requested, GateState.rolled_back]
+)
+def test_invalid_cost_state_value_fails_closed(gate_state):
+    with pytest.raises(DomainError) as exc:
+        require_gate_for_tool(
+            _InvalidCostRegistration(), gate_state, request_id="req-invalid-cost"
+        )
+    assert exc.value.code is ErrorCode.MANUAL_REVIEW_REQUIRED
+
+
+# 重开复审返工项：只读写窗口避让、CAS UPDATE rowcount 校验与并发转移。
+
+
+def test_gate_store_init_skips_schema_ddl_in_read_only_window(tmp_path):
+    path = tmp_path / "gates-read-only-init.sqlite3"
+    _enter_read_only_window()
+    try:
+        GateStore(SQLiteDatabase(path, trusted_root=tmp_path))
+        with sqlite3.connect(path) as connection:
+            tables = connection.execute(
+                "SELECT name FROM sqlite_master"
+                " WHERE type='table' AND name='agent_gates'"
+            ).fetchall()
+        assert tables == []
+    finally:
+        reset_write_window()
+    reopened = GateStore(SQLiteDatabase(path, trusted_root=tmp_path))
+    assert reopened.list_for_run(Identifier("run-read-only")) == ()
+
+
+def test_gate_store_reads_existing_records_during_read_only_window(tmp_path):
+    path = tmp_path / "gates-read-only-read.sqlite3"
+    seed_store = GateStore(SQLiteDatabase(path, trusted_root=tmp_path))
+    record = _new_gate(seed_store)
+    _enter_read_only_window()
+    try:
+        reopened = GateStore(SQLiteDatabase(path, trusted_root=tmp_path))
+        assert reopened.get(record.gate_id) == record
+        assert reopened.list_for_run(record.run_id) == (record,)
+    finally:
+        reset_write_window()
+
+
+def test_cas_update_rowcount_mismatch_is_rejected_and_rolled_back(store, database):
+    record = _new_gate(store)
+    with database.connect() as connection:
+        connection.execute(
+            "CREATE TRIGGER qin441_ignore_gate_updates BEFORE UPDATE ON agent_gates"
+            " BEGIN SELECT RAISE(IGNORE); END;"
+        )
+    with pytest.raises(DomainError) as exc:
+        store.transition(
+            gate_id=record.gate_id,
+            target=GateState.changes_requested,
+            actor_id=Identifier("user-1"),
+            reason="CAS UPDATE 未命中应拒绝。",
+            expected_version=0,
+            request_id="req-cas-rowcount",
+        )
+    assert exc.value.code is ErrorCode.REVISION_CONFLICT
+    assert store.get(record.gate_id) == record
+
+
+def test_concurrent_transitions_with_same_expected_version_only_one_wins(store):
+    record = _new_gate(store)
+    barrier = threading.Barrier(2)
+    outcomes: list[GateState | ErrorCode] = []
+    unexpected: list[BaseException] = []
+
+    def _attempt(target: GateState) -> None:
+        try:
+            barrier.wait(timeout=10)
+            updated = store.transition(
+                gate_id=record.gate_id,
+                target=target,
+                actor_id=Identifier("user-1"),
+                reason=f"并发转移 {target.value}。",
+                expected_version=0,
+                request_id=f"req-concurrent-{target.value}",
+            )
+            outcomes.append(updated.state)
+        except DomainError as exc:
+            outcomes.append(exc.code)
+        except BaseException as exc:  # pragma: no cover - 失败时显式上报
+            unexpected.append(exc)
+
+    threads = [
+        threading.Thread(target=_attempt, args=(target,))
+        for target in (GateState.approved, GateState.changes_requested)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert not unexpected
+    assert all(not thread.is_alive() for thread in threads)
+    assert len(outcomes) == 2
+    winners = [item for item in outcomes if isinstance(item, GateState)]
+    assert len(winners) == 1
+    assert ErrorCode.REVISION_CONFLICT in outcomes
+    winner = winners[0]
+    assert winner in {GateState.approved, GateState.changes_requested}
+    persisted = store.get(record.gate_id)
+    assert persisted.state is winner
+    assert persisted.version.root == 1
+    assert len(persisted.history) == 1
+    assert persisted.history[0].to_state is winner
 
 
 def test_utc_timestamps_are_stable_across_round_trip(store):
