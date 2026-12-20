@@ -32,7 +32,7 @@
     gateLoadError: '',
     gates: [],
     gateViews: new Map(),
-    gateSignature: '',
+    gateRenderSignature: '',
     gateBusy: new Set()
   };
 
@@ -76,8 +76,26 @@
     return state.gateViews.get(gateId);
   }
 
-  function gatesSignature() {
-    return state.gates.map(gate => `${gate.gate_id}:${gate.state || 'unknown'}:${gate.version}`).join('|');
+  // 渲染签名覆盖卡片列表、错误态与每张卡的相位/提示；轮询结果无变化时跳过整块重建，
+  // 避免定时刷新重写 innerHTML 丢失按钮焦点与已输入理由（输入内容不参与签名）。
+  function gatesRenderSignature() {
+    const cards = state.gates.map(gate => `${gate.gate_id}:${gate.kind || ''}:${gate.state || 'unknown'}:${gate.version}:${gate.summary || ''}`).join('|');
+    const views = state.gates.map(gate => {
+      const view = state.gateViews.get(gate.gate_id);
+      if (!view) return '';
+      const phase = view.phase || 'idle';
+      const pending = view.pendingDecision || '';
+      const message = view.message || '';
+      // 仅输入理由（视图仍为 idle 且无提示）不改变可视结果，按无视图处理以免重绘打断输入。
+      if (phase === 'idle' && !pending && !message) return '';
+      return `${phase}:${pending}:${message}`;
+    }).join(',');
+    return [
+      state.gateCard ? 'card' : `no-card:${state.gateModuleError || ''}`,
+      state.gateLoadError ? `error:${state.gateLoadError}` : 'ok',
+      cards,
+      views
+    ].join('#');
   }
 
   // 用户正在输入理由时不重绘，避免焦点与内容被轮询打断。
@@ -89,11 +107,15 @@
   function renderGates() {
     const container = ensureGatesContainer();
     if (!container) return;
+    const signature = gatesRenderSignature();
+    if (signature === state.gateRenderSignature) return;
+    state.gateRenderSignature = signature;
     container.replaceChildren();
     if (!state.gateCard) {
       container.hidden = false;
       const notice = document.createElement('p');
-      notice.className = 'gw-type-body-sm text-rose-200';
+      notice.className = 'gw-type-body-sm';
+      notice.style.color = 'var(--gw-error)';
       notice.textContent = state.gateModuleError || '门禁卡片模块尚未加载完成。';
       container.appendChild(notice);
       return;
@@ -101,7 +123,8 @@
     if (state.gateLoadError) {
       container.hidden = false;
       const notice = document.createElement('p');
-      notice.className = 'gw-type-body-sm text-rose-200';
+      notice.className = 'gw-type-body-sm';
+      notice.style.color = 'var(--gw-error)';
       notice.textContent = `门禁列表不可用：${state.gateLoadError}`;
       container.appendChild(notice);
       return;
@@ -154,24 +177,22 @@
         // 不把「接口尚未实现」当成故障红字常驻页面。
         state.gates = [];
         state.gateLoadError = '';
-        state.gateSignature = '';
         renderGates();
         return;
       }
+      // 错误态只在文案变化时重绘（renderGates 内部按签名短路），
+      // 避免每 2 秒整块重建导致焦点与内容丢失。
       state.gateLoadError = error.message;
       renderGates();
       return;
     }
-    const signature = gatesSignature();
-    const viewsActive = [...state.gateViews.values()].some(view => view.phase !== 'idle' || view.reason);
-    if (signature === state.gateSignature && !viewsActive) return;
-    state.gateSignature = signature;
     if (gateReasonHasFocus()) return;
     renderGates();
   }
 
   async function decideGate(gateId, decision) {
     if (!gateId || !state.runId || !state.gateCard || state.gateBusy.has(gateId)) return;
+    const runId = state.runId;
     const gate = state.gates.find(item => item.gate_id === gateId);
     if (!gate) return;
     const view = gateView(gateId);
@@ -187,9 +208,10 @@
     view.pendingDecision = decision;
     view.message = '';
     renderGates();
+    let conflict = false;
     try {
       const updated = await state.gateCard.submitGateDecision({
-        runId: state.runId,
+        runId,
         gateId,
         decision,
         reason,
@@ -198,18 +220,30 @@
         requestId: randomId(),
         fetchImpl: typeof fetch === 'function' ? fetch : null
       });
+      if (state.runId !== runId) return;
       const index = state.gates.findIndex(item => item.gate_id === gateId);
       if (index >= 0 && updated) state.gates[index] = updated;
       state.gateViews.delete(gateId);
       setStatus(`门禁已${GATE_DECISION_TITLES[decision] || decision}：${state.gateCard.kindLabelOf(gate.kind)}。`, 'info');
       void refreshRun();
     } catch (error) {
+      if (state.runId !== runId) return;
       view.phase = 'error';
       view.pendingDecision = '';
-      view.message = error.message;
+      if (error.status === 409) {
+        conflict = true;
+        view.message = state.gateCard.formatGateConflictMessage(error.message);
+      } else {
+        view.message = error.message;
+      }
     } finally {
       state.gateBusy.delete(gateId);
-      renderGates();
+      if (state.runId === runId) renderGates();
+    }
+    if (conflict) {
+      // 409 后主动重拉最新门禁（对齐参考卡冲突重读）：新版本可直接重试；
+      // 冲突文案保留在视图中，直到用户下一次提交。
+      await refreshGates(runId, state.runGeneration, state.refreshSequence);
     }
   }
 
@@ -529,7 +563,7 @@
     state.eventIds.clear();
     state.gates = [];
     state.gateViews.clear();
-    state.gateSignature = '';
+    state.gateRenderSignature = '';
     state.gateBusy.clear();
     state.gateLoadError = '';
     resetProgress();

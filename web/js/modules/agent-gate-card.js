@@ -144,6 +144,12 @@ export function resolveGateReason(input, decision) {
     return null;
 }
 
+// 409 版本冲突文案：保留服务端原因，并明确告知宿主会自动重读最新门禁，供用户核对后重试。
+export function formatGateConflictMessage(message) {
+    const detail = typeof message === 'string' && message.trim() ? message.trim() : '门禁已被更新';
+    return `门禁版本冲突：${detail}（已重新读取最新门禁状态，请核对后重试）`;
+}
+
 function readView(views, gateId) {
     if (!views || typeof views !== 'object') return {};
     const view = typeof views.get === 'function' ? views.get(gateId) : views[gateId];
@@ -187,7 +193,7 @@ export function renderGateCard(gate, view = {}) {
     const kindLabel = kindLabelOf(normalized.kind);
     const stateLabel = stateLabelOf(normalized.state);
     const editor = decidable
-        ? `<label class="gw-gate-reason" style="display:block;font-size:var(--gw-type-body-sm);color:var(--gw-text-muted);">决定理由（确认通过可留空，要求修改与退回必填）<textarea data-gate-reason="${escapeHtml(normalized.gate_id)}" rows="2" maxlength="${GATE_REASON_MAX_LENGTH}" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100">${escapeHtml(reason)}</textarea></label>`
+        ? `<label class="gw-gate-reason" style="display:block;font-size:var(--gw-type-body-sm);color:var(--gw-text-muted);">决定理由（确认通过可留空，要求修改与退回必填）<textarea data-gate-reason="${escapeHtml(normalized.gate_id)}" rows="2" maxlength="${GATE_REASON_MAX_LENGTH}" class="block w-full mt-1 rounded px-2 py-1" style="background:var(--gw-control-bg);border:1px solid var(--gw-border);color:var(--gw-text);">${escapeHtml(reason)}</textarea></label>`
         : '';
     const actions = decidable ? renderActions(phase, pendingDecision) : '';
     const feedback = renderFeedback(phase, spec, normalized, decidable);
