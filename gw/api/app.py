@@ -71,6 +71,7 @@ from gw.core.write_window import (
     WriteWindowClosed,
     install_write_window_middleware,
 )
+from gw import __version__
 from gw.core.platform import RELEASE_AUTHORIZED
 from gw.god_workflow.routes import router as god_workflow_router
 from gw.observability import telemetry as observability_telemetry
@@ -295,7 +296,7 @@ def create_app(*, agent_integration_factory=None) -> FastAPI:
     )
     app = FastAPI(
         title="Gods-Workbench Cleanroom API",
-        version="0.1.0",
+        version=__version__,
         description="基于本轮修复输入与黄金夹具构建的洁净室服务骨架",
         lifespan=_app_lifespan,
     )

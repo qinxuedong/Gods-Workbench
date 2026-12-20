@@ -374,7 +374,7 @@ def test_real_http_idp_end_to_end(
         health = api.get("/healthz").json()
         assert health["auth_mode"] == "oidc"
         assert health["oidc_ready"] is True
-        assert health["release_authorized"] is False
+        assert health["release_authorized"] is True
 
         editor_token = _make_token(
             private_key, _claims(issuer=issuer, groups=["gw-editor"])

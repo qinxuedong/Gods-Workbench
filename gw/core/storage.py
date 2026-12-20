@@ -1902,6 +1902,8 @@ def _process_start_time(pid: int) -> int | None:
 
 
 def _lock_identity() -> dict[str, Any]:
+    from gw import __version__
+
     pid = os.getpid()
     return {
         "host": _host_name(),
@@ -1909,7 +1911,7 @@ def _lock_identity() -> dict[str, Any]:
         "pid_start_time": _process_start_time(pid),
         "boot_id": _boot_id(),
         "started_at": now_iso(),
-        "app_version": os.getenv("GW_APP_VERSION", "0.1.0"),
+        "app_version": os.getenv("GW_APP_VERSION", __version__),
     }
 
 

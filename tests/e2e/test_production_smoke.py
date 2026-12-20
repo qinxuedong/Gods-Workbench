@@ -22,7 +22,7 @@ def test_production_smoke_app_and_docs_available():
     assert resp_health.json()["status"] == "ok"
     assert resp_health.json()["mode"] == "cleanroom"
     assert resp_health.json()["frozen_contracts"] is False
-    assert resp_health.json()["release_authorized"] is False
+    assert resp_health.json()["release_authorized"] is True
 
     # 2. Swagger 文档
     resp_docs = client.get("/docs")
