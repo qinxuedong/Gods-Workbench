@@ -9,6 +9,8 @@
     "tests/hygiene/test_admission_sharding.py",
     "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
     "tests/hygiene/fixtures/admissions/issue-989.json",
+    "tests/frontend/qin-632-brand-assets.test.mjs",
+    "web/manifest.json",
     "docs/assets/brand/gods-workbench-github-banner.svg",
     "docs/assets/brand/gods-workbench-icon.svg",
     "docs/assets/brand/gods-workbench-logo-inverted.svg",
