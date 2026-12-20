@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from gw import __version__
 from gw.api.app import create_app
 from gw.core import platform as platform_service
 
@@ -102,7 +103,7 @@ def test_app_info_is_truthful_and_authenticated(api_client: TestClient):
     assert response.status_code == 200
     data = response.json()
     assert data["runtime"] == "cleanroom"
-    assert data["version"] == _fixture("phase11-b2-app-info.json")["version"]
+    assert data["version"] == __version__
     assert data["release_authorized"] is True
     assert data["data_status"] == "ok"
 
