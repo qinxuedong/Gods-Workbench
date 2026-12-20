@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import re
 import socket
+import traceback
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,7 @@ import pytest
 import gw.core.sqlite_vec_engine as sqlite_vec_engine
 from gw.agent_runtime.adapters.asset_search_tool import (
     ASSET_SEARCH_INPUT_SCHEMA,
+    ASSET_SEARCH_PERMISSION,
     register_asset_search_tool,
 )
 from gw.agent_runtime.errors import DomainError
@@ -39,6 +42,8 @@ from gw.asset_registry.hybrid_search import HybridAssetSearcher
 from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
 _ACTOR = Identifier("actor-asset-search-test")
+_OTHER_ACTOR = Identifier("actor-asset-search-other")
+_PROJECT_ID = Identifier("project-asset-search-alpha")
 
 #: 三条夹具文档；「海」同时命中前两条，专门用于验收多命中排序（AC2）。
 _FIXTURE_DOCUMENTS = [
@@ -46,6 +51,7 @@ _FIXTURE_DOCUMENTS = [
     {"asset_id": "a-002", "title": "蓝天大海", "content": "晴朗的天空与大白云"},
     {"asset_id": "a-003", "title": "室内对白", "content": "房间内的对话"},
 ]
+_DEFAULT_ALLOWED_ASSETS = frozenset({"a-001", "a-002", "a-003"})
 
 
 def _assert_no_absolute_paths(data: object) -> None:
@@ -94,9 +100,34 @@ def fts_only_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SQLiteVe
     return engine
 
 
-def _registered_registry(searcher: Any) -> CapabilityRegistry:
-    registry = CapabilityRegistry()
-    register_asset_search_tool(registry, searcher)
+async def _allow_test_actor(
+    actor_id: Identifier, required_permissions: tuple[Identifier, ...]
+) -> bool:
+    return actor_id == _ACTOR and {perm.root for perm in required_permissions}.issubset(
+        {ASSET_SEARCH_PERMISSION.root}
+    )
+
+
+def _registered_registry(
+    searcher: Any,
+    *,
+    asset_filter: Callable[[str], bool] | None = None,
+    authorizer: (
+        Callable[[Identifier, tuple[Identifier, ...]], Awaitable[bool]] | None
+    ) = _allow_test_actor,
+) -> CapabilityRegistry:
+    registry = (
+        CapabilityRegistry(authorizer=authorizer)
+        if authorizer is not None
+        else CapabilityRegistry()
+    )
+    register_asset_search_tool(
+        registry,
+        searcher,
+        asset_filter=asset_filter or (lambda asset_id: asset_id in _DEFAULT_ALLOWED_ASSETS),
+        project_id=_PROJECT_ID,
+        actor_id=_ACTOR,
+    )
     return registry
 
 
@@ -110,11 +141,15 @@ async def test_ac1_registration_schema_and_duplicate(block_network: None) -> Non
     assert tool.risk_level is ToolRiskLevel.low
     assert tool.cost_state is ToolCostState.free
     assert tool.idempotency_supported is True
-    assert tool.required_permissions == ()
+    assert tool.required_permissions == (ASSET_SEARCH_PERMISSION,)
     assert tool.input_schema == ASSET_SEARCH_INPUT_SCHEMA
 
     with pytest.raises(ValueError, match="unique"):
-        register_asset_search_tool(registry, object())
+        register_asset_search_tool(
+            registry,
+            object(),
+            asset_filter=lambda asset_id: asset_id in _DEFAULT_ALLOWED_ASSETS,
+        )
 
 
 @pytest.mark.anyio
@@ -170,10 +205,16 @@ async def test_ac3_empty_database_returns_empty_items(
 
 @pytest.mark.anyio
 async def test_ac4_fail_closed_on_searcher_exception(block_network: None) -> None:
-    """AC4：检索器抛异常时 fail closed 为 DomainError，不泄露异常原文中的路径。"""
+    """AC4：检索器抛异常时 fail closed 为 DomainError，断开异常链且不泄露路径。"""
 
     class FailingSearcher:
-        def search(self, query: str, *, limit: int = 20) -> Any:
+        def search(
+            self,
+            query: str,
+            *,
+            limit: int = 20,
+            asset_filter: Callable[[str], bool] | None = None,
+        ) -> Any:
             raise RuntimeError(
                 "Database error at /var/lib/secret/data.db or C:\\secret\\data.db"
             )
@@ -185,12 +226,16 @@ async def test_ac4_fail_closed_on_searcher_exception(block_network: None) -> Non
 
     error = exc_info.value
     assert error.code is ErrorCode.UPSTREAM_UNAVAILABLE
-    # 底层异常只保留类型链，原文（含路径）不进入对外错误消息。
+    # 底层异常链必须彻底断开，原文（含路径）不得进入对外错误消息或格式化栈。
+    assert error.__cause__ is None
+    assert error.__suppress_context__ is True
+    formatted_trace = "".join(traceback.format_exception(error))
     assert "/var/lib/secret" not in str(error)
     assert "C:\\secret" not in str(error)
+    assert "/var/lib/secret" not in formatted_trace
+    assert "C:\\secret" not in formatted_trace
     assert error.message == "The asset search upstream is temporarily unavailable."
     assert error.request_id == "tool:asset_search"
-    assert isinstance(error.__cause__, RuntimeError)
     _assert_no_absolute_paths(error.message)
     _assert_no_absolute_paths(error.request_id)
 
@@ -234,3 +279,72 @@ async def test_handler_direct_call_rejects_invalid_arguments(
         with pytest.raises(DomainError) as exc_info:
             await tool.handler(bad_arguments)
         assert exc_info.value.code is ErrorCode.VALIDATION_FAILED
+
+
+def test_registration_fails_closed_without_scoped_asset_filter() -> None:
+    """未注入可调用 asset_filter 或上下文 ID 非法时，注册阶段即 fail closed。"""
+    registry = CapabilityRegistry()
+
+    with pytest.raises(ValueError, match="asset_filter"):
+        register_asset_search_tool(registry, object())
+
+    with pytest.raises(ValueError, match="asset_filter"):
+        register_asset_search_tool(registry, object(), asset_filter="not-callable")  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="project_id"):
+        register_asset_search_tool(
+            registry, object(), asset_filter=lambda _asset_id: True, project_id="   "
+        )
+
+    with pytest.raises(ValueError, match="actor_id"):
+        register_asset_search_tool(
+            registry, object(), asset_filter=lambda _asset_id: True, actor_id=""
+        )
+
+
+@pytest.mark.anyio
+async def test_deny_by_default_and_unauthorized_actor_fail_closed(
+    fts_only_engine: SQLiteVecEngine, block_network: None
+) -> None:
+    """默认 deny-by-default 注册表与未授权主体调用均 fail closed 为 NOT_AUTHORIZED。"""
+    searcher = HybridAssetSearcher(fts_only_engine)
+
+    default_registry = _registered_registry(searcher, authorizer=None)
+    with pytest.raises(DomainError) as default_exc:
+        await default_registry.invoke_tool("asset_search", _ACTOR, {"query": "海"})
+    assert default_exc.value.code is ErrorCode.NOT_AUTHORIZED
+
+    scoped_registry = _registered_registry(searcher)
+    with pytest.raises(DomainError) as other_actor_exc:
+        await scoped_registry.invoke_tool("asset_search", _OTHER_ACTOR, {"query": "海"})
+    assert other_actor_exc.value.code is ErrorCode.NOT_AUTHORIZED
+
+
+@pytest.mark.anyio
+async def test_cross_project_asset_filter_isolation_and_filter_error_fail_closed(
+    fts_only_engine: SQLiteVecEngine, block_network: None
+) -> None:
+    """作用域 asset_filter 隔离跨项目素材，且过滤器抛异常时 fail closed 并断开异常链。"""
+    searcher = HybridAssetSearcher(fts_only_engine)
+    # 仅允许项目 A 的 a-001，排除同命中「海」的跨项目素材 a-002。
+    project_a_registry = _registered_registry(
+        searcher, asset_filter=lambda asset_id: asset_id == "a-001"
+    )
+    result = await project_a_registry.invoke_tool("asset_search", _ACTOR, {"query": "海"})
+    assert [item["asset_id"] for item in result["items"]] == ["a-001"]
+    _assert_no_absolute_paths(result)
+
+    # 过滤器自身抛异常时同样 fail closed，且不泄露底层异常路径。
+    def _exploding_filter(_asset_id: str) -> bool:
+        raise RuntimeError("ACL db failed at /etc/secret/acl.sqlite3")
+
+    broken_filter_registry = _registered_registry(
+        searcher, asset_filter=_exploding_filter
+    )
+    with pytest.raises(DomainError) as exc_info:
+        await broken_filter_registry.invoke_tool("asset_search", _ACTOR, {"query": "海"})
+    error = exc_info.value
+    assert error.code is ErrorCode.UPSTREAM_UNAVAILABLE
+    assert error.__cause__ is None
+    assert error.__suppress_context__ is True
+    assert "/etc/secret" not in "".join(traceback.format_exception(error))
