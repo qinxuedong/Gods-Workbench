@@ -40,12 +40,11 @@ test("AC4: PWA manifest 与 12 页面 favicon 几何图形完全同源且包含�
 
   const manifestSvg = decodeURIComponent(svgIcon.src.slice("data:image/svg+xml,".length));
   
-  // 行为级 SVG 几何结构验证（非简单正则匹配字符串）
+  // 行为级 SVG 几何结构验证（对齐新版 Stitch gods-workbench-icon.svg）
   assert.match(manifestSvg, /viewBox="0 0 512 512"/, "SVG 视口必须为 512x512");
-  assert.match(manifestSvg, /fill="#090a0d"/i, "背景必须为黑金底色 #090a0d");
-  assert.match(manifestSvg, /stroke="#dfc384"/i, "外边框必须为香槟金 #dfc384");
-  assert.match(manifestSvg, /<polygon\s+points="364,136\s+404,136\s+380,204\s+340,204"\s+fill="#fb5a15"\s*\/?>/i,
-    "撇号必须为精确几何切角梯形并且颜色为品牌橙 #fb5a15");
+  assert.match(manifestSvg, /stop-color="#141615"/i, "背景必须包含深炭黑渐变 #141615");
+  assert.match(manifestSvg, /fill="#F4F5F4"/i, "主体 G 图形必须为钛白 #F4F5F4");
+  assert.match(manifestSvg, /fill="#FD560F"/i, "撇号必须为品牌橙红 #FD560F");
 
   // 验证 12 个页面的 favicon SVG 与 manifest 完全同源
   for (const pagePath of BRAND_PAGES) {
@@ -102,7 +101,13 @@ test("AC7/AC8: 洁净室门禁不引入未准入的二进制文件", () => {
   const banned = lines.filter(file => {
     const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
     const isBannedExt = [".png", ".ico", ".svg", ".jpg", ".jpeg"].includes(ext);
-    const isWhite = file === "web/vendor/luts/default-preview.png";
+    const isWhite = [
+      "web/vendor/luts/default-preview.png",
+      "docs/assets/brand/gods-workbench-logo.svg",
+      "docs/assets/brand/gods-workbench-logo-inverted.svg",
+      "docs/assets/brand/gods-workbench-github-banner.svg",
+      "docs/assets/brand/gods-workbench-icon.svg",
+    ].includes(file);
     return isBannedExt && !isWhite;
   });
   assert.deepEqual(banned, [], `不得将未准入的二进制资产纳入 git 跟踪: ${banned.join(", ")}`);

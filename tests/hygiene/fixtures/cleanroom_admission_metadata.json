@@ -211,6 +211,12 @@
       "classification": "user_guide",
       "authorization_basis": "GitHub_Issue_556_user-approved_scope_expansion_2026-11-02",
       "admission": "accepted"
+    },
+    {
+      "path": "docs/assets/brand",
+      "classification": "curated_design_system",
+      "authorization_basis": "GitHub_Issue_989_QIN-731_user-approved_brand_allowlist_2026-12-20",
+      "admission": "accepted"
     }
   ],
   "curated_files": [

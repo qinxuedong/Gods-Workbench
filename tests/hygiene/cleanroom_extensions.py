@@ -110,4 +110,8 @@ ALLOWED_BINARY_ALLOWLIST = {
     "web/vendor/fonts/SourceHanSansCN-Medium.otf",
     "web/vendor/fonts/SourceHanSansCN-Normal.otf",
     "web/vendor/luts/default-preview.png",
+    "docs/assets/brand/gods-workbench-logo.svg",
+    "docs/assets/brand/gods-workbench-logo-inverted.svg",
+    "docs/assets/brand/gods-workbench-github-banner.svg",
+    "docs/assets/brand/gods-workbench-icon.svg",
 }
