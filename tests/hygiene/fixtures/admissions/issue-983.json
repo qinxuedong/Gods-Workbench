@@ -1,0 +1,11 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 983,
+  "authorization_basis": "GitHub Issue #983 (QIN-728), 回收恢复失败时主文件未回滚导致双写不一致（MVP1 审计 P1-1）",
+  "files": [
+    "gw/asset_registry/lifecycle.py",
+    "tests/contracts/assets/test_qin_728_restore_rollback_atomicity.py",
+    "tests/hygiene/fixtures/admissions/issue-983.json"
+  ],
+  "notes": "主文件 shutil.move 成功后立即纳入 moved_pairs，注册表恢复失败时按 reversed(moved_pairs) 逆序回滚（覆盖普通恢复与 resolution=suffix 冲突重命名），新增隔离目录契约测试覆盖过期 context_version 409、回滚顺序、suffix 回滚、manifest/回收站条目一致性与无 manifest 委托回归。"
+}

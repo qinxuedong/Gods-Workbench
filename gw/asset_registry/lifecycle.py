@@ -708,6 +708,8 @@ def restore_asset_files(
                 pass
         # 回收产物源路径不在素材允许根内，必须走产物移动而非本地素材移动。
         shutil.move(str(source), str(target))
+        # QIN-728：主文件移动成功后立即纳入回滚集合，注册表写入失败时按逆序搬回回收目录。
+        moved_pairs.append((source, target))
         updated = repo.restore_from_recycle(
             entry_id, actor, expected_version=context_version
         )
@@ -715,6 +717,7 @@ def restore_asset_files(
         for moved_source, moved_target in reversed(moved_pairs):
             if moved_target.exists() and not moved_source.exists():
                 with suppress(Exception):
+                    moved_source.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(moved_target), str(moved_source))
         code = exc.code if isinstance(exc, CleanroomException) else "FILE_RESTORE_FAILED"
         message = str(exc) if isinstance(exc, CleanroomException) else "文件恢复失败"
