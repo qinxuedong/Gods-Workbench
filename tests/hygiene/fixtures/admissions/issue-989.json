@@ -1,0 +1,48 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 989,
+  "authorization_basis": "GitHub Issue #989 (QIN-731), user-approved brand SVG allowlist and web page icon refresh, 2026-12-20",
+  "files": [
+    ".github/workflows/ci.yml",
+    "tests/hygiene/cleanroom_extensions.py",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/hygiene/test_admission_sharding.py",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/fixtures/admissions/issue-989.json",
+    "docs/assets/brand/gods-workbench-github-banner.svg",
+    "docs/assets/brand/gods-workbench-icon.svg",
+    "docs/assets/brand/gods-workbench-logo-inverted.svg",
+    "docs/assets/brand/gods-workbench-logo.svg"
+  ],
+  "admitted_files": [
+    {
+      "path": "docs/assets/brand/gods-workbench-github-banner.svg",
+      "classification": "curated_design_system",
+      "authorization_basis": "GitHub Issue #989 (QIN-731), user-approved brand SVG allowlist, 2026-12-20",
+      "sha256": "c3a6994ab5d2ad8172cf4ed6d2275f95bf7bc60d75f2758ca68497b11f12c586",
+      "admission": "accepted"
+    },
+    {
+      "path": "docs/assets/brand/gods-workbench-icon.svg",
+      "classification": "curated_design_system",
+      "authorization_basis": "GitHub Issue #989 (QIN-731), user-approved brand SVG allowlist, 2026-12-20",
+      "sha256": "5d71b7260676ad45c8451d8366960fb89f8149903e77bac0cd7c08d6ee4a97e0",
+      "admission": "accepted"
+    },
+    {
+      "path": "docs/assets/brand/gods-workbench-logo-inverted.svg",
+      "classification": "curated_design_system",
+      "authorization_basis": "GitHub Issue #989 (QIN-731), user-approved brand SVG allowlist, 2026-12-20",
+      "sha256": "be6a413ae7bfffad29fa46012ab1451f2bd3be09864ab2f4f2fe2f7f370255c3",
+      "admission": "accepted"
+    },
+    {
+      "path": "docs/assets/brand/gods-workbench-logo.svg",
+      "classification": "curated_design_system",
+      "authorization_basis": "GitHub Issue #989 (QIN-731), user-approved brand SVG allowlist, 2026-12-20",
+      "sha256": "9623ad994bf0a8ae65f1a39822fc5f8385a69a301f93fa49cebede9623939481",
+      "admission": "accepted"
+    }
+  ],
+  "notes": "经项目负责人授权，将 4 个品牌矢量 SVG 纳入 docs/assets/brand/ 白名单，并更新 12 个 web/pages/*.html 内联图标为新版 gods-workbench-icon.svg。"
+}
