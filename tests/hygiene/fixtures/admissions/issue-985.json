@@ -1,0 +1,12 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 985,
+  "authorization_basis": "GitHub Issue #985 (QIN-730), SQLite 写连接缓存跨线程归属校验与富化批重试统一（MVP1 审计 P2-3）",
+  "files": [
+    "gw/asset_registry/store.py",
+    "gw/asset_registry/index_jobs.py",
+    "tests/contracts/assets/test_qin_730_sqlite_writer_thread_safety.py",
+    "tests/hygiene/fixtures/admissions/issue-985.json"
+  ],
+  "notes": "缓存写连接记录 threading.get_ident() 归属并在跨线程取用时关闭丢弃重建，缓存连接以 check_same_thread=False 创建以支持跨线程驱逐/关闭释放 Windows 文件句柄，_read_conn_meta 不再吞掉 sqlite3.ProgrammingError；富化批 _commit_enrich_batch_incremental 与扫描批对称 2 次重试并在 SQLite 激活且持续不可用时抛 503 INDEX_REGISTRY_BUSY；新增多线程契约测试与卫生准入分片。"
+}

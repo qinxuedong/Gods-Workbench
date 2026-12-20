@@ -6888,198 +6888,224 @@ class IndexJobs:
 
         与 ``_commit_items`` 的 ``update_only + receipt_mode=skip + reindex``
         语义等价：只合并已存在资产（按 (root_id, canonical_relpath) 定位），
-        不新增记录、不加载全库、不重写未变更资产行。事务不可用时返回 ``None``
-        供调用方回退到通用提交路径。
+        不新增记录、不加载全库、不重写未变更资产行。
+
+        QIN-730：仅当 SQLite 未激活时返回 ``None`` 供调用方走旧 JSON 回退；
+        SQLite 已激活但写连接连续两次不可用时与扫描批一致，抛 503
+        ``INDEX_REGISTRY_BUSY``，不再静默退化到 ``_commit_items`` 全量路径。
         """
         from gw.asset_registry import repository as repo
+        from gw.asset_registry import store as registry_store
 
         vector_candidates: dict[str, Any] = {}
         if state_obj is None:
             state_obj = repo.state()
-        with state_obj.asset_batch_transaction() as tx:
-            if tx is None:
-                return None
-            self._check(job)
-            # 锁内二次校验允许根、已移出来源与清除墓碑，丢弃迟到扫描结果。
-            purging_section = tx.get_section("purging_roots", {})
-            purging_raw = (
-                purging_section if isinstance(purging_section, dict) else {}
-            )
-            purging_ids, _ = repo._purging_root_ids_and_keys(
-                {"purging_roots": purging_raw}
-            )
-            commit_data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
-            if commit_data_root is not None:
-                data_path = Path(commit_data_root)
-                excluded_ids = repo._extract_removed_root_ids(
-                    repo._read_json_snapshot_no_lock(data_path / "allowed_roots.json"),
-                    repo._read_json_snapshot_no_lock(
-                        data_path / "storage_settings.json"
-                    ),
-                    {"purging_roots": purging_raw},
-                )
-            else:
-                excluded_ids = repo._removed_root_ids()
-            removed_ids = excluded_ids
-            blocked_ids = purging_ids | removed_ids
-            scoped_root_ids = {
-                str(s.get("root_id") or "")
-                for s in (job.get("_request", {}).get("scopes") or [])
-                if s.get("root_id")
-            }
-            scoped_source_ids = {
-                str(s.get("storage_root_id") or "")
-                for s in (job.get("_request", {}).get("scopes") or [])
-                if s.get("storage_root_id")
-            }
-            live_root_ids = (
-                {storage.root_identity_id(r) for r in storage.allowed_roots()}
-                if scoped_root_ids
-                else set()
-            )
-            if (scoped_root_ids | scoped_source_ids) & blocked_ids or (
-                scoped_root_ids
-                and any(rid not in live_root_ids for rid in scoped_root_ids)
-            ):
-                _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已移除或正在清除")
-            valid_files = [
-                item
-                for item in files
-                if str(item.get("root_id") or "") not in blocked_ids
-                and str(item.get("storage_root_id") or "") not in blocked_ids
-                and (
-                    not scoped_root_ids
-                    or str(item.get("root_id") or "") in live_root_ids
-                )
-            ]
-            by_relpath: dict[str, list[dict]] = {}
-            for item in valid_files:
-                by_relpath.setdefault(item["canonical_relpath"], []).append(item)
-            updated = 0
-            mutated_db = False
-            search_documents: dict[str, dict] = {}
-            for item in valid_files:
-                root_id = item["root_id"]
-                canonical_relpath = item["canonical_relpath"]
-                found = tx.find_asset_by_identity(root_id, canonical_relpath)
-                if found is None:
-                    matches = by_relpath.get(canonical_relpath) or []
-                    if (
-                        job["_request"].get("legacy_identity_scan_complete")
-                        and len(matches) == 1
-                    ):
-                        found = tx.find_unidentified_asset_by_relpath(canonical_relpath)
-                if found is None:
-                    # update_only：只补齐已存在条目，绝不新增记录。
-                    continue
-                asset_id, existing = found
-                if not asset_id:
-                    asset_id = str(
-                        existing.get("asset_id") or existing.get("id") or ""
+        check_root = (
+            data_root
+            or getattr(self, "root", None)
+            or repo._index_scan_runtime_data_root()
+        )
+        for tx_attempt in range(2):
+            with state_obj.asset_batch_transaction() as tx:
+                if tx is None:
+                    sqlite_active = (
+                        check_root is not None
+                        and registry_store.read_change_seq(
+                            Path(check_root) / registry_store.REGISTRY_DB_FILENAME
+                        )
+                        is not None
                     )
-                backfilled = False
-                if not existing.get("root_id"):
-                    existing["root_id"] = root_id
-                    existing["storage_root_id"] = item.get("storage_root_id")
-                    backfilled = True
-                if not existing.get("canonical_relpath"):
-                    existing["canonical_relpath"] = canonical_relpath
-                    backfilled = True
-                item_version = item.get("scan_version")
-                version_changed = not _same_file_version(
-                    existing.get("scan_version"), item_version
+                    if not sqlite_active:
+                        return None
+                    if tx_attempt == 0:
+                        registry_store.close_cached_writers()
+                        continue
+                    _error(
+                        503,
+                        "INDEX_REGISTRY_BUSY",
+                        "资产注册表写连接暂时不可用，请重试",
+                    )
+                self._check(job)
+                # 锁内二次校验允许根、已移出来源与清除墓碑，丢弃迟到扫描结果。
+                purging_section = tx.get_section("purging_roots", {})
+                purging_raw = (
+                    purging_section if isinstance(purging_section, dict) else {}
                 )
-                if version_changed:
-                    if backfilled and asset_id:
+                purging_ids, _ = repo._purging_root_ids_and_keys(
+                    {"purging_roots": purging_raw}
+                )
+                commit_data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+                if commit_data_root is not None:
+                    data_path = Path(commit_data_root)
+                    excluded_ids = repo._extract_removed_root_ids(
+                        repo._read_json_snapshot_no_lock(data_path / "allowed_roots.json"),
+                        repo._read_json_snapshot_no_lock(
+                            data_path / "storage_settings.json"
+                        ),
+                        {"purging_roots": purging_raw},
+                    )
+                else:
+                    excluded_ids = repo._removed_root_ids()
+                removed_ids = excluded_ids
+                blocked_ids = purging_ids | removed_ids
+                scoped_root_ids = {
+                    str(s.get("root_id") or "")
+                    for s in (job.get("_request", {}).get("scopes") or [])
+                    if s.get("root_id")
+                }
+                scoped_source_ids = {
+                    str(s.get("storage_root_id") or "")
+                    for s in (job.get("_request", {}).get("scopes") or [])
+                    if s.get("storage_root_id")
+                }
+                live_root_ids = (
+                    {storage.root_identity_id(r) for r in storage.allowed_roots()}
+                    if scoped_root_ids
+                    else set()
+                )
+                if (scoped_root_ids | scoped_source_ids) & blocked_ids or (
+                    scoped_root_ids
+                    and any(rid not in live_root_ids for rid in scoped_root_ids)
+                ):
+                    _error(403, "INDEX_ROOTS_CHANGED", "允许根或来源配置已移除或正在清除")
+                valid_files = [
+                    item
+                    for item in files
+                    if str(item.get("root_id") or "") not in blocked_ids
+                    and str(item.get("storage_root_id") or "") not in blocked_ids
+                    and (
+                        not scoped_root_ids
+                        or str(item.get("root_id") or "") in live_root_ids
+                    )
+                ]
+                by_relpath: dict[str, list[dict]] = {}
+                for item in valid_files:
+                    by_relpath.setdefault(item["canonical_relpath"], []).append(item)
+                updated = 0
+                mutated_db = False
+                search_documents: dict[str, dict] = {}
+                for item in valid_files:
+                    root_id = item["root_id"]
+                    canonical_relpath = item["canonical_relpath"]
+                    found = tx.find_asset_by_identity(root_id, canonical_relpath)
+                    if found is None:
+                        matches = by_relpath.get(canonical_relpath) or []
+                        if (
+                            job["_request"].get("legacy_identity_scan_complete")
+                            and len(matches) == 1
+                        ):
+                            found = tx.find_unidentified_asset_by_relpath(canonical_relpath)
+                    if found is None:
+                        # update_only：只补齐已存在条目，绝不新增记录。
+                        continue
+                    asset_id, existing = found
+                    if not asset_id:
+                        asset_id = str(
+                            existing.get("asset_id") or existing.get("id") or ""
+                        )
+                    backfilled = False
+                    if not existing.get("root_id"):
+                        existing["root_id"] = root_id
+                        existing["storage_root_id"] = item.get("storage_root_id")
+                        backfilled = True
+                    if not existing.get("canonical_relpath"):
+                        existing["canonical_relpath"] = canonical_relpath
+                        backfilled = True
+                    item_version = item.get("scan_version")
+                    version_changed = not _same_file_version(
+                        existing.get("scan_version"), item_version
+                    )
+                    if version_changed:
+                        if backfilled and asset_id:
+                            tx.upsert_asset(asset_id, existing)
+                            mutated_db = True
+                        continue
+                    was_lut = existing.get("kind") == "lut"
+                    changed = _merge_reindexed_fields(
+                        existing,
+                        item,
+                        update_only=True,
+                        was_lut=was_lut,
+                        version_changed=False,
+                        item_version=item_version,
+                    )
+                    if changed:
+                        existing["updated_at"] = storage.now_iso()
+                        updated += 1
+                    if (changed or backfilled) and asset_id:
                         tx.upsert_asset(asset_id, existing)
                         mutated_db = True
-                    continue
-                was_lut = existing.get("kind") == "lut"
-                changed = _merge_reindexed_fields(
-                    existing,
-                    item,
-                    update_only=True,
-                    was_lut=was_lut,
-                    version_changed=False,
-                    item_version=item_version,
-                )
-                if changed:
-                    existing["updated_at"] = storage.now_iso()
-                    updated += 1
-                if (changed or backfilled) and asset_id:
-                    tx.upsert_asset(asset_id, existing)
-                    mutated_db = True
-                if vector_active and asset_id:
-                    expected_pairs = {
-                        (int(r["shot_index"]), str(r["content_hash"]))
-                        for r in repo._asset_shot_rows(existing)[0]
-                    }
-                    missing_sql = asset_id not in indexed_docs or (
-                        bool(expected_pairs)
-                        and indexed_shot_pairs.get(asset_id, set()) != expected_pairs
-                    )
-                    if changed or missing_sql:
-                        search_documents[asset_id] = existing
-                    if expected_pairs and (
-                        changed
-                        or not (
-                            expected_pairs
-                            <= indexed_vector_pairs.get(asset_id, set())
+                    if vector_active and asset_id:
+                        expected_pairs = {
+                            (int(r["shot_index"]), str(r["content_hash"]))
+                            for r in repo._asset_shot_rows(existing)[0]
+                        }
+                        missing_sql = asset_id not in indexed_docs or (
+                            bool(expected_pairs)
+                            and indexed_shot_pairs.get(asset_id, set()) != expected_pairs
                         )
-                    ):
-                        vector_candidates[asset_id] = dict(existing)
-                elif asset_id:
-                    expected_pairs = {
-                        (int(r["shot_index"]), str(r["content_hash"]))
-                        for r in repo._asset_shot_rows(existing)[0]
-                    }
-                    missing_sql = asset_id not in indexed_docs or (
-                        bool(expected_pairs)
-                        and indexed_shot_pairs.get(asset_id, set()) != expected_pairs
-                    )
-                    if changed or missing_sql:
-                        search_documents[asset_id] = existing
-            revision = tx.get_section("revision", 1)
-            try:
-                revision = int(revision)
-            except (TypeError, ValueError):
-                revision = 1
-            if updated > 0:
-                revision += 1
-                tx.set_section("revision", revision)
-            if mutated_db:
-                tx.bump_change_seq()
-            if search_documents:
-                # 锁内提交前同步轻量检索行（与全量提交路径同一口径）。
-                search_engine = self._get_enrich_search_engine(data_root)
+                        if changed or missing_sql:
+                            search_documents[asset_id] = existing
+                        if expected_pairs and (
+                            changed
+                            or not (
+                                expected_pairs
+                                <= indexed_vector_pairs.get(asset_id, set())
+                            )
+                        ):
+                            vector_candidates[asset_id] = dict(existing)
+                    elif asset_id:
+                        expected_pairs = {
+                            (int(r["shot_index"]), str(r["content_hash"]))
+                            for r in repo._asset_shot_rows(existing)[0]
+                        }
+                        missing_sql = asset_id not in indexed_docs or (
+                            bool(expected_pairs)
+                            and indexed_shot_pairs.get(asset_id, set()) != expected_pairs
+                        )
+                        if changed or missing_sql:
+                            search_documents[asset_id] = existing
+                revision = tx.get_section("revision", 1)
                 try:
-                    repo._upsert_asset_search_documents(
-                        search_documents.values(),
-                        data_root=data_root,
-                        engine=search_engine,
+                    revision = int(revision)
+                except (TypeError, ValueError):
+                    revision = 1
+                if updated > 0:
+                    revision += 1
+                    tx.set_section("revision", revision)
+                if mutated_db:
+                    tx.bump_change_seq()
+                if search_documents:
+                    # 锁内提交前同步轻量检索行（与全量提交路径同一口径）。
+                    search_engine = self._get_enrich_search_engine(data_root)
+                    try:
+                        repo._upsert_asset_search_documents(
+                            search_documents.values(),
+                            data_root=data_root,
+                            engine=search_engine,
+                        )
+                    except BaseException:
+                        # 失败后丢弃可能处于异常状态的连接，下次批次重新打开。
+                        self._close_enrich_search_engine()
+                        raise
+                result = {
+                    "indexed": 0,
+                    "updated": updated,
+                    "scanned": len(valid_files),
+                    "revision": revision,
+                }
+                if job["_request"].get("hash_files"):
+                    result["hashed"] = sum(
+                        1
+                        for x in valid_files
+                        if x.get("hash_mode") == HASH_MODE_FULL
                     )
-                except BaseException:
-                    # 失败后丢弃可能处于异常状态的连接，下次批次重新打开。
-                    self._close_enrich_search_engine()
-                    raise
-            result = {
-                "indexed": 0,
-                "updated": updated,
-                "scanned": len(valid_files),
-                "revision": revision,
-            }
-            if job["_request"].get("hash_files"):
-                result["hashed"] = sum(
-                    1
-                    for x in valid_files
-                    if x.get("hash_mode") == HASH_MODE_FULL
-                )
-                result["hash_sampled_oversize"] = sum(
-                    1
-                    for x in valid_files
-                    if x.get("hash_mode") == HASH_MODE_SAMPLED
-                )
-            return result, vector_candidates
+                    result["hash_sampled_oversize"] = sum(
+                        1
+                        for x in valid_files
+                        if x.get("hash_mode") == HASH_MODE_SAMPLED
+                    )
+                return result, vector_candidates
 
 
 class _ScanFiles(list):
