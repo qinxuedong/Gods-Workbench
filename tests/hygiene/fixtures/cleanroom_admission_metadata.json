@@ -1059,7 +1059,7 @@
       "path": "tests/contracts/assets/test_mvp2_t2_provenance.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "GitHub_Issue_366_2026-10-28",
-      "sha256": "3074c1505cad4e5d6d2251e0c6825bdb1afde4af79c9e4f07b2e5e4bc8c30cf6",
+      "sha256": "89464eda15dc6b1390c218eeebb29ee65376271bde6550e4752be1aab0d0b30e",
       "admission": "accepted"
     }
   ],
@@ -1111,7 +1111,7 @@
     {
       "path": "tests/contracts/assets/test_mvp2_t2_provenance.py",
       "authorization_basis": "GitHub_Issue_366_2026-10-28",
-      "sha256": "3074c1505cad4e5d6d2251e0c6825bdb1afde4af79c9e4f07b2e5e4bc8c30cf6"
+      "sha256": "89464eda15dc6b1390c218eeebb29ee65376271bde6550e4752be1aab0d0b30e"
     },
     {
       "path": "tests/contracts/assets/test_mvp1_t5_governance.py",

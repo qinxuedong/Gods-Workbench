@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
+import tempfile
 import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -296,6 +298,13 @@ def _is_within(candidate: Path, parent: Path) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _registry_state():
+    """延迟读取 SQLite 主库状态句柄，避免与 repository 模块形成循环导入。"""
+    from gw.asset_registry import repository as _repo
+
+    return _repo.state()
 
 
 def _normalize_produced_provenance(provenance: Any) -> dict[str, Any]:
@@ -587,8 +596,12 @@ class AssetRegistryService:
 
     def get_asset(self, asset_id: str) -> dict[str, Any]:
         # 没有登记的 asset_id 必须明确 404，不伪造一个空详情。
+        key = str(asset_id or "").strip()
         with self._lock:
-            item = self._assets.get(asset_id)
+            item = self._assets.get(key)
+            if item is None:
+                raw = _registry_state().read()
+                item = (raw.get("assets") or {}).get(key)
             if item is None:
                 _not_found(ASSET_NOT_FOUND, f"素材 {asset_id} 不存在")
             return copy.deepcopy(item)
@@ -972,20 +985,38 @@ class AssetRegistryService:
         *,
         target_root_id: str,
         sidecar_path: str,
+        idempotent: bool = False,
     ) -> None:
-        """把来源链标记写入产出根内的相对路径；返回值只暴露 root_id 与相对路径。
+        """把来源链标记原子写入产出根内的相对路径；返回值只暴露 root_id 与相对路径。
 
-        产出根可能是已存在的文件、只读目录或权限不足，裸 OSError 的 message 会
-        带上本机绝对路径；这里统一包成受控异常，只回显 root_id 与相对 sidecar
-        路径，并用 `from None` 断掉原始异常链。
+        幂等重放且已有 sidecar 内容完全一致时直接跳过覆盖，避免不必要落盘；
+        需要写入或修复时使用同目录临时文件 + flush + fsync + os.replace 原子替换。
+        裸 OSError 的 message 会带上本机绝对路径；这里统一包成受控异常，只回显
+        root_id 与相对 sidecar 路径，并用 `from None` 断掉原始异常链。
         """
+        serialized = (
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+        )
+        tmp_path: Path | None = None
         try:
+            if idempotent and target.is_file():
+                if target.read_text(encoding="utf-8") == serialized:
+                    return
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(
-                json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2)
-                + "\n",
+            with tempfile.NamedTemporaryFile(
+                mode="w",
                 encoding="utf-8",
-            )
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp:
+                tmp_path = Path(tmp.name)
+                tmp.write(serialized)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp_path, target)
+            tmp_path = None
         except OSError:
             raise CleanroomException(
                 503,
@@ -994,6 +1025,12 @@ class AssetRegistryService:
                 extra={"target_root_id": target_root_id, "sidecar_path": sidecar_path},
                 expose_extra_fields={"target_root_id", "sidecar_path"},
             ) from None
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def register_produced_asset(
         self,
@@ -1005,9 +1042,10 @@ class AssetRegistryService:
     ) -> dict[str, Any]:
         """登记生产链产物：来源链必填、产出根必须是已配置的产出根。
 
-        同 asset_id 且同来源链重复回写幂等；来源链或产出根不一致返回 409，
-        绝不静默覆盖已有登记。落盘标记只写在产出根下，并在登记前完成，
-        落盘失败时注册表不留半成品条目。
+        产物与来源链持久化写入 asset_registry.sqlite3 主库，重启后可冷读反查；
+        同 asset_id 且同来源链重复回写幂等（已有 sidecar 内容一致时不重复覆盖）；
+        来源链或产出根不一致返回 409，绝不静默覆盖已有登记。落盘标记只写在产出根下，
+        并在入库前完成，落盘失败时主库与内存均不留半成品条目。
         """
         asset_id = str(asset_id or "").strip()
         if not asset_id:
@@ -1020,20 +1058,36 @@ class AssetRegistryService:
             )
         normalized = _normalize_produced_provenance(provenance)
         root_id, resolved_root = self._resolve_produced_root(target_root_id)
+        sidecar_path = f"{_PROVENANCE_SIDECAR_DIR}/{asset_id}.json"
         with self._lock:
-            existing = self._assets.get(asset_id)
+            state = _registry_state()
+            snapshot = state.read()
+            persisted_assets = snapshot.get("assets") or {}
+            persisted = persisted_assets.get(asset_id)
+            existing = persisted if persisted is not None else self._assets.get(asset_id)
+            is_replay = existing is not None
             if existing is None:
+                now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+                meta_copy = copy.deepcopy(metadata) if isinstance(metadata, dict) else {}
                 item: dict[str, Any] = {
                     "id": asset_id,
                     "asset_id": asset_id,
+                    "name": str(meta_copy.get("name") or asset_id),
+                    "kind": str(meta_copy.get("kind") or "other"),
+                    "archived": False,
+                    "hidden": False,
                     "version": 1,
+                    "created_at": now,
+                    "updated_at": now,
+                    "tags": [],
+                    "relations": [],
+                    "display_path": sidecar_path,
                     "source_ref": {},
                     "references": {},
-                    "metadata": copy.deepcopy(metadata)
-                    if isinstance(metadata, dict)
-                    else {},
+                    "metadata": meta_copy,
                     "provenance": copy.deepcopy(normalized),
                     "target_root_id": root_id,
+                    "sidecar_path": sidecar_path,
                 }
             else:
                 if existing.get("provenance") != normalized or existing.get(
@@ -1044,8 +1098,7 @@ class AssetRegistryService:
                         PROVENANCE_CONFLICT,
                         f"素材 {asset_id} 已登记且来源链或产出根不一致，已拒绝覆盖",
                     )
-                item = existing
-            sidecar_path = f"{_PROVENANCE_SIDECAR_DIR}/{asset_id}.json"
+                item = copy.deepcopy(existing)
             self._write_provenance_sidecar(
                 resolved_root / _PROVENANCE_SIDECAR_DIR / f"{asset_id}.json",
                 {
@@ -1055,24 +1108,52 @@ class AssetRegistryService:
                 },
                 target_root_id=root_id,
                 sidecar_path=sidecar_path,
+                idempotent=is_replay,
             )
-            if existing is None:
-                self._assets[asset_id] = item
-                self._revision += 1
+            if not is_replay or persisted is None:
+                def _persist(raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
+                    assets = raw.setdefault("assets", {})
+                    current = assets.get(asset_id)
+                    if current is not None:
+                        if current.get("provenance") != normalized or current.get(
+                            "target_root_id"
+                        ) != root_id:
+                            raise CleanroomException(
+                                409,
+                                PROVENANCE_CONFLICT,
+                                f"素材 {asset_id} 已登记且来源链或产出根不一致，已拒绝覆盖",
+                            )
+                        return copy.deepcopy(current), int(raw.get("revision") or 1)
+                    assets[asset_id] = copy.deepcopy(item)
+                    raw["revision"] = int(raw.get("revision") or 1) + 1
+                    return copy.deepcopy(item), raw["revision"]
+
+                item, revision = state.mutate(_persist)
+                self._assets[asset_id] = copy.deepcopy(item)
+                self._revision = revision
+            else:
+                self._assets[asset_id] = copy.deepcopy(item)
+                revision = int(snapshot.get("revision") or self._revision)
+                self._revision = revision
             return {
                 "asset_id": asset_id,
                 "asset": copy.deepcopy(item),
                 "provenance": copy.deepcopy(normalized),
                 "target_root_id": root_id,
                 "sidecar_path": sidecar_path,
-                "revision": self._revision,
+                "revision": revision,
                 **_truthful_meta(),
             }
 
     def provenance_chain(self, asset_id: str) -> dict[str, Any]:
-        """按 asset_id 反查来源链，并标注每个参考素材当前是否已登记。"""
+        """按 asset_id 从主库反查来源链，并标注每个参考素材当前是否已登记。"""
+        key = str(asset_id or "").strip()
         with self._lock:
-            item = self._assets.get(str(asset_id or "").strip())
+            snapshot = _registry_state().read()
+            persisted_assets = snapshot.get("assets") or {}
+            item = persisted_assets.get(key)
+            if item is None:
+                item = self._assets.get(key)
             if item is None:
                 _not_found(ASSET_NOT_FOUND, f"素材 {asset_id} 不存在")
             provenance = item.get("provenance")
@@ -1084,15 +1165,20 @@ class AssetRegistryService:
                 )
             provenance = copy.deepcopy(provenance)
             references = [
-                {"asset_id": reference, "exists": reference in self._assets}
+                {
+                    "asset_id": reference,
+                    "exists": (reference in persisted_assets)
+                    or (reference in self._assets),
+                }
                 for reference in provenance.get("reference_asset_ids", [])
             ]
+            revision = int(snapshot.get("revision") or self._revision)
             return {
                 "asset_id": item["asset_id"],
                 "provenance": provenance,
                 "references": references,
                 "target_root_id": item.get("target_root_id"),
-                "revision": self._revision,
+                "revision": revision,
                 **_truthful_meta(),
             }
 
