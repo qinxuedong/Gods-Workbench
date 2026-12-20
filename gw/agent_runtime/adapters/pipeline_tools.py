@@ -23,23 +23,28 @@
   任何生成入口 → 按票面**不注册** ``animatic_generate``，待样片能力落地后另行登记。
 
 边界约束：
-- 生产服务一律注入；I2V 只有唯一的 ``i2v_submit`` 门禁获批后才可调用；
+- 生产服务一律注入；剧本/分镜工具按 stage 映射到唯一 ``script``/``storyboard``
+  门禁，复用 ``require_gate_for_tool``，无批准状态时 fail closed；
+- I2V 只有唯一的 ``i2v_submit`` 门禁获批后才可调用；
 - 非免费时间线工具复用 ``require_gate_for_tool``，无批准状态时 fail closed；
 - ``master_render``（MVP2-T5c，QIN-462）虽为本地 free 成本但产物不可逆，
   必须经唯一的 ``master_output`` 门禁 approved；无批准状态一律 fail closed；
 - 本模块不选择 provider、不读取凭据，真实凭据由服务端视频任务服务管理；
-- 同一 ``run_id`` 与 ``idempotency_key`` 的重复调用只触发一次底层调用（进程内备忘）；
+- 同一 ``run_id`` 与 ``idempotency_key`` 的重复调用只触发一次底层调用
+  （按 ``(run_id, idempotency_key)`` 隔离的有界进程内 LRU 备忘）；
 - 返回值经 ``sanitize_tool_result`` 清洗：绝对路径（POSIX / Windows 盘符 /
-  UNC 三种风格）一律脱敏，凭据类字段整体剔除。
+  UNC 三种风格，含嵌在普通文本中的路径）一律脱敏，凭据类字段整体剔除。
 """
 
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Protocol, runtime_checkable
 
 from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 
 from gw.agent_episode.gates import (
     GateKind,
@@ -139,15 +144,38 @@ _MASTER_RENDER_INPUT_SCHEMA: dict[str, Any] = {
     },
 }
 
-# 三类绝对路径风格的检测（QIN-446 返工项 1：不得只依赖 POSIX 的 os.path.isabs）。
-_WINDOWS_DRIVE_PATTERN = re.compile(r"^[A-Za-z]:(?:[\\/].*)?$")
-_UNC_PREFIXES = ("\\\\", "//")
+# 三类绝对路径风格的检测（QIN-446 返工项 1：不得只依赖 POSIX 的 os.path.isabs，
+# 且须覆盖嵌在普通文本中的路径，如 "failed reading /home/.../a.mp4"）。
+_PATH_DELIMITERS = r"\s\"'(\[{=,;<>|"
+_WINDOWS_DRIVE_PATTERN = re.compile(
+    rf"(?:^|[{_PATH_DELIMITERS}])[A-Za-z]:[\\/]"
+)
+_UNC_PATH_PATTERN = re.compile(
+    rf"(?:^|[{_PATH_DELIMITERS}])[/\\]{{2}}[^/\\\s]+[/\\]"
+)
+_POSIX_PATH_PATTERN = re.compile(
+    rf"(?:^|[{_PATH_DELIMITERS}])/(?!/)[^\s/]"
+)
+_WINDOWS_DRIVE_ONLY_PATTERN = re.compile(r"^[A-Za-z]:$")
+
+# 文本内嵌路径的替换规则；先长后短，避免 UNC/盘符路径被拆分误伤。
+_UNC_REDACT_PATTERN = re.compile(
+    r"[/\\]{2}[^/\\\s]+[/\\][^\s\"'<>|,;)\]}]*"
+)
+_WINDOWS_REDACT_PATTERN = re.compile(
+    r"[A-Za-z]:[\\/][^\s\"'<>|,;)\]}]*"
+)
+_POSIX_REDACT_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_~:])(?<![/\\])/(?!/)[^\s\"'<>|,;)\]}]+"
+)
 
 _CREDENTIAL_KEY_PATTERN = re.compile(
-    r"(?:api[-_]?key|token|secret|password|authorization|credential)",
+    r"(?:api[-_]?key|access[-_]?key|token|secret|password|passwd|authorization|credential|cookie)",
     re.IGNORECASE,
 )
 _REDACTED_PATH = "<redacted-absolute-path>"
+_MISSING = object()
+_MEMO_MAX_ENTRIES = 256
 
 
 @runtime_checkable
@@ -230,21 +258,96 @@ class _GateCostRegistration:
 
 
 _I2V_GATE_REGISTRATION = _GateCostRegistration(ToolCostState.metered)
+_STAGE_GATE_REGISTRATION = _GateCostRegistration(ToolCostState.metered)
 
 # master_render 虽为本地 free 成本但不可逆；门禁校验固定以 metered 视图执行，
 # 使 ``require_gate_for_tool`` 不因 cost=free 而放行。
 _MASTER_GATE_REGISTRATION = _GateCostRegistration(ToolCostState.metered)
 
+# 剧本/分镜阶段到生产链门禁类型的显式映射；未列出的 stage 由 schema 拒绝。
+_STAGE_GATE_KINDS: dict[str, GateKind] = {
+    "full_script": GateKind.script,
+    "scene_script": GateKind.script,
+    "storyboard_text": GateKind.storyboard,
+}
+
+
+class _BoundedMemo:
+    """按 ``(run_id, idempotency_key)`` 隔离的有界 LRU 备忘。
+
+    仅保存在进程内，条目数超过上限时淘汰最久未使用项，避免长时间运行后
+    无界增长；跨 run 的同名幂等键互不串结果。
+    """
+
+    def __init__(self, max_entries: int = _MEMO_MAX_ENTRIES) -> None:
+        self._entries: OrderedDict[tuple[str, str], Any] = OrderedDict()
+        self._max_entries = max_entries
+
+    def get(self, key: tuple[str, str]) -> Any:
+        if key not in self._entries:
+            return _MISSING
+        self._entries.move_to_end(key)
+        return self._entries[key]
+
+    def put(self, key: tuple[str, str], value: Any) -> None:
+        self._entries[key] = value
+        self._entries.move_to_end(key)
+        while len(self._entries) > self._max_entries:
+            self._entries.popitem(last=False)
+
+
+def _require_identifier(value: str, *, request_id: str) -> Identifier:
+    """把入参 run_id 收敛为稳定标识符；非法值转标准 DomainError。"""
+    try:
+        return Identifier(value)
+    except ValidationError as exc:
+        raise DomainError(
+            ErrorCode.VALIDATION_FAILED,
+            "工具入参包含非法标识符。",
+            request_id=request_id,
+        ) from exc
+
+
+def _unique_gate_state(
+    gate_store: GateStore | None, run_identifier: Identifier, kind: GateKind
+) -> GateState | None:
+    """仅当同 run 存在唯一一条指定 kind 的门禁时返回其状态，否则视为无门禁。"""
+    records = gate_store.list_for_run(run_identifier) if gate_store is not None else ()
+    matching = [record for record in records if record.kind is kind]
+    return matching[0].state if len(matching) == 1 else None
+
 
 def is_absolute_path_string(value: str) -> bool:
-    """检测字符串是否为绝对路径：POSIX 绝对路径、Windows 盘符或 UNC 风格。"""
+    """检测字符串是否含绝对路径：POSIX、Windows 盘符或 UNC 风格（含内嵌）。"""
     if not isinstance(value, str) or not value:
         return False
-    if _WINDOWS_DRIVE_PATTERN.match(value):
+    if _WINDOWS_DRIVE_ONLY_PATTERN.match(value):
         return True
-    if any(value.startswith(prefix) for prefix in _UNC_PREFIXES):
+    return bool(
+        _WINDOWS_DRIVE_PATTERN.search(value)
+        or _UNC_PATH_PATTERN.search(value)
+        or _POSIX_PATH_PATTERN.search(value)
+    )
+
+
+def _starts_with_absolute_path(value: str) -> bool:
+    """字符串本身是否以绝对路径开头（纯路径值整体脱敏为占位符）。"""
+    if _WINDOWS_DRIVE_ONLY_PATTERN.match(value):
         return True
-    return value.startswith("/") and len(value) > 1
+    if value.startswith(("/", "\\", "//")):
+        return len(value) > 1
+    return bool(re.match(r"^[A-Za-z]:[\\/]", value))
+
+
+def _redact_embedded_paths(value: str) -> str:
+    """把字符串内的绝对路径片段替换为脱敏占位符，保留其余文本。"""
+    if not is_absolute_path_string(value):
+        return value
+    if _starts_with_absolute_path(value):
+        return _REDACTED_PATH
+    redacted = _UNC_REDACT_PATTERN.sub(_REDACTED_PATH, value)
+    redacted = _WINDOWS_REDACT_PATTERN.sub(_REDACTED_PATH, redacted)
+    return _POSIX_REDACT_PATTERN.sub(_REDACTED_PATH, redacted)
 
 
 def sanitize_tool_result(value: Any) -> Any:
@@ -260,14 +363,14 @@ def sanitize_tool_result(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [sanitize_tool_result(item) for item in value]
     if isinstance(value, str) and is_absolute_path_string(value):
-        return _REDACTED_PATH
+        return _redact_embedded_paths(value)
     return value
 
 
 def _make_stage_handler(
-    services: PipelineToolServices, schema: Mapping[str, Any], memo: dict[str, Any]
+    services: PipelineToolServices, schema: Mapping[str, Any], memo: _BoundedMemo
 ) -> Any:
-    """构造阶段候选 handler：先验 schema 校验，再幂等去重，最后调注入服务。"""
+    """构造阶段候选 handler：schema 校验 → 门禁 fail closed → 有界幂等 → 注入服务。"""
 
     async def handler(arguments: Mapping[str, Any]) -> Any:
         payload = dict(arguments or {})
@@ -280,16 +383,30 @@ def _make_stage_handler(
                 "工具入参未通过 schema 校验",
                 request_id=str(payload.get("run_id") or "pipeline-tool"),
             )
+        run_id = str(payload["run_id"])
+        run_identifier = _require_identifier(run_id, request_id="pipeline-tool")
+        stage = str(payload["stage"])
+        gate_state = _unique_gate_state(
+            services.gate_store, run_identifier, _STAGE_GATE_KINDS[stage]
+        )
+        require_gate_for_tool(
+            _STAGE_GATE_REGISTRATION,
+            gate_state,
+            request_id=run_id,
+        )
+
         idempotency_key = str(payload["idempotency_key"])
-        if idempotency_key in memo:
-            return sanitize_tool_result(memo[idempotency_key])
+        memo_key = (run_id, idempotency_key)
+        cached = memo.get(memo_key)
+        if cached is not _MISSING:
+            return sanitize_tool_result(cached)
         result = await services.stage_candidate.generate_stage_candidate(
-            run_id=str(payload["run_id"]),
-            stage=str(payload["stage"]),
+            run_id=run_id,
+            stage=stage,
             idempotency_key=idempotency_key,
             instructions=payload.get("instructions"),
         )
-        memo[idempotency_key] = result
+        memo.put(memo_key, result)
         return sanitize_tool_result(result)
 
     return handler
@@ -298,7 +415,7 @@ def _make_stage_handler(
 def _make_i2v_handler(
     services: PipelineToolServices,
     schema: Mapping[str, Any],
-    memo: dict[tuple[str, str], Any],
+    memo: _BoundedMemo,
 ) -> Any:
     """仅在唯一 i2v_submit 门禁批准后调用注入的 I2V 服务。"""
 
@@ -315,25 +432,21 @@ def _make_i2v_handler(
             )
 
         run_id = str(payload["run_id"])
-        idempotency_key = str(payload["idempotency_key"])
-        gate_records = (
-            services.gate_store.list_for_run(Identifier(run_id))
-            if services.gate_store is not None
-            else ()
+        run_identifier = _require_identifier(run_id, request_id="i2v-tool")
+        gate_state = _unique_gate_state(
+            services.gate_store, run_identifier, GateKind.i2v_submit
         )
-        i2v_gates = [
-            record for record in gate_records if record.kind is GateKind.i2v_submit
-        ]
-        gate_state = i2v_gates[0].state if len(i2v_gates) == 1 else None
         require_gate_for_tool(
             _I2V_GATE_REGISTRATION,
             gate_state,
             request_id=run_id,
         )
 
+        idempotency_key = str(payload["idempotency_key"])
         memo_key = (run_id, idempotency_key)
-        if memo_key in memo:
-            return sanitize_tool_result(memo[memo_key])
+        cached = memo.get(memo_key)
+        if cached is not _MISSING:
+            return sanitize_tool_result(cached)
         if services.video_task is None or services.video_context is None:
             raise DomainError(
                 ErrorCode.CAPABILITY_UNSUPPORTED,
@@ -352,7 +465,7 @@ def _make_i2v_handler(
             idempotency_key,
             services.video_context,
         )
-        memo[memo_key] = result
+        memo.put(memo_key, result)
         return sanitize_tool_result(result)
 
     return handler
@@ -361,7 +474,7 @@ def _make_i2v_handler(
 def _make_timeline_handler(
     services: TimelineComposeService,
     schema: Mapping[str, Any],
-    memo: dict[str, Any],
+    memo: _BoundedMemo,
     *,
     cost_state: ToolCostState,
     gate_lookup: GateLookup | None,
@@ -381,6 +494,7 @@ def _make_timeline_handler(
             )
 
         run_id = str(payload["run_id"])
+        _require_identifier(run_id, request_id="timeline-tool")
         gate_state = (
             gate_lookup(run_id)
             if cost_state is not ToolCostState.free and gate_lookup is not None
@@ -391,8 +505,10 @@ def _make_timeline_handler(
         )
 
         idempotency_key = str(payload["idempotency_key"])
-        if idempotency_key in memo:
-            return sanitize_tool_result(memo[idempotency_key])
+        memo_key = (run_id, idempotency_key)
+        cached = memo.get(memo_key)
+        if cached is not _MISSING:
+            return sanitize_tool_result(cached)
         result = await services.compose_timeline(
             run_id=run_id,
             project_id=str(payload["project_id"]),
@@ -400,7 +516,7 @@ def _make_timeline_handler(
             timeline_manifest=dict(payload["timeline_manifest"]),
             idempotency_key=idempotency_key,
         )
-        memo[idempotency_key] = result
+        memo.put(memo_key, result)
         return sanitize_tool_result(result)
 
     return handler
@@ -409,7 +525,7 @@ def _make_timeline_handler(
 def _make_master_render_handler(
     services: MasterRenderService,
     schema: Mapping[str, Any],
-    memo: dict[str, Any],
+    memo: _BoundedMemo,
     gate_store: GateStore | None,
 ) -> Any:
     """构造母带渲染 handler：先强制 ``master_output`` 门禁，再幂等调用注入能力。
@@ -431,13 +547,10 @@ def _make_master_render_handler(
             )
 
         run_id = str(payload["run_id"])
-        gate_records = (
-            gate_store.list_for_run(Identifier(run_id)) if gate_store is not None else ()
+        run_identifier = _require_identifier(run_id, request_id="master-tool")
+        gate_state = _unique_gate_state(
+            gate_store, run_identifier, GateKind.master_output
         )
-        master_gates = [
-            record for record in gate_records if record.kind is GateKind.master_output
-        ]
-        gate_state = master_gates[0].state if len(master_gates) == 1 else None
         require_gate_for_tool(
             _MASTER_GATE_REGISTRATION,
             gate_state,
@@ -445,15 +558,17 @@ def _make_master_render_handler(
         )
 
         idempotency_key = str(payload["idempotency_key"])
-        if idempotency_key in memo:
-            return sanitize_tool_result(memo[idempotency_key])
+        memo_key = (run_id, idempotency_key)
+        cached = memo.get(memo_key)
+        if cached is not _MISSING:
+            return sanitize_tool_result(cached)
         result = await services.render_master(
             run_id=run_id,
             project_id=str(payload["project_id"]),
             timeline_manifest=dict(payload["timeline_manifest"]),
             idempotency_key=idempotency_key,
         )
-        memo[idempotency_key] = result
+        memo.put(memo_key, result)
         return sanitize_tool_result(result)
 
     return handler
@@ -472,7 +587,7 @@ def register_pipeline_tools(
     registry.register_tool(
         ToolRegistration(
             name="script_generate",
-            handler=_make_stage_handler(services, _TOOL_INPUT_SCHEMA, {}),
+            handler=_make_stage_handler(services, _TOOL_INPUT_SCHEMA, _BoundedMemo()),
             input_schema=_TOOL_INPUT_SCHEMA,
             risk_level=ToolRiskLevel.medium,
             cost_state=ToolCostState.metered,
@@ -486,7 +601,7 @@ def register_pipeline_tools(
                 handler=_make_timeline_handler(
                     services.timeline_compose,
                     _TIMELINE_COMPOSE_INPUT_SCHEMA,
-                    {},
+                    _BoundedMemo(),
                     cost_state=services.timeline_cost_state,
                     gate_lookup=gate_lookup,
                 ),
@@ -499,7 +614,7 @@ def register_pipeline_tools(
     registry.register_tool(
         ToolRegistration(
             name="i2v_generate",
-            handler=_make_i2v_handler(services, _I2V_INPUT_SCHEMA, {}),
+            handler=_make_i2v_handler(services, _I2V_INPUT_SCHEMA, _BoundedMemo()),
             required_permissions=(Identifier("video.generate"),),
             input_schema=_I2V_INPUT_SCHEMA,
             risk_level=ToolRiskLevel.high,
@@ -510,7 +625,9 @@ def register_pipeline_tools(
     registry.register_tool(
         ToolRegistration(
             name="storyboard_generate",
-            handler=_make_stage_handler(services, _STORYBOARD_INPUT_SCHEMA, {}),
+            handler=_make_stage_handler(
+                services, _STORYBOARD_INPUT_SCHEMA, _BoundedMemo()
+            ),
             input_schema=_STORYBOARD_INPUT_SCHEMA,
             risk_level=ToolRiskLevel.medium,
             cost_state=ToolCostState.metered,
@@ -524,9 +641,10 @@ def register_pipeline_tools(
                 handler=_make_master_render_handler(
                     services.master_render,
                     _MASTER_RENDER_INPUT_SCHEMA,
-                    {},
+                    _BoundedMemo(),
                     services.gate_store,
                 ),
+                required_permissions=(Identifier("video.generate"),),
                 input_schema=_MASTER_RENDER_INPUT_SCHEMA,
                 risk_level=ToolRiskLevel.critical,
                 cost_state=ToolCostState.free,
