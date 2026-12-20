@@ -430,7 +430,7 @@
       "path": "docs/contracts/AGENT-WORKBENCH-INTERFACE-CATALOG.yaml",
       "classification": "frozen_interface_contract",
       "authorization_basis": "user_integration_request_2026-10-08",
-      "sha256": "b63c021d06e493c2cf1ddbc4cbaa114aad50804cc7d944927bf2bb128ecc24a9",
+      "sha256": "458eaa7fe274763235f502999086c618c3762960546d8755942b5e4446abd690",
       "admission": "accepted"
     },
     {
@@ -1125,7 +1125,7 @@
     {
       "path": "tests/contracts/agent/test_mvp2_t4_pipeline_tools.py",
       "authorization_basis": "QIN-446_Issue_368_2026-10-28",
-      "sha256": "d83c8c9e279652308eb074eae73b5fd6c393c3278a53fa4b862668c633a69f02"
+      "sha256": "ebb4cb271ee420bfe5bc5c1db1a42d34dff1630f5029cdf4179d62b9d6af2a4e"
     },
     {
       "path": "tests/contracts/agent/test_mvp2_t5b_timeline_tool.py",
