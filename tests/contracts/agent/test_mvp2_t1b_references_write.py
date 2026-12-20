@@ -16,13 +16,15 @@
 
 覆盖 AC1～AC5：增改查往返与同值幂等、``expected_version`` 冲突 409、项目上下文
 缺失/不符 fail closed、同一 SQLite 重建后完整恢复、响应零绝对路径；另覆盖未认证
-401、备注与排序入参约束、进程重启后续写。夹具数据在本文件内构造，不访问网络，
+401、非编辑角色 403、跨主体与归档项目写拒斥、并发 CAS 竞争与事务内快照隔离、
+备注与排序入参约束、进程重启后续写。夹具数据在本文件内构造，不访问网络，
 也不触碰真实运行态数据。
 """
 
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +37,9 @@ from gw.agent_episode.references import (
     NOTE_MAX_LENGTH,
     ReferenceDecision,
     ReferenceItem,
+    ReferenceSet,
     ReferenceStore,
+    ReferenceVersionConflict,
     ReferenceWriteRequest,
 )
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
@@ -48,6 +52,9 @@ from gw.projects_hub.models import ProjectCreateRequest
 ROOT = Path(__file__).resolve().parents[3]
 CATALOG = ROOT / "docs/contracts/AGENT-WORKBENCH-INTERFACE-CATALOG.yaml"
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+OTHER_AUTH = {"Authorization": "Bearer cleanroom-other", "X-User-Role": "editor"}
+READONLY_AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "readonly"}
+REVIEWER_AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "reviewer"}
 ENDPOINT = "/api/agent/sessions/{session_id}/references/{asset_id}"
 READ_ENDPOINT = "/api/agent/sessions/{session_id}/references"
 SESSION_ID = "ags-0001"
@@ -101,14 +108,20 @@ def _put(
 
 @pytest.fixture(autouse=True)
 def owned_reference_project(monkeypatch: pytest.MonkeyPatch) -> projects.ProjectsService:
-    """为 T1b 写后回读断言注册 prj-0001 项目真源（QIN-463 方案 A 最小适配）。"""
+    """为 T1b 写路径鉴权与回读断言注册 prj-0001 / prj-0002 项目真源。"""
     owner_ctx = require_authenticated(AUTH["Authorization"], AUTH["X-User-Role"])
+    owner_key = projects.owner_key_for_context(owner_ctx)
     source = projects.ProjectsService(seed_golden_fixture=False)
     project = source.create_project(
         ProjectCreateRequest(name="参考策展写路径测试项目", project_type="other"),
-        owner_key=projects.owner_key_for_context(owner_ctx),
+        owner_key=owner_key,
+    )
+    other_project = source.create_project(
+        ProjectCreateRequest(name="参考策展错配对照项目", project_type="other"),
+        owner_key=owner_key,
     )
     assert project.project_id == PROJECT_ID
+    assert other_project.project_id == OTHER_PROJECT_ID
     monkeypatch.setattr(projects, "default_projects_service", source)
     return source
 
@@ -246,7 +259,7 @@ def test_stale_expected_version_returns_409(client: TestClient, store: Reference
 
 
 def test_missing_project_id_is_rejected(client: TestClient, store: ReferenceStore) -> None:
-    """AC3：缺 ``project_id`` fail closed（400），不隐式创建会话或条目。"""
+    """AC3：请求体缺 ``project_id`` 键由全局请求校验返回 400 ``INVALID_REQUEST``，不落库。"""
     store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
 
     response = _put(
@@ -258,10 +271,12 @@ def test_missing_project_id_is_rejected(client: TestClient, store: ReferenceStor
 
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "INVALID_REQUEST"
+    recovered = store.get(SESSION_ID)
+    assert recovered is not None and recovered.version == 1 and recovered.items == []
 
 
 def test_blank_project_id_is_rejected(client: TestClient, store: ReferenceStore) -> None:
-    """AC3：空白 ``project_id`` 等同缺失，一律 fail closed。"""
+    """AC3：空白 ``project_id`` 穿透到路由后返回 400 ``PROJECT_CONTEXT_REQUIRED``，不落库。"""
     store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
 
     response = _put(
@@ -332,6 +347,151 @@ def test_unauthenticated_write_is_rejected(client: TestClient, store: ReferenceS
     store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
 
     assert _put(client, asset_id="ast-001", expected_version=1, headers=None).status_code == 401
+
+
+@pytest.mark.parametrize("role_headers", [READONLY_AUTH, REVIEWER_AUTH])
+def test_non_editor_roles_are_rejected(
+    client: TestClient, store: ReferenceStore, role_headers: dict[str, str]
+) -> None:
+    """写端点要求编辑角色：readonly / reviewer 一律 403 且不修改台账。"""
+    store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+
+    response = _put(client, asset_id="ast-001", expected_version=1, headers=role_headers)
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "FORBIDDEN"
+    recovered = store.get(SESSION_ID)
+    assert recovered is not None and recovered.version == 1 and recovered.items == []
+
+
+def test_unauthorized_subject_cannot_write_other_users_project(
+    client: TestClient, store: ReferenceStore
+) -> None:
+    """跨主体写他人项目的参考会话必须 fail closed（404 隐藏存在性）且不落库。"""
+    store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+
+    response = _put(
+        client,
+        asset_id="ast-001",
+        project_id=PROJECT_ID,
+        expected_version=1,
+        headers=OTHER_AUTH,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "PROJECT_NOT_FOUND"
+    recovered = store.get(SESSION_ID)
+    assert recovered is not None and recovered.version == 1 and recovered.items == []
+
+
+def test_archived_project_write_is_rejected(
+    client: TestClient,
+    store: ReferenceStore,
+    owned_reference_project: projects.ProjectsService,
+) -> None:
+    """已归档项目为只读态：参考策展写路径必须返回 403 ``PROJECT_READ_ONLY`` 且不落库。"""
+    store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+    owned_reference_project.archive_project(PROJECT_ID, expected_version=1)
+
+    response = _put(client, asset_id="ast-001", project_id=PROJECT_ID, expected_version=1)
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "PROJECT_READ_ONLY"
+    recovered = store.get(SESSION_ID)
+    assert recovered is not None and recovered.version == 1 and recovered.items == []
+
+
+def test_concurrent_cas_writes_and_transaction_snapshot_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """并发 CAS 竞争仅允许一个写入成功，且提交后并发写入不得污染当前事务返回快照。"""
+    concurrent_store = ReferenceStore(
+        SQLiteDatabase(tmp_path / "concurrent_references.sqlite3", trusted_root=tmp_path)
+    )
+    concurrent_store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+
+    # 1) 多线程并发以同一 expected_version=1 竞争写入：恰好 1 个成功、其余 409 冲突。
+    worker_count = 6
+    barrier = threading.Barrier(worker_count)
+    successes: list[tuple[str, ReferenceSet]] = []
+    conflicts: list[ReferenceVersionConflict] = []
+    lock = threading.Lock()
+
+    def _worker(idx: int) -> None:
+        asset = f"ast-{idx:03d}"
+        note = f"并发写入-{idx}"
+        barrier.wait()
+        try:
+            result = concurrent_store.upsert_item(
+                session_id=SESSION_ID,
+                asset_id=asset,
+                project_id=PROJECT_ID,
+                decision=ReferenceDecision.selected,
+                note=note,
+                order=idx,
+                expected_version=1,
+            )
+        except ReferenceVersionConflict as exc:
+            with lock:
+                conflicts.append(exc)
+        else:
+            with lock:
+                successes.append((asset, result))
+
+    threads = [threading.Thread(target=_worker, args=(i,)) for i in range(worker_count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(successes) == 1
+    assert len(conflicts) == worker_count - 1
+    winner_asset, winner_snapshot = successes[0]
+    assert winner_snapshot.version == 2
+    assert [item.asset_id for item in winner_snapshot.items] == [winner_asset]
+    assert all(exc.expected_version == 1 and exc.current_version == 2 for exc in conflicts)
+
+    # 2) 确定性验证无提交后快照漂移：在第一笔写入刚 commit 完成的瞬间插入第二笔写入，
+    # 第一笔 upsert_item 仍必须返回自己提交时的 version=3 快照，而非漂移到 version=4。
+    original_close_commit = concurrent_store.database.close_commit
+    interleaved = False
+
+    def _close_commit_with_interleaved_write(conn: Any) -> None:
+        nonlocal interleaved
+        original_close_commit(conn)
+        if not interleaved:
+            interleaved = True
+            concurrent_store.upsert_item(
+                session_id=SESSION_ID,
+                asset_id="ast-interleaved",
+                project_id=PROJECT_ID,
+                decision=ReferenceDecision.rejected,
+                note="后继并发写入",
+                order=99,
+                expected_version=3,
+            )
+
+    monkeypatch.setattr(
+        concurrent_store.database, "close_commit", _close_commit_with_interleaved_write
+    )
+    first_snapshot = concurrent_store.upsert_item(
+        session_id=SESSION_ID,
+        asset_id="ast-first",
+        project_id=PROJECT_ID,
+        decision=ReferenceDecision.selected,
+        note="先提交写入",
+        order=10,
+        expected_version=2,
+    )
+
+    assert interleaved is True
+    assert first_snapshot.version == 3
+    assert "ast-first" in [item.asset_id for item in first_snapshot.items]
+    assert "ast-interleaved" not in [item.asset_id for item in first_snapshot.items]
+
+    latest = concurrent_store.get(SESSION_ID)
+    assert latest is not None and latest.version == 4
+    assert "ast-interleaved" in [item.asset_id for item in latest.items]
 
 
 def test_write_request_rejects_unknown_fields() -> None:
