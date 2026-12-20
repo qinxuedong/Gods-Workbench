@@ -144,7 +144,11 @@ class ReferenceStore:
         self.database = (
             database if isinstance(database, SQLiteDatabase) else SQLiteDatabase(database)
         )
-        self._initialize()
+        # 对齐 SQLiteDatabase.__init__：只读窗口内避开建表 DDL，读取既有台账仍可用。
+        from gw.core.write_window import writes_blocked
+
+        if not writes_blocked():
+            self._initialize()
 
     def _initialize(self) -> None:
         with self.database.connect() as connection:

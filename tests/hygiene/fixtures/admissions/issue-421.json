@@ -8,6 +8,7 @@
     "gw/api/app.py",
     "docs/contracts/AGENT-WORKBENCH-INTERFACE-CATALOG.yaml",
     "tests/contracts/agent/test_mvp2_t1a_references_read.py",
+    "tests/contracts/agent/test_mvp2_t1b_references_write.py",
     "tests/hygiene/test_structure_guardrails.py",
     "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
     "tests/hygiene/test_cleanroom_hygiene.py",
@@ -15,5 +16,5 @@
   ],
   "admitted_files": [],
   "accepted_test_files": [],
-  "notes": "QIN-463：MVP2-T1a 参考策展会话模型与 GET 读 API。票面文件集登记在此分片；test_structure_guardrails.py 为兵部追加授权项（PR #442 卡点回复选 A，仅 _FROZEN_ROUTE_PATHS 一行）；基础账本与常量只因接口目录正文变更而同步哈希，本票无其他登记。"
+  "notes": "QIN-463：MVP2-T1a 参考策展会话模型与 GET 读 API。票面文件集登记在此分片；test_structure_guardrails.py 为兵部追加授权项（PR #442 卡点回复选 A，仅 _FROZEN_ROUTE_PATHS 一行）；2026-12-20 重开复审返工获批方案 A 最小纳入 test_mvp2_t1b_references_write.py 适配 4 处 GET 调用；基础账本与常量只因接口目录正文变更而同步哈希，本票无其他登记。"
 }
