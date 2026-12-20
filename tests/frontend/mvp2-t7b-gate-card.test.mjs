@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
+import * as gateCardModule from '../../web/js/modules/agent-gate-card.js';
 import {
     GATE_DECISIONS,
     GATE_DECISION_LABELS,
@@ -18,6 +20,7 @@ import {
     GATE_STATES,
     GATE_STATE_LABELS,
     GATE_UNKNOWN_TEXT,
+    formatGateConflictMessage,
     gateIsDecidable,
     kindLabelOf,
     loadGates,
@@ -383,6 +386,8 @@ test('AC2 模块无外部 URL、无 CommonJS、无框架，样式全部走现有
     for (const token of [
         'var(--gw-surface-card)',
         'var(--gw-border)',
+        'var(--gw-control-bg)',
+        'var(--gw-text)',
         'var(--gold-light)',
         'var(--gw-warning)',
         'var(--gw-success)',
@@ -394,6 +399,28 @@ test('AC2 模块无外部 URL、无 CommonJS、无框架，样式全部走现有
     }
     assert.ok(moduleSource.includes('hw-btn hw-btn-sm'), '按钮应复用现有硬件按钮类');
     assert.ok(moduleSource.includes('btn-abort-carmine'), '退回按钮应复用现有危险态类');
+    // 样式收敛：不得再残留 Tailwind 调色板类，颜色一律走 --gw-* 语义 token。
+    for (const legacy of ['bg-black/50', 'border-white/10', 'text-slate-100', 'text-rose-200']) {
+        assert.equal(moduleSource.includes(legacy), false, `模块不得残留 Tailwind 颜色类 ${legacy}`);
+    }
+});
+
+test('AC1 409 版本冲突文案保留服务端原因并提示已重读门禁', () => {
+    assert.equal(
+        formatGateConflictMessage('门禁版本已变化，请刷新后再决定。'),
+        '门禁版本冲突：门禁版本已变化，请刷新后再决定。（已重新读取最新门禁状态，请核对后重试）'
+    );
+    for (const blank of ['', '   ', null, undefined]) {
+        assert.equal(formatGateConflictMessage(blank), '门禁版本冲突：门禁已被更新（已重新读取最新门禁状态，请核对后重试）');
+    }
+    const html = renderGateCard(PENDING_GATE, {
+        phase: 'error',
+        message: formatGateConflictMessage('<img src=x onerror=alert(1)>'),
+    });
+    assert.ok(html.includes('门禁版本冲突：&lt;img src=x onerror=alert(1)&gt;'), '冲突文案应按纯文本转义');
+    assert.ok(!html.includes('<img'), '不得输出原始标签');
+    assert.ok(html.includes('data-gate-phase="error"'), '冲突态应标记错误相位');
+    assert.equal(decisionButtons(html).length, 3, '冲突态保留按钮供核对后重试');
 });
 
 test('AC2 控制器以仓库内静态路径动态挂载门禁卡模块', () => {
@@ -411,6 +438,9 @@ test('AC2 控制器以仓库内静态路径动态挂载门禁卡模块', () => {
     // 门禁 HTTP 接口由 T6b（#412）交付：404 表示接口未上线，控制器应静默收起而非红字常驻。
     assert.ok(controllerSource.includes('error.status === 404'), '应对 404 做接口未交付降级');
     assert.ok(controllerSource.includes('state.gateLoadError = \'\''), '降级时应清空错误态，不遗留红字');
+    // 门禁错误提示收敛到 --gw-error 语义 token，不再使用不存在的 Tailwind 颜色类。
+    assert.equal(controllerSource.includes('text-rose-200'), false, '控制器不得残留 text-rose-200');
+    assert.equal((controllerSource.match(/notice\.style\.color = 'var\(--gw-error\)';/g) || []).length, 2, '门禁模块/列表两类错误提示应使用 --gw-error');
     // 控制器自身仍为经典脚本：不得出现静态 import / export，否则页面加载会报错。
     assert.ok(!/^\s*import\s[^'"]*['"][^'"]+['"];?\s*$/m.test(controllerSource), '控制器不得改写为 ES 模块');
     assert.ok(!/^\s*export\s/m.test(controllerSource), '控制器不得导出模块成员');
@@ -419,4 +449,328 @@ test('AC2 控制器以仓库内静态路径动态挂载门禁卡模块', () => {
 test('测试文件已登记 tests/frontend/node-files.txt（缺失则 CI 红）', () => {
     const listed = read('tests/frontend/node-files.txt');
     assert.ok(listed.includes('tests/frontend/mvp2-t7b-gate-card.test.mjs'), 'node-files.txt 应登记本测试');
+});
+
+// ---- 控制器行为（node:vm 真实控制器 + 假 DOM / 假 fetch；门禁模块为真实 ESM 导入）----
+// 控制器的动态 import 无法在不加 --experimental-vm-modules 的 node --test 中解析静态路径，
+// 故仅把该行替换成注入的真实模块命名空间；其余逻辑全部执行产品源码。
+const GATE_IMPORT_LINE = 'state.gateCard = await import(GATE_CARD_MODULE_URL);';
+const gateHarnessSource = read('web/js/controllers/agent-tasks.js').replace(GATE_IMPORT_LINE, 'state.gateCard = __gateCardModule;');
+assert.notEqual(gateHarnessSource, read('web/js/controllers/agent-tasks.js'), '控制器门禁模块加载语句已变化，测试桩需要同步');
+
+function makeDomNode(tagName = 'div') {
+    const listeners = new Map();
+    const node = {
+        tagName: tagName.toUpperCase(),
+        children: [],
+        dataset: {},
+        style: {},
+        disabled: false,
+        hidden: false,
+        value: '',
+        textContent: '',
+        className: '',
+        _html: '',
+        addEventListener(type, handler) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(handler);
+        },
+        emit(type, event = {}) {
+            const handlers = listeners.get(type) || [];
+            return handlers.at(-1)?.({ ...event, target: this, preventDefault: event.preventDefault || (() => {}) });
+        },
+        appendChild(child) {
+            child.parentElement = this;
+            this.children.push(child);
+            return child;
+        },
+        replaceChildren(...children) {
+            this.children = [];
+            for (const child of children) this.appendChild(child);
+        },
+        remove() {
+            if (!this.parentElement) return;
+            this.parentElement.children = this.parentElement.children.filter(child => child !== this);
+            this.parentElement = null;
+        },
+        get innerHTML() { return this._html; },
+        set innerHTML(value) { this._html = String(value ?? ''); },
+        click() {},
+        focus() {},
+    };
+    Object.defineProperty(node, 'firstElementChild', { get: () => node.children[0] || null });
+    return node;
+}
+
+function parseRenderedGateCards(html) {
+    const cards = [];
+    for (const section of String(html).split('<section class="gw-gate-card"').slice(1)) {
+        const gateId = (/data-gate-id="([^"]*)"/.exec(section) || [])[1] || '';
+        const version = (/data-gate-version="([^"]*)"/.exec(section) || [])[1] || '';
+        const cardStub = { getAttribute: name => (name === 'data-gate-id' ? gateId : null) };
+        const buttons = [...section.matchAll(/<button[^>]*data-gate-decision="([^"]+)"([^>]*)>/g)].map(([, decision, attrs]) => {
+            const handlers = [];
+            return {
+                gateId,
+                decision,
+                disabled: /\bdisabled\b/.test(attrs),
+                addEventListener(type, handler) { if (type === 'click') handlers.push(handler); },
+                getAttribute: name => (name === 'data-gate-decision' ? decision : null),
+                closest: selector => (selector === '[data-gate-id]' ? cardStub : null),
+                click() { for (const handler of handlers) handler(); },
+            };
+        });
+        const fields = [...section.matchAll(/<textarea[^>]*data-gate-reason="([^"]*)"[^>]*>([\s\S]*?)<\/textarea>/g)].map(([, fieldGateId, content]) => {
+            const handlers = [];
+            const fieldCardStub = { getAttribute: name => (name === 'data-gate-id' ? fieldGateId : null) };
+            return {
+                gateId: fieldGateId,
+                value: content,
+                dataset: { gateReason: fieldGateId },
+                addEventListener(type, handler) { if (type === 'input') handlers.push(handler); },
+                emitInput(next) {
+                    this.value = next;
+                    for (const handler of handlers) handler();
+                },
+                closest: selector => (selector === '[data-gate-id]' ? fieldCardStub : null),
+            };
+        });
+        cards.push({ gateId, version, buttons, fields });
+    }
+    return cards;
+}
+
+function makeGateContainerNode() {
+    let cards = [];
+    const node = makeDomNode('div');
+    Object.defineProperty(node, 'innerHTML', {
+        get() { return node._html; },
+        set(value) {
+            node._html = String(value ?? '');
+            cards = parseRenderedGateCards(node._html);
+        },
+    });
+    const replaceChildren = node.replaceChildren.bind(node);
+    node.renderCount = 0;
+    node.replaceChildren = (...children) => {
+        node.renderCount += 1;
+        cards = [];
+        node._html = '';
+        replaceChildren(...children);
+        return undefined;
+    };
+    node.querySelectorAll = selector => {
+        if (selector === '[data-gate-decision]') return cards.flatMap(card => card.buttons);
+        if (selector === '[data-gate-reason]') return cards.flatMap(card => card.fields);
+        return [];
+    };
+    return node;
+}
+
+function gateJsonResponse(value, status = 200) {
+    return {
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: name => (String(name).toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => value,
+    };
+}
+
+function gateErrorResponse(status, code, message) {
+    return gateJsonResponse({ detail: { code, message } }, status);
+}
+
+function waitFor(predicate, label = '本地模拟异步') {
+    return (async () => {
+        for (let index = 0; index < 200; index += 1) {
+            if (predicate()) return;
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        assert.fail(`等待${label}超时`);
+    })();
+}
+
+function createGateControllerHarness({ onGates, onDecision }) {
+    const ids = [
+        'agentTaskForm', 'agentTaskCreate', 'agentTaskLoad', 'agentTaskRunId', 'agentTaskStatus',
+        'agentTaskProject', 'agentTaskGoal', 'agentTaskConfigProfile', 'agentTaskApplyConfiguration',
+        'agentTaskReview', 'agentTaskReviewScore', 'agentTaskCandidate', 'agentTaskReason',
+        'agentTaskClarification', 'agentTaskQuestion', 'agentTaskExports', 'agentTraceStream',
+    ];
+    const nodes = new Map(ids.map(id => [id, makeDomNode(id === 'agentTaskForm' ? 'form' : 'div')]));
+    const container = makeGateContainerNode();
+    nodes.set('agentTaskGates', container);
+    const documentListeners = new Map();
+    const calls = [];
+    const timers = [];
+    let randomIdCalls = 0;
+
+    const document = {
+        readyState: 'loading',
+        body: makeDomNode('body'),
+        activeElement: null,
+        getElementById: id => nodes.get(id) || null,
+        createElement: tagName => makeDomNode(tagName),
+        addEventListener(type, handler) { documentListeners.set(type, handler); },
+    };
+    const window = {
+        location: { search: '' },
+        crypto: { randomUUID: () => `gate-test-id-${++randomIdCalls}` },
+        setInterval(callback, delay) {
+            const timer = { id: timers.length + 1, callback, delay };
+            timers.push(timer);
+            return timer.id;
+        },
+        clearInterval() {},
+        confirm: () => true,
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    };
+    const fetch = async (requestPath, options = {}) => {
+        calls.push({ path: requestPath, options });
+        if (requestPath === '/api/asset-registry/projects?archived=false&deleted=false') {
+            return gateJsonResponse({ projects: [] });
+        }
+        if (requestPath === '/api/agent/config') return gateJsonResponse({ ready: false, profiles: [] });
+        if (requestPath === '/api/jobs/job_agent_run-1') {
+            return gateJsonResponse({ job_id: 'job_agent_run-1', state: 'accepted', poll_hint: requestPath, agent_status: 'running', run_id: 'run-1', version: 1, stage: null });
+        }
+        if (requestPath === '/api/agent/runs/run-1') {
+            return gateJsonResponse({ run_id: 'run-1', version: 5, status: 'running', stage: 'storyboard', cost_ledger: { recorded_model_calls: 1 } });
+        }
+        if (requestPath.startsWith('/api/agent/runs/run-1/events?')) return gateJsonResponse({ events: [], cursor: '' });
+        if (requestPath === '/api/agent/runs/run-1/candidate') return gateJsonResponse({ candidate: null });
+        if (requestPath === '/api/agent/runs/run-1/clarifications') return gateJsonResponse({ questions: [], is_pending: false });
+        if (requestPath === '/api/agent/runs/run-1/reviews') return gateJsonResponse({ reviews: [] });
+        if (requestPath === '/api/agent/runs/run-1/gates' && (options.method || 'GET') === 'GET') {
+            return onGates(calls.filter(call => call.path === '/api/agent/runs/run-1/gates' && (call.options.method || 'GET') === 'GET').length);
+        }
+        const decisionMatch = requestPath.match(/^\/api\/agent\/runs\/run-1\/gates\/([^/]+)\/decision$/);
+        if (decisionMatch && options.method === 'POST') {
+            return onDecision({
+                gateId: decodeURIComponent(decisionMatch[1]),
+                body: JSON.parse(options.body),
+            }, calls.filter(call => call.options.method === 'POST').length);
+        }
+        throw new Error(`未预期的本地请求：${requestPath}`);
+    };
+
+    runInNewContext(gateHarnessSource, {
+        document, window, fetch,
+        URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} },
+        URLSearchParams, Blob, __gateCardModule: gateCardModule,
+    });
+
+    return {
+        nodes, container, calls, timers, document,
+        async init() { await documentListeners.get('DOMContentLoaded')(); },
+        async loadRun() {
+            nodes.get('agentTaskRunId').value = 'job_agent_run-1';
+            await nodes.get('agentTaskLoad').emit('click');
+            await waitFor(() => timers.length > 0, '任务加载完成并进入轮询');
+        },
+        poll() { return timers.at(-1).callback(); },
+        gateCalls() { return calls.filter(call => call.path.includes('/gates')); },
+    };
+}
+
+function pendingGate(version, summary = '分镜共 12 个镜头，等待确认。') {
+    return { gate_id: 'gate-1', run_id: 'run-1', kind: 'storyboard', state: 'pending', version, summary };
+}
+
+test('AC1 409 版本冲突后自动重拉门禁并保留明确冲突文案', async () => {
+    let approved = false;
+    const harness = createGateControllerHarness({
+        onGates(index) {
+            if (approved) {
+                return gateJsonResponse({ gates: [{ gate_id: 'gate-1', run_id: 'run-1', kind: 'storyboard', state: 'approved', version: 4, summary: '分镜已改，待重新确认' }] });
+            }
+            return gateJsonResponse({ gates: [index === 1 ? pendingGate(2, '分镜待确认') : pendingGate(3, '分镜已改，待重新确认')] });
+        },
+        onDecision({ body }) {
+            if (body.expected_version === 2) {
+                return gateErrorResponse(409, 'REVISION_CONFLICT', '门禁版本已变化，请刷新后再决定。');
+            }
+            approved = true;
+            return gateJsonResponse({ gate: { gate_id: 'gate-1', run_id: 'run-1', kind: 'storyboard', state: 'approved', version: 4, summary: '分镜已改，待重新确认' } });
+        },
+    });
+
+    await harness.init();
+    await harness.loadRun();
+    await waitFor(() => harness.container.innerHTML.includes('data-gate-version="2"')
+        && harness.container.querySelectorAll('[data-gate-decision]').length === 3, '初始门禁卡片渲染');
+
+    harness.container.querySelectorAll('[data-gate-decision]').find(button => button.decision === 'approve').click();
+    await waitFor(() => harness.gateCalls().length >= 3
+        && harness.container.innerHTML.includes('data-gate-version="3"'), '409 后自动重拉门禁');
+
+    const gateCalls = harness.gateCalls();
+    assert.equal(gateCalls[0].options.method || 'GET', 'GET');
+    assert.equal(gateCalls[1].options.method, 'POST');
+    assert.equal(JSON.parse(gateCalls[1].options.body).expected_version, 2, '首次提交应携带旧版本 2');
+    assert.equal(gateCalls[2].path, '/api/agent/runs/run-1/gates', '409 后应自动重拉 /gates');
+    assert.equal(gateCalls[2].options.method || 'GET', 'GET');
+
+    const html = harness.container.innerHTML;
+    assert.ok(html.includes('门禁版本冲突：门禁版本已变化，请刷新后再决定。（已重新读取最新门禁状态，请核对后重试）'), `应保留明确冲突文案：${html}`);
+    assert.ok(html.includes('data-gate-phase="error"'), '卡片应保持冲突错误相位');
+    assert.ok(html.includes('data-gate-version="3"'), '应展示重读后的最新版本');
+    const retryButtons = harness.container.querySelectorAll('[data-gate-decision]');
+    assert.equal(retryButtons.length, 3, '重读后按钮仍可用');
+    assert.ok(retryButtons.every(button => button.disabled === false), '冲突后按钮不得被禁用');
+
+    // 用户核对后以新版本重试：422? 不，应直接成功并进入完成态。
+    retryButtons.find(button => button.decision === 'approve').click();
+    await waitFor(() => harness.container.innerHTML.includes('data-gate-state="approved"'), '新版本重试成功');
+    const posts = harness.calls.filter(call => call.options.method === 'POST');
+    assert.equal(posts.length, 2);
+    assert.equal(JSON.parse(posts[1].options.body).expected_version, 3, '重试应携带重读后的版本 3');
+    assert.ok(harness.container.innerHTML.includes('门禁已处理：已批准'));
+    assert.equal(harness.container.querySelectorAll('[data-gate-decision]').length, 0, '完成态不再提供按钮');
+});
+
+test('AC4 错误态轮询无变更不重绘，恢复后重绘且不丢已输入理由', async () => {
+    let mode = 'error';
+    let gateVersion = 5;
+    const harness = createGateControllerHarness({
+        onGates() {
+            if (mode === 'error') return gateErrorResponse(503, 'SERVICE_UNAVAILABLE', '门禁服务暂时不可用');
+            return gateJsonResponse({ gates: [pendingGate(gateVersion, '分镜待确认')] });
+        },
+        onDecision() { throw new Error('本用例不应提交决策'); },
+    });
+
+    await harness.init();
+    await harness.loadRun();
+    await waitFor(() => harness.container.children.length === 1
+        && /门禁列表不可用：门禁服务暂时不可用/.test(harness.container.children[0].textContent), '首次错误态渲染');
+    assert.equal(harness.container.children[0].style.color, 'var(--gw-error)', '错误提示应走 --gw-error 语义 token');
+
+    const writesAfterError = harness.container.renderCount;
+    await harness.poll();
+    await harness.poll();
+    assert.equal(harness.container.renderCount, writesAfterError, '错误文案未变时轮询不得整块重建');
+    assert.match(harness.container.children[0].textContent, /门禁列表不可用：门禁服务暂时不可用/);
+
+    mode = 'ok';
+    await harness.poll();
+    await waitFor(() => harness.container.innerHTML.includes('data-gate-version="5"'), '恢复后重新渲染门禁卡');
+    assert.ok(harness.container.renderCount > writesAfterError, '恢复后应重绘卡片');
+    assert.equal(harness.container.querySelectorAll('[data-gate-decision]').length, 3);
+    assert.ok(!harness.container.innerHTML.includes('门禁列表不可用'), '恢复后应清除错误态');
+
+    // 用户输入理由后焦点离开，轮询数据无变化时不得重绘冲掉输入。
+    const reasonField = harness.container.querySelectorAll('[data-gate-reason]')[0];
+    reasonField.emitInput('保留理由-不丢');
+    harness.document.activeElement = null;
+    const writesAfterInput = harness.container.renderCount;
+    await harness.poll();
+    assert.equal(harness.container.renderCount, writesAfterInput, '门禁数据未变时不得重绘覆盖已输入理由');
+    assert.equal(harness.container.querySelectorAll('[data-gate-reason]')[0].value, '保留理由-不丢');
+
+    // 数据真正变化（版本升级）时才重绘，并且理由从视图状态回填。
+    gateVersion = 6;
+    await harness.poll();
+    await waitFor(() => harness.container.innerHTML.includes('data-gate-version="6"'), '版本变化后重绘');
+    assert.ok(harness.container.innerHTML.includes('保留理由-不丢'), '重绘后应回填用户已输入理由');
 });
