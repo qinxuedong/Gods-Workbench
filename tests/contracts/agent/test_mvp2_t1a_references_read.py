@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -44,14 +45,20 @@ from gw.agent_runtime.models import ErrorCode
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 from gw.api.app import create_app
 from gw.api.routes_agent_references import get_reference_store
+from gw.core.auth import require_authenticated
 from gw.core.runtime_paths import resolve_runtime_paths
+from gw.core.write_window import get_write_window, reset_write_window
+from gw.projects_hub import service as projects
+from gw.projects_hub.models import ProjectCreateRequest
 
 ROOT = Path(__file__).resolve().parents[3]
 CATALOG = ROOT / "docs/contracts/AGENT-WORKBENCH-INTERFACE-CATALOG.yaml"
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+OTHER_AUTH = {"Authorization": "Bearer cleanroom-other", "X-User-Role": "editor"}
 ENDPOINT = "/api/agent/sessions/{session_id}/references"
 SESSION_ID = "ags-0001"
 PROJECT_ID = "prj-0001"
+OTHER_PROJECT_ID = "prj-0002"
 
 
 def _assert_no_absolute_paths(data: object) -> None:
@@ -66,6 +73,37 @@ def _assert_no_absolute_paths(data: object) -> None:
     elif isinstance(data, (list, tuple)):
         for entry in data:
             _assert_no_absolute_paths(entry)
+
+
+def _enter_read_only_window() -> None:
+    reset_write_window()
+    window = get_write_window()
+    token = window.begin_quiescing(reason="qin463-read-only-test")
+    assert token
+    window.mark_frozen()
+    window.mark_switching()
+    window.mark_read_only(reason="qin463-read-only-test")
+    assert window.writes_blocked()
+
+
+@pytest.fixture(autouse=True)
+def owned_reference_project(monkeypatch: pytest.MonkeyPatch) -> projects.ProjectsService:
+    """为读端点契约隔离项目真源，预置 prj-0001（主主体）与 prj-0002（他主体）。"""
+    owner_ctx = require_authenticated(AUTH["Authorization"], AUTH["X-User-Role"])
+    other_ctx = require_authenticated(OTHER_AUTH["Authorization"], OTHER_AUTH["X-User-Role"])
+    source = projects.ProjectsService(seed_golden_fixture=False)
+    first = source.create_project(
+        ProjectCreateRequest(name="参考策展主项目", project_type="other"),
+        owner_key=projects.owner_key_for_context(owner_ctx),
+    )
+    second = source.create_project(
+        ProjectCreateRequest(name="参考策展他主体项目", project_type="other"),
+        owner_key=projects.owner_key_for_context(other_ctx),
+    )
+    assert first.project_id == PROJECT_ID
+    assert second.project_id == OTHER_PROJECT_ID
+    monkeypatch.setattr(projects, "default_projects_service", source)
+    return source
 
 
 @pytest.fixture
@@ -113,7 +151,11 @@ def test_get_returns_items_in_order(client: TestClient, store: ReferenceStore) -
     _seed_item(store, asset_id="ast-001", order=0, decision="selected", note="开场参考")
     _seed_item(store, asset_id="ast-002", order=1)
 
-    response = client.get(ENDPOINT.format(session_id=SESSION_ID), headers=AUTH)
+    response = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+        headers=AUTH,
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -135,7 +177,11 @@ def test_empty_session_returns_legal_empty_items(
     """AC1：空参考集的会话返回合法空 ``items``，而不是 404。"""
     store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
 
-    response = client.get(ENDPOINT.format(session_id=SESSION_ID), headers=AUTH)
+    response = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+        headers=AUTH,
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -145,7 +191,11 @@ def test_empty_session_returns_legal_empty_items(
 
 def test_unknown_session_returns_404(client: TestClient) -> None:
     """AC2：会话不存在返回 404 ``SESSION_NOT_FOUND``，且不隐式创建会话。"""
-    response = client.get(ENDPOINT.format(session_id="ags-missing"), headers=AUTH)
+    response = client.get(
+        ENDPOINT.format(session_id="ags-missing"),
+        params={"project_id": PROJECT_ID},
+        headers=AUTH,
+    )
 
     assert response.status_code == 404
     assert response.json()["detail"]["code"] == "SESSION_NOT_FOUND"
@@ -155,7 +205,11 @@ def test_unauthenticated_request_is_rejected(client: TestClient, store: Referenc
     """数据端点沿用全站鉴权口径：未认证一律 401。"""
     store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
 
-    assert client.get(ENDPOINT.format(session_id=SESSION_ID)).status_code == 401
+    response = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+    )
+    assert response.status_code == 401
 
 
 def test_rebuilt_repository_recovers_from_same_file(
@@ -179,7 +233,11 @@ def test_rebuilt_repository_recovers_from_same_file(
     app = create_app()
     app.dependency_overrides[get_reference_store] = lambda: reopened
     with TestClient(app) as restarted:
-        response = restarted.get(ENDPOINT.format(session_id=SESSION_ID), headers=AUTH)
+        response = restarted.get(
+            ENDPOINT.format(session_id=SESSION_ID),
+            params={"project_id": PROJECT_ID},
+            headers=AUTH,
+        )
     app.dependency_overrides.clear()
 
     assert response.status_code == 200
@@ -191,7 +249,11 @@ def test_response_contains_no_absolute_paths(client: TestClient, store: Referenc
     store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
     _seed_item(store, asset_id="ast-001", order=0, note="外部链接见项目资产库")
 
-    body = client.get(ENDPOINT.format(session_id=SESSION_ID), headers=AUTH).json()
+    body = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+        headers=AUTH,
+    ).json()
 
     _assert_no_absolute_paths(body)
     assert str(store.database.path) not in str(body)
@@ -266,7 +328,11 @@ def test_default_store_follows_runtime_data_root() -> None:
     data_root = resolve_runtime_paths().data_root
 
     with TestClient(create_app()) as client:
-        response = client.get(ENDPOINT.format(session_id=session_id), headers=AUTH)
+        response = client.get(
+            ENDPOINT.format(session_id=session_id),
+            params={"project_id": PROJECT_ID},
+            headers=AUTH,
+        )
 
     assert response.status_code == 200
     assert Path(seeded.database.path) == (data_root / "agent" / "references.sqlite3").resolve()
@@ -282,3 +348,118 @@ def test_interface_catalog_declares_read_endpoint() -> None:
     }
 
     assert ("GET", "/api/agent/sessions/{session_id}/references") in declared
+
+
+# 重开复审返工项：显式 project_id、跨主体/跨项目隔离与只读写窗口避让。
+
+
+def test_missing_and_blank_project_id_are_rejected(
+    client: TestClient, store: ReferenceStore
+) -> None:
+    """读端点缺少或空白 ``project_id`` 一律 400 ``PROJECT_CONTEXT_REQUIRED``。"""
+    store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+
+    missing = client.get(ENDPOINT.format(session_id=SESSION_ID), headers=AUTH)
+    blank = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": "   "},
+        headers=AUTH,
+    )
+
+    assert missing.status_code == 400
+    assert missing.json()["detail"]["code"] == "PROJECT_CONTEXT_REQUIRED"
+    assert blank.status_code == 400
+    assert blank.json()["detail"]["code"] == "PROJECT_CONTEXT_REQUIRED"
+
+
+def test_unauthorized_subject_cannot_read_other_project_session(
+    client: TestClient, store: ReferenceStore
+) -> None:
+    """跨主体即使知晓 ``session_id`` 与 ``project_id``，无项目读权限一律 403。"""
+    store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+    _seed_item(store, asset_id="ast-001", order=0, decision="selected")
+
+    response = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+        headers=OTHER_AUTH,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "PROJECT_READ_FORBIDDEN"
+
+
+def test_cross_project_session_probe_returns_404(
+    client: TestClient, store: ReferenceStore
+) -> None:
+    """用自己有权的他项目探测原项目会话返回 404 ``SESSION_NOT_FOUND``，不泄漏存在性。"""
+    store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+
+    response = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": OTHER_PROJECT_ID},
+        headers=OTHER_AUTH,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "SESSION_NOT_FOUND"
+
+
+def test_unknown_project_returns_404(client: TestClient, store: ReferenceStore) -> None:
+    """未知 ``project_id`` 返回 404 ``PROJECT_NOT_FOUND``。"""
+    store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+
+    response = client.get(
+        ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": "prj-missing"},
+        headers=AUTH,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "PROJECT_NOT_FOUND"
+
+
+def test_reference_store_init_skips_schema_ddl_in_read_only_window(tmp_path: Path) -> None:
+    """只读写窗口内构造 ``ReferenceStore`` 避开建表 DDL，不抛只读库异常。"""
+    path = tmp_path / "references-read-only-init.sqlite3"
+    _enter_read_only_window()
+    try:
+        ReferenceStore(SQLiteDatabase(path, trusted_root=tmp_path))
+        with sqlite3.connect(path) as connection:
+            tables = connection.execute(
+                "SELECT name FROM sqlite_master"
+                " WHERE type='table' AND name='agent_reference_sessions'"
+            ).fetchall()
+        assert tables == []
+    finally:
+        reset_write_window()
+    reopened = ReferenceStore(SQLiteDatabase(path, trusted_root=tmp_path))
+    assert reopened.get(SESSION_ID) is None
+
+
+def test_reference_store_and_get_api_work_during_read_only_window(tmp_path: Path) -> None:
+    """只读写窗口内重建 ``ReferenceStore`` 并通过 GET 读取既有会话保持可用。"""
+    path = tmp_path / "references-read-only-read.sqlite3"
+    seed_store = ReferenceStore(SQLiteDatabase(path, trusted_root=tmp_path))
+    seed_store.create_session(session_id=SESSION_ID, project_id=PROJECT_ID)
+    _seed_item(seed_store, asset_id="ast-001", order=0, decision="selected", note="保留")
+    _enter_read_only_window()
+    try:
+        reopened = ReferenceStore(SQLiteDatabase(path, trusted_root=tmp_path))
+        recovered = reopened.get(SESSION_ID)
+        assert recovered is not None
+        assert [item.asset_id for item in recovered.items] == ["ast-001"]
+
+        app = create_app()
+        app.dependency_overrides[get_reference_store] = lambda: reopened
+        with TestClient(app) as read_only_client:
+            response = read_only_client.get(
+                ENDPOINT.format(session_id=SESSION_ID),
+                params={"project_id": PROJECT_ID},
+                headers=AUTH,
+            )
+        app.dependency_overrides.clear()
+        assert response.status_code == 200
+        assert [item["asset_id"] for item in response.json()["items"]] == ["ast-001"]
+    finally:
+        reset_write_window()

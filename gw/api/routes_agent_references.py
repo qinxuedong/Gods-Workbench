@@ -25,7 +25,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, status
+from fastapi import APIRouter, Depends, Header, Query, status
 
 from gw.agent_episode.references import (
     ReferenceProjectContextError,
@@ -37,7 +37,7 @@ from gw.agent_episode.references import (
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import ErrorCode
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
-from gw.core.auth import require_authenticated
+from gw.core.auth import AuthContext, require_authenticated
 from gw.core.errors import CleanroomException, VersionConflictException
 from gw.core.runtime_paths import resolve_runtime_paths
 
@@ -60,6 +60,23 @@ def get_reference_store() -> ReferenceStore:
     return _store_for_data_root(str(resolve_runtime_paths().data_root))
 
 
+def _require_readable_project(project_id: str | None, auth: AuthContext) -> str:
+    """校验显式 ``project_id`` 上下文及当前主体的项目读授权。"""
+    resolved_project_id = (project_id or "").strip()
+    if not resolved_project_id:
+        raise CleanroomException(
+            400, "PROJECT_CONTEXT_REQUIRED", "缺少 project_id，无法定位参考策展会话"
+        )
+    from gw.projects_hub import service as projects
+
+    project = projects.default_projects_service.get_readable_project(
+        resolved_project_id, auth
+    )
+    if project.deleted_at is not None:
+        raise CleanroomException(404, "PROJECT_NOT_FOUND", "项目不存在")
+    return resolved_project_id
+
+
 @router.get(
     "/api/agent/sessions/{session_id}/references",
     response_model=ReferenceSet,
@@ -67,14 +84,16 @@ def get_reference_store() -> ReferenceStore:
 )
 def get_session_references(
     session_id: str,
+    project_id: str | None = Query(None),
     store: ReferenceStore = Depends(get_reference_store),
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ) -> ReferenceSet:
-    """读取会话的参考策展集合；会话不存在返回 404 ``SESSION_NOT_FOUND``。"""
-    require_authenticated(authorization, x_user_role)
+    """读取会话的参考策展集合；要求显式 ``project_id`` 并核验项目读授权。"""
+    auth = require_authenticated(authorization, x_user_role)
+    resolved_project_id = _require_readable_project(project_id, auth)
     reference_set = store.get(session_id)
-    if reference_set is None:
+    if reference_set is None or reference_set.project_id != resolved_project_id:
         raise CleanroomException(404, "SESSION_NOT_FOUND", "参考策展会话不存在")
     return reference_set
 

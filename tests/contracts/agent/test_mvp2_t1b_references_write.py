@@ -41,6 +41,9 @@ from gw.agent_episode.references import (
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 from gw.api.app import create_app
 from gw.api.routes_agent_references import get_reference_store
+from gw.core.auth import require_authenticated
+from gw.projects_hub import service as projects
+from gw.projects_hub.models import ProjectCreateRequest
 
 ROOT = Path(__file__).resolve().parents[3]
 CATALOG = ROOT / "docs/contracts/AGENT-WORKBENCH-INTERFACE-CATALOG.yaml"
@@ -96,6 +99,20 @@ def _put(
     )
 
 
+@pytest.fixture(autouse=True)
+def owned_reference_project(monkeypatch: pytest.MonkeyPatch) -> projects.ProjectsService:
+    """为 T1b 写后回读断言注册 prj-0001 项目真源（QIN-463 方案 A 最小适配）。"""
+    owner_ctx = require_authenticated(AUTH["Authorization"], AUTH["X-User-Role"])
+    source = projects.ProjectsService(seed_golden_fixture=False)
+    project = source.create_project(
+        ProjectCreateRequest(name="参考策展写路径测试项目", project_type="other"),
+        owner_key=projects.owner_key_for_context(owner_ctx),
+    )
+    assert project.project_id == PROJECT_ID
+    monkeypatch.setattr(projects, "default_projects_service", source)
+    return source
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> ReferenceStore:
     """每个用例独占一个 SQLite 文件，绝不触碰真实运行态数据。"""
@@ -139,7 +156,11 @@ def test_upsert_then_read_roundtrip(client: TestClient, store: ReferenceStore) -
     assert first.json()["version"] == 2  # 初始 1 → 首次写入后 2
     assert second.json()["version"] == 3  # 每次实质变更推进版本号
 
-    body = client.get(READ_ENDPOINT.format(session_id=SESSION_ID), headers=AUTH).json()
+    body = client.get(
+        READ_ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+        headers=AUTH,
+    ).json()
     assert [item["asset_id"] for item in body["items"]] == ["ast-001", "ast-002"]
     assert [item["decision"] for item in body["items"]] == ["selected", "pending"]
     assert body["items"][0]["note"] == "开场参考"
@@ -215,7 +236,11 @@ def test_stale_expected_version_returns_409(client: TestClient, store: Reference
     assert detail["expected_version"] == 1
     assert detail["current_version"] == 2
 
-    body = client.get(READ_ENDPOINT.format(session_id=SESSION_ID), headers=AUTH).json()
+    body = client.get(
+        READ_ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+        headers=AUTH,
+    ).json()
     assert [item["asset_id"] for item in body["items"]] == ["ast-001"]
     assert body["version"] == 2
 
@@ -272,7 +297,11 @@ def test_project_mismatch_is_rejected(client: TestClient, store: ReferenceStore)
     assert mismatched.status_code == 409
     assert mismatched.json()["detail"]["code"] == "PROJECT_CONTEXT_MISMATCH"
 
-    body = client.get(READ_ENDPOINT.format(session_id=SESSION_ID), headers=AUTH).json()
+    body = client.get(
+        READ_ENDPOINT.format(session_id=SESSION_ID),
+        params={"project_id": PROJECT_ID},
+        headers=AUTH,
+    ).json()
     assert [item["asset_id"] for item in body["items"]] == ["ast-001"]
     assert body["version"] == 2
 
@@ -288,9 +317,14 @@ def test_unknown_session_is_not_created(client: TestClient) -> None:
 
     assert response.status_code == 404
     assert response.json()["detail"]["code"] == "SESSION_NOT_FOUND"
-    assert client.get(
-        READ_ENDPOINT.format(session_id="ags-missing"), headers=AUTH
-    ).status_code == 404
+    assert (
+        client.get(
+            READ_ENDPOINT.format(session_id="ags-missing"),
+            params={"project_id": PROJECT_ID},
+            headers=AUTH,
+        ).status_code
+        == 404
+    )
 
 
 def test_unauthenticated_write_is_rejected(client: TestClient, store: ReferenceStore) -> None:
