@@ -52,6 +52,14 @@ class ErrorDetail(BaseModel):
     upgradable: bool | None = Field(
         None, description="已安装文件是否为可自动升级的官方旧版适配"
     )
+    invalid_fields: list[str] | None = Field(
+        None, description="来源链校验失败的字段名列表"
+    )
+    root_id: str | None = Field(None, description="非法或未配置的根标识")
+    target_root_id: str | None = Field(None, description="目标产出根标识")
+    sidecar_path: str | None = Field(
+        None, description="产出根内的相对 sidecar 路径"
+    )
 
 
 class ErrorEnvelope(BaseModel):

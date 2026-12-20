@@ -28,11 +28,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from gw.api.app import create_app
 from gw.asset_registry.models import ProducedAssetProvenance
-from gw.asset_registry.service import AssetRegistryService
+from gw.asset_registry.service import (
+    AssetRegistryService,
+    default_asset_registry_service,
+)
 from gw.core.errors import CleanroomException
+
+AUTH_EDITOR = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+AUTH_VIEWER = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "viewer"}
 
 BASE_PROVENANCE: dict[str, Any] = {
     "project_id": "proj-ep01",
@@ -495,8 +503,10 @@ def test_read_only_output_root_fails_closed(tmp_path: Path, local_root: str):
         output_root.chmod(0o700)
 
 
-def test_sidecar_failure_does_not_overwrite_existing_registration(tmp_path: Path):
-    """落盘失败时，已登记的产物条目必须原样保留，不得被半成品覆盖。"""
+def test_sidecar_failure_does_not_overwrite_existing_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """落盘修复失败时，已登记的产物条目必须原样保留，且不残留临时文件。"""
     output_root = tmp_path / "produced-output"
     output_root.mkdir()
     service = AssetRegistryService()
@@ -506,18 +516,24 @@ def test_sidecar_failure_does_not_overwrite_existing_registration(tmp_path: Path
     )
     sidecar = output_root / "provenance" / "asset-produced-locked.json"
     assert sidecar.is_file()
-    # 已有 sidecar 只读：重复幂等回写也无法落盘，注册表条目必须原样保留。
-    sidecar.chmod(0o400)
-    sidecar.chmod(0o400)
+    # 删除 sidecar 触发幂等修复路径，并注入 os.replace 失败；注册表条目必须原样保留。
+    sidecar.unlink()
+
+    def _boom(src, dst):
+        raise PermissionError(f"cannot replace {src} -> {dst}")
+
+    monkeypatch.setattr(os, "replace", _boom)
 
     with pytest.raises(CleanroomException) as raised:
         service.register_produced_asset(
             "asset-produced-locked", provenance=_provenance(), target_root_id="out_main"
         )
 
+    assert raised.value.status_code == 503
     assert raised.value.code == "PROVENANCE_SIDECAR_WRITE_FAILED"
+    assert raised.value.__cause__ is None
     assert service.get_asset("asset-produced-locked")["provenance"] == BASE_PROVENANCE
-    sidecar.chmod(0o600)
+    assert list((output_root / "provenance").glob("*.tmp")) == []
 
 
 # ---------------------------------------------------------------------------
@@ -597,3 +613,333 @@ def test_absolute_roots_still_configure(tmp_path: Path, local_root: str):
     assert result["target_root_id"] == "out_main"
     assert (output_root / "provenance" / "asset-produced-abs.json").is_file()
     _assert_no_absolute_paths(result, local_root)
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-20 复审修复：SQLite 主库持久化、HTTP 鉴权路由、错误信封与原子幂等落盘
+# ---------------------------------------------------------------------------
+
+
+def test_produced_asset_persists_to_sqlite_and_survives_service_restart(
+    tmp_path: Path, local_root: str
+):
+    """产物与来源链必须落入 asset_registry.sqlite3 主库，新实例冷读不丢失。"""
+    output_root = tmp_path / "produced-output"
+    output_root.mkdir()
+
+    writer = AssetRegistryService()
+    writer.configure_produced_roots({"out_main": output_root}, source_roots={})
+    first = writer.register_produced_asset(
+        "asset-produced-sqlite",
+        provenance=_provenance(),
+        target_root_id="out_main",
+        metadata={"name": "EP01 成片", "kind": "video"},
+    )
+    _assert_no_absolute_paths(first, local_root)
+
+    db_file = Path(os.environ["GW_DATA_DIR"]) / "asset_registry.sqlite3"
+    assert db_file.is_file()
+
+    # 模拟进程重启：全新 AssetRegistryService 实例无任何内存缓存，必须从 SQLite 冷读。
+    restarted = AssetRegistryService()
+    restarted.configure_produced_roots({"out_main": output_root}, source_roots={})
+
+    cold_asset = restarted.get_asset("asset-produced-sqlite")
+    assert cold_asset["provenance"] == BASE_PROVENANCE
+    assert cold_asset["target_root_id"] == "out_main"
+
+    chain = restarted.provenance_chain("asset-produced-sqlite")
+    assert chain["asset_id"] == "asset-produced-sqlite"
+    assert chain["provenance"] == BASE_PROVENANCE
+    assert chain["target_root_id"] == "out_main"
+    _assert_no_absolute_paths(chain, local_root)
+
+    # 重启后同来源链重放幂等，不同来源链仍报 409 PROVENANCE_CONFLICT。
+    replay = restarted.register_produced_asset(
+        "asset-produced-sqlite",
+        provenance=_provenance(),
+        target_root_id="out_main",
+    )
+    assert replay["revision"] == first["revision"]
+    with pytest.raises(CleanroomException) as conflict:
+        restarted.register_produced_asset(
+            "asset-produced-sqlite",
+            provenance=_provenance(task_id="task-9999"),
+            target_root_id="out_main",
+        )
+    assert conflict.value.status_code == 409
+    assert conflict.value.code == "PROVENANCE_CONFLICT"
+
+
+def test_http_produced_asset_writeback_and_provenance_chain_roundtrip(
+    tmp_path: Path, local_root: str
+):
+    """HTTP 写回与反查端点需鉴权、写通 SQLite 主库，并识别主库已登记参考素材。"""
+    output_root = tmp_path / "produced-output"
+    output_root.mkdir()
+    default_asset_registry_service.configure_produced_roots(
+        {"out_main": output_root}, source_roots={}
+    )
+    try:
+        with TestClient(create_app()) as client:
+            # 1) 未认证一律 401；viewer 写回 403。
+            unauth_post = client.post(
+                "/api/asset-registry/assets/produced",
+                json={
+                    "asset_id": "asset-http-01",
+                    "provenance": _provenance(),
+                    "target_root_id": "out_main",
+                },
+            )
+            assert unauth_post.status_code == 401
+            unauth_get = client.get(
+                "/api/asset-registry/assets/asset-http-01/provenance"
+            )
+            assert unauth_get.status_code == 401
+            viewer_post = client.post(
+                "/api/asset-registry/assets/produced",
+                headers=AUTH_VIEWER,
+                json={
+                    "asset_id": "asset-http-01",
+                    "provenance": _provenance(),
+                    "target_root_id": "out_main",
+                },
+            )
+            assert viewer_post.status_code == 403
+
+            # 2) 通过真实素材导入端点向 SQLite 主库登记参考素材。
+            imp = client.post(
+                "/api/asset-registry/assets/import",
+                headers=AUTH_EDITOR,
+                json={"items": [{"name": "ref-shot.png", "kind": "image"}]},
+            )
+            assert imp.status_code == 200, imp.text
+            known_ref_id = imp.json()["asset_ids"][0]
+
+            # 3) 通过 HTTP 写回产物（引用主库真实素材 + 一个未登记素材）。
+            prov = _provenance(reference_asset_ids=[known_ref_id, "asset-ref-missing"])
+            created = client.post(
+                "/api/asset-registry/assets/produced",
+                headers=AUTH_EDITOR,
+                json={
+                    "asset_id": "asset-http-01",
+                    "provenance": prov,
+                    "target_root_id": "out_main",
+                    "metadata": {"name": "HTTP 成片", "kind": "video"},
+                },
+            )
+            assert created.status_code == 200, created.text
+            body = created.json()
+            assert body["asset_id"] == "asset-http-01"
+            assert body["target_root_id"] == "out_main"
+            assert body["sidecar_path"] == "provenance/asset-http-01.json"
+            _assert_no_absolute_paths(body, local_root)
+
+            # 4) 普通资产详情端点可直接从 SQLite 读回该产物。
+            detail = client.get(
+                "/api/asset-registry/assets/asset-http-01", headers=AUTH_EDITOR
+            )
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["asset"]["provenance"] == prov
+
+            # 5) 清空内存缓存后通过 HTTP 反查来源链，主库参考素材 exists 必须为 True。
+            default_asset_registry_service._assets.clear()
+            chain_resp = client.get(
+                "/api/asset-registry/assets/asset-http-01/provenance",
+                headers=AUTH_EDITOR,
+            )
+            assert chain_resp.status_code == 200, chain_resp.text
+            chain_body = chain_resp.json()
+            assert chain_body["provenance"] == prov
+            assert chain_body["references"] == [
+                {"asset_id": known_ref_id, "exists": True},
+                {"asset_id": "asset-ref-missing", "exists": False},
+            ]
+            _assert_no_absolute_paths(chain_body, local_root)
+
+            # 6) 409 冲突与 404 未找到 / 无来源链。
+            conflict = client.post(
+                "/api/asset-registry/assets/produced",
+                headers=AUTH_EDITOR,
+                json={
+                    "asset_id": "asset-http-01",
+                    "provenance": _provenance(task_id="task-conflict"),
+                    "target_root_id": "out_main",
+                },
+            )
+            assert conflict.status_code == 409
+            assert conflict.json()["detail"]["code"] == "PROVENANCE_CONFLICT"
+
+            missing_asset = client.get(
+                "/api/asset-registry/assets/asset-does-not-exist/provenance",
+                headers=AUTH_EDITOR,
+            )
+            assert missing_asset.status_code == 404
+            assert missing_asset.json()["detail"]["code"] == "ASSET_NOT_FOUND"
+
+            no_prov = client.get(
+                f"/api/asset-registry/assets/{known_ref_id}/provenance",
+                headers=AUTH_EDITOR,
+            )
+            assert no_prov.status_code == 404
+            assert no_prov.json()["detail"]["code"] == "PROVENANCE_NOT_FOUND"
+    finally:
+        default_asset_registry_service.configure_produced_roots({}, source_roots={})
+        default_asset_registry_service._assets.clear()
+
+
+def test_http_error_envelope_preserves_expose_extra_fields_without_path_leak(
+    tmp_path: Path, local_root: str
+):
+    """ErrorEnvelope 与 HTTP 异常处理器必须保留受控错误字段且不泄露绝对路径。"""
+    # 1) configure_produced_roots 非法路径：to_envelope() 保留 root_id。
+    service = AssetRegistryService()
+    with pytest.raises(CleanroomException) as bad_root_exc:
+        service.configure_produced_roots({"out_bad": "relative-dir"})
+    env_bad_root = bad_root_exc.value.to_envelope().model_dump(exclude_none=True)
+    assert env_bad_root["detail"]["code"] == "UNKNOWN_TARGET_ROOT"
+    assert env_bad_root["detail"]["root_id"] == "out_bad"
+    _assert_no_absolute_paths(env_bad_root, local_root)
+
+    # 2) HTTP 层 400 PROVENANCE_REQUIRED（invalid_fields）、400 UNKNOWN_TARGET_ROOT
+    #    （target_root_id）与 503 PROVENANCE_SIDECAR_WRITE_FAILED（target_root_id/sidecar_path）。
+    blocking_file = tmp_path / "not-a-dir"
+    blocking_file.write_text("file-blocker", encoding="utf-8")
+    default_asset_registry_service.configure_produced_roots(
+        {"out_file": blocking_file}, source_roots={}
+    )
+    try:
+        with TestClient(create_app()) as client:
+            bad_prov = _provenance()
+            bad_prov.pop("task_id")
+            r_prov = client.post(
+                "/api/asset-registry/assets/produced",
+                headers=AUTH_EDITOR,
+                json={
+                    "asset_id": "asset-env-01",
+                    "provenance": bad_prov,
+                    "target_root_id": "out_file",
+                },
+            )
+            assert r_prov.status_code == 400
+            d_prov = r_prov.json()["detail"]
+            assert d_prov["code"] == "PROVENANCE_REQUIRED"
+            assert d_prov["invalid_fields"] == ["task_id"]
+            _assert_no_absolute_paths(d_prov, local_root)
+
+            r_root = client.post(
+                "/api/asset-registry/assets/produced",
+                headers=AUTH_EDITOR,
+                json={
+                    "asset_id": "asset-env-02",
+                    "provenance": _provenance(),
+                    "target_root_id": "out_missing",
+                },
+            )
+            assert r_root.status_code == 400
+            d_root = r_root.json()["detail"]
+            assert d_root["code"] == "UNKNOWN_TARGET_ROOT"
+            assert d_root["target_root_id"] == "out_missing"
+            _assert_no_absolute_paths(d_root, local_root)
+
+            r_io = client.post(
+                "/api/asset-registry/assets/produced",
+                headers=AUTH_EDITOR,
+                json={
+                    "asset_id": "asset-env-03",
+                    "provenance": _provenance(),
+                    "target_root_id": "out_file",
+                },
+            )
+            assert r_io.status_code == 503
+            d_io = r_io.json()["detail"]
+            assert d_io["code"] == "PROVENANCE_SIDECAR_WRITE_FAILED"
+            assert d_io["target_root_id"] == "out_file"
+            assert d_io["sidecar_path"] == "provenance/asset-env-03.json"
+            _assert_no_absolute_paths(d_io, local_root)
+    finally:
+        default_asset_registry_service.configure_produced_roots({}, source_roots={})
+        default_asset_registry_service._assets.clear()
+
+
+def test_idempotent_replay_skips_redundant_sidecar_overwrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """幂等重放时已有 sidecar 内容一致，必须跳过覆盖写入。"""
+    output_root = tmp_path / "produced-output"
+    output_root.mkdir()
+    service = AssetRegistryService()
+    service.configure_produced_roots({"out_main": output_root}, source_roots={})
+
+    first = service.register_produced_asset(
+        "asset-idempotent-skip",
+        provenance=_provenance(),
+        target_root_id="out_main",
+    )
+    sidecar = output_root / "provenance" / "asset-idempotent-skip.json"
+    assert sidecar.is_file()
+    before_stat = sidecar.stat()
+
+    def _fail_if_rewritten(*_args, **_kwargs):
+        raise AssertionError("幂等重放不应重复覆盖已有且内容一致的 sidecar")
+
+    monkeypatch.setattr(os, "replace", _fail_if_rewritten)
+
+    second = service.register_produced_asset(
+        "asset-idempotent-skip",
+        provenance=_provenance(),
+        target_root_id="out_main",
+    )
+    assert second["revision"] == first["revision"]
+    assert sidecar.stat().st_mtime_ns == before_stat.st_mtime_ns
+    assert list((output_root / "provenance").glob("*.tmp")) == []
+
+
+def test_sidecar_write_is_atomic_and_cleans_up_temp_file_on_replace_error(
+    tmp_path: Path, local_root: str, monkeypatch: pytest.MonkeyPatch
+):
+    """首次写入必须经同目录临时文件 + fsync + os.replace，失败时清理临时文件且不入库。"""
+    output_root = tmp_path / "produced-output"
+    output_root.mkdir()
+    service = AssetRegistryService()
+    service.configure_produced_roots({"out_main": output_root}, source_roots={})
+
+    calls: list[str] = []
+    real_fsync = os.fsync
+    real_replace = os.replace
+
+    def _tracked_fsync(fd: int):
+        calls.append("fsync")
+        return real_fsync(fd)
+
+    def _tracked_replace(src, dst):
+        assert Path(src).parent == Path(dst).parent
+        calls.append("replace")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", _tracked_fsync)
+    monkeypatch.setattr(os, "replace", _tracked_replace)
+
+    service.register_produced_asset(
+        "asset-atomic-ok", provenance=_provenance(), target_root_id="out_main"
+    )
+    assert "fsync" in calls
+    assert "replace" in calls
+    assert list((output_root / "provenance").glob("*.tmp")) == []
+
+    # 模拟 os.replace 失败：临时文件必须被清理，且 SQLite 主库不留条目。
+    def _failing_replace(src, dst):
+        raise OSError(f"replace failed: {src} -> {dst}")
+
+    monkeypatch.setattr(os, "replace", _failing_replace)
+
+    with pytest.raises(CleanroomException) as raised:
+        service.register_produced_asset(
+            "asset-atomic-fail", provenance=_provenance(), target_root_id="out_main"
+        )
+    _assert_failure(raised.value, 503, "PROVENANCE_SIDECAR_WRITE_FAILED", local_root)
+    assert list((output_root / "provenance").glob("*.tmp")) == []
+    assert not (output_root / "provenance" / "asset-atomic-fail.json").exists()
+    with pytest.raises(CleanroomException) as missing:
+        AssetRegistryService().get_asset("asset-atomic-fail")
+    assert missing.value.code == "ASSET_NOT_FOUND"

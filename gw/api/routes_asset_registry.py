@@ -1271,6 +1271,22 @@ def rebuild_asset_search_index(
     return response
 
 
+@router.post("/assets/produced", summary="回写生产链产物与来源链", status_code=status.HTTP_200_OK)
+def register_produced_registry_asset(
+    payload: Optional[Dict[str, Any]] = Body(default=None),
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    _edit_auth(authorization, x_user_role)
+    body = _payload(payload)
+    return default_asset_registry_service.register_produced_asset(
+        str(body.get("asset_id") or ""),
+        provenance=body.get("provenance"),
+        target_root_id=str(body.get("target_root_id") or ""),
+        metadata=body.get("metadata") if isinstance(body.get("metadata"), dict) else None,
+    )
+
+
 @router.get("/assets/{asset_id}", summary="读取素材登记详情", status_code=status.HTTP_200_OK)
 def get_registry_asset(
     asset_id: str,
@@ -1279,6 +1295,16 @@ def get_registry_asset(
 ):
     _read_auth(authorization, x_user_role)
     return {"asset": repo.get_asset(asset_id), "data_status": DATA_STATUS_OK}
+
+
+@router.get("/assets/{asset_id}/provenance", summary="反查产物来源链", status_code=status.HTTP_200_OK)
+def get_registry_asset_provenance(
+    asset_id: str,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    _read_auth(authorization, x_user_role)
+    return default_asset_registry_service.provenance_chain(asset_id)
 
 
 @router.get("/assets/{asset_id}/image-versions", summary="读取素材图片版本", status_code=status.HTTP_200_OK)

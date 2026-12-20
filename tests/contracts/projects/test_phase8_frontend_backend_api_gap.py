@@ -600,10 +600,13 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/asset-registry/assets/archive",
         "/api/asset-registry/assets/export-pdf",
         "/api/asset-registry/assets/import",
+        # 2026-12-20 QIN-440（issue #366）：生产链产物回库与 provenance 来源链反查端点。
+        "/api/asset-registry/assets/produced",
         "/api/asset-registry/assets/relations",
         "/api/asset-registry/assets/resolve-reference",
         "/api/asset-registry/assets/tags",
         "/api/asset-registry/assets/{p}",
+        "/api/asset-registry/assets/{p}/provenance",
         "/api/asset-registry/assets/{p}/image-versions",
         "/api/asset-registry/assets/{p}/image-versions/{p}",
         "/api/asset-registry/assets/{p}/image-versions/{p}/media",
