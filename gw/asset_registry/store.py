@@ -131,9 +131,18 @@ def _asset_identity_columns(record: Any) -> Tuple[Optional[str], Optional[str]]:
 # ---------------------------------------------------------------------------
 
 
-def _connect(db_path: Path) -> sqlite3.Connection:
+def _connect(db_path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
+    """建立写连接。
+
+    QIN-730：缓存写连接需要跨线程驱逐/关闭以释放 Windows 文件句柄，仅在
+    缓存写连接路径显式传 ``check_same_thread=False``；线程归属由
+    ``_WRITER_CACHE`` 的 owner 校验保证，其余路径保持默认同线程校验。
+    """
     conn = sqlite3.connect(
-        str(db_path), timeout=_BUSY_TIMEOUT_SECONDS, isolation_level=None
+        str(db_path),
+        timeout=_BUSY_TIMEOUT_SECONDS,
+        isolation_level=None,
+        check_same_thread=check_same_thread,
     )
     conn.execute("PRAGMA busy_timeout=%d" % int(_BUSY_TIMEOUT_SECONDS * 1000))
     conn.execute("PRAGMA synchronous=NORMAL")
@@ -219,6 +228,9 @@ def _remove_inactive_db_files(db_path: Path) -> None:
 def _read_conn_meta(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
     try:
         rows = conn.execute("SELECT key, value FROM registry_meta").fetchall()
+    except sqlite3.ProgrammingError:
+        # QIN-730：线程误用等编程错误必须显式暴露，不得静默转成 tx=None。
+        raise
     except sqlite3.Error:
         return None
     result: Dict[str, Any] = {}
@@ -231,7 +243,8 @@ def _read_conn_meta(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
 
 
 _WRITER_CACHE_LOCK = threading.Lock()
-_WRITER_CACHE: Dict[str, sqlite3.Connection] = {}
+# QIN-730：缓存写连接记录创建线程归属 (owner_thread_id, conn)，禁止跨线程复用。
+_WRITER_CACHE: Dict[str, Tuple[int, sqlite3.Connection]] = {}
 _WRITER_CACHE_ORDER: List[str] = []
 _MAX_CACHED_WRITERS = 8
 
@@ -243,13 +256,20 @@ def _writer_cache_key(db_path: Path) -> str:
 def _take_cached_writer(db_path: Path) -> Optional[sqlite3.Connection]:
     key = _writer_cache_key(db_path)
     with _WRITER_CACHE_LOCK:
-        conn = _WRITER_CACHE.pop(key, None)
-        if conn is not None:
+        entry = _WRITER_CACHE.pop(key, None)
+        if entry is not None:
             try:
                 _WRITER_CACHE_ORDER.remove(key)
             except ValueError:
                 pass
-        return conn
+    if entry is None:
+        return None
+    owner_tid, conn = entry
+    if owner_tid != threading.get_ident():
+        # QIN-730：跨线程取用不得复用旧连接；立即关闭释放句柄，由调用方按当前线程重建。
+        _discard_writer(conn)
+        return None
+    return conn
 
 
 def evict_cached_writer(db_path: Path) -> None:
@@ -263,26 +283,24 @@ def evict_cached_writer(db_path: Path) -> None:
 
 def _store_cached_writer(db_path: Path, conn: sqlite3.Connection) -> None:
     key = _writer_cache_key(db_path)
+    entry = (threading.get_ident(), conn)
     evicted: List[sqlite3.Connection] = []
     with _WRITER_CACHE_LOCK:
         if key in _WRITER_CACHE:
-            evicted.append(_WRITER_CACHE.pop(key))
+            evicted.append(_WRITER_CACHE.pop(key)[1])
             try:
                 _WRITER_CACHE_ORDER.remove(key)
             except ValueError:
                 pass
-        _WRITER_CACHE[key] = conn
+        _WRITER_CACHE[key] = entry
         _WRITER_CACHE_ORDER.append(key)
         while len(_WRITER_CACHE_ORDER) > _MAX_CACHED_WRITERS:
             old_key = _WRITER_CACHE_ORDER.pop(0)
-            old_conn = _WRITER_CACHE.pop(old_key, None)
-            if old_conn is not None:
-                evicted.append(old_conn)
+            old_entry = _WRITER_CACHE.pop(old_key, None)
+            if old_entry is not None:
+                evicted.append(old_entry[1])
     for old_conn in evicted:
-        try:
-            old_conn.close()
-        except sqlite3.Error:
-            pass
+        _discard_writer(old_conn)
 
 
 def _discard_writer(conn: Optional[sqlite3.Connection]) -> None:
@@ -297,7 +315,7 @@ def _discard_writer(conn: Optional[sqlite3.Connection]) -> None:
 def close_cached_writers() -> None:
     """关闭所有缓存的 SQLite 写连接，释放关停、写窗口静默与整库替换前的文件句柄。"""
     with _WRITER_CACHE_LOCK:
-        conns = list(_WRITER_CACHE.values())
+        conns = [conn for _owner_tid, conn in _WRITER_CACHE.values()]
         _WRITER_CACHE.clear()
         _WRITER_CACHE_ORDER.clear()
     for conn in conns:
@@ -899,6 +917,10 @@ class RegistryState:
         QIN-722：命中已激活 SQLite 后复用缓存的写连接，避免每个富化批次为
         新建/关闭连接付出 WAL 首次写与关闭检查点的磁盘同步开销；事务异常或
         只读窗口收紧时立即丢弃缓存连接，绝不跨失败复用半事务状态。
+
+        QIN-730：缓存写连接记录创建线程归属，跨线程取用时由
+        ``_take_cached_writer`` 关闭丢弃并按当前线程重建；缓存连接以
+        ``check_same_thread=False`` 创建，使跨线程驱逐/关闭可真正释放文件句柄。
         """
         with self._lock():
             db_path = self._db_path()
@@ -912,7 +934,7 @@ class RegistryState:
                 if conn is not None and conn.in_transaction:
                     _rollback_quietly(conn)
                 if conn is None:
-                    conn = _connect(db_path)
+                    conn = _connect(db_path, check_same_thread=False)
                 meta = _read_conn_meta(conn)
                 if not _meta_is_active(meta):
                     _discard_writer(conn)
