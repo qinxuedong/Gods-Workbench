@@ -127,7 +127,7 @@ def test_union_keeps_legacy_registrations_and_admitted_files(repo_root: Path):
     metadata = load_admission_metadata(repo_root)
     issues = {item["issue"] for item in metadata["authorized_issue_file_sets"]}
     assert {333, 334, 335, 336, 338, 345, 364, 366, 367, 426} <= issues
-    assert len(metadata["admitted_files"]) == 114
+    assert len(metadata["admitted_files"]) == 118
     assert len(metadata["admission_shards"]) >= 1
 
 

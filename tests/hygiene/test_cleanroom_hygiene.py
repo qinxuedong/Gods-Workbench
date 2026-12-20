@@ -38,6 +38,10 @@ def _pytest_cleanroom_allowlist_is_consistent() -> None:
         "web/vendor/fonts/SourceHanSansCN-Medium.otf",
         "web/vendor/fonts/SourceHanSansCN-Normal.otf",
         "web/vendor/luts/default-preview.png",
+        "docs/assets/brand/gods-workbench-logo.svg",
+        "docs/assets/brand/gods-workbench-logo-inverted.svg",
+        "docs/assets/brand/gods-workbench-github-banner.svg",
+        "docs/assets/brand/gods-workbench-icon.svg",
     }
 
 
@@ -316,7 +320,7 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
 # 任何票增删自己的分片都不需要重算下面这个常量，也就不会形成并行 PR 的热点。
 ADMISSION_METADATA_PATH = ADMISSION_BASE_METADATA_PATH
 ADMISSION_BASE_METADATA_SHA256 = (
-    "ff1e4648a98e93aaaf33ba8e7ca58d11c1d35755927688d0cd04ce1547f25de3"
+    "0fc8d33257c000a0a4e0115938a18b25ff39ca3b6d89b5e4678b5198b21c232e"
 )
 QUARANTINED_PROMPT_ORIGINAL_PATH = (
     "web/system-prompts/infinite-canvas-prompt-templates.md"
@@ -726,6 +730,7 @@ def test_accepted_non_canvas_slices_match_migration_manifest(repo_root: Path):
         "docs/contracts",
         "docs/fixtures",
         "docs/guides",
+        "docs/assets/brand",
     }
     admitted_paths = _metadata_admitted_paths(metadata)
     for root in accepted_roots:
@@ -785,7 +790,7 @@ def test_admission_metadata_hashes_match_current_files(repo_root: Path):
     """当前准入文件哈希必须与机器登记一致；不复用旧 Phase-2 账本。"""
     metadata = _load_admission_metadata(repo_root)
     entries = metadata.get("admitted_files", [])
-    assert len(entries) == 114, (
+    assert len(entries) == 118, (
         "当前准入登记数量必须包含 H01、已批准规范、QIN-376 测试覆盖清单、QIN-382 方案"
         "、MVP1-T4a 嵌入基准冒烟测试、QIN-347 回归测试、QIN-440 产物来源链契约测试"
         "、QIN-443 NLE 导出黄金夹具、QIN-521 快捷键使用指南、QIN-514 P8-A1 治理报告"
