@@ -22,12 +22,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.models import ErrorCode, ToolCostState, ToolRiskLevel
+from gw.agent_runtime.models import (
+    ErrorCode,
+    Identifier,
+    ToolCostState,
+    ToolRiskLevel,
+)
 from gw.agent_runtime.policy import CapabilityRegistry, ToolRegistration
+
+#: 调用 asset_search 所需的最小只读权限；配合默认 deny-by-default 策略 fail closed。
+ASSET_SEARCH_PERMISSION = Identifier("assets.read")
 
 #: 工具入参 schema；limit 上限收紧到 50（引擎本身允许 1~1000）。
 ASSET_SEARCH_INPUT_SCHEMA: dict[str, Any] = {
@@ -61,14 +69,33 @@ def _validation_error(message: str) -> DomainError:
     )
 
 
+def _validate_optional_context_id(name: str, value: Identifier | str | None) -> None:
+    if value is None or isinstance(value, Identifier):
+        return
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string when provided.")
+
+
 def register_asset_search_tool(
-    registry: CapabilityRegistry, searcher: Any
+    registry: CapabilityRegistry,
+    searcher: Any,
+    *,
+    asset_filter: Callable[[str], bool] | None = None,
+    project_id: Identifier | str | None = None,
+    actor_id: Identifier | str | None = None,
 ) -> None:
     """把只读素材检索工具注册进 ``registry``。
 
     ``searcher`` 必须提供与 :class:`HybridAssetSearcher.search` 相同签名的
-    ``search`` 方法；重复注册同名工具由注册表抛 ``ValueError``。
+    ``search`` 方法；调用方必须显式注入作用域 ``asset_filter``，缺失或不可调用时
+    fail closed 抛 ``ValueError``；重复注册同名工具由注册表抛 ``ValueError``。
     """
+    if asset_filter is None or not callable(asset_filter):
+        raise ValueError(
+            "register_asset_search_tool requires a callable asset_filter."
+        )
+    _validate_optional_context_id("project_id", project_id)
+    _validate_optional_context_id("actor_id", actor_id)
 
     async def _handle_asset_search(arguments: Mapping[str, Any]) -> dict[str, Any]:
         query = arguments.get("query")
@@ -81,15 +108,18 @@ def register_asset_search_tool(
             )
 
         try:
-            results = searcher.search(query, limit=limit)
-        except Exception as exc:
-            # Fail closed：底层异常只保留类型语义，原文可能携带数据库路径等
-            # 敏感信息，绝不进入对外错误包。
+            results = searcher.search(query, limit=limit, asset_filter=asset_filter)
+            filtered_results = [
+                result for result in results if bool(asset_filter(result.asset_id))
+            ]
+        except Exception:
+            # Fail closed：断开底层异常链，避免异常原文或数据库连接路径随
+            # 异常链序列化泄露到对外错误包。
             raise DomainError(
                 ErrorCode.UPSTREAM_UNAVAILABLE,
                 "The asset search upstream is temporarily unavailable.",
                 request_id=_ASSET_SEARCH_REQUEST_ID,
-            ) from exc
+            ) from None
 
         items = [
             {
@@ -98,7 +128,7 @@ def register_asset_search_tool(
                 "lexical_rank": result.lexical_rank,
                 "vector_rank": result.vector_rank,
             }
-            for result in results
+            for result in filtered_results
         ]
         return {
             "items": items,
@@ -111,7 +141,7 @@ def register_asset_search_tool(
         ToolRegistration(
             name="asset_search",
             handler=_handle_asset_search,
-            required_permissions=(),
+            required_permissions=(ASSET_SEARCH_PERMISSION,),
             input_schema=ASSET_SEARCH_INPUT_SCHEMA,
             risk_level=ToolRiskLevel.low,
             cost_state=ToolCostState.free,
