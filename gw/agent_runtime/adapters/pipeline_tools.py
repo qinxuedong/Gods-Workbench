@@ -465,8 +465,9 @@ def _make_i2v_handler(
             idempotency_key,
             services.video_context,
         )
-        memo.put(memo_key, result)
-        return sanitize_tool_result(result)
+        sanitized = sanitize_tool_result(result)
+        memo.put(memo_key, sanitized)
+        return sanitize_tool_result(sanitized)
 
     return handler
 
