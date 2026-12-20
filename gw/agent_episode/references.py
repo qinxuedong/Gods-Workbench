@@ -300,18 +300,25 @@ class ReferenceStore:
                     " WHERE session_id=?",
                     (now, session_id),
                 )
+            # 在同一 BEGIN IMMEDIATE 事务提交前读取条目并组装快照，避免提交后
+            # 重读被并发后继事务覆盖而产生版本/内容漂移。
+            item_rows = connection.execute(
+                "SELECT asset_id, decision, note, order_index, updated_at"
+                " FROM agent_reference_items WHERE session_id=?"
+                " ORDER BY order_index, asset_id",
+                (session_id,),
+            ).fetchall()
+            reference_set = ReferenceSet(
+                session_id=session_id,
+                project_id=session_row["project_id"],
+                items=[_item_from_row(item) for item in item_rows],
+                version=current_version if unchanged else current_version + 1,
+            )
             self.database.close_commit(connection)
         except Exception:
             self.database.close_rollback(connection)
             raise
 
-        reference_set = self.get(session_id)
-        if reference_set is None:  # pragma: no cover - 事务内已确认会话存在
-            raise DomainError(
-                ErrorCode.PROJECT_UNAVAILABLE,
-                "参考策展会话不存在",
-                request_id=session_id,
-            )
         return reference_set
 
     def get(self, session_id: str) -> ReferenceSet | None:

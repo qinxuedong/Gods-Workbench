@@ -37,7 +37,7 @@ from gw.agent_episode.references import (
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import ErrorCode
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
-from gw.core.auth import AuthContext, require_authenticated
+from gw.core.auth import AuthContext, require_authenticated, require_edit_access
 from gw.core.errors import CleanroomException, VersionConflictException
 from gw.core.runtime_paths import resolve_runtime_paths
 
@@ -77,6 +77,19 @@ def _require_readable_project(project_id: str | None, auth: AuthContext) -> str:
     return resolved_project_id
 
 
+def _require_writable_project(project_id: str | None, auth: AuthContext) -> str:
+    """校验显式 ``project_id`` 上下文及当前主体的项目写授权。"""
+    resolved_project_id = (project_id or "").strip()
+    if not resolved_project_id:
+        raise CleanroomException(
+            400, "PROJECT_CONTEXT_REQUIRED", "缺少 project_id，无法定位参考策展会话"
+        )
+    from gw.projects_hub import service as projects
+
+    projects.require_project_write_context(resolved_project_id, auth)
+    return resolved_project_id
+
+
 @router.get(
     "/api/agent/sessions/{session_id}/references",
     response_model=ReferenceSet,
@@ -111,17 +124,18 @@ def put_session_reference(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ) -> ReferenceSet:
-    """写入/更新一条参考条目；CAS 冲突 409，项目上下文不符 fail closed。
+    """写入/更新一条参考条目；校验编辑角色与项目写授权，CAS 冲突 409，项目上下文不符 fail closed。
 
     同值重复 PUT 幂等：``decision``/``note``/``order`` 与库内一致时不推进
     ``version``，响应与上一次写入完全一致，可安全重放。
     """
-    require_authenticated(authorization, x_user_role)
+    auth = require_edit_access(authorization, x_user_role)
+    resolved_project_id = _require_writable_project(payload.project_id, auth)
     try:
         return store.upsert_item(
             session_id=session_id,
             asset_id=asset_id,
-            project_id=payload.project_id,
+            project_id=resolved_project_id,
             decision=payload.decision,
             note=payload.note,
             order=payload.order,
@@ -134,9 +148,12 @@ def put_session_reference(
 def _as_cleanroom_exception(exc: DomainError) -> CleanroomException:
     """把参考集领域错误映射为契约规定的 HTTP 错误包。
 
-    领域层保持框架中立（只给 ``ErrorCode``），形状与状态码由传输层决定：
-    ``VALIDATION_FAILED`` 默认映射 422，与票面「缺 project_id → 400」不一致，
-    因此在此显式收敛，避免沿用默认映射造成契约漂移。
+    领域层保持框架中立（只给 ``ErrorCode``），HTTP 状态码与错误码由传输层统一映射：
+    JSON 请求体缺少必填键 ``project_id`` 时会由全局 ``RequestValidationError`` 处理器
+    （``gw/api/app.py``）返回 400 ``INVALID_REQUEST``；当空白 ``project_id`` 穿透到
+    路由或领域层时，此处将 ``ReferenceProjectContextError`` 显式映射为 400
+    ``PROJECT_CONTEXT_REQUIRED`` 或 409 ``PROJECT_CONTEXT_MISMATCH``，避免沿用
+    ``VALIDATION_FAILED`` 默认 422 造成契约漂移。
     """
     if isinstance(exc, ReferenceVersionConflict):
         return VersionConflictException(
