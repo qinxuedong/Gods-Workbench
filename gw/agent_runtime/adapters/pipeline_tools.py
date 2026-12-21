@@ -570,8 +570,9 @@ def _make_master_render_handler(
             timeline_manifest=dict(payload["timeline_manifest"]),
             idempotency_key=idempotency_key,
         )
-        memo.put(memo_key, result)
-        return sanitize_tool_result(result)
+        sanitized = sanitize_tool_result(result)
+        memo.put(memo_key, sanitized)
+        return sanitize_tool_result(sanitized)
 
     return handler
 
