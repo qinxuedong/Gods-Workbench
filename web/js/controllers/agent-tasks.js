@@ -598,17 +598,23 @@
     setStatus(label, run.status === 'failed' ? 'error' : 'info');
     progressState.refreshError = '';
     renderProgress();
-    // 事件接口失败不拖垮其余面板：步骤区给出明确错误态（不白屏），不重发模型请求。
+    // 子刷新（事件/候选/澄清/导出/门禁）彼此异常隔离：任一子接口 5xx 不拖垮
+    // 其余面板，也不会跳过后续 renderProgress() 与 syncControls()，步骤区给出明确错误态（不白屏）。
+    const subErrors = [];
+    const isolateSubRefresh = (label, promise) => promise.catch(error => {
+      if (isCurrentRefresh(runId, generation, sequence)) {
+        subErrors.push(`${label}暂时不可读：${error.message}`);
+      }
+    });
     await Promise.all([
-      refreshEvents(runId, generation, sequence).catch(error => {
-        if (isCurrentRefresh(runId, generation, sequence)) progressState.refreshError = `任务步骤暂时不可读：${error.message}`;
-      }),
-      refreshCandidate(runId, generation, sequence),
-      refreshClarifications(runId, generation, sequence),
-      refreshExports(runId, generation, sequence),
+      isolateSubRefresh('任务步骤', refreshEvents(runId, generation, sequence)),
+      isolateSubRefresh('审核候选', refreshCandidate(runId, generation, sequence)),
+      isolateSubRefresh('澄清问题', refreshClarifications(runId, generation, sequence)),
+      isolateSubRefresh('可导出版本', refreshExports(runId, generation, sequence)),
       refreshGates(runId, generation, sequence)
     ]);
     if (!isCurrentRefresh(runId, generation, sequence)) return;
+    progressState.refreshError = subErrors.join('；');
     renderProgress();
     syncControls();
   }
@@ -862,6 +868,7 @@
     notice: null,
     reachedStages: new Set(),
     failureEvents: [],
+    lastEventSummary: null,
     refreshError: ''
   };
 
@@ -876,33 +883,47 @@
 
   // 从事件累积已到达阶段与失败事件；这些数据在重启后随事件重拉而重建。
   function collectProgressEvent(event) {
-    if (typeof event?.stage === 'string' && STAGE_ORDER.includes(event.stage)) {
-      progressState.reachedStages.add(event.stage);
+    const stage = typeof event?.stage === 'string' ? event.stage : null;
+    if (stage && STAGE_ORDER.includes(stage)) {
+      progressState.reachedStages.add(stage);
+    }
+    const summary = typeof event?.summary === 'string' ? event.summary.trim() : '';
+    if (summary) {
+      progressState.lastEventSummary = { stage, summary };
     }
     if (isFailureEventType(event?.event_type)) {
-      progressState.failureEvents.push({
-        stage: typeof event.stage === 'string' ? event.stage : null,
-        summary: typeof event.summary === 'string' ? event.summary : ''
-      });
+      progressState.failureEvents.push({ stage, summary });
     }
   }
 
-  // 失败原因：优先 run 上的显式失败字段（容错后端未来字段），否则取最后一个失败事件摘要。
+  // 失败原因（对齐后端 RunEvent.summary 与 AgentRun.paused_reason 真实契约）：
+  // 1. 优先取最新失败事件摘要（优先匹配当前失败阶段，其次全局最新失败事件）；
+  // 2. 其次读取后端 _agent_run_payload() 真实存在的 paused_reason 字段；
+  // 3. 兼容显式扩展字段 failure_reason（不再猜测未定义的 failure/error/last_error 等别名）；
+  // 4. 若仍无命中，回退到事件流最新一条非空事件摘要。
   function resolveFailureReason(run) {
-    const direct = [run?.failure_reason, run?.failure, run?.error_message, run?.error, run?.last_error];
-    for (const value of direct) {
-      if (typeof value === 'string' && value.trim()) return value.trim();
+    const failedStage = typeof run?.stage === 'string' ? run.stage : null;
+    if (failedStage) {
+      for (let index = progressState.failureEvents.length - 1; index >= 0; index -= 1) {
+        const item = progressState.failureEvents[index];
+        if (item.stage === failedStage && item.summary) return item.summary;
+      }
     }
     for (let index = progressState.failureEvents.length - 1; index >= 0; index -= 1) {
       const summary = progressState.failureEvents[index].summary;
       if (summary) return summary;
     }
+    for (const value of [run?.paused_reason, run?.failure_reason]) {
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    if (progressState.lastEventSummary?.summary) return progressState.lastEventSummary.summary;
     return '';
   }
 
   function resetProgress() {
     progressState.reachedStages.clear();
     progressState.failureEvents = [];
+    progressState.lastEventSummary = null;
     progressState.refreshError = '';
     if (progressState.current) progressState.current.textContent = '尚未读取任务。';
     if (progressState.steps) progressState.steps.replaceChildren();
