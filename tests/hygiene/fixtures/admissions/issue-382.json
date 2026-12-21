@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 382,
+  "authorization_basis": "GitHub Issue #382, 2026-12-20 review",
+  "files": [
+    "web/js/controllers/agent-tasks.js",
+    "tests/frontend/agent-tasks.test.mjs",
+    "tests/frontend/mvp2-t7-agent-panel.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-382.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-449：MVP2-T7 父票复审修复（解耦 #agentTraceStream 与独立 #agentTaskEventStream、409 自动刷新版本、cost_ledger.state 动态读取），新增集成测试 mvp2-t7-agent-panel.test.mjs。"
+}
