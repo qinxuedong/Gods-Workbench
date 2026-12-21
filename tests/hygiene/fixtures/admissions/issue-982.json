@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 982,
+  "authorization_basis": "GitHub Issue #982 (QIN-727), 内容级标签链路（3/3）：FTS5 检索、治理建议 tagging 与详情页审校 UI",
+  "files": [
+    "gw/asset_registry/repository.py",
+    "gw/asset_registry/governance.py",
+    "web/js/modules/asset-manager.js",
+    "tests/contracts/assets/test_qin_727_content_labels_search_ui.py",
+    "tests/frontend/qin-727-content-labels.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-982.json"
+  ],
+  "notes": "AC1：_asset_search_document 纳入未屏蔽（auto/confirmed）content_labels，rejected 不进 FTS5 召回；update_content_labels 与 merge_auto_content_labels 变更后增量刷新 FTS5 文档（_refresh_asset_fts_document_only）并保留既有向量与 vector_hash。AC2：governance._tagging_suggestions 消费待审校 auto content_labels（仅建议，不自动改写或删源文件），confirm_suggestion 支持按资产级 expected_version 确认。AC3：asset-manager.js 详情面板渲染 content_labels（区分自动/已确认态），支持一键确认、拒标/屏蔽与手动补充标签，所有写操作携带 expected_version 并在 409 冲突时展示明确提示与刷新入口。"
+}

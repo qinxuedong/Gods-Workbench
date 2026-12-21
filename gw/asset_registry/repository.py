@@ -1173,6 +1173,26 @@ def _asset_shot_text(asset: Dict[str, Any]) -> List[str]:
     return values
 
 
+def _asset_content_label_text(asset: Dict[str, Any]) -> List[str]:
+    """提取未屏蔽（auto / confirmed）的内容级标签文本，供 FTS5 检索投影。"""
+    raw = asset.get("content_labels")
+    if not isinstance(raw, list):
+        return []
+    values: List[str] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("status") not in {
+            CONTENT_LABEL_STATUS_AUTO,
+            CONTENT_LABEL_STATUS_CONFIRMED,
+        }:
+            continue
+        label = entry.get("label")
+        if isinstance(label, str) and label.strip():
+            values.append(label.strip())
+    return values
+
+
 def _asset_search_document(asset: Dict[str, Any]) -> Optional[Dict[str, str]]:
     """从资产记录提取可检索文档；缺 id 或名称的记录不进入索引。"""
     if not isinstance(asset, dict):
@@ -1191,6 +1211,7 @@ def _asset_search_document(asset: Dict[str, Any]) -> Optional[Dict[str, str]]:
             str(asset.get("kind") or "").strip(),
             str(asset.get("display_path") or "").strip(),
             *tag_text,
+            *_asset_content_label_text(asset),
             *_asset_shot_text(asset),
         ) if value
     )
@@ -2408,6 +2429,59 @@ def _require_asset_version(item: Dict[str, Any], asset_id: str, expected_version
     return current
 
 
+def _refresh_asset_fts_document_only(asset: Dict[str, Any]) -> bool:
+    """仅增量刷新单条资产的 FTS5 检索文档，保留既有向量行与 vector_hash，不触发向量重编码。"""
+    document = _asset_search_document(asset)
+    if document is None:
+        return False
+    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    if not db_path.is_file():
+        return False
+
+    from gw.core.sqlite_vec_engine import SQLiteVecEngine, _fts_index_text
+
+    with SQLiteVecEngine(db_path) as engine:
+        _configure_search_index_engine(engine)
+        connection = engine._db
+        with engine._lock:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    f"SELECT row_id FROM {engine._DOCUMENTS} WHERE asset_id=?",  # noqa: S608
+                    (document["asset_id"],),
+                ).fetchone()
+                if row:
+                    row_id = int(row["row_id"])
+                    connection.execute(
+                        f"UPDATE {engine._DOCUMENTS} SET title=?,content=? WHERE row_id=?",  # noqa: S608
+                        (document["title"], document["content"], row_id),
+                    )
+                else:
+                    cursor = connection.execute(
+                        f"INSERT INTO {engine._DOCUMENTS}(asset_id,title,content,vector_hash) VALUES(?,?,?,NULL)",  # noqa: S608
+                        (document["asset_id"], document["title"], document["content"]),
+                    )
+                    row_id = int(cursor.lastrowid)
+                connection.execute(
+                    f"DELETE FROM {engine._FTS} WHERE rowid=?",  # noqa: S608
+                    (row_id,),
+                )
+                connection.execute(
+                    f"INSERT INTO {engine._FTS}(rowid,asset_id,title,content) VALUES(?,?,?,?)",  # noqa: S608
+                    (
+                        row_id,
+                        document["asset_id"],
+                        _fts_index_text(document["title"]),
+                        _fts_index_text(document["content"]),
+                    ),
+                )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+    return True
+
+
 def _content_label_result(
     asset_id: str,
     *,
@@ -2495,6 +2569,7 @@ def update_content_labels(asset_id: str, *, expected_version: int, labels: Any) 
         item["content_labels"] = entries
         item["version"] = current + 1
         item["updated_at"] = now
+        _refresh_asset_fts_document_only(item)
         revision = _bump(raw)
         return _content_label_result(
             asset_id, version=current + 1, entries=entries, updated=True, revision=revision
@@ -2576,6 +2651,7 @@ def merge_auto_content_labels(
         item["content_labels"] = entries
         item["version"] = current + 1
         item["updated_at"] = now
+        _refresh_asset_fts_document_only(item)
         revision = _bump(raw)
         return _content_label_result(
             asset_id, version=current + 1, entries=entries, updated=True, revision=revision
