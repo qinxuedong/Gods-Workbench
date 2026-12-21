@@ -672,3 +672,117 @@ def test_gate_http_routes_return_frontend_contract_and_commit_audit(
         )
         assert invalid.status_code == 400, invalid.text
         assert invalid.json()["detail"]["code"] == "INVALID_REQUEST"
+
+
+def test_gate_decision_replay_requires_authorization_after_permission_revoked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _new_app(tmp_path, monkeypatch, FakeGateway())
+    with _open_client(app) as client:
+        _deny_network(monkeypatch)
+        project_id, run_id = _setup_run(client)
+        integration = client.app.state.agent_integration
+        service = integration.service
+        actor_id = Identifier(integration.get_binding(run_id)["actor_id"])
+        _start_run(client, project_id, run_id)
+        gate = service.gate_store.create(
+            gate_id=Identifier("gate:replay-auth"),
+            run_id=Identifier(run_id),
+            kind=GateKind.script,
+            request_id="request:gate-replay-auth-create",
+        )
+        request = _decision_request(
+            run_id=run_id,
+            gate_id=gate.gate_id,
+            target=GateState.approved,
+            expected_version=0,
+            suffix="replay-auth",
+        )
+        decided = _portal_call(
+            client.portal,
+            service.submit_review_decision,
+            request,
+            actor_id=actor_id,
+        )
+        assert decided.signal is GateDecisionSignal.continue_execution
+        assert service.gate_store.get(gate.gate_id) == decided.record
+
+        # 权限撤销后，即使携带原幂等键重放也必须先拒绝，不能命中历史响应。
+        service.execution_authorizer = lambda *_args: False
+        with pytest.raises(DomainError) as denied:
+            _portal_call(
+                client.portal,
+                service.submit_review_decision,
+                request,
+                actor_id=actor_id,
+            )
+        assert denied.value.code is ErrorCode.NOT_AUTHORIZED
+        assert service.gate_store.get(gate.gate_id) == decided.record
+        run = _portal_call(
+            client.portal, service.repository.read_run_by_id, Identifier(run_id)
+        )
+        assert run.version.root == 2
+
+
+def test_gate_decision_commit_failure_rolls_back_gate_transition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _new_app(tmp_path, monkeypatch, FakeGateway())
+    with _open_client(app) as client:
+        _deny_network(monkeypatch)
+        project_id, run_id = _setup_run(client)
+        integration = client.app.state.agent_integration
+        service = integration.service
+        actor_id = Identifier(integration.get_binding(run_id)["actor_id"])
+        _start_run(client, project_id, run_id)
+        gate = service.gate_store.create(
+            gate_id=Identifier("gate:atomic-rollback"),
+            run_id=Identifier(run_id),
+            kind=GateKind.i2v_submit,
+            request_id="request:gate-atomic-create",
+        )
+        request = _decision_request(
+            run_id=run_id,
+            gate_id=gate.gate_id,
+            target=GateState.approved,
+            expected_version=0,
+            suffix="atomic-rollback",
+        )
+        original_transition = service.gate_store.transition_in_transaction
+
+        def fail_after_gate_write(connection, **kwargs: Any) -> Any:
+            original_transition(connection, **kwargs)
+            raise RuntimeError("simulated commit failure after gate write")
+
+        monkeypatch.setattr(
+            service.gate_store, "transition_in_transaction", fail_after_gate_write
+        )
+        with pytest.raises(RuntimeError, match="simulated commit failure"):
+            _portal_call(
+                client.portal,
+                service.submit_review_decision,
+                request,
+                actor_id=actor_id,
+            )
+        # 门禁写入与运行提交同事务：提交失败后门禁必须回滚到 pending/version 0。
+        assert service.gate_store.get(gate.gate_id) == gate
+        run = _portal_call(
+            client.portal, service.repository.read_run_by_id, Identifier(run_id)
+        )
+        assert run.version.root == 1
+
+        monkeypatch.setattr(
+            service.gate_store, "transition_in_transaction", original_transition
+        )
+        retried = _portal_call(
+            client.portal,
+            service.submit_review_decision,
+            request,
+            actor_id=actor_id,
+        )
+        assert retried.record.state is GateState.approved
+        assert retried.record.version.root == 1
+        run_after = _portal_call(
+            client.portal, service.repository.read_run_by_id, Identifier(run_id)
+        )
+        assert run_after.version.root == 2

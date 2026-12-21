@@ -7,6 +7,7 @@ import hashlib
 import inspect
 import json
 import re
+import sqlite3
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -1501,6 +1502,8 @@ class AgentRuntimeService:
             )
         record = existing[0]
         if record.state is GateState.changes_requested:
+            # 仅门禁台账记录重开历史；并入 run.events 审计需 run 租约与版本推进，
+            # 本票保持提案分发无运行副作用，留待后续统一审计收口。
             return self.gate_store.transition(
                 gate_id=record.gate_id,
                 target=GateState.pending,
@@ -1563,6 +1566,17 @@ class AgentRuntimeService:
                 "The gate decision reason contains invalid or sensitive data.",
                 request_id=request_id,
             )
+        database = getattr(self.repository, "database", None)
+        if (
+            not isinstance(database, SQLiteDatabase)
+            or self.gate_store.database is not database
+        ):
+            raise DomainError(
+                ErrorCode.CAPABILITY_UNSUPPORTED,
+                "Durable gate decisions require the gate ledger and run repository "
+                "to share one SQLite database.",
+                request_id=request_id,
+            )
         fingerprint = _fingerprint(
             {
                 "op": "gate-decision",
@@ -1574,20 +1588,6 @@ class AgentRuntimeService:
                 "actor_id": actor_id.root,
             }
         )
-        replay = await self.repository.read_idempotent_result(
-            request.run_id, request.idempotency_key, fingerprint
-        )
-        if replay is not None:
-            record = self.gate_store.get(request.gate_id)
-            if record is None or record.run_id != request.run_id:
-                raise DomainError(
-                    ErrorCode.VALIDATION_FAILED,
-                    "The gate does not belong to this run.",
-                    request_id=request_id,
-                )
-            return GateDecisionResult(
-                record=record, signal=self._gate_decision_signal(target)
-            )
         lease = await self._claim(request.run_id)
         try:
             run = await self.repository.read_run_by_id(request.run_id)
@@ -1598,6 +1598,24 @@ class AgentRuntimeService:
                     ErrorCode.NOT_AUTHORIZED,
                     "The actor is not authorized to decide this run gate.",
                     request_id=request_id,
+                )
+            # 鉴权与租约先于幂等查询：撤销权限后的旧 key 不能命中重放，
+            # 未授权主体也不能借 IDEMPOTENCY_CONFLICT 探测其他主体的请求。
+            replay = await self.repository.read_idempotent_result(
+                request.run_id, request.idempotency_key, fingerprint
+            )
+            if replay is not None:
+                record = self.gate_store.get(request.gate_id)
+                if record is None or record.run_id != request.run_id:
+                    raise DomainError(
+                        ErrorCode.VALIDATION_FAILED,
+                        "The gate does not belong to this run.",
+                        request_id=request_id,
+                    )
+                # 幂等重放：signal 固定为原请求的目标决策；record 读当前台账最新态。
+                # 若该门禁之后又发生合法转移，响应会反映最新持久记录而非原时刻快照。
+                return GateDecisionResult(
+                    record=record, signal=self._gate_decision_signal(target)
                 )
             if run.status not in MUTATION_ALLOWED_STATES["gate_decision"]:
                 raise DomainError(
@@ -1633,19 +1651,8 @@ class AgentRuntimeService:
             paused_reason: Any = _KEEP
             stage_attempt_id: Identifier | None = None
             if signal is GateDecisionSignal.continue_execution:
-                if run.status is RunStatus.paused:
-                    resumed = RunStatus(
-                        state.get("resume_status", RunStatus.running.value)
-                    )
-                    if resumed not in {
-                        RunStatus.queued,
-                        RunStatus.running,
-                        RunStatus.waiting_review,
-                    }:
-                        resumed = RunStatus.running
-                    next_status = resumed
-                    paused_reason = None
-                    state["resume_status"] = resumed.value
+                # 门禁批准只写台账与审计事件，不自动恢复 paused 运行：暂停可能来自
+                # 等待澄清、unknown_outcome 对账或另一道门禁回退，需由显式恢复入口按原因处理。
                 event_type = "gate.decision.approved"
                 summary = (
                     "Gate approval recorded in the durable ledger; the run may continue."
@@ -1732,14 +1739,6 @@ class AgentRuntimeService:
                     "Gate rolled back; the run stopped at the previous stable point "
                     "without discarding approved versions."
                 )
-            updated = self.gate_store.transition(
-                gate_id=request.gate_id,
-                target=target,
-                actor_id=actor_id,
-                reason=request.reason,
-                expected_version=request.expected_version,
-                request_id=request_id,
-            )
             next_run = self._next_run(
                 run,
                 status=next_status,
@@ -1754,6 +1753,23 @@ class AgentRuntimeService:
                 stage=run.current_stage,
                 stage_attempt_id=stage_attempt_id,
             )
+            updated_records: list[GateRecord] = []
+
+            def apply_gate_transition(connection: sqlite3.Connection) -> None:
+                updated_records.append(
+                    self.gate_store.transition_in_transaction(
+                        connection,
+                        gate_id=request.gate_id,
+                        target=target,
+                        actor_id=actor_id,
+                        reason=request.reason,
+                        expected_version=request.expected_version,
+                        request_id=request_id,
+                    )
+                )
+
+            # 门禁 CAS 与 run/events/idempotency 在 commit_transition 同一事务内
+            # 原子提交：任一步失败时门禁与运行一起回滚，不产生 Split-Brain。
             await self.repository.commit_transition(
                 request.run_id,
                 run.version.root,
@@ -1765,8 +1781,9 @@ class AgentRuntimeService:
                 request_fingerprint=fingerprint,
                 runtime_state=state,
                 attempts=attempts,
+                gate_transition=apply_gate_transition,
             )
-            return GateDecisionResult(record=updated, signal=signal)
+            return GateDecisionResult(record=updated_records[0], signal=signal)
         finally:
             await self.repository.release_lease(lease)
 

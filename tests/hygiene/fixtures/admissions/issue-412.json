@@ -3,7 +3,9 @@
   "issue": 412,
   "authorization_basis": "GitHub Issue #412, 2026-10-30",
   "files": [
+    "gw/agent_episode/gates.py",
     "gw/agent_episode/workflow.py",
+    "gw/agent_runtime/repository.py",
     "gw/agent_runtime/service.py",
     "gw/agent_runtime/application.py",
     "gw/agent_runtime/policy.py",
