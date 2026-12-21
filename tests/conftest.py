@@ -36,7 +36,9 @@ if _PLAYWRIGHT_SUPPORT.is_file() and "playwright_support" not in sys.modules:
 from fastapi.testclient import TestClient
 
 # 应用模块被收集期直接导入时，先设置非生产临时运行态；用例内再切换到独立 tmp_path。
-_BOOTSTRAP_RUNTIME = Path(tempfile.gettempdir()) / "gw-pytest-bootstrap"
+# 多进程并行（pytest-xdist）下按 worker 隔离收集期目录，避免跨进程争用。
+_XDIST_WORKER = os.environ.get("PYTEST_XDIST_WORKER") or "main"
+_BOOTSTRAP_RUNTIME = Path(tempfile.gettempdir()) / f"gw-pytest-bootstrap-{_XDIST_WORKER}"
 os.environ.setdefault("GW_RUNTIME_MODE", "test")
 os.environ.setdefault("GW_DATA_DIR", str(_BOOTSTRAP_RUNTIME / "data"))
 os.environ.setdefault(

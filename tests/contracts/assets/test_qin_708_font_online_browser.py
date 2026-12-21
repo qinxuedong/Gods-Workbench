@@ -34,6 +34,8 @@ from test_qin_707_font_workspace_browser import (
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 
+pytestmark = pytest.mark.browser
+
 VENDOR_FONTS = Path(__file__).resolve().parents[3] / "web" / "vendor" / "fonts"
 ALPHA = (VENDOR_FONTS / "SourceHanSansCN-Normal.otf").read_bytes()
 GAMMA = (VENDOR_FONTS / "SourceHanSansCN-Bold.otf").read_bytes()

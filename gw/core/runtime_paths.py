@@ -461,7 +461,12 @@ def resolve_runtime_paths(
                 _fail("PROD_DATA_LOCATION_INVALID", "数据位置指针与数据根不一致")
             data_location = pointer_location
     else:
-        runtime_root = root / ".local" / "runtime-test"
+        worker_id = (source.get("PYTEST_XDIST_WORKER") or "").strip()
+        runtime_root = (
+            root / ".local" / f"runtime-test-{worker_id}"
+            if worker_id
+            else root / ".local" / "runtime-test"
+        )
         raw_values = (
             _env_value(source, DATA_DIR_ENV),
             _env_value(source, LOCAL_AUTH_DB_ENV),
