@@ -187,6 +187,7 @@ def test_rename_folder_and_incremental_index_update(organize_env):
             "canonical_relpath": "photos/img1.png",
             "root_id": rid,
             "storage_root_id": rid,
+            "expected_version": asset_reg_repo.state().read()["revision"],
         },
     )
     asset_reg_repo.update_asset(
@@ -196,6 +197,7 @@ def test_rename_folder_and_incremental_index_update(organize_env):
             "canonical_relpath": "photos/sub/img2.png",
             "root_id": rid,
             "storage_root_id": rid,
+            "expected_version": asset_reg_repo.state().read()["revision"],
         },
     )
 
@@ -766,7 +768,13 @@ def test_move_file_overwrite_index_recovery_on_undo(organize_env):
     aid_b = imported["asset_ids"][1]
     asset_reg_repo.update_asset(
         aid_b,
-        {"display_path": "file_b.png", "canonical_relpath": "file_b.png", "root_id": rid1, "storage_root_id": rid1},
+        {
+            "display_path": "file_b.png",
+            "canonical_relpath": "file_b.png",
+            "root_id": rid1,
+            "storage_root_id": rid1,
+            "expected_version": asset_reg_repo.state().read()["revision"],
+        },
     )
 
     # 确认移动前 B 的索引存在

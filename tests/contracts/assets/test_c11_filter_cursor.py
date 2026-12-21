@@ -59,7 +59,14 @@ def test_c11_structured_filters_and_facets_are_composed(client: TestClient) -> N
     )
     assert bound.status_code == 200, bound.text
     archived = client.patch(
-        f"{PATH}/{created[0]}", headers=AUTH, json={"archived": True}
+        f"{PATH}/{created[0]}",
+        headers=AUTH,
+        json={
+            "archived": True,
+            "expected_version": client.get(
+                "/api/asset-registry/status", headers=AUTH
+            ).json()["revision"],
+        },
     )
     assert archived.status_code == 200, archived.text
 
@@ -138,7 +145,14 @@ def test_c11_cursor_is_query_and_revision_bound_without_duplicates(
 
     stale_cursor = first_body["page"]["next_cursor"]
     changed = client.patch(
-        f"{PATH}/{created[0]}", headers=AUTH, json={"name": "zeta-renamed.png"}
+        f"{PATH}/{created[0]}",
+        headers=AUTH,
+        json={
+            "name": "zeta-renamed.png",
+            "expected_version": client.get(
+                "/api/asset-registry/status", headers=AUTH
+            ).json()["revision"],
+        },
     )
     assert changed.status_code == 200, changed.text
     stale = client.get(

@@ -95,7 +95,14 @@ def test_c10_inventory_cursor_pages_are_stable_and_readable(client: TestClient) 
     stale_cursor = first["next_cursor"]
     assert (
         client.patch(
-            f"{path}/{created[0]}", headers=AUTH, json={"name": "zeta-renamed.png"}
+            f"{path}/{created[0]}",
+            headers=AUTH,
+            json={
+                "name": "zeta-renamed.png",
+                "expected_version": client.get(
+                    "/api/asset-registry/status", headers=AUTH
+                ).json()["revision"],
+            },
         ).status_code
         == 200
     )
@@ -164,7 +171,14 @@ def test_c10_inventory_structured_filters_and_bad_queries_are_explicit(
     assert ids(category="unknown-category") == []
     assert (
         client.patch(
-            f"{path}/{created[2]}", headers=AUTH, json={"archived": True}
+            f"{path}/{created[2]}",
+            headers=AUTH,
+            json={
+                "archived": True,
+                "expected_version": client.get(
+                    "/api/asset-registry/status", headers=AUTH
+                ).json()["revision"],
+            },
         ).status_code
         == 200
     )
@@ -204,6 +218,9 @@ def test_c10_inventory_media_thumbnail_and_missing_dependency_are_truthful(
             json={
                 "display_path": source.name,
                 "root_id": storage.root_identity_id(source.parent.resolve()),
+                "expected_version": client.get(
+                    "/api/asset-registry/status", headers=AUTH
+                ).json()["revision"],
             },
         ).status_code
         == 200
@@ -279,6 +296,9 @@ def test_c10_inventory_thumbnail_batch_matches_single_artifact(
                 json={
                     "display_path": source.name,
                     "root_id": storage.root_identity_id(source.parent.resolve()),
+                    "expected_version": client.get(
+                        "/api/asset-registry/status", headers=AUTH
+                    ).json()["revision"],
                 },
             ).status_code
             == 200

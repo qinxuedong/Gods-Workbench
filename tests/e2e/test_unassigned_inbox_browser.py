@@ -129,7 +129,13 @@ def test_per_asset_conflict_refreshes_item_and_retries_once(monkeypatch, tmp_pat
         stale = page.evaluate(
             'GWUnassignedInbox.snapshot.assets.find(a => a.asset_id === "ast-c4-unknown-src").asset_version'
         )
-        asset_repo.update_asset("ast-c4-unknown-src", {"name": "来源不明-已改名.png"})
+        asset_repo.update_asset(
+            "ast-c4-unknown-src",
+            {
+                "name": "来源不明-已改名.png",
+                "expected_version": asset_repo.state().read()["revision"],
+            },
+        )
         conflicts = []
         page.on(
             "response",
@@ -164,7 +170,13 @@ def test_per_asset_conflict_twice_tells_user(monkeypatch, tmp_path):
 
         # 每次移动请求到达前都先改动该资产，制造连续两次真实资产级冲突。
         def bump(route):
-            asset_repo.update_asset("ast-c4-unknown-src", {"name": "bumped.png"})
+            asset_repo.update_asset(
+                "ast-c4-unknown-src",
+                {
+                    "name": "bumped.png",
+                    "expected_version": asset_repo.state().read()["revision"],
+                },
+            )
             route.continue_()
 
         page.route("**/move-to-project", bump)

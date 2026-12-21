@@ -135,7 +135,7 @@ import {
     registryRackSnapshot,
     registryRegisteredFoldersLoaded,
     registrySimple,
-    registryStatus,
+    registryStatus, requireExpectedVersion,
     render,
     root,
     saveAllowedRootsRequest,
@@ -3137,7 +3137,9 @@ async function saveDetailViewerName(){
     const previousFileKey = detailViewerFileKey(source, item);
     let updated = null;
     if(source === 'registry'){
-        const data = await apiJsonResponse(assetManagerApi.updateRegistryAsset(item.id, {name}));
+        const data = await apiJsonResponse(assetManagerApi.updateRegistryAsset(item.id, {name, expected_version:requireExpectedVersion(registryStatus?.revision, '资产注册表')}));
+        const nextRevision = Number(data?.revision);
+        if(Number.isSafeInteger(nextRevision) && nextRevision >= 1) setRegistryStatus({...(registryStatus || {}), revision:nextRevision});
         updated = normalizeRegistryAsset(data.asset || {});
         setRegistryAssets(registryAssets.map(value => value.id === item.id ? {...value,...updated} : value));
         setRegistryDetail(updated);

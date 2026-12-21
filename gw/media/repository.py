@@ -4201,7 +4201,7 @@ def _clear_storyboard_metadata(
         if not changed:
             continue
         try:
-            registry.update_asset(asset_id, {"video_segments": updated})
+            registry.update_asset_internal(asset_id, {"video_segments": updated})
         except CleanroomException:
             continue
         cleared += 1

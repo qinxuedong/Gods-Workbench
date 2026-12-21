@@ -95,6 +95,7 @@ def _register(
         json={
             "display_path": source.name,
             "root_id": storage.root_identity_id(root.resolve()),
+            "expected_version": client.get("/api/asset-registry/status", headers=AUTH).json()["revision"],
         },
     )
     assert patched.status_code == 200, patched.text

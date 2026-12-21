@@ -1106,7 +1106,7 @@ def storyboard_thumbnails(
             changed = True
         updated.append({**segment, "thumbnail": thumb})
     if changed:
-        repo.update_asset(asset_id, {"video_segments": updated})
+        repo.update_asset_internal(asset_id, {"video_segments": updated})
     result.update(
         {
             "segment_total": len(segments),

@@ -109,8 +109,9 @@ def test_a2_import_returns_stable_ids_and_reads_back(client):
 
 def test_a2_asset_update_archive_delete_roundtrip(client, assets):
     asset_id = assets[0]
+    revision = client.get("/api/asset-registry/status", headers=AUTH).json()["revision"]
     updated = client.patch(f"/api/asset-registry/assets/{asset_id}", headers=AUTH,
-                           json={"name": "角色参考-改名"})
+                           json={"name": "角色参考-改名", "expected_version": revision})
     assert updated.status_code == 200
     assert updated.json()["asset"]["name"] == "角色参考-改名"
     assert updated.json()["asset"]["version"] == 2
@@ -626,7 +627,9 @@ def test_asset_cursor_is_query_and_revision_bound_and_pages_without_duplicates(c
     assert client.get(path, headers=AUTH, params={"sort": "name", "cursor": cursor, "offset": 3}).status_code == 400
     for bad in ["not-base64", "bnVsbA", "W10"]:
         assert client.get(path, headers=AUTH, params={"cursor": bad}).status_code == 400
-    assert client.patch(path + "/" + created[0], headers=AUTH, json={"name": "新名字"}).status_code == 200
+    revision = client.get("/api/asset-registry/status", headers=AUTH).json()["revision"]
+    assert client.patch(path + "/" + created[0], headers=AUTH,
+                        json={"name": "新名字", "expected_version": revision}).status_code == 200
     stale = client.get(path, headers=AUTH, params={"sort": "name", "cursor": cursor})
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "VERSION_CONFLICT"
 

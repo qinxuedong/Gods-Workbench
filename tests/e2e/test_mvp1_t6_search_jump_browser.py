@@ -78,7 +78,11 @@ def test_mvp1_t6_shot_search_and_timestamp_jump_e2e(
         asset_id = imported.json()["asset_ids"][0]
         bound = page.context.request.patch(
             f"{base}{ASSET_API}/{asset_id}",
-            data=json.dumps({"display_path": video_file.name, "root_id": root_id}),
+            data=json.dumps({
+                "display_path": video_file.name,
+                "root_id": root_id,
+                "expected_version": imported.json()["revision"],
+            }),
             headers={"Content-Type": "application/json", "Origin": base},
         )
         assert bound.status == 200, f"绑定本地媒体失败: {bound.text()}"

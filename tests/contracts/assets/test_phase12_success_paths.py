@@ -115,6 +115,7 @@ def test_registered_media_download_zip_hash_and_recycle_readback(tmp_path, monke
                 json={
                     "display_path": name,
                     "root_id": storage.root_identity_id(source.resolve()),
+                    "expected_version": _registry_revision(client),
                 },
             ).status_code == 200
             media = client.get(path + "/" + created + "/media", headers=AUTH)
@@ -256,6 +257,7 @@ def test_real_ffmpeg_registered_frame_storyboard_clip_and_transcode(tmp_path, mo
             json={
                 "display_path": source.name,
                 "root_id": storage.root_identity_id(root.resolve()),
+                "expected_version": _registry_revision(client),
             },
         ).status_code == 200
         frame = client.get(path + "/" + created + "/video/frame", headers=AUTH, params={"at": 0.5})
@@ -340,14 +342,22 @@ def test_image_version_bytes_archive_alias_and_governance_restore(tmp_path, monk
         assert archive.status_code == 200, archive.text
         with zipfile.ZipFile(io.BytesIO(archive.content)) as package:
             assert package.read("version.png") == payload
-        assert client.patch(resource, headers=AUTH, json={"archived": True}).status_code == 200
+        assert client.patch(
+            resource,
+            headers=AUTH,
+            json={"archived": True, "expected_version": _registry_revision(client)},
+        ).status_code == 200
         overview = client.get(base + "/governance/overview", headers=GOV)
         assert overview.status_code == 200
         assert [item["asset_id"] for item in overview.json()["assets"]] == [asset_id]
         impact = client.get(base + "/governance/cascade-preview", headers=GOV,
             params={"target_type": "asset", "target_id": asset_id})
         assert impact.json()["impact"] == {"assets": [asset_id], "projects": [], "canvases": [], "total": 1}
-        restored = client.post(base + "/governance/assets/" + asset_id + "/restore", headers=GOV)
+        restored = client.post(
+            base + "/governance/assets/" + asset_id + "/restore",
+            headers=GOV,
+            json={"expected_version": _registry_revision(client, GOV)},
+        )
         assert restored.status_code == 200
         assert client.get(resource, headers=AUTH).json()["asset"]["archived"] is False
         deleted = client.request("DELETE", resource, headers=AUTH,
@@ -436,6 +446,7 @@ def test_local_reveal_contract_checks_path_without_launching_program(tmp_path, m
             json={
                 "display_path": media.name,
                 "root_id": storage.root_identity_id(source.resolve()),
+                "expected_version": _registry_revision(client),
             },
         ).status_code == 200
         opened = client.post(resource + "/open-local", headers=AUTH)
