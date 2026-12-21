@@ -476,6 +476,8 @@ KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL = frozenset(
         # QIN-725：content_labels 读写端点先落契约，前端接入由后续票 #982 完成。
         "GET /api/asset-registry/assets/{p}/content-labels",
         "PUT /api/asset-registry/assets/{p}/content-labels",
+        # QIN-726：内容级标签批处理提交端点先落契约，前端接入由后续票完成。
+        "POST /api/asset-registry/content-labels/jobs",
     ]
 )
 

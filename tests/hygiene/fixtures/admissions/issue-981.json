@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 981,
+  "authorization_basis": "GitHub Issue #981 (QIN-726), 内容级标签链路（2/3）：图片扩展、QIN-657 复用与后台批处理打标",
+  "files": [
+    "gw/asset_registry/video_descriptions.py",
+    "gw/asset_registry/index_jobs.py",
+    "gw/api/routes_asset_registry.py",
+    "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml",
+    "docs/fixtures/phase11-b3-route-matrix.json",
+    "tests/contracts/assets/test_phase11_b3_asset_registry.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/contracts/assets/test_qin_726_content_labels_batch.py",
+    "tests/hygiene/fixtures/admissions/issue-981.json"
+  ],
+  "notes": "QIN-726 内容级标签批处理：video_descriptions 增加图片受控缩略图（最长边≤512px 内存 JPEG）打标、严格标签 JSON 解析与视频描述标签投影（confidence 0.5、零外呼）；index_jobs 增加 content_labels 任务（单条失败隔离、部分失败终态 failed CONTENT_LABEL_FAILED 可 retry 仅补跑失败项、断点 completed_ids/cursor 保留、≤0.2s 切片可中断限速、content_fingerprint/sha256 与既有自动标签复用、人工 confirmed/rejected 不被覆盖）；routes 新增 POST /api/asset-registry/content-labels/jobs（202，服务端设置取模型，asset_ids 非空/可见性与多根汇总校验）；按 PM 预授权方案 A 登记 phase8 契约占位、phase11-b3 路由矩阵 53/63→54/64、基础账本两文件 sha256 与 ADMISSION_BASE_METADATA_SHA256 常量，未改基础账本其他条目。"
+}

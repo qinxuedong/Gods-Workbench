@@ -137,6 +137,37 @@ ACTIONS = {
     "retry": {"failed", "cancelled", "interrupted"},
 }
 
+# QIN-726：内容级标签批处理（图片受控打标 + 视频描述投影 + 指纹复用）。
+CONTENT_LABEL_MIN_INTERVAL_ENV = "GW_CONTENT_LABELS_MIN_INTERVAL_MS"
+CONTENT_LABEL_MIN_INTERVAL_DEFAULT_MS = 1000
+CONTENT_LABEL_MIN_INTERVAL_MAX_MS = 60000
+CONTENT_LABEL_MAX_ASSETS = 1000
+CONTENT_LABEL_MAX_ROOTS = 64
+CONTENT_LABEL_FAILED_CODE = "CONTENT_LABEL_FAILED"
+# 限速等待切片（秒）：每片前先走 _checkpoint，保证暂停/取消 ≤0.2s 响应。
+CONTENT_LABEL_RATE_SLICE_SECONDS = 0.2
+
+
+def _configured_content_label_interval() -> int:
+    raw = os.environ.get(CONTENT_LABEL_MIN_INTERVAL_ENV)
+    if raw is None or not str(raw).strip():
+        return CONTENT_LABEL_MIN_INTERVAL_DEFAULT_MS
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return CONTENT_LABEL_MIN_INTERVAL_DEFAULT_MS
+    if not 0 <= value <= CONTENT_LABEL_MIN_INTERVAL_MAX_MS:
+        return CONTENT_LABEL_MIN_INTERVAL_DEFAULT_MS
+    return value
+
+
+def _content_label_sleep(seconds: float) -> None:
+    """限速等待睡眠入口；测试可替换为假时钟推进。"""
+    time.sleep(seconds)
+
+
+_content_label_clock = time.monotonic
+
 # QIN-652：快扫入库后，视频探测与文件哈希在后台受控并发补齐。
 # PM 裁决（issue #812）：视频镜头检测并发默认固定为 1，避免多个 ffmpeg 全片软解
 # 同时吃满多核；文件哈希并发默认 2，仅哈希通道可由环境变量在 1..4 调整。
@@ -3734,6 +3765,48 @@ class IndexJobs:
                 prompt=prompt,
                 trigger=trigger,
             )
+        if kind == "content_labels":
+            if selected is None:
+                _error(400, "INDEX_ROOT_INVALID", "内容标签任务必须显式指定来源根")
+            asset_ids = payload.get("asset_ids")
+            if asset_ids is None:
+                asset_ids = []
+            provider_id = payload.get("provider_id")
+            model = payload.get("model")
+            prompt = payload.get("prompt")
+            trigger = payload.get("trigger", "manual")
+            min_interval_ms = payload.get("min_interval_ms")
+            if (
+                not isinstance(asset_ids, list)
+                or len(asset_ids) > CONTENT_LABEL_MAX_ASSETS
+                or any(not isinstance(value, str) or not value.strip() for value in asset_ids)
+            ):
+                _error(400, "INVALID_REQUEST", "内容标签资产范围无效")
+            if not isinstance(provider_id, str) or not provider_id.strip() or len(provider_id) > 128:
+                _error(400, "INVALID_REQUEST", "VLM 平台无效")
+            if not isinstance(model, str) or not model.strip() or len(model) > 256:
+                _error(400, "INVALID_REQUEST", "VLM 模型无效")
+            if not isinstance(prompt, str) or len(prompt) > 4000:
+                _error(400, "INVALID_REQUEST", "VLM 提示词长度无效")
+            if not isinstance(trigger, str) or trigger not in {"manual", "auto"}:
+                _error(400, "INVALID_REQUEST", "VLM 任务触发来源无效")
+            if min_interval_ms is None:
+                min_interval_ms = _configured_content_label_interval()
+            if (
+                type(min_interval_ms) is not int
+                or not 0 <= min_interval_ms <= CONTENT_LABEL_MIN_INTERVAL_MAX_MS
+            ):
+                _error(400, "INVALID_REQUEST", "内容标签限速间隔无效")
+            if len(root_ids) > CONTENT_LABEL_MAX_ROOTS:
+                _error(400, "INDEX_ROOT_INVALID", "内容标签来源根数量超出上限")
+            request.update(
+                asset_ids=list(dict.fromkeys(value.strip() for value in asset_ids)),
+                provider_id=provider_id.strip(),
+                model=model.strip(),
+                prompt=prompt,
+                trigger=trigger,
+                min_interval_ms=min_interval_ms,
+            )
         fingerprint = _root_configuration_fingerprint(aliases)
         request_digest = _digest([request, fingerprint])
         key_digest = _digest([_owner(actor), key])
@@ -3766,6 +3839,8 @@ class IndexJobs:
                     if kind == "asr_transcription"
                     else "asset.video_descriptions"
                     if kind == "video_descriptions"
+                    else "asset.content_labels"
+                    if kind == "content_labels"
                     else "asset.index.sync"
                 ),
                 "name": (
@@ -3777,6 +3852,8 @@ class IndexJobs:
                     if kind == "asr_transcription"
                     else "生成视频镜头描述与标签"
                     if kind == "video_descriptions"
+                    else "批量生成内容级标签"
+                    if kind == "content_labels"
                     else "同步索引差集"
                 ),
                 "status": "queued",
@@ -4048,29 +4125,41 @@ class IndexJobs:
                 self._check(job, refresh_roots=True)
                 prev_status = str(job.get("status") or "")
                 prev_scanned = int(job.get("scanned") or 0)
-                prev_result = job.get("result") if isinstance(job.get("result"), dict) else None
-                cp = job.get("_scan_checkpoint")
-                cp = dict(cp) if isinstance(cp, dict) else {}
-                if prev_status == "failed":
-                    # 失败重试强制重置 snapshot_committed 与错误计数，完整重扫与校验。
-                    cp["snapshot_committed"] = False
-                    next_scanned = prev_scanned if int(cp.get("committed_batches") or 0) > 0 else 0
+                if (job.get("_request") or {}).get("kind") == "content_labels":
+                    # QIN-726：内容级标签任务保留已完成断点，仅清空失败项重跑。
+                    label_cp = dict(job.get("_content_label_checkpoint") or {})
+                    completed_ids = [
+                        str(value) for value in (label_cp.get("completed_ids") or [])
+                    ]
+                    label_cp["completed_ids"] = completed_ids
+                    label_cp["failed_ids"] = {}
+                    label_cp["cursor"] = 0
+                    job["_content_label_checkpoint"] = label_cp
+                    next_scanned = len(completed_ids)
                 else:
-                    # 中断/取消续跑：保留已扫基数与前序收据/批次累计计数。
-                    if (
-                        prev_result is not None
-                        and int(cp.get("committed_indexed") or 0) == 0
-                        and int(cp.get("committed_updated") or 0) == 0
-                        and (
-                            int(prev_result.get("indexed") or 0) > 0
-                            or int(prev_result.get("updated") or 0) > 0
-                        )
-                    ):
-                        cp["committed_indexed"] = int(prev_result.get("indexed") or 0)
-                        cp["committed_updated"] = int(prev_result.get("updated") or 0)
-                    next_scanned = prev_scanned
-                if cp:
-                    job["_scan_checkpoint"] = cp
+                    prev_result = job.get("result") if isinstance(job.get("result"), dict) else None
+                    cp = job.get("_scan_checkpoint")
+                    cp = dict(cp) if isinstance(cp, dict) else {}
+                    if prev_status == "failed":
+                        # 失败重试强制重置 snapshot_committed 与错误计数，完整重扫与校验。
+                        cp["snapshot_committed"] = False
+                        next_scanned = prev_scanned if int(cp.get("committed_batches") or 0) > 0 else 0
+                    else:
+                        # 中断/取消续跑：保留已扫基数与前序收据/批次累计计数。
+                        if (
+                            prev_result is not None
+                            and int(cp.get("committed_indexed") or 0) == 0
+                            and int(cp.get("committed_updated") or 0) == 0
+                            and (
+                                int(prev_result.get("indexed") or 0) > 0
+                                or int(prev_result.get("updated") or 0) > 0
+                            )
+                        ):
+                            cp["committed_indexed"] = int(prev_result.get("indexed") or 0)
+                            cp["committed_updated"] = int(prev_result.get("updated") or 0)
+                        next_scanned = prev_scanned
+                    if cp:
+                        job["_scan_checkpoint"] = cp
                 new_attempt = job["attempt"] + 1
                 self._scan_check_verified_at.pop((job_id, job["attempt"]), None)
                 job.update(
@@ -4411,6 +4500,316 @@ class IndexJobs:
                 self.condition.notify_all()
         result["total"] = len(assets)
         return result
+
+    def _wait_content_label_rate_limit(
+        self, job_id, attempt, last_call_at, interval_seconds
+    ):
+        """按 ≤0.2s 切片等待限速间隔，每片先 checkpoint 以即时响应暂停/取消。"""
+        if last_call_at is None or interval_seconds <= 0:
+            return
+        while True:
+            remaining = interval_seconds - (_content_label_clock() - last_call_at)
+            if remaining <= 1e-9:
+                return
+            self._checkpoint(job_id, attempt)
+            _content_label_sleep(min(CONTENT_LABEL_RATE_SLICE_SECONDS, remaining))
+
+    @staticmethod
+    def _content_label_result(total, cp):
+        completed = list(cp.get("completed_ids") or [])
+        failed_ids = cp.get("failed_ids") if isinstance(cp.get("failed_ids"), dict) else {}
+        reused = cp.get("reused") if isinstance(cp.get("reused"), dict) else {}
+        skipped = cp.get("skipped_ids") if isinstance(cp.get("skipped_ids"), dict) else {}
+        generated = cp.get("generated_ids") if isinstance(cp.get("generated_ids"), list) else []
+        errors = [
+            {"asset_id": str(asset_id), "error_code": str(code)}
+            for asset_id, code in list(failed_ids.items()) + list(skipped.items())
+        ][:100]
+        return {
+            "assets": len(completed) + len(failed_ids),
+            "generated": len(generated),
+            "reused": len(reused),
+            "skipped": len(skipped),
+            "failed": len(failed_ids),
+            "total": int(total),
+            "errors": errors,
+            "completed_ids": completed,
+        }
+
+    def _run_content_labels(self, job_id, attempt, roots):
+        """QIN-726：串行内容级标签批处理（图片受控 VLM 打标 + 视频投影 + 指纹复用）。"""
+        from gw.asset_registry import repository as repo, video_descriptions
+
+        job = self._checkpoint(job_id, attempt)
+        request = job.get("_request") or {}
+        provider_id = str(request.get("provider_id") or "")
+        model = str(request.get("model") or "")
+        prompt = str(request.get("prompt") or "")
+        is_auto = str(request.get("trigger") or "manual") == "auto"
+        min_interval_seconds = int(request.get("min_interval_ms") or 0) / 1000.0
+        root_ids = {str(value) for value in request.get("roots") or []}
+        root_ids.intersection_update(str(value) for value in roots)
+        selected_ids = {str(value) for value in request.get("asset_ids") or []}
+        snapshot = repo.readonly_registry_snapshot()
+        candidates = []
+        for raw_id, asset in (snapshot.get("assets") or {}).items():
+            if not isinstance(asset, dict):
+                continue
+            stable_id = str(asset.get("asset_id") or raw_id)
+            if selected_ids and stable_id not in selected_ids:
+                continue
+            if str(asset.get("root_id") or "") not in root_ids:
+                continue
+            visible = repo.visible_asset_from_snapshot(snapshot, stable_id)
+            if visible is None:
+                continue
+            qualifier = str(visible.get("canonical_relpath") or visible.get("name") or "")
+            suffix = Path(qualifier).suffix.lower()
+            if suffix in VIDEO_SUFFIXES:
+                kind = "video"
+            elif suffix in generation_metadata.IMAGE_SUFFIXES:
+                kind = "image"
+            else:
+                kind = "unsupported"
+            candidates.append((stable_id, visible, kind))
+        candidates.sort(key=lambda item: item[0])
+        total = len(candidates)
+
+        cp = job.get("_content_label_checkpoint")
+        cp = dict(cp) if isinstance(cp, dict) else {}
+        completed = [str(value) for value in (cp.get("completed_ids") or [])]
+        completed_set = set(completed)
+        failed_ids = dict(cp.get("failed_ids") or {}) if isinstance(cp.get("failed_ids"), dict) else {}
+        reused = dict(cp.get("reused") or {}) if isinstance(cp.get("reused"), dict) else {}
+        skipped_ids = dict(cp.get("skipped_ids") or {}) if isinstance(cp.get("skipped_ids"), dict) else {}
+        generated_ids = [str(value) for value in (cp.get("generated_ids") or [])]
+        try:
+            cursor = max(0, int(cp.get("cursor") or 0))
+        except (TypeError, ValueError):
+            cursor = 0
+
+        def valid_auto_labels(asset):
+            raw = asset.get("content_labels")
+            if not isinstance(raw, list):
+                return []
+            labels = []
+            seen = set()
+            for entry in raw:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("status") != repo.CONTENT_LABEL_STATUS_AUTO:
+                    continue
+                label = entry.get("label")
+                if not isinstance(label, str):
+                    continue
+                clean = label.strip()
+                if not clean or len(clean) > video_descriptions.MAX_TAG_LENGTH:
+                    continue
+                confidence = entry.get("confidence")
+                if (
+                    isinstance(confidence, bool)
+                    or not isinstance(confidence, (int, float))
+                    or not math.isfinite(float(confidence))
+                    or not 0.0 <= float(confidence) <= 1.0
+                ):
+                    continue
+                key = clean.casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                labels.append({"label": clean, "confidence": float(confidence)})
+                if len(labels) >= video_descriptions.MAX_TAGS:
+                    break
+            return labels
+
+        def asset_projection_kind(asset):
+            qualifier = str(asset.get("canonical_relpath") or asset.get("name") or "")
+            suffix = Path(qualifier).suffix.lower()
+            if suffix in VIDEO_SUFFIXES:
+                return "video"
+            if suffix in generation_metadata.IMAGE_SUFFIXES:
+                return "image"
+            return "unsupported"
+
+        def reusable_labels(asset):
+            labels = valid_auto_labels(asset)
+            if labels:
+                return labels
+            if asset_projection_kind(asset) == "video":
+                projected = video_descriptions.project_video_asset_labels(asset)
+                if not projected.get("error_code") and projected.get("labels"):
+                    return projected["labels"]
+            return []
+
+        fingerprint_index = {}
+        sha256_index = {}
+
+        def index_labels(asset, labels):
+            if not labels:
+                return
+            fingerprint = str(asset.get(CONTENT_FINGERPRINT_FIELD) or "").strip()
+            if fingerprint:
+                fingerprint_index.setdefault(fingerprint, labels)
+            sha256 = str(asset.get("sha256") or "").strip()
+            if sha256 and str(asset.get("hash_mode") or "") == HASH_MODE_FULL:
+                sha256_index.setdefault(sha256, labels)
+
+        # 库内可见资产：已有自动标签或视频投影标签可作为指纹/sha256 复用来源。
+        for raw_id, record in (snapshot.get("assets") or {}).items():
+            if not isinstance(record, dict):
+                continue
+            stable_id = str(record.get("asset_id") or raw_id)
+            visible = repo.visible_asset_from_snapshot(snapshot, stable_id)
+            if visible is None:
+                continue
+            index_labels(visible, reusable_labels(visible))
+
+        last_call_at = None
+        for position in range(cursor, total):
+            asset_id, asset, kind = candidates[position]
+            if asset_id in completed_set:
+                cp["cursor"] = position + 1
+                continue
+            status_kind = "skipped"
+            error_code = None
+            reuse_mode = None
+            final_labels = None
+            try:
+                self._checkpoint(job_id, attempt)
+                if is_auto and not video_descriptions.get_settings()["auto_enabled"]:
+                    status_kind, error_code = "skipped", "VLM_AUTO_DISABLED"
+                elif kind == "unsupported":
+                    status_kind, error_code = "skipped", "CONTENT_LABEL_TYPE_UNSUPPORTED"
+                elif kind == "video":
+                    projected = video_descriptions.project_video_asset_labels(asset)
+                    if projected.get("error_code") or not projected.get("labels"):
+                        status_kind = "skipped"
+                        error_code = projected.get("error_code") or "VIDEO_DESCRIPTIONS_UNAVAILABLE"
+                    else:
+                        final_labels = projected["labels"]
+                        repo.merge_auto_content_labels(
+                            asset_id,
+                            expected_version=asset.get("version"),
+                            provider_id=provider_id,
+                            model=model,
+                            labels=final_labels,
+                        )
+                        status_kind, reuse_mode = "reused", "video_descriptions"
+                else:
+                    existing_auto = any(
+                        isinstance(entry, dict)
+                        and entry.get("status") == repo.CONTENT_LABEL_STATUS_AUTO
+                        and entry.get("model") == model
+                        for entry in (asset.get("content_labels") or [])
+                    )
+                    if existing_auto:
+                        status_kind, reuse_mode = "reused", "existing"
+                        final_labels = valid_auto_labels(asset)
+                    else:
+                        fingerprint = str(asset.get(CONTENT_FINGERPRINT_FIELD) or "").strip()
+                        sha256 = str(asset.get("sha256") or "").strip()
+                        reuse_labels = None
+                        if fingerprint and fingerprint in fingerprint_index:
+                            reuse_labels = fingerprint_index[fingerprint]
+                            reuse_mode = "fingerprint"
+                        elif (
+                            sha256
+                            and str(asset.get("hash_mode") or "") == HASH_MODE_FULL
+                            and sha256 in sha256_index
+                        ):
+                            reuse_labels = sha256_index[sha256]
+                            reuse_mode = "sha256"
+                        if reuse_labels:
+                            final_labels = list(reuse_labels)
+                            repo.merge_auto_content_labels(
+                                asset_id,
+                                expected_version=asset.get("version"),
+                                provider_id=provider_id,
+                                model=model,
+                                labels=final_labels,
+                            )
+                            status_kind = "reused"
+                        else:
+                            self._wait_content_label_rate_limit(
+                                job_id, attempt, last_call_at, min_interval_seconds
+                            )
+                            last_call_at = _content_label_clock()
+                            item_result = video_descriptions.process_image_asset(
+                                asset,
+                                provider_id=provider_id,
+                                model=model,
+                                prompt=prompt,
+                                checkpoint=lambda: self._checkpoint(job_id, attempt),
+                                is_auto=is_auto,
+                            )
+                            item_error = item_result.get("error_code")
+                            item_labels = item_result.get("labels") or []
+                            if item_error == "VLM_AUTO_DISABLED":
+                                status_kind, error_code = "skipped", item_error
+                            elif item_error:
+                                status_kind, error_code = "failed", item_error
+                            elif not item_labels:
+                                status_kind, error_code = "skipped", "VLM_OUTPUT_EMPTY"
+                            else:
+                                final_labels = list(item_labels)
+                                repo.merge_auto_content_labels(
+                                    asset_id,
+                                    expected_version=asset.get("version"),
+                                    provider_id=provider_id,
+                                    model=model,
+                                    labels=final_labels,
+                                )
+                                status_kind, reuse_mode = "generated", None
+            except _Stopped:
+                raise
+            except video_descriptions.VideoDescriptionError as exc:
+                status_kind, error_code = "failed", str(exc.code or CONTENT_LABEL_FAILED_CODE)
+            except CleanroomException as exc:
+                status_kind, error_code = "failed", str(exc.code or CONTENT_LABEL_FAILED_CODE)
+            except OSError:
+                status_kind, error_code = "failed", "ASSET_SOURCE_UNAVAILABLE"
+            except Exception:
+                status_kind, error_code = "failed", CONTENT_LABEL_FAILED_CODE
+
+            if status_kind == "failed":
+                failed_ids[asset_id] = error_code or CONTENT_LABEL_FAILED_CODE
+            else:
+                failed_ids.pop(asset_id, None)
+                if asset_id not in completed_set:
+                    completed_set.add(asset_id)
+                    completed.append(asset_id)
+                if status_kind == "reused":
+                    reused[asset_id] = reuse_mode or "existing"
+                    index_labels(asset, final_labels or [])
+                elif status_kind == "generated":
+                    if asset_id not in generated_ids:
+                        generated_ids.append(asset_id)
+                    index_labels(asset, final_labels or [])
+                else:
+                    skipped_ids[asset_id] = error_code or "CONTENT_LABEL_SKIPPED"
+
+            cp.update(
+                completed_ids=completed,
+                failed_ids=failed_ids,
+                reused=reused,
+                skipped_ids=skipped_ids,
+                generated_ids=generated_ids,
+                cursor=position + 1,
+            )
+            progress = self._content_label_result(total, cp)
+            with self.condition:
+                current = self._checkpoint(job_id, attempt)
+                current["_content_label_checkpoint"] = cp
+                current.update(
+                    phase="tagging",
+                    scanned=progress["assets"],
+                    error_count=progress["failed"],
+                    result=progress,
+                )
+                current["version"] += 1
+                self._save(current)
+                self.condition.notify_all()
+        return self._content_label_result(total, cp)
 
     def _enqueue_auto_video_descriptions(self, job, files, tasks, pre_commit_existing):
         """只为本次新建/改变视频镜头排队；不枚举历史资产做补跑。"""
@@ -5074,7 +5473,11 @@ class IndexJobs:
                     return
                 if job["status"] == "queued":
                     job["status"] = "running"
-                    job["phase"] = "scanning"
+                    job["phase"] = (
+                        "tagging"
+                        if (job.get("_request") or {}).get("kind") == "content_labels"
+                        else "scanning"
+                    )
                     job["version"] += 1
                     self._save(job)
             job = self._checkpoint(job_id, attempt)
@@ -5103,6 +5506,33 @@ class IndexJobs:
                             error_count=0,
                             result=result,
                         )
+                    job["version"] += 1
+                    self._save(job)
+                    self.condition.notify_all()
+                return
+            if request.get("kind") == "content_labels":
+                result = self._run_content_labels(job_id, attempt, roots)
+                with self.condition:
+                    job = self._checkpoint(job_id, attempt)
+                    failed = int(result.get("failed") or 0)
+                    scanned = int(result.get("assets") or 0)
+                    if failed:
+                        self._mark_job_failed(
+                            job,
+                            error_code=CONTENT_LABEL_FAILED_CODE,
+                            phase="tagging_failed",
+                            scanned=scanned,
+                            error_count=failed,
+                            result=result,
+                        )
+                    else:
+                        self._mark_job_succeeded(
+                            job,
+                            scanned=scanned,
+                            error_count=0,
+                            result=result,
+                        )
+                        job.pop("_content_label_checkpoint", None)
                     job["version"] += 1
                     self._save(job)
                     self.condition.notify_all()

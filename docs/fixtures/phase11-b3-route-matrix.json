@@ -1,7 +1,7 @@
 {
   "block": "B3",
-  "path_count": 53,
-  "method_path_count": 63,
+  "path_count": 54,
+  "method_path_count": 64,
   "routes": [
     {
       "method": "GET",
@@ -102,6 +102,10 @@
     {
       "method": "GET",
       "path": "/api/asset-registry/assets/{asset_id}/video/storyboard"
+    },
+    {
+      "method": "POST",
+      "path": "/api/asset-registry/content-labels/jobs"
     },
     {
       "method": "GET",

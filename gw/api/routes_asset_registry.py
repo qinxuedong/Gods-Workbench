@@ -910,6 +910,80 @@ def submit_video_description_job(
     return JSONResponse(accepted, status_code=status.HTTP_202_ACCEPTED)
 
 
+@router.post(
+    "/content-labels/jobs",
+    summary="提交内容级标签批处理任务",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def submit_content_label_job(
+    payload: Optional[Dict[str, Any]] = Body(None),
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+):
+    from uuid import uuid4
+
+    from gw.asset_registry import video_descriptions
+
+    actor = _edit_auth(authorization, x_user_role)
+    body = _payload(payload)
+    if set(body) - {"root_id", "asset_ids", "min_interval_ms"}:
+        raise CleanroomException(400, "INVALID_REQUEST", "内容标签任务仅接受 root_id、asset_ids 或 min_interval_ms")
+    has_root = "root_id" in body
+    has_assets = "asset_ids" in body
+    if has_root == has_assets:
+        raise CleanroomException(400, "INVALID_REQUEST", "root_id 与 asset_ids 必须且只能提供一个")
+    config = video_descriptions.get_settings()
+    if not config["provider_id"] or not config["model"]:
+        raise CleanroomException(409, "VLM_MODEL_UNAVAILABLE", "请先在智能检索与媒体分析中选择视觉模型")
+    video_descriptions.validate_provider_selection(config["provider_id"], config["model"])
+    asset_ids: List[str] = []
+    if has_root:
+        root_id = body.get("root_id")
+        if not isinstance(root_id, str) or not root_id.strip():
+            raise CleanroomException(400, "INVALID_REQUEST", "root_id 无效")
+        roots = [root_id.strip()]
+    else:
+        raw_ids = body.get("asset_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            raise CleanroomException(400, "INVALID_REQUEST", "asset_ids 必须为非空数组")
+        if any(not isinstance(value, str) or not value.strip() for value in raw_ids):
+            raise CleanroomException(400, "INVALID_REQUEST", "asset_ids 项无效")
+        asset_ids = list(dict.fromkeys(value.strip() for value in raw_ids))
+        if len(asset_ids) > index_jobs.CONTENT_LABEL_MAX_ASSETS:
+            raise CleanroomException(400, "INVALID_REQUEST", "asset_ids 数量超出上限")
+        snapshot = repo.readonly_registry_snapshot()
+        roots = []
+        for target_id in asset_ids:
+            asset = repo.visible_asset_from_snapshot(snapshot, target_id)
+            if asset is None:
+                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {target_id} 不存在或当前不可见")
+            root_value = str(asset.get("root_id") or "").strip()
+            if root_value and root_value not in roots:
+                roots.append(root_value)
+        if not roots or len(roots) > index_jobs.CONTENT_LABEL_MAX_ROOTS:
+            raise CleanroomException(400, "INDEX_ROOT_INVALID", "内容标签来源根数量无效")
+        roots = sorted(roots)
+    key = idempotency_key or f"content-labels:{uuid4().hex}"
+    job_payload = {
+        "roots": roots,
+        "asset_ids": asset_ids,
+        "provider_id": config["provider_id"],
+        "model": config["model"],
+        "prompt": config["prompt"],
+        "trigger": "manual",
+    }
+    if "min_interval_ms" in body:
+        job_payload["min_interval_ms"] = body.get("min_interval_ms")
+    accepted = index_jobs.service().submit(
+        "content_labels",
+        job_payload,
+        actor,
+        key,
+    )
+    return JSONResponse(accepted, status_code=status.HTTP_202_ACCEPTED)
+
+
 @router.get(
     "/search/shots",
     summary="镜头级素材检索",
