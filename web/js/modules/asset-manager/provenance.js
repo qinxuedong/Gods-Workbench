@@ -47,19 +47,29 @@ function firstNonEmptyText(...values) {
     return null;
 }
 
+function nonEmptyStringList(values) {
+    if (!Array.isArray(values)) return [];
+    return values
+        .filter(id => typeof id === 'string' && id.trim())
+        .map(id => id.trim());
+}
+
 // 规范化来源链：仅接受对象；version 兼容 QIN-440 契约字段 artifact_version_id；
+// shot_ids 兼容 QIN-440 契约数组字段，缺省时回退兼容单数 shot_id；
 // reference_asset_ids 只保留非空字符串。链整体缺失时返回 null。
 export function normalizeProvenance(item) {
     const provenance = item && typeof item === 'object' && !Array.isArray(item) ? item.provenance : null;
     if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return null;
+    const shotIdsFromList = nonEmptyStringList(provenance.shot_ids);
+    const fallbackShotId = firstNonEmptyText(provenance.shot_id);
+    const shotIds = shotIdsFromList.length ? shotIdsFromList : (fallbackShotId ? [fallbackShotId] : []);
     return {
         assetId: firstNonEmptyText(item.asset_id, item.id),
         version: firstNonEmptyText(provenance.version, provenance.artifact_version_id),
         taskId: firstNonEmptyText(provenance.task_id),
-        shotId: firstNonEmptyText(provenance.shot_id),
-        referenceAssetIds: Array.isArray(provenance.reference_asset_ids)
-            ? provenance.reference_asset_ids.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim())
-            : [],
+        shotId: shotIds[0] || null,
+        shotIds,
+        referenceAssetIds: nonEmptyStringList(provenance.reference_asset_ids),
     };
 }
 
@@ -72,8 +82,14 @@ export function provenanceNodes(item) {
         { kind: 'asset', label: labels.asset, id: provenance.assetId, known: Boolean(provenance.assetId) },
         { kind: 'version', label: labels.version, id: provenance.version, known: Boolean(provenance.version) },
         { kind: 'task', label: labels.task, id: provenance.taskId, known: Boolean(provenance.taskId) },
-        { kind: 'shot', label: labels.shot, id: provenance.shotId, known: Boolean(provenance.shotId) },
     ];
+    if (provenance.shotIds.length) {
+        for (const id of provenance.shotIds) {
+            nodes.push({ kind: 'shot', label: labels.shot, id, known: true });
+        }
+    } else {
+        nodes.push({ kind: 'shot', label: labels.shot, id: null, known: false });
+    }
     if (provenance.referenceAssetIds.length) {
         for (const id of provenance.referenceAssetIds) {
             nodes.push({ kind: 'reference', label: labels.reference, id, known: true });
@@ -84,7 +100,10 @@ export function provenanceNodes(item) {
     return nodes;
 }
 
-function renderKnownNode(node) {
+function renderKnownNode(node, navigable = true) {
+    if (!navigable) {
+        return `<span class="prov-node prov-node-static" data-prov-kind="${escapeHtml(node.kind)}" data-prov-static="1" aria-disabled="true" title="${escapeHtml(node.label)} ${escapeHtml(node.id)}（暂无跳转目标）" style="border:1px solid var(--line);border-radius:8px;padding:2px 8px;opacity:.85;cursor:default;">${escapeHtml(node.label)}：${escapeHtml(node.id)}</span>`;
+    }
     return `<button class="prov-node" type="button" data-prov-kind="${escapeHtml(node.kind)}" data-prov-id="${escapeHtml(node.id)}" title="跳转到${escapeHtml(node.label)} ${escapeHtml(node.id)}" style="background:none;border:1px solid var(--line);border-radius:8px;padding:2px 8px;font:inherit;color:inherit;cursor:pointer;">${escapeHtml(node.label)}：${escapeHtml(node.id)}</button>`;
 }
 
@@ -93,33 +112,56 @@ function renderUnknownNode(node) {
 }
 
 // 渲染来源链区块；资产没有来源链登记时返回空串（不占详情版面）。
-export function renderProvenanceChain(item) {
+export function renderProvenanceChain(item, options = {}) {
     const nodes = provenanceNodes(item);
     if (!nodes.length) return '';
-    const parts = nodes.map(node => (node.known ? renderKnownNode(node) : renderUnknownNode(node)));
+    const parts = nodes.map(node => (
+        node.known
+            ? renderKnownNode(node, isProvenanceNodeNavigable(node.kind, options))
+            : renderUnknownNode(node)
+    ));
     const body = parts.join('<span class="prov-arrow" aria-hidden="true" style="opacity:.5;">→</span>');
     return `<div class="detail-caption-card provenance-chain-card"><div class="detail-caption-head"><strong>来源链</strong></div><div class="detail-classification-body provenance-chain-body" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;">${body}</div></div>`;
 }
 
 // 导航回调注册：宿主页面注入真实路由，测试注入 mock 回调；传非函数即清除。
+// navigableKinds 为空表示不限制（测试 mock 场景）；数组表示仅列出类型有真实目标路由，其余节点标为不可点。
 let provenanceNavigateHandler = null;
+let provenanceNavigableKinds = null;
 
-export function setProvenanceNavigateHandler(handler) {
+export function isProvenanceNodeNavigable(kind, options = {}) {
+    const key = String(kind || '').trim();
+    if (!key) return false;
+    const explicit = options && Array.isArray(options.navigableKinds)
+        ? new Set(nonEmptyStringList(options.navigableKinds))
+        : null;
+    const allowed = explicit || provenanceNavigableKinds;
+    if (!allowed) return true;
+    return allowed.has(key);
+}
+
+export function setProvenanceNavigateHandler(handler, options = {}) {
     provenanceNavigateHandler = typeof handler === 'function' ? handler : null;
+    if (provenanceNavigateHandler && Array.isArray(options?.navigableKinds)) {
+        provenanceNavigableKinds = new Set(nonEmptyStringList(options.navigableKinds));
+    } else {
+        provenanceNavigableKinds = null;
+    }
 }
 
 export function getProvenanceNavigateHandler() {
     return provenanceNavigateHandler;
 }
 
-// 事件委托入口：命中已知节点时分发 (kind, id) 并返回 true；
-// 未命中、未知节点或未注册回调一律返回 false，交回宿主继续处理。
+// 事件委托入口：命中已知且可导航节点时分发 (kind, id) 并返回 true；
+// 未命中、未知节点、无目标路由节点或未注册回调一律返回 false，交回宿主继续处理。
 export function handleProvenanceNodeClick(event) {
     const node = event?.target?.closest?.('[data-prov-kind]');
     if (!node) return false;
+    const kind = node.getAttribute('data-prov-kind') || '';
     const id = node.getAttribute('data-prov-id') || '';
-    if (!id) return false;
+    if (!id || !isProvenanceNodeNavigable(kind)) return false;
     if (typeof provenanceNavigateHandler !== 'function') return false;
-    provenanceNavigateHandler(node.getAttribute('data-prov-kind') || '', id);
+    provenanceNavigateHandler(kind, id);
     return true;
 }

@@ -189,7 +189,7 @@ import {
 } from './formatters.js';
 import assetManagerHttp from './http.js';
 import {
-    renderProvenanceChain,
+    renderProvenanceChain, handleProvenanceNodeClick,
 } from './provenance.js';
 import {
     workflowSourceId,
@@ -836,7 +836,7 @@ async function openRegistryAsset(id){
     try {
         const data = await apiJsonResponse(assetManagerApi.getRegistryAsset(id));
         if(selectedRegistryAssetId === id){
-            setRegistryDetail(normalizeRegistryAsset(data.asset || {}));
+            const normalized = normalizeRegistryAsset(data.asset || {}); setRegistryDetail(normalized); if(!normalized.provenance && normalized.id) void hydrateRegistryAssetProvenance(normalized.id);
             if(!syncRegistrySelectionViews(true)) render();
             scheduleAssetTouchbarReport();
         }
@@ -857,7 +857,7 @@ async function openRegistryRelatedAsset(id){
     if(!item.id) return;
     mergeRegistryAssetUpdate(item);
     setSelectedRegistryAssetId(item.id);
-    setRegistryDetail(item);
+    setRegistryDetail(item); if(!item.provenance && item.id) void hydrateRegistryAssetProvenance(item.id);
     if(detailViewerState.open && detailViewerState.source === 'registry'){
         let index = detailViewerState.items.findIndex(value => value.id === item.id);
         if(index < 0){ detailViewerState.items.push(item); index = detailViewerState.items.length - 1; }
@@ -1524,7 +1524,7 @@ function renderDetailModelInspector(item, tags, rows, url){
     const statusLabel = detailViewerState.modelInfoLoading ? '正在分析' : previewSource === 'logo' ? 'Logo 降级' : previewSource === 'default' ? '默认封面' : '预览可用';
     const statusClass = fallback ? 'is-fallback' : detailViewerState.modelInfoLoading ? 'is-loading' : 'is-ready';
     const registryMeta = detailViewerState.source === 'registry'
-        ? `<section class="asset-detail-registry-meta">${workflowProvenanceLinks(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>`
+        ? `<section class="asset-detail-registry-meta">${workflowProvenanceLinks(item)}${renderProvenanceChain(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>`
         : (tags.length ? `<section class="asset-detail-tags"><strong>智能分类与标签</strong><div>${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div></section>` : '');
     return `<aside class="asset-detail-inspector asset-detail-model-inspector ${detailViewerInspectorCollapsed ? 'is-collapsed' : ''}" data-detail-inspector>
         ${renderDetailInspectorHeader()}
@@ -1553,7 +1553,7 @@ function renderDetailViewerInspectorContent(item, type, tags, rows, url, extraCo
             : ''}
         ${type === 'video' ? `${renderDetailVideoStoryboardPanel(item,source)}<div class="asset-video-detail">${renderDetailVideoSegments(item,source)}${renderDetailVideoSummary(item,source)}</div>` : ''}
         ${factRows.length ? `<dl class="asset-detail-facts">${renderDetailViewerMetaRows(factRows, item)}</dl>` : ''}
-        ${comfyActions}${source === 'registry' ? `<section class="asset-detail-registry-meta">${workflowProvenanceLinks(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>` : (tags.length ? `<section class="asset-detail-tags"><strong>智能分类与标签</strong><div>${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div></section>` : '')}
+        ${comfyActions}${source === 'registry' ? `<section class="asset-detail-registry-meta">${workflowProvenanceLinks(item)}${renderProvenanceChain(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>` : (tags.length ? `<section class="asset-detail-tags"><strong>智能分类与标签</strong><div>${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div></section>` : '')}
         ${type === 'text' && detailViewerCanEditText(source, item) ? renderDetailTextVersions() : ''}
         ${extraContent}`;
 }
@@ -5057,6 +5057,7 @@ document.addEventListener('click', event => {
         }
         const registryTagDelete = event.target.closest?.('[data-registry-tag-delete]');
         if(registryTagDelete){ deleteRegistryAssetTag(registryTagDelete.dataset.assetId || '', registryTagDelete.dataset.registryTagDelete || '').catch(err => setStatus(err.message || '标签删除失败')); return; }
+        if(handleProvenanceNodeClick(event)) return;
         const registryRelatedOpen = event.target.closest?.('[data-registry-related-open]');
         if(registryRelatedOpen){ openRegistryRelatedAsset(registryRelatedOpen.dataset.registryRelatedOpen || '').catch(err => setStatus(err.message || '关联素材读取失败')); return; }
         const registryRelationDelete = event.target.closest?.('[data-registry-relation-delete]');
@@ -6657,4 +6658,25 @@ function applyRestoredDetailText(state, item, key, text){
     detailViewerTextCache.set(key, {text, truncated:false, expected_version:state.textExpectedVersion,
         encoding:state.textEncoding, limit:state.textLimit, read_only:false});
 
+}
+async function hydrateRegistryAssetProvenance(assetId){
+    const id = String(assetId || '').trim();
+    if(!id || typeof assetManagerApi.getRegistryAssetProvenance !== 'function') return;
+    try {
+        const response = await assetManagerApi.getRegistryAssetProvenance(id);
+        if(!response || !response.ok) return;
+        const data = await response.json().catch(() => null);
+        const provenance = data?.provenance;
+        if(!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return;
+        const current = registryDetail?.id === id ? registryDetail : registryAssets.find(entry => entry.id === id);
+        if(!current) return;
+        mergeRegistryAssetUpdate({...current, provenance});
+        if(detailViewerState.open && detailViewerState.source === 'registry'){
+            renderDetailViewer();
+        } else if(selectedRegistryAssetId === id){
+            if(!syncRegistrySelectionViews(true)) render();
+        }
+    } catch(_err){
+        // 普通资产无来源链（404）或离线时静默忽略，不打断详情展示。
+    }
 }

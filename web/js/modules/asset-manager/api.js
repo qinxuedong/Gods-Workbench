@@ -294,6 +294,12 @@ export function createAssetManagerApi(http) {
                 credentials: 'same-origin',
             });
         },
+        getRegistryAssetProvenance(assetId, init = {}) {
+            return transport.request(`/api/asset-registry/assets/${encodeURIComponent(assetId)}/provenance`, {
+                ...init,
+                credentials: 'same-origin',
+            });
+        },
         getRegistryVideoStoryboard(assetId, version = '', init = {}) {
             const {cachedOnly = false, ...requestInit} = init;
             const params = new URLSearchParams();
