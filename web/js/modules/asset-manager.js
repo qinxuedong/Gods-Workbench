@@ -6828,6 +6828,9 @@ function applyRegistryContentLabelsUpdate(assetId, payload={}){
     if(Array.isArray(detailViewerState?.items)){
         detailViewerState.items = detailViewerState.items.map(patchItem);
     }
+    if(Array.isArray(detailViewerState?.mediaCanvasItems)){
+        detailViewerState.mediaCanvasItems = detailViewerState.mediaCanvasItems.map(patchItem);
+    }
 }
 function rerenderRegistryContentLabelViews(){
     if(detailViewerState?.open && detailViewerState?.source === 'registry'){
@@ -6948,16 +6951,18 @@ function renderRegistryContentLabels(item={}, context='side'){
         const pct = entry.confidence != null ? ` ${Math.round(entry.confidence * 100)}%` : '';
         const badgeText = isAuto ? `自动${pct}` : '已确认';
         const chipStyle = isAuto
-            ? 'border-color:var(--sf-gold, #c9a86a);background:color-mix(in srgb, var(--sf-gold, #c9a86a) 12%, var(--card));'
-            : 'border-color:var(--line-2);background:var(--soft);';
+            ? 'display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:100%;padding:3px 6px 3px 8px;border:1px solid var(--sf-gold, #c9a86a);border-radius:6px;background:color-mix(in srgb, var(--sf-gold, #c9a86a) 12%, var(--card));color:var(--text);'
+            : 'display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:100%;padding:3px 6px 3px 8px;border:1px solid var(--line-2);border-radius:6px;background:var(--soft);color:var(--text);';
         const badgeStyle = isAuto
-            ? 'font-size:10px;padding:1px 5px;border-radius:999px;border:1px solid var(--sf-gold, #c9a86a);color:var(--sf-gold, #c9a86a);white-space:nowrap;'
-            : 'font-size:10px;padding:1px 5px;border-radius:999px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap;';
-        return `<span class="registry-tag-chip registry-content-label-chip is-${escapeAttr(entry.status)}" data-content-label-item="${escapeAttr(entry.label)}" data-content-label-status="${escapeAttr(entry.status)}" style="gap:5px;max-width:100%;${chipStyle}">
-            <em style="min-width:0;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(entry.label)}</em>
+            ? 'font-size:10px;line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--sf-gold, #c9a86a);color:var(--sf-gold, #c9a86a);white-space:nowrap;flex:0 0 auto;'
+            : 'font-size:10px;line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap;flex:0 0 auto;';
+        const confirmBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid var(--sf-gold, #c9a86a);border-radius:4px;background:color-mix(in srgb, var(--sf-gold, #c9a86a) 16%, transparent);color:var(--sf-gold, #c9a86a);cursor:pointer;flex:0 0 auto;';
+        const rejectBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid var(--line-2);border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;flex:0 0 auto;';
+        return `<span class="registry-content-label-chip is-${escapeAttr(entry.status)}" data-content-label-item="${escapeAttr(entry.label)}" data-content-label-status="${escapeAttr(entry.status)}" style="${chipStyle}">
+            <em style="min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;font-size:var(--gw-type-label-md);font-weight:700;">${escapeHtml(entry.label)}</em>
             <small class="registry-content-label-badge" style="${badgeStyle}">${escapeHtml(badgeText)}</small>
-            ${isAuto ? `<button type="button" data-content-label-confirm="${escapeAttr(entry.label)}" data-asset-id="${escapeAttr(assetId)}" title="一键确认 ${escapeAttr(entry.label)}" aria-label="确认内容标签 ${escapeAttr(entry.label)}" ${busy ? 'disabled' : ''}><i data-lucide="check"></i></button>` : ''}
-            <button type="button" data-content-label-reject="${escapeAttr(entry.label)}" data-asset-id="${escapeAttr(assetId)}" title="拒标/屏蔽 ${escapeAttr(entry.label)}" aria-label="拒标并屏蔽 ${escapeAttr(entry.label)}" ${busy ? 'disabled' : ''}><i data-lucide="x"></i></button>
+            ${isAuto ? `<button type="button" data-content-label-confirm="${escapeAttr(entry.label)}" data-asset-id="${escapeAttr(assetId)}" title="一键确认 ${escapeAttr(entry.label)}" aria-label="确认内容标签 ${escapeAttr(entry.label)}" style="${confirmBtnStyle}" ${busy ? 'disabled' : ''}><i data-lucide="check" style="width:11px;height:11px;"></i></button>` : ''}
+            <button type="button" data-content-label-reject="${escapeAttr(entry.label)}" data-asset-id="${escapeAttr(assetId)}" title="拒标/屏蔽 ${escapeAttr(entry.label)}" aria-label="拒标并屏蔽 ${escapeAttr(entry.label)}" style="${rejectBtnStyle}" ${busy ? 'disabled' : ''}><i data-lucide="x" style="width:11px;height:11px;"></i></button>
         </span>`;
     };
     const visibleChips = [...auto, ...confirmed].map(renderChip).join('');
