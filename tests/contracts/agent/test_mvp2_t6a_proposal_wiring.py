@@ -12,18 +12,23 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.agent_episode.gates import GateKind, GateState, GateStore
+from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import (
+    ErrorCode,
     FinishReason,
     Identifier,
     MessageRole,
     ModelCapabilities,
     ModelInvocationRequest,
     ModelInvocationResult,
+    StageId,
 )
 from gw.agent_runtime.policy import (
+    ORCHESTRATION_ACTIONS,
     OrchestrationProposal,
     ToolRegistration,
 )
+from gw.agent_runtime.service import AgentRuntimeService, ProposedAction
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 
 _PASSWORD = "Test2026"
@@ -342,3 +347,88 @@ def test_planner_path_and_credential_text_is_rejected_before_persistence(
         assert unsafe_text not in persisted
         assert "fixture-key-marker" not in persisted
         assert gateway.invocations == []
+
+
+@pytest.mark.parametrize(
+    "bad_target",
+    ["stage_removed", "__unknown__", 7, ["brief"]],
+)
+def test_persisted_proposal_payload_rejects_bad_target_stage_as_domain_error(
+    bad_target: Any,
+) -> None:
+    with pytest.raises(DomainError) as raised:
+        AgentRuntimeService._proposal_from_payload(
+            {
+                "action": "rollback",
+                "capability": None,
+                "target_stage": bad_target,
+                "question": None,
+            },
+            Identifier("run:proposal-payload-test"),
+        )
+    assert raised.value.code is ErrorCode.VALIDATION_FAILED
+
+
+def test_persisted_proposal_payload_rejects_non_string_capability_or_question() -> None:
+    with pytest.raises(DomainError) as capability_error:
+        AgentRuntimeService._proposal_from_payload(
+            {
+                "action": "clarify",
+                "capability": 1,
+                "target_stage": None,
+                "question": "请确认本阶段文本的目标受众。",
+            },
+            Identifier("run:proposal-payload-test"),
+        )
+    assert capability_error.value.code is ErrorCode.VALIDATION_FAILED
+    with pytest.raises(DomainError) as question_error:
+        AgentRuntimeService._proposal_from_payload(
+            {
+                "action": "clarify",
+                "capability": None,
+                "target_stage": None,
+                "question": ["请确认本阶段文本的目标受众。"],
+            },
+            Identifier("run:proposal-payload-test"),
+        )
+    assert question_error.value.code is ErrorCode.VALIDATION_FAILED
+
+
+def test_persisted_proposal_payload_accepts_valid_target_stage() -> None:
+    proposal = AgentRuntimeService._proposal_from_payload(
+        {
+            "action": "rollback",
+            "capability": None,
+            "target_stage": "brief",
+            "question": None,
+        },
+        Identifier("run:proposal-payload-test"),
+    )
+    assert proposal.target_stage is StageId.brief
+
+
+def test_orchestration_proposal_to_proposed_action_boundary_is_single_and_explicit() -> None:
+    converted = {
+        action
+        for action in ORCHESTRATION_ACTIONS
+        if AgentRuntimeService._proposed_action_from_proposal(
+            OrchestrationProposal(action=action, capability="writer")
+        )
+        is not None
+    }
+    assert converted == {"select_capability"}
+    assert AgentRuntimeService._proposed_action_from_proposal(
+        OrchestrationProposal(action="select_capability", capability="writer")
+    ) == ProposedAction(kind="role", capability="writer", arguments={})
+    assert (
+        AgentRuntimeService._proposed_action_from_proposal(
+            OrchestrationProposal(action="select_capability", capability=None)
+        )
+        is None
+    )
+    assert (
+        AgentRuntimeService._proposed_action_from_proposal(
+            OrchestrationProposal(action="select_capability", capability="")
+        )
+        is None
+    )
