@@ -586,15 +586,18 @@ def test_cancel_during_slow_detection_writes_no_marker(comfyui_runtime, monkeypa
         png_bytes([(b"tEXt", b"workflow", json.dumps(COMFY_UI_NO_TEXT).encode())]),
     )
     real_detect = parser.detect_comfyui_graph
+    entered = threading.Event()
+    release = threading.Event()
 
     def slow_detect(payload):
-        time.sleep(20)
+        entered.set()
+        release.wait(timeout=20)
         return real_detect(payload)
 
     monkeypatch.setattr(parser, "detect_comfyui_graph", slow_detect)
     with TestClient(create_app()) as client:
         job_id = submit(client, key="cancel").json()["job_id"]
-        time.sleep(0.3)
+        assert entered.wait(timeout=10), "后台识别未在预期时间内进入 detect_comfyui_graph"
         version = read_job(client, job_id).json()["job"]["version"]
         cancelled = client.post(
             BASE + f"/workspace-jobs/{job_id}/cancel",
@@ -602,7 +605,8 @@ def test_cancel_during_slow_detection_writes_no_marker(comfyui_runtime, monkeypa
             json={"expected_version": version},
         )
         assert cancelled.status_code == 200, cancelled.text[:300]
-        deadline = time.monotonic() + 40
+        release.set()
+        deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             job = read_job(client, job_id).json()["job"]
             if job["status"] in jobs.TERMINAL:

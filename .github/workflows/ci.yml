@@ -28,6 +28,101 @@ permissions:
   contents: read
 
 jobs:
+  lint-and-lock:
+    name: Ruff lint and dependency lock guard
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.lock.hashes
+
+      - name: 记录 Python 缓存键版本
+        id: python-cache-key
+        run: echo "version=$(python -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+
+      - name: 恢复 Python 依赖环境缓存
+        id: python-env-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/gw-python-venv
+          key: gw-python-venv-${{ runner.os }}-${{ runner.arch }}-${{ steps.python-cache-key.outputs.version }}-${{ hashFiles('requirements.lock.hashes') }}
+
+      - name: 复用或安装 Python 依赖环境
+        env:
+          PYTHON_ENV_CACHE_HIT: ${{ steps.python-env-cache.outputs.cache-hit }}
+        run: |
+          venv_path="${RUNNER_TEMP}/gw-python-venv"
+          if [[ "$PYTHON_ENV_CACHE_HIT" != "true" ]]; then
+            python -m venv "$venv_path"
+            "$venv_path/bin/python" -m pip install --upgrade pip
+            "$venv_path/bin/python" -m pip install --require-hashes -r requirements.lock.hashes
+          fi
+          if [[ ! -x "$venv_path/bin/python" ]]; then
+            echo "Python 依赖环境缓存缺少可执行文件。" >&2
+            exit 1
+          fi
+          echo "$venv_path/bin" >> "$GITHUB_PATH"
+
+      - name: 验证关键依赖可导入
+        run: python -c "import fastapi, httpx, pydantic, pytest, xdist, uvicorn, psutil, multipart, PIL, playwright, playwright.sync_api; print('依赖导入通过:', fastapi.__version__, pydantic.__version__, uvicorn.__version__, psutil.__version__, PIL.__version__, playwright.__file__)"
+
+      - name: 校验哈希锁与版本锁一致
+        # 防止两把锁漂移：哈希锁的 (name, version) 集合必须等于版本锁主表。
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          def pairs(text, pattern):
+              found = {}
+              for line in text.splitlines():
+                  line = line.strip()
+                  if not line or line.startswith("#"):
+                      continue
+                  m = re.match(pattern, line)
+                  if m:
+                      found[m.group(1).replace("_", "-").lower()] = m.group(2)
+              return found
+
+          ver = pairs(Path("requirements.lock").read_text(encoding="utf-8"),
+                      r"^([A-Za-z0-9_.\-]+)==([^;\s]+)\s*$")
+          hsh = pairs(Path("requirements.lock.hashes").read_text(encoding="utf-8"),
+                      r"^([A-Za-z0-9_.\-]+)==([^;\s]+)(?:\s*;[^#]*?)?\s+--hash=")
+          # uvloop 只在非 Windows 安装，属平台差异登记项：允许仅出现在哈希锁中。
+          platform_only = {"uvloop"}
+          only_ver = sorted(set(ver) - set(hsh))
+          only_hsh = sorted(set(hsh) - set(ver) - platform_only)
+          drift = sorted(k for k in set(ver) & set(hsh) if ver[k] != hsh[k])
+          if only_ver or only_hsh or drift:
+              print("版本锁/哈希锁不一致：")
+              print("  仅版本锁有:", only_ver)
+              print("  仅哈希锁有:", only_hsh)
+              print("  版本漂移:", [(k, ver[k], hsh[k]) for k in drift])
+              raise SystemExit(1)
+          # 每个版本锁条目必须在哈希锁中至少有一个 --hash
+          hash_text = Path("requirements.lock.hashes").read_text(encoding="utf-8")
+          hash_names = {
+              m.group(1).replace("_", "-").lower()
+              for m in re.finditer(r"^([A-Za-z0-9_.\-]+)==[^;\s]+\s+--hash=", hash_text, re.M | re.I)
+          }
+          bad = sorted(k for k in ver if k not in hash_names)
+          if bad:
+              print("以下条目在哈希锁中缺少 --hash:", bad)
+              raise SystemExit(1)
+          print(f"两锁一致：{len(ver)} 个组件版本匹配，且均有 sha256 哈希；"
+                f"平台差异项 {sorted(platform_only)}。")
+          PY
+
+      - name: Ruff 静态检查（零诊断规则集）
+        run: ruff check .
+
   test:
     name: Python contracts shard ${{ matrix.shard }}
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -38,12 +133,25 @@ jobs:
         include:
           - shard: a-projects-media-prompts
             pytest_args: "tests/contracts/projects tests/contracts/media tests/contracts/prompts"
-          - shard: b-assets-auth-hygiene
-            pytest_args: "tests/contracts/assets tests/contracts/auth tests/hygiene"
-          - shard: c-agent-settings-godcanvas
-            pytest_args: "tests/contracts/agent tests/contracts/agents tests/contracts/settings tests/contracts/god_canvas"
+            xdist_args: "-n auto --dist loadscope"
+          - shard: b-assets-core
+            pytest_args: "tests/contracts/assets -m 'not browser'"
+            xdist_args: "-n auto --dist loadscope"
+          - shard: b-assets-browser-1
+            pytest_args: "tests/contracts/assets/test_qin_688_document_preview_editor_browser.py tests/contracts/assets/test_qin_681_asset_overview_tree_browser.py -m browser"
+            xdist_args: "-n 0"
+          - shard: b-assets-browser-2
+            pytest_args: "tests/contracts/assets/test_qin_707_font_workspace_browser.py tests/contracts/assets/test_qin_694_type_chips_narrow_layout.py tests/contracts/assets/test_qin_683_media_canvas_browser.py -m browser"
+            xdist_args: "-n 0"
+          - shard: b-assets-browser-3-sweep
+            pytest_args: "tests/contracts/assets -m browser --ignore=tests/contracts/assets/test_qin_688_document_preview_editor_browser.py --ignore=tests/contracts/assets/test_qin_681_asset_overview_tree_browser.py --ignore=tests/contracts/assets/test_qin_707_font_workspace_browser.py --ignore=tests/contracts/assets/test_qin_694_type_chips_narrow_layout.py --ignore=tests/contracts/assets/test_qin_683_media_canvas_browser.py"
+            xdist_args: "-n 0"
+          - shard: c-agent-settings-godcanvas-auth
+            pytest_args: "tests/contracts/agent tests/contracts/agents tests/contracts/settings tests/contracts/god_canvas tests/contracts/auth tests/hygiene"
+            xdist_args: "-n auto --dist loadscope"
           - shard: d-longtail-sweep
             pytest_args: "tests/contracts --ignore=tests/contracts/projects --ignore=tests/contracts/media --ignore=tests/contracts/prompts --ignore=tests/contracts/assets --ignore=tests/contracts/auth --ignore=tests/contracts/agent --ignore=tests/contracts/agents --ignore=tests/contracts/settings --ignore=tests/contracts/god_canvas"
+            xdist_args: "-n auto --dist loadscope"
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -97,60 +205,6 @@ jobs:
           fi
           echo "$venv_path/bin" >> "$GITHUB_PATH"
 
-      - name: 验证关键依赖可导入
-        run: python -c "import fastapi, httpx, pydantic, pytest, uvicorn, psutil, multipart, PIL, playwright, playwright.sync_api; print('依赖导入通过:', fastapi.__version__, pydantic.__version__, uvicorn.__version__, psutil.__version__, PIL.__version__, playwright.__file__)"
-
-      - name: 校验哈希锁与版本锁一致
-        # 防止两把锁漂移：哈希锁的 (name, version) 集合必须等于版本锁主表。
-        run: |
-          python - <<'PY'
-          import re
-          from pathlib import Path
-
-          def pairs(text, pattern):
-              found = {}
-              for line in text.splitlines():
-                  line = line.strip()
-                  if not line or line.startswith("#"):
-                      continue
-                  m = re.match(pattern, line)
-                  if m:
-                      found[m.group(1).replace("_", "-").lower()] = m.group(2)
-              return found
-
-          ver = pairs(Path("requirements.lock").read_text(encoding="utf-8"),
-                      r"^([A-Za-z0-9_.\-]+)==([^;\s]+)\s*$")
-          hsh = pairs(Path("requirements.lock.hashes").read_text(encoding="utf-8"),
-                      r"^([A-Za-z0-9_.\-]+)==([^;\s]+)(?:\s*;[^#]*?)?\s+--hash=")
-          # uvloop 只在非 Windows 安装，属平台差异登记项：允许仅出现在哈希锁中。
-          platform_only = {"uvloop"}
-          only_ver = sorted(set(ver) - set(hsh))
-          only_hsh = sorted(set(hsh) - set(ver) - platform_only)
-          drift = sorted(k for k in set(ver) & set(hsh) if ver[k] != hsh[k])
-          if only_ver or only_hsh or drift:
-              print("版本锁/哈希锁不一致：")
-              print("  仅版本锁有:", only_ver)
-              print("  仅哈希锁有:", only_hsh)
-              print("  版本漂移:", [(k, ver[k], hsh[k]) for k in drift])
-              raise SystemExit(1)
-          # 每个版本锁条目必须在哈希锁中至少有一个 --hash
-          lock_text = Path("requirements.lock").read_text(encoding="utf-8")
-          hash_text = Path("requirements.lock.hashes").read_text(encoding="utf-8")
-          hash_names = {
-              m.group(1).replace("_", "-").lower()
-              for m in re.finditer(r"^([A-Za-z0-9_.\-]+)==[^;\s]+\s+--hash=", hash_text, re.M | re.I)
-          }
-          bad = sorted(k for k in ver if k not in hash_names)
-          if bad:
-              print("以下条目在哈希锁中缺少 --hash:", bad)
-              raise SystemExit(1)
-          print(f"两锁一致：{len(ver)} 个组件版本匹配，且均有 sha256 哈希；"
-                f"平台差异项 {sorted(platform_only)}。")
-          PY
-
-      - name: Ruff 静态检查（零诊断规则集）
-        run: ruff check .
-
       - name: 运行分片后端契约与卫生门禁
         # C7 媒体浏览器夹具会在测试内替换 RunningHub 调用与输出传输；
         # 仅为通过配置闸门注入本次提交 SHA，不代表真实供应商验收或凭据。
@@ -161,7 +215,7 @@ jobs:
         # --durations=20 持续输出慢用例清单，防止瓶颈再次不可见。
         run: |
           export GW_RUNNINGHUB_API_KEY="${GITHUB_SHA}"
-          python -m pytest ${{ matrix.pytest_args }} -v --no-header -p no:cacheprovider --durations=20
+          python -m pytest ${{ matrix.pytest_args }} ${{ matrix.xdist_args }} -v --no-header -p no:cacheprovider --durations=20
 
   governance-performance:
     name: Governance performance budget

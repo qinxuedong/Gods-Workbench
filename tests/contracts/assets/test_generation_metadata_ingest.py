@@ -634,18 +634,21 @@ def test_slow_metadata_read_does_not_complete_early(ingest_runtime, monkeypatch)
 
 
 def test_cancel_during_slow_scan_writes_no_generation(ingest_runtime, monkeypatch):
-    """异步-取消（20 秒档）：取消后不得写入半截 generation 字段。"""
+    """异步-取消（事件同步挡板）：取消后不得写入半截 generation 字段。"""
     write_file(ingest_runtime, "cancel.png", png_bytes([(b"tEXt", b"parameters", A1111_TEXT)]))
     real_extract = gm.extract_generation
+    entered = threading.Event()
+    release = threading.Event()
 
     def very_slow(path):
-        time.sleep(20)
+        entered.set()
+        release.wait(timeout=20)
         return real_extract(path)
 
     monkeypatch.setattr(gm, "extract_generation", very_slow)
     with TestClient(create_app()) as client:
         job_id = submit(client, key="cancel-1").json()["job_id"]
-        time.sleep(0.3)
+        assert entered.wait(timeout=10), "后台扫描未在预期时间内进入 extract_generation"
         version = read_job(client, job_id).json()["job"]["version"]
         cancelled = client.post(
             BASE + f"/workspace-jobs/{job_id}/cancel",
@@ -653,7 +656,8 @@ def test_cancel_during_slow_scan_writes_no_generation(ingest_runtime, monkeypatc
             json={"expected_version": version},
         )
         assert cancelled.status_code == 200, cancelled.text[:300]
-        deadline = time.monotonic() + 40
+        release.set()
+        deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             job = read_job(client, job_id).json()["job"]
             if job["status"] in jobs.TERMINAL:

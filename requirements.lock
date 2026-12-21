@@ -112,3 +112,6 @@ playwright==1.63.0
 pyee==13.0.1
 # ---- CI Ruff 门禁依赖（QIN-379；2026-10-26）----
 ruff==0.17.2
+# ---- CI pytest-xdist 多核并行测试依赖（2026-12-21）----
+execnet==2.1.2
+pytest-xdist==3.9.0
