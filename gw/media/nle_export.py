@@ -17,14 +17,31 @@
 from __future__ import annotations
 
 import math
+import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import quote
 
 from gw.core.errors import CleanroomException
 
 _AUDIO_KINDS = {"audio", "music", "dialogue", "bgm"}
 _VIDEO_KINDS = {"video", "image"}
+_NTSC_TOLERANCE = 0.005
+_NTSC_RATES: tuple[tuple[float, int, int, str], ...] = (
+    (24000 / 1001, 24, 24000, "FFVideoFormat1080p2398"),
+    (30000 / 1001, 30, 30000, "FFVideoFormat1080p2997"),
+    (60000 / 1001, 60, 60000, "FFVideoFormat1080p5994"),
+)
+_REEL_ALLOWED_RE = re.compile(r"[^A-Z0-9_-]")
+
+
+def _match_ntsc_rate(rate: float) -> tuple[int, int, str] | None:
+    """严格匹配 NTSC 丢帧/非整数帧率（容差 0.005，避免将 24/30/60 误判为 NTSC）。"""
+    for exact_rate, nominal_fps, timescale, fmt_name in _NTSC_RATES:
+        if abs(rate - exact_rate) < _NTSC_TOLERANCE:
+            return nominal_fps, timescale, fmt_name
+    return None
 
 
 def _fail(status: int, code: str, message: str) -> None:
@@ -52,12 +69,9 @@ def seconds_to_timecode(
     sec = _validate_number(seconds, "seconds", min_val=0.0)
     rate = _validate_number(fps, "fps", min_val=0.001)
 
-    if abs(rate - 23.976) < 0.05:
-        nominal_fps = 24
-    elif abs(rate - 29.97) < 0.05:
-        nominal_fps = 30
-    elif abs(rate - 59.94) < 0.05:
-        nominal_fps = 60
+    ntsc = _match_ntsc_rate(rate)
+    if ntsc is not None:
+        nominal_fps = ntsc[0]
     else:
         nominal_fps = int(round(rate))
 
@@ -75,7 +89,8 @@ def seconds_to_timecode(
 
         d = frame_num // frames_per_10min
         m = frame_num % frames_per_10min
-        adjusted = frame_num + (drop_frames * 9) * d + drop_frames * (m // frames_per_min)
+        extra_drops = drop_frames * ((m - drop_frames) // frames_per_min) if m >= drop_frames else 0
+        adjusted = frame_num + (drop_frames * 9) * d + extra_drops
 
         ff = adjusted % nominal_fps
         ss = (adjusted // nominal_fps) % 60
@@ -151,6 +166,32 @@ def _validate_and_extract_clips(
     return extracted
 
 
+def _build_unique_reel_map(clips: list[dict[str, Any]]) -> dict[str, str]:
+    """为每个 asset_id 分配确定性且互不碰撞的 8 字符 CMX3600 Reel 名称。"""
+    reel_map: dict[str, str] = {}
+    used_reels: set[str] = set()
+
+    for c in clips:
+        aid = c["asset_id"]
+        if aid in reel_map:
+            continue
+        cleaned = _REEL_ALLOWED_RE.sub("", aid.upper()) or "REEL"
+        candidate = cleaned[:8]
+        if candidate in used_reels:
+            seq = 2
+            while True:
+                suffix = f"{seq:02d}"
+                prefix_len = max(1, 8 - len(suffix))
+                candidate = f"{cleaned[:prefix_len]}{suffix}"
+                if candidate not in used_reels:
+                    break
+                seq += 1
+        reel_map[aid] = candidate
+        used_reels.add(candidate)
+
+    return reel_map
+
+
 def export_edl(
     timeline_manifest: Mapping[str, Any],
     title: str = "TIMELINE",
@@ -169,6 +210,7 @@ def export_edl(
     ]
 
     clips_sorted = sorted(clips, key=lambda c: (c["at"], c["track_code"]))
+    reel_map = _build_unique_reel_map(clips_sorted)
 
     for idx, c in enumerate(clips_sorted, start=1):
         rec_in = seconds_to_timecode(c["at"], fps, drop_frame)
@@ -176,7 +218,7 @@ def export_edl(
         src_in = seconds_to_timecode(c["in_point"], fps, drop_frame)
         src_out = seconds_to_timecode(c["in_point"] + c["duration"], fps, drop_frame)
 
-        reel = c["asset_id"][:8].upper().ljust(8)
+        reel = reel_map[c["asset_id"]].ljust(8)
         track_code = c["track_code"].ljust(5)
 
         lines.append(
@@ -192,19 +234,35 @@ def _fcpxml_time(seconds: float, fps: float) -> str:
     sec = float(seconds)
     if sec == 0.0:
         return "0s"
-    if abs(fps - 23.976) < 0.05:
-        frames = int(round(sec * (24000 / 1001)))
-        return f"{frames * 1001}/24000s"
-    if abs(fps - 29.97) < 0.05:
-        frames = int(round(sec * (30000 / 1001)))
-        return f"{frames * 1001}/30000s"
-    if abs(fps - 59.94) < 0.05:
-        frames = int(round(sec * (60000 / 1001)))
-        return f"{frames * 1001}/60000s"
+    ntsc = _match_ntsc_rate(fps)
+    if ntsc is not None:
+        _, timescale, _ = ntsc
+        frames = int(round(sec * (timescale / 1001)))
+        return f"{frames * 1001}/{timescale}s"
 
     int_fps = int(round(fps))
     frames = int(round(sec * int_fps))
     return f"{frames}/{int_fps}s"
+
+
+def _resolve_asset_src(
+    asset_id: str,
+    asset_paths: Mapping[str, str] | None,
+) -> str:
+    """将资产路径映射为 FCPXML 标准 file:// URI，缺省时回退到占位 URI。"""
+    if asset_paths and asset_id in asset_paths:
+        raw_path = str(asset_paths[asset_id] or "").strip()
+        if raw_path:
+            lower = raw_path.lower()
+            if lower.startswith(("file://", "http://", "https://")):
+                return raw_path
+            normalized = raw_path.replace("\\", "/")
+            if normalized.startswith("/"):
+                encoded = quote(normalized, safe="/:@-._~")
+                return f"file://{encoded}"
+            encoded = quote(normalized, safe="/:@-._~")
+            return f"file:///{encoded}"
+    return f"file:///{quote(asset_id, safe='/:@-._~')}"
 
 
 def export_fcpxml(
@@ -212,20 +270,18 @@ def export_fcpxml(
     title: str = "TIMELINE",
     fps: float = 24.0,
     drop_frame: bool = False,
+    asset_paths: Mapping[str, str] | None = None,
 ) -> str:
     """将 OpenFilm timeline_manifest 序列化为 FCPXML (v1.8) 格式 XML 字符串。"""
     clips = _validate_and_extract_clips(timeline_manifest)
     rate = _validate_number(fps, "fps", min_val=0.001)
+    if asset_paths is not None and not isinstance(asset_paths, Mapping):
+        _fail(400, "INVALID_TIMELINE_MANIFEST", "asset_paths 必须是映射对象")
 
-    if abs(rate - 23.976) < 0.05:
-        frame_duration = "1001/24000s"
-        fmt_name = "FFVideoFormat1080p2398"
-    elif abs(rate - 29.97) < 0.05:
-        frame_duration = "1001/30000s"
-        fmt_name = "FFVideoFormat1080p2997"
-    elif abs(rate - 59.94) < 0.05:
-        frame_duration = "1001/60000s"
-        fmt_name = "FFVideoFormat1080p5994"
+    ntsc = _match_ntsc_rate(rate)
+    if ntsc is not None:
+        _, timescale, fmt_name = ntsc
+        frame_duration = f"1001/{timescale}s"
     else:
         int_fps = int(round(rate))
         frame_duration = f"1/{int_fps}s"
@@ -245,6 +301,13 @@ def export_fcpxml(
         height="1080",
     )
 
+    asset_max_end: dict[str, float] = {}
+    for c in clips:
+        aid = c["asset_id"]
+        end_pos = c["in_point"] + c["duration"]
+        if aid not in asset_max_end or end_pos > asset_max_end[aid]:
+            asset_max_end[aid] = end_pos
+
     asset_map: dict[str, str] = {}
     res_counter = 2
     for c in clips:
@@ -258,8 +321,8 @@ def export_fcpxml(
                 "asset",
                 id=rid,
                 name=aid,
-                src=f"file:///{aid}",
-                duration=_fcpxml_time(c["duration"], rate),
+                src=_resolve_asset_src(aid, asset_paths),
+                duration=_fcpxml_time(asset_max_end[aid], rate),
                 format="r1",
             )
 
