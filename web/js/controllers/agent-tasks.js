@@ -825,18 +825,22 @@
 
   async function mutate(action, payload) {
     if (!state.runId || state.busy) return;
+    const runId = state.runId;
     setBusy(true);
     try {
-      await request(route(state.runId, `/${action}`), { method: 'POST', body: JSON.stringify(payload) });
+      await request(route(runId, `/${action}`), { method: 'POST', body: JSON.stringify(payload) });
       await refreshRun();
     } catch (error) {
       if (error?.status === 409) {
         try {
           await refreshRun();
+          if (state.runId !== runId) return;
           const latestVersion = state.run?.version ?? state.lastVersion;
           setStatus(`${error.message}；已自动刷新到最新版本 ${latestVersion}，请确认后重新操作。`, 'error');
         } catch (refreshError) {
-          setStatus(`${error.message}；自动刷新最新版本失败（${refreshError.message}），请手动读取后再操作。`, 'error');
+          if (state.runId !== runId) return;
+          const detail = refreshError?.message || '请求失败';
+          setStatus(`${error.message}；自动刷新最新版本失败（${detail}），请手动读取后再操作。`, 'error');
         }
       } else {
         setStatus(`${error.message}；请刷新当前版本后再操作。`, 'error');

@@ -354,12 +354,20 @@ def test_c7_p3_text_loop_real_browser_readback_and_export(monkeypatch, tmp_path)
                     timeout=30000,
                 )
                 page.wait_for_function(
-                    "document.querySelector('#agentTraceStream [data-event-id]') !== null",
+                    "document.querySelector('#agentTaskEventStream [data-event-id]') !== null",
                     timeout=30000,
                 )
                 assert (
-                    page.locator("#agentTraceStream").locator("[data-event-id]").count()
+                    page.locator("#agentTaskEventStream")
+                    .locator("[data-event-id]")
+                    .count()
                     >= 1
+                )
+                assert (
+                    page.locator("#agentTraceStream")
+                    .locator("[data-event-id]")
+                    .count()
+                    == 0
                 )
                 exports = page.locator("#agentTaskExports button")
                 page.wait_for_function(

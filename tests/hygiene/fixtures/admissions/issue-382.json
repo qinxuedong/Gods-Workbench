@@ -4,6 +4,7 @@
   "authorization_basis": "GitHub Issue #382, 2026-12-20 review",
   "files": [
     "web/js/controllers/agent-tasks.js",
+    "tests/e2e/test_c7_text_loop_browser.py",
     "tests/frontend/agent-tasks.test.mjs",
     "tests/frontend/mvp2-t7-agent-panel.test.mjs",
     "tests/frontend/node-files.txt",

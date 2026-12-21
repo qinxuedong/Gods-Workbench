@@ -19,6 +19,7 @@ const source = readFileSync(new URL('../../web/js/controllers/agent-tasks.js', i
 
 function makeNode(tagName = 'div') {
     const listeners = new Map();
+    let htmlContent = '';
     const node = {
         tagName: tagName.toUpperCase(),
         id: '',
@@ -28,7 +29,6 @@ function makeNode(tagName = 'div') {
         hidden: false,
         value: '',
         textContent: '',
-        innerHTML: '',
         className: '',
         addEventListener(type, handler) {
             if (!listeners.has(type)) listeners.set(type, []);
@@ -66,6 +66,14 @@ function makeNode(tagName = 'div') {
         click() { this.clicked = true; },
         focus() {}
     };
+    Object.defineProperty(node, 'innerHTML', {
+        get: () => htmlContent,
+        set(value) {
+            htmlContent = String(value);
+            // 贴近真实 DOM 语义：重写 innerHTML 会清空原有子节点。
+            node.children = [];
+        }
+    });
     Object.defineProperty(node, 'firstElementChild', {get: () => node.children[0] || null});
     Object.defineProperty(node, 'nextSibling', {get: () => {
         if (!node.parentElement) return null;
@@ -204,25 +212,26 @@ test('双控制器隔离：agent-tasks 写入独立 #agentTaskEventStream，不�
 
     await h.init();
     // 模拟 agents-controller.js 在 #agentTraceStream 渲染 AuraTraceBus 节点。
+    const traceStream = h.nodes.get('agentTraceStream');
+    traceStream.innerHTML = '<div class="aura-trace-row">AuraTraceBus</div>';
     const auraNode = makeNode('div');
     auraNode.textContent = 'AuraTraceBus 思维链条目';
-    const traceStream = h.nodes.get('agentTraceStream');
     traceStream.appendChild(auraNode);
-    traceStream.innerHTML = '<div class="aura-trace-row">AuraTraceBus</div>';
 
     await h.load('job_agent_run-iso-1');
     const taskStream = h.taskEventStream();
     assert.ok(taskStream, '应创建独立的 #agentTaskEventStream 容器');
     assert.equal(taskStream.id, 'agentTaskEventStream');
     assert.deepEqual(taskStream.children.map(r => r.textContent), ['brief · 简报任务已启动']);
-    // #agentTraceStream 原有 AuraTraceBus 节点丝毫不受影响。
+    // #agentTraceStream 原有 AuraTraceBus 节点与 innerHTML 丝毫不受影响。
+    assert.equal(traceStream.innerHTML, '<div class="aura-trace-row">AuraTraceBus</div>');
     assert.equal(traceStream.children.length, 1);
     assert.equal(traceStream.children[0].textContent, 'AuraTraceBus 思维链条目');
 
-    // 模拟 agents-controller.js 重写 #agentTraceStream.innerHTML（切 scope / 推送新 trace）。
+    // 模拟 agents-controller.js 重写 #agentTraceStream.innerHTML（切 scope / 推送新 trace）：
+    // 会清空 #agentTraceStream 原有子节点，但独立容器中的任务事件行完好无损。
     traceStream.innerHTML = '<div class="aura-trace-row">新 AuraTraceBus 推送</div>';
-    traceStream.replaceChildren();
-    // 独立容器中的任务事件行完好无损。
+    assert.equal(traceStream.children.length, 0);
     assert.deepEqual(taskStream.children.map(r => r.textContent), ['brief · 简报任务已启动']);
 
     // 切换任务触发 clearActiveRun()：只清空 #agentTaskEventStream，不动 #agentTraceStream。
@@ -231,6 +240,7 @@ test('双控制器隔离：agent-tasks 写入独立 #agentTaskEventStream，不�
     traceStream.appendChild(auraNode2);
     await h.load('job_agent_run-iso-2');
     assert.deepEqual(taskStream.children.map(r => r.textContent), ['outline_characters · 大纲任务已启动']);
+    assert.equal(traceStream.innerHTML, '<div class="aura-trace-row">新 AuraTraceBus 推送</div>');
     assert.equal(traceStream.children.length, 1);
     assert.equal(traceStream.children[0].textContent, '二次 AuraTraceBus 条目');
 });
