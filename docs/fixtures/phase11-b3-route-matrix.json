@@ -1,7 +1,7 @@
 {
   "block": "B3",
-  "path_count": 52,
-  "method_path_count": 61,
+  "path_count": 53,
+  "method_path_count": 63,
   "routes": [
     {
       "method": "GET",
@@ -46,6 +46,14 @@
     {
       "method": "DELETE",
       "path": "/api/asset-registry/assets/{asset_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/asset-registry/assets/{asset_id}/content-labels"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/asset-registry/assets/{asset_id}/content-labels"
     },
     {
       "method": "GET",

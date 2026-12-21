@@ -807,7 +807,7 @@
       "path": "docs/fixtures/phase11-b3-route-matrix.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
-      "sha256": "d8657f84a2528e8bbafe5bc0d5e559add600e88d6153630d38ab2b22350265f2",
+      "sha256": "4e80c22185a800fa12576f069dcc69e58a9cc951a5d5202922c073c06ea08bff",
       "admission": "accepted"
     },
     {
