@@ -83,6 +83,7 @@ class RuntimeProvider:
     chat_models: tuple[str, ...] | None = None
     video_models: tuple[str, ...] | None = None
     credential_revision: int | None = None
+    has_api_key: bool | None = None
 
 
 def _unique_object(pairs):
@@ -236,6 +237,7 @@ def load_provider_runtime() -> dict[str, RuntimeProvider]:
             chat_models=chat_models,
             video_models=video_models,
             credential_revision=snapshot.revision,
+            has_api_key=bool(item.get("has_key")),
         )
     return providers
 
@@ -322,20 +324,27 @@ def resolve_provider(
 
 
 def provider_api_key(provider: RuntimeProvider) -> str:
-    """只在请求执行时按引用读取秘密值；调用方不得记录或返回。"""
+    """只在请求执行时经 CredentialVault 门面按引用读取秘密值；调用方不得记录或返回。"""
     if provider.source == "settings":
-        from gw.settings.service import ProviderService
+        from gw.core.credentials_vault import CredentialVault
 
         if provider.credential_revision is None:
             return ""
         try:
-            return ProviderService().credential(
-                provider.provider_id, expected_version=provider.credential_revision
+            return CredentialVault().resolve(
+                provider.provider_id, expected_revision=provider.credential_revision
             )
         except CleanroomException:
             # 状态与执行按凭据不可用失败关闭；不输出加密异常或秘密值。
             return ""
     return os.environ.get(provider.api_key_env, "").strip()
+
+
+def _has_api_key(provider: RuntimeProvider) -> bool:
+    """单次判定 Provider 凭据可用性；settings 来源直接复用快照布尔标记，避免重复解密。"""
+    if provider.has_api_key is not None:
+        return provider.has_api_key
+    return bool(provider_api_key(provider))
 
 
 def public_configuration() -> dict:
@@ -357,20 +366,21 @@ def public_configuration() -> dict:
     if legacy is not None:
         entries.append(legacy)
     entries.extend(providers.values())
+    availability = [(item, _has_api_key(item)) for item in entries]
     public_entries = [
         {
             "provider_id": item.provider_id,
             "models": list(item.models),
             "default_model": item.default_model,
-            "configured": bool(provider_api_key(item)),
+            "configured": is_configured,
             "source": item.source,
             "video_protocol": item.video_protocol,
         }
-        for item in entries
+        for item, is_configured in availability
     ]
-    usable = [item for item in entries if provider_api_key(item)]
+    usable = [item for item, is_configured in availability if is_configured]
     default_provider_id = None
-    if legacy is not None and provider_api_key(legacy):
+    if legacy is not None and availability[0][1]:
         default_provider_id = legacy.provider_id
     elif len(usable) == 1:
         default_provider_id = usable[0].provider_id

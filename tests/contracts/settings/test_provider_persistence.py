@@ -501,3 +501,74 @@ def test_probe_reuses_saved_secret_only_at_saved_url_and_drops_arbitrary_upstrea
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+def test_public_configuration_reuses_snapshot_flag_without_redundant_decryption(
+    monkeypatch,
+):
+    ProviderService().replace([entry(api_key="synthetic-vault-once")], 1)
+    monkeypatch.setenv("GW_ENV_PROVIDER_KEY", "synthetic-env-once")
+    monkeypatch.setenv(
+        "GW_PROVIDER_RUNTIME_JSON",
+        json.dumps(
+            {
+                "env-provider": {
+                    "base_url": "https://env.invalid",
+                    "api_key_env": "GW_ENV_PROVIDER_KEY",
+                    "model": "env-chat",
+                }
+            }
+        ),
+    )
+
+    calls: list[str] = []
+    original_provider_api_key = execution_config.provider_api_key
+
+    def spy_provider_api_key(provider):
+        calls.append(provider.provider_id)
+        return original_provider_api_key(provider)
+
+    monkeypatch.setattr(execution_config, "provider_api_key", spy_provider_api_key)
+    summary = execution_config.public_configuration()
+
+    assert summary["configured"] is True
+    assert summary["configuration_status"] == "configured"
+    by_id = {item["provider_id"]: item for item in summary["providers"]}
+    assert by_id["synthetic"]["configured"] is True
+    assert by_id["env-provider"]["configured"] is True
+    # settings 来源直接复用快照 has_key 标记，不触发额外解密；环境来源每个 entry 至多判定一次。
+    assert calls.count("synthetic") == 0
+    assert calls.count("env-provider") == 1
+    serialized = json.dumps(summary)
+    assert "synthetic-vault-once" not in serialized
+    assert "synthetic-env-once" not in serialized
+    assert "https://env.invalid" not in serialized
+
+
+def test_provider_api_key_routes_settings_secret_through_credential_vault(
+    monkeypatch,
+):
+    from gw.core.credentials_vault import CredentialVault
+
+    ProviderService().replace([entry(api_key="synthetic-vault-facade")], 1)
+    runtime = execution_config.resolve_provider("synthetic")
+    assert runtime is not None
+
+    seen: list[tuple[str, int | None]] = []
+    original_resolve = CredentialVault.resolve
+
+    def spy_resolve(self, provider_id, field="api_key", *, expected_revision=None):
+        seen.append((provider_id, expected_revision))
+        return original_resolve(
+            self, provider_id, field, expected_revision=expected_revision
+        )
+
+    monkeypatch.setattr(CredentialVault, "resolve", spy_resolve)
+    assert execution_config.provider_api_key(runtime) == "synthetic-vault-facade"
+    assert seen == [("synthetic", runtime.credential_revision)]
+
+    def fail_resolve(self, provider_id, field="api_key", *, expected_revision=None):
+        raise CleanroomException(503, "PROVIDER_CREDENTIAL_UNAVAILABLE", "不可用")
+
+    monkeypatch.setattr(CredentialVault, "resolve", fail_resolve)
+    assert execution_config.provider_api_key(runtime) == ""
