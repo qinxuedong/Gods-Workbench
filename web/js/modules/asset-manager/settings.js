@@ -3138,6 +3138,8 @@ async function saveDetailViewerName(){
     let updated = null;
     if(source === 'registry'){
         const data = await apiJsonResponse(assetManagerApi.updateRegistryAsset(item.id, {name, expected_version:requireExpectedVersion(registryStatus?.revision, '资产注册表')}));
+        const nextRevision = Number(data?.revision);
+        if(Number.isSafeInteger(nextRevision) && nextRevision >= 1) setRegistryStatus({...(registryStatus || {}), revision:nextRevision});
         updated = normalizeRegistryAsset(data.asset || {});
         setRegistryAssets(registryAssets.map(value => value.id === item.id ? {...value,...updated} : value));
         setRegistryDetail(updated);

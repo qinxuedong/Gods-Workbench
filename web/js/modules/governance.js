@@ -209,6 +209,7 @@
       showToast(trf('governance.restoreFailed', { message: err.message }), true);
       button.disabled = false;
       button.textContent = tr('governance.restore');
+      if(err?.status === 409 || err?.code === 'VERSION_CONFLICT') loadOverview();
     }
   }
 

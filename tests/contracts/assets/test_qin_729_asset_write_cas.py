@@ -14,14 +14,16 @@
 
 """QIN-729：资产 PATCH 编辑与治理归档恢复强制 expected_version CAS 契约。
 
-真实验收口径：全部走真实路由与真实落盘，不 mock 业务 CAS；内部后台回写仅
-在无法安全拉起 ffmpeg 的帧抽取边界做最小替身，以验证内部入口的版本绑定语义。
+真实验收口径：后端全部走真实路由与真实落盘，不 mock 业务 CAS；内部后台回写仅在
+无法安全拉起 ffmpeg 的帧抽取边界做最小替身；前端行为由真实浏览器加载产品页面与
+真实模块驱动（详情改名连续两次写入、治理恢复缺失/冲突/成功三态），不做源码子串断言。
 """
 
 from __future__ import annotations
 
+import json
 import threading
-from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,6 +37,7 @@ from gw.media import repository as media_repo
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 GOV = {**AUTH, "X-User-Role": "governor"}
 READONLY = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "readonly"}
+ADMIN = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "admin"}
 
 BASE = "/api/asset-registry"
 ASSETS = BASE + "/assets"
@@ -391,16 +394,21 @@ def test_concurrent_same_version_patch_has_single_winner():
         lock = threading.Lock()
 
         def worker(name: str):
-            barrier.wait(timeout=10)
             try:
+                barrier.wait(timeout=10)
                 result = repo.update_asset(
                     asset_id, {"name": name, "expected_version": revision}
                 )
                 with lock:
                     outcomes.append(("ok", result))
+            except threading.BrokenBarrierError:
+                return
             except CleanroomException as exc:
                 with lock:
                     outcomes.append(("err", exc))
+            finally:
+                if barrier.n_waiting:
+                    barrier.abort()
 
         threads = [
             threading.Thread(target=worker, args=(f"并发写入-{index}.png",))
@@ -410,6 +418,7 @@ def test_concurrent_same_version_patch_has_single_winner():
             thread.start()
         for thread in threads:
             thread.join(timeout=30)
+        assert not any(thread.is_alive() for thread in threads), "并发线程未在超时内退出"
 
         assert len(outcomes) == 2
         wins = [value for kind, value in outcomes if kind == "ok"]
@@ -423,13 +432,271 @@ def test_concurrent_same_version_patch_has_single_winner():
         assert _revision(client) == revision + 1
 
 
-def test_frontend_patch_and_restore_pass_expected_version():
-    root = Path(__file__).resolve().parents[3]
-    settings = (root / "web/js/modules/asset-manager/settings.js").read_text(
-        encoding="utf-8"
+@pytest.fixture(scope="module")
+def chrome_browser():
+    """真实浏览器：按失败关闭原则，缺浏览器时显式 skip，不伪造前端行为证据。"""
+    from playwright_support import browser_channel_available, launch_chromium, open_playwright
+
+    if not browser_channel_available():
+        pytest.skip("系统 Chrome 与 Playwright 自带内核均不可用；未取得真实浏览器证据")
+    browser_api = pytest.importorskip("playwright.sync_api")
+    with open_playwright(browser_api) as playwright:
+        try:
+            instance = launch_chromium(playwright)
+        except browser_api.Error as exc:
+            pytest.skip(f"系统 Chrome 与 Playwright 自带内核均无法启动：{exc}")
+        try:
+            yield instance
+        finally:
+            instance.close()
+
+
+def _proxy_to_testclient(client, request, route, *, headers=AUTH, on_response=None) -> None:
+    """把浏览器请求转发到真实后端 TestClient；仅放行 testserver 同源请求。"""
+    parsed = urlsplit(request.url)
+    if parsed.hostname != "testserver":
+        route.abort()
+        return
+    path = parsed.path + ("?" + parsed.query if parsed.query else "")
+    proxy_headers = dict(headers)
+    content_type = request.headers.get("content-type")
+    if content_type:
+        proxy_headers["content-type"] = content_type
+    response = client.request(
+        request.method, path, headers=proxy_headers, content=request.post_data
     )
-    assert "requireExpectedVersion(registryStatus?.revision" in settings
-    assert "expected_version" in settings
-    governance = (root / "web/js/modules/governance.js").read_text(encoding="utf-8")
-    assert "expected_version: expectedVersion" in governance
-    assert "currentOverview?.revision" in governance
+    if on_response is not None:
+        on_response(request, parsed, response)
+    route.fulfill(
+        status=response.status_code,
+        body=response.content,
+        headers={
+            "content-type": response.headers.get("content-type", "text/plain")
+        },
+    )
+
+
+@pytest.mark.browser
+def test_settings_detail_rename_refreshes_registry_revision_between_writes(
+    chrome_browser,
+):
+    """真实详情页改名连续两次：首次成功后推进 registryStatus.revision，第二次用新版本成功。"""
+    patch_requests: list[dict] = []
+    patch_statuses: list[int] = []
+    with TestClient(create_app()) as client:
+        asset_id, revision = _import_asset(
+            client, "配音样音.mp3", kind="audio", headers=ADMIN
+        )
+        page = chrome_browser.new_page(viewport={"width": 1440, "height": 900})
+
+        def record_patch(request, parsed, response):
+            if parsed.path == f"{ASSETS}/{asset_id}" and request.method == "PATCH":
+                patch_requests.append(json.loads(request.post_data or "{}"))
+                patch_statuses.append(response.status_code)
+
+        page.route(
+            "**/*",
+            lambda route: _proxy_to_testclient(
+                client,
+                route.request,
+                route,
+                headers=ADMIN,
+                on_response=record_patch,
+            ),
+        )
+        try:
+            page.goto(
+                "http://testserver/static/embeds/asset-manager.html",
+                wait_until="domcontentloaded",
+            )
+            page.wait_for_function(
+                "() => Boolean(document.querySelector('#assetManagerRoot'))",
+                timeout=30000,
+            )
+            outcome = page.evaluate(
+                """async (assetId) => {
+                    const app = await import('/static/js/modules/asset-manager.js');
+                    await app.gwLoad('settings');
+                    const detail = await fetch(`/api/asset-registry/assets/${assetId}`).then(r => r.json());
+                    await app.gwCall('preview', 'showDetailPreview', 'registry', assetId, {items: [detail.asset]});
+                    const input = document.querySelector('.asset-detail-viewer [data-detail-name-input]');
+                    if (!input) throw new Error('详情页未渲染文件名编辑器');
+                    const before = Number(app.registryStatus?.revision);
+                    input.value = '配音样音-改名一.mp3';
+                    await app.gwCall('settings', 'saveDetailViewerName');
+                    const afterFirst = Number(app.registryStatus?.revision);
+                    const secondInput = document.querySelector('.asset-detail-viewer [data-detail-name-input]') || input;
+                    secondInput.value = '配音样音-改名二.mp3';
+                    await app.gwCall('settings', 'saveDetailViewerName');
+                    const afterSecond = Number(app.registryStatus?.revision);
+                    return {before, afterFirst, afterSecond};
+                }""",
+                asset_id,
+            )
+        finally:
+            page.close()
+
+        assert patch_statuses == [200, 200]
+        assert [body["name"] for body in patch_requests] == [
+            "配音样音-改名一.mp3",
+            "配音样音-改名二.mp3",
+        ]
+        assert [body["expected_version"] for body in patch_requests] == [
+            revision,
+            revision + 1,
+        ]
+        assert outcome == {
+            "before": revision,
+            "afterFirst": revision + 1,
+            "afterSecond": revision + 2,
+        }
+        readback = client.get(f"{ASSETS}/{asset_id}", headers=AUTH).json()["asset"]
+        assert readback["name"] == "配音样音-改名二.mp3"
+        assert readback["version"] == 3
+        assert _revision(client) == revision + 2
+
+
+@pytest.mark.browser
+def test_governance_restore_asset_sends_expected_version_and_refreshes(
+    chrome_browser,
+):
+    """真实治理页恢复：版本缺失/非法不发请求并刷新；合法带版本；409 后刷新版本再重试成功。"""
+    overview_revisions: list[object] = []
+    restore_requests: list[dict] = []
+    state: dict[str, object] = {"revision": None, "restore_mode": "ok"}
+    with TestClient(create_app()) as client:
+        page = chrome_browser.new_page(viewport={"width": 1440, "height": 900})
+
+        def handle(route):
+            request = route.request
+            parsed = urlsplit(request.url)
+            if parsed.hostname != "testserver":
+                route.abort()
+                return
+            if (
+                parsed.path == f"{BASE}/governance/overview"
+                and request.method == "GET"
+            ):
+                overview_revisions.append(state["revision"])
+                route.fulfill(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {
+                            "assets": [
+                                {
+                                    "asset_id": "ast_ui_restore",
+                                    "id": "rcy_ui_restore",
+                                    "original_filename": "归档素材.png",
+                                }
+                            ],
+                            "projects": [],
+                            "canvases": [],
+                            "outbox": {},
+                            "revision": state["revision"],
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+                return
+            if (
+                parsed.path
+                == f"{BASE}/governance/assets/ast_ui_restore/restore"
+                and request.method == "POST"
+            ):
+                restore_requests.append(json.loads(request.post_data or "{}"))
+                if state["restore_mode"] == "conflict":
+                    state["restore_mode"] = "ok"
+                    state["revision"] = 8
+                    route.fulfill(
+                        status=409,
+                        headers={"content-type": "application/json"},
+                        body=json.dumps(
+                            {
+                                "detail": {
+                                    "code": "VERSION_CONFLICT",
+                                    "message": "注册表版本冲突，请重新读取后重试",
+                                }
+                            },
+                            ensure_ascii=False,
+                        ),
+                    )
+                    return
+                state["revision"] = 9
+                route.fulfill(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {
+                            "asset_id": "ast_ui_restore",
+                            "restored": True,
+                            "revision": 9,
+                            "data_status": "ok",
+                        }
+                    ),
+                )
+                return
+            _proxy_to_testclient(client, request, route)
+
+        page.route("**/*", handle)
+        try:
+            page.goto(
+                "http://testserver/static/embeds/governance.html",
+                wait_until="domcontentloaded",
+            )
+            button = page.locator(".btn-restore-asset")
+            button.wait_for(state="visible", timeout=30000)
+
+            # 场景 1：revision 缺失（null）与非法（字符串）均不发恢复请求，仅提示并刷新。
+            for invalid_revision in (None, "not-a-number"):
+                state["revision"] = invalid_revision
+                page.reload(wait_until="domcontentloaded")
+                button.wait_for(state="visible", timeout=30000)
+                before = len(overview_revisions)
+                with page.expect_response(
+                    f"**{BASE}/governance/overview"
+                ) as refresh_info:
+                    button.click()
+                assert refresh_info.value.status == 200
+                assert len(overview_revisions) == before + 1
+                assert restore_requests == []
+                assert "visible" in (
+                    page.locator("#govToast").get_attribute("class") or ""
+                )
+
+            # 场景 2：合法 revision=7 → 请求体携带 expected_version=7；409 后刷新为 8。
+            state["revision"] = 7
+            state["restore_mode"] = "conflict"
+            page.reload(wait_until="domcontentloaded")
+            button.wait_for(state="visible", timeout=30000)
+            with (
+                page.expect_response(f"**{BASE}/governance/overview") as refresh_info,
+                page.expect_response(
+                    f"**{BASE}/governance/assets/ast_ui_restore/restore"
+                ) as conflict_info,
+            ):
+                button.click()
+            assert conflict_info.value.status == 409
+            assert refresh_info.value.status == 200
+            assert restore_requests[-1] == {
+                "recycle_entry_id": "rcy_ui_restore",
+                "expected_version": 7,
+            }
+
+            # 场景 3：刷新后当前版本为 8 → 再次点击使用 8 并成功。
+            button.wait_for(state="visible", timeout=15000)
+            with (
+                page.expect_response(f"**{BASE}/governance/overview") as success_refresh,
+                page.expect_response(
+                    f"**{BASE}/governance/assets/ast_ui_restore/restore"
+                ) as success_info,
+            ):
+                button.click()
+            assert success_info.value.status == 200
+            assert success_refresh.value.status == 200
+            assert restore_requests[-1] == {
+                "recycle_entry_id": "rcy_ui_restore",
+                "expected_version": 8,
+            }
+        finally:
+            page.close()
