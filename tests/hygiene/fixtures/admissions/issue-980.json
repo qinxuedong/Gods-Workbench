@@ -9,7 +9,9 @@
     "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml",
     "tests/contracts/assets/test_qin_725_content_labels_contract.py",
     "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
-    "tests/hygiene/fixtures/admissions/issue-980.json"
+    "tests/hygiene/fixtures/admissions/issue-980.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py"
   ],
-  "notes": "新增跨类型 content_labels 顶层字段（label/source/confidence/status/model/updated_at）、资产级 version CAS 的人工审校 GET/PUT /api/asset-registry/assets/{asset_id}/content-labels 契约、复用平台白名单校验的自动写仓储方法 merge_auto_content_labels（零外呼、零凭据），人工 confirmed/rejected 优先且持久 tombstone；store.py 无需改动（沿用 SQLite 差分行级写入）。"
+  "notes": "新增跨类型 content_labels 顶层字段（label/source/confidence/status/model/updated_at）、资产级 version CAS 的人工审校 GET/PUT /api/asset-registry/assets/{asset_id}/content-labels 契约、复用平台白名单校验的自动写仓储方法 merge_auto_content_labels（零外呼、零凭据），人工 confirmed/rejected 优先且持久 tombstone；store.py 无需改动（沿用 SQLite 差分行级写入）；经 Issue #980 评论授权 A（最小手改）：仅更新基础账本中该 catalog 条目 sha256 与 ADMISSION_BASE_METADATA_SHA256 各一行。"
 }
