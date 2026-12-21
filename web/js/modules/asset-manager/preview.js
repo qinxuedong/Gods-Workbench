@@ -2467,7 +2467,7 @@ async function hydrateDetailRegistryAsset(id){
         const registryIndex = registryAssets.findIndex(item => item.id === updated.id);
         if(registryIndex >= 0) registryAssets[registryIndex] = {...registryAssets[registryIndex],...updated};
         else registryAssets.unshift(updated);
-        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated); if(!updated.provenance) void hydrateRegistryAssetProvenance(updated.id);
+        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated); if(!updated.provenance && typeof hydrateRegistryAssetProvenance === 'function') void hydrateRegistryAssetProvenance(updated.id);
         if(detailViewerState.open){
             const mergeItem = item => {
                 if(item.id !== id && detailMediaCanvasPersistId(item) !== updated.id) return item;
