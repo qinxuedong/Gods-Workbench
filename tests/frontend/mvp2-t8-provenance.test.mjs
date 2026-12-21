@@ -273,6 +273,37 @@ test('主路径详情栏、全屏查看器、生产回调与 provenance API 补�
   assert.ok(previewSource.includes('if(handleProvenanceNodeClick(event)) return;'), '全屏查看器点击委托应接入 provenance 跳转');
   assert.ok(apiSource.includes('/api/asset-registry/assets/${encodeURIComponent(assetId)}/provenance'), 'api.js 应提供 provenance 反查接口');
   assert.ok(previewSource.includes('hydrateRegistryAssetProvenance('), 'preview.js 应在详情缺失 provenance 时补查来源链');
+
+  // QA 阻断 1 回归：全屏查看器点击 reference 节点切换关联资产时，必须同步 mediaCanvasItems 与活动检查器项
+  const relatedStart = previewSource.indexOf('async function openRegistryRelatedAsset(');
+  const relatedEnd = previewSource.indexOf('async function openRegistryAssetInBoard(', relatedStart);
+  assert.ok(relatedStart > 0 && relatedEnd > relatedStart);
+  assert.ok(
+    previewSource.slice(relatedStart, relatedEnd).includes('syncRelatedAssetIntoDetailViewer(item)'),
+    'openRegistryRelatedAsset 应调用 syncRelatedAssetIntoDetailViewer 同步参考画布与检查器',
+  );
+  const syncStart = previewSource.indexOf('function syncRelatedAssetIntoDetailViewer(');
+  const syncEnd = previewSource.indexOf('async function hydrateRegistryAssetProvenance(', syncStart);
+  assert.ok(syncStart > 0 && syncEnd > syncStart);
+  const syncBody = previewSource.slice(syncStart, syncEnd);
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasItems ='), '切换关联资产应更新 mediaCanvasItems');
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasActiveId ='), '切换关联资产应更新 mediaCanvasActiveId');
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasLayout = initialDetailMediaCanvasLayout('), '切换关联资产应重算画布布局');
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasFitted = false'), '切换关联资产应重置画布自适应缩放');
+
+  // QA 阻断 2 回归：双击卡片进入全屏查看器经 hydrateDetailRegistryAsset 必须补查 provenance 并同步 mediaCanvasItems
+  const hydrateDetailStart = previewSource.indexOf('async function hydrateDetailRegistryAsset(');
+  const hydrateDetailEnd = previewSource.indexOf('async function openDetailOfficeAsset(', hydrateDetailStart);
+  assert.ok(hydrateDetailStart > 0 && hydrateDetailEnd > hydrateDetailStart);
+  assert.ok(
+    previewSource.slice(hydrateDetailStart, hydrateDetailEnd).includes('hydrateRegistryAssetProvenance(updated.id)'),
+    'hydrateDetailRegistryAsset 应在缺失 provenance 时触发补查',
+  );
+  const hydrateProvBody = previewSource.slice(syncEnd);
+  assert.ok(
+    hydrateProvBody.includes('detailViewerState.mediaCanvasItems = (detailViewerState.mediaCanvasItems || []).map(patchProvenance)'),
+    'hydrateRegistryAssetProvenance 应同步更新 mediaCanvasItems 以驱动参考画布检查器重绘',
+  );
 });
 
 test('测试文件已登记 tests/frontend/node-files.txt（缺失则 CI 红）', () => {

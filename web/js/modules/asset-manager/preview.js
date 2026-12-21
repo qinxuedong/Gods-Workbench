@@ -859,13 +859,13 @@ async function openRegistryRelatedAsset(id){
     setSelectedRegistryAssetId(item.id);
     setRegistryDetail(item); if(!item.provenance && item.id) void hydrateRegistryAssetProvenance(item.id);
     if(detailViewerState.open && detailViewerState.source === 'registry'){
-        let index = detailViewerState.items.findIndex(value => value.id === item.id);
-        if(index < 0){ detailViewerState.items.push(item); index = detailViewerState.items.length - 1; }
-        detailViewerState.index = index;
-        detailViewerState.id = item.id;
+        // 同步切换参考画布 mediaCanvasItems 与活动检查器项，避免画布与详情栏脑裂（QIN-450）
+        syncRelatedAssetIntoDetailViewer(item);
         renderDetailViewer();
+        preloadDetailViewerNeighbors();
         loadDetailViewerText();
         loadDetailTextVersions();
+        loadDetailImageVersions(item);
         loadDetailViewerFileInfo();
     } else {
         render();
@@ -2467,7 +2467,7 @@ async function hydrateDetailRegistryAsset(id){
         const registryIndex = registryAssets.findIndex(item => item.id === updated.id);
         if(registryIndex >= 0) registryAssets[registryIndex] = {...registryAssets[registryIndex],...updated};
         else registryAssets.unshift(updated);
-        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated);
+        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated); if(!updated.provenance) void hydrateRegistryAssetProvenance(updated.id);
         if(detailViewerState.open){
             const mergeItem = item => {
                 if(item.id !== id && detailMediaCanvasPersistId(item) !== updated.id) return item;
@@ -6659,6 +6659,46 @@ function applyRestoredDetailText(state, item, key, text){
         encoding:state.textEncoding, limit:state.textLimit, read_only:false});
 
 }
+function syncRelatedAssetIntoDetailViewer(item){
+    if(!item?.id || !detailViewerState.open || detailViewerState.source !== 'registry') return;
+    let index = detailViewerState.items.findIndex(value => value.id === item.id);
+    if(index < 0){ detailViewerState.items.push(item); index = detailViewerState.items.length - 1; }
+    else detailViewerState.items[index] = {...detailViewerState.items[index], ...item};
+    detailViewerState.index = index;
+    detailViewerState.id = item.id;
+    const nextType = detailViewerType(detailViewerState.source, item);
+    const isMedia = ['image', 'video'].includes(nextType);
+    const explicit = String(item.image_version_selection || item.asset_version_id || item.reference_edit?.asset_version_id || '');
+    const canvasItem = isMedia && nextType === 'image' && !explicit
+        ? {...item, url:`/api/asset-registry/assets/${encodeURIComponent(item.id)}/media`, reference_edit:null, image_version_selection:'original', asset_version_id:'', asset_version_number:0}
+        : item;
+    detailViewerState.mediaCanvasItems = isMedia ? [canvasItem] : [];
+    detailViewerState.mediaCanvasActiveId = isMedia ? canvasItem.id : '';
+    detailViewerState.mediaCanvasSelectedIds = new Set(isMedia ? [canvasItem.id] : []);
+    detailViewerState.mediaCanvasSelectionOrder = isMedia ? [canvasItem.id] : [];
+    detailViewerState.mediaCanvasLayout = initialDetailMediaCanvasLayout(detailViewerState.source, detailViewerState.mediaCanvasItems);
+    detailViewerState.mediaCanvasAnnotations = [];
+    detailViewerState.mediaCanvasDrawings = [];
+    detailViewerState.mediaCanvasGroups = [];
+    detailViewerState.mediaCanvasContextMenu = null;
+    detailViewerState.mediaCanvasEditingAnnotationId = '';
+    detailViewerState.mediaCanvasHistory = [];
+    detailViewerState.mediaCanvasLibrarySelectedId = isMedia ? canvasItem.id : '';
+    detailViewerState.mediaCanvasLibraryVisible = Boolean(detailViewerState.referenceCanvasMode);
+    detailViewerState.mediaCanvasScale = 1;
+    detailViewerState.mediaCanvasX = 0;
+    detailViewerState.mediaCanvasY = 0;
+    detailViewerState.mediaCanvasFitted = false;
+    invalidateDetailTextRequests();
+    Object.assign(detailViewerState, {
+        text:'', textDraft:'', textLoaded:false, textLoading:nextType === 'text', textError:'', textSaveError:'',
+        textEditing:false, textTruncated:false, textExpectedVersion:null, textEncoding:'', textReadOnly:false, textSaving:false,
+        textVersions:[], textVersionsLoading:false, selectedTextVersion:null, textVersionEditing:false, textVersionError:'',
+        imageVersions:[], imageVersionsAssetId:'', imageVersionsLoading:false, imageVersionSelectedId:'',
+        modelInfo:null, modelInfoLoading:nextType === 'model', modelInfoError:'', audioZoom:1,
+    });
+    detailViewerSyncSelection(detailViewerState.source, item);
+}
 async function hydrateRegistryAssetProvenance(assetId){
     const id = String(assetId || '').trim();
     if(!id || typeof assetManagerApi.getRegistryAssetProvenance !== 'function') return;
@@ -6668,11 +6708,23 @@ async function hydrateRegistryAssetProvenance(assetId){
         const data = await response.json().catch(() => null);
         const provenance = data?.provenance;
         if(!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return;
-        const current = registryDetail?.id === id ? registryDetail : registryAssets.find(entry => entry.id === id);
+        const current = registryDetail?.id === id ? registryDetail
+            : (registryAssets.find(entry => entry.id === id)
+                || detailViewerState.items.find(entry => entry.id === id || detailMediaCanvasPersistId(entry) === id)
+                || detailMediaCanvasItems().find(entry => entry.id === id || detailMediaCanvasPersistId(entry) === id));
         if(!current) return;
         mergeRegistryAssetUpdate({...current, provenance});
-        if(detailViewerState.open && detailViewerState.source === 'registry'){
-            renderDetailViewer();
+        if(detailViewerState.open){
+            const patchProvenance = entry => (entry && (entry.id === id || detailMediaCanvasPersistId(entry) === id))
+                ? {...entry, provenance}
+                : entry;
+            detailViewerState.items = (detailViewerState.items || []).map(patchProvenance);
+            detailViewerState.mediaCanvasItems = (detailViewerState.mediaCanvasItems || []).map(patchProvenance);
+            const activeItem = detailViewerState.items[detailViewerState.index] || {};
+            const isActiveInViewer = detailViewerState.id === id
+                || detailViewerState.mediaCanvasActiveId === id
+                || detailMediaCanvasPersistId(activeItem) === id;
+            if(isActiveInViewer) renderDetailViewer();
         } else if(selectedRegistryAssetId === id){
             if(!syncRegistrySelectionViews(true)) render();
         }
