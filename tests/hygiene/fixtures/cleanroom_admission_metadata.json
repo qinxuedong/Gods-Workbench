@@ -1136,7 +1136,7 @@
     {
       "path": "tests/contracts/agent/test_mvp2_t5b_timeline_tool.py",
       "authorization_basis": "QIN-461_Issue_419_2026-10-28",
-      "sha256": "bb0fdbfa136c1b8b41cd36921e66465c979da42574ede1681e16553b5e14587c"
+      "sha256": "f8163bf024c50393006c0e8adb9fb5c84762a96b3fa05df38c85395e21a8f224"
     }
   ]
 }
