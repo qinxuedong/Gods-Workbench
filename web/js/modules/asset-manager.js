@@ -373,6 +373,9 @@ let registryExcludeTags = new Set();
 let registrySelectedIds = new Set();
 let selectedRegistryAssetId = '';
 let registryDetail = null;
+let registryContentLabelEditorAssetId = '';
+const registryContentLabelConflictByAsset = new Map();
+const registryContentLabelBusyAssets = new Set();
 let touchbarReportRevision = 0;
 let touchbarReportTimer = 0;
 let registryPrincipal = null;
@@ -1617,7 +1620,69 @@ async function saveAllowedRootPurge(rootId, options={}){
     const expectedVersion = Number(allowedRootSettingsState.revision || 1);
     return saveAllowedRootsRequest(`/api/storage-settings/roots/${encodeURIComponent(rootId)}/purge`, 'DELETE', {expected_version:expectedVersion}, options);
 }
+document.addEventListener('keydown', event => {
+    const input = event.target?.closest?.('[data-content-label-input]');
+    if(!input || event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const assetId = input.dataset.contentLabelInput || '';
+    const names = parseRegistryTagNames(input.value || '');
+    void submitRegistryContentLabels(
+        assetId,
+        names.map(label => ({label, status: 'confirmed'})),
+        {closeEditor: true, statusMessage: `已补充内容标签：${names.join('、')}`}
+    );
+});
 document.addEventListener('click', event => {
+    const contentLabelTrigger = event.target?.closest?.(
+        '[data-content-label-editor],[data-content-label-confirm],[data-content-label-reject],[data-content-label-save],[data-content-label-refresh]'
+    );
+    if(contentLabelTrigger){
+        event.preventDefault();
+        event.stopPropagation();
+        if(contentLabelTrigger.hasAttribute('data-content-label-editor')){
+            registryContentLabelEditorAssetId = contentLabelTrigger.getAttribute('data-content-label-editor') || '';
+            rerenderRegistryContentLabelViews();
+            if(registryContentLabelEditorAssetId){
+                requestAnimationFrame(() => document.querySelector(`[data-content-label-input="${registryContentLabelEditorAssetId}"]`)?.focus());
+            }
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-confirm')){
+            const label = contentLabelTrigger.getAttribute('data-content-label-confirm') || '';
+            const assetId = contentLabelTrigger.getAttribute('data-asset-id') || '';
+            void submitRegistryContentLabels(assetId, [{label, status: 'confirmed'}], {
+                statusMessage: `已确认内容标签：${label}`,
+            });
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-reject')){
+            const label = contentLabelTrigger.getAttribute('data-content-label-reject') || '';
+            const assetId = contentLabelTrigger.getAttribute('data-asset-id') || '';
+            void submitRegistryContentLabels(assetId, [{label, status: 'rejected'}], {
+                statusMessage: `已屏蔽内容标签：${label}`,
+            });
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-save')){
+            const assetId = contentLabelTrigger.getAttribute('data-content-label-save') || '';
+            const block = contentLabelTrigger.closest('[data-registry-content-labels]');
+            const input = block?.querySelector('[data-content-label-input]')
+                || [...document.querySelectorAll('[data-content-label-input]')].find(node => node.dataset.contentLabelInput === assetId);
+            const names = parseRegistryTagNames(input?.value || '');
+            void submitRegistryContentLabels(
+                assetId,
+                names.map(label => ({label, status: 'confirmed'})),
+                {closeEditor: true, statusMessage: `已补充内容标签：${names.join('、')}`}
+            );
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-refresh')){
+            const assetId = contentLabelTrigger.getAttribute('data-content-label-refresh') || '';
+            void refreshRegistryContentLabels(assetId);
+            return;
+        }
+    }
     const target = event.target?.closest?.(
         '[data-storage-root-add],[data-storage-root-delete],[data-storage-root-alias-confirm],' +
         '[data-storage-root-restore],[data-storage-root-purge-prompt],[data-purge-cancel],[data-purge-confirm],[data-resource-folder-remove],' +
@@ -6701,6 +6766,222 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
         </div>
     </div>`;
 }
+function normalizeRegistryContentLabels(item={}){
+    const raw = Array.isArray(item?.content_labels) ? item.content_labels : [];
+    const auto = [];
+    const confirmed = [];
+    const rejected = [];
+    const seen = new Set();
+    raw.forEach(entry => {
+        if(!entry || typeof entry !== 'object') return;
+        const label = String(entry.label || '').trim();
+        if(!label) return;
+        const key = label.toLowerCase();
+        if(seen.has(key)) return;
+        seen.add(key);
+        const status = String(entry.status || '').trim().toLowerCase();
+        const confidence = typeof entry.confidence === 'number' && Number.isFinite(entry.confidence)
+            ? entry.confidence
+            : null;
+        const normalized = {
+            label,
+            status,
+            source: String(entry.source || '').trim(),
+            confidence,
+            model: entry.model ? String(entry.model) : '',
+            updated_at: entry.updated_at ? String(entry.updated_at) : '',
+        };
+        if(status === 'auto') auto.push(normalized);
+        else if(status === 'confirmed') confirmed.push(normalized);
+        else if(status === 'rejected') rejected.push(normalized);
+    });
+    return {auto, confirmed, rejected};
+}
+function findRegistryAssetForContentLabels(assetId){
+    const id = String(assetId || '').trim();
+    if(!id) return null;
+    if(registryDetail && String(registryDetail.id || registryDetail.asset_id || '') === id) return registryDetail;
+    const inViewer = Array.isArray(detailViewerState?.items)
+        ? detailViewerState.items.find(item => String(item?.id || item?.asset_id || '') === id)
+        : null;
+    if(inViewer) return inViewer;
+    return registryAssets.find(item => String(item?.id || item?.asset_id || '') === id) || null;
+}
+function applyRegistryContentLabelsUpdate(assetId, payload={}){
+    const id = String(assetId || '').trim();
+    if(!id) return;
+    const nextVersion = Number(payload.version);
+    const hasVersion = Number.isSafeInteger(nextVersion) && nextVersion >= 1;
+    const nextLabels = Array.isArray(payload.content_labels) ? payload.content_labels : null;
+    const patchItem = item => {
+        if(!item || String(item.id || item.asset_id || '') !== id) return item;
+        return {
+            ...item,
+            ...(hasVersion ? {version: nextVersion} : {}),
+            ...(nextLabels ? {content_labels: nextLabels} : {}),
+        };
+    };
+    registryAssets = registryAssets.map(patchItem);
+    if(registryDetail && String(registryDetail.id || registryDetail.asset_id || '') === id){
+        registryDetail = patchItem(registryDetail);
+    }
+    if(Array.isArray(detailViewerState?.items)){
+        detailViewerState.items = detailViewerState.items.map(patchItem);
+    }
+}
+function rerenderRegistryContentLabelViews(){
+    if(detailViewerState?.open && detailViewerState?.source === 'registry'){
+        gwCall('preview', 'renderDetailViewer');
+    }
+    render();
+}
+async function refreshRegistryContentLabels(assetId){
+    const id = String(assetId || '').trim();
+    if(!id) return null;
+    registryContentLabelBusyAssets.add(id);
+    rerenderRegistryContentLabelViews();
+    try {
+        const data = await apiJsonResponse(
+            assetManagerHttp.request(`/api/asset-registry/assets/${encodeURIComponent(id)}/content-labels`, {
+                method: 'GET',
+                credentials: 'same-origin',
+            })
+        );
+        applyRegistryContentLabelsUpdate(id, data);
+        registryContentLabelConflictByAsset.delete(id);
+        setStatus(`已刷新内容标签（v${Number(data.version || 1)}）`);
+        return data;
+    } catch(error) {
+        setStatus(error?.message || '刷新内容标签失败');
+        return null;
+    } finally {
+        registryContentLabelBusyAssets.delete(id);
+        rerenderRegistryContentLabelViews();
+    }
+}
+async function submitRegistryContentLabels(assetId, labels=[], options={}){
+    const id = String(assetId || '').trim();
+    const entries = (Array.isArray(labels) ? labels : [])
+        .map(entry => ({
+            label: String(entry?.label || '').trim(),
+            status: String(entry?.status || '').trim(),
+        }))
+        .filter(entry => entry.label && (entry.status === 'confirmed' || entry.status === 'rejected'));
+    if(!id || !entries.length){
+        setStatus('请输入至少一个有效内容标签');
+        return false;
+    }
+    registryContentLabelBusyAssets.add(id);
+    rerenderRegistryContentLabelViews();
+    try {
+        let asset = findRegistryAssetForContentLabels(id);
+        let expectedVersion = Number(asset?.version);
+        if(!Number.isSafeInteger(expectedVersion) || expectedVersion < 1){
+            const latest = await apiJsonResponse(
+                assetManagerHttp.request(`/api/asset-registry/assets/${encodeURIComponent(id)}/content-labels`, {
+                    method: 'GET',
+                    credentials: 'same-origin',
+                })
+            );
+            applyRegistryContentLabelsUpdate(id, latest);
+            expectedVersion = Number(latest?.version);
+        }
+        if(!Number.isSafeInteger(expectedVersion) || expectedVersion < 1){
+            throw new Error('资产版本缺失，请刷新后重试');
+        }
+        const res = await assetManagerHttp.request(
+            `/api/asset-registry/assets/${encodeURIComponent(id)}/content-labels`,
+            {
+                method: 'PUT',
+                credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    expected_version: expectedVersion,
+                    labels: entries,
+                }),
+            }
+        );
+        const data = await res.json().catch(() => ({}));
+        if(res.status === 401){
+            window.dispatchEvent(new CustomEvent('asset-auth-needed'));
+            throw new Error('需要登录后才能审校内容标签');
+        }
+        if(res.status === 409){
+            const detail = data?.detail && typeof data.detail === 'object' ? data.detail : {};
+            const currentVersion = Number(detail.current_version);
+            const message = detail.message || '内容标签版本冲突，请先刷新最新版本后再重试';
+            registryContentLabelConflictByAsset.set(id, {
+                message,
+                expectedVersion,
+                currentVersion: Number.isSafeInteger(currentVersion) ? currentVersion : null,
+            });
+            setStatus(`${message}（409 版本冲突）`);
+            return false;
+        }
+        if(!res.ok){
+            const detail = data?.detail;
+            const message = (typeof detail === 'object' ? detail?.message : detail) || data?.message || '更新内容标签失败';
+            throw new Error(message);
+        }
+        applyRegistryContentLabelsUpdate(id, data);
+        registryContentLabelConflictByAsset.delete(id);
+        if(options.closeEditor) registryContentLabelEditorAssetId = '';
+        setStatus(options.statusMessage || '内容标签已更新');
+        return true;
+    } catch(error) {
+        setStatus(error?.message || '更新内容标签失败');
+        return false;
+    } finally {
+        registryContentLabelBusyAssets.delete(id);
+        rerenderRegistryContentLabelViews();
+    }
+}
+function renderRegistryContentLabels(item={}, context='side'){
+    const assetId = String(item?.id || item?.asset_id || '').trim();
+    if(!assetId) return '';
+    const {auto, confirmed, rejected} = normalizeRegistryContentLabels(item);
+    const editing = registryContentLabelEditorAssetId === assetId;
+    const busy = registryContentLabelBusyAssets.has(assetId);
+    const conflict = registryContentLabelConflictByAsset.get(assetId) || null;
+    const renderChip = entry => {
+        const isAuto = entry.status === 'auto';
+        const pct = entry.confidence != null ? ` ${Math.round(entry.confidence * 100)}%` : '';
+        const badgeText = isAuto ? `自动${pct}` : '已确认';
+        const chipStyle = isAuto
+            ? 'border-color:var(--sf-gold, #c9a86a);background:color-mix(in srgb, var(--sf-gold, #c9a86a) 12%, var(--card));'
+            : 'border-color:var(--line-2);background:var(--soft);';
+        const badgeStyle = isAuto
+            ? 'font-size:10px;padding:1px 5px;border-radius:999px;border:1px solid var(--sf-gold, #c9a86a);color:var(--sf-gold, #c9a86a);white-space:nowrap;'
+            : 'font-size:10px;padding:1px 5px;border-radius:999px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap;';
+        return `<span class="registry-tag-chip registry-content-label-chip is-${escapeAttr(entry.status)}" data-content-label-item="${escapeAttr(entry.label)}" data-content-label-status="${escapeAttr(entry.status)}" style="gap:5px;max-width:100%;${chipStyle}">
+            <em style="min-width:0;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(entry.label)}</em>
+            <small class="registry-content-label-badge" style="${badgeStyle}">${escapeHtml(badgeText)}</small>
+            ${isAuto ? `<button type="button" data-content-label-confirm="${escapeAttr(entry.label)}" data-asset-id="${escapeAttr(assetId)}" title="一键确认 ${escapeAttr(entry.label)}" aria-label="确认内容标签 ${escapeAttr(entry.label)}" ${busy ? 'disabled' : ''}><i data-lucide="check"></i></button>` : ''}
+            <button type="button" data-content-label-reject="${escapeAttr(entry.label)}" data-asset-id="${escapeAttr(assetId)}" title="拒标/屏蔽 ${escapeAttr(entry.label)}" aria-label="拒标并屏蔽 ${escapeAttr(entry.label)}" ${busy ? 'disabled' : ''}><i data-lucide="x"></i></button>
+        </span>`;
+    };
+    const visibleChips = [...auto, ...confirmed].map(renderChip).join('');
+    const summaryText = auto.length || confirmed.length
+        ? `待审 ${auto.length} · 已确认 ${confirmed.length}`
+        : '';
+    const conflictHtml = conflict
+        ? `<div class="registry-content-label-conflict" role="alert" data-content-label-conflict="${escapeAttr(assetId)}" style="margin-bottom:8px;padding:8px 10px;border:1px solid var(--danger, #dc2626);border-radius:6px;background:color-mix(in srgb, var(--danger, #dc2626) 10%, var(--card));display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:var(--gw-type-body-sm);color:var(--text);">
+            <span style="min-width:0;flex:1 1 140px;word-break:break-word;">${escapeHtml(conflict.message)}${conflict.currentVersion ? `（当前版本 v${escapeHtml(String(conflict.currentVersion))}）` : ''}</span>
+            <button class="hw-btn" type="button" data-content-label-refresh="${escapeAttr(assetId)}" ${busy ? 'disabled' : ''}><i data-lucide="refresh-cw"></i><span>刷新最新标签</span></button>
+        </div>`
+        : '';
+    return `<div class="registry-detail-block registry-content-labels-block" data-registry-content-labels="${escapeAttr(assetId)}" data-content-label-context="${escapeAttr(context)}">
+        <div class="registry-detail-heading">
+            <strong>内容标签</strong>
+            ${summaryText ? `<small style="margin-right:auto;margin-left:6px;color:var(--muted);font-size:var(--gw-type-label-md);">${escapeHtml(summaryText)}</small>` : ''}
+            <button type="button" data-content-label-editor="${escapeAttr(editing ? '' : assetId)}" title="手动补充内容标签" aria-label="手动补充内容标签" ${busy ? 'disabled' : ''}><i data-lucide="plus"></i></button>
+        </div>
+        ${conflictHtml}
+        <div class="registry-tag-chip-list">${visibleChips || '<span class="registry-tag-empty">暂无内容标签</span>'}</div>
+        ${rejected.length ? `<div class="registry-content-label-rejected-hint" style="margin-top:6px;color:var(--muted);font-size:var(--gw-type-label-md);">已屏蔽 ${rejected.length} 项（不进入检索）</div>` : ''}
+        ${editing ? `<div class="registry-inline-tag-editor" style="margin-top:8px;"><input id="registryContentLabelInput-${escapeAttr(context)}" type="text" placeholder="手动补充内容标签，多个用逗号分隔" maxlength="500" data-content-label-input="${escapeAttr(assetId)}" ${busy ? 'disabled' : ''}><button class="hw-btn hw-btn-gold" type="button" data-content-label-save="${escapeAttr(assetId)}" data-content-label-context="${escapeAttr(context)}" ${busy ? 'disabled' : ''}><i data-lucide="check"></i><span>保存</span></button><button class="hw-btn" type="button" data-content-label-editor="" ${busy ? 'disabled' : ''}><span>取消</span></button></div>` : ''}
+    </div>`;
+}
 function renderRegistryEditableTags(item={}, context='side'){
     const tags = Array.isArray(item.tags) ? item.tags : [];
     const editing = registryTagEditorAssetId === item.id;
@@ -6708,7 +6989,7 @@ function renderRegistryEditableTags(item={}, context='side'){
     return `<div class="registry-detail-block registry-editable-tags"><div class="registry-detail-heading"><strong>标签</strong><button type="button" data-registry-tag-editor="${escapeAttr(item.id || '')}" title="添加标签"><i data-lucide="plus"></i></button></div>
         <div class="registry-tag-chip-list">${tags.map(tag => `<span class="registry-tag-chip"><em>${escapeHtml(tag.name || tag.tag || String(tag))}</em>${tag.id ? `<button type="button" data-registry-tag-delete="${escapeAttr(tag.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="删除标签 ${escapeAttr(tag.name || '')}" aria-label="删除标签 ${escapeAttr(tag.name || '')}"><i data-lucide="x"></i></button>` : ''}</span>`).join('') || '<span class="registry-tag-empty">暂无标签</span>'}</div>
         ${editing ? `<div class="registry-detail-tag-presets">${suggestions.map(tag => `<button type="button" data-registry-tag-preset="${escapeAttr(tag)}" data-asset-id="${escapeAttr(item.id || '')}">${escapeHtml(tag)}</button>`).join('')}</div><div class="registry-inline-tag-editor"><input id="registryTagInput-${escapeAttr(context)}" type="text" placeholder="输入标签，多个用逗号分隔" maxlength="500" data-registry-tag-input="${escapeAttr(item.id || '')}"><button class="hw-btn hw-btn-gold" type="button" data-registry-tag-save="${escapeAttr(item.id || '')}" data-tag-context="${escapeAttr(context)}"><i data-lucide="check"></i><span>添加</span></button><button class="hw-btn" type="button" data-registry-tag-editor=""><span>取消</span></button></div>` : ''}
-    </div>`;
+    </div>${renderRegistryContentLabels(item, context)}`;
 }
 function renderRegistryRelations(item={}){
     const related = Array.isArray(item.related_assets) ? item.related_assets : [];
@@ -14000,7 +14281,12 @@ export {
     renderDetailVideoSummary,
     renderRegistryAssetSections,
     renderRegistryDetail,
+    applyRegistryContentLabelsUpdate,
+    normalizeRegistryContentLabels,
+    refreshRegistryContentLabels,
+    renderRegistryContentLabels,
     renderRegistryEditableTags,
+    submitRegistryContentLabels,
     renderRegistryFacetRow,
     renderRegistryFilterChips,
     renderRegistryManager,

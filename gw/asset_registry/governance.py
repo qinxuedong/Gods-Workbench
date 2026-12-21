@@ -508,10 +508,42 @@ def _reject_self_relation(left: str, right: str) -> None:
         raise CleanroomException(400, "INVALID_REQUEST", "查重建议不能关联同一资产")
 
 
+def _pending_content_labels(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """提取资产上待人工审校（status=auto）的内容级标签，跳过已确认与已屏蔽项。"""
+    raw = asset.get("content_labels")
+    if not isinstance(raw, list):
+        return []
+    pending: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("status") != repo.CONTENT_LABEL_STATUS_AUTO:
+            continue
+        label = entry.get("label")
+        if not isinstance(label, str) or not label.strip():
+            continue
+        text = label.strip()
+        key = text.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        pending.append(
+            {
+                "label": text,
+                "source": entry.get("source"),
+                "confidence": entry.get("confidence"),
+                "status": repo.CONTENT_LABEL_STATUS_AUTO,
+                "model": entry.get("model"),
+            }
+        )
+    return pending
+
+
 def _tagging_suggestions(
     raw: Dict[str, Any], assets: Sequence[Dict[str, Any]]
 ) -> List[Dict[str, Any]]:
-    """把自由标签映射到受控词表；已具备对应代号的资产不再重复建议。"""
+    """把自由标签映射到受控词表，并消费待审校的内容级标签（仅建议，不自动写入）。"""
     suggestions: List[Dict[str, Any]] = []
     for asset in assets:
         asset_id = str(asset.get("asset_id") or asset.get("id") or "").strip()
@@ -529,21 +561,42 @@ def _tagging_suggestions(
             ):
                 continue
             proposed[name.casefold()] = code
-        if not proposed:
-            continue
-        suggestions.append(
-            {
-                "suggestion_id": _suggestion_id(
-                    "tagging", asset_id, *sorted(proposed.values())
-                ),
-                "kind": "tagging",
-                "asset_id": asset_id,
-                "suggested_tags": sorted(set(proposed.values())),
-                "source_tags": sorted(proposed.keys()),
-            }
-        )
-        if len(suggestions) >= MAX_SUGGESTION_ENTRIES:
-            break
+        if proposed:
+            suggestions.append(
+                {
+                    "suggestion_id": _suggestion_id(
+                        "tagging", asset_id, *sorted(proposed.values())
+                    ),
+                    "kind": "tagging",
+                    "asset_id": asset_id,
+                    "suggested_tags": sorted(set(proposed.values())),
+                    "source_tags": sorted(proposed.keys()),
+                }
+            )
+            if len(suggestions) >= MAX_SUGGESTION_ENTRIES:
+                break
+        pending_entries = _pending_content_labels(asset)
+        if pending_entries:
+            pending_labels = [entry["label"] for entry in pending_entries]
+            suggestions.append(
+                {
+                    "suggestion_id": _suggestion_id(
+                        "tagging",
+                        "content_labels",
+                        asset_id,
+                        *sorted(label.casefold() for label in pending_labels),
+                    ),
+                    "kind": "tagging",
+                    "source": "content_labels",
+                    "asset_id": asset_id,
+                    "asset_version": int(asset.get("version", 1)),
+                    "suggested_tags": pending_labels,
+                    "source_tags": pending_labels,
+                    "content_labels": pending_entries,
+                }
+            )
+            if len(suggestions) >= MAX_SUGGESTION_ENTRIES:
+                break
     return suggestions
 
 
@@ -1184,6 +1237,15 @@ def _apply_confirmation(entry: Dict[str, Any], expected_version: int) -> Dict[st
         asset_id = str(entry.get("asset_id") or "")
         if not asset_id:
             raise CleanroomException(400, "INVALID_REQUEST", "打标建议缺少资产")
+        if entry.get("source") == "content_labels":
+            return repo.update_content_labels(
+                asset_id,
+                expected_version=expected_version,
+                labels=[
+                    {"label": tag, "status": repo.CONTENT_LABEL_STATUS_CONFIRMED}
+                    for tag in tags
+                ],
+            )
         return repo.add_tags([asset_id], tags, expected_version)
     if kind == "duplicate_files":
         if entry.get("dedup_status") != "confirmed":
