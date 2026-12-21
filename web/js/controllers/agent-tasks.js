@@ -1057,9 +1057,11 @@
     list: null
   };
 
-  function referenceRoute(assetId = '', sessionId = referenceState.sessionId) {
+  function referenceRoute(assetId = '', sessionId = referenceState.sessionId, projectId = '') {
     const base = `/api/agent/sessions/${encodeURIComponent(sessionId)}/references`;
-    return assetId ? `${base}/${encodeURIComponent(assetId)}` : base;
+    if (assetId) return `${base}/${encodeURIComponent(assetId)}`;
+    const resolvedProjectId = String(projectId || '').trim();
+    return resolvedProjectId ? `${base}?project_id=${encodeURIComponent(resolvedProjectId)}` : base;
   }
 
   function clearReferenceSession() {
@@ -1167,7 +1169,7 @@
     anchor.appendChild(panel);
     panel.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.isComposing) return;
-      if (event.target?.tagName === 'TEXTAREA') return;
+      if (event.target?.tagName !== 'INPUT') return;
       event.preventDefault();
       event.stopPropagation?.();
     });
@@ -1272,7 +1274,7 @@
     referenceState.lastErrorStatus = null;
     setReferenceStatus(`正在读取会话 ${sessionId} 的参考集…`, 'pending');
     try {
-      const referenceSet = await request(referenceRoute('', sessionId));
+      const referenceSet = await request(referenceRoute('', sessionId, projectId));
       if (typeof referenceSet?.project_id === 'string' && referenceSet.project_id.trim() !== projectId) {
         clearReferenceSession();
         setReferenceStatus('读取失败：返回的 project_id 与当前所属项目不一致，已拒绝加载。', 'error');
@@ -1299,8 +1301,10 @@
   // 冲突或部分失败后静默重读；调用方可传入保留上下文的状态提示。
   async function refreshReferencesQuietly(statusMessage = '已重新读取最新参考集，请重新提交。') {
     if (!referenceState.sessionId) return;
+    const projectId = referenceProjectId();
+    if (!projectId) return;
     try {
-      const referenceSet = await request(referenceRoute());
+      const referenceSet = await request(referenceRoute('', referenceState.sessionId, projectId));
       applyReferenceSet(referenceSet);
       setReferenceStatus(statusMessage, 'info');
     } catch (_) {

@@ -29,7 +29,7 @@ function makeNode(tagName = 'div') {
         },
         emit(type, event = {}) {
             const handler = listeners.get(type)?.at(-1);
-            return handler?.({ ...event, target: this, preventDefault: event.preventDefault || (() => {}) });
+            return handler?.({ ...event, target: event.target || this, preventDefault: event.preventDefault || (() => {}) });
         },
         appendChild(child) {
             child.parentElement = this;
@@ -174,7 +174,7 @@ function collectText(node) {
 
 test('AC1 读取后按 order 渲染参考卡：asset_id、摘要、当前结论与顺序', async () => {
     const harness = createHarness(async path => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
         throw new Error(`未预期的本地请求：${path}`);
     });
 
@@ -197,7 +197,7 @@ test('AC1 读取后按 order 渲染参考卡：asset_id、摘要、当前结论�
 test('AC1 选中与拒绝提交准确的 decision、order 与 expected_version', async () => {
     let payload = null;
     const harness = createHarness(async (path, options) => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
         if (path === `/api/agent/sessions/${SESSION_ID}/references/asset-alpha` && options.method === 'PUT') {
             payload = JSON.parse(options.body);
             return jsonResponse(referenceSet([{ asset_id: 'asset-alpha', decision: payload.decision, order: 0 }], 4));
@@ -230,7 +230,7 @@ test('AC1 选中与拒绝提交准确的 decision、order 与 expected_version',
 test('AC1 备注随保存提交，现有 decision 与顺序保持不变', async () => {
     let payload = null;
     const harness = createHarness(async (path, options) => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
             return jsonResponse(referenceSet([{ asset_id: 'asset-beta', decision: 'selected', note: '光线偏冷', order: 1 }]));
         }
         if (path === `/api/agent/sessions/${SESSION_ID}/references/asset-beta` && options.method === 'PUT') {
@@ -255,7 +255,7 @@ test('AC1 备注随保存提交，现有 decision 与顺序保持不变', async 
 
 test('AC1 备注超过 500 字拒绝提交且不发请求', async () => {
     const harness = createHarness(async path => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
             return jsonResponse(referenceSet([{ asset_id: 'asset-note' }]));
         }
         throw new Error(`未预期的本地请求：${path}`);
@@ -281,7 +281,7 @@ test('AC1 下移只重排受影响条目并逐条提交新 order', async () => {
         { asset_id: 'asset-gamma', order: orders['asset-gamma'] }
     ], version);
     const harness = createHarness(async (path, options) => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references` && (options.method || 'GET') === 'GET') return jsonResponse(snapshot());
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}` && (options.method || 'GET') === 'GET') return jsonResponse(snapshot());
         if ((options.method || 'GET') === 'PUT') {
             const assetId = decodeURIComponent(path.split('/').pop());
             const body = JSON.parse(options.body);
@@ -308,7 +308,7 @@ test('AC1 下移只重排受影响条目并逐条提交新 order', async () => {
 
 test('AC1 首末卡片的移动按钮禁用，缺失会话与项目时不发请求', async () => {
     const harness = createHarness(async path => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
             return jsonResponse(referenceSet([{ asset_id: 'asset-alpha', order: 0 }, { asset_id: 'asset-beta', order: 1 }]));
         }
         throw new Error(`未预期的本地请求：${path}`);
@@ -337,22 +337,23 @@ test('AC1 首末卡片的移动按钮禁用，缺失会话与项目时不发请�
 
 test('AC1 URL 查询参数 session_id 预填会话编号', async () => {
     const harness = createHarness(async path => {
-        if (path === '/api/agent/sessions/session-from-url/references') return jsonResponse(referenceSet([]));
+        if (path === `/api/agent/sessions/session-from-url/references?project_id=${encodeURIComponent(PROJECT_ID)}`) return jsonResponse(referenceSet([]));
         throw new Error(`未预期的本地请求：${path}`);
     }, { search: `?project_id=${PROJECT_ID}&session_id=session-from-url` });
 
     await harness.init();
+    harness.nodes.get('agentTaskProject').value = PROJECT_ID;
     assert.equal(harness.sessionInput().value, 'session-from-url');
     await harness.panel().children.find(child => child.textContent === '读取参考').emit('click');
     await waitFor(() => harness.statusNode().textContent.includes('暂无参考条目'));
-    assert.ok(harness.calls.some(call => call.path === '/api/agent/sessions/session-from-url/references'));
+    assert.ok(harness.calls.some(call => call.path === `/api/agent/sessions/session-from-url/references?project_id=${encodeURIComponent(PROJECT_ID)}`));
     assert.match(harness.statusNode().textContent, /暂无参考条目 · 版本 3/);
 });
 
 test('AC3 asset_id、标签、备注与分值一律纯文本渲染，不产生标签节点', async () => {
     const injection = '<script>alert(1)</script>';
     const harness = createHarness(async path => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
             return jsonResponse(referenceSet([
                 { asset_id: injection, tags: ['<img src=x onerror=alert(2)>'], note: '"><svg onload=alert(3)>', order: 0 }
             ]));
@@ -395,7 +396,7 @@ test('AC4 GET 404/500、PUT 401/409 均有明确错误态且不白屏', async ()
     assert.match(serverError.statusNode().textContent, /读取失败：服务暂时不可用；请稍后重试/);
 
     const forbidden = createHarness(async (path, options) => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
         if (options.method === 'PUT') return errorResponse(401, '未认证');
         throw new Error(`未预期的本地请求：${path}`);
     });
@@ -408,7 +409,7 @@ test('AC4 GET 404/500、PUT 401/409 均有明确错误态且不白屏', async ()
 
     let reads = 0;
     const conflict = createHarness(async (path, options) => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
             reads += 1;
             return jsonResponse(referenceSet(DEFAULT_ITEMS, reads === 1 ? 3 : 9));
         }
@@ -453,7 +454,7 @@ test('测试文件已登记 tests/frontend/node-files.txt（缺失则 CI 红）'
 
 test('复审返工：会话输入框按 Enter 触发读取参考并拦截冒泡', async () => {
     const harness = createHarness(async path => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
         throw new Error(`未预期的本地请求：${path}`);
     });
 
@@ -476,8 +477,8 @@ test('复审返工：会话输入框按 Enter 触发读取参考并拦截冒泡'
 
 test('复审返工：切换会话 GET 失败清空旧状态且不残留跨会话提交风险', async () => {
     const harness = createHarness(async path => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) return jsonResponse(referenceSet(DEFAULT_ITEMS, 5));
-        if (path === '/api/agent/sessions/session-missing/references') return errorResponse(404, '参考策展会话不存在');
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) return jsonResponse(referenceSet(DEFAULT_ITEMS, 5));
+        if (path === `/api/agent/sessions/session-missing/references?project_id=${encodeURIComponent(PROJECT_ID)}`) return errorResponse(404, '参考策展会话不存在');
         throw new Error(`未预期的本地请求：${path}`);
     });
 
@@ -493,7 +494,7 @@ test('复审返工：切换会话 GET 失败清空旧状态且不残留跨会话
 
 test('复审返工：GET 返回 project_id 与当前项目不一致时拒绝加载', async () => {
     const harness = createHarness(async path => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
             return jsonResponse({ ...referenceSet(DEFAULT_ITEMS, 7), project_id: 'other-project' });
         }
         throw new Error(`未预期的本地请求：${path}`);
@@ -509,7 +510,7 @@ test('复审返工：moveReference 非 409 失败后强制重拉，409 重读保
     let reads = 0;
     let puts = 0;
     const harness = createHarness(async (path, options) => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references` && (options.method || 'GET') === 'GET') {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}` && (options.method || 'GET') === 'GET') {
             reads += 1;
             return jsonResponse(referenceSet(DEFAULT_ITEMS, 3 + reads));
         }
@@ -534,7 +535,7 @@ test('复审返工：moveReference 非 409 失败后强制重拉，409 重读保
 
     let conflictReads = 0;
     const conflict = createHarness(async (path, options) => {
-        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
             conflictReads += 1;
             return jsonResponse(referenceSet(DEFAULT_ITEMS, conflictReads === 1 ? 3 : 9));
         }
@@ -547,4 +548,49 @@ test('复审返工：moveReference 非 409 失败后强制重拉，409 重读保
     await waitFor(() => conflictReads === 2);
     assert.match(conflict.statusNode().textContent, /版本冲突/);
     assert.match(conflict.statusNode().textContent, /已重新读取最新参考集/);
+});
+
+
+test('QA 复测修复：panel 级 keydown 仅拦截 INPUT Enter，不阻断 BUTTON/TEXTAREA 原生激活', async () => {
+    const harness = createHarness(async path => {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references?project_id=${encodeURIComponent(PROJECT_ID)}`) {
+            return jsonResponse(referenceSet(DEFAULT_ITEMS));
+        }
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await harness.init();
+    const panel = harness.panel();
+    const loadButton = panel.children.find(child => child.textContent === '读取参考');
+    let buttonPrevented = false;
+    let buttonStopped = false;
+    panel.emit('keydown', {
+        key: 'Enter',
+        isComposing: false,
+        target: loadButton,
+        preventDefault: () => { buttonPrevented = true; },
+        stopPropagation: () => { buttonStopped = true; }
+    });
+    assert.equal(buttonPrevented, false, '不得拦截 BUTTON 上的 Enter 默认行为');
+    assert.equal(buttonStopped, false, '不得拦截 BUTTON 上的 Enter 冒泡');
+
+    let textareaPrevented = false;
+    panel.emit('keydown', {
+        key: 'Enter',
+        isComposing: false,
+        target: { tagName: 'TEXTAREA' },
+        preventDefault: () => { textareaPrevented = true; },
+        stopPropagation: () => {}
+    });
+    assert.equal(textareaPrevented, false, '不得拦截 TEXTAREA 上的 Enter 换行');
+
+    let inputPrevented = false;
+    panel.emit('keydown', {
+        key: 'Enter',
+        isComposing: false,
+        target: { tagName: 'INPUT' },
+        preventDefault: () => { inputPrevented = true; },
+        stopPropagation: () => {}
+    });
+    assert.equal(inputPrevented, true, '必须拦截 INPUT 上的 Enter 防止提交外层表单');
 });
