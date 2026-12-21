@@ -267,7 +267,7 @@ def test_invalid_fake_planner_action_fails_closed_before_tool_or_gate_side_effec
             )
             return {"ok": True}
 
-        integration.service.registry.register_tool(
+        integration.service.registry.replace_tool(
             ToolRegistration(
                 name="i2v_generate",
                 handler=mutate_gate,

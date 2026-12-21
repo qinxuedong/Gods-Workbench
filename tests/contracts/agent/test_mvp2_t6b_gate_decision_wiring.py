@@ -39,6 +39,11 @@ _PASSWORD = "Test2026"
 _ORIGIN_HEADERS = {"Origin": "http://localhost"}
 
 
+def _install_or_replace_tool(registry, registration: ToolRegistration) -> None:
+    """宿主默认已注册同名流水线工具时显式替换测试替身。"""
+    registry.replace_tool(registration)
+
+
 class FakeGateway:
     """拒绝外部模型调用的测试替身。"""
 
@@ -245,30 +250,34 @@ def test_metered_tool_proposal_creates_pending_gate_without_invoking_tool(
             tool_calls.append(arguments)
             return {"status": "submitted"}
 
-        service.registry.register_tool(
+        _install_or_replace_tool(
+            service.registry,
             ToolRegistration(
                 name="i2v_generate",
                 handler=record_tool,
                 cost_state=ToolCostState.metered,
-            )
+            ),
         )
-        service.registry.register_tool(
+        _install_or_replace_tool(
+            service.registry,
             ToolRegistration(
                 name="master_render",
                 handler=record_tool,
                 required_permissions=(Identifier("video.generate"),),
                 risk_level=ToolRiskLevel.critical,
                 cost_state=ToolCostState.free,
-            )
+            ),
         )
-        service.registry.register_tool(
+        _install_or_replace_tool(
+            service.registry,
             ToolRegistration(
                 name="unmapped_paid_tool",
                 handler=record_tool,
                 cost_state=ToolCostState.metered,
-            )
+            ),
         )
-        service.registry.register_tool(
+        _install_or_replace_tool(
+            service.registry,
             ToolRegistration(
                 name="storyboard_generate",
                 handler=record_tool,
@@ -278,7 +287,7 @@ def test_metered_tool_proposal_creates_pending_gate_without_invoking_tool(
                     "properties": {},
                 },
                 cost_state=ToolCostState.metered,
-            )
+            ),
         )
         assert TOOL_TO_GATE_KIND["i2v_generate"] is GateKind.i2v_submit
         assert TOOL_TO_GATE_KIND["master_render"] is GateKind.master_output

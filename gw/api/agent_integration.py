@@ -10,13 +10,19 @@ import inspect
 import json
 import os
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from gw.agent_episode.gates import GateKind, GateState, GateStore
 from gw.agent_episode.runtime_bridge import EpisodeRuntimeBridge
 from gw.agent_episode.scoring import SCORING_RULE_VERSION, STAGE_WEIGHTS
 from gw.agent_runtime.adapters.artifacts import SQLiteArtifactRepository
 from gw.agent_runtime.adapters.invocation import SafeInvocationDispatcher
+from gw.agent_runtime.adapters.pipeline_tools import (
+    PipelineToolServices,
+    register_pipeline_tools,
+)
 from gw.agent_runtime.application import HostIdentityProjectAdapter, RuntimeAgentUseCase
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import (
@@ -80,7 +86,54 @@ def _model_ref(provider_id: str, model: str) -> Identifier:
 
 
 _MODEL_CALL_LIMIT_ENV = "GW_AGENT_MAX_MODEL_CALLS_PER_RUN"
+_WRITEBACK_TARGET_ROOT_ENV = "GW_AGENT_WRITEBACK_TARGET_ROOT_ID"
+_DEFAULT_WRITEBACK_TARGET_ROOT_ID = "agent_outputs"
 AGENT_JOB_ID_PREFIX = "job_agent_"
+
+
+class _UnavailableStageCandidateService:
+    """宿主未注入真实阶段候选服务时的失败关闭边界，不伪造生成结果。"""
+
+    async def generate_stage_candidate(
+        self,
+        *,
+        run_id: str,
+        stage: str,
+        idempotency_key: str,
+        instructions: str | None,
+    ) -> Mapping[str, Any]:
+        raise DomainError(
+            ErrorCode.CAPABILITY_UNSUPPORTED,
+            "Host stage candidate capability is not configured.",
+            request_id=run_id,
+        )
+
+
+def _build_host_artifact_writeback(
+    target_root_id: str | None = None,
+) -> Callable[[Mapping[str, Any]], Any]:
+    """把阶段产物写回契约接到素材注册表；来源链按 ProducedAssetProvenance 校验。"""
+    from gw.asset_registry.models import ProducedAssetProvenance
+    from gw.asset_registry.service import default_asset_registry_service
+
+    resolved_root_id = (
+        target_root_id
+        or os.environ.get(_WRITEBACK_TARGET_ROOT_ENV)
+        or _DEFAULT_WRITEBACK_TARGET_ROOT_ID
+    )
+
+    def write_back(payload: Mapping[str, Any]) -> Any:
+        provenance = ProducedAssetProvenance.model_validate(
+            payload.get("provenance")
+        )
+        return default_asset_registry_service.register_produced_asset(
+            str(payload.get("asset_id") or ""),
+            provenance=provenance.model_dump(mode="json"),
+            target_root_id=resolved_root_id,
+            metadata=dict(payload.get("metadata") or {}),
+        )
+
+    return write_back
 
 
 def _configured_model_call_limit() -> int | None:
@@ -1624,6 +1677,10 @@ def build_agent_integration(
     projects: ProjectsService | None = None,
     model_resolver: Callable[[str | None, str | None], Mapping[str, str]] | None = None,
     configuration_provider: Callable[[], Mapping[str, Any]] | None = None,
+    pipeline_services: PipelineToolServices | None = None,
+    artifact_writeback: Callable[[Mapping[str, Any]], Any] | None = None,
+    artifact_writeback_target_root_id: str | None = None,
+    gate_store: GateStore | None = None,
     start_worker: bool = True,
 ) -> AgentIntegration:
     """Build the same-process service; tests inject a fake gateway and temp roots."""
@@ -1650,6 +1707,33 @@ def build_agent_integration(
             name="orchestrator", handler=bridge.orchestrate, proposal_safe=True
         )
     )
+    resolved_gate_store = gate_store or GateStore(runtime_db)
+    services = (
+        pipeline_services
+        if pipeline_services is not None
+        else PipelineToolServices(
+            stage_candidate=_UnavailableStageCandidateService(),
+            gate_store=resolved_gate_store,
+        )
+    )
+    if services.gate_store is None:
+        services = replace(services, gate_store=resolved_gate_store)
+
+    def pipeline_gate_lookup(run_id: str) -> GateState | None:
+        try:
+            run_identifier = Identifier(run_id)
+        except Exception:
+            return None
+        records = [
+            record
+            for record in resolved_gate_store.list_for_run(run_identifier)
+            if record.kind is GateKind.master_output
+        ]
+        return records[0].state if len(records) == 1 else None
+
+    register_pipeline_tools(
+        registry, services=services, gate_lookup=pipeline_gate_lookup
+    )
     project_service = projects or projects_service_module.default_projects_service
     integration_ref: dict[str, AgentIntegration] = {}
 
@@ -1671,6 +1755,11 @@ def build_agent_integration(
     model_call_limit = _configured_model_call_limit()
     budget = UnknownCostBudget(runtime_db, model_call_limit)
     dispatcher = _HostSafeInvocationDispatcher(repo, bridge, budget)
+    writeback_port = (
+        artifact_writeback
+        if artifact_writeback is not None
+        else _build_host_artifact_writeback(artifact_writeback_target_root_id)
+    )
     from gw.agent_episode.exports import EpisodeArtifactExporter
     from gw.agent_runtime.service import AgentRuntimeService
 
@@ -1682,8 +1771,11 @@ def build_agent_integration(
         checkpoints=checkpoints,
         invocation_dispatcher=dispatcher,
         artifact_exporter=EpisodeArtifactExporter(),
+        gate_store=resolved_gate_store,
         orchestrator_role="orchestrator",
         execution_authorizer=execution_authorizer,
+        artifact_writeback=writeback_port,
+        budget_port=budget,
     )
     identity = HostIdentityProjectAdapter(project_service)
     use_case = RuntimeAgentUseCase(service, identity, service.config_profiles)
