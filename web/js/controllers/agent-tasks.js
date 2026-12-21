@@ -1050,15 +1050,24 @@
     version: 0,
     items: [],
     busy: false,
+    lastErrorStatus: null,
     panel: null,
     input: null,
     status: null,
     list: null
   };
 
-  function referenceRoute(assetId = '') {
-    const base = `/api/agent/sessions/${encodeURIComponent(referenceState.sessionId)}/references`;
-    return assetId ? `${base}/${encodeURIComponent(assetId)}` : base;
+  function referenceRoute(assetId = '', sessionId = referenceState.sessionId, projectId = '') {
+    const base = `/api/agent/sessions/${encodeURIComponent(sessionId)}/references`;
+    if (assetId) return `${base}/${encodeURIComponent(assetId)}`;
+    const resolvedProjectId = String(projectId || '').trim();
+    return resolvedProjectId ? `${base}?project_id=${encodeURIComponent(resolvedProjectId)}` : base;
+  }
+
+  function clearReferenceSession() {
+    referenceState.sessionId = '';
+    referenceState.version = 0;
+    referenceState.items = [];
   }
 
   function referenceProjectId() {
@@ -1077,7 +1086,7 @@
     return left.asset_id < right.asset_id ? -1 : 1;
   }
 
-  // 只接受服务端给定的稳定 ID 与策展字段；分值/标签为可选摘要，缺失不臆造。
+  // 只接受服务端给定的稳定 ID 与策展字段；当前后端 ReferenceItem schema 不含 score/tags/summary，保留为可选摘要字段，缺失时降级为「暂无摘要」。
   function normalizeReferenceItem(raw) {
     const assetId = typeof raw?.asset_id === 'string' ? raw.asset_id.trim() : '';
     if (!assetId) return null;
@@ -1130,6 +1139,12 @@
     input.className = 'block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 gw-type-body-sm text-slate-100';
     input.placeholder = '参考会话编号';
     input.value = referenceSessionFromLocation();
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation?.();
+      void loadReferences();
+    });
     referenceState.input = input;
     panel.appendChild(input);
 
@@ -1152,6 +1167,12 @@
     panel.appendChild(list);
 
     anchor.appendChild(panel);
+    panel.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      if (event.target?.tagName !== 'INPUT') return;
+      event.preventDefault();
+      event.stopPropagation?.();
+    });
     referenceState.panel = panel;
   }
 
@@ -1236,20 +1257,30 @@
   async function loadReferences() {
     if (referenceState.busy) return;
     const sessionId = String(referenceState.input?.value || '').trim();
-    referenceState.sessionId = sessionId;
     if (!sessionId) {
+      clearReferenceSession();
+      renderReferenceItems();
       setReferenceStatus('请先填写参考会话编号；不会隐式创建会话。', 'error');
       return;
     }
     const projectId = referenceProjectId();
     if (!projectId) {
+      clearReferenceSession();
+      renderReferenceItems();
       setReferenceStatus('请先选择所属项目；缺少项目上下文不会读取参考集。', 'error');
       return;
     }
     referenceState.busy = true;
+    referenceState.lastErrorStatus = null;
     setReferenceStatus(`正在读取会话 ${sessionId} 的参考集…`, 'pending');
     try {
-      const referenceSet = await request(referenceRoute());
+      const referenceSet = await request(referenceRoute('', sessionId, projectId));
+      if (typeof referenceSet?.project_id === 'string' && referenceSet.project_id.trim() !== projectId) {
+        clearReferenceSession();
+        setReferenceStatus('读取失败：返回的 project_id 与当前所属项目不一致，已拒绝加载。', 'error');
+        return;
+      }
+      referenceState.sessionId = sessionId;
       applyReferenceSet(referenceSet);
       setReferenceStatus(
         referenceState.items.length
@@ -1258,6 +1289,8 @@
         'info'
       );
     } catch (error) {
+      clearReferenceSession();
+      referenceState.lastErrorStatus = error?.status ?? null;
       await handleReferenceError(error, '读取');
     } finally {
       referenceState.busy = false;
@@ -1265,13 +1298,15 @@
     }
   }
 
-  // 冲突后静默重读：不覆盖已展示的冲突提示以外的状态，失败保持提示。
-  async function refreshReferencesQuietly() {
+  // 冲突或部分失败后静默重读；调用方可传入保留上下文的状态提示。
+  async function refreshReferencesQuietly(statusMessage = '已重新读取最新参考集，请重新提交。') {
     if (!referenceState.sessionId) return;
+    const projectId = referenceProjectId();
+    if (!projectId) return;
     try {
-      const referenceSet = await request(referenceRoute());
+      const referenceSet = await request(referenceRoute('', referenceState.sessionId, projectId));
       applyReferenceSet(referenceSet);
-      setReferenceStatus('已重新读取最新参考集，请重新提交。', 'info');
+      setReferenceStatus(statusMessage, 'info');
     } catch (_) {
       setReferenceStatus('参考集版本已改变，重新读取失败；请稍后重试。', 'error');
     }
@@ -1289,7 +1324,7 @@
     }
     if (status === 409) {
       setReferenceStatus(`${action}失败：参考集已被更新（版本冲突），正在重新读取最新状态。`, 'error');
-      await refreshReferencesQuietly();
+      await refreshReferencesQuietly(`${action}失败：参考集已被更新（版本冲突），已重新读取最新参考集，请重新提交。`);
       return;
     }
     setReferenceStatus(`${action}失败：${error?.message || '未知错误'}；请稍后重试。`, 'error');
@@ -1317,6 +1352,7 @@
     }
     const order = Number.isInteger(patch.order) ? patch.order : item.order;
     referenceState.busy = true;
+    referenceState.lastErrorStatus = null;
     try {
       const referenceSet = await request(referenceRoute(assetId), {
         method: 'PUT',
@@ -1332,6 +1368,7 @@
       setReferenceStatus(`已保存 ${assetId}：${REFERENCE_DECISION_TEXT[decision]} · 顺序 ${order} · 版本 ${referenceState.version}。`, 'info');
       return true;
     } catch (error) {
+      referenceState.lastErrorStatus = error?.status ?? null;
       await handleReferenceError(error, '提交');
       return false;
     } finally {
@@ -1355,7 +1392,13 @@
       if (entry.order === position) continue;
       const latest = referenceState.items.find(candidate => candidate.asset_id === entry.asset_id) || entry;
       const saved = await submitReference(latest, { order: position });
-      if (!saved) return;
+      if (!saved) {
+        if (referenceState.lastErrorStatus !== 409) {
+          await refreshReferencesQuietly('排序未全部保存，已重新读取最新参考集。');
+          renderReferenceItems();
+        }
+        return;
+      }
     }
   }
 
