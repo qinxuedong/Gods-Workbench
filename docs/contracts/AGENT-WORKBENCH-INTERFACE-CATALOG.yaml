@@ -230,9 +230,9 @@ ownership:
   shared_observability_list: "not included until actor/project-filtered enumeration is defined"
   related_canvas_contract: "CANVAS-INTERFACE-CATALOG.yaml: run_smart_canvas_task"
 
-# MVP2-T4（issue #368）与 MVP2-T5b（issue #419）：Agent 工具登记。字段与 gw.agent_runtime.policy.ToolRegistration
-# 对齐统一为 risk_level / cost_state / input_schema；样片（animatic_generate）在公开代码
-# 中无生成入口，暂不登记，待能力落地后补录。
+# MVP2-T4（issue #368）、MVP2-T5b（issue #419）、MVP2-T5c（issue #420）与 QIN-734（issue #1018）：
+# Agent 工具登记。字段与 gw.agent_runtime.policy.ToolRegistration 对齐统一为
+# risk_level / cost_state / required_permissions / input_schema。
 tools:
   - name: asset_search
     risk_level: low
@@ -438,3 +438,98 @@ tools:
         idempotency_key:
           type: string
           minLength: 8
+  - name: animatic_generate
+    description: "调用注入的动态样片生成能力锁定分镜 target_duration；成本 free，必须声明 animatic.generate 权限并经唯一的 animatic 门禁 approved，无批准状态 fail closed；缺 TTS/音频默认 fail_closed 或显式 degrade_silent，不伪造视频成片"
+    risk_level: medium
+    cost_state: free
+    required_permissions:
+      - animatic.generate
+    gate_kind: animatic
+    idempotency_supported: true
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - run_id
+        - project_id
+        - pipeline_id
+        - shots
+        - idempotency_key
+      properties:
+        run_id:
+          type: string
+          minLength: 1
+        project_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        pipeline_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        shots:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - shot_id
+              - visual_asset_id
+            properties:
+              shot_id:
+                type: string
+                minLength: 1
+                maxLength: 128
+              visual_asset_id:
+                type: string
+                minLength: 1
+                maxLength: 128
+              audio_asset_id:
+                type: string
+                minLength: 1
+                maxLength: 128
+              audio_duration:
+                type: number
+                exclusiveMinimum: 0
+              pad:
+                type: number
+                minimum: 0
+              word_timestamps:
+                type: array
+                items:
+                  type: object
+              subtitle_vtt:
+                type: string
+                minLength: 1
+                maxLength: 20000
+              fallback_duration:
+                type: number
+                exclusiveMinimum: 0
+        idempotency_key:
+          type: string
+          minLength: 8
+        audio_fallback_policy:
+          type: string
+          enum:
+            - fail_closed
+            - degrade_silent
+        persist_timeline:
+          type: boolean
+        expected_version:
+          type: integer
+          minimum: 1
+    output_schema:
+      run_id: string
+      project_id: string
+      pipeline_id: string
+      artifact_kind: animatic
+      is_final_video: boolean
+      audio_mode: "full_audio | partial_degraded | silent_degraded"
+      total_duration: number
+      locked_durations: object
+      degraded_shots: array
+      timeline_manifest: object
+      persisted: boolean
+      manifest_version: "integer | null"
