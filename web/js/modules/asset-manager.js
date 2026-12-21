@@ -373,9 +373,6 @@ let registryExcludeTags = new Set();
 let registrySelectedIds = new Set();
 let selectedRegistryAssetId = '';
 let registryDetail = null;
-let registryContentLabelEditorAssetId = '';
-const registryContentLabelConflictByAsset = new Map();
-const registryContentLabelBusyAssets = new Set();
 let touchbarReportRevision = 0;
 let touchbarReportTimer = 0;
 let registryPrincipal = null;
@@ -1620,19 +1617,6 @@ async function saveAllowedRootPurge(rootId, options={}){
     const expectedVersion = Number(allowedRootSettingsState.revision || 1);
     return saveAllowedRootsRequest(`/api/storage-settings/roots/${encodeURIComponent(rootId)}/purge`, 'DELETE', {expected_version:expectedVersion}, options);
 }
-document.addEventListener('keydown', event => {
-    const input = event.target?.closest?.('[data-content-label-input]');
-    if(!input || event.key !== 'Enter') return;
-    event.preventDefault();
-    event.stopPropagation();
-    const assetId = input.dataset.contentLabelInput || '';
-    const names = parseRegistryTagNames(input.value || '');
-    void submitRegistryContentLabels(
-        assetId,
-        names.map(label => ({label, status: 'confirmed'})),
-        {closeEditor: true, statusMessage: `已补充内容标签：${names.join('、')}`}
-    );
-});
 document.addEventListener('click', event => {
     const target = event.target?.closest?.(
         '[data-storage-root-add],[data-storage-root-delete],[data-storage-root-alias-confirm],' +
@@ -6717,6 +6701,9 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
         </div>
     </div>`;
 }
+let registryContentLabelEditorAssetId = '';
+const registryContentLabelConflictByAsset = new Map();
+const registryContentLabelBusyAssets = new Set();
 function normalizeRegistryContentLabels(item={}){
     const raw = Array.isArray(item?.content_labels) ? item.content_labels : [];
     const auto = [];
@@ -6905,8 +6892,8 @@ function renderRegistryContentLabels(item={}, context='side'){
             ? 'display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:100%;padding:3px 6px 3px 8px;border:1px solid var(--sf-gold, #c9a86a);border-radius:6px;background:color-mix(in srgb, var(--sf-gold, #c9a86a) 12%, var(--card));color:var(--text);'
             : 'display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:100%;padding:3px 6px 3px 8px;border:1px solid var(--line-2);border-radius:6px;background:var(--soft);color:var(--text);';
         const badgeStyle = isAuto
-            ? 'font-size:10px;line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--sf-gold, #c9a86a);color:var(--sf-gold, #c9a86a);white-space:nowrap;flex:0 0 auto;'
-            : 'font-size:10px;line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap;flex:0 0 auto;';
+            ? 'font-size:var(--gw-type-label-md);line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--sf-gold, #c9a86a);color:var(--sf-gold, #c9a86a);white-space:nowrap;flex:0 0 auto;'
+            : 'font-size:var(--gw-type-label-md);line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap;flex:0 0 auto;';
         const confirmBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid var(--sf-gold, #c9a86a);border-radius:4px;background:color-mix(in srgb, var(--sf-gold, #c9a86a) 16%, transparent);color:var(--sf-gold, #c9a86a);cursor:pointer;flex:0 0 auto;';
         const rejectBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid var(--line-2);border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;flex:0 0 auto;';
         return `<span class="registry-content-label-chip is-${escapeAttr(entry.status)}" data-content-label-item="${escapeAttr(entry.label)}" data-content-label-status="${escapeAttr(entry.status)}" style="${chipStyle}">
@@ -6938,55 +6925,70 @@ function renderRegistryContentLabels(item={}, context='side'){
         ${editing ? `<div class="registry-inline-tag-editor" style="margin-top:8px;"><input id="registryContentLabelInput-${escapeAttr(context)}" type="text" placeholder="手动补充内容标签，多个用逗号分隔" maxlength="500" data-content-label-input="${escapeAttr(assetId)}" ${busy ? 'disabled' : ''}><button class="hw-btn hw-btn-gold" type="button" data-content-label-save="${escapeAttr(assetId)}" data-content-label-context="${escapeAttr(context)}" ${busy ? 'disabled' : ''}><i data-lucide="check"></i><span>保存</span></button><button class="hw-btn" type="button" data-content-label-editor="" ${busy ? 'disabled' : ''}><span>取消</span></button></div>` : ''}
     </div>`;
 }
-document.addEventListener('click', event => {
-    const contentLabelTrigger = event.target?.closest?.(
-        '[data-content-label-editor],[data-content-label-confirm],[data-content-label-reject],[data-content-label-save],[data-content-label-refresh]'
-    );
-    if(!contentLabelTrigger) return;
-    event.preventDefault?.();
-    event.stopPropagation?.();
-    if(contentLabelTrigger.hasAttribute('data-content-label-editor')){
-        registryContentLabelEditorAssetId = contentLabelTrigger.getAttribute('data-content-label-editor') || '';
-        rerenderRegistryContentLabelViews();
-        if(registryContentLabelEditorAssetId){
-            requestAnimationFrame(() => document.querySelector(`[data-content-label-input="${registryContentLabelEditorAssetId}"]`)?.focus());
-        }
-        return;
-    }
-    if(contentLabelTrigger.hasAttribute('data-content-label-confirm')){
-        const label = contentLabelTrigger.getAttribute('data-content-label-confirm') || '';
-        const assetId = contentLabelTrigger.getAttribute('data-asset-id') || '';
-        void submitRegistryContentLabels(assetId, [{label, status: 'confirmed'}], {
-            statusMessage: `已确认内容标签：${label}`,
-        });
-        return;
-    }
-    if(contentLabelTrigger.hasAttribute('data-content-label-reject')){
-        const label = contentLabelTrigger.getAttribute('data-content-label-reject') || '';
-        const assetId = contentLabelTrigger.getAttribute('data-asset-id') || '';
-        void submitRegistryContentLabels(assetId, [{label, status: 'rejected'}], {
-            statusMessage: `已屏蔽内容标签：${label}`,
-        });
-        return;
-    }
-    if(contentLabelTrigger.hasAttribute('data-content-label-save')){
-        const assetId = contentLabelTrigger.getAttribute('data-content-label-save') || '';
-        const block = contentLabelTrigger.closest('[data-registry-content-labels]');
-        const input = block?.querySelector('[data-content-label-input]')
-            || [...document.querySelectorAll('[data-content-label-input]')].find(node => node.dataset.contentLabelInput === assetId);
-        const names = parseRegistryTagNames(input?.value || '');
+if(typeof document !== 'undefined' && typeof document.addEventListener === 'function'){
+    document.addEventListener('keydown', event => {
+        const input = event.target?.closest?.('[data-content-label-input]');
+        if(!input || event.key !== 'Enter') return;
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        const assetId = input.dataset.contentLabelInput || '';
+        const names = parseRegistryTagNames(input.value || '');
         void submitRegistryContentLabels(
             assetId,
             names.map(label => ({label, status: 'confirmed'})),
             {closeEditor: true, statusMessage: `已补充内容标签：${names.join('、')}`}
         );
-        return;
-    }
-    if(contentLabelTrigger.hasAttribute('data-content-label-refresh')){
-        const assetId = contentLabelTrigger.getAttribute('data-content-label-refresh') || '';
-        void refreshRegistryContentLabels(assetId);
-    }
-});
+    });
+    document.addEventListener('click', event => {
+        const contentLabelTrigger = event.target?.closest?.(
+            '[data-content-label-editor],[data-content-label-confirm],[data-content-label-reject],[data-content-label-save],[data-content-label-refresh]'
+        );
+        if(!contentLabelTrigger) return;
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        if(contentLabelTrigger.hasAttribute('data-content-label-editor')){
+            registryContentLabelEditorAssetId = contentLabelTrigger.getAttribute('data-content-label-editor') || '';
+            rerenderRegistryContentLabelViews();
+            if(registryContentLabelEditorAssetId){
+                requestAnimationFrame(() => document.querySelector(`[data-content-label-input="${registryContentLabelEditorAssetId}"]`)?.focus());
+            }
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-confirm')){
+            const label = contentLabelTrigger.getAttribute('data-content-label-confirm') || '';
+            const assetId = contentLabelTrigger.getAttribute('data-asset-id') || '';
+            void submitRegistryContentLabels(assetId, [{label, status: 'confirmed'}], {
+                statusMessage: `已确认内容标签：${label}`,
+            });
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-reject')){
+            const label = contentLabelTrigger.getAttribute('data-content-label-reject') || '';
+            const assetId = contentLabelTrigger.getAttribute('data-asset-id') || '';
+            void submitRegistryContentLabels(assetId, [{label, status: 'rejected'}], {
+                statusMessage: `已屏蔽内容标签：${label}`,
+            });
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-save')){
+            const assetId = contentLabelTrigger.getAttribute('data-content-label-save') || '';
+            const block = contentLabelTrigger.closest('[data-registry-content-labels]');
+            const input = block?.querySelector('[data-content-label-input]')
+                || [...document.querySelectorAll('[data-content-label-input]')].find(node => node.dataset.contentLabelInput === assetId);
+            const names = parseRegistryTagNames(input?.value || '');
+            void submitRegistryContentLabels(
+                assetId,
+                names.map(label => ({label, status: 'confirmed'})),
+                {closeEditor: true, statusMessage: `已补充内容标签：${names.join('、')}`}
+            );
+            return;
+        }
+        if(contentLabelTrigger.hasAttribute('data-content-label-refresh')){
+            const assetId = contentLabelTrigger.getAttribute('data-content-label-refresh') || '';
+            void refreshRegistryContentLabels(assetId);
+        }
+    });
+}
 function renderRegistryEditableTags(item={}, context='side'){
     const tags = Array.isArray(item.tags) ? item.tags : [];
     const editing = registryTagEditorAssetId === item.id;

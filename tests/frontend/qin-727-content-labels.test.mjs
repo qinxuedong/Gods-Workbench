@@ -49,13 +49,11 @@ test('QIN-727 AC3：详情页区分 auto/confirmed 态、携带 expected_version
             activeTimers.delete(handle);
             return fn(...a);
         }, ms, ...args);
-        handle?.unref?.();
         activeTimers.add(handle);
         return handle;
     };
     globalThis.setInterval = (fn, ms, ...args) => {
         const handle = origSetInterval(fn, ms, ...args);
-        handle?.unref?.();
         activeTimers.add(handle);
         return handle;
     };
