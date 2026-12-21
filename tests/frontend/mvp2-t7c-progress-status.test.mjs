@@ -400,3 +400,113 @@ test('主状态接口失败时进度面板显示错误态，不白屏', async ()
     assert.equal(notice.hidden, false, '主状态接口失败应显示明确错误态');
     assert.match(notice.textContent, /任务状态暂时不可读/);
 });
+
+test('失败原因对齐后端契约：优先失败事件摘要，其次 paused_reason，忽略未定义别名', async () => {
+    const h = createHarness(async path => {
+        const base = baseline(path);
+        if (base !== undefined) return base;
+        if (path === '/api/agent/runs/run-contract-paused') {
+            return jsonResponse({
+                version: 6,
+                status: 'failed',
+                stage: 'storyboard_text',
+                paused_reason: '<b>配额耗尽</b>：需调整配置后重试',
+                error: '未定义别名不应被读取',
+                last_error: '未定义别名不应被读取'
+            });
+        }
+        if (path.startsWith('/api/agent/runs/run-contract-paused/events?')) {
+            return jsonResponse({events: [], cursor: null});
+        }
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await h.init();
+    await h.load('job_agent_run-contract-paused');
+
+    const failure = progressPanel(h).children[3];
+    assert.equal(failure.hidden, false);
+    assert.equal(failure.children[1].textContent, '<b>配额耗尽</b>：需调整配置后重试');
+    assert.equal(failure.children[1].children.length, 0, 'paused_reason 必须纯文本渲染防 XSS');
+});
+
+test('无失败事件与 paused_reason 时，不读取未定义别名，且可回退至最新事件摘要', async () => {
+    const h = createHarness(async path => {
+        const base = baseline(path);
+        if (base !== undefined) return base;
+        if (path === '/api/agent/runs/run-contract-fallback') {
+            return jsonResponse({
+                version: 4,
+                status: 'failed',
+                stage: 'scene_script',
+                error: '不应读取的 error 字段',
+                error_message: '不应读取的 error_message 字段'
+            });
+        }
+        if (path.startsWith('/api/agent/runs/run-contract-fallback/events?')) {
+            return jsonResponse({events: [
+                event(1, {version: 4, stage: 'scene_script', event_type: 'run.aborted', summary: '上游审阅中止，请检查分场约束'})
+            ], cursor: null});
+        }
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await h.init();
+    await h.load('job_agent_run-contract-fallback');
+
+    const failure = progressPanel(h).children[3];
+    assert.equal(failure.hidden, false);
+    assert.equal(failure.children[1].textContent, '上游审阅中止，请检查分场约束');
+});
+
+test('candidate/clarifications/reviews 任一 5xx 不中断 refreshRun，进度与按钮正常更新', async () => {
+    let shouldFailSubApis = true;
+    const h = createHarness(async path => {
+        if (path === '/api/asset-registry/projects?archived=false&deleted=false') return jsonResponse({projects: []});
+        if (path === '/api/agent/config') return jsonResponse({ready: false});
+        if (path === '/api/agent/runs/run-sub-err') {
+            return jsonResponse({version: 3, status: 'running', stage: 'full_script'});
+        }
+        if (path.startsWith('/api/agent/runs/run-sub-err/events?')) {
+            return jsonResponse({events: [
+                event(1, {version: 1, stage: 'brief', event_type: 'run.started', summary: '简报完成'}),
+                event(2, {version: 2, stage: 'outline_characters', event_type: 'stage.gate.passed', summary: '大纲人物完成'}),
+                event(3, {version: 3, stage: 'full_script', event_type: 'attempt.queued', summary: '完整剧本进行中'})
+            ], cursor: null});
+        }
+        if (path.endsWith('/candidate')) {
+            return shouldFailSubApis ? errorResponse(502, '候选服务暂时不可用') : jsonResponse({candidate: null});
+        }
+        if (path.endsWith('/clarifications')) {
+            return shouldFailSubApis ? errorResponse(503, '澄清服务暂时不可用') : jsonResponse({questions: [], is_pending: false});
+        }
+        if (path.endsWith('/reviews')) {
+            return shouldFailSubApis ? errorResponse(500, '导出列表服务内部错误') : jsonResponse({reviews: []});
+        }
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await h.init();
+    await h.load('job_agent_run-sub-err');
+
+    const panel = progressPanel(h);
+    // 即使三个子接口全 5xx，进度步骤仍正常渲染（不白屏）。
+    assert.match(panel.children[1].textContent, /当前步骤：完整剧本（3\/6）/);
+    assert.deepEqual(
+        panel.children[2].children.map(row => row.dataset.stepState),
+        ['done', 'done', 'active', 'pending', 'pending', 'pending']
+    );
+    // 明确展示降级错误态，不吞掉也不白屏。
+    const notice = panel.children[4];
+    assert.equal(notice.hidden, false);
+    assert.equal(notice.dataset.gwDegradation, 'pending');
+    assert.match(notice.textContent, /审核候选暂时不可读/);
+    assert.match(notice.textContent, /澄清问题暂时不可读/);
+    assert.match(notice.textContent, /可导出版本暂时不可读/);
+
+    // 下一轮轮询恢复后，降级提示应自动清除。
+    shouldFailSubApis = false;
+    await h.timers.at(-1).callback();
+    assert.equal(panel.children[4].hidden, true);
+    assert.equal(panel.children[4].textContent, '');
+});
