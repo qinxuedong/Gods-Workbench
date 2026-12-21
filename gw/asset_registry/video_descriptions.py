@@ -82,8 +82,11 @@ def set_settings(payload: dict[str, Any]) -> dict[str, Any]:
     return get_settings()
 
 
-def validate_provider_selection(provider_id: str, model: str) -> None:
-    """只认当前服务端平台白名单中的已启用视觉模型，不读取或返回凭据。"""
+def validate_whitelisted_model(provider_id: str, model: str) -> None:
+    """只认当前服务端平台白名单中的已启用模型，不读取或返回凭据。
+
+    供视频描述设置/任务与内容级标签自动写共用（QIN-725 最小公共校验抽出）。
+    """
     from gw.settings import default_provider_service
 
     providers = default_provider_service.get_snapshot().providers
@@ -100,6 +103,11 @@ def validate_provider_selection(provider_id: str, model: str) -> None:
     models = provider.get("chat_models")
     if not isinstance(models, list) or model not in models:
         raise CleanroomException(400, "VLM_MODEL_UNAVAILABLE", "请选择该平台已登记的模型")
+
+
+def validate_provider_selection(provider_id: str, model: str) -> None:
+    """只认当前服务端平台白名单中的已启用视觉模型，不读取或返回凭据。"""
+    validate_whitelisted_model(provider_id, model)
 
 
 def _sample_times(segment: dict[str, Any]) -> list[float]:
@@ -336,4 +344,5 @@ __all__ = [
     "set_settings",
     "validate_provider_selection",
     "validate_settings",
+    "validate_whitelisted_model",
 ]

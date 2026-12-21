@@ -1297,6 +1297,60 @@ def get_registry_asset(
     return {"asset": repo.get_asset(asset_id), "data_status": DATA_STATUS_OK}
 
 
+@router.get(
+    "/assets/{asset_id}/content-labels",
+    summary="读取素材内容级标签",
+    status_code=status.HTTP_200_OK,
+)
+def get_registry_asset_content_labels(
+    asset_id: str,
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    _read_auth(authorization, x_user_role)
+    return {**repo.get_content_labels(asset_id), "data_status": DATA_STATUS_OK}
+
+
+@router.put(
+    "/assets/{asset_id}/content-labels",
+    summary="人工审校素材内容级标签",
+    status_code=status.HTTP_200_OK,
+)
+def update_registry_asset_content_labels(
+    asset_id: str,
+    payload: Optional[Dict[str, Any]] = Body(None),
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    context = _edit_auth(authorization, x_user_role)
+    body = _payload(payload)
+    if set(body) - {"expected_version", "labels"}:
+        raise CleanroomException(400, "INVALID_REQUEST", "内容标签字段无效")
+    if "expected_version" not in body or "labels" not in body:
+        raise CleanroomException(400, "INVALID_REQUEST", "缺少 expected_version 或 labels")
+    raw_asset = repo.get_asset(asset_id)
+    if str(getattr(context, "role", "") or "").lower() not in {"editor", "admin", "governor"}:
+        raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
+    project_ids = list(raw_asset.get("project_ids") or [])
+    if raw_asset.get("project_id") and raw_asset["project_id"] not in project_ids:
+        project_ids.append(raw_asset["project_id"])
+    for pid in project_ids:
+        try:
+            require_project_write_context(pid, context)
+        except CleanroomException as exc:
+            if exc.status_code == 404:
+                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
+            raise
+    return {
+        **repo.update_content_labels(
+            asset_id,
+            expected_version=body.get("expected_version"),
+            labels=body.get("labels"),
+        ),
+        "data_status": DATA_STATUS_OK,
+    }
+
+
 @router.get("/assets/{asset_id}/provenance", summary="反查产物来源链", status_code=status.HTTP_200_OK)
 def get_registry_asset_provenance(
     asset_id: str,
