@@ -283,6 +283,7 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/asset-registry/assets/resolve-reference",
         "/api/asset-registry/assets/tags",
         "/api/asset-registry/assets/{p}",
+        "/api/asset-registry/assets/{p}/provenance",
         "/api/asset-registry/assets/{p}/image-versions",
         "/api/asset-registry/assets/{p}/image-versions/{p}",
         "/api/asset-registry/assets/{p}/image-versions/{p}/media",

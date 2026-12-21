@@ -14,6 +14,7 @@ import {
   normalizeProvenance,
   provenanceNodes,
   renderProvenanceChain,
+  isProvenanceNodeNavigable,
   setProvenanceNavigateHandler,
   getProvenanceNavigateHandler,
   handleProvenanceNodeClick,
@@ -182,6 +183,127 @@ test('挂载接线：统一资产详情渲染来源链，事件委托接入导�
   const detailFn = managerSource.slice(fnStart, fnEnd);
   assert.ok(detailFn.includes('${renderProvenanceChain(item)}'), '资产详情应挂载来源链区块');
   assert.ok(managerSource.includes('if(handleProvenanceNodeClick(event)) return;'), '点击委托应接入 provenance 分发');
+});
+
+test('AC2 后端契约 shot_ids 数组兼容（QIN-440 ProducedAssetProvenance）', () => {
+  const realPayload = {
+    asset_id: 'out-prod-1',
+    provenance: {
+      project_id: 'proj-1',
+      task_id: 'task-9',
+      artifact_version_id: 'ver-3',
+      shot_ids: ['shot-01', '  shot-02  ', '', '   '],
+      reference_asset_ids: ['ref-1'],
+      produced_by: 'agent_pipeline',
+    },
+  };
+  const norm = normalizeProvenance(realPayload);
+  assert.deepEqual(norm.shotIds, ['shot-01', 'shot-02']);
+  assert.equal(norm.shotId, 'shot-01');
+  const html = renderProvenanceChain(realPayload);
+  assert.ok(html.includes('镜头：shot-01'), '应渲染首个镜头');
+  assert.ok(html.includes('镜头：shot-02'), '应渲染多个镜头');
+  assert.ok(!html.includes(`镜头：${PROVENANCE_UNKNOWN_TEXT}`), '有 shot_ids 时不得退化为未知');
+
+  const emptyShotsHtml = renderProvenanceChain({
+    asset_id: 'out-prod-2',
+    provenance: { artifact_version_id: 'ver-4', task_id: 'task-10', shot_ids: [], reference_asset_ids: [] },
+  });
+  assert.ok(emptyShotsHtml.includes(`镜头：${PROVENANCE_UNKNOWN_TEXT}`), '空 shot_ids 应显示镜头未知');
+});
+
+test('AC1 生产可导航类型约束：无目标路由节点渲染为不可点静态元素且不触发回调', () => {
+  const calls = [];
+  setProvenanceNavigateHandler((kind, id) => calls.push([kind, id]), {
+    navigableKinds: ['asset', 'task', 'reference'],
+  });
+  try {
+    assert.equal(isProvenanceNodeNavigable('asset'), true);
+    assert.equal(isProvenanceNodeNavigable('task'), true);
+    assert.equal(isProvenanceNodeNavigable('reference'), true);
+    assert.equal(isProvenanceNodeNavigable('version'), false);
+    assert.equal(isProvenanceNodeNavigable('shot'), false);
+
+    const html = renderProvenanceChain(fullItem);
+    assert.ok(html.includes('<button class="prov-node" type="button" data-prov-kind="asset" data-prov-id="out-1"'));
+    assert.ok(html.includes('<button class="prov-node" type="button" data-prov-kind="task" data-prov-id="t-1"'));
+    assert.ok(html.includes('<button class="prov-node" type="button" data-prov-kind="reference" data-prov-id="a-1"'));
+    assert.ok(html.includes('<span class="prov-node prov-node-static" data-prov-kind="version" data-prov-static="1" aria-disabled="true"'));
+    assert.ok(html.includes('<span class="prov-node prov-node-static" data-prov-kind="shot" data-prov-static="1" aria-disabled="true"'));
+    assert.ok(!html.includes('data-prov-kind="version" data-prov-id='));
+    assert.ok(!html.includes('data-prov-kind="shot" data-prov-id='));
+
+    assert.equal(handleProvenanceNodeClick(fakeEvent('version', 'v1')), false);
+    assert.equal(handleProvenanceNodeClick(fakeEvent('shot', 's-1')), false);
+    assert.equal(handleProvenanceNodeClick(fakeEvent('reference', 'a-1')), true);
+    assert.deepEqual(calls, [['reference', 'a-1']]);
+  } finally {
+    setProvenanceNavigateHandler(null);
+  }
+});
+
+test('主路径详情栏、全屏查看器、生产回调与 provenance API 补查接线', () => {
+  const managerSource = read('web/js/modules/asset-manager.js');
+  const previewSource = read('web/js/modules/asset-manager/preview.js');
+  const apiSource = read('web/js/modules/asset-manager/api.js');
+
+  const regStart = managerSource.indexOf('function renderRegistryDetail()');
+  assert.ok(regStart > 0, '应存在主路径 renderRegistryDetail');
+  const regEnd = managerSource.indexOf('function assetRackBoard()', regStart);
+  const regBody = managerSource.slice(regStart, regEnd);
+  assert.ok(regBody.includes('${renderProvenanceChain(item)}'), '主路径资产详情栏应挂载 renderProvenanceChain(item)');
+
+  assert.ok(
+    managerSource.includes("setProvenanceNavigateHandler(navigateProvenanceNode, {navigableKinds:['asset', 'task', 'reference']})"),
+    '生产初始化应注册 provenance 跳转回调并标注无目标路由节点不可点',
+  );
+
+  const modelStart = previewSource.indexOf('function renderDetailModelInspector(');
+  const contentStart = previewSource.indexOf('function renderDetailViewerInspectorContent(');
+  const headerStart = previewSource.indexOf('function renderDetailInspectorHeader(');
+  assert.ok(modelStart > 0 && contentStart > modelStart && headerStart > contentStart);
+  assert.ok(
+    previewSource.slice(modelStart, contentStart).includes('${renderProvenanceChain(item)}'),
+    '全屏模型详情查看器应挂载 renderProvenanceChain(item)',
+  );
+  assert.ok(
+    previewSource.slice(contentStart, headerStart).includes('${renderProvenanceChain(item)}'),
+    '全屏常规详情查看器应挂载 renderProvenanceChain(item)',
+  );
+  assert.ok(previewSource.includes('if(handleProvenanceNodeClick(event)) return;'), '全屏查看器点击委托应接入 provenance 跳转');
+  assert.ok(apiSource.includes('/api/asset-registry/assets/${encodeURIComponent(assetId)}/provenance'), 'api.js 应提供 provenance 反查接口');
+  assert.ok(previewSource.includes('hydrateRegistryAssetProvenance('), 'preview.js 应在详情缺失 provenance 时补查来源链');
+
+  // QA 阻断 1 回归：全屏查看器点击 reference 节点切换关联资产时，必须同步 mediaCanvasItems 与活动检查器项
+  const relatedStart = previewSource.indexOf('async function openRegistryRelatedAsset(');
+  const relatedEnd = previewSource.indexOf('async function openRegistryAssetInBoard(', relatedStart);
+  assert.ok(relatedStart > 0 && relatedEnd > relatedStart);
+  assert.ok(
+    previewSource.slice(relatedStart, relatedEnd).includes('syncRelatedAssetIntoDetailViewer(item)'),
+    'openRegistryRelatedAsset 应调用 syncRelatedAssetIntoDetailViewer 同步参考画布与检查器',
+  );
+  const syncStart = previewSource.indexOf('function syncRelatedAssetIntoDetailViewer(');
+  const syncEnd = previewSource.indexOf('async function hydrateRegistryAssetProvenance(', syncStart);
+  assert.ok(syncStart > 0 && syncEnd > syncStart);
+  const syncBody = previewSource.slice(syncStart, syncEnd);
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasItems ='), '切换关联资产应更新 mediaCanvasItems');
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasActiveId ='), '切换关联资产应更新 mediaCanvasActiveId');
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasLayout = initialDetailMediaCanvasLayout('), '切换关联资产应重算画布布局');
+  assert.ok(syncBody.includes('detailViewerState.mediaCanvasFitted = false'), '切换关联资产应重置画布自适应缩放');
+
+  // QA 阻断 2 回归：双击卡片进入全屏查看器经 hydrateDetailRegistryAsset 必须补查 provenance 并同步 mediaCanvasItems
+  const hydrateDetailStart = previewSource.indexOf('async function hydrateDetailRegistryAsset(');
+  const hydrateDetailEnd = previewSource.indexOf('async function openDetailOfficeAsset(', hydrateDetailStart);
+  assert.ok(hydrateDetailStart > 0 && hydrateDetailEnd > hydrateDetailStart);
+  assert.ok(
+    previewSource.slice(hydrateDetailStart, hydrateDetailEnd).includes('hydrateRegistryAssetProvenance(updated.id)'),
+    'hydrateDetailRegistryAsset 应在缺失 provenance 时触发补查',
+  );
+  const hydrateProvBody = previewSource.slice(syncEnd);
+  assert.ok(
+    hydrateProvBody.includes('detailViewerState.mediaCanvasItems = (detailViewerState.mediaCanvasItems || []).map(patchProvenance)'),
+    'hydrateRegistryAssetProvenance 应同步更新 mediaCanvasItems 以驱动参考画布检查器重绘',
+  );
 });
 
 test('测试文件已登记 tests/frontend/node-files.txt（缺失则 CI 红）', () => {

@@ -24,7 +24,7 @@ import {pathCompareKey} from './asset-manager/path-utils.js';
 import {workflowAssetId, workflowLibraryId, workflowCategoryId, workflowSourceId, zipWorkflowFiles} from './asset-manager/workflow-assets.js';
 import {openAssetCollectOverlay} from './asset-collect-panel.js';
 import {createHttpCollectAdapter} from './asset-collect-panel.js';
-import {renderProvenanceChain, handleProvenanceNodeClick} from './asset-manager/provenance.js';
+import {renderProvenanceChain, handleProvenanceNodeClick, setProvenanceNavigateHandler} from './asset-manager/provenance.js';
 import {renderCollectProvenance, resolveCollectDeleteAssetId} from './asset-manager/collect-provenance.js';
 import {
     composeLutPreview,
@@ -6827,6 +6827,7 @@ function renderRegistryDetail(){
                 </div>`}
                 ${classification.summary ? `<div class="detail-caption"><strong>智能描述</strong><p>${escapeHtml(classification.summary)}</p></div>` : ''}
                 ${workflowProvenanceLinks(item)}
+                ${renderProvenanceChain(item)}
                 ${comfyActions}
                 ${renderRegistryEditableTags(item, 'side')}
                 ${renderRegistryRelations(item)}
@@ -13066,6 +13067,18 @@ function scheduleDeferredBootRequests(){
     // 首次使用时加载对应域即可，行为不变。
 }
 const resumeRegistryAutomaticIndexPolling = startRegistryAutomaticIndexPolling;
+function navigateProvenanceNode(kind, id){
+    const targetId = String(id || '').trim();
+    if(!targetId) return;
+    if(kind === 'asset' || kind === 'reference'){
+        void gwCall('preview', 'openRegistryRelatedAsset', targetId).catch(err => setStatus(err?.message || '来源资产读取失败'));
+        return;
+    }
+    if(kind === 'task'){
+        window.location.assign(`/static/pages/collab.html?view=tasks&job_id=${encodeURIComponent(targetId)}`);
+    }
+}
+setProvenanceNavigateHandler(navigateProvenanceNode, {navigableKinds:['asset', 'task', 'reference']});
 document.addEventListener('DOMContentLoaded', () => {
     // 目录设置页与权限允许根子页没有资产库首屏，直接放行延后域，避免闸门永久关闭。
     if(directorySettingsPage){ openDeferredDomainGate(); loadGlobalDirectorySettings(); return; }
