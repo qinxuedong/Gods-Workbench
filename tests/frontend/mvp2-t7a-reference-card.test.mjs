@@ -449,3 +449,102 @@ test('测试文件已登记 tests/frontend/node-files.txt（缺失则 CI 红）'
     const listed = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
     assert.ok(listed.includes('tests/frontend/mvp2-t7a-reference-card.test.mjs'), 'node-files.txt 应登记本测试');
 });
+
+
+test('复审返工：会话输入框按 Enter 触发读取参考并拦截冒泡', async () => {
+    const harness = createHarness(async path => {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references`) return jsonResponse(referenceSet(DEFAULT_ITEMS));
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await harness.init();
+    harness.nodes.get('agentTaskProject').value = PROJECT_ID;
+    harness.sessionInput().value = SESSION_ID;
+    let prevented = false;
+    let stopped = false;
+    harness.sessionInput().emit('keydown', {
+        key: 'Enter',
+        isComposing: false,
+        preventDefault: () => { prevented = true; },
+        stopPropagation: () => { stopped = true; }
+    });
+    await waitFor(() => harness.statusNode().textContent.includes('已读取 3 条参考'));
+    assert.equal(prevented, true, 'Enter 必须阻止默认表单提交');
+    assert.equal(stopped, true, 'Enter 必须阻止向 agentTaskForm 冒泡');
+    assert.equal(harness.calls.filter(call => (call.options.method || 'GET') === 'POST').length, 0, '不得误触建任务 POST');
+});
+
+test('复审返工：切换会话 GET 失败清空旧状态且不残留跨会话提交风险', async () => {
+    const harness = createHarness(async path => {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references`) return jsonResponse(referenceSet(DEFAULT_ITEMS, 5));
+        if (path === '/api/agent/sessions/session-missing/references') return errorResponse(404, '参考策展会话不存在');
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await harness.init();
+    await harness.read(SESSION_ID);
+    assert.equal(harness.cards().length, 3);
+
+    await harness.read('session-missing');
+    assert.match(harness.statusNode().textContent, /HTTP 404/);
+    assert.equal(harness.cards().length, 0, '切换会话失败后必须清空旧卡片');
+    assert.equal(harness.puts().length, 0, '不得自动向新会话发起 PUT');
+});
+
+test('复审返工：GET 返回 project_id 与当前项目不一致时拒绝加载', async () => {
+    const harness = createHarness(async path => {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+            return jsonResponse({ ...referenceSet(DEFAULT_ITEMS, 7), project_id: 'other-project' });
+        }
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await harness.init();
+    await harness.read(SESSION_ID);
+    assert.match(harness.statusNode().textContent, /project_id 与当前所属项目不一致/);
+    assert.equal(harness.cards().length, 0, '跨项目响应不得渲染');
+});
+
+test('复审返工：moveReference 非 409 失败后强制重拉，409 重读保留冲突提示', async () => {
+    let reads = 0;
+    let puts = 0;
+    const harness = createHarness(async (path, options) => {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references` && (options.method || 'GET') === 'GET') {
+            reads += 1;
+            return jsonResponse(referenceSet(DEFAULT_ITEMS, 3 + reads));
+        }
+        if ((options.method || 'GET') === 'PUT') {
+            puts += 1;
+            if (puts === 1) return jsonResponse(referenceSet([
+                { asset_id: 'asset-alpha', order: 0 },
+                { asset_id: 'asset-beta', order: 0 },
+                { asset_id: 'asset-gamma', order: 2 }
+            ], 5));
+            return errorResponse(500, '写入中断');
+        }
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+
+    await harness.init();
+    await harness.read();
+    await harness.button(harness.cards()[0], '下移').emit('click');
+    await waitFor(() => reads === 2);
+    assert.equal(puts, 2);
+    assert.match(harness.statusNode().textContent, /排序未全部保存，已重新读取最新参考集/);
+
+    let conflictReads = 0;
+    const conflict = createHarness(async (path, options) => {
+        if (path === `/api/agent/sessions/${SESSION_ID}/references`) {
+            conflictReads += 1;
+            return jsonResponse(referenceSet(DEFAULT_ITEMS, conflictReads === 1 ? 3 : 9));
+        }
+        if (options.method === 'PUT') return errorResponse(409, '版本冲突');
+        throw new Error(`未预期的本地请求：${path}`);
+    });
+    await conflict.init();
+    await conflict.read();
+    await conflict.button(conflict.cards()[0], '选中').emit('click');
+    await waitFor(() => conflictReads === 2);
+    assert.match(conflict.statusNode().textContent, /版本冲突/);
+    assert.match(conflict.statusNode().textContent, /已重新读取最新参考集/);
+});
