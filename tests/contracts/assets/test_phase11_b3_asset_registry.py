@@ -54,10 +54,10 @@ def assets(client):
 
 def test_a2_contract_and_route_matrix_are_stable():
     fixture = json.loads((FIXTURES / "phase11-b3-route-matrix.json").read_text(encoding="utf-8"))
-    assert fixture["path_count"] == 53
-    assert fixture["method_path_count"] == 63
-    assert len(_paths()) == 53
-    assert len(_pairs()) == 63
+    assert fixture["path_count"] == 54
+    assert fixture["method_path_count"] == 64
+    assert len(_paths()) == 54
+    assert len(_pairs()) == 64
     text = CATALOG.read_text(encoding="utf-8")
     assert "version: p12-a2-3" in text
     assert "ASSET_REGISTRY_NOT_INTEGRATED" not in text

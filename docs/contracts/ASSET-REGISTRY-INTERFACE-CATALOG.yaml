@@ -253,6 +253,13 @@ interfaces:
     response_200: "返回真实帧清单 {asset_id,version,duration_seconds,width,height,frames[{index,at_seconds,output_name,size_bytes,status}],count,generated,cached}；output_name 为相对 GW_DATA_DIR 的真实落盘路径，命中缓存时 status=cached 且不再抽帧；第 N 帧可用 /api/download-output 取字节流"
     response_503: {code: MEDIA_PROCESS_FAILED, unavailable: true, endpoint: /api/asset-registry, message: "ffmpeg/ffprobe 缺失或分镜失败"}
     acceptance: "统一错误包 {detail:{code,message,...}}；写入必须可读回，删除必须不再返回；缺依赖 503 不得静默假成功"
+  - name: post_api_asset_registry_content_labels_jobs
+    method: POST
+    path: /api/asset-registry/content-labels/jobs
+    body: "JSON object {root_id} 或 {asset_ids:[...]} 二选一；未认证先 401，只读角色 403，禁止传模型凭据字段"
+    status: [200, 400, 401, 403, 404, 409, 413, 503]
+    response_200: "202 受理并返回 {job_id, job, poll_hint}；未配置白名单视觉模型 409 VLM_MODEL_UNAVAILABLE，asset_ids 为空 400 INVALID_REQUEST，不可见资产 404 ASSET_NOT_FOUND"
+    acceptance: "统一错误包 {detail:{code,message,...}}；批处理逐条失败隔离并落盘 content_labels，人工 confirmed/rejected 不被覆盖；源文件只读且默认不外呼"
   - name: get_api_asset_registry_facets
     method: GET
     path: /api/asset-registry/facets

@@ -26,6 +26,11 @@ MAX_TAGS = 20
 MAX_TAG_LENGTH = 80
 _IMAGE_WIDTH = 320
 _IMAGE_HEIGHT = 180
+# QIN-726：图片内容级标签受控缩略图与投影口径
+_IMAGE_MAX_SIDE = 512
+_IMAGE_LABEL_TIMEOUT_SECONDS = 60
+_IMAGE_LABEL_MAX_OUTPUT_TOKENS = 400
+_CONTENT_LABEL_PROJECTION_CONFIDENCE = 0.5
 
 
 class VideoDescriptionError(Exception):
@@ -336,11 +341,197 @@ def process_asset(
     return {"generated": len(updates), "failed": failed, "errors": errors}
 
 
+def _image_thumbnail(source: Path) -> bytes:
+    """只读打开源图片，内存降采样为最长边不超过 512px 的 JPEG 缩略图。"""
+    try:
+        from PIL import Image, ImageOps
+    except Exception:
+        raise VideoDescriptionError("IMAGE_DECODE_FAILED") from None
+    try:
+        with source.open("rb") as handle:
+            with Image.open(handle) as decoded:
+                frame = decoded.convert("RGB")
+                frame.load()
+        frame = ImageOps.contain(frame, (_IMAGE_MAX_SIDE, _IMAGE_MAX_SIDE))
+        output = io.BytesIO()
+        frame.save(output, format="JPEG", quality=82, optimize=True)
+        return output.getvalue()
+    except Exception:
+        raise VideoDescriptionError("IMAGE_DECODE_FAILED") from None
+
+
+def _parse_image_label_reply(reply: Any) -> dict[str, Any]:
+    """严格解析图片标签回复：{"tags":[{"label":str,"confidence":0..1}]}。"""
+    if not isinstance(reply, str):
+        raise VideoDescriptionError("VLM_OUTPUT_INVALID")
+    try:
+        value = json.loads(reply)
+    except (json.JSONDecodeError, TypeError):
+        raise VideoDescriptionError("VLM_OUTPUT_INVALID") from None
+    if not isinstance(value, dict) or set(value) != {"tags"}:
+        raise VideoDescriptionError("VLM_OUTPUT_INVALID")
+    tags = value.get("tags")
+    if not isinstance(tags, list) or len(tags) > MAX_TAGS:
+        raise VideoDescriptionError("VLM_OUTPUT_INVALID")
+    normalized: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in tags:
+        if not isinstance(entry, dict) or set(entry) != {"label", "confidence"}:
+            raise VideoDescriptionError("VLM_OUTPUT_INVALID")
+        label = entry.get("label")
+        confidence = entry.get("confidence")
+        if not isinstance(label, str):
+            raise VideoDescriptionError("VLM_OUTPUT_INVALID")
+        clean = label.strip()
+        if not clean or len(clean) > MAX_TAG_LENGTH:
+            raise VideoDescriptionError("VLM_OUTPUT_INVALID")
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not math.isfinite(float(confidence))
+            or not 0.0 <= float(confidence) <= 1.0
+        ):
+            raise VideoDescriptionError("VLM_OUTPUT_INVALID")
+        key = clean.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"label": clean, "confidence": float(confidence)})
+    return {"tags": normalized}
+
+
+def project_video_asset_labels(asset: dict[str, Any]) -> dict[str, Any]:
+    """把既有 video_descriptions 结果投影为内容级标签（纯函数，零外呼）。"""
+    metadata = asset.get("metadata") if isinstance(asset, dict) else None
+    segments = metadata.get("video_segments") if isinstance(metadata, dict) else None
+    if not isinstance(segments, list) or not segments:
+        return {"labels": [], "error_code": "VIDEO_DESCRIPTIONS_UNAVAILABLE"}
+    labels: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for segment in segments:
+        if not isinstance(segment, dict):
+            continue
+        tags = segment.get("tags")
+        if not isinstance(tags, list):
+            continue
+        for tag in tags:
+            if not isinstance(tag, str):
+                continue
+            clean = tag.strip()
+            if not clean or len(clean) > MAX_TAG_LENGTH:
+                continue
+            key = clean.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            labels.append(
+                {
+                    "label": clean,
+                    "confidence": _CONTENT_LABEL_PROJECTION_CONFIDENCE,
+                }
+            )
+            if len(labels) >= MAX_TAGS:
+                return {"labels": labels, "error_code": None}
+    if not labels:
+        return {"labels": [], "error_code": "VIDEO_DESCRIPTIONS_UNAVAILABLE"}
+    return {"labels": labels, "error_code": None}
+
+
+def process_image_asset(
+    asset: dict[str, Any],
+    *,
+    provider_id: str,
+    model: str,
+    prompt: str,
+    checkpoint: Callable[[], None],
+    is_auto: bool = False,
+) -> dict[str, Any]:
+    """为单张图片生成 auto 内容标签：受控缩略图走服务端网关，源文件只读。"""
+    from gw.asset_registry import repository as repo
+    from gw.asset_registry.generation_metadata import IMAGE_SUFFIXES
+    from gw.settings import chat as chat_runtime
+
+    asset_id = str(asset.get("asset_id") or asset.get("id") or "")
+    relpath = str(asset.get("canonical_relpath") or asset.get("name") or "")
+    if Path(relpath).suffix.lower() not in IMAGE_SUFFIXES:
+        return {"labels": [], "error_code": "IMAGE_FORMAT_UNSUPPORTED"}
+    source = repo._asset_local_video_path(asset)
+    if source is None:
+        return {"labels": [], "error_code": "IMAGE_SOURCE_UNAVAILABLE"}
+    expected_version = asset.get("version")
+    expected_scan_version = asset.get("scan_version")
+    try:
+        initial_file_version = _file_version(source)
+    except OSError:
+        return {"labels": [], "error_code": "IMAGE_SOURCE_UNAVAILABLE"}
+    if isinstance(expected_scan_version, dict) and not _same_file_version(
+        initial_file_version, expected_scan_version
+    ):
+        return {"labels": [], "error_code": "ASSET_CHANGED_DURING_VLM"}
+
+    def verify_current() -> bool:
+        checkpoint()
+        if is_auto and not get_settings()["auto_enabled"]:
+            raise VideoDescriptionError("VLM_AUTO_DISABLED")
+        snapshot = repo.readonly_registry_snapshot()
+        current = repo.visible_asset_from_snapshot(snapshot, asset_id)
+        if not isinstance(current, dict) or current.get("version") != expected_version:
+            return False
+        try:
+            return _same_file_version(_file_version(source), initial_file_version)
+        except OSError:
+            return False
+
+    try:
+        if not verify_current():
+            return {"labels": [], "error_code": "ASSET_CHANGED_DURING_VLM"}
+        thumbnail = _image_thumbnail(source)
+        if not verify_current():
+            return {"labels": [], "error_code": "ASSET_CHANGED_DURING_VLM"}
+        image_url = "data:image/jpeg;base64," + base64.b64encode(thumbnail).decode("ascii")
+        response = chat_runtime.complete_messages(
+            {"provider_id": provider_id, "model": model},
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "根据用户提示和图片生成内容标签。只输出一个合法 JSON 对象，"
+                        "键必须严格为 tags；tags 为对象数组，每个对象严格包含 label（字符串）"
+                        "与 confidence（0 到 1 的小数）。不要输出 Markdown 或其它文字。"
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": image_url}},
+                    ],
+                },
+            ],
+            timeout_seconds=_IMAGE_LABEL_TIMEOUT_SECONDS,
+            max_output_tokens=_IMAGE_LABEL_MAX_OUTPUT_TOKENS,
+            endpoint="/api/asset-registry/content-labels/jobs",
+        )
+        parsed = _parse_image_label_reply(response.get("reply"))
+    except VideoDescriptionError as exc:
+        return {"labels": [], "error_code": exc.code}
+    except Exception:
+        return {"labels": [], "error_code": "VLM_REQUEST_FAILED"}
+    try:
+        if not verify_current():
+            return {"labels": [], "error_code": "ASSET_CHANGED_DURING_VLM"}
+    except VideoDescriptionError as exc:
+        return {"labels": [], "error_code": exc.code}
+    return {"labels": parsed["tags"], "error_code": None}
+
+
 __all__ = [
     "DEFAULT_PROMPT",
     "VideoDescriptionError",
     "get_settings",
     "process_asset",
+    "process_image_asset",
+    "project_video_asset_labels",
     "set_settings",
     "validate_provider_selection",
     "validate_settings",
