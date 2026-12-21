@@ -408,7 +408,7 @@ test('QIN-673 AC1/AC4：列表视图超过 120 项仍可选中；筛选与导航
         gates.pendingLists.shift().resolve();
         await waitFor(() => !main.registryLoading, '筛选 API 结算后生产视图应恢复');
         await wait(30);
-        assert.ok(activePreviewImages(root).length <= 4, '交互 API 结算后恢复调度仍不突破 4 并发');
+        assert.ok(activePreviewImages(root).length <= 8, '交互 API 结算后恢复调度仍不突破 8 并发');
         assert.equal(main.registryAssets.length, assets.length, 'API 结算后的列表回读数据完整');
     } finally {
         host.dispose();

@@ -1294,7 +1294,7 @@ async function reindexAssetSource(sourceId){
     if(assetReindexRequests.has(sourceId)) return assetReindexRequests.get(sourceId);
     const nonce = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     // 【修复问题7】索引任务启动失败不再吞成 null：结构化返回 {ok,error} 供调用方回显
-    const request = apiJsonResponse(assetManagerApi.reindexAssetSource({roots:[sourceId], hash_files:true, max_files:250000, background:true}, {
+    const request = apiJsonResponse(assetManagerApi.reindexAssetSource({roots:[sourceId], hash_files:true, max_files:250000, background:true, reuse_active:true}, {
         headers:{'Idempotency-Key':`asset-reindex:${sourceId}:${nonce}`},
     })).then(data => ({ok:true, data})).catch(err => ({ok:false, error:err?.message || '索引任务启动失败'})).finally(() => assetReindexRequests.delete(sourceId));
     assetReindexRequests.set(sourceId, request);

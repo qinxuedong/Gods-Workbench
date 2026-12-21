@@ -834,15 +834,21 @@ def test_qin735_ac1_same_root_reindex_reuses_active_job(index_runtime, monkeypat
 
     monkeypatch.setattr(jobs.IndexJobs, "_scan", blocked_scan)
     with TestClient(create_app()) as client:
-        first = _submit(client, "qin735-dup-1", hash_files=True)
+        first = _submit(client, "qin735-dup-1", hash_files=True, reuse_active=True)
         assert first.status_code == 202, first.text
         assert entered.wait(timeout=10)
-        second = _submit(client, "qin735-dup-2", hash_files=True)
+        second = _submit(client, "qin735-dup-2", hash_files=True, reuse_active=True)
         assert second.status_code == 202, second.text
         assert second.json()["job_id"] == first.json()["job_id"]
+        # 不传 reuse_active 时保持既有行为（不静默合并）
+        third = _submit(client, "qin735-dup-3", hash_files=True)
+        assert third.status_code == 202, third.text
+        assert third.json()["job_id"] != first.json()["job_id"]
         gate.set()
         done = _wait_detail(client, first.json()["job_id"])
         assert done["job"]["status"] == "succeeded"
+        done3 = _wait_detail(client, third.json()["job_id"])
+        assert done3["job"]["status"] == "succeeded"
 
 
 def test_qin735_ac2_enrich_only_revision_keeps_list_cursor_valid(index_runtime):
@@ -907,9 +913,9 @@ def test_qin735_ac2_enrich_only_revision_keeps_list_cursor_valid(index_runtime):
 
 
 def test_qin735_ac3_progress_flush_skips_fsync(index_runtime, monkeypatch):
-    """QIN-735 AC3：进度落盘节流为 200/1.0s 且 save_ephemeral 不调用 os.fsync。"""
+    """QIN-735 AC3：进度落盘批阈值为 200（保持 0.2s 可见性）且 save_ephemeral 不调用 os.fsync。"""
     assert jobs.PROGRESS_BATCH_SIZE == 200
-    assert jobs.PROGRESS_MIN_INTERVAL_SECONDS == 1.0
+    assert jobs.PROGRESS_MIN_INTERVAL_SECONDS == 0.2
 
     fsync_calls = 0
     orig_fsync = os.fsync
