@@ -886,17 +886,63 @@ class AgentRuntimeService:
                 request_id=run_id.root,
             )
         target = payload.get("target_stage")
+        target_stage: StageId | None = None
+        if target is not None:
+            # 持久态可能损坏或残留旧枚举值：一律收口为 DomainError，不抛裸 ValueError。
+            if not isinstance(target, str):
+                raise DomainError(
+                    ErrorCode.VALIDATION_FAILED,
+                    "The persisted planner target stage is invalid.",
+                    request_id=run_id.root,
+                )
+            try:
+                target_stage = StageId(target)
+            except ValueError as exc:
+                raise DomainError(
+                    ErrorCode.VALIDATION_FAILED,
+                    "The persisted planner target stage is invalid.",
+                    request_id=run_id.root,
+                ) from exc
+        capability = payload.get("capability")
+        if capability is not None and not isinstance(capability, str):
+            raise DomainError(
+                ErrorCode.VALIDATION_FAILED,
+                "The persisted planner capability is invalid.",
+                request_id=run_id.root,
+            )
+        question = payload.get("question")
+        if question is not None and not isinstance(question, str):
+            raise DomainError(
+                ErrorCode.VALIDATION_FAILED,
+                "The persisted planner question is invalid.",
+                request_id=run_id.root,
+            )
         proposal = OrchestrationProposal(
             action=action,
-            capability=payload.get("capability")
-            if isinstance(payload.get("capability"), str)
-            else None,
-            target_stage=StageId(target) if isinstance(target, str) else None,
-            question=payload.get("question")
-            if isinstance(payload.get("question"), str)
-            else None,
+            capability=capability,
+            target_stage=target_stage,
+            question=question,
         )
         return AgentRuntimeService._validate_orchestration_proposal(proposal, run_id)
+
+    @staticmethod
+    def _proposed_action_from_proposal(
+        proposal: OrchestrationProposal,
+    ) -> ProposedAction | None:
+        """T6a 规划提案进入 T6b 分发层的唯一转化边界。
+
+        只有 ``select_capability`` 会转化为可分发的能力提案（角色提案）；
+        ``clarify`` / ``create`` / ``review`` / ``revise`` / ``rollback`` 均属阶段图
+        动作，显式返回 ``None``，不得进入 ``dispatch_proposal``。工具与角色的门禁
+        派发统一在 T6 收口时经此边界接入。
+        """
+        if proposal.action != "select_capability" or not proposal.capability:
+            return None
+        return ProposedAction(
+            kind="role",
+            capability=proposal.capability,
+            arguments={},
+        )
 
     @staticmethod
     def _clear_plan(state: dict[str, Any]) -> None:
@@ -1787,8 +1833,11 @@ class AgentRuntimeService:
                         run, state, proposal, plan_identity, lease_session
                     )
                 if proposal.action == "select_capability":
+                    proposed_action = self._proposed_action_from_proposal(proposal)
                     writer_role = await self._validate_selected_writer(
-                        proposal.capability,
+                        proposed_action.capability
+                        if proposed_action is not None
+                        else None,
                         actor_id,
                         project_id,
                         run_id,
