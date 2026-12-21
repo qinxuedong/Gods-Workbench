@@ -289,6 +289,7 @@ def test_thumbnail_generation_and_deletion_use_exact_asset_id(tmp_path, monkeypa
                 json={
                     "display_path": source.name,
                     "root_id": storage.root_identity_id(root.resolve()),
+                    "expected_version": client.get("/api/asset-registry/status", headers=AUTH).json()["revision"],
                 },
             ).status_code
             == 200

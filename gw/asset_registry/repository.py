@@ -2207,55 +2207,82 @@ def import_assets(items: List[Dict[str, Any]], source_kind: str, expected_versio
     return state().mutate(mutate)
 
 
-def update_asset(asset_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
-        item = _require(raw, asset_id)
-        _cas(raw, payload.get("expected_version"))
-        builtin = _is_builtin_record(item)
-        if "hidden" in payload and payload["hidden"] is not None:
-            raise CleanroomException(400, "INVALID_REQUEST", "隐藏功能已取消")
-        if payload.get("name"):
-            item["name"] = str(payload["name"]).strip()
-        for key in ("kind", "display_path", "archived"):
-            if key in payload and payload[key] is not None:
-                if builtin:
-                    raise CleanroomException(403, "BUILTIN_ASSET_PROTECTED",
-                                             "内置资产不允许改类型、路径或归档")
-                item[key] = payload[key]
-        if "tags" in payload and isinstance(payload["tags"], list):
-            item["tags"] = payload["tags"]
-        if "metadata" in payload and isinstance(payload["metadata"], dict):
-            item.setdefault("metadata", {}).update(payload["metadata"])
-        if "video_segments" in payload and isinstance(payload["video_segments"], list):
-            item.setdefault("metadata", {})["video_segments"] = payload["video_segments"]
-        if "frame_rate" in payload and payload["frame_rate"] is not None:
-            item["frame_rate"] = payload["frame_rate"]
-        if "duration" in payload and payload["duration"] is not None:
-            item["duration"] = payload["duration"]
-        if payload.get("display_path") is not None:
-            requested_root_id = str(payload.get("root_id") or item.get("root_id") or "")
-            path = storage.resolve_request_path(
-                str(payload["display_path"]),
-                root_id=requested_root_id or None,
-            )
-            root_id, canonical_relpath = storage.location_identity(path)
-            if requested_root_id and root_id != requested_root_id:
-                raise CleanroomException(409, "ROOT_ID_MISMATCH", "素材路径与来源根身份不匹配")
-            prior_source_id = str(item.get("storage_root_id") or "")
-            item["root_id"] = root_id
-            item["storage_root_id"] = _storage_source_for_location(
-                root_id, canonical_relpath, prior_source_id
-            )
-            item["canonical_relpath"] = canonical_relpath
+def _apply_asset_update(
+    raw: Dict[str, Any],
+    asset_id: str,
+    payload: Dict[str, Any],
+    *,
+    expected_version: Optional[int],
+) -> Dict[str, Any]:
+    """资产登记写入共享体：外部与内部入口都必须执行 CAS（注册表 revision 口径）。"""
+    item = _require(raw, asset_id)
+    _cas(raw, expected_version, required=True)
+    builtin = _is_builtin_record(item)
+    if "hidden" in payload and payload["hidden"] is not None:
+        raise CleanroomException(400, "INVALID_REQUEST", "隐藏功能已取消")
+    if payload.get("name"):
+        item["name"] = str(payload["name"]).strip()
+    for key in ("kind", "display_path", "archived"):
+        if key in payload and payload[key] is not None:
+            if builtin:
+                raise CleanroomException(403, "BUILTIN_ASSET_PROTECTED",
+                                         "内置资产不允许改类型、路径或归档")
+            item[key] = payload[key]
+    if "tags" in payload and isinstance(payload["tags"], list):
+        item["tags"] = payload["tags"]
+    if "metadata" in payload and isinstance(payload["metadata"], dict):
+        item.setdefault("metadata", {}).update(payload["metadata"])
+    if "video_segments" in payload and isinstance(payload["video_segments"], list):
+        item.setdefault("metadata", {})["video_segments"] = payload["video_segments"]
+    if "frame_rate" in payload and payload["frame_rate"] is not None:
+        item["frame_rate"] = payload["frame_rate"]
+    if "duration" in payload and payload["duration"] is not None:
+        item["duration"] = payload["duration"]
+    if payload.get("display_path") is not None:
+        requested_root_id = str(payload.get("root_id") or item.get("root_id") or "")
+        path = storage.resolve_request_path(
+            str(payload["display_path"]),
+            root_id=requested_root_id or None,
+        )
+        root_id, canonical_relpath = storage.location_identity(path)
+        if requested_root_id and root_id != requested_root_id:
+            raise CleanroomException(409, "ROOT_ID_MISMATCH", "素材路径与来源根身份不匹配")
+        prior_source_id = str(item.get("storage_root_id") or "")
+        item["root_id"] = root_id
+        item["storage_root_id"] = _storage_source_for_location(
+            root_id, canonical_relpath, prior_source_id
+        )
+        item["canonical_relpath"] = canonical_relpath
+        item.pop("full_sha256_cache", None)
+    for cache_key in ("size_bytes", "modified_at", "sha256", "hash_mode"):
+        if cache_key in payload and payload[cache_key] is not None and item.get(cache_key) != payload[cache_key]:
+            item[cache_key] = payload[cache_key]
             item.pop("full_sha256_cache", None)
-        for cache_key in ("size_bytes", "modified_at", "sha256", "hash_mode"):
-            if cache_key in payload and payload[cache_key] is not None and item.get(cache_key) != payload[cache_key]:
-                item[cache_key] = payload[cache_key]
-                item.pop("full_sha256_cache", None)
-        item["version"] = int(item.get("version", 1)) + 1
-        item["updated_at"] = storage.now_iso()
-        revision = _bump(raw)
-        return {"asset": dict(item), "revision": revision, "data_status": DATA_STATUS_OK}
+    item["version"] = int(item.get("version", 1)) + 1
+    item["updated_at"] = storage.now_iso()
+    revision = _bump(raw)
+    return {"asset": dict(item), "revision": revision, "data_status": DATA_STATUS_OK}
+
+
+def update_asset(asset_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """外部/显式写入口：强制携带 expected_version 执行 CAS。"""
+    def mutate(raw: Dict[str, Any]) -> Any:
+        return _apply_asset_update(
+            raw, asset_id, payload, expected_version=payload.get("expected_version")
+        )
+    return state().mutate(mutate)
+
+
+def update_asset_internal(
+    asset_id: str,
+    payload: Dict[str, Any],
+    *,
+    expected_version: Optional[int] = None,
+) -> Dict[str, Any]:
+    """后台受控内部写入口：缺省时在写事务内绑定当前 revision，仍走同一 CAS 语义。"""
+    def mutate(raw: Dict[str, Any]) -> Any:
+        bound = int(raw.get("revision", 1)) if expected_version is None else expected_version
+        return _apply_asset_update(raw, asset_id, payload, expected_version=bound)
     return state().mutate(mutate)
 
 
@@ -2552,10 +2579,11 @@ def restore_from_recycle(entry_id: str, context=None, expected_version: Optional
         raise
 
 
-def restore_asset(asset_id: str, context=None) -> Dict[str, Any]:
-    """从归档状态恢复资产。"""
+def restore_asset(asset_id: str, context=None, expected_version: Optional[int] = None) -> Dict[str, Any]:
+    """从归档状态恢复资产：强制 expected_version CAS（注册表 revision 口径）。"""
     def mutate(raw: Dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
+        _cas(raw, expected_version, required=True)
         was_archived = bool(item.get("archived"))
         item["archived"] = False
         item.pop("archived_at", None)

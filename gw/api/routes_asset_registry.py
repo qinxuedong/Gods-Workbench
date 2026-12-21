@@ -1946,7 +1946,9 @@ def update_registry_asset(
             if exc.status_code == 404:
                 raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
             raise
-    return repo.update_asset(asset_id, _payload(payload))
+    body = _payload(payload)
+    _version(body, required=True)
+    return repo.update_asset(asset_id, body)
 
 
 @router.delete("/assets/{asset_id}", summary="删除素材（移入回收站）", status_code=status.HTTP_200_OK)
@@ -2246,7 +2248,8 @@ def restore_asset(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _governance_auth(authorization, x_user_role)
-    result = repo.restore_asset(asset_id, context)
+    expected_version = _version(_payload(payload), required=True)
+    result = repo.restore_asset(asset_id, context, expected_version)
     return _asset_closure_projection(
         result,
         asset_id=asset_id,

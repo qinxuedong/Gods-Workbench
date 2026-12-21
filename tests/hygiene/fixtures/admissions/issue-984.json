@@ -1,0 +1,29 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 984,
+  "authorization_basis": "GitHub Issue #984 (QIN-729), 资产 PATCH 编辑与治理归档恢复强制 expected_version CAS",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/media_probe.py",
+    "gw/asset_registry/repository.py",
+    "gw/media/repository.py",
+    "web/js/modules/asset-manager/settings.js",
+    "web/js/modules/governance.js",
+    "tests/contracts/assets/test_qin_729_asset_write_cas.py",
+    "tests/hygiene/fixtures/admissions/issue-984.json",
+    "tests/contracts/assets/test_c10_asset_inventory.py",
+    "tests/contracts/assets/test_c11_filter_cursor.py",
+    "tests/contracts/assets/test_c4_unassigned_inbox.py",
+    "tests/contracts/assets/test_local_assets_organize.py",
+    "tests/contracts/assets/test_phase11_b3_asset_registry.py",
+    "tests/contracts/assets/test_phase12_output_boundary.py",
+    "tests/contracts/assets/test_phase12_success_paths.py",
+    "tests/contracts/assets/test_video_storyboard_cache.py",
+    "tests/contracts/media/test_asset_cache_pipeline.py",
+    "tests/e2e/test_c10_asset_scale_browser.py",
+    "tests/e2e/test_dir_t11_asset_recovery_browser.py",
+    "tests/e2e/test_mvp1_t6_search_jump_browser.py",
+    "tests/e2e/test_unassigned_inbox_browser.py"
+  ],
+  "notes": "资产 PATCH 与治理归档恢复强制 expected_version（注册表 revision 口径）CAS；新增后台内部入口 update_asset_internal 在写事务内绑定 revision；前端 settings.js 与 governance.js 透传版本；既有测试最小等价补传 expected_version，不删不 skip。"
+}

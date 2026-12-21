@@ -103,7 +103,10 @@ def test_archive_download_has_unique_stable_names_for_duplicate_selection(
             asset_ids.append(asset_id)
             updated = api.patch(
                 base + f"/api/asset-registry/assets/{asset_id}",
-                data={"display_path": relative_path},
+                data={
+                    "display_path": relative_path,
+                    "expected_version": created.json()["revision"],
+                },
                 headers={"Origin": base},
             )
             assert updated.status == 200, updated.text()

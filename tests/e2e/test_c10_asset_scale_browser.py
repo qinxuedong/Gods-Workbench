@@ -167,7 +167,7 @@ def test_c10_real_asset_browser_measurement(
             base,
             "PATCH",
             f"/api/asset-registry/assets/{asset_ids[0]}",
-            {"display_path": preview_source.name},
+            {"display_path": preview_source.name, "expected_version": imported["revision"]},
         )
         assert patched_response.status == 200, patched
 

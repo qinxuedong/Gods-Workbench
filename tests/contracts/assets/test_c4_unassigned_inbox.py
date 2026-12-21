@@ -422,7 +422,7 @@ def test_move_per_asset_cas_ignores_other_assets_changes(client):
     updated = client.patch(
         "/api/asset-registry/assets/ast-c4-cas-b",
         headers=OWNER_A,
-        json={"name": "资产B改名.png"},
+        json={"name": "资产B改名.png", "expected_version": revision},
     )
     assert updated.status_code == 200, updated.text
     assert _inbox(client).json()["revision"] > revision
@@ -446,7 +446,13 @@ def test_move_cas_conflict_when_asset_changed_no_owner_backfill(client):
     asset_version = _inbox_asset_version(client, ownerless_id, headers=ADMIN)
 
     # 只改资产 A 自身：item version 自增，按旧 asset_version 移动必须冲突。
-    asset_repo.update_asset(ownerless_id, {"name": "无主资产被改.png"})
+    asset_repo.update_asset(
+        ownerless_id,
+        {
+            "name": "无主资产被改.png",
+            "expected_version": asset_repo.state().read()["revision"],
+        },
+    )
     conflict = client.post(
         MOVE.format(asset_id=ownerless_id),
         headers=ADMIN,

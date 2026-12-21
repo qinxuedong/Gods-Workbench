@@ -191,11 +191,17 @@
 
   async function restoreAsset(button) {
     const { assetId, entryId } = button.dataset;
+    const expectedVersion = Number(currentOverview?.revision);
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+      showToast(trf('governance.restoreFailed', { message: '注册表版本未就绪，请刷新后重试' }), true);
+      loadOverview();
+      return;
+    }
     try {
       button.disabled = true;
       button.textContent = tr('governance.restoring');
       await api(`/api/asset-registry/governance/assets/${encodeURIComponent(assetId)}/restore`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recycle_entry_id: entryId }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recycle_entry_id: entryId, expected_version: expectedVersion }),
       });
       showToast(tr('governance.assetRestored'));
       loadOverview();
