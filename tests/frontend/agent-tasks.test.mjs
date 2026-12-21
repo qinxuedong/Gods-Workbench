@@ -226,9 +226,12 @@ test('切换任务会隔离事件 cursor、ID、version，并丢弃旧请求迟�
         events: [{event_id: 'late-old-id', version: 99, summary: '迟到的任务 A'}], cursor: 'cursor-a-late'
     }));
     await oldPoll;
-    const traceRows = harness.nodes.get('agentTraceStream').children;
+    const taskStream = harness.nodes.get('agentTaskForm').children.find(c => c.id === 'agentTaskEventStream' || c.dataset.gwTaskEventStream === 'host');
+    assert.ok(taskStream, '任务事件应渲染在独立的 #agentTaskEventStream 容器');
+    const traceRows = taskStream.children;
     assert.equal(traceRows.length, 1);
     assert.match(traceRows[0].textContent, /任务 B/);
+    assert.equal(harness.nodes.get('agentTraceStream').children.length, 0, '不得写入或清空 #agentTraceStream');
 
     await harness.timers.at(-1).callback();
     const nextBQuery = eventQuery(harness.calls.filter(call => call.path.startsWith('/api/agent/runs/run-b/events?'))[1]);
@@ -329,7 +332,10 @@ test('同一任务并发刷新只接受最新主响应、子响应与轮询错�
     assert.equal(harness.nodes.get('agentTaskCandidate').textContent, '最新候选');
     assert.equal(harness.nodes.get('agentTaskClarification').hidden, true);
     assert.equal(harness.nodes.get('agentTaskExports').children.length, 0);
-    assert.deepEqual(harness.nodes.get('agentTraceStream').children.map(row => row.textContent), ['任务 · 最新事件']);
+    const sameTaskStream = harness.nodes.get('agentTaskForm').children.find(c => c.id === 'agentTaskEventStream' || c.dataset.gwTaskEventStream === 'host');
+    assert.ok(sameTaskStream, '任务事件应渲染在独立的 #agentTaskEventStream 容器');
+    assert.deepEqual(sameTaskStream.children.map(row => row.textContent), ['任务 · 最新事件']);
+    assert.equal(harness.nodes.get('agentTraceStream').children.length, 0, '不得写入或清空 #agentTraceStream');
 
     const oldErrorPoll = poll();
     await waitFor(() => runReads === 6);

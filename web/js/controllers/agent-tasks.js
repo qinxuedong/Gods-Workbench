@@ -17,6 +17,7 @@
     eventVersion: 0,
     eventCursor: null,
     eventIds: new Set(),
+    eventStream: null,
     runGeneration: 0,
     refreshSequence: 0,
     pendingCreate: null,
@@ -40,7 +41,41 @@
   // 不新增外部 URL、不引入打包链，也不改动页面脚本清单。
   const GATE_CARD_MODULE_URL = '/static/js/modules/agent-gate-card.js';
   const GATE_CONTAINER_ID = 'agentTaskGates';
+  const TASK_EVENT_STREAM_ID = 'agentTaskEventStream';
   const GATE_DECISION_TITLES = { approve: '确认通过', changes_requested: '要求修改', rolled_back: '退回' };
+
+  // 任务事件流使用独立容器（#agentTaskEventStream），与 agents-controller.js 独占的
+  // #agentTraceStream（AuraTraceBus）彻底解耦，避免双控制器互相清空节点。
+  function ensureTaskEventStream() {
+    if (state.eventStream) return state.eventStream;
+    const existing = byId(TASK_EVENT_STREAM_ID);
+    if (existing) {
+      state.eventStream = existing;
+      return existing;
+    }
+    const form = byId('agentTaskForm');
+    if (!form) return null;
+    const stream = document.createElement('div');
+    stream.id = TASK_EVENT_STREAM_ID;
+    stream.dataset.gwTaskEventStream = 'host';
+    stream.className = 'max-h-48 overflow-y-auto space-y-1 border-t border-white/10 pt-2 font-mono gw-type-body-sm';
+    if (progressState.panel?.parentElement && typeof progressState.panel.parentElement.insertBefore === 'function') {
+      progressState.panel.parentElement.insertBefore(stream, progressState.panel.nextSibling || null);
+    } else {
+      form.appendChild(stream);
+    }
+    state.eventStream = stream;
+    return stream;
+  }
+
+  function formatCostLedger(costLedger) {
+    const ledgerState = typeof costLedger?.state === 'string' ? costLedger.state.trim().toLowerCase() : '';
+    if (!ledgerState || ledgerState === 'unknown') return '费用未知';
+    if (ledgerState === 'zero' || ledgerState === 'free') return '费用 0';
+    if (ledgerState === 'known' || ledgerState === 'recorded' || ledgerState === 'settled') return '费用已记录';
+    if (ledgerState === 'estimated') return '费用估算中';
+    return `费用状态 ${costLedger.state.trim()}`;
+  }
 
   // 门禁卡模块按需载入一次；载入失败保留原因，供卡片区展示明确错误态（不白屏）。
   async function ensureGateCardModule() {
@@ -567,7 +602,8 @@
     state.gateBusy.clear();
     state.gateLoadError = '';
     resetProgress();
-    if (byId('agentTraceStream')) byId('agentTraceStream').replaceChildren();
+    const taskStream = state.eventStream || byId(TASK_EVENT_STREAM_ID);
+    if (taskStream) taskStream.replaceChildren();
     if (byId('agentTaskReview')) byId('agentTaskReview').hidden = true;
     if (byId('agentTaskClarification')) byId('agentTaskClarification').hidden = true;
     if (byId('agentTaskExports')) byId('agentTaskExports').replaceChildren();
@@ -594,7 +630,7 @@
     if (!isCurrentRefresh(runId, generation, sequence)) return;
     state.run = run;
     state.lastVersion = Number.isInteger(run.version) ? run.version : state.lastVersion;
-    const label = `${run.status}${run.stage ? ` · ${run.stage}` : ''} · 版本 ${run.version} · 调用 ${run.cost_ledger?.recorded_model_calls ?? 0} 次 · 费用未知`;
+    const label = `${run.status}${run.stage ? ` · ${run.stage}` : ''} · 版本 ${run.version} · 调用 ${run.cost_ledger?.recorded_model_calls ?? 0} 次 · ${formatCostLedger(run.cost_ledger)}`;
     setStatus(label, run.status === 'failed' ? 'error' : 'info');
     progressState.refreshError = '';
     renderProgress();
@@ -625,7 +661,7 @@
     if (state.eventCursor) params.set('cursor', state.eventCursor);
     const data = await request(`${route(runId, '/events')}?${params}`);
     if (!isCurrentRefresh(runId, generation, sequence)) return;
-    const stream = byId('agentTraceStream');
+    const stream = ensureTaskEventStream();
     if (!stream || !Array.isArray(data.events)) return;
     for (const event of data.events) {
       if (event.event_id && state.eventIds.has(event.event_id)) continue;
@@ -789,12 +825,26 @@
 
   async function mutate(action, payload) {
     if (!state.runId || state.busy) return;
+    const runId = state.runId;
     setBusy(true);
     try {
-      await request(route(state.runId, `/${action}`), { method: 'POST', body: JSON.stringify(payload) });
+      await request(route(runId, `/${action}`), { method: 'POST', body: JSON.stringify(payload) });
       await refreshRun();
     } catch (error) {
-      setStatus(`${error.message}；请刷新当前版本后再操作。`, 'error');
+      if (error?.status === 409) {
+        try {
+          await refreshRun();
+          if (state.runId !== runId) return;
+          const latestVersion = state.run?.version ?? state.lastVersion;
+          setStatus(`${error.message}；已自动刷新到最新版本 ${latestVersion}，请确认后重新操作。`, 'error');
+        } catch (refreshError) {
+          if (state.runId !== runId) return;
+          const detail = refreshError?.message || '请求失败';
+          setStatus(`${error.message}；自动刷新最新版本失败（${detail}），请手动读取后再操作。`, 'error');
+        }
+      } else {
+        setStatus(`${error.message}；请刷新当前版本后再操作。`, 'error');
+      }
     } finally {
       setBusy(false);
       syncControls();
