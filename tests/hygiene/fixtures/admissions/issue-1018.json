@@ -1,0 +1,17 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1018,
+  "authorization_basis": "GitHub Issue #1018, 2026-12-21",
+  "files": [
+    "gw/episode_pipeline/service.py",
+    "gw/agent_runtime/adapters/pipeline_tools.py",
+    "docs/contracts/AGENT-WORKBENCH-INTERFACE-CATALOG.yaml",
+    "tests/contracts/agent/test_qin_734_animatic_tool.py",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/hygiene/fixtures/admissions/issue-1018.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-734：补齐动态样片最小可用生成入口、animatic_generate 工具注册与 GateKind.animatic 强制门禁、PIPELINE_TOOL_GATE_KINDS 映射表与接口目录登记；基础账本仅最小同步 AGENT-WORKBENCH-INTERFACE-CATALOG.yaml 哈希。"
+}

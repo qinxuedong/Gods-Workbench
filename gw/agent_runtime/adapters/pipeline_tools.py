@@ -13,27 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""MVP2 生产能力以 Agent 工具形式注册（剧本、分镜、I2V 及注入的时间线能力）。
-
-核查结论（截至基线 ``origin/master`` 4c207e4 / 5b21de3，QIN-446 票面要求）：
-- ``gw/`` 内除 ``gw/agent_runtime/policy.py`` 的 ``CapabilityRegistry.register_tool``
-  定义处外没有任何 ``register_tool(`` / ``ToolRegistration(`` 调用点，
-  剧本/分镜/样片均未注册为工具 → 本模块按票面新注册；
-- ``animatic``（样片/动态预览）在 ``gw/`` 内检索（``animatic``、``样片``）无
-  任何生成入口 → 按票面**不注册** ``animatic_generate``，待样片能力落地后另行登记。
+"""MVP2 生产能力以 Agent 工具形式注册（剧本、分镜、样片、I2V、时间线与母带）。
 
 边界约束：
 - 生产服务一律注入；剧本/分镜工具按 stage 映射到唯一 ``script``/``storyboard``
   门禁，复用 ``require_gate_for_tool``，无批准状态时 fail closed；
+- ``animatic_generate``（QIN-734 / #1018）为本地零算力动态样片组装入口，
+  成本 ``free``，必须声明独立权限 ``animatic.generate`` 并经唯一的
+  ``GateKind.animatic`` 门禁 approved；无批准状态一律 fail closed；
 - I2V 只有唯一的 ``i2v_submit`` 门禁获批后才可调用；
 - 非免费时间线工具复用 ``require_gate_for_tool``，无批准状态时 fail closed；
 - ``master_render``（MVP2-T5c，QIN-462）虽为本地 free 成本但产物不可逆，
   必须经唯一的 ``master_output`` 门禁 approved；无批准状态一律 fail closed；
+- 本模块导出 ``PIPELINE_TOOL_GATE_KINDS`` 映射表供上游编排层对接；
 - 本模块不选择 provider、不读取凭据，真实凭据由服务端视频任务服务管理；
 - 同一 ``run_id`` 与 ``idempotency_key`` 的重复调用只触发一次底层调用
   （按 ``(run_id, idempotency_key)`` 隔离的有界进程内 LRU 备忘）；
 - 返回值经 ``sanitize_tool_result`` 清洗：绝对路径（POSIX / Windows 盘符 /
-  UNC 三种风格，含嵌在普通文本中的路径）一律脱敏，凭据类字段整体剔除。
+  UNC 三种风格，含嵌在普通文本中的路径）一律脱敏，凭据类字段整体剔除；
+  底层异常消息同样脱敏后以 ``from None`` 抛出。
 """
 
 from __future__ import annotations
@@ -55,6 +53,7 @@ from gw.agent_episode.gates import (
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import ErrorCode, Identifier, ToolCostState, ToolRiskLevel
 from gw.agent_runtime.policy import CapabilityRegistry, ToolRegistration
+from gw.core.errors import CleanroomException, VersionConflictException
 
 # 与票面 schema 样例一致：run_id + stage + idempotency_key 必填，
 # instructions 为受限长度的可选自然语言补充。
@@ -144,6 +143,46 @@ _MASTER_RENDER_INPUT_SCHEMA: dict[str, Any] = {
     },
 }
 
+_ANIMATIC_SHOT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["shot_id", "visual_asset_id"],
+    "properties": {
+        "shot_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "visual_asset_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "audio_asset_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "audio_duration": {"type": "number", "exclusiveMinimum": 0},
+        "pad": {"type": "number", "minimum": 0},
+        "word_timestamps": {"type": "array", "items": {"type": "object"}},
+        "subtitle_vtt": {"type": "string", "minLength": 1, "maxLength": 20000},
+        "fallback_duration": {"type": "number", "exclusiveMinimum": 0},
+    },
+}
+
+_ANIMATIC_GENERATE_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["run_id", "project_id", "pipeline_id", "shots", "idempotency_key"],
+    "properties": {
+        "run_id": {"type": "string", "minLength": 1},
+        "project_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "pipeline_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "shots": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": _ANIMATIC_SHOT_SCHEMA,
+        },
+        "idempotency_key": {"type": "string", "minLength": 8},
+        "audio_fallback_policy": {
+            "type": "string",
+            "enum": ["fail_closed", "degrade_silent"],
+        },
+        "persist_timeline": {"type": "boolean"},
+        "expected_version": {"type": "integer", "minimum": 1},
+    },
+}
+
 # 三类绝对路径风格的检测（QIN-446 返工项 1：不得只依赖 POSIX 的 os.path.isabs，
 # 且须覆盖嵌在普通文本中的路径，如 "failed reading /home/.../a.mp4"）。
 _PATH_DELIMITERS = r"\s\"'(\[{=,;<>|"
@@ -173,7 +212,12 @@ _CREDENTIAL_KEY_PATTERN = re.compile(
     r"(?:api[-_]?key|access[-_]?key|token|secret|password|passwd|authorization|credential|cookie)",
     re.IGNORECASE,
 )
+_CREDENTIAL_VALUE_PATTERN = re.compile(
+    r"(?i)\b(?:api[-_ ]?key|access[-_ ]?(?:key|token)|token|secret|password|passwd|authorization|credential|cookie)"
+    r"\b\s*[:=]\s*\S+|\bbearer\s+\S+|\bsk-[A-Za-z0-9_-]{8,}"
+)
 _REDACTED_PATH = "<redacted-absolute-path>"
+_REDACTED_CREDENTIAL = "<redacted-credential>"
 _MISSING = object()
 _MEMO_MAX_ENTRIES = 256
 
@@ -234,6 +278,24 @@ class MasterRenderService(Protocol):
     ) -> Mapping[str, Any]: ...
 
 
+@runtime_checkable
+class AnimaticGenerateService(Protocol):
+    """注入的动态样片生成边界；实现方负责分镜时长锁定与可选时间线持久化。"""
+
+    async def generate_animatic(
+        self,
+        *,
+        run_id: str,
+        project_id: str,
+        pipeline_id: str,
+        shots: list[dict[str, Any]],
+        idempotency_key: str,
+        audio_fallback_policy: str = "fail_closed",
+        persist_timeline: bool = False,
+        expected_version: int | None = None,
+    ) -> Mapping[str, Any]: ...
+
+
 GateLookup = Callable[[str], GateState | None]
 
 
@@ -248,6 +310,7 @@ class PipelineToolServices:
     timeline_compose: TimelineComposeService | None = None
     timeline_cost_state: ToolCostState = ToolCostState.free
     master_render: MasterRenderService | None = None
+    animatic_generate: AnimaticGenerateService | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,11 +327,23 @@ _STAGE_GATE_REGISTRATION = _GateCostRegistration(ToolCostState.metered)
 # 使 ``require_gate_for_tool`` 不因 cost=free 而放行。
 _MASTER_GATE_REGISTRATION = _GateCostRegistration(ToolCostState.metered)
 
+# animatic_generate 同样为本地 free 成本，但须经唯一的 GateKind.animatic 门禁放行。
+_ANIMATIC_GATE_REGISTRATION = _GateCostRegistration(ToolCostState.metered)
+
 # 剧本/分镜阶段到生产链门禁类型的显式映射；未列出的 stage 由 schema 拒绝。
 _STAGE_GATE_KINDS: dict[str, GateKind] = {
     "full_script": GateKind.script,
     "scene_script": GateKind.script,
     "storyboard_text": GateKind.storyboard,
+}
+
+# 工具名到生产链门禁类型的公开映射表（对接 #412 / #413 编排层）。
+PIPELINE_TOOL_GATE_KINDS: dict[str, GateKind] = {
+    "script_generate": GateKind.script,
+    "storyboard_generate": GateKind.storyboard,
+    "animatic_generate": GateKind.animatic,
+    "i2v_generate": GateKind.i2v_submit,
+    "master_render": GateKind.master_output,
 }
 
 
@@ -350,6 +425,12 @@ def _redact_embedded_paths(value: str) -> str:
     return _POSIX_REDACT_PATTERN.sub(_REDACTED_PATH, redacted)
 
 
+def _sanitize_error_message(message: str) -> str:
+    """脱敏异常文本中的绝对路径与内嵌凭据，防止通过错误消息外泄。"""
+    redacted = _redact_embedded_paths(str(message or ""))
+    return _CREDENTIAL_VALUE_PATTERN.sub(_REDACTED_CREDENTIAL, redacted)
+
+
 def sanitize_tool_result(value: Any) -> Any:
     """递归清洗工具返回值：绝对路径脱敏、凭据字段剔除，供 AC5 断言。"""
     if isinstance(value, Mapping):
@@ -362,8 +443,9 @@ def sanitize_tool_result(value: Any) -> Any:
         return cleaned
     if isinstance(value, (list, tuple)):
         return [sanitize_tool_result(item) for item in value]
-    if isinstance(value, str) and is_absolute_path_string(value):
-        return _redact_embedded_paths(value)
+    if isinstance(value, str):
+        redacted = _redact_embedded_paths(value)
+        return _CREDENTIAL_VALUE_PATTERN.sub(_REDACTED_CREDENTIAL, redacted)
     return value
 
 
@@ -577,6 +659,102 @@ def _make_master_render_handler(
     return handler
 
 
+def _make_animatic_handler(
+    services: AnimaticGenerateService,
+    schema: Mapping[str, Any],
+    memo: _BoundedMemo,
+    gate_store: GateStore | None,
+) -> Any:
+    """构造动态样片 handler：先强制 ``animatic`` 门禁，再幂等调用注入能力。
+
+    返回值与异常均经绝对路径与凭据脱敏；底层异常一律以 ``from None`` 抛出，
+    避免泄露本地路径、凭据或原始内部栈上下文。
+    """
+
+    async def handler(arguments: Mapping[str, Any]) -> Any:
+        payload = dict(arguments or {})
+        errors = sorted(
+            error.message for error in Draft202012Validator(schema).iter_errors(payload)
+        )
+        if errors:
+            raise DomainError(
+                ErrorCode.VALIDATION_FAILED,
+                "工具入参未通过 schema 校验",
+                request_id=str(payload.get("run_id") or "animatic-tool"),
+            ) from None
+
+        run_id = str(payload["run_id"])
+        run_identifier = _require_identifier(run_id, request_id="animatic-tool")
+        gate_state = _unique_gate_state(
+            gate_store, run_identifier, GateKind.animatic
+        )
+        require_gate_for_tool(
+            _ANIMATIC_GATE_REGISTRATION,
+            gate_state,
+            request_id=run_id,
+        )
+
+        idempotency_key = str(payload["idempotency_key"])
+        memo_key = (run_id, idempotency_key)
+        cached = memo.get(memo_key)
+        if cached is not _MISSING:
+            return sanitize_tool_result(cached)
+
+        shots = [dict(item) for item in payload["shots"]]
+        audio_fallback_policy = str(payload.get("audio_fallback_policy") or "fail_closed")
+        persist_timeline = bool(payload.get("persist_timeline", False))
+        expected_version = payload.get("expected_version")
+
+        try:
+            result = await services.generate_animatic(
+                run_id=run_id,
+                project_id=str(payload["project_id"]),
+                pipeline_id=str(payload["pipeline_id"]),
+                shots=shots,
+                idempotency_key=idempotency_key,
+                audio_fallback_policy=audio_fallback_policy,
+                persist_timeline=persist_timeline,
+                expected_version=expected_version,
+            )
+        except DomainError as exc:
+            raise DomainError(
+                exc.code,
+                _sanitize_error_message(exc.message),
+                request_id=exc.request_id,
+            ) from None
+        except VersionConflictException as exc:
+            raise DomainError(
+                ErrorCode.REVISION_CONFLICT,
+                _sanitize_error_message(str(exc)),
+                request_id=run_id,
+            ) from None
+        except CleanroomException as exc:
+            code = (
+                ErrorCode.REVISION_CONFLICT
+                if exc.status_code == 409
+                else ErrorCode.VALIDATION_FAILED
+                if exc.status_code in {400, 404, 422}
+                else ErrorCode.UPSTREAM_UNAVAILABLE
+            )
+            raise DomainError(
+                code,
+                _sanitize_error_message(exc.message),
+                request_id=run_id,
+            ) from None
+        except Exception as exc:
+            raise DomainError(
+                ErrorCode.UPSTREAM_UNAVAILABLE,
+                _sanitize_error_message(str(exc) or "动态样片生成失败"),
+                request_id=run_id,
+            ) from None
+
+        sanitized = sanitize_tool_result(result)
+        memo.put(memo_key, sanitized)
+        return sanitize_tool_result(sanitized)
+
+    return handler
+
+
 def register_pipeline_tools(
     registry: CapabilityRegistry,
     *,
@@ -654,10 +832,29 @@ def register_pipeline_tools(
                 idempotency_supported=True,
             )
         )
+    if services.animatic_generate is not None:
+        registry.register_tool(
+            ToolRegistration(
+                name="animatic_generate",
+                handler=_make_animatic_handler(
+                    services.animatic_generate,
+                    _ANIMATIC_GENERATE_INPUT_SCHEMA,
+                    _BoundedMemo(),
+                    services.gate_store,
+                ),
+                required_permissions=(Identifier("animatic.generate"),),
+                input_schema=_ANIMATIC_GENERATE_INPUT_SCHEMA,
+                risk_level=ToolRiskLevel.medium,
+                cost_state=ToolCostState.free,
+                idempotency_supported=True,
+            )
+        )
 
 
 __all__ = [
+    "AnimaticGenerateService",
     "MasterRenderService",
+    "PIPELINE_TOOL_GATE_KINDS",
     "PipelineToolServices",
     "StageCandidateService",
     "VideoGenerationService",
