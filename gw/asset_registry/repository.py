@@ -2259,6 +2259,304 @@ def update_asset(asset_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
+# ---------------------------------------------------------------------------
+# QIN-725：跨类型内容级标签 content_labels（人工审校 + 自动写 CAS 契约）
+# ---------------------------------------------------------------------------
+
+CONTENT_LABEL_SOURCE_MANUAL = "manual"
+CONTENT_LABEL_SOURCE_VLM = "vlm"
+CONTENT_LABEL_STATUS_AUTO = "auto"
+CONTENT_LABEL_STATUS_CONFIRMED = "confirmed"
+CONTENT_LABEL_STATUS_REJECTED = "rejected"
+MAX_CONTENT_LABELS = 200
+MAX_CONTENT_LABEL_LENGTH = 80
+MAX_CONTENT_LABEL_MODEL_LENGTH = 256
+
+
+def _content_label_text(value: Any) -> str:
+    if not isinstance(value, str):
+        raise CleanroomException(400, "INVALID_REQUEST", "content_labels.label 必须为字符串")
+    text = value.strip()
+    if not text or len(text) > MAX_CONTENT_LABEL_LENGTH:
+        raise CleanroomException(400, "INVALID_REQUEST", "content_labels.label 长度无效")
+    return text
+
+
+def _normalize_manual_content_labels(labels: Any) -> List[Tuple[str, str]]:
+    if not isinstance(labels, list) or not labels:
+        raise CleanroomException(400, "INVALID_REQUEST", "labels 必须为非空数组")
+    normalized: List[Tuple[str, str]] = []
+    seen: set[str] = set()
+    for entry in labels:
+        if not isinstance(entry, dict) or set(entry) != {"label", "status"}:
+            raise CleanroomException(400, "INVALID_REQUEST", "人工标签条目仅接受 label 与 status")
+        label = _content_label_text(entry.get("label"))
+        status = entry.get("status")
+        if status not in {CONTENT_LABEL_STATUS_CONFIRMED, CONTENT_LABEL_STATUS_REJECTED}:
+            raise CleanroomException(400, "INVALID_REQUEST", "人工标签 status 仅支持 confirmed 或 rejected")
+        key = label.casefold()
+        if key in seen:
+            raise CleanroomException(400, "INVALID_REQUEST", "同一请求内标签重复")
+        seen.add(key)
+        normalized.append((label, status))
+    return normalized
+
+
+def _normalize_auto_content_labels(labels: Any) -> List[Tuple[str, float]]:
+    if not isinstance(labels, list) or not labels:
+        raise CleanroomException(400, "INVALID_REQUEST", "labels 必须为非空数组")
+    normalized: List[Tuple[str, float]] = []
+    seen: set[str] = set()
+    for entry in labels:
+        if not isinstance(entry, dict) or set(entry) != {"label", "confidence"}:
+            raise CleanroomException(400, "INVALID_REQUEST", "自动标签条目仅接受 label 与 confidence")
+        label = _content_label_text(entry.get("label"))
+        confidence = entry.get("confidence")
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not math.isfinite(float(confidence))
+            or not 0.0 <= float(confidence) <= 1.0
+        ):
+            raise CleanroomException(400, "INVALID_REQUEST", "content_labels.confidence 必须为 0 到 1 的数值")
+        key = label.casefold()
+        if key in seen:
+            raise CleanroomException(400, "INVALID_REQUEST", "同一请求内标签重复")
+        seen.add(key)
+        normalized.append((label, float(confidence)))
+    return normalized
+
+
+def _stored_content_labels(asset: Dict[str, Any]) -> List[Any]:
+    raw = asset.get("content_labels")
+    if not isinstance(raw, list):
+        return []
+    return [dict(entry) if isinstance(entry, dict) else entry for entry in raw]
+
+
+def _content_label_index(entries: List[Any]) -> Dict[str, int]:
+    index: Dict[str, int] = {}
+    for position, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        label = entry.get("label")
+        if isinstance(label, str) and label.strip():
+            key = label.strip().casefold()
+            if key not in index:
+                index[key] = position
+    return index
+
+
+def _content_label_entry(
+    label: str,
+    *,
+    source: str,
+    confidence: Optional[float],
+    status: str,
+    model: Optional[str],
+    updated_at: str,
+) -> Dict[str, Any]:
+    return {
+        "label": label,
+        "source": source,
+        "confidence": confidence,
+        "status": status,
+        "model": model,
+        "updated_at": updated_at,
+    }
+
+
+def _require_asset_version(item: Dict[str, Any], asset_id: str, expected_version: Any) -> int:
+    if type(expected_version) is not int or expected_version < 1:
+        raise CleanroomException(400, "INVALID_REQUEST", "expected_version 必须为正整数")
+    current = int(item.get("version", 1))
+    if current != expected_version:
+        raise CleanroomException(
+            409,
+            "VERSION_CONFLICT",
+            "资产版本冲突，请重新读取后重试",
+            extra={"expected_version": expected_version, "current_version": current, "asset_id": asset_id},
+            expose_extra_fields={"expected_version", "current_version", "asset_id"},
+        )
+    return current
+
+
+def _content_label_result(
+    asset_id: str,
+    *,
+    version: int,
+    entries: List[Any],
+    updated: bool,
+    revision: int,
+) -> Dict[str, Any]:
+    return {
+        "asset_id": asset_id,
+        "version": version,
+        "content_labels": [dict(entry) if isinstance(entry, dict) else entry for entry in entries],
+        "updated": updated,
+        "revision": revision,
+    }
+
+
+def get_content_labels(asset_id: str) -> Dict[str, Any]:
+    """读取素材内容级标签；旧记录缺字段与空列表同义，不写盘。"""
+    raw = state().read()
+    item = _require(raw, asset_id)
+    return {
+        "asset_id": asset_id,
+        "version": int(item.get("version", 1)),
+        "content_labels": _stored_content_labels(item),
+    }
+
+
+def update_content_labels(asset_id: str, *, expected_version: int, labels: Any) -> Dict[str, Any]:
+    """人工审校/录入内容标签：资产级 version CAS，人工结论优先于自动结论。"""
+    if type(expected_version) is not int or expected_version < 1:
+        raise CleanroomException(400, "INVALID_REQUEST", "expected_version 必须为正整数")
+    requests = _normalize_manual_content_labels(labels)
+
+    def mutate(raw: Dict[str, Any]) -> Any:
+        item = _require(raw, asset_id)
+        current = _require_asset_version(item, asset_id, expected_version)
+        entries = _stored_content_labels(item)
+        index = _content_label_index(entries)
+        now = storage.now_iso()
+        changed = False
+        for label, status in requests:
+            key = label.casefold()
+            position = index.get(key)
+            if position is None:
+                if len(entries) >= MAX_CONTENT_LABELS:
+                    raise CleanroomException(
+                        400, "CONTENT_LABELS_LIMIT_EXCEEDED", "单个素材内容标签数量超出上限"
+                    )
+                entries.append(
+                    _content_label_entry(
+                        label,
+                        source=CONTENT_LABEL_SOURCE_MANUAL,
+                        confidence=None,
+                        status=status,
+                        model=None,
+                        updated_at=now,
+                    )
+                )
+                index[key] = len(entries) - 1
+                changed = True
+                continue
+            existing = entries[position]
+            if not isinstance(existing, dict):
+                entries[position] = _content_label_entry(
+                    label,
+                    source=CONTENT_LABEL_SOURCE_MANUAL,
+                    confidence=None,
+                    status=status,
+                    model=None,
+                    updated_at=now,
+                )
+                changed = True
+                continue
+            if existing.get("status") == status:
+                continue
+            existing["status"] = status
+            existing["updated_at"] = now
+            changed = True
+        revision = int(raw.get("revision", 1))
+        if not changed:
+            return _content_label_result(
+                asset_id, version=current, entries=entries, updated=False, revision=revision
+            )
+        item["content_labels"] = entries
+        item["version"] = current + 1
+        item["updated_at"] = now
+        revision = _bump(raw)
+        return _content_label_result(
+            asset_id, version=current + 1, entries=entries, updated=True, revision=revision
+        )
+
+    return state().mutate(mutate)
+
+
+def merge_auto_content_labels(
+    asset_id: str,
+    *,
+    expected_version: int,
+    provider_id: str,
+    model: str,
+    labels: Any,
+) -> Dict[str, Any]:
+    """自动写内容标签（仅服务端受控任务调用）：平台白名单校验、CAS 与人工优先。
+
+    本方法不发起任何网络调用、不读取或返回凭据；模型调用仍由服务端安全网关负责。
+    """
+    if type(expected_version) is not int or expected_version < 1:
+        raise CleanroomException(400, "INVALID_REQUEST", "expected_version 必须为正整数")
+    if not isinstance(provider_id, str) or len(provider_id.strip()) > 128 or not provider_id.strip():
+        raise CleanroomException(400, "INVALID_REQUEST", "provider_id 无效")
+    if not isinstance(model, str) or len(model.strip()) > MAX_CONTENT_LABEL_MODEL_LENGTH or not model.strip():
+        raise CleanroomException(400, "INVALID_REQUEST", "model 无效")
+    requests = _normalize_auto_content_labels(labels)
+    provider_name = provider_id.strip()
+    model_name = model.strip()
+    from gw.asset_registry import video_descriptions
+
+    video_descriptions.validate_whitelisted_model(provider_name, model_name)
+
+    def mutate(raw: Dict[str, Any]) -> Any:
+        item = _require(raw, asset_id)
+        current = _require_asset_version(item, asset_id, expected_version)
+        entries = _stored_content_labels(item)
+        index = _content_label_index(entries)
+        now = storage.now_iso()
+        changed = False
+        for label, confidence in requests:
+            key = label.casefold()
+            position = index.get(key)
+            if position is None:
+                if len(entries) >= MAX_CONTENT_LABELS:
+                    raise CleanroomException(
+                        400, "CONTENT_LABELS_LIMIT_EXCEEDED", "单个素材内容标签数量超出上限"
+                    )
+                entries.append(
+                    _content_label_entry(
+                        label,
+                        source=CONTENT_LABEL_SOURCE_VLM,
+                        confidence=confidence,
+                        status=CONTENT_LABEL_STATUS_AUTO,
+                        model=model_name,
+                        updated_at=now,
+                    )
+                )
+                index[key] = len(entries) - 1
+                changed = True
+                continue
+            existing = entries[position]
+            if not isinstance(existing, dict):
+                continue
+            # 人工结论（confirmed/rejected）与未知状态一律不可被自动重跑覆盖或复活。
+            if existing.get("status") != CONTENT_LABEL_STATUS_AUTO:
+                continue
+            if existing.get("confidence") == confidence and existing.get("model") == model_name:
+                continue
+            existing["confidence"] = confidence
+            existing["model"] = model_name
+            existing["updated_at"] = now
+            changed = True
+        revision = int(raw.get("revision", 1))
+        if not changed:
+            return _content_label_result(
+                asset_id, version=current, entries=entries, updated=False, revision=revision
+            )
+        item["content_labels"] = entries
+        item["version"] = current + 1
+        item["updated_at"] = now
+        revision = _bump(raw)
+        return _content_label_result(
+            asset_id, version=current + 1, entries=entries, updated=True, revision=revision
+        )
+
+    return state().mutate(mutate)
+
+
 def update_video_segment_descriptions(
     asset_id: str,
     *,

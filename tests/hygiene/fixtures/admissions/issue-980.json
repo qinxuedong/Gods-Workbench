@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 980,
+  "authorization_basis": "GitHub Issue #980 (QIN-725), 跨类型内容级标签 content_labels 模型、人工审校与 CAS 契约（MVP2 内容级标签链路 1/3）",
+  "files": [
+    "gw/asset_registry/video_descriptions.py",
+    "gw/asset_registry/repository.py",
+    "gw/api/routes_asset_registry.py",
+    "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml",
+    "tests/contracts/assets/test_qin_725_content_labels_contract.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "docs/fixtures/phase11-b3-route-matrix.json",
+    "tests/contracts/assets/test_phase11_b3_asset_registry.py",
+    "tests/hygiene/fixtures/admissions/issue-980.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py"
+  ],
+  "notes": "新增跨类型 content_labels 顶层字段（label/source/confidence/status/model/updated_at）、资产级 version CAS 的人工审校 GET/PUT /api/asset-registry/assets/{asset_id}/content-labels 契约、复用平台白名单校验的自动写仓储方法 merge_auto_content_labels（零外呼、零凭据），人工 confirmed/rejected 优先且持久 tombstone；store.py 无需改动（沿用 SQLite 差分行级写入）；经 Issue #980 卡点评论 7899754376 报备并获授权 A（最小手改）：仅同步基础账本中 catalog 条目 sha256 与 ADMISSION_BASE_METADATA_SHA256；CI 路由矩阵门禁同步：phase11-b3-route-matrix.json 与 test_phase11_b3_asset_registry.py 计数 52/61→53/63 并插入 GET/PUT content-labels，同时同口径最小手改基础账本该夹具条目 sha256。"
+}

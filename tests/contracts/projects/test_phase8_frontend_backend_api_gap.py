@@ -473,6 +473,9 @@ KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL = frozenset(
         "GET /api/providers/probe-async/jobs/{p}",
         # QIN-706：设置页改用独立 CLI 发现接口，旧状态接口供兼容调用。
         "GET /api/gemini-cli/status",
+        # QIN-725：content_labels 读写端点先落契约，前端接入由后续票 #982 完成。
+        "GET /api/asset-registry/assets/{p}/content-labels",
+        "PUT /api/asset-registry/assets/{p}/content-labels",
     ]
 )
 

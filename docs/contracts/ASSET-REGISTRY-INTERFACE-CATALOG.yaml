@@ -137,6 +137,20 @@ interfaces:
     status: [200, 400, 401, 403, 404, 409, 413, 503]
     response_200: "返回真实 asset；不存在 404 ASSET_NOT_FOUND"
     acceptance: "统一错误包 {detail:{code,message,...}}；写入必须可读回，删除必须不再返回；缺依赖 503 不得静默假成功"
+  - name: get_api_asset_registry_assets_asset_id_content_labels
+    method: GET
+    path: /api/asset-registry/assets/{asset_id}/content-labels
+    body: null
+    status: [200, 400, 401, 403, 404, 409, 413, 503]
+    response_200: "返回 {asset_id, version, content_labels, data_status}；旧记录缺字段按空数组读取，不存在 404 ASSET_NOT_FOUND"
+    acceptance: "统一错误包 {detail:{code,message,...}}；写入必须可读回，删除必须不再返回；缺依赖 503 不得静默假成功"
+  - name: put_api_asset_registry_assets_asset_id_content_labels
+    method: PUT
+    path: /api/asset-registry/assets/{asset_id}/content-labels
+    body: "JSON object {expected_version, labels:[{label,status:confirmed|rejected}]}；未认证先 401，只读角色 403"
+    status: [200, 400, 401, 403, 404, 409, 413, 503]
+    response_200: "人工审校落盘并返回 {asset_id, version, content_labels, updated, revision, data_status}；资产级 version CAS 冲突 409 VERSION_CONFLICT；无实质变更不递增版本"
+    acceptance: "统一错误包 {detail:{code,message,...}}；写入必须可读回，删除必须不再返回；缺依赖 503 不得静默假成功"
   - name: patch_api_asset_registry_assets_asset_id
     method: PATCH
     path: /api/asset-registry/assets/{asset_id}
