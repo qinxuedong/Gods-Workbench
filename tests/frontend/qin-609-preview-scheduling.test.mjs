@@ -29,8 +29,8 @@ test('QIN-609 AC1：全部缩略图统一走并发队列，immediate 直加载�
     assert.doesNotMatch(defer, /if\(immediate\)/);
     // 三处调用点（列表 / 结构 / 网格）不再传 immediate 第二参数。
     assert.doesNotMatch(source, /deferRegistryPreviewThumb\([^)]*,\s*Number\(index\)/);
-    // QIN-673：同源 HTTP/1.1 6 连接池至少为交互请求保留两条通道。
-    assert.match(source, /const REGISTRY_PREVIEW_CONCURRENCY = 4;/);
+    // QIN-735：与后端 _PREVIEW_DECODE_CONCURRENCY（上限 8）对齐，提升冷出图吞吐。
+    assert.match(source, /const REGISTRY_PREVIEW_CONCURRENCY = 8;/);
 });
 
 test('QIN-609 AC1/AC3：IO 视口提前量收窄到 96px，settle 协议内请求收敛到视口必需集', () => {

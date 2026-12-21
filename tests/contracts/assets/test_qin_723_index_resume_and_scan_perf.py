@@ -817,3 +817,112 @@ def test_b2_baseline_hit_backfills_missing_fingerprint_and_lut(
         assert d3["job"]["result"]["updated"] == 0
         assert fp_paths == []
         assert lut_calls == 0
+
+
+def test_qin735_ac1_same_root_reindex_reuses_active_job(index_runtime, monkeypatch):
+    """QIN-735 AC1：同 owner 同 request_digest 已有在途 reindex 时，新幂等键直接复用。"""
+    source_root = index_runtime
+    _write_png(source_root / "a.png", "a")
+    gate = threading.Event()
+    entered = threading.Event()
+    orig_scan = jobs.IndexJobs._scan
+
+    def blocked_scan(self, *args, **kwargs):
+        entered.set()
+        gate.wait(timeout=10)
+        return orig_scan(self, *args, **kwargs)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_scan", blocked_scan)
+    with TestClient(create_app()) as client:
+        first = _submit(client, "qin735-dup-1", hash_files=True)
+        assert first.status_code == 202, first.text
+        assert entered.wait(timeout=10)
+        second = _submit(client, "qin735-dup-2", hash_files=True)
+        assert second.status_code == 202, second.text
+        assert second.json()["job_id"] == first.json()["job_id"]
+        gate.set()
+        done = _wait_detail(client, first.json()["job_id"])
+        assert done["job"]["status"] == "succeeded"
+
+
+def test_qin735_ac2_enrich_only_revision_keeps_list_cursor_valid(index_runtime):
+    """QIN-735 AC2：enrich-only 递增不使列表分页游标失效，常规改动仍触发 409。"""
+    raw = repo.state().read()
+    raw["revision"] = 10
+    raw["enrich_only_revisions"] = 0
+    raw["assets"] = {
+        f"ast_{i:04d}": {
+            "asset_id": f"ast_{i:04d}",
+            "id": f"ast_{i:04d}",
+            "name": f"img_{i:02d}.png",
+            "kind": "image",
+            "root_id": "root_test",
+            "canonical_relpath": f"img_{i:02d}.png",
+            "display_path": f"img_{i:02d}.png",
+            "modified_at": f"2026-12-22T00:00:{i:02d}Z",
+            "created_at": f"2026-12-22T00:00:{i:02d}Z",
+            "updated_at": f"2026-12-22T00:00:{i:02d}Z",
+        }
+        for i in range(1, 5)
+    }
+    repo.state().write(raw)
+    page1 = repo.list_assets(
+        limit=2, offset=0, query=None, kind=None, archived=False, sort="newest"
+    )
+    cursor = page1["next_cursor"]
+    assert cursor
+
+    # 模拟后台 enrich-only 写回：revision + 1 且 enrich_only_revisions + 1
+    def enrich_update(state):
+        repo._bump(state)
+        state["enrich_only_revisions"] = int(state.get("enrich_only_revisions", 0) or 0) + 1
+
+    repo.state().mutate(enrich_update)
+    page2 = repo.list_assets(
+        limit=2,
+        offset=0,
+        query=None,
+        kind=None,
+        archived=False,
+        sort="newest",
+        cursor=cursor,
+    )
+    assert len(page2["items"]) == 2
+    assert page2["revision"] == 11
+
+    # 模拟常规集合改动：仅 revision + 1，应返回 409 VERSION_CONFLICT
+    repo.state().mutate(lambda state: repo._bump(state))
+    with pytest.raises(repo.CleanroomException) as exc_info:
+        repo.list_assets(
+            limit=2,
+            offset=0,
+            query=None,
+            kind=None,
+            archived=False,
+            sort="newest",
+            cursor=cursor,
+        )
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.code == "VERSION_CONFLICT"
+
+
+def test_qin735_ac3_progress_flush_skips_fsync(index_runtime, monkeypatch):
+    """QIN-735 AC3：进度落盘节流为 200/1.0s 且 save_ephemeral 不调用 os.fsync。"""
+    assert jobs.PROGRESS_BATCH_SIZE == 200
+    assert jobs.PROGRESS_MIN_INTERVAL_SECONDS == 1.0
+
+    fsync_calls = 0
+    orig_fsync = os.fsync
+
+    def spy_fsync(fd):
+        nonlocal fsync_calls
+        fsync_calls += 1
+        return orig_fsync(fd)
+
+    monkeypatch.setattr(storage.os, "fsync", spy_fsync)
+    storage.save_ephemeral("registry_index_jobs", {"sequence": 1, "jobs": {}, "keys": {}})
+    assert fsync_calls == 0
+    assert json.loads(storage.file_for("registry_index_jobs").read_text("utf-8"))["sequence"] == 1
+
+    storage.save("registry_index_jobs", {"sequence": 2, "jobs": {}, "keys": {}})
+    assert fsync_calls == 1

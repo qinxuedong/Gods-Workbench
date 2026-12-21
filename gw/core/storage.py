@@ -1304,6 +1304,22 @@ def save(namespace: str, payload: Any) -> None:
         os.replace(tmp, path)
 
 
+def save_ephemeral(namespace: str, payload: Any) -> None:
+    """原子写入可重建的进度快照：保留 tmp+os.replace，省略高频 os.fsync。
+
+    仅用于扫描/富化过程进度上报；入队、批提交、终态与收据仍必须走 ``save()``。
+    """
+    guard_write()
+    path = _file_for(namespace)
+    with namespace_lock(namespace):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+            handle.flush()
+        os.replace(tmp, path)
+
+
 class JsonState:
     """命名空间内的 JSON 状态容器：读改写全程持锁，写入原子落盘。"""
 

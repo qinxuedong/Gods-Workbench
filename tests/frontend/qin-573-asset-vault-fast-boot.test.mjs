@@ -85,11 +85,11 @@ test('AC4: 首次冷启动（无快照）安全降级，渲染完成后骨架屏
 });
 
 test('AC5: 首屏缩略图即时加载，避免二次无谓重绘与清空队列', () => {
-  // 1. 预览并发上限收敛至 4，为用户交互请求保留连接
+  // 1. QIN-735：预览并发上限对齐后端解码并发（4→8），加速本地大图冷出图
   assert.match(
     assetManagerJs,
-    /const REGISTRY_PREVIEW_CONCURRENCY = 4;/,
-    '预览并发上限为 4，为用户交互请求让路'
+    /const REGISTRY_PREVIEW_CONCURRENCY = 8;/,
+    '预览并发上限与后端解码并发上限（8）对齐'
   );
 
   // 2.【QIN-609/QIN-673】immediate 直加载路径已删除：全部缩略图统一走 defer 占位 + 4 并发队列

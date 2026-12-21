@@ -828,6 +828,13 @@ def _bump(raw: Dict[str, Any]) -> int:
     return raw["revision"]
 
 
+def _collection_revision(raw: Dict[str, Any]) -> int:
+    """列表分页游标版本：排除仅回写技术元数据的 enrich-only 递增（QIN-735）。"""
+    revision = int(raw.get("revision", 1))
+    enrich_only = int(raw.get("enrich_only_revisions", 0) or 0)
+    return max(1, revision - max(0, enrich_only))
+
+
 def _cas(raw: Dict[str, Any], expected: Optional[int], *, required: bool = False) -> None:
     """CAS：需要版本的写操作拒绝缺失值，过期版本返回 409。"""
     current = int(raw.get("revision", 1))
@@ -3288,9 +3295,10 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
                 raise ValueError()
         except (ValueError, TypeError, KeyError, UnicodeError):
             raise CleanroomException(400, "INVALID_CURSOR", "分页游标无效或不属于当前查询") from None
-        if decoded["revision"] != raw["revision"]:
+        current_collection_rev = _collection_revision(raw)
+        if decoded["revision"] != current_collection_rev:
             raise CleanroomException(409, "VERSION_CONFLICT", "资产列表已变化，请从第一页重新读取",
-                                     extra={"expected_version": decoded["revision"], "current_version": raw["revision"]},
+                                     extra={"expected_version": decoded["revision"], "current_version": current_collection_rev},
                                      expose_extra_fields={"expected_version", "current_version"})
         offset = decoded["offset"]
     from gw.core.asset_visibility import asset_visible
@@ -3516,7 +3524,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         last_asset = page[-1]
         next_cursor = base64.urlsafe_b64encode(json.dumps({
             "offset": next_offset,
-            "revision": raw["revision"],
+            "revision": _collection_revision(raw),
             "query": fingerprint,
             "last_location": {
                 "root_id": str(last_asset.get("root_id") or ""),
@@ -3870,12 +3878,13 @@ def _list_structured_assets(
                 raise ValueError()
         except (ValueError, TypeError, KeyError, UnicodeError):
             raise CleanroomException(400, "INVALID_CURSOR", "分页游标无效或不属于当前查询") from None
-        if decoded["revision"] != raw["revision"]:
+        current_collection_rev = _collection_revision(raw)
+        if decoded["revision"] != current_collection_rev:
             raise CleanroomException(
                 409,
                 "VERSION_CONFLICT",
                 "资产列表已变化，请从第一页重新读取",
-                extra={"expected_version": decoded["revision"], "current_version": raw["revision"]},
+                extra={"expected_version": decoded["revision"], "current_version": current_collection_rev},
                 expose_extra_fields={"expected_version", "current_version"},
             )
         if has_entity_filter and decoded["entity_revision"] != entity_revision:
@@ -3988,7 +3997,7 @@ def _list_structured_assets(
     if has_more:
         cursor_payload = {
             "offset": next_offset,
-            "revision": raw["revision"],
+            "revision": _collection_revision(raw),
             "query": fingerprint,
             "last_id": page[-1]["asset_id"],
         }
@@ -4026,7 +4035,7 @@ def _list_structured_assets(
             "limit": limit,
             "has_more": has_more,
             "next_cursor": next_cursor,
-            "collection_revision": raw["revision"],
+            "collection_revision": _collection_revision(raw),
         },
         "applied_filters": applied_filters,
         "facets": _structured_asset_facets(items, raw) if "facets" in include_values else None,
