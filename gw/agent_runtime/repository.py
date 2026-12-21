@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -120,6 +120,7 @@ class RuntimeRunRepository(RunRepository, Protocol):
         approvals: Sequence[ApprovalRecord] = (),
         stale_version_ids: Sequence[Identifier] = (),
         idempotency_response: AgentRun | ApprovalRecord | None = None,
+        gate_transition: Callable[[sqlite3.Connection], Any] | None = None,
     ) -> AgentRun | ApprovalRecord: ...
     async def read_idempotent_result(
         self, run_id: Identifier, idempotency_key: Identifier, request_fingerprint: str
@@ -382,6 +383,7 @@ class SQLiteRunRepository(RunRepository):
         approvals: Sequence[ApprovalRecord] = (),
         stale_version_ids: Sequence[Identifier] = (),
         idempotency_response: AgentRun | ApprovalRecord | None = None,
+        gate_transition: Callable[[sqlite3.Connection], Any] | None = None,
     ) -> AgentRun | ApprovalRecord:
         if (
             next_run.run_id.root != run_id.root
@@ -443,6 +445,9 @@ class SQLiteRunRepository(RunRepository):
                 raise ValueError(
                     "Run project identity cannot change during a transition."
                 )
+            if gate_transition is not None:
+                # 门禁 CAS 与 run/events/idempotency 共享同一事务；回调抛错时整笔回滚。
+                gate_transition(connection)
 
             state = json.loads(row["state_json"])
             for counter_name, delta in counter_changes.items():

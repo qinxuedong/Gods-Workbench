@@ -7,6 +7,7 @@ import hashlib
 import inspect
 import json
 import re
+import sqlite3
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -14,7 +15,13 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Any
 
-from gw.agent_episode.gates import GateKind, GateRecord, GateState, GateStore
+from gw.agent_episode.gates import (
+    GateKind,
+    GateRecord,
+    GateState,
+    GateStore,
+    is_transition_allowed,
+)
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.events import make_event
 from gw.agent_runtime.graph import LangGraphRuntimeExecutor
@@ -49,6 +56,7 @@ from gw.agent_runtime.models import (
     StageAttempt,
     StageId,
     ToolCostState,
+    ToolRiskLevel,
     TextExportFormat,
     UtcDateTime,
 )
@@ -103,6 +111,16 @@ _STAGE_CAPABILITY_GATE: dict[str, GateKind] = {
     StageId.delivery_check.value: GateKind.master_output,
 }
 
+# 已注册生产能力工具名 → 门禁种类的显式唯一映射。工具名与 GateKind 取值并不同名，
+# 禁止按枚举做隐式强转；未登记的非免费/关键工具一律 fail closed。
+TOOL_TO_GATE_KIND: dict[str, GateKind] = {
+    "script_generate": GateKind.script,
+    "storyboard_generate": GateKind.storyboard,
+    "i2v_generate": GateKind.i2v_submit,
+    "timeline_compose": GateKind.master_output,
+    "master_render": GateKind.master_output,
+}
+
 # 门禁批准后金额仍未确定，按运行时契约以显式原因登记未知成本。
 _STAGE_TOOL_BUDGET_REASON = (
     "The approved stage gate explicitly authorizes one unknown-cost capability call."
@@ -147,6 +165,14 @@ MUTATION_ALLOWED_STATES = {
         {RunStatus.running, RunStatus.waiting_review, RunStatus.paused}
     ),
     "review_decision": frozenset({RunStatus.waiting_review}),
+    "gate_decision": frozenset(
+        {
+            RunStatus.queued,
+            RunStatus.running,
+            RunStatus.waiting_review,
+            RunStatus.paused,
+        }
+    ),
 }
 
 
@@ -169,6 +195,7 @@ class GateDecisionRequest:
     target: GateState
     reason: str
     expected_version: int
+    idempotency_key: Identifier
 
 
 class GateDecisionSignal(StrEnum):
@@ -1377,32 +1404,34 @@ class AgentRuntimeService:
         *,
         budget: BudgetDecision | None = None,
         run_id: Identifier | None = None,
-        gate_kind: GateKind | None = None,
     ) -> Any:
-        """分发已注册提案；非免费工具先持久化 Gate，不执行工具。"""
+        """分发已注册提案；非免费或关键风险工具先持久化 Gate，不执行工具。"""
         if proposal.kind == "tool":
             registration = self.registry.get_tool(proposal.capability)
-            if registration.cost_state is not ToolCostState.free:
+            requires_gate = (
+                registration.cost_state is not ToolCostState.free
+                or registration.risk_level is ToolRiskLevel.critical
+            )
+            if requires_gate:
                 if self.gate_store is None:
                     raise DomainError(
                         ErrorCode.CAPABILITY_UNSUPPORTED,
-                        "A durable gate ledger is required before a metered tool can be proposed.",
+                        "A durable gate ledger is required before a gated tool can be proposed.",
                         request_id=actor_id.root,
                     )
                 if run_id is None:
                     raise DomainError(
                         ErrorCode.VALIDATION_FAILED,
-                        "A run id is required to request a gate for a metered tool.",
+                        "A run id is required to request a gate for a gated tool.",
                         request_id=actor_id.root,
                     )
-                try:
-                    resolved_kind = gate_kind or GateKind(proposal.capability)
-                except ValueError as exc:
+                resolved_kind = TOOL_TO_GATE_KIND.get(proposal.capability)
+                if resolved_kind is None:
                     raise DomainError(
                         ErrorCode.VALIDATION_FAILED,
-                        "A metered tool must map to a registered gate kind.",
+                        "A metered or critical tool must map to a registered gate kind.",
                         request_id=actor_id.root,
-                    ) from exc
+                    )
                 run = await self.repository.read_run_by_id(run_id)
                 if run is None or not await self._execution_is_authorized(
                     run.project_id, actor_id, run_id
@@ -1412,29 +1441,12 @@ class AgentRuntimeService:
                         "The actor is not authorized for this run gate.",
                         request_id=actor_id.root,
                     )
-                # Reuse the registry's authorization/schema checks. A missing
-                # budget is rejected by RuntimePolicy before the handler runs.
-                try:
-                    await self.registry.invoke_tool(
-                        proposal.capability,
-                        actor_id,
-                        proposal.arguments,
-                        budget=None,
-                    )
-                except DomainError as exc:
-                    if exc.code is not ErrorCode.QUOTA_EXCEEDED:
-                        raise
-                else:
-                    raise DomainError(
-                        ErrorCode.MANUAL_REVIEW_REQUIRED,
-                        "A metered tool cannot run before its gate is approved.",
-                        request_id=actor_id.root,
-                    )
-                return self.gate_store.create(
-                    gate_id=Identifier(f"gate:{uuid.uuid4().hex}"),
-                    run_id=run_id,
-                    kind=resolved_kind,
-                    request_id=actor_id.root,
+                # 无副作用预检：鉴权、schema、风险与幂等契约，不调用 handler。
+                await self.registry.validate_tool_call(
+                    proposal.capability, actor_id, proposal.arguments
+                )
+                return self._request_gate(
+                    actor_id=actor_id, run_id=run_id, kind=resolved_kind
                 )
             return await self.registry.invoke_tool(
                 proposal.capability, actor_id, proposal.arguments, budget=budget
@@ -1460,17 +1472,74 @@ class AgentRuntimeService:
             request_id=actor_id.root,
         )
 
-    def _submit_gate_decision(
+    def _request_gate(
+        self, *, actor_id: Identifier, run_id: Identifier, kind: GateKind
+    ) -> GateRecord:
+        """按 (run_id, kind) 复用唯一门禁；重复提案不制造第二条记录。"""
+        if self.gate_store is None:
+            raise DomainError(
+                ErrorCode.CAPABILITY_UNSUPPORTED,
+                "The durable gate ledger is unavailable.",
+                request_id=actor_id.root,
+            )
+        existing = [
+            record
+            for record in self.gate_store.list_for_run(run_id)
+            if record.kind is kind
+        ]
+        if len(existing) > 1:
+            raise DomainError(
+                ErrorCode.VALIDATION_FAILED,
+                "Multiple gates exist for this run and kind; refusing to guess.",
+                request_id=actor_id.root,
+            )
+        if not existing:
+            return self.gate_store.create(
+                gate_id=Identifier(f"gate:{uuid.uuid4().hex}"),
+                run_id=run_id,
+                kind=kind,
+                request_id=actor_id.root,
+            )
+        record = existing[0]
+        if record.state is GateState.changes_requested:
+            # 仅门禁台账记录重开历史；并入 run.events 审计需 run 租约与版本推进，
+            # 本票保持提案分发无运行副作用，留待后续统一审计收口。
+            return self.gate_store.transition(
+                gate_id=record.gate_id,
+                target=GateState.pending,
+                actor_id=actor_id,
+                reason="A new tool proposal reopened the gate after requested changes.",
+                expected_version=record.version.root,
+                request_id=actor_id.root,
+            )
+        return record
+
+    def list_gates(self, run_id: Identifier) -> tuple[GateRecord, ...]:
+        """返回该运行全部门禁记录；台账不可用时 fail closed。"""
+        if self.gate_store is None:
+            raise DomainError(
+                ErrorCode.CAPABILITY_UNSUPPORTED,
+                "The durable gate ledger is unavailable.",
+                request_id=run_id.root,
+            )
+        return self.gate_store.list_for_run(run_id)
+
+    @staticmethod
+    def _gate_decision_signal(state: GateState) -> GateDecisionSignal:
+        return {
+            GateState.pending: GateDecisionSignal.await_user_decision,
+            GateState.approved: GateDecisionSignal.continue_execution,
+            GateState.changes_requested: GateDecisionSignal.return_for_rework,
+            GateState.rolled_back: GateDecisionSignal.stop_at_previous_stable_point,
+        }[state]
+
+    async def _submit_gate_decision(
         self,
         *,
-        run_id: Identifier,
-        gate_id: Identifier,
-        target: GateState,
         actor_id: Identifier,
-        reason: str,
-        expected_version: int,
-        request_id: str,
+        request: GateDecisionRequest,
     ) -> GateDecisionResult:
+        request_id = request.request_id
         if self.gate_store is None:
             raise DomainError(
                 ErrorCode.CAPABILITY_UNSUPPORTED,
@@ -1478,7 +1547,7 @@ class AgentRuntimeService:
                 request_id=request_id,
             )
         try:
-            target = GateState(target)
+            target = GateState(request.target)
         except (TypeError, ValueError) as exc:
             raise DomainError(
                 ErrorCode.VALIDATION_FAILED,
@@ -1486,39 +1555,237 @@ class AgentRuntimeService:
                 request_id=request_id,
             ) from exc
         if (
-            not isinstance(reason, str)
-            or not reason.strip()
-            or len(reason) > 512
-            or _PROPOSAL_ABSOLUTE_PATH.search(reason)
-            or _PROPOSAL_CREDENTIAL_VALUE.search(reason)
+            not isinstance(request.reason, str)
+            or not request.reason.strip()
+            or len(request.reason) > 512
+            or _PROPOSAL_ABSOLUTE_PATH.search(request.reason)
+            or _PROPOSAL_CREDENTIAL_VALUE.search(request.reason)
         ):
             raise DomainError(
                 ErrorCode.VALIDATION_FAILED,
                 "The gate decision reason contains invalid or sensitive data.",
                 request_id=request_id,
             )
-        record = self.gate_store.get(gate_id)
-        if record is None or record.run_id != run_id:
+        database = getattr(self.repository, "database", None)
+        if (
+            not isinstance(database, SQLiteDatabase)
+            or self.gate_store.database is not database
+        ):
             raise DomainError(
-                ErrorCode.VALIDATION_FAILED,
-                "The gate does not belong to this run.",
+                ErrorCode.CAPABILITY_UNSUPPORTED,
+                "Durable gate decisions require the gate ledger and run repository "
+                "to share one SQLite database.",
                 request_id=request_id,
             )
-        updated = self.gate_store.transition(
-            gate_id=gate_id,
-            target=target,
-            actor_id=actor_id,
-            reason=reason,
-            expected_version=expected_version,
-            request_id=request_id,
+        fingerprint = _fingerprint(
+            {
+                "op": "gate-decision",
+                "run_id": request.run_id.root,
+                "gate_id": request.gate_id.root,
+                "target": target.value,
+                "reason": request.reason,
+                "expected_version": request.expected_version,
+                "actor_id": actor_id.root,
+            }
         )
-        signal = {
-            GateState.pending: GateDecisionSignal.await_user_decision,
-            GateState.approved: GateDecisionSignal.continue_execution,
-            GateState.changes_requested: GateDecisionSignal.return_for_rework,
-            GateState.rolled_back: GateDecisionSignal.stop_at_previous_stable_point,
-        }[updated.state]
-        return GateDecisionResult(record=updated, signal=signal)
+        lease = await self._claim(request.run_id)
+        try:
+            run = await self.repository.read_run_by_id(request.run_id)
+            if run is None or not await self._execution_is_authorized(
+                run.project_id, actor_id, request.run_id
+            ):
+                raise DomainError(
+                    ErrorCode.NOT_AUTHORIZED,
+                    "The actor is not authorized to decide this run gate.",
+                    request_id=request_id,
+                )
+            # 鉴权与租约先于幂等查询：撤销权限后的旧 key 不能命中重放，
+            # 未授权主体也不能借 IDEMPOTENCY_CONFLICT 探测其他主体的请求。
+            replay = await self.repository.read_idempotent_result(
+                request.run_id, request.idempotency_key, fingerprint
+            )
+            if replay is not None:
+                record = self.gate_store.get(request.gate_id)
+                if record is None or record.run_id != request.run_id:
+                    raise DomainError(
+                        ErrorCode.VALIDATION_FAILED,
+                        "The gate does not belong to this run.",
+                        request_id=request_id,
+                    )
+                # 幂等重放：signal 固定为原请求的目标决策；record 读当前台账最新态。
+                # 若该门禁之后又发生合法转移，响应会反映最新持久记录而非原时刻快照。
+                return GateDecisionResult(
+                    record=record, signal=self._gate_decision_signal(target)
+                )
+            if run.status not in MUTATION_ALLOWED_STATES["gate_decision"]:
+                raise DomainError(
+                    ErrorCode.REVISION_CONFLICT,
+                    "This run cannot decide a gate from its current state.",
+                    request_id=request_id,
+                )
+            record = self.gate_store.get(request.gate_id)
+            if record is None or record.run_id != request.run_id:
+                raise DomainError(
+                    ErrorCode.VALIDATION_FAILED,
+                    "The gate does not belong to this run.",
+                    request_id=request_id,
+                )
+            if record.version.root != request.expected_version:
+                raise DomainError(
+                    ErrorCode.REVISION_CONFLICT,
+                    "The gate version changed; reload state before deciding again.",
+                    request_id=request_id,
+                )
+            if not is_transition_allowed(record.state, target):
+                raise DomainError(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Gate transition "
+                    f"{record.state.value} -> {target.value} is not allowed.",
+                    request_id=request_id,
+                )
+            signal = self._gate_decision_signal(target)
+            state = await self._state(request.run_id)
+            attempts: list[StageAttempt] = []
+            next_status = run.status
+            next_stage = run.current_stage
+            paused_reason: Any = _KEEP
+            stage_attempt_id: Identifier | None = None
+            if signal is GateDecisionSignal.continue_execution:
+                # 门禁批准只写台账与审计事件，不自动恢复 paused 运行：暂停可能来自
+                # 等待澄清、unknown_outcome 对账或另一道门禁回退，需由显式恢复入口按原因处理。
+                event_type = "gate.decision.approved"
+                summary = (
+                    "Gate approval recorded in the durable ledger; the run may continue."
+                )
+            elif signal is GateDecisionSignal.return_for_rework:
+                if run.current_stage is None:
+                    raise DomainError(
+                        ErrorCode.VALIDATION_FAILED,
+                        "The run has no active stage to return for rework.",
+                        request_id=request_id,
+                    )
+                if not self.policy.allow_revision(state, run.current_stage):
+                    raise DomainError(
+                        ErrorCode.QUOTA_EXCEEDED,
+                        "The stage revision limit is exhausted; the gate was not changed.",
+                        request_id=request_id,
+                    )
+                state = self.policy.add_revision(state, run.current_stage)
+                all_attempts = await self.repository.get_attempts(request.run_id)
+                for item in all_attempts:
+                    if item.stage is run.current_stage and item.status in {
+                        AttemptStatus.queued,
+                        AttemptStatus.running,
+                    }:
+                        attempts.append(
+                            item.model_copy(
+                                update={"status": AttemptStatus.cancelled}
+                            )
+                        )
+                revision_attempt = self._queued_attempt(
+                    request.run_id,
+                    run.current_stage,
+                    all_attempts,
+                    state,
+                    kind=AttemptKind.revision,
+                    input_ids=self._input_version_ids(state),
+                )
+                attempts.append(revision_attempt)
+                state["pending_attempt_id"] = revision_attempt.stage_attempt_id.root
+                state.pop("pending_attempt_fingerprint", None)
+                state.pop("pending_review", None)
+                state["resume_status"] = RunStatus.running.value
+                next_status = RunStatus.running
+                next_stage = run.current_stage
+                paused_reason = None
+                stage_attempt_id = revision_attempt.stage_attempt_id
+                event_type = "gate.decision.changes_requested"
+                summary = (
+                    "Gate changes requested; a bounded revision attempt was queued "
+                    "for the current stage."
+                )
+            elif signal is GateDecisionSignal.await_user_decision:
+                event_type = "gate.decision.reopened"
+                summary = "Gate reopened for a fresh user decision."
+            else:
+                if run.status in {
+                    RunStatus.queued,
+                    RunStatus.running,
+                    RunStatus.waiting_review,
+                }:
+                    state["resume_status"] = run.status.value
+                elif not state.get("resume_status"):
+                    state["resume_status"] = RunStatus.running.value
+                all_attempts = await self.repository.get_attempts(request.run_id)
+                for item in all_attempts:
+                    if item.status in {
+                        AttemptStatus.queued,
+                        AttemptStatus.running,
+                    }:
+                        attempts.append(
+                            item.model_copy(
+                                update={"status": AttemptStatus.cancelled}
+                            )
+                        )
+                state.pop("pending_attempt_id", None)
+                state.pop("pending_attempt_fingerprint", None)
+                state.pop("pending_review", None)
+                next_status = RunStatus.paused
+                paused_reason = (
+                    "Gate rolled back; the run stopped at the previous stable point."
+                )
+                event_type = "gate.decision.rolled_back"
+                summary = (
+                    "Gate rolled back; the run stopped at the previous stable point "
+                    "without discarding approved versions."
+                )
+            next_run = self._next_run(
+                run,
+                status=next_status,
+                current_stage=next_stage,
+                paused_reason=paused_reason,
+            )
+            event = make_event(
+                request.run_id,
+                next_run.version.root,
+                event_type,
+                summary,
+                stage=run.current_stage,
+                stage_attempt_id=stage_attempt_id,
+            )
+            updated_records: list[GateRecord] = []
+
+            def apply_gate_transition(connection: sqlite3.Connection) -> None:
+                updated_records.append(
+                    self.gate_store.transition_in_transaction(
+                        connection,
+                        gate_id=request.gate_id,
+                        target=target,
+                        actor_id=actor_id,
+                        reason=request.reason,
+                        expected_version=request.expected_version,
+                        request_id=request_id,
+                    )
+                )
+
+            # 门禁 CAS 与 run/events/idempotency 在 commit_transition 同一事务内
+            # 原子提交：任一步失败时门禁与运行一起回滚，不产生 Split-Brain。
+            await self.repository.commit_transition(
+                request.run_id,
+                run.version.root,
+                next_run,
+                [event],
+                {},
+                lease=lease,
+                idempotency_key=request.idempotency_key,
+                request_fingerprint=fingerprint,
+                runtime_state=state,
+                attempts=attempts,
+                gate_transition=apply_gate_transition,
+            )
+            return GateDecisionResult(record=updated_records[0], signal=signal)
+        finally:
+            await self.repository.release_lease(lease)
 
     def _stage_capability_gate_state(
         self, run_id: Identifier, kind: GateKind | None
@@ -2511,23 +2778,8 @@ class AgentRuntimeService:
         pause_on_exhaustion: bool = True,
     ) -> ApprovalRecord | AgentRun | GateDecisionResult:
         if isinstance(request, GateDecisionRequest):
-            run = await self.repository.read_run_by_id(request.run_id)
-            if run is None or not await self._execution_is_authorized(
-                run.project_id, actor_id, request.run_id
-            ):
-                raise DomainError(
-                    ErrorCode.NOT_AUTHORIZED,
-                    "The actor is not authorized to decide this run gate.",
-                    request_id=request.request_id,
-                )
-            return self._submit_gate_decision(
-                run_id=request.run_id,
-                gate_id=request.gate_id,
-                target=request.target,
-                actor_id=actor_id,
-                reason=request.reason,
-                expected_version=request.expected_version,
-                request_id=request.request_id,
+            return await self._submit_gate_decision(
+                actor_id=actor_id, request=request
             )
         fingerprint = _fingerprint(
             {

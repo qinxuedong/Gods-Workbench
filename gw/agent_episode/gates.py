@@ -255,67 +255,94 @@ class GateStore:
         """在写事务内执行 CAS 状态转移；每次转移追加一条历史记录。"""
         connection = self.database.transaction()
         try:
-            row = connection.execute(
-                "SELECT gate_id, run_id, kind, state, version, history_json"
-                " FROM agent_gates WHERE gate_id=?",
-                (gate_id.root,),
-            ).fetchone()
-            if row is None:
-                raise DomainError(
-                    ErrorCode.VALIDATION_FAILED,
-                    "The gate does not exist.",
-                    request_id=request_id,
-                )
-            current = _record_from_row(row)
-            if expected_version != current.version.root:
-                raise DomainError(
-                    ErrorCode.REVISION_CONFLICT,
-                    "The gate version changed; reload state before deciding again.",
-                    request_id=request_id,
-                )
-            if not is_transition_allowed(current.state, target):
-                raise DomainError(
-                    ErrorCode.VALIDATION_FAILED,
-                    "Gate transition "
-                    f"{current.state.value} -> {target.value} is not allowed.",
-                    request_id=request_id,
-                )
-            entry = GateTransitionRecord(
-                from_state=current.state,
-                to_state=target,
+            updated = self.transition_in_transaction(
+                connection,
+                gate_id=gate_id,
+                target=target,
                 actor_id=actor_id,
                 reason=reason,
-                at=UtcDateTime(utc_now()),
+                expected_version=expected_version,
+                request_id=request_id,
             )
-            updated = current.model_copy(
-                update={
-                    "state": target,
-                    "version": Version(current.version.root + 1),
-                    "history": (*current.history, entry),
-                }
-            )
-            cursor = connection.execute(
-                "UPDATE agent_gates SET state=?, version=?, history_json=?"
-                " WHERE gate_id=? AND version=?",
-                (
-                    updated.state.value,
-                    updated.version.root,
-                    _history_json(updated.history),
-                    gate_id.root,
-                    current.version.root,
-                ),
-            )
-            if cursor.rowcount != 1:
-                raise DomainError(
-                    ErrorCode.REVISION_CONFLICT,
-                    "The gate version changed; reload state before deciding again.",
-                    request_id=request_id,
-                )
             self.database.close_commit(connection)
             return updated
         except Exception:
             self.database.close_rollback(connection)
             raise
+
+    def transition_in_transaction(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        gate_id: Identifier,
+        target: GateState,
+        actor_id: Identifier,
+        reason: str,
+        expected_version: int,
+        request_id: str,
+    ) -> GateRecord:
+        """在调用方开启的 SQLite 事务内执行同一 CAS 状态转移，不提交也不回滚。
+
+        供 ``repository.commit_transition`` 把门禁推进与 run/events/idempotency
+        放进同一事务原子提交；调用方负责在失败时回滚共享连接。
+        """
+        row = connection.execute(
+            "SELECT gate_id, run_id, kind, state, version, history_json"
+            " FROM agent_gates WHERE gate_id=?",
+            (gate_id.root,),
+        ).fetchone()
+        if row is None:
+            raise DomainError(
+                ErrorCode.VALIDATION_FAILED,
+                "The gate does not exist.",
+                request_id=request_id,
+            )
+        current = _record_from_row(row)
+        if expected_version != current.version.root:
+            raise DomainError(
+                ErrorCode.REVISION_CONFLICT,
+                "The gate version changed; reload state before deciding again.",
+                request_id=request_id,
+            )
+        if not is_transition_allowed(current.state, target):
+            raise DomainError(
+                ErrorCode.VALIDATION_FAILED,
+                "Gate transition "
+                f"{current.state.value} -> {target.value} is not allowed.",
+                request_id=request_id,
+            )
+        entry = GateTransitionRecord(
+            from_state=current.state,
+            to_state=target,
+            actor_id=actor_id,
+            reason=reason,
+            at=UtcDateTime(utc_now()),
+        )
+        updated = current.model_copy(
+            update={
+                "state": target,
+                "version": Version(current.version.root + 1),
+                "history": (*current.history, entry),
+            }
+        )
+        cursor = connection.execute(
+            "UPDATE agent_gates SET state=?, version=?, history_json=?"
+            " WHERE gate_id=? AND version=?",
+            (
+                updated.state.value,
+                updated.version.root,
+                _history_json(updated.history),
+                gate_id.root,
+                current.version.root,
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise DomainError(
+                ErrorCode.REVISION_CONFLICT,
+                "The gate version changed; reload state before deciding again.",
+                request_id=request_id,
+            )
+        return updated
 
 
 __all__ = [

@@ -482,6 +482,10 @@ KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL = frozenset(
 #: 后端已实现路由的归一化路径（用于断言后端集合未被意外缩小）
 KNOWN_BACKEND_PATHS = frozenset(
     [
+        # 2026-12-21 QIN-454：Agent 运行门禁台账与决策端点（gw/api/routes_ai.py）。
+        # 前端模板字面量以 ${apiBase} 起头，静态扫描不进入前端基线；此处仅登记后端已实现路由。
+        "/api/agent/runs/{p}/gates",
+        "/api/agent/runs/{p}/gates/{p}/decision",
         "/api/cli/codex/login",
         "/api/cli/codex/login-status",
         "/api/cli/discovery/{p}",
