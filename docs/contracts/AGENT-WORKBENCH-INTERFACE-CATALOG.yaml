@@ -131,6 +131,82 @@ interfaces:
       409: "expected_version 与当前版本不一致（VERSION_CONFLICT）；或 project_id 与会话绑定不一致（PROJECT_CONTEXT_MISMATCH）"
     acceptance: "增改查往返正确且条目按 order 升序回读；重复相同 PUT 幂等（version 与 updated_at 不变）；版本冲突返回 409 VERSION_CONFLICT 且不落库；同一 SQLite 文件重建台账后数据完整恢复；响应不含本地绝对路径。"
 
+  - name: list_agent_gates
+    method: GET
+    path: /api/agent/runs/{run_id}/gates
+    description: "MVP2-T6b 门禁台账读取：返回当前主体可见运行的全部门禁（按 gate_id 升序），供 T7b 门禁确认卡渲染"
+    status:
+      - 200
+      - 401
+      - 403
+      - 404
+      - 422
+    schema:
+      response_200:
+        gates:
+          - gate_id: string
+            run_id: string
+            kind: "enum(script|storyboard|animatic|i2v_submit|master_output)"
+            state: "enum(pending|approved|changes_requested|rolled_back)"
+            version: "integer (>=0)"
+            summary: "string (最近一次决策理由；无历史时为空串)"
+            history:
+              - from_state: string
+                to_state: string
+                actor_id: string
+                reason: string
+                at: "ISO-8601 datetime (UTC)"
+    errors:
+      401: "当前 Cookie 会话无效"
+      403: "主体无权读取该项目或运行"
+      404: "运行不存在或不属于当前主体可访问的项目（PROJECT_UNAVAILABLE）"
+      422: "门禁台账不可用（CAPABILITY_UNSUPPORTED）"
+    acceptance: "门禁状态完全来自持久台账；未创建门禁时返回空 gates 列表；运行不存在或跨项目时返回 404，不泄露存在性；响应不含绝对路径与凭据。"
+
+  - name: decide_agent_gate
+    method: POST
+    path: /api/agent/runs/{run_id}/gates/{gate_id}/decision
+    description: "MVP2-T6b 门禁决策：在租约内以 CAS 版本提交 approve/changes_requested/rolled_back，写入台账、运行审计事件与幂等重放记录"
+    body:
+      expected_version: "integer (>=0)"
+      decision: "enum(approve|changes_requested|rolled_back)"
+      reason: "string (1..512；拒绝绝对路径与凭据模式)"
+      idempotency_key: "string (8..128)"
+      request_id: "string (1..128)"
+    status:
+      - 200
+      - 400
+      - 401
+      - 403
+      - 404
+      - 409
+      - 422
+    schema:
+      request:
+        expected_version: "integer (>=0)"
+        decision: "enum(approve|changes_requested|rolled_back)"
+        reason: "string (1..512)"
+        idempotency_key: "string (8..128)"
+        request_id: "string (1..128)"
+      response_200:
+        gate:
+          gate_id: string
+          run_id: string
+          kind: "enum(script|storyboard|animatic|i2v_submit|master_output)"
+          state: "enum(pending|approved|changes_requested|rolled_back)"
+          version: "integer (>=0)"
+          summary: string
+          history: "array[object]"
+        signal: "enum(await_user_decision|continue_execution|return_for_rework|stop_at_previous_stable_point)"
+    errors:
+      400: "请求参数或门禁标识不合法（INVALID_REQUEST）"
+      401: "当前 Cookie 会话无效"
+      403: "主体无权决策该运行门禁"
+      404: "运行不存在或当前主体不可访问（PROJECT_UNAVAILABLE）"
+      409: "门禁或运行版本冲突（REVISION_CONFLICT）或同一幂等键用于不同请求（IDEMPOTENCY_CONFLICT）"
+      422: "非法状态转移、理由含敏感数据、修订额度耗尽或运行无当前阶段（VALIDATION_FAILED / QUOTA_EXCEEDED / CAPABILITY_UNSUPPORTED）"
+    acceptance: "同一幂等请求重放返回原信号且不重复推进运行版本；陈旧 expected_version 返回 409 REVISION_CONFLICT；非法转移不写入台账也不推进运行；approved 写入审计事件并允许继续（暂停中则恢复），changes_requested 入队有界 revision 尝试，rolled_back 取消未完成尝试并暂停在上一稳定点；终态运行拒绝决策。"
+
 task_status_projection:
   review_status: "signed_off_by_host_owner; 选项B扩展宿主TaskStatus已签认并实施"
   agent_to_workbench:

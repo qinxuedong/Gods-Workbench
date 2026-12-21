@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from gw.agent_episode.exports import ExportFormatMismatch, supported_export_formats
+from gw.agent_episode.gates import GateRecord
 from gw.core.auth import AuthContext
 from gw.core.errors import CleanroomException
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
@@ -34,6 +35,7 @@ from .models import (
     VersionedMutation,
 )
 from .ports import ExportPayload
+from .service import GateDecisionRequest, GateDecisionResult
 
 
 def encode_auth_context(auth: AuthContext) -> Identifier:
@@ -217,6 +219,31 @@ class RuntimeAgentUseCase:
         return await self.service.submit_review_decision(
             request, actor_id=context.actor.actor_id, pause_on_exhaustion=True
         )
+
+    async def list_gates(
+        self, context: RequestContext, run_id: Identifier, request_id: str
+    ) -> tuple[GateRecord, ...]:
+        """读取当前主体可见运行的门禁台账，沿用项目所有权校验。"""
+        await self._required_run(context, run_id, "agent.run.read", request_id)
+        return self.service.list_gates(run_id)
+
+    async def submit_gate_decision(
+        self, context: RequestContext, request: GateDecisionRequest
+    ) -> GateDecisionResult:
+        """提交持久门禁决策，由 runtime 服务在同一租约内推进运行与审计。"""
+        await self._required_run(
+            context, request.run_id, "agent.gate.decide", request.request_id
+        )
+        result = await self.service.submit_review_decision(
+            request, actor_id=context.actor.actor_id
+        )
+        if not isinstance(result, GateDecisionResult):
+            raise DomainError(
+                ErrorCode.VALIDATION_FAILED,
+                "Unexpected gate decision response.",
+                request_id=request.request_id,
+            )
+        return result
 
     async def apply_configuration(
         self,

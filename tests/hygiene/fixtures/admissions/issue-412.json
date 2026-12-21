@@ -5,10 +5,17 @@
   "files": [
     "gw/agent_episode/workflow.py",
     "gw/agent_runtime/service.py",
+    "gw/agent_runtime/application.py",
+    "gw/agent_runtime/policy.py",
+    "gw/api/routes_ai.py",
+    "docs/contracts/AGENT-WORKBENCH-INTERFACE-CATALOG.yaml",
     "tests/contracts/agent/test_mvp2_t6b_gate_decision_wiring.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
     "tests/hygiene/fixtures/admissions/issue-412.json"
   ],
   "admitted_files": [],
   "accepted_test_files": [],
-  "notes": "QIN-454：非免费工具先请求持久 Gate；提交决定沿用 GateStore CAS 状态机。"
+  "notes": "QIN-454：非免费/关键工具先请求持久 Gate；提交决定沿用 GateStore CAS 状态机并写入运行审计；补充 HTTP 门禁读写入口，基础账本仅同步既有接口目录哈希。"
 }

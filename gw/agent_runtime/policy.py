@@ -198,14 +198,13 @@ class CapabilityRegistry:
                 kwargs[key] = runtime_context
         return await role.handler(*args, **kwargs)
 
-    async def invoke_tool(
+    async def validate_tool_call(
         self,
         name: str,
         actor_id: Identifier,
         arguments: Mapping[str, Any],
-        *,
-        budget: BudgetDecision | None = None,
-    ) -> Any:
+    ) -> ToolRegistration:
+        """无副作用地校验工具调用（存在性/鉴权/schema/风险/幂等），不触碰预算与 handler。"""
         tool = self.get_tool(name)
         if not await self.authorizer(actor_id, tool.required_permissions):
             raise DomainError(
@@ -236,6 +235,17 @@ class CapabilityRegistry:
                 "Non-idempotent tools require a dedicated durable invocation adapter before registration can be used.",
                 request_id=actor_id.root,
             )
+        return tool
+
+    async def invoke_tool(
+        self,
+        name: str,
+        actor_id: Identifier,
+        arguments: Mapping[str, Any],
+        *,
+        budget: BudgetDecision | None = None,
+    ) -> Any:
+        tool = await self.validate_tool_call(name, actor_id, arguments)
         if tool.cost_state is not ToolCostState.free:
             if budget is None or budget.state is not BudgetState.allowed:
                 raise DomainError(

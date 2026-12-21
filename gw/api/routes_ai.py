@@ -30,6 +30,7 @@ from fastapi import APIRouter, Body, Header, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
+from gw.agent_episode.gates import GateRecord, GateState
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import (
     ApprovalDecision,
@@ -43,6 +44,7 @@ from gw.agent_runtime.models import (
     Version,
     VersionedMutation,
 )
+from gw.agent_runtime.service import GateDecisionRequest
 from gw.core import cli_adapters, cli_install, cli_runtime
 from gw.core.auth import (
     require_authenticated,
@@ -210,6 +212,40 @@ class AgentRollbackRequest(BaseModel):
         ..., min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$"
     )
     request_id: str = Field(..., min_length=1, max_length=128, pattern=r"^\S(?:.*\S)?$")
+
+
+class AgentGateDecisionRequest(BaseModel):
+    """对持久门禁提交带 CAS 版本与幂等标识的用户决策。"""
+
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve", "changes_requested", "rolled_back"]
+    reason: str = Field(..., min_length=1, max_length=512)
+    expected_version: StrictInt = Field(..., ge=0)
+    idempotency_key: str = Field(
+        ..., min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$"
+    )
+    request_id: str = Field(..., min_length=1, max_length=128, pattern=r"^\S(?:.*\S)?$")
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("门禁决定理由不能为空")
+        return value
+
+
+_GATE_DECISIONS: dict[str, GateState] = {
+    "approve": GateState.approved,
+    "changes_requested": GateState.changes_requested,
+    "rolled_back": GateState.rolled_back,
+}
+
+
+def _agent_gate_payload(record: GateRecord) -> dict[str, Any]:
+    payload = record.model_dump(mode="json")
+    payload["summary"] = record.history[-1].reason if record.history else ""
+    return payload
 
 
 def _agent_integration(request: Request):
@@ -802,6 +838,65 @@ async def cancel_agent_run(
         context, Identifier(run_id), _agent_versioned_mutation(payload)
     )
     return _agent_run_payload(run, integration)
+
+
+@router.get("/api/agent/runs/{run_id}/gates", summary="读取Agent运行的持久门禁台账")
+async def list_agent_gates(
+    run_id: str,
+    request: Request,
+    request_id: str = Query(
+        default_factory=lambda: uuid.uuid4().hex,
+        min_length=1,
+        max_length=128,
+        pattern=r"^\S(?:.*\S)?$",
+    ),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    integration, auth, fingerprint = await _agent_identity(
+        request, authorization, x_user_role
+    )
+    context = await _agent_context(
+        integration, auth, fingerprint, run_id, request_id, edit_required=False
+    )
+    records = await integration.use_case.list_gates(
+        context, Identifier(run_id), request_id
+    )
+    return {"gates": [_agent_gate_payload(record) for record in records]}
+
+
+@router.post(
+    "/api/agent/runs/{run_id}/gates/{gate_id}/decision",
+    summary="提交门禁决策并推进或暂停运行",
+)
+async def decide_agent_gate(
+    run_id: str,
+    gate_id: str,
+    payload: AgentGateDecisionRequest,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    integration, context = await _agent_mutation_context(
+        request, authorization, x_user_role, run_id, payload.request_id
+    )
+    try:
+        gate_ref = Identifier(gate_id)
+    except ValueError:
+        raise CleanroomException(400, "INVALID_REQUEST", "门禁标识不合法") from None
+    result = await integration.use_case.submit_gate_decision(
+        context,
+        GateDecisionRequest(
+            request_id=payload.request_id,
+            run_id=Identifier(run_id),
+            gate_id=gate_ref,
+            target=_GATE_DECISIONS[payload.decision],
+            reason=payload.reason,
+            expected_version=payload.expected_version,
+            idempotency_key=Identifier(payload.idempotency_key),
+        ),
+    )
+    return {"gate": _agent_gate_payload(result.record), "signal": result.signal.value}
 
 
 @router.post(

@@ -1,4 +1,4 @@
-"""QIN-454：非免费工具 Gate 请求与用户决策台账接线。"""
+"""QIN-454：非免费/关键工具 Gate 请求、HTTP 决策入口与运行信号接线。"""
 
 from __future__ import annotations
 
@@ -15,15 +15,21 @@ from fastapi.testclient import TestClient
 from gw.agent_episode.gates import GateKind, GateState
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import (
+    AttemptKind,
+    AttemptStatus,
+    ErrorCode,
     Identifier,
     MessageRole,
     ModelCapabilities,
     ModelInvocationRequest,
     ModelInvocationResult,
+    RunStatus,
     ToolCostState,
+    ToolRiskLevel,
 )
 from gw.agent_runtime.policy import ToolRegistration
 from gw.agent_runtime.service import (
+    TOOL_TO_GATE_KIND,
     GateDecisionRequest,
     GateDecisionSignal,
     ProposedAction,
@@ -124,6 +130,15 @@ def _deny_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", blocked)
 
 
+def _open_client(app) -> TestClient:
+    return TestClient(
+        app,
+        base_url="http://localhost",
+        headers=_ORIGIN_HEADERS,
+        client=("127.0.0.1", 50000),
+    )
+
+
 def _setup_run(client: TestClient) -> tuple[str, str]:
     setup = client.post(
         "/api/asset-auth/local/setup",
@@ -166,6 +181,18 @@ def _portal_call(portal: Any, function: Any, *args: Any, **kwargs: Any) -> Any:
     return portal.call(invoke)
 
 
+def _start_run(client: TestClient, project_id: str, run_id: str) -> Any:
+    service = client.app.state.agent_integration.service
+    return _portal_call(
+        client.portal,
+        service.start_run,
+        Identifier(project_id),
+        Identifier(run_id),
+        expected_version=0,
+        idempotency_key=Identifier("gate-start-key-1"),
+    )
+
+
 def _decision_request(
     *,
     run_id: str,
@@ -173,14 +200,31 @@ def _decision_request(
     target: GateState,
     expected_version: int,
     suffix: str,
+    reason: str = "确认本次门禁决定。",
+    idempotency_key: str | None = None,
 ) -> GateDecisionRequest:
     return GateDecisionRequest(
         request_id=f"request:gate-decision-{suffix}",
         run_id=Identifier(run_id),
         gate_id=gate_id,
         target=target,
-        reason="确认本次门禁决定。",
+        reason=reason,
         expected_version=expected_version,
+        idempotency_key=Identifier(idempotency_key or f"gate-decision-key-{suffix}"),
+    )
+
+
+async def _allow_all_permissions(
+    _actor_id: Identifier, _permissions: Any
+) -> bool:
+    return True
+
+
+def _runtime_state(client: TestClient, run_id: str) -> dict[str, Any]:
+    return _portal_call(
+        client.portal,
+        client.app.state.agent_integration.repository.read_runtime_state,
+        Identifier(run_id),
     )
 
 
@@ -189,12 +233,7 @@ def test_metered_tool_proposal_creates_pending_gate_without_invoking_tool(
 ) -> None:
     gateway = FakeGateway()
     app = _new_app(tmp_path, monkeypatch, gateway)
-    with TestClient(
-        app,
-        base_url="http://localhost",
-        headers=_ORIGIN_HEADERS,
-        client=("127.0.0.1", 50000),
-    ) as client:
+    with _open_client(app) as client:
         _deny_network(monkeypatch)
         _, run_id = _setup_run(client)
         integration = client.app.state.agent_integration
@@ -202,24 +241,54 @@ def test_metered_tool_proposal_creates_pending_gate_without_invoking_tool(
         actor_id = Identifier(integration.get_binding(run_id)["actor_id"])
         tool_calls: list[Mapping[str, object]] = []
 
-        async def submit_i2v(arguments: Mapping[str, object]) -> dict[str, str]:
+        async def record_tool(arguments: Mapping[str, object]) -> dict[str, str]:
             tool_calls.append(arguments)
             return {"status": "submitted"}
 
         service.registry.register_tool(
             ToolRegistration(
-                name="i2v_submit",
-                handler=submit_i2v,
+                name="i2v_generate",
+                handler=record_tool,
                 cost_state=ToolCostState.metered,
             )
         )
+        service.registry.register_tool(
+            ToolRegistration(
+                name="master_render",
+                handler=record_tool,
+                required_permissions=(Identifier("video.generate"),),
+                risk_level=ToolRiskLevel.critical,
+                cost_state=ToolCostState.free,
+            )
+        )
+        service.registry.register_tool(
+            ToolRegistration(
+                name="unmapped_paid_tool",
+                handler=record_tool,
+                cost_state=ToolCostState.metered,
+            )
+        )
+        service.registry.register_tool(
+            ToolRegistration(
+                name="storyboard_generate",
+                handler=record_tool,
+                input_schema={
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {},
+                },
+                cost_state=ToolCostState.metered,
+            )
+        )
+        assert TOOL_TO_GATE_KIND["i2v_generate"] is GateKind.i2v_submit
+        assert TOOL_TO_GATE_KIND["master_render"] is GateKind.master_output
+
         record = _portal_call(
             client.portal,
             service.dispatch_proposal,
             actor_id,
-            ProposedAction(kind="tool", capability="i2v_submit", arguments={}),
+            ProposedAction(kind="tool", capability="i2v_generate", arguments={}),
             run_id=Identifier(run_id),
-            gate_kind=GateKind.i2v_submit,
         )
 
         assert record.kind is GateKind.i2v_submit
@@ -229,52 +298,109 @@ def test_metered_tool_proposal_creates_pending_gate_without_invoking_tool(
         assert tool_calls == []
         assert gateway.invocations == []
 
+        # 重复提案按 (run_id, kind) 复用唯一门禁，不制造第二条记录。
+        again = _portal_call(
+            client.portal,
+            service.dispatch_proposal,
+            actor_id,
+            ProposedAction(kind="tool", capability="i2v_generate", arguments={}),
+            run_id=Identifier(run_id),
+        )
+        assert again.gate_id == record.gate_id
+        assert len(service.list_gates(Identifier(run_id))) == 1
+
+        # 成本 free 但风险 critical 的 master_render 同样必须先建门禁。
+        service.registry.authorizer = _allow_all_permissions
+        master_gate = _portal_call(
+            client.portal,
+            service.dispatch_proposal,
+            actor_id,
+            ProposedAction(kind="tool", capability="master_render", arguments={}),
+            run_id=Identifier(run_id),
+        )
+        assert master_gate.kind is GateKind.master_output
+        assert master_gate.state is GateState.pending
+        assert tool_calls == []
+        assert len(service.list_gates(Identifier(run_id))) == 2
+        master_again = _portal_call(
+            client.portal,
+            service.dispatch_proposal,
+            actor_id,
+            ProposedAction(kind="tool", capability="master_render", arguments={}),
+            run_id=Identifier(run_id),
+        )
+        assert master_again.gate_id == master_gate.gate_id
+        assert len(service.list_gates(Identifier(run_id))) == 2
+
+        # 未映射工具名不被隐式强转；schema 不合法在调用 handler 前被拒绝。
+        with pytest.raises(DomainError) as unmapped:
+            _portal_call(
+                client.portal,
+                service.dispatch_proposal,
+                actor_id,
+                ProposedAction(
+                    kind="tool", capability="unmapped_paid_tool", arguments={}
+                ),
+                run_id=Identifier(run_id),
+            )
+        assert unmapped.value.code is ErrorCode.VALIDATION_FAILED
+        with pytest.raises(DomainError) as invalid_schema:
+            _portal_call(
+                client.portal,
+                service.dispatch_proposal,
+                actor_id,
+                ProposedAction(
+                    kind="tool",
+                    capability="storyboard_generate",
+                    arguments={"unexpected": True},
+                ),
+                run_id=Identifier(run_id),
+            )
+        assert invalid_schema.value.code is ErrorCode.VALIDATION_FAILED
+        assert len(service.list_gates(Identifier(run_id))) == 2
+        assert tool_calls == []
+
 
 def test_review_decisions_write_all_gate_states_and_reject_invalid_transition(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = _new_app(tmp_path, monkeypatch, FakeGateway())
-    with TestClient(
-        app,
-        base_url="http://localhost",
-        headers=_ORIGIN_HEADERS,
-        client=("127.0.0.1", 50000),
-    ) as client:
+    with _open_client(app) as client:
         _deny_network(monkeypatch)
-        _, run_id = _setup_run(client)
+        project_id, run_id = _setup_run(client)
         integration = client.app.state.agent_integration
         service = integration.service
         actor_id = Identifier(integration.get_binding(run_id)["actor_id"])
+        started = _start_run(client, project_id, run_id)
+        assert started.status is RunStatus.running
+        assert started.current_stage is not None
 
         records = [
             service.gate_store.create(
-                gate_id=Identifier(f"gate:{state.value}"),
+                gate_id=Identifier(f"gate:{state}"),
                 run_id=Identifier(run_id),
-                kind=GateKind.script,
+                kind=kind,
                 request_id="request:gate-create",
             )
-            for state in (
-                GateState.approved,
-                GateState.changes_requested,
-                GateState.rolled_back,
+            for state, kind in (
+                ("approved", GateKind.script),
+                ("changes", GateKind.storyboard),
+                ("rolled", GateKind.i2v_submit),
             )
         ]
+        targets = (
+            GateState.approved,
+            GateState.changes_requested,
+            GateState.rolled_back,
+        )
         expected_signals = (
             GateDecisionSignal.continue_execution,
             GateDecisionSignal.return_for_rework,
             GateDecisionSignal.stop_at_previous_stable_point,
         )
+        requests: list[GateDecisionRequest] = []
         for index, (record, target, expected_signal) in enumerate(
-            zip(
-                records,
-                (
-                    GateState.approved,
-                    GateState.changes_requested,
-                    GateState.rolled_back,
-                ),
-                expected_signals,
-                strict=True,
-            )
+            zip(records, targets, expected_signals, strict=True)
         ):
             request = _decision_request(
                 run_id=run_id,
@@ -283,6 +409,7 @@ def test_review_decisions_write_all_gate_states_and_reject_invalid_transition(
                 expected_version=0,
                 suffix=str(index),
             )
+            requests.append(request)
             updated = _portal_call(
                 client.portal,
                 service.submit_review_decision,
@@ -294,35 +421,135 @@ def test_review_decisions_write_all_gate_states_and_reject_invalid_transition(
             assert updated.record.state is target
             assert service.gate_store.get(record.gate_id) == updated.record
 
-        changed = service.gate_store.get(records[1].gate_id)
-        assert changed is not None
-        request = _decision_request(
-            run_id=run_id,
-            gate_id=records[1].gate_id,
-            target=GateState.approved,
-            expected_version=changed.version.root,
-            suffix="invalid-transition",
+        run = _portal_call(
+            client.portal, service.repository.read_run_by_id, Identifier(run_id)
         )
-        with pytest.raises(DomainError):
+        assert run.status is RunStatus.paused
+        assert run.paused_reason is not None
+        assert "previous stable point" in run.paused_reason.root
+        assert run.version.root == 4
+        state = _runtime_state(client, run_id)
+        assert state["revision_count_by_stage"]["brief"] == 1
+        assert state["resume_status"] == "running"
+        assert "pending_attempt_id" not in state
+        attempts = _portal_call(
+            client.portal, service.repository.get_attempts, Identifier(run_id)
+        )
+        assert len(attempts) == 1
+        assert attempts[0].kind is AttemptKind.revision
+        assert attempts[0].status is AttemptStatus.cancelled
+        page = _portal_call(
+            client.portal, service.list_events, Identifier(run_id), None, 100
+        )
+        event_types = [item.event_type for item in page.events]
+        assert "gate.decision.approved" in event_types
+        assert "gate.decision.changes_requested" in event_types
+        assert "gate.decision.rolled_back" in event_types
+
+        # 幂等重放：同 key 同请求返回原信号，不再推进 run 版本。
+        replayed = _portal_call(
+            client.portal,
+            service.submit_review_decision,
+            requests[0],
+            actor_id=actor_id,
+        )
+        assert replayed.record.state is GateState.approved
+        assert replayed.signal is GateDecisionSignal.continue_execution
+        unchanged_run = _portal_call(
+            client.portal, service.repository.read_run_by_id, Identifier(run_id)
+        )
+        assert unchanged_run.version.root == 4
+
+        # 同 key 不同请求：幂等冲突，不改变门禁或运行。
+        with pytest.raises(DomainError) as conflict:
             _portal_call(
                 client.portal,
                 service.submit_review_decision,
-                request,
+                GateDecisionRequest(
+                    request_id=requests[0].request_id,
+                    run_id=requests[0].run_id,
+                    gate_id=requests[0].gate_id,
+                    target=GateState.rolled_back,
+                    reason="另一个理由。",
+                    expected_version=0,
+                    idempotency_key=requests[0].idempotency_key,
+                ),
                 actor_id=actor_id,
             )
+        assert conflict.value.code is ErrorCode.IDEMPOTENCY_CONFLICT
+
+        changed = service.gate_store.get(records[1].gate_id)
+        assert changed is not None and changed.state is GateState.changes_requested
+        # 过期版本：409 语义的版本冲突。
+        with pytest.raises(DomainError) as stale:
+            _portal_call(
+                client.portal,
+                service.submit_review_decision,
+                _decision_request(
+                    run_id=run_id,
+                    gate_id=records[1].gate_id,
+                    target=GateState.approved,
+                    expected_version=0,
+                    suffix="stale-version",
+                ),
+                actor_id=actor_id,
+            )
+        assert stale.value.code is ErrorCode.REVISION_CONFLICT
+        # 非法转移：状态与版本保持不变。
+        with pytest.raises(DomainError) as invalid:
+            _portal_call(
+                client.portal,
+                service.submit_review_decision,
+                _decision_request(
+                    run_id=run_id,
+                    gate_id=records[1].gate_id,
+                    target=GateState.approved,
+                    expected_version=changed.version.root,
+                    suffix="invalid-transition",
+                ),
+                actor_id=actor_id,
+            )
+        assert invalid.value.code is ErrorCode.VALIDATION_FAILED
         assert service.gate_store.get(records[1].gate_id) == changed
+
+        # 终态运行拒绝新的门禁决策。
+        cancelled = _portal_call(
+            client.portal,
+            service.cancel_run,
+            Identifier(project_id),
+            Identifier(run_id),
+            expected_version=4,
+            idempotency_key=Identifier("gate-cancel-key-1"),
+        )
+        assert cancelled.status is RunStatus.cancelled
+        late_gate = service.gate_store.create(
+            gate_id=Identifier("gate:after-cancel"),
+            run_id=Identifier(run_id),
+            kind=GateKind.animatic,
+            request_id="request:gate-create-late",
+        )
+        with pytest.raises(DomainError) as terminal:
+            _portal_call(
+                client.portal,
+                service.submit_review_decision,
+                _decision_request(
+                    run_id=run_id,
+                    gate_id=late_gate.gate_id,
+                    target=GateState.approved,
+                    expected_version=0,
+                    suffix="terminal-run",
+                ),
+                actor_id=actor_id,
+            )
+        assert terminal.value.code is ErrorCode.REVISION_CONFLICT
+        assert service.gate_store.get(late_gate.gate_id) == late_gate
 
 
 def test_gate_decision_rejects_paths_and_credentials_without_persisting_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = _new_app(tmp_path, monkeypatch, FakeGateway())
-    with TestClient(
-        app,
-        base_url="http://localhost",
-        headers=_ORIGIN_HEADERS,
-        client=("127.0.0.1", 50000),
-    ) as client:
+    with _open_client(app) as client:
         _deny_network(monkeypatch)
         _, run_id = _setup_run(client)
         integration = client.app.state.agent_integration
@@ -335,7 +562,9 @@ def test_gate_decision_rejects_paths_and_credentials_without_persisting_them(
             request_id="request:gate-create",
         )
 
-        for reason in (r"素材路径 C:\<本地素材库路径>", "api_key=secret-value"):
+        for index, reason in enumerate(
+            (r"素材路径 C:\<本地素材库路径>", "api_key=secret-value")
+        ):
             request = GateDecisionRequest(
                 request_id="request:sensitive-gate-reason",
                 run_id=Identifier(run_id),
@@ -343,6 +572,7 @@ def test_gate_decision_rejects_paths_and_credentials_without_persisting_them(
                 target=GateState.approved,
                 reason=reason,
                 expected_version=0,
+                idempotency_key=Identifier(f"gate-sensitive-key-{index}"),
             )
             with pytest.raises(DomainError):
                 _portal_call(
@@ -359,3 +589,86 @@ def test_gate_decision_rejects_paths_and_credentials_without_persisting_them(
         assert not re.search(
             r"(?i)api[-_ ]?key|token|secret|password|credential", serialized
         )
+
+
+def test_gate_http_routes_return_frontend_contract_and_commit_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _new_app(tmp_path, monkeypatch, FakeGateway())
+    with _open_client(app) as client:
+        _deny_network(monkeypatch)
+        project_id, run_id = _setup_run(client)
+        integration = client.app.state.agent_integration
+        service = integration.service
+        _start_run(client, project_id, run_id)
+        gate = service.gate_store.create(
+            gate_id=Identifier("gate:http-approve"),
+            run_id=Identifier(run_id),
+            kind=GateKind.script,
+            request_id="request:gate-http-create",
+        )
+
+        listed = client.get(f"/api/agent/runs/{run_id}/gates")
+        assert listed.status_code == 200, listed.text
+        gates = listed.json()["gates"]
+        assert len(gates) == 1
+        assert gates[0]["gate_id"] == gate.gate_id.root
+        assert gates[0]["run_id"] == run_id
+        assert gates[0]["kind"] == "script"
+        assert gates[0]["state"] == "pending"
+        assert gates[0]["version"] == 0
+        assert gates[0]["summary"] == ""
+
+        body = {
+            "expected_version": 0,
+            "decision": "approve",
+            "reason": "确认通过",
+            "idempotency_key": "http-gate-decision-1",
+            "request_id": "request:http-gate-1",
+        }
+        decided = client.post(
+            f"/api/agent/runs/{run_id}/gates/{gate.gate_id.root}/decision",
+            json=body,
+        )
+        assert decided.status_code == 200, decided.text
+        payload = decided.json()
+        assert payload["signal"] == "continue_execution"
+        assert payload["gate"]["state"] == "approved"
+        assert payload["gate"]["version"] == 1
+        assert payload["gate"]["summary"] == "确认通过"
+
+        run_payload = client.get(f"/api/agent/runs/{run_id}").json()
+        assert run_payload["status"] == "running"
+        assert run_payload["version"] == 2
+
+        # 同幂等键重放：响应稳定且不再推高 run 版本。
+        replayed = client.post(
+            f"/api/agent/runs/{run_id}/gates/{gate.gate_id.root}/decision",
+            json=body,
+        )
+        assert replayed.status_code == 200, replayed.text
+        assert replayed.json()["gate"]["version"] == 1
+        assert client.get(f"/api/agent/runs/{run_id}").json()["version"] == 2
+
+        # 陈旧版本：409 + 统一 detail 错误包，门禁保持不变。
+        stale = client.post(
+            f"/api/agent/runs/{run_id}/gates/{gate.gate_id.root}/decision",
+            json={
+                **body,
+                "decision": "rolled_back",
+                "expected_version": 0,
+                "idempotency_key": "http-gate-decision-2",
+                "request_id": "request:http-gate-2",
+            },
+        )
+        assert stale.status_code == 409, stale.text
+        assert stale.json()["detail"]["code"] == "REVISION_CONFLICT"
+        assert service.gate_store.get(gate.gate_id).state is GateState.approved
+
+        # 非法决策取值按统一 400 错误包拒绝。
+        invalid = client.post(
+            f"/api/agent/runs/{run_id}/gates/{gate.gate_id.root}/decision",
+            json={**body, "decision": "not-a-decision"},
+        )
+        assert invalid.status_code == 400, invalid.text
+        assert invalid.json()["detail"]["code"] == "INVALID_REQUEST"
