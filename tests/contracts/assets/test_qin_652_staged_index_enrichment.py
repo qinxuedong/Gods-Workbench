@@ -846,8 +846,8 @@ def test_review_enrich_concurrency_is_global_across_jobs(index_runtime, monkeypa
     monkeypatch.setattr(jobs.IndexJobs, "_enrich", tracked_enrich)
 
     with TestClient(create_app()) as client:
-        first = _submit(client, "qin-652-r4-a", hash_files=True)
-        second = _submit(client, "qin-652-r4-b", hash_files=True)
+        first = _submit(client, "qin-652-r4-a", hash_files=True, max_files=250000)
+        second = _submit(client, "qin-652-r4-b", hash_files=True, max_files=249999)
         assert first.status_code == 202, first.text
         assert second.status_code == 202, second.text
         first_job = _wait_job(client, first.json()["job_id"])
@@ -992,7 +992,7 @@ def test_independent_old_snapshot_cannot_revert_newer_version(
         assert old_scan_ready.wait(10)
         try:
             path.write_bytes(b"new-content-longer")
-            b = _submit(client, "audit-new", hash_files=hash_files)
+            b = _submit(client, "audit-new", hash_files=hash_files, max_files=249999)
             assert b.status_code == 202, b.text
             final_b = _wait_job(client, b.json()["job_id"])
             assert final_b["status"] == "succeeded", final_b

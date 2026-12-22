@@ -88,8 +88,8 @@ VIDEO_SUFFIXES = frozenset(
 )
 # 扫描进度落盘节流：除每 25 项外，距上次落盘超过该秒数也落盘。小样本里单个
 # 视频探针/哈希可能耗时数秒，只按批次落盘会让运行中的 scanned 恒为 0。
-PROGRESS_MIN_INTERVAL_SECONDS = 0.2
-PROGRESS_BATCH_SIZE = 25
+PROGRESS_MIN_INTERVAL_SECONDS = 1.0
+PROGRESS_BATCH_SIZE = 200
 # QIN-723：同因连续失败重试上限与扫描期增量批落库参数（均可经环境变量调优）。
 DEFAULT_MAX_RETRY_FAILURES = 5
 MAX_RETRY_FAILURES_MIN = 1
@@ -2671,9 +2671,10 @@ class _JobState(storage.JsonState):
             self.invalidate_cache()
         return raw
 
-    def _write_locked(self, payload) -> None:
-        """调用方已持事务锁时的落盘体；含单次 I/O 及其有界重试预算。"""
-        self._retry_io(lambda: storage.save(self.namespace, payload))
+    def _write_locked(self, payload, *, durable: bool = True) -> None:
+        """调用方已持事务锁时的落盘体；进度快照可省略高频 os.fsync（QIN-735）。"""
+        writer = storage.save if durable else storage.save_ephemeral
+        self._retry_io(lambda: writer(self.namespace, payload))
 
     def _refresh_cache_after_write(self, path: Path, payload) -> None:
         sig = self._stat_sig(path)
@@ -2700,7 +2701,7 @@ class _JobState(storage.JsonState):
                 raise
             self._refresh_cache_after_write(path, payload)
 
-    def mutate(self, mutator):
+    def mutate(self, mutator, *, durable: bool = True):
         """事务锁内完成读-改-写，退避期间不持文件锁。
 
         不能直接复用 JsonState.mutate()：它把命名空间锁跨在整个事务上，
@@ -2713,7 +2714,7 @@ class _JobState(storage.JsonState):
             state = self.read()
             result = mutator(state)
             try:
-                self._write_locked(state)
+                self._write_locked(state, durable=durable)
             except BaseException:
                 self.invalidate_cache()
                 raise
@@ -3115,6 +3116,17 @@ class IndexJobs:
     def _save(self, job):
         job["updated_at"] = storage.now_iso()
         self.store.mutate(lambda raw: raw["jobs"].__setitem__(job["job_id"], job))
+
+    def _save_progress(self, job):
+        """过程进度落盘：原子替换但省略高频 os.fsync，减少扫描/富化阻塞（QIN-735）。"""
+        if "_save" in getattr(self, "__dict__", {}) or not hasattr(self, "store"):
+            self._save(job)
+            return
+        job["updated_at"] = storage.now_iso()
+        self.store.mutate(
+            lambda raw: raw["jobs"].__setitem__(job["job_id"], job),
+            durable=False,
+        )
 
     @staticmethod
     def public(job):
@@ -3820,6 +3832,19 @@ class IndexJobs:
                         409, "INDEX_IDEMPOTENCY_CONFLICT", "幂等键已用于不同索引请求"
                     )
                 return self._accepted(job)
+            # QIN-735 AC1：同 owner + 同 request_digest 已有在途非注册 reindex 时直接复用，
+            # 防止携带新幂等键重复提交同根任务互抢锁；不劫持首次资源目录注册任务。
+            if kind == "reindex" and _registration_context is None:
+                req_owner = _owner(actor)
+                for active in raw["jobs"].values():
+                    if (
+                        isinstance(active, dict)
+                        and active.get("_resource_folder_registration") is None
+                        and active.get("_owner") == req_owner
+                        and active.get("_request_digest") == request_digest
+                        and active.get("status") not in TERMINAL
+                    ):
+                        return self._accepted(self._committed_truth(active))
             if (
                 len(raw["jobs"]) >= MAX_JOBS
                 or sum(j["status"] not in TERMINAL for j in raw["jobs"].values())
@@ -4995,7 +5020,7 @@ class IndexJobs:
             ):
                 return
             current["enrich"] = dict(summary)
-            self._save(current)
+            self._save_progress(current)
 
     def _flush_enrich_batch(self, job, files, tasks, ready, results, summary):
         """把已补齐的条目合并进已存在资产；复用 _commit 的字段合并与检索索引。"""
@@ -6433,7 +6458,7 @@ class IndexJobs:
                                 with self.condition:
                                     job = self._hot_checkpoint(job_id, attempt)
                                     job["scanned"] = max(resume_scanned_floor, len(files))
-                                    self._save(job)
+                                    self._save_progress(job)
                             progress_saved_at = now
                         if (
                             SCAN_THROTTLE_SECONDS > 0
@@ -7168,6 +7193,10 @@ class IndexJobs:
                     added += 1
                 if added or updated:
                     repo._bump(raw)
+                    if update_only and added == 0:
+                        raw["enrich_only_revisions"] = (
+                            int(raw.get("enrich_only_revisions", 0) or 0) + 1
+                        )
                 # 只在注册表写锁内原子同步轻量文本与镜头元行；重型抽帧与 CLIP 推理移至锁外执行（QIN-710）。
                 if search_documents:
                     repo._upsert_asset_search_documents(search_documents.values())
@@ -7503,6 +7532,12 @@ class IndexJobs:
                 if updated > 0:
                     revision += 1
                     tx.set_section("revision", revision)
+                    enrich_only = tx.get_section("enrich_only_revisions", 0)
+                    try:
+                        enrich_only = int(enrich_only or 0)
+                    except (TypeError, ValueError):
+                        enrich_only = 0
+                    tx.set_section("enrich_only_revisions", enrich_only + 1)
                 if mutated_db:
                     tx.bump_change_seq()
                 if search_documents:

@@ -298,7 +298,12 @@ def test_queue_bound_and_executor_failure(monkeypatch):
     with TestClient(create_app()) as client:
         job_id = submit(client).json()["job_id"]
         assert entered.wait(3)
-        assert submit(client, key="full").status_code == 429
+        # QIN-735 AC1：同请求摘要（同 owner 同 roots/参数）复用在途任务返回 202
+        reused = submit(client, key="same-active")
+        assert reused.status_code == 202
+        assert reused.json()["job_id"] == job_id
+        # 不同请求摘要的新增任务仍受 MAX_ACTIVE=1 约束返回 429
+        assert submit(client, {"max_files": 1}, key="full").status_code == 429
         assert action(client, job_id, "cancel").status_code == 200
         release.set()
 
