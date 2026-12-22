@@ -30,7 +30,7 @@ LEGACY_BASE_URL_ENV = "GW_CHAT_BASE_URL"
 LEGACY_API_KEY_ENV = "GW_CHAT_API_KEY"
 LEGACY_MODEL_ENV = "GW_CHAT_MODEL"
 MAX_RUNTIME_JSON_CHARS = 64_000
-_SUPPORTED_VIDEO_PROTOCOLS = {"newapi_video"}
+_SUPPORTED_VIDEO_PROTOCOLS = {"newapi_video", "jimeng_cli"}
 _PROVIDER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 _MODEL_ID = re.compile(r"^[^\s\x00-\x1f]{1,256}$")
@@ -80,6 +80,8 @@ class RuntimeProvider:
     default_model: str
     video_protocol: str | None = None
     source: str = "runtime_mapping"
+    protocol: str = "openai"
+    image_models: tuple[str, ...] | None = None
     chat_models: tuple[str, ...] | None = None
     video_models: tuple[str, ...] | None = None
     credential_revision: int | None = None
@@ -207,12 +209,43 @@ def load_provider_runtime() -> dict[str, RuntimeProvider]:
         provider_id = item["provider_id"]
         # 页面显式禁用或尚未配置的同ID项也遮蔽旧环境，不能静默调用旧账户。
         providers.pop(provider_id, None)
+        if not item["enabled"]:
+            continue
+        protocol = str(item.get("protocol") or "openai").strip().lower()
+        if protocol == "jimeng":
+            image_models = tuple(item.get("image_models") or ())
+            raw_video_protocol = item.get("video_protocol")
+            if raw_video_protocol in {None, "", "jimeng_cli"}:
+                video_models = tuple(item.get("video_models") or ())
+                video_protocol = "jimeng_cli" if video_models else raw_video_protocol
+            else:
+                video_models = ()
+                video_protocol = raw_video_protocol
+            models = tuple(dict.fromkeys((*image_models, *video_models)))
+            if not models:
+                continue
+            providers[provider_id] = RuntimeProvider(
+                provider_id=provider_id,
+                base_url="",
+                api_key_env="",
+                models=models,
+                default_model=models[0],
+                video_protocol=video_protocol,
+                source="settings",
+                protocol="jimeng",
+                image_models=image_models,
+                chat_models=(),
+                video_models=video_models,
+                credential_revision=snapshot.revision,
+                has_api_key=True,
+            )
+            continue
         if (
-            not item["enabled"]
-            or not item["base_url"]
-            or item["protocol"] not in {"openai", "apimart", "grok"}
+            not item["base_url"]
+            or protocol not in {"openai", "apimart", "grok"}
         ):
             continue
+        image_models = tuple(item.get("image_models") or ())
         chat_models = tuple(
             model
             for model in item["chat_models"]
@@ -223,17 +256,19 @@ def load_provider_runtime() -> dict[str, RuntimeProvider]:
             if item.get("video_protocol") == "newapi_video"
             else ()
         )
-        models = tuple(dict.fromkeys((*chat_models, *video_models)))
+        models = tuple(dict.fromkeys((*chat_models, *video_models, *image_models)))
         if not models:
             continue
         providers[provider_id] = RuntimeProvider(
             provider_id=provider_id,
-            base_url=normalize_provider_base_url(item["base_url"], item["protocol"]),
+            base_url=normalize_provider_base_url(item["base_url"], protocol),
             api_key_env="",
             models=models,
             default_model=models[0],
             video_protocol=item.get("video_protocol"),
             source="settings",
+            protocol=protocol,
+            image_models=image_models,
             chat_models=chat_models,
             video_models=video_models,
             credential_revision=snapshot.revision,
@@ -245,9 +280,14 @@ def load_provider_runtime() -> dict[str, RuntimeProvider]:
 def _for_capability(
     provider: RuntimeProvider, capability: str
 ) -> RuntimeProvider | None:
-    if capability == "video" and provider.video_protocol != "newapi_video":
+    if capability == "video" and provider.video_protocol not in _SUPPORTED_VIDEO_PROTOCOLS:
         return None
-    models = provider.chat_models if capability == "chat" else provider.video_models
+    if capability == "chat":
+        models = provider.chat_models
+    elif capability == "image":
+        models = provider.image_models
+    else:
+        models = provider.video_models
     if models is None:
         return provider
     if not models:
@@ -295,7 +335,7 @@ def resolve_provider(
     provider_id: str | None, *, capability: str = "chat"
 ) -> RuntimeProvider | None:
     """按服务端映射解析 Provider；缺省仅在唯一配置或旧环境兼容时选取。"""
-    if capability not in {"chat", "video"}:
+    if capability not in {"chat", "video", "image"}:
         raise RuntimeConfigError("Provider capability 不受支持")
     providers = load_provider_runtime()
     legacy = legacy_provider() if capability == "chat" else None

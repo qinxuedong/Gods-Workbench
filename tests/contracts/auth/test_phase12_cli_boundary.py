@@ -474,3 +474,82 @@ def test_cli_remote_session_roles(monkeypatch, role):
                 assert client.post("/api/cli/install/" + name, json={"confirmed": True}).status_code == 403
             assert client.post("/api/cli/codex/login").status_code == 403
             assert client.post("/api/cli/probe/jimeng").status_code == 403
+
+
+def test_jimeng_image_generate_and_task_query_endpoints(monkeypatch):
+    """即梦 CLI 生图与任务查询端点遵循白名单与配置校验，不调用真实 CLI。"""
+    from gw.settings.service import ProviderService
+
+    provider_service = ProviderService()
+    snapshot = provider_service.get_snapshot()
+    provider_service.replace(
+        [
+            {
+                "provider_id": "jimeng",
+                "name": "即梦 CLI",
+                "protocol": "jimeng",
+                "base_url": "",
+                "enabled": True,
+                "image_models": ["4.0", "5.0"],
+                "video_models": ["seedance2.0"],
+                "video_protocol": "jimeng_cli",
+            }
+        ],
+        snapshot.revision,
+    )
+    seen = {}
+
+    def fake_submit_image(**kwargs):
+        seen["image"] = kwargs
+        return {
+            "ok": True,
+            "submit_id": "img-submit-9001",
+            "status": "queued",
+            "urls": [],
+            "local_files": [],
+            "payload": {"submit_id": "img-submit-9001"},
+        }
+
+    def fake_query_result(submit_id, *, download_dir=None, endpoint="/api/jimeng/tasks"):
+        seen["query"] = submit_id
+        return {
+            "ok": True,
+            "submit_id": submit_id,
+            "status": "completed",
+            "urls": ["https://example.invalid/out.png"],
+            "files": [],
+            "payload": {"status": "completed"},
+        }
+
+    monkeypatch.setattr(cli_runtime, "jimeng_submit_image", fake_submit_image)
+    monkeypatch.setattr(cli_runtime, "jimeng_query_result", fake_query_result)
+
+    with TestClient(create_app()) as client:
+        gen = client.post(
+            "/api/jimeng/images/generate",
+            headers=EDITOR,
+            json={
+                "prompt": "极简建筑光影",
+                "model": "5.0",
+                "aspect_ratio": "16:9",
+                "resolution_type": "2k",
+            },
+        )
+        assert gen.status_code == 200, gen.text
+        assert gen.json()["submit_id"] == "img-submit-9001"
+        assert seen["image"]["model_version"] == "5.0"
+
+        bad_model = client.post(
+            "/api/jimeng/images/generate",
+            headers=EDITOR,
+            json={"prompt": "未登记模型", "model": "9.9"},
+        )
+        assert bad_model.status_code == 422
+
+        query = client.get("/api/jimeng/tasks/img-submit-9001", headers=EDITOR)
+        assert query.status_code == 200, query.text
+        assert query.json()["status"] == "completed"
+        assert seen["query"] == "img-submit-9001"
+
+        bad_id = client.get("/api/jimeng/tasks/bad..id", headers=EDITOR)
+        assert bad_id.status_code == 400

@@ -439,8 +439,91 @@ def _listing_fields(protocol: str, models: list[str]) -> dict[str, Any]:
     }
 
 
+_CLI_CATALOG_MODELS: dict[str, dict[str, list[str]]] = {
+    "codex": {
+        "image_models": ["gpt-image-2"],
+        "chat_models": ["gpt-5.5"],
+        "video_models": [],
+    },
+    "gemini-cli": {
+        "image_models": ["auto"],
+        "chat_models": ["auto"],
+        "video_models": [],
+    },
+}
+
+
+def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
+    """为 CLI 协议提供模型目录发现：jimeng 真实解析 dreamina 帮助，其余返回受控 CLI 清单。"""
+    if protocol == "jimeng":
+        from gw.core import cli_runtime
+
+        discovered = cli_runtime.jimeng_discover_models(endpoint)
+        image_models = list(discovered.get("image_models") or [])
+        chat_models = list(discovered.get("chat_models") or [])
+        video_models = list(discovered.get("video_models") or [])
+        all_models = list(dict.fromkeys((*image_models, *chat_models, *video_models)))
+        if not all_models:
+            _unavailable(
+                "PROVIDER_PROBE_FAILED",
+                endpoint,
+                "Dreamina CLI 帮助输出中未解析到可用模型列表。",
+            )
+        return {
+            "ok": True,
+            "protocol": protocol,
+            "all": all_models,
+            "total": len(all_models),
+            "image_models": image_models,
+            "chat_models": chat_models,
+            "video_models": video_models,
+            "generation_verified": False,
+            "protocol_verified": True,
+            "classification_source": "cli_help",
+            "image_request_mode": "",
+            "status_code": 200,
+            "message": "已从本机 Dreamina CLI 帮助解析支持模型列表；请选择需要使用的模型并保存。",
+            "model_names": {},
+            "data_status": "ok",
+            "data_gaps": ["generation_not_verified"],
+        }
+
+    catalog = _CLI_CATALOG_MODELS.get(protocol)
+    if not catalog:
+        _unavailable(
+            "PROVIDER_MODEL_DISCOVERY_NOT_INTEGRATED",
+            endpoint,
+            "该协议未接入模型目录发现；请手动配置模型",
+        )
+    image_models = list(catalog["image_models"])
+    chat_models = list(catalog["chat_models"])
+    video_models = list(catalog["video_models"])
+    all_models = list(dict.fromkeys((*image_models, *chat_models, *video_models)))
+    return {
+        "ok": True,
+        "protocol": protocol,
+        "all": all_models,
+        "total": len(all_models),
+        "image_models": image_models,
+        "chat_models": chat_models,
+        "video_models": video_models,
+        "generation_verified": False,
+        "protocol_verified": False,
+        "classification_source": "cli_catalog",
+        "image_request_mode": "",
+        "status_code": 200,
+        "message": "已获取该 CLI 支持的默认模型类别；请选择需要使用的模型并保存，生成能力需另行验证。",
+        "model_names": {},
+        "data_status": "ok",
+        "data_gaps": ["generation_not_verified"],
+    }
+
+
 def fetch_models(payload: dict[str, Any]) -> dict[str, Any]:
-    """真实拉取上游模型列表；网络失败 503，绝不返回伪造列表。"""
+    """真实拉取上游模型列表（含受控 CLI 模型发现）；网络/CLI 失败 503，绝不返回伪造列表。"""
+    raw_protocol = str((payload or {}).get("protocol") or "openai").strip().lower()
+    if raw_protocol in {"jimeng", "codex", "gemini-cli"}:
+        return _fetch_cli_models(raw_protocol, "/api/providers/fetch-models")
     protocol, status_code, models, latency, message = _request_listing(
         payload, "/api/providers/fetch-models"
     )

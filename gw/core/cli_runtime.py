@@ -76,9 +76,21 @@ JIMENG_ARGV: dict[str, tuple[str, ...]] = {
     "credit": ("user_credit",),
     "login": ("login",),
     "logout": ("logout",),
+    "text2image_help": ("text2image", "-h"),
+    "text2video_help": ("text2video", "-h"),
+    "image2video_help": ("image2video", "-h"),
 }
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+_SAFE_SUBMIT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$")
+_SAFE_MODEL_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_ALLOWED_JIMENG_IMAGE_RATIOS = frozenset(
+    {"21:9", "16:9", "3:2", "4:3", "1:1", "3:4", "2:3", "9:16"}
+)
+_ALLOWED_JIMENG_VIDEO_RATIOS = frozenset({"1:1", "3:4", "16:9", "4:3", "9:16", "21:9"})
+_ALLOWED_JIMENG_IMAGE_RESOLUTIONS = frozenset({"1k", "2k", "4k"})
+_ALLOWED_JIMENG_VIDEO_RESOLUTIONS = frozenset({"720p", "1080p"})
+_DREAMINA_GENERATION_TIMEOUT_SECONDS = 90
 
 
 def cli_execution_enabled() -> bool:
@@ -220,6 +232,373 @@ def _dreamina_executable(endpoint: str, code: str) -> str:
     if not executable:
         _unavailable(code, endpoint, "未发现准入的 Dreamina CLI，未执行任何外部进程。")
     return executable
+
+
+def jimeng_cli_ready() -> tuple[bool, str]:
+    """只读检查即梦 CLI 是否已启用执行且本机可定位到 dreamina 可执行文件。"""
+    if not cli_execution_enabled() and not cli_adapters.read_config()["enabled"]:
+        return False, "未启用 CLI 执行开关（GW_CLI_EXECUTION=1 或设置页 CLI 执行）"
+    if not find_cli("jimeng"):
+        return False, "本机未发现准入的 Dreamina CLI（dreamina）"
+    return True, ""
+
+
+def _run_dreamina_argv(
+    argv: Sequence[str],
+    endpoint: str,
+    code: str,
+    *,
+    timeout_seconds: int = CLI_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """在即梦 CLI 门禁之后执行固定子命令；绝不使用 shell=True。"""
+    executable = _dreamina_executable(endpoint, code)
+    command: list[str] = [executable, *argv]
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            timeout=timeout_seconds,
+            check=False,
+            shell=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if os.name == "nt"
+            else 0,
+        )
+    except subprocess.TimeoutExpired:
+        raise CleanroomException(
+            503,
+            "CLI_COMMAND_TIMEOUT",
+            "Dreamina CLI 执行超时，未自动重试",
+            extra={"endpoint": endpoint, "data_status": "degraded"},
+            expose_extra_fields={"endpoint", "data_status"},
+        ) from None
+    except OSError:
+        _unavailable(code, endpoint, "Dreamina CLI 进程无法启动，未返回伪造结果。")
+    if completed.returncode != 0:
+        raise CleanroomException(
+            503,
+            "CLI_COMMAND_FAILED",
+            "Dreamina CLI 返回非零退出码",
+            extra={
+                "endpoint": endpoint,
+                "data_status": "failed",
+                "returncode": completed.returncode,
+            },
+            expose_extra_fields={"endpoint", "data_status", "returncode"},
+        )
+    return {
+        "command": " ".join(argv),
+        "returncode": completed.returncode,
+        "stdout": (completed.stdout or "").strip(),
+        "stderr": (completed.stderr or "").strip(),
+    }
+
+
+def _parse_dreamina_help_models(text: str) -> list[str]:
+    """从 dreamina 子命令 `-h` 输出中解析支持的 model_version 列表。"""
+    found: list[str] = []
+    seen: set[str] = set()
+    patterns = (
+        re.compile(r"(?im)^\s*-\s*(?:advanced\s+)?model_version(?:\s+values)?\s*:\s*(.+)$"),
+        re.compile(r"(?im)--model_version\b.*?supported values\s*:\s*([^;\n]+)"),
+    )
+    for pattern in patterns:
+        for match in pattern.finditer(text or ""):
+            raw_list = match.group(1).split(";")[0]
+            for token in raw_list.split(","):
+                item = token.strip().strip("`\"'")
+                if item and _SAFE_MODEL_VERSION.fullmatch(item) and item not in seen:
+                    seen.add(item)
+                    found.append(item)
+    return found
+
+
+def jimeng_discover_models(
+    endpoint: str = "/api/providers/fetch-models",
+) -> dict[str, list[str]]:
+    """真实执行 dreamina 只读帮助命令并解析支持的生图与视频模型版本。"""
+    image_models: list[str] = []
+    video_models: list[str] = []
+    seen_image: set[str] = set()
+    seen_video: set[str] = set()
+
+    for key, target, seen in (
+        ("text2image_help", image_models, seen_image),
+        ("text2video_help", video_models, seen_video),
+        ("image2video_help", video_models, seen_video),
+    ):
+        result = _run_dreamina_argv(
+            JIMENG_ARGV[key],
+            endpoint,
+            "JIMENG_MODEL_DISCOVERY_UNAVAILABLE",
+            timeout_seconds=15,
+        )
+        text = result["stdout"] or result["stderr"]
+        for model in _parse_dreamina_help_models(text):
+            if model not in seen:
+                seen.add(model)
+                target.append(model)
+    return {"image_models": image_models, "video_models": video_models, "chat_models": []}
+
+
+def _parse_dreamina_payload(text: str) -> dict[str, Any]:
+    """兼容 JSON 与文本格式解析 dreamina 输出。"""
+    import json
+
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return {}
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except (TypeError, ValueError):
+        pass
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(cleaned[start : end + 1])
+            if isinstance(parsed, dict):
+                return parsed
+        except (TypeError, ValueError):
+            pass
+    extracted: dict[str, Any] = {}
+    submit_match = re.search(
+        r"(?i)submit_id\s*[:=]\s*([A-Za-z0-9][A-Za-z0-9._:-]{2,255})", cleaned
+    )
+    if submit_match:
+        extracted["submit_id"] = submit_match.group(1)
+    status_match = re.search(
+        r"(?i)(?:gen_status|status)\s*[:=]\s*([A-Za-z0-9_-]+)", cleaned
+    )
+    if status_match:
+        extracted["status"] = status_match.group(1)
+    urls = re.findall(r"https?://[^\s\"'<>]+", cleaned)
+    if urls:
+        extracted["urls"] = urls
+    return extracted
+
+
+def _extract_submit_id(parsed: dict[str, Any]) -> str | None:
+    for container in (
+        parsed,
+        parsed.get("data") if isinstance(parsed.get("data"), dict) else {},
+    ):
+        for key in ("submit_id", "task_id", "id"):
+            val = container.get(key)
+            if isinstance(val, str) and _SAFE_SUBMIT_ID.fullmatch(val.strip()):
+                return val.strip()
+    return None
+
+
+def _normalize_dreamina_status(raw_status: Any) -> str:
+    text = str(raw_status or "").strip().lower()
+    if text in {"success", "succeeded", "completed", "done", "finish", "finished"}:
+        return "completed"
+    if text in {"fail", "failed", "error", "canceled", "cancelled", "rejected"}:
+        return "failed"
+    if text in {"queued", "pending", "submitted", "waiting", "init"}:
+        return "queued"
+    if text in {"running", "processing", "in_progress", "generating"}:
+        return "running"
+    return text or "running"
+
+
+def _extract_result_urls(parsed: dict[str, Any]) -> list[str]:
+    urls: list[str] = []
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, str):
+            val = node.strip()
+            if val.startswith(("http://", "https://")) and val not in urls:
+                urls.append(val)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+        elif isinstance(node, dict):
+            for key in (
+                "video_url",
+                "url",
+                "image_url",
+                "urls",
+                "videos",
+                "images",
+                "results",
+                "items",
+                "data",
+                "output",
+            ):
+                if key in node:
+                    _walk(node[key])
+
+    _walk(parsed)
+    return urls
+
+
+def jimeng_submit_video(
+    *,
+    prompt: str,
+    model_version: str,
+    duration: float,
+    aspect_ratio: str = "16:9",
+    image_path: str | None = None,
+    video_resolution: str | None = None,
+    endpoint: str = "/api/video-tasks",
+) -> dict[str, Any]:
+    """通过 Dreamina CLI 提交异步视频生成任务，返回 submit_id。"""
+    clean_model = str(model_version or "").strip()
+    if clean_model and not _SAFE_MODEL_VERSION.fullmatch(clean_model):
+        raise CleanroomException(422, "VIDEO_MODEL_UNSUPPORTED", "即梦视频模型名称不合法")
+    clamped_duration = max(4, min(15, int(round(float(duration)))))
+    argv: list[str] = []
+    if image_path:
+        argv.extend(["image2video", f"--image={image_path}", f"--prompt={prompt}"])
+    else:
+        argv.extend(["text2video", f"--prompt={prompt}"])
+        if aspect_ratio in _ALLOWED_JIMENG_VIDEO_RATIOS:
+            argv.append(f"--ratio={aspect_ratio}")
+    argv.append(f"--duration={clamped_duration}")
+    if clean_model:
+        argv.append(f"--model_version={clean_model}")
+    if video_resolution and video_resolution in _ALLOWED_JIMENG_VIDEO_RESOLUTIONS:
+        argv.append(f"--video_resolution={video_resolution}")
+    argv.append("--poll=0")
+    result = _run_dreamina_argv(
+        argv,
+        endpoint,
+        "JIMENG_VIDEO_UNAVAILABLE",
+        timeout_seconds=_DREAMINA_GENERATION_TIMEOUT_SECONDS,
+    )
+    text = result["stdout"] or result["stderr"]
+    parsed = _parse_dreamina_payload(text)
+    submit_id = _extract_submit_id(parsed)
+    return {
+        "submit_id": submit_id,
+        "status": _normalize_dreamina_status(
+            parsed.get("gen_status") or parsed.get("status") or "queued"
+        ),
+        "raw": parsed,
+    }
+
+
+def jimeng_submit_image(
+    *,
+    prompt: str,
+    model_version: str,
+    aspect_ratio: str = "1:1",
+    resolution_type: str | None = None,
+    images: Sequence[str] | None = None,
+    poll_seconds: int = 0,
+    endpoint: str = "/api/jimeng/images/generate",
+) -> dict[str, Any]:
+    """通过 Dreamina CLI 提交生图任务（text2image 或 image2image）。"""
+    clean_model = str(model_version or "").strip()
+    if clean_model and not _SAFE_MODEL_VERSION.fullmatch(clean_model):
+        raise CleanroomException(422, "IMAGE_MODEL_UNSUPPORTED", "即梦生图模型名称不合法")
+    clean_ratio = str(aspect_ratio or "1:1").strip()
+    if clean_ratio not in _ALLOWED_JIMENG_IMAGE_RATIOS:
+        raise CleanroomException(422, "IMAGE_ASPECT_RATIO_UNSUPPORTED", "不支持该生图宽高比")
+    clean_res = str(resolution_type or "").strip().lower() or None
+    if clean_res and clean_res not in _ALLOWED_JIMENG_IMAGE_RESOLUTIONS:
+        raise CleanroomException(422, "IMAGE_RESOLUTION_UNSUPPORTED", "不支持该生图分辨率")
+
+    argv: list[str] = []
+    if images:
+        argv.append("image2image")
+        for img_path in list(images)[:10]:
+            argv.append(f"--images={img_path}")
+    else:
+        argv.append("text2image")
+    argv.append(f"--prompt={prompt}")
+    argv.append(f"--ratio={clean_ratio}")
+    if clean_model:
+        argv.append(f"--model_version={clean_model}")
+    if clean_res:
+        argv.append(f"--resolution_type={clean_res}")
+    poll = max(0, min(60, int(poll_seconds)))
+    argv.append(f"--poll={poll}")
+
+    result = _run_dreamina_argv(
+        argv,
+        endpoint,
+        "JIMENG_IMAGE_UNAVAILABLE",
+        timeout_seconds=max(_DREAMINA_GENERATION_TIMEOUT_SECONDS, poll + 30),
+    )
+    text = result["stdout"] or result["stderr"]
+    parsed = _parse_dreamina_payload(text)
+    submit_id = _extract_submit_id(parsed)
+    urls = _extract_result_urls(parsed)
+    raw_status = parsed.get("gen_status") or parsed.get("status")
+    status_val = _normalize_dreamina_status(
+        raw_status or ("completed" if urls else "queued")
+    )
+    return {
+        "protocol": "jimeng",
+        "cli_name": "dreamina",
+        "submit_id": submit_id,
+        "status": status_val,
+        "urls": urls,
+        "raw": parsed,
+        "data_status": "ok",
+        "data_gaps": [],
+    }
+
+
+def jimeng_query_result(
+    submit_id: str,
+    *,
+    download_dir: Path | None = None,
+    endpoint: str = "/api/jimeng/tasks",
+) -> dict[str, Any]:
+    """查询 Dreamina 异步任务状态；可选下载产物到受控目录。"""
+    clean_id = str(submit_id or "").strip()
+    if not _SAFE_SUBMIT_ID.fullmatch(clean_id):
+        raise CleanroomException(400, "INVALID_SUBMIT_ID", "submit_id 格式不合法")
+    argv = ["query_result", f"--submit_id={clean_id}"]
+    if download_dir is not None:
+        download_dir.mkdir(parents=True, exist_ok=True)
+        argv.append(f"--download_dir={download_dir}")
+    result = _run_dreamina_argv(
+        argv,
+        endpoint,
+        "JIMENG_QUERY_UNAVAILABLE",
+        timeout_seconds=60,
+    )
+    text = result["stdout"] or result["stderr"]
+    parsed = _parse_dreamina_payload(text)
+    data_obj = parsed.get("data") if isinstance(parsed.get("data"), dict) else {}
+    raw_status = (
+        parsed.get("gen_status")
+        or parsed.get("status")
+        or data_obj.get("gen_status")
+        or data_obj.get("status")
+    )
+    urls = _extract_result_urls(parsed)
+    downloaded_files: list[str] = []
+    if download_dir is not None and download_dir.is_dir():
+        downloaded_files = sorted(
+            str(p)
+            for p in download_dir.iterdir()
+            if p.is_file() and p.stat().st_size > 0
+        )
+    status_val = _normalize_dreamina_status(
+        raw_status or ("completed" if (downloaded_files or urls) else "running")
+    )
+    return {
+        "protocol": "jimeng",
+        "submit_id": clean_id,
+        "status": status_val,
+        "urls": urls,
+        "url": urls[0] if urls else None,
+        "files": downloaded_files,
+        "raw": parsed,
+        "data_status": "ok",
+        "data_gaps": [],
+    }
 
 
 def jimeng_credit(

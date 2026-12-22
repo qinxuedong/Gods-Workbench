@@ -491,13 +491,22 @@ class VideoTaskService:
         if not provider:
             raise _err(
                 "VIDEO_PROVIDER_NOT_CONFIGURED",
-                "未配置支持 newapi_video 的视频 Provider",
+                "未配置支持 newapi_video 或 jimeng_cli 的视频 Provider",
             )
         if payload["model"] not in provider.models:
             raise _err(
                 "VIDEO_MODEL_UNSUPPORTED", "所选视频模型未在该 Provider 配置中允许", 422
             )
-        if not execution_config.provider_api_key(provider):
+        if provider.video_protocol == "jimeng_cli":
+            from gw.core import cli_runtime
+
+            ready, reason = cli_runtime.jimeng_cli_ready()
+            if not ready:
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"即梦 CLI 未就绪：{reason}",
+                )
+        elif not execution_config.provider_api_key(provider):
             raise _err("VIDEO_PROVIDER_CREDENTIALS_MISSING", "视频 Provider 凭据未配置")
         normalized = dict(payload)
         normalized["duration"] = float(payload["duration"])
@@ -620,6 +629,16 @@ class VideoTaskService:
             raise _err(
                 "VIDEO_PROVIDER_NOT_CONFIGURED", "视频 Provider 或模型配置不可用"
             )
+        if provider.video_protocol == "jimeng_cli":
+            from gw.core import cli_runtime
+
+            ready, reason = cli_runtime.jimeng_cli_ready()
+            if not ready:
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"即梦 CLI 未就绪：{reason}",
+                )
+            return provider, ""
         token = execution_config.provider_api_key(provider)
         if not token:
             raise _err("VIDEO_PROVIDER_CREDENTIALS_MISSING", "视频 Provider 凭据未配置")
@@ -702,9 +721,139 @@ class VideoTaskService:
             )
         return data
 
+    def _run_jimeng_cli_generation(
+        self, row: dict[str, Any], request: dict[str, Any]
+    ) -> None:
+        import shutil
+        from gw.core import cli_runtime
+
+        upstream_id = row.get("upstream_task_id")
+        if not upstream_id:
+            self._require_project_binding(row["project_id"], row["actor_key"])
+            if not self.store.begin_remote_create(row["job_id"]):
+                return
+            try:
+                created = cli_runtime.jimeng_submit_video(
+                    prompt=request["prompt"],
+                    model_version=request["model"],
+                    duration=request["duration"],
+                    aspect_ratio=request["aspect_ratio"],
+                    endpoint="/api/video-tasks",
+                )
+            except CleanroomException as exc:
+                if exc.code == "CLI_COMMAND_TIMEOUT":
+                    self.store.mark_interrupted(
+                        row["job_id"],
+                        "VIDEO_CREATE_RESULT_UNKNOWN",
+                        "即梦 CLI 提交超时；已停止自动重试，请先核实上游任务",
+                        unknown=True,
+                    )
+                    return
+                raise
+            upstream_id = created.get("submit_id")
+            if (
+                not isinstance(upstream_id, str)
+                or not upstream_id
+                or len(upstream_id) > 512
+            ):
+                self.store.mark_interrupted(
+                    row["job_id"],
+                    "VIDEO_CREATE_RESULT_UNKNOWN",
+                    "即梦 CLI 未返回可恢复 submit_id；已停止自动重提",
+                    unknown=True,
+                )
+                return
+            if not self.store.set_upstream_task(row["job_id"], upstream_id):
+                return
+
+        download_dir = self.store.work_root / (row["job_id"] + ".jimeng")
+        deadline = time.monotonic() + MAX_REMOTE_WAIT
+        try:
+            while time.monotonic() < deadline:
+                current = self.store.get_by_id(row["job_id"])
+                if not current or current["status"] != "running":
+                    return
+                try:
+                    state = cli_runtime.jimeng_query_result(
+                        upstream_id,
+                        download_dir=download_dir,
+                        endpoint="/api/video-tasks",
+                    )
+                except CleanroomException as exc:
+                    if exc.code in {
+                        "CLI_COMMAND_TIMEOUT",
+                        "JIMENG_QUERY_UNAVAILABLE",
+                    }:
+                        time.sleep(2)
+                        continue
+                    raise
+                current = self.store.get_by_id(row["job_id"])
+                if not current or current["status"] != "running":
+                    return
+                state_name = str(state.get("status") or "").lower()
+                if state_name in {"queued", "pending", "in_progress", "running"}:
+                    time.sleep(2)
+                    continue
+                if state_name == "failed":
+                    self.store.mark_failed(
+                        row["job_id"], "VIDEO_PROVIDER_FAILED", "即梦 CLI 视频生成失败"
+                    )
+                    return
+                if state_name != "completed":
+                    self.store.mark_failed(
+                        row["job_id"],
+                        "VIDEO_PROVIDER_STATE_INVALID",
+                        "即梦 CLI 返回未知视频状态",
+                    )
+                    return
+                downloaded = [
+                    Path(p)
+                    for p in (state.get("files") or [])
+                    if Path(p).suffix.lower() in VIDEO_SUFFIXES
+                ]
+                temporary = self.store.work_root / (row["job_id"] + ".download")
+                temporary.unlink(missing_ok=True)
+                try:
+                    self._require_project_binding(row["project_id"], row["actor_key"])
+                    if downloaded:
+                        shutil.copyfile(downloaded[0], temporary)
+                    else:
+                        result_url = state.get("url")
+                        if not isinstance(result_url, str) or not result_url:
+                            self.store.mark_failed(
+                                row["job_id"],
+                                "VIDEO_PROVIDER_RESPONSE_INVALID",
+                                "即梦 CLI 生成完成但缺少视频产物",
+                            )
+                            return
+                        download_provider_artifact(
+                            result_url,
+                            temporary,
+                            allow_private_for_test=self.allow_private_artifacts_for_test,
+                        )
+                    media = self._probe(temporary)
+                    current = self.store.get_by_id(row["job_id"])
+                    if not current or current["status"] != "running":
+                        return
+                    self._require_project_binding(row["project_id"], row["actor_key"])
+                    self.store.complete_success(row["job_id"], temporary, media)
+                    return
+                finally:
+                    temporary.unlink(missing_ok=True)
+            self.store.mark_interrupted(
+                row["job_id"],
+                "VIDEO_POLL_TIMEOUT",
+                "等待即梦 CLI 视频完成超时；保留上游引用，不重新创建",
+            )
+        finally:
+            shutil.rmtree(download_dir, ignore_errors=True)
+
     def _run_generation(self, row: dict[str, Any], request: dict[str, Any]) -> None:
         self._require_project_binding(row["project_id"], row["actor_key"])
         provider, token = self._provider(row["provider_id"], row["model"])
+        if provider.video_protocol == "jimeng_cli":
+            self._run_jimeng_cli_generation(row, request)
+            return
         upstream_id = row.get("upstream_task_id")
         if not upstream_id:
             width, height = RATIO_DIMENSIONS[request["aspect_ratio"]]

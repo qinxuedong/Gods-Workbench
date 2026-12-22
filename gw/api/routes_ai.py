@@ -1434,6 +1434,88 @@ def jimeng_status(
     return result
 
 
+class JimengImageGenerateRequest(BaseModel):
+    """即梦 CLI 生图请求体（支持文生图与图生图）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(..., min_length=1, max_length=20_000)
+    model: str = Field(..., min_length=1, max_length=128)
+    provider_id: str = Field("jimeng", min_length=1, max_length=128)
+    aspect_ratio: str = Field("1:1", min_length=1, max_length=16)
+    resolution_type: str | None = Field(None, max_length=16)
+    images: list[str] = Field(default_factory=list, max_length=10)
+    poll_seconds: int = Field(0, ge=0, le=60)
+
+
+@router.post(
+    "/api/jimeng/images/generate",
+    summary="通过 Dreamina CLI 提交生图任务（text2image / image2image）",
+    status_code=status.HTTP_200_OK,
+)
+def jimeng_generate_image(
+    payload: JimengImageGenerateRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    """校验已配置的即梦平台与生图模型后，调用受控 Dreamina CLI 生图。"""
+    require_edit_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    from gw.settings import execution_config
+
+    try:
+        provider = execution_config.resolve_provider(
+            payload.provider_id, capability="image"
+        )
+    except execution_config.RuntimeConfigError:
+        raise CleanroomException(
+            503, "IMAGE_PROVIDER_MISCONFIGURED", "即梦生图 Provider 配置无效"
+        ) from None
+    if not provider or provider.protocol != "jimeng":
+        raise CleanroomException(
+            503, "IMAGE_PROVIDER_NOT_CONFIGURED", "未启用即梦 CLI 生图平台配置"
+        )
+    if payload.model not in provider.models:
+        raise CleanroomException(
+            422, "IMAGE_MODEL_UNSUPPORTED", "所选即梦生图模型未在平台配置中启用"
+        )
+    return cli_runtime.jimeng_submit_image(
+        prompt=payload.prompt,
+        model_version=payload.model,
+        aspect_ratio=payload.aspect_ratio,
+        resolution_type=payload.resolution_type,
+        images=payload.images or None,
+        poll_seconds=payload.poll_seconds,
+        endpoint="/api/jimeng/images/generate",
+    )
+
+
+@router.get(
+    "/api/jimeng/tasks/{submit_id}",
+    summary="查询 Dreamina CLI 异步生成任务结果",
+    status_code=status.HTTP_200_OK,
+)
+def jimeng_task_result(
+    submit_id: str,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    """通过固定 query_result 子命令查询即梦 CLI 任务状态与产物链接。"""
+    import re
+
+    require_edit_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    if (
+        not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", submit_id or "")
+        or ".." in (submit_id or "")
+    ):
+        raise CleanroomException(400, "INVALID_REQUEST", "submit_id 格式不合法")
+    return cli_runtime.jimeng_query_result(
+        submit_id, endpoint=f"/api/jimeng/tasks/{submit_id}"
+    )
+
+
 def _set_private_cli_headers(response: Response) -> None:
     """避免浏览器、中间缓存和共享代理保存账户操作响应。"""
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"

@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261215-qin713-models">
+        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin737">
 
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
@@ -300,7 +300,7 @@
                     <div id="modelsHead" class="block models-toolbar">
                         <div>
                             <div class="block-title" data-i18n="api.modelsTitle">模型列表</div>
-                            <div class="block-desc" data-i18n="api.modelsDesc">维护平台可用模型；支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置。</div>
+                            <div class="block-desc" data-i18n="api.modelsDesc">维护平台可用模型；点击“拉取模型”可自动获取 API 或 CLI 支持的模型类别，手动勾选后填入下方列表。</div>
                         </div>
                         <div id="modelsToolbarActions" class="models-toolbar-actions">
                             <button id="fetchModelsBtn" class="hw-btn hw-btn-gold" type="button" onclick="fetchModels()">
@@ -349,6 +349,7 @@
                             <select id="videoProtocolInput" aria-label="视频执行接口">
                                 <option value="" data-i18n="api.videoNotEnabled">暂不启用视频生成</option>
                                 <option value="newapi_video">New API / OpenAI 视频兼容接口</option>
+                                <option value="jimeng_cli">即梦 CLI (Dreamina)</option>
                             </select>
                             <div class="block-desc" data-i18n="api.videoProtocolHint">按平台实际支持选择；保存配置不会验证生成能力。</div>
                             <div id="videoModelList" class="model-list"></div>

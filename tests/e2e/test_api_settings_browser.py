@@ -1125,35 +1125,46 @@ def test_qin713_custom_model_add_delete_roundtrip(monkeypatch, tmp_path):
 
 
 def test_qin713_cli_hides_http_probe_controls(monkeypatch, tmp_path):
-    """CLI 协议保留四个控件节点但 hidden + disabled，只留一行原因说明；程序化触发也不发请求。"""
+    """CLI 协议隐藏 HTTP 连通性探测按钮，但保留并启用「拉取模型」与模型选择器入口。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         probe_hits = []
         page.on(
             "request",
             lambda request: (
                 probe_hits.append(request.url)
-                if "/api/providers/" in request.url
+                if "/api/providers/test-connection" in request.url
+                or "/api/providers/probe-async" in request.url
                 else None
             ),
         )
         frame = open_settings(page, base, ENTRIES[0])
         add_jimeng_page(frame)
         baseline = len(writes)
-        for control in ("#testUrlBtn", "#probeAsyncBtn", "#fetchModelsBtn", "#openPickerBtn"):
+        for control in ("#testUrlBtn", "#probeAsyncBtn"):
             element = frame.locator(control)
             assert element.count() == 1, f"{control} 节点必须保留在 DOM 中"
             assert element.evaluate("el => el.hidden") is True, control
             assert element.is_disabled(), control
             assert element.is_hidden(), control
-        assert frame.locator("#modelsToolbarActions").evaluate("el => el.hidden") is True
-        assert frame.locator("#modelsToolbarActions").is_hidden()
+        fetch_btn = frame.locator("#fetchModelsBtn")
+        assert fetch_btn.count() == 1
+        assert fetch_btn.evaluate("el => el.hidden") is False
+        assert fetch_btn.is_visible()
+        assert fetch_btn.is_enabled()
+        picker_btn = frame.locator("#openPickerBtn")
+        assert picker_btn.count() == 1
+        assert picker_btn.evaluate("el => el.hidden") is False
+        assert picker_btn.is_visible()
+        assert picker_btn.is_disabled(), "未拉取目录前选择器按钮保持禁用"
+        assert frame.locator("#modelsToolbarActions").evaluate("el => el.hidden") is False
+        assert frame.locator("#modelsToolbarActions").is_visible()
         note = frame.locator("#probeSupportNote").inner_text()
         assert note == CLI_PROBE_NOTE_ZH, note
         assert "不支持 HTTP 模型目录探测" in note and "专用面板查询" in note
-        # 按钮为 disabled + hidden，click() 不会派发；直接调处理器验证即使被触发也不发请求。
+        # testConnection / probeAsync 即使被直接调用也不得发 HTTP 探测请求。
         status = frame.locator("body").evaluate(
             """() => {
-                testConnection(); probeAsync(); fetchModels();
+                testConnection(); probeAsync();
                 return document.getElementById('status').textContent;
             }"""
         )
@@ -1467,10 +1478,14 @@ def test_qin713_other_cli_protocols_lock_defaults_and_hide_probes(
         locked = frame.locator("#imageModelList .model-row.is-locked").first
         assert locked.locator("input").get_attribute("aria-readonly") == "true"
         assert locked.locator("button.is-locked").is_disabled()
-        for control in ("#testUrlBtn", "#probeAsyncBtn", "#fetchModelsBtn", "#openPickerBtn"):
+        for control in ("#testUrlBtn", "#probeAsyncBtn"):
             assert frame.locator(control).count() == 1, control
             assert frame.locator(control).is_hidden(), control
             assert frame.locator(control).is_disabled(), control
+        assert frame.locator("#fetchModelsBtn").is_visible()
+        assert frame.locator("#fetchModelsBtn").is_enabled()
+        assert frame.locator("#openPickerBtn").is_visible()
+        assert frame.locator("#openPickerBtn").is_disabled()
         assert frame.locator("#probeSupportNote").inner_text() == CLI_PROBE_NOTE_ZH
         bypass = frame.locator("body").evaluate(
             """() => {
@@ -1489,4 +1504,97 @@ def test_qin713_other_cli_protocols_lock_defaults_and_hide_probes(
         stored = read_stored_providers(page, base)[preset]
         assert stored["image_models"] == image_models
         assert stored["chat_models"] == chat_models
+        assert errors == []
+
+
+def test_qin737_cli_fetch_models_picker_applies_selection_and_persists(
+    monkeypatch, tmp_path
+):
+    """QIN-737 AC1：CLI 配置点击拉取模型后打开分类选择器，手动勾选并确认后填入下方列表并持久化。"""
+    from gw.core import cli_runtime
+
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_discover_models",
+        lambda endpoint="/api/providers/fetch-models": {
+            "image_models": ["4.0", "5.0", "5.5-new"],
+            "chat_models": [],
+            "video_models": ["seedance2.0", "seedance2.0_vip", "seedance2.1-new"],
+            "all": ["4.0", "5.0", "5.5-new", "seedance2.0", "seedance2.0_vip", "seedance2.1-new"],
+            "source": "cli_help",
+        },
+    )
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        baseline = len(writes)
+        frame.locator("#fetchModelsBtn").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+        # 切到生图分类，手动勾选新拉取的 5.5-new
+        frame.locator(".picker-cat-tab[data-cat='image']").click()
+        new_img_row = frame.locator("#pickerList .picker-row", has_text="5.5-new")
+        assert new_img_row.count() == 1
+        assert new_img_row.get_attribute("aria-pressed") == "false"
+        new_img_row.click()
+        assert new_img_row.get_attribute("aria-pressed") == "true"
+        # 切到视频分类，手动勾选新拉取的 seedance2.1-new
+        frame.locator(".picker-cat-tab[data-cat='video']").click()
+        new_vid_row = frame.locator("#pickerList .picker-row", has_text="seedance2.1-new")
+        assert new_vid_row.count() == 1
+        assert new_vid_row.get_attribute("aria-pressed") == "false"
+        new_vid_row.click()
+        assert new_vid_row.get_attribute("aria-pressed") == "true"
+        # 确认应用，填入下方模型列表并关闭弹窗
+        frame.locator("#modelPickerOverlay button[onclick='applyModelPicker()']").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="hidden")
+        image_vals = frame.locator("#imageModelList .model-row input").evaluate_all(
+            "els => els.map(e => e.value)"
+        )
+        video_vals = frame.locator("#videoModelList .model-row input").evaluate_all(
+            "els => els.map(e => e.value)"
+        )
+        assert "5.5-new" in image_vals
+        assert "seedance2.1-new" in video_vals
+        with expect_providers_put(page) as saved:
+            settings_save_button(page, frame).click()
+        assert saved.value.status == 200
+        stored = read_stored_providers(page, base)["jimeng"]
+        assert "5.5-new" in stored["image_models"]
+        assert "seedance2.1-new" in stored["video_models"]
+        assert stored["video_protocol"] == "jimeng_cli"
+        assert errors == [] and len(writes) == baseline + 1
+
+
+def test_qin737_api_settings_vertical_scroll_reaches_bottom_models(
+    monkeypatch, tmp_path
+):
+    """QIN-737 AC2：短视口下 API 设置页允许纵向滚动，底部模型行可滚动进入可视区。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        page.set_viewport_size({"width": 1280, "height": 620})
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        scroll_metrics = frame.locator("body").evaluate(
+            """() => {
+                const bodyStyle = getComputedStyle(document.body);
+                const doc = document.scrollingElement || document.documentElement;
+                const before = doc.scrollTop;
+                const maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
+                window.scrollTo(0, maxScroll);
+                const after = doc.scrollTop;
+                const lastRow = document.querySelector('#imageModelList .model-row:last-child');
+                const rect = lastRow ? lastRow.getBoundingClientRect() : null;
+                return {
+                    overflowY: bodyStyle.overflowY,
+                    scrollHeight: doc.scrollHeight,
+                    innerHeight: window.innerHeight,
+                    before,
+                    after,
+                    lastRowVisible: Boolean(rect && rect.bottom <= window.innerHeight + 2 && rect.top >= 0),
+                };
+            }"""
+        )
+        assert scroll_metrics["overflowY"] in {"auto", "scroll"}, scroll_metrics
+        assert scroll_metrics["scrollHeight"] > scroll_metrics["innerHeight"], scroll_metrics
+        assert scroll_metrics["after"] > scroll_metrics["before"], scroll_metrics
+        assert scroll_metrics["lastRowVisible"] is True, scroll_metrics
         assert errors == []
