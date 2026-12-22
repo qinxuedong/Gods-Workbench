@@ -23,7 +23,7 @@ from gw.agent_runtime.models import (
     Version,
 )
 from gw.agent_runtime.repository import utc_now
-from gw.agent_runtime.storage.sqlite import SQLiteDatabase
+from gw.agent_runtime.storage.sqlite import SQLiteDatabase, ensure_agent_gates_schema
 
 _HISTORY_MAX_REASON = 512
 
@@ -47,10 +47,8 @@ class GateState(StrEnum):
 
 # 显式白名单：pending 可确认/要求修改/退回；changes_requested 重做后回到
 # pending 再次请求；approved 与 rolled_back 为终态，无任何出边。
-# T6d（#414）联动注记：当前下游 service._stage_capability_gate_state 等按同一
-# (run_id, kind) 仅存在 1 条记录（len(records) == 1）判定门禁状态；若 T6d 支持
-# 回退重做/多轮门禁，须与 lifecycle / service 协同调整（例如绑定
-# stage_attempt_id / artifact_version_id），本票不擅自放宽终态拓扑或单记录约束。
+# T6d 多轮约束：终态记录保留作历史，新阶段尝试以 stage_attempt_id 绑定新门禁，
+# 统一经 GateStore.resolve_active() 解析，不新增终态出边。
 _ALLOWED_TRANSITIONS: dict[GateState, frozenset[GateState]] = {
     GateState.pending: frozenset(
         {GateState.approved, GateState.changes_requested, GateState.rolled_back}
@@ -89,6 +87,8 @@ class GateRecord(BaseModel):
     state: GateState
     version: Version
     history: tuple[GateTransitionRecord, ...] = ()
+    stage_attempt_id: Identifier | None = None
+    artifact_version_id: Identifier | None = None
 
 
 class GateCostRegistration(Protocol):
@@ -136,6 +136,11 @@ def _record_from_row(row: sqlite3.Row) -> GateRecord:
         GateTransitionRecord.model_validate(entry)
         for entry in json.loads(row["history_json"])
     )
+    keys = set(row.keys())
+    stage_attempt_raw = row["stage_attempt_id"] if "stage_attempt_id" in keys else None
+    artifact_version_raw = (
+        row["artifact_version_id"] if "artifact_version_id" in keys else None
+    )
     return GateRecord(
         gate_id=Identifier(row["gate_id"]),
         run_id=Identifier(row["run_id"]),
@@ -143,15 +148,20 @@ def _record_from_row(row: sqlite3.Row) -> GateRecord:
         state=GateState(row["state"]),
         version=Version(row["version"]),
         history=history,
+        stage_attempt_id=Identifier(stage_attempt_raw)
+        if isinstance(stage_attempt_raw, str) and stage_attempt_raw
+        else None,
+        artifact_version_id=Identifier(artifact_version_raw)
+        if isinstance(artifact_version_raw, str) and artifact_version_raw
+        else None,
     )
 
 
 class GateStore:
     """``GateRecord`` 的 SQLite 持久台账。
 
-    复用 ``SQLiteDatabase`` 的连接工厂与路径隔离；表结构在本模块内
-    ``CREATE TABLE IF NOT EXISTS``，不改动共享的 sqlite.py 建表脚本。
-    同一文件重建实例即可恢复全部状态与历史（模拟重启）。
+    结构由共享 ``sqlite.py`` 的 ``ensure_agent_gates_schema`` 幂等创建/迁移；
+    同一文件重建实例即可恢复全部状态与历史。只读窗口内避开 DDL 与写入。
     """
 
     def __init__(self, database: SQLiteDatabase | str | None = None) -> None:
@@ -164,22 +174,26 @@ class GateStore:
         if not writes_blocked():
             self._initialize()
 
+    @staticmethod
+    def _require_writable(request_id: str) -> None:
+        from gw.core.write_window import writes_blocked
+
+        if writes_blocked():
+            raise DomainError(
+                ErrorCode.CAPABILITY_UNSUPPORTED,
+                "The durable gate ledger is read-only.",
+                request_id=request_id,
+            )
+
     def _initialize(self) -> None:
         with self.database.connect() as connection:
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS agent_gates (
-                    gate_id TEXT PRIMARY KEY,
-                    run_id TEXT NOT NULL,
-                    kind TEXT NOT NULL,
-                    state TEXT NOT NULL,
-                    version INTEGER NOT NULL CHECK(version >= 0),
-                    history_json TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS ix_agent_gates_run
-                    ON agent_gates(run_id, gate_id);
-                """
-            )
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                ensure_agent_gates_schema(connection)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
 
     def create(
         self,
@@ -188,20 +202,27 @@ class GateStore:
         run_id: Identifier,
         kind: GateKind,
         request_id: str,
+        stage_attempt_id: Identifier | None = None,
+        artifact_version_id: Identifier | None = None,
     ) -> GateRecord:
         """新建门禁，初始 ``pending``/version 0/空历史；重复 id 拒绝。"""
+        self._require_writable(request_id)
         record = GateRecord(
             gate_id=gate_id,
             run_id=run_id,
             kind=kind,
             state=GateState.pending,
             version=Version(0),
+            stage_attempt_id=stage_attempt_id,
+            artifact_version_id=artifact_version_id,
         )
         connection = self.database.transaction()
         try:
             connection.execute(
-                "INSERT INTO agent_gates(gate_id, run_id, kind, state, version, history_json)"
-                " VALUES(?, ?, ?, ?, ?, ?)",
+                "INSERT INTO agent_gates("
+                "gate_id, run_id, kind, state, version, history_json,"
+                " stage_attempt_id, artifact_version_id"
+                ") VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.gate_id.root,
                     record.run_id.root,
@@ -209,6 +230,12 @@ class GateStore:
                     record.state.value,
                     record.version.root,
                     _history_json(record.history),
+                    record.stage_attempt_id.root
+                    if record.stage_attempt_id is not None
+                    else None,
+                    record.artifact_version_id.root
+                    if record.artifact_version_id is not None
+                    else None,
                 ),
             )
             self.database.close_commit(connection)
@@ -227,8 +254,7 @@ class GateStore:
     def get(self, gate_id: Identifier) -> GateRecord | None:
         with self.database.connect() as connection:
             row = connection.execute(
-                "SELECT gate_id, run_id, kind, state, version, history_json"
-                " FROM agent_gates WHERE gate_id=?",
+                "SELECT * FROM agent_gates WHERE gate_id=?",
                 (gate_id.root,),
             ).fetchone()
         return _record_from_row(row) if row is not None else None
@@ -236,11 +262,42 @@ class GateStore:
     def list_for_run(self, run_id: Identifier) -> tuple[GateRecord, ...]:
         with self.database.connect() as connection:
             rows = connection.execute(
-                "SELECT gate_id, run_id, kind, state, version, history_json"
-                " FROM agent_gates WHERE run_id=? ORDER BY gate_id",
+                "SELECT * FROM agent_gates WHERE run_id=? ORDER BY gate_id",
                 (run_id.root,),
             ).fetchall()
         return tuple(_record_from_row(row) for row in rows)
+
+    def resolve_active(
+        self,
+        run_id: Identifier,
+        kind: GateKind,
+        *,
+        stage_attempt_id: Identifier | None = None,
+        artifact_version_id: Identifier | None = None,
+        allow_legacy_fallback: bool = True,
+    ) -> GateRecord | None:
+        """解析当前有效门禁：优先精确作用域，历史无作用域记录仅唯一时兼容。"""
+        records = [item for item in self.list_for_run(run_id) if item.kind is kind]
+        if stage_attempt_id is not None:
+            scoped = [
+                item for item in records if item.stage_attempt_id == stage_attempt_id
+            ]
+            if len(scoped) == 1:
+                return scoped[0]
+            if len(scoped) > 1:
+                return None
+            if not allow_legacy_fallback:
+                return None
+            legacy = [item for item in records if item.stage_attempt_id is None]
+            return legacy[0] if len(legacy) == 1 else None
+        if artifact_version_id is not None:
+            matched = [
+                item
+                for item in records
+                if item.artifact_version_id == artifact_version_id
+            ]
+            return matched[0] if len(matched) == 1 else None
+        return records[0] if len(records) == 1 else None
 
     def transition(
         self,
@@ -251,8 +308,11 @@ class GateStore:
         reason: str,
         expected_version: int,
         request_id: str,
+        stage_attempt_id: Identifier | None = None,
+        artifact_version_id: Identifier | None = None,
     ) -> GateRecord:
         """在写事务内执行 CAS 状态转移；每次转移追加一条历史记录。"""
+        self._require_writable(request_id)
         connection = self.database.transaction()
         try:
             updated = self.transition_in_transaction(
@@ -263,6 +323,8 @@ class GateStore:
                 reason=reason,
                 expected_version=expected_version,
                 request_id=request_id,
+                stage_attempt_id=stage_attempt_id,
+                artifact_version_id=artifact_version_id,
             )
             self.database.close_commit(connection)
             return updated
@@ -280,15 +342,17 @@ class GateStore:
         reason: str,
         expected_version: int,
         request_id: str,
+        stage_attempt_id: Identifier | None = None,
+        artifact_version_id: Identifier | None = None,
     ) -> GateRecord:
         """在调用方开启的 SQLite 事务内执行同一 CAS 状态转移，不提交也不回滚。
 
         供 ``repository.commit_transition`` 把门禁推进与 run/events/idempotency
         放进同一事务原子提交；调用方负责在失败时回滚共享连接。
         """
+        self._require_writable(request_id)
         row = connection.execute(
-            "SELECT gate_id, run_id, kind, state, version, history_json"
-            " FROM agent_gates WHERE gate_id=?",
+            "SELECT * FROM agent_gates WHERE gate_id=?",
             (gate_id.root,),
         ).fetchone()
         if row is None:
@@ -311,6 +375,24 @@ class GateStore:
                 f"{current.state.value} -> {target.value} is not allowed.",
                 request_id=request_id,
             )
+        changes: dict[str, object] = {}
+        if stage_attempt_id is not None:
+            if (
+                current.stage_attempt_id is not None
+                and current.stage_attempt_id != stage_attempt_id
+                and not (
+                    current.state is GateState.changes_requested
+                    and target is GateState.pending
+                )
+            ):
+                raise DomainError(
+                    ErrorCode.REVISION_CONFLICT,
+                    "The gate is bound to another stage attempt; reload state before deciding again.",
+                    request_id=request_id,
+                )
+            changes["stage_attempt_id"] = stage_attempt_id
+        if artifact_version_id is not None:
+            changes["artifact_version_id"] = artifact_version_id
         entry = GateTransitionRecord(
             from_state=current.state,
             to_state=target,
@@ -323,15 +405,23 @@ class GateStore:
                 "state": target,
                 "version": Version(current.version.root + 1),
                 "history": (*current.history, entry),
+                **changes,
             }
         )
         cursor = connection.execute(
-            "UPDATE agent_gates SET state=?, version=?, history_json=?"
+            "UPDATE agent_gates SET state=?, version=?, history_json=?,"
+            " stage_attempt_id=?, artifact_version_id=?"
             " WHERE gate_id=? AND version=?",
             (
                 updated.state.value,
                 updated.version.root,
                 _history_json(updated.history),
+                updated.stage_attempt_id.root
+                if updated.stage_attempt_id is not None
+                else None,
+                updated.artifact_version_id.root
+                if updated.artifact_version_id is not None
+                else None,
                 gate_id.root,
                 current.version.root,
             ),
@@ -343,7 +433,6 @@ class GateStore:
                 request_id=request_id,
             )
         return updated
-
 
 __all__ = [
     "GateCostRegistration",

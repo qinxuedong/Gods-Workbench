@@ -1470,8 +1470,19 @@ class AgentRuntimeService:
                 await self.registry.validate_tool_call(
                     proposal.capability, actor_id, proposal.arguments
                 )
+                proposal_state = await self._state(run_id)
+                pending_attempt_raw = proposal_state.get("pending_attempt_id")
+                pending_attempt_id = (
+                    Identifier(pending_attempt_raw)
+                    if isinstance(pending_attempt_raw, str) and pending_attempt_raw
+                    else None
+                )
                 return self._request_gate(
-                    actor_id=actor_id, run_id=run_id, kind=resolved_kind
+                    actor_id=actor_id,
+                    run_id=run_id,
+                    kind=resolved_kind,
+                    stage_attempt_id=pending_attempt_id,
+                    allow_legacy_fallback=int(proposal_state.get("rollback_count", 0)) == 0,
                 )
             return await self.registry.invoke_tool(
                 proposal.capability, actor_id, proposal.arguments, budget=budget
@@ -1498,34 +1509,57 @@ class AgentRuntimeService:
         )
 
     def _request_gate(
-        self, *, actor_id: Identifier, run_id: Identifier, kind: GateKind
+        self,
+        *,
+        actor_id: Identifier,
+        run_id: Identifier,
+        kind: GateKind,
+        stage_attempt_id: Identifier | None = None,
+        allow_legacy_fallback: bool = True,
     ) -> GateRecord:
-        """按 (run_id, kind) 复用唯一门禁；重复提案不制造第二条记录。"""
+        """按当前阶段尝试作用域复用/新建门禁；历史终态记录不授权新尝试。"""
         if self.gate_store is None:
             raise DomainError(
                 ErrorCode.CAPABILITY_UNSUPPORTED,
                 "The durable gate ledger is unavailable.",
                 request_id=actor_id.root,
             )
-        existing = [
-            record
-            for record in self.gate_store.list_for_run(run_id)
-            if record.kind is kind
-        ]
-        if len(existing) > 1:
-            raise DomainError(
-                ErrorCode.VALIDATION_FAILED,
-                "Multiple gates exist for this run and kind; refusing to guess.",
-                request_id=actor_id.root,
-            )
-        if not existing:
+        record = self.gate_store.resolve_active(
+            run_id,
+            kind,
+            stage_attempt_id=stage_attempt_id,
+            allow_legacy_fallback=allow_legacy_fallback,
+        )
+        if record is None:
+            # 一轮重做/退回的新尝试需要新的 pending 门禁；旧 approved/rolled_back
+            # 终态记录保留作审计历史，不再授权任何后续尝试。
+            reopened = None
+            if stage_attempt_id is not None and allow_legacy_fallback:
+                candidates = [
+                    item
+                    for item in self.gate_store.list_for_run(run_id)
+                    if item.kind is kind
+                    and item.state is GateState.changes_requested
+                ]
+                if len(candidates) == 1:
+                    reopened = candidates[0]
+            if reopened is not None:
+                return self.gate_store.transition(
+                    gate_id=reopened.gate_id,
+                    target=GateState.pending,
+                    actor_id=actor_id,
+                    reason="A new tool proposal reopened the gate after requested changes.",
+                    expected_version=reopened.version.root,
+                    request_id=actor_id.root,
+                    stage_attempt_id=stage_attempt_id,
+                )
             return self.gate_store.create(
                 gate_id=Identifier(f"gate:{uuid.uuid4().hex}"),
                 run_id=run_id,
                 kind=kind,
                 request_id=actor_id.root,
+                stage_attempt_id=stage_attempt_id,
             )
-        record = existing[0]
         if record.state is GateState.changes_requested:
             # 仅门禁台账记录重开历史；并入 run.events 审计需 run 租约与版本推进，
             # 本票保持提案分发无运行副作用，留待后续统一审计收口。
@@ -1536,6 +1570,7 @@ class AgentRuntimeService:
                 reason="A new tool proposal reopened the gate after requested changes.",
                 expected_version=record.version.root,
                 request_id=actor_id.root,
+                stage_attempt_id=stage_attempt_id,
             )
         return record
 
@@ -1670,6 +1705,20 @@ class AgentRuntimeService:
                 )
             signal = self._gate_decision_signal(target)
             state = await self._state(request.run_id)
+            # 作用域绑定必须取决策提交前的待审尝试/产物，避免分支清理 pending_review 后丢失。
+            decision_pending_attempt: Identifier | None = None
+            decision_artifact_version: Identifier | None = None
+            pre_pending_attempt_raw = state.get("pending_attempt_id")
+            if (
+                isinstance(pre_pending_attempt_raw, str)
+                and pre_pending_attempt_raw
+            ):
+                decision_pending_attempt = Identifier(pre_pending_attempt_raw)
+            pre_pending_review = state.get("pending_review")
+            if isinstance(pre_pending_review, Mapping):
+                pre_artifact_raw = pre_pending_review.get("artifact_version_id")
+                if isinstance(pre_artifact_raw, str) and pre_artifact_raw:
+                    decision_artifact_version = Identifier(pre_artifact_raw)
             attempts: list[StageAttempt] = []
             next_status = run.status
             next_stage = run.current_stage
@@ -1790,6 +1839,8 @@ class AgentRuntimeService:
                         reason=request.reason,
                         expected_version=request.expected_version,
                         request_id=request_id,
+                        stage_attempt_id=decision_pending_attempt,
+                        artifact_version_id=decision_artifact_version,
                     )
                 )
 
@@ -1813,17 +1864,23 @@ class AgentRuntimeService:
             await self.repository.release_lease(lease)
 
     def _stage_capability_gate_state(
-        self, run_id: Identifier, kind: GateKind | None
+        self,
+        run_id: Identifier,
+        kind: GateKind | None,
+        *,
+        stage_attempt_id: Identifier | None = None,
+        allow_legacy_fallback: bool = True,
     ) -> GateState | None:
-        """读取该阶段唯一的门禁状态；缺失、多条或台账不可用都按未批准处理。"""
+        """读取当前尝试作用域的门禁状态；缺失、多条歧义或台账不可用按未批准处理。"""
         if self.gate_store is None or kind is None:
             return None
-        records = [
-            record
-            for record in self.gate_store.list_for_run(run_id)
-            if record.kind is kind
-        ]
-        return records[0].state if len(records) == 1 else None
+        record = self.gate_store.resolve_active(
+            run_id,
+            kind,
+            stage_attempt_id=stage_attempt_id,
+            allow_legacy_fallback=allow_legacy_fallback,
+        )
+        return record.state if record is not None else None
 
     @staticmethod
     def _stage_pipeline_id(state: Mapping[str, Any], run_id: Identifier) -> str:
@@ -1952,7 +2009,15 @@ class AgentRuntimeService:
                         {"tool": name, "reason": "gate_kind_unmapped"}
                     )
                     continue
-                gate_state = self._stage_capability_gate_state(run_id, gate_kind)
+                gate_state = self._stage_capability_gate_state(
+                    run_id,
+                    gate_kind,
+                    stage_attempt_id=attempt.stage_attempt_id,
+                    allow_legacy_fallback=(
+                        attempt.kind is AttemptKind.initial
+                        and int(state.get("rollback_count", 0)) == 0
+                    ),
+                )
                 if gate_state is not GateState.approved:
                     record["skipped"].append(
                         {"tool": name, "reason": "gate_not_approved"}
@@ -3344,6 +3409,28 @@ class AgentRuntimeService:
                 stage_attempt_id=attempt.stage_attempt_id,
                 artifact_version_ids=[item.version_id for item in affected],
             )
+            pending_gates = (
+                tuple(
+                    gate
+                    for gate in self.gate_store.list_for_run(run_id)
+                    if gate.state is GateState.pending
+                )
+                if self.gate_store is not None
+                else ()
+            )
+
+            def apply_rollback_gate_transitions(connection: sqlite3.Connection) -> None:
+                for gate in pending_gates:
+                    self.gate_store.transition_in_transaction(
+                        connection,
+                        gate_id=gate.gate_id,
+                        target=GateState.rolled_back,
+                        actor_id=Identifier("actor:runtime-rollback"),
+                        reason="Run rollback closed an active pending gate.",
+                        expected_version=gate.version.root,
+                        request_id=idempotency_key.root,
+                    )
+
             return await self.repository.commit_transition(
                 run_id,
                 run.version.root,
@@ -3356,6 +3443,7 @@ class AgentRuntimeService:
                 runtime_state=state,
                 attempts=[*attempts_to_update, attempt],
                 stale_version_ids=[item.version_id for item in affected],
+                gate_transition=apply_rollback_gate_transitions,
             )
         finally:
             await self.repository.release_lease(lease)
@@ -3516,6 +3604,31 @@ class AgentRuntimeService:
                 target = RunStatus.running
             if target is RunStatus.waiting_review and not pending_review_is_current:
                 target = RunStatus.running
+            pending_attempt_raw = state.get("pending_attempt_id")
+            if not (
+                isinstance(pending_attempt_raw, str) and pending_attempt_raw
+            ):
+                pending_review_raw = state.get("pending_review")
+                if isinstance(pending_review_raw, Mapping):
+                    pending_attempt_raw = pending_review_raw.get("stage_attempt_id")
+            pending_attempt_id = (
+                Identifier(pending_attempt_raw)
+                if isinstance(pending_attempt_raw, str) and pending_attempt_raw
+                else None
+            )
+            if self.gate_store is not None and pending_attempt_id is not None:
+                active_gates = [
+                    gate
+                    for gate in self.gate_store.list_for_run(run_id)
+                    if gate.stage_attempt_id == pending_attempt_id
+                    and gate.state in {GateState.pending, GateState.rolled_back}
+                ]
+                if active_gates:
+                    raise DomainError(
+                        ErrorCode.MANUAL_REVIEW_REQUIRED,
+                        "An active gate requires a decision before this run can resume.",
+                        request_id=idempotency_key.root,
+                    )
             resumed = self._next_run(
                 run, status=target, current_stage=run.current_stage, paused_reason=None
             )
