@@ -2198,7 +2198,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   function closeCreate() { q('#createPanel').hidden = true; q('#createError').textContent = ''; }
   async function create(event) {
     event.preventDefault();
-    const form = event.currentTarget;
+    const form = event.target.closest('#createForm,[data-create-form]');
     const submit = form.querySelector('[type="submit"]');
     if (submit) submit.disabled = true;
     const errorEl = form.querySelector('[data-error]') || q('#createError');

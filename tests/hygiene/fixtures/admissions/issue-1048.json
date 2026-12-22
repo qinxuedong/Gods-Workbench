@@ -1,0 +1,12 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1048,
+  "authorization_basis": "GitHub Issue #1048 (QIN-746), 修复创建剧集流水线提交表单 FormData 报错",
+  "files": [
+    "web/js/modules/episode-pipeline.js",
+    "tests/frontend/qin-746-episode-create-formdata.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1048.json"
+  ],
+  "notes": "仅修复文档级 submit 委托中 create(event) 的表单元素获取，并新增真实加载 episode-pipeline.js 的回归测试；未改动基础卫生账本。"
+}
