@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 621,
+  "authorization_basis": "GitHub Issue #621, 2026-12-23",
+  "files": [
+    "gw/media/ffmpeg_master.py",
+    "gw/api/routes_export.py",
+    "tests/contracts/media/test_qin_556_master_lut_export.py",
+    "tests/hygiene/fixtures/admissions/issue-621.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-556：母带导出解析时间线片段 overrides.lut（lut_asset_id + intensity），定位已登记 .cube 经 FFmpeg lut3d 与 mix 作用于成片；收窄 UNSUPPORTED_TIMELINE_LUT 至旧版裸字符串，对缺失/非 lut/损坏 .cube 返回稳定错误码并补齐真实短样片调色差异与导出路由契约测试。"
+}

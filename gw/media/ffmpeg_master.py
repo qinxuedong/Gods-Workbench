@@ -25,6 +25,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from gw.asset_registry.lut_cube import LutCubeError, parse_lut_cube_file
 from gw.core.errors import CleanroomException
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
 
@@ -32,10 +33,85 @@ WIDTH = 1920
 HEIGHT = 1080
 FRAME_RATE = 24
 _AUDIO_KINDS = {"audio", "music", "dialogue", "bgm"}
+_ALLOWED_LUT_KEYS = {"lut_asset_id", "intensity"}
+_FORBIDDEN_LUT_ID_CHARS = {"/", "\\", ":"}
 
 
 def _fail(status: int, code: str, message: str) -> None:
     raise CleanroomException(status, code, message)
+
+
+def _escape_ffmpeg_filter_path(path: Path) -> str:
+    """转义 FFmpeg filtergraph 单引号内的文件路径（兼容 Windows 盘符冒号）。"""
+    raw = path.resolve().as_posix()
+    return raw.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+
+
+def _resolve_clip_lut(
+    overrides: Mapping[str, Any],
+    asset_paths: Mapping[str, Path],
+    *,
+    track: str,
+) -> dict[str, Any] | None:
+    """解析并校验时间线片段的 overrides.lut（仅接受已登记 .cube 资产）。"""
+    raw_lut = overrides.get("lut")
+    if raw_lut is None:
+        return None
+    if isinstance(raw_lut, str):
+        _fail(400, "UNSUPPORTED_TIMELINE_LUT", "时间线 LUT 需先转换为已登记的 LUT 资产")
+    if not isinstance(raw_lut, Mapping):
+        _fail(400, "INVALID_TIMELINE_LUT", "时间线 LUT 配置必须是对象")
+    if track != "视频":
+        _fail(400, "INVALID_TIMELINE_LUT", "仅视频或图片片段支持 LUT 覆盖")
+    unknown_keys = set(raw_lut.keys()) - _ALLOWED_LUT_KEYS
+    if unknown_keys:
+        _fail(400, "INVALID_TIMELINE_LUT", "时间线 LUT 包含未受支持的字段")
+    raw_id = raw_lut.get("lut_asset_id")
+    if not isinstance(raw_id, str):
+        _fail(400, "INVALID_TIMELINE_LUT", "lut_asset_id 必须为非空字符串")
+    lut_asset_id = raw_id.strip()
+    if (
+        not lut_asset_id
+        or not lut_asset_id.isascii()
+        or any(ch.isspace() or ch in _FORBIDDEN_LUT_ID_CHARS for ch in lut_asset_id)
+    ):
+        _fail(400, "INVALID_TIMELINE_LUT", "lut_asset_id 格式不合法")
+
+    raw_intensity = raw_lut.get("intensity", 1.0)
+    if raw_intensity is None:
+        intensity = 1.0
+    elif isinstance(raw_intensity, bool):
+        _fail(400, "INVALID_TIMELINE_LUT", "LUT intensity 必须为 0 到 1 的有限数值")
+    else:
+        try:
+            intensity = float(raw_intensity)
+        except (TypeError, ValueError):
+            _fail(400, "INVALID_TIMELINE_LUT", "LUT intensity 必须为 0 到 1 的有限数值")
+        if not math.isfinite(intensity) or intensity < 0.0 or intensity > 1.0:
+            _fail(400, "INVALID_TIMELINE_LUT", "LUT intensity 必须位于 0.0 到 1.0 之间")
+
+    raw_path = asset_paths.get(lut_asset_id)
+    if raw_path is None:
+        _fail(404, "LUT_ASSET_NOT_FOUND", "时间线引用的 LUT 资产未登记或不可用")
+    lut_path = Path(raw_path)
+    if not lut_path.is_file():
+        _fail(404, "LUT_ASSET_NOT_FOUND", "时间线引用的 LUT 资产文件缺失或不可读")
+    if lut_path.suffix.lower() != ".cube":
+        _fail(400, "LUT_ASSET_INVALID", "时间线引用的 LUT 资产必须为 .cube 文件")
+    try:
+        metadata = parse_lut_cube_file(lut_path)
+    except LutCubeError as exc:
+        _fail(400, exc.code, str(exc))
+    except OSError:
+        _fail(404, "LUT_ASSET_NOT_FOUND", "时间线引用的 LUT 资产文件无法读取")
+
+    filter_name = "lut3d" if metadata.get("lut_3d_size") else "lut1d"
+    return {
+        "lut_asset_id": lut_asset_id,
+        "path": lut_path,
+        "intensity": intensity,
+        "filter_name": filter_name,
+    }
 
 
 def _number(value: Any, *, field: str, default: float | None = None) -> float:
@@ -116,8 +192,7 @@ def _clip(
         _fail(400, "INVALID_TIMELINE_MANIFEST", "片段 overrides 必须是对象")
     if overrides.get("transition"):
         _fail(400, "UNSUPPORTED_TIMELINE_TRANSITION", "该转场类型尚未进入母带导出实现")
-    if overrides.get("lut"):
-        _fail(400, "UNSUPPORTED_TIMELINE_LUT", "时间线 LUT 需先转换为已登记的 LUT 资产")
+    lut = _resolve_clip_lut(overrides, asset_paths, track=track)
     source_in = _number(
         clip.get("in_point", clip.get("source_in", overrides.get("in_point"))),
         field="clip.in_point",
@@ -137,6 +212,7 @@ def _clip(
         "duration_frames": duration_frames,
         "source_in": source_in,
         "overrides": dict(overrides),
+        "lut": lut,
     }
 
 
@@ -218,11 +294,36 @@ def build_ffmpeg_command(
                 f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease",
                 f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=black",
                 "setsar=1",
-                "format=yuv420p",
             ]
         )
         label = f"v{segment_index}"
-        filters.append(f"[{input_index}:v]{','.join(chain)}[{label}]")
+        lut = item.get("lut")
+        if lut and lut["intensity"] > 0.0:
+            escaped_lut = _escape_ffmpeg_filter_path(lut["path"])
+            lut_filter = f"{lut['filter_name']}=file='{escaped_lut}'"
+            intensity = float(lut["intensity"])
+            if intensity >= 1.0:
+                chain.extend(["format=rgb24", lut_filter, "format=yuv420p"])
+                filters.append(f"[{input_index}:v]{','.join(chain)}[{label}]")
+            else:
+                orig_label = f"{label}_orig"
+                lut_in_label = f"{label}_lutin"
+                graded_label = f"{label}_lut"
+                dry_weight = f"{1.0 - intensity:.6f}".rstrip("0").rstrip(".") or "0"
+                wet_weight = f"{intensity:.6f}".rstrip("0").rstrip(".") or "0"
+                chain.append("format=rgb24")
+                filters.append(
+                    f"[{input_index}:v]{','.join(chain)},split=2[{orig_label}][{lut_in_label}]"
+                )
+                filters.append(f"[{lut_in_label}]{lut_filter}[{graded_label}]")
+                filters.append(
+                    f"[{orig_label}][{graded_label}]mix=inputs=2:"
+                    f"weights='{dry_weight} {wet_weight}':duration=shortest,"
+                    f"format=yuv420p[{label}]"
+                )
+        else:
+            chain.append("format=yuv420p")
+            filters.append(f"[{input_index}:v]{','.join(chain)}[{label}]")
         video_labels.append(f"[{label}]")
         cursor = start + item["duration_frames"]
         segment_index += 1
