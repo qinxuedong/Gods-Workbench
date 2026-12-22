@@ -85,10 +85,41 @@ function buildCardRenderer(aspect){
          const boardReferenceCanvasSelection = {registry: ''};
          const activeTab = 'registry';
          const registryQuery = '';
+         const registryStatCategory = '';
+         const registrySimple = false;
          const boardSourceSelection = {};
          const registryNavFolder = {rootId: '', path: ''};
          const registryRootId = '';
          const registryRootIsOffline = item => item?.root_availability === 'offline';
+         const REGISTRY_CARD_META_TAGS_STORAGE_KEY = 'asset_registry_card_meta_tags_v1';
+         const REGISTRY_CARD_META_TAG_DEFS = [
+             {id:'resolution', label:'分辨率', group:'tech'},
+             {id:'size', label:'文件大小', group:'tech'},
+             {id:'duration', label:'时长', group:'tech'},
+             {id:'fps', label:'帧率', group:'tech'},
+             {id:'comfyui', label:'ComfyUI', group:'source'},
+             {id:'prompt', label:'提示词', group:'source'},
+         ];
+         const REGISTRY_CARD_META_TAG_IDS = REGISTRY_CARD_META_TAG_DEFS.map(item => item.id);
+         const REGISTRY_CARD_META_TAG_ID_SET = new Set(REGISTRY_CARD_META_TAG_IDS);
+         const REGISTRY_CARD_META_TAG_DEFAULTS = {
+             image: ['resolution', 'size', 'comfyui', 'prompt'],
+             video: ['resolution', 'duration', 'fps', 'size'],
+             audio: ['duration', 'size'],
+             all: ['resolution', 'size', 'duration', 'comfyui', 'prompt'],
+         };
+         let registryCardMetaTagsPrefs = null;
+         ${functionSource('registryCardMetaTagStorage')}
+         ${functionSource('registryCardMetaTagCategoryKey')}
+         ${functionSource('registryCardMetaTagDefaultIds')}
+         ${functionSource('normalizeRegistryCardMetaTagList')}
+         ${functionSource('loadRegistryCardMetaTagsPrefs')}
+         ${functionSource('getRegistryCardMetaTagIds')}
+         ${functionSource('registryCardFormatLabel')}
+         ${functionSource('formatRegistryCardFps')}
+         ${functionSource('registryCardMetaTagItems')}
+         ${functionSource('renderRegistryCardMetaTagsHtml')}
+         ${functionSource('renderRegistryStandardCardBodyInner')}
          ${functionSource('registrySourceNames')}
          ${functionSource('registryCardSourceBadge')}
          ${functionSource('renderRegistryCard')}
@@ -143,10 +174,11 @@ test('AC1 卡片正文收敛为两行结构，类型/时间/来源文字行全�
         width: 1920, height: 1080, created_at: '2026-11-04',
         source_names: ['托管资产', '项目资产'],
     });
-    assert.ok(standard.includes('class="registry-card-format"'), '格式角标仍渲染');
+    assert.ok(!standard.includes('class="registry-card-format"'), 'QIN-558 标准模式移除左上角独立格式角标');
+    assert.ok(standard.includes('data-registry-card-format-inline'), 'QIN-558 标准模式第一行内联显示格式');
     assert.ok(standard.includes('class="asset-card-check"'), '勾选框仍渲染，出现时机交由 CSS');
     assert.ok(standard.includes('class="registry-card-recycle"'), '删除按钮仍渲染');
-    assert.ok(standard.includes('class="registry-card-caption"><span class="registry-card-subline">'), '标准模式第二行结构为 subline + 来源小图标');
+    assert.ok(standard.includes('class="registry-card-caption"><span class="registry-card-meta-tags"'), 'QIN-558 标准模式第二行结构为可配置元数据标签 + 来源小图标');
     assert.ok(standard.includes('title="托管资产 · 项目资产"'), '标准模式来源图标 title 保留真实库名');
     assert.ok(!standard.includes('asset-card-meta'), '标准模式移除类型/时间文字行');
     assert.ok(!standard.includes('图片'), '标准模式移除类型字段');
@@ -161,13 +193,14 @@ test('AC2 文件名单行省略（两行钳制规则已移除）', () => {
     assert.ok(CARD_CSS.includes('.asset-card-name { color:var(--text);'), '文件名白色基线保留');
 });
 
-test('AC3 第二行灰色「大小 · 尺寸」，无值字段与整行省略', () => {
-    const card = functionSource('renderRegistryCard');
-    assert.ok(card.includes('if(Number(item.size || 0) > 0) measureParts.push(formatFileSize(item.size))'), '无大小则省略');
-    assert.ok(card.includes('measureParts.push(`${sublineWidth}×${sublineHeight}`)'), '尺寸为 width×height');
-    assert.ok(card.includes('measureParts.length ? `<span class="registry-card-subline">'), '整行无值时省略');
-    assert.ok(card.includes('const sublineWidth = Number(item.width || item.metadata?.width || 0)'), '尺寸取值与高度估算同源');
-    assert.ok(card.includes('const sublineHeight = Number(item.height || item.metadata?.height || 0)'), '尺寸取值与高度估算同源');
+test('AC3 第二行灰色「大小 · 尺寸」（QIN-558 升级为可配置元数据标签），无值字段与整行省略', () => {
+    const metaItems = functionSource('registryCardMetaTagItems');
+    const metaHtml = functionSource('renderRegistryCardMetaTagsHtml');
+    assert.ok(metaItems.includes('id === \'size\' && Number.isFinite(size) && size > 0'), '无大小则省略');
+    assert.ok(metaItems.includes('`${width}×${height}`'), '尺寸为 width×height');
+    assert.ok(metaHtml.includes('if(!tags.length) return \'\';'), '整行无值时省略');
+    assert.ok(metaItems.includes('const width = Number(item.width || item.metadata?.width || 0)'), '尺寸取值与高度估算同源');
+    assert.ok(metaItems.includes('const height = Number(item.height || item.metadata?.height || 0)'), '尺寸取值与高度估算同源');
     assert.ok(CARD_CSS.includes('.registry-aspect-original .registry-card .asset-card-body { gap:0; }'), '仅标准模式正文行距收敛为 0（44px 组成）');
     assert.ok(CARD_CSS.includes('color:var(--faint); font-family:var(--gw-font-mono); font-size:var(--gw-type-label-md); line-height:17px;'), '第二行灰色单行省略');
     assert.ok(CARD_CSS.includes('.registry-aspect-original .registry-card .registry-card-caption { display:flex; align-items:center; gap:5px; min-width:0; }'), '第二行单行结构只作用于标准模式');

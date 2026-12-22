@@ -286,6 +286,7 @@ body.gw-signal.gw-page--asset-manager .registry-card .asset-card-body { padding:
 body.gw-signal.gw-page--asset-manager .registry-simple .registry-card .asset-card-body { display: none !important; }
 body.gw-signal.gw-page--asset-manager .registry-card-caption { display: flex; align-items: center; gap: 5px; min-width: 0; }
 body.gw-signal.gw-page--asset-manager .registry-card .asset-card-name { flex: 1; min-width: 0;    font-family:var(--gw-font-body); font-size:var(--gw-type-body-md); line-height:var(--gw-leading-body-md); font-weight:var(--gw-weight-medium); letter-spacing:0;}
+body.gw-signal.gw-page--asset-manager .registry-aspect-original .registry-card .registry-card-title-row .asset-card-name { flex: 0 1 auto; }
 body.gw-signal.gw-page--asset-manager .registry-card-measure { flex: 0 0 auto; color: var(--vault-muted); font: var(--gw-type-label-md)/17px var(--gw-font-mono); }
 body.gw-signal.gw-page--asset-manager .asset-type-video .registry-card-measure { color: #22c5d5; }
 body.gw-signal.gw-page--asset-manager .registry-simple .registry-card :is(.asset-card-meta,.registry-card-source) { display: none; }
@@ -1225,6 +1226,21 @@ html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option { color: #465366 !important; }
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option:is(:hover,:focus-visible) { background: rgb(223 195 132 / .24) !important; color: #7a5c14 !important; }
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option.is-selected { background: rgb(223 195 132 / .2) !important; color: #7a5c14 !important; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-panel {
+    border-color: rgb(31 41 55 / .12);
+    background: linear-gradient(180deg,#fff,#f4f6fa);
+    color: #1d2633;
+    box-shadow: 0 18px 38px rgb(31 41 55 / .18), inset 0 1px #fff;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-panel-head { border-bottom-color: rgb(31 41 55 / .1); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-panel-head strong { color: #7a5c14; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-group + .registry-meta-tags-group { border-top-color: rgb(31 41 55 / .08); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-option { color: #465366; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-option:hover { background: rgb(223 195 132 / .22); color: #7a5c14; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-error { border-color: rgb(185 28 28 / .35); background: rgb(254 226 226 / .8); color: #991b1b; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-aspect-original .registry-card .registry-card-format-inline { color: #566477; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-aspect-original .registry-card .registry-card-meta-tag { border-color: rgb(31 41 55 / .12); background: rgb(31 41 55 / .04); color: #465366; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-aspect-original .registry-card .registry-card-meta-tag.is-source { border-color: rgb(140 104 40 / .35); background: rgb(223 195 132 / .22); color: #7a5c14; }
 
 /* These light-theme rules intentionally follow the shared dark chassis above. */
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) {
