@@ -33,6 +33,7 @@ import os
 import re
 import shutil
 import subprocess
+import urllib.request
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -97,6 +98,15 @@ JIMENG_CATALOG_ARGV: tuple[str, ...] = (
     "--refresh",
 )
 JIMENG_CATALOG_CANDIDATES: tuple[str, ...] = ("dreamina-canvas",)
+
+#: 即梦官方创作页注入的模型配置（含官方中文 model_tip）；仅补充展示介绍，不参与模型准入。
+JIMENG_MODEL_CONFIG_URL = "https://jimeng.jianying.com/ai-tool/home"
+JIMENG_MODEL_CONFIG_KEYS: tuple[str, ...] = (
+    "__image_generate_model_config__",
+    "__video_generate_model_config__",
+)
+JIMENG_MODEL_CONFIG_TIMEOUT_SECONDS = 8
+JIMENG_MODEL_CONFIG_MAX_BYTES = 4 * 1024 * 1024
 
 _JIMENG_VIDEO_ALIAS_MAP: dict[str, str] = {
     "3.0_fast": "3.0fast",
@@ -508,6 +518,70 @@ def _parse_jimeng_catalog(text: str, endpoint: str) -> dict[str, list[tuple[str,
     return entries
 
 
+def _normalize_jimeng_model_name(text: str) -> str:
+    """归一化官方显示名用于匹配网页配置与 CLI 目录（忽略空白与全半角括号差异）。"""
+    normalized = re.sub(r"\s+", "", str(text or ""))
+    return normalized.replace("（", "(").replace("）", ")").lower()
+
+
+def _parse_jimeng_web_model_tips(
+    html_text: str,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """解析即梦官方创作页内嵌模型配置，返回（归一化名称→介绍、model_req_key→介绍）。"""
+    tips_by_name: dict[str, str] = {}
+    tips_by_key: dict[str, str] = {}
+    if not html_text:
+        return tips_by_name, tips_by_key
+    decoder = json.JSONDecoder()
+    for key in JIMENG_MODEL_CONFIG_KEYS:
+        marker = f"window.{key}="
+        search_from = 0
+        while True:
+            index = html_text.find(marker, search_from)
+            if index < 0:
+                break
+            start = index + len(marker)
+            try:
+                payload, consumed = decoder.raw_decode(html_text[start:])
+            except (TypeError, ValueError):
+                search_from = start
+                continue
+            search_from = start + consumed
+            data = payload.get("data") if isinstance(payload, dict) else None
+            model_list = data.get("model_list") if isinstance(data, dict) else None
+            if not isinstance(model_list, list):
+                continue
+            for item in model_list:
+                if not isinstance(item, dict):
+                    continue
+                tip = str(item.get("model_tip") or "").strip()
+                if not tip:
+                    continue
+                req_key = str(item.get("model_req_key") or "").strip()
+                name = _normalize_jimeng_model_name(str(item.get("model_name") or ""))
+                if req_key:
+                    tips_by_key.setdefault(req_key, tip)
+                if name:
+                    tips_by_name.setdefault(name, tip)
+    return tips_by_name, tips_by_key
+
+
+def _fetch_jimeng_model_descriptions() -> tuple[dict[str, str], dict[str, str]]:
+    """读取即梦官方页面上的模型中文介绍；网络失败降级为空映射，不影响模型目录。"""
+    try:
+        request = urllib.request.Request(
+            JIMENG_MODEL_CONFIG_URL,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; Gods-Workbench/1.0)"},
+        )
+        with urllib.request.urlopen(
+            request, timeout=JIMENG_MODEL_CONFIG_TIMEOUT_SECONDS
+        ) as response:
+            raw = response.read(JIMENG_MODEL_CONFIG_MAX_BYTES)
+    except Exception:
+        return {}, {}
+    return _parse_jimeng_web_model_tips(raw.decode("utf-8", errors="replace"))
+
+
 def _jimeng_display_sort_key(display_name: str, kind: str) -> tuple[Any, ...]:
     """按官方显示名称解析版本号并最新优先排序；不依赖内部模型 ID。"""
     text = str(display_name or "").strip()
@@ -536,9 +610,14 @@ def _jimeng_display_sort_key(display_name: str, kind: str) -> tuple[Any, ...]:
 def _build_jimeng_discovery(
     entries: dict[str, list[tuple[str, str]]],
     source: str,
+    tips_by_name: dict[str, str] | None = None,
+    tips_by_key: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    tips_by_name = tips_by_name or {}
+    tips_by_key = tips_by_key or {}
     models_by_kind: dict[str, list[str]] = {}
     names_by_kind: dict[str, dict[str, str]] = {}
+    descriptions_by_kind: dict[str, dict[str, str]] = {}
     for kind in ("image", "video", "audio"):
         ordered = sorted(
             entries.get(kind, []),
@@ -546,10 +625,22 @@ def _build_jimeng_discovery(
         )
         models_by_kind[kind] = [model for model, _ in ordered]
         names_by_kind[kind] = {model: name for model, name in ordered}
+        kind_descriptions: dict[str, str] = {}
+        for model, name in ordered:
+            tip = tips_by_key.get(model) or tips_by_name.get(
+                _normalize_jimeng_model_name(name)
+            )
+            if tip:
+                kind_descriptions[model] = tip
+        descriptions_by_kind[kind] = kind_descriptions
     names_by_kind["chat"] = {}
+    descriptions_by_kind["chat"] = {}
     model_names: dict[str, str] = {}
     for kind in ("video", "audio", "image"):
         model_names.update(names_by_kind[kind])
+    model_descriptions: dict[str, str] = {}
+    for kind in ("image", "video", "audio"):
+        model_descriptions.update(descriptions_by_kind[kind])
     return {
         "image_models": models_by_kind["image"],
         "video_models": models_by_kind["video"],
@@ -557,6 +648,8 @@ def _build_jimeng_discovery(
         "chat_models": [],
         "model_names": model_names,
         "model_names_by_kind": names_by_kind,
+        "model_descriptions": model_descriptions,
+        "model_descriptions_by_kind": descriptions_by_kind,
         "source": source,
     }
 
@@ -579,7 +672,10 @@ def jimeng_discover_models(
         )
         text = result["stdout"] or result["stderr"]
         entries = _parse_jimeng_catalog(text, endpoint)
-        return _build_jimeng_discovery(entries, "cli_catalog")
+        tips_by_name, tips_by_key = _fetch_jimeng_model_descriptions()
+        return _build_jimeng_discovery(
+            entries, "cli_catalog", tips_by_name, tips_by_key
+        )
 
     commands: tuple[tuple[str, str], ...] = (
         ("text2image_help", "image"),

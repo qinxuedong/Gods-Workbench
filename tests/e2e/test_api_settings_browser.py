@@ -1807,6 +1807,24 @@ def test_qin739_jimeng_catalog_picker_audio_and_confirmed_dynamic_unlocked_colum
                 },
                 "chat": {},
             },
+            "model_descriptions": {
+                "seedream-5.5": "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力",
+                "seedream-5.0-pro": "商业设计、影视、高密度图文等场景效果全面提升",
+                "seedance-2.6": "全新强大的全能模型",
+                "seedance-2.5": "最强模型，支持 50个参考，新增视频编辑、超长生成",
+            },
+            "model_descriptions_by_kind": {
+                "image": {
+                    "seedream-5.5": "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力",
+                    "seedream-5.0-pro": "商业设计、影视、高密度图文等场景效果全面提升",
+                },
+                "video": {
+                    "seedance-2.6": "全新强大的全能模型",
+                    "seedance-2.5": "最强模型，支持 50个参考，新增视频编辑、超长生成",
+                },
+                "audio": {},
+                "chat": {},
+            },
             "source": "cli_catalog",
         },
     )
@@ -1830,6 +1848,25 @@ def test_qin739_jimeng_catalog_picker_audio_and_confirmed_dynamic_unlocked_colum
         assert img_labels[0] == "Seedream 5.5", img_labels
         assert "Seedream 5.0 Pro" in img_labels, img_labels
         assert "音频模型 Labs V4" in aud_labels, aud_labels
+        # 模型名称下方展示官方中文介绍（而非内部模型 ID）；无介绍的音频行不显示原始 ID。
+        img_first_desc = frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-row[data-model-id='seedream-5.5'] .picker-model-desc"
+        ).text_content()
+        assert (
+            img_first_desc.strip()
+            == "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力"
+        )
+        video_first_desc = frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-row[data-model-id='seedance-2.6'] .picker-model-desc"
+        ).text_content()
+        assert video_first_desc.strip() == "全新强大的全能模型"
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-col='audio'] .picker-model-id, "
+                "#pickerList [data-picker-col='audio'] .picker-model-desc"
+            ).count()
+            == 0
+        )
         # 全选图像与视频分类，勾选音频模型并确认应用。
         frame.locator("#pickerList [data-picker-select-all='image']").click()
         frame.locator("#pickerList [data-picker-select-all='video']").click()

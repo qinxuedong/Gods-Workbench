@@ -1585,6 +1585,8 @@ let lastFetchedProviderId = '';
 let lastFetchedSuggestion = null; // 后端自动分类建议
 let lastFetchedModelNames = {};   // {模型 id: 官方完整展示名}
 let lastFetchedModelNamesByKind = { image: {}, video: {}, audio: {}, chat: {} };
+let lastFetchedModelDescriptions = {};   // {模型 id: 官方中文介绍}
+let lastFetchedModelDescriptionsByKind = { image: {}, video: {}, audio: {}, chat: {} };
 
 const PICKER_COLUMN_ORDER = Object.freeze(['image', 'video', 'audio', 'chat']);
 const PICKER_COLUMN_LABELS = Object.freeze({
@@ -1610,6 +1612,14 @@ function setFetchedModelState(data){
         video: (byKind.video && typeof byKind.video === 'object') ? {...byKind.video} : {},
         audio: (byKind.audio && typeof byKind.audio === 'object') ? {...byKind.audio} : {},
         chat: (byKind.chat && typeof byKind.chat === 'object') ? {...byKind.chat} : {},
+    };
+    lastFetchedModelDescriptions = (data?.model_descriptions && typeof data.model_descriptions === 'object') ? {...data.model_descriptions} : {};
+    const descByKind = (data?.model_descriptions_by_kind && typeof data.model_descriptions_by_kind === 'object') ? data.model_descriptions_by_kind : {};
+    lastFetchedModelDescriptionsByKind = {
+        image: (descByKind.image && typeof descByKind.image === 'object') ? {...descByKind.image} : {},
+        video: (descByKind.video && typeof descByKind.video === 'object') ? {...descByKind.video} : {},
+        audio: (descByKind.audio && typeof descByKind.audio === 'object') ? {...descByKind.audio} : {},
+        chat: (descByKind.chat && typeof descByKind.chat === 'object') ? {...descByKind.chat} : {},
     };
 }
 function formatJimengOfficialName(raw, kind = ''){
@@ -1650,6 +1660,14 @@ function modelDisplayName(model, item, kind = ''){
         if(official) return official;
     }
     return raw;
+}
+function modelDescription(model, item, kind = ''){
+    const raw = String(model || '').trim();
+    if(!raw) return '';
+    if(kind && lastFetchedModelDescriptionsByKind?.[kind]?.[raw]) return String(lastFetchedModelDescriptionsByKind[kind][raw]);
+    if(lastFetchedProviderId === item?.id && lastFetchedModelDescriptions?.[raw]) return String(lastFetchedModelDescriptions[raw]);
+    if(item?.model_descriptions && typeof item.model_descriptions === 'object' && item.model_descriptions[raw]) return String(item.model_descriptions[raw]);
+    return '';
 }
 function modelNewestSortTuple(modelId, cat = ''){
     const lower = String(modelId || '').trim().toLowerCase();
@@ -1775,14 +1793,18 @@ function renderModelPicker(){
             pickerVisibleKeys.push(entry.key);
             const checked = Boolean(pickerState.selected[entry.key]);
             const label = modelDisplayName(entry.id, item, cat);
+            const description = modelDescription(entry.id, item, cat);
+            const showRawId = !description && label && label !== entry.id && String(item?.protocol || '').toLowerCase() !== 'jimeng';
+            const subtitle = description || (showRawId ? entry.id : '');
+            const rowTitle = description ? `${label || entry.id} · ${description}` : (label || entry.id);
             return `
                 <button type="button" class="btn-segmented-item picker-row ${checked?'has-sel':''}" data-picker-index="${index}" data-picker-cat="${cat}" data-model-id="${escapeAttr(entry.id)}" aria-pressed="${checked}" onclick="togglePickerRowByIndex(${index})">
                     <span class="picker-checkbox ${checked?'checked':''}" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
                     </span>
-                    <span class="picker-model-name" title="${escapeAttr(label || entry.id)}">
+                    <span class="picker-model-name" title="${escapeAttr(rowTitle)}">
                         <span class="picker-model-label">${escapeHtml(label || entry.id)}</span>
-                        ${label && label !== entry.id ? `<span class="picker-model-id">${escapeHtml(entry.id)}</span>` : ''}
+                        ${subtitle ? `<span class="${description ? 'picker-model-desc' : 'picker-model-id'}">${escapeHtml(subtitle)}</span>` : ''}
                     </span>
                 </button>
             `;

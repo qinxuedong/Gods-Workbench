@@ -297,12 +297,13 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .picker-model-name { display:flex; flex-direction:column; align-items:flex-start; gap:2px; flex:1; min-width:0; }
 .picker-model-label { color:var(--text); font-size:var(--gw-type-body); line-height:1.35; overflow-wrap:anywhere; }
 .picker-model-id { font-size:var(--gw-type-body-sm); color:var(--muted); overflow-wrap:anywhere; }
+.picker-model-desc { font-size:var(--gw-type-body-sm); color:var(--muted); overflow-wrap:anywhere; line-height:1.4; }
 .picker-foot { display:flex; align-items:center; justify-content:flex-end; gap:12px; padding:14px 20px; border-top:1px solid var(--line); flex-shrink:0; }
 
 
 .autofill-review { display:flex; gap:10px; align-items:flex-start; font-size:var(--gw-type-body-sm); color:var(--gw-warning); }
 /* 暗底说明与铭牌按当前规范加固；只作用于本页的小字角色。 */
-.api-settings-page :is(.sub, .hint, .block-desc, .editor-sub, .provider-meta, .provider-side-meta, .cli-quick-note, .provider-key-desc, .picker-count, .ms-hint, .jimeng-credit, .status, .side-section-title, .provider-protocol-pill, .field-error, .verify-result, .verify-detail, .verify-response summary, .verify-response pre, .empty, .lora-empty, .model-display-name, .jimeng-status-pill, .jimeng-output, .jimeng-help-output, .lora-field span, .picker-model-badge, .picker-sum-chip, .cat-count, .picker-summary-title, .picker-model-id, .autofill-review) {
+.api-settings-page :is(.sub, .hint, .block-desc, .editor-sub, .provider-meta, .provider-side-meta, .cli-quick-note, .provider-key-desc, .picker-count, .ms-hint, .jimeng-credit, .status, .side-section-title, .provider-protocol-pill, .field-error, .verify-result, .verify-detail, .verify-response summary, .verify-response pre, .empty, .lora-empty, .model-display-name, .jimeng-status-pill, .jimeng-output, .jimeng-help-output, .lora-field span, .picker-model-badge, .picker-sum-chip, .cat-count, .picker-summary-title, .picker-model-id, .picker-model-desc, .autofill-review) {
   font-weight:var(--gw-weight-medium); letter-spacing:var(--gw-tracking-label-lg);
 }
 .verify-response pre,

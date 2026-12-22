@@ -597,6 +597,10 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
         chat_models = list(discovered.get("chat_models") or [])
         model_names = dict(discovered.get("model_names") or {})
         model_names_by_kind = dict(discovered.get("model_names_by_kind") or {})
+        model_descriptions = dict(discovered.get("model_descriptions") or {})
+        model_descriptions_by_kind = dict(
+            discovered.get("model_descriptions_by_kind") or {}
+        )
         source = str(discovered.get("source") or "cli_catalog")
         all_models = list(
             dict.fromkeys((*image_models, *video_models, *audio_models, *chat_models))
@@ -624,6 +628,8 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
             "message": "已从本机即梦 CLI 读取真实全量模型目录（含音频）；请选择需要使用的模型并保存。",
             "model_names": model_names,
             "model_names_by_kind": model_names_by_kind,
+            "model_descriptions": model_descriptions,
+            "model_descriptions_by_kind": model_descriptions_by_kind,
             "data_status": "ok",
             "data_gaps": ["generation_not_verified"],
         }
