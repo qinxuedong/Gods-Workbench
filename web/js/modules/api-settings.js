@@ -1727,7 +1727,6 @@ function openModelPicker(){
     };
     PICKER_COLUMN_ORDER.forEach(cat => {
         (lastFetchedSuggestion?.[cat] || []).forEach(id => addEntry(cat, id));
-        existing[cat].forEach(id => addEntry(cat, id));
     });
     // 未命中分类建议的拉取模型默认归入 LLM 列，确保不丢失任何上游模型。
     lastFetchedAll.forEach(id => {
@@ -1788,10 +1787,21 @@ function renderModelPicker(){
                 </button>
             `;
         }).join('');
+        const allSelected = totals[cat] > 0 && selecteds[cat] === totals[cat];
+        const partialSelected = selecteds[cat] > 0 && selecteds[cat] < totals[cat];
+        const selectAllState = allSelected ? 'true' : (partialSelected ? 'mixed' : 'false');
         return `
             <section class="picker-col" data-picker-col="${cat}" aria-label="${PICKER_COLUMN_LABELS[cat]}模型列表">
                 <div class="picker-col-head">
-                    <span class="picker-col-title">${PICKER_COLUMN_LABELS[cat]}</span>
+                    <span class="picker-col-title-wrap">
+                        <span class="picker-col-title">${PICKER_COLUMN_LABELS[cat]}</span>
+                        <button type="button" class="picker-select-all" data-picker-select-all="${cat}" role="checkbox" aria-checked="${selectAllState}" aria-label="全选${PICKER_COLUMN_LABELS[cat]}模型" title="${allSelected ? '取消全选' : '全选'}" onclick="togglePickerCategory('${cat}')">
+                            <span class="picker-checkbox" aria-hidden="true">
+                                <svg class="picker-check-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                <svg class="picker-check-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="6" y1="12" x2="18" y2="12"></line></svg>
+                            </span>
+                        </button>
+                    </span>
                     <span class="picker-col-count">${selecteds[cat]}/${totals[cat]}</span>
                 </div>
                 <div class="picker-col-list">${rowsHtml}</div>
@@ -1822,6 +1832,14 @@ function togglePickerRow(key){
     if(!pickerState.entries[key]) return;
     pickerState.selected[key] = !pickerState.selected[key];
     renderModelPicker();
+}
+function togglePickerCategory(cat){
+    const entries = Object.values(pickerState.entries).filter(entry => entry.cat === cat);
+    if(!entries.length) return;
+    const allSelected = entries.every(entry => pickerState.selected[entry.key]);
+    entries.forEach(entry => { pickerState.selected[entry.key] = !allSelected; });
+    renderModelPicker();
+    document.querySelector(`[data-picker-select-all="${cat}"]`)?.focus({preventScroll:true});
 }
 function togglePickerRowByIndex(index){
     const key = pickerVisibleKeys[index];

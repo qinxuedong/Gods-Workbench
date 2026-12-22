@@ -1703,9 +1703,10 @@ def test_qin738_picker_dynamic_columns_no_search_newest_first_official_names(
         vid_labels = frame.locator(
             "#pickerList [data-picker-col='video'] .picker-model-label"
         ).evaluate_all("els => els.map(e => e.textContent.trim())")
-        assert img_labels[0] == "Seedream 5.0 Pro", img_labels
-        assert img_labels[1] == "Seedream 5.0", img_labels
+        assert img_labels[0] == "Seedream 5.0", img_labels
+        assert img_labels[1] == "Seedream 4.7", img_labels
         assert img_labels[-1] == "Seedream 3.0", img_labels
+        assert len(img_labels) == 8, img_labels
         assert vid_labels[0] == "Seedance 2.0 Fast VIP", vid_labels
         assert "即梦视频 3.5 Pro" in vid_labels, vid_labels
         assert vid_labels[-1] == "即梦视频 3.0", vid_labels
@@ -1829,7 +1830,9 @@ def test_qin739_jimeng_catalog_picker_audio_and_confirmed_dynamic_unlocked_colum
         assert img_labels[0] == "Seedream 5.5", img_labels
         assert "Seedream 5.0 Pro" in img_labels, img_labels
         assert "音频模型 Labs V4" in aud_labels, aud_labels
-        # 勾选音频模型并确认应用。
+        # 全选图像与视频分类，勾选音频模型并确认应用。
+        frame.locator("#pickerList [data-picker-select-all='image']").click()
+        frame.locator("#pickerList [data-picker-select-all='video']").click()
         frame.locator(
             "#pickerList [data-picker-col='audio'] .picker-row[data-model-id='seed-tts-3.0']"
         ).click()
@@ -1891,4 +1894,87 @@ def test_qin739_jimeng_catalog_picker_audio_and_confirmed_dynamic_unlocked_colum
         assert saved.value.status == 200
         stored = read_stored_providers(page, base)["jimeng"]
         assert stored["audio_models"] == []
+        assert errors == []
+
+
+def test_qin739_picker_category_select_all_toggles(monkeypatch, tmp_path):
+    """QIN-739：模型选择浮层每个分类标题右侧提供全选框，支持全选/取消全选/半选态。"""
+    from gw.core import cli_runtime
+
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_discover_models",
+        lambda endpoint="/api/providers/fetch-models": {
+            "image_models": ["seedream-5.5", "seedream-5.0-pro"],
+            "video_models": ["seedance-2.6", "seedance-2.5"],
+            "audio_models": ["seed-tts-3.0"],
+            "chat_models": [],
+            "model_names": {
+                "seedream-5.5": "Seedream 5.5",
+                "seedream-5.0-pro": "Seedream 5.0 Pro",
+                "seedance-2.6": "即梦 Seedance 2.6",
+                "seedance-2.5": "即梦 Seedance 2.5",
+                "seed-tts-3.0": "Seed TTS 3.0",
+            },
+            "model_names_by_kind": {
+                "image": {
+                    "seedream-5.5": "Seedream 5.5",
+                    "seedream-5.0-pro": "Seedream 5.0 Pro",
+                },
+                "video": {
+                    "seedance-2.6": "即梦 Seedance 2.6",
+                    "seedance-2.5": "即梦 Seedance 2.5",
+                },
+                "audio": {"seed-tts-3.0": "Seed TTS 3.0"},
+                "chat": {},
+            },
+            "source": "cli_catalog",
+        },
+    )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        frame.locator("#fetchModelsBtn").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+
+        def image_pressed():
+            return frame.locator(
+                "#pickerList [data-picker-col='image'] .picker-row"
+            ).evaluate_all("els => els.map(e => e.getAttribute('aria-pressed'))")
+
+        select_all = frame.locator(
+            "#pickerList [data-picker-select-all='image']"
+        )
+        assert select_all.count() == 1
+        assert select_all.get_attribute("aria-checked") == "false"
+        # 全选图像分类：所有图像行被选中，标题计数与底部汇总同步更新。
+        select_all.click()
+        assert image_pressed() == ["true", "true"]
+        assert frame.locator(
+            "#pickerList [data-picker-select-all='image']"
+        ).get_attribute("aria-checked") == "true"
+        assert frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-col-count"
+        ).inner_text() == "2/2"
+        assert frame.locator("#sumImage").inner_text() == "图像 2"
+        # 再次点击取消全选。
+        frame.locator("#pickerList [data-picker-select-all='image']").click()
+        assert image_pressed() == ["false", "false"]
+        assert frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-col-count"
+        ).inner_text() == "0/2"
+        # 单选一行后全选框呈半选态（aria-checked=mixed），再点全选补齐该分类。
+        frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-row"
+        ).first.click()
+        assert image_pressed() == ["true", "false"]
+        assert frame.locator(
+            "#pickerList [data-picker-select-all='image']"
+        ).get_attribute("aria-checked") == "mixed"
+        frame.locator("#pickerList [data-picker-select-all='image']").click()
+        assert image_pressed() == ["true", "true"]
+        assert frame.locator(
+            "#pickerList [data-picker-select-all='image']"
+        ).get_attribute("aria-checked") == "true"
         assert errors == []
