@@ -170,7 +170,29 @@ window.WorkbenchChatConfirm = (function () {
     skipCheckbox.id = 'gwChatConfirmSkipCheckbox';
     skipCheckbox.checked = false;
     skipCheckbox.setAttribute('data-gw-chat-confirm-skip', 'true');
-    if (skipCheckbox.style) skipCheckbox.style.accentColor = 'var(--gold-primary, #dfc384)';
+    if (skipCheckbox.style) {
+      const checkboxStyle = skipCheckbox.style;
+      checkboxStyle.accentColor = 'var(--gold-primary, #dfc384)';
+      checkboxStyle.borderColor = 'rgba(223, 195, 132, 0.55)';
+      checkboxStyle.borderRadius = '3px';
+      checkboxStyle.cursor = 'pointer';
+    }
+    // Tailwind preflight 把原生 checkbox 设成 appearance:none + currentColor 勾选底色，这里用内联样式统一成黑金选中态。
+    const paintSkipCheckbox = () => {
+      if (!skipCheckbox.style) return;
+      const checkboxStyle = skipCheckbox.style;
+      checkboxStyle.backgroundColor = skipCheckbox.checked ? 'var(--gold-primary, #dfc384)' : '#0d1017';
+      checkboxStyle.backgroundImage = skipCheckbox.checked
+        ? "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.2 8.4l3 3 6.6-6.8' fill='none' stroke='%230b0d12' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")"
+        : 'none';
+      checkboxStyle.backgroundSize = '100% 100%';
+      checkboxStyle.backgroundPosition = 'center';
+      checkboxStyle.backgroundRepeat = 'no-repeat';
+    };
+    if (typeof skipCheckbox.addEventListener === 'function') {
+      skipCheckbox.addEventListener('change', paintSkipCheckbox);
+    }
+    paintSkipCheckbox();
     const skipText = makeNode('span', '', '不再弹窗（后续直接发送）');
     skipLabel.appendChild(skipCheckbox);
     skipLabel.appendChild(skipText);
