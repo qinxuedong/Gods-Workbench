@@ -38,6 +38,67 @@ const baseInput = document.getElementById('baseInput');
 const protocolInput = document.getElementById('protocolInput');
 const imageRequestModeInput = document.getElementById('imageRequestModeInput');
 const imageEditRouteInput = document.getElementById('imageEditRouteInput');
+const advancedProtocolSection = document.getElementById('advancedProtocolSection');
+const advancedConfigBadge = document.getElementById('advancedConfigBadge');
+const imageGenEndpointInput = document.getElementById('imageGenEndpointInput');
+const imageEditEndpointInput = document.getElementById('imageEditEndpointInput');
+const providerPresetOverlay = document.getElementById('providerPresetOverlay');
+const providerPresetGrid = document.getElementById('providerPresetGrid');
+const ENDPOINT_PATH_RE = /^(\/[^?#:\s\x00-\x1f]{0,255})?$/;
+const providerRuntimeStatus = {};
+const modelSearchByKind = { image: '', chat: '', video: '', audio: '' };
+const modelSelectedIndices = { image: new Set(), chat: new Set(), video: new Set(), audio: new Set() };
+const PROVIDER_PRESET_TEMPLATES = Object.freeze([
+    { key: 'openai', idPrefix: 'openai', name: 'OpenAI', protocol: 'openai', base_url: 'https://api.openai.com/v1', image_request_mode: 'openai', video_protocol: null, desc: '官方 GPT / o 系列聊天与 gpt-image 生图' },
+    { key: 'gemini', idPrefix: 'gemini', name: 'Google Gemini', protocol: 'gemini', base_url: 'https://generativelanguage.googleapis.com', image_request_mode: 'openai', video_protocol: null, desc: 'Gemini 原生协议对话、生图与视频能力' },
+    { key: 'newapi', idPrefix: 'new-api', name: 'New API / 中转站', protocol: 'openai', base_url: 'https://api.example.com/v1', image_request_mode: 'newapi-sync-image', video_protocol: 'newapi_video', desc: 'OpenAI 兼容聚合中转，预设同步生图与视频接口' },
+    { key: 'openrouter', idPrefix: 'openrouter', name: 'OpenRouter', protocol: 'openai', base_url: 'https://openrouter.ai/api/v1', image_request_mode: 'openai', video_protocol: null, desc: '多厂商统一路由网关（OpenAI 兼容）' },
+    { key: 'siliconflow', idPrefix: 'siliconflow', name: '硅基流动 SiliconFlow', protocol: 'openai', base_url: 'https://api.siliconflow.cn/v1', image_request_mode: 'openai', video_protocol: null, desc: '国内高速开源模型推理（DeepSeek / Qwen / FLUX）' },
+    { key: 'volcengine', fixedId: 'volcengine', idPrefix: 'volcengine', name: '火山方舟', protocol: 'volcengine', base_url: 'https://ark.cn-beijing.volces.com/api/v3', image_request_mode: 'openai', video_protocol: null, desc: '火山引擎方舟 Ark 与 Seedance 视频生成' },
+    { key: 'modelscope', fixedId: 'modelscope', idPrefix: 'modelscope', name: 'ModelScope', protocol: 'openai', base_url: 'https://api-inference.modelscope.cn/v1', image_request_mode: 'openai', video_protocol: null, desc: '魔搭推理 API 与内置生图 / LoRA 生态' },
+    { key: 'custom', idPrefix: 'custom-api', name: '自定义 API', protocol: 'openai', base_url: '', image_request_mode: 'openai', video_protocol: null, desc: '空白草稿，自由填写请求地址、协议与模型' },
+]);
+function resetModelManageState(){
+    ['image', 'chat', 'video', 'audio'].forEach(kind => {
+        modelSearchByKind[kind] = '';
+        modelSelectedIndices[kind].clear();
+        const searchInput = document.querySelector(`[data-model-search="${kind}"]`);
+        if(searchInput) searchInput.value = '';
+    });
+}
+function setProviderRuntimeStatus(key, state, label){
+    if(!key) return;
+    providerRuntimeStatus[key] = { state: state || 'idle', label: String(label || '') };
+}
+function updateCliSidebarStatus(key){
+    if(!cliProviderList || !key) return;
+    const selector = key === 'libtv'
+        ? '[data-special-panel="libtv"]'
+        : `[data-cli-kind="${key}"]`;
+    const card = cliProviderList.querySelector(selector);
+    if(!card) return;
+    const runtime = providerRuntimeStatus[key];
+    card.classList.remove('is-probe-ok', 'is-probe-warn', 'is-probe-error');
+    let statusTitle = key === 'libtv' ? '未检测' : '已启用';
+    if(runtime?.state === 'ok'){ card.classList.add('is-probe-ok'); statusTitle = runtime.label || '已就绪'; }
+    else if(runtime?.state === 'error'){ card.classList.add('is-probe-error'); statusTitle = runtime.label || '状态异常'; }
+    else if(runtime?.state === 'warn'){ card.classList.add('is-probe-warn'); statusTitle = runtime.label || '待检查'; }
+    const meta = card.querySelector('.provider-meta');
+    if(meta && runtime?.label){
+        meta.textContent = key === 'libtv' ? `服务器本机工具 · ${runtime.label}` : `CLI · ${runtime.label}`;
+    }
+    const dot = card.querySelector('.provider-status-dot');
+    if(dot){
+        dot.setAttribute('title', statusTitle);
+        dot.setAttribute('aria-label', statusTitle);
+    }
+}
+function handleAccessibleActionKey(event, fn){
+    if(event.key === 'Enter' || event.key === ' '){
+        event.preventDefault();
+        fn();
+    }
+}
 const keyInput = document.getElementById('keyInput');
 const keyHint = document.getElementById('keyHint');
 const volcArkKeyHint = document.getElementById('volcArkKeyHint');
@@ -138,10 +199,14 @@ async function discoverLibtv(){
     status.textContent = '检测服务器路径中…';
     try{
         const {data} = await discoverCli('libtv', '检测 LibTV 路径失败');
-        status.textContent = `${data.installed ? '服务器路径已发现' : '服务器路径未发现'}；版本和登录状态未知。`;
+        const installed = Boolean(data.installed);
+        status.textContent = `${installed ? '服务器路径已发现' : '服务器路径未发现'}；版本和登录状态未知。`;
+        setProviderRuntimeStatus('libtv', installed ? 'ok' : 'warn', installed ? '已发现路径' : '未发现路径');
     }catch(error){
         status.textContent = '服务器路径检测失败；版本和登录状态未知。';
+        setProviderRuntimeStatus('libtv', 'error', '检测失败');
     }
+    updateCliSidebarStatus('libtv');
 }
 function renderLiblibCredentials(){
     const item = providers.find(entry => entry.id === 'liblibai');
@@ -325,17 +390,39 @@ function validateEditor(){
     const error = document.getElementById('baseError');
     if(error) error.textContent = '';
     baseInput.removeAttribute('aria-invalid');
-    if(!item || CLI_PROTOCOLS.has(item.protocol) || !baseInput.value.trim()) return true;
-    try {
-        const value = baseInput.value.trim();
-        const url = new URL(value);
-        if(!/^https?:\/\//i.test(value) || !url.hostname || url.username || url.password || url.search || url.hash) throw new Error();
-    } catch(_) {
-        baseInput.setAttribute('aria-invalid', 'true');
-        if(error) error.textContent = tr('api.invalidUrl');
-        setStatus(tr('api.fixFields'), 'error');
-        baseInput.focus();
-        return false;
+    const genErr = document.getElementById('imageGenEndpointError');
+    const editErr = document.getElementById('imageEditEndpointError');
+    if(genErr) genErr.textContent = '';
+    if(editErr) editErr.textContent = '';
+    imageGenEndpointInput?.removeAttribute('aria-invalid');
+    imageEditEndpointInput?.removeAttribute('aria-invalid');
+    if(!item || CLI_PROTOCOLS.has(item.protocol)) return true;
+    if(baseInput.value.trim()){
+        try {
+            const value = baseInput.value.trim();
+            const url = new URL(value);
+            if(!/^https?:\/\//i.test(value) || !url.hostname || url.username || url.password || url.search || url.hash) throw new Error();
+        } catch(_) {
+            baseInput.setAttribute('aria-invalid', 'true');
+            if(error) error.textContent = tr('api.invalidUrl');
+            setStatus(tr('api.fixFields'), 'error');
+            baseInput.focus();
+            return false;
+        }
+    }
+    if(advancedProtocolSection && !advancedProtocolSection.hidden){
+        for(const [input, errEl] of [[imageGenEndpointInput, genErr], [imageEditEndpointInput, editErr]]){
+            if(!input) continue;
+            const pathVal = input.value.trim();
+            if(pathVal && !ENDPOINT_PATH_RE.test(pathVal)){
+                advancedProtocolSection.open = true;
+                input.setAttribute('aria-invalid', 'true');
+                if(errEl) errEl.textContent = tr('api.invalidEndpointPath');
+                setStatus(tr('api.fixFields'), 'error');
+                input.focus();
+                return false;
+            }
+        }
     }
     return true;
 }
@@ -509,8 +596,9 @@ function syncEditor(){
             ? 'general'
             : (imageEditRouteInput?.value || item.image_edit_route)
     );
-    item.image_generation_endpoint = '';
-    item.image_edit_endpoint = '';
+    const supportsAdvancedEndpoints = item.id !== 'modelscope' && item.id !== 'volcengine' && !CLI_PROTOCOLS.has(selectedProtocol);
+    item.image_generation_endpoint = supportsAdvancedEndpoints ? (imageGenEndpointInput?.value.trim() || '') : '';
+    item.image_edit_endpoint = supportsAdvancedEndpoints ? (imageEditEndpointInput?.value.trim() || '') : '';
     const key = keyInput.value.trim();
     if(key){ item.api_key = key; delete item._clearKey; }
     else delete item.api_key;
@@ -590,8 +678,15 @@ function renderCliSidebar(){
     const itemsHtml = cliDefs.map(def => {
         const existing = providers.find(p => p.id === def.kind || String(p.protocol || '').toLowerCase() === def.kind);
         const isActive = !activeSpecialPanel && Boolean(existing && existing.id === selectedId);
-        const stateClass = existing ? 'has-key' : 'is-disabled';
-        const metaText = existing ? 'CLI 本机账户 · 已启用' : 'CLI 本机账户 · 点击启用';
+        const runtime = providerRuntimeStatus[def.kind];
+        let stateClass = existing ? 'has-key' : 'is-disabled';
+        let statusTitle = existing ? '已启用' : '未启用';
+        if(runtime?.state === 'ok'){ stateClass = 'is-probe-ok'; statusTitle = runtime.label || '已就绪'; }
+        else if(runtime?.state === 'error'){ stateClass = 'is-probe-error'; statusTitle = runtime.label || '状态异常'; }
+        else if(runtime?.state === 'warn'){ stateClass = 'is-probe-warn'; statusTitle = runtime.label || '待检查'; }
+        const metaText = runtime?.label
+            ? `CLI · ${runtime.label}`
+            : (existing ? 'CLI 本机账户 · 已启用' : 'CLI 本机账户 · 点击启用');
         return `
             <button class="btn-segmented-item provider-card cli-side-card ${isActive ? 'active' : ''} ${stateClass}" aria-pressed="${isActive}" type="button" data-cli-kind="${escapeAttr(def.kind)}" onclick="addCliProvider('${escapeAttr(def.kind)}')">
                 <span class="provider-mark"><i data-lucide="${def.icon}" class="w-4 h-4"></i></span>
@@ -600,21 +695,25 @@ function renderCliSidebar(){
                     <div class="provider-meta">${escapeHtml(metaText)}</div>
                 </span>
                 <span class="provider-side-meta">
-                    <span class="provider-status-dot"></span>
+                    <span class="provider-status-dot" title="${escapeAttr(statusTitle)}" aria-label="${escapeAttr(statusTitle)}"></span>
                 </span>
             </button>
         `;
     }).join('');
     const libtvActive = activeSpecialPanel === 'libtv';
+    const libtvRuntime = providerRuntimeStatus.libtv;
+    const libtvStateClass = libtvRuntime?.state === 'ok' ? 'is-probe-ok' : libtvRuntime?.state === 'error' ? 'is-probe-error' : libtvRuntime?.state === 'warn' ? 'is-probe-warn' : '';
+    const libtvMeta = libtvRuntime?.label ? `服务器本机工具 · ${libtvRuntime.label}` : '服务器本机工具';
+    const libtvTitle = libtvRuntime?.label || '未检测';
     const libtvHtml = `
-        <button class="btn-segmented-item provider-card cli-side-card ${libtvActive ? 'active' : ''}" aria-pressed="${libtvActive}" type="button" data-special-panel="libtv" onclick="selectSpecialPanel('libtv')">
+        <button class="btn-segmented-item provider-card cli-side-card ${libtvActive ? 'active' : ''} ${libtvStateClass}" aria-pressed="${libtvActive}" type="button" data-special-panel="libtv" onclick="selectSpecialPanel('libtv')">
             <span class="provider-mark"><i data-lucide="tv" class="w-4 h-4"></i></span>
             <span class="provider-info">
                 <div class="provider-name">LibTV CLI</div>
-                <div class="provider-meta">服务器本机工具</div>
+                <div class="provider-meta">${escapeHtml(libtvMeta)}</div>
             </span>
             <span class="provider-side-meta">
-                <span class="provider-status-dot"></span>
+                <span class="provider-status-dot" title="${escapeAttr(libtvTitle)}" aria-label="${escapeAttr(libtvTitle)}"></span>
             </span>
         </button>
     `;
@@ -636,7 +735,7 @@ function renderSpecialSidebar(){
                 <div class="provider-meta">${escapeHtml(metaText)}</div>
             </span>
             <span class="provider-side-meta">
-                <span class="provider-status-dot"></span>
+                <span class="provider-status-dot" title="${escapeAttr(metaText)}" aria-label="${escapeAttr(metaText)}"></span>
             </span>
         </button>
     `;
@@ -655,8 +754,11 @@ function renderProviderList(){
     } else {
         providerList.innerHTML = httpProviders.map(item => {
             const active = !activeSpecialPanel && item.id === selectedId ? 'active' : '';
-            const itemProtocol = String(item.protocol || 'openai').toLowerCase();
-            const stateClass = item.enabled === false ? 'is-disabled' : (item.has_key || item.has_wallet_key ? 'has-key' : 'missing-key');
+            const runtime = providerRuntimeStatus[item.id];
+            let stateClass = item.enabled === false ? 'is-disabled' : (item.has_key || item.has_wallet_key ? 'has-key' : 'missing-key');
+            let statusTitle = item.enabled === false ? '已停用' : (item.has_key || item.has_wallet_key ? '已配置密钥' : '未配置密钥');
+            if(runtime?.state === 'ok'){ stateClass = 'is-probe-ok'; statusTitle = runtime.label || '目录已验证'; }
+            else if(runtime?.state === 'error'){ stateClass = 'is-probe-error'; statusTitle = runtime.label || '探测异常'; }
             const protocolLabel = String(item.protocol || 'openai').toUpperCase();
             if(item.id === 'modelscope'){
                 return `
@@ -665,6 +767,7 @@ function renderProviderList(){
                             <span class="provider-logo-wrap">
                                 <span class="provider-logo-fallback">ModelScope</span>
                             </span>
+                            <span class="provider-status-dot" title="${escapeAttr(statusTitle)}" aria-label="${escapeAttr(statusTitle)}"></span>
                             <span class="provider-protocol-pill">OpenAI</span>
                         </span>
                     </button>
@@ -677,6 +780,7 @@ function renderProviderList(){
                             <span class="provider-logo-wrap">
                                 <span class="provider-logo-fallback">火山引擎</span>
                             </span>
+                            <span class="provider-status-dot" title="${escapeAttr(statusTitle)}" aria-label="${escapeAttr(statusTitle)}"></span>
                             <span class="provider-protocol-pill">Ark</span>
                         </span>
                     </button>
@@ -688,10 +792,10 @@ function renderProviderList(){
                     <span class="provider-mark"><i data-lucide="${item.has_key ? 'key-round' : 'key'}" class="w-4 h-4"></i></span>
                     <span class="provider-info">
                         <div class="provider-name">${escapeHtml(item.name || item.id)}</div>
-                        <div class="provider-meta">${escapeHtml(item.base_url || '未配置地址')}</div>
+                        <div class="provider-meta">${escapeHtml(runtime?.label || item.base_url || '未配置地址')}</div>
                     </span>
                     <span class="provider-side-meta">
-                        <span class="provider-status-dot"></span>
+                        <span class="provider-status-dot" title="${escapeAttr(statusTitle)}" aria-label="${escapeAttr(statusTitle)}"></span>
                         <span class="provider-protocol-pill">${escapeHtml(protocolLabel)}</span>
                     </span>
                 </button>
@@ -848,6 +952,7 @@ function renderEditor(){
         imageEditRouteInput.value = normalizeImageEditRoute(item.image_edit_route);
         imageEditRouteInput.disabled = item.id === 'modelscope' || item.id === 'volcengine' || isCliProvider;
     }
+    updateAdvancedSectionUi(item);
     // 仅恢复本页尚未保存的草稿；服务端快照从不提供密钥原文。
     keyInput.value = item.api_key || '';
     keyInput.placeholder = item.has_key ? `${tr('api.keepCurrentKey')} ${item.key_preview || ''}` : tr('api.enterKey');
@@ -975,11 +1080,60 @@ function jimengCreditText(raw){
     visit(raw);
     return parts.join(' · ') || prettyJson(raw);
 }
+function selectImageEditRoute(route){
+    const item = provider();
+    if(!item) return;
+    const normalized = normalizeImageEditRoute(route);
+    item.image_edit_route = normalized;
+    if(imageEditRouteInput) imageEditRouteInput.value = normalized;
+    syncImageEditRouteButtons(normalized);
+    refreshAdvancedConfigBadge(item);
+    updateDirtyState();
+}
+function syncImageEditRouteButtons(route){
+    const normalized = normalizeImageEditRoute(route);
+    document.querySelectorAll('#imageEditRouteGroup .advanced-route-btn').forEach(btn => {
+        const active = btn.dataset.editRoute === normalized;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-checked', String(active));
+    });
+}
+function refreshAdvancedConfigBadge(item = provider()){
+    if(!advancedConfigBadge || !item) return;
+    const customized = normalizeImageEditRoute(item.image_edit_route) !== 'general'
+        || Boolean((imageGenEndpointInput?.value ?? item.image_generation_endpoint ?? '').trim())
+        || Boolean((imageEditEndpointInput?.value ?? item.image_edit_endpoint ?? '').trim());
+    advancedConfigBadge.hidden = !customized;
+}
+function updateAdvancedSectionUi(item){
+    if(!advancedProtocolSection) return;
+    const rawProto = String(item?.protocol || 'openai').toLowerCase();
+    const eligible = Boolean(item) && item.id !== 'modelscope' && item.id !== 'volcengine' && !CLI_PROTOCOLS.has(rawProto);
+    advancedProtocolSection.hidden = !eligible;
+    if(!eligible){
+        advancedProtocolSection.open = false;
+        return;
+    }
+    const route = normalizeImageEditRoute(item.image_edit_route);
+    if(imageEditRouteInput) imageEditRouteInput.value = route;
+    syncImageEditRouteButtons(route);
+    if(imageGenEndpointInput) imageGenEndpointInput.value = item.image_generation_endpoint || '';
+    if(imageEditEndpointInput) imageEditEndpointInput.value = item.image_edit_endpoint || '';
+    const genErr = document.getElementById('imageGenEndpointError');
+    const editErr = document.getElementById('imageEditEndpointError');
+    if(genErr) genErr.textContent = '';
+    if(editErr) editErr.textContent = '';
+    imageGenEndpointInput?.removeAttribute('aria-invalid');
+    imageEditEndpointInput?.removeAttribute('aria-invalid');
+    refreshAdvancedConfigBadge(item);
+}
 function setJimengStatus(text, ok=null){
     if(!jimengCliStatus) return;
     jimengCliStatus.textContent = text || '状态未知';
     jimengCliStatus.classList.toggle('ok', ok === true);
     jimengCliStatus.classList.toggle('bad', ok === false);
+    setProviderRuntimeStatus('jimeng', ok === true ? 'ok' : ok === false ? 'error' : 'warn', text || '状态未知');
+    updateCliSidebarStatus('jimeng');
 }
 let jimengLoginTimer = null;
 let jimengFlowGeneration = 0;
@@ -1347,6 +1501,8 @@ function setCodexStatus(text, ok=null){
     codexCliStatus.textContent = text || '未检测';
     codexCliStatus.classList.toggle('ok', ok === true);
     codexCliStatus.classList.toggle('bad', ok === false);
+    setProviderRuntimeStatus('codex', ok === true ? 'ok' : ok === false ? 'error' : 'warn', text || '未检测');
+    updateCliSidebarStatus('codex');
 }
 function cliObservationText(data){
     return `${data.installed === true ? '路径已发现' : data.installed === false ? '路径未发现' : '路径未观察'} · 执行${data.execution_enabled === true ? '已启用' : data.execution_enabled === false ? '未启用' : '开关未观察'} · 登录${data.logged_in === true ? '已观察' : data.logged_in === false ? '未登录' : '未知'} · 生成${data.generation_ready === true ? '已验证' : '未接入'}`;
@@ -1538,6 +1694,8 @@ function setGeminiCliStatus(text, ok=null){
     geminiCliStatus.textContent = text || '未检测';
     geminiCliStatus.classList.toggle('ok', ok === true);
     geminiCliStatus.classList.toggle('bad', ok === false);
+    setProviderRuntimeStatus('gemini-cli', ok === true ? 'ok' : ok === false ? 'error' : 'warn', text || '未检测');
+    updateCliSidebarStatus('gemini-cli');
 }
 async function refreshGeminiCliStatus(showInfo=true, selectedOverride=null){
     if(!geminiCliPanel || geminiCliPanel.hidden) return;
@@ -1739,22 +1897,38 @@ async function performModelProbe(kind){
         const ok = data.ok === true;
         const className = ok ? 'verify-success' : 'verify-error';
         const message = data.message || (ok ? '模型目录已可见，生成能力尚未验证。' : '未取得可用模型目录。');
-        showVerifyResult(`<div class="${className}">${escapeHtml(message)}</div>
-            <div class="verify-detail">同步探测已结束 · 目录适配器：${escapeHtml(payload.protocol)} · 生成能力尚未验证</div>
-            ${kind === 'probe-async' ? `<details class="verify-response"><summary>查看已完成探测的摘要</summary><pre>${escapeHtml(JSON.stringify(data.raw || {},null,2))}</pre></details>` : ''}`);
-        setStatus(message, ok ? 'success' : 'error');
         if(ok && kind !== 'probe-async'){
             setFetchedModelState(data);
             const openButton = document.getElementById('openPickerBtn');
             if(openButton){ openButton.disabled = lastFetchedAll.length === 0; openButton.style.removeProperty('opacity'); }
+            setProviderRuntimeStatus(item.id, 'ok', lastFetchedAll.length ? `目录可用 (${lastFetchedAll.length})` : '地址已验证');
+        } else {
+            setProviderRuntimeStatus(item.id, ok ? 'ok' : 'error', ok ? '探测通过' : '探测异常');
+        }
+        renderProviderList();
+        const pickerQuickBtn = (ok && kind !== 'probe-async' && lastFetchedAll.length)
+            ? `<button class="hw-btn hw-btn-sm hw-btn-gold" type="button" onclick="openModelPicker()">${escapeHtml(trf('api.probeOpenPicker', {count: lastFetchedAll.length}))}</button>`
+            : '';
+        showVerifyResult(`<div class="verify-summary-card">
+            <div class="verify-summary-head">
+                <div class="${className}">${escapeHtml(message)}</div>
+                ${pickerQuickBtn}
+            </div>
+            <div class="verify-detail">同步探测已结束 · 目录适配器：${escapeHtml(payload.protocol)}${ok && lastFetchedAll.length ? ` · 已发现 ${lastFetchedAll.length} 个模型` : ''} · 生成能力尚未验证</div>
+            ${kind === 'probe-async' ? `<details class="verify-response"><summary>查看已完成探测的摘要</summary><pre>${escapeHtml(JSON.stringify(data.raw || {},null,2))}</pre></details>` : ''}
+        </div>`);
+        setStatus(message, ok ? 'success' : 'error');
+        if(ok && kind !== 'probe-async'){
             setStatus(`已读取 ${lastFetchedAll.length} 个模型；分类为建议，选择后保存配置，生成能力尚未验证。`, 'success');
             if(kind === 'fetch-models' && lastFetchedAll.length) openModelPicker();
         }
     } catch(error){
         if(!isCurrentProbe()) return;
         const message = degradationLabel(error, error.message || '模型目录探测失败');
+        setProviderRuntimeStatus(item.id, 'error', '探测失败');
+        renderProviderList();
         setStatus(message, 'error');
-        showVerifyResult(`<div class="verify-error">${escapeHtml(message)}；已保留当前协议与图片接口配置。</div>`);
+        showVerifyResult(`<div class="verify-summary-card"><div class="verify-error">${escapeHtml(message)}；已保留当前协议与图片接口配置。</div></div>`);
     } finally {
         providerProbePending = false;
         updateProbeAvailability();
@@ -2112,30 +2286,173 @@ function modelListContainer(kind){
     if(kind === 'audio') return audioModelList;
     return chatModelList;
 }
+function visibleModelEntries(kind, item){
+    const key = modelListKey(kind);
+    const models = Array.isArray(item?.[key]) ? item[key] : [];
+    const query = String(modelSearchByKind[kind] || '').trim().toLowerCase();
+    return models.map((model, index) => ({ model, index })).filter(({ model }) => {
+        if(!query) return true;
+        const raw = String(model || '').toLowerCase();
+        const label = String(modelDisplayName(model, item, kind) || '').toLowerCase();
+        return raw.includes(query) || label.includes(query);
+    });
+}
+function syncModelManageBar(kind, item, entries){
+    const bar = document.querySelector(`[data-model-manage-bar="${kind}"]`);
+    if(!bar) return;
+    const key = modelListKey(kind);
+    const total = Array.isArray(item?.[key]) ? item[key].length : 0;
+    bar.hidden = total === 0;
+    const selected = modelSelectedIndices[kind];
+    // 清理越界索引
+    for(const idx of Array.from(selected)){
+        if(idx < 0 || idx >= total) selected.delete(idx);
+    }
+    const visibleIndices = entries.map(e => e.index);
+    const allVisibleSelected = visibleIndices.length > 0 && visibleIndices.every(i => selected.has(i));
+    const selectAllBtn = bar.querySelector(`[data-model-select-all="${kind}"]`);
+    if(selectAllBtn){
+        selectAllBtn.setAttribute('aria-pressed', String(allVisibleSelected));
+        selectAllBtn.disabled = visibleIndices.length === 0;
+    }
+    const batchDelBtn = bar.querySelector(`[data-model-batch-delete="${kind}"]`);
+    if(batchDelBtn){
+        const count = selected.size;
+        batchDelBtn.disabled = count === 0;
+        const label = tr('api.modelBatchDelete');
+        batchDelBtn.textContent = count > 0 ? `${label} (${count})` : label;
+    }
+}
+function setModelSearch(kind, value){
+    modelSearchByKind[kind] = String(value || '');
+    renderModels(kind);
+}
+function toggleModelRowSelect(kind, index){
+    const selected = modelSelectedIndices[kind];
+    if(selected.has(index)) selected.delete(index);
+    else selected.add(index);
+    renderModels(kind);
+}
+function toggleSelectAllModels(kind){
+    const item = provider();
+    if(!item) return;
+    const entries = visibleModelEntries(kind, item);
+    const selected = modelSelectedIndices[kind];
+    const allSelected = entries.length > 0 && entries.every(e => selected.has(e.index));
+    if(allSelected) entries.forEach(e => selected.delete(e.index));
+    else entries.forEach(e => selected.add(e.index));
+    renderModels(kind);
+}
+function removeSelectedModels(kind){
+    const item = provider();
+    if(!item) return;
+    const key = modelListKey(kind);
+    if(!Array.isArray(item[key])) return;
+    const indices = Array.from(modelSelectedIndices[kind]).filter(i => i >= 0 && i < item[key].length).sort((a, b) => b - a);
+    if(!indices.length) return;
+    const removedNames = [];
+    indices.forEach(idx => {
+        const removed = String(item[key][idx] || '').trim();
+        item[key].splice(idx, 1);
+        if(removed) removedNames.push(removed);
+    });
+    removedNames.forEach(removed => {
+        if(item.model_protocols && typeof item.model_protocols === 'object' && !modelProtocolStillUsed(item, removed)){
+            delete item.model_protocols[removed];
+        }
+        if(item.model_names && typeof item.model_names === 'object' && !modelProtocolStillUsed(item, removed)){
+            delete item.model_names[removed];
+        }
+    });
+    modelSelectedIndices[kind].clear();
+    pruneModelRowError(item, key);
+    renderModels(kind);
+    if(kind === 'image') renderMsLoras();
+    updateDirtyState();
+    setStatus(trf('api.modelBatchDeleted', { count: indices.length, kind: modelKindLabel(kind) }), 'success');
+}
+function clearAllModels(kind){
+    const item = provider();
+    if(!item) return;
+    const key = modelListKey(kind);
+    const models = Array.isArray(item[key]) ? item[key] : [];
+    if(!models.length) return;
+    if(!window.confirm(trf('api.modelClearConfirm', { kind: modelKindLabel(kind), count: models.length }))) return;
+    const removedNames = models.map(m => String(m || '').trim()).filter(Boolean);
+    item[key] = [];
+    removedNames.forEach(removed => {
+        if(item.model_protocols && typeof item.model_protocols === 'object' && !modelProtocolStillUsed(item, removed)){
+            delete item.model_protocols[removed];
+        }
+        if(item.model_names && typeof item.model_names === 'object' && !modelProtocolStillUsed(item, removed)){
+            delete item.model_names[removed];
+        }
+    });
+    modelSelectedIndices[kind].clear();
+    modelSearchByKind[kind] = '';
+    const searchInput = document.querySelector(`[data-model-search="${kind}"]`);
+    if(searchInput) searchInput.value = '';
+    pruneModelRowError(item, key);
+    renderModels(kind);
+    if(kind === 'image') renderMsLoras();
+    updateDirtyState();
+    setStatus(trf('api.modelBatchDeleted', { count: removedNames.length || models.length, kind: modelKindLabel(kind) }), 'success');
+}
+function setDefaultModel(kind, index){
+    const item = provider();
+    if(!item) return;
+    const key = modelListKey(kind);
+    if(!Array.isArray(item[key]) || index <= 0 || index >= item[key].length) return;
+    const [chosen] = item[key].splice(index, 1);
+    item[key].unshift(chosen);
+    modelSelectedIndices[kind].clear();
+    renderModels(kind);
+    if(kind === 'image') renderMsLoras();
+    updateDirtyState();
+    setStatus(trf('api.modelSetDefaultDone', { model: String(chosen || '').trim(), kind: modelKindLabel(kind) }), 'success');
+}
 function renderModels(kind){
     const item = provider();
     const key = modelListKey(kind);
     const list = modelListContainer(kind);
     const models = item?.[key] || [];
     updateModelTabCounts(item);
+    const entries = visibleModelEntries(kind, item);
+    syncModelManageBar(kind, item, entries);
     if(!list) return;
     if(!models.length){
         list.innerHTML = `<div class="empty">${escapeHtml(tr('api.noModels'))}</div>`;
         return;
     }
+    if(!entries.length){
+        list.innerHTML = `<div class="empty">${escapeHtml(tr('api.modelSearchEmpty'))}</div>`;
+        return;
+    }
     const showProtocol = kind !== 'video' && kind !== 'audio' && providerSupportsModelProtocol(item);
     const kindLabel = modelKindLabel(kind);
     const requiredLabel = tr('api.modelIdRequired');
-    list.innerHTML = models.map((model, index) => {
+    const defaultBadgeLabel = tr('api.modelDefaultBadge');
+    const setDefaultLabel = tr('api.modelSetDefault');
+    const selected = modelSelectedIndices[kind];
+    list.innerHTML = entries.map(({ model, index }) => {
         const label = modelDisplayName(model, item, kind);
-        const invalid = !String(model || '').trim() && hasModelRowError(item, key);
+        const trimmed = String(model || '').trim();
+        const invalid = !trimmed && hasModelRowError(item, key);
+        const checked = selected.has(index);
+        const defaultControl = trimmed
+            ? (index === 0
+                ? `<span class="model-default-badge" data-model-default="true">${escapeHtml(defaultBadgeLabel)}</span>`
+                : `<span class="hw-btn hw-btn-sm model-set-default-btn" role="button" tabindex="0" onclick="setDefaultModel('${kind}', ${index})" onkeydown="handleAccessibleActionKey(event, () => setDefaultModel('${kind}', ${index}))" title="${escapeAttr(setDefaultLabel)}">${escapeHtml(setDefaultLabel)}</span>`)
+            : '';
         return `
             <div class="model-row${showProtocol ? ' has-protocol' : ''}${invalid ? ' is-invalid' : ''}" data-model-index="${index}">
+                <span class="model-row-check-btn" role="checkbox" tabindex="0" aria-checked="${checked}" aria-label="${escapeAttr('选择模型 ' + (trimmed || String(index + 1)))}" onclick="toggleModelRowSelect('${kind}', ${index})" onkeydown="handleAccessibleActionKey(event, () => toggleModelRowSelect('${kind}', ${index}))"><i data-lucide="check"></i></span>
                 <div class="model-id-field">
                     ${label && label !== model ? `<div class="model-display-name">${escapeHtml(label)}</div>` : ''}
                     <input aria-label="${escapeAttr(kindLabel)}模型 ID ${index + 1}" spellcheck="false" autocomplete="off" value="${escapeAttr(model)}" oninput="updateModel('${kind}', ${index}, this.value, this)"${invalid ? ' aria-invalid="true"' : ''}>
                     ${invalid ? `<div class="model-row-error" role="alert">${escapeHtml(requiredLabel)}</div>` : ''}
                 </div>
+                ${defaultControl}
                 ${modelProtocolSelectHtml(kind, index, model, item)}
                 <button class="hw-btn hw-btn-danger hw-btn-icon btn-size-sm" type="button" onclick="removeModel('${kind}', ${index})" aria-label="${escapeAttr('删除模型 ' + (model || String(index + 1)))}" title="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
             </div>
@@ -2220,14 +2537,88 @@ function selectProvider(id){
     if(!activeSpecialPanel) syncEditor();
     activeSpecialPanel = '';
     clearAllModelRowErrors();
+    resetModelManageState();
     selectedId = id;
     renderEditor();
+}
+function renderProviderPresetGrid(){
+    if(!providerPresetGrid) return;
+    providerPresetGrid.innerHTML = PROVIDER_PRESET_TEMPLATES.map(preset => {
+        const exists = preset.fixedId && providers.some(item => item.id === preset.fixedId);
+        const pill = exists ? '已存在 · 跳转' : String(preset.protocol || 'openai').toUpperCase();
+        return `
+            <button class="hw-btn preset-card" type="button" data-preset-key="${escapeAttr(preset.key)}" onclick="applyProviderPreset('${escapeAttr(preset.key)}')">
+                <span class="preset-card-head">
+                    <span class="preset-card-name">${escapeHtml(preset.name)}</span>
+                    <span class="provider-protocol-pill">${escapeHtml(pill)}</span>
+                </span>
+                <span class="preset-card-desc">${escapeHtml(preset.desc)}</span>
+                ${preset.base_url ? `<span class="preset-card-url">${escapeHtml(preset.base_url)}</span>` : ''}
+            </button>
+        `;
+    }).join('');
+}
+function openProviderPresetPicker(){
+    if(!providerPresetOverlay) return;
+    renderProviderPresetGrid();
+    providerPresetOverlay.style.display = 'flex';
+    refreshIcons();
+}
+function closeProviderPresetPicker(){
+    if(providerPresetOverlay) providerPresetOverlay.style.display = 'none';
+}
+function applyProviderPreset(presetKey){
+    const preset = PROVIDER_PRESET_TEMPLATES.find(entry => entry.key === presetKey);
+    if(!preset) return;
+    closeProviderPresetPicker();
+    if(!activeSpecialPanel && !confirmLeaveEditor()) return;
+    if(!activeSpecialPanel) syncEditor();
+    activeSpecialPanel = '';
+    clearAllModelRowErrors();
+    resetModelManageState();
+    if(preset.fixedId){
+        const existing = providers.find(item => item.id === preset.fixedId);
+        if(existing){
+            selectedId = existing.id;
+            renderEditor();
+            setStatus(trf('api.presetSwitched', { name: existing.name || preset.name }), 'info');
+            return;
+        }
+    }
+    let id = preset.fixedId || preset.idPrefix || 'custom-api';
+    let index = 2;
+    while(providers.some(item => item.id === id)) id = `${preset.idPrefix || 'custom-api'}-${index++}`;
+    providers.push({
+        id,
+        name: preset.name,
+        base_url: preset.base_url || '',
+        protocol: preset.protocol || 'openai',
+        image_request_mode: preset.image_request_mode || 'openai',
+        image_edit_route: 'general',
+        image_generation_endpoint: '',
+        image_edit_endpoint: '',
+        video_protocol: preset.video_protocol || null,
+        enabled: true,
+        primary: false,
+        image_models: [],
+        chat_models: [],
+        video_models: [],
+        audio_models: [],
+        has_key: false,
+        key_preview: ''
+    });
+    selectedId = id;
+    renderEditor();
+    setStatus(trf('api.presetApplied', { name: preset.name }), 'info');
+    if(!preset.base_url || preset.base_url === EXAMPLE_BASE_URL) baseInput?.focus();
+    else keyInput?.focus();
 }
 function addProvider(){
     if(!activeSpecialPanel && !confirmLeaveEditor()) return;
     if(!activeSpecialPanel) syncEditor();
     activeSpecialPanel = '';
     clearAllModelRowErrors();
+    resetModelManageState();
     let id = 'custom-api';
     let index = 2;
     while(providers.some(item => item.id === id)) id = `custom-api-${index++}`;
@@ -2528,8 +2919,9 @@ async function saveProviders(){
                 : item.image_edit_route
         );
         applyCliProtocolFields(item, item.protocol);
-        item.image_generation_endpoint = '';
-        item.image_edit_endpoint = '';
+        const supportsAdvancedEndpoints = item.id !== 'modelscope' && item.id !== 'volcengine' && !isCliProtocol;
+        item.image_generation_endpoint = supportsAdvancedEndpoints ? String(item.image_generation_endpoint || '').trim() : '';
+        item.image_edit_endpoint = supportsAdvancedEndpoints ? String(item.image_edit_endpoint || '').trim() : '';
         item.image_models = unique(item.image_models || []);
         item.chat_models = unique(item.chat_models || []);
         item.video_models = unique(item.video_models || []);
@@ -2642,6 +3034,7 @@ function escapeHtml(str){
 }
 function escapeAttr(str){ return escapeHtml(str).replace(/`/g, '&#96;'); }
 const pickerFloatingSurfaces = Object.freeze([
+    [providerPresetOverlay, document.getElementById('openPresetPickerBtn'), closeProviderPresetPicker],
     [document.getElementById('modelPickerOverlay'), document.getElementById('openPickerBtn'), closeModelPicker],
     [jimengHelpOverlay, document.getElementById('openJimengHelpBtn'), closeJimengHelp],
     [codexHelpOverlay, document.getElementById('openCodexHelpBtn'), closeCodexHelp],
@@ -2792,6 +3185,18 @@ window.onload = () => {
         const item = provider();
         if(!item) return;
         item.image_edit_route = normalizeImageEditRoute(imageEditRouteInput.value);
+        syncImageEditRouteButtons(item.image_edit_route);
+        refreshAdvancedConfigBadge(item);
+    });
+    [imageGenEndpointInput, imageEditEndpointInput].forEach(input => {
+        if(!input) return;
+        input.addEventListener('input', () => {
+            input.removeAttribute('aria-invalid');
+            const errId = input === imageGenEndpointInput ? 'imageGenEndpointError' : 'imageEditEndpointError';
+            const errEl = document.getElementById(errId);
+            if(errEl) errEl.textContent = '';
+            refreshAdvancedConfigBadge();
+        });
     });
     [keyInput].forEach(input => {
         if(input){

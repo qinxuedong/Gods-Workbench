@@ -2114,3 +2114,276 @@ def test_qin739_picker_category_select_all_toggles(monkeypatch, tmp_path):
             "#pickerList [data-picker-select-all='image']"
         ).get_attribute("aria-checked") == "true"
         assert errors == []
+
+
+def test_qin745_preset_wizard_creates_and_switches_providers(monkeypatch, tmp_path):
+    """QIN-745 AC1：预设模板向导列出 8 个服务商，支持预填创建、草稿不自动保存与已存在平台直接跳转。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        frame.locator("#openPresetPickerBtn").click()
+        frame.locator("#providerPresetOverlay").wait_for(state="visible")
+        assert frame.locator("#providerPresetGrid .preset-card").count() == 8
+
+        # 选择 OpenRouter 预设：预填名称/地址/协议，且不自动保存
+        frame.locator("#providerPresetGrid [data-preset-key='openrouter']").click()
+        frame.locator("#providerPresetOverlay").wait_for(state="hidden")
+        assert frame.locator("#nameInput").input_value() == "OpenRouter"
+        assert frame.locator("#baseInput").input_value() == "https://openrouter.ai/api/v1"
+        assert frame.locator("#protocolInput").input_value() == "openai"
+        assert writes == [], "套用预设模板草稿不得自动保存"
+
+        # 保存后切到 New API 预设，校验图片与视频适配默认值
+        with page.expect_response(
+            lambda r: r.request.method == "PUT" and "/api/providers" in r.url
+        ) as saved:
+            settings_save_button(page, frame).click()
+        assert saved.value.status == 200
+
+        frame.locator("#openPresetPickerBtn").click()
+        frame.locator("#providerPresetOverlay").wait_for(state="visible")
+        frame.locator("#providerPresetGrid [data-preset-key='newapi']").click()
+        frame.locator("#providerPresetOverlay").wait_for(state="hidden")
+        assert frame.locator("#imageRequestModeInput").input_value() == "newapi-sync-image"
+        assert frame.locator("#videoProtocolInput").input_value() == "newapi_video"
+
+        # 保存后创建 ModelScope，再从预设选择 ModelScope 应跳转而不重复创建
+        with page.expect_response(
+            lambda r: r.request.method == "PUT" and "/api/providers" in r.url
+        ) as saved_newapi:
+            settings_save_button(page, frame).click()
+        assert saved_newapi.value.status == 200
+
+        frame.locator("#openPresetPickerBtn").click()
+        frame.locator("#providerPresetGrid [data-preset-key='modelscope']").click()
+        with page.expect_response(
+            lambda r: r.request.method == "PUT" and "/api/providers" in r.url
+        ) as saved_ms:
+            settings_save_button(page, frame).click()
+        assert saved_ms.value.status == 200
+        count_before = frame.locator("#providerList .provider-card").count()
+
+        frame.locator("#providerList .provider-card").first.click()
+        frame.locator("#openPresetPickerBtn").click()
+        frame.locator("#providerPresetGrid [data-preset-key='modelscope']").click()
+        assert frame.locator("#idInput").input_value() == "modelscope"
+        assert frame.locator("#providerList .provider-card").count() == count_before
+        assert errors == []
+
+
+def test_qin745_probe_feedback_and_sidebar_status_dots(monkeypatch, tmp_path):
+    """QIN-745 AC2：验证地址/探测结果回显侧栏状态圆点与快捷进入模型选择；LibTV 路径探测同步回显侧栏。"""
+    with settings_browser(monkeypatch, tmp_path, populated=True) as (
+        page,
+        base,
+        errors,
+        writes,
+    ):
+        probe_ok = True
+
+        def handle_probe(route):
+            if probe_ok:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(
+                        {
+                            "ok": True,
+                            "message": "目录连接成功",
+                            "all": ["gpt-4.1", "gpt-image-1"],
+                            "image_models": ["gpt-image-1"],
+                            "chat_models": ["gpt-4.1"],
+                            "video_models": [],
+                            "audio_models": [],
+                        }
+                    ),
+                )
+            else:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"ok": False, "message": "鉴权失败"}),
+                )
+
+        page.route("**/api/providers/test-connection", handle_probe)
+        page.route(
+            "**/api/cli/discovery/libtv",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"installed": True, "path": "/usr/local/bin/libtv"}),
+            ),
+        )
+
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        frame = page
+        frame.locator("#providerList .provider-card").first.wait_for(state="visible")
+        frame.locator("#testUrlBtn").click()
+        frame.locator("#verifyResult .verify-summary-card").wait_for(state="visible")
+        assert frame.locator("#providerList .provider-card.is-probe-ok").count() == 1
+        quick_btn = frame.locator("#verifyResult button[onclick='openModelPicker()']")
+        assert quick_btn.is_visible()
+        quick_btn.click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+        frame.locator("#modelPickerOverlay [data-picker-close]").first.click()
+        frame.locator("#modelPickerOverlay").wait_for(state="hidden")
+
+        # 探测失败 -> 侧栏状态切换为 is-probe-error
+        probe_ok = False
+        frame.locator("#testUrlBtn").click()
+        frame.locator("#verifyResult .verify-error").wait_for(state="visible")
+        assert frame.locator("#providerList .provider-card.is-probe-error").count() == 1
+
+        # LibTV CLI 路径探测 -> 侧栏 LibTV 卡片状态变为 is-probe-ok
+        frame.locator("#cliProviderList [data-special-panel='libtv']").click()
+        frame.locator("#libtvSpecialPanel").wait_for(state="visible")
+        frame.locator("#libtvSpecialPanel button[onclick='discoverLibtv()']").click()
+        frame.locator(
+            "#cliProviderList [data-special-panel='libtv'].is-probe-ok"
+        ).wait_for(state="visible")
+        assert "已发现路径" in frame.locator(
+            "#cliProviderList [data-special-panel='libtv'] .provider-meta"
+        ).inner_text()
+        assert errors == []
+
+
+def test_qin745_model_search_batch_delete_and_default_routing(monkeypatch, tmp_path):
+    """QIN-745 AC3：模型 Tab 支持关键字搜索、勾选批量删除与「设为默认」置顶持久化。"""
+    with settings_browser(monkeypatch, tmp_path, populated=True) as (
+        page,
+        base,
+        errors,
+        writes,
+    ):
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        frame = page
+        frame.locator("#providerList .provider-card").first.wait_for(state="visible")
+        frame.locator("#tabBtnImage").click()
+        # 填充 3 个生图模型并保存
+        for model_id in ("img-alpha", "img-beta", "img-gamma"):
+            frame.locator(
+                "#imageModelBlock button[onclick=\"addModel('image')\"]"
+            ).click()
+            frame.locator("#imageModelList .model-row").last.locator("input").fill(
+                model_id
+            )
+        with page.expect_response(
+            lambda r: r.request.method == "PUT" and "/api/providers" in r.url
+        ) as saved_init:
+            settings_save_button(page, frame).click()
+        assert saved_init.value.status == 200
+
+        # 验证第 0 行有默认标记，将 img-gamma 设为默认后置顶
+        assert frame.locator(
+            "#imageModelList .model-row[data-model-index='0'] [data-model-default='true']"
+        ).is_visible()
+        gamma_row = frame.locator("#imageModelList .model-row").filter(
+            has=frame.locator("input[value='img-gamma']")
+        )
+        gamma_row.locator(".model-set-default-btn").click()
+        assert (
+            frame.locator("#imageModelList .model-row")
+            .first.locator("input")
+            .input_value()
+            == "img-gamma"
+        )
+
+        # 搜索过滤仅展示匹配行
+        search_input = frame.locator("[data-model-search='image']")
+        search_input.fill("beta")
+        assert frame.locator("#imageModelList .model-row").count() == 1
+        assert (
+            frame.locator("#imageModelList .model-row input").input_value() == "img-beta"
+        )
+        search_input.fill("")
+
+        # 勾选 img-alpha 和 img-beta 后批量删除，仅保留 img-gamma 并保存
+        for target_val in ("img-alpha", "img-beta"):
+            target_row = frame.locator("#imageModelList .model-row").filter(
+                has=frame.locator(f"input[value='{target_val}']")
+            )
+            target_row.locator(".model-row-check-btn").click()
+        batch_btn = frame.locator("[data-model-batch-delete='image']")
+        assert not batch_btn.is_disabled()
+        batch_btn.click()
+
+        with page.expect_response(
+            lambda r: r.request.method == "PUT" and "/api/providers" in r.url
+        ) as saved_after:
+            settings_save_button(page, frame).click()
+        assert saved_after.value.status == 200
+
+        # 刷新后 img-gamma 仍持久化在首位
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        frame = page
+        frame.locator("#providerList .provider-card").first.wait_for(state="visible")
+        frame.locator("#tabBtnImage").click()
+        vals = frame.locator("#imageModelList .model-row input").evaluate_all(
+            "els => els.map(e => e.value)"
+        )
+        assert vals[0] == "img-gamma", vals
+        assert "img-alpha" not in vals and "img-beta" not in vals
+        assert errors == []
+
+
+def test_qin745_advanced_protocol_options_validate_and_persist(monkeypatch, tmp_path):
+    """QIN-745 AC4：高级选项默认折叠，支持编辑路由与自定义端点校验、持久化及刷新回显。"""
+    with settings_browser(monkeypatch, tmp_path, populated=True) as (
+        page,
+        base,
+        errors,
+        writes,
+    ):
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        frame = page
+        frame.locator("#providerList .provider-card").first.wait_for(state="visible")
+        adv = frame.locator("#advancedProtocolSection")
+        adv.wait_for(state="visible")
+        assert adv.evaluate("el => el.open") is False
+        assert not frame.locator("#advancedConfigBadge").is_visible()
+
+        # 展开高级选项，输入非法路径应拦截保存
+        adv.locator("summary").click()
+        frame.locator("#imageEditRouteGroup [data-edit-route='chat']").click()
+        frame.locator("#imageGenEndpointInput").fill("no-leading-slash")
+        baseline = len(writes)
+        settings_save_button(page, frame).click()
+        frame.locator("#imageGenEndpointError").wait_for(state="visible")
+        assert (
+            frame.locator("#imageGenEndpointInput").get_attribute("aria-invalid")
+            == "true"
+        )
+        assert len(writes) == baseline, "非法自定义端点路径不得提交 PUT"
+
+        # 修正为合法路径后保存并刷新回显
+        frame.locator("#imageGenEndpointInput").fill("/v1/custom/images")
+        frame.locator("#imageEditEndpointInput").fill("/v1/custom/edits")
+        assert frame.locator("#advancedConfigBadge").is_visible()
+        with page.expect_response(
+            lambda r: r.request.method == "PUT" and "/api/providers" in r.url
+        ) as saved:
+            settings_save_button(page, frame).click()
+        assert saved.value.status == 200
+
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        frame = page
+        frame.locator("#providerList .provider-card").first.wait_for(state="visible")
+        assert frame.locator("#advancedConfigBadge").is_visible()
+        frame.locator("#advancedProtocolSection summary").click()
+        assert (
+            frame.locator("#imageEditRouteGroup [data-edit-route='chat']").get_attribute(
+                "aria-checked"
+            )
+            == "true"
+        )
+        assert (
+            frame.locator("#imageGenEndpointInput").input_value()
+            == "/v1/custom/images"
+        )
+        assert (
+            frame.locator("#imageEditEndpointInput").input_value() == "/v1/custom/edits"
+        )
+
+        # CLI 平台自动隐藏高级选项
+        add_jimeng_page(frame)
+        assert not frame.locator("#advancedProtocolSection").is_visible()
+        assert errors == []
