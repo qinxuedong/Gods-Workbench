@@ -2848,7 +2848,7 @@ window.onload = () => {
                         if(hadPrevKey) item.api_key = prevKey;
                         else delete item.api_key;
                         if(hadClearKey) item._clearKey = prevClearKey;
-                        updateDirtyState();
+                        // 保留输入框内容便于用户修正后重试；不调用 updateDirtyState() 以免 syncEditor() 再次写入 item.api_key。
                     }
                 }, 0);
             });

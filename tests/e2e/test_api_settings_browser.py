@@ -1058,8 +1058,7 @@ def test_qin739_cli_default_models_are_deletable_and_persist_after_reload(
         delete_button = first.locator("button")
         assert delete_button.is_disabled() is False
         assert delete_button.get_attribute("title") == "删除"
-        protocol_select = first.locator("select.model-protocol-select")
-        assert protocol_select.is_enabled()
+        assert first.locator("select.model-protocol-select").count() == 0
         # 直接点击删除首行默认生图模型与首行默认视频模型，并重命名新的首行。
         delete_button.click()
         frame.locator("#tabBtnVideo").click()
@@ -1079,8 +1078,8 @@ def test_qin739_cli_default_models_are_deletable_and_persist_after_reload(
         # 刷新页面后已删除的默认模型不得被回灌复活。
         page.goto(base + entry, wait_until="networkidle")
         frame = page.frame_locator("#iframeApiSettings") if entry.startswith("/static/pages/") else page
-        frame.locator("#providerList .provider-card").first.wait_for()
-        frame.locator("#providerList .provider-card", has_text="即梦 CLI").click()
+        frame.locator("#cliProviderList .provider-card").first.wait_for()
+        frame.locator("#cliProviderList .provider-card", has_text="即梦 CLI").click()
         frame.locator("#editorTitle").filter(has_text="即梦 CLI").wait_for(state="attached")
         assert frame.locator("#imageModelList .model-row").count() == len(expected_images)
         assert frame.locator("#videoModelList .model-row").count() == len(expected_videos)
@@ -1196,6 +1195,7 @@ def test_qin741_phase1_layout_and_key_paste_autosave(monkeypatch, tmp_path):
             }"""
         )
         frame.locator("#imageModelList .model-row-error").wait_for(state="visible")
+        page.wait_for_function("() => provider().api_key === undefined")
         assert frame.locator("body").evaluate("() => provider().api_key") is None
         assert len(writes) == 2
         # B2: 三分组侧栏、能力 Tab、.adapter-row 在四宽度 × 双主题下无溢出
@@ -1590,6 +1590,7 @@ def test_qin739_other_cli_protocols_defaults_are_deletable_and_hide_probes(
         assert frame.locator("#probeSupportNote").inner_text() == CLI_PROBE_NOTE_ZH
         # 直接删除默认模型并保存，刷新后不得复活。
         frame.locator("#imageModelList .model-row").first.locator("button").click()
+        frame.locator("#tabBtnChat").click()
         frame.locator("#chatModelList .model-row").first.locator("button").click()
         removed = frame.locator("body").evaluate(
             "() => ({image:provider().image_models, chat:provider().chat_models})"
@@ -1603,8 +1604,8 @@ def test_qin739_other_cli_protocols_defaults_are_deletable_and_hide_probes(
         assert stored["chat_models"] == chat_models[1:]
         page.goto(base + ENTRIES[0], wait_until="networkidle")
         frame = page
-        frame.locator("#providerList .provider-card").first.wait_for()
-        frame.locator("#providerList .provider-card").first.click()
+        frame.locator(f"#cliProviderList .provider-card[data-cli-kind='{preset}']").wait_for()
+        frame.locator(f"#cliProviderList .provider-card[data-cli-kind='{preset}']").click()
         assert frame.locator("#imageModelList .model-row").count() == len(image_models) - 1
         assert frame.locator("#chatModelList .model-row").count() == len(chat_models) - 1
         assert errors == []
