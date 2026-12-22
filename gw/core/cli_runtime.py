@@ -539,7 +539,8 @@ def _normalize_dreamina_status(raw_status: Any) -> str:
         return "failed"
     if text in {"queued", "pending", "submitted", "waiting", "init"}:
         return "queued"
-    if text in {"running", "processing", "in_progress", "generating"}:
+    # 即梦 CLI 对进行中的异步任务返回 gen_status=querying（见 QIN-740），须归入进行中。
+    if text in {"running", "processing", "in_progress", "generating", "querying"}:
         return "running"
     return text or "running"
 

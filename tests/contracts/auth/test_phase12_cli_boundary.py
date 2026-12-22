@@ -1,5 +1,6 @@
 """CLI受控边界：只运行隔离的Python夹具，不调用真实厂商CLI或登录账户。"""
 
+import json
 import sys
 
 import pytest
@@ -553,3 +554,33 @@ def test_jimeng_image_generate_and_task_query_endpoints(monkeypatch):
 
         bad_id = client.get("/api/jimeng/tasks/bad..id", headers=EDITOR)
         assert bad_id.status_code == 400
+
+
+def test_jimeng_query_result_normalizes_querying_status_to_running(monkeypatch):
+    """即梦 CLI 进行中状态 gen_status=querying 必须归一化为 running（QIN-740）。"""
+    seen = {}
+
+    def fake_run(argv, endpoint, code, *, timeout_seconds=30):
+        seen["argv"] = tuple(argv)
+        return {
+            "command": " ".join(argv),
+            "returncode": 0,
+            "stdout": json.dumps(
+                {
+                    "submit_id": "ae7c232f-7fab-45c0-a7c3-560575e68fb6",
+                    "logid": "20261222190432198018000001126B594",
+                    "gen_status": "querying",
+                }
+            ),
+            "stderr": "",
+        }
+
+    monkeypatch.setattr(cli_runtime, "_run_dreamina_argv", fake_run)
+    result = cli_runtime.jimeng_query_result("ae7c232f-7fab-45c0-a7c3-560575e68fb6")
+    assert seen["argv"] == (
+        "query_result",
+        "--submit_id=ae7c232f-7fab-45c0-a7c3-560575e68fb6",
+    )
+    assert result["status"] == "running"
+    assert cli_runtime._normalize_dreamina_status("querying") == "running"
+    assert cli_runtime._normalize_dreamina_status("Querying") == "running"

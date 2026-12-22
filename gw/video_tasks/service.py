@@ -791,7 +791,14 @@ class VideoTaskService:
                 if not current or current["status"] != "running":
                     return
                 state_name = str(state.get("status") or "").lower()
-                if state_name in {"queued", "pending", "in_progress", "running"}:
+                # querying 是即梦 CLI 进行中状态（QIN-740），按进行中继续轮询。
+                if state_name in {
+                    "queued",
+                    "pending",
+                    "in_progress",
+                    "running",
+                    "querying",
+                }:
                     time.sleep(2)
                     continue
                 if state_name == "failed":
