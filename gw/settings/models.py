@@ -182,6 +182,7 @@ class ProviderEntryRequest(BaseModel):
     image_models: ModelList = Field(default_factory=list)
     chat_models: ModelList = Field(default_factory=list)
     video_models: ModelList = Field(default_factory=list)
+    audio_models: ModelList = Field(default_factory=list)
     model_names: dict[ModelId, Label] = Field(default_factory=dict)
     model_protocols: dict[ModelId, Literal["openai", "gemini"]] = Field(default_factory=dict)
     image_request_mode: Literal["openai", "openai-json", "openai-video-proxy", "openai-responses", "openai-async-image", "tudou-async", "newapi-sync-image"] = "openai"
@@ -237,13 +238,13 @@ class ProviderEntryRequest(BaseModel):
         if not is_liblib and (self.liblib_access_key or self.liblib_secret_key or
                               self.clear_liblib_access_key or self.clear_liblib_secret_key):
             raise ValueError("LiblibAI 凭据仅限对应平台")
-        if is_liblib and (self.enabled or self.base_url or self.image_models or self.chat_models or self.video_models):
+        if is_liblib and (self.enabled or self.base_url or self.image_models or self.chat_models or self.video_models or self.audio_models):
             raise ValueError("LiblibAI 仅支持凭据配置，不接入生成")
         if is_liblib and (self.api_key or self.wallet_api_key or self.volcengine_access_key_id or
                           self.volcengine_secret_access_key or self.clear_key or self.clear_wallet_key or
                           self.clear_volcengine_access_key_id or self.clear_volcengine_secret_access_key):
             raise ValueError("LiblibAI 不使用其他平台的凭据字段")
-        for models in (self.image_models, self.chat_models, self.video_models):
+        for models in (self.image_models, self.chat_models, self.video_models, self.audio_models):
             if len(set(models)) != len(models):
                 raise ValueError("模型ID不能重复")
         for secret, clear in ((self.api_key, self.clear_key), (self.wallet_api_key, self.clear_wallet_key),
@@ -255,7 +256,7 @@ class ProviderEntryRequest(BaseModel):
                 raise ValueError("凭据更新意图或格式不合法")
         if len(self.model_names) > 768 or len(self.model_protocols) > 512:
             raise ValueError("模型映射超过上限")
-        models = set(self.image_models) | set(self.chat_models) | set(self.video_models)
+        models = set(self.image_models) | set(self.chat_models) | set(self.video_models) | set(self.audio_models)
         if set(self.model_names) - models or set(self.model_protocols) - (set(self.image_models) | set(self.chat_models)):
             raise ValueError("模型映射必须引用该平台已登记的对应模型")
         return self

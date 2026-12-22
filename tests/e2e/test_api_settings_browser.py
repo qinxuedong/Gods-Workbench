@@ -1530,16 +1530,18 @@ def test_qin737_cli_fetch_models_picker_applies_selection_and_persists(
         baseline = len(writes)
         frame.locator("#fetchModelsBtn").click()
         frame.locator("#modelPickerOverlay").wait_for(state="visible")
-        # 切到生图分类，手动勾选新拉取的 5.5-new
-        frame.locator(".picker-cat-tab[data-cat='image']").click()
-        new_img_row = frame.locator("#pickerList .picker-row", has_text="5.5-new")
+        # 图像列手动勾选新拉取的 5.5-new
+        new_img_row = frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-row[data-model-id='5.5-new']"
+        )
         assert new_img_row.count() == 1
         assert new_img_row.get_attribute("aria-pressed") == "false"
         new_img_row.click()
         assert new_img_row.get_attribute("aria-pressed") == "true"
-        # 切到视频分类，手动勾选新拉取的 seedance2.1-new
-        frame.locator(".picker-cat-tab[data-cat='video']").click()
-        new_vid_row = frame.locator("#pickerList .picker-row", has_text="seedance2.1-new")
+        # 视频列手动勾选新拉取的 seedance2.1-new
+        new_vid_row = frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-row[data-model-id='seedance2.1-new']"
+        )
         assert new_vid_row.count() == 1
         assert new_vid_row.get_attribute("aria-pressed") == "false"
         new_vid_row.click()
@@ -1597,4 +1599,150 @@ def test_qin737_api_settings_vertical_scroll_reaches_bottom_models(
         assert scroll_metrics["scrollHeight"] > scroll_metrics["innerHeight"], scroll_metrics
         assert scroll_metrics["after"] > scroll_metrics["before"], scroll_metrics
         assert scroll_metrics["lastRowVisible"] is True, scroll_metrics
+        assert errors == []
+
+
+def test_qin738_picker_dynamic_columns_no_search_newest_first_official_names(
+    monkeypatch, tmp_path
+):
+    """QIN-738：所有平台模型选择器去掉搜索框、按图像/视频/音频/LLM动态分列、最新模型置顶、官方全称无缩写。"""
+    from gw.core import cli_runtime
+    from gw.settings import probes
+
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_discover_models",
+        lambda endpoint="/api/providers/fetch-models": {
+            "image_models": ["5.0", "4.7", "4.6", "4.5", "4.1", "4.0", "3.1", "3.0"],
+            "video_models": [
+                "seedance2.0fast_vip",
+                "seedance2.0_vip",
+                "seedance2.0fast",
+                "seedance2.0",
+                "3.5pro",
+                "3.0pro",
+                "3.0fast",
+                "3.0",
+            ],
+            "audio_models": [],
+            "chat_models": [],
+            "model_names": {
+                "5.0": "Seedream 5.0",
+                "3.0": "Seedream 3.0",
+                "seedance2.0fast_vip": "Seedance 2.0 Fast VIP",
+                "3.5pro": "即梦视频 3.5 Pro",
+            },
+            "model_names_by_kind": {
+                "image": {
+                    "5.0": "Seedream 5.0",
+                    "4.7": "Seedream 4.7",
+                    "3.0": "Seedream 3.0",
+                },
+                "video": {
+                    "seedance2.0fast_vip": "Seedance 2.0 Fast VIP",
+                    "seedance2.0_vip": "Seedance 2.0 VIP",
+                    "3.5pro": "即梦视频 3.5 Pro",
+                    "3.0": "即梦视频 3.0",
+                },
+                "audio": {},
+                "chat": {},
+            },
+        },
+    )
+
+    monkeypatch.setattr(
+        probes,
+        "_request_listing",
+        lambda payload, endpoint: (
+            "openai",
+            200,
+            [
+                "imagen-3.0",
+                "imagen-4.0-pro",
+                "veo-2.0",
+                "veo-3.0-fast",
+                "whisper-1",
+                "tts-1-hd",
+            ],
+            12,
+            "模型目录已可见",
+            {
+                "imagen-4.0-pro": "Imagen 4.0 Pro",
+                "imagen-3.0": "Imagen 3.0",
+                "veo-3.0-fast": "Veo 3.0 Fast",
+                "veo-2.0": "Veo 2.0",
+                "tts-1-hd": "Text-to-Speech 1 HD",
+                "whisper-1": "Whisper v1",
+            },
+        ),
+    )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        # 1) 验证即梦 CLI：仅 2 列（图像 / 视频），无搜索框、无缩写徽标、最新模型置顶、3.0 跨分类各自官方全称
+        add_jimeng_page(frame)
+        frame.locator("#fetchModelsBtn").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+        assert frame.locator("#pickerFilter").count() == 0
+        assert frame.locator(".picker-cat-tab").count() == 0
+        assert frame.locator(".picker-model-badge").count() == 0
+        cols = frame.locator("#pickerList .picker-col").evaluate_all(
+            "els => els.map(e => e.dataset.pickerCol)"
+        )
+        assert cols == ["image", "video"], cols
+        img_labels = frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-model-label"
+        ).evaluate_all("els => els.map(e => e.textContent.trim())")
+        vid_labels = frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-model-label"
+        ).evaluate_all("els => els.map(e => e.textContent.trim())")
+        assert img_labels[0] == "Seedream 5.0 Pro", img_labels
+        assert img_labels[1] == "Seedream 5.0", img_labels
+        assert img_labels[-1] == "Seedream 3.0", img_labels
+        assert vid_labels[0] == "Seedance 2.0 Fast VIP", vid_labels
+        assert "即梦视频 3.5 Pro" in vid_labels, vid_labels
+        assert vid_labels[-1] == "即梦视频 3.0", vid_labels
+        frame.locator("#modelPickerOverlay [data-picker-close]").first.click()
+        frame.locator("#modelPickerOverlay").wait_for(state="hidden")
+
+        # 2) 验证通用 HTTP API：仅拉取到图像/视频/音频（无 LLM）→ 动态 3 列，最新模型置顶，官方全称展示，勾选音频可保存
+        frame.locator("button[onclick='addProvider()']").click()
+        frame.locator("#nameInput").fill("AudioCapableAPI")
+        frame.locator("#baseInput").fill("https://example.com/v1")
+        frame.locator("#fetchModelsBtn").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+        http_cols = frame.locator("#pickerList .picker-col").evaluate_all(
+            "els => els.map(e => e.dataset.pickerCol)"
+        )
+        assert http_cols == ["image", "video", "audio"], http_cols
+        http_img = frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-model-label"
+        ).evaluate_all("els => els.map(e => e.textContent.trim())")
+        http_vid = frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-model-label"
+        ).evaluate_all("els => els.map(e => e.textContent.trim())")
+        http_aud = frame.locator(
+            "#pickerList [data-picker-col='audio'] .picker-model-label"
+        ).evaluate_all("els => els.map(e => e.textContent.trim())")
+        assert http_img == ["Imagen 4.0 Pro", "Imagen 3.0"], http_img
+        assert http_vid == ["Veo 3.0 Fast", "Veo 2.0"], http_vid
+        assert http_aud == ["Text-to-Speech 1 HD", "Whisper v1"], http_aud
+        frame.locator(
+            "#pickerList [data-picker-col='audio'] .picker-row[data-model-id='tts-1-hd']"
+        ).click()
+        frame.locator("#modelPickerOverlay button[onclick='applyModelPicker()']").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="hidden")
+        assert frame.locator("#audioModelBlock").is_visible()
+        audio_vals = frame.locator("#audioModelList .model-row input").evaluate_all(
+            "els => els.map(e => e.value)"
+        )
+        assert audio_vals == ["tts-1-hd"], audio_vals
+        with expect_providers_put(page) as saved:
+            settings_save_button(page, frame).click()
+        assert saved.value.status == 200
+        stored_all = read_stored_providers(page, base)
+        audio_provider = next(
+            p for p in stored_all.values() if p.get("name") == "AudioCapableAPI"
+        )
+        assert audio_provider["audio_models"] == ["tts-1-hd"]
         assert errors == []

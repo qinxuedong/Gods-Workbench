@@ -355,6 +355,17 @@
                             <div id="videoModelList" class="model-list"></div>
                         </section>
 
+                        <section id="audioModelBlock" class="block" hidden>
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title" data-i18n="api.audioModels">音频模型</div>
+                                    <div class="block-desc" data-i18n="api.audioHint">语音合成、转写与音频生成使用</div>
+                                </div>
+                                <button class="hw-btn" type="button" onclick="addModel('audio')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                            </div>
+                            <div id="audioModelList" class="model-list"></div>
+                        </section>
+
                         <section id="msLoraBlock" class="block ms-lora-block">
                             <div class="block-head">
                                 <div>
@@ -388,21 +399,13 @@
                 </div>
                 <button class="hw-round-btn" type="button" data-picker-close aria-label="关闭模型选择"><span class="hw-round-inner"><i data-lucide="x" class="w-4 h-4"></i></span></button>
             </div>
-            <div class="picker-toolbar">
-                <input id="pickerFilter" class="picker-search" type="text" aria-label="搜索模型" placeholder="按名称搜索模型…" oninput="renderModelPicker()">
-                <div class="picker-cat-tabs btn-segmented-deck" role="group" aria-label="模型类型过滤">
-                    <button class="btn-segmented-item btn-size-sm picker-cat-tab active" data-cat="all" type="button" aria-pressed="true" onclick="selectPickerCat('all')">全部 <span class="cat-count">0</span></button>
-                    <button class="btn-segmented-item btn-size-sm picker-cat-tab" data-cat="image" type="button" aria-pressed="false" onclick="selectPickerCat('image')">生图 <span class="cat-count">0</span></button>
-                    <button class="btn-segmented-item btn-size-sm picker-cat-tab" data-cat="chat" type="button" aria-pressed="false" onclick="selectPickerCat('chat')">LLM <span class="cat-count">0</span></button>
-                    <button class="btn-segmented-item btn-size-sm picker-cat-tab" data-cat="video" type="button" aria-pressed="false" onclick="selectPickerCat('video')">视频 <span class="cat-count">0</span></button>
-                </div>
-            </div>
             <div id="pickerList" class="picker-body"></div>
             <div id="pickerSummary" class="picker-summary">
                 <span class="picker-summary-title">将应用：</span>
-                <span id="sumImage" class="picker-sum-chip picker-sum-chip-empty">生图 0</span>
-                <span id="sumChat" class="picker-sum-chip picker-sum-chip-empty">聊天 0</span>
+                <span id="sumImage" class="picker-sum-chip picker-sum-chip-empty">图像 0</span>
                 <span id="sumVideo" class="picker-sum-chip picker-sum-chip-empty">视频 0</span>
+                <span id="sumAudio" class="picker-sum-chip picker-sum-chip-empty" hidden>音频 0</span>
+                <span id="sumChat" class="picker-sum-chip picker-sum-chip-empty">LLM 0</span>
                 <span id="sumUnsel" style="margin-left:auto;color:var(--faint)">未选 0</span>
             </div>
             <div class="picker-foot">

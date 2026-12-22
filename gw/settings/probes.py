@@ -27,8 +27,10 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import time
+from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
@@ -103,6 +105,23 @@ _VIDEO_MARKERS = (
     "luma",
     "minimax-hailuo",
     "wan2",
+)
+_AUDIO_MARKERS = (
+    "audio",
+    "tts",
+    "whisper",
+    "speech",
+    "transcribe",
+    "transcription",
+    "music",
+    "suno",
+    "udio",
+    "eleven",
+    "fish-speech",
+    "cosyvoice",
+    "lyria",
+    "bark",
+    "voice",
 )
 _CHAT_MARKERS = (
     "gpt",
@@ -267,20 +286,76 @@ def _classify(model_id: str) -> str:
         return "video"
     if any(marker in text for marker in _IMAGE_MARKERS):
         return "image"
+    if any(marker in text for marker in _AUDIO_MARKERS):
+        return "audio"
     if any(marker in text for marker in _CHAT_MARKERS):
         return "chat"
     return "other"
 
 
-def _parse_models(
+_VERSION_TOKEN_RE = re.compile(r"(?<![a-z0-9])(?:v)?(\d{1,2})(?:[._-](\d{1,2}))?(?![0-9])", re.I)
+_DATE_YMD_RE = re.compile(r"(20[2-9]\d)[-._]?([01]\d)[-._]?([0-3]\d)")
+_DATE_MD_RE = re.compile(r"(?<![0-9])([01]\d)-([0-3]\d)(?![0-9])")
+_TIER_VIP_RE = re.compile(r"(?<![a-z])vip(?![a-z])", re.I)
+_TIER_ULTRA_RE = re.compile(r"(?<![a-z])(ultra|opus|max)(?![a-z])", re.I)
+_TIER_PRO_RE = re.compile(r"(?<![a-z])(pro|sonnet|hd|high|plus)(?![a-z])", re.I)
+_TIER_FAST_RE = re.compile(r"(?<![a-z])(fast|turbo|flash)(?![a-z])", re.I)
+_TIER_MINI_RE = re.compile(r"(?<![a-z])(mini|lite|nano|haiku)(?![a-z])", re.I)
+
+
+def sort_models_newest_first(models: Sequence[str], kind: str = "") -> list[str]:
+    """通用最新模型优先排序，适用于所有 HTTP 与 CLI 平台的模型列表。"""
+
+    def _sort_key(model_id: str) -> tuple[Any, ...]:
+        raw = str(model_id or "").strip()
+        lower = raw.lower()
+        # 旗舰代际优先级（例如 Seedance 2.0 高于旧版数字 3.5pro/3.0）
+        family_boost = 1 if (kind == "video" and "seedance" in lower) else 0
+        # 去掉日期串后再提取版本号，避免 2025/2026 被当成版本号
+        date_val = 0
+        without_date = lower
+        ymd = _DATE_YMD_RE.search(lower)
+        if ymd:
+            date_val = int(f"{ymd.group(1)}{ymd.group(2)}{ymd.group(3)}")
+            without_date = lower[: ymd.start()] + " " + lower[ymd.end() :]
+        else:
+            md = _DATE_MD_RE.search(lower)
+            if md:
+                date_val = int(f"2025{md.group(1)}{md.group(2)}")
+                without_date = lower[: md.start()] + " " + lower[md.end() :]
+
+        major, minor = 0, 0
+        for match in _VERSION_TOKEN_RE.finditer(without_date):
+            cand_major = int(match.group(1))
+            cand_minor = int(match.group(2)) if match.group(2) is not None else 0
+            if (cand_major, cand_minor) > (major, minor):
+                major, minor = cand_major, cand_minor
+
+        is_vip = 1 if _TIER_VIP_RE.search(lower) else 0
+        if _TIER_ULTRA_RE.search(lower):
+            tier = 4
+        elif _TIER_PRO_RE.search(lower):
+            tier = 3
+        elif _TIER_FAST_RE.search(lower):
+            tier = 2
+        elif _TIER_MINI_RE.search(lower):
+            tier = 0
+        else:
+            tier = 1
+        return (-family_boost, -major, -minor, -date_val, -is_vip, -tier, lower)
+
+    return sorted(list(dict.fromkeys(models)), key=_sort_key)
+
+
+def _parse_models_with_names(
     body: Any, token: str | None = None, protocol: str = "openai"
-) -> list[str]:
-    """从上游真实响应解析模型 ID 列表；结构不符时返回空列表，不编造。"""
+) -> tuple[list[str], dict[str, str]]:
+    """从上游真实响应解析模型 ID 列表及官方完整名称映射；结构不符时返回空。"""
     items = None
     if protocol == "gemini":
         items = body.get("models") if isinstance(body, dict) else None
         if not isinstance(items, list):
-            return []
+            return [], {}
     elif isinstance(body, dict):
         for key in ("data", "models", "result", "items"):
             if isinstance(body.get(key), list):
@@ -289,16 +364,37 @@ def _parse_models(
     elif isinstance(body, list):
         items = body
     if items is None:
-        return []
+        return [], {}
     models: list[str] = []
+    names: dict[str, str] = {}
     for item in items:
         if isinstance(item, str) and item.strip():
             models.append(item.strip())
         elif isinstance(item, dict):
+            model_id = ""
+            id_source_key = ""
             for key in ("id", "model", "name"):
                 value = item.get(key)
                 if isinstance(value, str) and value.strip():
-                    models.append(value.strip())
+                    model_id = value.strip()
+                    id_source_key = key
+                    break
+            if not model_id:
+                continue
+            models.append(model_id)
+            norm_id = (
+                model_id.removeprefix("models/")
+                if protocol == "gemini" and model_id.startswith("models/")
+                else model_id
+            )
+            for name_key in ("displayName", "display_name", "title", "name"):
+                if name_key == id_source_key:
+                    continue
+                display = item.get(name_key)
+                if isinstance(display, str) and display.strip():
+                    clean_name = display.strip()
+                    if clean_name != norm_id and not (token and token in clean_name):
+                        names[norm_id] = clean_name
                     break
     # 去重且保持上游顺序。
     seen = set()
@@ -309,7 +405,16 @@ def _parse_models(
         if model not in seen and not (token and token in model):
             seen.add(model)
             ordered.append(model)
-    return ordered
+    filtered_names = {m: names[m] for m in ordered if m in names}
+    return ordered, filtered_names
+
+
+def _parse_models(
+    body: Any, token: str | None = None, protocol: str = "openai"
+) -> list[str]:
+    """从上游真实响应解析模型 ID 列表；结构不符时返回空列表，不编造。"""
+    models, _ = _parse_models_with_names(body, token, protocol)
+    return models
 
 
 def _probe_payload(payload: dict[str, Any]) -> tuple[str, str, str | None]:
@@ -365,7 +470,8 @@ def _request_listing(payload: dict[str, Any], endpoint: str):
     httpx = _httpx()
     url = _models_url(base_url, protocol)
     started = time.perf_counter()
-    all_models = []
+    all_models: list[str] = []
+    all_model_names: dict[str, str] = {}
     seen_pages = set()
     client_options = {"timeout": PROBE_TIMEOUT_SECONDS, "follow_redirects": False}
     if is_lan_provider_url(base_url):
@@ -387,12 +493,15 @@ def _request_listing(payload: dict[str, Any], endpoint: str):
                 body = None
             if not 200 <= response.status_code < 300:
                 all_models = []
+                all_model_names = {}
                 break
-            models = _parse_models(body, token, protocol)
+            models, names = _parse_models_with_names(body, token, protocol)
             if not models:
                 all_models = []
+                all_model_names = {}
                 break
             all_models.extend(models)
+            all_model_names.update(names)
             next_page = (
                 body.get("nextPageToken")
                 if protocol == "gemini" and isinstance(body, dict)
@@ -416,39 +525,62 @@ def _request_listing(payload: dict[str, Any], endpoint: str):
             next_url = url + "?" + urlencode({"pageToken": next_page})
     latency = int(round((time.perf_counter() - started) * 1000))
     models = list(dict.fromkeys(all_models))
+    model_names = {m: all_model_names[m] for m in models if m in all_model_names}
     message = (
         "模型目录已可见；分类为建议，生成权限和接口尚未验证。"
         if models
         else "上游模型目录返回HTTP %d；没有可解析模型，未确认配置可用。"
         % response.status_code
     )
-    return protocol, response.status_code, models, latency, message
+    return protocol, response.status_code, models, latency, message, model_names
 
 
 def _listing_fields(protocol: str, models: list[str]) -> dict[str, Any]:
+    image_models = sort_models_newest_first(
+        [m for m in models if _classify(m) == "image"], "image"
+    )
+    video_models = sort_models_newest_first(
+        [m for m in models if _classify(m) == "video"], "video"
+    )
+    audio_models = sort_models_newest_first(
+        [m for m in models if _classify(m) == "audio"], "audio"
+    )
+    chat_models = sort_models_newest_first(
+        [m for m in models if _classify(m) == "chat"], "chat"
+    )
     return {
         "protocol": protocol,
         "all": models,
         "total": len(models),
-        "image_models": [m for m in models if _classify(m) == "image"],
-        "chat_models": [m for m in models if _classify(m) == "chat"],
-        "video_models": [m for m in models if _classify(m) == "video"],
+        "image_models": image_models,
+        "video_models": video_models,
+        "audio_models": audio_models,
+        "chat_models": chat_models,
         "generation_verified": False,
         "protocol_verified": False,
         "classification_source": "model_id_hint",
     }
 
 
-_CLI_CATALOG_MODELS: dict[str, dict[str, list[str]]] = {
+_CLI_CATALOG_MODELS: dict[str, dict[str, Any]] = {
     "codex": {
         "image_models": ["gpt-image-2"],
-        "chat_models": ["gpt-5.5"],
         "video_models": [],
+        "audio_models": [],
+        "chat_models": ["gpt-5.5"],
+        "model_names": {
+            "gpt-image-2": "GPT Image 2",
+            "gpt-5.5": "GPT-5.5",
+        },
     },
     "gemini-cli": {
         "image_models": ["auto"],
-        "chat_models": ["auto"],
         "video_models": [],
+        "audio_models": [],
+        "chat_models": ["auto"],
+        "model_names": {
+            "auto": "Gemini CLI Auto",
+        },
     },
 }
 
@@ -460,9 +592,14 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
 
         discovered = cli_runtime.jimeng_discover_models(endpoint)
         image_models = list(discovered.get("image_models") or [])
-        chat_models = list(discovered.get("chat_models") or [])
         video_models = list(discovered.get("video_models") or [])
-        all_models = list(dict.fromkeys((*image_models, *chat_models, *video_models)))
+        audio_models = list(discovered.get("audio_models") or [])
+        chat_models = list(discovered.get("chat_models") or [])
+        model_names = dict(discovered.get("model_names") or {})
+        model_names_by_kind = dict(discovered.get("model_names_by_kind") or {})
+        all_models = list(
+            dict.fromkeys((*image_models, *video_models, *audio_models, *chat_models))
+        )
         if not all_models:
             _unavailable(
                 "PROVIDER_PROBE_FAILED",
@@ -475,15 +612,17 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
             "all": all_models,
             "total": len(all_models),
             "image_models": image_models,
-            "chat_models": chat_models,
             "video_models": video_models,
+            "audio_models": audio_models,
+            "chat_models": chat_models,
             "generation_verified": False,
             "protocol_verified": True,
             "classification_source": "cli_help",
             "image_request_mode": "",
             "status_code": 200,
             "message": "已从本机 Dreamina CLI 帮助解析支持模型列表；请选择需要使用的模型并保存。",
-            "model_names": {},
+            "model_names": model_names,
+            "model_names_by_kind": model_names_by_kind,
             "data_status": "ok",
             "data_gaps": ["generation_not_verified"],
         }
@@ -495,25 +634,30 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
             endpoint,
             "该协议未接入模型目录发现；请手动配置模型",
         )
-    image_models = list(catalog["image_models"])
-    chat_models = list(catalog["chat_models"])
-    video_models = list(catalog["video_models"])
-    all_models = list(dict.fromkeys((*image_models, *chat_models, *video_models)))
+    image_models = sort_models_newest_first(list(catalog["image_models"]), "image")
+    video_models = sort_models_newest_first(list(catalog["video_models"]), "video")
+    audio_models = sort_models_newest_first(list(catalog.get("audio_models") or []), "audio")
+    chat_models = sort_models_newest_first(list(catalog["chat_models"]), "chat")
+    model_names = dict(catalog.get("model_names") or {})
+    all_models = list(
+        dict.fromkeys((*image_models, *video_models, *audio_models, *chat_models))
+    )
     return {
         "ok": True,
         "protocol": protocol,
         "all": all_models,
         "total": len(all_models),
         "image_models": image_models,
-        "chat_models": chat_models,
         "video_models": video_models,
+        "audio_models": audio_models,
+        "chat_models": chat_models,
         "generation_verified": False,
         "protocol_verified": False,
         "classification_source": "cli_catalog",
         "image_request_mode": "",
         "status_code": 200,
         "message": "已获取该 CLI 支持的默认模型类别；请选择需要使用的模型并保存，生成能力需另行验证。",
-        "model_names": {},
+        "model_names": model_names,
         "data_status": "ok",
         "data_gaps": ["generation_not_verified"],
     }
@@ -524,7 +668,7 @@ def fetch_models(payload: dict[str, Any]) -> dict[str, Any]:
     raw_protocol = str((payload or {}).get("protocol") or "openai").strip().lower()
     if raw_protocol in {"jimeng", "codex", "gemini-cli"}:
         return _fetch_cli_models(raw_protocol, "/api/providers/fetch-models")
-    protocol, status_code, models, latency, message = _request_listing(
+    protocol, status_code, models, latency, message, model_names = _request_listing(
         payload, "/api/providers/fetch-models"
     )
     if not models:
@@ -535,7 +679,7 @@ def fetch_models(payload: dict[str, Any]) -> dict[str, Any]:
         "image_request_mode": str((payload or {}).get("image_request_mode") or ""),
         "status_code": status_code,
         "message": message,
-        "model_names": {},
+        "model_names": model_names,
         "data_status": "ok",
         "data_gaps": ["generation_not_verified"],
     }
@@ -543,7 +687,7 @@ def fetch_models(payload: dict[str, Any]) -> dict[str, Any]:
 
 def test_connection(payload: dict[str, Any]) -> dict[str, Any]:
     """真实往返并记录实测延迟；失败 503，绝不伪造连通性或延迟数字。"""
-    protocol, status_code, models, latency_ms, message = _request_listing(
+    protocol, status_code, models, latency_ms, message, model_names = _request_listing(
         payload, "/api/providers/test-connection"
     )
     if not models:
@@ -555,6 +699,7 @@ def test_connection(payload: dict[str, Any]) -> dict[str, Any]:
         "latency_ms": latency_ms,
         "image_request_mode": str((payload or {}).get("image_request_mode") or ""),
         "model_count": len(models),
+        "model_names": model_names,
         "message": message,
         "data_status": "ok",
         "data_gaps": ["generation_not_verified"],
@@ -569,7 +714,7 @@ def _probe_state() -> storage.JsonState:
 
 def probe_async(payload: dict[str, Any]) -> dict[str, Any]:
     """兼容旧地址的同步目录探测；落盘的是已完成结果，无后台排队或轮询。"""
-    protocol, status_code, models, latency, message = _request_listing(
+    protocol, status_code, models, latency, message, _ = _request_listing(
         payload, "/api/providers/probe-async"
     )
     # 兼容raw字段名，但只持久化已解析的真实模型ID；任意上游字段及嵌套秘密不透传。
