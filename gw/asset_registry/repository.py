@@ -3113,15 +3113,23 @@ def _project_asset_metadata_for_list(metadata: Any) -> Dict[str, Any]:
         ]
 
     generation = metadata.get("generation")
-    comfyui = generation.get("comfyui") if isinstance(generation, dict) else None
-    if isinstance(comfyui, dict):
-        projected_comfyui = {
-            key: comfyui[key]
-            for key in _ASSET_LIST_COMFYUI_FIELDS
-            if key in comfyui
-        }
-        if projected_comfyui:
-            result["generation"] = {"comfyui": projected_comfyui}
+    if isinstance(generation, dict):
+        projected_generation: Dict[str, Any] = {}
+        comfyui = generation.get("comfyui")
+        if isinstance(comfyui, dict):
+            projected_comfyui = {
+                key: comfyui[key]
+                for key in _ASSET_LIST_COMFYUI_FIELDS
+                if key in comfyui
+            }
+            if projected_comfyui:
+                projected_generation["comfyui"] = projected_comfyui
+        # 【QIN-558】卡片列表仅投影提示词存在性标记，避免下发原始 prompt 长文本。
+        prompt = generation.get("prompt")
+        if (isinstance(prompt, str) and prompt.strip()) or generation.get("has_prompt") is True:
+            projected_generation["has_prompt"] = True
+        if projected_generation:
+            result["generation"] = projected_generation
     return result
 
 

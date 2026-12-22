@@ -98,12 +98,28 @@ def test_c18_video_jump_e2e_real_browser(monkeypatch: pytest.MonkeyPatch, tmp_pa
         badge_text = badge.inner_text().strip()
         assert "00:06~00:21" in badge_text, f"卡片未正确显示命中的时间段，当前显示: {badge_text}"
 
-        # 6. 验证徽标布局：徽标不能与 MP4 格式标签重叠
-        format_selector = f'{card_selector} .registry-card-format'
-        format_loc = page.locator(format_selector)
-        format_loc.wait_for(state="visible", timeout=10000)
+        # 6. 验证徽标布局（QIN-558：默认简洁模式保留独立左上角格式角标；切至标准模式后去角标，格式并入第一行且时间段徽标不重叠）
+        if page.locator('[data-registry-simple-toggle][aria-pressed="true"]').count() > 0:
+            simple_format = page.locator(f'{card_selector} .registry-card-format')
+            simple_format.wait_for(state="visible", timeout=10000)
+            assert "MP4" in simple_format.inner_text().upper(), (
+                f"简洁模式格式角标未显示 MP4，当前显示: {simple_format.inner_text()}"
+            )
+            page.click('[data-registry-simple-toggle]')
+            page.locator('[data-registry-simple-toggle][aria-pressed="false"]').wait_for(state="visible", timeout=10000)
+        assert page.locator(f'{card_selector} .registry-card-format').count() == 0, (
+            "标准模式下不应再渲染独立左上角格式角标"
+        )
+        inline_format_selector = f'{card_selector} [data-registry-card-format-inline]'
+        inline_format_loc = page.locator(inline_format_selector)
+        inline_format_loc.wait_for(state="visible", timeout=10000)
+        assert "MP4" in inline_format_loc.inner_text().upper(), (
+            f"卡片第一行未显示 MP4 行内格式，当前显示: {inline_format_loc.inner_text()}"
+        )
+        body_selector = f'{card_selector} .asset-card-body'
+        page.locator(body_selector).wait_for(state="visible", timeout=10000)
         boxes = page.evaluate(
-            """([formatSel, badgeSel]) => {
+            """([bodySel, badgeSel]) => {
                 const box = (sel) => {
                     const el = document.querySelector(sel);
                     if (!el || !el.isConnected) return null;
@@ -111,16 +127,16 @@ def test_c18_video_jump_e2e_real_browser(monkeypatch: pytest.MonkeyPatch, tmp_pa
                     if (!r.width || !r.height) return null;
                     return { x: r.x, y: r.y, width: r.width, height: r.height };
                 };
-                return { format: box(formatSel), badge: box(badgeSel) };
+                return { body: box(bodySel), badge: box(badgeSel) };
             }""",
-            [format_selector, badge_selector],
+            [body_selector, badge_selector],
         )
-        format_box = boxes["format"]
+        body_box = boxes["body"]
         badge_box = boxes["badge"]
-        assert format_box and badge_box, "卡片标签或时间段徽标未正常渲染几何边框"
-        # 格式标签在左上方 (y ~ 9px)，时间段徽标在左下方 (y 在格式标签之下)，纵向不重叠
-        assert badge_box["y"] >= format_box["y"] + format_box["height"], (
-            f"时间段徽标与格式标签垂直重叠: badge.y={badge_box['y']}, format.bottom={format_box['y'] + format_box['height']}"
+        assert body_box and badge_box, "卡片信息区或时间段徽标未正常渲染几何边框"
+        # 时间段徽标位于缩略图区域内，卡片信息区在缩略图下方，纵向不重叠
+        assert badge_box["y"] + badge_box["height"] <= body_box["y"] + 1, (
+            f"时间段徽标与卡片信息区垂直重叠: badge.bottom={badge_box['y'] + badge_box['height']}, body.y={body_box['y']}"
         )
 
         # 7. 点击时间段徽标，验证能触发跳转并打开详情或起播

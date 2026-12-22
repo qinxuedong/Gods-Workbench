@@ -2881,10 +2881,13 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-card.active .asset-card-name,.registry-card.selected .asset-card-name,
 .registry-card.active .asset-card-meta,.registry-card.selected .asset-card-meta,
 .registry-card.active .registry-card-subline,.registry-card.selected .registry-card-subline,
+.registry-card.active .registry-card-format-inline,.registry-card.selected .registry-card-format-inline,
 .registry-card.active .registry-card-source,.registry-card.selected .registry-card-source { color:var(--asset-type-ink); }
 .registry-card.active .asset-card-meta,.registry-card.selected .asset-card-meta,
 .registry-card.active .registry-card-subline,.registry-card.selected .registry-card-subline,
+.registry-card.active .registry-card-format-inline,.registry-card.selected .registry-card-format-inline,
 .registry-card.active .registry-card-source,.registry-card.selected .registry-card-source { opacity:.86; }
+.registry-card.active .registry-card-meta-tag,.registry-card.selected .registry-card-meta-tag { color:var(--asset-type-ink); border-color:rgba(223,195,132,.42); background:rgba(223,195,132,.14); }
 .registry-card.asset-type-video .asset-thumb::before,.registry-card.asset-type-video .asset-thumb::after { content:""; position:absolute; z-index:1; top:0; bottom:0; width:16px; background-color:#171a18; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='24' viewBox='0 0 8 24'%3E%3Crect x='1' y='5' width='6' height='9' rx='1' fill='%238b958d'/%3E%3C/svg%3E"); background-position:center top; background-repeat:repeat-y; background-size:8px 24px; pointer-events:none; }
 .registry-card.asset-type-video .asset-thumb::before { left:0; }
 .registry-card.asset-type-video .asset-thumb::after { right:0; }
@@ -2946,13 +2949,34 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-aspect-square .registry-card .registry-card-source span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .registry-aspect-square .registry-card .registry-card-source em { flex:0 0 auto; padding:2px 4px; background:color-mix(in srgb,var(--asset-type-color) 18%,transparent); color:inherit; font-size:var(--gw-type-label-md); line-height:1; font-style:normal; font-weight:950; }
 
-/* 【QIN-541】标准模式：文件名白色单行省略，第二行灰色单行「大小 · 尺寸」+ 按需来源图标；
+/* 【QIN-541 / QIN-558】标准模式：第一行「文件名 · 格式」，第二行按分类可配置元数据标签 + 按需来源图标；
    正文内边距 5px + 名称行 22px + 第二行 17px 合计约 44px（AC2/AC3/AC6）。 */
 .registry-aspect-original .registry-card .asset-card-body { gap:0; }
+.registry-aspect-original .registry-card .registry-card-title-row { display:flex; align-items:baseline; gap:4px; min-width:0; }
+.registry-aspect-original .registry-card .registry-card-title-row .asset-card-name { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.registry-aspect-original .registry-card .registry-card-format-inline { flex:0 0 auto; color:var(--faint); font-family:var(--gw-font-mono); font-size:var(--gw-type-label-md); line-height:17px; font-weight:750; letter-spacing:.02em; white-space:nowrap; }
 .registry-aspect-original .registry-card .registry-card-caption { display:flex; align-items:center; gap:5px; min-width:0; }
+.registry-aspect-original .registry-card .registry-card-caption:empty { display:none; }
 .registry-aspect-original .registry-card .registry-card-subline { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--faint); font-family:var(--gw-font-mono); font-size:var(--gw-type-label-md); line-height:17px; font-weight:750; letter-spacing:0; }
+.registry-aspect-original .registry-card .registry-card-meta-tags { flex:1 1 auto; min-width:0; display:flex; flex-wrap:nowrap; align-items:center; gap:4px; overflow:hidden; }
+.registry-aspect-original .registry-card .registry-card-meta-tag { flex:0 0 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 5px; border:1px solid rgba(255,255,255,.12); border-radius:3px; background:rgba(255,255,255,.04); color:var(--faint); font-family:var(--gw-font-mono); font-size:var(--gw-type-label-md); line-height:16px; font-weight:700; letter-spacing:0; }
+.registry-aspect-original .registry-card .registry-card-meta-tag.is-source { border-color:rgba(223,195,132,.32); background:rgba(223,195,132,.1); color:#dfc384; }
 .registry-aspect-original .registry-card .registry-card-source { flex:0 0 auto; margin-left:auto; width:14px; height:14px; display:inline-flex; align-items:center; justify-content:center; color:var(--faint); cursor:default; }
 .registry-aspect-original .registry-card .registry-card-source svg { width:12px; height:12px; }
+
+/* 【QIN-558】顶栏「标签显示」勾选面板 */
+.registry-meta-tags-control { position:relative; display:inline-flex; align-items:center; }
+.registry-meta-tags-panel { position:absolute; top:calc(100% + 6px); right:0; z-index:95; min-width:196px; padding:8px; border:1px solid rgba(223,195,132,.26); border-radius:10px; background:linear-gradient(180deg,#1b1f27,#0f1116); color:var(--text); box-shadow:0 18px 38px rgba(0,0,0,.62), inset 0 1px rgba(255,255,255,.05); }
+.registry-meta-tags-panel[hidden] { display:none !important; }
+.registry-meta-tags-panel-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:0 4px 6px; margin-bottom:6px; border-bottom:1px solid rgba(223,195,132,.16); }
+.registry-meta-tags-panel-head strong { font-size:var(--gw-type-label-md); font-weight:800; color:#dfc384; }
+.registry-meta-tags-panel-head small { font-size:var(--gw-type-label-md); color:var(--faint); }
+.registry-meta-tags-group + .registry-meta-tags-group { margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,.07); }
+.registry-meta-tags-group-title { padding:0 4px 3px; font-size:var(--gw-type-label-md); font-weight:750; color:var(--faint); }
+.registry-meta-tags-option { display:flex; align-items:center; gap:7px; min-height:26px; padding:3px 6px; border-radius:6px; font-size:var(--gw-type-button-sm); color:#c6ccd8; cursor:pointer; user-select:none; transition:background-color .12s ease, color .12s ease; }
+.registry-meta-tags-option:hover { background:rgba(223,195,132,.14); color:#fff; }
+.registry-meta-tags-option input { margin:0; accent-color:#dfc384; cursor:pointer; }
+.registry-meta-tags-error { margin-top:6px; padding:5px 7px; border:1px solid rgba(255,77,77,.42); border-radius:6px; background:rgba(255,77,77,.12); color:#ffb4b4; font-size:var(--gw-type-label-md); line-height:1.35; }
 
 /* 服务端 asset-structures 的只读卡片投影。成员关系和当前版本始终由 structure_id 返回。 */
 /* 【QIN-534 重设计】右键上下文菜单按黑金硬件设计系统重做：
