@@ -1,0 +1,29 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 620,
+  "authorization_basis": "GitHub Issue #620, 2026-12-22",
+  "files": [
+    "gw/episode_pipeline/repository.py",
+    "gw/episode_pipeline/service.py",
+    "web/pages/production.html",
+    "web/js/controllers/production-controller.js",
+    "docs/contracts/TIMELINE-LUT-OVERRIDE-CONTRACT.md",
+    "tests/contracts/timeline/test_c15_overrides_isolation.py",
+    "tests/contracts/timeline/test_qin_555_timeline_lut.py",
+    "tests/frontend/qin-555-production-timeline-lut.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/hygiene/fixtures/admissions/issue-620.json"
+  ],
+  "admitted_files": [
+    {
+      "path": "docs/contracts/TIMELINE-LUT-OVERRIDE-CONTRACT.md",
+      "classification": "frozen_interface_contract",
+      "authorization_basis": "GitHub Issue #620, 2026-12-22",
+      "sha256": "aa44c17edc82db22c0f6fb1d45852dcae51f1c98d14ae115fc785cc8ebe1b07c",
+      "admission": "accepted"
+    }
+  ],
+  "accepted_test_files": [],
+  "notes": "QIN-555：时间线片段 overrides.lut 强制引用已登记 LUT 资产 ID 与强度（0..1），拒绝裸文件名并提供显式迁移辅助与制片页 LUT 选配/清除 UI；新增 TIMELINE-LUT-OVERRIDE-CONTRACT.md 仅在分片 admitted_files 登记并同步 test_cleanroom_hygiene.py 准入条目总数（118->119），不触碰基础账本与母带导出 ffmpeg_master.py。"
+}

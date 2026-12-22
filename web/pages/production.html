@@ -481,6 +481,34 @@
                 <input type="text" value="849201948" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1 font-mono text-[#dfc384]">
               </div>
             </div>
+
+            <!-- 调色 LUT（已登记资产） -->
+            <div class="space-y-2 bay-inset p-2.5 rounded-xl border border-white/5" id="timelineLutPanel" data-timeline-lut-panel="true">
+              <div class="flex items-center justify-between gw-type-body-sm font-mono">
+                <span class="text-slate-300">调色 LUT（已登记资产）</span>
+                <span id="timelineLutStatus" class="text-slate-400" role="status" aria-live="polite">未应用 LUT</span>
+              </div>
+              <div id="timelineLutLegacyNotice" class="hidden gw-type-body-sm font-mono text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2 py-1" role="alert">
+                旧版未登记 LUT，请重新选择已登记资产或清除
+              </div>
+              <div>
+                <label for="timelineLutSelect" class="block gw-type-body-sm font-mono text-slate-400 mb-1">LUT 资产</label>
+                <select id="timelineLutSelect" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-sm font-mono text-slate-100 focus:outline-none focus:border-[#dfc384]">
+                  <option value="">不使用 LUT</option>
+                </select>
+              </div>
+              <div>
+                <div class="flex justify-between gw-type-body-sm font-mono text-slate-400 mb-1">
+                  <label for="timelineLutIntensity">强度 (Intensity)</label>
+                  <span id="timelineLutIntensityValue" class="text-[#dfc384] font-bold">1.00</span>
+                </div>
+                <input id="timelineLutIntensity" type="range" min="0" max="1" step="0.05" value="1" class="w-full accent-[#dfc384]" oninput="WorkbenchProduction.updateTimelineLutIntensity(this.value)">
+              </div>
+              <div class="flex items-center space-x-2 pt-0.5">
+                <button type="button" id="timelineLutApplyBtn" class="hw-btn btn-size-sm flex-1" onclick="WorkbenchProduction.applyTimelineClipLut()">应用到片段</button>
+                <button type="button" id="timelineLutClearBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.clearTimelineClipLut()">清除 LUT</button>
+              </div>
+            </div>
           </div>
 
           <!-- 底部立即生成操作 -->
