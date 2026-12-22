@@ -175,14 +175,19 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .empty,
 .lora-empty { color:var(--muted); font-size:var(--gw-type-meta); padding:8px 0;  font-weight:var(--gw-weight-regular); line-height:var(--gw-leading-body-sm);}
 .model-list { display:flex; flex-direction:column; gap:10px; }
+.model-grid { display:flex; flex-direction:column; gap:16px; }
+.model-columns { display:grid; grid-template-columns:repeat(var(--model-cols,1),minmax(0,1fr)); gap:12px; align-items:start; min-width:0; }
+.model-col { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.model-col .block-head { margin-bottom:12px; }
+.model-col .model-list { max-height:54dvh; overflow-y:auto; overflow-x:hidden; padding-right:4px; }
+.model-col .model-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; }
+.model-col .model-id-field { grid-column:1; min-width:0; }
+.model-col .model-row > .hw-btn { grid-column:2; grid-row:1; }
+.model-col .model-protocol-select { grid-column:1/-1; grid-row:2; max-width:none; }
 .model-row { display:flex; align-items:center; gap:10px; min-width:0; }
 .model-id-field { min-width:0; flex:1; }
 .model-display-name {  color:var(--muted); margin-bottom:4px;  font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
 .model-protocol-select { flex:0 1 160px; max-width:160px; }
-/* 默认模型（CLI 协议）显式只读，并在行内说明为什么删不掉；不再靠保存时回灌。 */
-.model-row.is-locked .model-id-field input { color:var(--muted); border-style:dashed; }
-.model-row.is-locked .model-protocol-select { opacity:.7; }
-.model-row .hw-btn.is-locked[disabled] { opacity:.45; cursor:not-allowed; }
 .model-row.is-invalid .model-id-field input { border-color:var(--gw-error); }
 .model-row-error { margin-top:6px; color:var(--gw-error); font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); }
 .models-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
@@ -210,19 +215,6 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 /* 无 HTTP API 的连接测试和图片请求模式不占用页面；获取模型与模型选择器对所有平台（含 CLI）保持可用。 */
 .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) :is(#testUrlBtn,#probeAsyncBtn,.image-request-mode-wrap) { display:none; }
 .api-settings-page .model-list > .empty { display:inline-flex; align-self:flex-start; width:fit-content; max-width:100%; padding:4px 0; }
-@media (min-width:761px) {
-  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(> .block > .model-list > .empty) {
-    grid-template-columns:repeat(2,minmax(0,1fr));
-  }
-  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid > .block:has(> .model-list > .empty) {
-    order:1; grid-column:1/-1;
-  }
-  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(#imageModelList > .empty):has(#chatModelList > .empty) > .block:has(> .model-list > .model-row),
-  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(#imageModelList > .empty):has(#videoModelList > .empty) > .block:has(> .model-list > .model-row),
-  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .model-grid:has(#chatModelList > .empty):has(#videoModelList > .empty) > .block:has(> .model-list > .model-row) {
-    grid-column:1/-1;
-  }
-}
 .jimeng-cli-panel { display:flex; flex-direction:column; gap:12px; padding-top:16px; border-top:1px solid var(--line); }
 .jimeng-cli-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .jimeng-status-pill { font-size:var(--gw-type-body-sm); color:var(--muted); white-space:nowrap; }
@@ -315,7 +307,7 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 }
 .autofill-review input { accent-color:var(--accent); margin-top:4px; }
 @media (min-width:761px) {
-.model-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:16px; }
+.model-grid { display:flex; flex-direction:column; gap:16px; }
 }
 @media (max-width:760px) {
 .page { padding:16px; }
@@ -330,6 +322,8 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .block { padding:16px; }
 .block-head { flex-wrap:wrap; }
 .model-grid { display:flex; flex-direction:column; gap:16px; }
+.model-columns { grid-template-columns:minmax(0,1fr); }
+.model-col .model-list { max-height:36dvh; }
 .model-row { flex-wrap:wrap; }
 .model-id-field { flex-basis:calc(100% - 52px); }
 .model-protocol-select { max-width:none; flex:1; }

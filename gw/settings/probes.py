@@ -586,7 +586,7 @@ _CLI_CATALOG_MODELS: dict[str, dict[str, Any]] = {
 
 
 def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
-    """为 CLI 协议提供模型目录发现：jimeng 真实解析 dreamina 帮助，其余返回受控 CLI 清单。"""
+    """为 CLI 协议提供模型目录发现：jimeng 读取真实模型目录，其余返回受控 CLI 清单。"""
     if protocol == "jimeng":
         from gw.core import cli_runtime
 
@@ -597,6 +597,7 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
         chat_models = list(discovered.get("chat_models") or [])
         model_names = dict(discovered.get("model_names") or {})
         model_names_by_kind = dict(discovered.get("model_names_by_kind") or {})
+        source = str(discovered.get("source") or "cli_catalog")
         all_models = list(
             dict.fromkeys((*image_models, *video_models, *audio_models, *chat_models))
         )
@@ -604,7 +605,7 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
             _unavailable(
                 "PROVIDER_PROBE_FAILED",
                 endpoint,
-                "Dreamina CLI 帮助输出中未解析到可用模型列表。",
+                "即梦 CLI 模型目录中未解析到可用模型列表。",
             )
         return {
             "ok": True,
@@ -617,10 +618,10 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
             "chat_models": chat_models,
             "generation_verified": False,
             "protocol_verified": True,
-            "classification_source": "cli_help",
+            "classification_source": source,
             "image_request_mode": "",
             "status_code": 200,
-            "message": "已从本机 Dreamina CLI 帮助解析支持模型列表；请选择需要使用的模型并保存。",
+            "message": "已从本机即梦 CLI 读取真实全量模型目录（含音频）；请选择需要使用的模型并保存。",
             "model_names": model_names,
             "model_names_by_kind": model_names_by_kind,
             "data_status": "ok",

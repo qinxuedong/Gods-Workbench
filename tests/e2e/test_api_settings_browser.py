@@ -941,14 +941,11 @@ def test_server_native_picker_fills_field_and_autosaves(monkeypatch, tmp_path):
         assert errors == [] and writes == []
 
 
-# QIN-713：CLI 平台默认模型显式不可删、全部平台空模型保存前校验、CLI 探测控件 hidden + disabled。
+# QIN-713 / QIN-739：CLI 平台模型行全部可编辑可删除、全部平台空模型保存前校验、CLI 探测控件 hidden + disabled。
 JIMENG_IMAGE_DEFAULTS = ["5.0Pro", "5.0", "4.7", "4.6", "4.5", "4.1", "4.0", "3.1", "3.0"]
 JIMENG_VIDEO_DEFAULTS = [
     "seedance2.0fast_vip", "seedance2.0_vip", "seedance2.0", "seedance2.0fast", "seedance2.0mini",
 ]
-DEFAULT_MODEL_REMOVE_LOCKED = "默认模型不可删除"
-DEFAULT_MODEL_RENAME_LOCKED = "默认模型不可改名"
-DEFAULT_MODEL_PROTOCOL_LOCKED = "默认模型的协议跟随平台，不可修改"
 MODEL_ID_REQUIRED = "模型 ID 不能为空"
 CLI_PROBE_NOTE_ZH = "CLI 平台不支持 HTTP 模型目录探测；登录与生成状态请在上方 CLI 专用面板查询。"
 
@@ -1015,50 +1012,49 @@ def install_broadcast_listener(page):
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
-def test_qin713_cli_default_models_are_explicitly_locked(entry, monkeypatch, tmp_path):
-    """默认模型只读、删除键禁用；事件通道绕过 DOM 也必须被拒绝，保存后仍为 9/5。"""
+def test_qin739_cli_default_models_are_deletable_and_persist_after_reload(
+    entry, monkeypatch, tmp_path
+):
+    """QIN-739：确认后的默认模型不再锁定，可直接编辑删除，保存刷新后不复活。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, entry)
         add_jimeng_page(frame)
         baseline = len(writes)
         assert frame.locator("#imageModelList .model-row").count() == 9
         assert frame.locator("#videoModelList .model-row").count() == 5
+        assert frame.locator(".model-row.is-locked").count() == 0
         first = frame.locator("#imageModelList .model-row").first
         assert first.locator("input").input_value() == "5.0Pro"
-        assert first.locator("input").get_attribute("aria-readonly") == "true"
-        assert first.locator("input").get_attribute("title") == DEFAULT_MODEL_RENAME_LOCKED
-        assert first.locator("input").is_editable() is False
-        delete_button = first.locator("button.is-locked")
-        assert delete_button.is_disabled()
-        assert delete_button.get_attribute("title") == DEFAULT_MODEL_REMOVE_LOCKED
-        assert delete_button.get_attribute("aria-label") == f"{DEFAULT_MODEL_REMOVE_LOCKED}：5.0Pro"
+        assert first.locator("input").is_editable() is True
+        assert first.locator("input").get_attribute("aria-readonly") is None
+        delete_button = first.locator("button")
+        assert delete_button.is_disabled() is False
+        assert delete_button.get_attribute("title") == "删除"
         protocol_select = first.locator("select.model-protocol-select")
-        assert protocol_select.is_disabled()
-        assert protocol_select.get_attribute("title") == DEFAULT_MODEL_PROTOCOL_LOCKED
-        bypass = frame.locator("body").evaluate(
-            """() => {
-                removeModel('image', 0);
-                const input = document.querySelector('#imageModelList .model-row input');
-                input.value = 'qin713-renamed';
-                input.dispatchEvent(new Event('input', {bubbles:true}));
-                removeModel('video', 0);
-                return {
-                    imageCount: provider().image_models.length,
-                    imageFirst: provider().image_models[0],
-                    inputValue: input.value,
-                    videoCount: provider().video_models.length,
-                    status: document.getElementById('status').textContent
-                };
-            }"""
-        )
-        assert bypass["imageCount"] == 9 and bypass["videoCount"] == 5, bypass
-        assert bypass["imageFirst"] == "5.0Pro" and bypass["inputValue"] == "5.0Pro", bypass
-        assert "默认模型" in bypass["status"], bypass
+        assert protocol_select.is_enabled()
+        # 直接点击删除首行默认生图模型与首行默认视频模型，并重命名新的首行。
+        delete_button.click()
+        frame.locator("#videoModelList .model-row").first.locator("button").click()
+        new_first = frame.locator("#imageModelList .model-row").first.locator("input")
+        new_first.fill("qin739-edited")
+        assert frame.locator("#imageModelList .model-row").count() == 8
+        assert frame.locator("#videoModelList .model-row").count() == 4
         saved = save_settings(page, frame)
         assert saved.status == 200, saved.text()
         stored = read_stored_providers(page, base)["jimeng"]
-        assert stored["image_models"] == JIMENG_IMAGE_DEFAULTS
-        assert stored["video_models"] == JIMENG_VIDEO_DEFAULTS
+        expected_images = ["qin739-edited", *JIMENG_IMAGE_DEFAULTS[2:]]
+        expected_videos = JIMENG_VIDEO_DEFAULTS[1:]
+        assert stored["image_models"] == expected_images
+        assert stored["video_models"] == expected_videos
+        # 刷新页面后已删除的默认模型不得被回灌复活。
+        page.goto(base + entry, wait_until="networkidle")
+        frame = page.frame_locator("#iframeApiSettings") if entry.startswith("/static/pages/") else page
+        frame.locator("#providerList .provider-card").first.wait_for()
+        frame.locator("#providerList .provider-card", has_text="即梦 CLI").click()
+        frame.locator("#editorTitle").filter(has_text="即梦 CLI").wait_for(state="attached")
+        assert frame.locator("#imageModelList .model-row").count() == len(expected_images)
+        assert frame.locator("#videoModelList .model-row").count() == len(expected_videos)
+        assert frame.locator("#imageModelList .model-row input").first.input_value() == "qin739-edited"
         assert errors == [] and len(writes) == baseline + 1
 
 
@@ -1112,7 +1108,7 @@ def test_qin713_custom_model_add_delete_roundtrip(monkeypatch, tmp_path):
         assert stored["image_models"] == JIMENG_IMAGE_DEFAULTS + ["qin713-custom"]
         assert stored["model_protocols"].get("qin713-custom") == "openai"
         page.wait_for_function("() => window.__qin713Broadcasts.includes('providers-changed')")
-        frame.locator("#imageModelList .model-row").last.locator("button:not(.is-locked)").click()
+        frame.locator("#imageModelList .model-row").last.locator("button").click()
         assert frame.locator("#imageModelList .model-row").count() == 9
         saved_again = save_settings(page, frame)
         assert saved_again.status == 200, saved_again.text()
@@ -1320,7 +1316,7 @@ def test_qin713_error_state_tracks_list_and_clears_after_fix(monkeypatch, tmp_pa
         )
         assert len(writes) == baseline
         # 删除前置空行：剩余空行索引位移后仍被正确标记，不错位。
-        frame.locator("#imageModelList .model-row").nth(9).locator("button:not(.is-locked)").click()
+        frame.locator("#imageModelList .model-row").nth(9).locator("button").click()
         assert frame.locator("#imageModelList .model-row").count() == 10
         assert frame.locator("#imageModelList .model-row.is-invalid").count() == 1
         assert frame.locator("#imageModelList .model-row").nth(9).locator("input").input_value() == ""
@@ -1370,14 +1366,9 @@ def test_qin713_i18n_entries_cover_both_languages(monkeypatch, tmp_path):
             "api.modelKindImage",
             "api.modelKindVideo",
             "api.modelKindChat",
-            "api.defaultModelRemoveLocked",
-            "api.defaultModelRenameLocked",
-            "api.defaultModelProtocolLocked",
             "api.modelIdRequired",
             "api.modelRowEmptyStatus",
             "api.modelRowAddedStatus",
-            "api.defaultModelRemoveBlocked",
-            "api.defaultModelRenameBlocked",
         ]
         for key in keys:
             assert entries["zh"].get(key), key
@@ -1386,21 +1377,20 @@ def test_qin713_i18n_entries_cover_both_languages(monkeypatch, tmp_path):
         en_note = entries["en"]["api.cliProbeUnsupported"]
         assert "CLI 平台不支持 HTTP 模型目录探测" in zh_note and "专用面板查询" in zh_note
         assert "HTTP model catalog discovery" in en_note and "dedicated CLI panel" in en_note
-        # 切到英文后重渲染，说明与锁定原因使用英文键。
+        # 切到英文后重渲染，说明使用英文键；模型行保持可编辑可删除，不再锁定。
         frame.locator("body").evaluate("() => { StudioI18n.set('en'); renderEditor(); }")
         assert frame.locator("#probeSupportNote").inner_text() == en_note
-        locked = frame.locator("#imageModelList .model-row.is-locked").first
-        assert locked.locator("button.is-locked").get_attribute("title") == entries["en"][
-            "api.defaultModelRemoveLocked"
-        ]
-        assert locked.locator("input").get_attribute("title") == entries["en"][
-            "api.defaultModelRenameLocked"
-        ]
+        row = frame.locator("#imageModelList .model-row").first
+        assert row.locator("input").is_editable() is True
+        assert row.locator("button").is_enabled() is True
+        assert frame.locator(".model-row.is-locked").count() == 0
         assert errors == [] and len(writes) == baseline
 
 
-def test_qin713_locked_rows_and_errors_readable_at_four_widths_and_themes(monkeypatch, tmp_path):
-    """AC8：724 / 900 / 1440 / 1920 × light/dark 下禁用态与行内错误可读、不溢出。"""
+def test_qin739_unlocked_rows_and_errors_readable_at_four_widths_and_themes(
+    monkeypatch, tmp_path
+):
+    """QIN-739：724 / 900 / 1440 / 1920 × light/dark 下可删除行与行内错误可读、不溢出。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, ENTRIES[0])
         add_jimeng_page(frame)
@@ -1420,17 +1410,17 @@ def test_qin713_locked_rows_and_errors_readable_at_four_widths_and_themes(monkey
                             const r = el.getBoundingClientRect();
                             return {w:r.width, h:r.height, left:r.left, right:r.right};
                         };
-                        const lockedRow = document.querySelector('#imageModelList .model-row.is-locked');
-                        const lockedInput = lockedRow.querySelector('input');
-                        const lockedButton = lockedRow.querySelector('button.is-locked');
+                        const row = document.querySelector('#imageModelList .model-row');
+                        const input = row.querySelector('input');
+                        const button = row.querySelector('button');
                         const errorEl = document.querySelector('#imageModelList .model-row-error');
                         return {
                             theme:document.documentElement.dataset.theme,
                             viewportWidth:innerWidth,
                             fits:document.documentElement.scrollWidth <= innerWidth + 1,
-                            locked:{readonly:lockedInput.readOnly, disabled:lockedButton.disabled,
-                                input:rect(lockedInput), button:rect(lockedButton),
-                                value:lockedInput.value},
+                            row:{readonly:input.readOnly, disabled:button.disabled,
+                                input:rect(input), button:rect(button), value:input.value,
+                                lockedCount:document.querySelectorAll('.model-row.is-locked').length},
                             error:{text:errorEl ? errorEl.textContent : '',
                                 visible:Boolean(errorEl && errorEl.getClientRects().length),
                                 color:errorEl ? getComputedStyle(errorEl).color : '',
@@ -1440,13 +1430,14 @@ def test_qin713_locked_rows_and_errors_readable_at_four_widths_and_themes(monkey
                 )
                 assert metrics["theme"] == theme, metrics
                 assert metrics["fits"], metrics
-                locked = metrics["locked"]
-                assert locked["readonly"] is True and locked["disabled"] is True, locked
-                assert locked["value"] == "5.0Pro", locked
-                assert locked["input"]["w"] > 0 and locked["button"]["w"] >= 24, locked
-                assert locked["button"]["h"] >= 24, locked
-                assert locked["button"]["left"] >= -1, locked
-                assert locked["button"]["right"] <= metrics["viewportWidth"] + 1, locked
+                row = metrics["row"]
+                assert row["readonly"] is False and row["disabled"] is False, row
+                assert row["lockedCount"] == 0, row
+                assert row["value"] == "5.0Pro", row
+                assert row["input"]["w"] > 0 and row["button"]["w"] >= 24, row
+                assert row["button"]["h"] >= 24, row
+                assert row["button"]["left"] >= -1, row
+                assert row["button"]["right"] <= metrics["viewportWidth"] + 1, row
                 error = metrics["error"]
                 assert error["visible"] and error["text"] == MODEL_ID_REQUIRED, error
                 assert error["color"] not in {"", "rgba(0, 0, 0, 0)"}, error
@@ -1463,21 +1454,20 @@ def test_qin713_locked_rows_and_errors_readable_at_four_widths_and_themes(monkey
         ("gemini-cli", ["auto"], ["auto"]),
     ],
 )
-def test_qin713_other_cli_protocols_lock_defaults_and_hide_probes(
+def test_qin739_other_cli_protocols_defaults_are_deletable_and_hide_probes(
     preset, image_models, chat_models, monkeypatch, tmp_path
 ):
-    """AC5：codex / gemini-cli 与即梦共用 CLI 入口，默认模型同样显式不可删、探测控件隐藏。"""
+    """QIN-739：codex / gemini-cli 与即梦共用 CLI 入口，默认模型可删除且探测控件隐藏。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, ENTRIES[0])
         frame.locator(f"button[onclick=\"addCliProvider('{preset}')\"]").click()
         frame.locator("#status").filter(has_text="配置已保存").wait_for(state="attached")
         assert frame.locator("#imageModelList .model-row").count() == len(image_models)
         assert frame.locator("#chatModelList .model-row").count() == len(chat_models)
-        assert frame.locator("#imageModelList .model-row.is-locked").count() == len(image_models)
-        assert frame.locator("#chatModelList .model-row.is-locked").count() == len(chat_models)
-        locked = frame.locator("#imageModelList .model-row.is-locked").first
-        assert locked.locator("input").get_attribute("aria-readonly") == "true"
-        assert locked.locator("button.is-locked").is_disabled()
+        assert frame.locator(".model-row.is-locked").count() == 0
+        first_image = frame.locator("#imageModelList .model-row").first
+        assert first_image.locator("input").is_editable() is True
+        assert first_image.locator("button").is_enabled() is True
         for control in ("#testUrlBtn", "#probeAsyncBtn"):
             assert frame.locator(control).count() == 1, control
             assert frame.locator(control).is_hidden(), control
@@ -1487,23 +1477,25 @@ def test_qin713_other_cli_protocols_lock_defaults_and_hide_probes(
         assert frame.locator("#openPickerBtn").is_visible()
         assert frame.locator("#openPickerBtn").is_disabled()
         assert frame.locator("#probeSupportNote").inner_text() == CLI_PROBE_NOTE_ZH
-        bypass = frame.locator("body").evaluate(
-            """() => {
-                removeModel('image', 0);
-                removeModel('chat', 0);
-                return {
-                    image: provider().image_models,
-                    chat: provider().chat_models,
-                    status: document.getElementById('status').textContent
-                };
-            }"""
+        # 直接删除默认模型并保存，刷新后不得复活。
+        frame.locator("#imageModelList .model-row").first.locator("button").click()
+        frame.locator("#chatModelList .model-row").first.locator("button").click()
+        removed = frame.locator("body").evaluate(
+            "() => ({image:provider().image_models, chat:provider().chat_models})"
         )
-        assert bypass["image"] == image_models, bypass
-        assert bypass["chat"] == chat_models, bypass
-        assert "默认模型" in bypass["status"], bypass
+        assert removed["image"] == image_models[1:], removed
+        assert removed["chat"] == chat_models[1:], removed
+        saved = save_settings(page, frame)
+        assert saved.status == 200, saved.text()
         stored = read_stored_providers(page, base)[preset]
-        assert stored["image_models"] == image_models
-        assert stored["chat_models"] == chat_models
+        assert stored["image_models"] == image_models[1:]
+        assert stored["chat_models"] == chat_models[1:]
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        frame = page
+        frame.locator("#providerList .provider-card").first.wait_for()
+        frame.locator("#providerList .provider-card").first.click()
+        assert frame.locator("#imageModelList .model-row").count() == len(image_models) - 1
+        assert frame.locator("#chatModelList .model-row").count() == len(chat_models) - 1
         assert errors == []
 
 
@@ -1570,7 +1562,7 @@ def test_qin737_cli_fetch_models_picker_applies_selection_and_persists(
 def test_qin737_api_settings_vertical_scroll_reaches_bottom_models(
     monkeypatch, tmp_path
 ):
-    """QIN-737 AC2：短视口下 API 设置页允许纵向滚动，底部模型行可滚动进入可视区。"""
+    """QIN-737 / QIN-739：短视口下页面可纵向滚动，分列后底部模型可在列内下拉查看。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         page.set_viewport_size({"width": 1280, "height": 620})
         frame = open_settings(page, base, ENTRIES[0])
@@ -1583,22 +1575,37 @@ def test_qin737_api_settings_vertical_scroll_reaches_bottom_models(
                 const maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
                 window.scrollTo(0, maxScroll);
                 const after = doc.scrollTop;
-                const lastRow = document.querySelector('#imageModelList .model-row:last-child');
-                const rect = lastRow ? lastRow.getBoundingClientRect() : null;
+                const list = document.querySelector('#imageModelList');
+                const listStyle = getComputedStyle(list);
+                const listScrollable = list.scrollHeight > list.clientHeight + 1;
+                if (listScrollable) list.scrollTop = list.scrollHeight;
+                const lastRow = list.querySelector('.model-row:last-child');
+                const rowRect = lastRow ? lastRow.getBoundingClientRect() : null;
+                const listRect = list.getBoundingClientRect();
                 return {
                     overflowY: bodyStyle.overflowY,
                     scrollHeight: doc.scrollHeight,
                     innerHeight: window.innerHeight,
                     before,
                     after,
-                    lastRowVisible: Boolean(rect && rect.bottom <= window.innerHeight + 2 && rect.top >= 0),
+                    listOverflowY: listStyle.overflowY,
+                    listMaxHeight: listStyle.maxHeight,
+                    listScrollable,
+                    listScrollTop: list.scrollTop,
+                    lastRowVisibleInList: Boolean(
+                        rowRect && rowRect.bottom <= listRect.bottom + 2 && rowRect.top >= listRect.top - 2
+                    ),
                 };
             }"""
         )
         assert scroll_metrics["overflowY"] in {"auto", "scroll"}, scroll_metrics
         assert scroll_metrics["scrollHeight"] > scroll_metrics["innerHeight"], scroll_metrics
         assert scroll_metrics["after"] > scroll_metrics["before"], scroll_metrics
-        assert scroll_metrics["lastRowVisible"] is True, scroll_metrics
+        assert scroll_metrics["listOverflowY"] in {"auto", "scroll"}, scroll_metrics
+        assert scroll_metrics["listMaxHeight"] not in {"none", ""}, scroll_metrics
+        assert scroll_metrics["listScrollable"] is True, scroll_metrics
+        assert scroll_metrics["listScrollTop"] > 0, scroll_metrics
+        assert scroll_metrics["lastRowVisibleInList"] is True, scroll_metrics
         assert errors == []
 
 
@@ -1745,4 +1752,143 @@ def test_qin738_picker_dynamic_columns_no_search_newest_first_official_names(
             p for p in stored_all.values() if p.get("name") == "AudioCapableAPI"
         )
         assert audio_provider["audio_models"] == ["tts-1-hd"]
+        assert errors == []
+
+
+def test_qin739_jimeng_catalog_picker_audio_and_confirmed_dynamic_unlocked_columns(
+    monkeypatch, tmp_path
+):
+    """QIN-739：即梦 CLI 目录含音频与官方全称；确认后模型列表按实际分类动态分列、全部可删且无锁定。"""
+    from gw.core import cli_runtime
+
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_discover_models",
+        lambda endpoint="/api/providers/fetch-models": {
+            "image_models": [
+                "seedream-5.5",
+                "seedream-5.0-pro",
+                "seedream-5.0-flash",
+                "seedream-5.0-lite",
+            ],
+            "video_models": [
+                "seedance-2.6",
+                "seedance-2.6-flash",
+                "seedance-2.5",
+                "seedance-2.0-vip",
+            ],
+            "audio_models": ["seed-tts-3.0", "minimax-speech-2.8", "audio-labs-v4"],
+            "chat_models": [],
+            "model_names": {
+                "seedream-5.5": "Seedream 5.5",
+                "seedream-5.0-pro": "Seedream 5.0 Pro",
+                "seedance-2.6": "即梦 Seedance 2.6",
+                "seed-tts-3.0": "Seed TTS 3.0",
+                "audio-labs-v4": "音频模型 Labs V4",
+            },
+            "model_names_by_kind": {
+                "image": {
+                    "seedream-5.5": "Seedream 5.5",
+                    "seedream-5.0-pro": "Seedream 5.0 Pro",
+                    "seedream-5.0-flash": "Seedream 5.0 Flash",
+                    "seedream-5.0-lite": "Seedream 5.0 Lite",
+                },
+                "video": {
+                    "seedance-2.6": "即梦 Seedance 2.6",
+                    "seedance-2.6-flash": "即梦 Seedance 2.6 Flash",
+                    "seedance-2.5": "即梦 Seedance 2.5",
+                    "seedance-2.0-vip": "即梦 Seedance 2.0 VIP",
+                },
+                "audio": {
+                    "seed-tts-3.0": "Seed TTS 3.0",
+                    "minimax-speech-2.8": "MiniMax Speech 2.8",
+                    "audio-labs-v4": "音频模型 Labs V4",
+                },
+                "chat": {},
+            },
+            "source": "cli_catalog",
+        },
+    )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        # 1) 拉取浮层：图像 / 视频 / 音频 3 列（无 LLM 列），官方全称原样展示，含音频模型。
+        frame.locator("#fetchModelsBtn").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+        picker_cols = frame.locator("#pickerList .picker-col").evaluate_all(
+            "els => els.map(e => e.dataset.pickerCol)"
+        )
+        assert picker_cols == ["image", "video", "audio"], picker_cols
+        img_labels = frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-model-label"
+        ).evaluate_all("els => els.map(e => e.textContent.trim())")
+        aud_labels = frame.locator(
+            "#pickerList [data-picker-col='audio'] .picker-model-label"
+        ).evaluate_all("els => els.map(e => e.textContent.trim())")
+        assert img_labels[0] == "Seedream 5.5", img_labels
+        assert "Seedream 5.0 Pro" in img_labels, img_labels
+        assert "音频模型 Labs V4" in aud_labels, aud_labels
+        # 勾选音频模型并确认应用。
+        frame.locator(
+            "#pickerList [data-picker-col='audio'] .picker-row[data-model-id='seed-tts-3.0']"
+        ).click()
+        frame.locator("#modelPickerOverlay button[onclick='applyModelPicker()']").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="hidden")
+        # 2) 确认后模型列表：按实际有模型的分类动态分列（3 列），空 LLM 列隐藏，全部可删无锁定。
+        metrics = frame.locator("#modelColumns").evaluate(
+            """() => {
+                const cols = document.getElementById('modelColumns');
+                const sections = Array.from(cols.querySelectorAll('[data-model-col]'));
+                const visible = sections
+                    .filter(s => !s.hidden)
+                    .map(s => s.dataset.modelCol);
+                const gridCols = getComputedStyle(cols).gridTemplateColumns
+                    .split(' ').filter(Boolean).length;
+                const list = cols.querySelector('[data-model-col="image"] .model-list');
+                return {
+                    dataColCount: cols.dataset.colCount,
+                    cssVar: cols.style.getPropertyValue('--model-cols').trim(),
+                    visible,
+                    gridCols,
+                    locked: cols.querySelectorAll('.is-locked').length,
+                    readonly: cols.querySelectorAll('.model-row input[readonly]').length,
+                    disabledButtons: cols.querySelectorAll('.model-row button[disabled]').length,
+                    listOverflowY: getComputedStyle(list).overflowY,
+                    audioVisible: !cols.querySelector('[data-model-col="audio"]').hidden,
+                };
+            }"""
+        )
+        assert metrics["dataColCount"] == "3", metrics
+        assert metrics["cssVar"] == "3", metrics
+        assert metrics["visible"] == ["image", "video", "audio"], metrics
+        assert metrics["gridCols"] == 3, metrics
+        assert metrics["locked"] == 0 and metrics["readonly"] == 0, metrics
+        assert metrics["disabledButtons"] == 0, metrics
+        assert metrics["listOverflowY"] in {"auto", "scroll"}, metrics
+        assert metrics["audioVisible"] is True, metrics
+        audio_vals = frame.locator("#audioModelList .model-row input").evaluate_all(
+            "els => els.map(e => e.value)"
+        )
+        assert audio_vals == ["seed-tts-3.0"], audio_vals
+        # 3) 删光音频列后音频列自动隐藏，列数降为 2，删除结果可保存持久化。
+        for _ in range(len(audio_vals)):
+            frame.locator("#audioModelList .model-row button").first.click()
+        after_audio_delete = frame.locator("#modelColumns").evaluate(
+            """() => {
+                const cols = document.getElementById('modelColumns');
+                const sections = Array.from(cols.querySelectorAll('[data-model-col]'));
+                return {
+                    dataColCount: cols.dataset.colCount,
+                    visible: sections.filter(s => !s.hidden).map(s => s.dataset.modelCol),
+                };
+            }"""
+        )
+        assert after_audio_delete["dataColCount"] == "2", after_audio_delete
+        assert after_audio_delete["visible"] == ["image", "video"], after_audio_delete
+        with expect_providers_put(page) as saved:
+            settings_save_button(page, frame).click()
+        assert saved.value.status == 200
+        stored = read_stored_providers(page, base)["jimeng"]
+        assert stored["audio_models"] == []
         assert errors == []
