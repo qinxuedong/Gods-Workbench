@@ -17,8 +17,9 @@
 /**
  * QIN-746（GitHub #1048）创建剧集流水线提交表单 FormData 参数类型错误回归。
  *
- * 行为证据：完整执行真实产品文件 web/js/modules/episode-pipeline.js（不切片、不正则匹配），
- * 在最小 DOM 宿主中注册其真实的文档级 submit 事件委托；宿主提供的 FormData 按浏览器语义
+ * 行为证据：按 QIN-602 同款做法把 web/js/modules/episode-pipeline.js 完整副本放入临时目录
+ * （仅补 package.json {"type":"module"}），由原生 import() 真实加载执行（不切片、不正则匹配、
+ * 不用 vm 片段）；在最小 DOM 宿主中注册其真实的文档级 submit 事件委托；宿主提供的 FormData 按浏览器语义
  * 校验参数（仅接受 FORM 元素，传入 Document 等会抛出同样的 TypeError），以此复现
  * `Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.`。
  *
@@ -33,11 +34,11 @@
  */
 
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {copyFileSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
-import vm from 'node:vm';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PRODUCT_MODULE = path.join(ROOT, 'web', 'js', 'modules', 'episode-pipeline.js');
@@ -411,22 +412,29 @@ async function bootHost({postHandler} = {}) {
     dateTime: value => String(value ?? ''),
   });
 
-  try {
-    // 完整执行真实产品脚本：不切片、不改造，脚本自己注册文档级 submit 委托并执行首屏 load()。
-    vm.runInThisContext(readFileSync(PRODUCT_MODULE, 'utf8'), {filename: 'web/js/modules/episode-pipeline.js'});
-  } catch (error) {
+  const treeRoot = mkdtempSync(path.join(os.tmpdir(), 'gw-qin746-esm-'));
+  const restoreGlobals = () => {
     for (const [key, descriptor] of saved) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
       else delete globalThis[key];
     }
+  };
+  try {
+    // 真实加载完整产品脚本：整份文件原样复制到临时目录（仅补 type=module），由原生 import() 执行；
+    // 脚本自己注册文档级 submit 委托并执行首屏 load()，测试不切片、不替换任何产品逻辑。
+    writeFileSync(path.join(treeRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
+    const moduleFile = path.join(treeRoot, 'episode-pipeline.js');
+    copyFileSync(PRODUCT_MODULE, moduleFile);
+    await import(pathToFileURL(moduleFile).href);
+  } catch (error) {
+    restoreGlobals();
+    try { rmSync(treeRoot, {recursive: true, force: true}); } catch (_) {}
     throw error;
   }
 
   const dispose = () => {
-    for (const [key, descriptor] of saved) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else delete globalThis[key];
-    }
+    restoreGlobals();
+    try { rmSync(treeRoot, {recursive: true, force: true}); } catch (_) {}
   };
 
   const initialGet = () => requests.filter(item => item.url.startsWith('/api/episode-pipelines?project_id=') && item.method === 'GET');
