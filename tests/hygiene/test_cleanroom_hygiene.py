@@ -320,7 +320,7 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
 # 任何票增删自己的分片都不需要重算下面这个常量，也就不会形成并行 PR 的热点。
 ADMISSION_METADATA_PATH = ADMISSION_BASE_METADATA_PATH
 ADMISSION_BASE_METADATA_SHA256 = (
-    "5e3a18195e1f754b96ca52ce2f748b68645bd241a3e6a9828b0f8ae71eabd8fd"
+    "076f6c8aa7afba9dc4126fc53b6538ea24370d7a563f698cb4e595b9c15703fe"
 )
 QUARANTINED_PROMPT_ORIGINAL_PATH = (
     "web/system-prompts/infinite-canvas-prompt-templates.md"
@@ -790,11 +790,11 @@ def test_admission_metadata_hashes_match_current_files(repo_root: Path):
     """当前准入文件哈希必须与机器登记一致；不复用旧 Phase-2 账本。"""
     metadata = _load_admission_metadata(repo_root)
     entries = metadata.get("admitted_files", [])
-    assert len(entries) == 118, (
+    assert len(entries) == 119, (
         "当前准入登记数量必须包含 H01、已批准规范、QIN-376 测试覆盖清单、QIN-382 方案"
         "、MVP1-T4a 嵌入基准冒烟测试、QIN-347 回归测试、QIN-440 产物来源链契约测试"
         "、QIN-443 NLE 导出黄金夹具、QIN-521 快捷键使用指南、QIN-514 P8-A1 治理报告"
-        "、QIN-575 内容哈希契约、QIN-631 原生下拉契约文档与 QIN-626 桌面兼容契约"
+        "、QIN-575 内容哈希契约、QIN-631 原生下拉契约文档与 QIN-626 桌面兼容契约、QIN-736 ponytail 规则要义约定"
     )
     for entry in entries:
         path = repo_root / entry["path"]
@@ -910,6 +910,7 @@ def test_accepted_doc_slices_match_migration_manifest(repo_root: Path):
         "docs/governance/agent-reports-2026-09-21/P8-A1-FRONTEND-BACKEND-API-GAP.md",
         "docs/governance/GLOBAL-NAMING-SPEC.md",
         "docs/governance/LOCAL-DIRECTORY-SPEC.md",
+        "docs/governance/PONYTAIL-RULES-SPEC.md",
         "docs/contracts/PROVIDER-PROTOCOL-BOUNDARIES.md",
         "docs/CI-SKIPPED-TEST-COVERAGE.md",
         "docs/architecture/asset-manager-js-split-plan.md",

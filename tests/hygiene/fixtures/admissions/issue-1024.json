@@ -1,0 +1,24 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1024,
+  "authorization_basis": "GitHub Issue #1024／相国 2026-12-22 选卡裁定；诏令链：中书省起草 → 门下省准（审核件 md5 f429469c…）→ 尚书省 2026-12-22 11:53 派发（QIN-736）",
+  "files": [
+    "docs/governance/PONYTAIL-RULES-SPEC.md",
+    "docs/governance/PROJECT-GOVERNANCE.md",
+    "tests/hygiene/fixtures/admissions/issue-1024.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/hygiene/test_admission_sharding.py"
+  ],
+  "admitted_files": [
+    {
+      "path": "docs/governance/PONYTAIL-RULES-SPEC.md",
+      "classification": "curated_project_governance",
+      "authorization_basis": "GitHub Issue #1024／相国 2026-12-22 选卡裁定（QIN-736）",
+      "sha256": "1ae15e803ee6e14adf73ec18f06d654c1655b8983c74deef0f9d6325ce21b080",
+      "admission": "accepted"
+    }
+  ],
+  "accepted_test_files": [],
+  "notes": "QIN-736：ponytail 规则要义约定落仓库约定层，正源 shared/notes/2026-12-21-ponytail规则要义约定-初稿.md 全文照携；基础账本仅最小同步 PROJECT-GOVERNANCE.md 哈希（scripts/fix-hygiene-registry.py --fix），测试文件仅同步基础账本钉常量、准入计数 118→119（两处）与 H03 治理文档 curated 集合字面量。"
+}

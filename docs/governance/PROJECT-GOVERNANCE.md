@@ -81,3 +81,10 @@
 - 同步本指南、AGENTS.md、SKILL.md 与卫生门禁登记；运行完整卫生门禁验证缺失、额外文件和规范化哈希。
 - 回滚：仅撤销本条、新规范准入登记及对应门禁更新；保留H01与按钮规范历史。
 
+## 11. 2026-12-22 ponytail 规则要义约定准入
+
+- 状态：CURRENT；本记录新增治理约定准入，不改写第7节H01历史集合。凡约定文内标「补强」之条仍系候选、未生效，生效另候相国裁定。
+- 授权来源：相国 2026-12-22 选卡裁定（落点＝GW 仓库约定层、开发线共用）；诏令链：中书省起草 → 门下省准（审核件 md5 f429469c…）→ 尚书省 2026-12-22 11:53 派发；执行票 QIN-736（GitHub Issue #1024）。
+- 新增精确路径：`docs/governance/PONYTAIL-RULES-SPEC.md`，分类`curated_project_governance`；不按目录放行其他设计或治理文件。正源为 `shared/notes/2026-12-21-ponytail规则要义约定-初稿.md`（md5 `8641170d3a14e118eba5f5d14ef5c86d`），只读引用。
+- 验证方法：与正源 R1–R20 段逐字对照；`python -m pytest tests/hygiene/ -v` 通过；改动面核对仅本条记录与新文件两文件。
+- 回滚：仅撤销本条与 `docs/governance/PONYTAIL-RULES-SPEC.md` 的准入登记；保留H01与按钮规范、全局命名等既有登记。
