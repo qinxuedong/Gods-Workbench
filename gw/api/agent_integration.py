@@ -700,7 +700,21 @@ class AgentIntegration:
 
     async def start(self) -> None:
         if self.start_worker_enabled:
+            # 先按 SQLite 真源对账 run/门禁/产物引用，再启动后台轮询。
+            await self.reconcile_recovery()
             await self.worker.start()
+
+    async def reconcile_recovery(self) -> list[Any]:
+        """生产路径的恢复入口：供 start() 与 worker.run_once() 共用。"""
+        from gw.agent_runtime.recovery import RecoveryCoordinator
+
+        coordinator = RecoveryCoordinator(
+            self.repository,
+            Identifier("recovery:host-agent-integration"),
+            gate_store=self.service.gate_store,
+            artifacts=getattr(self.service, "artifacts", None),
+        )
+        return await coordinator.reconcile()
 
     async def stop(self) -> None:
         await self.worker.stop()
@@ -1719,17 +1733,19 @@ def build_agent_integration(
     if services.gate_store is None:
         services = replace(services, gate_store=resolved_gate_store)
 
-    def pipeline_gate_lookup(run_id: str) -> GateState | None:
+    def pipeline_gate_lookup(
+        run_id: str, *, stage_attempt_id: Identifier | None = None
+    ) -> GateState | None:
         try:
             run_identifier = Identifier(run_id)
         except Exception:
             return None
-        records = [
-            record
-            for record in resolved_gate_store.list_for_run(run_identifier)
-            if record.kind is GateKind.master_output
-        ]
-        return records[0].state if len(records) == 1 else None
+        record = resolved_gate_store.resolve_active(
+            run_identifier,
+            GateKind.master_output,
+            stage_attempt_id=stage_attempt_id,
+        )
+        return record.state if record is not None else None
 
     register_pipeline_tools(
         registry, services=services, gate_lookup=pipeline_gate_lookup

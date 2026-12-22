@@ -28,7 +28,7 @@
 - 本模块导出 ``PIPELINE_TOOL_GATE_KINDS`` 映射表供上游编排层对接；
 - 本模块不选择 provider、不读取凭据，真实凭据由服务端视频任务服务管理；
 - 同一 ``run_id`` 与 ``idempotency_key`` 的重复调用只触发一次底层调用
-  （按 ``(run_id, idempotency_key)`` 隔离的有界进程内 LRU 备忘）；
+  （进程内有界 LRU 备忘；已有持久 run 时双写 ``agent_tool_memo``，重启后仍可命中）；
 - 返回值经 ``sanitize_tool_result`` 清洗：绝对路径（POSIX / Windows 盘符 /
   UNC 三种风格，含嵌在普通文本中的路径）一律脱敏，凭据类字段整体剔除；
   底层异常消息同样脱敏后以 ``from None`` 抛出。
@@ -36,6 +36,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import inspect
+import json
 import re
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -296,7 +299,8 @@ class AnimaticGenerateService(Protocol):
     ) -> Mapping[str, Any]: ...
 
 
-GateLookup = Callable[[str], GateState | None]
+# 兼容旧单参回调；新回调可额外接受关键字参数 ``stage_attempt_id`` 以按尝试作用域解析。
+GateLookup = Callable[..., GateState | None]
 
 
 @dataclass
@@ -350,25 +354,145 @@ PIPELINE_TOOL_GATE_KINDS: dict[str, GateKind] = {
 class _BoundedMemo:
     """按 ``(run_id, idempotency_key)`` 隔离的有界 LRU 备忘。
 
-    仅保存在进程内，条目数超过上限时淘汰最久未使用项，避免长时间运行后
-    无界增长；跨 run 的同名幂等键互不串结果。
+    内存层受条目上限约束；当存在真实持久 run 时叠加 ``agent_tool_memo``
+    SQLite 幂等表（请求指纹校验），进程重启后仍命中原结果且不重复外部调用。
     """
 
-    def __init__(self, max_entries: int = _MEMO_MAX_ENTRIES) -> None:
-        self._entries: OrderedDict[tuple[str, str], Any] = OrderedDict()
+    def __init__(
+        self,
+        max_entries: int = _MEMO_MAX_ENTRIES,
+        *,
+        database: Any | None = None,
+        tool_name: str = "",
+    ) -> None:
+        self._entries: OrderedDict[tuple[str, str], tuple[str | None, Any]] = (
+            OrderedDict()
+        )
         self._max_entries = max_entries
+        self._database = database
+        self._tool_name = tool_name
 
-    def get(self, key: tuple[str, str]) -> Any:
-        if key not in self._entries:
-            return _MISSING
-        self._entries.move_to_end(key)
-        return self._entries[key]
+    @staticmethod
+    def _conflict(run_id: str, fingerprint: str | None) -> DomainError:
+        return DomainError(
+            ErrorCode.IDEMPOTENCY_CONFLICT,
+            "The idempotency key was reused with a different tool request.",
+            request_id=run_id,
+        )
 
-    def put(self, key: tuple[str, str], value: Any) -> None:
-        self._entries[key] = value
+    def _run_persisted(self, run_id: str) -> bool:
+        if self._database is None:
+            return False
+        with self._database.connect() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM runs WHERE run_id=?", (run_id,)
+            ).fetchone()
+        return row is not None
+
+    def _remember(self, key: tuple[str, str], fp: str | None, value: Any) -> None:
+        self._entries[key] = (fp, value)
         self._entries.move_to_end(key)
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
+
+    def get(
+        self, key: tuple[str, str], *, request_fingerprint: str | None = None
+    ) -> Any:
+        if key in self._entries:
+            stored_fp, value = self._entries[key]
+            if (
+                request_fingerprint is not None
+                and stored_fp is not None
+                and stored_fp != request_fingerprint
+            ):
+                raise self._conflict(key[0], request_fingerprint)
+            self._entries.move_to_end(key)
+            return value
+        if self._database is None or not self._run_persisted(key[0]):
+            return _MISSING
+        with self._database.connect() as connection:
+            row = connection.execute(
+                "SELECT request_fingerprint, result_json FROM agent_tool_memo"
+                " WHERE run_id=? AND idempotency_key=?",
+                key,
+            ).fetchone()
+        if row is None:
+            return _MISSING
+        if (
+            request_fingerprint is not None
+            and row["request_fingerprint"] != request_fingerprint
+        ):
+            raise self._conflict(key[0], request_fingerprint)
+        value = json.loads(row["result_json"])
+        self._remember(key, row["request_fingerprint"], value)
+        return value
+
+    def put(
+        self,
+        key: tuple[str, str],
+        value: Any,
+        *,
+        request_fingerprint: str | None = None,
+    ) -> None:
+        self._remember(key, request_fingerprint, value)
+        if self._database is None or not self._run_persisted(key[0]):
+            return
+        from gw.core.write_window import writes_blocked
+
+        if writes_blocked():
+            return
+        serialized = json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        connection = self._database.transaction()
+        try:
+            connection.execute(
+                "INSERT INTO agent_tool_memo("
+                "run_id, idempotency_key, request_fingerprint, result_json"
+                ") VALUES(?, ?, ?, ?)"
+                " ON CONFLICT(run_id, idempotency_key) DO NOTHING",
+                (
+                    key[0],
+                    key[1],
+                    request_fingerprint or "",
+                    serialized,
+                ),
+            )
+            self._database.close_commit(connection)
+        except Exception:
+            self._database.close_rollback(connection)
+            raise
+
+
+def _request_fingerprint(tool_name: str, payload: Mapping[str, Any]) -> str:
+    raw = json.dumps(
+        {"tool": tool_name, "payload": payload},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _stage_attempt_id_from_key(idempotency_key: str | None) -> Identifier | None:
+    prefix = "stage-tool:"
+    if not idempotency_key or not idempotency_key.startswith(prefix):
+        return None
+    rest = idempotency_key[len(prefix) :]
+    attempt_raw, separator, tool_name = rest.rpartition(":")
+    if not separator or not attempt_raw or not tool_name:
+        return None
+    try:
+        return Identifier(attempt_raw)
+    except (ValidationError, ValueError):
+        return None
+
+
+def _memo_database(services: PipelineToolServices) -> Any | None:
+    if services.gate_store is None:
+        return None
+    return getattr(services.gate_store, "database", None)
 
 
 def _require_identifier(value: str, *, request_id: str) -> Identifier:
@@ -384,12 +508,47 @@ def _require_identifier(value: str, *, request_id: str) -> Identifier:
 
 
 def _unique_gate_state(
-    gate_store: GateStore | None, run_identifier: Identifier, kind: GateKind
+    gate_store: GateStore | None,
+    run_identifier: Identifier,
+    kind: GateKind,
+    *,
+    idempotency_key: str | None = None,
 ) -> GateState | None:
-    """仅当同 run 存在唯一一条指定 kind 的门禁时返回其状态，否则视为无门禁。"""
-    records = gate_store.list_for_run(run_identifier) if gate_store is not None else ()
-    matching = [record for record in records if record.kind is kind]
-    return matching[0].state if len(matching) == 1 else None
+    """按当前尝试作用域解析门禁；无作用域旧记录仅在唯一时兼容。"""
+    if gate_store is None:
+        return None
+    record = gate_store.resolve_active(
+        run_identifier,
+        kind,
+        stage_attempt_id=_stage_attempt_id_from_key(idempotency_key),
+    )
+    return record.state if record is not None else None
+
+
+def _lookup_gate_state(
+    gate_lookup: GateLookup,
+    run_id: str,
+    *,
+    idempotency_key: str | None,
+) -> GateState | None:
+    """向门禁回调透传尝试作用域，同时兼容仅接受单个 ``run_id`` 的旧回调。"""
+    stage_attempt_id = _stage_attempt_id_from_key(idempotency_key)
+    try:
+        parameters = inspect.signature(gate_lookup).parameters
+    except (TypeError, ValueError):
+        return gate_lookup(run_id)
+    scope_parameter = parameters.get("stage_attempt_id")
+    supports_scope = (
+        scope_parameter is not None
+        and scope_parameter.kind
+        in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}
+    ) or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+    if supports_scope:
+        return gate_lookup(run_id, stage_attempt_id=stage_attempt_id)
+    return gate_lookup(run_id)
 
 
 def is_absolute_path_string(value: str) -> bool:
@@ -468,8 +627,12 @@ def _make_stage_handler(
         run_id = str(payload["run_id"])
         run_identifier = _require_identifier(run_id, request_id="pipeline-tool")
         stage = str(payload["stage"])
+        idempotency_key = str(payload["idempotency_key"])
         gate_state = _unique_gate_state(
-            services.gate_store, run_identifier, _STAGE_GATE_KINDS[stage]
+            services.gate_store,
+            run_identifier,
+            _STAGE_GATE_KINDS[stage],
+            idempotency_key=idempotency_key,
         )
         require_gate_for_tool(
             _STAGE_GATE_REGISTRATION,
@@ -477,9 +640,9 @@ def _make_stage_handler(
             request_id=run_id,
         )
 
-        idempotency_key = str(payload["idempotency_key"])
         memo_key = (run_id, idempotency_key)
-        cached = memo.get(memo_key)
+        fingerprint = _request_fingerprint(memo._tool_name or "stage_generate", payload)
+        cached = memo.get(memo_key, request_fingerprint=fingerprint)
         if cached is not _MISSING:
             return sanitize_tool_result(cached)
         result = await services.stage_candidate.generate_stage_candidate(
@@ -488,8 +651,9 @@ def _make_stage_handler(
             idempotency_key=idempotency_key,
             instructions=payload.get("instructions"),
         )
-        memo.put(memo_key, result)
-        return sanitize_tool_result(result)
+        sanitized = sanitize_tool_result(result)
+        memo.put(memo_key, sanitized, request_fingerprint=fingerprint)
+        return sanitize_tool_result(sanitized)
 
     return handler
 
@@ -515,8 +679,12 @@ def _make_i2v_handler(
 
         run_id = str(payload["run_id"])
         run_identifier = _require_identifier(run_id, request_id="i2v-tool")
+        idempotency_key = str(payload["idempotency_key"])
         gate_state = _unique_gate_state(
-            services.gate_store, run_identifier, GateKind.i2v_submit
+            services.gate_store,
+            run_identifier,
+            GateKind.i2v_submit,
+            idempotency_key=idempotency_key,
         )
         require_gate_for_tool(
             _I2V_GATE_REGISTRATION,
@@ -524,9 +692,9 @@ def _make_i2v_handler(
             request_id=run_id,
         )
 
-        idempotency_key = str(payload["idempotency_key"])
         memo_key = (run_id, idempotency_key)
-        cached = memo.get(memo_key)
+        fingerprint = _request_fingerprint("i2v_generate", payload)
+        cached = memo.get(memo_key, request_fingerprint=fingerprint)
         if cached is not _MISSING:
             return sanitize_tool_result(cached)
         if services.video_task is None or services.video_context is None:
@@ -548,7 +716,7 @@ def _make_i2v_handler(
             services.video_context,
         )
         sanitized = sanitize_tool_result(result)
-        memo.put(memo_key, sanitized)
+        memo.put(memo_key, sanitized, request_fingerprint=fingerprint)
         return sanitize_tool_result(sanitized)
 
     return handler
@@ -578,8 +746,11 @@ def _make_timeline_handler(
 
         run_id = str(payload["run_id"])
         _require_identifier(run_id, request_id="timeline-tool")
+        idempotency_key = str(payload["idempotency_key"])
         gate_state = (
-            gate_lookup(run_id)
+            _lookup_gate_state(
+                gate_lookup, run_id, idempotency_key=idempotency_key
+            )
             if cost_state is not ToolCostState.free and gate_lookup is not None
             else None
         )
@@ -587,9 +758,9 @@ def _make_timeline_handler(
             _GateCostRegistration(cost_state), gate_state, request_id=run_id
         )
 
-        idempotency_key = str(payload["idempotency_key"])
         memo_key = (run_id, idempotency_key)
-        cached = memo.get(memo_key)
+        fingerprint = _request_fingerprint("timeline_compose", payload)
+        cached = memo.get(memo_key, request_fingerprint=fingerprint)
         if cached is not _MISSING:
             return sanitize_tool_result(cached)
         result = await services.compose_timeline(
@@ -600,7 +771,7 @@ def _make_timeline_handler(
             idempotency_key=idempotency_key,
         )
         sanitized = sanitize_tool_result(result)
-        memo.put(memo_key, sanitized)
+        memo.put(memo_key, sanitized, request_fingerprint=fingerprint)
         return sanitize_tool_result(sanitized)
 
     return handler
@@ -632,8 +803,12 @@ def _make_master_render_handler(
 
         run_id = str(payload["run_id"])
         run_identifier = _require_identifier(run_id, request_id="master-tool")
+        idempotency_key = str(payload["idempotency_key"])
         gate_state = _unique_gate_state(
-            gate_store, run_identifier, GateKind.master_output
+            gate_store,
+            run_identifier,
+            GateKind.master_output,
+            idempotency_key=idempotency_key,
         )
         require_gate_for_tool(
             _MASTER_GATE_REGISTRATION,
@@ -641,9 +816,9 @@ def _make_master_render_handler(
             request_id=run_id,
         )
 
-        idempotency_key = str(payload["idempotency_key"])
         memo_key = (run_id, idempotency_key)
-        cached = memo.get(memo_key)
+        fingerprint = _request_fingerprint("master_render", payload)
+        cached = memo.get(memo_key, request_fingerprint=fingerprint)
         if cached is not _MISSING:
             return sanitize_tool_result(cached)
         result = await services.render_master(
@@ -653,7 +828,7 @@ def _make_master_render_handler(
             idempotency_key=idempotency_key,
         )
         sanitized = sanitize_tool_result(result)
-        memo.put(memo_key, sanitized)
+        memo.put(memo_key, sanitized, request_fingerprint=fingerprint)
         return sanitize_tool_result(sanitized)
 
     return handler
@@ -685,8 +860,12 @@ def _make_animatic_handler(
 
         run_id = str(payload["run_id"])
         run_identifier = _require_identifier(run_id, request_id="animatic-tool")
+        idempotency_key = str(payload["idempotency_key"])
         gate_state = _unique_gate_state(
-            gate_store, run_identifier, GateKind.animatic
+            gate_store,
+            run_identifier,
+            GateKind.animatic,
+            idempotency_key=idempotency_key,
         )
         require_gate_for_tool(
             _ANIMATIC_GATE_REGISTRATION,
@@ -694,9 +873,9 @@ def _make_animatic_handler(
             request_id=run_id,
         )
 
-        idempotency_key = str(payload["idempotency_key"])
         memo_key = (run_id, idempotency_key)
-        cached = memo.get(memo_key)
+        fingerprint = _request_fingerprint("animatic_generate", payload)
+        cached = memo.get(memo_key, request_fingerprint=fingerprint)
         if cached is not _MISSING:
             return sanitize_tool_result(cached)
 
@@ -749,10 +928,14 @@ def _make_animatic_handler(
             ) from None
 
         sanitized = sanitize_tool_result(result)
-        memo.put(memo_key, sanitized)
+        memo.put(memo_key, sanitized, request_fingerprint=fingerprint)
         return sanitize_tool_result(sanitized)
 
     return handler
+
+
+def _make_memo(services: PipelineToolServices, tool_name: str) -> _BoundedMemo:
+    return _BoundedMemo(database=_memo_database(services), tool_name=tool_name)
 
 
 def register_pipeline_tools(
@@ -768,7 +951,9 @@ def register_pipeline_tools(
     registry.register_tool(
         ToolRegistration(
             name="script_generate",
-            handler=_make_stage_handler(services, _TOOL_INPUT_SCHEMA, _BoundedMemo()),
+            handler=_make_stage_handler(
+                services, _TOOL_INPUT_SCHEMA, _make_memo(services, "script_generate")
+            ),
             input_schema=_TOOL_INPUT_SCHEMA,
             risk_level=ToolRiskLevel.medium,
             cost_state=ToolCostState.metered,
@@ -782,7 +967,7 @@ def register_pipeline_tools(
                 handler=_make_timeline_handler(
                     services.timeline_compose,
                     _TIMELINE_COMPOSE_INPUT_SCHEMA,
-                    _BoundedMemo(),
+                    _make_memo(services, "timeline_compose"),
                     cost_state=services.timeline_cost_state,
                     gate_lookup=gate_lookup,
                 ),
@@ -795,7 +980,9 @@ def register_pipeline_tools(
     registry.register_tool(
         ToolRegistration(
             name="i2v_generate",
-            handler=_make_i2v_handler(services, _I2V_INPUT_SCHEMA, _BoundedMemo()),
+            handler=_make_i2v_handler(
+                services, _I2V_INPUT_SCHEMA, _make_memo(services, "i2v_generate")
+            ),
             required_permissions=(Identifier("video.generate"),),
             input_schema=_I2V_INPUT_SCHEMA,
             risk_level=ToolRiskLevel.high,
@@ -807,7 +994,9 @@ def register_pipeline_tools(
         ToolRegistration(
             name="storyboard_generate",
             handler=_make_stage_handler(
-                services, _STORYBOARD_INPUT_SCHEMA, _BoundedMemo()
+                services,
+                _STORYBOARD_INPUT_SCHEMA,
+                _make_memo(services, "storyboard_generate"),
             ),
             input_schema=_STORYBOARD_INPUT_SCHEMA,
             risk_level=ToolRiskLevel.medium,
@@ -822,7 +1011,7 @@ def register_pipeline_tools(
                 handler=_make_master_render_handler(
                     services.master_render,
                     _MASTER_RENDER_INPUT_SCHEMA,
-                    _BoundedMemo(),
+                    _make_memo(services, "master_render"),
                     services.gate_store,
                 ),
                 required_permissions=(Identifier("video.generate"),),
@@ -839,7 +1028,7 @@ def register_pipeline_tools(
                 handler=_make_animatic_handler(
                     services.animatic_generate,
                     _ANIMATIC_GENERATE_INPUT_SCHEMA,
-                    _BoundedMemo(),
+                    _make_memo(services, "animatic_generate"),
                     services.gate_store,
                 ),
                 required_permissions=(Identifier("animatic.generate"),),

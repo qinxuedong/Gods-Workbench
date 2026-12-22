@@ -19,6 +19,46 @@ from gw.agent_runtime.config import (
 _DEFAULT_RELATIVE = Path(".local/runtime-dev/data/runtime.sqlite3")
 
 
+def ensure_agent_gates_schema(connection: sqlite3.Connection) -> None:
+    """幂等创建/迁移 ``agent_gates``（方案 A：无外键，仅加列与索引）。
+
+    调用方负责事务边界；本函数不删旧行、不重建表，重复执行无副作用。
+    """
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS agent_gates (
+            gate_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            state TEXT NOT NULL,
+            version INTEGER NOT NULL CHECK(version >= 0),
+            history_json TEXT NOT NULL,
+            stage_attempt_id TEXT,
+            artifact_version_id TEXT
+        )
+        """
+    )
+    columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(agent_gates)")
+    }
+    if "stage_attempt_id" not in columns:
+        connection.execute(
+            "ALTER TABLE agent_gates ADD COLUMN stage_attempt_id TEXT"
+        )
+    if "artifact_version_id" not in columns:
+        connection.execute(
+            "ALTER TABLE agent_gates ADD COLUMN artifact_version_id TEXT"
+        )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS ix_agent_gates_run "
+        "ON agent_gates(run_id, gate_id)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS ix_agent_gates_scope "
+        "ON agent_gates(run_id, kind, stage_attempt_id)"
+    )
+
+
 class _ClosingConnection(sqlite3.Connection):
     """Connection context manager that also closes its file handle on exit."""
 
@@ -182,8 +222,35 @@ class SQLiteDatabase:
                     lease_generation INTEGER NOT NULL,
                     checkpoint_json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS agent_gates (
+                    gate_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    version INTEGER NOT NULL CHECK(version >= 0),
+                    history_json TEXT NOT NULL,
+                    stage_attempt_id TEXT,
+                    artifact_version_id TEXT
+                );
+                CREATE INDEX IF NOT EXISTS ix_agent_gates_run
+                    ON agent_gates(run_id, gate_id);
+                CREATE TABLE IF NOT EXISTS agent_tool_memo (
+                    run_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    request_fingerprint TEXT NOT NULL,
+                    result_json TEXT NOT NULL,
+                    PRIMARY KEY(run_id, idempotency_key)
+                );
                 """
             )
+            # 存量库可能缺少 T6d 作用域列；幂等加列/补索引，不重建表不删旧行。
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                ensure_agent_gates_schema(connection)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
 
     def transaction(self) -> sqlite3.Connection:
         """Return a connection with an immediate write transaction begun."""

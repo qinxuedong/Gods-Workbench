@@ -35,6 +35,9 @@ class RuntimeBackgroundWorker:
             self._task = None
 
     async def run_once(self) -> None:
+        reconcile = getattr(self.integration, "reconcile_recovery", None)
+        if callable(reconcile):
+            await reconcile()
         cursor = None
         while True:
             # Do not observe a queued row between service persistence and its
