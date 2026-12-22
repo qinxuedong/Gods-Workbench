@@ -584,3 +584,73 @@ def test_jimeng_query_result_normalizes_querying_status_to_running(monkeypatch):
     assert result["status"] == "running"
     assert cli_runtime._normalize_dreamina_status("querying") == "running"
     assert cli_runtime._normalize_dreamina_status("Querying") == "running"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_subcommand", "expected_resolution"),
+    [
+        (
+            {"prompt": "一只橘猫", "model_version": "seedance2.0", "duration": 5},
+            "text2video",
+            "720p",
+        ),
+        (
+            {
+                "prompt": "一只橘猫",
+                "model_version": "seedance2.0",
+                "duration": 5,
+                "image_path": "/isolated/first.png",
+            },
+            "image2video",
+            "720p",
+        ),
+        (
+            {
+                "prompt": "一只橘猫",
+                "model_version": "seedance2.0",
+                "duration": 5,
+                "video_resolution": "1080p",
+            },
+            "text2video",
+            "1080p",
+        ),
+        (
+            {
+                "prompt": "一只橘猫",
+                "model_version": "seedance2.0",
+                "duration": 5,
+                "video_resolution": "4k",
+            },
+            "text2video",
+            "720p",
+        ),
+    ],
+)
+def test_jimeng_submit_video_always_passes_video_resolution(
+    monkeypatch, kwargs, expected_subcommand, expected_resolution
+):
+    """即梦 CLI 1.4.x 要求 --video_resolution 必填，未传或非法值回退 720p（QIN-742）。"""
+    seen = {}
+
+    def fake_run(argv, endpoint, code, *, timeout_seconds=30):
+        seen["argv"] = tuple(argv)
+        return {
+            "command": " ".join(argv),
+            "returncode": 0,
+            "stdout": json.dumps(
+                {
+                    "submit_id": "768018b7-ffb0-465f-88cc-9e941b1b1a40",
+                    "gen_status": "querying",
+                }
+            ),
+            "stderr": "",
+        }
+
+    monkeypatch.setattr(cli_runtime, "_run_dreamina_argv", fake_run)
+    result = cli_runtime.jimeng_submit_video(**kwargs)
+    argv = seen["argv"]
+    assert argv[0] == expected_subcommand
+    assert f"--video_resolution={expected_resolution}" in argv
+    assert "--poll=0" in argv
+    assert result["submit_id"] == "768018b7-ffb0-465f-88cc-9e941b1b1a40"
+    assert result["status"] == "running"

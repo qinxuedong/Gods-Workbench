@@ -591,6 +591,11 @@ def jimeng_submit_video(
     if clean_model and not _SAFE_MODEL_VERSION.fullmatch(clean_model):
         raise CleanroomException(422, "VIDEO_MODEL_UNSUPPORTED", "即梦视频模型名称不合法")
     clamped_duration = max(4, min(15, int(round(float(duration)))))
+    # 即梦 CLI 1.4.x 起 text2video/image2video 均要求 --video_resolution 必填（QIN-742）；
+    # 未传或不在受支持集合内时回退 720p（CLI 帮助中全部受支持模型的公共档位）。
+    clean_resolution = str(video_resolution or "").strip().lower()
+    if clean_resolution not in _ALLOWED_JIMENG_VIDEO_RESOLUTIONS:
+        clean_resolution = "720p"
     argv: list[str] = []
     if image_path:
         argv.extend(["image2video", f"--image={image_path}", f"--prompt={prompt}"])
@@ -601,8 +606,7 @@ def jimeng_submit_video(
     argv.append(f"--duration={clamped_duration}")
     if clean_model:
         argv.append(f"--model_version={clean_model}")
-    if video_resolution and video_resolution in _ALLOWED_JIMENG_VIDEO_RESOLUTIONS:
-        argv.append(f"--video_resolution={video_resolution}")
+    argv.append(f"--video_resolution={clean_resolution}")
     argv.append("--poll=0")
     result = _run_dreamina_argv(
         argv,
