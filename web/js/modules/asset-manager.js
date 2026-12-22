@@ -6788,7 +6788,8 @@ function registryCardMetaTagsSignature(){
 function registryCardFormatLabel(item={}){
     const isLut = String(item.kind || item.media_type || item.type || '').toLowerCase() === 'lut'
         || registryAssetExtension(item).toLowerCase() === 'cube';
-    return isLut ? 'LUT' : (registryAssetExtension(item).toUpperCase() || 'FILE');
+    const format = isLut ? 'LUT' : (registryAssetExtension(item).toUpperCase() || 'FILE');
+    return format;
 }
 function formatRegistryCardFps(raw){
     const value = Number(raw || 0);
