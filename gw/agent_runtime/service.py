@@ -35,6 +35,9 @@ from gw.agent_runtime.models import (
     AttemptKind,
     AttemptStatus,
     BudgetDecision,
+    BudgetOutcomeState,
+    BudgetReservationRequest,
+    BudgetSettlement,
     BudgetState,
     ClarificationQuestion,
     ClarificationRead,
@@ -46,6 +49,7 @@ from gw.agent_runtime.models import (
     LeaseGrant,
     ModelInvocationRequest,
     ModelInvocationResult,
+    NonEmptyText,
     PausedReason,
     Reason,
     ReviewConclusion,
@@ -70,6 +74,7 @@ from gw.agent_runtime.policy import (
 )
 from gw.agent_runtime.ports import (
     ArtifactExportPort,
+    BudgetPort,
     CheckpointBackend,
     ConfigurationPort,
     ExportPayload,
@@ -93,29 +98,27 @@ _PROPOSAL_CREDENTIAL_VALUE = re.compile(
     r"\b\s*[:=]\s*\S+|\bbearer\s+\S+|\bsk-[A-Za-z0-9_-]{8,}"
 )
 
-# MVP2-T6c：阶段执行完成后需要接线的已注册生产能力工具（T4/T5 的稳定工具名）。
-# 工具未注册、入参不足以满足其登记 schema、或成本非 free 且门禁未批准时一律
+# MVP2-T6c：阶段执行放行后需要接线的已注册生产能力工具（T4/T5 的稳定工具名）。
+# 工具未注册、入参不足以满足其登记 schema、门禁未批准或预算未放行时一律
 # 跳过（fail closed），既不伪造调用，也不把跳过当作失败。
 _STAGE_CAPABILITY_TOOLS: dict[str, tuple[str, ...]] = {
     StageId.full_script.value: ("script_generate",),
     StageId.scene_script.value: ("script_generate",),
-    StageId.storyboard_text.value: ("storyboard_generate",),
+    StageId.storyboard_text.value: (
+        "storyboard_generate",
+        "animatic_generate",
+        "i2v_generate",
+    ),
     StageId.delivery_check.value: ("timeline_compose", "master_render"),
-}
-
-# 阶段与其成本门禁种类：门禁批准即用户已授权该阶段的一次成本工具调用。
-_STAGE_CAPABILITY_GATE: dict[str, GateKind] = {
-    StageId.full_script.value: GateKind.script,
-    StageId.scene_script.value: GateKind.script,
-    StageId.storyboard_text.value: GateKind.storyboard,
-    StageId.delivery_check.value: GateKind.master_output,
 }
 
 # 已注册生产能力工具名 → 门禁种类的显式唯一映射。工具名与 GateKind 取值并不同名，
 # 禁止按枚举做隐式强转；未登记的非免费/关键工具一律 fail closed。
+# 样片工具尚未在公开代码注册，仍显式登记 animatic 门禁映射，待工具落地即受门禁约束。
 TOOL_TO_GATE_KIND: dict[str, GateKind] = {
     "script_generate": GateKind.script,
     "storyboard_generate": GateKind.storyboard,
+    "animatic_generate": GateKind.animatic,
     "i2v_generate": GateKind.i2v_submit,
     "timeline_compose": GateKind.master_output,
     "master_render": GateKind.master_output,
@@ -128,6 +131,26 @@ _STAGE_TOOL_BUDGET_REASON = (
 
 # 产物写回契约端口：上游实现负责真正的素材注册表写入，此处只负责接线。
 ArtifactWritebackPort = Callable[[Mapping[str, Any]], Any]
+
+
+def _stage_writeback_asset_id(artifact_id: str, version_id: str) -> str:
+    """生成符合素材注册表安全规则、且随产物版本唯一变化的稳定 asset_id。"""
+    prefix = re.sub(r"[^A-Za-z0-9._-]+", "-", artifact_id).strip("._-")[:80]
+    if not prefix or not prefix[0].isalnum():
+        prefix = "artifact"
+    digest = hashlib.sha256(f"{artifact_id}:{version_id}".encode()).hexdigest()[:24]
+    return f"{prefix}-{digest}"
+
+
+def _stage_string_list(value: Any) -> list[str]:
+    """只保留显式提供的非空字符串列表，避免把任意运行态对象塞进 provenance。"""
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return []
+    items: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item.strip():
+            items.append(item.strip())
+    return list(dict.fromkeys(items))
 
 
 def _authorizer_accepts_run_id(authorizer: Any) -> bool:
@@ -305,6 +328,7 @@ class AgentRuntimeService:
         orchestrator_role: str | None = None,
         execution_authorizer: Any | None = None,
         artifact_writeback: ArtifactWritebackPort | None = None,
+        budget_port: BudgetPort | None = None,
         owner_id: Identifier | None = None,
         lease_seconds: int = 120,
     ) -> None:
@@ -324,6 +348,7 @@ class AgentRuntimeService:
         self.orchestrator_role = orchestrator_role
         self.execution_authorizer = execution_authorizer
         self.artifact_writeback = artifact_writeback
+        self.budget_port = budget_port
         self._execution_authorizer_has_run_id = (
             _authorizer_accepts_run_id(execution_authorizer)
             if execution_authorizer is not None
@@ -1801,6 +1826,41 @@ class AgentRuntimeService:
         return records[0].state if len(records) == 1 else None
 
     @staticmethod
+    def _stage_pipeline_id(state: Mapping[str, Any], run_id: Identifier) -> str:
+        raw = state.get("pipeline_id")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+        return f"agent-run-{run_id.root}"
+
+    @staticmethod
+    def _stage_timeline_manifest(
+        *,
+        run_id: Identifier,
+        project_id: Identifier,
+        attempt: StageAttempt,
+        state: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        pipeline_id = AgentRuntimeService._stage_pipeline_id(state, run_id)
+        provided = state.get("timeline_manifest")
+        if isinstance(provided, Mapping):
+            manifest = dict(provided)
+            manifest.setdefault("pipeline_id", pipeline_id)
+            manifest.setdefault("project_id", project_id.root)
+            return manifest
+        manifest_id = f"agent-manifest-{attempt.stage_attempt_id.root}"
+        if len(manifest_id) > 128:
+            digest = hashlib.sha256(manifest_id.encode()).hexdigest()[:32]
+            manifest_id = f"agent-manifest-{digest}"
+        return {
+            "manifest_id": manifest_id,
+            "pipeline_id": pipeline_id,
+            "project_id": project_id.root,
+            "schema_version": "openfilm.timeline_manifest.v1",
+            "version": 1,
+            "tracks": [{"track_id": "track-01", "kind": "video", "clips": []}],
+        }
+
+    @staticmethod
     def _stage_tool_arguments(
         registration: Any,
         *,
@@ -1808,20 +1868,39 @@ class AgentRuntimeService:
         project_id: Identifier,
         stage: StageId,
         attempt: StageAttempt,
+        state: Mapping[str, Any],
     ) -> dict[str, Any] | None:
-        """只按工具登记 schema 声明的字段构造入参；不足以满足必填时返回 None。"""
+        """按工具登记 schema 构造真实入参；必填仍无法满足时返回 None（fail closed）。"""
         schema = getattr(registration, "input_schema", None)
         properties = schema.get("properties") if isinstance(schema, Mapping) else None
         if not isinstance(properties, Mapping):
             properties = {}
-        values = {
+        values: dict[str, Any] = {
             "run_id": run_id.root,
             "project_id": project_id.root,
             "stage": stage.value,
             "idempotency_key": (
                 f"stage-tool:{attempt.stage_attempt_id.root}:{registration.name}"
             ),
+            "pipeline_id": AgentRuntimeService._stage_pipeline_id(state, run_id),
+            "timeline_manifest": AgentRuntimeService._stage_timeline_manifest(
+                run_id=run_id,
+                project_id=project_id,
+                attempt=attempt,
+                state=state,
+            ),
         }
+        identity_keys = {"run_id", "project_id", "stage", "idempotency_key"}
+        for source_name in ("stage_tool_inputs", "capability_tool_inputs"):
+            source = state.get(source_name)
+            if not isinstance(source, Mapping):
+                continue
+            provided = source.get(registration.name)
+            if not isinstance(provided, Mapping):
+                continue
+            for key, value in provided.items():
+                if key in properties and key not in identity_keys:
+                    values[key] = value
         arguments = {key: value for key, value in values.items() if key in properties}
         stage_property = properties.get("stage")
         if isinstance(stage_property, Mapping):
@@ -1841,6 +1920,7 @@ class AgentRuntimeService:
         stage: StageId,
         attempt: StageAttempt,
         actor_id: Identifier,
+        state: Mapping[str, Any],
     ) -> dict[str, Any]:
         """接线该阶段已注册的生产能力工具；失败只登记，不回滚已批准产物引用。"""
         record: dict[str, Any] = {
@@ -1855,51 +1935,112 @@ class AgentRuntimeService:
                 {"tool": None, "reason": "stage_has_no_capability_tool"}
             )
             return record
-        gate_state = self._stage_capability_gate_state(
-            run_id, _STAGE_CAPABILITY_GATE.get(stage.value)
-        )
         for name in tool_names:
             try:
                 registration = self.registry.get_tool(name)
             except DomainError:
                 record["skipped"].append({"tool": name, "reason": "tool_not_registered"})
                 continue
-            metered = registration.cost_state is not ToolCostState.free
-            if metered and gate_state is not GateState.approved:
-                record["skipped"].append({"tool": name, "reason": "gate_not_approved"})
-                continue
+            requires_gate = (
+                registration.cost_state is not ToolCostState.free
+                or registration.risk_level is ToolRiskLevel.critical
+            )
+            if requires_gate:
+                gate_kind = TOOL_TO_GATE_KIND.get(name)
+                if gate_kind is None:
+                    record["skipped"].append(
+                        {"tool": name, "reason": "gate_kind_unmapped"}
+                    )
+                    continue
+                gate_state = self._stage_capability_gate_state(run_id, gate_kind)
+                if gate_state is not GateState.approved:
+                    record["skipped"].append(
+                        {"tool": name, "reason": "gate_not_approved"}
+                    )
+                    continue
             arguments = self._stage_tool_arguments(
                 registration,
                 run_id=run_id,
                 project_id=project_id,
                 stage=stage,
                 attempt=attempt,
+                state=state,
             )
             if arguments is None:
                 record["skipped"].append(
                     {"tool": name, "reason": "arguments_unavailable"}
                 )
                 continue
-            budget = (
-                BudgetDecision(
-                    state=BudgetState.allowed,
-                    amount=None,
-                    currency=None,
-                    reason=Reason(_STAGE_TOOL_BUDGET_REASON),
-                )
-                if metered
-                else None
+            budget: BudgetDecision | None = None
+            operation_id = Identifier(
+                f"episode:{run_id.root}:stage-tool:{attempt.stage_attempt_id.root}:{name}"
             )
+            if requires_gate:
+                if self.budget_port is None:
+                    record["skipped"].append(
+                        {"tool": name, "reason": "budget_port_not_configured"}
+                    )
+                    continue
+                try:
+                    budget = await self.budget_port.reserve(
+                        BudgetReservationRequest(
+                            operation_id=operation_id,
+                            upper_bound_amount=None,
+                            currency=None,
+                            unknown_reason=NonEmptyText(
+                                _STAGE_TOOL_BUDGET_REASON
+                            ),
+                        )
+                    )
+                except DomainError as exc:
+                    record["failed"].append(
+                        {"tool": name, "code": exc.code.value}
+                    )
+                    continue
+                except Exception:
+                    record["failed"].append(
+                        {
+                            "tool": name,
+                            "code": ErrorCode.UPSTREAM_UNAVAILABLE.value,
+                        }
+                    )
+                    continue
+                if budget.state is not BudgetState.allowed:
+                    record["skipped"].append(
+                        {"tool": name, "reason": "budget_denied"}
+                    )
+                    continue
+            invoked = False
             try:
-                await self.registry.invoke_tool(name, actor_id, arguments, budget=budget)
+                await self.registry.invoke_tool(
+                    name, actor_id, arguments, budget=budget
+                )
+                invoked = True
             except DomainError as exc:
                 # 工具失败不得让已落盘的产物版本与门禁台账失效，只登记稳定错误码。
                 record["failed"].append({"tool": name, "code": exc.code.value})
-                continue
             except Exception:  # 工具实现的任意异常同属工具失败，不外溢为运行时失败
                 record["failed"].append(
                     {"tool": name, "code": ErrorCode.UPSTREAM_UNAVAILABLE.value}
                 )
+            finally:
+                if requires_gate and self.budget_port is not None:
+                    try:
+                        await self.budget_port.settle(
+                            BudgetSettlement(
+                                operation_id=operation_id,
+                                outcome_state=BudgetOutcomeState.unknown,
+                                actual_amount=None,
+                                currency=None,
+                                unknown_reason=NonEmptyText(
+                                    _STAGE_TOOL_BUDGET_REASON
+                                ),
+                            )
+                        )
+                    except Exception:
+                        # 结算失败保留 reserved_unknown 保守计数，不阻断已放行阶段。
+                        pass
+            if not invoked:
                 continue
             record["invoked"].append(
                 {
@@ -1920,24 +2061,41 @@ class AgentRuntimeService:
         artifact: ArtifactRef,
         review: ReviewRecord,
         gate: Any,
+        state: Mapping[str, Any],
     ) -> dict[str, Any]:
         """调用上游产物写回契约；未注入端口时明确 skip，不伪造成功。"""
         port = self.artifact_writeback
         if port is None:
             return {"status": "skipped", "reason": "writeback_port_not_configured"}
+        # provenance 严格对齐 ``ProducedAssetProvenance`` 注册契约（extra=forbid）。
         provenance = {
             "project_id": project_id.root,
-            "run_id": run_id.root,
             "task_id": attempt.stage_attempt_id.root,
-            "stage": stage.value,
-            "artifact_id": artifact.artifact_id.root,
             "artifact_version_id": artifact.version_id.root,
+            "reference_asset_ids": _stage_string_list(
+                state.get("reference_asset_ids")
+            ),
+            "shot_ids": _stage_string_list(state.get("shot_ids")),
+            "produced_by": "agent_pipeline",
+        }
+        metadata = {
+            "run_id": run_id.root,
+            "stage": stage.value,
+            "task_id": attempt.stage_attempt_id.root,
+            "artifact_id": artifact.artifact_id.root,
             "content_hash": artifact.content_hash.root,
             "review_id": review.review_id.root,
             "gate": gate.gate.value,
         }
+        payload = {
+            "asset_id": _stage_writeback_asset_id(
+                artifact.artifact_id.root, artifact.version_id.root
+            ),
+            "provenance": provenance,
+            "metadata": metadata,
+        }
         try:
-            written = port(provenance)
+            written = port(payload)
             if inspect.isawaitable(written):
                 await written
         except DomainError as exc:
@@ -1947,6 +2105,7 @@ class AgentRuntimeService:
         return {
             "status": "written",
             "artifact_version_id": artifact.version_id.root,
+            "asset_id": payload["asset_id"],
         }
 
     async def start_run(
@@ -2611,38 +2770,6 @@ class AgentRuntimeService:
             for role_name in dict.fromkeys(roles_to_revalidate):
                 await dispatch_guard(role_name)
 
-            # MVP2-T6c：此时候选产物版本、阶段尝试引用与门禁台账均已持久，
-            # 才接线该阶段已注册的能力工具与产物写回契约；工具或写回失败只登记
-            # 结果，绝不回滚已批准的产物引用。
-            stage_capabilities = await self._dispatch_stage_capabilities(
-                project_id=project_id,
-                run_id=run_id,
-                stage=stage,
-                attempt=attempt,
-                actor_id=actor_id,
-            )
-            state.setdefault("stage_capabilities", {})[stage.value] = stage_capabilities
-            state["stage_artifact_writeback"] = await self._write_back_stage_artifact(
-                project_id=project_id,
-                run_id=run_id,
-                stage=stage,
-                attempt=attempt,
-                artifact=artifact,
-                review=review,
-                gate=gate,
-            )
-            events.append(
-                make_event(
-                    run_id,
-                    run.version.root + 1,
-                    "stage.capability.recorded",
-                    "Stage capability tools and the artifact write-back contract were wired after durable approval evidence.",
-                    stage=stage,
-                    stage_attempt_id=attempt.stage_attempt_id,
-                    artifact_version_ids=[artifact.version_id],
-                )
-            )
-
             # The exact rejection context has now reached the planner, writer,
             # and reviewer. Retire it atomically with this completed revision so
             # a later stage cannot inherit an unrelated human instruction.
@@ -2653,6 +2780,13 @@ class AgentRuntimeService:
                 status=next_status,
                 current_stage=next_stage,
                 paused_reason=paused_reason,
+            )
+            stage_released = (
+                gate.gate.value == "pass"
+                and next_status in {RunStatus.running, RunStatus.succeeded}
+                and isinstance(state.get("current_artifacts_by_stage"), Mapping)
+                and state["current_artifacts_by_stage"].get(stage.value)
+                == artifact.version_id.root
             )
             result = await self.repository.commit_transition(
                 run_id,
@@ -2667,6 +2801,71 @@ class AgentRuntimeService:
                 attempts=records,
                 reviews=[review],
             )
+            # MVP2-T6c：只有本次事务已提交、且阶段确实达到已批准放行状态
+            # （门禁 pass、运行继续/完成且当前产物引用已落盘）后才触发能力工具与写回。
+            # 工具或写回失败只额外登记，绝不回滚已提交的已批准产物引用。
+            if stage_released:
+                capability_state = await self._state(run_id)
+                stage_capabilities = await self._dispatch_stage_capabilities(
+                    project_id=project_id,
+                    run_id=run_id,
+                    stage=stage,
+                    attempt=attempt,
+                    actor_id=actor_id,
+                    state=capability_state,
+                )
+                writeback_result = await self._write_back_stage_artifact(
+                    project_id=project_id,
+                    run_id=run_id,
+                    stage=stage,
+                    attempt=attempt,
+                    artifact=artifact,
+                    review=review,
+                    gate=gate,
+                    state=capability_state,
+                )
+                capability_state.setdefault("stage_capabilities", {})[
+                    stage.value
+                ] = stage_capabilities
+                writebacks = capability_state.get("stage_artifact_writeback")
+                if not isinstance(writebacks, dict) or "status" in writebacks:
+                    writebacks = {}
+                writebacks[stage.value] = writeback_result
+                capability_state["stage_artifact_writeback"] = writebacks
+                capability_event = make_event(
+                    run_id,
+                    result.version.root + 1,
+                    "stage.capability.recorded",
+                    "Stage capability tools and the artifact write-back contract were wired after durable approval evidence.",
+                    stage=stage,
+                    stage_attempt_id=attempt.stage_attempt_id,
+                    artifact_version_ids=[artifact.version_id],
+                )
+                capability_key = Identifier(
+                    "stage-capability:"
+                    + hashlib.sha256(
+                        f"{idempotency_key.root}:{attempt.stage_attempt_id.root}".encode()
+                    ).hexdigest()[:32]
+                )
+                result = await self.repository.commit_transition(
+                    run_id,
+                    result.version.root,
+                    self._next_run(result),
+                    [capability_event],
+                    {},
+                    lease=lease_session.lease,
+                    idempotency_key=capability_key,
+                    request_fingerprint=_fingerprint(
+                        {
+                            "op": "stage-capability",
+                            "run_id": run_id.root,
+                            "stage": stage.value,
+                            "attempt_id": attempt.stage_attempt_id.root,
+                            "artifact_version_id": artifact.version_id.root,
+                        }
+                    ),
+                    runtime_state=capability_state,
+                )
             if self.checkpoints is not None:
                 await self.checkpoints.save(
                     run_id,

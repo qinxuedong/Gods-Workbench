@@ -139,6 +139,13 @@ class CapabilityRegistry:
         Draft202012Validator.check_schema(dict(registration.input_schema))
         self._tools[registration.name] = registration
 
+    def replace_tool(self, registration: ToolRegistration) -> None:
+        """显式替换已注册工具的宿主/测试实现，保留同一名称与 schema 校验。"""
+        if not registration.name:
+            raise ValueError("Tool name must be non-empty.")
+        Draft202012Validator.check_schema(dict(registration.input_schema))
+        self._tools[registration.name] = registration
+
     def get_role(self, name: str) -> RoleRegistration:
         try:
             return self._roles[name]

@@ -1,13 +1,17 @@
 {
   "schema": "gw.cleanroom-admission-shard/v1",
   "issue": 413,
-  "authorization_basis": "GitHub Issue #413, 2026-10-30",
+  "authorization_basis": "GitHub Issue #413, 2026-10-30；2026-12-22 复审返工扩围说明 comment-7919148304",
   "files": [
     "gw/agent_runtime/service.py",
+    "gw/agent_runtime/policy.py",
+    "gw/api/agent_integration.py",
     "tests/contracts/agent/test_mvp2_t6c_execute_stage_wiring.py",
+    "tests/contracts/agent/test_mvp2_t6a_proposal_wiring.py",
+    "tests/contracts/agent/test_mvp2_t6b_gate_decision_wiring.py",
     "tests/hygiene/fixtures/admissions/issue-413.json"
   ],
   "admitted_files": [],
   "accepted_test_files": [],
-  "notes": "QIN-455：execute_current_stage 接线阶段能力工具与产物写回契约；工具失败只登记结果，不回滚已批准产物引用。"
+  "notes": "QIN-455 复审返工：门禁放行且事务提交后触发工具与写回；真实 pipeline_tools schema/门禁/未知成本台账；生产宿主注册工具并注入写回端口；写回 provenance 对齐并按阶段保存。"
 }
