@@ -185,13 +185,16 @@ def test_url_credentials_query_fragment_and_invalid_port_are_rejected(value):
 
 
 @pytest.mark.parametrize("protocol", ("codex", "gemini-cli", "jimeng", "volcengine"))
-def test_non_http_discovery_is_explicit_without_a_request(protocol, monkeypatch):
+@pytest.mark.parametrize("path", ("test-connection", "probe-async"))
+def test_non_http_connection_probe_is_explicit_without_a_request(
+    protocol, path, monkeypatch
+):
     monkeypatch.setattr(
-        probes, "_httpx", lambda: pytest.fail("未接入的目录发现不应发HTTP请求")
+        probes, "_httpx", lambda: pytest.fail("未接入的连通性探测不应发HTTP请求")
     )
     with TestClient(create_app()) as client:
         response = client.post(
-            "/api/providers/fetch-models",
+            f"/api/providers/{path}",
             headers=AUTH,
             json={"protocol": protocol, "base_url": ""},
         )
@@ -200,6 +203,97 @@ def test_non_http_discovery_is_explicit_without_a_request(protocol, monkeypatch)
             response.json()["detail"]["code"]
             == "PROVIDER_MODEL_DISCOVERY_NOT_INTEGRATED"
         )
+
+
+def test_volcengine_fetch_models_is_explicit_without_a_request(monkeypatch):
+    monkeypatch.setattr(
+        probes, "_httpx", lambda: pytest.fail("未接入的目录发现不应发HTTP请求")
+    )
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/api/providers/fetch-models",
+            headers=AUTH,
+            json={"protocol": "volcengine", "base_url": ""},
+        )
+        assert response.status_code == 503
+        assert (
+            response.json()["detail"]["code"]
+            == "PROVIDER_MODEL_DISCOVERY_NOT_INTEGRATED"
+        )
+
+
+def test_jimeng_cli_fetch_models_parses_help_and_groups_categories(monkeypatch):
+    monkeypatch.setattr(
+        probes, "_httpx", lambda: pytest.fail("CLI 目录发现不应发HTTP请求")
+    )
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_discover_models",
+        lambda endpoint="/api/providers/fetch-models": {
+            "image_models": ["3.0", "4.0", "5.0"],
+            "chat_models": [],
+            "video_models": ["seedance2.0", "seedance2.0_vip"],
+            "all": ["3.0", "4.0", "5.0", "seedance2.0", "seedance2.0_vip"],
+            "source": "cli_help",
+        },
+    )
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/api/providers/fetch-models",
+            headers=AUTH,
+            json={"protocol": "jimeng", "base_url": ""},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["protocol"] == "jimeng"
+        assert data["image_models"] == ["3.0", "4.0", "5.0"]
+        assert data["video_models"] == ["seedance2.0", "seedance2.0_vip"]
+        assert data["chat_models"] == []
+        assert data["generation_verified"] is False
+
+
+def test_jimeng_cli_fetch_models_fails_closed_when_cli_unavailable(monkeypatch):
+    monkeypatch.delenv("GW_CLI_EXECUTION", raising=False)
+    monkeypatch.setattr(cli_runtime, "find_cli", lambda protocol: None)
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/api/providers/fetch-models",
+            headers=AUTH,
+            json={"protocol": "jimeng", "base_url": ""},
+        )
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"]["code"] in {
+            "JIMENG_MODEL_DISCOVERY_UNAVAILABLE",
+            "CLI_EXECUTION_DISABLED",
+            "CLI_NOT_FOUND",
+        }
+
+
+@pytest.mark.parametrize(
+    ("protocol", "expected_image", "expected_chat"),
+    [
+        ("codex", "gpt-image-2", "gpt-5.5"),
+        ("gemini-cli", "auto", "auto"),
+    ],
+)
+def test_other_cli_fetch_models_returns_grouped_catalog_without_http(
+    protocol, expected_image, expected_chat, monkeypatch
+):
+    monkeypatch.setattr(
+        probes, "_httpx", lambda: pytest.fail("CLI 目录发现不应发HTTP请求")
+    )
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/api/providers/fetch-models",
+            headers=AUTH,
+            json={"protocol": protocol, "base_url": ""},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["protocol"] == protocol
+        assert expected_image in data["image_models"]
+        assert expected_chat in data["chat_models"]
+        assert data["generation_verified"] is False
 
 
 def test_sync_probe_is_a_completed_history_record_not_queued_work():

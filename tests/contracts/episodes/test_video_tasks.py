@@ -729,3 +729,123 @@ def test_cancel_after_task_id_stops_late_completed_poll_and_download(
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+def _jimeng_runtime(monkeypatch):
+    from gw.settings.service import ProviderService
+
+    service = ProviderService()
+    snapshot = service.get_snapshot()
+    service.replace(
+        [
+            {
+                "provider_id": "jimeng",
+                "name": "即梦 CLI",
+                "protocol": "jimeng",
+                "base_url": "",
+                "enabled": True,
+                "image_models": ["4.0", "5.0"],
+                "video_models": ["seedance2.0", "seedance2.0_vip"],
+                "video_protocol": "jimeng_cli",
+            }
+        ],
+        snapshot.revision,
+    )
+
+
+def test_jimeng_cli_video_generation_end_to_end_without_api_key(tmp_path, monkeypatch):
+    """即梦 CLI 视频生成不依赖 HTTP API Key，通过提交/轮询/本地视频入库并完成 ffprobe 校验。"""
+    from gw.core import cli_runtime
+
+    artifact = _make_clip(
+        tmp_path / "dreamina_out.mp4", size="96x64", rate=12, duration="0.6"
+    )
+    _jimeng_runtime(monkeypatch)
+    monkeypatch.setattr(cli_runtime, "jimeng_cli_ready", lambda: (True, None))
+    calls = {"submit": [], "query": []}
+
+    def fake_submit(**kwargs):
+        calls["submit"].append(kwargs)
+        return {
+            "ok": True,
+            "submit_id": "dm-submit-1001",
+            "status": "queued",
+            "payload": {"submit_id": "dm-submit-1001"},
+        }
+
+    def fake_query(submit_id, *, download_dir=None, endpoint="/api/video-tasks"):
+        calls["query"].append((submit_id, download_dir))
+        assert download_dir is not None
+        if len(calls["query"]) == 1:
+            return {
+                "ok": True,
+                "submit_id": submit_id,
+                "status": "running",
+                "urls": [],
+                "files": [],
+            }
+        download_dir.mkdir(parents=True, exist_ok=True)
+        target = download_dir / "result.mp4"
+        shutil.copy2(artifact, target)
+        return {
+            "ok": True,
+            "submit_id": submit_id,
+            "status": "completed",
+            "urls": [],
+            "files": [str(target)],
+        }
+
+    monkeypatch.setattr(cli_runtime, "jimeng_submit_video", fake_submit)
+    monkeypatch.setattr(cli_runtime, "jimeng_query_result", fake_query)
+    service, context = _service(tmp_path, allow_private=True, monkeypatch=monkeypatch)
+    try:
+        payload = {
+            "prompt": "雨夜赛博街景慢推镜头",
+            "provider_id": "jimeng",
+            "model": "seedance2.0",
+            "duration": 5,
+            "aspect_ratio": "16:9",
+            "production_context": dict(CONTEXT),
+        }
+        accepted = service.create_generation(payload, "jimeng-cli-e2e-1", context)
+        finished = _wait_terminal(service, context, accepted["job_id"])
+        assert finished["status"] == "succeeded", finished
+        assert len(calls["submit"]) == 1
+        assert calls["submit"][0]["model_version"] == "seedance2.0"
+        assert calls["submit"][0]["duration"] == 5
+        assert len(calls["query"]) == 2
+        path, registered = service.open_artifact(accepted["job_id"], context)
+        assert path.is_file() and path.stat().st_size == artifact.stat().st_size
+        assert registered["asset_id"].startswith("ast-video-")
+        assert finished["media"]["width"] == 96
+        assert finished["media"]["height"] == 64
+    finally:
+        service.executor.shutdown(wait=True, cancel_futures=True)
+
+
+def test_jimeng_cli_video_generation_fails_closed_when_cli_not_ready(
+    tmp_path, monkeypatch
+):
+    """即梦 CLI 未启用或未找到可执行文件时，创建视频任务立即 fail-closed 拒绝。"""
+    from gw.core import cli_runtime
+
+    _jimeng_runtime(monkeypatch)
+    monkeypatch.setattr(
+        cli_runtime, "jimeng_cli_ready", lambda: (False, "CLI_EXECUTION_DISABLED")
+    )
+    service, context = _service(tmp_path, monkeypatch=monkeypatch)
+    try:
+        payload = {
+            "prompt": "测试未启用拒绝",
+            "provider_id": "jimeng",
+            "model": "seedance2.0",
+            "duration": 5,
+            "aspect_ratio": "16:9",
+            "production_context": dict(CONTEXT),
+        }
+        with pytest.raises(CleanroomException) as excinfo:
+            service.create_generation(payload, "jimeng-cli-disabled-1", context)
+        assert excinfo.value.status_code == 503
+        assert excinfo.value.code == "VIDEO_PROVIDER_CREDENTIALS_MISSING"
+    finally:
+        service.executor.shutdown(wait=True, cancel_futures=True)

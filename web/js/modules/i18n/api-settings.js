@@ -53,7 +53,7 @@
         "api.noModels": { zh: "暂无模型", en: "No models" },
         "api.noProviders": { zh: "尚未添加平台，选择「新增平台」开始配置。", en: "No providers yet. Choose Add Provider to start." },
         "api.modelsTitle": { zh: "模型列表", en: "Model List" },
-        "api.modelsDesc": { zh: "维护平台可用模型；支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置。", en: "Manage available models. Supported API platforms can fetch upstream catalogs; CLI uses its default model configuration." },
+        "api.modelsDesc": { zh: "维护平台可用模型；所有 API 与 CLI 平台均可拉取模型目录并手动选择填入下方列表。", en: "Manage available models. All API and CLI platforms can fetch model catalogs and pick models into the lists below." },
         "api.cliProbeUnsupported": { zh: "CLI 平台不支持 HTTP 模型目录探测；登录与生成状态请在上方 CLI 专用面板查询。", en: "CLI platforms do not support HTTP model catalog discovery; check login and generation status in the dedicated CLI panel above." },
         "api.modelKindImage": { zh: "生图", en: "Image" },
         "api.modelKindVideo": { zh: "视频", en: "Video" },

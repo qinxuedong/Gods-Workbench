@@ -186,7 +186,7 @@ class ProviderEntryRequest(BaseModel):
     model_protocols: dict[ModelId, Literal["openai", "gemini"]] = Field(default_factory=dict)
     image_request_mode: Literal["openai", "openai-json", "openai-video-proxy", "openai-responses", "openai-async-image", "tudou-async", "newapi-sync-image"] = "openai"
     image_edit_route: Literal["general", "auto", "chat"] = "general"
-    video_protocol: Literal["newapi_video"] | None = None
+    video_protocol: Literal["newapi_video", "jimeng_cli"] | None = None
     image_generation_endpoint: str = Field("", max_length=256, pattern=r"^(/[^?#:\s\x00-\x1f]{0,255})?$")
     image_edit_endpoint: str = Field("", max_length=256, pattern=r"^(/[^?#:\s\x00-\x1f]{0,255})?$")
     ms_loras: list[ProviderLora] = Field(default_factory=list, max_length=256)

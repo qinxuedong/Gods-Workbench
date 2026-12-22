@@ -217,6 +217,7 @@ function applyCliProtocolDefaults(item, protocol){
         item.image_models = mergeCliDefaultModels(item.image_models, JIMENG_DEFAULT_IMAGE_MODELS, name => JIMENG_LEGACY_IMAGE_MODELS.has(name));
         item.video_models = mergeCliDefaultModels(item.video_models, JIMENG_DEFAULT_VIDEO_MODELS, name => JIMENG_LEGACY_VIDEO_MODELS.has(name));
         item.chat_models = mergeCliDefaultModels(item.chat_models, [], null);
+        if(!item.video_protocol) item.video_protocol = 'jimeng_cli';
     } else if(value === 'codex'){
         item.image_models = mergeCliDefaultModels(item.image_models, CODEX_DEFAULT_IMAGE_MODELS, name => name.toLowerCase() === '$imagegen');
         item.chat_models = mergeCliDefaultModels(item.chat_models, CODEX_DEFAULT_CHAT_MODELS, null);
@@ -478,7 +479,9 @@ function syncEditor(){
     item.base_url = CLI_PROTOCOLS.has(selectedProtocol) ? '' : normalizeProviderBaseInput();
     // 固定平台不从协议下拉读取
     item.protocol = selectedProtocol;
-    item.video_protocol = videoProtocolInput?.value === 'newapi_video' ? 'newapi_video' : null;
+    item.video_protocol = (videoProtocolInput?.value === 'newapi_video' || videoProtocolInput?.value === 'jimeng_cli')
+        ? videoProtocolInput.value
+        : null;
     item.image_request_mode = normalizeImageRequestMode(
         item.id === 'modelscope' || item.id === 'volcengine' || CLI_PROTOCOLS.has(selectedProtocol)
             ? 'openai'
@@ -1480,21 +1483,32 @@ const modelProbeEndpoints = Object.freeze({
 function supportsHttpModelDiscovery(item){
     return ['openai','apimart','grok','gemini'].includes(String(item?.protocol || 'openai').toLowerCase());
 }
+function supportsModelDiscovery(item){
+    const proto = String(item?.protocol || 'openai').toLowerCase();
+    return supportsHttpModelDiscovery(item) || CLI_PROTOCOLS.has(proto);
+}
 function updateProbeAvailability(){
     const item = provider();
     const supported = supportsHttpModelDiscovery(item);
+    const discoverySupported = supportsModelDiscovery(item);
     const isCli = CLI_PROTOCOLS.has(String(item?.protocol || '').toLowerCase());
     const busy = providerProbePending || providerSavePending;
-    // 保留节点并设 hidden + disabled，兼容既有 is_disabled 断言；CLI 下不呈现死按钮。
-    ['testUrlBtn','probeAsyncBtn','fetchModelsBtn'].forEach(id => {
+    // HTTP 专属探测按钮在 CLI 下保持 hidden + disabled；拉取模型与选择器对所有平台（含 CLI）可见可用。
+    ['testUrlBtn','probeAsyncBtn'].forEach(id => {
         const button = document.getElementById(id);
         if(!button) return;
         button.hidden = isCli;
         button.disabled = !supported || busy;
         button.setAttribute('aria-busy', String(busy));
     });
+    const fetchButton = document.getElementById('fetchModelsBtn');
+    if(fetchButton){
+        fetchButton.hidden = false;
+        fetchButton.disabled = !discoverySupported || busy;
+        fetchButton.setAttribute('aria-busy', String(busy));
+    }
     const toolbarActions = document.getElementById('modelsToolbarActions');
-    if(toolbarActions) toolbarActions.hidden = isCli;
+    if(toolbarActions) toolbarActions.hidden = false;
     const notice = document.getElementById('probeSupportNote');
     if(notice) notice.textContent = supported
         ? '目录探测只验证模型可见性；分类为建议，图片、聊天和视频生成能力仍需实际验证。'
@@ -1503,8 +1517,8 @@ function updateProbeAvailability(){
         : '当前未接入该协议的模型目录探测；请手动配置控制台模型 ID，生成能力另行验证。';
     const pickerButton = document.getElementById('openPickerBtn');
     if(pickerButton){
-        pickerButton.hidden = isCli;
-        pickerButton.disabled = isCli || !item || lastFetchedProviderId !== item.id || !lastFetchedAll.length;
+        pickerButton.hidden = false;
+        pickerButton.disabled = !item || lastFetchedProviderId !== item.id || !lastFetchedAll.length;
         pickerButton.style.removeProperty('opacity');
     }
 }
@@ -1513,23 +1527,29 @@ async function performModelProbe(kind){
     const item = provider();
     if(!item || providerProbePending || providerSavePending) return;
     syncEditor();
-    if(!supportsHttpModelDiscovery(item)){
+    const protocol = String(item.protocol || 'openai').toLowerCase();
+    const isCliFetch = kind === 'fetch-models' && CLI_PROTOCOLS.has(protocol);
+    if(!isCliFetch && !supportsHttpModelDiscovery(item)){
         setStatus('该协议的HTTP模型目录探测未接入，请查看专用面板或手动配置模型。', 'warning');
         return;
     }
-    if(!baseInput.value.trim()){ setStatus('请先填写请求地址', 'warning'); baseInput.focus(); return; }
-    if(!validateEditor() || !checkAutofillReview()) return;
-    const payload = {base_url:baseInput.value.trim(), api_key:currentProviderApiKey(item),
-        provider_id:item.id, protocol:item.protocol || 'openai',
-        image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai'};
+    if(!isCliFetch){
+        if(!baseInput.value.trim()){ setStatus('请先填写请求地址', 'warning'); baseInput.focus(); return; }
+        if(!validateEditor() || !checkAutofillReview()) return;
+    }
+    const payload = isCliFetch
+        ? {base_url:'', provider_id:item.id, protocol}
+        : {base_url:baseInput.value.trim(), api_key:currentProviderApiKey(item),
+            provider_id:item.id, protocol,
+            image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai'};
     const revision = providerRevision;
     const isCurrentProbe = () => selectedId === payload.provider_id && providerRevision === revision
-        && baseInput.value.trim() === payload.base_url && protocolInput.value === payload.protocol
-        && currentProviderApiKey(provider()) === payload.api_key;
+        && protocolInput.value === payload.protocol
+        && (isCliFetch || (baseInput.value.trim() === payload.base_url && currentProviderApiKey(provider()) === payload.api_key));
     providerProbePending = true;
     updateProbeAvailability();
-    setStatus('正在同步读取上游模型目录…');
-    showVerifyResult('<span class="verify-detail">正在同步读取模型目录…</span>');
+    setStatus(isCliFetch ? '正在读取 CLI 支持的模型类别…' : '正在同步读取上游模型目录…');
+    showVerifyResult(`<span class="verify-detail">${isCliFetch ? '正在读取 CLI 支持的模型类别…' : '正在同步读取模型目录…'}</span>`);
     try {
         const {data} = await requestJson(modelProbeEndpoints[kind], {method:'POST',
             headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}, '模型目录探测失败');
@@ -1730,6 +1750,7 @@ function applyModelPicker(){
     item.chat_models = chat;
     item.video_models = video;
     item.model_names = modelNames;
+    item._pickerApplied = true;
     renderModels('image'); renderModels('chat'); renderModels('video');
     renderMsLoras();
     setStatus(`已应用 · 生图 ${image.length} / LLM ${chat.length} / 视频 ${video.length}，点保存生效`);
@@ -2200,7 +2221,7 @@ async function saveProviders(){
                 ? 'general'
                 : item.image_edit_route
         );
-        if(isCliProtocol) applyCliProtocolDefaults(item, item.protocol);
+        if(isCliProtocol && !item._pickerApplied) applyCliProtocolDefaults(item, item.protocol);
         item.image_generation_endpoint = '';
         item.image_edit_endpoint = '';
         item.image_models = unique(item.image_models || []);
