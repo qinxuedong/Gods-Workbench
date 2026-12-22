@@ -538,6 +538,32 @@ def test_qin706_four_widths_both_themes(provider, panel, entry, monkeypatch, tmp
                 assert metrics["fits"], metrics
                 assert all(item["visible"] and item["width"] > 0 and item["left"] >= -1 and item["right"] <= metrics["viewportWidth"] + 1 for item in metrics["controls"]), metrics
                 assert metrics["buttons"] and all(item["width"] >= 28 and item["height"] >= 28 for item in metrics["buttons"]), metrics
+        # 恢复专属主区面板（LibTV / LiblibAI）在四宽度 × 双主题下的几何与可见性验收（B2）
+        for sp_panel, sp_ids in (
+            ("libtv", ["libtvSpecialPanel", "libtvDiscoveryStatus"]),
+            ("liblib", ["liblibSpecialPanel", "liblibAccessKey", "liblibSecretKey"]),
+        ):
+            frame.locator(f"[data-special-panel='{sp_panel}']").click()
+            frame.locator(f"#{sp_ids[0]}").wait_for(state="visible")
+            for width in (724, 900, 1440, 1920):
+                page.set_viewport_size({"width": width, "height": 1000})
+                for theme in ("dark", "light"):
+                    page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                    frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
+                    sp_metrics = frame.locator("body").evaluate("""(body, ids) => ({
+                        theme:document.documentElement.dataset.theme,
+                        fits:document.documentElement.scrollWidth <= innerWidth + 1,
+                        viewportWidth:innerWidth,
+                        controls:ids.map(id => {
+                            const el = document.getElementById(id);
+                            if(!el) return {id, visible:false, width:0, left:-99, right:99999};
+                            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+                            return {id, width:r.width, left:r.left, right:r.right, visible:r.height>0 && s.visibility==='visible'};
+                        })
+                    })""", sp_ids)
+                    assert sp_metrics["theme"] == theme, sp_metrics
+                    assert sp_metrics["fits"], sp_metrics
+                    assert all(c["visible"] and c["width"] > 0 and c["left"] >= -1 and c["right"] <= sp_metrics["viewportWidth"] + 1 for c in sp_metrics["controls"]), sp_metrics
         assert errors == []
 
 
@@ -1156,7 +1182,46 @@ def test_qin741_phase1_layout_and_key_paste_autosave(monkeypatch, tmp_path):
         # AC4: 图片接口位于生图模型区块内，与视频接口对称
         assert frame.locator("#imageModelBlock #imageRequestModeInput").count() == 1
         assert frame.locator("#videoModelBlock #videoProtocolInput").count() == 1
-        assert errors == [] and len(writes) == 2
+        # AC5 / B4: 未保存改动触发 .is-dirty 高亮，切专属面板后同步清除
+        frame.locator("#nameInput").fill("浏览器测试平台-未保存")
+        frame.locator("#nameInput").dispatch_event("input")
+        assert frame.locator(".api-page-save-btn.is-dirty").count() >= 1
+        # B3: 存在空模型行校验失败时粘贴 Key 不得残留脏 Key，失败后不误写
+        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        frame.locator("#keyInput").evaluate(
+            """el => {
+                el.focus();
+                el.value = 'sk-should-rollback';
+                el.dispatchEvent(new Event('paste', {bubbles: true}));
+            }"""
+        )
+        frame.locator("#imageModelList .model-row-error").wait_for(state="visible")
+        assert frame.locator("body").evaluate("() => provider().api_key") is None
+        assert len(writes) == 2
+        # B2: 三分组侧栏、能力 Tab、.adapter-row 在四宽度 × 双主题下无溢出
+        for width in (724, 900, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 1000})
+            for theme in ("dark", "light"):
+                page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
+                layout_ok = frame.locator("body").evaluate("""() => {
+                    const ids = ['providerList', 'cliProviderList', 'specialProviderList', 'modelKindTabs'];
+                    const adapter = document.querySelector('.adapter-row');
+                    return {
+                        fits: document.documentElement.scrollWidth <= innerWidth + 1,
+                        controls: ids.map(id => {
+                            const el = document.getElementById(id);
+                            if(!el) return false;
+                            const r = el.getBoundingClientRect();
+                            return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1;
+                        }),
+                        adapterOk: Boolean(adapter && adapter.getBoundingClientRect().right <= innerWidth + 1),
+                    };
+                }""")
+                assert layout_ok["fits"], (width, theme, layout_ok)
+                assert all(layout_ok["controls"]), (width, theme, layout_ok)
+                assert layout_ok["adapterOk"], (width, theme, layout_ok)
+        assert errors == []
 
 
 def test_qin713_cli_hides_http_probe_controls(monkeypatch, tmp_path):

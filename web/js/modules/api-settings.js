@@ -647,21 +647,7 @@ function selectSpecialPanel(panel){
     if(!activeSpecialPanel && !confirmLeaveEditor()) return;
     activeSpecialPanel = panel;
     renderEditor();
-}
-function selectOrAddCliProvider(kind){
-    const existing = providers.find(p => p.id === kind || String(p.protocol || '').toLowerCase() === kind);
-    if(existing){
-        if(activeSpecialPanel){
-            activeSpecialPanel = '';
-            selectedId = existing.id;
-            renderEditor();
-        } else {
-            selectProvider(existing.id);
-        }
-        return;
-    }
-    activeSpecialPanel = '';
-    addCliProvider(kind);
+    updateDirtyState();
 }
 function renderProviderList(){
     const httpProviders = sortedProviders().filter(item => !CLI_PROTOCOLS.has(String(item.protocol || 'openai').toLowerCase()));
@@ -2106,26 +2092,6 @@ function applyModelPicker(){
     pickerInitialStateJson = JSON.stringify(pickerState);
     window.FloatingDismissal.closeSurface(document.getElementById('modelPickerOverlay'));
 }
-async function saveKeyOnly(){
-    const item = provider();
-    if(!item) return;
-    const key = keyInput.value.trim();
-    if(!key){ alert(tr('api.enterKeyAlert') || '请输入 Key'); return; }
-    item.api_key = key;
-    const ok = await saveProviders();
-    if(ok) keyInput.value = '';
-}
-async function clearKeyOnly(){
-    const item = provider();
-    if(!item) return;
-    if(!item.has_key && !keyInput.value){ return; }
-    if(!confirm(tr('api.confirmClearKey') || '确认清除当前 Key？')) return;
-    keyInput.value = '';
-    delete item.api_key;
-    item._clearKey = true;
-    const ok = await saveProviders();
-    if(ok) keyInput.value = '';
-}
 const FIXED_PROTOCOL_PROVIDER_IDS = new Set(['modelscope', 'volcengine']);
 function providerSupportsModelProtocol(item){
     return Boolean(item) && !FIXED_PROTOCOL_PROVIDER_IDS.has(item.id) && !CLI_PROTOCOLS.has(String(item.protocol || '').toLowerCase());
@@ -2276,7 +2242,7 @@ function removeMsLora(index){
     renderMsLoras();
 }
 function selectProvider(id){
-    if((activeSpecialPanel || id !== selectedId) && !activeSpecialPanel && !confirmLeaveEditor()) return;
+    if(!activeSpecialPanel && id !== selectedId && !confirmLeaveEditor()) return;
     if(isProviderTemporarilyHidden(providers.find(item => item.id === id))) return;
     if(!activeSpecialPanel) syncEditor();
     activeSpecialPanel = '';
@@ -2860,16 +2826,30 @@ window.onload = () => {
                 if(input === keyInput) updateApimartDomesticHint();
                 updateDirtyState();
             });
-            input.addEventListener('paste', () => {
+            input.addEventListener('paste', event => {
+                const targetId = selectedId;
+                const clipText = event?.clipboardData?.getData?.('text') || '';
                 setTimeout(async () => {
-                    const item = provider();
-                    if(!item || providerSavePending) return;
-                    const pasted = keyInput.value.trim();
+                    if(!targetId || selectedId !== targetId || activeSpecialPanel || providerSavePending) return;
+                    const item = providers.find(p => p.id === targetId);
+                    if(!item) return;
+                    const pasted = (keyInput.value || clipText).trim();
                     if(!pasted) return;
+                    const hadPrevKey = Object.prototype.hasOwnProperty.call(item, 'api_key');
+                    const prevKey = item.api_key;
+                    const hadClearKey = Object.prototype.hasOwnProperty.call(item, '_clearKey');
+                    const prevClearKey = item._clearKey;
                     item.api_key = pasted;
                     delete item._clearKey;
                     const ok = await saveProviders();
-                    if(ok) keyInput.value = '';
+                    if(ok){
+                        if(selectedId === targetId) keyInput.value = '';
+                    } else {
+                        if(hadPrevKey) item.api_key = prevKey;
+                        else delete item.api_key;
+                        if(hadClearKey) item._clearKey = prevClearKey;
+                        updateDirtyState();
+                    }
                 }, 0);
             });
         }

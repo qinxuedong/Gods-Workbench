@@ -115,7 +115,7 @@
         "api.editorSub": { zh: "配置连接地址、API Key、协议与可用模型", en: "Configure endpoint, API key, protocol, and available models" },
         "api.basicInfo": { zh: "连接与基础信息", en: "Connection & Basics" },
         "api.basicHint": { zh: "平台显示名、请求地址、API Key 与主协议", en: "Display name, base URL, API key, and protocol" },
-        "api.keyHint": { zh: "本地加密保存，不回显原文。留空保持原 Key，可单独保存或清除。", en: "Encrypted locally and never returned. Leave blank to retain the key, or save or clear it separately." },
+        "api.keyHint": { zh: "本地加密保存，不回显原文。粘贴即自动保存，再次粘贴将直接覆盖。", en: "Encrypted locally and never returned. Pasting auto-saves and overwrites the existing key." },
         "api.setPrimary": { zh: "设为首选", en: "Set as Primary" },
         "api.currentPrimary": { zh: "当前首选", en: "Primary" },
         "api.primaryBadge": { zh: "首选", en: "Primary" },
