@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin737">
+        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin739-desc">
 
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
@@ -312,59 +312,61 @@
                         </div>
                     </div>
                     <div class="model-grid">
-                        <section class="block">
-                            <div class="block-head">
-                                <div>
-                                    <div class="block-title" data-i18n="api.imageModels">生图模型</div>
-                                    <div class="block-desc" data-i18n="api.imageHint">在线生图和无限画布 API 生成使用</div>
-                                    <div class="ms-hint">
-                                        <span class="ms-line"><span data-i18n="api.msModelExample">模型名称示意：</span><span class="inline-code">Tongyi-MAI/Z-Image-Turbo</span></span>
+                        <div id="modelColumns" class="model-columns" style="--model-cols:4" data-col-count="4">
+                            <section class="block model-col" data-model-col="image">
+                                <div class="block-head">
+                                    <div>
+                                        <div class="block-title" data-i18n="api.imageModels">生图模型</div>
+                                        <div class="block-desc" data-i18n="api.imageHint">在线生图和无限画布 API 生成使用</div>
+                                        <div class="ms-hint">
+                                            <span class="ms-line"><span data-i18n="api.msModelExample">模型名称示意：</span><span class="inline-code">Tongyi-MAI/Z-Image-Turbo</span></span>
+                                        </div>
                                     </div>
+                                    <button class="hw-btn" type="button" onclick="addModel('image')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
                                 </div>
-                                <button class="hw-btn" type="button" onclick="addModel('image')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
-                            </div>
-                            <div id="imageModelList" class="model-list"></div>
-                        </section>
+                                <div id="imageModelList" class="model-list"></div>
+                            </section>
 
-                        <section class="block">
-                            <div class="block-head">
-                                <div>
-                                    <div class="block-title" data-i18n="api.chatModels">聊天模型</div>
-                                    <div class="block-desc" data-i18n="api.chatHint">GPT 对话和 LLM 节点使用</div>
+                            <section class="block model-col" data-model-col="video">
+                                <div class="block-head">
+                                    <div>
+                                        <div class="block-title" data-i18n="api.videoModels">视频模型</div>
+                                        <div class="block-desc" data-i18n="api.videoHint">无限画布视频生成节点使用</div>
+                                    </div>
+                                    <button class="hw-btn" type="button" onclick="addModel('video')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
                                 </div>
-                                <button class="hw-btn" type="button" onclick="addModel('chat')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                                <label for="videoProtocolInput" data-i18n="api.videoProtocol">视频生成接口</label>
+                                <select id="videoProtocolInput" aria-label="视频执行接口">
+                                    <option value="" data-i18n="api.videoNotEnabled">暂不启用视频生成</option>
+                                    <option value="newapi_video">New API / OpenAI 视频兼容接口</option>
+                                    <option value="jimeng_cli">即梦 CLI (Dreamina)</option>
+                                </select>
+                                <div class="block-desc" data-i18n="api.videoProtocolHint">按平台实际支持选择；保存配置不会验证生成能力。</div>
+                                <div id="videoModelList" class="model-list"></div>
+                            </section>
+
+                            <section id="audioModelBlock" class="block model-col" data-model-col="audio">
+                                <div class="block-head">
+                                    <div>
+                                        <div class="block-title" data-i18n="api.audioModels">音频模型</div>
+                                        <div class="block-desc" data-i18n="api.audioHint">语音合成、转写与音频生成使用</div>
+                                    </div>
+                                    <button class="hw-btn" type="button" onclick="addModel('audio')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                                </div>
+                                <div id="audioModelList" class="model-list"></div>
+                            </section>
+
+                            <section class="block model-col" data-model-col="chat">
+                                <div class="block-head">
+                                    <div>
+                                        <div class="block-title" data-i18n="api.chatModels">聊天模型</div>
+                                        <div class="block-desc" data-i18n="api.chatHint">GPT 对话和 LLM 节点使用</div>
+                                    </div>
+                                    <button class="hw-btn" type="button" onclick="addModel('chat')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                                </div>
+                                <div id="chatModelList" class="model-list"></div>
+                            </section>
                         </div>
-                        <div id="chatModelList" class="model-list"></div>
-                    </section>
-
-                        <section class="block">
-                            <div class="block-head">
-                                <div>
-                                    <div class="block-title" data-i18n="api.videoModels">视频模型</div>
-                                    <div class="block-desc" data-i18n="api.videoHint">无限画布视频生成节点使用</div>
-                                </div>
-                                <button class="hw-btn" type="button" onclick="addModel('video')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
-                            </div>
-                            <label for="videoProtocolInput" data-i18n="api.videoProtocol">视频生成接口</label>
-                            <select id="videoProtocolInput" aria-label="视频执行接口">
-                                <option value="" data-i18n="api.videoNotEnabled">暂不启用视频生成</option>
-                                <option value="newapi_video">New API / OpenAI 视频兼容接口</option>
-                                <option value="jimeng_cli">即梦 CLI (Dreamina)</option>
-                            </select>
-                            <div class="block-desc" data-i18n="api.videoProtocolHint">按平台实际支持选择；保存配置不会验证生成能力。</div>
-                            <div id="videoModelList" class="model-list"></div>
-                        </section>
-
-                        <section id="audioModelBlock" class="block" hidden>
-                            <div class="block-head">
-                                <div>
-                                    <div class="block-title" data-i18n="api.audioModels">音频模型</div>
-                                    <div class="block-desc" data-i18n="api.audioHint">语音合成、转写与音频生成使用</div>
-                                </div>
-                                <button class="hw-btn" type="button" onclick="addModel('audio')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
-                            </div>
-                            <div id="audioModelList" class="model-list"></div>
-                        </section>
 
                         <section id="msLoraBlock" class="block ms-lora-block">
                             <div class="block-head">
@@ -498,6 +500,6 @@
     
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261215-qin713-models"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261222-qin739-desc"></script>
 </body>
 </html>

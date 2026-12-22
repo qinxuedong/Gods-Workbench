@@ -230,11 +230,46 @@ def test_jimeng_cli_fetch_models_parses_help_and_groups_categories(monkeypatch):
         cli_runtime,
         "jimeng_discover_models",
         lambda endpoint="/api/providers/fetch-models": {
-            "image_models": ["3.0", "4.0", "5.0"],
+            "image_models": ["seedream_5.5", "seedream_5.0_pro"],
             "chat_models": [],
-            "video_models": ["seedance2.0", "seedance2.0_vip"],
-            "all": ["3.0", "4.0", "5.0", "seedance2.0", "seedance2.0_vip"],
-            "source": "cli_help",
+            "video_models": ["seedance_2.6", "seedance_2.5"],
+            "audio_models": ["seed_audio_v1_5", "seedtts3"],
+            "model_names": {
+                "seedream_5.5": "Seedream 5.5",
+                "seedream_5.0_pro": "Seedream 5.0 Pro",
+                "seedance_2.6": "即梦 Seedance 2.6",
+                "seedance_2.5": "即梦 Seedance 2.5",
+                "seed_audio_v1_5": "Seed Audio 1.5",
+                "seedtts3": "Seed TTS 3.0",
+            },
+            "model_names_by_kind": {
+                "image": {
+                    "seedream_5.5": "Seedream 5.5",
+                    "seedream_5.0_pro": "Seedream 5.0 Pro",
+                },
+                "video": {
+                    "seedance_2.6": "即梦 Seedance 2.6",
+                    "seedance_2.5": "即梦 Seedance 2.5",
+                },
+                "audio": {
+                    "seed_audio_v1_5": "Seed Audio 1.5",
+                    "seedtts3": "Seed TTS 3.0",
+                },
+                "chat": {},
+            },
+            "model_descriptions": {
+                "seedream_5.5": "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力",
+                "seedance_2.6": "全新强大的全能模型",
+            },
+            "model_descriptions_by_kind": {
+                "image": {
+                    "seedream_5.5": "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力",
+                },
+                "video": {"seedance_2.6": "全新强大的全能模型"},
+                "audio": {},
+                "chat": {},
+            },
+            "source": "cli_catalog",
         },
     )
     with TestClient(create_app()) as client:
@@ -246,9 +281,21 @@ def test_jimeng_cli_fetch_models_parses_help_and_groups_categories(monkeypatch):
         assert response.status_code == 200, response.text
         data = response.json()
         assert data["protocol"] == "jimeng"
-        assert data["image_models"] == ["3.0", "4.0", "5.0"]
-        assert data["video_models"] == ["seedance2.0", "seedance2.0_vip"]
+        assert data["image_models"] == ["seedream_5.5", "seedream_5.0_pro"]
+        assert data["video_models"] == ["seedance_2.6", "seedance_2.5"]
+        assert data["audio_models"] == ["seed_audio_v1_5", "seedtts3"]
         assert data["chat_models"] == []
+        assert data["model_names_by_kind"]["audio"]["seed_audio_v1_5"] == "Seed Audio 1.5"
+        assert (
+            data["model_descriptions_by_kind"]["video"]["seedance_2.6"]
+            == "全新强大的全能模型"
+        )
+        assert (
+            data["model_descriptions"]["seedream_5.5"]
+            == "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力"
+        )
+        assert data["model_descriptions_by_kind"]["audio"] == {}
+        assert data["classification_source"] == "cli_catalog"
         assert data["generation_verified"] is False
 
 
@@ -297,10 +344,255 @@ def test_other_cli_fetch_models_returns_grouped_catalog_without_http(
         assert data["generation_verified"] is False
 
 
-def test_jimeng_discover_models_scans_all_subcommands_dedups_aliases_sorts_newest_and_uses_official_names(
+def test_jimeng_discover_models_reads_canvas_catalog_with_official_names_and_audio(
     monkeypatch,
 ):
     monkeypatch.setattr(cli_runtime, "_dreamina_executable", lambda endpoint, code: "dreamina")
+    monkeypatch.setattr(
+        cli_runtime, "_find_jimeng_catalog_executable", lambda: "dreamina-canvas"
+    )
+    monkeypatch.setattr(
+        cli_runtime,
+        "_fetch_jimeng_model_descriptions",
+        lambda: (
+            {
+                cli_runtime._normalize_jimeng_model_name("Seedream 5.5"): (
+                    "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力"
+                ),
+                cli_runtime._normalize_jimeng_model_name("即梦 Seedance 2.5 (样片模式)"): (
+                    "节省预算，先生成480P样片，选择满意版本后直出高分辨率版本"
+                ),
+            },
+            {"dreamina_kling_45_preview": "可灵系列最新模型"},
+        ),
+    )
+    seen_commands: list[tuple[str, tuple[str, ...]]] = []
+
+    catalog = {
+        "schemaVersion": 2,
+        "ok": True,
+        "data": {
+            "catalogs": [
+                {
+                    "type": "image",
+                    "models": {
+                        "items": [
+                            {"type": "image", "model": "seedream_4.7", "displayName": "Seedream 4.7"},
+                            {"type": "image", "model": "jm_image_model_lib_26_f", "displayName": "图片模型 2.6 Flash"},
+                            {"type": "image", "model": "seedream_5.5", "displayName": "Seedream 5.5"},
+                            {"type": "image", "model": "seedream_5.0_pro", "displayName": "Seedream 5.0 Pro"},
+                            {"type": "image", "model": "jimeng_smart_image_v1", "displayName": "即梦 ImageMax 1.0"},
+                            {"type": "image", "model": "jm_image_model_gg_bp_3", "displayName": "图片模型 N-3.0"},
+                            {"type": "image", "model": "seedream_5.5", "displayName": "Seedream 5.5"},
+                        ]
+                    },
+                },
+                {
+                    "type": "video",
+                    "models": {
+                        "items": [
+                            {"type": "video", "model": "dreamina_happywan", "displayName": "HappyWan"},
+                            {"type": "video", "model": "dreamina_kling_45_preview", "displayName": "Kling 4.5 Preview"},
+                            {"type": "video", "model": "seedance_2.5_draft", "displayName": "即梦 Seedance 2.5 (样片模式)"},
+                            {"type": "video", "model": "seedance_2.6", "displayName": "即梦 Seedance 2.6"},
+                            {"type": "video", "model": "seedance_2.6_flash", "displayName": "即梦 Seedance 2.6 Flash"},
+                            {"type": "video", "model": "seedance_2.0_fast_vip", "displayName": "即梦 Seedance 2.0 Fast VIP"},
+                        ]
+                    },
+                },
+                {
+                    "type": "audio",
+                    "models": {
+                        "items": [
+                            {"type": "audio", "model": "legacy_tts", "displayName": "Seed TTS"},
+                            {"type": "audio", "model": "speech_v_v4", "displayName": "音频模型 Labs V4"},
+                            {"type": "audio", "model": "seed_audio_v1_5", "displayName": "Seed Audio 1.5"},
+                            {"type": "audio", "model": "seedtts3", "displayName": "Seed TTS 3.0"},
+                            {"type": "audio", "model": "seed_audio_v1", "displayName": "Seed Audio 1.0"},
+                            {"type": "audio", "model": "speech_v_v3", "displayName": "音频模型 Labs V3"},
+                        ]
+                    },
+                },
+            ]
+        },
+    }
+
+    def fake_run(executable, argv, endpoint, code, *, timeout_seconds=30):
+        seen_commands.append((executable, tuple(argv)))
+        return {
+            "command": " ".join(argv),
+            "returncode": 0,
+            "stdout": json.dumps(catalog, ensure_ascii=False),
+            "stderr": "",
+        }
+
+    monkeypatch.setattr(cli_runtime, "_run_cli_executable_argv", fake_run)
+    discovered = cli_runtime.jimeng_discover_models()
+    assert seen_commands == [
+        ("dreamina-canvas", cli_runtime.JIMENG_CATALOG_ARGV)
+    ]
+    assert discovered["source"] == "cli_catalog"
+    assert discovered["image_models"] == [
+        "seedream_5.5",
+        "seedream_5.0_pro",
+        "seedream_4.7",
+        "jm_image_model_gg_bp_3",
+        "jm_image_model_lib_26_f",
+        "jimeng_smart_image_v1",
+    ]
+    assert discovered["video_models"][:2] == ["seedance_2.6_flash", "seedance_2.6"]
+    assert set(discovered["video_models"]) == {
+        "seedance_2.6_flash",
+        "seedance_2.6",
+        "seedance_2.5_draft",
+        "seedance_2.0_fast_vip",
+        "dreamina_kling_45_preview",
+        "dreamina_happywan",
+    }
+    assert discovered["video_models"].index("seedance_2.6") < discovered["video_models"].index(
+        "dreamina_happywan"
+    )
+    assert set(discovered["audio_models"]) == {
+        "seed_audio_v1_5",
+        "seed_audio_v1",
+        "seedtts3",
+        "speech_v_v4",
+        "speech_v_v3",
+        "legacy_tts",
+    }
+    assert discovered["chat_models"] == []
+    # 官方 displayName 原样保留，不缩写、不自行拼接。
+    assert discovered["model_names_by_kind"]["image"]["seedream_5.5"] == "Seedream 5.5"
+    assert (
+        discovered["model_names_by_kind"]["image"]["jm_image_model_lib_26_f"]
+        == "图片模型 2.6 Flash"
+    )
+    assert (
+        discovered["model_names_by_kind"]["video"]["seedance_2.5_draft"]
+        == "即梦 Seedance 2.5 (样片模式)"
+    )
+    assert (
+        discovered["model_names_by_kind"]["audio"]["speech_v_v4"]
+        == "音频模型 Labs V4"
+    )
+    assert discovered["model_names_by_kind"]["audio"]["seed_audio_v1_5"] == "Seed Audio 1.5"
+    assert discovered["model_names"]["seedtts3"] == "Seed TTS 3.0"
+    # 官方中文介绍按显示名与 model_req_key 双通道匹配；无介绍的音频模型不编造。
+    assert (
+        discovered["model_descriptions_by_kind"]["image"]["seedream_5.5"]
+        == "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力"
+    )
+    assert (
+        discovered["model_descriptions_by_kind"]["video"]["seedance_2.5_draft"]
+        == "节省预算，先生成480P样片，选择满意版本后直出高分辨率版本"
+    )
+    assert (
+        discovered["model_descriptions_by_kind"]["video"]["dreamina_kling_45_preview"]
+        == "可灵系列最新模型"
+    )
+    assert discovered["model_descriptions_by_kind"]["audio"] == {}
+    assert discovered["model_descriptions"]["seedream_5.5"] == (
+        "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力"
+    )
+
+
+def test_jimeng_web_model_tips_parse_official_descriptions():
+    image_config = {
+        "ret": "0",
+        "data": {
+            "model_list": [
+                {
+                    "model_req_key": "high_aes_general_v55",
+                    "model_name": "Seedream 5.5",
+                    "model_tip": "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力",
+                },
+                {
+                    "model_req_key": "jimeng_smart_image_v1",
+                    "model_name": "即梦 ImageMax 1.0",
+                    "model_tip": "",
+                },
+            ]
+        },
+    }
+    video_config = {
+        "ret": "0",
+        "data": {
+            "model_list": [
+                {
+                    "model_req_key": "dreamina_seedance_45_flash",
+                    "model_name": "即梦 Seedance 2.5 Flash  ",
+                    "model_tip": "同级效果，更低价格",
+                },
+                {
+                    "model_req_key": "dreamina_kling_45_preview_draft",
+                    "model_name": "Kling 4.5 Preview（样片模式）",
+                    "model_tip": "可灵系列最新模型",
+                },
+            ]
+        },
+    }
+    html = (
+        "<script>window.__image_generate_model_config__="
+        + json.dumps(image_config, ensure_ascii=False)
+        + "</script><script>window.__video_generate_model_config__="
+        + json.dumps(video_config, ensure_ascii=False)
+        + "</script>"
+    )
+    tips_by_name, tips_by_key = cli_runtime._parse_jimeng_web_model_tips(html)
+    assert (
+        tips_by_name[cli_runtime._normalize_jimeng_model_name("Seedream 5.5")]
+        == "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力"
+    )
+    assert (
+        tips_by_name[cli_runtime._normalize_jimeng_model_name("即梦 Seedance 2.5 Flash")]
+        == "同级效果，更低价格"
+    )
+    assert (
+        tips_by_name[cli_runtime._normalize_jimeng_model_name("Kling 4.5 Preview(样片模式)")]
+        == "可灵系列最新模型"
+    )
+    assert cli_runtime._normalize_jimeng_model_name("即梦 ImageMax 1.0") not in tips_by_name
+    assert tips_by_key["high_aes_general_v55"] == (
+        "SOTA，全新模型，提升真实感、复杂图文场景能力、编辑能力"
+    )
+    assert tips_by_key["dreamina_kling_45_preview_draft"] == "可灵系列最新模型"
+    assert cli_runtime._parse_jimeng_web_model_tips("") == ({}, {})
+
+
+def test_jimeng_fetch_model_descriptions_degrades_on_network_failure(monkeypatch):
+    def fail_urlopen(*args, **kwargs):
+        raise OSError("network down")
+
+    monkeypatch.setattr(cli_runtime.urllib.request, "urlopen", fail_urlopen)
+    assert cli_runtime._fetch_jimeng_model_descriptions() == ({}, {})
+
+
+def test_jimeng_discover_models_catalog_failure_fails_closed(monkeypatch):
+    monkeypatch.setattr(cli_runtime, "_dreamina_executable", lambda endpoint, code: "dreamina")
+    monkeypatch.setattr(
+        cli_runtime, "_find_jimeng_catalog_executable", lambda: "dreamina-canvas"
+    )
+    monkeypatch.setattr(
+        cli_runtime,
+        "_run_cli_executable_argv",
+        lambda executable, argv, endpoint, code, *, timeout_seconds=30: {
+            "command": " ".join(argv),
+            "returncode": 0,
+            "stdout": json.dumps({"ok": False, "error": {"message": "invalid"}}),
+            "stderr": "",
+        },
+    )
+    with pytest.raises(cli_runtime.CleanroomException) as excinfo:
+        cli_runtime.jimeng_discover_models()
+    assert excinfo.value.status_code == 503
+    assert excinfo.value.code == "JIMENG_MODEL_DISCOVERY_UNAVAILABLE"
+
+
+def test_jimeng_discover_models_falls_back_to_legacy_help_when_canvas_cli_missing(
+    monkeypatch,
+):
+    monkeypatch.setattr(cli_runtime, "_dreamina_executable", lambda endpoint, code: "dreamina")
+    monkeypatch.setattr(cli_runtime, "_find_jimeng_catalog_executable", lambda: None)
     seen_commands: list[tuple[str, ...]] = []
 
     help_by_subcmd = {
@@ -323,6 +615,7 @@ def test_jimeng_discover_models_scans_all_subcommands_dedups_aliases_sorts_newes
 
     monkeypatch.setattr(cli_runtime, "_run_dreamina_argv", fake_run)
     discovered = cli_runtime.jimeng_discover_models()
+    assert discovered["source"] == "cli_help"
     assert {cmd[0] for cmd in seen_commands} == set(help_by_subcmd)
     # 去重下划线别名，并按最新模型置顶排序
     assert discovered["image_models"] == ["5.0", "4.7", "4.6", "4.5", "4.0", "3.1", "3.0"]

@@ -28,10 +28,12 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
+import urllib.request
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -84,6 +86,27 @@ JIMENG_ARGV: dict[str, tuple[str, ...]] = {
     "frames2video_help": ("frames2video", "-h"),
     "multimodal2video_help": ("multimodal2video", "-h"),
 }
+
+#: 新版即梦 CLI 的只读模型目录命令；固定参数，绝不接受调用方输入。
+JIMENG_CATALOG_ARGV: tuple[str, ...] = (
+    "catalog",
+    "list",
+    "--type",
+    "image,video,audio",
+    "--format",
+    "json",
+    "--refresh",
+)
+JIMENG_CATALOG_CANDIDATES: tuple[str, ...] = ("dreamina-canvas",)
+
+#: 即梦官方创作页注入的模型配置（含官方中文 model_tip）；仅补充展示介绍，不参与模型准入。
+JIMENG_MODEL_CONFIG_URL = "https://jimeng.jianying.com/ai-tool/home"
+JIMENG_MODEL_CONFIG_KEYS: tuple[str, ...] = (
+    "__image_generate_model_config__",
+    "__video_generate_model_config__",
+)
+JIMENG_MODEL_CONFIG_TIMEOUT_SECONDS = 8
+JIMENG_MODEL_CONFIG_MAX_BYTES = 4 * 1024 * 1024
 
 _JIMENG_VIDEO_ALIAS_MAP: dict[str, str] = {
     "3.0_fast": "3.0fast",
@@ -253,15 +276,15 @@ def jimeng_cli_ready() -> tuple[bool, str]:
     return True, ""
 
 
-def _run_dreamina_argv(
+def _run_cli_executable_argv(
+    executable: str,
     argv: Sequence[str],
     endpoint: str,
     code: str,
     *,
     timeout_seconds: int = CLI_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
-    """在即梦 CLI 门禁之后执行固定子命令；绝不使用 shell=True。"""
-    executable = _dreamina_executable(endpoint, code)
+    """在固定可执行文件与固定参数下运行外部 CLI；绝不使用 shell=True。"""
     command: list[str] = [executable, *argv]
     try:
         completed = subprocess.run(
@@ -305,6 +328,24 @@ def _run_dreamina_argv(
         "stdout": (completed.stdout or "").strip(),
         "stderr": (completed.stderr or "").strip(),
     }
+
+
+def _run_dreamina_argv(
+    argv: Sequence[str],
+    endpoint: str,
+    code: str,
+    *,
+    timeout_seconds: int = CLI_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """在即梦 CLI 门禁之后执行固定子命令；绝不使用 shell=True。"""
+    executable = _dreamina_executable(endpoint, code)
+    return _run_cli_executable_argv(
+        executable,
+        argv,
+        endpoint,
+        code,
+        timeout_seconds=timeout_seconds,
+    )
 
 
 def _parse_dreamina_help_models(text: str) -> list[str]:
@@ -386,33 +427,255 @@ def _jimeng_official_name(model: str, kind: str) -> str:
     return raw
 
 
-def _jimeng_sort_key(model: str, kind: str) -> tuple[Any, ...]:
-    """按最新模型优先排序（旗舰/高版本/高规格置顶）。"""
-    lower = str(model or "").strip().lower()
-    version_match = re.search(r"(\d+)(?:\.(\d+))?", lower)
-    major = int(version_match.group(1)) if version_match else 0
-    minor = int(version_match.group(2)) if (version_match and version_match.group(2)) else 0
-    is_vip = 1 if "vip" in lower else 0
-    if "pro" in lower:
+def _find_jimeng_catalog_executable() -> str | None:
+    """定位新版即梦目录 CLI；仅在已发现准入 dreamina 时尝试，优先同目录。"""
+    dreamina = find_cli("jimeng")
+    if not dreamina:
+        return None
+    base = Path(dreamina)
+    for name in ("dreamina-canvas.exe", "dreamina-canvas"):
+        candidate = base.with_name(name)
+        if candidate.is_file():
+            return str(candidate)
+    for name in JIMENG_CATALOG_CANDIDATES:
+        resolved = shutil.which(name)
+        if resolved:
+            return resolved
+    return None
+
+
+def _jimeng_discovery_failed(endpoint: str, message: str) -> None:
+    raise CleanroomException(
+        503,
+        "JIMENG_MODEL_DISCOVERY_UNAVAILABLE",
+        message,
+        extra={"endpoint": endpoint, "data_status": "failed"},
+        expose_extra_fields={"endpoint", "data_status"},
+    )
+
+
+def _parse_jimeng_catalog(text: str, endpoint: str) -> dict[str, list[tuple[str, str]]]:
+    """解析 dreamina-canvas catalog list JSON，官方 displayName 原样保留不缩写。"""
+    cleaned = str(text or "").strip()
+    payload: Any = None
+    if cleaned:
+        try:
+            payload = json.loads(cleaned)
+        except (TypeError, ValueError):
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start != -1 and end > start:
+                try:
+                    payload = json.loads(cleaned[start : end + 1])
+                except (TypeError, ValueError):
+                    payload = None
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        _jimeng_discovery_failed(
+            endpoint,
+            "Dreamina Canvas 模型目录返回异常，未解析到真实模型列表。",
+        )
+    data = payload.get("data")
+    catalogs = data.get("catalogs") if isinstance(data, dict) else None
+    if not isinstance(catalogs, list):
+        _jimeng_discovery_failed(
+            endpoint,
+            "Dreamina Canvas 模型目录缺少 catalogs 字段。",
+        )
+    entries: dict[str, list[tuple[str, str]]] = {
+        "image": [],
+        "video": [],
+        "audio": [],
+    }
+    seen: dict[str, set[str]] = {"image": set(), "video": set(), "audio": set()}
+    for catalog in catalogs:
+        if not isinstance(catalog, dict):
+            continue
+        kind = str(catalog.get("type") or "").strip().lower()
+        if kind not in entries:
+            continue
+        models = catalog.get("models")
+        items = models.get("items") if isinstance(models, dict) else None
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            model = str(item.get("model") or "").strip()
+            if (
+                not model
+                or not _SAFE_MODEL_VERSION.fullmatch(model)
+                or model in seen[kind]
+            ):
+                continue
+            display = str(item.get("displayName") or "").strip() or model
+            seen[kind].add(model)
+            entries[kind].append((model, display))
+    if not any(entries.values()):
+        _jimeng_discovery_failed(
+            endpoint,
+            "Dreamina Canvas 模型目录未返回任何可用模型。",
+        )
+    return entries
+
+
+def _normalize_jimeng_model_name(text: str) -> str:
+    """归一化官方显示名用于匹配网页配置与 CLI 目录（忽略空白与全半角括号差异）。"""
+    normalized = re.sub(r"\s+", "", str(text or ""))
+    return normalized.replace("（", "(").replace("）", ")").lower()
+
+
+def _parse_jimeng_web_model_tips(
+    html_text: str,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """解析即梦官方创作页内嵌模型配置，返回（归一化名称→介绍、model_req_key→介绍）。"""
+    tips_by_name: dict[str, str] = {}
+    tips_by_key: dict[str, str] = {}
+    if not html_text:
+        return tips_by_name, tips_by_key
+    decoder = json.JSONDecoder()
+    for key in JIMENG_MODEL_CONFIG_KEYS:
+        marker = f"window.{key}="
+        search_from = 0
+        while True:
+            index = html_text.find(marker, search_from)
+            if index < 0:
+                break
+            start = index + len(marker)
+            try:
+                payload, consumed = decoder.raw_decode(html_text[start:])
+            except (TypeError, ValueError):
+                search_from = start
+                continue
+            search_from = start + consumed
+            data = payload.get("data") if isinstance(payload, dict) else None
+            model_list = data.get("model_list") if isinstance(data, dict) else None
+            if not isinstance(model_list, list):
+                continue
+            for item in model_list:
+                if not isinstance(item, dict):
+                    continue
+                tip = str(item.get("model_tip") or "").strip()
+                if not tip:
+                    continue
+                req_key = str(item.get("model_req_key") or "").strip()
+                name = _normalize_jimeng_model_name(str(item.get("model_name") or ""))
+                if req_key:
+                    tips_by_key.setdefault(req_key, tip)
+                if name:
+                    tips_by_name.setdefault(name, tip)
+    return tips_by_name, tips_by_key
+
+
+def _fetch_jimeng_model_descriptions() -> tuple[dict[str, str], dict[str, str]]:
+    """读取即梦官方页面上的模型中文介绍；网络失败降级为空映射，不影响模型目录。"""
+    try:
+        request = urllib.request.Request(
+            JIMENG_MODEL_CONFIG_URL,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; Gods-Workbench/1.0)"},
+        )
+        with urllib.request.urlopen(
+            request, timeout=JIMENG_MODEL_CONFIG_TIMEOUT_SECONDS
+        ) as response:
+            raw = response.read(JIMENG_MODEL_CONFIG_MAX_BYTES)
+    except Exception:
+        return {}, {}
+    return _parse_jimeng_web_model_tips(raw.decode("utf-8", errors="replace"))
+
+
+def _jimeng_display_sort_key(display_name: str, kind: str) -> tuple[Any, ...]:
+    """按官方显示名称解析版本号并最新优先排序；不依赖内部模型 ID。"""
+    text = str(display_name or "").strip()
+    lower = text.lower()
+    version = re.search(r"(?<![A-Za-z0-9.])(\d+)(?:\.(\d+))?", text)
+    major = int(version.group(1)) if version else 0
+    minor = int(version.group(2)) if version and version.group(2) else 0
+    is_vip = 1 if re.search(r"(?<![a-z])vip(?![a-z])", lower) else 0
+    if re.search(r"(?<![a-z])(pro|prime|max|ultra)(?![a-z])", lower):
         tier = 3
-    elif "fast" in lower:
+    elif re.search(r"(?<![a-z])(flash|fast|turbo)(?![a-z])", lower):
         tier = 2
-    elif "mini" in lower or "lite" in lower:
+    elif re.search(r"(?<![a-z])(mini|lite)(?![a-z])", lower):
         tier = 0
     else:
         tier = 1
     if kind == "video":
-        is_seedance = 1 if lower.startswith("seedance") else 0
-        return (-is_seedance, -major, -minor, -is_vip, -tier, lower)
-    return (-major, -minor, -is_vip, -tier, lower)
+        family_boost = 1 if "seedance" in lower else 0
+    elif kind == "image":
+        family_boost = 1 if "seedream" in lower else 0
+    else:
+        family_boost = 0
+    return (-family_boost, -major, -minor, -is_vip, -tier, lower)
+
+
+def _build_jimeng_discovery(
+    entries: dict[str, list[tuple[str, str]]],
+    source: str,
+    tips_by_name: dict[str, str] | None = None,
+    tips_by_key: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    tips_by_name = tips_by_name or {}
+    tips_by_key = tips_by_key or {}
+    models_by_kind: dict[str, list[str]] = {}
+    names_by_kind: dict[str, dict[str, str]] = {}
+    descriptions_by_kind: dict[str, dict[str, str]] = {}
+    for kind in ("image", "video", "audio"):
+        ordered = sorted(
+            entries.get(kind, []),
+            key=lambda pair: _jimeng_display_sort_key(pair[1], kind),
+        )
+        models_by_kind[kind] = [model for model, _ in ordered]
+        names_by_kind[kind] = {model: name for model, name in ordered}
+        kind_descriptions: dict[str, str] = {}
+        for model, name in ordered:
+            tip = tips_by_key.get(model) or tips_by_name.get(
+                _normalize_jimeng_model_name(name)
+            )
+            if tip:
+                kind_descriptions[model] = tip
+        descriptions_by_kind[kind] = kind_descriptions
+    names_by_kind["chat"] = {}
+    descriptions_by_kind["chat"] = {}
+    model_names: dict[str, str] = {}
+    for kind in ("video", "audio", "image"):
+        model_names.update(names_by_kind[kind])
+    model_descriptions: dict[str, str] = {}
+    for kind in ("image", "video", "audio"):
+        model_descriptions.update(descriptions_by_kind[kind])
+    return {
+        "image_models": models_by_kind["image"],
+        "video_models": models_by_kind["video"],
+        "audio_models": models_by_kind["audio"],
+        "chat_models": [],
+        "model_names": model_names,
+        "model_names_by_kind": names_by_kind,
+        "model_descriptions": model_descriptions,
+        "model_descriptions_by_kind": descriptions_by_kind,
+        "source": source,
+    }
 
 
 def jimeng_discover_models(
     endpoint: str = "/api/providers/fetch-models",
 ) -> dict[str, Any]:
-    """真实执行 dreamina 全部生成器只读帮助命令并解析支持的生图与视频模型版本。"""
+    """读取即梦真实全量模型目录（含音频）；旧版 CLI 时回退帮助解析。"""
     # 先校验门禁与可执行文件，未启用或缺失时立即失败关闭。
     _dreamina_executable(endpoint, "JIMENG_MODEL_DISCOVERY_UNAVAILABLE")
+
+    catalog_executable = _find_jimeng_catalog_executable()
+    if catalog_executable:
+        result = _run_cli_executable_argv(
+            catalog_executable,
+            JIMENG_CATALOG_ARGV,
+            endpoint,
+            "JIMENG_MODEL_DISCOVERY_UNAVAILABLE",
+            timeout_seconds=CLI_TIMEOUT_SECONDS,
+        )
+        text = result["stdout"] or result["stderr"]
+        entries = _parse_jimeng_catalog(text, endpoint)
+        tips_by_name, tips_by_key = _fetch_jimeng_model_descriptions()
+        return _build_jimeng_discovery(
+            entries, "cli_catalog", tips_by_name, tips_by_key
+        )
 
     commands: tuple[tuple[str, str], ...] = (
         ("text2image_help", "image"),
@@ -459,25 +722,12 @@ def jimeng_discover_models(
     if succeeded == 0 and first_error is not None:
         raise first_error
 
-    image_models = sorted(image_set, key=lambda m: _jimeng_sort_key(m, "image"))
-    video_models = sorted(video_set, key=lambda m: _jimeng_sort_key(m, "video"))
-    image_names = {m: _jimeng_official_name(m, "image") for m in image_models}
-    video_names = {m: _jimeng_official_name(m, "video") for m in video_models}
-    # 合并 model_names 时，跨分类同 ID（如 3.0）以 image 优先，同时提供按分类精确映射 model_names_by_kind。
-    model_names: dict[str, str] = {**video_names, **image_names}
-    return {
-        "image_models": image_models,
-        "video_models": video_models,
-        "audio_models": [],
-        "chat_models": [],
-        "model_names": model_names,
-        "model_names_by_kind": {
-            "image": image_names,
-            "video": video_names,
-            "audio": {},
-            "chat": {},
-        },
+    entries = {
+        "image": [(m, _jimeng_official_name(m, "image")) for m in image_set],
+        "video": [(m, _jimeng_official_name(m, "video")) for m in video_set],
+        "audio": [],
     }
+    return _build_jimeng_discovery(entries, "cli_help")
 
 
 def _parse_dreamina_payload(text: str) -> dict[str, Any]:

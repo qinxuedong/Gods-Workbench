@@ -85,14 +85,8 @@ const CODEX_DEFAULT_CHAT_MODELS = ['gpt-5.5'];
 const GEMINI_CLI_DEFAULT_IMAGE_MODELS = ['auto'];
 const GEMINI_CLI_DEFAULT_CHAT_MODELS = ['auto'];
 const CLI_PROTOCOLS = new Set(['jimeng', 'codex', 'gemini-cli']);
-// CLI 协议的默认模型清单：产品裁决「默认模型不允许删除」。
-// 表内模型在编辑区显式只读、删除键禁用；保存时仍按此表补全，历史数据缺项也会被补齐。
-const CLI_DEFAULT_MODEL_TABLE = Object.freeze({
-    jimeng:{image_models:JIMENG_DEFAULT_IMAGE_MODELS, video_models:JIMENG_DEFAULT_VIDEO_MODELS, chat_models:[]},
-    codex:{image_models:CODEX_DEFAULT_IMAGE_MODELS, video_models:[], chat_models:CODEX_DEFAULT_CHAT_MODELS},
-    'gemini-cli':{image_models:GEMINI_CLI_DEFAULT_IMAGE_MODELS, video_models:[], chat_models:GEMINI_CLI_DEFAULT_CHAT_MODELS}
-});
 const MODEL_LIST_KEYS = Object.freeze(['image_models', 'video_models', 'audio_models', 'chat_models']);
+const MODEL_COLUMN_ORDER = Object.freeze(['image', 'video', 'audio', 'chat']);
 function modelListKey(kind){
     const value = String(kind || '');
     if(MODEL_LIST_KEYS.includes(value)) return value;
@@ -107,14 +101,6 @@ function modelKindLabel(kind){
     if(key === 'video_models') return tr('api.modelKindVideo');
     if(key === 'audio_models') return '音频';
     return tr('api.modelKindChat');
-}
-function isProtectedCliDefaultModel(item, kind, model){
-    const name = String(model || '').trim();
-    if(!name) return false;
-    const table = CLI_DEFAULT_MODEL_TABLE[String(item?.protocol || '').toLowerCase()];
-    if(!table) return false;
-    const list = table[modelListKey(kind)] || [];
-    return list.includes(name);
 }
 // 空模型校验错误按「平台 ID + 模型列表键」维护，不记裸行索引，避免删除前置行后错位。
 let modelRowErrors = new Set();
@@ -211,17 +197,22 @@ function mergeCliDefaultModels(existing, defaults, shouldDrop){
     });
     return rows;
 }
-function applyCliProtocolDefaults(item, protocol){
+function applyCliProtocolFields(item, protocol){
     if(!item) return;
     const value = String(protocol || item.protocol || '').toLowerCase();
     if(!CLI_PROTOCOLS.has(value)) return;
     item.base_url = '';
     item.protocol = value;
+    if(value === 'jimeng' && !item.video_protocol) item.video_protocol = 'jimeng_cli';
+}
+function applyCliProtocolDefaults(item, protocol){
+    if(!item) return;
+    const value = String(protocol || item.protocol || '').toLowerCase();
+    applyCliProtocolFields(item, value);
     if(value === 'jimeng'){
         item.image_models = mergeCliDefaultModels(item.image_models, JIMENG_DEFAULT_IMAGE_MODELS, name => JIMENG_LEGACY_IMAGE_MODELS.has(name));
         item.video_models = mergeCliDefaultModels(item.video_models, JIMENG_DEFAULT_VIDEO_MODELS, name => JIMENG_LEGACY_VIDEO_MODELS.has(name));
         item.chat_models = mergeCliDefaultModels(item.chat_models, [], null);
-        if(!item.video_protocol) item.video_protocol = 'jimeng_cli';
     } else if(value === 'codex'){
         item.image_models = mergeCliDefaultModels(item.image_models, CODEX_DEFAULT_IMAGE_MODELS, name => name.toLowerCase() === '$imagegen');
         item.chat_models = mergeCliDefaultModels(item.chat_models, CODEX_DEFAULT_CHAT_MODELS, null);
@@ -518,7 +509,7 @@ function updateProtocolFromInput(){
     const value = String(protocolInput.value || 'openai').toLowerCase();
     item.protocol = API_PROTOCOLS.includes(value) ? value : 'openai';
     if(CLI_PROTOCOLS.has(item.protocol)) item.base_url = '';
-    applyCliProtocolDefaults(item, item.protocol);
+    applyCliProtocolFields(item, item.protocol);
     // 切协议清空校验错误标记，内存中的空行保留，下次保存由 validateModelRows 拦截。
     clearAllModelRowErrors();
     document.body.classList.toggle('show-jimeng', item.protocol === 'jimeng');
@@ -666,9 +657,10 @@ function renderEditor(){
         googleSelectionGeneration++;
         editorTitle.textContent = tr('api.provider');
         [nameInput, idInput, baseInput, keyInput].forEach(input => { if(input) input.value = ''; });
-        [imageModelList, chatModelList, videoModelList].forEach(list => {
+        [imageModelList, chatModelList, videoModelList, audioModelList].forEach(list => {
             if(list) list.innerHTML = `<div class="empty">${escapeHtml(tr('api.noModels'))}</div>`;
         });
+        updateModelColumns();
         renderProviderList();
         return;
     }
@@ -725,17 +717,17 @@ function renderEditor(){
         if(volcRegionInput) volcRegionInput.value = item.volcengine_region || VOLCENGINE_DEFAULT_REGION;
     }
     if(isJimeng){
-        applyCliProtocolDefaults(item, 'jimeng');
+        applyCliProtocolFields(item, 'jimeng');
         keyInput.placeholder = '即梦 CLI 使用本机 dreamina login，无需 API Key';
         keyHint.textContent = '请先在终端安装 dreamina CLI，并执行 dreamina login';
     }
     if(isCodex){
-        applyCliProtocolDefaults(item, 'codex');
+        applyCliProtocolFields(item, 'codex');
         keyInput.placeholder = 'Codex CLI 不使用 HTTP API Key';
         keyHint.textContent = '本机命令路径、执行开关、登录观察与生成能力分别核对。';
     }
     if(isGeminiCli){
-        applyCliProtocolDefaults(item, 'gemini-cli');
+        applyCliProtocolFields(item, 'gemini-cli');
         keyInput.placeholder = 'Gemini / Antigravity CLI 不使用 HTTP API Key';
         keyHint.textContent = 'Gemini 与 Antigravity 分别检测；路径存在不代表登录或生成就绪。';
     }
@@ -1472,7 +1464,7 @@ function applyDetectedProtocol(protocol){
         item.volcengine_project_name = item.volcengine_project_name || VOLCENGINE_DEFAULT_PROJECT_NAME;
         item.volcengine_region = item.volcengine_region || VOLCENGINE_DEFAULT_REGION;
     }
-    applyCliProtocolDefaults(item, detected);
+    applyCliProtocolFields(item, detected);
     clearAllModelRowErrors();
     protocolInput.dispatchEvent(new Event('change'));
     return true;
@@ -1593,6 +1585,8 @@ let lastFetchedProviderId = '';
 let lastFetchedSuggestion = null; // 后端自动分类建议
 let lastFetchedModelNames = {};   // {模型 id: 官方完整展示名}
 let lastFetchedModelNamesByKind = { image: {}, video: {}, audio: {}, chat: {} };
+let lastFetchedModelDescriptions = {};   // {模型 id: 官方中文介绍}
+let lastFetchedModelDescriptionsByKind = { image: {}, video: {}, audio: {}, chat: {} };
 
 const PICKER_COLUMN_ORDER = Object.freeze(['image', 'video', 'audio', 'chat']);
 const PICKER_COLUMN_LABELS = Object.freeze({
@@ -1618,6 +1612,14 @@ function setFetchedModelState(data){
         video: (byKind.video && typeof byKind.video === 'object') ? {...byKind.video} : {},
         audio: (byKind.audio && typeof byKind.audio === 'object') ? {...byKind.audio} : {},
         chat: (byKind.chat && typeof byKind.chat === 'object') ? {...byKind.chat} : {},
+    };
+    lastFetchedModelDescriptions = (data?.model_descriptions && typeof data.model_descriptions === 'object') ? {...data.model_descriptions} : {};
+    const descByKind = (data?.model_descriptions_by_kind && typeof data.model_descriptions_by_kind === 'object') ? data.model_descriptions_by_kind : {};
+    lastFetchedModelDescriptionsByKind = {
+        image: (descByKind.image && typeof descByKind.image === 'object') ? {...descByKind.image} : {},
+        video: (descByKind.video && typeof descByKind.video === 'object') ? {...descByKind.video} : {},
+        audio: (descByKind.audio && typeof descByKind.audio === 'object') ? {...descByKind.audio} : {},
+        chat: (descByKind.chat && typeof descByKind.chat === 'object') ? {...descByKind.chat} : {},
     };
 }
 function formatJimengOfficialName(raw, kind = ''){
@@ -1659,6 +1661,14 @@ function modelDisplayName(model, item, kind = ''){
     }
     return raw;
 }
+function modelDescription(model, item, kind = ''){
+    const raw = String(model || '').trim();
+    if(!raw) return '';
+    if(kind && lastFetchedModelDescriptionsByKind?.[kind]?.[raw]) return String(lastFetchedModelDescriptionsByKind[kind][raw]);
+    if(lastFetchedProviderId === item?.id && lastFetchedModelDescriptions?.[raw]) return String(lastFetchedModelDescriptions[raw]);
+    if(item?.model_descriptions && typeof item.model_descriptions === 'object' && item.model_descriptions[raw]) return String(item.model_descriptions[raw]);
+    return '';
+}
 function modelNewestSortTuple(modelId, cat = ''){
     const lower = String(modelId || '').trim().toLowerCase();
     const familyBoost = (cat === 'video' && lower.includes('seedance')) ? 1 : 0;
@@ -1677,7 +1687,7 @@ function modelNewestSortTuple(modelId, cat = ''){
     }
     let major = 0;
     let minor = 0;
-    const re = /(?<![a-z0-9])(?:v)?(\d{1,2})(?:[._-](\d{1,2}))?(?![0-9])/gi;
+    const re = /(?<![a-z0-9.])(\d{1,2})(?:[._-](\d{1,2}))?(?![0-9])/gi;
     let match;
     while((match = re.exec(withoutDate)) !== null){
         const candMajor = Number(match[1]) || 0;
@@ -1735,7 +1745,6 @@ function openModelPicker(){
     };
     PICKER_COLUMN_ORDER.forEach(cat => {
         (lastFetchedSuggestion?.[cat] || []).forEach(id => addEntry(cat, id));
-        existing[cat].forEach(id => addEntry(cat, id));
     });
     // 未命中分类建议的拉取模型默认归入 LLM 列，确保不丢失任何上游模型。
     lastFetchedAll.forEach(id => {
@@ -1769,7 +1778,11 @@ function renderModelPicker(){
         }
     });
     PICKER_COLUMN_ORDER.forEach(cat => {
-        groups[cat].sort((a, b) => compareModelsNewestFirst(a.id, b.id, cat));
+        groups[cat].sort((a, b) => compareModelsNewestFirst(
+            modelDisplayName(a.id, item, cat) || a.id,
+            modelDisplayName(b.id, item, cat) || b.id,
+            cat
+        ));
     });
     const activeCols = PICKER_COLUMN_ORDER.filter(cat => groups[cat].length > 0);
     pickerVisibleKeys = [];
@@ -1780,22 +1793,37 @@ function renderModelPicker(){
             pickerVisibleKeys.push(entry.key);
             const checked = Boolean(pickerState.selected[entry.key]);
             const label = modelDisplayName(entry.id, item, cat);
+            const description = modelDescription(entry.id, item, cat);
+            const showRawId = !description && label && label !== entry.id && String(item?.protocol || '').toLowerCase() !== 'jimeng';
+            const subtitle = description || (showRawId ? entry.id : '');
+            const rowTitle = description ? `${label || entry.id} · ${description}` : (label || entry.id);
             return `
                 <button type="button" class="btn-segmented-item picker-row ${checked?'has-sel':''}" data-picker-index="${index}" data-picker-cat="${cat}" data-model-id="${escapeAttr(entry.id)}" aria-pressed="${checked}" onclick="togglePickerRowByIndex(${index})">
                     <span class="picker-checkbox ${checked?'checked':''}" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
                     </span>
-                    <span class="picker-model-name" title="${escapeAttr(label || entry.id)}">
+                    <span class="picker-model-name" title="${escapeAttr(rowTitle)}">
                         <span class="picker-model-label">${escapeHtml(label || entry.id)}</span>
-                        ${label && label !== entry.id ? `<span class="picker-model-id">${escapeHtml(entry.id)}</span>` : ''}
+                        ${subtitle ? `<span class="${description ? 'picker-model-desc' : 'picker-model-id'}">${escapeHtml(subtitle)}</span>` : ''}
                     </span>
                 </button>
             `;
         }).join('');
+        const allSelected = totals[cat] > 0 && selecteds[cat] === totals[cat];
+        const partialSelected = selecteds[cat] > 0 && selecteds[cat] < totals[cat];
+        const selectAllState = allSelected ? 'true' : (partialSelected ? 'mixed' : 'false');
         return `
             <section class="picker-col" data-picker-col="${cat}" aria-label="${PICKER_COLUMN_LABELS[cat]}模型列表">
                 <div class="picker-col-head">
-                    <span class="picker-col-title">${PICKER_COLUMN_LABELS[cat]}</span>
+                    <span class="picker-col-title-wrap">
+                        <span class="picker-col-title">${PICKER_COLUMN_LABELS[cat]}</span>
+                        <button type="button" class="picker-select-all" data-picker-select-all="${cat}" role="checkbox" aria-checked="${selectAllState}" aria-label="全选${PICKER_COLUMN_LABELS[cat]}模型" title="${allSelected ? '取消全选' : '全选'}" onclick="togglePickerCategory('${cat}')">
+                            <span class="picker-checkbox" aria-hidden="true">
+                                <svg class="picker-check-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                <svg class="picker-check-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="6" y1="12" x2="18" y2="12"></line></svg>
+                            </span>
+                        </button>
+                    </span>
                     <span class="picker-col-count">${selecteds[cat]}/${totals[cat]}</span>
                 </div>
                 <div class="picker-col-list">${rowsHtml}</div>
@@ -1827,6 +1855,14 @@ function togglePickerRow(key){
     pickerState.selected[key] = !pickerState.selected[key];
     renderModelPicker();
 }
+function togglePickerCategory(cat){
+    const entries = Object.values(pickerState.entries).filter(entry => entry.cat === cat);
+    if(!entries.length) return;
+    const allSelected = entries.every(entry => pickerState.selected[entry.key]);
+    entries.forEach(entry => { pickerState.selected[entry.key] = !allSelected; });
+    renderModelPicker();
+    document.querySelector(`[data-picker-select-all="${cat}"]`)?.focus({preventScroll:true});
+}
 function togglePickerRowByIndex(index){
     const key = pickerVisibleKeys[index];
     if(typeof key !== 'string') return;
@@ -1840,7 +1876,11 @@ function applyModelPicker(){
     PICKER_COLUMN_ORDER.forEach(cat => {
         const entries = Object.values(pickerState.entries)
             .filter(entry => entry.cat === cat && pickerState.selected[entry.key])
-            .sort((a, b) => compareModelsNewestFirst(a.id, b.id, cat));
+            .sort((a, b) => compareModelsNewestFirst(
+                modelDisplayName(a.id, item, cat) || a.id,
+                modelDisplayName(b.id, item, cat) || b.id,
+                cat
+            ));
         entries.forEach(entry => {
             picked[cat].push(entry.id);
             const label = modelDisplayName(entry.id, item, cat);
@@ -1889,14 +1929,13 @@ const FIXED_PROTOCOL_PROVIDER_IDS = new Set(['modelscope', 'volcengine']);
 function providerSupportsModelProtocol(item){
     return Boolean(item) && !FIXED_PROTOCOL_PROVIDER_IDS.has(item.id);
 }
-function modelProtocolSelectHtml(kind, index, model, item, locked = false){
+function modelProtocolSelectHtml(kind, index, model, item){
     if(!providerSupportsModelProtocol(item)) return '';
     if(kind === 'video' || kind === 'audio') return '';
     const map = (item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {};
     let current = String(map[String(model || '').trim()] || '').toLowerCase();
     const opt = (val, label) => `<option value="${val}" ${current === val ? 'selected' : ''}>${label}</option>`;
-    const title = locked ? tr('api.defaultModelProtocolLocked') : '该模型使用的协议，默认跟随平台全局协议';
-    return `<select class="model-protocol-select" aria-label="${escapeAttr(model || '新模型')} 使用协议" title="${escapeAttr(title)}"${locked ? ' disabled aria-disabled="true"' : ''} onchange="updateModelProtocol('${kind}', ${index}, this.value)">
+    return `<select class="model-protocol-select" aria-label="${escapeAttr(model || '新模型')} 使用协议" title="该模型使用的协议，默认跟随平台全局协议" onchange="updateModelProtocol('${kind}', ${index}, this.value)">
         <option value="" ${current === '' ? 'selected' : ''}>跟随平台</option>
         ${opt('openai', 'OpenAI')}
         ${opt('gemini', 'Gemini')}
@@ -1908,44 +1947,60 @@ function modelListContainer(kind){
     if(kind === 'audio') return audioModelList;
     return chatModelList;
 }
+function updateModelColumns(){
+    const cols = document.getElementById('modelColumns');
+    if(!cols) return;
+    const item = provider();
+    const counts = MODEL_COLUMN_ORDER.map(kind => {
+        const key = modelListKey(kind);
+        return Array.isArray(item?.[key]) ? item[key].length : 0;
+    });
+    const hasAny = counts.some(count => count > 0);
+    MODEL_COLUMN_ORDER.forEach((kind, index) => {
+        const section = cols.querySelector(`[data-model-col="${kind}"]`);
+        if(!section) return;
+        section.hidden = hasAny && counts[index] === 0;
+    });
+    const visibleCount = hasAny
+        ? counts.filter(count => count > 0).length
+        : MODEL_COLUMN_ORDER.length;
+    cols.style.setProperty('--model-cols', String(visibleCount));
+    cols.dataset.colCount = String(visibleCount);
+}
 function renderModels(kind){
     const item = provider();
     const key = modelListKey(kind);
     const list = modelListContainer(kind);
     const models = item?.[key] || [];
-    if(kind === 'audio' && audioModelBlock){
-        audioModelBlock.hidden = models.length === 0;
+    if(!list){
+        updateModelColumns();
+        return;
     }
-    if(!list) return;
     if(!models.length){
         list.innerHTML = `<div class="empty">${escapeHtml(tr('api.noModels'))}</div>`;
+        updateModelColumns();
         return;
     }
     const showProtocol = kind !== 'video' && kind !== 'audio' && providerSupportsModelProtocol(item);
     const kindLabel = modelKindLabel(kind);
-    const removeLockedLabel = tr('api.defaultModelRemoveLocked');
-    const renameLockedLabel = tr('api.defaultModelRenameLocked');
     const requiredLabel = tr('api.modelIdRequired');
     list.innerHTML = models.map((model, index) => {
         const label = modelDisplayName(model, item, kind);
-        const locked = isProtectedCliDefaultModel(item, key, model);
         const invalid = !String(model || '').trim() && hasModelRowError(item, key);
-        const removeButton = locked
-            ? `<button class="hw-btn hw-btn-danger hw-btn-icon btn-size-sm is-locked" type="button" disabled aria-disabled="true" aria-label="${escapeAttr(removeLockedLabel)}：${escapeAttr(model)}" title="${escapeAttr(removeLockedLabel)}"><i data-lucide="lock" class="w-4 h-4"></i></button>`
-            : `<button class="hw-btn hw-btn-danger hw-btn-icon btn-size-sm" type="button" onclick="removeModel('${kind}', ${index})" aria-label="${escapeAttr('删除模型 ' + (model || String(index + 1)))}" title="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`;
         return `
-            <div class="model-row${showProtocol ? ' has-protocol' : ''}${locked ? ' is-locked' : ''}${invalid ? ' is-invalid' : ''}" data-model-index="${index}">
+            <div class="model-row${showProtocol ? ' has-protocol' : ''}${invalid ? ' is-invalid' : ''}" data-model-index="${index}">
                 <div class="model-id-field">
                     ${label && label !== model ? `<div class="model-display-name">${escapeHtml(label)}</div>` : ''}
-                    <input aria-label="${escapeAttr(kindLabel)}模型 ID ${index + 1}" spellcheck="false" autocomplete="off" value="${escapeAttr(model)}" oninput="updateModel('${kind}', ${index}, this.value, this)"${locked ? ` readonly aria-readonly="true" title="${escapeAttr(renameLockedLabel)}"` : ''}${invalid ? ' aria-invalid="true"' : ''}>
+                    <input aria-label="${escapeAttr(kindLabel)}模型 ID ${index + 1}" spellcheck="false" autocomplete="off" value="${escapeAttr(model)}" oninput="updateModel('${kind}', ${index}, this.value, this)"${invalid ? ' aria-invalid="true"' : ''}>
                     ${invalid ? `<div class="model-row-error" role="alert">${escapeHtml(requiredLabel)}</div>` : ''}
                 </div>
-                ${modelProtocolSelectHtml(kind, index, model, item, locked)}
-                ${removeButton}
+                ${modelProtocolSelectHtml(kind, index, model, item)}
+                <button class="hw-btn hw-btn-danger hw-btn-icon btn-size-sm" type="button" onclick="removeModel('${kind}', ${index})" aria-label="${escapeAttr('删除模型 ' + (model || String(index + 1)))}" title="删除"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
             </div>
         `;
     }).join('');
     refreshIcons();
+    updateModelColumns();
 }
 function msLoraTargetOptions(selected){
     const item = provider();
@@ -2045,6 +2100,7 @@ async function addCliProvider(kind){
     clearAllModelRowErrors();
     let item = providers.find(provider => provider.id === preset.id);
     if(!item) item = providers.find(provider => String(provider.protocol || '').toLowerCase() === preset.protocol);
+    const created = !item;
     if(!item){
         item = {
             id:preset.id,
@@ -2070,7 +2126,8 @@ async function addCliProvider(kind){
     item.name = item.name || preset.name;
     item.base_url = '';
     item.protocol = preset.protocol;
-    applyCliProtocolDefaults(item, preset.protocol);
+    if(created) applyCliProtocolDefaults(item, preset.protocol);
+    else applyCliProtocolFields(item, preset.protocol);
     selectedId = item.id;
     renderProviderList();
     renderEditor();
@@ -2188,12 +2245,6 @@ function updateModel(kind, index, value, inputEl){
     if(!Array.isArray(item[key])) return;
     const oldName = String(item[key][index] || '').trim();
     const newName = String(value || '').trim();
-    if(isProtectedCliDefaultModel(item, key, oldName) && newName !== oldName){
-        item[key][index] = oldName;
-        if(inputEl) inputEl.value = oldName;
-        setStatus(trf('api.defaultModelRenameBlocked', {model:oldName}), 'warning');
-        return;
-    }
     item[key][index] = value;
     if(newName){
         if(inputEl){
@@ -2247,11 +2298,6 @@ function removeModel(kind, index){
     const key = modelListKey(kind);
     if(!Array.isArray(item[key])) return;
     const removed = String(item[key][index] || '').trim();
-    // 逻辑兜底：默认模型只禁用了删除键，事件通道绕过 DOM 属性时也必须拒绝。
-    if(isProtectedCliDefaultModel(item, key, removed)){
-        setStatus(trf('api.defaultModelRemoveBlocked', {model:removed}), 'warning');
-        return;
-    }
     item[key].splice(index, 1);
     // 清理不再使用的协议覆盖
     if(removed && item.model_protocols && typeof item.model_protocols === 'object' && !modelProtocolStillUsed(item, removed)){
@@ -2295,7 +2341,7 @@ function validateModelRows(){
                 selectedId = item.id;
                 renderEditor();
             }
-            const kind = key === 'image_models' ? 'image' : key === 'video_models' ? 'video' : 'chat';
+            const kind = key === 'image_models' ? 'image' : key === 'video_models' ? 'video' : key === 'audio_models' ? 'audio' : 'chat';
             renderModels(kind);
             const input = modelListContainer(kind)?.querySelector(`[data-model-index="${emptyIndex}"] input`);
             if(input){
@@ -2336,7 +2382,7 @@ async function saveProviders(){
                 ? 'general'
                 : item.image_edit_route
         );
-        if(isCliProtocol && !item._pickerApplied) applyCliProtocolDefaults(item, item.protocol);
+        applyCliProtocolFields(item, item.protocol);
         item.image_generation_endpoint = '';
         item.image_edit_endpoint = '';
         item.image_models = unique(item.image_models || []);
