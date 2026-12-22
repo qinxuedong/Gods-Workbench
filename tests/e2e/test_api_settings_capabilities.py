@@ -84,30 +84,49 @@ def test_cli_path_observation_is_not_generation_ready(monkeypatch, tmp_path):
         errors,
         writes,
     ):
+        seed = page.context.request.put(
+            base + "/api/providers?expected_version=2",
+            headers={"Origin": base},
+            data=[
+                {
+                    "id": "browser-fixture",
+                    "name": "测试平台",
+                    "base_url": "https://example.invalid/v1",
+                },
+                {
+                    "id": "gemini-cli",
+                    "name": "Gemini / Antigravity CLI",
+                    "base_url": "",
+                    "protocol": "gemini-cli",
+                },
+            ],
+        )
+        assert seed.status == 200
         frame = settings_frame(page, base, ENTRIES[0])
         page.route(
-            "**/api/gemini-cli/status",
+            "**/api/cli/discovery/gemini",
             lambda route: route.fulfill(
                 status=200,
                 content_type="application/json",
                 body=json.dumps(
                     {
+                        "command": "gemini",
                         "installed": True,
                         "execution_enabled": False,
                         "logged_in": None,
                         "generation_ready": False,
-                        "command_candidates": ["gemini", "gemini-cli", "antigravity"],
+                        "command_candidates": ["gemini", "gemini-cli"],
                         "path": "C:/synthetic-cli.exe",
                     }
                 ),
             ),
         )
-        frame.locator("#protocolInput").select_option("gemini-cli")
-        frame.locator("#geminiCliInfo").filter(has_text="登录未知").wait_for()
+        frame.locator("#cliProviderList [data-cli-kind='gemini-cli']").click()
+        frame.locator("#geminiCliInfo").filter(has_text="生成未接入").wait_for()
         info = frame.locator("#geminiCliInfo").inner_text()
-        assert "执行未启用" in info and "生成未接入" in info
+        assert "路径已发现" in info and "生成未接入" in info
         assert "agy" not in frame.locator("#geminiCliPanel").inner_text()
-        for control in ("testUrlBtn", "probeAsyncBtn", "fetchModelsBtn"):
+        for control in ("testUrlBtn", "probeAsyncBtn"):
             assert frame.locator("#" + control).is_disabled()
         assert errors == [] and writes == []
 
@@ -156,6 +175,7 @@ def test_model_picker_does_not_reuse_another_platform_catalog(monkeypatch, tmp_p
         page.keyboard.press("Escape")
         frame.locator("#providerList .provider-card").last.click()
         assert frame.locator("#openPickerBtn").is_disabled()
+        frame.locator("#tabBtnChat").click()
         assert frame.locator("#chatModelList .empty").is_visible()
         assert errors == [] and writes == []
 

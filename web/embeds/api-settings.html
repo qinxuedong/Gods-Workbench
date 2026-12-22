@@ -27,8 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-        <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin739-desc">
-
+    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin741">
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
     <div class="page">
@@ -46,38 +45,19 @@
 
             <div class="layout">
                 <aside class="sidebar">
-                    <div class="side-section-title" data-i18n="api.providersTitle">平台列表</div>
-                    <div id="providerList" class="provider-list btn-segmented-deck" role="group" aria-label="选择配置平台"></div>
-                    <button class="hw-btn w-full mb-2" type="button" onclick="addProvider()"><i data-lucide="plus" class="w-4 h-4"></i><span data-i18n="api.addProvider">新增平台</span></button>
+                    <div class="side-section-title" data-i18n="api.providersTitle">云端 / 自建 API</div>
+                    <div id="providerList" class="provider-list btn-segmented-deck" role="group" aria-label="选择 API 平台"></div>
+                    <button class="hw-btn w-full" type="button" onclick="addProvider()"><i data-lucide="plus" class="w-4 h-4"></i><span data-i18n="api.addProvider">新增平台</span></button>
+
                     <div class="cli-quick-group">
-                        <div class="side-section-title" data-i18n="api.cliSettings">CLI 设置</div>
-                        <div class="cli-quick-list">
-                            <button class="hw-btn hw-btn-sm w-full" type="button" onclick="addCliProvider('jimeng')"><i data-lucide="image" class="w-3.5 h-3.5"></i><span>即梦 CLI</span></button>
-                            <button class="hw-btn hw-btn-sm w-full" type="button" onclick="addCliProvider('codex')"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>GPT CLI</span></button>
-                            <button class="hw-btn hw-btn-sm w-full" type="button" onclick="addCliProvider('gemini-cli')"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Gemini / Antigravity CLI</span></button>
-                            <details class="cli-guide">
-                                <summary class="hw-btn hw-btn-sm w-full">LibTV CLI</summary>
-                                <p>在服务器上手动安装 LibTV CLI；登录状态未知。当前不能从此处自动安装或登录。</p>
-                                <p>远程部署时，CLI 和登录操作位于服务器；请按官方说明操作。</p>
-                                <button class="hw-btn hw-btn-sm w-full" type="button" onclick="discoverLibtv()">检测服务器路径</button>
-                                <p id="libtvDiscoveryStatus" role="status" aria-live="polite">路径未检测；版本和登录状态未知。</p>
-                                <a href="https://www.liblib.tv/cli" target="_blank" rel="noopener noreferrer">打开 LibTV 官方安装说明</a>
-                            </details>
-                            <div class="cli-quick-note">点击上方预设将添加或补全模型并自动保存。检查与安装在服务器执行，关闭页面不会中止安装。</div>
-                        </div>
+                        <div class="side-section-title" data-i18n="api.cliSettings">本机 CLI 工具</div>
+                        <div id="cliProviderList" class="provider-list btn-segmented-deck" role="group" aria-label="选择本机 CLI 工具"></div>
                     </div>
-                    <details class="cli-guide liblib-guide">
-                        <summary class="hw-btn hw-btn-sm w-full">LiblibAI 官网与 API</summary>
-                        <p>官网账号登录尚未接入。API 密钥加密保存在服务器；当前无法验证授权。远程提交密钥需要 HTTPS。</p>
-                        <label for="liblibAccessKey">AccessKey</label>
-                        <input id="liblibAccessKey" type="password" autocomplete="new-password" spellcheck="false">
-                        <label for="liblibSecretKey">SecretKey</label>
-                        <input id="liblibSecretKey" type="password" autocomplete="new-password" spellcheck="false">
-                        <button class="hw-btn hw-btn-sm w-full" type="button" onclick="saveLiblibKeys(false)">保存密钥</button>
-                        <button class="hw-btn hw-btn-sm w-full" type="button" onclick="saveLiblibKeys(true)">清除密钥</button>
-                        <p id="liblibCredentialStatus" role="status" aria-live="polite">未配置</p>
-                        <a href="https://www.liblib.art/" target="_blank" rel="noopener noreferrer">打开 LiblibAI 官网</a>
-                    </details>
+
+                    <div class="cli-quick-group">
+                        <div class="side-section-title">专属平台</div>
+                        <div id="specialProviderList" class="provider-list btn-segmented-deck" role="group" aria-label="选择专属平台"></div>
+                    </div>
                 </aside>
 
                 <main id="settingsContent" class="content">
@@ -86,312 +66,411 @@
                         <div class="block-title" data-i18n="api.noProviders">尚未添加平台</div>
                         <p class="hint" data-i18n="api.addProviderHint">添加后选择平台，按协议配置地址、密钥和模型。CLI 预设位于侧栏单独区域。</p>
                     </div>
-                    <div id="providerEditor" class="provider-editor">
-                    <div class="content-head gw-settings-panel-head">
-                        <div>
-                            <div id="editorTitle" class="editor-title" data-i18n="api.provider">平台</div>
-                            <div class="editor-sub" data-i18n="api.editorSub">配置基础信息、API Key 和可用模型</div>
-                        </div>
-                        <div class="content-actions">
-                            <button id="deleteBtn" class="hw-btn hw-btn-danger" type="button" onclick="deleteProvider()"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span data-i18n="api.delete">删除</span></button>
-                            <button class="hw-btn hw-btn-gold btn-size-lg api-page-save-btn" type="button" onclick="saveProviders()"><i data-lucide="save" class="w-3.5 h-3.5"></i><span data-i18n="api.save">保存</span></button>
-                        </div>
-                    </div>
 
-
-                    <section class="block">
-                        <div class="block-head">
+                    <!-- LibTV CLI 专属主区面板 -->
+                    <div id="libtvSpecialPanel" class="provider-editor" hidden>
+                        <div class="content-head gw-settings-panel-head">
                             <div>
-                                <div class="block-title" data-i18n="api.basicInfo">基本信息</div>
-                                <div class="block-desc" data-i18n="api.basicHint">平台显示名、唯一 ID 和请求地址</div>
+                                <div class="editor-title">LibTV CLI</div>
+                                <div class="editor-sub">检测服务器本机 LibTV CLI 路径与官方安装说明</div>
                             </div>
                         </div>
-                        <div class="form">
-                            <div class="field full">
-                                <label class="label" for="nameInput" data-i18n="api.platformName">平台名称</label>
-                                <div class="field-frame"><input id="nameInput" name="provider-label" type="text" autocomplete="off" placeholder="平台显示名称" maxlength="256"></div>
-                                <span class="hint"><span data-i18n="api.platformIdShown">平台 ID</span>: <span id="idPreview" style="font-family: var(--gw-font-mono);color:var(--text)">—</span></span>
-                                <input id="idInput" type="hidden">
-                            </div>
-                            <div class="field full api-base-url-field">
-                                <label class="label" for="baseInput" data-i18n="api.baseUrl">请求地址</label>
-                                <div class="field-frame"><input id="baseInput" name="provider-endpoint" type="url" autocomplete="off" inputmode="url" spellcheck="false" placeholder="https://api.example.com/v1" aria-describedby="baseError"></div><span id="baseError" class="field-error" role="alert"></span>
-                                <div class="ms-hint">
-                                    <span class="ms-line"><span data-i18n="api.msChinaEndpoint">国内默认请求地址：</span><span class="inline-code">https://api-inference.modelscope.cn/v1</span></span>
-                                    <span class="ms-line"><span data-i18n="api.msGlobalEndpoint">国外使用请求地址：</span><span class="inline-code">https://api-inference.modelscope.ai/v1</span></span>
-                                </div>
-                                
-                                <div class="apimart-hint">
-                                    <span class="ms-line">国内请求地址：<span class="inline-code">https://apib.ai</span></span>
-                                </div>
-                                <div class="volcengine-hint">
-                                    <span class="ms-line">方舟默认请求地址：<span class="inline-code">https://ark.cn-beijing.volces.com/api/v3</span></span>
-                                    <span class="ms-line">Seedance 视频生成使用方舟 API Key，验证会请求 <span class="inline-code">/api/v3/models</span>。</span>
-                                </div>
-                            </div>
-                            <div class="field full api-key-field">
-                                <label class="label api-key-label" for="keyInput">API Key</label>
-                                <div class="key-panel api-standard-key-row">
-                                    <div class="key-input-line">
-                                        <div class="field-frame"><input id="keyInput" name="provider-api-key" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="keyHint"></div>
-                                        <div class="key-actions">
-                                            <button class="hw-round-btn" type="button" onclick="saveKeyOnly()" title="保存 Key" data-i18n-title="api.saveKeyTitle" aria-label="保存 Key"><span class="hw-round-inner"><i data-lucide="check" class="w-4 h-4"></i></span></button>
-                                            <button class="hw-btn hw-btn-danger hw-btn-icon key-clear" type="button" onclick="clearKeyOnly()" title="清除 Key" data-i18n-title="api.clearKeyTitle" aria-label="清除 Key"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
-                                        </div>
-                                    </div>
-                                </div>
-                                <span id="keyHint" class="hint"></span>
-                                
-                                <div class="volcengine-key-stack" hidden>
-                                    <div class="provider-key-item">
-                                        <div class="provider-key-head">
-                                            <div>
-                                                <div class="provider-key-title" data-i18n="api.volcengineArkKey">方舟 API Key · 生成视频</div>
-                                                <div class="provider-key-desc" data-i18n="api.volcengineArkKeyDesc">用于 Seedance 2.0 生成接口，Authorization: Bearer。</div>
-                                            </div>
-                                        </div>
-                                        <span id="volcArkKeyHint" class="hint"></span>
-                                    </div>
-                                    <div class="provider-key-item">
-                                        <div class="provider-key-head">
-                                            <div>
-                                                <div class="provider-key-title" data-i18n="api.volcengineAssetKeys">素材库 AK/SK · 上传素材</div>
-                                                <div class="provider-key-desc" data-i18n="api.volcengineAssetKeysDesc">用于 CreateAssetGroup / CreateAsset / GetAsset 的 Access Key 鉴权。</div>
-                                            </div>
-                                        </div>
-                                        <div class="key-input-line">
-                                            <div class="field-frame"><input id="volcAkInput" name="provider-volc-ak" type="password" autocomplete="new-password" spellcheck="false" aria-label="火山素材库 Access Key ID" placeholder="Access Key ID"></div>
-                                        </div>
-                                        <div class="key-input-line">
-                                            <div class="field-frame"><input id="volcSkInput" name="provider-volc-sk" type="password" autocomplete="new-password" spellcheck="false" aria-label="火山素材库 Secret Access Key" placeholder="Secret Access Key"></div>
-                                            <div class="key-actions">
-                                                <button class="hw-round-btn" type="button" onclick="saveVolcengineAssetKeys()" title="保存火山素材库 AK/SK" aria-label="保存火山素材库 AK/SK"><span class="hw-round-inner"><i data-lucide="check" class="w-4 h-4"></i></span></button>
-                                                <button class="hw-btn hw-btn-danger hw-btn-icon key-clear" type="button" onclick="clearVolcengineAssetKeys()" title="清除火山素材库 AK/SK" aria-label="清除火山素材库 AK/SK"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
-                                            </div>
-                                        </div>
-                                        <span id="volcAssetKeyHint" class="hint"></span>
-                                    </div>
-                                    <div class="provider-key-item volcengine-project-card">
-                                        <div class="provider-key-head">
-                                            <div>
-                                                <div class="provider-key-title" data-i18n="api.volcengineProject">素材库项目</div>
-                                                <div class="provider-key-desc" data-i18n="api.volcengineProjectDesc">ProjectName 必须和视频生成 API Key 所属项目一致。</div>
-                                            </div>
-                                        </div>
-                                        <div class="volcengine-project-grid">
-                                            <div class="provider-card-title-field">
-                                                <span>ProjectName</span>
-                                                <input id="volcProjectInput" type="text" value="default">
-                                            </div>
-                                            <div class="provider-card-title-field">
-                                                <span>Region</span>
-                                                <input id="volcRegionInput" type="text" value="cn-beijing">
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="ms-hint">
-                                    <span class="ms-line"><span data-i18n="api.msTokenCn">获取 Token · 国内：</span><a href="https://www.modelscope.cn/my/access/token" target="_blank">https://www.modelscope.cn/my/access/token</a></span>
-                                    <span class="ms-line"><span data-i18n="api.msTokenGlobal">获取 Token · 国外：</span><a href="https://www.modelscope.ai/my/access/token" target="_blank">https://www.modelscope.ai/my/access/token</a></span>
-                                </div>
-                                
-                            </div>
-                            <div id="jimengCliPanel" class="jimeng-cli-panel" hidden>
-                                <div class="jimeng-cli-head">
-                                    <div>
-                                        <div class="provider-key-title">Dreamina CLI 账户</div>
-                                        <div class="provider-key-desc">使用服务器本机 Dreamina 登录态，无需在项目保存 API Key。</div>
-                                    </div>
-                                    <div id="jimengCliStatus" class="jimeng-status-pill">未检测</div>
-                                </div>
-                                <p class="jimeng-credit" role="note">这是服务器本机共享账户：治理角色的登录、退出和余额查询会影响同一服务器上的其他使用者。仅支持单进程/单worker部署，不保证多worker或多实例互斥。登录只会启动一次；关闭页面仅停止本页等待，不会取消服务器进程。</p>
-                                <p id="jimengExecutionInfo" class="hint">路径、执行开关、登录观察和生成能力分别验证。</p>
-                                <div class="jimeng-actions">
-                                    <button class="hw-btn" type="button" onclick="configureCliExecution()"><span>配置 CLI 执行</span></button>
-                                    <button id="jimengLoginBtn" class="hw-btn hw-btn-gold" type="button" onclick="startJimengLogin()"><i data-lucide="log-in" class="w-3.5 h-3.5"></i><span>登录</span></button>
-                                    <button id="jimengCreditBtn" class="hw-btn" type="button" onclick="refreshJimengCredit()"><i data-lucide="wallet-cards" class="w-3.5 h-3.5"></i><span>查询余额</span></button>
-                                    <button id="openJimengHelpBtn" class="hw-btn" type="button" onclick="openJimengHelp()" aria-controls="jimengHelpOverlay" data-floating-trigger="jimengHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
-                                    <button id="jimengLogoutBtn" class="hw-btn hw-btn-danger" type="button" onclick="logoutJimeng()"><i data-lucide="log-out" class="w-3.5 h-3.5"></i><span>退出登录</span></button>
-                                </div>
-                                <div id="jimengCredit" class="jimeng-credit" aria-live="polite"></div>
-                                <div id="jimengLoginBox" class="jimeng-output" role="status" aria-live="polite" hidden></div>
-                            </div>
-                            <div id="codexCliPanel" class="jimeng-cli-panel" hidden>
-                                <div class="jimeng-cli-head">
-                                    <div>
-                                        <div class="provider-key-title">OpenAI CLI 账户</div>
-                                        <div class="provider-key-desc">观察本机 codex 路径与执行开关；帮助执行不会验证登录或生成能力。</div>
-                                    </div>
-                                    <div id="codexCliStatus" class="jimeng-status-pill">未检测</div>
-                                </div>
-                                <div class="jimeng-actions">
-                                    <button class="hw-btn hw-btn-gold" type="button" onclick="refreshCodexStatus()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测 CLI</span></button>
-                                    <button class="hw-btn" type="button" onclick="checkCodexLogin()"><span>检测登录</span></button>
-                                    <button class="hw-btn" type="button" onclick="installCodexCli()"><span>安装 CLI</span></button>
-                                    <button class="hw-btn" type="button" onclick="startCodexLogin()"><span>登录</span></button>
-                                    <button class="hw-btn" type="button" onclick="configureCliExecution()"><span>配置 CLI 执行</span></button>
-                                    <button id="openCodexHelpBtn" class="hw-btn" type="button" onclick="openCodexHelp()" aria-controls="codexHelpOverlay" data-floating-trigger="codexHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
-                                </div>
-                                <div id="codexCliInfo" class="jimeng-credit"><span id="codexLoginInfo">登录未知</span> · <span id="codexPathInfo"></span></div>
-                                <details class="cli-guide jimeng-credit">
-                                    <summary>设备授权失败或网页成功但仍未登录？</summary>
-                                    <p>请由管理员在运行神工坊的电脑上，用运行服务的同一系统账号打开终端，执行 <code>codex login</code>，在该电脑的浏览器完成授权。此操作会更改服务器共享账号。</p>
-                                    <p>如果使用神工坊安装的 Windows 版，请在神工坊数据目录下的 <code>cli_tools/codex/0.175.0/bin</code> 中打开 PowerShell，执行 <code>./codex.exe login</code>。等终端显示成功后，返回这里点击“检测登录”。无需向任何人发送授权码。</p>
-                                </details>
-                                <div id="codexLoginBox" class="jimeng-output" role="status" aria-live="polite" hidden></div>
-                            </div>
-                            <div id="geminiCliPanel" class="jimeng-cli-panel" hidden>
-                                <div class="jimeng-cli-head">
-                                    <div>
-                                        <div class="provider-key-title">Gemini / Antigravity CLI 状态</div>
-                                        <div class="provider-key-desc">在服务器选择 Gemini CLI 或 Antigravity CLI；二者分别检测。</div>
-                                        <div class="jimeng-credit">安装器会检查所需依赖；安装开始后关闭页面，任务仍在服务器继续。</div>
-                                    </div>
-                                    <div id="geminiCliStatus" class="jimeng-status-pill">未检测</div>
-                                </div>
-                                <div class="jimeng-actions">
-                                    <select id="googleCliChoice" aria-label="选择 Google CLI" onchange="selectGoogleCli()"><option value="gemini">Gemini CLI</option><option value="agy">Antigravity CLI</option></select>
-                                    <button class="hw-btn" type="button" onclick="installSelectedGoogleCli()"><span>安装所选 CLI</span></button>
-                                    <button class="hw-btn" type="button" onclick="showGoogleLoginGuide()"><span>登录指引</span></button>
-                                    <button class="hw-btn hw-btn-gold" type="button" onclick="refreshGeminiCliStatus()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测 CLI</span></button>
-                                    <button id="openGeminiHelpBtn" class="hw-btn" type="button" onclick="openGeminiCliHelp()" aria-controls="geminiCliHelpOverlay" data-floating-trigger="geminiCliHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
-                                </div>
-                                <div id="geminiCliInfo" class="jimeng-credit"></div>
-                            </div>
-                            <!-- 验证操作行 -->
-                            <div class="verify-action-row">
-                                <button id="testUrlBtn" class="hw-btn" type="button" onclick="testConnection()">
-                                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span data-i18n="api.testUrl">验证地址</span>
-                                </button>
-                                <button id="probeAsyncBtn" class="hw-btn" type="button" onclick="probeAsync()">
-                                    <i data-lucide="radar" class="w-3.5 h-3.5"></i><span>探测目录</span>
-                                </button>
-                                <div class="field-frame protocol-selector-wrap">
-                                    <select id="protocolInput" aria-label="平台协议">
-                                        <option value="openai" data-i18n="api.protocolOpenAI">OpenAI 直连</option>
-                                        <option value="apimart" data-i18n="api.protocolApimart">异步协议</option>
-                                        <option value="gemini" data-i18n="api.protocolGemini">Gemini 协议</option>
-                                        <option value="grok">Grok 视频协议</option>
-                                        <option value="volcengine">方舟/Ark 任务协议</option>
-                                        <option value="jimeng">即梦 CLI</option>
-                                        <option value="codex">OpenAI Codex CLI</option>
-                                        <option value="gemini-cli">Gemini / Antigravity CLI</option>
-                                    </select>
-                                </div>
-                                <div class="field-frame image-request-mode-wrap">
-                                    <select id="imageRequestModeInput" aria-label="图片接口" title="图片接口">
-                                        <option value="openai">图片：OpenAI 标准</option>
-                                        <option value="openai-json">图片：OpenAI JSON</option>
-                                        <option value="openai-video-proxy">图片：OpenAI 中转</option>
-                                        <option value="openai-responses">图片：OpenAI RS</option>
-                                        <option value="openai-async-image">图片：OpenAI 异步图片</option>
-                                        <option value="tudou-async">图片：土豆 GPT-Image-2 异步</option>
-                                        <option value="newapi-sync-image">图片：中转 / New API同步</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <p id="probeSupportNote" class="hint">目录可见性、建议分类和生成能力分别验证。</p>
-                            <div id="verifyResult" class="verify-result" role="status" aria-live="polite" style="display:none"></div>
-                        </div>
-                    </section>
-
-                    
-
-                    <div id="modelsHead" class="block models-toolbar">
-                        <div>
-                            <div class="block-title" data-i18n="api.modelsTitle">模型列表</div>
-                            <div class="block-desc" data-i18n="api.modelsDesc">维护平台可用模型；所有 API 与 CLI 平台均可拉取模型目录并手动选择填入下方列表。</div>
-                        </div>
-                        <div id="modelsToolbarActions" class="models-toolbar-actions">
-                            <button id="fetchModelsBtn" class="hw-btn hw-btn-gold" type="button" onclick="fetchModels()">
-                                <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i><span data-i18n="api.fetchModels">拉取模型</span>
-                            </button>
-                            <button id="openPickerBtn" class="hw-btn" type="button" onclick="openModelPicker()" aria-controls="modelPickerOverlay" data-floating-trigger="modelPickerOverlay" disabled>
-                                <i data-lucide="list-checks" class="w-3.5 h-3.5"></i><span data-i18n="api.selectModels">选择模型</span>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="model-grid">
-                        <div id="modelColumns" class="model-columns" style="--model-cols:4" data-col-count="4">
-                            <section class="block model-col" data-model-col="image">
-                                <div class="block-head">
-                                    <div>
-                                        <div class="block-title" data-i18n="api.imageModels">生图模型</div>
-                                        <div class="block-desc" data-i18n="api.imageHint">在线生图和无限画布 API 生成使用</div>
-                                        <div class="ms-hint">
-                                            <span class="ms-line"><span data-i18n="api.msModelExample">模型名称示意：</span><span class="inline-code">Tongyi-MAI/Z-Image-Turbo</span></span>
-                                        </div>
-                                    </div>
-                                    <button class="hw-btn" type="button" onclick="addModel('image')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
-                                </div>
-                                <div id="imageModelList" class="model-list"></div>
-                            </section>
-
-                            <section class="block model-col" data-model-col="video">
-                                <div class="block-head">
-                                    <div>
-                                        <div class="block-title" data-i18n="api.videoModels">视频模型</div>
-                                        <div class="block-desc" data-i18n="api.videoHint">无限画布视频生成节点使用</div>
-                                    </div>
-                                    <button class="hw-btn" type="button" onclick="addModel('video')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
-                                </div>
-                                <label for="videoProtocolInput" data-i18n="api.videoProtocol">视频生成接口</label>
-                                <select id="videoProtocolInput" aria-label="视频执行接口">
-                                    <option value="" data-i18n="api.videoNotEnabled">暂不启用视频生成</option>
-                                    <option value="newapi_video">New API / OpenAI 视频兼容接口</option>
-                                    <option value="jimeng_cli">即梦 CLI (Dreamina)</option>
-                                </select>
-                                <div class="block-desc" data-i18n="api.videoProtocolHint">按平台实际支持选择；保存配置不会验证生成能力。</div>
-                                <div id="videoModelList" class="model-list"></div>
-                            </section>
-
-                            <section id="audioModelBlock" class="block model-col" data-model-col="audio">
-                                <div class="block-head">
-                                    <div>
-                                        <div class="block-title" data-i18n="api.audioModels">音频模型</div>
-                                        <div class="block-desc" data-i18n="api.audioHint">语音合成、转写与音频生成使用</div>
-                                    </div>
-                                    <button class="hw-btn" type="button" onclick="addModel('audio')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
-                                </div>
-                                <div id="audioModelList" class="model-list"></div>
-                            </section>
-
-                            <section class="block model-col" data-model-col="chat">
-                                <div class="block-head">
-                                    <div>
-                                        <div class="block-title" data-i18n="api.chatModels">聊天模型</div>
-                                        <div class="block-desc" data-i18n="api.chatHint">GPT 对话和 LLM 节点使用</div>
-                                    </div>
-                                    <button class="hw-btn" type="button" onclick="addModel('chat')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
-                                </div>
-                                <div id="chatModelList" class="model-list"></div>
-                            </section>
-                        </div>
-
-                        <section id="msLoraBlock" class="block ms-lora-block">
+                        <section class="block">
                             <div class="block-head">
                                 <div>
-                                    <div class="block-title" data-i18n="api.loraManager">LoRA 管理</div>
-                                    <div class="block-desc" data-i18n="api.loraManagerDesc">为 ModelScope 生图模型绑定可用 LoRA。无限画布 MS 节点会按当前模型自动筛选。</div>
+                                    <div class="block-title">本机 CLI 环境</div>
+                                    <div class="block-desc">需在服务器上手动安装与登录 LibTV CLI；当前不支持从页面自动安装或登录。</div>
+                                </div>
+                            </div>
+                            <div class="form">
+                                <div class="jimeng-actions">
+                                    <button class="hw-btn hw-btn-gold" type="button" onclick="discoverLibtv()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测服务器路径</span></button>
+                                    <a class="hw-btn" href="https://www.liblib.tv/cli" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>打开 LibTV 官方安装说明</span></a>
+                                </div>
+                                <p id="libtvDiscoveryStatus" class="hint" role="status" aria-live="polite">路径未检测；版本和登录状态未知。</p>
+                                <details class="cli-note-fold">
+                                    <summary>部署与使用说明</summary>
+                                    <p>远程部署时，CLI 和登录操作位于服务器；请按官方说明在服务器终端完成安装与登录。</p>
+                                </details>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- LiblibAI 专属主区面板 -->
+                    <div id="liblibSpecialPanel" class="provider-editor" hidden>
+                        <div class="content-head gw-settings-panel-head">
+                            <div>
+                                <div class="editor-title">LiblibAI 官网与 API</div>
+                                <div class="editor-sub">配置 LiblibAI API AccessKey / SecretKey（本地加密保存）</div>
+                            </div>
+                        </div>
+                        <section class="block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">API 密钥配置</div>
+                                    <div class="block-desc">官网账号登录尚未接入；API 密钥加密保存在服务器，远程提交密钥需要 HTTPS。</div>
+                                </div>
+                                <a class="hw-btn hw-btn-sm" href="https://www.liblib.art/" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>打开 LiblibAI 官网</span></a>
+                            </div>
+                            <div class="form">
+                                <div class="field full">
+                                    <label class="label" for="liblibAccessKey">AccessKey</label>
+                                    <div class="field-frame"><input id="liblibAccessKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入 AccessKey"></div>
+                                </div>
+                                <div class="field full">
+                                    <label class="label" for="liblibSecretKey">SecretKey</label>
+                                    <div class="field-frame"><input id="liblibSecretKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入 SecretKey"></div>
+                                </div>
+                                <div class="jimeng-actions">
+                                    <button class="hw-btn hw-btn-gold" type="button" onclick="saveLiblibKeys(false)"><i data-lucide="save" class="w-3.5 h-3.5"></i><span>保存密钥</span></button>
+                                    <button class="hw-btn hw-btn-danger" type="button" onclick="saveLiblibKeys(true)"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>清除密钥</span></button>
+                                </div>
+                                <p id="liblibCredentialStatus" class="hint" role="status" aria-live="polite">未配置</p>
+                            </div>
+                        </section>
+                    </div>
+
+                    <div id="providerEditor" class="provider-editor">
+                        <div class="content-head gw-settings-panel-head">
+                            <div>
+                                <div id="editorTitle" class="editor-title" data-i18n="api.provider">平台</div>
+                                <div id="editorSub" class="editor-sub" data-i18n="api.editorSub">配置基础信息、API Key 和可用模型</div>
+                            </div>
+                            <div class="content-actions">
+                                <button id="deleteBtn" class="hw-btn hw-btn-danger" type="button" onclick="deleteProvider()"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span data-i18n="api.delete">删除</span></button>
+                                <button class="hw-btn hw-btn-gold btn-size-lg api-page-save-btn" type="button" onclick="saveProviders()"><i data-lucide="save" class="w-3.5 h-3.5"></i><span data-i18n="api.save">保存</span></button>
+                            </div>
+                        </div>
+
+                        <section class="block">
+                            <div class="block-head">
+                                <div>
+                                    <div id="basicBlockTitle" class="block-title" data-i18n="api.basicInfo">连接与基础信息</div>
+                                    <div id="basicBlockDesc" class="block-desc" data-i18n="api.basicHint">平台显示名、请求地址、API Key 与主协议</div>
+                                </div>
+                            </div>
+                            <div class="form">
+                                <div class="field full">
+                                    <div class="label-row">
+                                        <label class="label" for="nameInput" data-i18n="api.platformName">平台名称</label>
+                                        <span class="id-badge"><span data-i18n="api.platformIdShown">平台 ID</span>: <span id="idPreview" style="font-family: var(--gw-font-mono);color:var(--text)">—</span></span>
+                                    </div>
+                                    <div class="field-frame"><input id="nameInput" name="provider-label" type="text" autocomplete="off" placeholder="平台显示名称" maxlength="256"></div>
+                                    <input id="idInput" type="hidden">
+                                </div>
+
+                                <div class="field full api-base-url-field">
+                                    <label class="label" for="baseInput" data-i18n="api.baseUrl">请求地址</label>
+                                    <div class="field-frame"><input id="baseInput" name="provider-endpoint" type="url" autocomplete="off" inputmode="url" spellcheck="false" placeholder="https://api.example.com/v1" aria-describedby="baseError"></div>
+                                    <span id="baseError" class="field-error" role="alert"></span>
                                     <div class="ms-hint">
-                                        <span class="ms-line"><span data-i18n="api.msCnModels">中文模型库：</span><a href="https://www.modelscope.cn/aigc/models" target="_blank">https://www.modelscope.cn/aigc/models</a></span>
-                                        <span class="ms-line"><span data-i18n="api.msEnModels">英文模型库：</span><a href="https://www.modelscope.ai/civision/models" target="_blank">https://www.modelscope.ai/civision/models</a></span>
+                                        <span class="ms-line"><span data-i18n="api.msChinaEndpoint">国内默认请求地址：</span><span class="inline-code">https://api-inference.modelscope.cn/v1</span></span>
+                                        <span class="ms-line"><span data-i18n="api.msGlobalEndpoint">国外使用请求地址：</span><span class="inline-code">https://api-inference.modelscope.ai/v1</span></span>
+                                    </div>
+                                    <div class="apimart-hint">
+                                        <span class="ms-line">国内请求地址：<span class="inline-code">https://apib.ai</span></span>
+                                    </div>
+                                    <div class="volcengine-hint">
+                                        <span class="ms-line">方舟默认请求地址：<span class="inline-code">https://ark.cn-beijing.volces.com/api/v3</span></span>
+                                        <span class="ms-line">Seedance 视频生成使用方舟 API Key，验证会请求 <span class="inline-code">/api/v3/models</span>。</span>
                                     </div>
                                 </div>
-                                <button class="hw-btn" type="button" onclick="addMsLora()"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span>LoRA</span></button>
+                                <div class="field full api-key-field">
+                                    <label class="label api-key-label" for="keyInput">API Key</label>
+                                    <div class="key-panel api-standard-key-row">
+                                        <div class="key-input-line">
+                                            <div class="field-frame"><input id="keyInput" name="provider-api-key" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="keyHint"></div>
+                                        </div>
+                                    </div>
+                                    <span id="keyHint" class="hint"></span>
+
+                                    <div class="volcengine-key-stack" hidden>
+                                        <div class="provider-key-item">
+                                            <div class="provider-key-head">
+                                                <div>
+                                                    <div class="provider-key-title" data-i18n="api.volcengineArkKey">方舟 API Key · 生成视频</div>
+                                                    <div class="provider-key-desc" data-i18n="api.volcengineArkKeyDesc">用于 Seedance 2.0 生成接口，Authorization: Bearer。</div>
+                                                </div>
+                                            </div>
+                                            <span id="volcArkKeyHint" class="hint"></span>
+                                        </div>
+                                        <div class="provider-key-item">
+                                            <div class="provider-key-head">
+                                                <div>
+                                                    <div class="provider-key-title" data-i18n="api.volcengineAssetKeys">素材库 AK/SK · 上传素材</div>
+                                                    <div class="provider-key-desc" data-i18n="api.volcengineAssetKeysDesc">用于 CreateAssetGroup / CreateAsset / GetAsset 的 Access Key 鉴权。</div>
+                                                </div>
+                                            </div>
+                                            <div class="key-input-line">
+                                                <div class="field-frame"><input id="volcAkInput" name="provider-volc-ak" type="password" autocomplete="new-password" spellcheck="false" aria-label="火山素材库 Access Key ID" placeholder="Access Key ID"></div>
+                                            </div>
+                                            <div class="key-input-line">
+                                                <div class="field-frame"><input id="volcSkInput" name="provider-volc-sk" type="password" autocomplete="new-password" spellcheck="false" aria-label="火山素材库 Secret Access Key" placeholder="Secret Access Key"></div>
+                                                <div class="key-actions">
+                                                    <button class="hw-round-btn" type="button" onclick="saveVolcengineAssetKeys()" title="保存火山素材库 AK/SK" aria-label="保存火山素材库 AK/SK"><span class="hw-round-inner"><i data-lucide="check" class="w-4 h-4"></i></span></button>
+                                                    <button class="hw-btn hw-btn-danger hw-btn-icon key-clear" type="button" onclick="clearVolcengineAssetKeys()" title="清除火山素材库 AK/SK" aria-label="清除火山素材库 AK/SK"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                                </div>
+                                            </div>
+                                            <span id="volcAssetKeyHint" class="hint"></span>
+                                        </div>
+                                        <div class="provider-key-item volcengine-project-card">
+                                            <div class="provider-key-head">
+                                                <div>
+                                                    <div class="provider-key-title" data-i18n="api.volcengineProject">素材库项目</div>
+                                                    <div class="provider-key-desc" data-i18n="api.volcengineProjectDesc">ProjectName 必须和视频生成 API Key 所属项目一致。</div>
+                                                </div>
+                                            </div>
+                                            <div class="volcengine-project-grid">
+                                                <div class="provider-card-title-field">
+                                                    <span>ProjectName</span>
+                                                    <input id="volcProjectInput" type="text" value="default">
+                                                </div>
+                                                <div class="provider-card-title-field">
+                                                    <span>Region</span>
+                                                    <input id="volcRegionInput" type="text" value="cn-beijing">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+>>>>>>> 71a1870c (QIN-741: API 与密钥配置页 Phase 1 信息架构与交互重构)
+                                    <div class="ms-hint">
+                                        <span class="ms-line"><span data-i18n="api.msTokenCn">获取 Token · 国内：</span><a href="https://www.modelscope.cn/my/access/token" target="_blank">https://www.modelscope.cn/my/access/token</a></span>
+                                        <span class="ms-line"><span data-i18n="api.msTokenGlobal">获取 Token · 国外：</span><a href="https://www.modelscope.ai/my/access/token" target="_blank">https://www.modelscope.ai/my/access/token</a></span>
+                                    </div>
+                                </div>
+
+                                <div class="field api-protocol-field">
+                                    <label class="label" for="protocolInput" data-i18n="api.protocol">平台协议</label>
+                                    <div class="field-frame protocol-selector-wrap">
+                                        <select id="protocolInput" aria-label="平台协议">
+                                            <option value="openai" data-i18n="api.protocolOpenAI">OpenAI 直连</option>
+                                            <option value="apimart" data-i18n="api.protocolApimart">异步协议</option>
+                                            <option value="gemini" data-i18n="api.protocolGemini">Gemini 协议</option>
+                                            <option value="grok">Grok 视频协议</option>
+                                            <option value="volcengine">方舟/Ark 任务协议</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- 即梦 CLI 专属账户面板 -->
+                                <div id="jimengCliPanel" class="jimeng-cli-panel" hidden>
+                                    <div class="jimeng-cli-head">
+                                        <div>
+                                            <div class="provider-key-title">Dreamina CLI 账户</div>
+                                            <div class="provider-key-desc">使用服务器本机 Dreamina 登录态，无需在项目保存 API Key。</div>
+                                        </div>
+                                        <div id="jimengCliStatus" class="jimeng-status-pill">未检测</div>
+                                    </div>
+                                    <p id="jimengExecutionInfo" class="hint">路径、执行开关、登录观察和生成能力分别验证。</p>
+                                    <div class="jimeng-actions">
+                                        <button id="jimengLoginBtn" class="hw-btn hw-btn-gold" type="button" onclick="startJimengLogin()"><i data-lucide="log-in" class="w-3.5 h-3.5"></i><span>登录</span></button>
+                                        <button id="jimengCreditBtn" class="hw-btn" type="button" onclick="refreshJimengCredit()"><i data-lucide="wallet-cards" class="w-3.5 h-3.5"></i><span>查询余额</span></button>
+                                        <button class="hw-btn" type="button" onclick="configureCliExecution()"><span>配置 CLI 执行</span></button>
+                                        <button id="openJimengHelpBtn" class="hw-btn" type="button" onclick="openJimengHelp()" aria-controls="jimengHelpOverlay" data-floating-trigger="jimengHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
+                                        <button id="jimengLogoutBtn" class="hw-btn hw-btn-danger" type="button" onclick="logoutJimeng()"><i data-lucide="log-out" class="w-3.5 h-3.5"></i><span>退出登录</span></button>
+                                    </div>
+                                    <div id="jimengCredit" class="jimeng-credit" aria-live="polite"></div>
+                                    <div id="jimengLoginBox" class="jimeng-output" role="status" aria-live="polite" hidden></div>
+                                    <details class="cli-note-fold">
+                                        <summary>共享账户与部署说明</summary>
+                                        <p role="note">这是服务器本机共享账户：治理角色的登录、退出和余额查询会影响同一服务器上的其他使用者。仅支持单进程/单worker部署，不保证多worker或多实例互斥。登录只会启动一次；关闭页面仅停止本页等待，不会取消服务器进程。</p>
+                                    </details>
+                                </div>
+
+                                <!-- Codex CLI 专属账户面板 -->
+                                <div id="codexCliPanel" class="jimeng-cli-panel" hidden>
+                                    <div class="jimeng-cli-head">
+                                        <div>
+                                            <div class="provider-key-title">OpenAI CLI 账户</div>
+                                            <div class="provider-key-desc">管理本机 codex 路径、执行开关与登录态。</div>
+                                        </div>
+                                        <div id="codexCliStatus" class="jimeng-status-pill">未检测</div>
+                                    </div>
+                                    <div id="codexCliInfo" class="hint"><span id="codexLoginInfo">登录未知</span> · <span id="codexPathInfo"></span></div>
+                                    <div class="jimeng-actions">
+                                        <button class="hw-btn hw-btn-gold" type="button" onclick="refreshCodexStatus()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测 CLI</span></button>
+                                        <button class="hw-btn" type="button" onclick="startCodexLogin()"><span>登录</span></button>
+                                        <button class="hw-btn" type="button" onclick="checkCodexLogin()"><span>检测登录</span></button>
+                                        <button class="hw-btn" type="button" onclick="installCodexCli()"><span>安装 CLI</span></button>
+                                        <button class="hw-btn" type="button" onclick="configureCliExecution()"><span>配置 CLI 执行</span></button>
+                                        <button id="openCodexHelpBtn" class="hw-btn" type="button" onclick="openCodexHelp()" aria-controls="codexHelpOverlay" data-floating-trigger="codexHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
+                                    </div>
+                                    <details class="cli-note-fold">
+                                        <summary>设备授权失败或网页成功但仍未登录？</summary>
+                                        <p>请由管理员在运行神工坊的电脑上，用运行服务的同一系统账号打开终端，执行 <code>codex login</code>，在该电脑的浏览器完成授权。此操作会更改服务器共享账号。</p>
+                                        <p>如果使用神工坊安装的 Windows 版，请在神工坊数据目录下的 <code>cli_tools/codex/0.175.0/bin</code> 中打开 PowerShell，执行 <code>./codex.exe login</code>。等终端显示成功后，返回这里点击“检测登录”。无需向任何人发送授权码。</p>
+                                    </details>
+                                    <div id="codexLoginBox" class="jimeng-output" role="status" aria-live="polite" hidden></div>
+                                </div>
+
+                                <!-- Gemini / Antigravity CLI 专属账户面板 -->
+                                <div id="geminiCliPanel" class="jimeng-cli-panel" hidden>
+                                    <div class="jimeng-cli-head">
+                                        <div>
+                                            <div class="provider-key-title">Gemini / Antigravity CLI 状态</div>
+                                            <div class="provider-key-desc">在服务器选择 Gemini CLI 或 Antigravity CLI，分别检测与安装。</div>
+                                        </div>
+                                        <div id="geminiCliStatus" class="jimeng-status-pill">未检测</div>
+                                    </div>
+                                    <div id="geminiCliInfo" class="hint"></div>
+                                    <div class="jimeng-actions">
+                                        <select id="googleCliChoice" aria-label="选择 Google CLI" onchange="selectGoogleCli()"><option value="gemini">Gemini CLI</option><option value="agy">Antigravity CLI</option></select>
+                                        <button class="hw-btn hw-btn-gold" type="button" onclick="refreshGeminiCliStatus()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测 CLI</span></button>
+                                        <button class="hw-btn" type="button" onclick="installSelectedGoogleCli()"><span>安装所选 CLI</span></button>
+                                        <button class="hw-btn" type="button" onclick="showGoogleLoginGuide()"><span>登录指引</span></button>
+                                        <button id="openGeminiHelpBtn" class="hw-btn" type="button" onclick="openGeminiCliHelp()" aria-controls="geminiCliHelpOverlay" data-floating-trigger="geminiCliHelpOverlay"><i data-lucide="terminal" class="w-3.5 h-3.5"></i><span>帮助</span></button>
+                                    </div>
+                                    <details class="cli-note-fold">
+                                        <summary>安装与验证说明</summary>
+                                        <p>安装器会检查所需依赖；安装开始后关闭页面，任务仍在服务器继续。路径存在不代表登录或生成就绪。</p>
+                                    </details>
+                                </div>
+
+                                <!-- 验证操作行（纯动作按钮） -->
+                                <div class="verify-action-row">
+                                    <button id="testUrlBtn" class="hw-btn" type="button" onclick="testConnection()">
+                                        <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span data-i18n="api.testUrl">验证地址</span>
+                                    </button>
+                                    <button id="probeAsyncBtn" class="hw-btn" type="button" onclick="probeAsync()">
+                                        <i data-lucide="radar" class="w-3.5 h-3.5"></i><span>探测目录</span>
+                                    </button>
+                                    <span id="probeSupportNote" class="hint probe-inline-note">目录探测只验证模型可见性；生成能力仍需实际验证。</span>
+                                </div>
+                                <div id="verifyResult" class="verify-result" role="status" aria-live="polite" style="display:none"></div>
                             </div>
-                            <div id="msLoraList" class="lora-list"></div>
                         </section>
-                </div>
+
+                        <!-- 模型与能力管理区 -->
+                        <section id="modelsSection" class="block models-section">
+                            <div id="modelsHead" class="models-toolbar">
+                                <div>
+                                    <div class="block-title" data-i18n="api.modelsTitle">模型列表</div>
+                                    <div class="block-desc" data-i18n="api.modelsDesc">维护平台可用模型；所有 API 与 CLI 平台均可拉取模型目录并手动选择填入下方列表。</div>
+                                </div>
+                                <div id="modelsToolbarActions" class="models-toolbar-actions">
+                                    <button id="fetchModelsBtn" class="hw-btn hw-btn-gold" type="button" onclick="fetchModels()">
+                                        <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i><span data-i18n="api.fetchModels">拉取并选择模型</span>
+                                    </button>
+                                    <button id="openPickerBtn" class="hw-btn" type="button" onclick="openModelPicker()" aria-controls="modelPickerOverlay" data-floating-trigger="modelPickerOverlay" disabled>
+                                        <i data-lucide="list-checks" class="w-3.5 h-3.5"></i><span data-i18n="api.selectModels">选择模型</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="modelKindTabs" class="model-kind-tabs" role="tablist" aria-label="模型能力分类">
+                                <button id="tabBtnImage" class="hw-btn hw-btn-sm model-kind-tab active" type="button" role="tab" aria-selected="true" aria-controls="imageModelBlock" data-model-tab="image" onclick="selectModelTab('image')">
+                                    <span data-i18n="api.imageModels">生图模型</span>
+                                    <span id="tabCountImage" class="tab-count">0</span>
+                                </button>
+                                <button id="tabBtnChat" class="hw-btn hw-btn-sm model-kind-tab" type="button" role="tab" aria-selected="false" aria-controls="chatModelBlock" data-model-tab="chat" onclick="selectModelTab('chat')">
+                                    <span data-i18n="api.chatModels">聊天模型</span>
+                                    <span id="tabCountChat" class="tab-count">0</span>
+                                </button>
+                                <button id="tabBtnVideo" class="hw-btn hw-btn-sm model-kind-tab" type="button" role="tab" aria-selected="false" aria-controls="videoModelBlock" data-model-tab="video" onclick="selectModelTab('video')">
+                                    <span data-i18n="api.videoModels">视频模型</span>
+                                    <span id="tabCountVideo" class="tab-count">0</span>
+                                </button>
+                                <button id="tabBtnAudio" class="hw-btn hw-btn-sm model-kind-tab" type="button" role="tab" aria-selected="false" aria-controls="audioModelBlock" data-model-tab="audio" onclick="selectModelTab('audio')" hidden>
+                                    <span data-i18n="api.audioModels">音频模型</span>
+                                    <span id="tabCountAudio" class="tab-count">0</span>
+                                </button>
+                            </div>
+
+                            <div class="model-tab-panels">
+                                <div id="imageModelBlock" class="model-tab-panel" role="tabpanel" aria-labelledby="tabBtnImage">
+                                    <div class="block-head">
+                                        <div>
+                                            <div class="block-desc" data-i18n="api.imageHint">在线生图和无限画布 API 生成使用。</div>
+                                            <div class="ms-hint">
+                                                <span class="ms-line"><span data-i18n="api.msModelExample">模型名称示意：</span><span class="inline-code">Tongyi-MAI/Z-Image-Turbo</span></span>
+                                            </div>
+                                        </div>
+                                        <button class="hw-btn hw-btn-sm" type="button" onclick="addModel('image')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                                    </div>
+                                    <div class="adapter-row image-request-mode-wrap">
+                                        <label class="label" for="imageRequestModeInput">图片生成接口</label>
+                                        <div class="field-frame">
+                                            <select id="imageRequestModeInput" aria-label="图片接口" title="图片接口">
+                                                <optgroup label="常用接口">
+                                                    <option value="openai">OpenAI 标准 (/images/generations)</option>
+                                                    <option value="newapi-sync-image">New API / 中转同步</option>
+                                                    <option value="openai-responses">OpenAI Responses (RS)</option>
+                                                    <option value="openai-video-proxy">OpenAI 中转兼容</option>
+                                                </optgroup>
+                                                <optgroup label="特殊 / 渠道兼容">
+                                                    <option value="openai-json">OpenAI JSON</option>
+                                                    <option value="openai-async-image">OpenAI 异步图片</option>
+                                                    <option value="tudou-async">土豆 GPT-Image-2 异步</option>
+                                                </optgroup>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div id="imageModelList" class="model-list"></div>
+
+                                    <section id="msLoraBlock" class="ms-lora-block">
+                                        <div class="block-head">
+                                            <div>
+                                                <div class="block-title" data-i18n="api.loraManager">LoRA 管理</div>
+                                                <div class="block-desc" data-i18n="api.loraManagerDesc">为 ModelScope 生图模型绑定可用 LoRA。无限画布 MS 节点会按当前模型自动筛选。</div>
+                                                <div class="ms-hint">
+                                                    <span class="ms-line"><span data-i18n="api.msCnModels">中文模型库：</span><a href="https://www.modelscope.cn/aigc/models" target="_blank">https://www.modelscope.cn/aigc/models</a></span>
+                                                    <span class="ms-line"><span data-i18n="api.msEnModels">英文模型库：</span><a href="https://www.modelscope.ai/civision/models" target="_blank">https://www.modelscope.ai/civision/models</a></span>
+                                                </div>
+                                            </div>
+                                            <button class="hw-btn hw-btn-sm" type="button" onclick="addMsLora()"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span>LoRA</span></button>
+                                        </div>
+                                        <div id="msLoraList" class="lora-list"></div>
+                                    </section>
+                                </div>
+
+                                <div id="chatModelBlock" class="model-tab-panel" role="tabpanel" aria-labelledby="tabBtnChat" hidden>
+                                    <div class="block-head">
+                                        <div>
+                                            <div class="block-desc" data-i18n="api.chatHint">GPT 对话和 LLM 节点使用。</div>
+                                        </div>
+                                        <button class="hw-btn hw-btn-sm" type="button" onclick="addModel('chat')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                                    </div>
+                                    <div id="chatModelList" class="model-list"></div>
+                                </div>
+
+                                <div id="videoModelBlock" class="model-tab-panel" role="tabpanel" aria-labelledby="tabBtnVideo" hidden>
+                                    <div class="block-head">
+                                        <div>
+                                            <div class="block-desc" data-i18n="api.videoHint">无限画布视频生成节点使用。</div>
+                                        </div>
+                                        <button class="hw-btn hw-btn-sm" type="button" onclick="addModel('video')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                                    </div>
+                                    <div class="adapter-row">
+                                        <label class="label" for="videoProtocolInput" data-i18n="api.videoProtocol">视频生成接口</label>
+                                        <div class="field-frame">
+                                            <select id="videoProtocolInput" aria-label="视频执行接口">
+                                                <option value="" data-i18n="api.videoNotEnabled">暂不启用视频生成</option>
+                                                <option value="newapi_video">New API / OpenAI 视频兼容接口</option>
+                                                <option value="jimeng_cli">即梦 CLI (Dreamina)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div id="videoModelList" class="model-list"></div>
+                                </div>
+
+                                <div id="audioModelBlock" class="model-tab-panel" role="tabpanel" aria-labelledby="tabBtnAudio" hidden>
+                                    <div class="block-head">
+                                        <div>
+                                            <div class="block-desc" data-i18n="api.audioHint">语音合成、转写与音频生成使用。</div>
+                                        </div>
+                                        <button class="hw-btn hw-btn-sm" type="button" onclick="addModel('audio')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
+                                    </div>
+                                    <div id="audioModelList" class="model-list"></div>
+                                </div>
+                            </div>
+                        </section>
                     </div>
-            </main>
-        </div>
+                </main>
+            </div>
         </div>
     </div>
 
     <!-- 模型选择浮层 -->
-
-
     <div id="modelPickerOverlay" class="picker-overlay" role="dialog" aria-modal="true" aria-labelledby="modelPickerOverlayTitle" data-floating-surface="api-model-picker" data-floating-kind="modal" data-floating-dismiss="outside" data-floating-escape="close-only">
         <div class="picker-modal" data-floating-content>
             <div class="picker-head">
@@ -497,9 +576,7 @@
         </div>
     </div>
 
-    
-
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261222-qin739-desc"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261222-qin741"></script>
 </body>
 </html>
