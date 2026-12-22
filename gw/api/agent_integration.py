@@ -1733,13 +1733,17 @@ def build_agent_integration(
     if services.gate_store is None:
         services = replace(services, gate_store=resolved_gate_store)
 
-    def pipeline_gate_lookup(run_id: str) -> GateState | None:
+    def pipeline_gate_lookup(
+        run_id: str, *, stage_attempt_id: Identifier | None = None
+    ) -> GateState | None:
         try:
             run_identifier = Identifier(run_id)
         except Exception:
             return None
         record = resolved_gate_store.resolve_active(
-            run_identifier, GateKind.master_output
+            run_identifier,
+            GateKind.master_output,
+            stage_attempt_id=stage_attempt_id,
         )
         return record.state if record is not None else None
 

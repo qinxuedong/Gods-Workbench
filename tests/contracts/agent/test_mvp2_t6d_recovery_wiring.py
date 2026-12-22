@@ -27,6 +27,7 @@ from gw.agent_episode.gates import (
 from gw.agent_episode.scoring import STAGE_WEIGHTS
 from gw.agent_runtime.adapters.pipeline_tools import (
     PipelineToolServices,
+    ToolCostState,
     register_pipeline_tools,
 )
 from gw.agent_runtime.errors import DomainError
@@ -109,6 +110,39 @@ class FailOnceStageCandidateService(RecordingStageCandidateService):
             idempotency_key=idempotency_key,
             instructions=instructions,
         )
+
+
+class RecordingTimelineComposeService:
+    """时间线能力替身：记录真实调用次数，验证门禁与持久幂等护栏。"""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def compose_timeline(
+        self,
+        *,
+        run_id: str,
+        project_id: str,
+        pipeline_id: str,
+        timeline_manifest: dict[str, Any],
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        self.calls.append(
+            {
+                "run_id": run_id,
+                "project_id": project_id,
+                "pipeline_id": pipeline_id,
+                "timeline_manifest": timeline_manifest,
+                "idempotency_key": idempotency_key,
+            }
+        )
+        return {
+            "run_id": run_id,
+            "pipeline_id": pipeline_id,
+            "timeline_manifest": timeline_manifest,
+            "status": "accepted",
+            "call_index": len(self.calls),
+        }
 
 
 class WritingGateway:
@@ -755,6 +789,253 @@ def test_ac2_tool_failure_retry_keeps_approved_artifact_and_durable_memo(
         assert restarted == second
         assert len(candidate.calls) == 2
         assert reopened_store.get(gate.gate_id) == gate
+
+
+def test_m1_same_idempotency_key_with_changed_payload_conflicts_in_both_paths(
+    tmp_path, monkeypatch
+) -> None:
+    """M1：进程内缓存与 SQLite 冷读均拒绝指纹冲突且不覆写既有 memo 行。"""
+    candidate = RecordingStageCandidateService()
+    timeline = RecordingTimelineComposeService()
+    app = _new_app(
+        tmp_path,
+        monkeypatch,
+        WritingGateway(),
+        pipeline_services=PipelineToolServices(
+            stage_candidate=candidate,
+            timeline_compose=timeline,
+            timeline_cost_state=ToolCostState.free,
+        ),
+    )
+    with _open_client(app) as client:
+        _deny_network(monkeypatch)
+        project_id, run_id = _create_run(client, idempotency_key="t6d-m1-conflict")
+        integration = client.app.state.agent_integration
+        service = integration.service
+        actor_id = Identifier(integration.get_binding(run_id)["actor_id"])
+        idempotency_key = "timeline-idem-conflict-0001"
+        payload = {
+            "run_id": run_id,
+            "project_id": project_id,
+            "pipeline_id": "pipeline-t6d-m1",
+            "timeline_manifest": {"tracks": [{"track_id": "track-01", "clips": []}]},
+            "idempotency_key": idempotency_key,
+        }
+        first = _portal_call(
+            client.portal,
+            service.registry.invoke_tool,
+            "timeline_compose",
+            actor_id,
+            payload,
+            budget=_budget(),
+        )
+        assert first["call_index"] == 1
+        assert len(timeline.calls) == 1
+
+        database_path = Path(tmp_path / "data" / "agent" / "runtime.sqlite3")
+        memo_query = (
+            "SELECT request_fingerprint, result_json FROM agent_tool_memo"
+            " WHERE run_id=? AND idempotency_key=?"
+        )
+        with sqlite3.connect(database_path) as connection:
+            row_before = connection.execute(
+                memo_query, (run_id, idempotency_key)
+            ).fetchone()
+        assert row_before is not None
+
+        changed = dict(payload)
+        changed["timeline_manifest"] = {
+            "tracks": [{"track_id": "track-02", "clips": [{"clip_id": "c-01"}]}]
+        }
+        with pytest.raises(DomainError) as memory_conflict:
+            _portal_call(
+                client.portal,
+                service.registry.invoke_tool,
+                "timeline_compose",
+                actor_id,
+                changed,
+                budget=_budget(),
+            )
+        assert memory_conflict.value.code is ErrorCode.IDEMPOTENCY_CONFLICT
+        assert len(timeline.calls) == 1
+        with sqlite3.connect(database_path) as connection:
+            row_after_memory = connection.execute(
+                memo_query, (run_id, idempotency_key)
+            ).fetchone()
+        assert row_after_memory == row_before
+
+        reopened_db = SQLiteDatabase(database_path, trusted_root=tmp_path)
+        reopened_store = GateStore(reopened_db)
+        reopened_registry = CapabilityRegistry()
+        register_pipeline_tools(
+            reopened_registry,
+            services=PipelineToolServices(
+                stage_candidate=candidate,
+                timeline_compose=timeline,
+                timeline_cost_state=ToolCostState.free,
+                gate_store=reopened_store,
+            ),
+        )
+        with pytest.raises(DomainError) as cold_conflict:
+            _portal_call(
+                client.portal,
+                reopened_registry.invoke_tool,
+                "timeline_compose",
+                actor_id,
+                changed,
+                budget=_budget(),
+            )
+        assert cold_conflict.value.code is ErrorCode.IDEMPOTENCY_CONFLICT
+        assert len(timeline.calls) == 1
+        with sqlite3.connect(database_path) as connection:
+            row_after_cold = connection.execute(
+                memo_query, (run_id, idempotency_key)
+            ).fetchone()
+        assert row_after_cold == row_before
+
+
+def test_m2_timeline_gate_lookup_uses_attempt_scope_across_rollbacks(
+    tmp_path, monkeypatch
+) -> None:
+    """M2：多轮退回后按新尝试作用域解析 master_output，旧批准不授权新尝试。"""
+    candidate = RecordingStageCandidateService()
+    timeline = RecordingTimelineComposeService()
+    app = _new_app(
+        tmp_path,
+        monkeypatch,
+        WritingGateway(),
+        pipeline_services=PipelineToolServices(
+            stage_candidate=candidate,
+            timeline_compose=timeline,
+            timeline_cost_state=ToolCostState.metered,
+        ),
+    )
+    with _open_client(app) as client:
+        _deny_network(monkeypatch)
+        project_id, run_id = _create_run(client, idempotency_key="t6d-m2-scope")
+        integration = client.app.state.agent_integration
+        service = integration.service
+        _advance_stages(client, 3)
+        attempts = _portal_call(
+            client.portal, integration.repository.get_attempts, Identifier(run_id)
+        )
+        old_attempt = next(
+            item for item in attempts if item.stage is StageId.full_script
+        )
+        old_gate = _approved_gate(
+            service.gate_store,
+            run_id=run_id,
+            gate_id="gate:t6d-m2-old-master",
+            kind=GateKind.master_output,
+            stage_attempt_id=old_attempt.stage_attempt_id,
+        )
+        run = _portal_call(
+            client.portal, integration.repository.read_run_by_id, Identifier(run_id)
+        )
+        rolled = _portal_call(
+            client.portal,
+            service.request_rollback,
+            Identifier(project_id),
+            Identifier(run_id),
+            target_stage=StageId.full_script,
+            expected_version=run.version.root,
+            idempotency_key=Identifier("t6d-m2-rollback-key"),
+        )
+        assert rolled.status is RunStatus.running
+        assert rolled.current_stage is StageId.full_script
+        attempts_after = _portal_call(
+            client.portal, integration.repository.get_attempts, Identifier(run_id)
+        )
+        new_attempt = next(
+            item
+            for item in attempts_after
+            if item.stage is StageId.full_script
+            and item.kind is AttemptKind.rollback
+        )
+        actor_id = Identifier(integration.get_binding(run_id)["actor_id"])
+        payload = {
+            "run_id": run_id,
+            "project_id": project_id,
+            "pipeline_id": "pipeline-t6d-m2",
+            "timeline_manifest": {"tracks": [{"track_id": "track-01", "clips": []}]},
+            "idempotency_key": (
+                f"stage-tool:{new_attempt.stage_attempt_id.root}:timeline_compose"
+            ),
+        }
+
+        with pytest.raises(DomainError) as old_approval:
+            _portal_call(
+                client.portal,
+                service.registry.invoke_tool,
+                "timeline_compose",
+                actor_id,
+                payload,
+                budget=_budget(),
+            )
+        assert old_approval.value.code is ErrorCode.MANUAL_REVIEW_REQUIRED
+        assert timeline.calls == []
+        assert service.gate_store.get(old_gate.gate_id) == old_gate
+
+        new_gate = _approved_gate(
+            service.gate_store,
+            run_id=run_id,
+            gate_id="gate:t6d-m2-new-master",
+            kind=GateKind.master_output,
+            stage_attempt_id=new_attempt.stage_attempt_id,
+        )
+        assert new_gate.state is GateState.approved
+        allowed = _portal_call(
+            client.portal,
+            service.registry.invoke_tool,
+            "timeline_compose",
+            actor_id,
+            payload,
+            budget=_budget(),
+        )
+        assert allowed["call_index"] == 1
+        assert len(timeline.calls) == 1
+
+        unbound_payload = dict(payload)
+        unbound_payload["idempotency_key"] = (
+            "stage-tool:attempt:t6d-unbound:timeline_compose"
+        )
+        with pytest.raises(DomainError) as unbound_scope:
+            _portal_call(
+                client.portal,
+                service.registry.invoke_tool,
+                "timeline_compose",
+                actor_id,
+                unbound_payload,
+                budget=_budget(),
+            )
+        assert unbound_scope.value.code is ErrorCode.MANUAL_REVIEW_REQUIRED
+        assert len(timeline.calls) == 1
+
+        legacy_registry = CapabilityRegistry()
+        register_pipeline_tools(
+            legacy_registry,
+            services=PipelineToolServices(
+                stage_candidate=candidate,
+                timeline_compose=timeline,
+                timeline_cost_state=ToolCostState.metered,
+                gate_store=service.gate_store,
+            ),
+            gate_lookup=lambda _run_id: GateState.approved,
+        )
+        legacy_payload = dict(payload)
+        legacy_payload["idempotency_key"] = (
+            "stage-tool:attempt:t6d-legacy:timeline_compose"
+        )
+        legacy_result = _portal_call(
+            client.portal,
+            legacy_registry.invoke_tool,
+            "timeline_compose",
+            actor_id,
+            legacy_payload,
+            budget=_budget(),
+        )
+        assert legacy_result["call_index"] == 2
+        assert len(timeline.calls) == 2
 
 
 def test_ac2_rollback_closes_pending_gates_and_old_approval_cannot_authorize_new_attempt(

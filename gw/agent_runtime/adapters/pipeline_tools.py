@@ -37,6 +37,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
 from collections import OrderedDict
@@ -298,7 +299,8 @@ class AnimaticGenerateService(Protocol):
     ) -> Mapping[str, Any]: ...
 
 
-GateLookup = Callable[[str], GateState | None]
+# 兼容旧单参回调；新回调可额外接受关键字参数 ``stage_attempt_id`` 以按尝试作用域解析。
+GateLookup = Callable[..., GateState | None]
 
 
 @dataclass
@@ -523,6 +525,32 @@ def _unique_gate_state(
     return record.state if record is not None else None
 
 
+def _lookup_gate_state(
+    gate_lookup: GateLookup,
+    run_id: str,
+    *,
+    idempotency_key: str | None,
+) -> GateState | None:
+    """向门禁回调透传尝试作用域，同时兼容仅接受单个 ``run_id`` 的旧回调。"""
+    stage_attempt_id = _stage_attempt_id_from_key(idempotency_key)
+    try:
+        parameters = inspect.signature(gate_lookup).parameters
+    except (TypeError, ValueError):
+        return gate_lookup(run_id)
+    scope_parameter = parameters.get("stage_attempt_id")
+    supports_scope = (
+        scope_parameter is not None
+        and scope_parameter.kind
+        in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}
+    ) or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    )
+    if supports_scope:
+        return gate_lookup(run_id, stage_attempt_id=stage_attempt_id)
+    return gate_lookup(run_id)
+
+
 def is_absolute_path_string(value: str) -> bool:
     """检测字符串是否含绝对路径：POSIX、Windows 盘符或 UNC 风格（含内嵌）。"""
     if not isinstance(value, str) or not value:
@@ -718,8 +746,11 @@ def _make_timeline_handler(
 
         run_id = str(payload["run_id"])
         _require_identifier(run_id, request_id="timeline-tool")
+        idempotency_key = str(payload["idempotency_key"])
         gate_state = (
-            gate_lookup(run_id)
+            _lookup_gate_state(
+                gate_lookup, run_id, idempotency_key=idempotency_key
+            )
             if cost_state is not ToolCostState.free and gate_lookup is not None
             else None
         )
@@ -727,7 +758,6 @@ def _make_timeline_handler(
             _GateCostRegistration(cost_state), gate_state, request_id=run_id
         )
 
-        idempotency_key = str(payload["idempotency_key"])
         memo_key = (run_id, idempotency_key)
         fingerprint = _request_fingerprint("timeline_compose", payload)
         cached = memo.get(memo_key, request_fingerprint=fingerprint)
