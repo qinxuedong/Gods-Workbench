@@ -6421,9 +6421,9 @@ function renderRegistryCard(item, index=0){
     }
     const fps = Number(item.frame_rate || item.metadata?.frame_rate || 0);
     const segmentBadge = matchedSegment ? `<span class="registry-card-segment-badge" data-video-jump-sec="${matchedSegment.start_sec}" data-video-jump-end="${matchedSegment.end_sec}" data-video-asset-id="${escapeAttr(item.id)}" data-video-frame-rate="${fps || ''}" title="命中片段：${escapeAttr(formatVideoSegmentRange(matchedSegment.start_sec, matchedSegment.end_sec))} ${escapeAttr(transcriptMatch?.text || (Array.isArray(matchedSegment.tags)?matchedSegment.tags.join(' · '):''))}"><i data-lucide="play-circle"></i><strong>${transcriptMatch ? '[台词] ' : ''}${escapeHtml(formatVideoSegmentRange(matchedSegment.start_sec, matchedSegment.end_sec))}</strong>${transcriptMatch ? `<span>${escapeHtml(transcriptMatch.text || '')}</span>` : ''}</span>` : '';
-    // 【QIN-558】仅标准模式（registryAspect === 'original'）改为两行（名称·格式 + 可配置元数据标签）并移除左上角独立格式角标；
-    // 方形模式（square）保留 QIN-541 AC7 既有独立格式角标与三行信息区。
-    const formatBadge = registryAspect === 'square'
+    // 【QIN-558】仅标准模式（registryAspect === 'original' && !registrySimple）改为两行（名称·格式 + 可配置元数据标签）并移除左上角独立格式角标；
+    // 方形模式（square）与简洁模式（simple）保留既有独立格式角标。
+    const formatBadge = (registryAspect === 'square' || registrySimple)
         ? `<span class="registry-card-format" aria-label="文件格式 ${escapeAttr(format)}">${escapeHtml(format)}</span>`
         : '';
     const cardBody = registryAspect === 'square'
@@ -6808,7 +6808,10 @@ function registryCardMetaTagItems(item={}, category=registryStatCategory){
     const comfyui = generation && typeof generation === 'object' ? generation.comfyui : null;
     const hasComfyui = Boolean(comfyui && typeof comfyui === 'object' && !Array.isArray(comfyui));
     const prompt = generation && typeof generation === 'object' ? generation.prompt : '';
-    const hasPrompt = typeof prompt === 'string' && prompt.trim().length > 0;
+    const hasPrompt = Boolean(
+        (generation && typeof generation === 'object' && generation.has_prompt === true)
+        || (typeof prompt === 'string' && prompt.trim().length > 0)
+    );
     enabledIds.forEach(id => {
         if(id === 'resolution' && width > 0 && height > 0) tags.push({id, text:`${width}×${height}`, group:'tech'});
         else if(id === 'size' && Number.isFinite(size) && size > 0) tags.push({id, text:formatFileSize(size), group:'tech'});
@@ -6858,6 +6861,39 @@ function syncRegistryStandardCardInPlace(card, item){
         }
     }
     return {layoutChanged, iconsChanged};
+}
+function syncRegistryMetaTagsPanelDom(){
+    const control = typeof root?.querySelector === 'function'
+        ? root.querySelector('[data-registry-meta-tags-control]')
+        : null;
+    if(!control) return;
+    control.classList.toggle('is-open', registryMetaTagsPanelOpen);
+    const toggle = control.querySelector('[data-registry-meta-tags-toggle]');
+    if(toggle){
+        toggle.classList.toggle('is-active', registryMetaTagsPanelOpen);
+        toggle.setAttribute('aria-expanded', String(registryMetaTagsPanelOpen));
+    }
+    const panel = control.querySelector('[data-registry-meta-tags-panel]');
+    if(panel){
+        panel.hidden = !registryMetaTagsPanelOpen;
+        const selectedSet = new Set(getRegistryCardMetaTagIds());
+        panel.querySelectorAll('[data-registry-meta-tag-checkbox]').forEach(input => {
+            const id = input.dataset?.registryMetaTagCheckbox || '';
+            input.checked = selectedSet.has(id);
+        });
+        let errNode = panel.querySelector('.registry-meta-tags-error');
+        if(registryMetaTagsSaveError){
+            if(!errNode && typeof document?.createElement === 'function'){
+                errNode = document.createElement('div');
+                errNode.className = 'registry-meta-tags-error';
+                errNode.setAttribute('role', 'alert');
+                panel.appendChild(errNode);
+            }
+            if(errNode) errNode.textContent = registryMetaTagsSaveError;
+        } else {
+            errNode?.remove?.();
+        }
+    }
 }
 function renderRegistryMetaTagsControl(){
     if(registryLayout !== 'grid' || registryAspect !== 'original' || registrySimple) return '';
@@ -9310,6 +9346,7 @@ async function handleClick(event){
         closeRegistrySelectMenus();
         registryMetaTagsPanelOpen = !registryMetaTagsPanelOpen;
         if(!registryMetaTagsPanelOpen) registryMetaTagsSaveError = '';
+        syncRegistryMetaTagsPanelDom();
         render();
         return;
     }
@@ -12113,6 +12150,7 @@ document.addEventListener('click', event => {
     if(registryMetaTagsPanelOpen && !event.target?.closest?.('[data-registry-meta-tags-control]')){
         registryMetaTagsPanelOpen = false;
         registryMetaTagsSaveError = '';
+        syncRegistryMetaTagsPanelDom();
         render();
     }
 });
@@ -12122,6 +12160,7 @@ document.addEventListener('keydown', event => {
             event.preventDefault();
             registryMetaTagsPanelOpen = false;
             registryMetaTagsSaveError = '';
+            syncRegistryMetaTagsPanelDom();
             render();
             return;
         }
@@ -12863,6 +12902,8 @@ root.addEventListener('change', event => {
         const tagId = metaTagCheckbox.dataset.registryMetaTagCheckbox || '';
         const result = toggleRegistryCardMetaTag(tagId, Boolean(metaTagCheckbox.checked));
         if(!result.ok) metaTagCheckbox.checked = !metaTagCheckbox.checked;
+        syncRegistryMetaTagsPanelDom();
+        if(typeof syncRegistryCardsInPlace === 'function') syncRegistryCardsInPlace();
         render();
         return;
     }

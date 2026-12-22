@@ -98,7 +98,15 @@ def test_c18_video_jump_e2e_real_browser(monkeypatch: pytest.MonkeyPatch, tmp_pa
         badge_text = badge.inner_text().strip()
         assert "00:06~00:21" in badge_text, f"卡片未正确显示命中的时间段，当前显示: {badge_text}"
 
-        # 6. 验证徽标布局（QIN-558 标准模式去独立格式角标，格式并入信息区第一行；时间段徽标不与信息区重叠）
+        # 6. 验证徽标布局（QIN-558：默认简洁模式保留独立左上角格式角标；切至标准模式后去角标，格式并入第一行且时间段徽标不重叠）
+        if page.locator('[data-registry-simple-toggle][aria-pressed="true"]').count() > 0:
+            simple_format = page.locator(f'{card_selector} .registry-card-format')
+            simple_format.wait_for(state="visible", timeout=10000)
+            assert "MP4" in simple_format.inner_text().upper(), (
+                f"简洁模式格式角标未显示 MP4，当前显示: {simple_format.inner_text()}"
+            )
+            page.click('[data-registry-simple-toggle]')
+            page.locator('[data-registry-simple-toggle][aria-pressed="false"]').wait_for(state="visible", timeout=10000)
         assert page.locator(f'{card_selector} .registry-card-format').count() == 0, (
             "标准模式下不应再渲染独立左上角格式角标"
         )

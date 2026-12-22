@@ -279,6 +279,22 @@ test('方形/简洁/列表模式不回归，顶栏「标签显示」仅标准网
     api.setLayout('grid');
     api.setSimple(true);
     assert.equal(api.renderRegistryMetaTagsControl(), '', '简洁模式隐藏标签显示控件');
+    const simpleHtml = api.renderRegistryCard({
+        id: 'sp-1', name: 'sp.mp4', kind: 'video', size: 1024, created_at: '2026-12-01',
+    });
+    assert.ok(simpleHtml.includes('class="registry-card-format"'), '简洁模式保留独立格式角标');
+    api.setSimple(false);
+    const projectedPromptTags = api.registryCardMetaTagItems({
+        id: 'pr-1',
+        name: 'pr.png',
+        kind: 'image',
+        metadata: { generation: { has_prompt: true, comfyui: { source: 'gw-workflow' } } },
+    }, 'image');
+    assert.deepEqual(
+        projectedPromptTags.map(tag => tag.text),
+        ['ComfyUI', '提示词'],
+        'view=card 仅投影 has_prompt:true 时仍显示「提示词」标签'
+    );
 });
 
 test('共享入口与样式自证：syncRegistryCardsInPlace、虚拟滚动 cacheMode、深浅主题样式、node-files 与卫生分片', () => {
@@ -292,6 +308,7 @@ test('共享入口与样式自证：syncRegistryCardsInPlace、虚拟滚动 cach
 
     const virtualLayoutSrc = functionSource('registryVirtualLayout');
     assert.ok(virtualLayoutSrc.includes('registryCardMetaTagsSignature()'), '虚拟滚动 cacheMode 包含当前分类已选标签签名');
+    assert.ok(MANAGER.includes('function syncRegistryMetaTagsPanelDom()'), '提供面板 DOM 同步函数避免 loading 早退导致无法开合');
 
     assert.ok(CARD_CSS.includes('.registry-card-meta-tags'), '深色主题定义元数据标签样式');
     assert.ok(CARD_CSS.includes('.registry-meta-tags-panel'), '深色主题定义标签显示勾选面板样式');
