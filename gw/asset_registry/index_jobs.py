@@ -88,7 +88,7 @@ VIDEO_SUFFIXES = frozenset(
 )
 # 扫描进度落盘节流：除每 25 项外，距上次落盘超过该秒数也落盘。小样本里单个
 # 视频探针/哈希可能耗时数秒，只按批次落盘会让运行中的 scanned 恒为 0。
-PROGRESS_MIN_INTERVAL_SECONDS = 0.2
+PROGRESS_MIN_INTERVAL_SECONDS = 1.0
 PROGRESS_BATCH_SIZE = 200
 # QIN-723：同因连续失败重试上限与扫描期增量批落库参数（均可经环境变量调优）。
 DEFAULT_MAX_RETRY_FAILURES = 5
@@ -3730,9 +3730,6 @@ class IndexJobs:
         hash_files = payload.get("hash_files", False)
         if not isinstance(hash_files, bool):
             _error(400, "INDEX_HASH_INVALID", "hash_files必须为布尔值")
-        reuse_active = payload.get("reuse_active", False)
-        if not isinstance(reuse_active, bool):
-            _error(400, "INVALID_REQUEST", "reuse_active必须为布尔值")
         request = {
             "kind": kind,
             "roots": root_ids,
@@ -3835,14 +3832,14 @@ class IndexJobs:
                         409, "INDEX_IDEMPOTENCY_CONFLICT", "幂等键已用于不同索引请求"
                     )
                 return self._accepted(job)
-            # QIN-735：调用方显式传 reuse_active=True 时，若同 owner + 同 request_digest
-            # 已有在途 reindex 则直接复用，防止前端携带新幂等键重复提交同根任务互抢锁；
-            # 默认 False 保持既有并发/队列上限（429）契约不变。
-            if reuse_active and kind == "reindex" and _registration_context is None:
+            # QIN-735 AC1：同 owner + 同 request_digest 已有在途非注册 reindex 时直接复用，
+            # 防止携带新幂等键重复提交同根任务互抢锁；不劫持首次资源目录注册任务。
+            if kind == "reindex" and _registration_context is None:
                 req_owner = _owner(actor)
                 for active in raw["jobs"].values():
                     if (
                         isinstance(active, dict)
+                        and active.get("_resource_folder_registration") is None
                         and active.get("_owner") == req_owner
                         and active.get("_request_digest") == request_digest
                         and active.get("status") not in TERMINAL

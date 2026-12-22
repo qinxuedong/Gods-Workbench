@@ -3440,7 +3440,7 @@ async function submitDirectoryScan(rootId=''){
     directoryScanState.message = '';
     renderGlobalDirectorySettings();
     try {
-        const payload = {background:true, hash_files:true, max_files:250000, reuse_active:true};
+        const payload = {background:true, hash_files:true, max_files:250000};
         if(target) payload.roots = [target];
         const nonce = (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
             ? globalThis.crypto.randomUUID()

@@ -91,6 +91,8 @@ def _slow_hash(monkeypatch):
 
 def test_scanned_progress_advances_while_running(ingest_runtime, monkeypatch):
     """AC1/AC2：运行中基础条目已全部入库，且能读到递增的后台富化进度。"""
+    # QIN-735 将默认进度节流放宽至 1.0s；本用例为 6 文件短时样本，调小节流以确定性观测中间态。
+    monkeypatch.setattr(jobs, "PROGRESS_MIN_INTERVAL_SECONDS", 0.2)
     _slow_hash(monkeypatch)
     observed = []
     with TestClient(create_app()) as client:
@@ -160,6 +162,8 @@ def test_progress_save_contention_does_not_fail_ingest(ingest_runtime, monkeypat
         return original_save(self, job)
 
     monkeypatch.setattr(jobs.IndexJobs, "_save", flaky_save)
+    # QIN-735 将默认进度节流放宽至 1.0s；本用例为 6 文件短时样本，调小节流以确定性覆盖抖动场景。
+    monkeypatch.setattr(jobs, "PROGRESS_MIN_INTERVAL_SECONDS", 0.2)
     _slow_hash(monkeypatch)
     observed = []
     with TestClient(create_app()) as client:
