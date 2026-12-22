@@ -6,16 +6,24 @@
     "web/js/modules/asset-manager.js",
     "web/css/pages/asset-manager.css",
     "web/css/pages/asset-vault.css",
+    "gw/asset_registry/repository.py",
     "tests/frontend/qin-541-registry-card-info-layout.test.mjs",
     "tests/frontend/qin-558-card-meta-tags.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/e2e/test_c18_video_jump_browser.py",
+    "tests/e2e/test_qin_558_card_meta_tags_browser.py",
     "tests/hygiene/fixtures/admissions/issue-626.json"
   ],
   "admitted_files": [],
   "accepted_test_files": [
     {
       "path": "tests/frontend/qin-558-card-meta-tags.test.mjs",
+      "classification": "curated_test_coverage",
+      "authorization_basis": "GitHub Issue #626 (QIN-558), 2026-12-22",
+      "admission": "accepted"
+    },
+    {
+      "path": "tests/e2e/test_qin_558_card_meta_tags_browser.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "GitHub Issue #626 (QIN-558), 2026-12-22",
       "admission": "accepted"

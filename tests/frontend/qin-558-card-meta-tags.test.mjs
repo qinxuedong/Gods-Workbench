@@ -273,7 +273,10 @@ test('方形/简洁/列表模式不回归，顶栏「标签显示」仅标准网
     assert.equal(api.renderRegistryMetaTagsControl(), '', '方形模式隐藏标签显示控件');
 
     api.setAspect('original');
-    assert.ok(api.renderRegistryMetaTagsControl().includes('data-registry-meta-tags-toggle'), '标准网格模式渲染标签显示按钮');
+    const controlHtml = api.renderRegistryMetaTagsControl();
+    assert.ok(controlHtml.includes('data-registry-meta-tags-toggle'), '标准网格模式渲染标签显示按钮');
+    assert.ok(!controlHtml.includes('role="dialog"'), '标签面板不得使用 role="dialog"，避免被 floating-dismissal 捕获吞掉勾选点击');
+    assert.ok(controlHtml.includes('role="region"'), '标签面板使用非模态 role="region" 语义');
     api.setLayout('list');
     assert.equal(api.renderRegistryMetaTagsControl(), '', '列表模式隐藏标签显示控件');
     api.setLayout('grid');
