@@ -283,9 +283,11 @@ test('方形/简洁/列表模式不回归，顶栏「标签显示」仅标准网
 
 test('共享入口与样式自证：syncRegistryCardsInPlace、虚拟滚动 cacheMode、深浅主题样式、node-files 与卫生分片', () => {
     const syncSrc = functionSource('syncRegistryCardsInPlace');
+    const stdSyncSrc = functionSource('syncRegistryStandardCardInPlace');
     assert.ok(syncSrc.includes('registryCardFormatLabel(item)'), '局部更新复用统一格式判定（含 LUT）');
-    assert.ok(syncSrc.includes('[data-registry-card-format-inline]'), '局部更新同步标准模式行内格式');
-    assert.ok(syncSrc.includes('renderRegistryCardMetaTagsHtml(item)'), '局部更新同步标准模式第二行元数据标签');
+    assert.ok(syncSrc.includes('syncRegistryStandardCardInPlace(card, item)'), '局部更新调用标准模式卡片同步辅助函数');
+    assert.ok(stdSyncSrc.includes('[data-registry-card-format-inline]'), '局部更新同步标准模式行内格式');
+    assert.ok(stdSyncSrc.includes('renderRegistryCardMetaTagsHtml(item)'), '局部更新同步标准模式第二行元数据标签');
     assert.ok(syncSrc.includes('registryVirtualHeightCache.clear()'), '局部更新标签显隐变化时失效虚拟滚动缓存');
 
     const virtualLayoutSrc = functionSource('registryVirtualLayout');

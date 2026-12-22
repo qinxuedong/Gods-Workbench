@@ -362,187 +362,6 @@ let registryTotalKnown = false;
 // 【QIN-569 AC1】注册表引导请求失败时的可恢复错误态标记（首屏失败不再空白等待）。
 let registryBootstrapError = '';
 let registryStatCategory = '';
-// 【QIN-558】标准模式卡片信息区：可配置元数据标签（按资产分类持久化到 localStorage）。
-const REGISTRY_CARD_META_TAGS_STORAGE_KEY = 'asset_registry_card_meta_tags_v1';
-const REGISTRY_CARD_META_TAG_DEFS = [
-    {id:'resolution', label:'分辨率', group:'tech'},
-    {id:'size', label:'文件大小', group:'tech'},
-    {id:'duration', label:'时长', group:'tech'},
-    {id:'fps', label:'帧率', group:'tech'},
-    {id:'comfyui', label:'ComfyUI', group:'source'},
-    {id:'prompt', label:'提示词', group:'source'},
-];
-const REGISTRY_CARD_META_TAG_IDS = REGISTRY_CARD_META_TAG_DEFS.map(item => item.id);
-const REGISTRY_CARD_META_TAG_ID_SET = new Set(REGISTRY_CARD_META_TAG_IDS);
-const REGISTRY_CARD_META_TAG_DEFAULTS = {
-    image: ['resolution', 'size', 'comfyui', 'prompt'],
-    video: ['resolution', 'duration', 'fps', 'size'],
-    audio: ['duration', 'size'],
-    all: ['resolution', 'size', 'duration', 'comfyui', 'prompt'],
-};
-const REGISTRY_CARD_META_CATEGORY_LABELS = {
-    all: '全部',
-    image: '图片',
-    video: '视频',
-    audio: '音频',
-    document: '文档',
-    model: '模型',
-    other: '其他',
-    lut: 'LUT',
-};
-let registryCardMetaTagsPrefs = null;
-let registryMetaTagsPanelOpen = false;
-let registryMetaTagsSaveError = '';
-function registryCardMetaTagStorage(storage){
-    if(storage !== undefined) return storage;
-    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch(_) { return null; }
-}
-function registryCardMetaTagCategoryKey(category=registryStatCategory){
-    const raw = String(category || '').trim().toLowerCase();
-    return raw || 'all';
-}
-function registryCardMetaTagDefaultIds(categoryKey='all'){
-    const key = registryCardMetaTagCategoryKey(categoryKey);
-    return [...(REGISTRY_CARD_META_TAG_DEFAULTS[key] || REGISTRY_CARD_META_TAG_DEFAULTS.all)];
-}
-function normalizeRegistryCardMetaTagList(list, categoryKey='all'){
-    if(!Array.isArray(list)) return registryCardMetaTagDefaultIds(categoryKey);
-    if(list.length === 0) return [];
-    const valid = new Set(list.filter(id => typeof id === 'string' && REGISTRY_CARD_META_TAG_ID_SET.has(id)));
-    if(!valid.size) return registryCardMetaTagDefaultIds(categoryKey);
-    return REGISTRY_CARD_META_TAG_IDS.filter(id => valid.has(id));
-}
-function loadRegistryCardMetaTagsPrefs(storage){
-    const store = registryCardMetaTagStorage(storage);
-    const fallback = {version: 1, categories: {}};
-    if(!store || typeof store.getItem !== 'function') return fallback;
-    try {
-        const raw = store.getItem(REGISTRY_CARD_META_TAGS_STORAGE_KEY);
-        if(!raw) return fallback;
-        const parsed = JSON.parse(raw);
-        if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
-        const rawCats = parsed.categories;
-        if(!rawCats || typeof rawCats !== 'object' || Array.isArray(rawCats)) return fallback;
-        const categories = {};
-        Object.entries(rawCats).forEach(([cat, value]) => {
-            if(!Array.isArray(value)) return;
-            const key = registryCardMetaTagCategoryKey(cat);
-            categories[key] = normalizeRegistryCardMetaTagList(value, key);
-        });
-        return {version: 1, categories};
-    } catch(_) {
-        return fallback;
-    }
-}
-function getRegistryCardMetaTagIds(category=registryStatCategory, storage){
-    if(!registryCardMetaTagsPrefs) registryCardMetaTagsPrefs = loadRegistryCardMetaTagsPrefs(storage);
-    const key = registryCardMetaTagCategoryKey(category);
-    if(Object.prototype.hasOwnProperty.call(registryCardMetaTagsPrefs.categories, key)){
-        return [...registryCardMetaTagsPrefs.categories[key]];
-    }
-    return registryCardMetaTagDefaultIds(key);
-}
-function setRegistryCardMetaTagIds(category, nextIds, storage){
-    const store = registryCardMetaTagStorage(storage);
-    const key = registryCardMetaTagCategoryKey(category);
-    const normalized = normalizeRegistryCardMetaTagList(nextIds, key);
-    if(!registryCardMetaTagsPrefs) registryCardMetaTagsPrefs = loadRegistryCardMetaTagsPrefs(store);
-    const nextPayload = {
-        version: 1,
-        categories: {
-            ...registryCardMetaTagsPrefs.categories,
-            [key]: normalized,
-        },
-    };
-    if(!store || typeof store.setItem !== 'function'){
-        registryMetaTagsSaveError = '本地偏好保存失败';
-        if(typeof setStatus === 'function') setStatus('本地偏好保存失败');
-        return {ok: false, error: '本地偏好保存失败'};
-    }
-    try {
-        store.setItem(REGISTRY_CARD_META_TAGS_STORAGE_KEY, JSON.stringify(nextPayload));
-    } catch(_) {
-        registryMetaTagsSaveError = '本地偏好保存失败';
-        if(typeof setStatus === 'function') setStatus('本地偏好保存失败');
-        return {ok: false, error: '本地偏好保存失败'};
-    }
-    registryCardMetaTagsPrefs = nextPayload;
-    registryMetaTagsSaveError = '';
-    if(typeof registryVirtualHeightCache !== 'undefined' && registryVirtualHeightCache?.clear){
-        registryVirtualHeightCache.clear();
-        registryVirtualHeightCacheMode = '';
-    }
-    return {ok: true, ids: normalized};
-}
-function toggleRegistryCardMetaTag(tagId, checked, category=registryStatCategory, storage){
-    if(!REGISTRY_CARD_META_TAG_ID_SET.has(tagId)) return {ok: false, error: '未知标签'};
-    const key = registryCardMetaTagCategoryKey(category);
-    const current = new Set(getRegistryCardMetaTagIds(key, storage));
-    if(checked) current.add(tagId); else current.delete(tagId);
-    const next = REGISTRY_CARD_META_TAG_IDS.filter(id => current.has(id));
-    return setRegistryCardMetaTagIds(key, next, storage);
-}
-function registryCardMetaTagsSignature(){
-    if(registryAspect !== 'original' || registrySimple) return '';
-    return `${registryCardMetaTagCategoryKey(registryStatCategory)}:${getRegistryCardMetaTagIds().join(',')}`;
-}
-function registryCardFormatLabel(item={}){
-    const isLut = String(item.kind || item.media_type || item.type || '').toLowerCase() === 'lut'
-        || registryAssetExtension(item).toLowerCase() === 'cube';
-    return isLut ? 'LUT' : (registryAssetExtension(item).toUpperCase() || 'FILE');
-}
-function formatRegistryCardFps(raw){
-    const value = Number(raw || 0);
-    if(!Number.isFinite(value) || value <= 0) return '';
-    return `${Number(value.toFixed(2))} fps`;
-}
-function registryCardMetaTagItems(item={}, category=registryStatCategory){
-    const enabledIds = getRegistryCardMetaTagIds(category);
-    const tags = [];
-    const width = Number(item.width || item.metadata?.width || 0);
-    const height = Number(item.height || item.metadata?.height || 0);
-    const size = Number(item.size ?? item.size_bytes ?? 0);
-    const duration = Number(item.duration || item.metadata?.duration || item.metadata?.video_metadata?.duration || 0);
-    const fpsRaw = item.frame_rate || item.metadata?.frame_rate || item.metadata?.video_metadata?.fps || 0;
-    const generation = item.metadata?.generation;
-    const comfyui = generation && typeof generation === 'object' ? generation.comfyui : null;
-    const hasComfyui = Boolean(comfyui && typeof comfyui === 'object' && !Array.isArray(comfyui));
-    const prompt = generation && typeof generation === 'object' ? generation.prompt : '';
-    const hasPrompt = typeof prompt === 'string' && prompt.trim().length > 0;
-    enabledIds.forEach(id => {
-        if(id === 'resolution' && width > 0 && height > 0) tags.push({id, text:`${width}×${height}`, group:'tech'});
-        else if(id === 'size' && Number.isFinite(size) && size > 0) tags.push({id, text:formatFileSize(size), group:'tech'});
-        else if(id === 'duration' && Number.isFinite(duration) && duration > 0) tags.push({id, text:formatMediaDuration(duration), group:'tech'});
-        else if(id === 'fps'){
-            const fpsText = formatRegistryCardFps(fpsRaw);
-            if(fpsText) tags.push({id, text:fpsText, group:'tech'});
-        } else if(id === 'comfyui' && hasComfyui) tags.push({id, text:'ComfyUI', group:'source'});
-        else if(id === 'prompt' && hasPrompt) tags.push({id, text:'提示词', group:'source'});
-    });
-    return tags;
-}
-function renderRegistryCardMetaTagsHtml(item={}, category=registryStatCategory){
-    const tags = registryCardMetaTagItems(item, category);
-    if(!tags.length) return '';
-    return `<span class="registry-card-meta-tags" data-registry-card-meta-tags>${tags.map(tag => `<span class="registry-card-meta-tag is-${tag.group}" data-registry-meta-tag="${escapeAttr(tag.id)}">${escapeHtml(tag.text)}</span>`).join('')}</span>`;
-}
-function renderRegistryStandardCardBodyInner(item={}, sourceBadge=''){
-    const name = item.name || 'asset';
-    const format = registryCardFormatLabel(item);
-    const metaTags = renderRegistryCardMetaTagsHtml(item);
-    return `<div class="registry-card-title-row"><div class="asset-card-name" data-registry-card-name title="${escapeAttr(name)}">${escapeHtml(name)}</div><span class="registry-card-format-inline" data-registry-card-format-inline aria-label="文件格式 ${escapeAttr(format)}">· ${escapeHtml(format)}</span></div>`
-        + `<div class="registry-card-caption">${metaTags}${sourceBadge}</div>`;
-}
-function renderRegistryMetaTagsControl(){
-    if(registryLayout !== 'grid' || registryAspect !== 'original' || registrySimple) return '';
-    const categoryKey = registryCardMetaTagCategoryKey(registryStatCategory);
-    const categoryLabel = REGISTRY_CARD_META_CATEGORY_LABELS[categoryKey] || categoryKey;
-    const selectedSet = new Set(getRegistryCardMetaTagIds(categoryKey));
-    const techDefs = REGISTRY_CARD_META_TAG_DEFS.filter(def => def.group === 'tech');
-    const sourceDefs = REGISTRY_CARD_META_TAG_DEFS.filter(def => def.group === 'source');
-    const renderOption = def => `<label class="registry-meta-tags-option"><input type="checkbox" data-registry-meta-tag-checkbox="${escapeAttr(def.id)}" ${selectedSet.has(def.id) ? 'checked' : ''}><span>${escapeHtml(def.label)}</span></label>`;
-    return `<div class="registry-meta-tags-control${registryMetaTagsPanelOpen ? ' is-open' : ''}" data-registry-meta-tags-control><button class="hw-btn registry-meta-tags-toggle${registryMetaTagsPanelOpen ? ' is-active' : ''}" type="button" data-registry-meta-tags-toggle aria-haspopup="dialog" aria-expanded="${registryMetaTagsPanelOpen}" title="配置当前分类卡片显示的元数据标签"><i data-lucide="tags"></i><span>标签显示</span></button><div class="registry-meta-tags-panel" data-registry-meta-tags-panel role="dialog" aria-label="标签显示设置"${registryMetaTagsPanelOpen ? '' : ' hidden'}><div class="registry-meta-tags-panel-head"><strong>标签显示</strong><small>当前分类：${escapeHtml(categoryLabel)}</small></div><div class="registry-meta-tags-group"><div class="registry-meta-tags-group-title">技术</div>${techDefs.map(renderOption).join('')}</div><div class="registry-meta-tags-group"><div class="registry-meta-tags-group-title">来源</div>${sourceDefs.map(renderOption).join('')}</div>${registryMetaTagsSaveError ? `<div class="registry-meta-tags-error" role="alert">${escapeHtml(registryMetaTagsSaveError)}</div>` : ''}</div></div>`;
-}
 let registryQuery = '';
 let registryKind = '';
 let registryCollectionId = '';
@@ -3429,8 +3248,7 @@ function registryVirtualStateKey(items=[]){
         items[items.length - 1]?.id || '',
         registryCardSize,
         registrySimple ? 1 : 0,
-        registryAspect,
-        typeof registryCardMetaTagsSignature === 'function' ? registryCardMetaTagsSignature() : '',
+        registryAspect, typeof registryCardMetaTagsSignature === 'function' ? registryCardMetaTagsSignature() : '',
     ].join(':');
 }
 function registryVirtualCardHeight(item={}, cardWidth=176){
@@ -4874,8 +4692,7 @@ async function applyRegistryIndexReconcile(job){
 function syncRegistryCardsInPlace(){
     // 只同步现有卡片的可见 DOM；卡片身份和网格节点保持不变，避免滚动位置漂移。
     let previewChanged = false;
-    let iconsChanged = false;
-    let layoutChanged = false;
+    let iconsChanged = false, layoutChanged = false;
     document.querySelectorAll('[data-registry-card]').forEach(card => {
         const item = registryAssets.find(value => value.id === card.dataset.registryCard);
         if(!item) return;
@@ -4903,26 +4720,9 @@ function syncRegistryCardsInPlace(){
             formatNode.textContent = format;
             formatNode.setAttribute('aria-label', `文件格式 ${format}`);
         }
-        if(!card.classList.contains('registry-list-row') && !card.classList.contains('registry-structure-card') && registryAspect === 'original'){
-            const inlineFormatNode = card.querySelector('[data-registry-card-format-inline]');
-            if(inlineFormatNode){
-                const format = registryCardFormatLabel(item);
-                const nextFormatText = `· ${format}`;
-                if(inlineFormatNode.textContent !== nextFormatText) inlineFormatNode.textContent = nextFormatText;
-                inlineFormatNode.setAttribute('aria-label', `文件格式 ${format}`);
-            }
-            const captionNode = card.querySelector('.registry-card-caption');
-            if(captionNode){
-                const hadTags = Boolean(captionNode.querySelector('[data-registry-card-meta-tags]'));
-                const nextCaptionHtml = `${renderRegistryCardMetaTagsHtml(item)}${registryCardSourceBadge(item, assetBoardById(activeTab))}`;
-                if(captionNode.innerHTML !== nextCaptionHtml){
-                    captionNode.innerHTML = nextCaptionHtml;
-                    const hasTags = Boolean(captionNode.querySelector('[data-registry-card-meta-tags]'));
-                    if(hadTags !== hasTags) layoutChanged = true;
-                    if(nextCaptionHtml.includes('data-lucide=')) iconsChanged = true;
-                }
-            }
-        }
+        const stdSync = syncRegistryStandardCardInPlace(card, item);
+        if(stdSync.layoutChanged) layoutChanged = true;
+        if(stdSync.iconsChanged) iconsChanged = true;
         const mediaMeta = card.querySelector('.asset-card-meta');
         if(mediaMeta){
             const values = mediaMeta.querySelectorAll('span');
@@ -4991,10 +4791,7 @@ function syncRegistryCardsInPlace(){
             }
         }
     });
-    if(layoutChanged){
-        registryVirtualHeightCache.clear();
-        registryVirtualHeightCacheMode = '';
-    }
+    if(layoutChanged){ registryVirtualHeightCache.clear(); registryVirtualHeightCacheMode = ''; }
     if(previewChanged) scheduleRegistryPreviewImages();
     if(iconsChanged) refreshIcons();
 }
@@ -6635,7 +6432,10 @@ function renderRegistryCard(item, index=0){
             <div class="asset-card-meta"><span>${escapeHtml(registryAssetTypeLabel(item))}</span><span>${escapeHtml(formatDate(item.created_at))}</span></div>
             <div class="registry-card-source" title="${escapeAttr(registrySourceNames(item).join(' · '))}"><i data-lucide="${registrySourceNames(item).length > 1 ? 'database-zap' : 'database'}"></i><span>${escapeHtml(registrySourceNames(item).join(' · '))}${registryRootIsOffline(item) ? ' · 离线' : ''}</span>${registrySourceNames(item).length > 1 ? `<em>${registrySourceNames(item).length} 库</em>` : ''}</div>
         </div>`
-        : `<div class="asset-card-body">${renderRegistryStandardCardBodyInner(item, registryCardSourceBadge(item, assetBoardById(activeTab)))}</div>`;
+        : `<div class="asset-card-body">${renderRegistryStandardCardBodyInner(
+            item,
+            registryCardSourceBadge(item, assetBoardById(activeTab))
+        )}</div>`;
     return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
         <input class="asset-card-check" type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}>
         ${formatBadge}
@@ -6860,6 +6660,213 @@ function applyRegistrySelectValue(kind, value){
     registryGroupMode = value;
     gwCall('settings', 'saveRegistryViewSettings');
     render();
+}
+// 【QIN-558】标准模式卡片信息区：可配置元数据标签（按资产分类持久化到 localStorage）。
+const REGISTRY_CARD_META_TAGS_STORAGE_KEY = 'asset_registry_card_meta_tags_v1';
+const REGISTRY_CARD_META_TAG_DEFS = [
+    {id:'resolution', label:'分辨率', group:'tech'},
+    {id:'size', label:'文件大小', group:'tech'},
+    {id:'duration', label:'时长', group:'tech'},
+    {id:'fps', label:'帧率', group:'tech'},
+    {id:'comfyui', label:'ComfyUI', group:'source'},
+    {id:'prompt', label:'提示词', group:'source'},
+];
+const REGISTRY_CARD_META_TAG_IDS = REGISTRY_CARD_META_TAG_DEFS.map(item => item.id);
+const REGISTRY_CARD_META_TAG_ID_SET = new Set(REGISTRY_CARD_META_TAG_IDS);
+const REGISTRY_CARD_META_TAG_DEFAULTS = {
+    image: ['resolution', 'size', 'comfyui', 'prompt'],
+    video: ['resolution', 'duration', 'fps', 'size'],
+    audio: ['duration', 'size'],
+    all: ['resolution', 'size', 'duration', 'comfyui', 'prompt'],
+};
+const REGISTRY_CARD_META_CATEGORY_LABELS = {
+    all: '全部',
+    image: '图片',
+    video: '视频',
+    audio: '音频',
+    document: '文档',
+    model: '模型',
+    other: '其他',
+    lut: 'LUT',
+};
+let registryCardMetaTagsPrefs = null;
+let registryMetaTagsPanelOpen = false;
+let registryMetaTagsSaveError = '';
+function registryCardMetaTagStorage(storage){
+    if(storage !== undefined) return storage;
+    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch(_) { return null; }
+}
+function registryCardMetaTagCategoryKey(category=registryStatCategory){
+    const raw = String(category || '').trim().toLowerCase();
+    return raw || 'all';
+}
+function registryCardMetaTagDefaultIds(categoryKey='all'){
+    const key = registryCardMetaTagCategoryKey(categoryKey);
+    return [...(REGISTRY_CARD_META_TAG_DEFAULTS[key] || REGISTRY_CARD_META_TAG_DEFAULTS.all)];
+}
+function normalizeRegistryCardMetaTagList(list, categoryKey='all'){
+    if(!Array.isArray(list)) return registryCardMetaTagDefaultIds(categoryKey);
+    if(list.length === 0) return [];
+    const valid = new Set(list.filter(id => typeof id === 'string' && REGISTRY_CARD_META_TAG_ID_SET.has(id)));
+    if(!valid.size) return registryCardMetaTagDefaultIds(categoryKey);
+    return REGISTRY_CARD_META_TAG_IDS.filter(id => valid.has(id));
+}
+function loadRegistryCardMetaTagsPrefs(storage){
+    const store = registryCardMetaTagStorage(storage);
+    const fallback = {version: 1, categories: {}};
+    if(!store || typeof store.getItem !== 'function') return fallback;
+    try {
+        const raw = store.getItem(REGISTRY_CARD_META_TAGS_STORAGE_KEY);
+        if(!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
+        const rawCats = parsed.categories;
+        if(!rawCats || typeof rawCats !== 'object' || Array.isArray(rawCats)) return fallback;
+        const categories = {};
+        Object.entries(rawCats).forEach(([cat, value]) => {
+            if(!Array.isArray(value)) return;
+            const key = registryCardMetaTagCategoryKey(cat);
+            categories[key] = normalizeRegistryCardMetaTagList(value, key);
+        });
+        return {version: 1, categories};
+    } catch(_) {
+        return fallback;
+    }
+}
+function getRegistryCardMetaTagIds(category=registryStatCategory, storage){
+    if(!registryCardMetaTagsPrefs) registryCardMetaTagsPrefs = loadRegistryCardMetaTagsPrefs(storage);
+    const key = registryCardMetaTagCategoryKey(category);
+    if(Object.prototype.hasOwnProperty.call(registryCardMetaTagsPrefs.categories, key)){
+        return [...registryCardMetaTagsPrefs.categories[key]];
+    }
+    return registryCardMetaTagDefaultIds(key);
+}
+function setRegistryCardMetaTagIds(category, nextIds, storage){
+    const store = registryCardMetaTagStorage(storage);
+    const key = registryCardMetaTagCategoryKey(category);
+    const normalized = normalizeRegistryCardMetaTagList(nextIds, key);
+    if(!registryCardMetaTagsPrefs) registryCardMetaTagsPrefs = loadRegistryCardMetaTagsPrefs(store);
+    const nextPayload = {
+        version: 1,
+        categories: {
+            ...registryCardMetaTagsPrefs.categories,
+            [key]: normalized,
+        },
+    };
+    if(!store || typeof store.setItem !== 'function'){
+        registryMetaTagsSaveError = '本地偏好保存失败';
+        if(typeof setStatus === 'function') setStatus('本地偏好保存失败');
+        return {ok: false, error: '本地偏好保存失败'};
+    }
+    try {
+        store.setItem(REGISTRY_CARD_META_TAGS_STORAGE_KEY, JSON.stringify(nextPayload));
+    } catch(_) {
+        registryMetaTagsSaveError = '本地偏好保存失败';
+        if(typeof setStatus === 'function') setStatus('本地偏好保存失败');
+        return {ok: false, error: '本地偏好保存失败'};
+    }
+    registryCardMetaTagsPrefs = nextPayload;
+    registryMetaTagsSaveError = '';
+    if(typeof registryVirtualHeightCache !== 'undefined' && registryVirtualHeightCache?.clear){
+        registryVirtualHeightCache.clear();
+        registryVirtualHeightCacheMode = '';
+    }
+    return {ok: true, ids: normalized};
+}
+function toggleRegistryCardMetaTag(tagId, checked, category=registryStatCategory, storage){
+    if(!REGISTRY_CARD_META_TAG_ID_SET.has(tagId)) return {ok: false, error: '未知标签'};
+    const key = registryCardMetaTagCategoryKey(category);
+    const current = new Set(getRegistryCardMetaTagIds(key, storage));
+    if(checked) current.add(tagId); else current.delete(tagId);
+    const next = REGISTRY_CARD_META_TAG_IDS.filter(id => current.has(id));
+    return setRegistryCardMetaTagIds(key, next, storage);
+}
+function registryCardMetaTagsSignature(){
+    if(registryAspect !== 'original' || registrySimple) return '';
+    return `${registryCardMetaTagCategoryKey(registryStatCategory)}:${getRegistryCardMetaTagIds().join(',')}`;
+}
+function registryCardFormatLabel(item={}){
+    const isLut = String(item.kind || item.media_type || item.type || '').toLowerCase() === 'lut'
+        || registryAssetExtension(item).toLowerCase() === 'cube';
+    return isLut ? 'LUT' : (registryAssetExtension(item).toUpperCase() || 'FILE');
+}
+function formatRegistryCardFps(raw){
+    const value = Number(raw || 0);
+    if(!Number.isFinite(value) || value <= 0) return '';
+    return `${Number(value.toFixed(2))} fps`;
+}
+function registryCardMetaTagItems(item={}, category=registryStatCategory){
+    const enabledIds = getRegistryCardMetaTagIds(category);
+    const tags = [];
+    const width = Number(item.width || item.metadata?.width || 0);
+    const height = Number(item.height || item.metadata?.height || 0);
+    const size = Number(item.size ?? item.size_bytes ?? 0);
+    const duration = Number(item.duration || item.metadata?.duration || item.metadata?.video_metadata?.duration || 0);
+    const fpsRaw = item.frame_rate || item.metadata?.frame_rate || item.metadata?.video_metadata?.fps || 0;
+    const generation = item.metadata?.generation;
+    const comfyui = generation && typeof generation === 'object' ? generation.comfyui : null;
+    const hasComfyui = Boolean(comfyui && typeof comfyui === 'object' && !Array.isArray(comfyui));
+    const prompt = generation && typeof generation === 'object' ? generation.prompt : '';
+    const hasPrompt = typeof prompt === 'string' && prompt.trim().length > 0;
+    enabledIds.forEach(id => {
+        if(id === 'resolution' && width > 0 && height > 0) tags.push({id, text:`${width}×${height}`, group:'tech'});
+        else if(id === 'size' && Number.isFinite(size) && size > 0) tags.push({id, text:formatFileSize(size), group:'tech'});
+        else if(id === 'duration' && Number.isFinite(duration) && duration > 0) tags.push({id, text:formatMediaDuration(duration), group:'tech'});
+        else if(id === 'fps'){
+            const fpsText = formatRegistryCardFps(fpsRaw);
+            if(fpsText) tags.push({id, text:fpsText, group:'tech'});
+        } else if(id === 'comfyui' && hasComfyui) tags.push({id, text:'ComfyUI', group:'source'});
+        else if(id === 'prompt' && hasPrompt) tags.push({id, text:'提示词', group:'source'});
+    });
+    return tags;
+}
+function renderRegistryCardMetaTagsHtml(item={}, category=registryStatCategory){
+    const tags = registryCardMetaTagItems(item, category);
+    if(!tags.length) return '';
+    return `<span class="registry-card-meta-tags" data-registry-card-meta-tags>${tags.map(tag => `<span class="registry-card-meta-tag is-${tag.group}" data-registry-meta-tag="${escapeAttr(tag.id)}">${escapeHtml(tag.text)}</span>`).join('')}</span>`;
+}
+function renderRegistryStandardCardBodyInner(item={}, sourceBadge=''){
+    const name = item.name || 'asset';
+    const format = registryCardFormatLabel(item);
+    const metaTags = renderRegistryCardMetaTagsHtml(item);
+    return `<div class="registry-card-title-row"><div class="asset-card-name" data-registry-card-name title="${escapeAttr(name)}">${escapeHtml(name)}</div><span class="registry-card-format-inline" data-registry-card-format-inline aria-label="文件格式 ${escapeAttr(format)}">· ${escapeHtml(format)}</span></div>`
+        + `<div class="registry-card-caption">${metaTags}${sourceBadge}</div>`;
+}
+function syncRegistryStandardCardInPlace(card, item){
+    let layoutChanged = false;
+    let iconsChanged = false;
+    if(!card || card.classList.contains('registry-list-row') || card.classList.contains('registry-structure-card') || registryAspect !== 'original'){
+        return {layoutChanged, iconsChanged};
+    }
+    const inlineFormatNode = card.querySelector('[data-registry-card-format-inline]');
+    if(inlineFormatNode){
+        const format = registryCardFormatLabel(item);
+        const nextFormatText = `· ${format}`;
+        if(inlineFormatNode.textContent !== nextFormatText) inlineFormatNode.textContent = nextFormatText;
+        inlineFormatNode.setAttribute('aria-label', `文件格式 ${format}`);
+    }
+    const captionNode = card.querySelector('.registry-card-caption');
+    if(captionNode){
+        const hadTags = Boolean(captionNode.querySelector('[data-registry-card-meta-tags]'));
+        const nextCaptionHtml = `${renderRegistryCardMetaTagsHtml(item)}${registryCardSourceBadge(item, assetBoardById(activeTab))}`;
+        if(captionNode.innerHTML !== nextCaptionHtml){
+            captionNode.innerHTML = nextCaptionHtml;
+            const hasTags = Boolean(captionNode.querySelector('[data-registry-card-meta-tags]'));
+            if(hadTags !== hasTags) layoutChanged = true;
+            if(nextCaptionHtml.includes('data-lucide=')) iconsChanged = true;
+        }
+    }
+    return {layoutChanged, iconsChanged};
+}
+function renderRegistryMetaTagsControl(){
+    if(registryLayout !== 'grid' || registryAspect !== 'original' || registrySimple) return '';
+    const categoryKey = registryCardMetaTagCategoryKey(registryStatCategory);
+    const categoryLabel = REGISTRY_CARD_META_CATEGORY_LABELS[categoryKey] || categoryKey;
+    const selectedSet = new Set(getRegistryCardMetaTagIds(categoryKey));
+    const techDefs = REGISTRY_CARD_META_TAG_DEFS.filter(def => def.group === 'tech');
+    const sourceDefs = REGISTRY_CARD_META_TAG_DEFS.filter(def => def.group === 'source');
+    const renderOption = def => `<label class="registry-meta-tags-option"><input type="checkbox" data-registry-meta-tag-checkbox="${escapeAttr(def.id)}" ${selectedSet.has(def.id) ? 'checked' : ''}><span>${escapeHtml(def.label)}</span></label>`;
+    return `<div class="registry-meta-tags-control${registryMetaTagsPanelOpen ? ' is-open' : ''}" data-registry-meta-tags-control><button class="hw-btn registry-meta-tags-toggle${registryMetaTagsPanelOpen ? ' is-active' : ''}" type="button" data-registry-meta-tags-toggle aria-haspopup="dialog" aria-expanded="${registryMetaTagsPanelOpen}" title="配置当前分类卡片显示的元数据标签"><i data-lucide="tags"></i><span>标签显示</span></button><div class="registry-meta-tags-panel" data-registry-meta-tags-panel role="dialog" aria-label="标签显示设置"${registryMetaTagsPanelOpen ? '' : ' hidden'}><div class="registry-meta-tags-panel-head"><strong>标签显示</strong><small>当前分类：${escapeHtml(categoryLabel)}</small></div><div class="registry-meta-tags-group"><div class="registry-meta-tags-group-title">技术</div>${techDefs.map(renderOption).join('')}</div><div class="registry-meta-tags-group"><div class="registry-meta-tags-group-title">来源</div>${sourceDefs.map(renderOption).join('')}</div>${registryMetaTagsSaveError ? `<div class="registry-meta-tags-error" role="alert">${escapeHtml(registryMetaTagsSaveError)}</div>` : ''}</div></div>`;
 }
 function renderRegistryToolbar(board, title, subtitle, options={}){
     // 【QIN-679】本地自定义分组入口已移到选中浮窗；
