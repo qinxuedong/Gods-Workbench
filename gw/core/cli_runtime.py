@@ -114,6 +114,13 @@ _JIMENG_VIDEO_ALIAS_MAP: dict[str, str] = {
     "3.5_pro": "3.5pro",
 }
 
+#: 即梦模型目录 ID（如 seedance_2.0_fast_vip）与 dreamina CLI --model_version
+#: 写法（seedance2.0fast_vip）不一致；提交前按此规则归一化（QIN-743）。
+_SEEDANCE_CATALOG_MODEL = re.compile(
+    r"^seedance[_-]?(\d+(?:\.\d+)?)(?:[_-](fast|pro|mini|lite|flash|draft))?(?:[_-](vip))?$",
+    re.IGNORECASE,
+)
+
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 _SAFE_SUBMIT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$")
 _SAFE_MODEL_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -370,7 +377,12 @@ def _parse_dreamina_help_models(text: str) -> list[str]:
 def _canonicalize_jimeng_model(model: str, kind: str) -> str:
     raw = str(model or "").strip()
     if kind == "video":
-        return _JIMENG_VIDEO_ALIAS_MAP.get(raw.lower(), raw)
+        alias = _JIMENG_VIDEO_ALIAS_MAP.get(raw.lower(), raw)
+        match = _SEEDANCE_CATALOG_MODEL.fullmatch(alias)
+        if match:
+            version, tier, vip = match.group(1), match.group(2), match.group(3)
+            return f"seedance{version}{(tier or '').lower()}{'_vip' if vip else ''}"
+        return alias
     return raw
 
 
@@ -837,7 +849,8 @@ def jimeng_submit_video(
     endpoint: str = "/api/video-tasks",
 ) -> dict[str, Any]:
     """通过 Dreamina CLI 提交异步视频生成任务，返回 submit_id。"""
-    clean_model = str(model_version or "").strip()
+    # 目录 ID（seedance_2.0_fast_vip）需先归一化为 CLI 的 --model_version 写法（QIN-743）。
+    clean_model = _canonicalize_jimeng_model(str(model_version or "").strip(), "video")
     if clean_model and not _SAFE_MODEL_VERSION.fullmatch(clean_model):
         raise CleanroomException(422, "VIDEO_MODEL_UNSUPPORTED", "即梦视频模型名称不合法")
     clamped_duration = max(4, min(15, int(round(float(duration)))))

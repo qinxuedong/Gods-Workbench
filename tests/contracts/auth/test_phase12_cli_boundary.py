@@ -654,3 +654,42 @@ def test_jimeng_submit_video_always_passes_video_resolution(
     assert "--poll=0" in argv
     assert result["submit_id"] == "768018b7-ffb0-465f-88cc-9e941b1b1a40"
     assert result["status"] == "running"
+
+
+@pytest.mark.parametrize(
+    ("catalog_model", "cli_model"),
+    [
+        ("seedance_2.0_fast_vip", "seedance2.0fast_vip"),
+        ("seedance_2.0_vip", "seedance2.0_vip"),
+        ("seedance_2.0_mini", "seedance2.0mini"),
+        ("seedance_2.5", "seedance2.5"),
+        ("seedance2.0", "seedance2.0"),
+    ],
+)
+def test_jimeng_submit_video_normalizes_catalog_model_id_to_cli_model_version(
+    monkeypatch, catalog_model, cli_model
+):
+    """即梦目录 ID 需归一化为 dreamina CLI 的 --model_version 写法（QIN-743）。"""
+    seen = {}
+
+    def fake_run(argv, endpoint, code, *, timeout_seconds=30):
+        seen["argv"] = tuple(argv)
+        return {
+            "command": " ".join(argv),
+            "returncode": 0,
+            "stdout": json.dumps(
+                {
+                    "submit_id": "768018b7-ffb0-465f-88cc-9e941b1b1a40",
+                    "gen_status": "querying",
+                }
+            ),
+            "stderr": "",
+        }
+
+    monkeypatch.setattr(cli_runtime, "_run_dreamina_argv", fake_run)
+    cli_runtime.jimeng_submit_video(
+        prompt="一只橘猫",
+        model_version=catalog_model,
+        duration=5,
+    )
+    assert f"--model_version={cli_model}" in seen["argv"]
