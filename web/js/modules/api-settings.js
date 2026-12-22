@@ -96,7 +96,6 @@ const GEMINI_CLI_DEFAULT_IMAGE_MODELS = ['auto'];
 const GEMINI_CLI_DEFAULT_CHAT_MODELS = ['auto'];
 const CLI_PROTOCOLS = new Set(['jimeng', 'codex', 'gemini-cli']);
 const MODEL_LIST_KEYS = Object.freeze(['image_models', 'video_models', 'audio_models', 'chat_models']);
-const MODEL_COLUMN_ORDER = Object.freeze(['image', 'video', 'audio', 'chat']);
 function modelListKey(kind){
     const value = String(kind || '');
     if(MODEL_LIST_KEYS.includes(value)) return value;
@@ -823,7 +822,6 @@ function renderEditor(){
         [imageModelList, chatModelList, videoModelList, audioModelList].forEach(list => {
             if(list) list.innerHTML = `<div class="empty">${escapeHtml(tr('api.noModels'))}</div>`;
         });
-        updateModelColumns();
         renderProviderList();
         return;
     }
@@ -2114,39 +2112,15 @@ function modelListContainer(kind){
     if(kind === 'audio') return audioModelList;
     return chatModelList;
 }
-function updateModelColumns(){
-    const cols = document.getElementById('modelColumns');
-    if(!cols) return;
-    const item = provider();
-    const counts = MODEL_COLUMN_ORDER.map(kind => {
-        const key = modelListKey(kind);
-        return Array.isArray(item?.[key]) ? item[key].length : 0;
-    });
-    const hasAny = counts.some(count => count > 0);
-    MODEL_COLUMN_ORDER.forEach((kind, index) => {
-        const section = cols.querySelector(`[data-model-col="${kind}"]`);
-        if(!section) return;
-        section.hidden = hasAny && counts[index] === 0;
-    });
-    const visibleCount = hasAny
-        ? counts.filter(count => count > 0).length
-        : MODEL_COLUMN_ORDER.length;
-    cols.style.setProperty('--model-cols', String(visibleCount));
-    cols.dataset.colCount = String(visibleCount);
-}
 function renderModels(kind){
     const item = provider();
     const key = modelListKey(kind);
     const list = modelListContainer(kind);
     const models = item?.[key] || [];
     updateModelTabCounts(item);
-    if(!list){
-        updateModelColumns();
-        return;
-    }
+    if(!list) return;
     if(!models.length){
         list.innerHTML = `<div class="empty">${escapeHtml(tr('api.noModels'))}</div>`;
-        updateModelColumns();
         return;
     }
     const showProtocol = kind !== 'video' && kind !== 'audio' && providerSupportsModelProtocol(item);
@@ -2168,7 +2142,6 @@ function renderModels(kind){
         `;
     }).join('');
     refreshIcons();
-    updateModelColumns();
 }
 function msLoraTargetOptions(selected){
     const item = provider();

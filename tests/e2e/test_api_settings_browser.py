@@ -1988,57 +1988,43 @@ def test_qin739_jimeng_catalog_picker_audio_and_confirmed_dynamic_unlocked_colum
         ).click()
         frame.locator("#modelPickerOverlay button[onclick='applyModelPicker()']").click()
         frame.locator("#modelPickerOverlay").wait_for(state="hidden")
-        # 2) 确认后模型列表：按实际有模型的分类动态分列（3 列），空 LLM 列隐藏，全部可删无锁定。
-        metrics = frame.locator("#modelColumns").evaluate(
+        # 2) 确认后模型区：对齐 QIN-741 能力 Tab（#modelKindTabs），音频模型 Tab 可见且数量正确，全部可删无锁定。
+        metrics = frame.locator("#modelKindTabs").evaluate(
             """() => {
-                const cols = document.getElementById('modelColumns');
-                const sections = Array.from(cols.querySelectorAll('[data-model-col]'));
-                const visible = sections
-                    .filter(s => !s.hidden)
-                    .map(s => s.dataset.modelCol);
-                const gridCols = getComputedStyle(cols).gridTemplateColumns
-                    .split(' ').filter(Boolean).length;
-                const list = cols.querySelector('[data-model-col="image"] .model-list');
+                const tabs = document.getElementById('modelKindTabs');
+                const editor = document.getElementById('providerEditor');
+                const list = document.querySelector('#imageModelBlock .model-list');
+                const audioTab = document.getElementById('tabBtnAudio');
                 return {
-                    dataColCount: cols.dataset.colCount,
-                    cssVar: cols.style.getPropertyValue('--model-cols').trim(),
-                    visible,
-                    gridCols,
-                    locked: cols.querySelectorAll('.is-locked').length,
-                    readonly: cols.querySelectorAll('.model-row input[readonly]').length,
-                    disabledButtons: cols.querySelectorAll('.model-row button[disabled]').length,
-                    listOverflowY: getComputedStyle(list).overflowY,
-                    audioVisible: !cols.querySelector('[data-model-col="audio"]').hidden,
+                    tabsVisible: Boolean(tabs && !tabs.hidden),
+                    audioTabVisible: Boolean(audioTab && !audioTab.hidden),
+                    imageCount: document.getElementById('tabCountImage')?.textContent?.trim(),
+                    videoCount: document.getElementById('tabCountVideo')?.textContent?.trim(),
+                    audioCount: document.getElementById('tabCountAudio')?.textContent?.trim(),
+                    chatCount: document.getElementById('tabCountChat')?.textContent?.trim(),
+                    locked: editor.querySelectorAll('.is-locked').length,
+                    readonly: editor.querySelectorAll('.model-row input[readonly]').length,
+                    disabledButtons: editor.querySelectorAll('.model-row button[disabled]').length,
+                    listOverflowY: list ? getComputedStyle(list).overflowY : '',
                 };
             }"""
         )
-        assert metrics["dataColCount"] == "3", metrics
-        assert metrics["cssVar"] == "3", metrics
-        assert metrics["visible"] == ["image", "video", "audio"], metrics
-        assert metrics["gridCols"] == 3, metrics
+        assert metrics["tabsVisible"] is True, metrics
+        assert metrics["audioTabVisible"] is True, metrics
+        assert metrics["audioCount"] == "1", metrics
+        assert metrics["chatCount"] == "0", metrics
         assert metrics["locked"] == 0 and metrics["readonly"] == 0, metrics
         assert metrics["disabledButtons"] == 0, metrics
         assert metrics["listOverflowY"] in {"auto", "scroll"}, metrics
-        assert metrics["audioVisible"] is True, metrics
+        frame.locator("#tabBtnAudio").click()
         audio_vals = frame.locator("#audioModelList .model-row input").evaluate_all(
             "els => els.map(e => e.value)"
         )
         assert audio_vals == ["seed-tts-3.0"], audio_vals
-        # 3) 删光音频列后音频列自动隐藏，列数降为 2，删除结果可保存持久化。
+        # 3) 删光音频模型后音频计数归 0，删除结果可保存持久化。
         for _ in range(len(audio_vals)):
             frame.locator("#audioModelList .model-row button").first.click()
-        after_audio_delete = frame.locator("#modelColumns").evaluate(
-            """() => {
-                const cols = document.getElementById('modelColumns');
-                const sections = Array.from(cols.querySelectorAll('[data-model-col]'));
-                return {
-                    dataColCount: cols.dataset.colCount,
-                    visible: sections.filter(s => !s.hidden).map(s => s.dataset.modelCol),
-                };
-            }"""
-        )
-        assert after_audio_delete["dataColCount"] == "2", after_audio_delete
-        assert after_audio_delete["visible"] == ["image", "video"], after_audio_delete
+        assert frame.locator("#tabCountAudio").inner_text().strip() == "0"
         with expect_providers_put(page) as saved:
             settings_save_button(page, frame).click()
         assert saved.value.status == 200
