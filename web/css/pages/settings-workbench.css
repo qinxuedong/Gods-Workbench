@@ -56,8 +56,8 @@
   box-shadow:var(--gw-settings-card-shadow);
 }
 
-/* 跨页共用的内容宽度与间距。只约束设置页，不改变顶栏和其他工具的宽度。 */
-.gw-settings-page > main { width:100%; max-width:1960px; margin-inline:auto; }
+/* 跨页共用的内容宽度与间距。只约束设置页，不改变顶栏和其他工具的宽度；QIN-744：主体随视口铺满，不再限宽居中。 */
+.gw-settings-page > main { width:100%; }
 .gw-settings-page [data-panel] { min-width:0; }
 .gw-settings-page .gw-settings-panel-head { flex-wrap:wrap; gap:10px; }
 .gw-settings-page .gw-settings-panel-head h2 { color:#f1e2bd; }
