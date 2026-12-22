@@ -2296,13 +2296,49 @@ def test_qin745_model_search_batch_delete_and_default_routing(monkeypatch, tmp_p
         )
         search_input.fill("")
 
-        # 勾选 img-alpha 和 img-beta 后批量删除，仅保留 img-gamma 并保存
-        for target_val in ("img-alpha", "img-beta"):
-            target_row = frame.locator("#imageModelList .model-row").filter(
-                has=frame.locator(f"input[value='{target_val}']")
-            )
-            target_row.locator(".model-row-check-btn").click()
+        # 回归护栏：勾选靠后的模型后单行删除前置模型，勾选态须跟随原模型前移，批量删除不得误删相邻项
+        frame.locator(
+            "#imageModelBlock button[onclick=\"addModel('image')\"]"
+        ).click()
+        frame.locator("#imageModelList .model-row").last.locator("input").fill(
+            "img-delta"
+        )
+        # 当前顺序：["img-gamma", "img-alpha", "img-beta", "img-delta"]
+        beta_row = frame.locator("#imageModelList .model-row").filter(
+            has=frame.locator("input[value='img-beta']")
+        )
+        beta_row.locator(".model-row-check-btn").click()
+        assert beta_row.locator(".model-row-check-btn").get_attribute("aria-checked") == "true"
+
+        alpha_row = frame.locator("#imageModelList .model-row").filter(
+            has=frame.locator("input[value='img-alpha']")
+        )
+        alpha_row.locator("button").click()
+
+        # 删除 img-alpha 后顺序变为 ["img-gamma", "img-beta", "img-delta"]，勾选态仍应绑定 img-beta
+        beta_row_after = frame.locator("#imageModelList .model-row").filter(
+            has=frame.locator("input[value='img-beta']")
+        )
+        delta_row_after = frame.locator("#imageModelList .model-row").filter(
+            has=frame.locator("input[value='img-delta']")
+        )
+        assert beta_row_after.locator(".model-row-check-btn").get_attribute("aria-checked") == "true"
+        assert delta_row_after.locator(".model-row-check-btn").get_attribute("aria-checked") == "false"
+
         batch_btn = frame.locator("[data-model-batch-delete='image']")
+        assert not batch_btn.is_disabled()
+        batch_btn.click()
+
+        vals_mid = frame.locator("#imageModelList .model-row input").evaluate_all(
+            "els => els.map(e => e.value)"
+        )
+        assert "img-beta" not in vals_mid, vals_mid
+        assert "img-delta" in vals_mid, f"批量删除误删了未勾选的 img-delta: {vals_mid}"
+
+        # 再勾选并批量删除 img-delta，仅保留 img-gamma 并保存
+        frame.locator("#imageModelList .model-row").filter(
+            has=frame.locator("input[value='img-delta']")
+        ).locator(".model-row-check-btn").click()
         assert not batch_btn.is_disabled()
         batch_btn.click()
 
@@ -2386,4 +2422,117 @@ def test_qin745_advanced_protocol_options_validate_and_persist(monkeypatch, tmp_
         # CLI 平台自动隐藏高级选项
         add_jimeng_page(frame)
         assert not frame.locator("#advancedProtocolSection").is_visible()
+        assert errors == []
+
+
+def test_qin745_phase2_four_widths_both_themes(monkeypatch, tmp_path):
+    """QIN-745 AC5：Phase 2 新增交互面在 4 宽度（724/900/1440/1920）× 双主题下无横向溢出且控件在视口内。"""
+    with settings_browser(monkeypatch, tmp_path, populated=True) as (
+        page,
+        base,
+        errors,
+        writes,
+    ):
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        frame = page
+        frame.locator("#providerList .provider-card").first.wait_for(state="visible")
+        frame.locator("#tabBtnImage").click()
+
+        # 填充 2 个模型并保存，确保 .model-manage-bar 处于可见态
+        for model_id in ("img-layout-1", "img-layout-2"):
+            frame.locator(
+                "#imageModelBlock button[onclick=\"addModel('image')\"]"
+            ).click()
+            frame.locator("#imageModelList .model-row").last.locator("input").fill(
+                model_id
+            )
+        with page.expect_response(
+            lambda r: r.request.method == "PUT" and "/api/providers" in r.url
+        ) as saved_layout:
+            settings_save_button(page, frame).click()
+        assert saved_layout.value.status == 200
+        frame.locator("[data-model-manage-bar='image']").wait_for(state="visible")
+
+        # 展开高级选项区
+        adv = frame.locator("#advancedProtocolSection")
+        adv.wait_for(state="visible")
+        if not adv.evaluate("el => el.open"):
+            adv.locator("summary").click()
+        assert adv.evaluate("el => el.open") is True
+
+        for width in (724, 900, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 1000})
+            for theme in ("dark", "light"):
+                page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
+
+                main_metrics = frame.locator("body").evaluate(
+                    """() => {
+                        const selectors = [
+                            '.sidebar-add-actions',
+                            '#openPresetPickerBtn',
+                            '#advancedProtocolSection',
+                            '#imageEditRouteGroup',
+                            '#imageGenEndpointInput',
+                            '#imageEditEndpointInput',
+                            "[data-model-manage-bar='image']",
+                        ];
+                        return {
+                            theme: document.documentElement.dataset.theme,
+                            fits: document.documentElement.scrollWidth <= innerWidth + 1,
+                            viewportWidth: innerWidth,
+                            controls: selectors.map(sel => {
+                                const el = document.querySelector(sel);
+                                if (!el) return { sel, visible: false, width: 0, left: -99, right: 99999 };
+                                const r = el.getBoundingClientRect();
+                                const s = getComputedStyle(el);
+                                return {
+                                    sel,
+                                    visible: r.height > 0 && r.width > 0 && s.visibility === 'visible',
+                                    width: r.width,
+                                    left: r.left,
+                                    right: r.right,
+                                };
+                            }),
+                        };
+                    }"""
+                )
+                assert main_metrics["theme"] == theme, main_metrics
+                assert main_metrics["fits"], f"width={width} theme={theme} overflow: {main_metrics}"
+                assert all(
+                    c["visible"]
+                    and c["left"] >= -1
+                    and c["right"] <= main_metrics["viewportWidth"] + 1
+                    for c in main_metrics["controls"]
+                ), f"width={width} theme={theme} main controls out of bounds: {main_metrics}"
+
+                # 打开 8 卡片预设模板浮层并校验无溢出且浮层与卡片在视口内
+                frame.locator("#openPresetPickerBtn").click()
+                frame.locator("#providerPresetOverlay").wait_for(state="visible")
+                overlay_metrics = frame.locator("body").evaluate(
+                    """() => {
+                        const modal = document.querySelector('#providerPresetOverlay .preset-picker-modal');
+                        const cards = [...document.querySelectorAll('#providerPresetGrid .preset-card')];
+                        const mr = modal ? modal.getBoundingClientRect() : null;
+                        return {
+                            fits: document.documentElement.scrollWidth <= innerWidth + 1,
+                            viewportWidth: innerWidth,
+                            modalOk: Boolean(mr && mr.width > 0 && mr.height > 0 && mr.left >= -1 && mr.right <= innerWidth + 1),
+                            cardCount: cards.length,
+                            cardsOk: cards.length === 8 && cards.every(el => {
+                                const r = el.getBoundingClientRect();
+                                return r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1;
+                            }),
+                        };
+                    }"""
+                )
+                assert overlay_metrics["fits"], f"width={width} theme={theme} preset overflow: {overlay_metrics}"
+                assert overlay_metrics["modalOk"], f"width={width} theme={theme} modal bounds: {overlay_metrics}"
+                assert overlay_metrics["cardsOk"], f"width={width} theme={theme} card bounds: {overlay_metrics}"
+                frame.locator("#providerPresetOverlay [data-picker-close]").first.click()
+                frame.locator("#providerPresetOverlay").wait_for(state="hidden")
+
+        # 切换到另一 HTTP 平台时，高级选项应恢复默认折叠态
+        frame.locator("button[onclick='addProvider()']").click()
+        assert frame.locator("#advancedProtocolSection").evaluate("el => el.open") is False
         assert errors == []

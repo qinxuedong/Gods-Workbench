@@ -952,7 +952,7 @@ function renderEditor(){
         imageEditRouteInput.value = normalizeImageEditRoute(item.image_edit_route);
         imageEditRouteInput.disabled = item.id === 'modelscope' || item.id === 'volcengine' || isCliProvider;
     }
-    updateAdvancedSectionUi(item);
+    updateAdvancedSectionUi(item, lastRenderedProviderId !== item.id);
     // 仅恢复本页尚未保存的草稿；服务端快照从不提供密钥原文。
     keyInput.value = item.api_key || '';
     keyInput.placeholder = item.has_key ? `${tr('api.keepCurrentKey')} ${item.key_preview || ''}` : tr('api.enterKey');
@@ -1105,7 +1105,7 @@ function refreshAdvancedConfigBadge(item = provider()){
         || Boolean((imageEditEndpointInput?.value ?? item.image_edit_endpoint ?? '').trim());
     advancedConfigBadge.hidden = !customized;
 }
-function updateAdvancedSectionUi(item){
+function updateAdvancedSectionUi(item, resetOpen = false){
     if(!advancedProtocolSection) return;
     const rawProto = String(item?.protocol || 'openai').toLowerCase();
     const eligible = Boolean(item) && item.id !== 'modelscope' && item.id !== 'volcengine' && !CLI_PROTOCOLS.has(rawProto);
@@ -1114,6 +1114,7 @@ function updateAdvancedSectionUi(item){
         advancedProtocolSection.open = false;
         return;
     }
+    if(resetOpen) advancedProtocolSection.open = false;
     const route = normalizeImageEditRoute(item.image_edit_route);
     if(imageEditRouteInput) imageEditRouteInput.value = route;
     syncImageEditRouteButtons(route);
@@ -2834,6 +2835,14 @@ function removeModel(kind, index){
     if(!Array.isArray(item[key])) return;
     const removed = String(item[key][index] || '').trim();
     item[key].splice(index, 1);
+    if(modelSelectedIndices[kind] && modelSelectedIndices[kind].size){
+        const remapped = new Set();
+        modelSelectedIndices[kind].forEach(idx => {
+            if(idx < index) remapped.add(idx);
+            else if(idx > index) remapped.add(idx - 1);
+        });
+        modelSelectedIndices[kind] = remapped;
+    }
     // 清理不再使用的协议覆盖
     if(removed && item.model_protocols && typeof item.model_protocols === 'object' && !modelProtocolStillUsed(item, removed)){
         delete item.model_protocols[removed];
