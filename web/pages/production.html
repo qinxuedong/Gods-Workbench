@@ -24,6 +24,7 @@
   <script src="/static/vendor/js/lucide.js?v=1.16.0"></script>
   <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478">
+  <link rel="stylesheet" href="/static/css/components/gw-native-select.css">
   <style>
     /* 页面主区重排，正文滚动与二维工作区各自保留。 */
     #productionWorkspace, #productionMain, #productionMain > div { min-width: 0; }
@@ -493,9 +494,11 @@
               </div>
               <div>
                 <label for="timelineLutSelect" class="block gw-type-body-sm font-mono text-slate-400 mb-1">LUT 资产</label>
-                <select id="timelineLutSelect" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-sm font-mono text-slate-100 focus:outline-none focus:border-[#dfc384]">
-                  <option value="">不使用 LUT</option>
-                </select>
+                <div class="gw-select-shell">
+                  <select id="timelineLutSelect" data-gw-select class="gw-native-select-input w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-sm font-mono text-slate-100 focus:outline-none focus:border-[#dfc384]">
+                    <option value="">不使用 LUT</option>
+                  </select>
+                </div>
               </div>
               <div>
                 <div class="flex justify-between gw-type-body-sm font-mono text-slate-400 mb-1">
@@ -529,6 +532,7 @@
   </div>
 
   <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
+  <script src="/static/js/core/gw-native-select.js"></script>
   <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
   <script src="/static/js/core/hardware-telemetry.js?v=20261008-auth6"></script>
 <script src="/static/js/core/task-queue.js?v=20261008-auth6"></script>

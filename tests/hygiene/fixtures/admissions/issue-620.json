@@ -12,6 +12,7 @@
     "tests/contracts/timeline/test_qin_555_timeline_lut.py",
     "tests/frontend/qin-555-production-timeline-lut.test.mjs",
     "tests/frontend/node-files.txt",
+    "tests/hygiene/test_admission_sharding.py",
     "tests/hygiene/test_cleanroom_hygiene.py",
     "tests/hygiene/fixtures/admissions/issue-620.json"
   ],
