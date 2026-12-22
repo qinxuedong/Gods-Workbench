@@ -293,7 +293,86 @@ def test_other_cli_fetch_models_returns_grouped_catalog_without_http(
         assert data["protocol"] == protocol
         assert expected_image in data["image_models"]
         assert expected_chat in data["chat_models"]
+        assert data["audio_models"] == []
         assert data["generation_verified"] is False
+
+
+def test_jimeng_discover_models_scans_all_subcommands_dedups_aliases_sorts_newest_and_uses_official_names(
+    monkeypatch,
+):
+    monkeypatch.setattr(cli_runtime, "_dreamina_executable", lambda endpoint, code: "dreamina")
+    seen_commands: list[tuple[str, ...]] = []
+
+    help_by_subcmd = {
+        "text2image": "  --model_version string   supported values: 3.0, 3.1, 4.0, 4.5, 5.0",
+        "image2image": "  --model_version string   supported values: 4.0, 4.6, 4.7, 5.0",
+        "text2video": "  --model_version string   supported values: seedance2.0, seedance2.0fast, seedance2.0_vip, seedance2.0fast_vip",
+        "image2video": "  --model_version string   supported values: 3.0, 3.0_fast, 3.0fast, 3.0_pro, 3.0pro, 3.5_pro, 3.5pro, seedance2.0",
+        "frames2video": "  --model_version string   supported values: 3.0, 3.5pro, seedance2.0_vip",
+        "multimodal2video": "  --model_version string   supported values: seedance2.0, seedance2.0fast_vip",
+    }
+
+    def fake_run(argv, endpoint, code, *, timeout_seconds=30):
+        seen_commands.append(tuple(argv))
+        return {
+            "command": " ".join(argv),
+            "returncode": 0,
+            "stdout": help_by_subcmd[argv[0]],
+            "stderr": "",
+        }
+
+    monkeypatch.setattr(cli_runtime, "_run_dreamina_argv", fake_run)
+    discovered = cli_runtime.jimeng_discover_models()
+    assert {cmd[0] for cmd in seen_commands} == set(help_by_subcmd)
+    # 去重下划线别名，并按最新模型置顶排序
+    assert discovered["image_models"] == ["5.0", "4.7", "4.6", "4.5", "4.0", "3.1", "3.0"]
+    assert discovered["video_models"] == [
+        "seedance2.0fast_vip",
+        "seedance2.0_vip",
+        "seedance2.0fast",
+        "seedance2.0",
+        "3.5pro",
+        "3.0pro",
+        "3.0fast",
+        "3.0",
+    ]
+    assert discovered["audio_models"] == []
+    assert discovered["chat_models"] == []
+    # 官方完整名称（无缩写），且跨分类 3.0 各自保留精确官方名
+    assert discovered["model_names_by_kind"]["image"]["5.0"] == "Seedream 5.0"
+    assert discovered["model_names_by_kind"]["image"]["3.0"] == "Seedream 3.0"
+    assert discovered["model_names_by_kind"]["video"]["seedance2.0fast_vip"] == "Seedance 2.0 Fast VIP"
+    assert discovered["model_names_by_kind"]["video"]["3.5pro"] == "即梦视频 3.5 Pro"
+    assert discovered["model_names_by_kind"]["video"]["3.0"] == "即梦视频 3.0"
+
+
+def test_http_fetch_models_classifies_audio_sorts_newest_and_preserves_display_names():
+    payload = {
+        "data": [
+            {"id": "gpt-4o", "display_name": "GPT-4o"},
+            {"id": "gpt-5.5", "display_name": "GPT-5.5"},
+            {"id": "imagen-3.0", "display_name": "Imagen 3.0"},
+            {"id": "imagen-4.0-pro", "display_name": "Imagen 4.0 Pro"},
+            {"id": "veo-2.0", "display_name": "Veo 2.0"},
+            {"id": "veo-3.0-fast", "display_name": "Veo 3.0 Fast"},
+            {"id": "whisper-1", "display_name": "Whisper v1"},
+            {"id": "tts-1-hd", "display_name": "Text-to-Speech 1 HD"},
+        ]
+    }
+    with upstream(pages={"/v1/models": payload}) as (base, _hits), TestClient(create_app()) as client:
+        response = client.post(
+            "/api/providers/fetch-models",
+            headers=AUTH,
+            json={"protocol": "openai", "base_url": base},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["image_models"] == ["imagen-4.0-pro", "imagen-3.0"]
+        assert data["video_models"] == ["veo-3.0-fast", "veo-2.0"]
+        assert data["audio_models"] == ["tts-1-hd", "whisper-1"]
+        assert data["chat_models"] == ["gpt-5.5", "gpt-4o"]
+        assert data["model_names"]["imagen-4.0-pro"] == "Imagen 4.0 Pro"
+        assert data["model_names"]["tts-1-hd"] == "Text-to-Speech 1 HD"
 
 
 def test_sync_probe_is_a_completed_history_record_not_queued_work():

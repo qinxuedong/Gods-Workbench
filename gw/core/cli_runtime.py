@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -77,8 +78,17 @@ JIMENG_ARGV: dict[str, tuple[str, ...]] = {
     "login": ("login",),
     "logout": ("logout",),
     "text2image_help": ("text2image", "-h"),
+    "image2image_help": ("image2image", "-h"),
     "text2video_help": ("text2video", "-h"),
     "image2video_help": ("image2video", "-h"),
+    "frames2video_help": ("frames2video", "-h"),
+    "multimodal2video_help": ("multimodal2video", "-h"),
+}
+
+_JIMENG_VIDEO_ALIAS_MAP: dict[str, str] = {
+    "3.0_fast": "3.0fast",
+    "3.0_pro": "3.0pro",
+    "3.5_pro": "3.5pro",
 }
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
@@ -316,32 +326,158 @@ def _parse_dreamina_help_models(text: str) -> list[str]:
     return found
 
 
+def _canonicalize_jimeng_model(model: str, kind: str) -> str:
+    raw = str(model or "").strip()
+    if kind == "video":
+        return _JIMENG_VIDEO_ALIAS_MAP.get(raw.lower(), raw)
+    return raw
+
+
+def _jimeng_official_name(model: str, kind: str) -> str:
+    """将 dreamina CLI 的 model_version 映射为完整官方名称（不缩写）。"""
+    raw = str(model or "").strip()
+    lower = raw.lower()
+    if kind == "image":
+        if lower.startswith("seedream"):
+            rest = raw[8:].strip(" _-")
+            return f"Seedream {rest}" if rest else "Seedream"
+        match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(pro|fast|mini|lite|vip)?", raw, re.I)
+        if match:
+            ver, suffix = match.group(1), match.group(2)
+            if suffix:
+                label_suffix = "VIP" if suffix.lower() == "vip" else suffix.capitalize()
+                return f"Seedream {ver} {label_suffix}"
+            return f"Seedream {ver}"
+        return raw
+
+    if kind == "video":
+        seedance_match = re.fullmatch(
+            r"seedance\s*([0-9]+(?:\.[0-9]+)?)\s*(pro|fast|mini|lite)?(?:[_\s-]*(vip))?",
+            lower,
+        )
+        if seedance_match:
+            ver, tier, vip = (
+                seedance_match.group(1),
+                seedance_match.group(2),
+                seedance_match.group(3),
+            )
+            parts = ["Seedance", ver]
+            if tier:
+                parts.append(tier.capitalize())
+            if vip:
+                parts.append("VIP")
+            return " ".join(parts)
+        legacy_match = re.fullmatch(
+            r"(\d+(?:\.\d+)?)[_\s-]*(pro|fast|mini|lite)?(?:[_\s-]*(vip))?",
+            lower,
+        )
+        if legacy_match:
+            ver, tier, vip = (
+                legacy_match.group(1),
+                legacy_match.group(2),
+                legacy_match.group(3),
+            )
+            parts = ["即梦视频", ver]
+            if tier:
+                parts.append(tier.capitalize())
+            if vip:
+                parts.append("VIP")
+            return " ".join(parts)
+    return raw
+
+
+def _jimeng_sort_key(model: str, kind: str) -> tuple[Any, ...]:
+    """按最新模型优先排序（旗舰/高版本/高规格置顶）。"""
+    lower = str(model or "").strip().lower()
+    version_match = re.search(r"(\d+)(?:\.(\d+))?", lower)
+    major = int(version_match.group(1)) if version_match else 0
+    minor = int(version_match.group(2)) if (version_match and version_match.group(2)) else 0
+    is_vip = 1 if "vip" in lower else 0
+    if "pro" in lower:
+        tier = 3
+    elif "fast" in lower:
+        tier = 2
+    elif "mini" in lower or "lite" in lower:
+        tier = 0
+    else:
+        tier = 1
+    if kind == "video":
+        is_seedance = 1 if lower.startswith("seedance") else 0
+        return (-is_seedance, -major, -minor, -is_vip, -tier, lower)
+    return (-major, -minor, -is_vip, -tier, lower)
+
+
 def jimeng_discover_models(
     endpoint: str = "/api/providers/fetch-models",
-) -> dict[str, list[str]]:
-    """真实执行 dreamina 只读帮助命令并解析支持的生图与视频模型版本。"""
-    image_models: list[str] = []
-    video_models: list[str] = []
-    seen_image: set[str] = set()
-    seen_video: set[str] = set()
+) -> dict[str, Any]:
+    """真实执行 dreamina 全部生成器只读帮助命令并解析支持的生图与视频模型版本。"""
+    # 先校验门禁与可执行文件，未启用或缺失时立即失败关闭。
+    _dreamina_executable(endpoint, "JIMENG_MODEL_DISCOVERY_UNAVAILABLE")
 
-    for key, target, seen in (
-        ("text2image_help", image_models, seen_image),
-        ("text2video_help", video_models, seen_video),
-        ("image2video_help", video_models, seen_video),
-    ):
-        result = _run_dreamina_argv(
-            JIMENG_ARGV[key],
-            endpoint,
-            "JIMENG_MODEL_DISCOVERY_UNAVAILABLE",
-            timeout_seconds=15,
-        )
+    commands: tuple[tuple[str, str], ...] = (
+        ("text2image_help", "image"),
+        ("image2image_help", "image"),
+        ("text2video_help", "video"),
+        ("image2video_help", "video"),
+        ("frames2video_help", "video"),
+        ("multimodal2video_help", "video"),
+    )
+
+    def _run_one(key: str) -> tuple[str, list[str], CleanroomException | None]:
+        try:
+            result = _run_dreamina_argv(
+                JIMENG_ARGV[key],
+                endpoint,
+                "JIMENG_MODEL_DISCOVERY_UNAVAILABLE",
+                timeout_seconds=15,
+            )
+        except CleanroomException as exc:
+            return key, [], exc
         text = result["stdout"] or result["stderr"]
-        for model in _parse_dreamina_help_models(text):
-            if model not in seen:
-                seen.add(model)
-                target.append(model)
-    return {"image_models": image_models, "video_models": video_models, "chat_models": []}
+        return key, _parse_dreamina_help_models(text), None
+
+    image_set: set[str] = set()
+    video_set: set[str] = set()
+    first_error: CleanroomException | None = None
+    succeeded = 0
+
+    with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+        results = list(pool.map(lambda item: _run_one(item[0]), commands))
+
+    for (_, kind), (_, parsed, err) in zip(commands, results, strict=True):
+        if err is not None:
+            if first_error is None:
+                first_error = err
+            continue
+        succeeded += 1
+        target = image_set if kind == "image" else video_set
+        for raw_model in parsed:
+            canonical = _canonicalize_jimeng_model(raw_model, kind)
+            if canonical:
+                target.add(canonical)
+
+    if succeeded == 0 and first_error is not None:
+        raise first_error
+
+    image_models = sorted(image_set, key=lambda m: _jimeng_sort_key(m, "image"))
+    video_models = sorted(video_set, key=lambda m: _jimeng_sort_key(m, "video"))
+    image_names = {m: _jimeng_official_name(m, "image") for m in image_models}
+    video_names = {m: _jimeng_official_name(m, "video") for m in video_models}
+    # 合并 model_names 时，跨分类同 ID（如 3.0）以 image 优先，同时提供按分类精确映射 model_names_by_kind。
+    model_names: dict[str, str] = {**video_names, **image_names}
+    return {
+        "image_models": image_models,
+        "video_models": video_models,
+        "audio_models": [],
+        "chat_models": [],
+        "model_names": model_names,
+        "model_names_by_kind": {
+            "image": image_names,
+            "video": video_names,
+            "audio": {},
+            "chat": {},
+        },
+    }
 
 
 def _parse_dreamina_payload(text: str) -> dict[str, Any]:

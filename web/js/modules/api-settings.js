@@ -60,6 +60,8 @@ const settingsContent = document.getElementById('settingsContent');
 const imageModelList = document.getElementById('imageModelList');
 const chatModelList = document.getElementById('chatModelList');
 const videoModelList = document.getElementById('videoModelList');
+const audioModelBlock = document.getElementById('audioModelBlock');
+const audioModelList = document.getElementById('audioModelList');
 const videoProtocolInput = document.getElementById('videoProtocolInput');
 const msLoraBlock = document.getElementById('msLoraBlock');
 const msLoraList = document.getElementById('msLoraList');
@@ -90,18 +92,20 @@ const CLI_DEFAULT_MODEL_TABLE = Object.freeze({
     codex:{image_models:CODEX_DEFAULT_IMAGE_MODELS, video_models:[], chat_models:CODEX_DEFAULT_CHAT_MODELS},
     'gemini-cli':{image_models:GEMINI_CLI_DEFAULT_IMAGE_MODELS, video_models:[], chat_models:GEMINI_CLI_DEFAULT_CHAT_MODELS}
 });
-const MODEL_LIST_KEYS = Object.freeze(['image_models', 'video_models', 'chat_models']);
+const MODEL_LIST_KEYS = Object.freeze(['image_models', 'video_models', 'audio_models', 'chat_models']);
 function modelListKey(kind){
     const value = String(kind || '');
     if(MODEL_LIST_KEYS.includes(value)) return value;
     if(value === 'image') return 'image_models';
     if(value === 'video') return 'video_models';
+    if(value === 'audio') return 'audio_models';
     return 'chat_models';
 }
 function modelKindLabel(kind){
     const key = modelListKey(kind);
     if(key === 'image_models') return tr('api.modelKindImage');
     if(key === 'video_models') return tr('api.modelKindVideo');
+    if(key === 'audio_models') return '音频';
     return tr('api.modelKindChat');
 }
 function isProtectedCliDefaultModel(item, kind, model){
@@ -769,6 +773,7 @@ function renderEditor(){
     renderModels('image');
     renderModels('chat');
     renderModels('video');
+    renderModels('audio');
     if(isModelScope) renderMsLoras();
     else if(msLoraList) msLoraList.innerHTML = '';
     renderProviderList();
@@ -1586,66 +1591,158 @@ async function testConnection(){ return performModelProbe('test-connection'); }
 let lastFetchedAll = [];          // 全部模型 id 列表
 let lastFetchedProviderId = '';
 let lastFetchedSuggestion = null; // 后端自动分类建议
-let lastFetchedModelNames = {};   // {模型 id: 展示名}
+let lastFetchedModelNames = {};   // {模型 id: 官方完整展示名}
+let lastFetchedModelNamesByKind = { image: {}, video: {}, audio: {}, chat: {} };
+
+const PICKER_COLUMN_ORDER = Object.freeze(['image', 'video', 'audio', 'chat']);
+const PICKER_COLUMN_LABELS = Object.freeze({
+    image: '图像',
+    video: '视频',
+    audio: '音频',
+    chat: 'LLM',
+});
 
 function setFetchedModelState(data){
     lastFetchedProviderId = selectedId;
     lastFetchedAll = Array.isArray(data?.all) ? data.all : [];
     lastFetchedSuggestion = {
         image: new Set(data?.image_models || []),
-        chat: new Set(data?.chat_models || []),
         video: new Set(data?.video_models || []),
+        audio: new Set(data?.audio_models || []),
+        chat: new Set(data?.chat_models || []),
     };
     lastFetchedModelNames = (data?.model_names && typeof data.model_names === 'object') ? {...data.model_names} : {};
+    const byKind = (data?.model_names_by_kind && typeof data.model_names_by_kind === 'object') ? data.model_names_by_kind : {};
+    lastFetchedModelNamesByKind = {
+        image: (byKind.image && typeof byKind.image === 'object') ? {...byKind.image} : {},
+        video: (byKind.video && typeof byKind.video === 'object') ? {...byKind.video} : {},
+        audio: (byKind.audio && typeof byKind.audio === 'object') ? {...byKind.audio} : {},
+        chat: (byKind.chat && typeof byKind.chat === 'object') ? {...byKind.chat} : {},
+    };
 }
-function modelDisplayName(model, item){
-    return String(model || '');
+function formatJimengOfficialName(raw, kind = ''){
+    const lower = String(raw || '').trim().toLowerCase();
+    if(kind === 'image'){
+        const m = raw.match(/^(\d+(?:\.\d+)?)\s*(pro|fast|mini|lite|vip)?$/i);
+        if(m){
+            const suffix = m[2] ? (m[2].toLowerCase() === 'vip' ? 'VIP' : m[2][0].toUpperCase() + m[2].slice(1).toLowerCase()) : '';
+            return suffix ? `Seedream ${m[1]} ${suffix}` : `Seedream ${m[1]}`;
+        }
+    }
+    if(kind === 'video'){
+        const sm = lower.match(/^seedance\s*(\d+(?:\.\d+)?)\s*(pro|fast|mini|lite)?(?:[_\s-]*(vip))?$/);
+        if(sm){
+            const parts = ['Seedance', sm[1]];
+            if(sm[2]) parts.push(sm[2][0].toUpperCase() + sm[2].slice(1));
+            if(sm[3]) parts.push('VIP');
+            return parts.join(' ');
+        }
+        const lm = lower.match(/^(\d+(?:\.\d+)?)[_\s-]*(pro|fast|mini|lite)?(?:[_\s-]*(vip))?$/);
+        if(lm){
+            const parts = ['即梦视频', lm[1]];
+            if(lm[2]) parts.push(lm[2][0].toUpperCase() + lm[2].slice(1));
+            if(lm[3]) parts.push('VIP');
+            return parts.join(' ');
+        }
+    }
+    return '';
 }
-function providerModelBadge(model, label){
-    const text = `${model || ''} ${label || ''}`.toLowerCase();
-    if(text.includes('gpt-image')) return 'G';
-    if(text.includes('nano')) return 'N';
-    if(text.includes('qwen')) return 'Q';
-    if(text.includes('seedream')) return 'S';
-    if(text.includes('seedance')) return 'SD';
-    if(text.includes('wan') || text.includes('万相')) return 'W';
-    if(text.includes('jimeng') || text.includes('即梦')) return 'J';
-    if(text.includes('luma')) return 'L';
-    if(text.includes('vidu')) return 'V';
-    if(text.includes('alibaba') || text.includes('阿里')) return 'A';
-    if(text.includes('bytedance') || text.includes('字节')) return 'B';
-    return 'M';
+function modelDisplayName(model, item, kind = ''){
+    const raw = String(model || '').trim();
+    if(!raw) return '';
+    if(kind && lastFetchedModelNamesByKind?.[kind]?.[raw]) return String(lastFetchedModelNamesByKind[kind][raw]);
+    if(lastFetchedProviderId === item?.id && lastFetchedModelNames?.[raw]) return String(lastFetchedModelNames[raw]);
+    if(item?.model_names && typeof item.model_names === 'object' && item.model_names[raw]) return String(item.model_names[raw]);
+    if(String(item?.protocol || '').toLowerCase() === 'jimeng'){
+        const official = formatJimengOfficialName(raw, kind);
+        if(official) return official;
+    }
+    return raw;
+}
+function modelNewestSortTuple(modelId, cat = ''){
+    const lower = String(modelId || '').trim().toLowerCase();
+    const familyBoost = (cat === 'video' && lower.includes('seedance')) ? 1 : 0;
+    let dateVal = 0;
+    let withoutDate = lower;
+    const ymd = lower.match(/(20[2-9]\d)[-._]?([01]\d)[-._]?([0-3]\d)/);
+    if(ymd){
+        dateVal = Number(`${ymd[1]}${ymd[2]}${ymd[3]}`) || 0;
+        withoutDate = lower.slice(0, ymd.index) + ' ' + lower.slice(ymd.index + ymd[0].length);
+    } else {
+        const md = lower.match(/(?<![0-9])([01]\d)-([0-3]\d)(?![0-9])/);
+        if(md){
+            dateVal = Number(`2025${md[1]}${md[2]}`) || 0;
+            withoutDate = lower.slice(0, md.index) + ' ' + lower.slice(md.index + md[0].length);
+        }
+    }
+    let major = 0;
+    let minor = 0;
+    const re = /(?<![a-z0-9])(?:v)?(\d{1,2})(?:[._-](\d{1,2}))?(?![0-9])/gi;
+    let match;
+    while((match = re.exec(withoutDate)) !== null){
+        const candMajor = Number(match[1]) || 0;
+        const candMinor = match[2] !== undefined ? (Number(match[2]) || 0) : 0;
+        if(candMajor > major || (candMajor === major && candMinor > minor)){
+            major = candMajor;
+            minor = candMinor;
+        }
+    }
+    const isVip = /(?<![a-z])vip(?![a-z])/i.test(lower) ? 1 : 0;
+    let tier = 1;
+    if(/(?<![a-z])(?:ultra|opus|max)(?![a-z])/i.test(lower)) tier = 4;
+    else if(/(?<![a-z])(?:pro|sonnet|hd|high|plus)(?![a-z])/i.test(lower)) tier = 3;
+    else if(/(?<![a-z])(?:fast|turbo|flash)(?![a-z])/i.test(lower)) tier = 2;
+    else if(/(?<![a-z])(?:mini|lite|nano|haiku)(?![a-z])/i.test(lower)) tier = 0;
+    return [familyBoost, major, minor, dateVal, isVip, tier, lower];
+}
+function compareModelsNewestFirst(a, b, cat = ''){
+    const ta = modelNewestSortTuple(a, cat);
+    const tb = modelNewestSortTuple(b, cat);
+    for(let i = 0; i < 6; i++){
+        if(ta[i] !== tb[i]) return tb[i] - ta[i];
+    }
+    return ta[6].localeCompare(tb[6]);
 }
 
 async function fetchModels(){ return performModelProbe('fetch-models'); }
 
 // —— 模型选择器浮层 ——
-// 每个模型只归一类（根据用户已配置 或 关键字猜测）；勾选 = 纳入该分类
-let pickerState = { category: {}, selected: {} };
+// 按「分类::模型ID」建键，避免跨分类同 ID（如 3.0 同时属于图像与视频）互相覆盖；勾选 = 纳入该分类
+let pickerState = { entries: {}, selected: {} };
 let pickerInitialStateJson = '';
-let pickerVisibleIds = [];
+let pickerVisibleKeys = [];
+function pickerEntryKey(cat, id){ return `${cat}::${id}`; }
 function openModelPicker(){
     const item = provider();
     if(!item || lastFetchedProviderId !== item.id || !lastFetchedAll.length){ alert('请先读取当前平台的模型目录'); return; }
-    const existing = { image: new Set(item.image_models||[]), chat: new Set(item.chat_models||[]), video: new Set(item.video_models||[]) };
-    const allIds = new Set([...lastFetchedAll, ...(item.image_models||[]), ...(item.chat_models||[]), ...(item.video_models||[])]);
-    pickerState = { category: {}, selected: {} };
-    allIds.forEach(id => {
-        // 类别归属：用户已配置 > 关键字建议 > 默认 chat
-        let cat;
-        if(existing.image.has(id)) cat = 'image';
-        else if(existing.video.has(id)) cat = 'video';
-        else if(existing.chat.has(id)) cat = 'chat';
-        else if(lastFetchedSuggestion?.image?.has(id)) cat = 'image';
-        else if(lastFetchedSuggestion?.video?.has(id)) cat = 'video';
-        else cat = 'chat';
-        pickerState.category[id] = cat;
-        // 默认勾选状态：已在用户配置里的 = 勾选；新拉的 = 不勾选（让用户主动选）
-        pickerState.selected[id] = existing.image.has(id) || existing.chat.has(id) || existing.video.has(id);
+    const existing = {
+        image: new Set(item.image_models || []),
+        video: new Set(item.video_models || []),
+        audio: new Set(item.audio_models || []),
+        chat: new Set(item.chat_models || []),
+    };
+    pickerState = { entries: {}, selected: {} };
+    const seenIds = new Set();
+    const addEntry = (cat, rawId) => {
+        const id = String(rawId || '').trim();
+        if(!id) return;
+        const key = pickerEntryKey(cat, id);
+        if(!pickerState.entries[key]){
+            pickerState.entries[key] = { key, id, cat };
+            pickerState.selected[key] = existing[cat].has(id);
+        }
+        seenIds.add(id);
+    };
+    PICKER_COLUMN_ORDER.forEach(cat => {
+        (lastFetchedSuggestion?.[cat] || []).forEach(id => addEntry(cat, id));
+        existing[cat].forEach(id => addEntry(cat, id));
+    });
+    // 未命中分类建议的拉取模型默认归入 LLM 列，确保不丢失任何上游模型。
+    lastFetchedAll.forEach(id => {
+        const clean = String(id || '').trim();
+        if(clean && !seenIds.has(clean)) addEntry('chat', clean);
     });
     pickerInitialStateJson = JSON.stringify(pickerState);
-    // 默认 tab 切回「全部」
-    selectPickerCategoryState('all');
     const overlay = document.getElementById('modelPickerOverlay');
     overlay.style.display = 'flex';
     renderModelPicker();
@@ -1658,102 +1755,113 @@ function closeModelPicker(){
 }
 function renderModelPicker(){
     const item = provider();
-    const filter = (document.getElementById('pickerFilter')?.value || '').toLowerCase();
-    const currentTab = document.querySelector('.picker-cat-tab.active')?.dataset.cat || 'all';
-    const ids = Object.keys(pickerState.category).sort();
-    // 各分类总数 / 已选数
-    const totals = { all: ids.length, image:0, chat:0, video:0 };
-    const selecteds = { all:0, image:0, chat:0, video:0 };
-    ids.forEach(id => {
-        const cat = pickerState.category[id];
-        totals[cat]++;
-        if(pickerState.selected[id]){ selecteds[cat]++; selecteds.all++; }
+    const groups = { image: [], video: [], audio: [], chat: [] };
+    const totals = { all: 0, image: 0, video: 0, audio: 0, chat: 0 };
+    const selecteds = { all: 0, image: 0, video: 0, audio: 0, chat: 0 };
+    Object.values(pickerState.entries).forEach(entry => {
+        if(!groups[entry.cat]) return;
+        groups[entry.cat].push(entry);
+        totals[entry.cat]++;
+        totals.all++;
+        if(pickerState.selected[entry.key]){
+            selecteds[entry.cat]++;
+            selecteds.all++;
+        }
     });
-    // 过滤显示
-    const list = ids.filter(id => {
-        const label = modelDisplayName(id, item);
-        if(filter && !id.toLowerCase().includes(filter) && !label.toLowerCase().includes(filter)) return false;
-        if(currentTab === 'all') return true;
-        return pickerState.category[id] === currentTab;
+    PICKER_COLUMN_ORDER.forEach(cat => {
+        groups[cat].sort((a, b) => compareModelsNewestFirst(a.id, b.id, cat));
     });
-    pickerVisibleIds = list;
-    document.getElementById('pickerCount').textContent = `共 ${totals.all} 个模型 · 当前显示 ${list.length} 个`;
-    document.querySelectorAll('.picker-cat-tab').forEach(tab => {
-        const cat = tab.dataset.cat;
-        tab.querySelector('.cat-count').textContent = `${selecteds[cat]}/${totals[cat]}`;
-    });
-    // 列表
-    const html = list.map((id, index) => {
-        const checked = pickerState.selected[id];
-        const label = modelDisplayName(id, item);
-        const badge = providerModelBadge(id, label);
+    const activeCols = PICKER_COLUMN_ORDER.filter(cat => groups[cat].length > 0);
+    pickerVisibleKeys = [];
+    document.getElementById('pickerCount').textContent = `共 ${totals.all} 个模型 · ${activeCols.length} 个分类`;
+    const colsHtml = activeCols.map(cat => {
+        const rowsHtml = groups[cat].map(entry => {
+            const index = pickerVisibleKeys.length;
+            pickerVisibleKeys.push(entry.key);
+            const checked = Boolean(pickerState.selected[entry.key]);
+            const label = modelDisplayName(entry.id, item, cat);
+            return `
+                <button type="button" class="btn-segmented-item picker-row ${checked?'has-sel':''}" data-picker-index="${index}" data-picker-cat="${cat}" data-model-id="${escapeAttr(entry.id)}" aria-pressed="${checked}" onclick="togglePickerRowByIndex(${index})">
+                    <span class="picker-checkbox ${checked?'checked':''}" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    </span>
+                    <span class="picker-model-name" title="${escapeAttr(label || entry.id)}">
+                        <span class="picker-model-label">${escapeHtml(label || entry.id)}</span>
+                        ${label && label !== entry.id ? `<span class="picker-model-id">${escapeHtml(entry.id)}</span>` : ''}
+                    </span>
+                </button>
+            `;
+        }).join('');
         return `
-            <button type="button" class="btn-segmented-item picker-row ${checked?'has-sel':''}" data-picker-index="${index}" aria-pressed="${checked}" onclick="togglePickerRowByIndex(${index})">
-                <span class="picker-checkbox ${checked?'checked':''}" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                </span>
-                <span class="picker-model-badge">${escapeHtml(badge)}</span>
-                <span class="picker-model-name" title="${escapeAttr(id)}">
-                    <span class="picker-model-label">${escapeHtml(label || id)}</span>
-                    ${label && label !== id ? `<span class="picker-model-id">${escapeHtml(id)}</span>` : ''}
-                </span>
-            </button>
+            <section class="picker-col" data-picker-col="${cat}" aria-label="${PICKER_COLUMN_LABELS[cat]}模型列表">
+                <div class="picker-col-head">
+                    <span class="picker-col-title">${PICKER_COLUMN_LABELS[cat]}</span>
+                    <span class="picker-col-count">${selecteds[cat]}/${totals[cat]}</span>
+                </div>
+                <div class="picker-col-list">${rowsHtml}</div>
+            </section>
         `;
     }).join('');
-    document.getElementById('pickerList').innerHTML = html || `<div style="padding:32px;text-align:center;color:var(--faint);font-size:var(--gw-type-body-sm)">无匹配</div>`;
-    // 底部汇总
-    const sumImage = document.getElementById('sumImage');
-    const sumChat = document.getElementById('sumChat');
-    const sumVideo = document.getElementById('sumVideo');
+    document.getElementById('pickerList').innerHTML = activeCols.length
+        ? `<div class="picker-columns" data-col-count="${activeCols.length}" style="--picker-cols:${activeCols.length}">${colsHtml}</div>`
+        : `<div style="padding:32px;text-align:center;color:var(--faint);font-size:var(--gw-type-body-sm)">暂无可用模型</div>`;
+    // 底部汇总（仅展示有拉取结果的分类）
+    const sumMap = [
+        ['image', 'sumImage', '图像'],
+        ['video', 'sumVideo', '视频'],
+        ['audio', 'sumAudio', '音频'],
+        ['chat', 'sumChat', 'LLM'],
+    ];
+    sumMap.forEach(([cat, elId, title]) => {
+        const el = document.getElementById(elId);
+        if(!el) return;
+        el.hidden = totals[cat] === 0;
+        el.textContent = `${title} ${selecteds[cat]}`;
+        el.classList.toggle('picker-sum-chip-empty', selecteds[cat] === 0);
+    });
     const sumUnsel = document.getElementById('sumUnsel');
-    if(sumImage){ sumImage.textContent = `生图 ${selecteds.image}`; sumImage.classList.toggle('picker-sum-chip-empty', selecteds.image === 0); }
-    if(sumChat){ sumChat.textContent = `LLM ${selecteds.chat}`; sumChat.classList.toggle('picker-sum-chip-empty', selecteds.chat === 0); }
-    if(sumVideo){ sumVideo.textContent = `视频 ${selecteds.video}`; sumVideo.classList.toggle('picker-sum-chip-empty', selecteds.video === 0); }
     if(sumUnsel){ sumUnsel.textContent = `未选 ${totals.all - selecteds.all}`; }
 }
-function togglePickerRow(id){
-    pickerState.selected[id] = !pickerState.selected[id];
+function togglePickerRow(key){
+    if(!pickerState.entries[key]) return;
+    pickerState.selected[key] = !pickerState.selected[key];
     renderModelPicker();
 }
 function togglePickerRowByIndex(index){
-    const id = pickerVisibleIds[index];
-    if(typeof id !== 'string') return;
-    togglePickerRow(id);
+    const key = pickerVisibleKeys[index];
+    if(typeof key !== 'string') return;
+    togglePickerRow(key);
     document.querySelector(`[data-picker-index="${index}"]`)?.focus({preventScroll:true});
-}
-// 同一分类状态同时驱动共享分段外观和辅助技术反馈。
-function selectPickerCategoryState(category){
-    document.querySelectorAll('.picker-cat-tab').forEach(tab => {
-        const active = tab.dataset.cat === category;
-        tab.classList.toggle('active', active);
-        tab.setAttribute('aria-pressed', String(active));
-    });
-}
-function selectPickerCat(cat){
-    selectPickerCategoryState(cat);
-    renderModelPicker();
 }
 function applyModelPicker(){
     const item = provider(); if(!item) return;
-    const image = [], chat = [], video = [];
+    const picked = { image: [], video: [], audio: [], chat: [] };
     const modelNames = {};
-    Object.entries(pickerState.selected).forEach(([id, sel]) => {
-        if(!sel) return;
-        const cat = pickerState.category[id];
-        if(cat === 'image') image.push(id);
-        else if(cat === 'video') video.push(id);
-        else chat.push(id);
-        const label = modelDisplayName(id, item);
-        if(label && label !== id) modelNames[id] = label;
+    PICKER_COLUMN_ORDER.forEach(cat => {
+        const entries = Object.values(pickerState.entries)
+            .filter(entry => entry.cat === cat && pickerState.selected[entry.key])
+            .sort((a, b) => compareModelsNewestFirst(a.id, b.id, cat));
+        entries.forEach(entry => {
+            picked[cat].push(entry.id);
+            const label = modelDisplayName(entry.id, item, cat);
+            if(label && label !== entry.id && !modelNames[entry.id]) modelNames[entry.id] = label;
+        });
     });
-    item.image_models = image;
-    item.chat_models = chat;
-    item.video_models = video;
+    item.image_models = picked.image;
+    item.video_models = picked.video;
+    item.audio_models = picked.audio;
+    item.chat_models = picked.chat;
     item.model_names = modelNames;
     item._pickerApplied = true;
-    renderModels('image'); renderModels('chat'); renderModels('video');
+    renderModels('image'); renderModels('video'); renderModels('audio'); renderModels('chat');
     renderMsLoras();
-    setStatus(`已应用 · 生图 ${image.length} / LLM ${chat.length} / 视频 ${video.length}，点保存生效`);
+    const parts = [
+        `图像 ${picked.image.length}`,
+        `视频 ${picked.video.length}`,
+        ...(picked.audio.length ? [`音频 ${picked.audio.length}`] : []),
+        `LLM ${picked.chat.length}`,
+    ];
+    setStatus(`已应用 · ${parts.join(' / ')}，点保存生效`);
     pickerInitialStateJson = JSON.stringify(pickerState);
     window.FloatingDismissal.closeSurface(document.getElementById('modelPickerOverlay'));
 }
@@ -1783,7 +1891,7 @@ function providerSupportsModelProtocol(item){
 }
 function modelProtocolSelectHtml(kind, index, model, item, locked = false){
     if(!providerSupportsModelProtocol(item)) return '';
-    if(kind === 'video') return '';
+    if(kind === 'video' || kind === 'audio') return '';
     const map = (item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {};
     let current = String(map[String(model || '').trim()] || '').toLowerCase();
     const opt = (val, label) => `<option value="${val}" ${current === val ? 'selected' : ''}>${label}</option>`;
@@ -1795,24 +1903,31 @@ function modelProtocolSelectHtml(kind, index, model, item, locked = false){
     </select>`;
 }
 function modelListContainer(kind){
-    return kind === 'image' ? imageModelList : kind === 'video' ? videoModelList : chatModelList;
+    if(kind === 'image') return imageModelList;
+    if(kind === 'video') return videoModelList;
+    if(kind === 'audio') return audioModelList;
+    return chatModelList;
 }
 function renderModels(kind){
     const item = provider();
     const key = modelListKey(kind);
     const list = modelListContainer(kind);
     const models = item?.[key] || [];
+    if(kind === 'audio' && audioModelBlock){
+        audioModelBlock.hidden = models.length === 0;
+    }
+    if(!list) return;
     if(!models.length){
         list.innerHTML = `<div class="empty">${escapeHtml(tr('api.noModels'))}</div>`;
         return;
     }
-    const showProtocol = kind !== 'video' && providerSupportsModelProtocol(item);
+    const showProtocol = kind !== 'video' && kind !== 'audio' && providerSupportsModelProtocol(item);
     const kindLabel = modelKindLabel(kind);
     const removeLockedLabel = tr('api.defaultModelRemoveLocked');
     const renameLockedLabel = tr('api.defaultModelRenameLocked');
     const requiredLabel = tr('api.modelIdRequired');
     list.innerHTML = models.map((model, index) => {
-        const label = modelDisplayName(model, item);
+        const label = modelDisplayName(model, item, kind);
         const locked = isProtectedCliDefaultModel(item, key, model);
         const invalid = !String(model || '').trim() && hasModelRowError(item, key);
         const removeButton = locked
@@ -2227,11 +2342,12 @@ async function saveProviders(){
         item.image_models = unique(item.image_models || []);
         item.chat_models = unique(item.chat_models || []);
         item.video_models = unique(item.video_models || []);
+        item.audio_models = unique(item.audio_models || []);
         applyAutoModelProtocols(item);
         item.model_protocols = sanitizeModelProtocols(item);
         const modelNameSource = (item.model_names && typeof item.model_names === 'object') ? item.model_names : {};
         const modelNameMap = {};
-        [...item.image_models, ...item.chat_models, ...item.video_models].forEach(model => {
+        [...item.image_models, ...item.video_models, ...item.audio_models, ...item.chat_models].forEach(model => {
             const raw = String(model || '').trim();
             const label = String(modelNameSource[raw] || modelDisplayName(raw, item) || '').trim();
             if(raw && label && label !== raw) modelNameMap[raw] = label;
@@ -2274,6 +2390,7 @@ async function saveProviders(){
                 image_models:item.image_models || [],
                 chat_models:item.chat_models || [],
                 video_models:item.video_models || [],
+                audio_models:item.audio_models || [],
                 video_protocol:item.video_protocol || null,
                 model_names:(item.model_names && typeof item.model_names === 'object') ? item.model_names : {},
                 model_protocols:(item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {},
