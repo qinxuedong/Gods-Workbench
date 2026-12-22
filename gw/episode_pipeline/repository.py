@@ -275,6 +275,110 @@ def _timeline_identifier(value: str, field_name: str) -> str:
     return value
 
 
+def validate_timeline_clip_lut(raw_lut: Any) -> dict[str, Any] | None:
+    """校验并归一化时间线片段的 overrides.lut。
+
+    约定（QIN-555）：
+    - 传 ``None`` 表示清除，落盘时移除 ``overrides.lut`` 键；
+    - 拒绝裸文件名字符串、非对象、非法结构、越界 ``intensity`` 或非 ``lut`` 资产（``400 INVALID_TIMELINE_LUT``）；
+    - 仅单向只读调用 ``gw.asset_registry.repository.get_asset`` 核验已登记资产存在且未删除（``404 LUT_ASSET_NOT_FOUND``）。
+    """
+    if raw_lut is None:
+        return None
+    if isinstance(raw_lut, str):
+        raise CleanroomException(
+            400,
+            "INVALID_TIMELINE_LUT",
+            "时间线 LUT 必须引用已登记 LUT 资产 ID，不再接受裸文件名",
+        )
+    if not isinstance(raw_lut, Mapping):
+        raise CleanroomException(
+            400,
+            "INVALID_TIMELINE_LUT",
+            "overrides.lut 必须是包含 lut_asset_id 的对象",
+        )
+    unknown_keys = set(raw_lut.keys()) - {"lut_asset_id", "intensity"}
+    if unknown_keys:
+        raise CleanroomException(
+            400,
+            "INVALID_TIMELINE_LUT",
+            "overrides.lut 仅允许包含 lut_asset_id 与 intensity 字段",
+        )
+    raw_asset_id = raw_lut.get("lut_asset_id")
+    if not isinstance(raw_asset_id, str):
+        raise CleanroomException(
+            400,
+            "INVALID_TIMELINE_LUT",
+            "lut_asset_id 必须是非空 ASCII 稳定资产 ID",
+        )
+    lut_asset_id = raw_asset_id.strip()
+    if (
+        not lut_asset_id
+        or len(lut_asset_id) > 128
+        or not lut_asset_id.isascii()
+        or any(ch.isspace() for ch in lut_asset_id)
+        or "/" in lut_asset_id
+        or "\\" in lut_asset_id
+        or ":" in lut_asset_id
+    ):
+        raise CleanroomException(
+            400,
+            "INVALID_TIMELINE_LUT",
+            "lut_asset_id 必须是非空 ASCII 稳定资产 ID",
+        )
+
+    raw_intensity = raw_lut.get("intensity", 1.0)
+    if raw_intensity is None:
+        intensity = 1.0
+    elif isinstance(raw_intensity, bool) or not isinstance(raw_intensity, (int, float)):
+        raise CleanroomException(
+            400,
+            "INVALID_TIMELINE_LUT",
+            "lut intensity 必须是 0.0 到 1.0 之间的有限数字",
+        )
+    else:
+        intensity = float(raw_intensity)
+        if not math.isfinite(intensity) or intensity < 0.0 or intensity > 1.0:
+            raise CleanroomException(
+                400,
+                "INVALID_TIMELINE_LUT",
+                "lut intensity 必须在 0.0 到 1.0 之间",
+            )
+        intensity = round(intensity, 6)
+
+    # 仅单向只读查询 asset_registry，避免与 episode_pipeline 产生导入环。
+    from gw.asset_registry import repository as asset_registry_repository
+
+    try:
+        asset = asset_registry_repository.get_asset(lut_asset_id)
+    except CleanroomException as exc:
+        if exc.status_code == 404 or exc.code == "ASSET_NOT_FOUND":
+            raise CleanroomException(
+                404,
+                "LUT_ASSET_NOT_FOUND",
+                f"LUT 资产 {lut_asset_id} 不存在或已删除",
+            ) from None
+        raise
+    if (
+        not isinstance(asset, Mapping)
+        or asset.get("trashed")
+        or asset.get("deleted")
+        or asset.get("deleted_at")
+    ):
+        raise CleanroomException(
+            404,
+            "LUT_ASSET_NOT_FOUND",
+            f"LUT 资产 {lut_asset_id} 不存在或已删除",
+        )
+    if str(asset.get("kind") or "").strip().lower() != "lut":
+        raise CleanroomException(
+            400,
+            "INVALID_TIMELINE_LUT",
+            f"资产 {lut_asset_id} 不是已登记 LUT 资产",
+        )
+    return {"lut_asset_id": lut_asset_id, "intensity": intensity}
+
+
 class TimelineClip(BaseModel):
     """OpenFilm 轻量时间线中的单镜头片段。"""
 
@@ -442,7 +546,17 @@ def _validated_timeline(
     shot_ids = [clip.shot_id for track in tracks for clip in track.clips]
     if len(track_ids) != len(set(track_ids)) or len(shot_ids) != len(set(shot_ids)):
         raise CleanroomException(400, "INVALID_TIMELINE_MANIFEST", "轨道与 shot_id 必须唯一")
-    return model.model_dump(mode="json", exclude_none=True)
+    dumped = model.model_dump(mode="json", exclude_none=True)
+    for track in dumped.get("tracks") or []:
+        for clip in track.get("clips") or []:
+            overrides = clip.get("overrides")
+            if isinstance(overrides, dict) and "lut" in overrides:
+                normalized_lut = validate_timeline_clip_lut(overrides["lut"])
+                if normalized_lut is None:
+                    overrides.pop("lut", None)
+                else:
+                    overrides["lut"] = normalized_lut
+    return dumped
 
 
 def _required_timeline_version(value: Any) -> int:
