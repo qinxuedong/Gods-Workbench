@@ -187,6 +187,7 @@ tests/frontend/qin-709-cn-font-preview.test.mjs
 tests/frontend/qin-719-directory-settings-polish.test.mjs
 tests/frontend/qin-720-index-concurrency-settings.test.mjs
 tests/frontend/qin-727-content-labels.test.mjs
+tests/frontend/qin-746-episode-create-formdata.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs
