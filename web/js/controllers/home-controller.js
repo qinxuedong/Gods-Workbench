@@ -852,6 +852,15 @@ window.WorkbenchHome = (function () {
     }
   });
 
+  // QIN-748：付费发送前走黑金自定义确认弹窗；仅当公共确认模块未加载时保底回退原生 confirm。
+  async function confirmPaidSend() {
+    const confirmModal = window.WorkbenchChatConfirm;
+    if (confirmModal && typeof confirmModal.confirmSend === 'function') {
+      return Boolean(await confirmModal.confirmSend());
+    }
+    return window.confirm('即将向服务端配置的真实模型发送此消息，可能产生费用；本次不会自动重试。是否继续？');
+  }
+
   // 4. 处理智能体对话发送 (携带模型、尺寸与附件对齐原系统契约)
   async function handleChatSubmit(event) {
     event.preventDefault();
@@ -867,7 +876,7 @@ window.WorkbenchHome = (function () {
       toggleAuraApiPopover(true);
       return;
     }
-    if (!window.confirm('将向所选真实模型发送消息，可能产生费用；失败不会自动重试。是否继续？')) return;
+    if (!(await confirmPaidSend())) return;
     const selectedProviderId = auraState.providerId;
     const selectedModel = auraState.chatModel;
     auraState.sending = true;
@@ -1684,6 +1693,7 @@ window.WorkbenchHome = (function () {
   }
 
   function init() {
+    window.WorkbenchChatConfirm?.syncRecoveryControls?.();
     initContextBus();
     stripOwnProjectParam();
     syncAuraBusStatus();

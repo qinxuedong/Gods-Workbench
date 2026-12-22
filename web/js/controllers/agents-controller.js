@@ -478,6 +478,15 @@ window.WorkbenchAgents = (function () {
     modelNode?.addEventListener('change', () => clearAgentMetrics('configuration_changed'));
   }
 
+  // QIN-748：付费发送前走黑金自定义确认弹窗；仅当公共确认模块未加载时保底回退原生 confirm。
+  async function confirmPaidSend() {
+    const confirmModal = window.WorkbenchChatConfirm;
+    if (confirmModal && typeof confirmModal.confirmSend === 'function') {
+      return Boolean(await confirmModal.confirmSend());
+    }
+    return window.confirm('即将向服务端配置的真实模型发送此消息，可能产生费用。本次不会自动重试；是否继续？');
+  }
+
   async function sendTestPrompt(e) {
     e?.preventDefault?.();
     if (state.requestInFlight) return;
@@ -491,7 +500,7 @@ window.WorkbenchAgents = (function () {
       alert('请选择一个已由服务端配置的 Provider 与模型；本次未发送请求。');
       return;
     }
-    if (!window.confirm('即将向服务端配置的真实模型发送此消息，可能产生费用。本次不会自动重试；是否继续？')) return;
+    if (!(await confirmPaidSend())) return;
 
     const selectionKey = metricSelectionKey();
     const val = String(input.value).trim();
@@ -557,6 +566,7 @@ window.WorkbenchAgents = (function () {
   }
 
   function init() {
+    window.WorkbenchChatConfirm?.syncRecoveryControls?.();
     state.traceUnsubscribe?.();
     if (state.auraScopeHandler) window.removeEventListener('gw-aura-scope', state.auraScopeHandler);
     state.traces = window.AuraTraceBus?.history?.() || [];

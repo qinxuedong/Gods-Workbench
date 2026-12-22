@@ -1,0 +1,21 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1050,
+  "authorization_basis": "GitHub Issue #1050 (QIN-748), 2026-12-23",
+  "files": [
+    "web/js/core/chat-confirm-modal.js",
+    "web/js/controllers/agents-controller.js",
+    "web/pages/agents.html",
+    "web/js/controllers/home-controller.js",
+    "web/pages/index.html",
+    "tests/contracts/observability/test_phase9_frontend_degradation.py",
+    "tests/frontend/c7-t1-agents-controller.test.mjs",
+    "tests/contracts/settings/test_phase12_home_provider_runtime.py",
+    "tests/frontend/qin-748-chat-confirm-modal.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1050.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-748：智能体页与首页发消息付费确认弹窗改为黑金自定义样式（chat-confirm-modal.js）并新增「不再弹窗」本地偏好与恢复入口；预授权更新受影响断言、新增 node 契约测试并登记本票卫生分片。"
+}

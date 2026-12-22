@@ -269,6 +269,50 @@ test('动态调用 setProjectId 更新上下文与回到项目链接', async () 
   assert.match(bar.innerHTML, /proj-dynamic-888/, '链接应更新为新项目');
 });
 
+test('QIN-748: 付费发送前走公共黑金确认弹窗模块，取消不发送、确认仅发送一次', async () => {
+  const { context, elements, windowObj } = createHarness();
+  runInContext(source, context);
+  await new Promise(r => setTimeout(r, 20));
+
+  const confirmCalls = [];
+  let choice = false;
+  windowObj.WorkbenchChatConfirm = {
+    confirmSend: async () => { confirmCalls.push(1); return choice; },
+    syncRecoveryControls() {}
+  };
+  let nativeConfirmCalls = 0;
+  windowObj.confirm = () => { nativeConfirmCalls++; return true; };
+
+  const posts = [];
+  const baseFetch = context.fetch;
+  context.fetch = async (url, init = {}) => {
+    if (String(url).includes('/api/chat/agent')) {
+      posts.push({ url, init });
+      return { ok: true, status: 200, json: async () => ({ reply: '已收到', provider_id: 'deepseek', model: 'deepseek-chat', metrics: null }) };
+    }
+    return await baseFetch(url, init);
+  };
+
+  const input = context.document.getElementById('agentPromptInput');
+  input.value = '请给我一份分镜建议';
+  const agents = context.window.WorkbenchAgents;
+
+  await agents.sendTestPrompt({ preventDefault() {} });
+  assert.equal(confirmCalls.length, 1, '发送前必须请求公共确认弹窗模块');
+  assert.equal(posts.length, 0, '取消确认不得发起请求');
+  assert.equal(input.value, '请给我一份分镜建议', '取消不得丢失输入');
+  assert.equal(nativeConfirmCalls, 0, '不得回退原生 window.confirm');
+
+  choice = true;
+  await agents.sendTestPrompt({ preventDefault() {} });
+  assert.equal(confirmCalls.length, 2);
+  assert.equal(posts.length, 1, '确认后必须且仅发送一次');
+  const body = JSON.parse(posts[0].init.body);
+  assert.equal(body.provider_id, 'deepseek');
+  assert.equal(body.model, 'deepseek-chat');
+  assert.equal(nativeConfirmCalls, 0, '不得回退原生 window.confirm');
+});
+
 test('QIN-319: agents-controller 与 assets-controller 包含单属性 var() 兜底值', () => {
   const agentsSource = readFileSync(new URL('../../web/js/controllers/agents-controller.js', import.meta.url), 'utf8');
   const assetsSource = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');

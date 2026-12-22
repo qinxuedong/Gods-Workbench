@@ -1365,8 +1365,15 @@ def test_workbench_agents_metrics_are_driven_by_real_chat_usage_and_config_only_
         "probeAgentProvider" not in js
         and "body: JSON.stringify({message: 'ping'" not in js
     )
-    assert "window.confirm(" in js and "requestInFlight" in js, (
-        "计费提示与重复提交保护必须真实实现"
+    assert "WorkbenchChatConfirm" in js and "confirmSend" in js and "requestInFlight" in js, (
+        "付费确认必须走公共黑金确认弹窗模块并保留 requestInFlight 防重提交"
+    )
+    assert "chat-confirm-modal.js" in html, "智能体页必须在控制器之前引入公共黑金确认弹窗模块"
+    home_html = (PAGES_DIR / "index.html").read_text(encoding="utf-8")
+    assert "chat-confirm-modal.js" in home_html, "首页必须在控制器之前引入公共黑金确认弹窗模块"
+    home_js = _read(CONTROLLERS_DIR / "home-controller.js")
+    assert "WorkbenchChatConfirm" in home_js and "confirmSend" in home_js, (
+        "首页付费发送前必须走公共黑金确认弹窗"
     )
     assert "configuration_changed" in js and "clearAgentMetrics" in js, (
         "切换Provider/模型必须清除陈旧读数"
