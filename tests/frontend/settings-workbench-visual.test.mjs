@@ -62,7 +62,7 @@ assert.match(apiHtml, /id="protocolInput"/);
 assert.match(apiHtml, /id="openPickerBtn"/);
 assert.match(apiModule, /async function addCliProvider[\s\S]*?await saveProviders\(\)/);
 assert.match(apiModule, /跟随平台/);
-assert.match(apiI18n, /API 平台可从上游读取，CLI 使用其默认模型配置/);
+assert.match(apiI18n, /所有 API 与 CLI 平台均可拉取模型目录并手动选择填入下方列表/);
 // QIN-715：静态兜底文案与 i18n 的 zh 文案必须逐字一致，i18n 未生效时不得回退旧句。
 const addProviderHintZh = apiI18n.match(/"api\.addProviderHint":\s*\{\s*zh:\s*"([^"]+)"/)?.[1];
 assert.ok(addProviderHintZh, 'i18n 必须登记 api.addProviderHint 的 zh 文案');
@@ -71,7 +71,7 @@ assert.ok(
   '静态兜底文案必须与 api.addProviderHint 的 zh 文案一致'
 );
 assert.match(apiHtml, /点击上方预设将添加或补全模型并自动保存/);
-assert.match(apiHtml, /支持目录拉取的 API 平台可从上游读取，CLI 使用其默认模型配置/);
+assert.match(apiHtml, /所有 API 与 CLI 平台均可拉取模型目录并手动选择填入下方列表/);
 assert.match(apiModule, /CLI 本机账户/);
 assert.match(panelHtml('permissions'), /id="settingsRecoveryCurrentPassword"/);
 assert.match(panelHtml('permissions'), /data-permissions-allowed-roots/);
@@ -82,7 +82,7 @@ assert.match(directoryCss, /\.data-location-summary\s*>\s*div:nth-child\(-n\+3\)
 assert.match(directoryCss, /\.data-location-categories-picker input\[type="checkbox"\][\s\S]*?width:\s*18px !important[\s\S]*?accent-color:\s*var\(--gold-primary\)/);
 assert.match(directoryCss, /\.data-location-card \.asset-pref-title > button:last-child \{ margin-left: auto/);
 assert.match(directoryModule, /QIN-626[\s\S]*暂不可连接 NAS 工作区/);
-assert.match(apiCss, /\.api-settings-page:is\(\.show-jimeng,\.show-codex,\.show-gemini-cli\) :is\(#testUrlBtn,#probeAsyncBtn,#fetchModelsBtn,\.image-request-mode-wrap\)/);
+assert.match(apiCss, /\.api-settings-page:is\(\.show-jimeng,\.show-codex,\.show-gemini-cli\) :is\(#testUrlBtn,#probeAsyncBtn,\.image-request-mode-wrap\)/);
 assert.match(sharedCss, /min-width:961px\) and \(max-width:1056px\)/);
 assert.match(sharedCss, /\.prompt-source-toggle \.hw-slide-toggle[\s\S]*?width:44px[\s\S]*?height:24px/);
 assert.match(sharedCss, /html\[data-theme="light"\] \.gw-settings-page #defaultPage[\s\S]*?background:var\(--gw-settings-light-control-background\)/);
