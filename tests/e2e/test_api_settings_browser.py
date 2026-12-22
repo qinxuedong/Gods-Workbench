@@ -480,11 +480,11 @@ def test_qin706_codex_page_leave_clears_authorization(monkeypatch, tmp_path, qin
 def test_qin706_libtv_liblib_save_reload_clear(entry, monkeypatch, tmp_path, qin706_cli_fixture):
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, entry)
-        frame.locator("details.cli-guide:has(#libtvDiscoveryStatus) summary").click()
+        frame.locator("[data-special-panel='libtv']").click()
         frame.locator("button[onclick='discoverLibtv()']").click()
         frame.locator("#libtvDiscoveryStatus").filter(has_text="服务器路径未发现").wait_for()
         assert "登录状态未知" in frame.locator("#libtvDiscoveryStatus").inner_text()
-        frame.locator(".liblib-guide summary").click()
+        frame.locator("[data-special-panel='liblib']").click()
         frame.locator("#liblibAccessKey").fill("synthetic-access-browser")
         frame.locator("#liblibSecretKey").fill("synthetic-secret-browser")
         frame.locator("button[onclick='saveLiblibKeys(false)']").click()
@@ -493,7 +493,7 @@ def test_qin706_libtv_liblib_save_reload_clear(entry, monkeypatch, tmp_path, qin
         assert frame.locator("#liblibSecretKey").input_value() == ""
         page.reload(wait_until="networkidle")
         frame.locator("#liblibCredentialStatus").filter(has_text="已保存，未验证").wait_for(state="attached")
-        frame.locator(".liblib-guide summary").click()
+        frame.locator("[data-special-panel='liblib']").click()
         assert frame.locator("#liblibSecretKey").input_value() == ""
         page.once("dialog", lambda dialog: dialog.accept())
         frame.locator("button[onclick='saveLiblibKeys(true)']").click()
@@ -514,15 +514,13 @@ def test_qin706_four_widths_both_themes(provider, panel, entry, monkeypatch, tmp
         frame.locator("#" + panel).wait_for(state="visible")
         if provider == "codex":
             frame.locator("#codexCliPanel details summary").click()
-        frame.locator("details.cli-guide:has(#libtvDiscoveryStatus) summary").click()
-        frame.locator(".liblib-guide summary").click()
         for width in (724, 900, 1440, 1920):
             page.set_viewport_size({"width": width, "height": 1000})
             for theme in ("dark", "light"):
                 page.evaluate("theme => window.StudioTheme.set(theme)", theme)
                 frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
                 metrics = frame.locator("body").evaluate("""(body, panel) => {
-                    const ids = [panel, 'libtvDiscoveryStatus', 'liblibAccessKey', 'liblibSecretKey'];
+                    const ids = [panel];
                     return {
                         theme:document.documentElement.dataset.theme,
                         fits:document.documentElement.scrollWidth <= innerWidth + 1,
@@ -531,7 +529,7 @@ def test_qin706_four_widths_both_themes(provider, panel, entry, monkeypatch, tmp
                             const el = document.getElementById(id), r = el.getBoundingClientRect(), s = getComputedStyle(el);
                             return {id, width:r.width, left:r.left, right:r.right, visible:r.height>0 && s.visibility==='visible', color:s.color, background:s.backgroundColor};
                         }),
-                        buttons:[...document.querySelectorAll('#' + panel + ' button, .cli-guide button')].filter(el => el.getClientRects().length).map(el => {
+                        buttons:[...document.querySelectorAll('#' + panel + ' button')].filter(el => el.getClientRects().length).map(el => {
                             const r = el.getBoundingClientRect(); return {width:r.width, height:r.height};
                         })
                     };
@@ -540,7 +538,32 @@ def test_qin706_four_widths_both_themes(provider, panel, entry, monkeypatch, tmp
                 assert metrics["fits"], metrics
                 assert all(item["visible"] and item["width"] > 0 and item["left"] >= -1 and item["right"] <= metrics["viewportWidth"] + 1 for item in metrics["controls"]), metrics
                 assert metrics["buttons"] and all(item["width"] >= 28 and item["height"] >= 28 for item in metrics["buttons"]), metrics
-                print(json.dumps({"entry": entry, "width": width, "theme": theme, "metrics": metrics}, ensure_ascii=False))
+        # 恢复专属主区面板（LibTV / LiblibAI）在四宽度 × 双主题下的几何与可见性验收（B2）
+        for sp_panel, sp_ids in (
+            ("libtv", ["libtvSpecialPanel", "libtvDiscoveryStatus"]),
+            ("liblib", ["liblibSpecialPanel", "liblibAccessKey", "liblibSecretKey"]),
+        ):
+            frame.locator(f"[data-special-panel='{sp_panel}']").click()
+            frame.locator(f"#{sp_ids[0]}").wait_for(state="visible")
+            for width in (724, 900, 1440, 1920):
+                page.set_viewport_size({"width": width, "height": 1000})
+                for theme in ("dark", "light"):
+                    page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                    frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
+                    sp_metrics = frame.locator("body").evaluate("""(body, ids) => ({
+                        theme:document.documentElement.dataset.theme,
+                        fits:document.documentElement.scrollWidth <= innerWidth + 1,
+                        viewportWidth:innerWidth,
+                        controls:ids.map(id => {
+                            const el = document.getElementById(id);
+                            if(!el) return {id, visible:false, width:0, left:-99, right:99999};
+                            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+                            return {id, width:r.width, left:r.left, right:r.right, visible:r.height>0 && s.visibility==='visible'};
+                        })
+                    })""", sp_ids)
+                    assert sp_metrics["theme"] == theme, sp_metrics
+                    assert sp_metrics["fits"], sp_metrics
+                    assert all(c["visible"] and c["width"] > 0 and c["left"] >= -1 and c["right"] <= sp_metrics["viewportWidth"] + 1 for c in sp_metrics["controls"]), sp_metrics
         assert errors == []
 
 
@@ -710,7 +733,12 @@ def test_empty_settings_add_platform_initializes_model_states(monkeypatch, tmp_p
         frame.get_by_role("button", name="新增平台", exact=True).click()
         assert frame.locator("#settingsContent").is_visible()
         assert not frame.locator("#providerEmptyState").is_visible()
-        for kind in ("image", "chat", "video"):
+        for kind, tab_sel in (
+            ("image", "#tabBtnImage"),
+            ("chat", "#tabBtnChat"),
+            ("video", "#tabBtnVideo"),
+        ):
+            frame.locator(tab_sel).click()
             assert frame.locator(f"#{kind}ModelList .empty").is_visible()
         assert writes == [], "新增平台草稿不得自动保存"
         assert errors == []
@@ -1030,11 +1058,12 @@ def test_qin739_cli_default_models_are_deletable_and_persist_after_reload(
         delete_button = first.locator("button")
         assert delete_button.is_disabled() is False
         assert delete_button.get_attribute("title") == "删除"
-        protocol_select = first.locator("select.model-protocol-select")
-        assert protocol_select.is_enabled()
+        assert first.locator("select.model-protocol-select").count() == 0
         # 直接点击删除首行默认生图模型与首行默认视频模型，并重命名新的首行。
         delete_button.click()
+        frame.locator("#tabBtnVideo").click()
         frame.locator("#videoModelList .model-row").first.locator("button").click()
+        frame.locator("#tabBtnImage").click()
         new_first = frame.locator("#imageModelList .model-row").first.locator("input")
         new_first.fill("qin739-edited")
         assert frame.locator("#imageModelList .model-row").count() == 8
@@ -1049,8 +1078,8 @@ def test_qin739_cli_default_models_are_deletable_and_persist_after_reload(
         # 刷新页面后已删除的默认模型不得被回灌复活。
         page.goto(base + entry, wait_until="networkidle")
         frame = page.frame_locator("#iframeApiSettings") if entry.startswith("/static/pages/") else page
-        frame.locator("#providerList .provider-card").first.wait_for()
-        frame.locator("#providerList .provider-card", has_text="即梦 CLI").click()
+        frame.locator("#cliProviderList .provider-card").first.wait_for()
+        frame.locator("#cliProviderList .provider-card", has_text="即梦 CLI").click()
         frame.locator("#editorTitle").filter(has_text="即梦 CLI").wait_for(state="attached")
         assert frame.locator("#imageModelList .model-row").count() == len(expected_images)
         assert frame.locator("#videoModelList .model-row").count() == len(expected_videos)
@@ -1065,7 +1094,7 @@ def test_qin713_empty_model_row_blocks_save(monkeypatch, tmp_path):
         add_jimeng_page(frame)
         install_broadcast_listener(page)
         baseline = len(writes)
-        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        frame.locator("#imageModelBlock button[onclick=\"addModel('image')\"]").click()
         rows = frame.locator("#imageModelList .model-row")
         assert rows.count() == 10
         new_input = rows.last.locator("input")
@@ -1092,21 +1121,19 @@ def test_qin713_empty_model_row_blocks_save(monkeypatch, tmp_path):
 
 
 def test_qin713_custom_model_add_delete_roundtrip(monkeypatch, tmp_path):
-    """自定义模型可增可删，默认模型数量与顺序全程不变，删除后协议覆盖键被清理。"""
+    """自定义模型可增可删，默认模型数量与顺序全程不变。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, ENTRIES[0])
         add_jimeng_page(frame)
         install_broadcast_listener(page)
         baseline = len(writes)
-        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        frame.locator("#imageModelBlock button[onclick=\"addModel('image')\"]").click()
         custom_row = frame.locator("#imageModelList .model-row").last
         custom_row.locator("input").fill("qin713-custom")
-        custom_row.locator("select.model-protocol-select").select_option("openai")
         saved = save_settings(page, frame)
         assert saved.status == 200, saved.text()
         stored = read_stored_providers(page, base)["jimeng"]
         assert stored["image_models"] == JIMENG_IMAGE_DEFAULTS + ["qin713-custom"]
-        assert stored["model_protocols"].get("qin713-custom") == "openai"
         page.wait_for_function("() => window.__qin713Broadcasts.includes('providers-changed')")
         frame.locator("#imageModelList .model-row").last.locator("button").click()
         assert frame.locator("#imageModelList .model-row").count() == 9
@@ -1118,6 +1145,83 @@ def test_qin713_custom_model_add_delete_roundtrip(monkeypatch, tmp_path):
         assert "qin713-custom" not in stored["model_protocols"]
         assert "qin713-custom" not in stored["model_names"]
         assert errors == [] and len(writes) == baseline + 2
+
+
+def test_qin741_phase1_layout_and_key_paste_autosave(monkeypatch, tmp_path):
+    """QIN-741 Phase 1：协议隔离、图片接口归位、能力 Tab 与 API Key 粘贴自动保存覆盖。"""
+    with settings_browser(monkeypatch, tmp_path, populated=True) as (page, base, errors, writes):
+        open_populated_settings(page, base)
+        frame = page
+        # AC2: protocolInput 仅含 HTTP 协议，不含 CLI 选项
+        proto_values = frame.locator("#protocolInput option").evaluate_all("els => els.map(e => e.value)")
+        assert set(proto_values) == {"openai", "apimart", "gemini", "grok", "volcengine"}, proto_values
+        # AC3: 移除独立保存/清除 Key 按钮；粘贴后自动保存，二次粘贴直接覆盖
+        assert frame.locator("button[onclick='saveKeyOnly()']").count() == 0
+        assert frame.locator("button[onclick='clearKeyOnly()']").count() == 0
+        with expect_providers_put(page) as first_put:
+            frame.locator("#keyInput").evaluate(
+                """el => {
+                    el.focus();
+                    el.value = 'sk-first-pasted-key';
+                    el.dispatchEvent(new Event('paste', {bubbles: true}));
+                }"""
+            )
+        assert first_put.value.status == 200
+        assert frame.locator("#keyInput").input_value() == ""
+        with expect_providers_put(page) as second_put:
+            frame.locator("#keyInput").evaluate(
+                """el => {
+                    el.focus();
+                    el.value = 'sk-second-overwrite-key';
+                    el.dispatchEvent(new Event('paste', {bubbles: true}));
+                }"""
+            )
+        assert second_put.value.status == 200
+        assert frame.locator("#keyInput").input_value() == ""
+        # AC4: 图片接口位于生图模型区块内，与视频接口对称
+        assert frame.locator("#imageModelBlock #imageRequestModeInput").count() == 1
+        assert frame.locator("#videoModelBlock #videoProtocolInput").count() == 1
+        # AC5 / B4: 未保存改动触发 .is-dirty 高亮，切专属面板后同步清除
+        frame.locator("#nameInput").fill("浏览器测试平台-未保存")
+        frame.locator("#nameInput").dispatch_event("input")
+        assert frame.locator(".api-page-save-btn.is-dirty").count() >= 1
+        # B3: 存在空模型行校验失败时粘贴 Key 不得残留脏 Key，失败后不误写
+        frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
+        frame.locator("#keyInput").evaluate(
+            """el => {
+                el.focus();
+                el.value = 'sk-should-rollback';
+                el.dispatchEvent(new Event('paste', {bubbles: true}));
+            }"""
+        )
+        frame.locator("#imageModelList .model-row-error").wait_for(state="visible")
+        page.wait_for_function("() => provider().api_key === undefined")
+        assert frame.locator("body").evaluate("() => provider().api_key") is None
+        assert len(writes) == 2
+        # B2: 三分组侧栏、能力 Tab、.adapter-row 在四宽度 × 双主题下无溢出
+        for width in (724, 900, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 1000})
+            for theme in ("dark", "light"):
+                page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                frame.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
+                layout_ok = frame.locator("body").evaluate("""() => {
+                    const ids = ['providerList', 'cliProviderList', 'specialProviderList', 'modelKindTabs'];
+                    const adapter = document.querySelector('.adapter-row');
+                    return {
+                        fits: document.documentElement.scrollWidth <= innerWidth + 1,
+                        controls: ids.map(id => {
+                            const el = document.getElementById(id);
+                            if(!el) return false;
+                            const r = el.getBoundingClientRect();
+                            return r.width > 0 && r.left >= -1 && r.right <= innerWidth + 1;
+                        }),
+                        adapterOk: Boolean(adapter && adapter.getBoundingClientRect().right <= innerWidth + 1),
+                    };
+                }""")
+                assert layout_ok["fits"], (width, theme, layout_ok)
+                assert all(layout_ok["controls"]), (width, theme, layout_ok)
+                assert layout_ok["adapterOk"], (width, theme, layout_ok)
+        assert errors == []
 
 
 def test_qin713_cli_hides_http_probe_controls(monkeypatch, tmp_path):
@@ -1262,10 +1366,15 @@ def test_qin713_other_save_callers_blocked_without_put(monkeypatch, tmp_path):
         add_jimeng_page(page)
         select_provider_card(page, "浏览器测试平台")
         baseline = len(writes)
-        # 保存 Key：当前平台出现空行时不得发 PUT，Key 输入保留，聚焦空行。
+        # 粘贴保存 Key：当前平台出现空行时不得发 PUT，Key 输入保留，聚焦空行。
         page.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
-        page.locator("#keyInput").fill("qin713-key")
-        page.locator("button[onclick=\"saveKeyOnly()\"]").click()
+        page.locator("#keyInput").evaluate(
+            """el => {
+                el.focus();
+                el.value = 'qin713-key';
+                el.dispatchEvent(new Event('paste', {bubbles: true}));
+            }"""
+        )
         page.locator("#imageModelList .model-row-error").wait_for(state="visible")
         assert page.locator("#keyInput").input_value() == "qin713-key", "失败不得清空 Key 输入"
         assert page.locator("#imageModelList .model-row").last.locator("input").evaluate(
@@ -1285,7 +1394,7 @@ def test_qin713_other_save_callers_blocked_without_put(monkeypatch, tmp_path):
         page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#deleteBtn").click()
         page.locator("#editorTitle").filter(has_text="浏览器测试平台").wait_for(state="attached")
-        assert page.locator("#providerList .provider-card").count() == 2, "删除平台必须回滚"
+        assert page.locator("#providerList .provider-card").count() == 1, "删除平台必须回滚"
         status = page.locator("#status").inner_text()
         assert "即梦 CLI" in status and "模型 ID 为空" in status, status
         assert len(writes) == baseline, "删除平台被校验拦下不得发 PUT"
@@ -1335,20 +1444,22 @@ def test_qin713_protocol_switch_clears_errors_and_keeps_empty_row(monkeypatch, t
     """切协议清空错误标记、保留内存空行；下次保存仍由校验拦截。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
         frame = open_settings(page, base, ENTRIES[0])
-        add_jimeng_page(frame)
+        frame.locator("button[onclick='addProvider()']").click()
+        frame.locator("#nameInput").fill("协议切换校验平台")
+        frame.locator("#baseInput").fill("https://example.com/v1")
         baseline = len(writes)
         frame.locator("section:has(#imageModelList) button[onclick=\"addModel('image')\"]").click()
         settings_save_button(page, frame).click()
         frame.locator("#imageModelList .model-row-error").wait_for(state="visible")
-        frame.locator("#protocolInput").select_option("openai")
+        frame.locator("#protocolInput").select_option("gemini")
         frame.locator("#protocolInput").wait_for(state="visible")
-        assert frame.locator("#imageModelList .model-row").count() == 10
+        assert frame.locator("#imageModelList .model-row").count() == 1
         assert frame.locator("#imageModelList .model-row").last.locator("input").input_value() == ""
         assert frame.locator("#imageModelList .model-row-error").count() == 0
         assert frame.locator("#imageModelList .model-row.is-invalid").count() == 0
         settings_save_button(page, frame).click()
         frame.locator("#imageModelList .model-row-error").wait_for(state="visible")
-        assert "生图模型第 10 行" in frame.locator("#status").inner_text()
+        assert "生图模型第 1 行" in frame.locator("#status").inner_text()
         assert len(writes) == baseline, "切协议后空行仍须拦截保存"
         assert errors == []
 
@@ -1474,11 +1585,12 @@ def test_qin739_other_cli_protocols_defaults_are_deletable_and_hide_probes(
             assert frame.locator(control).is_disabled(), control
         assert frame.locator("#fetchModelsBtn").is_visible()
         assert frame.locator("#fetchModelsBtn").is_enabled()
-        assert frame.locator("#openPickerBtn").is_visible()
+        assert frame.locator("#openPickerBtn").count() == 1
         assert frame.locator("#openPickerBtn").is_disabled()
         assert frame.locator("#probeSupportNote").inner_text() == CLI_PROBE_NOTE_ZH
         # 直接删除默认模型并保存，刷新后不得复活。
         frame.locator("#imageModelList .model-row").first.locator("button").click()
+        frame.locator("#tabBtnChat").click()
         frame.locator("#chatModelList .model-row").first.locator("button").click()
         removed = frame.locator("body").evaluate(
             "() => ({image:provider().image_models, chat:provider().chat_models})"
@@ -1492,8 +1604,8 @@ def test_qin739_other_cli_protocols_defaults_are_deletable_and_hide_probes(
         assert stored["chat_models"] == chat_models[1:]
         page.goto(base + ENTRIES[0], wait_until="networkidle")
         frame = page
-        frame.locator("#providerList .provider-card").first.wait_for()
-        frame.locator("#providerList .provider-card").first.click()
+        frame.locator(f"#cliProviderList .provider-card[data-cli-kind='{preset}']").wait_for()
+        frame.locator(f"#cliProviderList .provider-card[data-cli-kind='{preset}']").click()
         assert frame.locator("#imageModelList .model-row").count() == len(image_models) - 1
         assert frame.locator("#chatModelList .model-row").count() == len(chat_models) - 1
         assert errors == []
@@ -1564,7 +1676,7 @@ def test_qin737_api_settings_vertical_scroll_reaches_bottom_models(
 ):
     """QIN-737 / QIN-739：短视口下页面可纵向滚动，分列后底部模型可在列内下拉查看。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, writes):
-        page.set_viewport_size({"width": 1280, "height": 620})
+        page.set_viewport_size({"width": 1280, "height": 480})
         frame = open_settings(page, base, ENTRIES[0])
         add_jimeng_page(frame)
         scroll_metrics = frame.locator("body").evaluate(
@@ -1740,6 +1852,7 @@ def test_qin738_picker_dynamic_columns_no_search_newest_first_official_names(
         ).click()
         frame.locator("#modelPickerOverlay button[onclick='applyModelPicker()']").click()
         frame.locator("#modelPickerOverlay").wait_for(state="hidden")
+        frame.locator("#tabBtnAudio").click()
         assert frame.locator("#audioModelBlock").is_visible()
         audio_vals = frame.locator("#audioModelList .model-row input").evaluate_all(
             "els => els.map(e => e.value)"
@@ -1875,57 +1988,43 @@ def test_qin739_jimeng_catalog_picker_audio_and_confirmed_dynamic_unlocked_colum
         ).click()
         frame.locator("#modelPickerOverlay button[onclick='applyModelPicker()']").click()
         frame.locator("#modelPickerOverlay").wait_for(state="hidden")
-        # 2) 确认后模型列表：按实际有模型的分类动态分列（3 列），空 LLM 列隐藏，全部可删无锁定。
-        metrics = frame.locator("#modelColumns").evaluate(
+        # 2) 确认后模型区：对齐 QIN-741 能力 Tab（#modelKindTabs），音频模型 Tab 可见且数量正确，全部可删无锁定。
+        metrics = frame.locator("#modelKindTabs").evaluate(
             """() => {
-                const cols = document.getElementById('modelColumns');
-                const sections = Array.from(cols.querySelectorAll('[data-model-col]'));
-                const visible = sections
-                    .filter(s => !s.hidden)
-                    .map(s => s.dataset.modelCol);
-                const gridCols = getComputedStyle(cols).gridTemplateColumns
-                    .split(' ').filter(Boolean).length;
-                const list = cols.querySelector('[data-model-col="image"] .model-list');
+                const tabs = document.getElementById('modelKindTabs');
+                const editor = document.getElementById('providerEditor');
+                const list = document.querySelector('#imageModelBlock .model-list');
+                const audioTab = document.getElementById('tabBtnAudio');
                 return {
-                    dataColCount: cols.dataset.colCount,
-                    cssVar: cols.style.getPropertyValue('--model-cols').trim(),
-                    visible,
-                    gridCols,
-                    locked: cols.querySelectorAll('.is-locked').length,
-                    readonly: cols.querySelectorAll('.model-row input[readonly]').length,
-                    disabledButtons: cols.querySelectorAll('.model-row button[disabled]').length,
-                    listOverflowY: getComputedStyle(list).overflowY,
-                    audioVisible: !cols.querySelector('[data-model-col="audio"]').hidden,
+                    tabsVisible: Boolean(tabs && !tabs.hidden),
+                    audioTabVisible: Boolean(audioTab && !audioTab.hidden),
+                    imageCount: document.getElementById('tabCountImage')?.textContent?.trim(),
+                    videoCount: document.getElementById('tabCountVideo')?.textContent?.trim(),
+                    audioCount: document.getElementById('tabCountAudio')?.textContent?.trim(),
+                    chatCount: document.getElementById('tabCountChat')?.textContent?.trim(),
+                    locked: editor.querySelectorAll('.is-locked').length,
+                    readonly: editor.querySelectorAll('.model-row input[readonly]').length,
+                    disabledButtons: editor.querySelectorAll('.model-row button[disabled]').length,
+                    listOverflowY: list ? getComputedStyle(list).overflowY : '',
                 };
             }"""
         )
-        assert metrics["dataColCount"] == "3", metrics
-        assert metrics["cssVar"] == "3", metrics
-        assert metrics["visible"] == ["image", "video", "audio"], metrics
-        assert metrics["gridCols"] == 3, metrics
+        assert metrics["tabsVisible"] is True, metrics
+        assert metrics["audioTabVisible"] is True, metrics
+        assert metrics["audioCount"] == "1", metrics
+        assert metrics["chatCount"] == "0", metrics
         assert metrics["locked"] == 0 and metrics["readonly"] == 0, metrics
         assert metrics["disabledButtons"] == 0, metrics
         assert metrics["listOverflowY"] in {"auto", "scroll"}, metrics
-        assert metrics["audioVisible"] is True, metrics
+        frame.locator("#tabBtnAudio").click()
         audio_vals = frame.locator("#audioModelList .model-row input").evaluate_all(
             "els => els.map(e => e.value)"
         )
         assert audio_vals == ["seed-tts-3.0"], audio_vals
-        # 3) 删光音频列后音频列自动隐藏，列数降为 2，删除结果可保存持久化。
+        # 3) 删光音频模型后音频计数归 0，删除结果可保存持久化。
         for _ in range(len(audio_vals)):
             frame.locator("#audioModelList .model-row button").first.click()
-        after_audio_delete = frame.locator("#modelColumns").evaluate(
-            """() => {
-                const cols = document.getElementById('modelColumns');
-                const sections = Array.from(cols.querySelectorAll('[data-model-col]'));
-                return {
-                    dataColCount: cols.dataset.colCount,
-                    visible: sections.filter(s => !s.hidden).map(s => s.dataset.modelCol),
-                };
-            }"""
-        )
-        assert after_audio_delete["dataColCount"] == "2", after_audio_delete
-        assert after_audio_delete["visible"] == ["image", "video"], after_audio_delete
+        assert frame.locator("#tabCountAudio").inner_text().strip() == "0"
         with expect_providers_put(page) as saved:
             settings_save_button(page, frame).click()
         assert saved.value.status == 200

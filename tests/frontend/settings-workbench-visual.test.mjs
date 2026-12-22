@@ -70,7 +70,9 @@ assert.ok(
   apiHtml.includes(`data-i18n="api.addProviderHint">${addProviderHintZh}</p>`),
   '静态兜底文案必须与 api.addProviderHint 的 zh 文案一致'
 );
-assert.match(apiHtml, /点击上方预设将添加或补全模型并自动保存/);
+assert.match(apiHtml, /id="cliProviderList"/);
+assert.match(apiHtml, /id="specialProviderList"/);
+assert.match(apiHtml, /id="modelKindTabs"/);
 assert.match(apiHtml, /所有 API 与 CLI 平台均可拉取模型目录并手动选择填入下方列表/);
 assert.match(apiModule, /CLI 本机账户/);
 assert.match(panelHtml('permissions'), /id="settingsRecoveryCurrentPassword"/);

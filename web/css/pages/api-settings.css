@@ -176,14 +176,7 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .lora-empty { color:var(--muted); font-size:var(--gw-type-meta); padding:8px 0;  font-weight:var(--gw-weight-regular); line-height:var(--gw-leading-body-sm);}
 .model-list { display:flex; flex-direction:column; gap:10px; }
 .model-grid { display:flex; flex-direction:column; gap:16px; }
-.model-columns { display:grid; grid-template-columns:repeat(var(--model-cols,1),minmax(0,1fr)); gap:12px; align-items:start; min-width:0; }
-.model-col { display:flex; flex-direction:column; min-width:0; min-height:0; }
-.model-col .block-head { margin-bottom:12px; }
-.model-col .model-list { max-height:54dvh; overflow-y:auto; overflow-x:hidden; padding-right:4px; }
-.model-col .model-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; }
-.model-col .model-id-field { grid-column:1; min-width:0; }
-.model-col .model-row > .hw-btn { grid-column:2; grid-row:1; }
-.model-col .model-protocol-select { grid-column:1/-1; grid-row:2; max-width:none; }
+.model-tab-panel .model-list { max-height:54dvh; overflow-y:auto; overflow-x:hidden; padding-right:4px; }
 .model-row { display:flex; align-items:center; gap:10px; min-width:0; }
 .model-id-field { min-width:0; flex:1; }
 .model-display-name {  color:var(--muted); margin-bottom:4px;  font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
@@ -206,12 +199,48 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .provider-key-item:first-child { border-top:0; padding-top:0; }
 .volcengine-project-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .provider-card-title-field { display:flex; flex-direction:column; gap:8px; }
+.label-row { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.id-badge { font-size:var(--gw-type-body-sm); color:var(--muted); padding:2px 8px; border:1px solid var(--line); border-radius:4px; background:var(--panel-raised); }
+.api-protocol-field .field-frame { max-width:360px; }
+.probe-inline-note { margin:0; }
+.cli-side-card { display:grid; grid-template-columns:32px minmax(0,1fr) auto; gap:10px; align-items:center; }
+.cli-note-fold { margin-top:4px; padding:8px 12px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); }
+.cli-note-fold summary { cursor:pointer; color:var(--muted); font-size:var(--gw-type-body-sm); font-weight:var(--gw-weight-medium); }
+.cli-note-fold p { margin:8px 0 0; color:var(--muted); font-size:var(--gw-type-body-sm); line-height:1.5; }
+.models-section { display:flex; flex-direction:column; gap:16px; }
+.model-kind-tabs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.model-kind-tab { display:inline-flex; align-items:center; gap:6px; }
+.model-kind-tab.active { border-color:var(--accent); color:var(--accent); }
+.tab-count { font-family:var(--gw-font-mono); font-variant-numeric:tabular-nums; font-size:var(--gw-type-body-sm); padding:0 6px; border-radius:4px; background:var(--panel-raised); color:var(--muted); }
+.model-kind-tab.active .tab-count { color:var(--accent); }
+.model-tab-panel { display:flex; flex-direction:column; gap:14px; }
+.model-tab-panel .block-head { margin-bottom:0; }
+.adapter-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel-raised); }
+.adapter-row .label { flex:0 0 auto; white-space:nowrap; }
+.adapter-row .field-frame { flex:1 1 260px; max-width:420px; }
+.model-locked-group { display:flex; flex-direction:column; gap:8px; margin-bottom:6px; }
+.model-locked-heading { font-size:var(--gw-type-body-sm); color:var(--muted); }
+.model-locked-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:8px; }
+.model-chip-locked { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border:1px dashed var(--line); border-radius:var(--radius); background:var(--panel-raised); min-width:0; }
+.model-chip-text { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+.model-chip-label { font-size:var(--gw-type-body-sm); color:var(--text); font-weight:var(--gw-weight-medium); overflow-wrap:anywhere; }
+.model-chip-id { font-family:var(--gw-font-mono); font-size:var(--gw-type-body-sm); color:var(--muted); overflow-wrap:anywhere; }
+.model-chip-lock { color:var(--muted); flex-shrink:0; display:inline-flex; }
+.api-page-save-btn.is-dirty { position:relative; }
+.api-page-save-btn.is-dirty::after { content:""; width:7px; height:7px; border-radius:50%; background:var(--gw-warning); margin-left:2px; display:inline-block; }
+.ms-lora-block { margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
 .show-jimeng .api-base-url-field,
 .show-jimeng .api-key-field,
+.show-jimeng .api-protocol-field,
+.show-jimeng .verify-action-row,
 .show-codex .api-base-url-field,
 .show-codex .api-key-field,
+.show-codex .api-protocol-field,
+.show-codex .verify-action-row,
 .show-gemini-cli .api-base-url-field,
-.show-gemini-cli .api-key-field { display:none; }
+.show-gemini-cli .api-key-field,
+.show-gemini-cli .api-protocol-field,
+.show-gemini-cli .verify-action-row { display:none; }
 /* 无 HTTP API 的连接测试和图片请求模式不占用页面；获取模型与模型选择器对所有平台（含 CLI）保持可用。 */
 .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) :is(#testUrlBtn,#probeAsyncBtn,.image-request-mode-wrap) { display:none; }
 .api-settings-page .model-list > .empty { display:inline-flex; align-self:flex-start; width:fit-content; max-width:100%; padding:4px 0; }
@@ -331,8 +360,7 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .block { padding:16px; }
 .block-head { flex-wrap:wrap; }
 .model-grid { display:flex; flex-direction:column; gap:16px; }
-.model-columns { grid-template-columns:minmax(0,1fr); }
-.model-col .model-list { max-height:36dvh; }
+.model-tab-panel .model-list { max-height:36dvh; }
 .model-row { flex-wrap:wrap; }
 .model-id-field { flex-basis:calc(100% - 52px); }
 .model-protocol-select { max-width:none; flex:1; }
@@ -420,23 +448,12 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
   .picker-cat-tabs { max-width: 100%; }
 }
 
-/* 宽屏将 CLI 账户面板与名称、协议、状态提示并排；嵌入视口收窄时改回纵排。 */
+/* 宽屏将 CLI 账户面板与名称并排；嵌入视口收窄时改回纵排。 */
 .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form {
-  display:grid;
-  grid-template-columns:minmax(240px,1fr) minmax(0,2fr);
+  display:flex;
+  flex-direction:column;
+  gap:16px;
   max-width:none;
-  align-items:start;
-}
-.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .field:first-child { grid-column:1; }
-.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .jimeng-cli-panel {
-  grid-column:2;
-  grid-row:1 / span 3;
-}
-.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .verify-action-row,
-.api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > #probeSupportNote { grid-column:1; }
-@media (max-width:1149px) {
-  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form { display:flex; flex-direction:column; }
-  .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form > .jimeng-cli-panel { width:100%; }
 }
 
 /* 仅嵌入设置页采用工作台标题与黑底卡片。 */
