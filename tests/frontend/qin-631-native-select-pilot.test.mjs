@@ -133,13 +133,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/api-settings.js",
-    "line": 1899,
+    "line": 1898,
     "col": 13,
     "pattern": "model-protocol-select"
   },
   {
     "file": "web/js/modules/api-settings.js",
-    "line": 1979,
+    "line": 1994,
     "col": 21,
     "pattern": "onchange=\"updateMsLora(${index"
   },
