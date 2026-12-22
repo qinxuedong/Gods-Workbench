@@ -61,4 +61,16 @@ for (const [name, css] of [['directory-settings.css', directoryCss], ['api-setti
   assert.doesNotMatch(css, /background:\s*(?:#000|#000000|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))\s*[;}]/, `${name} 不得新增纯黑铺底`);
 }
 
+// 6. QIN-744：设置页主体须随视口铺满，不得再用固定 max-width 居中收窄（其他页面均全屏）。
+const settingsMainBlocks = [...sharedCss.matchAll(/\.gw-settings-page\s*>\s*main\s*\{([^}]*)\}/g)].map(match => match[1]);
+assert.ok(settingsMainBlocks.length > 0, '设置页须保留 main 容器规则');
+for (const block of settingsMainBlocks) {
+  assert.doesNotMatch(block, /max-width\s*:/, '设置页 main 不得限制最大宽度，须与其他页面一致铺满视口');
+  assert.doesNotMatch(block, /margin(?:-inline)?\s*:\s*[^;]*auto/, '设置页 main 不得水平居中收窄');
+}
+assert.ok(
+  settingsMainBlocks.some(block => /width\s*:\s*100%/.test(block)),
+  '设置页 main 须保持占满可用宽度'
+);
+
 console.log('QIN-473 settings background alignment contracts passed');
