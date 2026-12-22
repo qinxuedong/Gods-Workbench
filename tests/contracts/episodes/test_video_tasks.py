@@ -823,6 +823,71 @@ def test_jimeng_cli_video_generation_end_to_end_without_api_key(tmp_path, monkey
         service.executor.shutdown(wait=True, cancel_futures=True)
 
 
+def test_jimeng_cli_video_generation_keeps_polling_while_status_querying(
+    tmp_path, monkeypatch
+):
+    """即梦 CLI 进行中状态 querying 不得误判失败，应继续轮询直至完成（QIN-740）。"""
+    from gw.core import cli_runtime
+
+    artifact = _make_clip(
+        tmp_path / "dreamina_querying.mp4", size="96x64", rate=12, duration="0.6"
+    )
+    _jimeng_runtime(monkeypatch)
+    monkeypatch.setattr(cli_runtime, "jimeng_cli_ready", lambda: (True, None))
+    calls = {"query": 0}
+
+    def fake_submit(**kwargs):
+        return {
+            "ok": True,
+            "submit_id": "dm-submit-querying-1",
+            "status": "queued",
+            "payload": {"submit_id": "dm-submit-querying-1"},
+        }
+
+    def fake_query(submit_id, *, download_dir=None, endpoint="/api/video-tasks"):
+        calls["query"] += 1
+        assert download_dir is not None
+        if calls["query"] == 1:
+            return {
+                "ok": True,
+                "submit_id": submit_id,
+                "status": "querying",
+                "urls": [],
+                "files": [],
+            }
+        download_dir.mkdir(parents=True, exist_ok=True)
+        target = download_dir / "result.mp4"
+        shutil.copy2(artifact, target)
+        return {
+            "ok": True,
+            "submit_id": submit_id,
+            "status": "completed",
+            "urls": [],
+            "files": [str(target)],
+        }
+
+    monkeypatch.setattr(cli_runtime, "jimeng_submit_video", fake_submit)
+    monkeypatch.setattr(cli_runtime, "jimeng_query_result", fake_query)
+    service, context = _service(tmp_path, allow_private=True, monkeypatch=monkeypatch)
+    try:
+        payload = {
+            "prompt": "雨夜赛博街景慢推镜头",
+            "provider_id": "jimeng",
+            "model": "seedance2.0",
+            "duration": 5,
+            "aspect_ratio": "16:9",
+            "production_context": dict(CONTEXT),
+        }
+        accepted = service.create_generation(payload, "jimeng-cli-querying-1", context)
+        finished = _wait_terminal(service, context, accepted["job_id"])
+        assert finished["status"] == "succeeded", finished
+        assert calls["query"] == 2
+        path, registered = service.open_artifact(accepted["job_id"], context)
+        assert path.is_file() and registered["asset_id"].startswith("ast-video-")
+    finally:
+        service.executor.shutdown(wait=True, cancel_futures=True)
+
+
 def test_jimeng_cli_video_generation_fails_closed_when_cli_not_ready(
     tmp_path, monkeypatch
 ):
