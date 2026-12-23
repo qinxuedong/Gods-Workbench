@@ -391,9 +391,11 @@ _CATALOG_ITEMS: tuple[CanvasNodeCatalogItem, ...] = (
         ],
         params_schema={
             "type": "object",
+            "required": ["workflow_id"],
             "properties": {
                 "workflow_id": {"type": "string", "title": "工作流 ID"},
                 "platform": {"type": "string", "title": "执行平台"},
+                "prompt_graph": {"type": "object", "title": "ComfyUI API 工作流图"},
                 "parameters": {"type": "object", "title": "覆盖参数"},
                 "bucket": {"type": "string", "title": "目标分桶"},
             },
@@ -401,6 +403,7 @@ _CATALOG_ITEMS: tuple[CanvasNodeCatalogItem, ...] = (
         default_params={
             "workflow_id": "",
             "platform": "comfyui",
+            "prompt_graph": {},
             "parameters": {},
             "bucket": "02_references",
         },
@@ -554,13 +557,33 @@ def get_node_spec(kind: str | CanvasNodeKind) -> CanvasNodeCatalogItem | None:
 
 
 def validate_node_params(
-    kind: str | CanvasNodeKind, params: dict[str, Any] | None = None
+    kind: str | CanvasNodeKind,
+    params: dict[str, Any] | None = None,
+    *,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """合并官方节点默认参数并返回副本。"""
+    """合并官方节点默认参数并返回副本；strict=True 时按 params_schema.required 校验必填项。"""
     spec = get_node_spec(kind)
     merged: dict[str, Any] = copy.deepcopy(spec.default_params) if spec else {}
     if isinstance(params, dict):
         merged.update(copy.deepcopy(params))
+    if strict and spec is not None:
+        required_fields = spec.params_schema.get("required") or []
+        missing = [
+            field
+            for field in required_fields
+            if field not in merged
+            or merged[field] is None
+            or (isinstance(merged[field], str) and not merged[field].strip())
+        ]
+        if missing:
+            from gw.core.errors import CleanroomException
+
+            raise CleanroomException(
+                status_code=400,
+                code="INVALID_NODE_PARAMS",
+                message=f"节点 {spec.kind.value} 缺少必填参数：{', '.join(missing)}",
+            )
     return merged
 
 

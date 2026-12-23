@@ -438,6 +438,18 @@ class CanvasTaskStore:
                     job_id,
                 ),
             )
+            if state == TaskStatus.CANCELLED.value:
+                conn.execute(
+                    """
+                    UPDATE canvas_job_nodes
+                    SET state = 'cancelled',
+                        error_code = COALESCE(error_code, 'CANVAS_TASK_CANCELLED'),
+                        error_message = COALESCE(error_message, '任务已取消'),
+                        finished_at = COALESCE(finished_at, ?)
+                    WHERE job_id = ? AND state IN ('pending', 'running', 'waiting_review')
+                    """,
+                    (stamp, job_id),
+                )
             return self._load_job_response(conn, job_id)
 
     def update_node_state(
@@ -566,6 +578,51 @@ class CanvasTaskStore:
                     (stamp, job_id),
                 )
                 interrupted.append(job_id)
+
+            # 兜底收敛：终态任务中若存在异常残留的 running 节点，一并安全收敛
+            stale_rows = conn.execute(
+                """
+                SELECT DISTINCT j.job_id, j.state
+                FROM canvas_jobs j
+                JOIN canvas_job_nodes n ON n.job_id = j.job_id
+                WHERE j.state IN (?, ?, ?) AND n.state = 'running'
+                """,
+                (
+                    TaskStatus.CANCELLED.value,
+                    TaskStatus.FAILED.value,
+                    TaskStatus.COMPLETED.value,
+                ),
+            ).fetchall()
+            for row in stale_rows:
+                stale_job_id = str(row["job_id"])
+                job_state = str(row["state"])
+                node_state = (
+                    "cancelled"
+                    if job_state == TaskStatus.CANCELLED.value
+                    else "failed"
+                )
+                node_err_code = (
+                    "CANVAS_TASK_CANCELLED"
+                    if job_state == TaskStatus.CANCELLED.value
+                    else "CANVAS_TASK_INTERRUPTED"
+                )
+                node_err_msg = (
+                    "任务已取消，收敛残留运行中节点"
+                    if job_state == TaskStatus.CANCELLED.value
+                    else "进程重启导致残留运行中节点中断"
+                )
+                conn.execute(
+                    """
+                    UPDATE canvas_job_nodes
+                    SET state = ?, error_code = COALESCE(error_code, ?),
+                        error_message = COALESCE(error_message, ?),
+                        finished_at = COALESCE(finished_at, ?)
+                    WHERE job_id = ? AND state = 'running'
+                    """,
+                    (node_state, node_err_code, node_err_msg, stamp, stale_job_id),
+                )
+                if stale_job_id not in interrupted:
+                    interrupted.append(stale_job_id)
         return interrupted
 
     def _load_node_rows(

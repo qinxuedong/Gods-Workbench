@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -42,6 +43,7 @@ from gw.projects_hub import service as projects
 from gw.projects_hub.models import ProjectCreateRequest
 
 AUTH_HEADERS = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
 EXPECTED_15_KINDS = {
     "text_prompt",
     "image_asset",
@@ -600,3 +602,362 @@ def test_disk_write_failure_writes_no_fake_asset_and_restart_recovery(env, monke
     assert rec_job.poll_hint is None
     assert rec_job.interrupted_at
     assert restarted.recover_interrupted_jobs() == []
+
+
+def test_m1_n1_default_adapters_real_backend_contracts_and_no_fake_media_asset(
+    env, monkeypatch
+):
+    """M1/N1：验证默认生产适配器与仓库真实后端签名对齐、即梦轮询下载真实产物、绝不把回执写成假媒体资产。"""
+    from gw.core import cli_runtime
+    from gw.episode_pipeline import service as ep_service
+    from gw.god_canvas import executor as canvas_executor
+    from gw.god_workflow import comfy_executor
+    from gw.settings import chat as chat_runtime
+
+    # 1. llm_generate 默认适配器：调用 gw.settings.chat.complete（而非不存在的 gw.ai）
+    captured_chat: dict[str, object] = {}
+
+    def fake_chat_complete(payload, *, agent=False):
+        captured_chat["payload"] = dict(payload)
+        captured_chat["agent"] = agent
+        return {"reply": "第一幕：雨夜霓虹", "model": "mock-chat"}
+
+    monkeypatch.setattr(chat_runtime, "complete", fake_chat_complete)
+    llm_res = canvas_executor._default_llm_complete(
+        {
+            "messages": [
+                {"role": "system", "content": "你是编剧"},
+                {"role": "user", "content": "写一段开场"},
+            ],
+            "max_tokens": 512,
+            "model": "gpt-test",
+        }
+    )
+    assert llm_res["reply"] == "第一幕：雨夜霓虹"
+    assert captured_chat["agent"] is False
+    assert captured_chat["payload"]["message"] == "写一段开场"
+    assert captured_chat["payload"]["system_prompt"] == "你是编剧"
+    assert captured_chat["payload"]["max_output_tokens"] == 512
+    assert captured_chat["payload"]["model"] == "gpt-test"
+
+    # 2. image_generate + video_i2v 默认适配器：提交 + jimeng_query_result 轮询下载真实二进制
+    img_submit_calls: list[dict[str, object]] = []
+    vid_submit_calls: list[dict[str, object]] = []
+    query_calls: list[dict[str, object]] = []
+
+    def fake_submit_image(**kwargs):
+        img_submit_calls.append(dict(kwargs))
+        return {"submit_id": "sub_img_01", "status": "queued", "urls": []}
+
+    def fake_submit_video(**kwargs):
+        vid_submit_calls.append(dict(kwargs))
+        return {"submit_id": "sub_vid_01", "status": "queued"}
+
+    def fake_query_result(submit_id, *, download_dir=None, endpoint="/api/jimeng/tasks"):
+        query_calls.append({"submit_id": submit_id, "endpoint": endpoint})
+        assert download_dir is not None
+        if submit_id == "sub_img_01":
+            out = download_dir / "frame_01.png"
+            out.write_bytes(PNG_BYTES)
+            return {
+                "submit_id": submit_id,
+                "status": "completed",
+                "files": [str(out)],
+                "urls": ["https://example.invalid/frame_01.png"],
+            }
+        if submit_id == "sub_vid_01":
+            out = download_dir / "clip_01.mp4"
+            out.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+            return {
+                "submit_id": submit_id,
+                "status": "completed",
+                "files": [str(out)],
+                "urls": ["https://example.invalid/clip_01.mp4"],
+            }
+        # 模拟无下载文件的异常回执
+        return {"submit_id": submit_id, "status": "completed", "files": [], "urls": []}
+
+    monkeypatch.setattr(cli_runtime, "jimeng_submit_image", fake_submit_image)
+    monkeypatch.setattr(cli_runtime, "jimeng_submit_video", fake_submit_video)
+    monkeypatch.setattr(cli_runtime, "jimeng_query_result", fake_query_result)
+
+    # 通过真实默认执行器（不注入 stub）跑 image_generate -> video_i2v
+    default_svc = GodCanvasService(seed_golden_fixture=False, persistent=True)
+    monkeypatch.setattr(routes_god_canvas, "default_god_canvas_service", default_svc)
+
+    cid, ver = _create_canvas_with_graph(
+        default_svc,
+        env["project_id"],
+        env["owner_key"],
+        nodes=[
+            CanvasNode(
+                entity_id="n_img",
+                kind="image_generate",
+                params={"prompt": "赛博雨夜", "aspect_ratio": "16:9"},
+            ),
+            CanvasNode(
+                entity_id="n_vid",
+                kind="video_i2v",
+                params={"prompt": "推镜头", "duration_sec": 6, "aspect_ratio": "16:9"},
+            ),
+        ],
+        connections=[CanvasConnection(connection_id="c1", from_node="n_img", to_node="n_vid")],
+    )
+    r = env["client"].post(
+        f"/api/canvases/{cid}/tasks",
+        headers=AUTH_HEADERS,
+        json={
+            "expected_version": ver,
+            "entry_nodes": ["n_img"],
+            "run_mode": "cascade",
+            "inputs": {"episode_code": "EP02"},
+        },
+    )
+    assert r.status_code == 202
+    jid = r.json()["job_id"]
+    assert default_svc.wait_for_job(jid, timeout=5.0)
+    detail = default_svc.get_job(jid)
+    assert detail.state == "completed"
+    assert len(img_submit_calls) == 1
+    assert len(vid_submit_calls) == 1
+    # video_i2v 必须按真实关键字签名传 duration、image_path（解析自上游 n_img 资产）与 video_resolution
+    assert vid_submit_calls[0]["duration"] == 6.0
+    assert vid_submit_calls[0]["video_resolution"] == "720p"
+    assert "images" not in vid_submit_calls[0]
+    assert isinstance(vid_submit_calls[0]["image_path"], str)
+    assert vid_submit_calls[0]["image_path"].endswith(".png")
+
+    # 若即梦任务完成但未下载到文件，必须失败且绝不落盘登记假 .png 资产
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_submit_image",
+        lambda **kw: {"submit_id": "sub_empty", "status": "queued"},
+    )
+    before_count = len(
+        asset_repo.list_assets(
+            limit=100, offset=0, query="", kind="", archived=False, project_id=env["project_id"]
+        )["items"]
+    )
+    r_fail = env["client"].post(
+        f"/api/canvases/{cid}/tasks",
+        headers=AUTH_HEADERS,
+        json={"expected_version": ver, "entry_nodes": ["n_img"], "run_mode": "single"},
+    )
+    assert r_fail.status_code == 202
+    jid_fail = r_fail.json()["job_id"]
+    assert default_svc.wait_for_job(jid_fail, timeout=5.0)
+    fail_detail = default_svc.get_job(jid_fail)
+    assert fail_detail.state == "failed"
+    assert fail_detail.error_code == "JIMENG_NO_ARTIFACT_DOWNLOADED"
+    assert fail_detail.output_asset_ids == []
+    after_count = len(
+        asset_repo.list_assets(
+            limit=100, offset=0, query="", kind="", archived=False, project_id=env["project_id"]
+        )["items"]
+    )
+    assert after_count == before_count
+
+    # 3. audio_tts 默认适配器：按 keyword-only 签名调用 ep_service.generate_animatic
+    animatic_calls: list[dict[str, object]] = []
+
+    def fake_generate_animatic(**kwargs):
+        animatic_calls.append(dict(kwargs))
+        return {"pipeline_id": kwargs["pipeline_id"], "timeline_manifest": {"clips": []}}
+
+    monkeypatch.setattr(ep_service, "generate_animatic", fake_generate_animatic)
+    tts_res = canvas_executor._default_audio_tts(
+        {
+            "project_id": env["project_id"],
+            "job_inputs": {
+                "pipeline_id": "ep_001",
+                "shots": [{"shot_id": "S1", "asset_id": "ast_1", "fallback_duration": 3.0}],
+            },
+            "audio_fallback_policy": "degrade_silent",
+        }
+    )
+    assert len(animatic_calls) == 1
+    assert animatic_calls[0]["project_id"] == env["project_id"]
+    assert animatic_calls[0]["pipeline_id"] == "ep_001"
+    assert tts_res["filename"].endswith(".json")
+    assert tts_res["media_kind"] == "document"
+
+    # 4. workflow_tool 默认桥接：正确 await 异步 comfy_executor.submit
+    comfy_calls: list[dict[str, object]] = []
+
+    def fake_require_endpoint():
+        return "http://127.0.0.1:8188"
+
+    async def fake_comfy_submit(prompt, *, client_id=None):
+        comfy_calls.append({"prompt": dict(prompt), "client_id": client_id})
+        return {"prompt_id": "comfy_p_01", "number": 1, "node_errors": {}}
+
+    monkeypatch.setattr(comfy_executor, "require_endpoint", fake_require_endpoint)
+    monkeypatch.setattr(comfy_executor, "submit", fake_comfy_submit)
+    wf_res = canvas_executor._default_workflow_tool(
+        {
+            "workflow_id": "wf_01",
+            "platform": "comfyui",
+            "prompt_graph": {"1": {"class_type": "KSampler"}},
+        }
+    )
+    assert wf_res["prompt_id"] == "comfy_p_01"
+    assert wf_res["workflow_id"] == "wf_01"
+    assert len(comfy_calls) == 1
+
+
+def test_m2_cancel_inflight_node_converges_and_leaves_no_orphan_assets(env, monkeypatch):
+    """M2：运行中任务被取消后，在途节点收敛为 cancelled、无 running 残留、资产台账无孤儿。"""
+    import sqlite3
+    import threading
+
+    started_evt = threading.Event()
+    release_evt = threading.Event()
+
+    def slow_image_generate(_payload):
+        started_evt.set()
+        release_evt.wait(timeout=3.0)
+        return {"content_bytes": PNG_BYTES, "filename": "should_not_persist.png"}
+
+    adapters = _make_stub_adapters()
+    adapters.image_generate = slow_image_generate
+    svc = GodCanvasService(seed_golden_fixture=False, persistent=True, adapters=adapters)
+    monkeypatch.setattr(routes_god_canvas, "default_god_canvas_service", svc)
+
+    cid, ver = _create_canvas_with_graph(
+        svc,
+        env["project_id"],
+        env["owner_key"],
+        nodes=[
+            CanvasNode(entity_id="n1", kind="image_generate", params={"prompt": "慢图"}),
+            CanvasNode(entity_id="n2", kind="video_i2v", params={"prompt": "下游视频"}),
+        ],
+        connections=[CanvasConnection(connection_id="c1", from_node="n1", to_node="n2")],
+    )
+    before_assets = len(
+        asset_repo.list_assets(
+            limit=100, offset=0, query="", kind="", archived=False, project_id=env["project_id"]
+        )["items"]
+    )
+    r = env["client"].post(
+        f"/api/canvases/{cid}/tasks",
+        headers=AUTH_HEADERS,
+        json={"expected_version": ver, "entry_nodes": ["n1"], "run_mode": "cascade"},
+    )
+    assert r.status_code == 202
+    jid = r.json()["job_id"]
+    assert started_evt.wait(timeout=3.0)
+
+    r_cancel = env["client"].post(f"/api/jobs/{jid}/cancel", headers=AUTH_HEADERS)
+    assert r_cancel.status_code == 200
+    assert r_cancel.json()["state"] == "cancelled"
+    assert r_cancel.json()["poll_hint"] is None
+    # 取消接口返回当下即不应存在 running 节点
+    assert all(
+        st["state"] != "running" for st in r_cancel.json()["node_states"].values()
+    )
+
+    release_evt.set()
+    assert svc.wait_for_job(jid, timeout=5.0)
+
+    final_job = svc.get_job(jid)
+    assert final_job.state == "cancelled"
+    assert final_job.poll_hint is None
+    assert final_job.output_asset_ids == []
+    assert final_job.node_states["n1"]["state"] == "cancelled"
+    assert final_job.node_states["n1"]["finished_at"] is not None
+    assert final_job.node_states["n2"]["state"] == "cancelled"
+    assert all(st["state"] != "running" for st in final_job.node_states.values())
+
+    after_assets = len(
+        asset_repo.list_assets(
+            limit=100, offset=0, query="", kind="", archived=False, project_id=env["project_id"]
+        )["items"]
+    )
+    assert after_assets == before_assets
+
+    # 兜底恢复验证：模拟数据库中终态 cancelled 任务残留 running 节点，recover_interrupted 必须收敛
+    db_path = data_root() / "canvas_tasks.sqlite3"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE canvas_job_nodes SET state = 'running', finished_at = NULL WHERE job_id = ? AND entity_id = 'n1'",
+            (jid,),
+        )
+        conn.commit()
+    restarted = GodCanvasService(seed_golden_fixture=False, persistent=True)
+    recovered = restarted.recover_interrupted_jobs()
+    assert jid in recovered
+    after_rec = restarted.get_job(jid)
+    assert after_rec.node_states["n1"]["state"] == "cancelled"
+    assert after_rec.node_states["n1"]["finished_at"] is not None
+
+
+def test_n2_n3_n4_param_validation_filename_sanitization_and_register_rollback(
+    env, monkeypatch
+):
+    """N2/N3/N4：严格必填校验、适配器越界文件名清洗、资产登记失败时回删已写盘文件。"""
+    from gw.core.errors import CleanroomException
+    from gw.god_canvas.catalog import validate_node_params
+
+    # N2：strict=True 校验必填参数（workflow_tool 要求 workflow_id）
+    with pytest.raises(CleanroomException) as exc_info:
+        validate_node_params("workflow_tool", {"workflow_id": ""}, strict=True)
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.code == "INVALID_NODE_PARAMS"
+
+    # N3：适配器返回包含路径穿越的文件名必须被清洗到目标分桶内
+    adapters = _make_stub_adapters()
+    adapters.image_generate = lambda _p: {
+        "content_bytes": PNG_BYTES,
+        "filename": "../../evil_escape.png",
+    }
+    svc = GodCanvasService(seed_golden_fixture=False, persistent=True, adapters=adapters)
+    monkeypatch.setattr(routes_god_canvas, "default_god_canvas_service", svc)
+    cid, ver = _create_canvas_with_graph(
+        svc,
+        env["project_id"],
+        env["owner_key"],
+        nodes=[CanvasNode(entity_id="n1", kind="image_generate", params={"prompt": "test"})],
+        connections=[],
+    )
+    r = env["client"].post(
+        f"/api/canvases/{cid}/tasks",
+        headers=AUTH_HEADERS,
+        json={"expected_version": ver, "entry_nodes": ["n1"], "run_mode": "single"},
+    )
+    assert r.status_code == 202
+    jid = r.json()["job_id"]
+    assert svc.wait_for_job(jid, timeout=5.0)
+    detail = svc.get_job(jid)
+    assert detail.state == "completed"
+    display_path = detail.node_states["n1"]["output"]["display_path"]
+    assert ".." not in display_path
+    assert "02_references/" in display_path
+
+    # N4：写盘成功但 register_asset 失败时，已写盘文件必须被自动回删不留孤儿
+    written_files: list[Path] = []
+    orig_write = adapters.write_artifact
+
+    def tracking_write(**kwargs):
+        path, dpath = orig_write(**kwargs)
+        written_files.append(path)
+        return path, dpath
+
+    def failing_register(**_kwargs):
+        raise RuntimeError("mock register failure")
+
+    adapters_n4 = _make_stub_adapters()
+    adapters_n4.write_artifact = tracking_write
+    adapters_n4.register_asset = failing_register
+    svc_n4 = GodCanvasService(seed_golden_fixture=False, persistent=True, adapters=adapters_n4)
+    monkeypatch.setattr(routes_god_canvas, "default_god_canvas_service", svc_n4)
+    r2 = env["client"].post(
+        f"/api/canvases/{cid}/tasks",
+        headers=AUTH_HEADERS,
+        json={"expected_version": ver, "entry_nodes": ["n1"], "run_mode": "single"},
+    )
+    assert r2.status_code == 202
+    jid2 = r2.json()["job_id"]
+    assert svc_n4.wait_for_job(jid2, timeout=5.0)
+    assert svc_n4.get_job(jid2).state == "failed"
+    assert len(written_files) == 1
+    assert not written_files[0].exists()

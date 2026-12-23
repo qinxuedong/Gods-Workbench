@@ -50,12 +50,49 @@ router = APIRouter(prefix="/api/canvases", tags=["god-canvas"])
 jobs_router = APIRouter(prefix="/api/jobs", tags=["god-canvas-jobs"])
 
 
+def _run_async_in_sync_context(coro):
+    """在同步工作线程或事件循环外部安全执行协程函数。"""
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 def _workflow_tool_comfy_bridge(payload: dict) -> dict:
     """API 装配层桥接 god_workflow 执行器，保持领域包无循环导入。"""
+    import inspect
+
     from gw.god_workflow import comfy_executor
 
     comfy_executor.require_endpoint()
-    return comfy_executor.submit(payload.get("prompt_graph") or {})
+    params = payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}
+    prompt_graph = payload.get("prompt_graph") or params.get("prompt_graph")
+    if not isinstance(prompt_graph, dict) or not prompt_graph:
+        raise CleanroomException(
+            400,
+            "INVALID_WORKFLOW",
+            "workflow_tool 缺少可执行的 prompt_graph",
+        )
+    client_id = str(payload.get("client_id") or "").strip() or None
+    submitted = comfy_executor.submit(prompt_graph, client_id=client_id)
+    if inspect.isawaitable(submitted):
+        submitted = _run_async_in_sync_context(submitted)
+    if not isinstance(submitted, dict):
+        raise CleanroomException(
+            502,
+            "WORKFLOW_PROVIDER_INVALID_RESPONSE",
+            "ComfyUI 工作流提交返回格式非法",
+        )
+    return {
+        **submitted,
+        "workflow_id": str(payload.get("workflow_id") or ""),
+        "platform": str(payload.get("platform") or "comfyui"),
+    }
 
 
 register_workflow_tool_runner(_workflow_tool_comfy_bridge)

@@ -30,7 +30,10 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
+import time
+import uuid
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,6 +43,7 @@ from typing import Any
 from gw.core.errors import CleanroomException
 from gw.core.storage import (
     PROJECT_WORKSPACE_BUCKETS,
+    data_root,
     format_project_media_relative_path,
     resolve_project_workspace_dir,
 )
@@ -95,6 +99,10 @@ class NodeExecutionError(Exception):
         self.message = message
 
 
+class _NodeCancelledSignal(Exception):
+    """内部取消信号：在途节点检测到取消后立即中止落盘与推进。"""
+
+
 def _safe_ascii_filename(prefix: str, job_id: str, entity_id: str, ext: str) -> str:
     """按 GLOBAL-NAMING-SPEC 生成纯 ASCII 安全单段文件名。"""
     clean_prefix = _ASCII_SLUG_RE.sub("_", prefix).strip("._-") or "artifact"
@@ -106,6 +114,30 @@ def _safe_ascii_filename(prefix: str, job_id: str, entity_id: str, ext: str) -> 
         clean_ext = ".bin"
     stem = f"{clean_prefix}_{clean_job}_{clean_entity}"[:_SAFE_FILENAME_MAX]
     return f"{stem}{clean_ext}"
+
+
+def _sanitize_custom_filename(
+    raw_name: Any,
+    fallback_prefix: str,
+    job_id: str,
+    entity_id: str,
+    default_ext: str,
+) -> str:
+    """清洗适配器返回的文件名，防止路径穿越与非 ASCII 字符。"""
+    if not isinstance(raw_name, str) or not raw_name.strip():
+        return _safe_ascii_filename(fallback_prefix, job_id, entity_id, default_ext)
+    candidate = raw_name.strip().replace("\\", "/")
+    base = candidate.split("/")[-1]
+    if not base or base in {".", ".."} or ".." in base or "\x00" in base:
+        return _safe_ascii_filename(fallback_prefix, job_id, entity_id, default_ext)
+    parsed = Path(base)
+    stem = _ASCII_SLUG_RE.sub("_", parsed.stem).strip("._-")
+    ext = _ASCII_SLUG_RE.sub("", parsed.suffix)
+    if not stem:
+        return _safe_ascii_filename(fallback_prefix, job_id, entity_id, default_ext)
+    if not ext or not ext.startswith("."):
+        ext = default_ext if default_ext.startswith(".") else f".{default_ext}"
+    return f"{stem[:_SAFE_FILENAME_MAX]}{ext}"
 
 
 def _node_kind_str(node: CanvasNode) -> str:
@@ -220,22 +252,199 @@ def plan_execution_order(
     return [(node_map[nid], idx) for idx, nid in enumerate(ordered_ids)]
 
 
-def _default_llm_complete(payload: dict[str, Any]) -> dict[str, Any]:
-    from gw.ai import chat_runtime
+def _resolve_upstream_image_paths(payload: dict[str, Any]) -> list[str]:
+    """将显式路径或上游 asset_id 解析为本机可读物理文件路径列表。"""
+    from gw.core import storage as gw_storage
 
-    return chat_runtime.complete(payload, agent=False)
+    paths: list[str] = []
+
+    def _add_if_file(candidate: Any) -> None:
+        if not isinstance(candidate, str) or not candidate.strip():
+            return
+        try:
+            p = Path(candidate.strip())
+            if p.is_file():
+                resolved = str(p.resolve())
+                if resolved not in paths:
+                    paths.append(resolved)
+        except OSError:
+            pass
+
+    _add_if_file(payload.get("image_path"))
+    raw_images = payload.get("images")
+    if isinstance(raw_images, (list, tuple)):
+        for item in raw_images:
+            _add_if_file(item)
+
+    upstream_ids = payload.get("upstream_asset_ids") or []
+    if isinstance(upstream_ids, (list, tuple)) and upstream_ids:
+        try:
+            from gw.asset_registry import dedup_confirm
+            from gw.asset_registry import repository as asset_repo
+
+            raw_state = asset_repo.state().read()
+            assets_map = raw_state.get("assets") or {}
+            for aid in upstream_ids:
+                if not isinstance(aid, str) or not aid.strip():
+                    continue
+                rec = assets_map.get(aid)
+                resolved_path = dedup_confirm.resolve_asset_media_path(
+                    raw_state, aid, record=rec
+                )
+                if resolved_path is not None and resolved_path.is_file():
+                    _add_if_file(str(resolved_path))
+                    continue
+                if isinstance(rec, dict):
+                    display = str(rec.get("display_path") or "").strip()
+                    if display:
+                        try:
+                            p = gw_storage.resolve_within_roots(display)
+                            if p.is_file():
+                                _add_if_file(str(p))
+                                continue
+                        except CleanroomException:
+                            pass
+                        proj_candidate = gw_storage.projects_root() / display
+                        _add_if_file(str(proj_candidate))
+        except Exception:
+            pass
+
+    return paths
+
+
+def _poll_jimeng_artifact(
+    submit_id: str,
+    *,
+    endpoint: str,
+    cancel_event: threading.Event | None = None,
+    max_attempts: int = 30,
+    poll_interval: float = 1.0,
+) -> dict[str, Any]:
+    """轮询 Dreamina CLI 异步队列直至下载真实产物，禁止把回执 JSON 当成品。"""
+    from gw.core import cli_runtime
+
+    download_dir = (
+        data_root()
+        / "tmp_canvas_jimeng"
+        / f"{_ASCII_SLUG_RE.sub('_', submit_id)}_{uuid.uuid4().hex[:8]}"
+    )
+    download_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        attempts = max(1, int(max_attempts))
+        interval = max(0.0, float(poll_interval))
+        for attempt in range(attempts):
+            if cancel_event is not None and cancel_event.is_set():
+                raise _NodeCancelledSignal()
+            queried = cli_runtime.jimeng_query_result(
+                submit_id,
+                download_dir=download_dir,
+                endpoint=endpoint,
+            )
+            status_val = str(queried.get("status") or "").strip().lower()
+            if status_val == "failed":
+                raise NodeExecutionError(
+                    "JIMENG_GENERATION_FAILED",
+                    f"即梦异步生成任务失败：{submit_id}",
+                )
+            if status_val == "completed":
+                files = queried.get("files") or []
+                for raw_path in files:
+                    p = Path(str(raw_path))
+                    if p.is_file() and p.stat().st_size > 0:
+                        return {
+                            "content_bytes": p.read_bytes(),
+                            "filename": p.name,
+                            "submit_id": submit_id,
+                            "urls": queried.get("urls") or [],
+                            "protocol": "jimeng",
+                        }
+                raise NodeExecutionError(
+                    "JIMENG_NO_ARTIFACT_DOWNLOADED",
+                    f"即梦任务 {submit_id} 已完成但未下载到有效媒体文件",
+                )
+            if attempt + 1 < attempts and interval > 0:
+                if cancel_event is not None:
+                    if cancel_event.wait(timeout=interval):
+                        raise _NodeCancelledSignal()
+                else:
+                    time.sleep(interval)
+        raise NodeExecutionError(
+            "JIMENG_POLL_TIMEOUT",
+            f"即梦异步生成任务轮询超时：{submit_id}",
+        )
+    finally:
+        shutil.rmtree(download_dir, ignore_errors=True)
+
+
+def _default_llm_complete(payload: dict[str, Any]) -> dict[str, Any]:
+    from gw.settings import chat as chat_runtime
+
+    message = str(payload.get("message") or "").strip()
+    system_prompt = str(payload.get("system_prompt") or "").strip() or None
+    messages = payload.get("messages")
+    if isinstance(messages, list):
+        for item in messages:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").strip().lower()
+            content = str(item.get("content") or "").strip()
+            if role == "system" and content and not system_prompt:
+                system_prompt = content
+            elif role == "user" and content and not message:
+                message = content
+    if not message:
+        message = str(payload.get("prompt") or "").strip()
+    if not message:
+        raise NodeExecutionError("EMPTY_PROMPT", "llm_generate 缺少输入提示词")
+
+    chat_payload: dict[str, Any] = {"message": message}
+    if system_prompt:
+        chat_payload["system_prompt"] = system_prompt
+    raw_max_tokens = payload.get("max_output_tokens")
+    if raw_max_tokens is None:
+        raw_max_tokens = payload.get("max_tokens")
+    if raw_max_tokens is not None and not isinstance(raw_max_tokens, bool):
+        try:
+            clamped = max(64, min(32768, int(raw_max_tokens)))
+            chat_payload["max_output_tokens"] = clamped
+        except (TypeError, ValueError):
+            pass
+    for opt_key in ("model", "provider_id", "provider", "mode"):
+        val = payload.get(opt_key)
+        if isinstance(val, str) and val.strip():
+            chat_payload[opt_key] = val.strip()
+    return chat_runtime.complete(chat_payload, agent=False)
 
 
 def _default_image_generate(payload: dict[str, Any]) -> dict[str, Any]:
     from gw.core import cli_runtime
 
-    return cli_runtime.jimeng_submit_image(
+    ref_images = _resolve_upstream_image_paths(payload)
+    submitted = cli_runtime.jimeng_submit_image(
         prompt=str(payload.get("prompt") or ""),
         model_version=str(payload.get("model") or ""),
         aspect_ratio=str(payload.get("aspect_ratio") or "16:9"),
         resolution_type=str(payload.get("resolution_type") or "2k"),
-        images=payload.get("images") or None,
+        images=ref_images or None,
         endpoint="/api/canvases/tasks/image_generate",
+    )
+    if str(submitted.get("status") or "").lower() == "failed":
+        raise NodeExecutionError("JIMENG_IMAGE_FAILED", "即梦生图任务提交失败")
+    submit_id = str(submitted.get("submit_id") or "").strip()
+    if not submit_id:
+        raise NodeExecutionError(
+            "JIMENG_SUBMIT_FAILED", "即梦生图接口未返回有效 submit_id"
+        )
+    return _poll_jimeng_artifact(
+        submit_id,
+        endpoint="/api/canvases/tasks/image_generate",
+        cancel_event=payload.get("_cancel_event"),
+        max_attempts=int(payload.get("_jimeng_max_attempts") or 30),
+        poll_interval=float(
+            payload.get("_jimeng_poll_interval")
+            if payload.get("_jimeng_poll_interval") is not None
+            else 1.0
+        ),
     )
 
 
@@ -243,29 +452,82 @@ def _default_video_i2v(payload: dict[str, Any]) -> dict[str, Any]:
     from gw.core import cli_runtime
 
     submit_fn = getattr(cli_runtime, "jimeng_submit_video", None)
-    if callable(submit_fn):
-        return submit_fn(
-            prompt=str(payload.get("prompt") or ""),
-            model_version=str(payload.get("model") or ""),
-            aspect_ratio=str(payload.get("aspect_ratio") or "16:9"),
-            images=payload.get("images") or None,
-            endpoint="/api/canvases/tasks/video_i2v",
+    if not callable(submit_fn):
+        raise NodeExecutionError(
+            "VIDEO_PROVIDER_NOT_CONFIGURED",
+            "视频生成 CLI/队列适配器尚未配置",
         )
-    raise NodeExecutionError(
-        "VIDEO_PROVIDER_NOT_CONFIGURED",
-        "视频生成 CLI/队列适配器尚未配置",
+    ref_images = _resolve_upstream_image_paths(payload)
+    raw_duration = payload.get("duration_sec")
+    if raw_duration is None:
+        raw_duration = payload.get("duration", 5)
+    try:
+        duration_val = float(raw_duration)
+    except (TypeError, ValueError):
+        duration_val = 5.0
+    submitted = submit_fn(
+        prompt=str(payload.get("prompt") or ""),
+        model_version=str(payload.get("model") or ""),
+        duration=duration_val,
+        aspect_ratio=str(payload.get("aspect_ratio") or "16:9"),
+        image_path=ref_images[0] if ref_images else None,
+        video_resolution=str(payload.get("video_resolution") or "720p"),
+        endpoint="/api/canvases/tasks/video_i2v",
+    )
+    if str(submitted.get("status") or "").lower() == "failed":
+        raise NodeExecutionError("JIMENG_VIDEO_FAILED", "即梦视频生成任务提交失败")
+    submit_id = str(submitted.get("submit_id") or "").strip()
+    if not submit_id:
+        raise NodeExecutionError(
+            "JIMENG_SUBMIT_FAILED", "即梦视频接口未返回有效 submit_id"
+        )
+    return _poll_jimeng_artifact(
+        submit_id,
+        endpoint="/api/canvases/tasks/video_i2v",
+        cancel_event=payload.get("_cancel_event"),
+        max_attempts=int(payload.get("_jimeng_max_attempts") or 60),
+        poll_interval=float(
+            payload.get("_jimeng_poll_interval")
+            if payload.get("_jimeng_poll_interval") is not None
+            else 1.0
+        ),
     )
 
 
 def _default_audio_tts(payload: dict[str, Any]) -> dict[str, Any]:
     from gw.episode_pipeline import service as ep_service
 
-    pipeline_id = str(payload.get("pipeline_id") or "").strip()
-    if pipeline_id:
-        return ep_service.generate_animatic(pipeline_id, payload)
+    job_inputs = (
+        payload.get("job_inputs")
+        if isinstance(payload.get("job_inputs"), dict)
+        else {}
+    )
+    project_id = str(payload.get("project_id") or "").strip()
+    pipeline_id = str(
+        payload.get("pipeline_id") or job_inputs.get("pipeline_id") or ""
+    ).strip()
+    shots = payload.get("shots") or job_inputs.get("shots")
+    if project_id and pipeline_id and isinstance(shots, (list, tuple)) and shots:
+        animatic = ep_service.generate_animatic(
+            project_id=project_id,
+            pipeline_id=pipeline_id,
+            shots=shots,
+            audio_fallback_policy=str(
+                payload.get("audio_fallback_policy") or "fail_closed"
+            ),
+            persist_timeline=bool(payload.get("persist_timeline", False)),
+        )
+        return {
+            "content_bytes": json.dumps(
+                animatic, ensure_ascii=False, sort_keys=True
+            ).encode("utf-8"),
+            "filename": f"animatic_{_ASCII_SLUG_RE.sub('_', pipeline_id)}.json",
+            "media_kind": "document",
+            "animatic": animatic,
+        }
     raise NodeExecutionError(
         "TTS_PROVIDER_NOT_CONFIGURED",
-        "未提供可执行的 animatic/TTS 管线参数或语音合成适配器",
+        "未提供可执行的 animatic/TTS 管线参数（需 project_id、pipeline_id 与 shots）或语音合成适配器",
     )
 
 
@@ -304,6 +566,9 @@ def _default_write_artifact(
     """原子落盘产物至 Wave A 项目工作区并返回（物理路径, 受管逻辑路径）。"""
     if bucket not in PROJECT_WORKSPACE_BUCKETS:
         raise NodeExecutionError("INVALID_PROJECT_BUCKET", f"非法项目分桶：{bucket}")
+    clean_name = _sanitize_custom_filename(
+        filename, "artifact", "job", "node", ".bin"
+    )
     target_dir = resolve_project_workspace_dir(
         project_id,
         project_name,
@@ -315,11 +580,14 @@ def _default_write_artifact(
         project_id,
         project_name,
         bucket,
-        filename,
+        clean_name,
         episode_code=episode_code,
     )
-    target_file = target_dir / filename
-    tmp_file = target_dir / f".{filename}.tmp"
+    target_file = (target_dir / clean_name).resolve()
+    resolved_dir = target_dir.resolve()
+    if not target_file.is_relative_to(resolved_dir):
+        raise NodeExecutionError("INVALID_ARTIFACT_PATH", "产物文件名越界")
+    tmp_file = resolved_dir / f".{clean_name}.tmp"
     try:
         with tmp_file.open("wb") as stream:
             stream.write(content)
@@ -463,6 +731,13 @@ class CanvasWorkflowExecutor:
         thread.join(timeout=timeout)
         return not thread.is_alive()
 
+    def prepare_job_run(self, job_id: str) -> threading.Event:
+        """在状态流转临界区内预置取消事件，消除 resume 与 cancel 之间的竞态窗口。"""
+        with self._lock:
+            ev = threading.Event()
+            self._cancel_events[job_id] = ev
+            return ev
+
     def start_job(
         self,
         *,
@@ -479,11 +754,15 @@ class CanvasWorkflowExecutor:
         prior_outputs: dict[str, dict[str, Any]] | None = None,
         resume_gate_node_id: str | None = None,
         resume_decision: dict[str, Any] | None = None,
+        reuse_prepared_event: bool = False,
     ) -> None:
         """启动受控后台执行线程推进任务状态。"""
         with self._lock:
-            cancel_event = threading.Event()
-            self._cancel_events[job_id] = cancel_event
+            if reuse_prepared_event and job_id in self._cancel_events:
+                cancel_event = self._cancel_events[job_id]
+            else:
+                cancel_event = threading.Event()
+                self._cancel_events[job_id] = cancel_event
 
         thread = threading.Thread(
             target=self._run_job_safe,
@@ -743,7 +1022,21 @@ class CanvasWorkflowExecutor:
                     episode_code=episode_code,
                     pipeline_id=pipeline_id,
                     stage_id=stage_id,
+                    cancel_event=cancel_event,
                 )
+            except _NodeCancelledSignal:
+                update_node_fn(
+                    job_id,
+                    eid,
+                    state="cancelled",
+                    kind=kind_str,
+                    topo_order=topo_order,
+                    error_code="CANVAS_TASK_CANCELLED",
+                    error_message="任务已取消，中止当前在途节点",
+                    mark_finished=True,
+                )
+                self._mark_remaining_cancelled(plan[idx + 1 :], job_id, update_node_fn)
+                return
             except NodeExecutionError as exc:
                 update_node_fn(
                     job_id,
@@ -818,7 +1111,18 @@ class CanvasWorkflowExecutor:
                 return
 
             if cancel_event.is_set():
-                # 节点刚返回但任务已被取消：不再推进下游，保持 cancelled 终态
+                # 节点刚返回但任务已被取消：显式收敛当前在途节点并清理竞态遗留资产
+                self._rollback_cancelled_assets(produced_assets)
+                update_node_fn(
+                    job_id,
+                    eid,
+                    state="cancelled",
+                    kind=kind_str,
+                    topo_order=topo_order,
+                    error_code="CANVAS_TASK_CANCELLED",
+                    error_message="任务已取消，收敛在途节点",
+                    mark_finished=True,
+                )
                 self._mark_remaining_cancelled(plan[idx + 1 :], job_id, update_node_fn)
                 return
 
@@ -893,6 +1197,30 @@ class CanvasWorkflowExecutor:
             )
 
     @staticmethod
+    def _rollback_cancelled_assets(asset_ids: list[str]) -> None:
+        """尽力回滚取消竞态窗口内刚登记的孤儿资产及其磁盘文件。"""
+        if not asset_ids:
+            return
+        try:
+            from gw.asset_registry import dedup_confirm
+            from gw.asset_registry import repository as asset_repo
+
+            raw_state = asset_repo.state().read()
+            for aid in asset_ids:
+                media_path = dedup_confirm.resolve_asset_media_path(raw_state, aid)
+                try:
+                    asset_repo.delete_asset(aid, None)
+                except Exception:
+                    pass
+                if media_path is not None:
+                    try:
+                        media_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+
+    @staticmethod
     def _mark_remaining_cancelled(
         remaining: list[tuple[CanvasNode, int]],
         job_id: str,
@@ -905,6 +1233,7 @@ class CanvasWorkflowExecutor:
                 state="cancelled",
                 kind=_node_kind_str(node),
                 topo_order=topo_order,
+                error_code="CANVAS_TASK_CANCELLED",
                 mark_finished=True,
             )
 
@@ -944,8 +1273,9 @@ class CanvasWorkflowExecutor:
         content: bytes,
         episode_code: str | None,
         extra_meta: dict[str, Any] | None = None,
+        media_kind_override: str | None = None,
     ) -> tuple[str, str]:
-        """先原子写盘，成功后再登记统一资产台账；写盘失败绝不写资产记录。"""
+        """先原子写盘，成功后再登记统一资产台账；登记失败回删已写文件，绝不留孤儿。"""
         written_path, display_path = self.adapters.write_artifact(
             project_id=project_id,
             project_name=project_name,
@@ -955,7 +1285,11 @@ class CanvasWorkflowExecutor:
             episode_code=episode_code,
         )
         digest = hashlib.sha256(content).hexdigest()
-        media_kind = _MEDIA_KIND_BY_NODE_KIND.get(kind_str, "unknown")
+        media_kind = (
+            str(media_kind_override)
+            if media_kind_override
+            else _MEDIA_KIND_BY_NODE_KIND.get(kind_str, "unknown")
+        )
         meta = {
             "source": "god_canvas",
             "job_id": job_id,
@@ -963,37 +1297,55 @@ class CanvasWorkflowExecutor:
             "node_kind": kind_str,
             **(extra_meta or {}),
         }
-        registered = self.adapters.register_asset(
-            project_id=project_id,
-            bucket=bucket,
-            display_path=display_path,
-            name=written_path.name,
-            kind=media_kind,
-            sha256=digest,
-            episode_code=episode_code,
-            metadata=meta,
-        )
-        asset_id = str(registered.get("asset_id") or "")
-        if not asset_id:
-            raise NodeExecutionError("ASSET_REGISTER_FAILED", "资产台账登记未返回有效 asset_id")
+        try:
+            registered = self.adapters.register_asset(
+                project_id=project_id,
+                bucket=bucket,
+                display_path=display_path,
+                name=written_path.name,
+                kind=media_kind,
+                sha256=digest,
+                episode_code=episode_code,
+                metadata=meta,
+            )
+            asset_id = str(registered.get("asset_id") or "")
+            if not asset_id:
+                raise NodeExecutionError(
+                    "ASSET_REGISTER_FAILED", "资产台账登记未返回有效 asset_id"
+                )
+        except Exception:
+            try:
+                written_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         return asset_id, display_path
 
     @staticmethod
     def _extract_binary_from_adapter_result(
-        result: dict[str, Any], default_payload: dict[str, Any]
-    ) -> tuple[bytes, str | None]:
+        result: dict[str, Any],
+        default_payload: dict[str, Any],
+        *,
+        allow_json_fallback: bool = True,
+    ) -> tuple[bytes, str | None, bool]:
         raw_bytes = result.get("content_bytes")
-        if isinstance(raw_bytes, (bytes, bytearray)):
-            return bytes(raw_bytes), result.get("filename")
+        if isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0:
+            return bytes(raw_bytes), result.get("filename"), False
         b64 = result.get("content_base64")
         if isinstance(b64, str) and b64:
-            return base64.b64decode(b64), result.get("filename")
-        # 结构化回执 JSON 落盘
+            return base64.b64decode(b64), result.get("filename"), False
+        if not allow_json_fallback:
+            raise NodeExecutionError(
+                "MISSING_MEDIA_ARTIFACT",
+                "媒体生成适配器未返回真实二进制产物，拒绝将回执写入媒体文件",
+            )
+        # 仅允许非图像/视频结构化清单回退 JSON 落盘
         return (
             json.dumps(
                 {**default_payload, **result}, ensure_ascii=False, sort_keys=True
             ).encode("utf-8"),
             result.get("filename"),
+            True,
         )
 
     def _execute_single_node(
@@ -1008,6 +1360,7 @@ class CanvasWorkflowExecutor:
         episode_code: str | None,
         pipeline_id: str | None,
         stage_id: str | None,
+        cancel_event: threading.Event | None = None,
     ) -> tuple[dict[str, Any], list[str]]:
         kind_str = _node_kind_str(node)
         params = _node_params(node)
@@ -1054,13 +1407,21 @@ class CanvasWorkflowExecutor:
                 messages.append({"role": "system", "content": sys_prompt})
             messages.append({"role": "user", "content": prompt_text})
             req: dict[str, Any] = {
+                "message": prompt_text,
                 "messages": messages,
                 "temperature": params.get("temperature", 0.7),
                 "max_tokens": params.get("max_tokens", 1024),
+                "max_output_tokens": params.get("max_tokens", 1024),
             }
+            if sys_prompt:
+                req["system_prompt"] = sys_prompt
             if params.get("model"):
                 req["model"] = params["model"]
+            if params.get("provider_id"):
+                req["provider_id"] = params["provider_id"]
             res = self.adapters.llm_complete(req)
+            if cancel_event is not None and cancel_event.is_set():
+                raise _NodeCancelledSignal()
             text_out = str(
                 res.get("content")
                 or res.get("text")
@@ -1109,6 +1470,8 @@ class CanvasWorkflowExecutor:
                 "upstream_asset_ids": upstream_assets,
                 "project_id": project_id,
                 "pipeline_id": pipeline_id,
+                "job_inputs": job_inputs,
+                "_cancel_event": cancel_event,
             }
             if kind_str == CanvasNodeKind.IMAGE_GENERATE.value:
                 res = self.adapters.image_generate(call_payload)
@@ -1119,14 +1482,31 @@ class CanvasWorkflowExecutor:
             else:
                 res = self.adapters.workflow_tool(call_payload)
 
+            if cancel_event is not None and cancel_event.is_set():
+                raise _NodeCancelledSignal()
+
             if not isinstance(res, dict):
                 raise NodeExecutionError("INVALID_ADAPTER_RESULT", "节点执行适配器返回格式非法")
 
-            content_bytes, custom_name = self._extract_binary_from_adapter_result(
-                res, {"node_id": node.entity_id, "kind": kind_str}
+            strict_media = kind_str in (
+                CanvasNodeKind.IMAGE_GENERATE.value,
+                CanvasNodeKind.VIDEO_I2V.value,
             )
-            filename = custom_name or _safe_ascii_filename(
-                kind_str, job_id, node.entity_id, _DEFAULT_EXT_BY_KIND[kind_str]
+            content_bytes, custom_name, is_json_fallback = (
+                self._extract_binary_from_adapter_result(
+                    res,
+                    {"node_id": node.entity_id, "kind": kind_str},
+                    allow_json_fallback=not strict_media,
+                )
+            )
+            default_ext = ".json" if is_json_fallback else _DEFAULT_EXT_BY_KIND[kind_str]
+            filename = _sanitize_custom_filename(
+                custom_name, kind_str, job_id, node.entity_id, default_ext
+            )
+            media_kind_override = (
+                str(res.get("media_kind"))
+                if isinstance(res.get("media_kind"), str) and res.get("media_kind")
+                else ("document" if is_json_fallback else None)
             )
             asset_id, display_path = self._persist_and_register_artifact(
                 job_id=job_id,
@@ -1139,6 +1519,7 @@ class CanvasWorkflowExecutor:
                 content=content_bytes,
                 episode_code=eff_episode,
                 extra_meta={"provider_result_keys": sorted(res.keys())},
+                media_kind_override=media_kind_override,
             )
             return {
                 "asset_id": asset_id,

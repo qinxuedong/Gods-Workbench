@@ -1528,8 +1528,9 @@ class GodCanvasService:
                 raise CleanroomException(404, "JOB_NOT_FOUND", "任务不存在或不可访问")
             canvas_id = binding["canvas_id"]
         self.authorize_canvas_write(canvas_id, context)
-        self._executor.request_cancel(job_id)
-        return self.cancel_job(job_id)
+        with self._transaction():
+            self._executor.request_cancel(job_id)
+            return self.cancel_job(job_id)
 
     def resume_gate_job(
         self,
@@ -1613,9 +1614,12 @@ class GodCanvasService:
         except GateEvaluationError as exc:
             raise CleanroomException(400, "GATE_EVALUATION_FAILED", str(exc)) from exc
 
-        updated = self.update_job_state(
-            job_id, TaskStatus.RUNNING.value, preserve_result=True
-        )
+        with self._transaction():
+            if auto_execute:
+                self._executor.prepare_job_run(job_id)
+            updated = self.update_job_state(
+                job_id, TaskStatus.RUNNING.value, preserve_result=True
+            )
         if auto_execute:
             project_name = self._resolve_project_name(project_id)
             self._executor.start_job(
@@ -1631,6 +1635,7 @@ class GodCanvasService:
                 get_job_fn=self._get_job_or_none,
                 resume_gate_node_id=target_gate_id,
                 resume_decision=decision,
+                reuse_prepared_event=True,
             )
         return updated
 
@@ -1763,6 +1768,14 @@ class GodCanvasService:
             if state in TERMINAL_TASK_STATES:
                 job.poll_hint = None
                 job.finished_at = stamp
+            if state == TaskStatus.CANCELLED.value:
+                for nstate in self._mem_job_nodes.get(job_id, {}).values():
+                    if nstate.get("state") in ("pending", "running", "waiting_review"):
+                        nstate["state"] = "cancelled"
+                        nstate["error_code"] = (
+                            nstate.get("error_code") or "CANVAS_TASK_CANCELLED"
+                        )
+                        nstate["finished_at"] = nstate.get("finished_at") or stamp
             return copy.deepcopy(job)
 
     def cancel_job(self, job_id: str) -> SmartCanvasTaskResponse:
