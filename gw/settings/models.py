@@ -73,6 +73,10 @@ class StorageSettingsSnapshot(BaseModel):
         default_factory=list,
         description="隐藏素材挂载根目录路径键",
     )
+    projects_root: str | None = Field(
+        None,
+        description="自定义项目媒体根路径；未配置时省略",
+    )
     local_libraries: list[dict[str, Any]] = Field(default_factory=list, description="本地素材库投影")
     data_status: str = Field(DATA_STATUS_NOT_CONFIGURED, description="ok 或 not_configured")
     data_gaps: list[str] = Field(default_factory=list, description="未接入 / 未配置原因")
@@ -98,7 +102,42 @@ class StorageSettingsPatchRequest(BaseModel):
     hidden_asset_hidden: bool | None = Field(
         None, description="显隐命令目标状态；与 hidden_asset_root_id 成对提供"
     )
+    projects_root: str | None = Field(
+        None, max_length=4096, description="项目媒体根路径；传空串可配合 clear_projects_root 恢复默认"
+    )
+    clear_projects_root: bool | None = Field(
+        None, description="为 true 时清除自定义项目媒体根路径并恢复默认回落"
+    )
     expected_version: int | None = Field(None, ge=1, description="保存目录设置必须携带的 CAS 期望版本")
+
+
+class ProjectsRootSnapshot(BaseModel):
+    """``GET/PUT /api/settings/projects-root`` 响应：项目媒体根路径配置快照。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    configured: bool = Field(..., description="是否已配置自定义项目媒体根路径")
+    projects_root: str | None = Field(None, description="已保存的自定义路径；默认回落时为 null")
+    effective_projects_root: str = Field(..., description="当前生效的项目媒体根路径")
+    default_projects_root: str = Field(..., description="未配置时的默认回落路径")
+    source: Literal["custom", "default", "invalid"] = Field(..., description="路径来源")
+    revision: int = Field(..., ge=1, description="共享 storage_settings.json 的 CAS 版本号")
+    disk_free_bytes: int | None = Field(None, description="目标磁盘可用空间字节数；不可读取时为 null")
+    disk_total_bytes: int | None = Field(None, description="目标磁盘总空间字节数；不可读取时为 null")
+    status: Literal["ok", "invalid"] = Field("ok", description="配置健康状态")
+    error_code: str | None = Field(None, description="配置异常时的错误码")
+    error_message: str | None = Field(None, description="配置异常时的中文说明")
+
+
+class ProjectsRootUpdateRequest(BaseModel):
+    """``PUT /api/settings/projects-root`` 请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    projects_root: str | None = Field(None, max_length=4096, description="目标项目媒体根路径；null 表示恢复默认")
+    reset_default: bool = Field(False, description="为 true 时清除自定义路径并恢复默认")
+    expected_version: int | None = Field(None, ge=1, description="CAS 期望版本号")
+    expected_revision: int | None = Field(None, ge=1, description="CAS 期望版本号（兼容别名）")
 
 
 class StorageAllowedRoot(BaseModel):

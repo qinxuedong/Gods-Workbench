@@ -481,8 +481,38 @@
       </section>
 
       <!-- 分区: 目录设置 (data-panel="directories") -->
-      <section class="h-full flex flex-col overflow-hidden directory-settings-panel" data-panel="directories">
-        <iframe title="目录设置" class="directory-settings-frame w-full h-full border-0 bg-transparent" src="/static/asset-manager.html?settings=directories&embedded=1" loading="lazy"></iframe>
+      <section class="h-full flex flex-col overflow-y-auto directory-settings-panel" data-panel="directories">
+        <!-- QIN-753：项目媒体根路径（Projects Root）持久化配置卡 -->
+        <div class="bay-inset gw-projects-root-card" id="projectsRootCard" data-testid="projects-root-card">
+          <div class="gw-projects-root-head">
+            <div class="flex items-center space-x-2 min-w-0">
+              <i data-lucide="hard-drive" class="w-4 h-4 text-[#dfc384] shrink-0"></i>
+              <h3 class="text-slate-200 gw-type-section">项目媒体根路径（Projects Root）</h3>
+            </div>
+            <span id="projectsRootSourceBadge" class="gw-projects-root-badge gw-type-micro" data-source="default">正在读取…</span>
+          </div>
+          <p class="gw-type-body-sm text-slate-400 mt-2">独立于系统盘存放各项目生成的脚本、参考、样片、分镜与导出母带（不迁移既有历史文件）。</p>
+          <div class="gw-projects-root-meta">
+            <div class="min-w-0">
+              <span class="gw-type-body-sm text-slate-400 block mb-1">当前生效路径</span>
+              <div id="projectsRootEffectivePath" class="gw-projects-root-path gw-type-body-sm" title="">正在读取…</div>
+            </div>
+            <div class="shrink-0">
+              <span class="gw-type-body-sm text-slate-400 block mb-1">磁盘可用空间</span>
+              <div id="projectsRootDiskSpace" class="gw-type-body-sm font-mono text-slate-300">—</div>
+            </div>
+          </div>
+          <div class="gw-projects-root-form">
+            <label for="projectsRootInput" class="sr-only">项目媒体根路径</label>
+            <input type="text" id="projectsRootInput" class="gw-projects-root-input gw-type-body-md" placeholder="输入绝对目录路径（如独立的非系统盘项目目录）" autocomplete="off">
+            <div class="gw-projects-root-actions">
+              <button type="button" id="btnSaveProjectsRoot" class="hw-btn hw-btn-gold gw-type-body-md">保存路径</button>
+              <button type="button" id="btnResetProjectsRoot" class="hw-btn gw-type-body-md">恢复默认</button>
+            </div>
+          </div>
+          <div id="projectsRootFeedback" class="gw-projects-root-feedback gw-type-body-sm text-slate-400" role="status" aria-live="polite" data-state="idle"></div>
+        </div>
+        <iframe title="目录设置" class="directory-settings-frame w-full flex-1 min-h-[420px] border-0 bg-transparent" src="/static/asset-manager.html?settings=directories&embedded=1" loading="lazy"></iframe>
       </section>
 
       <section class="h-full flex flex-col overflow-y-auto pr-1" data-panel="smart-search">
@@ -1052,5 +1082,136 @@
     })();
   </script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
+  <style>
+    /* QIN-753：项目媒体根路径（Projects Root）配置卡，兼顾 dark/light 主题对比度与 724/900/1440/1920 宽度不溢出 */
+    .gw-projects-root-card {
+      flex-shrink: 0;
+      margin-bottom: 12px;
+      border-radius: 12px;
+      padding: 14px 16px;
+      min-width: 0;
+    }
+    .gw-projects-root-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .gw-projects-root-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-family: var(--gw-font-mono);
+      font-weight: 600;
+      border: 1px solid rgba(223, 195, 132, 0.35);
+      background: rgba(223, 195, 132, 0.12);
+      color: #eddab3;
+    }
+    .gw-projects-root-badge[data-source="default"] {
+      border-color: rgba(148, 163, 184, 0.35);
+      background: rgba(148, 163, 184, 0.12);
+      color: #cbd5e1;
+    }
+    .gw-projects-root-badge[data-source="invalid"] {
+      border-color: rgba(248, 113, 113, 0.45);
+      background: rgba(239, 68, 68, 0.16);
+      color: #fecaca;
+    }
+    .gw-projects-root-meta {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 16px;
+      align-items: start;
+      margin-top: 10px;
+    }
+    .gw-projects-root-path {
+      font-family: var(--gw-font-mono);
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      color: #f1f5f9;
+      background: rgba(8, 10, 14, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 6px 10px;
+      min-width: 0;
+    }
+    .gw-projects-root-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      min-width: 0;
+    }
+    .gw-projects-root-input {
+      flex: 1 1 260px;
+      min-width: 0;
+      background: #0e1117;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 7px 10px;
+      color: #f1f5f9;
+      font-family: var(--gw-font-mono);
+    }
+    .gw-projects-root-input:focus {
+      outline: none;
+      border-color: #dfc384;
+    }
+    .gw-projects-root-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .gw-projects-root-feedback {
+      margin-top: 8px;
+      min-height: 20px;
+      word-break: break-word;
+    }
+    .gw-projects-root-feedback[data-state="ok"] { color: #34d399; }
+    .gw-projects-root-feedback[data-state="error"] { color: #f87171; }
+    .gw-projects-root-feedback[data-state="pending"] { color: #fbbf24; }
+    html[data-theme="light"] .gw-projects-root-head {
+      border-bottom-color: rgba(15, 23, 42, 0.12);
+    }
+    html[data-theme="light"] .gw-projects-root-path {
+      color: #0f172a;
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+    html[data-theme="light"] .gw-projects-root-input {
+      background: #ffffff;
+      color: #0f172a;
+      border-color: rgba(15, 23, 42, 0.22);
+    }
+    html[data-theme="light"] .gw-projects-root-badge {
+      color: #78350f;
+      background: rgba(217, 119, 6, 0.14);
+      border-color: rgba(180, 83, 9, 0.35);
+    }
+    html[data-theme="light"] .gw-projects-root-badge[data-source="default"] {
+      color: #334155;
+      background: rgba(100, 116, 139, 0.12);
+      border-color: rgba(100, 116, 139, 0.32);
+    }
+    html[data-theme="light"] .gw-projects-root-badge[data-source="invalid"] {
+      color: #991b1b;
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(220, 38, 38, 0.35);
+    }
+    html[data-theme="light"] .gw-projects-root-feedback[data-state="ok"] { color: #047857; }
+    html[data-theme="light"] .gw-projects-root-feedback[data-state="error"] { color: #b91c1c; }
+    html[data-theme="light"] .gw-projects-root-feedback[data-state="pending"] { color: #b45309; }
+    @media (max-width: 900px) {
+      .gw-projects-root-meta {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  </style>
 </body>
 </html>

@@ -61,6 +61,11 @@
   }
   let preferences = {};
   let promptSourceManifest = null;
+  let projectsRootLoadGen = 0;
+  let projectsRootRevision = null;
+  let projectsRootSaving = false;
+  let projectsRootInputDirty = false;
+  let projectsRootLastSavedValue = '';
   try { preferences = JSON.parse(localStorage.getItem(key) || '{}'); } catch(e) {}
   function setSaveState(text){const state=q('#saveState');if(state) state.textContent=text;}
   function save(){localStorage.setItem(key,JSON.stringify(preferences));setSaveState('SAVED');setTimeout(()=>setSaveState('LOCAL SETTINGS'),900);}
@@ -141,6 +146,11 @@
     document.querySelectorAll('[data-panel]').forEach(panel=>panel.classList.toggle('active',panel.dataset.panel===section));
     const params=new URLSearchParams(location.hash.slice(1));params.set('section',section);if(document.documentElement.classList.contains('workspace-embedded'))params.set('embedded','1');history.replaceState(null,'',`${location.pathname}${location.search}#${params.toString()}`);
     if(section==='general' && q('#agentCallLimitCard')) void loadAgentCallLimit({preserveInput:true});
+    if(section==='directories' && q('#projectsRootCard')) {
+      void loadProjectsRoot();
+    } else if (typeof cancelProjectsRootLoad === 'function') {
+      cancelProjectsRootLoad();
+    }
   }
   // 设置页不消费项目上下文（见 BEHAVIOR-SPEC-PRODUCTION-PROJECTS-HUB.md 4.5）：
   // 旧链接或外部入口带来的 project_id 必须在进入时剔除，避免地址栏谎报一个页面并不持有的上下文。
@@ -481,6 +491,7 @@
   init();
   loadPromptSources();
   initRemoteWorkspaceCard();
+  initProjectsRootCard();
 
   function initRemoteWorkspaceCard() {
     const card = q('#remoteWorkspaceCard');
@@ -613,5 +624,184 @@
     if (params.get('action') === 'scan-nas') {
       btnScan?.click();
     }
+  }
+
+  // QIN-753：项目媒体根路径（Projects Root）独立控制块（独立函数，便于并行 rebase）
+  function cancelProjectsRootLoad() {
+    projectsRootLoadGen += 1;
+  }
+
+  function formatProjectsRootBytes(bytes) {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '暂不可读取';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let value = bytes;
+    let idx = 0;
+    while (value >= 1024 && idx < units.length - 1) {
+      value /= 1024;
+      idx += 1;
+    }
+    const digits = idx >= 2 ? 1 : 0;
+    return `${value.toFixed(digits)} ${units[idx]}`;
+  }
+
+  function setProjectsRootFeedback(message, state = 'idle') {
+    const box = q('#projectsRootFeedback');
+    if (!box) return;
+    box.textContent = message || '';
+    box.dataset.state = state;
+    box.setAttribute('role', state === 'error' ? 'alert' : 'status');
+  }
+
+  function setProjectsRootBusy(busy, actionLabel = '') {
+    projectsRootSaving = busy;
+    const input = q('#projectsRootInput');
+    const btnSave = q('#btnSaveProjectsRoot');
+    const btnReset = q('#btnResetProjectsRoot');
+    if (input) input.disabled = busy;
+    if (btnSave) {
+      btnSave.disabled = busy;
+      btnSave.textContent = busy && actionLabel === 'save' ? '保存中…' : '保存路径';
+    }
+    if (btnReset) {
+      btnReset.disabled = busy;
+      btnReset.textContent = busy && actionLabel === 'reset' ? '恢复中…' : '恢复默认';
+    }
+  }
+
+  function applyProjectsRootSnapshot(snapshot, { preserveInput = false } = {}) {
+    if (!snapshot || typeof snapshot !== 'object') return;
+    if (typeof snapshot.revision === 'number' && Number.isFinite(snapshot.revision)) {
+      projectsRootRevision = snapshot.revision;
+    }
+    const badge = q('#projectsRootSourceBadge');
+    const pathEl = q('#projectsRootEffectivePath');
+    const diskEl = q('#projectsRootDiskSpace');
+    const input = q('#projectsRootInput');
+    const source = snapshot.source || (snapshot.configured ? 'custom' : 'default');
+    if (badge) {
+      badge.dataset.source = source;
+      badge.textContent = source === 'custom'
+        ? '用户自定义'
+        : (source === 'invalid' ? '配置异常' : '默认回落');
+    }
+    const effectivePath = snapshot.effective_projects_root || snapshot.default_projects_root || '—';
+    if (pathEl) {
+      pathEl.textContent = effectivePath;
+      pathEl.title = effectivePath;
+    }
+    if (diskEl) {
+      if (typeof snapshot.disk_free_bytes === 'number') {
+        const freeText = formatProjectsRootBytes(snapshot.disk_free_bytes);
+        const totalText = typeof snapshot.disk_total_bytes === 'number'
+          ? ` / ${formatProjectsRootBytes(snapshot.disk_total_bytes)}`
+          : '';
+        diskEl.textContent = `可用 ${freeText}${totalText}`;
+      } else {
+        diskEl.textContent = '暂不可读取';
+      }
+    }
+    const persistedValue = snapshot.projects_root || '';
+    projectsRootLastSavedValue = persistedValue;
+    const isFocusedEditing = Boolean(input && document.activeElement === input && projectsRootInputDirty);
+    const shouldPreserveInput = Boolean(preserveInput) || projectsRootInputDirty || isFocusedEditing;
+    if (input && !shouldPreserveInput) {
+      input.value = persistedValue;
+    }
+    if (snapshot.status === 'invalid' && snapshot.error_message) {
+      setProjectsRootFeedback(`当前配置不可用：${snapshot.error_message}`, 'error');
+    }
+  }
+
+  async function loadProjectsRoot({ preserveInput = false, silentOnError = false } = {}) {
+    const card = q('#projectsRootCard');
+    if (!card) return null;
+    const gen = ++projectsRootLoadGen;
+    try {
+      const snapshot = await api('/api/settings/projects-root');
+      if (gen !== projectsRootLoadGen) return null;
+      applyProjectsRootSnapshot(snapshot, { preserveInput });
+      return snapshot;
+    } catch (error) {
+      if (gen !== projectsRootLoadGen) return null;
+      if (!silentOnError) {
+        const msg = degradationText(error, error?.message || '读取项目媒体根路径失败');
+        setProjectsRootFeedback(msg, 'error');
+        const badge = q('#projectsRootSourceBadge');
+        if (badge && badge.textContent === '正在读取…') {
+          badge.dataset.source = 'invalid';
+          badge.textContent = '读取失败';
+        }
+      }
+      return null;
+    }
+  }
+
+  async function submitProjectsRoot({ resetDefault = false } = {}) {
+    if (projectsRootSaving) return;
+    const input = q('#projectsRootInput');
+    const rawValue = input ? input.value.trim() : '';
+    if (!resetDefault && !rawValue) {
+      setProjectsRootFeedback('请输入绝对目录路径，或点击「恢复默认」。', 'error');
+      return;
+    }
+    setProjectsRootBusy(true, resetDefault ? 'reset' : 'save');
+    setProjectsRootFeedback(resetDefault ? '正在恢复默认路径…' : '正在校验并保存路径…', 'pending');
+    try {
+      if (projectsRootRevision === null) {
+        const current = await api('/api/settings/projects-root');
+        if (current && typeof current.revision === 'number') {
+          projectsRootRevision = current.revision;
+        }
+      }
+      const payload = {
+        projects_root: resetDefault ? null : rawValue,
+        reset_default: resetDefault,
+        expected_version: projectsRootRevision || 1,
+      };
+      const updated = await api('/api/settings/projects-root', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      // 使早先未返回的读取失效，直接采纳写响应真值
+      projectsRootLoadGen += 1;
+      projectsRootInputDirty = false;
+      applyProjectsRootSnapshot(updated, { preserveInput: false });
+      setProjectsRootFeedback(
+        resetDefault ? '已恢复默认项目媒体根路径。' : '已保存项目媒体根路径。',
+        'ok'
+      );
+      // 写后可选刷新：刷新失败绝不否定已成功保存
+      void loadProjectsRoot({ preserveInput: true, silentOnError: true });
+    } catch (error) {
+      const code = error?.code || error?.detail?.code || '';
+      const message = error?.message || error?.detail?.message || '保存项目媒体根路径失败';
+      if (code === 'VERSION_CONFLICT') {
+        setProjectsRootFeedback(`保存冲突：${message}`, 'error');
+      } else {
+        setProjectsRootFeedback(degradationText(error, message), 'error');
+      }
+    } finally {
+      setProjectsRootBusy(false);
+    }
+  }
+
+  function initProjectsRootCard() {
+    const card = q('#projectsRootCard');
+    if (!card) return;
+    const btnSave = q('#btnSaveProjectsRoot');
+    const btnReset = q('#btnResetProjectsRoot');
+    const input = q('#projectsRootInput');
+    btnSave?.addEventListener('click', () => { void submitProjectsRoot({ resetDefault: false }); });
+    btnReset?.addEventListener('click', () => { void submitProjectsRoot({ resetDefault: true }); });
+    input?.addEventListener('input', () => {
+      projectsRootInputDirty = input.value.trim() !== projectsRootLastSavedValue;
+    });
+    input?.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void submitProjectsRoot({ resetDefault: false });
+      }
+    });
   }
 })();

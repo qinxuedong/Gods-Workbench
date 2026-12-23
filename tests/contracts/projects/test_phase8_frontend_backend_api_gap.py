@@ -200,6 +200,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/settings/index-concurrency",
         # 2026-12-23 QIN-747（issue #1049）：智能体单任务模型调用上限持久化配置与热读取。
         "/api/settings/agent-call-limit",
+        # 2026-12-23 QIN-753（issue #1063）：项目媒体根路径（Projects Root）持久化配置。
+        "/api/settings/projects-root",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",
@@ -559,6 +561,8 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/settings/index-concurrency",
         # 2026-12-23 QIN-747（issue #1049）：智能体单任务模型调用上限持久化配置与热读取。
         "/api/settings/agent-call-limit",
+        # 2026-12-23 QIN-753（issue #1063）：项目媒体根路径（Projects Root）持久化配置。
+        "/api/settings/projects-root",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",

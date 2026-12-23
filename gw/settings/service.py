@@ -38,6 +38,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import stat
 import threading
 from collections.abc import Iterable, Sequence
@@ -64,6 +65,8 @@ from gw.settings.models import (
     AssetStructureListResponse,
     AssetStructureMember,
     AssetStructureUpdateRequest,
+    ProjectsRootSnapshot,
+    ProjectsRootUpdateRequest,
     ProviderEntryRequest,
     ProviderSnapshot,
     StorageAllowedRoot,
@@ -220,6 +223,7 @@ class StorageSettingsService:
             "local_library_order": [],
             "local_library_read_only": {},
             "hidden_asset_root_keys": [],
+            "projects_root": None,
         }
 
     # ------------------------------------------------------------------
@@ -387,7 +391,151 @@ class StorageSettingsService:
         )
         if configured:
             snapshot_data["hidden_asset_root_keys"] = list(state.get("hidden_asset_root_keys") or [])
+        if state.get("projects_root"):
+            snapshot_data["projects_root"] = str(state["projects_root"])
         return StorageSettingsSnapshot(**snapshot_data)
+
+    @staticmethod
+    def _probe_disk_usage(path: Path) -> tuple[int | None, int | None]:
+        """探测目标目录所在磁盘的可用空间与总空间；不可读时诚实返回 (None, None)。"""
+        target = path
+        if not target.exists():
+            parent = target.parent
+            if parent.exists():
+                target = parent
+            else:
+                return None, None
+        try:
+            usage = shutil.disk_usage(target)
+        except OSError:
+            return None, None
+        return int(usage.free), int(usage.total)
+
+    @classmethod
+    def _build_projects_root_snapshot(cls, state: dict[str, Any]) -> ProjectsRootSnapshot:
+        """基于 storage_settings 状态构建项目媒体根路径快照（fail-closed 校验已保存路径）。"""
+        revision = int(state.get("revision", 1))
+        default_dir = storage.default_projects_root()
+        raw_root = state.get("projects_root")
+        if raw_root is None or (isinstance(raw_root, str) and not raw_root.strip()):
+            free_bytes, total_bytes = cls._probe_disk_usage(default_dir)
+            return ProjectsRootSnapshot(
+                configured=False,
+                projects_root=None,
+                effective_projects_root=str(default_dir),
+                default_projects_root=str(default_dir),
+                source="default",
+                revision=revision,
+                disk_free_bytes=free_bytes,
+                disk_total_bytes=total_bytes,
+                status="ok",
+                error_code=None,
+                error_message=None,
+            )
+        if not isinstance(raw_root, str):
+            return ProjectsRootSnapshot(
+                configured=True,
+                projects_root=None,
+                effective_projects_root="",
+                default_projects_root=str(default_dir),
+                source="invalid",
+                revision=revision,
+                disk_free_bytes=None,
+                disk_total_bytes=None,
+                status="invalid",
+                error_code="PROJECTS_ROOT_UNAVAILABLE",
+                error_message="已保存的项目媒体根路径配置格式无效",
+            )
+        try:
+            validated = storage.validate_projects_root(raw_root, allow_create=False, check_writable=False)
+        except CleanroomException as exc:
+            return ProjectsRootSnapshot(
+                configured=True,
+                projects_root=raw_root,
+                effective_projects_root=raw_root,
+                default_projects_root=str(default_dir),
+                source="invalid",
+                revision=revision,
+                disk_free_bytes=None,
+                disk_total_bytes=None,
+                status="invalid",
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+        free_bytes, total_bytes = cls._probe_disk_usage(validated)
+        return ProjectsRootSnapshot(
+            configured=True,
+            projects_root=str(validated),
+            effective_projects_root=str(validated),
+            default_projects_root=str(default_dir),
+            source="custom",
+            revision=revision,
+            disk_free_bytes=free_bytes,
+            disk_total_bytes=total_bytes,
+            status="ok",
+            error_code=None,
+            error_message=None,
+        )
+
+    def _read_checked_state_locked(self) -> dict[str, Any]:
+        """在锁内严格读取 storage_settings.json；损坏时 fail-closed 抛 503，绝不静默重置。"""
+        state, ok = storage.load_with_status("storage_settings", None)
+        if not ok or (state is not None and not isinstance(state, dict)):
+            raise CleanroomException(
+                503,
+                "STORAGE_SETTINGS_CORRUPT",
+                "存储配置文件损坏或不可读取，已拒绝覆盖原文件",
+            )
+        return copy.deepcopy(state) if state is not None else self._empty_state()
+
+    def get_projects_root(self) -> ProjectsRootSnapshot:
+        """读取项目媒体根路径配置快照；配置文件损坏时 fail-closed 返回 503。"""
+        with storage.namespace_lock("storage_settings"):
+            state = self._read_checked_state_locked()
+        return self._build_projects_root_snapshot(state)
+
+    def update_projects_root(self, payload: ProjectsRootUpdateRequest) -> ProjectsRootSnapshot:
+        """更新或恢复默认项目媒体根路径；严格校验路径安全性与 CAS revision。"""
+        expected = payload.expected_version if payload.expected_version is not None else payload.expected_revision
+        _require_positive_version(expected, "项目媒体根路径设置")
+        if payload.reset_default and payload.projects_root is not None and payload.projects_root.strip():
+            raise CleanroomException(400, "INVALID_REQUEST", "reset_default 与自定义 projects_root 不能同时提供")
+
+        new_root: str | None
+        if payload.reset_default or payload.projects_root is None:
+            new_root = None
+        else:
+            raw = payload.projects_root.strip()
+            if not raw:
+                raise CleanroomException(
+                    400,
+                    "INVALID_PROJECTS_ROOT",
+                    "项目媒体根路径不能为空；如需恢复默认请点击恢复默认",
+                )
+            validated = storage.validate_projects_root(raw, allow_create=True, check_writable=True)
+            new_root = str(validated)
+
+        with storage.namespace_lock("storage_settings"):
+            state = self._read_checked_state_locked()
+            revision = int(state.get("revision", 1))
+            if expected != revision:
+                raise _conflict(
+                    "VERSION_CONFLICT",
+                    expected,
+                    revision,
+                    f"项目媒体根路径设置版本冲突（期望 {expected}，当前 {revision}），请重新读取后重试",
+                )
+            state["projects_root"] = new_root
+            state["revision"] = revision + 1
+            try:
+                storage.save("storage_settings", state)
+            except OSError as exc:
+                raise CleanroomException(
+                    503,
+                    "STORAGE_WRITE_FAILED",
+                    "保存项目媒体根路径失败，原配置未变更",
+                ) from exc
+            return self._build_projects_root_snapshot(state)
 
     @staticmethod
     def _build_local_libraries(
@@ -477,6 +625,19 @@ class StorageSettingsService:
                 read_only = dict(payload.local_library_read_only)
             if payload.hidden_asset_root_keys is not None:
                 hidden_root_keys = _normalize_hidden_asset_root_keys(payload.hidden_asset_root_keys)
+            projects_root = state.get("projects_root")
+            if payload.clear_projects_root and payload.projects_root is not None and payload.projects_root.strip():
+                raise CleanroomException(400, "INVALID_REQUEST", "clear_projects_root 与 projects_root 不能同时提供")
+            if payload.clear_projects_root:
+                projects_root = None
+            elif payload.projects_root is not None:
+                raw_pr = payload.projects_root.strip()
+                if not raw_pr:
+                    projects_root = None
+                else:
+                    projects_root = str(
+                        storage.validate_projects_root(raw_pr, allow_create=True, check_writable=True)
+                    )
             state.update({
                 "dirs": dirs,
                 "extra_local_entries": entries,
@@ -484,6 +645,7 @@ class StorageSettingsService:
                 "local_library_order": order,
                 "local_library_read_only": read_only,
                 "hidden_asset_root_keys": hidden_root_keys,
+                "projects_root": projects_root,
                 "configured": True,
                 "revision": revision + 1,
             })
