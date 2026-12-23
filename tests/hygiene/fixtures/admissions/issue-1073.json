@@ -10,8 +10,11 @@
     "gw/projects_hub/service.py",
     "tests/contracts/projects/test_qin_759_project_folder_binding.py",
     "tests/frontend/node-files.txt",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
     "tests/frontend/qin-759-project-folder-binding.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-1073.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
     "web/js/controllers/projects-controller.js",
     "web/pages/projects.html"
   ],

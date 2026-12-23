@@ -384,3 +384,58 @@ test('default 模式只读提示明确标注冻结子目录锚点与项目根切
   assert.match(getEl('editProjectWorkspaceDirDisplay').title, /锚点（已冻结）/);
   assert.match(getEl('editProjectWorkspaceDirDisplay').title, /若已切换项目根/);
 });
+
+test('双入口（顶栏「新建项目」与「一键立项点火」）均经标准入口打开并解析真实项目根预览', async () => {
+  assert.equal(
+    htmlSource.includes("HardwareDeck.openModal('newProjectModal')"),
+    false,
+    '不得存在绕过 WorkbenchProjects.openNewProjectModal() 的裸 openModal 入口'
+  );
+  const topbarMatch = htmlSource.match(/title="新建项目"\s+onclick="([^"]+)"/);
+  const orbMatch = htmlSource.match(/title="一键立项点火"\s+onclick="([^"]+)"/);
+  assert.ok(topbarMatch, '缺少顶栏「新建项目」按钮 onclick');
+  assert.ok(orbMatch, '缺少「一键立项点火」按钮 onclick');
+  assert.equal(topbarMatch[1], 'WorkbenchProjects.openNewProjectModal()');
+  assert.equal(orbMatch[1], 'WorkbenchProjects.openNewProjectModal()');
+
+  for (const [entryLabel, onclickExpr] of [
+    ['顶栏新建项目', topbarMatch[1]],
+    ['一键立项点火', orbMatch[1]]
+  ]) {
+    const calls = [];
+    const { ctrl, getEl, openedModals } = createHarness(async url => {
+      calls.push(String(url));
+      if (String(url).includes('/api/settings/projects-root')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            effective_projects_root: '/mnt/studio/projects',
+            default_projects_root: '/mnt/studio/projects',
+            source: 'settings'
+          })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+    });
+
+    assert.equal(onclickExpr, 'WorkbenchProjects.openNewProjectModal()', `${entryLabel} 必须调用标准入口`);
+    ctrl.openNewProjectModal();
+    await new Promise(resolve => setImmediate(resolve));
+    getEl('newProjectNameInput').value = '深渊回响测试片';
+    ctrl.updateNewProjectWorkspacePreview();
+
+    assert.ok(openedModals.includes('newProjectModal'), `${entryLabel} 应打开新建项目弹窗`);
+    assert.ok(
+      calls.some(u => u.includes('/api/settings/projects-root')),
+      `${entryLabel} 应触发 /api/settings/projects-root 拉取`
+    );
+    const previewText = getEl('newProjectWorkspacePreview').textContent;
+    assert.equal(
+      previewText.includes('<ProjectsRoot>'),
+      false,
+      `${entryLabel} 预览不得停留在未解析占位符 <ProjectsRoot>`
+    );
+    assert.equal(previewText, '/mnt/studio/projects/深渊回响测试片__<short_id>');
+  }
+});
