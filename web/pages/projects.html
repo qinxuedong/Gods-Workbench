@@ -250,7 +250,6 @@
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(10, 12, 16, 0.85);
       color: #cbd5e1;
-      font-size: 12px;
       cursor: pointer;
       transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
     }
@@ -864,10 +863,10 @@
         <div id="newProjectWorkspaceSection" class="space-y-2">
           <label class="block gw-type-body-sm font-mono text-slate-400">存储位置</label>
           <div class="gw-workspace-mode-group" role="radiogroup" aria-label="项目存储位置模式">
-            <button type="button" id="newProjectWorkspaceModeDefault" class="gw-workspace-mode-btn active" role="radio" aria-checked="true" aria-pressed="true" data-workspace-mode="default" onclick="WorkbenchProjects.setNewProjectWorkspaceMode('default')">
+            <button type="button" id="newProjectWorkspaceModeDefault" class="gw-workspace-mode-btn gw-type-body-sm active" role="radio" aria-checked="true" aria-pressed="true" data-workspace-mode="default" onclick="WorkbenchProjects.setNewProjectWorkspaceMode('default')">
               <span>继承默认项目根路径</span>
             </button>
-            <button type="button" id="newProjectWorkspaceModeCustom" class="gw-workspace-mode-btn" role="radio" aria-checked="false" aria-pressed="false" data-workspace-mode="custom" onclick="WorkbenchProjects.setNewProjectWorkspaceMode('custom')">
+            <button type="button" id="newProjectWorkspaceModeCustom" class="gw-workspace-mode-btn gw-type-body-sm" role="radio" aria-checked="false" aria-pressed="false" data-workspace-mode="custom" onclick="WorkbenchProjects.setNewProjectWorkspaceMode('custom')">
               <span>自定义文件夹</span>
             </button>
           </div>

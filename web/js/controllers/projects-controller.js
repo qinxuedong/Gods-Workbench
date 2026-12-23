@@ -572,6 +572,27 @@ window.WorkbenchProjects = (function () {
     window.HardwareDeck?.closeModal('newProjectModal');
   }
 
+  async function refreshAfterProjectCreate(createdProject) {
+    try {
+      const res = await fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
+      if (!res.ok) {
+        showToast('项目已创建成功，但列表刷新失败，可稍后手动刷新', 'warning');
+        return;
+      }
+      const data = await res.json();
+      const rawList = Array.isArray(data?.projects) ? data.projects : (Array.isArray(data) ? data : null);
+      if (!rawList) return;
+      if (state.filterScope === 'active') {
+        const normalized = rawList.map(item => ({ ...item, id: item.id || item.project_id }));
+        const hasCreated = createdProject?.id && normalized.some(item => item.id === createdProject.id);
+        state.projects = hasCreated ? normalized : [createdProject, ...normalized];
+        render();
+      }
+    } catch (_) {
+      showToast('项目已创建成功，但列表刷新失败，可稍后手动刷新', 'warning');
+    }
+  }
+
   async function pickNewProjectWorkspaceDir() {
     if (state.createSubmitting) return;
     const input = document.getElementById('newProjectWorkspaceDirInput');
@@ -1450,6 +1471,14 @@ window.WorkbenchProjects = (function () {
     const gatesInput = document.getElementById('newProjectGatesInput');
     const workspaceDirInput = document.getElementById('newProjectWorkspaceDirInput');
 
+    const reportCreateError = message => {
+      if (typeof setCreateModalError === 'function') setCreateModalError(message);
+    };
+    const setBusy = busy => {
+      if (typeof setCreateModalBusy === 'function') setCreateModalBusy(busy);
+      else state.createSubmitting = Boolean(busy);
+    };
+
     const name = nameInput?.value?.trim();
     if (!name) return;
 
@@ -1457,7 +1486,7 @@ window.WorkbenchProjects = (function () {
     const customDir = workspaceDirInput?.value?.trim() || '';
     if (workspaceMode === 'custom' && !customDir) {
       const msg = '请填写或选择自定义项目文件夹的绝对路径';
-      setCreateModalError(msg);
+      reportCreateError(msg);
       showToast(msg, 'error');
       return;
     }
@@ -1476,7 +1505,7 @@ window.WorkbenchProjects = (function () {
 
     const gateLines = String(gatesInput?.value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (gateLines.length > 32) {
-      setCreateModalError('初始阶段门最多32项');
+      reportCreateError('初始阶段门最多32项');
       showToast('初始阶段门最多32项', 'error');
       return;
     }
@@ -1486,7 +1515,7 @@ window.WorkbenchProjects = (function () {
         const divider = line.indexOf('|');
         if (divider < 1 || !line.slice(divider + 1).trim()) {
           const msg = `第${index + 1}行阶段门格式错误，请使用 code|阶段名称`;
-          setCreateModalError(msg);
+          reportCreateError(msg);
           showToast(msg, 'error');
           return;
         }
@@ -1497,15 +1526,15 @@ window.WorkbenchProjects = (function () {
         payload.client_request_id = projectCreateRequestId(payload);
       } catch (e) {
         const msg = e.message || '无法创建幂等请求键';
-        setCreateModalError(msg);
+        reportCreateError(msg);
         showToast(msg, 'error');
         return;
       }
     }
 
-    setCreateModalError('');
-    setCreateModalBusy(true);
-    const submissionGen = ++state.createSubmissionGen;
+    reportCreateError('');
+    setBusy(true);
+    const submissionGen = (state.createSubmissionGen = (state.createSubmissionGen || 0) + 1);
 
     try {
       const res = await fetch('/api/asset-registry/projects', {
@@ -1515,112 +1544,92 @@ window.WorkbenchProjects = (function () {
         body: JSON.stringify(payload)
       });
       if (submissionGen !== state.createSubmissionGen) return;
-      if (res.ok) {
-        const resData = await res.json();
-        if (submissionGen !== state.createSubmissionGen) return;
-        const raw = resData.project || resData;
-        // 契约回传稳定ID、版本与冻结目录绑定；补齐项目卡片渲染所需名称。
-        const created = {
-          ...raw,
-          id: raw.id || raw.project_id,
-          name: raw.name || payload.name,
-          project_type: raw.project_type || payload.project_type,
-          description: raw.description ?? payload.description,
-          workspace_mode: raw.workspace_mode || payload.workspace_mode,
-          workspace_dir: raw.workspace_dir ?? payload.workspace_dir ?? null
-        };
-        const existingIndex = state.projects.findIndex(item => (item.id || item.project_id) === created.id);
-        if (existingIndex >= 0) state.projects[existingIndex] = { ...state.projects[existingIndex], ...created };
-        else state.projects.unshift(created);
-        if (created.id) {
-          localStorage.setItem('workspace_project_id', created.id);
-          localStorage.setItem('workspace_project_name', created.name || created.title || payload.name);
-          selectProject(created.id);
-        }
-
-        let verifiedGates = null;
-        if (Array.isArray(payload.gates)) {
-          try {
-            const gatesRes = await fetch(`/api/asset-registry/projects/${encodeURIComponent(created.id)}/gates`, {
-              method: 'GET', credentials: 'same-origin'
-            });
-            if (submissionGen !== state.createSubmissionGen) return;
-            const gatesData = await gatesRes.json().catch(() => null);
-            const gates = gatesData?.gates;
-            const matchesRequest = Array.isArray(gates) && gates.length === payload.gates.length &&
-              gates.every((gate, index) => gate.project_id === created.id &&
-                gate.code === String(payload.gates[index].code).trim().toLowerCase() &&
-                gate.name === payload.gates[index].name && gate.state === 'pending' && gate.version === 1);
-            if (!gatesRes.ok || gatesData?.project_id !== created.id || !matchesRequest) {
-              throw new Error('gate readback did not match the submitted project');
-            }
-            verifiedGates = gates;
-          } catch (e) {
-            console.warn('\u9879\u76ee\u521b\u5efa\u5df2\u786e\u8ba4\uff0c\u9636\u6bb5\u95e8\u56de\u8bfb\u5c1a\u672a\u9a8c\u8bc1:', e);
-            setDispatchStatus('service_unavailable', 'GET /api/asset-registry/projects/{project_id}/gates');
-            showToast('\u9879\u76ee\u5df2\u521b\u5efa\uff0c\u4f46\u9636\u6bb5\u95e8\u56de\u8bfb\u672a\u9a8c\u8bc1\uff1b\u8bf7\u4fdd\u6301\u5185\u5bb9\u76f8\u540c\u91cd\u8bd5\uff0c\u5e42\u7b49\u952e\u4f1a\u9632\u6b62\u91cd\u590d\u521b\u5efa', 'warning');
-            setCreateModalBusy(false);
-            render();
-            return;
-          }
-        }
-
-        const requestKeyCleared = clearProjectCreateRequestId(payload.client_request_id);
-        if (!requestKeyCleared) {
-          showToast('\u9879\u76ee\u5df2\u521b\u5efa\uff0c\u4f46\u6d4f\u89c8\u5668\u672a\u80fd\u6e05\u7406\u5e42\u7b49\u952e\uff1b\u8bf7\u5237\u65b0\u9875\u9762\u540e\u518d\u521b\u5efa\u540c\u540d\u9879\u76ee', 'warning');
-        }
-        showToast(verifiedGates ? verifiedProjectGateSummary(verifiedGates) : '\u9879\u76ee\u5df2\u6210\u529f\u521b\u5efa\u5e76\u521d\u59cb\u5316\u672c\u5730\u5de5\u7a0b\u76ee\u5f55', 'success');
-        setDispatchStatus('ok', 'POST /api/asset-registry/projects \u771f\u5b9e\u521b\u5efa\u6210\u529f');
-        setCreateModalBusy(false);
-        HardwareDeck.closeModal('newProjectModal');
-        nameInput.value = '';
-        if (descInput) descInput.value = '';
-        if (gatesInput) gatesInput.value = '';
-        if (workspaceDirInput) workspaceDirInput.value = '';
-        setNewProjectWorkspaceMode('default');
-        window.GWProjectDateRange?.setRange(document.querySelector('#newProjectModal [data-project-date-range]'), '', '');
-        render();
-
-        // 写后刷新：尝试从后端同步最新项目列表；刷新失败不得否定已成功创建。
-        refreshAfterProjectCreate(created);
-      } else {
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         if (submissionGen !== state.createSubmissionGen) return;
         if (res.status === 503) setDispatchStatus('service_unavailable', 'HTTP ' + res.status);
         else if (res.status === 404 || res.status === 501) setDispatchStatus('not_integrated', 'HTTP ' + res.status);
-        const errMsg = extractErrorMessage(errJson, res) || '新建项目失败';
-        setCreateModalError(errMsg);
+        const errMsg = (typeof extractErrorMessage === 'function' ? extractErrorMessage(errJson, res) : null) || '新建项目失败';
+        reportCreateError(errMsg);
         showToast(errMsg, 'error');
-        setCreateModalBusy(false);
+        setBusy(false);
+        return;
       }
+
+      const resData = await res.json();
+      if (submissionGen !== state.createSubmissionGen) return;
+      const raw = resData.project || resData;
+      // 契约回传稳定ID、版本与冻结目录绑定；补齐项目卡片渲染所需名称。
+      const created = {
+        ...raw,
+        id: raw.id || raw.project_id,
+        name: raw.name || payload.name,
+        project_type: raw.project_type || payload.project_type,
+        description: raw.description ?? payload.description,
+        workspace_mode: raw.workspace_mode || payload.workspace_mode,
+        workspace_dir: raw.workspace_dir ?? payload.workspace_dir ?? null
+      };
+      const existingIndex = state.projects.findIndex(item => (item.id || item.project_id) === created.id);
+      if (existingIndex >= 0) state.projects[existingIndex] = { ...state.projects[existingIndex], ...created };
+      else state.projects.unshift(created);
+      if (created.id) {
+        localStorage.setItem('workspace_project_id', created.id);
+        localStorage.setItem('workspace_project_name', created.name || created.title || payload.name);
+        selectProject(created.id);
+      }
+
+      let verifiedGates = null;
+      if (Array.isArray(payload.gates)) {
+        try {
+          const gatesRes = await fetch(`/api/asset-registry/projects/${encodeURIComponent(created.id)}/gates`, {
+            method: 'GET', credentials: 'same-origin'
+          });
+          if (submissionGen !== state.createSubmissionGen) return;
+          const gatesData = await gatesRes.json().catch(() => null);
+          const gates = gatesData?.gates;
+          const matchesRequest = Array.isArray(gates) && gates.length === payload.gates.length &&
+            gates.every((gate, index) => gate.project_id === created.id &&
+              gate.code === String(payload.gates[index].code).trim().toLowerCase() &&
+              gate.name === payload.gates[index].name && gate.state === 'pending' && gate.version === 1);
+          if (!gatesRes.ok || gatesData?.project_id !== created.id || !matchesRequest) {
+            throw new Error('gate readback did not match the submitted project');
+          }
+          verifiedGates = gates;
+        } catch (e) {
+          console.warn('\u9879\u76ee\u521b\u5efa\u5df2\u786e\u8ba4\uff0c\u9636\u6bb5\u95e8\u56de\u8bfb\u5c1a\u672a\u9a8c\u8bc1:', e);
+          setDispatchStatus('service_unavailable', 'GET /api/asset-registry/projects/{project_id}/gates');
+          showToast('\u9879\u76ee\u5df2\u521b\u5efa\uff0c\u4f46\u9636\u6bb5\u95e8\u56de\u8bfb\u672a\u9a8c\u8bc1\uff1b\u8bf7\u4fdd\u6301\u5185\u5bb9\u76f8\u540c\u91cd\u8bd5\uff0c\u5e42\u7b49\u952e\u4f1a\u9632\u6b62\u91cd\u590d\u521b\u5efa', 'warning');
+          setBusy(false);
+          render();
+          return;
+        }
+      }
+
+      const requestKeyCleared = clearProjectCreateRequestId(payload.client_request_id);
+      setDispatchStatus('ok', 'POST /api/asset-registry/projects 真实创建成功');
+      if (!requestKeyCleared) {
+        showToast('项目已创建，但浏览器未能清理幂等键；请刷新页面后再创建同名项目', 'warning');
+      }
+      showToast(verifiedGates ? verifiedProjectGateSummary(verifiedGates) : '项目已成功创建并初始化本地工程目录', 'success');
+      setBusy(false);
+      HardwareDeck.closeModal('newProjectModal');
+      nameInput.value = '';
+      if (descInput) descInput.value = '';
+      if (gatesInput) gatesInput.value = '';
+      if (workspaceDirInput) workspaceDirInput.value = '';
+      if (typeof setNewProjectWorkspaceMode === 'function') setNewProjectWorkspaceMode('default');
+      window.GWProjectDateRange?.setRange(document.querySelector('#newProjectModal [data-project-date-range]'), '', '');
+      render();
+
+      // 写后刷新：尝试从后端同步最新项目列表；刷新失败不得否定已成功创建。
+      if (typeof refreshAfterProjectCreate === 'function') refreshAfterProjectCreate(created);
     } catch (e) {
       if (submissionGen !== state.createSubmissionGen) return;
       console.error('新建项目请求失败:', e);
       const errMsg = '网络连接异常，新建项目失败';
-      setCreateModalError(errMsg);
+      reportCreateError(errMsg);
       showToast(errMsg, 'error');
-      setCreateModalBusy(false);
-    }
-  }
-
-  async function refreshAfterProjectCreate(createdProject) {
-    try {
-      const res = await fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
-      if (!res.ok) {
-        showToast('项目已创建成功，但列表刷新失败，可稍后手动刷新', 'warning');
-        return;
-      }
-      const data = await res.json();
-      const rawList = Array.isArray(data?.projects) ? data.projects : (Array.isArray(data) ? data : null);
-      if (!rawList) return;
-      if (state.filterScope === 'active') {
-        const normalized = rawList.map(item => ({ ...item, id: item.id || item.project_id }));
-        const hasCreated = createdProject?.id && normalized.some(item => item.id === createdProject.id);
-        state.projects = hasCreated ? normalized : [createdProject, ...normalized];
-        render();
-      }
-    } catch (_) {
-      showToast('项目已创建成功，但列表刷新失败，可稍后手动刷新', 'warning');
+      setBusy(false);
     }
   }
 
