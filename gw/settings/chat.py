@@ -926,7 +926,42 @@ def complete(payload: dict[str, Any], *, agent: bool = False) -> dict[str, Any]:
     return result
 
 
+def _shutdown_stream_sockets(*resources: Any) -> None:
+    """close() 前先对底层 socket 做 shutdown(SHUT_RDWR)。
+
+    Linux 内核在线程 A 阻塞 recv() 时，线程 B 仅 close() 同一 fd 不会唤醒 recv() 也不发 FIN；
+    shutdown(SHUT_RDWR) 会立即发送 FIN 并让阻塞 recv 返回 EOF（Windows 同样安全幂等）。
+    仅作用于真实 socket.socket，伪上游或已关闭连接异常静默忽略，不阻断后续 close()。
+    """
+    import socket
+
+    queue: list[tuple[Any, int]] = [(item, 0) for item in resources if item is not None]
+    seen: set[int] = set()
+    index = 0
+    while index < len(queue) and index < 256:
+        obj, depth = queue[index]
+        index += 1
+        oid = id(obj)
+        if oid in seen:
+            continue
+        seen.add(oid)
+        if isinstance(obj, socket.socket):
+            try:
+                obj.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            continue
+        if depth >= 10 or isinstance(obj, (str, bytes, int, float, bool, dict, list, tuple, set, type(None))):
+            continue
+        attrs = getattr(obj, "__dict__", None)
+        if isinstance(attrs, dict):
+            for value in attrs.values():
+                if value is not None and not callable(value):
+                    queue.append((value, depth + 1))
+
+
 def _close_stream_resources(response: Any, client: Any) -> None:
+    _shutdown_stream_sockets(response, client)
     for resource in (response, client):
         if resource is None:
             continue

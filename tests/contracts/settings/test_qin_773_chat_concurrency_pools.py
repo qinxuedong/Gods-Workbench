@@ -949,6 +949,7 @@ def test_stream_task_cancellation_releases_slot_without_manual_generator_close(r
     """流任务被外层取消（CancelledError，如 BaseHTTPMiddleware 取消）也立即释放槽位与上游连接。"""
     app = real_disconnect_servers["app"]
     port = real_disconnect_servers["port"]
+    upstream = real_disconnect_servers["upstream"]
     assert _fg_active() == 0
 
     async def scenario() -> None:
@@ -993,3 +994,7 @@ def test_stream_task_cancellation_releases_slot_without_manual_generator_close(r
 
     asyncio.run(scenario())
     assert _fg_active() == 0
+    deadline = time.monotonic() + 2.0
+    while not upstream.peer_closed_times and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert upstream.peer_closed_times, "流任务取消后上游 TCP socket 未关闭"
