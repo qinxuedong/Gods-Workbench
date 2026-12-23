@@ -418,7 +418,10 @@
         notice.textContent = '模型配置未就绪；请前往设置页配置模型平台。';
       }
     }
-    if (goSettings) goSettings.classList.toggle('hidden', Boolean(ready));
+    if (goSettings) {
+      if (goSettings.classList) goSettings.classList.toggle('hidden', Boolean(ready));
+      goSettings.hidden = Boolean(ready);
+    }
   }
 
   async function loadAgentConfig() {
