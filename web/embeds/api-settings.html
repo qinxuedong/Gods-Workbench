@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin741">
+    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin745">
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
     <div class="page">
@@ -47,7 +47,10 @@
                 <aside class="sidebar">
                     <div class="side-section-title" data-i18n="api.providersTitle">云端 / 自建 API</div>
                     <div id="providerList" class="provider-list btn-segmented-deck" role="group" aria-label="选择 API 平台"></div>
-                    <button class="hw-btn w-full" type="button" onclick="addProvider()"><i data-lucide="plus" class="w-4 h-4"></i><span data-i18n="api.addProvider">新增平台</span></button>
+                    <div class="sidebar-add-actions">
+                        <button id="openPresetPickerBtn" class="hw-btn hw-btn-gold" type="button" onclick="openProviderPresetPicker()" aria-controls="providerPresetOverlay" data-floating-trigger="providerPresetOverlay"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span data-i18n="api.addFromPreset">预设模板</span></button>
+                        <button class="hw-btn" type="button" onclick="addProvider()"><i data-lucide="plus" class="w-4 h-4"></i><span data-i18n="api.addProvider">新增平台</span></button>
+                    </div>
 
                     <div class="cli-quick-group">
                         <div class="side-section-title" data-i18n="api.cliSettings">本机 CLI 工具</div>
@@ -65,6 +68,7 @@
                         <i data-lucide="key-round" aria-hidden="true"></i>
                         <div class="block-title" data-i18n="api.noProviders">尚未添加平台</div>
                         <p class="hint" data-i18n="api.addProviderHint">添加后选择平台，按协议配置地址、密钥和模型。CLI 预设位于侧栏单独区域。</p>
+                        <button class="hw-btn hw-btn-gold" type="button" onclick="openProviderPresetPicker()"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span data-i18n="api.addFromPreset">预设模板</span></button>
                     </div>
 
                     <!-- LibTV CLI 专属主区面板 -->
@@ -336,6 +340,39 @@
                                     <span id="probeSupportNote" class="hint probe-inline-note">目录探测只验证模型可见性；生成能力仍需实际验证。</span>
                                 </div>
                                 <div id="verifyResult" class="verify-result" role="status" aria-live="polite" style="display:none"></div>
+
+                                <!-- 高级协议参数与自定义端点（默认折叠） -->
+                                <details id="advancedProtocolSection" class="cli-note-fold advanced-protocol-fold">
+                                    <summary class="advanced-protocol-summary">
+                                        <span data-i18n="api.advancedOptions">高级选项（图片编辑路由与自定义端点）</span>
+                                        <span id="advancedConfigBadge" class="advanced-config-badge" data-i18n="api.advancedCustomized" hidden>已自定义</span>
+                                    </summary>
+                                    <div class="advanced-protocol-body">
+                                        <div class="field full">
+                                            <label class="label" data-i18n="api.imageEditRoute">图片编辑路由</label>
+                                            <div id="imageEditRouteGroup" class="advanced-route-group" role="radiogroup" aria-label="图片编辑路由">
+                                                <button class="hw-btn hw-btn-sm advanced-route-btn active" type="button" role="radio" aria-checked="true" data-edit-route="general" onclick="selectImageEditRoute('general')"><span data-i18n="api.imageEditRouteGeneral">通用编辑</span></button>
+                                                <button class="hw-btn hw-btn-sm advanced-route-btn" type="button" role="radio" aria-checked="false" data-edit-route="auto" onclick="selectImageEditRoute('auto')"><span data-i18n="api.imageEditRouteAuto">自动适配</span></button>
+                                                <button class="hw-btn hw-btn-sm advanced-route-btn" type="button" role="radio" aria-checked="false" data-edit-route="chat" onclick="selectImageEditRoute('chat')"><span data-i18n="api.imageEditRouteChat">对话多模态</span></button>
+                                            </div>
+                                            <input id="imageEditRouteInput" type="hidden" value="general">
+                                            <span class="hint" data-i18n="api.imageEditRouteHint">控制图生图与图像编辑请求的接口策略（默认：通用编辑接口）。</span>
+                                        </div>
+                                        <div class="advanced-endpoint-grid">
+                                            <div class="field">
+                                                <label class="label" for="imageGenEndpointInput" data-i18n="api.customImageGenEndpoint">自定义生图端点</label>
+                                                <div class="field-frame"><input id="imageGenEndpointInput" type="text" autocomplete="off" spellcheck="false" placeholder="/v1/images/generations" maxlength="256" aria-describedby="imageGenEndpointError"></div>
+                                                <span id="imageGenEndpointError" class="field-error" role="alert"></span>
+                                            </div>
+                                            <div class="field">
+                                                <label class="label" for="imageEditEndpointInput" data-i18n="api.customImageEditEndpoint">自定义编图端点</label>
+                                                <div class="field-frame"><input id="imageEditEndpointInput" type="text" autocomplete="off" spellcheck="false" placeholder="/v1/images/edits" maxlength="256" aria-describedby="imageEditEndpointError"></div>
+                                                <span id="imageEditEndpointError" class="field-error" role="alert"></span>
+                                            </div>
+                                        </div>
+                                        <span class="hint" data-i18n="api.customEndpointHint">留空使用协议默认路径；填写时须以 / 开头且不含空格、? 或 #。</span>
+                                    </div>
+                                </details>
                             </div>
                         </section>
 
@@ -404,6 +441,16 @@
                                             </select>
                                         </div>
                                     </div>
+                                    <div class="model-manage-bar" data-model-manage-bar="image" hidden>
+                                        <div class="model-search-wrap">
+                                            <input class="model-search-input" type="search" data-model-search="image" autocomplete="off" spellcheck="false" data-i18n-placeholder="api.modelSearchPlaceholder" placeholder="筛选模型 ID 或名称…" aria-label="筛选生图模型" oninput="setModelSearch('image', this.value)">
+                                        </div>
+                                        <div class="model-batch-actions">
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-select-all="image" onclick="toggleSelectAllModels('image')" aria-pressed="false"><span data-i18n="api.modelSelectAll">全选当前</span></button>
+                                            <button class="hw-btn hw-btn-danger hw-btn-sm" type="button" data-model-batch-delete="image" onclick="removeSelectedModels('image')" disabled><span data-i18n="api.modelBatchDelete">批量删除</span></button>
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-clear-all="image" onclick="clearAllModels('image')"><span data-i18n="api.modelClearAll">清空列表</span></button>
+                                        </div>
+                                    </div>
                                     <div id="imageModelList" class="model-list"></div>
 
                                     <section id="msLoraBlock" class="ms-lora-block">
@@ -429,6 +476,16 @@
                                         </div>
                                         <button class="hw-btn hw-btn-sm" type="button" onclick="addModel('chat')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
                                     </div>
+                                    <div class="model-manage-bar" data-model-manage-bar="chat" hidden>
+                                        <div class="model-search-wrap">
+                                            <input class="model-search-input" type="search" data-model-search="chat" autocomplete="off" spellcheck="false" data-i18n-placeholder="api.modelSearchPlaceholder" placeholder="筛选模型 ID 或名称…" aria-label="筛选聊天模型" oninput="setModelSearch('chat', this.value)">
+                                        </div>
+                                        <div class="model-batch-actions">
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-select-all="chat" onclick="toggleSelectAllModels('chat')" aria-pressed="false"><span data-i18n="api.modelSelectAll">全选当前</span></button>
+                                            <button class="hw-btn hw-btn-danger hw-btn-sm" type="button" data-model-batch-delete="chat" onclick="removeSelectedModels('chat')" disabled><span data-i18n="api.modelBatchDelete">批量删除</span></button>
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-clear-all="chat" onclick="clearAllModels('chat')"><span data-i18n="api.modelClearAll">清空列表</span></button>
+                                        </div>
+                                    </div>
                                     <div id="chatModelList" class="model-list"></div>
                                 </div>
 
@@ -449,6 +506,16 @@
                                             </select>
                                         </div>
                                     </div>
+                                    <div class="model-manage-bar" data-model-manage-bar="video" hidden>
+                                        <div class="model-search-wrap">
+                                            <input class="model-search-input" type="search" data-model-search="video" autocomplete="off" spellcheck="false" data-i18n-placeholder="api.modelSearchPlaceholder" placeholder="筛选模型 ID 或名称…" aria-label="筛选视频模型" oninput="setModelSearch('video', this.value)">
+                                        </div>
+                                        <div class="model-batch-actions">
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-select-all="video" onclick="toggleSelectAllModels('video')" aria-pressed="false"><span data-i18n="api.modelSelectAll">全选当前</span></button>
+                                            <button class="hw-btn hw-btn-danger hw-btn-sm" type="button" data-model-batch-delete="video" onclick="removeSelectedModels('video')" disabled><span data-i18n="api.modelBatchDelete">批量删除</span></button>
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-clear-all="video" onclick="clearAllModels('video')"><span data-i18n="api.modelClearAll">清空列表</span></button>
+                                        </div>
+                                    </div>
                                     <div id="videoModelList" class="model-list"></div>
                                 </div>
 
@@ -459,6 +526,16 @@
                                         </div>
                                         <button class="hw-btn hw-btn-sm" type="button" onclick="addModel('audio')"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span data-i18n="api.model">模型</span></button>
                                     </div>
+                                    <div class="model-manage-bar" data-model-manage-bar="audio" hidden>
+                                        <div class="model-search-wrap">
+                                            <input class="model-search-input" type="search" data-model-search="audio" autocomplete="off" spellcheck="false" data-i18n-placeholder="api.modelSearchPlaceholder" placeholder="筛选模型 ID 或名称…" aria-label="筛选音频模型" oninput="setModelSearch('audio', this.value)">
+                                        </div>
+                                        <div class="model-batch-actions">
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-select-all="audio" onclick="toggleSelectAllModels('audio')" aria-pressed="false"><span data-i18n="api.modelSelectAll">全选当前</span></button>
+                                            <button class="hw-btn hw-btn-danger hw-btn-sm" type="button" data-model-batch-delete="audio" onclick="removeSelectedModels('audio')" disabled><span data-i18n="api.modelBatchDelete">批量删除</span></button>
+                                            <button class="hw-btn hw-btn-sm" type="button" data-model-clear-all="audio" onclick="clearAllModels('audio')"><span data-i18n="api.modelClearAll">清空列表</span></button>
+                                        </div>
+                                    </div>
                                     <div id="audioModelList" class="model-list"></div>
                                 </div>
                             </div>
@@ -466,6 +543,20 @@
                     </div>
                 </main>
             </div>
+        </div>
+    </div>
+
+    <!-- 服务商预设模板浮层 -->
+    <div id="providerPresetOverlay" class="picker-overlay" role="dialog" aria-modal="true" aria-labelledby="providerPresetOverlayTitle" data-floating-surface="api-provider-preset" data-floating-kind="modal" data-floating-dismiss="outside" data-floating-escape="close-only">
+        <div class="picker-modal preset-picker-modal" data-floating-content>
+            <div class="picker-head">
+                <div>
+                    <div id="providerPresetOverlayTitle" class="picker-title" data-i18n="api.presetTitle">选择服务商预设模板</div>
+                    <div class="picker-count" data-i18n="api.presetSub">一键预填常用平台地址与协议；创建后仍需填写 API Key 并保存。</div>
+                </div>
+                <button class="hw-round-btn" type="button" data-picker-close aria-label="关闭预设模板"><span class="hw-round-inner"><i data-lucide="x" class="w-4 h-4"></i></span></button>
+            </div>
+            <div id="providerPresetGrid" class="preset-picker-grid"></div>
         </div>
     </div>
 
@@ -576,6 +667,6 @@
     </div>
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261222-qin741"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261222-qin745"></script>
 </body>
 </html>
