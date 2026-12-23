@@ -572,3 +572,185 @@ def test_commit_state_and_before_publish_failure_rollback_preserves_preexisting_
     assert list(projects_root.iterdir()) == []
     if (data_dir / "projects.json").exists():
         assert _read_projects_json(data_dir)["projects"] == {}
+
+
+def test_custom_workspace_media_bucketing_episode_upload_export_readback_and_fail_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """M2 整合契约：custom 绑定项目经真实上传/媒体分桶/读回全链路支持 episode_code 且失联 fail-closed。"""
+    client, _data_dir = _isolated_client(monkeypatch, tmp_path)
+    from gw.asset_registry import repository as asset_repo
+    from gw.media import repository as media_repo
+
+    projects_root = tmp_path / "default_projects_root"
+    projects_root.mkdir()
+    storage.save("storage_settings", {"schema_version": 1, "revision": 2, "projects_root": str(projects_root)})
+
+    custom_dir = tmp_path / "external_ssd_custom_project"
+    custom_dir.mkdir()
+
+    create_resp = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={
+            "name": "外接盘分集剧",
+            "project_type": "film",
+            "workspace_mode": "custom",
+            "workspace_dir": str(custom_dir),
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    created = create_resp.json()["project"]
+    pid = created["project_id"]
+    expected_custom = custom_dir.resolve()
+    assert created["workspace_mode"] == "custom"
+    assert created["workspace_dir"] == str(expected_custom)
+
+    # 1. 真实 multipart 上传（routes_asset_registry.py 不传 workspace_dir，仅传 project_id + bucket + episode_code）
+    upload_resp = client.post(
+        "/api/asset-registry/assets/import",
+        headers=_auth_headers(),
+        data={
+            "name": "分镜图EP01",
+            "kind": "image",
+            "project_id": pid,
+            "bucket": "03_animatic",
+            "episode_code": "EP01",
+        },
+        files={"file": ("shot01.png", b"\x89PNG\r\n\x1a\nfake-png-bytes", "image/png")},
+    )
+    assert upload_resp.status_code == 200, upload_resp.text
+    payload_json = upload_resp.json()
+    asset = payload_json.get("asset") or (payload_json.get("items") or [{}])[0]
+    display_path = asset["display_path"]
+    assert display_path.startswith("projects_root/")
+    assert "/03_animatic/EP01/" in display_path
+    assert str(expected_custom) not in display_path
+
+    # 物理文件必须落在 custom_dir/03_animatic/EP01，而不是 default_projects_root
+    ep01_files = list((expected_custom / "03_animatic" / "EP01").glob("ref_*.png"))
+    assert len(ep01_files) == 1
+    assert list(projects_root.iterdir()) == []
+
+    # 读回解析（含 expected_project_id 与不带 expected_project_id 两种入口）均精确命中 custom 物理文件
+    resolved_with_pid = storage.resolve_project_media_path(
+        display_path, must_exist=True, expected_project_id=pid
+    )
+    resolved_via_output = storage.resolve_output_path(display_path, must_exist=True)
+    resolved_via_repo = asset_repo._resolve_display(display_path, expected_project_id=pid)
+    assert resolved_with_pid == ep01_files[0].resolve()
+    assert resolved_via_output == ep01_files[0].resolve()
+    assert resolved_via_repo == ep01_files[0].resolve()
+
+    # 2. 真实媒体落盘解析器（gw/media/repository.py:resolve_project_media_target，带 episode_code）
+    export_rel, export_abs, export_bucket = media_repo.resolve_project_media_target(
+        pid,
+        "05_exports",
+        prefix="master",
+        ext=".mp4",
+        episode_code="EP02",
+        create=True,
+    )
+    assert export_bucket == "05_exports"
+    assert "/05_exports/EP02/" in export_rel
+    assert export_abs.parent == (expected_custom / "05_exports" / "EP02").resolve()
+    storage.write_file_atomic(export_abs, b"fake-mp4-master")
+    assert (
+        storage.resolve_project_media_path(export_rel, must_exist=True, expected_project_id=pid)
+        == export_abs.resolve()
+    )
+
+    # 3. 改名后 PATCH 响应体回填冻结 workspace 字段，且后续调用仍锚定原 custom 目录
+    patch_resp = client.patch(
+        f"/api/asset-registry/projects/{pid}",
+        headers=_auth_headers(),
+        json={"name": "改名后外接盘分集剧", "expected_version": 1},
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    patched = patch_resp.json()["project"]
+    assert patched["workspace_mode"] == "custom"
+    assert patched["workspace_dir"] == str(expected_custom)
+
+    # 4. 模拟外接盘拔出/目录失联：写入与读回均 fail-closed 返回 503 PROJECT_WORKSPACE_UNAVAILABLE
+    moved_dir = tmp_path / "external_ssd_unmounted"
+    custom_dir.rename(moved_dir)
+    try:
+        with pytest.raises(CleanroomException) as exc_write:
+            storage.resolve_project_workspace_dir(
+                pid,
+                "改名后外接盘分集剧",
+                bucket="05_exports",
+                episode_code="EP02",
+                create=True,
+            )
+        assert exc_write.value.status_code == 503
+        assert exc_write.value.code == "PROJECT_WORKSPACE_UNAVAILABLE"
+
+        with pytest.raises(CleanroomException) as exc_read:
+            storage.resolve_project_media_path(export_rel, must_exist=True, expected_project_id=pid)
+        assert exc_read.value.status_code == 503
+        assert exc_read.value.code == "PROJECT_WORKSPACE_UNAVAILABLE"
+    finally:
+        moved_dir.rename(custom_dir)
+
+
+def test_default_frozen_workspace_rename_media_bucketing_and_no_circular_import(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """M2 整合契约：default 冻结项目改名后仍写入原冻结目录（含 EPxx）且 storage.py 对 projects_hub 零循环依赖。"""
+    client, _data_dir = _isolated_client(monkeypatch, tmp_path)
+    from gw.media import repository as media_repo
+
+    projects_root = tmp_path / "frozen_default_root"
+    projects_root.mkdir()
+    storage.save("storage_settings", {"schema_version": 1, "revision": 2, "projects_root": str(projects_root)})
+
+    create_resp = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "原名默认项目", "project_type": "film"},
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    created = create_resp.json()["project"]
+    pid = created["project_id"]
+    frozen_dir = created["workspace_dir"]
+    assert created["workspace_mode"] == "default"
+    assert frozen_dir.startswith("原名默认项目__")
+
+    patch_resp = client.patch(
+        f"/api/asset-registry/projects/{pid}",
+        headers=_auth_headers(),
+        json={"name": "改名后默认项目", "expected_version": 1},
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["project"]["workspace_dir"] == frozen_dir
+
+    # 下游媒体分桶调用（不传 workspace_dir）必须命中冻结的 原名默认项目__<short_id>/05_exports/EP01
+    rel_path, abs_path, bucket = media_repo.resolve_project_media_target(
+        pid,
+        "05_exports",
+        prefix="master",
+        ext=".mp4",
+        episode_code="EP01",
+        create=True,
+    )
+    assert bucket == "05_exports"
+    assert rel_path.startswith(f"projects_root/{frozen_dir}/05_exports/EP01/")
+    assert abs_path.parent == (projects_root / frozen_dir / "05_exports" / "EP01").resolve()
+    storage.write_file_atomic(abs_path, b"default-frozen-mp4")
+    assert (
+        storage.resolve_project_media_path(rel_path, must_exist=True, expected_project_id=pid)
+        == abs_path.resolve()
+    )
+
+    # 断言 gw/core/storage.py AST 零导入 gw.projects_hub（无循环依赖）
+    import ast
+
+    storage_tree = ast.parse(Path(storage.__file__).read_text(encoding="utf-8"))
+    imported_modules: set[str] = set()
+    for node in ast.walk(storage_tree):
+        if isinstance(node, ast.Import):
+            imported_modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported_modules.add(node.module)
+    assert not any("projects_hub" in mod for mod in imported_modules)

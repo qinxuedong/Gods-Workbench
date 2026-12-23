@@ -1240,7 +1240,12 @@ class ProjectsService:
             next_state["projects"][project_id] = item.model_dump(mode="json")
             next_state["revision"] += 1
             self._commit_state(root, next_state)
-            return ProjectMutationResult(project_id=project_id, version=item.version)
+            return ProjectMutationResult(
+                project_id=project_id,
+                version=item.version,
+                workspace_mode=item.workspace_mode,
+                workspace_dir=item.workspace_dir,
+            )
 
     def _lifecycle(
         self, project_id: str, expected_version: int, operation: str

@@ -162,7 +162,26 @@ def _local_file_from_record(repo: Any, item: dict[str, Any]) -> Path:
     return path
 
 
+def _project_media_storage_path(path: Path) -> str | None:
+    """若路径位于受管 projects_root 内，返回逻辑相对路径 projects_root/...（不混入 allowed_roots）。"""
+    try:
+        root = storage.get_effective_projects_root().expanduser().resolve(strict=False)
+        relative = path.resolve(strict=False).relative_to(root).as_posix()
+    except (CleanroomException, ValueError, OSError):
+        return None
+    if not relative or relative == ".":
+        return None
+    return f"{storage.PROJECT_MEDIA_PREFIX}/{relative}"
+
+
 def _identity(path: Path) -> dict[str, str]:
+    project_relative = _project_media_storage_path(path)
+    if project_relative is not None:
+        return {
+            "root_id": storage.PROJECT_MEDIA_PREFIX,
+            "canonical_relpath": project_relative,
+            "display_path": project_relative,
+        }
     from gw.asset_library.repository import _local_root_identity
 
     # canonical_relpath 必须与 index_jobs/仓库写入的位置身份一致（NFC，Windows 下 casefold）；
@@ -175,13 +194,16 @@ def _identity(path: Path) -> dict[str, str]:
 
 
 def _file_record(path: Path) -> dict[str, Any]:
-    """生成可恢复路径身份；数据根内产物用相对产物路径表示。"""
+    """生成可恢复路径身份；数据根内产物与受管项目产物均用逻辑相对路径表示。"""
     try:
         relative = path.resolve().relative_to(storage.data_root().resolve()).as_posix()
     except ValueError:
         relative = None
     if relative is not None:
         return {"storage_path": relative}
+    project_relative = _project_media_storage_path(path)
+    if project_relative is not None:
+        return {"storage_path": project_relative}
     return _identity(path)
 
 
@@ -231,6 +253,12 @@ def rename_file(asset_id: str, payload: dict[str, Any], actor: Any) -> dict[str,
     source = _local_file(asset_id)
     new_name = _safe_file_name(payload.get("new_name"))
     target = source.with_name(new_name)
+    is_project_media = _project_media_storage_path(source) is not None
+    if is_project_media:
+        target_proj_rel = _project_media_storage_path(target)
+        if not target_proj_rel:
+            raise CleanroomException(400, "INVALID_PATH", "重命名目标不在受管项目工作区内")
+        storage.resolve_project_media_path(target_proj_rel, must_exist=False)
     if target.exists():
         raise CleanroomException(409, "FILE_TARGET_EXISTS", "目标文件已存在")
     source_identity = _identity(source)
@@ -251,15 +279,30 @@ def rename_file(asset_id: str, payload: dict[str, Any], actor: Any) -> dict[str,
     }
     _append_journal(operation)
     try:
-        from gw.asset_library.repository import move_local_file
+        if is_project_media:
+            source.replace(target)
+            try:
+                updated = repo.rename_asset_file(
+                    asset_id,
+                    expected,
+                    target.name,
+                    target_identity["display_path"],
+                )
+            except Exception:
+                if target.exists() and not source.exists():
+                    with suppress(OSError):
+                        target.replace(source)
+                raise
+        else:
+            from gw.asset_library.repository import move_local_file
 
-        move_local_file(str(source), str(target))
-        updated = repo.rename_asset_file(
-            asset_id,
-            expected,
-            target.name,
-            target_identity["display_path"],
-        )
+            move_local_file(str(source), str(target))
+            updated = repo.rename_asset_file(
+                asset_id,
+                expected,
+                target.name,
+                target_identity["display_path"],
+            )
     except Exception as exc:
         code = exc.code if isinstance(exc, CleanroomException) else "FILE_RENAME_FAILED"
         message = str(exc) if isinstance(exc, CleanroomException) else "文件重命名失败"
@@ -379,7 +422,10 @@ def recycle_asset(
     if not asset.get("display_path"):
         return None
     is_managed_lut = builtin_luts.is_managed_lut_display_path(asset.get("display_path"))
-    if is_managed_lut:
+    is_project_media = str(asset.get("display_path") or "").replace("\\", "/").startswith(
+        f"{storage.PROJECT_MEDIA_PREFIX}/"
+    )
+    if is_managed_lut or is_project_media:
         recycler_mode = "managed"
     source = _local_file_from_record(repo, asset)
     fingerprint = _fingerprint(source)
@@ -495,7 +541,7 @@ def recycle_asset(
             **_file_record(source),
             "display_path": str(asset.get("display_path") or ""),
         }
-        if is_managed_lut
+        if (is_managed_lut or is_project_media)
         else _identity(source)
     )
     manifest = {
