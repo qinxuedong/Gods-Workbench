@@ -367,19 +367,19 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2600,
+    "line": 2606,
     "col": 18,
     "pattern": "data-video-context-canvas"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2601,
+    "line": 2607,
     "col": 18,
     "pattern": "data-video-context-entity"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2932,
+    "line": 2938,
     "col": 1254,
     "pattern": "data-asset-detail-field"
   }
