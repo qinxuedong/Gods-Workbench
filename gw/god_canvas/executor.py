@@ -1198,27 +1198,92 @@ class CanvasWorkflowExecutor:
 
     @staticmethod
     def _rollback_cancelled_assets(asset_ids: list[str]) -> None:
-        """尽力回滚取消竞态窗口内刚登记的孤儿资产及其磁盘文件。"""
+        """原子回滚取消竞态窗口内刚登记的资产与磁盘文件；任一步骤失败保持成对一致不留悬空。"""
         if not asset_ids:
             return
         try:
             from gw.asset_registry import dedup_confirm
             from gw.asset_registry import repository as asset_repo
+            from gw.core import storage as gw_storage
+        except Exception as exc:
+            logger.warning("回滚取消资产导入失败，保留成对状态: %s", exc)
+            return
 
-            raw_state = asset_repo.state().read()
-            for aid in asset_ids:
-                media_path = dedup_confirm.resolve_asset_media_path(raw_state, aid)
+        for aid in asset_ids:
+            deleted_res: dict[str, Any] | None = None
+            media_path: Path | None = None
+            for _attempt in range(3):
                 try:
-                    asset_repo.delete_asset(aid, None)
-                except Exception:
-                    pass
-                if media_path is not None:
-                    try:
-                        media_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-        except Exception:
-            pass
+                    raw_state = asset_repo.state().read()
+                except Exception as exc:
+                    logger.warning("回滚取消资产 %s 读取台账失败: %s", aid, exc)
+                    break
+                assets_map = raw_state.get("assets") or {}
+                rec = assets_map.get(aid)
+                if not isinstance(rec, dict):
+                    break
+                media_path = dedup_confirm.resolve_asset_media_path(
+                    raw_state, aid, record=rec
+                )
+                if media_path is None:
+                    display = str(rec.get("display_path") or "").strip()
+                    if display:
+                        try:
+                            candidate = gw_storage.resolve_within_roots(display)
+                            if candidate.is_file():
+                                media_path = candidate
+                        except CleanroomException:
+                            proj_candidate = gw_storage.projects_root() / display
+                            if proj_candidate.is_file():
+                                media_path = proj_candidate
+                revision = raw_state.get("revision")
+                if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+                    logger.warning("回滚取消资产 %s 缺少有效 revision，保留成对状态", aid)
+                    break
+                try:
+                    deleted_res = asset_repo.delete_asset(aid, revision)
+                    break
+                except CleanroomException as exc:
+                    if exc.status_code == 409:
+                        continue
+                    logger.warning(
+                        "回滚取消资产 %s 删除台账失败（保留磁盘文件以防悬空）: %s",
+                        aid,
+                        exc.code,
+                    )
+                    break
+                except Exception as exc:
+                    logger.warning(
+                        "回滚取消资产 %s 删除台账异常（保留磁盘文件以防悬空）: %s",
+                        aid,
+                        exc,
+                    )
+                    break
+
+            if not deleted_res or not deleted_res.get("deleted"):
+                continue
+
+            if media_path is not None:
+                try:
+                    media_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.warning(
+                        "回滚取消资产 %s 删除文件失败，尝试从回收站恢复台账保持成对一致: %s",
+                        aid,
+                        exc,
+                    )
+                    entry_id = deleted_res.get("recycle_entry_id")
+                    new_rev = deleted_res.get("revision")
+                    if isinstance(entry_id, str) and entry_id:
+                        try:
+                            asset_repo.restore_from_recycle(
+                                entry_id,
+                                expected_version=new_rev if isinstance(new_rev, int) else None,
+                            )
+                        except Exception as restore_exc:
+                            logger.warning(
+                                "回滚取消资产 %s 恢复台账失败: %s", aid, restore_exc
+                            )
 
     @staticmethod
     def _mark_remaining_cancelled(
@@ -1367,6 +1432,7 @@ class CanvasWorkflowExecutor:
         node_overrides = (job_inputs.get("node_inputs") or {}).get(node.entity_id)
         if isinstance(node_overrides, dict):
             params.update(node_overrides)
+        params = validate_node_params(kind_str, params, strict=True)
         eff_episode = params.get("episode_code") or episode_code
         upstream_text = self._collect_upstream_text(upstream)
         upstream_assets = self._collect_upstream_assets(upstream)

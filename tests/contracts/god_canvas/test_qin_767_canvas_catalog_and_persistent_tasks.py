@@ -961,3 +961,141 @@ def test_n2_n3_n4_param_validation_filename_sanitization_and_register_rollback(
     assert svc_n4.get_job(jid2).state == "failed"
     assert len(written_files) == 1
     assert not written_files[0].exists()
+
+
+def test_m3_cancel_after_register_race_rolls_back_registry_and_file_consistently(
+    env, monkeypatch
+):
+    """M3/N1：资产登记完成后节点返回前的取消竞态必须 CAS 删除台账并删除磁盘文件（不留悬空资产）；执行期严格校验必填参数。"""
+    from gw.god_canvas.executor import CanvasWorkflowExecutor
+
+    # 1. 竞态窗口复现：register_asset 刚返回成功即触发 cancel_owned_job，触发外层 _rollback_cancelled_assets
+    adapters = _make_stub_adapters()
+    orig_write = adapters.write_artifact
+    orig_register = adapters.register_asset
+    written_paths: list[Path] = []
+    registered_ids: list[str] = []
+    active_job_id: list[str] = []
+    job_id_ready = threading.Event()
+
+    def tracking_write(**kwargs):
+        path, dpath = orig_write(**kwargs)
+        written_paths.append(path)
+        return path, dpath
+
+    def race_cancel_on_register(**kwargs):
+        res = orig_register(**kwargs)
+        registered_ids.append(res["asset_id"])
+        # 等待主线程拿到 job_id 后，在 _execute_single_node 返回前并发触发取消
+        assert job_id_ready.wait(timeout=3.0)
+        svc.cancel_owned_job(
+            active_job_id[0],
+            require_authenticated("Bearer cleanroom-test", "editor"),
+        )
+        return res
+
+    adapters.write_artifact = tracking_write
+    adapters.register_asset = race_cancel_on_register
+    svc = GodCanvasService(seed_golden_fixture=False, persistent=True, adapters=adapters)
+    monkeypatch.setattr(routes_god_canvas, "default_god_canvas_service", svc)
+
+    cid, ver = _create_canvas_with_graph(
+        svc,
+        env["project_id"],
+        env["owner_key"],
+        nodes=[
+            CanvasNode(entity_id="n1", kind="image_generate", params={"prompt": "竞态图"}),
+            CanvasNode(entity_id="n2", kind="video_i2v", params={"prompt": "下游视频"}),
+        ],
+        connections=[CanvasConnection(connection_id="c1", from_node="n1", to_node="n2")],
+    )
+    before_items = asset_repo.list_assets(
+        limit=100, offset=0, query="", kind="", archived=False, project_id=env["project_id"]
+    )["items"]
+    before_ids = {item["asset_id"] for item in before_items}
+
+    r = env["client"].post(
+        f"/api/canvases/{cid}/tasks",
+        headers=AUTH_HEADERS,
+        json={"expected_version": ver, "entry_nodes": ["n1"], "run_mode": "cascade"},
+    )
+    assert r.status_code == 202
+    jid = r.json()["job_id"]
+    active_job_id.append(jid)
+    job_id_ready.set()
+    assert svc.wait_for_job(jid, timeout=5.0)
+
+    final_job = svc.get_job(jid)
+    assert final_job.state == "cancelled"
+    assert final_job.poll_hint is None
+    assert final_job.output_asset_ids == []
+    assert final_job.node_states["n1"]["state"] == "cancelled"
+    assert final_job.node_states["n2"]["state"] == "cancelled"
+    assert len(registered_ids) == 1
+    assert len(written_paths) == 1
+
+    # 关键断言：回滚后资产台账中不存在该资产，且磁盘媒体文件同步删除（绝无悬空资产）
+    after_items = asset_repo.list_assets(
+        limit=100, offset=0, query="", kind="", archived=False, project_id=env["project_id"]
+    )["items"]
+    after_ids = {item["asset_id"] for item in after_items}
+    assert registered_ids[0] not in after_ids
+    assert after_ids == before_ids
+    assert not written_paths[0].exists()
+
+    # 2. 若 delete_asset 失败，绝不可单边删除磁盘文件（保持“台账在 + 文件在”成对一致）
+    p2, d2 = orig_write(
+        project_id=env["project_id"],
+        project_name="画布契约测试项目",
+        bucket="02_references",
+        filename="keep_pair.png",
+        content=PNG_BYTES,
+        episode_code=None,
+    )
+    reg2 = orig_register(
+        project_id=env["project_id"],
+        bucket="02_references",
+        display_path=d2,
+        name=p2.name,
+        kind="image",
+        sha256="deadbeef" * 8,
+        episode_code=None,
+        metadata={"source": "test"},
+    )
+    aid2 = reg2["asset_id"]
+    assert p2.is_file()
+    monkeypatch.setattr(
+        asset_repo,
+        "delete_asset",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("forced delete failure")),
+    )
+    CanvasWorkflowExecutor._rollback_cancelled_assets([aid2])
+    assert p2.is_file()
+    still_items = asset_repo.list_assets(
+        limit=100, offset=0, query="", kind="", archived=False, project_id=env["project_id"]
+    )["items"]
+    assert any(item["asset_id"] == aid2 for item in still_items)
+
+    # 3. N1：运行路径严格校验必填参数（workflow_tool 缺 workflow_id 在执行前直接拒绝）
+    svc_strict = GodCanvasService(
+        seed_golden_fixture=False, persistent=True, adapters=_make_stub_adapters()
+    )
+    monkeypatch.setattr(routes_god_canvas, "default_god_canvas_service", svc_strict)
+    cid_wf, ver_wf = _create_canvas_with_graph(
+        svc_strict,
+        env["project_id"],
+        env["owner_key"],
+        nodes=[CanvasNode(entity_id="wf1", kind="workflow_tool", params={})],
+        connections=[],
+    )
+    r_wf = env["client"].post(
+        f"/api/canvases/{cid_wf}/tasks",
+        headers=AUTH_HEADERS,
+        json={"expected_version": ver_wf, "entry_nodes": ["wf1"], "run_mode": "single"},
+    )
+    assert r_wf.status_code == 202
+    jid_wf = r_wf.json()["job_id"]
+    assert svc_strict.wait_for_job(jid_wf, timeout=5.0)
+    wf_job = svc_strict.get_job(jid_wf)
+    assert wf_job.state == "failed"
+    assert wf_job.error_code == "INVALID_NODE_PARAMS"
