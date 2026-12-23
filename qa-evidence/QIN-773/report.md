@@ -2,11 +2,11 @@
 
 - 关联 Issue / PR：#1092 / #1094
 - DoD：GW-DoD-v1
-- 代码基准（merge-base）：`1a7be8ed161c195c57bc6072915829a8d3ccf8f6`
-- 验收绑定 head：`733cb50303511d7308d3cd1bafe0b9456e6ee4a9`（Git commit tree `71dcbe836fa69df3e0f75970abe5899395fa05c2`）
+- 代码基准（merge-base）：`bed4373e36eef280a87f317ee4928fceb3186157`
+- 验收绑定 head：`41458ed93ee788b9490ce7da1888c2c2c11d09c3`（Git commit tree `debab1827b9db2b98228c022b4972e598c24e379`）
 - 浏览器：ego-browser（AGENTS §9 指定工具），隔离 `--test` 模式实例（独立临时 `GW_DATA_DIR` / `GW_LOCAL_AUTH_DB` / `GW_VIDEO_DATA_DIR` 与独立 runtime root，与正式/开发实例完全隔离，验收后已停止并清理）
 - 页面入口：`/static/embeds/episode-pipeline.html?project_id=...&pipeline_id=...&step=script`（先经 `index.html#gw_trusted=<一次性票据>` 免登建立本地会话，票据与 hash 均未写入截图或报告）
-- 采集时间（UTC ISO）：2026-12-23T13:37:15.661Z
+- 采集时间（UTC ISO）：2026-12-23T13:46:12.139Z
 
 ## 1. 造数与真实渲染前置
 
@@ -44,26 +44,26 @@
   - 结果：`scriptOutput` 保持原值未覆盖、`history` 条数未增加（`scriptUnchanged=true`、`historyUnchanged=true`）、按钮恢复 `disabled=false`；
   - 提示：非错误 toast「已取消本次请求」（`cls="episode-toast visible"`，文字颜色 `rgb(237, 218, 179)`，无 `error` 类）。
 
-![取消后迟到响应被丢弃的非错误提示](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-1440-late-discarded-toast.png)
+![取消后迟到响应被丢弃的非错误提示](./QIN-773-dark-1440-late-discarded-toast.png)
 
-## 4. 四宽双主题截图索引（均采集于 head `733cb50303511d7308d3cd1bafe0b9456e6ee4a9`）
+## 4. 四宽双主题截图索引（均采集于 head `41458ed93ee788b9490ce7da1888c2c2c11d09c3`）
 
 | 主题 | 宽度 | running 态 | running 截图 | canceling 态 | canceling 截图 |
 |---|---|---|---|---|---|
-| dark | 724 | `running` | ![dark 724 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-724-running.png) | `canceling` | ![dark 724 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-724-canceling.png) |
-| dark | 900 | `running` | ![dark 900 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-900-running.png) | `canceling` | ![dark 900 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-900-canceling.png) |
-| dark | 1440 | `running` | ![dark 1440 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-1440-running.png) | `canceling` | ![dark 1440 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-1440-canceling.png) |
-| dark | 1920 | `running` | ![dark 1920 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-1920-running.png) | `canceling` | ![dark 1920 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-dark-1920-canceling.png) |
-| light | 724 | `running` | ![light 724 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-724-running.png) | `canceling` | ![light 724 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-724-canceling.png) |
-| light | 900 | `running` | ![light 900 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-900-running.png) | `canceling` | ![light 900 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-900-canceling.png) |
-| light | 1440 | `running` | ![light 1440 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-1440-running.png) | `canceling` | ![light 1440 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-1440-canceling.png) |
-| light | 1920 | `running` | ![light 1920 running](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-1920-running.png) | `canceling` | ![light 1920 canceling](https://raw.githubusercontent.com/qinxuedong/Gods-Workbench/qin-773-evidence/qa-evidence/QIN-773/QIN-773-light-1920-canceling.png) |
+| dark | 724 | `running` | ![dark 724 running](./QIN-773-dark-724-running.png) | `canceling` | ![dark 724 canceling](./QIN-773-dark-724-canceling.png) |
+| dark | 900 | `running` | ![dark 900 running](./QIN-773-dark-900-running.png) | `canceling` | ![dark 900 canceling](./QIN-773-dark-900-canceling.png) |
+| dark | 1440 | `running` | ![dark 1440 running](./QIN-773-dark-1440-running.png) | `canceling` | ![dark 1440 canceling](./QIN-773-dark-1440-canceling.png) |
+| dark | 1920 | `running` | ![dark 1920 running](./QIN-773-dark-1920-running.png) | `canceling` | ![dark 1920 canceling](./QIN-773-dark-1920-canceling.png) |
+| light | 724 | `running` | ![light 724 running](./QIN-773-light-724-running.png) | `canceling` | ![light 724 canceling](./QIN-773-light-724-canceling.png) |
+| light | 900 | `running` | ![light 900 running](./QIN-773-light-900-running.png) | `canceling` | ![light 900 canceling](./QIN-773-light-900-canceling.png) |
+| light | 1440 | `running` | ![light 1440 running](./QIN-773-light-1440-running.png) | `canceling` | ![light 1440 canceling](./QIN-773-light-1440-canceling.png) |
+| light | 1920 | `running` | ![light 1920 running](./QIN-773-light-1920-running.png) | `canceling` | ![light 1920 canceling](./QIN-773-light-1920-canceling.png) |
 
-每张截图对应的 SHA-256、全部计算样式与几何回读、以及迟到丢弃前后完整快照，见同目录 [`four-width-results.json`](https://github.com/qinxuedong/Gods-Workbench/blob/qin-773-evidence/qa-evidence/QIN-773/four-width-results.json)。
+每张截图对应的 SHA-256、全部计算样式与几何回读、以及迟到丢弃前后完整快照，见同目录 [`four-width-results.json`](./four-width-results.json)。
 
 ## 5. GW-DoD 4.3 改坏反证明细（4 处关键接线）
 
-> 反证均在提交前与当前提交字节完全一致的暂存树（tree `71dcbe836fa69df3e0f75970abe5899395fa05c2`）上执行；改坏后立即用 git 暂存 blob 按字节恢复并校验 SHA-256 一致，恢复后窄测全绿，反证代码从未提交。
+> 反证均在提交前与当前提交字节完全一致的暂存树（tree `debab1827b9db2b98228c022b4972e598c24e379`）上执行；改坏后立即用 git 暂存 blob 按字节恢复并校验 SHA-256 一致，恢复后窄测全绿，反证代码从未提交。
 
 | 反证 | 文件 | 改坏退出码 | 改坏后原生结果摘要 |
 |---|---|---|---|
