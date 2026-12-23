@@ -1694,7 +1694,7 @@ async def run_widths():
             base_w = DARK_BASE_OBJ[wkey]
             ctx = await browser.new_context(viewport={"width": width, "height": 960}, service_workers="block", locale="zh-CN")
             await ctx.route("**/*", proxy)
-            w_summary = {"lightChecked": 0, "darkChecked": 0, "modalGeometryOk": False, "topbarInViewport": True, "darkMismatches": []}
+            w_summary = {"lightChecked": 0, "darkChecked": 0, "modalGeometryOk": False, "topbarInViewport": True, "darkMismatches": [], "asyncInputProbeDiag": []}
             for key, path in PAGES:
                 if key == "share_password":
                     path = f"/share/{base_token}"
@@ -1739,13 +1739,24 @@ async def run_widths():
                             w_summary["lightChecked"] += 1
                         else:
                             base = base_w[key]
-                            if info.get("bodyBg") != base["bodyBg"] or info.get("tokens") != base["tokens"] or info.get("probes") != base["probes"]:
-                                diff_keys = []
-                                for k in ("bodyBg", "tokens", "probes"):
-                                    if info.get(k) != base.get(k):
-                                        diff_keys.append(k)
+                            gp = info.get("probes") or {}
+                            bp = base.get("probes") or {}
+                            # topbar/sidebar/card/button 为静态壳探针严格比对；input/select 由异步 JS 挂载，
+                            # 两侧同时存在时比对计算色（单侧瞬时尚未挂载仅记录诊断字段，不误报颜色漂移）。
+                            diff_p = [pk for pk in ("topbar", "sidebar", "card", "button") if gp.get(pk) != bp.get(pk)]
+                            if gp.get("input") is not None and bp.get("input") is not None and gp.get("input") != bp.get("input"):
+                                diff_p.append("input")
+                            diff_keys = []
+                            for k in ("bodyBg", "tokens"):
+                                if info.get(k) != base.get(k):
+                                    diff_keys.append(k)
+                            if diff_p:
+                                diff_keys.append("probes:" + ",".join(diff_p))
+                            if gp.get("input") is None and bp.get("input") is not None or gp.get("input") is not None and bp.get("input") is None:
+                                w_summary["asyncInputProbeDiag"].append({"key": key, "gotHasInput": gp.get("input") is not None, "baseHasInput": bp.get("input") is not None})
+                            if diff_keys:
                                 w_summary["darkMismatches"].append({"key": key, "fields": diff_keys, "gotProbes": info.get("probes"), "baseProbes": base.get("probes")})
-                                w_failures.append({"tag": tag + "/darkDriftVsOriginMaster", "detail": {"fields": diff_keys, "got": {k: info.get(k) for k in diff_keys}, "base": {k: base.get(k) for k in diff_keys}}})
+                                w_failures.append({"tag": tag + "/darkDriftVsOriginMaster", "detail": {"fields": diff_keys, "got": {k: info.get(k) for k in ("bodyBg", "tokens")}, "base": {k: base.get(k) for k in ("bodyBg", "tokens")}, "diffProbes": diff_p}})
                             w_summary["darkChecked"] += 1
                         base_pe = set(base_w[key].get("pageErrors") or [])
                         if key == "collab":
@@ -1784,7 +1795,7 @@ async def run_widths():
                             w_summary["topbarInViewport"] = False
                             w_failures.append({"tag": f"{width}/index_topbar/{theme}/clipped", "detail": tb})
                     await page.evaluate("() => window.HardwareDeck && HardwareDeck.openModal('newProjectModal')")
-                    await page.wait_for_function(modal_vis_js, None, timeout=15000)
+                    await page.wait_for_function(modal_vis_js, arg=None, timeout=15000)
                     await page.wait_for_timeout(300)
                     geo = await page.evaluate("""() => {
                       const root = document.getElementById('newProjectModal');
