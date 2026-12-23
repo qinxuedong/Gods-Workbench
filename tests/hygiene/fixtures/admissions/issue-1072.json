@@ -1,0 +1,31 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1072,
+  "authorization_basis": "GitHub Issue #1072 (QIN-758), 剧集生成输出预算档位与可选 SSE 流式生成, 2026-12-23",
+  "files": [
+    "docs/contracts/SETTINGS-INTERFACE-CATALOG.yaml",
+    "gw/api/routes_ai.py",
+    "gw/api/routes_settings.py",
+    "gw/settings/chat.py",
+    "gw/settings/execution_config.py",
+    "gw/settings/models.py",
+    "gw/settings/service.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/settings/test_phase10d_settings.py",
+    "tests/contracts/settings/test_qin_751_chat_system_prompt_and_tokens.py",
+    "tests/contracts/settings/test_qin_758_chat_output_budget_streaming.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/frontend/qin-751-script-review-json.test.mjs",
+    "tests/frontend/qin-758-script-output-budget-streaming.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1072.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "web/js/controllers/settings.js",
+    "web/js/modules/episode-pipeline.js",
+    "web/pages/settings.html"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "新增剧集生成输出预算档位（8192/16384/32768）持久化设置与设置页卡片、/api/chat 与 /api/chat/agent 受控上限 32768、按档位派生超时及可选 SSE 流式生成与剧集流水线流式接入，并补齐后端/前端契约测试与 QIN-751 预授权断言同步；因设置契约目录追加端点声明，按先例 e64c03e5 / issue-1049 / issue-1063 仅同步基础账本中 SETTINGS-INTERFACE-CATALOG.yaml 一条哈希与基础账本钉。"
+}

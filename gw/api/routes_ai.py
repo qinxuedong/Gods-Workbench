@@ -21,13 +21,14 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Header, Query, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from gw.agent_episode.gates import GateRecord, GateState
@@ -79,7 +80,8 @@ class ChatRequest(BaseModel):
 
     message: str = Field(..., min_length=1, max_length=200_000)
     system_prompt: str | None = Field(None, max_length=100_000)
-    max_output_tokens: int | None = Field(None, ge=64, le=8192)
+    max_output_tokens: int | None = Field(None, ge=64, le=32768)
+    stream: bool = Field(False, description="可选 SSE 流式返回；默认 false 保持既有 JSON 契约")
     mode: str | None = Field(None, max_length=64)
     model: str | None = Field(None, max_length=256)
     provider_id: str | None = Field(None, max_length=128)
@@ -1067,9 +1069,43 @@ def _complete_chat(payload: ChatRequest, *, agent: bool):
         return chat_runtime.error_response(exc)
 
 
+def _sse_data(event: dict[str, Any]) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False, separators=(',', ':'))}\n\n"
+
+
+def _stream_chat(payload: ChatRequest, *, agent: bool):
+    """可选 SSE 流式：同步阶段失败仍返回既有 JSON 错误，成功后逐事件输出。"""
+    payload_data = payload.model_dump()
+    payload_data.pop("stream", None)
+    try:
+        handle = chat_runtime.open_chat_stream(payload_data, agent=agent)
+    except CleanroomException as exc:
+        return chat_runtime.error_response(exc)
+
+    def event_stream():
+        try:
+            for event in handle.events():
+                yield _sse_data(event)
+            yield "data: [DONE]\n\n"
+        finally:
+            handle.close()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream; charset=utf-8",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _chat_response(payload: ChatRequest, *, agent: bool):
+    if payload.stream:
+        return _stream_chat(payload, agent=agent)
+    return _complete_chat(payload, agent=agent)
+
+
 @router.post(
     "/api/chat",
-    summary="对话请求（配置驱动真实调用；无配置失败关闭）",
+    summary="对话请求（配置驱动真实调用；无配置失败关闭；支持可选 SSE 流式）",
     status_code=status.HTTP_200_OK,
 )
 def chat(
@@ -1079,12 +1115,12 @@ def chat(
 ):
     """只按服务端运行配置路由；一次用户动作最多产生一次真实请求。"""
     require_edit_access(authorization, x_user_role)
-    return _complete_chat(payload, agent=False)
+    return _chat_response(payload, agent=False)
 
 
 @router.post(
     "/api/chat/agent",
-    summary="智能体对话请求（配置驱动真实调用；无配置失败关闭）",
+    summary="智能体对话请求（配置驱动真实调用；无配置失败关闭；支持可选 SSE 流式）",
     status_code=status.HTTP_200_OK,
 )
 def chat_agent(
@@ -1094,7 +1130,7 @@ def chat_agent(
 ):
     """只按服务端运行配置路由；一次用户动作最多产生一次真实请求。"""
     require_edit_access(authorization, x_user_role)
-    return _complete_chat(payload, agent=True)
+    return _chat_response(payload, agent=True)
 
 
 @router.get("/api/cli/setup", summary="读取 CLI 引导配置")

@@ -428,3 +428,21 @@ class AgentCallLimitSnapshot(BaseModel):
     updated_at: str | None = Field(None)
     effective: AgentCallLimitEffective
     env_override: AgentCallLimitEnvOverride
+
+
+class ChatGenerationSnapshot(BaseModel):
+    """``GET/PUT /api/settings/chat-generation`` 响应：输出预算档位与派生超时快照。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    revision: int = Field(..., ge=1, description="剧集生成设置 CAS 版本号")
+    max_output_tokens: int = Field(..., description="当前生效输出预算档位（8192 / 16384 / 32768）")
+    saved_max_output_tokens: int | None = Field(
+        None, description="显式保存的档位；未保存过时为 null"
+    )
+    allowed_max_output_tokens: list[int] = Field(..., description="允许档位列表")
+    source: Literal["default", "settings"] = Field(
+        ..., description="生效来源：默认档位 / 设置页保存值"
+    )
+    timeout_seconds: int = Field(..., ge=1, description="按生效档位派生的调用总超时（秒）")
+    updated_at: str | None = Field(None)

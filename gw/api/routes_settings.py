@@ -58,6 +58,7 @@ from gw.settings.models import (
     AssetStructureListResponse,
     AssetStructureResponse,
     AssetStructureUpdateRequest,
+    ChatGenerationSnapshot,
     ProjectsRootSnapshot,
     ProjectsRootUpdateRequest,
     ProviderSnapshot,
@@ -70,6 +71,7 @@ from gw.settings.models import (
 from gw.settings.service import (
     default_agent_execution_settings_service,
     default_asset_structure_service,
+    default_chat_generation_settings_service,
     default_provider_service,
     default_storage_allowed_roots_service,
     default_storage_settings_service,
@@ -951,6 +953,37 @@ def put_agent_call_limit(
 ):
     require_edit_access(authorization, x_user_role)
     return default_agent_execution_settings_service.update(
+        payload if isinstance(payload, dict) else payload
+    )
+
+
+@router.get(
+    "/api/settings/chat-generation",
+    summary="读取剧集生成输出预算档位与派生超时",
+    status_code=status.HTTP_200_OK,
+    response_model=ChatGenerationSnapshot,
+)
+def get_chat_generation_settings(
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    require_authenticated(authorization, x_user_role)
+    return default_chat_generation_settings_service.get_snapshot()
+
+
+@router.put(
+    "/api/settings/chat-generation",
+    summary="保存剧集生成输出预算档位（CAS，下一次生成立即生效）",
+    status_code=status.HTTP_200_OK,
+    response_model=ChatGenerationSnapshot,
+)
+def put_chat_generation_settings(
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    require_edit_access(authorization, x_user_role)
+    return default_chat_generation_settings_service.update(
         payload if isinstance(payload, dict) else payload
     )
 

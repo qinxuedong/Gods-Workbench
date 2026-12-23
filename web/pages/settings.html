@@ -477,6 +477,28 @@
             <p class="gw-type-body-sm text-red-300 hidden" id="agentCallLimitError" role="alert"></p>
           </div>
 
+          <!-- 槽 7: 剧集生成输出预算（QIN-758） -->
+          <div class="bay-inset p-4 rounded-xl space-y-3.5" id="chatGenerationBudgetCard" data-chat-generation-budget-card>
+            <div class="flex items-center space-x-2 pb-2 border-b border-white/5">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4 text-[#dfc384]"></i>
+              <h3 class="text-slate-200 gw-type-section">剧集生成输出预算</h3>
+            </div>
+            <p class="gw-type-body-md text-slate-400">选择剧集流水线模型单次输出上限；保存后下一次生成立即生效，无需重启服务。调用超时按档位自动派生：8192 → 180 秒、16384 → 300 秒、32768 → 600 秒。</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="gw-type-body-sm text-slate-300" for="chatGenerationBudgetSelect">输出预算档位</label>
+              <select id="chatGenerationBudgetSelect" data-gw-select aria-label="剧集生成输出预算档位" class="gw-native-select-input bg-[#0e1117] border border-white/10 rounded-lg px-2.5 py-1 gw-type-body-md text-slate-200 font-mono focus:outline-none focus:border-[#dfc384]">
+                <option value="8192">8192（默认，超时 180 秒）</option>
+                <option value="16384">16384（超时 300 秒）</option>
+                <option value="32768">32768（超时 600 秒）</option>
+              </select>
+              <button type="button" class="hw-btn hw-btn-gold gw-type-body-md transition" id="chatGenerationBudgetSave">保存档位</button>
+              <button type="button" class="hw-btn gw-type-body-md" id="chatGenerationBudgetReload">重新读取</button>
+            </div>
+            <p class="gw-type-body-sm text-slate-300" id="chatGenerationBudgetEffective" data-chat-generation-budget-effective>正在读取当前生效档位…</p>
+            <p class="gw-type-body-sm text-emerald-300 hidden" id="chatGenerationBudgetStatus" role="status" aria-live="polite"></p>
+            <p class="gw-type-body-sm text-red-300 hidden" id="chatGenerationBudgetError" role="alert"></p>
+          </div>
+
         </div>
       </section>
 

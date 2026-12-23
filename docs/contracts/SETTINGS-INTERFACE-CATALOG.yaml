@@ -516,6 +516,58 @@ endpoints:
       503: "AGENT_SETTINGS_UNAVAILABLE 落盘失败或配置不可读（原配置保持不变）"
     acceptance: "成功提交后 revision 递增并原子落盘，/api/agent/config 与预算预占无需重启即读取新值；环境变量合法正整数时仍可保存但 effective 如实返回 env 来源；并发同旧版本仅一个成功、另一个 409 VERSION_CONFLICT。"
 
+  - name: get_chat_generation_settings
+    method: GET
+    path: /api/settings/chat-generation
+    body: null
+    status:
+      - 200
+      - 401
+      - 503
+    schema:
+      response_200:
+        revision: integer
+        max_output_tokens: integer
+        saved_max_output_tokens: "integer | null"
+        allowed_max_output_tokens: "integer[]（8192 / 16384 / 32768）"
+        source: "default | settings"
+        timeout_seconds: integer
+        updated_at: "string | null"
+    errors:
+      401: "未认证"
+      503: "CHAT_GENERATION_SETTINGS_UNAVAILABLE 配置文件损坏、链接异常或读取失败（fail-closed，不覆盖原文件）"
+    acceptance: "未保存过时返回默认档位 8192、saved_max_output_tokens=null、source=default 与 timeout_seconds=180；保存后返回 source=settings 与按档位派生的 180 / 300 / 600 秒；配置文件损坏或含非法档位必须 503 且不静默退化。"
+
+  - name: put_chat_generation_settings
+    method: PUT
+    path: /api/settings/chat-generation
+    body:
+      max_output_tokens: "integer（仅 8192 / 16384 / 32768，非 bool）"
+      expected_version: "integer（必填正整数 CAS 版本）"
+    status:
+      - 200
+      - 400
+      - 401
+      - 403
+      - 409
+      - 503
+    schema:
+      response_200:
+        revision: integer
+        max_output_tokens: integer
+        saved_max_output_tokens: "integer | null"
+        allowed_max_output_tokens: "integer[]"
+        source: "default | settings"
+        timeout_seconds: integer
+        updated_at: "string | null"
+    errors:
+      400: "EXPECTED_VERSION_REQUIRED / INVALID_CHAT_OUTPUT_BUDGET（非法档位或未知字段）"
+      401: "未认证"
+      403: "无写权限（只读角色）"
+      409: "VERSION_CONFLICT 期望版本与当前 revision 不一致"
+      503: "CHAT_GENERATION_SETTINGS_UNAVAILABLE 落盘失败或配置不可读（原配置保持不变）"
+    acceptance: "成功提交后 revision 递增并原子落盘，无需重启下一次 /api/chat* 即使用新档位与派生超时；并发同旧版本仅一个成功、另一个 409 VERSION_CONFLICT。"
+
   - name: get_projects_root
     method: GET
     path: /api/settings/projects-root
