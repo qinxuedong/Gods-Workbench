@@ -447,6 +447,69 @@ def media_proxy_content(
     )
 
 
+def _require_project_read_for_output(
+    relative_path: str,
+    context: Any,
+    *,
+    asset_id: str | None = None,
+    requested_project_id: str | None = None,
+) -> None:
+    """对 projects_root/... 受管产物强制执行项目读权限与跨项目边界校验。"""
+    normalized = str(relative_path or "").replace("\\", "/")
+    prefix = f"{repo.storage.PROJECT_MEDIA_PREFIX}/"
+    if not normalized.startswith(prefix):
+        return
+    import hashlib
+    from gw.asset_registry import repository as asset_repo
+    from gw.projects_hub.service import default_projects_service, owner_key_for_context
+
+    pieces = normalized.split("/")
+    project_dir = pieces[1] if len(pieces) >= 2 else ""
+    short_id = project_dir.rsplit("__", 1)[-1] if "__" in project_dir else ""
+    candidate_pids: list[str] = []
+    if asset_id:
+        raw_asset = (asset_repo.state().read().get("assets") or {}).get(str(asset_id))
+        if isinstance(raw_asset, dict):
+            primary_pid = str(raw_asset.get("project_id") or "").strip()
+            if primary_pid and primary_pid not in candidate_pids:
+                candidate_pids.append(primary_pid)
+            for pid in raw_asset.get("project_ids") or []:
+                clean = str(pid or "").strip()
+                if clean and clean not in candidate_pids:
+                    candidate_pids.append(clean)
+    if short_id:
+        for proj in default_projects_service.list_projects(archived=None):
+            if hashlib.sha256(proj.project_id.encode("utf-8")).hexdigest()[:10] == short_id:
+                if proj.project_id not in candidate_pids:
+                    candidate_pids.append(proj.project_id)
+
+    req_pid = str(requested_project_id or "").strip()
+    if req_pid and candidate_pids and req_pid not in candidate_pids:
+        raise CleanroomException(
+            403,
+            "CROSS_PROJECT_ACCESS_DENIED",
+            "禁止跨项目下载其他项目的受管资产",
+        )
+    if not candidate_pids:
+        raise CleanroomException(
+            403,
+            "PROJECT_ACCESS_DENIED",
+            "无法核实项目产物归属权限，拒绝下载",
+        )
+    role = str(getattr(context, "role", "") or "")
+    try:
+        owner_key = owner_key_for_context(context)
+    except CleanroomException:
+        owner_key = None
+    for pid in candidate_pids:
+        if not default_projects_service.can_read_project(pid, owner_key=owner_key, role=role):
+            raise CleanroomException(
+                403,
+                "PROJECT_ACCESS_DENIED",
+                "无权下载该项目下的受管资产",
+            )
+
+
 @router.get("/api/media-transcode", status_code=status.HTTP_200_OK)
 def media_transcode(
     request: Request,
@@ -454,9 +517,17 @@ def media_transcode(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """真实 ffmpeg 转码并可下载输出；ffmpeg 缺失或失败 503。"""
-    _read(authorization, x_user_role)
-    result = repo.transcode(_query_dict(request))
-    path = (repo.storage.data_root() / result["output"]).resolve()
+    params = _query_dict(request)
+    project_id = str(params.get("project_id") or "").strip()
+    if project_id:
+        context = _write(authorization, x_user_role)
+        from gw.projects_hub.service import require_project_write_context
+
+        require_project_write_context(project_id, context)
+    else:
+        _read(authorization, x_user_role)
+    result = repo.transcode(params)
+    path = repo.storage.resolve_output_path(result["output"])
     if not path.is_file():
         raise CleanroomException(404, "FILE_NOT_FOUND", "转码输出不存在")
     return Response(
@@ -484,8 +555,15 @@ def download_output(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """只允许下载数据目录内的输出文件；越界 403，不存在 404。"""
-    _read(authorization, x_user_role)
-    result = repo.download_path(_query_dict(request))
+    context = _read(authorization, x_user_role)
+    params = _query_dict(request)
+    result = repo.download_path(params)
+    _require_project_read_for_output(
+        result["relative_path"],
+        context,
+        asset_id=str(params.get("asset_id") or "").strip() or None,
+        requested_project_id=str(params.get("project_id") or "").strip() or None,
+    )
     # 响应读取前再次校验，避免把此前准入结果当作永久授权。
     path = repo.storage.resolve_output_path(result["relative_path"])
     from urllib.parse import quote
@@ -516,8 +594,14 @@ async def online_image(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """真实抓取远端图片；SSRF 受限地址 403，网络失败 503。"""
-    _write(authorization, x_user_role)
-    return repo.fetch_remote_image(await _json(request))
+    context = _write(authorization, x_user_role)
+    payload = await _json(request)
+    project_id = str(payload.get("project_id") or "").strip()
+    if project_id:
+        from gw.projects_hub.service import require_project_write_context
+
+        require_project_write_context(project_id, context)
+    return repo.fetch_remote_image(payload)
 
 
 # ---------------------------------------------------------------------------
