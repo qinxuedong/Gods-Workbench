@@ -401,9 +401,13 @@
     const notice = byId('agentTaskCallLimit');
     const goSettings = byId('agentTaskGoSettings');
     if (notice) {
-      if (ready && callLimit) {
-        const label = AGENT_CALL_LIMIT_SOURCE_LABELS[callLimitSource] || callLimitSource || '未知来源';
-        notice.textContent = `单任务模型调用上限：${callLimit} 次（来源：${label}）`;
+      if (ready) {
+        if (callLimit) {
+          const label = AGENT_CALL_LIMIT_SOURCE_LABELS[callLimitSource] || callLimitSource || '未知来源';
+          notice.textContent = `单任务模型调用上限：${callLimit} 次（来源：${label}）`;
+        } else {
+          notice.textContent = '模型配置已就绪。';
+        }
       } else if (callLimitSource === 'env_invalid') {
         notice.textContent = '环境变量 GW_AGENT_MAX_MODEL_CALLS_PER_RUN 非法（须为正整数）；请修正或移除后重启服务。';
       } else if (callLimitSource === 'settings_invalid') {
@@ -444,7 +448,7 @@
       const callLimitSource = typeof capabilities.model_call_limit_source === 'string' ? capabilities.model_call_limit_source : '';
       state.callLimit = callLimit;
       state.callLimitSource = callLimitSource;
-      state.configReady = config?.ready === true && state.profiles.length > 0 && callLimit !== null;
+      state.configReady = config?.ready === true && state.profiles.length > 0;
       renderAgentCallLimitNotice(state.configReady, callLimit, callLimitSource, String(config?.reason || ''));
       if (!state.configReady) {
         setStatus('模型配置或单任务调用上限未就绪；创建任务会失败关闭。', 'error');
