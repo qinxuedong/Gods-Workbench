@@ -89,7 +89,7 @@
     const tag = String(target?.tagName || '').toUpperCase();
     return ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)
       || Boolean(target?.isContentEditable)
-      || Boolean(target?.closest?.('[contenteditable="true"], [role="textbox"]'));
+      || Boolean(target?.closest?.('[contenteditable="true"], [role="textbox"], [role="combobox"], .gw-select-menu'));
   }
 
   function isVisible(element) {

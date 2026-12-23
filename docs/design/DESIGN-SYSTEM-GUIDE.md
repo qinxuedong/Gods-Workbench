@@ -88,6 +88,28 @@
 - **导航**：保留浏览器后退、深链上下文和显式失败状态；不得用空白 200 页面或无限重定向掩盖能力缺失。
 - **状态反馈**：支持 `prefers-reduced-motion`；动画只强化状态，不是状态本身。
 
+### 4.1 下拉菜单统一标准（`GW-UI-SEL-01`，强制）
+
+> **视觉真源**：素材库顶栏「分组」自绘列表（`.registry-toolbar-select .registry-select-menu`，2026-12-23 相国指定截图为准）。
+> **实现载体**：`web/css/components/gw-native-select.css` 与 `web/js/core/gw-native-select.js`（`window.GWNativeSelect`）。
+> **适用强制级别**：全站所有产品页面、内嵌页（`web/embeds/`）与弹窗/抽屉内的单选下拉菜单，后续新增或改造下拉**一律按本标准执行**，禁止回退到系统原生弹层或另起私有旧主题下拉。既有 `registry-select-menu`（分组/排序/项目胶囊）与本标准同源同风格，保持不回退。
+
+1. **唯一结构与共享入口**：
+   - 所有单选下拉统一通过 `GWNativeSelect` 增强；业务代码优先提供原生 `<select>` 承载 `value`/`name`/`change`/`input` 与表单语义，由公共组件自动生成 `.gw-select-trigger`（`role="combobox"`、`aria-haspopup="listbox"`、`aria-expanded`、`aria-controls`）与自绘弹层 `.gw-select-menu`（`role="listbox"`，选项为 `role="option"` 的 `<button type="button">`）。
+   - 组件通过 `enhanceAll` 与 `MutationObserver` 自动覆盖页面静态与运行时动态插入的全部 `<select>`（含各页面与 `web/embeds/`）；宿主 HTML 必须引入 `/static/css/components/gw-native-select.css` 与 `/static/js/core/gw-native-select.js`（主页面 `<script>` 置于 `body` 直接子级，兼容 `workbench-shell.js` 路由切换）。确需豁免极少数技术控件时显式声明 `data-gw-no-enhance`，不得自行改回裸原生弹层。
+   - 原生 `<select>` 保留在 DOM 中作透明底层（`opacity: 0`、`pointer-events: none`、`tabindex="-1"`、`aria-hidden="true"`），由自绘触发器覆盖交互；**严禁**让鼠标点击触发系统原生下拉，也**严禁**用 `display: none` 破坏自动化 `select_option()` 与布局读取。
+2. **弹层视觉 Token 与形态（对齐图2「分组」菜单）**：
+   - 面板：`border-radius: 10px`，`padding: 4px`，`border: 1px solid var(--gw-select-menu-border, rgb(223 195 132 / 0.26))`，深色主题为深灰渐变 `linear-gradient(180deg, rgb(27 31 39), rgb(15 17 22))`（通过 `--gw-select-menu-surface-top` / `--gw-select-menu-surface-bottom` Token 映射），阴影 `0 18px 38px rgb(0 0 0 / 0.62)`；宽度默认不小于触发器、允许随内容加宽但上限 `420px` 且不超出视口，最大高度 `280px` 内部纵向滚动，无右侧三角装饰或系统方框。
+   - 选项：圆角 `7px`，`min-height: 30px`，`padding: 6px 10px`，深底字色为中性浅灰（默认 `rgb(198 204 216)`）；**选中态**（`.is-selected` / `aria-selected="true"`）使用香槟金淡底 `rgb(223 195 132 / 0.18)` 与金色文字 `var(--gw-warning)`（加粗），**悬停与键盘高亮态**（`.is-highlighted` / `:hover`）使用淡金底 `rgb(223 195 132 / 0.14)` 与金色文字。
+   - 严禁出现 Windows/系统浅蓝选中块、纯白或纯黑直角原生下拉列表、原生方角焦点框。`optgroup` 分组以只读 `.gw-select-group-label` 小字呈现，不可点击、不参与键盘循环；禁用选项与禁用触发器透明度降级且不可选。
+   - 浅色主题保留本标准的圆角与金色层级，改为浅底（`var(--card, rgb(255,255,255))`）深字（`var(--text-main, rgb(17,20,26))`）与淡金选中底；样式中颜色必须使用 Token 或受控 `rgb()` 通道，禁止新增未通过 `var()` 消费的裸 hex。
+3. **交互、键盘与无障碍契约**：
+   - 非阻塞浮窗遵循 `GW-UI-FW-01`：点击外部关闭且首次点击**不穿透**触发底层按钮；`Escape` 只关闭当前展开的下拉菜单并将焦点返还触发器（绝不连带关闭外层模态弹窗）；窗口失焦或切换其他下拉时自动收起旧菜单；在已登记 `FloatingDismissal` 的模态弹窗内点击下拉菜单项不得误关外层弹窗；脱离 `FloatingDismissal` 的页面由组件内置兜底提供同等关闭能力。
+   - 键盘支持 `Tab` 聚焦触发器（香槟金焦点环），`Enter`/`Space`/`ArrowDown`/`ArrowUp` 展开，`ArrowUp`/`ArrowDown` 在可选项间循环移动高亮，`Home`/`End` 首尾跳转，`Enter` 选定并派发原生 `input`/`change`，单字符连续输入快速检索（typeahead），`Tab` 移出时关闭菜单。展开态通过触发器 `aria-activedescendant` 标识高亮项，选项同步 `aria-selected`。
+   - 模态弹窗焦点陷阱与全局单键快捷键必须排除透明原生 `<select>`，并将 `[role="combobox"]` 与 `.gw-select-menu` 视为输入态，菜单内按键不得触发画布/列表单字符快捷键。
+4. **业务与值同步契约**：点击自绘选项更新底层 `select.value` 并触发原生 `input`/`change`（业务监听一次收到新值）；外部 `page.select_option()`、直接写入 `select.value`（value setter 拦截同步）、异步替换 `innerHTML`/`options` 及修改 `disabled` 均实时同步到触发器文案、选中态与菜单项。已挂载选项的 `registry-select-menu` 胶囊沿用既有语义。
+5. **CI 与验收要求**：改动下拉样式或控制器后必须通过 `tests/frontend/qin-631-native-select-pilot.test.mjs`（Token、浅底深字、60 处源码基线与防裸 hex 棘轮）及本标准对应窄测（真实浏览器断言弹层计算样式、无系统蓝高亮、模态内不误关与 `select_option` 兼容）。设计评审与 Code Review 发现新的未包装自绘私有下拉、系统原生蓝底弹层或旧主题硬编码色，一律打回。
+
 ## 5. 无障碍与响应式门禁
 
 - 所有可操作元素可用键盘访问，并有可见焦点；图标按钮必须有 `aria-label` 或等效可访问名称。

@@ -1,0 +1,31 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1089,
+  "authorization_basis": "GitHub Issue #1089 (QIN-771), 全站下拉菜单统一为黑金分组列表样式并写入设计规范, 2026-12-23",
+  "files": [
+    "docs/design/DESIGN-SYSTEM-GUIDE.md",
+    "tests/contracts/projects/test_qin_771_dropdown_menu_standard.py",
+    "tests/hygiene/fixtures/admissions/issue-1089.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "web/css/components/gw-native-select.css",
+    "web/embeds/api-settings.html",
+    "web/embeds/asset-manager.html",
+    "web/embeds/canvas-list.html",
+    "web/embeds/episode-pipeline.html",
+    "web/embeds/governance.html",
+    "web/embeds/task-center.html",
+    "web/js/core/floating-dismissal.js",
+    "web/js/core/gw-native-select.js",
+    "web/js/modules/shortcuts.js",
+    "web/pages/assets.html",
+    "web/pages/collab.html",
+    "web/pages/index.html",
+    "web/pages/storyboard.html",
+    "web/pages/workflow.html",
+    "web/pages/workshop.html"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-771：GWNativeSelect 升级为自绘 listbox（视觉对齐图2分组菜单、GW-UI-SEL-01 写入设计系统指南），全页面与 embed 接入组件并保留原生 select 值/事件兼容；因修改已钉哈希的 DESIGN-SYSTEM-GUIDE.md，按 QIN-538 e07336e3 先例仅同步基础账本该单条 sha256 与 ADMISSION_BASE_METADATA_SHA256，不增删 admitted_files 条目。"
+}

@@ -1,7 +1,9 @@
 /**
- * Gods' Workbench - 原生公共下拉组件样式 (GWNativeSelect)
- * 遵循黑金硬件设计系统，纯原生 CSS，零外部第三方依赖。
- * 工单：QIN-631 / GitHub #771
+ * Gods' Workbench - 公共下拉组件样式 (GWNativeSelect)
+ * 设计标准：GW-UI-SEL-01（黑金硬件设计系统统一自绘 listbox，对齐素材库「分组」菜单）
+ * 规范文档：docs/design/DESIGN-SYSTEM-GUIDE.md
+ * 工单：QIN-631 / GitHub #771、QIN-771 / GitHub #1089
+ * 说明：颜色一律消费 Token 或 rgb() 通道，不写未通过 var() 消费的裸 hex。
  */
 
 /* 1. 外层容器外壳 */
@@ -15,7 +17,7 @@
   vertical-align: middle;
 }
 
-/* 2. 内部原生 select 控件重置与硬件触感适配 (默认 Dark 主题：深底浅字) */
+/* 2. 原生 select 基础外观（保留 QIN-631 Token 契约与未包装回退态） */
 .gw-select-shell .gw-native-select-input,
 .select-shell select,
 select.gw-native-select-input {
@@ -45,58 +47,220 @@ select.gw-native-select-input {
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
-/* 3. 自定义指示箭头（内联 SVG 纯 CSS 遮罩，自适应弱化文本色） */
-.gw-select-shell::after,
-.select-shell::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 12px;
-  height: 12px;
+/*
+ * 3. 已完成自绘增强的原生 <select>：保留在 DOM 中承载 value / 表单 / change 事件，
+ * 置于自绘触发按钮下方透明层，既不弹出系统蓝底菜单，又兼容自动化 select_option() 与值读取。
+ */
+.gw-select-shell[data-gw-select-shell="true"] > select.gw-native-select-input {
+  position: absolute !important;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
   pointer-events: none;
-  background-color: var(--gw-text-muted);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") no-repeat center / contain;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") no-repeat center / contain;
-  transition: transform 0.15s ease, background-color 0.15s ease;
+  border: 0;
+  box-shadow: none;
 }
 
-/* 4. 悬停状态 */
-.gw-select-shell:hover:not(.is-disabled) .gw-native-select-input:not(:disabled),
-.select-shell:hover select:not(:disabled) {
+/* 4. 自绘触发按钮（外观继承图2黑金触发器，长文本单行省略） */
+.gw-select-shell > .gw-select-trigger {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--gw-border);
+  border-radius: 8px;
+  background-color: var(--gw-control-bg);
+  background-image: none;
+  box-shadow: none;
+  transform: none;
+  color: var(--gw-text);
+  font-family: inherit;
+  font-size: var(--gw-type-body-md);
+  font-weight: var(--gw-weight-regular);
+  line-height: var(--gw-leading-body-md);
+  text-align: left;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.gw-select-shell > .gw-select-trigger:hover:not(:disabled) {
   border-color: var(--gw-text-muted);
+  background-color: var(--gw-control-bg);
+  transform: none;
 }
 
-/* 5. 聚焦状态（香槟钛金高光环） */
-.gw-select-shell:focus-within .gw-native-select-input,
-.gw-select-shell .gw-native-select-input:focus,
-.select-shell:focus-within select,
-select.gw-native-select-input:focus {
-  border-color: var(--gw-warning) !important;
-  box-shadow: 0 0 0 1px var(--gw-warning), 0 2px 8px rgba(223, 195, 132, 0.15);
+.gw-select-shell > .gw-select-trigger:focus-visible,
+.gw-select-shell > .gw-select-trigger[aria-expanded="true"] {
+  border-color: var(--gw-warning);
+  box-shadow: 0 0 0 1px var(--gw-warning), 0 2px 8px rgb(223 195 132 / 0.15);
+  outline: none;
 }
 
-.gw-select-shell:focus-within::after,
-.select-shell:focus-within::after {
-  background-color: var(--gw-warning);
+.gw-select-trigger-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* 6. 禁用状态 */
-.gw-select-shell.is-disabled,
-.gw-select-shell .gw-native-select-input:disabled,
-.select-shell select:disabled {
+.gw-select-trigger-arrow {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--gw-text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: transform 0.15s ease, stroke 0.15s ease;
+}
+
+.gw-select-shell > .gw-select-trigger[aria-expanded="true"] .gw-select-trigger-arrow {
+  transform: rotate(180deg);
+  stroke: var(--gw-warning);
+}
+
+.gw-select-shell > .gw-select-trigger:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* 5. 自绘下拉弹层（严格对齐图2「分组」菜单：10px 圆角、深灰渐变、金色细描边、4px 内边距） */
+.gw-select-menu {
+  position: fixed;
+  z-index: 2147483646;
+  display: block;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: min(280px, calc(100vh - 24px));
+  box-sizing: border-box;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border: 1px solid var(--gw-select-menu-border, rgb(223 195 132 / 0.26));
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--gw-select-menu-surface-top, rgb(27 31 39)), var(--gw-select-menu-surface-bottom, rgb(15 17 22)));
+  box-shadow: 0 18px 38px rgb(0 0 0 / 0.62), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  color: var(--gw-text);
+  font-family: var(--gw-font-body, inherit);
+  text-align: left;
+  scrollbar-width: thin;
+  outline: none;
+}
+
+.gw-select-menu[hidden] {
+  display: none !important;
+}
+
+/* 6. 选项行：选中淡金底金字、悬停/键盘高亮淡金底，绝不出现系统蓝 */
+.gw-select-menu .gw-select-option {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  min-height: 30px !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 6px 10px !important;
+  box-sizing: border-box !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: rgb(198 204 216) !important;
+  font-family: var(--gw-font-body, inherit) !important;
+  font-size: var(--gw-type-body-md, 14px) !important;
+  font-weight: var(--gw-weight-regular, 400) !important;
+  line-height: 1.3 !important;
+  text-align: left !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  white-space: normal;
+  word-break: break-word;
+  cursor: pointer !important;
+  outline: none !important;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.gw-select-menu .gw-select-option + .gw-select-option {
+  margin-top: 1px !important;
+}
+
+.gw-select-menu .gw-select-option:hover:not(:disabled),
+.gw-select-menu .gw-select-option.is-highlighted:not(:disabled),
+.gw-select-menu .gw-select-option:focus-visible:not(:disabled) {
+  background-color: rgb(223 195 132 / 0.14) !important;
+  color: var(--gw-warning) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.gw-select-menu .gw-select-option.is-selected,
+.gw-select-menu .gw-select-option[aria-selected="true"] {
+  background-color: rgb(223 195 132 / 0.18) !important;
+  color: var(--gw-warning) !important;
+  font-weight: var(--gw-weight-bold, 600) !important;
+}
+
+.gw-select-menu .gw-select-option.is-selected.is-highlighted,
+.gw-select-menu .gw-select-option.is-selected:hover:not(:disabled) {
+  background-color: rgb(223 195 132 / 0.24) !important;
+}
+
+.gw-select-menu .gw-select-option:disabled,
+.gw-select-menu .gw-select-option.is-disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  background-color: transparent !important;
+}
+
+/* optgroup 分组标题：只读标签，不参与选择与键盘循环 */
+.gw-select-menu .gw-select-group-label {
+  padding: 6px 10px 3px;
+  margin-top: 2px;
+  color: var(--gw-text-muted);
+  font-size: var(--gw-type-caption, 12px);
+  line-height: 1.3;
+  font-weight: var(--gw-weight-medium, 500);
+  user-select: none;
   pointer-events: none;
 }
 
-/* 7. 加载中状态 */
-.gw-select-shell.is-loading::after {
-  opacity: 0.6;
+.gw-select-menu .gw-select-group-label:first-child {
+  margin-top: 0;
 }
 
-/* 8. 浅色主题支持 (Light Theme: 浅底深字契约) */
+/* 7. 浅色主题覆盖（浅底深字契约 + 淡金选中态） */
+html[data-theme="light"] .gw-select-shell > .gw-select-trigger,
+body[data-theme="light"] .gw-select-shell > .gw-select-trigger,
+html.theme-light .gw-select-shell > .gw-select-trigger {
+  background-color: var(--card, rgb(255, 255, 255));
+  border-color: var(--line, rgb(209, 213, 219));
+  color: var(--text-main, rgb(17, 20, 26));
+}
+
 html[data-theme="light"] .gw-select-shell .gw-native-select-input,
 html[data-theme="light"] .select-shell select,
 html[data-theme="light"] select.gw-native-select-input,
@@ -112,20 +276,65 @@ html.theme-light select.gw-native-select-input {
 }
 
 html[data-theme="light"] .gw-select-shell::after,
-html[data-theme="light"] .select-shell::after,
-body[data-theme="light"] .gw-select-shell::after,
-body[data-theme="light"] .select-shell::after,
-html.theme-light .gw-select-shell::after,
-html.theme-light .select-shell::after {
+.select-shell::after {
   background-color: var(--text-muted, rgb(107, 114, 128));
 }
 
 html[data-theme="light"] .gw-select-shell:focus-within .gw-native-select-input,
 html[data-theme="light"] select.gw-native-select-input:focus,
-body[data-theme="light"] .gw-select-shell:focus-within .gw-native-select-input,
-body[data-theme="light"] select.gw-native-select-input:focus,
-html.theme-light .gw-select-shell:focus-within .gw-native-select-input,
-html.theme-light select.gw-native-select-input:focus {
+html[data-theme="light"] .gw-select-shell > .gw-select-trigger:focus-visible,
+body[data-theme="light"] .gw-select-shell > .gw-select-trigger:focus-visible,
+html.theme-light .gw-select-shell > .gw-select-trigger:focus-visible {
   border-color: var(--gw-warning) !important;
-  box-shadow: 0 0 0 1px var(--gw-warning), 0 2px 8px rgba(223, 195, 132, 0.2);
+  box-shadow: 0 0 0 1px var(--gw-warning), 0 2px 8px rgb(223 195 132 / 0.2);
+}
+
+html[data-theme="light"] .gw-select-menu,
+body[data-theme="light"] .gw-select-menu,
+html.theme-light .gw-select-menu {
+  background: rgb(255 255 255);
+  border-color: rgb(140 104 40 / 0.32);
+  box-shadow: 0 14px 32px rgb(15 23 42 / 0.16);
+}
+
+html[data-theme="light"] .gw-select-menu .gw-select-option,
+body[data-theme="light"] .gw-select-menu .gw-select-option,
+html.theme-light .gw-select-menu .gw-select-option {
+  color: var(--text-main, rgb(17, 20, 26)) !important;
+}
+
+html[data-theme="light"] .gw-select-menu .gw-select-option:hover:not(:disabled),
+html[data-theme="light"] .gw-select-menu .gw-select-option.is-highlighted:not(:disabled),
+html[data-theme="light"] .gw-select-menu .gw-select-option.is-selected,
+body[data-theme="light"] .gw-select-menu .gw-select-option:hover:not(:disabled),
+body[data-theme="light"] .gw-select-menu .gw-select-option.is-selected,
+html.theme-light .gw-select-menu .gw-select-option:hover:not(:disabled),
+html.theme-light .gw-select-menu .gw-select-option.is-selected {
+  background-color: rgb(223 195 132 / 0.28) !important;
+  color: var(--text-main, rgb(17, 20, 26)) !important;
+}
+
+/* 8. 兼容旧外壳指示箭头（仅未接入自绘触发器的 .select-shell） */
+.gw-select-shell:not([data-gw-select-shell="true"])::after,
+.select-shell::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  background-color: var(--gw-text-muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") no-repeat center / contain;
+}
+
+/* 9. 动效降级 */
+@media (prefers-reduced-motion: reduce) {
+  .gw-select-shell > .gw-select-trigger,
+  .gw-select-trigger-arrow,
+  .gw-select-menu .gw-select-option {
+    transition: none !important;
+  }
 }
