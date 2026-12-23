@@ -15689,3 +15689,49 @@ function toggleRegistryGroupCollapse(button){
     if(wasCollapsed && typeof scheduleRegistryMasonryLayout === 'function') scheduleRegistryMasonryLayout();
     return true;
 }
+
+/* QIN-765：向全站统一上下文总线提供资产库场景上下文（直连注册或同源 iframe postMessage 桥接）。 */
+function readWorkbenchAssetContext() {
+    const tab = String(activeTab || 'registry');
+    let selected = [];
+    if (tab === 'workflows') selected = [...selectedWorkflowIds];
+    else if (tab === 'prompts') selected = [...selectedPromptIds];
+    else if (tab === 'local') selected = localUploadManageMode ? [...selectedLocalUploadIds] : [...selectedLocalIds];
+    else if (tab === 'canvas-assets') selected = [...selectedCanvasAssetIds];
+    else selected = [...selectedAssetIds];
+    const filters = { tab };
+    const projectId = String(activeProjectId || registryProjectFilterId || '');
+    if (projectId && projectId !== '__all__') filters.projectId = projectId;
+    if (activeAssetCategoryId) filters.category = String(activeAssetCategoryId);
+    if (activeAssetClassFilter) filters.classFilter = String(activeAssetClassFilter);
+    return {
+        page: '资产库',
+        projectId: projectId && projectId !== '__all__' ? projectId : null,
+        episodeId: null,
+        stage: null,
+        selectedAssetIds: selected.map(String),
+        selectedNodeIds: [],
+        activeTaskIds: [],
+        filters,
+    };
+}
+(function registerWorkbenchAssetContextBridge() {
+    const embedded = Boolean(window.parent && window.parent !== window);
+    if (!embedded) {
+        const entry = ['assets', readWorkbenchAssetContext, {}];
+        if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
+        else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+        return;
+    }
+    const publish = () => {
+        try {
+            window.parent.postMessage({ type: 'gw:asset-context', snapshot: readWorkbenchAssetContext() }, window.location.origin);
+        } catch (_) {}
+    };
+    window.addEventListener('message', event => {
+        if (event.origin && window.location.origin && event.origin !== window.location.origin) return;
+        if (event.data?.type === 'gw:asset-context-request') publish();
+    });
+    publish();
+    document.addEventListener('DOMContentLoaded', publish, { once: true });
+})();

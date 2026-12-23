@@ -754,6 +754,85 @@
       stylesheet.addEventListener('error', appendOmnibarScript, {once: true});
     }
   }
+  /* ============================ QIN-765 全站统一上下文总线 + 全局智能体抽屉 ============================ *
+   * - 顶栏最左 `.launch-orb-btn`（仅匹配 title/aria-label 为「智能体核心总线 (Agent Core)」的顶栏按钮，
+   *   排除页面内 `type=submit` / 表单内 / 「一键立项点火」等业务能量球）统一委托绑定；
+   * - 全局 `F1` 拦截浏览器帮助页，`Alt+Backquote`（兼容中文输入法 `·` 物理键位）为笔记本免 Fn 备用键；
+   * - `context-provider.js` 与 `global-agent-drawer.js` 沿用 loadWorkbenchOmnibar 模式懒加载，不改 HTML/CSS。
+   * =============================================================================================== */
+  function isTopbarAgentOrb(button) {
+    if (!button || !button.matches?.('.launch-orb-btn')) return false;
+    if (button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
+    if ((button.getAttribute('type') || '').toLowerCase() === 'submit') return false;
+    if (button.closest?.('form')) return false;
+    const label = `${button.getAttribute('title') || ''} ${button.getAttribute('aria-label') || ''}`;
+    if (!/智能体核心总线|Agent Core/i.test(label)) return false;
+    return Boolean(button.closest?.('.topbar-master-deck'));
+  }
+  function loadWorkbenchContextProvider() {
+    if (window.GWContextProvider?.getSnapshot) return;
+    const host = document.head || document.body;
+    if (!host || !document.createElement) return;
+    if (document.querySelector('script[data-gw-context-provider]')) return;
+    const script = document.createElement('script');
+    script.src = '/static/js/core/context-provider.js';
+    script.async = false;
+    script.dataset.gwContextProvider = '1';
+    host.appendChild(script);
+  }
+  function runPendingGlobalAgentToggle() {
+    const pending = window.__gwPendingGlobalAgentToggle;
+    if (!pending || !window.GlobalAgentDrawer?.toggle) return;
+    window.__gwPendingGlobalAgentToggle = null;
+    window.GlobalAgentDrawer.toggle(pending);
+  }
+  function toggleGlobalAgentDrawer(options = {}) {
+    if (window.GlobalAgentDrawer?.toggle) return window.GlobalAgentDrawer.toggle(options);
+    window.__gwPendingGlobalAgentToggle = options;
+    loadGlobalAgentDrawer();
+    return null;
+  }
+  function loadGlobalAgentDrawer() {
+    loadWorkbenchContextProvider();
+    if (window.GlobalAgentDrawer?.toggle) {
+      runPendingGlobalAgentToggle();
+      return;
+    }
+    const host = document.head || document.body;
+    if (!host || !document.createElement) return;
+    if (document.querySelector('script[data-gw-global-agent-drawer]')) return;
+    const script = document.createElement('script');
+    script.src = '/static/js/modules/global-agent-drawer.js';
+    script.async = false;
+    script.dataset.gwGlobalAgentDrawer = '1';
+    script.onload = () => {
+      runPendingGlobalAgentToggle();
+    };
+    host.appendChild(script);
+  }
+  function bindGlobalAgentSurface() {
+    if (window.__gwGlobalAgentShellBound) return;
+    window.__gwGlobalAgentShellBound = true;
+    document.addEventListener('click', event => {
+      const orb = event.target?.closest?.('.topbar-master-deck .launch-orb-btn');
+      if (!orb || !isTopbarAgentOrb(orb)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggleGlobalAgentDrawer({ trigger: orb, source: 'orb' });
+    }, true);
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented) return;
+      const isF1 = event.key === 'F1' && !event.ctrlKey && !event.metaKey && !event.altKey;
+      const isAltBackquote = Boolean(event.altKey) && !event.ctrlKey && !event.metaKey && !event.isComposing && event.code === 'Backquote';
+      if (!isF1 && !isAltBackquote) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+      const active = document.activeElement;
+      const trigger = active && active !== document.body && typeof active.focus === 'function' ? active : null;
+      toggleGlobalAgentDrawer({ trigger, source: isF1 ? 'keyboard-f1' : 'keyboard-alt-backquote' });
+    }, true);
+  }
   /* ============================ QIN-612 全站顶栏操作/提示信息栏 ============================ *
    * 单一写入入口 GWTopbarStatus：各页不再各自维护中条文案。
    * - 状态机（代际 / TTL / 进行中保持 / 回空闲 / danger 配色）为纯逻辑，注入宿主即可测；
@@ -1280,6 +1359,8 @@
     seedInitialRouteScripts();
     loadWorkbenchShortcuts();
     loadWorkbenchOmnibar();
+    loadGlobalAgentDrawer();
+    bindGlobalAgentSurface();
     standardRightDeck();
     bindComfyControl();
     injectTrash();
