@@ -1,0 +1,22 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1063,
+  "authorization_basis": "GitHub Issue #1063 (QIN-753), 设置页新增「项目媒体根路径（Projects Root）」持久化配置与项目目录解析器, 2026-12-23",
+  "files": [
+    "docs/contracts/SETTINGS-INTERFACE-CATALOG.yaml",
+    "gw/api/routes_settings.py",
+    "gw/core/storage.py",
+    "gw/settings/models.py",
+    "gw/settings/service.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/settings/test_qin_753_projects_root_settings.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-753-projects-root-settings.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1063.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "web/js/controllers/settings.js",
+    "web/pages/settings.html"
+  ],
+  "notes": "新增项目媒体根路径（Projects Root）持久化配置（storage_settings.json CAS 原子写与安全路径校验）、统一项目物理目录解析器 resolve_project_workspace_dir（5 标准子目录与防逃逸）及设置页 UI 闭环；因契约目录追加端点声明，按先例 e64c03e5 / issue-1049 仅同步基础账本中 SETTINGS-INTERFACE-CATALOG.yaml 一条哈希与基础账本钉。"
+}

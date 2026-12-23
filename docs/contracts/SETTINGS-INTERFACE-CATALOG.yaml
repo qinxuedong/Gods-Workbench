@@ -516,6 +516,72 @@ endpoints:
       503: "AGENT_SETTINGS_UNAVAILABLE 落盘失败或配置不可读（原配置保持不变）"
     acceptance: "成功提交后 revision 递增并原子落盘，/api/agent/config 与预算预占无需重启即读取新值；环境变量合法正整数时仍可保存但 effective 如实返回 env 来源；并发同旧版本仅一个成功、另一个 409 VERSION_CONFLICT。"
 
+  - name: get_projects_root
+    method: GET
+    path: /api/settings/projects-root
+    body: null
+    status:
+      - 200
+      - 401
+      - 403
+      - 503
+    schema:
+      response_200:
+        configured: boolean
+        projects_root: "string | null"
+        effective_projects_root: string
+        default_projects_root: string
+        source: "custom | default | invalid"
+        revision: integer
+        disk_free_bytes: "integer | null"
+        disk_total_bytes: "integer | null"
+        status: "ok | invalid"
+        error_code: "string | null"
+        error_message: "string | null"
+    errors:
+      401: "未认证"
+      403: "角色不合法"
+      503: "STORAGE_SETTINGS_CORRUPT 配置文件损坏或不可读（fail-closed）"
+    acceptance: "未配置时返回 source=default 与 <data_root>/projects 回落路径；已配置且有效时返回 source=custom 与磁盘可用空间；已配置路径失效或变为符号链接时如实返回 status=invalid 与错误说明，不静默回落系统目录。"
+
+  - name: put_projects_root
+    method: PUT
+    path: /api/settings/projects-root
+    body:
+      projects_root: "string | null（绝对路径；null 表示恢复默认）"
+      reset_default: "boolean | optional（true 表示恢复默认回落）"
+      expected_version: "integer（必填正整数，共享 storage_settings.json CAS revision）"
+      expected_revision: "integer | optional（兼容别名）"
+    status:
+      - 200
+      - 400
+      - 401
+      - 403
+      - 409
+      - 422
+      - 503
+    schema:
+      response_200:
+        configured: boolean
+        projects_root: "string | null"
+        effective_projects_root: string
+        default_projects_root: string
+        source: "custom | default | invalid"
+        revision: integer
+        disk_free_bytes: "integer | null"
+        disk_total_bytes: "integer | null"
+        status: "ok | invalid"
+        error_code: "string | null"
+        error_message: "string | null"
+    errors:
+      400: "INVALID_PROJECTS_ROOT / PROJECTS_ROOT_NOT_WRITABLE / EXPECTED_VERSION_REQUIRED"
+      401: "未认证"
+      403: "无写权限（只读角色）"
+      409: "VERSION_CONFLICT 期望版本与当前 storage_settings revision 不一致"
+      422: "请求体字段校验失败"
+      503: "STORAGE_SETTINGS_CORRUPT / STORAGE_WRITE_FAILED（原配置字节级保留）"
+    acceptance: "校验绝对路径、非系统关键目录、非符号链接/重解析点、可写（不存在时允许在已存在合法父目录下安全创建）；原子落盘并递增共享 revision；并发同旧版本仅一个成功、另一个 409 VERSION_CONFLICT。"
+
 unimplemented:
   note: "下列相邻端点未获本阶段契约授权，属 KNOWN_UNIMPLEMENTED；契约测试显式反向断言其保持 404/405。"
   paths:

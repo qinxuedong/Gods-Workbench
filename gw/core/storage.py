@@ -1147,6 +1147,238 @@ def resolve_generated_output_root(
     return _checked_relative_dir(base_root, ("projects", safe_pid, "generated"), create=create)
 
 
+#: 项目独立物理工作区 5 个标准阶段子目录（双层项目工作区架构 Phase 1 / QIN-753）。
+PROJECT_WORKSPACE_BUCKETS: tuple[str, ...] = (
+    "01_script",
+    "02_references",
+    "03_animatic",
+    "04_clips",
+    "05_exports",
+)
+_PROJECT_WORKSPACE_BUCKET_SET = frozenset(PROJECT_WORKSPACE_BUCKETS)
+_PROJECT_DIR_ILLEGAL_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+_PROJECT_DIR_WHITESPACE_RE = re.compile(r"\s+")
+_PROJECT_DIR_RESERVED_WIN_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
+_PROJECTS_ROOT_WIN_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+_PROJECTS_ROOT_UNC_ABS_RE = re.compile(r"^\\\\[^\\/\s]+[\\/][^\\/\s]+")
+
+
+def _is_absolute_projects_root_path(raw: str) -> bool:
+    """判定字符串是否为合法的绝对路径形态（兼容 Windows 盘符/UNC 与 POSIX）。"""
+    if not raw or "\x00" in raw:
+        return False
+    if os.path.isabs(raw):
+        return True
+    unified = raw.replace("/", "\\")
+    return bool(_PROJECTS_ROOT_WIN_ABS_RE.match(unified) or _PROJECTS_ROOT_UNC_ABS_RE.match(unified))
+
+
+def _check_no_reparse_in_chain(path: Path, *, code: str = "INVALID_PROJECTS_ROOT") -> None:
+    """沿路径向根检查所有已存在组件，拒绝任意符号链接或 Windows 重解析点。"""
+    checked: set[str] = set()
+    current = path
+    while True:
+        key = str(current)
+        if key in checked:
+            break
+        checked.add(key)
+        try:
+            info = os.lstat(current)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise CleanroomException(400, code, "无法安全校验项目媒体根路径") from exc
+        else:
+            if stat.S_ISLNK(info.st_mode) or _is_reparse_point_info(info):
+                raise CleanroomException(400, code, "项目媒体根路径不允许符号链接或重解析点")
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+
+
+def validate_projects_root(
+    raw_path: str,
+    *,
+    allow_create: bool = True,
+    check_writable: bool = True,
+) -> Path:
+    """校验项目媒体根路径（Projects Root）合法性与写权限。
+
+    硬约束：
+    - 必须是绝对路径且不含 `..` 穿越段；
+    - 拒绝系统关键目录、盘符根、文件系统根与用户配置根（复用 QIN-596 词法拒绝清单）；
+    - 拒绝符号链接与重解析点；
+    - 目录不存在时仅允许在已存在的合法父目录下安全创建，并探测真实写权限。
+    """
+    if not isinstance(raw_path, str):
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径必须为字符串")
+    value = unicodedata.normalize("NFC", raw_path.strip())
+    if not value:
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径不能为空")
+    if "\x00" in value or any(ord(ch) < 32 for ch in value):
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径包含非法控制字符")
+    if not _is_absolute_projects_root_path(value):
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径必须为绝对路径")
+    if ".." in Path(value).parts or ".." in re.split(r"[\\/]+", value):
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径不允许包含上级目录穿越段")
+    rejection = describe_resource_folder_rejection(value)
+    if rejection:
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", f"项目媒体根路径不合法：{rejection}")
+    if ntpath.splitdrive(value)[0] and os.name != "nt" and not os.path.isabs(value):
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径在当前主机不可访问")
+
+    candidate = Path(value)
+    _check_no_reparse_in_chain(candidate)
+
+    try:
+        info = os.lstat(candidate)
+    except FileNotFoundError:
+        if not allow_create:
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径不存在或不可访问") from None
+        parent = candidate.parent
+        if parent == candidate:
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径不可为根目录") from None
+        try:
+            parent_info = os.lstat(parent)
+        except OSError:
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "父目录不存在或不可访问，请先确认上级目录") from None
+        if stat.S_ISLNK(parent_info.st_mode) or _is_reparse_point_info(parent_info):
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "父目录不允许为符号链接或重解析点")
+        if not stat.S_ISDIR(parent_info.st_mode):
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "上级路径不是有效目录")
+        try:
+            candidate.mkdir(exist_ok=True)
+        except OSError as exc:
+            raise CleanroomException(
+                400, "PROJECTS_ROOT_NOT_WRITABLE", "无法在指定父目录下创建项目媒体根路径，请检查权限"
+            ) from exc
+        _check_no_reparse_in_chain(candidate)
+    except OSError as exc:
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径不可访问") from exc
+    else:
+        if stat.S_ISLNK(info.st_mode) or _is_reparse_point_info(info):
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径不允许符号链接或重解析点")
+        if not stat.S_ISDIR(info.st_mode):
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "项目媒体根路径必须是目录而非文件")
+
+    if check_writable:
+        try:
+            if not os.access(candidate, os.R_OK | os.W_OK | os.X_OK):
+                raise PermissionError("directory not writable")
+            with tempfile.NamedTemporaryFile(dir=candidate, prefix=".gw_probe_", delete=True):
+                pass
+        except OSError as exc:
+            raise CleanroomException(
+                400, "PROJECTS_ROOT_NOT_WRITABLE", "项目媒体根路径不可写，请检查目录读写权限"
+            ) from exc
+
+    try:
+        return candidate.resolve(strict=True)
+    except OSError as exc:
+        raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "无法解析项目媒体根路径") from exc
+
+
+def default_projects_root() -> Path:
+    """未配置自定义路径时的默认回落路径 `<data_root>/projects`。"""
+    return (data_root() / "projects").expanduser().resolve(strict=False)
+
+
+def get_effective_projects_root() -> Path:
+    """读取当前生效的项目媒体根路径；配置损坏或路径失效时 fail-closed，绝不静默越权。"""
+    state, ok = load_with_status("storage_settings", None)
+    if not ok or (state is not None and not isinstance(state, dict)):
+        raise CleanroomException(
+            503,
+            "STORAGE_SETTINGS_CORRUPT",
+            "存储配置文件损坏或不可读取，已拒绝静默回落",
+        )
+    raw_root = (state or {}).get("projects_root")
+    if raw_root is None or (isinstance(raw_root, str) and not raw_root.strip()):
+        fallback = default_projects_root()
+        _check_no_reparse_in_chain(fallback, code="PROJECTS_ROOT_UNAVAILABLE")
+        return fallback
+    if not isinstance(raw_root, str):
+        raise CleanroomException(503, "PROJECTS_ROOT_UNAVAILABLE", "已保存的项目媒体根路径配置格式无效")
+    try:
+        return validate_projects_root(raw_root, allow_create=False, check_writable=False)
+    except CleanroomException as exc:
+        raise CleanroomException(
+            503,
+            "PROJECTS_ROOT_UNAVAILABLE",
+            f"已配置的项目媒体根路径不可用：{exc.message}",
+        ) from exc
+
+
+def sanitize_project_dir_name(project_name: str, project_id: str) -> str:
+    """生成安全清洗后的项目目录名 `<sanitized_name>__<short_id>`。
+
+    - `short_id` 固定取完整 `project_id` 的 SHA-256 前 10 位十六进制，避免长公共前缀撞目录；
+    - 清洗 Windows/POSIX 非法字符、控制字符、首尾空白与点号，规避保留设备名；
+    - 清洗结果为空时回落 `project`（即 `project__<short_id>`）。
+    """
+    pid = str(project_id or "").strip()
+    if not pid:
+        raise CleanroomException(400, "INVALID_REQUEST", "project_id 不能为空")
+    short_id = hashlib.sha256(pid.encode("utf-8")).hexdigest()[:10]
+
+    normalized = unicodedata.normalize("NFC", str(project_name or ""))
+    cleaned = _PROJECT_DIR_ILLEGAL_CHARS_RE.sub("_", normalized)
+    cleaned = _PROJECT_DIR_WHITESPACE_RE.sub("_", cleaned)
+    cleaned = re.sub(r"_+", "_", cleaned)
+    cleaned = cleaned.strip(" ._-")
+    if not cleaned:
+        cleaned = "project"
+    stem = cleaned.split(".")[0].upper()
+    if cleaned.upper() in _PROJECT_DIR_RESERVED_WIN_NAMES or stem in _PROJECT_DIR_RESERVED_WIN_NAMES:
+        cleaned = f"project_{cleaned}"
+    if len(cleaned) > 48:
+        cleaned = cleaned[:48].rstrip(" ._-")
+    if not cleaned:
+        cleaned = "project"
+    return f"{cleaned}__{short_id}"
+
+
+def resolve_project_workspace_dir(
+    project_id: str,
+    project_name: str,
+    bucket: str | None = None,
+    *,
+    create: bool = False,
+) -> Path:
+    """统一项目物理目录解析器（支持标准 5 阶段子目录与防路径逃逸拦截）。"""
+    if bucket is not None:
+        if not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET:
+            raise CleanroomException(
+                400,
+                "INVALID_PROJECT_BUCKET",
+                f"非法的项目阶段子目录：{bucket}",
+            )
+    root = get_effective_projects_root()
+    if create:
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise CleanroomException(
+                503,
+                "PROJECTS_ROOT_UNAVAILABLE",
+                "无法创建项目媒体根路径，请检查目录权限",
+            ) from exc
+        _check_no_reparse_in_chain(root, code="OUTPUT_PATH_NOT_ALLOWED")
+    dir_name = sanitize_project_dir_name(project_name, project_id)
+    segments = (dir_name, bucket) if bucket is not None else (dir_name,)
+    return _checked_relative_dir(root, segments, create=create)
+
+
 def _output_parts(raw_path: str) -> list[str]:
     from pathlib import PureWindowsPath
     raw = str(raw_path or "")
@@ -1297,11 +1529,16 @@ def save(namespace: str, payload: Any) -> None:
     with namespace_lock(namespace):
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
-        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=1, sort_keys=True)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        try:
+            with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=1, sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+        except Exception:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            raise
 
 
 def save_ephemeral(namespace: str, payload: Any) -> None:

@@ -58,6 +58,8 @@ from gw.settings.models import (
     AssetStructureListResponse,
     AssetStructureResponse,
     AssetStructureUpdateRequest,
+    ProjectsRootSnapshot,
+    ProjectsRootUpdateRequest,
     ProviderSnapshot,
     StorageAllowedRootDeleteRequest,
     StorageAllowedRootRequest,
@@ -951,3 +953,34 @@ def put_agent_call_limit(
     return default_agent_execution_settings_service.update(
         payload if isinstance(payload, dict) else payload
     )
+
+
+@router.get(
+    "/api/settings/projects-root",
+    summary="读取项目媒体根路径（Projects Root）持久化配置与磁盘可用空间",
+    status_code=status.HTTP_200_OK,
+    response_model=ProjectsRootSnapshot,
+)
+def get_projects_root(
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    """返回项目媒体根路径真值（自定义或默认回落）及目标磁盘空间。"""
+    require_authenticated(authorization, x_user_role)
+    return default_storage_settings_service.get_projects_root()
+
+
+@router.put(
+    "/api/settings/projects-root",
+    summary="保存或恢复默认项目媒体根路径（CAS，安全路径校验）",
+    status_code=status.HTTP_200_OK,
+    response_model=ProjectsRootSnapshot,
+)
+def put_projects_root(
+    payload: ProjectsRootUpdateRequest,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    """保存项目媒体根路径；要求 expected_version，版本冲突返回 409 VERSION_CONFLICT。"""
+    require_edit_access(authorization, x_user_role)
+    return default_storage_settings_service.update_projects_root(payload)
