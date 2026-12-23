@@ -1452,7 +1452,12 @@ def _require_asset_project_read_access(
     requested_project_id: Optional[str] = None,
 ) -> None:
     """校验项目归属资产的读权限与跨项目边界，拦截未授权与跨项目越权读取。"""
-    record = repo.get_asset(asset_id)
+    try:
+        record = repo.get_asset(asset_id)
+    except CleanroomException as exc:
+        if exc.code == "ASSET_NOT_FOUND":
+            return
+        raise
     bound_projects: List[str] = []
     primary_pid = str(record.get("project_id") or "").strip()
     if primary_pid:
