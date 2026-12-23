@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1064,
+  "authorization_basis": "GitHub Issue #1064 (QIN-754), 项目生成与导出媒体按 ProjectsRoot 项目子目录物理分桶落盘并兼容旧 media_output 读取, 2026-12-23",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/api/routes_export.py",
+    "gw/asset_registry/repository.py",
+    "gw/core/storage.py",
+    "gw/media/repository.py",
+    "tests/contracts/media/test_qin_754_project_media_bucketing.py",
+    "tests/hygiene/fixtures/admissions/issue-1064.json"
+  ],
+  "notes": "落地项目级媒体按 ProjectsRoot 物理分桶（02_references/03_animatic/04_clips/05_exports + 可选 EPxx 二级分集子目录 + 纯 ASCII 文件名 + project_owned 来源域隔离）、写盘先于登记原子提交、旧 media_output/ 与全局公共资产库零破坏向后兼容，以及路径逃逸/重解析点/跨项目越权读取拦截。"
+}

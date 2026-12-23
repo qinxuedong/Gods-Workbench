@@ -1446,15 +1446,60 @@ def list_image_versions(
     return repo.list_image_versions(asset_id)
 
 
+def _require_asset_project_read_access(
+    asset_id: str,
+    context: Any,
+    requested_project_id: Optional[str] = None,
+) -> None:
+    """校验项目归属资产的读权限与跨项目边界，拦截未授权与跨项目越权读取。"""
+    record = repo.get_asset(asset_id)
+    bound_projects: List[str] = []
+    primary_pid = str(record.get("project_id") or "").strip()
+    if primary_pid:
+        bound_projects.append(primary_pid)
+    for pid in record.get("project_ids") or []:
+        clean = str(pid or "").strip()
+        if clean and clean not in bound_projects:
+            bound_projects.append(clean)
+    req_pid = str(requested_project_id or "").strip()
+    if req_pid and bound_projects and req_pid not in bound_projects:
+        raise CleanroomException(
+            403,
+            "CROSS_PROJECT_ACCESS_DENIED",
+            "禁止跨项目读取其他项目的受管资产",
+        )
+    if not bound_projects:
+        return
+    owner_key = None
+    role = str(getattr(context, "role", "") or "")
+    try:
+        owner_key = owner_key_for_context(context)
+    except CleanroomException:
+        owner_key = None
+    for pid in bound_projects:
+        try:
+            default_projects_service.get_project(pid)
+        except CleanroomException:
+            continue
+        if not default_projects_service.can_read_project(pid, owner_key=owner_key, role=role):
+            raise CleanroomException(
+                403,
+                "PROJECT_ACCESS_DENIED",
+                "无权读取该项目下的受管资产",
+            )
+
+
 @router.get("/assets/{asset_id}/image-versions/{version_id}/media", summary="读取图片版本媒体", status_code=status.HTTP_200_OK)
 def get_image_version_media(
     asset_id: str,
     version_id: str,
+    project_id: Optional[str] = Query(None),
     range_header: Optional[str] = Header(None, alias="Range"),
     authorization: Optional[str] = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
+    _require_asset_project_read_access(asset_id, context, project_id)
     path = repo.media_file(asset_id, version_id)
     if path is None:
         record = repo.get_asset(asset_id)
@@ -1480,11 +1525,13 @@ def get_image_version_media(
 @router.get("/assets/{asset_id}/media", summary="读取素材媒体", status_code=status.HTTP_200_OK)
 def get_asset_media(
     asset_id: str,
+    project_id: Optional[str] = Query(None),
     range_header: Optional[str] = Header(None, alias="Range"),
     authorization: Optional[str] = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
+    _require_asset_project_read_access(asset_id, context, project_id)
     path = repo.media_file(asset_id)
     if path is None:
         record = repo.get_asset(asset_id)
@@ -1888,7 +1935,7 @@ async def import_registry_assets(
 
     真实文件写入数据目录（不是素材目录），文件名由服务端生成，不信任调用方路径。
     """
-    _edit_auth(authorization, x_user_role)
+    context = _edit_auth(authorization, x_user_role)
     content_type = (request.headers.get("content-type") or "").lower()
     if "multipart/form-data" in content_type:
         form = await request.form()
@@ -1911,6 +1958,57 @@ async def import_registry_assets(
                 client_request_id=str(form.get("client_request_id") or "") or None,
             )
         name = str(form.get("name") or getattr(upload, "filename", "") or "未命名素材").strip()
+        project_id = str(form.get("project_id") or "").strip()
+        if project_id:
+            require_project_write_context(project_id, context)
+            bucket = str(form.get("bucket") or "02_references").strip() or "02_references"
+            episode_code = str(form.get("episode_code") or "").strip() or None
+            try:
+                project = default_projects_service.get_project(project_id)
+                project_name = str(getattr(project, "name", "") or project_id)
+            except CleanroomException:
+                project_name = project_id
+            target_dir = storage.resolve_project_workspace_dir(
+                project_id,
+                project_name,
+                bucket=bucket,
+                episode_code=episode_code,
+                create=True,
+            )
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            safe_base = storage.sanitize_ascii_media_filename(
+                raw_filename or name,
+                default_stem="upload",
+                max_len=64,
+            )
+            disk_name = f"ref_{stamp}_{uuid.uuid4().hex[:8]}_{safe_base}"
+            target_path = target_dir / disk_name
+            storage.write_file_atomic(target_path, data)
+            relative_path = storage.format_project_media_relative_path(
+                project_id,
+                project_name,
+                bucket,
+                disk_name,
+                episode_code=episode_code,
+            )
+            asset = repo.register_project_media_asset(
+                project_id=project_id,
+                bucket=bucket,
+                display_path=relative_path,
+                name=name,
+                kind=requested_kind or _kind_from_name(raw_filename or name),
+                size_bytes=len(data),
+                episode_code=episode_code,
+                metadata={"source": "upload", "original_filename": raw_filename},
+            )
+            return {
+                "asset": asset,
+                "assets": [asset],
+                "asset_ids": [asset["asset_id"]],
+                "revision": repo.state().read()["revision"],
+                "data_status": DATA_STATUS_OK,
+                "data_gaps": [],
+            }
         result = repo.import_assets([{"name": name, "kind": _kind_from_name(name),
                                       "size_bytes": len(data)}], "upload", None)
         asset_id = result["asset_ids"][0]

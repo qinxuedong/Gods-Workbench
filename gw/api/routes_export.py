@@ -17,6 +17,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timezone
+import os
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -101,6 +103,19 @@ def _registered_media_paths(manifest: Mapping[str, Any]) -> dict[str, Path]:
     return paths
 
 
+def _resolve_export_project_name(project_id: str) -> str:
+    """按 project_id 查找可读项目名；若独立流水线场景未建项目中心记录则安全回落 project_id。"""
+    from gw.projects_hub import service as projects_service_module
+
+    try:
+        project = projects_service_module.default_projects_service.get_project(project_id)
+        if project and getattr(project, "name", None):
+            return str(project.name)
+    except CleanroomException:
+        pass
+    return project_id
+
+
 @router.post("/api/episode-pipelines/{pipeline_id}/export")
 async def export_master_mp4(
     pipeline_id: str,
@@ -124,20 +139,100 @@ async def export_master_mp4(
     manifest = _timeline_manifest(stored)
     asset_paths = _registered_media_paths(manifest)
 
-    relative_directory = "media_output/master"
-    output_directory = storage.resolve_output_directory(relative_directory, must_exist=False)
-    output_directory.mkdir(parents=True, exist_ok=True)
-    output_directory = storage.resolve_output_directory(relative_directory, must_exist=True)
-    filename = f"master_{uuid4().hex}.mp4"
-    output_path = output_directory / filename
-    result = ffmpeg_master.render_master_mp4(
-        manifest,
-        asset_paths,
-        output_path,
-        prefer_hardware=use_hardware,
+    project_id = str(
+        payload.get("project_id")
+        or manifest.get("project_id")
+        or stored.get("project_id")
+        or ""
+    ).strip()
+    episode_code = (
+        str(
+            payload.get("episode_code")
+            or manifest.get("episode_code")
+            or stored.get("episode_code")
+            or ""
+        ).strip()
+        or None
     )
-    relative_output = f"{relative_directory}/{filename}"
-    return {
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    unique_suffix = uuid4().hex[:8]
+    filename = f"master_{stamp}_{unique_suffix}.mp4"
+    registered_asset_id: str | None = None
+    bucket_name: str | None = None
+    storage_domain: str | None = None
+
+    if project_id:
+        project_name = _resolve_export_project_name(project_id)
+        bucket_name = "05_exports"
+        output_directory = storage.resolve_project_workspace_dir(
+            project_id,
+            project_name,
+            bucket=bucket_name,
+            episode_code=episode_code,
+            create=True,
+        )
+        relative_output = storage.format_project_media_relative_path(
+            project_id,
+            project_name,
+            bucket_name,
+            filename,
+            episode_code=episode_code,
+        )
+        output_path = output_directory / filename
+        partial_path = output_directory / f".master_{stamp}_{unique_suffix}.part.mp4"
+        try:
+            result = ffmpeg_master.render_master_mp4(
+                manifest,
+                asset_paths,
+                partial_path,
+                prefer_hardware=use_hardware,
+            )
+            if not partial_path.is_file():
+                raise CleanroomException(500, "EXPORT_OUTPUT_MISSING", "母带导出未生成有效产物文件")
+            os.replace(partial_path, output_path)
+        except Exception:
+            try:
+                partial_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+        registered = asset_repository.register_project_media_asset(
+            project_id=project_id,
+            bucket=bucket_name,
+            display_path=relative_output,
+            name=filename,
+            kind="video",
+            size_bytes=result["bytes"],
+            sha256=result.get("sha256") or None,
+            duration=result.get("duration_seconds"),
+            episode_code=episode_code,
+            metadata={
+                "pipeline_id": pipeline_id,
+                "source": "master_export",
+                "video_codec": result["video_codec"],
+                "audio_codec": result["audio_codec"],
+                "encoder": result["encoder"],
+            },
+        )
+        registered_asset_id = registered["asset_id"]
+        storage_domain = registered.get("storage_domain", "project_owned")
+    else:
+        relative_directory = "media_output/master"
+        output_directory = storage.resolve_output_directory(relative_directory, must_exist=False)
+        output_directory.mkdir(parents=True, exist_ok=True)
+        output_directory = storage.resolve_output_directory(relative_directory, must_exist=True)
+        output_path = output_directory / filename
+        result = ffmpeg_master.render_master_mp4(
+            manifest,
+            asset_paths,
+            output_path,
+            prefer_hardware=use_hardware,
+        )
+        relative_output = f"{relative_directory}/{filename}"
+
+    response: dict[str, Any] = {
         "pipeline_id": pipeline_id,
         "output": relative_output,
         "sha256": result.get("sha256", ""),
@@ -151,3 +246,11 @@ async def export_master_mp4(
         "encoder": result["encoder"],
         "hardware_accelerated": result["hardware_accelerated"],
     }
+    if project_id:
+        response["project_id"] = project_id
+        response["bucket"] = bucket_name
+        response["asset_id"] = registered_asset_id
+        response["storage_domain"] = storage_domain
+        if episode_code:
+            response["episode_code"] = storage.sanitize_episode_subdir(episode_code)
+    return response
