@@ -496,50 +496,88 @@ def test_agents_user_click_posts_once_and_renders_provider_usage_metrics(tmp_pat
 
 
 def test_projects_asset_scale_writes_real_total_after_render(tmp_path):
-    """200 + total：卡片重建后必须写真实数字，不得停留静态初值「未接入」。"""
+    """QIN-755：单项目真实 asset_count 经 render() 绑定 data-project-id 写入，不再请求全库 /api/asset-registry/assets。"""
     result = _run(
         CONTROLLERS_DIR / "projects-controller.js",
         {
             "selectorMap": {"[data-gw-asset-scale]": ["assetScaleCell"]},
             "responses": [
                 {
-                    "url": "/api/asset-registry/assets",
+                    "url": "/api/asset-registry/projects",
                     "status": 200,
-                    "body": {"total": 42},
+                    "body": {
+                        "projects": [
+                            {
+                                "project_id": "prj-0001",
+                                "name": "测试项目",
+                                "project_type": "series",
+                                "stage": "production",
+                                "progress": 50,
+                                "version": 1,
+                                "asset_count": 42,
+                            }
+                        ]
+                    },
                 }
             ],
+            "driver": (
+                "document.getElementById('assetScaleCell').setAttribute('data-project-id', 'prj-0001');"
+                "window.WorkbenchProjects.render();"
+            ),
             "snapshotIds": ["assetScaleCell"],
         },
         tmp_path,
     )
-    fetched = [
+    fetched_projects = [
+        c for c in result["calls"] if c["url"].startswith("/api/asset-registry/projects")
+    ]
+    fetched_global_assets = [
         c for c in result["calls"] if c["url"].startswith("/api/asset-registry/assets")
     ]
-    assert fetched, f"必须真实请求素材登记端点，实际调用：{result['calls']}"
+    assert fetched_projects, f"必须真实请求项目列表端点，实际调用：{result['calls']}"
+    assert not fetched_global_assets, f"QIN-755 不应再请求全库资产总数：{fetched_global_assets}"
     snap = result["snapshot"]["assetScaleCell"]
-    assert snap["text"] == "42 项", f"必须写入后端真实 total：{snap}"
+    assert snap["text"] == "42 项", f"必须写入该项目真实 asset_count：{snap}"
     assert snap["deg"] is None, snap
+    assert "本项目已关联资产数" in snap["title"], snap
 
 
 def test_projects_asset_scale_degrades_honestly_on_failure(tmp_path):
-    """503：如实回退「未接入」，不得伪造数字。"""
+    """QIN-755：后端聚合失败透传 asset_count=None + service_unavailable 时如实降级「暂不可用」，不得伪造 0。"""
     result = _run(
         CONTROLLERS_DIR / "projects-controller.js",
         {
             "selectorMap": {"[data-gw-asset-scale]": ["assetScaleCell"]},
             "responses": [
                 {
-                    "url": "/api/asset-registry/assets",
-                    "status": 503,
-                    "body": _chat_body("SERVICE_UNAVAILABLE"),
+                    "url": "/api/asset-registry/projects",
+                    "status": 200,
+                    "body": {
+                        "projects": [
+                            {
+                                "project_id": "prj-0001",
+                                "name": "测试项目",
+                                "project_type": "series",
+                                "stage": "production",
+                                "progress": 50,
+                                "version": 1,
+                                "asset_count": None,
+                                "asset_count_degradation": "service_unavailable",
+                            }
+                        ]
+                    },
                 }
             ],
+            "driver": (
+                "document.getElementById('assetScaleCell').setAttribute('data-project-id', 'prj-0001');"
+                "window.WorkbenchProjects.render();"
+            ),
             "snapshotIds": ["assetScaleCell"],
         },
         tmp_path,
     )
     snap = result["snapshot"]["assetScaleCell"]
-    assert "未接入" in snap["text"], snap
+    assert "暂不可用" in snap["text"], snap
     assert snap["deg"] == "service_unavailable", snap
 
 
@@ -644,13 +682,13 @@ def test_guard_rejects_comment_only_aura_implementation(tmp_path):
 def test_guard_rejects_comment_only_asset_scale_implementation(tmp_path):
     """变异验证：把 syncAssetScale 换成仅注释后，资产规模守卫必须失败。"""
     source = (CONTROLLERS_DIR / "projects-controller.js").read_text(encoding="utf-8")
-    anchor = source.find("async function syncAssetScale()")
+    anchor = source.find("function syncAssetScale()")
     assert anchor != -1, "未找到 syncAssetScale"
     end = source.find("function init()", anchor)
     mutated = (
         source[:anchor]
-        + "async function syncAssetScale() {\n"
-        + "  // data-gw-asset-scale data-gw-degradation /api/asset-registry/assets total 未接入\n"
+        + "function syncAssetScale() {\n"
+        + "  // data-gw-asset-scale data-gw-degradation asset_count 本项目已关联资产数 未接入\n"
         + "}\n"
         + source[end:]
     )
@@ -663,21 +701,33 @@ def test_guard_rejects_comment_only_asset_scale_implementation(tmp_path):
             "selectorMap": {"[data-gw-asset-scale]": ["assetScaleCell"]},
             "responses": [
                 {
-                    "url": "/api/asset-registry/assets",
+                    "url": "/api/asset-registry/projects",
                     "status": 200,
-                    "body": {"total": 42},
+                    "body": {
+                        "projects": [
+                            {
+                                "project_id": "prj-0001",
+                                "name": "测试项目",
+                                "project_type": "series",
+                                "stage": "production",
+                                "progress": 50,
+                                "version": 1,
+                                "asset_count": 42,
+                            }
+                        ]
+                    },
                 }
             ],
+            "driver": (
+                "document.getElementById('assetScaleCell').setAttribute('data-project-id', 'prj-0001');"
+                "window.WorkbenchProjects.render();"
+            ),
             "snapshotIds": ["assetScaleCell"],
         },
         tmp_path,
     )
-    fetched = [
-        c for c in result["calls"] if c["url"].startswith("/api/asset-registry/assets")
-    ]
-    assert not fetched, "空实现不应请求素材端点"
     snap = result["snapshot"]["assetScaleCell"]
-    assert snap["text"] != "42 项", "空实现不得写出真实 total"
+    assert snap["text"] != "42 项", "空实现不得写出单项目真实 asset_count"
 
 
 # ---------------------------------------------------------------------------

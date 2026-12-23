@@ -127,7 +127,11 @@ window.WorkbenchProjects = (function () {
     activeProjectId: null,
     pendingAction: null,
     counts: { active: 0, archived: 0, trash: 0 },
-    projectsDegradation: null
+    projectsDegradation: null,
+    loadGeneration: 0,
+    loadAbortController: null,
+    isLoading: false,
+    countsGeneration: 0
   };
 
   // 全局统一回收站数据状态池（工程、素材资产、工程画布集中隔离）
@@ -210,9 +214,25 @@ window.WorkbenchProjects = (function () {
     }, 2800);
   }
 
-  // 1. 加载项目数据与状态统计
+  // 1. 加载项目数据与状态统计（带代际号与取消令牌，避免慢响应/快速切换/乱序覆盖）
   async function load() {
     window.GWProjectArtifactLinks?.invalidate();
+    const generation = ++state.loadGeneration;
+    if (state.loadAbortController && typeof state.loadAbortController.abort === 'function') {
+      try { state.loadAbortController.abort(); } catch (_) {}
+    }
+    const abortController = typeof AbortController === 'function' ? new AbortController() : null;
+    state.loadAbortController = abortController;
+    state.isLoading = true;
+
+    // 加载中清除旧卡片上的历史资产计数，避免慢请求期间误显旧项目数字
+    document.querySelectorAll('[data-gw-asset-scale]').forEach(el => {
+      el.textContent = '…';
+      el.className = 'gw-type-body-sm font-mono font-bold text-slate-400 leading-tight whitespace-nowrap truncate';
+      el.removeAttribute('data-gw-degradation');
+      el.title = '正在刷新本项目已关联资产数…';
+    });
+
     try {
       let targetUrl = '/api/asset-registry/projects?archived=false';
       if (state.filterScope === 'trash') {
@@ -221,15 +241,21 @@ window.WorkbenchProjects = (function () {
         targetUrl = '/api/asset-registry/projects?archived=true';
       }
 
-      const res = await fetch(targetUrl, { credentials: 'same-origin' });
+      const fetchInit = abortController
+        ? { credentials: 'same-origin', signal: abortController.signal }
+        : { credentials: 'same-origin' };
+      const res = await fetch(targetUrl, fetchInit);
+      if (generation !== state.loadGeneration) return;
       if (!res.ok) {
         // 显式降级：接口未接入 / 服务不可用 / 请求失败一律如实标记并清空，
         // 绝不回退 getDemoProjects() 之类的伪造数据。
         const failure = await classifyFetchFailure(res);
+        if (generation !== state.loadGeneration) return;
         state.projects = [];
         state.projectsDegradation = { kind: failure.kind, message: failure.message };
       } else {
         const data = await res.json();
+        if (generation !== state.loadGeneration) return;
         const list = data?.projects || data;
         if (Array.isArray(list) && list.length > 0) {
           // 契约对齐：项目中心 API 的稳定实体 ID 字段为 project_id（见 docs/contracts/PROJECTS-HUB-INTERFACE-CATALOG.yaml
@@ -247,12 +273,24 @@ window.WorkbenchProjects = (function () {
       // 异步读取活跃、已归档与回收站计数
       fetchCounts();
     } catch (e) {
+      if ((e && e.name === 'AbortError') || generation !== state.loadGeneration) {
+        return;
+      }
       // 网络异常：服务不可用（可恢复），同样不得装载离线伪造数据。
       console.warn('项目中心读取失败（网络异常）:', e);
       state.projects = [];
       state.projectsDegradation = { kind: 'service_unavailable', message: degradationMessage('service_unavailable', 0) };
       updateCountBadges(null, null, null);
+    } finally {
+      if (state.loadAbortController === abortController) {
+        state.loadAbortController = null;
+      }
+      if (generation === state.loadGeneration) {
+        state.isLoading = false;
+      }
     }
+
+    if (generation !== state.loadGeneration) return;
 
     // URL 中的稳定项目 ID 优先，保证从排期等入口进入时选中对应项目。
     try {
@@ -286,17 +324,20 @@ window.WorkbenchProjects = (function () {
   }
 
   async function fetchCounts() {
+    const generation = ++state.countsGeneration;
     try {
       const [resAct, resArc, resTra] = await Promise.all([
         fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' }),
         fetch('/api/asset-registry/projects?archived=true', { credentials: 'same-origin' }),
         fetch('/api/asset-registry/projects?deleted=true', { credentials: 'same-origin' })
       ]);
+      if (generation !== state.countsGeneration) return;
       const okAll = [resAct, resArc, resTra].every(r => r && r.ok);
       if (!okAll) {
         // 显式降级：任一端点缺失或失败都分类后显示「—」，不得静默吞掉。
         const failed = [resAct, resArc, resTra].find(r => r && !r.ok);
         const failure = failed ? await classifyFetchFailure(failed) : null;
+        if (generation !== state.countsGeneration) return;
         state.countsDegradation = failure
           ? { kind: failure.kind, message: failure.message }
           : { kind: 'service_unavailable', message: degradationMessage('service_unavailable', 0) };
@@ -307,6 +348,7 @@ window.WorkbenchProjects = (function () {
       const actData = await resAct.json();
       const arcData = await resArc.json();
       const traData = await resTra.json();
+      if (generation !== state.countsGeneration) return;
 
       const actLen = (actData?.projects || actData || []).length || 0;
       const arcLen = (arcData?.projects || arcData || []).length || 0;
@@ -363,6 +405,29 @@ window.WorkbenchProjects = (function () {
     if (value === null || value === undefined || value === '') return null;
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
+  }
+
+  function assetScaleMeta(project) {
+    const count = rawNumber(project && project.asset_count);
+    if (count !== null && count >= 0) {
+      return {
+        text: `${Math.trunc(count)} 项`,
+        cls: 'gw-type-body-sm font-mono font-bold text-cyan-300 leading-tight whitespace-nowrap truncate',
+        degradation: null,
+        title: '本项目已关联资产数'
+      };
+    }
+    const degradeKind = (project && project.asset_count_degradation === 'service_unavailable')
+      ? 'service_unavailable'
+      : 'not_integrated';
+    return {
+      text: degradeKind === 'service_unavailable' ? '暂不可用' : '未接入',
+      cls: 'gw-type-body-sm font-mono font-bold text-slate-500 leading-tight whitespace-nowrap truncate',
+      degradation: degradeKind,
+      title: degradeKind === 'service_unavailable'
+        ? '本项目已关联资产数（数据源暂不可用）'
+        : '本项目已关联资产数（数据源未接入）'
+    };
   }
 
   function progressMeta(project) {
@@ -427,6 +492,7 @@ window.WorkbenchProjects = (function () {
     const isDeleted = Boolean(p.deleted_at || state.filterScope === 'trash');
     const isArchived = Boolean(p.archived_at || state.filterScope === 'archived');
     const typeMeta = getProjectTypeMeta(p.project_type);
+    const scaleMeta = assetScaleMeta(p);
     const stageBadge = p.stage === 'review' ? '待审阅' : (p.stage === 'storyboard' ? '分镜中' : (p.stage === 'planning' ? '概念规划' : '制作中'));
     const progress = Number(p.progress) || 0;
     const coverUrl = String(p.cover_media_url || p.cover_url || '').trim();
@@ -505,9 +571,9 @@ window.WorkbenchProjects = (function () {
                 <span class="gw-type-body-sm font-mono text-slate-400 leading-tight">镜头规模</span>
                 <span class="gw-type-body-sm font-mono font-bold text-[#eddab3] leading-tight">${(rawNumber(p.scenes) === null || rawNumber(p.shots) === null) ? '—' : `${rawNumber(p.scenes)}场/${rawNumber(p.shots)}镜`}</span>
               </div>
-              <div class="bay-inset px-1 py-0.5 rounded flex flex-col justify-center">
-                <span class="gw-type-body-sm font-mono text-slate-400 leading-tight">资产规模</span>
-                <span class="gw-type-body-sm font-mono font-bold text-slate-500 leading-tight" data-gw-asset-scale data-gw-degradation="not_integrated" title="真实数据源：GET /api/asset-registry/assets 的 total（全库已登记素材）">未接入</span>
+              <div class="bay-inset px-1 py-0.5 rounded flex flex-col justify-center min-w-0">
+                <span class="gw-type-body-sm font-mono text-slate-400 leading-tight whitespace-nowrap">资产规模</span>
+                <span class="${scaleMeta.cls}" data-gw-asset-scale data-project-id="${esc(p.id)}"${scaleMeta.degradation ? ` data-gw-degradation="${scaleMeta.degradation}"` : ''} title="${esc(scaleMeta.title)}">${esc(scaleMeta.text)}</span>
               </div>
               <div class="bay-inset px-1 py-0.5 rounded flex flex-col justify-center">
                 <span class="gw-type-body-sm font-mono text-slate-400 leading-tight">算力集群</span>
@@ -913,7 +979,7 @@ window.WorkbenchProjects = (function () {
 
     syncFilters();
 
-    load();
+    return load();
   }
 
   // 8. 拟物化防误触二次确认弹窗唤起
@@ -1693,35 +1759,26 @@ window.WorkbenchProjects = (function () {
     window.lucide?.createIcons();
   }
 
-  // 项目卡「资产规模」格：消费真实 GET /api/asset-registry/assets 的 total（全库已登记素材数）。
-  // 端点不可用时如实回退「未接入」，绝不显示伪造数字。
-  async function syncAssetScale() {
+  // 项目卡「资产规模」格：按单项目 project_id 绑定各自真实 asset_count，
+  // 严禁再广播全库 GET /api/asset-registry/assets?limit=1 的 total；
+  // 计数缺失或数据源异常时如实降级「未接入」/「暂不可用」，绝不伪造数字。
+  function syncAssetScale() {
     const nodes = document.querySelectorAll('[data-gw-asset-scale]');
     if (!nodes.length) return;
-    try {
-      const res = await fetch('/api/asset-registry/assets?limit=1', { credentials: 'same-origin' });
-      const body = await res.json().catch(() => null);
-      if (res.ok && body && Number.isFinite(Number(body.total))) {
-        nodes.forEach(el => {
-          el.textContent = Number(body.total) + ' 项';
-          el.className = 'gw-type-body-sm font-mono font-bold text-cyan-300 leading-tight';
-          el.removeAttribute('data-gw-degradation');
-          el.title = '真实已登记素材总数（GET /api/asset-registry/assets 的 total）';
-        });
+    const byId = new Map(state.projects.map(p => [String(p.id), p]));
+    nodes.forEach(el => {
+      const pid = el.getAttribute('data-project-id') || '';
+      const proj = pid ? byId.get(pid) : null;
+      const meta = assetScaleMeta(proj);
+      el.textContent = meta.text;
+      el.className = meta.cls;
+      el.title = meta.title;
+      if (meta.degradation) {
+        el.setAttribute('data-gw-degradation', meta.degradation);
       } else {
-        nodes.forEach(el => {
-          el.textContent = '未接入';
-          el.setAttribute('data-gw-degradation', res.status === 503 ? 'service_unavailable' : 'not_integrated');
-          el.title = '素材注册表端点不可用（HTTP ' + res.status + '）';
-        });
+        el.removeAttribute('data-gw-degradation');
       }
-    } catch (e) {
-      nodes.forEach(el => {
-        el.textContent = '暂不可用';
-        el.setAttribute('data-gw-degradation', 'service_unavailable');
-        el.title = '素材注册表请求异常';
-      });
-    }
+    });
   }
 
   function init() {
