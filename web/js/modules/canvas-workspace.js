@@ -405,6 +405,31 @@
   // 挂载全局单例
   global.CanvasWorkspaceEngine = new CanvasWorkspaceEngine();
 
+  // QIN-765：向全站统一上下文总线注册画布场景读取器（仅 storyboard.html?view=canvas 生效，单一真源）。
+  (function registerWorkbenchContextProvider() {
+    const engine = global.CanvasWorkspaceEngine;
+    const readCanvasContext = () => {
+      const params = new URLSearchParams(global.location?.search || '');
+      return {
+        page: '画布/分镜',
+        projectId: engine?.currentCanvasMeta?.project_id
+          || engine?.currentCanvasMeta?.project
+          || params.get('project_id')
+          || params.get('project')
+          || null,
+        episodeId: engine?.currentCanvasMeta?.episode_id || params.get('episode_id') || params.get('episode') || null,
+        stage: 'canvas',
+        selectedAssetIds: [],
+        selectedNodeIds: engine?.selectedNodeId ? [String(engine.selectedNodeId)] : [],
+        activeTaskIds: [],
+        filters: engine?.currentCanvasId ? { canvasId: String(engine.currentCanvasId) } : {},
+      };
+    };
+    const entry = ['storyboard', readCanvasContext, { view: 'canvas' }];
+    if (global.GWContextProvider?.register) global.GWContextProvider.register(...entry);
+    else (global.__gwContextProviderQueue = global.__gwContextProviderQueue || []).push(entry);
+  })();
+
   // DOM 就绪时初始化
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => global.CanvasWorkspaceEngine.init());

@@ -1744,7 +1744,8 @@ window.WorkbenchProjects = (function () {
         return;
       }
 
-      // 支持中英文按键输入下的反引号点号键
+      // 支持中英文按键输入下的反引号点号键；QIN-765：Alt+Backquote 保留给全局智能体抽屉，不得误跳影视工坊
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === '`' || e.key === '·' || e.code === 'Backquote') {
         e.preventDefault();
         const activeId = state.activeProjectId || (state.projects[0] && state.projects[0].id) || 'proj-01';
@@ -1803,6 +1804,27 @@ window.WorkbenchProjects = (function () {
   } else {
     init();
   }
+
+  // QIN-765：向全站统一上下文总线注册项目中心场景读取器（单一真源）。
+  (function registerWorkbenchContextProvider() {
+    const entry = ['projects', () => ({
+      page: '项目中心',
+      projectId: state.activeProjectId || null,
+      episodeId: null,
+      stage: null,
+      selectedAssetIds: [],
+      selectedNodeIds: [],
+      activeTaskIds: [],
+      filters: {
+        filterType: state.filterType,
+        filterScope: state.filterScope,
+        searchQuery: state.searchQuery,
+        view: state.currentView,
+      },
+    }), {}];
+    if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
+    else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+  })();
 
   return {
     load,
