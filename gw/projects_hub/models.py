@@ -18,9 +18,11 @@
 """
 
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+ProjectWorkspaceMode = Literal["default", "custom"]
 
 
 class ProjectType(str, Enum):
@@ -55,6 +57,12 @@ class ProjectItem(BaseModel):
     )
     asset_count_degradation: str | None = Field(
         None, description="资产计数降级状态标识（正常为 None，异常时如 service_unavailable）"
+    )
+    workspace_mode: ProjectWorkspaceMode | None = Field(
+        None, description="项目物理工作区绑定模式（default=继承项目根，custom=自定义目录）"
+    )
+    workspace_dir: str | None = Field(
+        None, description="创建时冻结的项目物理目录锚点（default 为相对目录名，custom 为规范绝对路径）"
     )
 
 
@@ -92,16 +100,30 @@ class ProjectCreateRequest(BaseModel):
     gates: list[dict[str, Any]] | None = Field(
         None, description="明确提交的初始阶段门；省略为空"
     )
+    workspace_mode: ProjectWorkspaceMode | None = Field(
+        None, description="项目物理工作区绑定模式（默认 default）"
+    )
+    workspace_dir: str | None = Field(
+        None, description="自定义项目文件夹绝对路径（custom 模式必填）"
+    )
 
     @model_validator(mode="after")
     def validate_schedule(self):
-        """阻止结束时间早于开始时间。"""
+        """阻止结束时间早于开始时间，并规范化项目目录绑定参数。"""
         if (
             self.start_at is not None
             and self.due_at is not None
             and self.due_at < self.start_at
         ):
             raise ValueError("due_at 不能早于 start_at")
+        raw_dir = self.workspace_dir.strip() if isinstance(self.workspace_dir, str) else None
+        self.workspace_dir = raw_dir or None
+        if self.workspace_mode is None:
+            self.workspace_mode = "custom" if self.workspace_dir is not None else "default"
+        elif self.workspace_mode == "default" and self.workspace_dir is not None:
+            raise ValueError("default 模式下不可指定自定义 workspace_dir，请切换为 custom 模式")
+        elif self.workspace_mode == "custom" and self.workspace_dir is None:
+            raise ValueError("custom 模式必须提供自定义项目文件夹绝对路径")
         return self
 
 
@@ -112,6 +134,8 @@ class ProjectMutationResult(BaseModel):
     version: int
     archived_at: str | None = None
     deleted_at: str | None = None
+    workspace_mode: ProjectWorkspaceMode | None = None
+    workspace_dir: str | None = None
 
 
 class ProjectMutationResponse(BaseModel):

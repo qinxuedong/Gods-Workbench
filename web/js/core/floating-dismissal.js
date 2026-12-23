@@ -62,7 +62,7 @@
         'area[href]',
         'button:not([disabled])',
         'input:not([disabled])',
-        'select:not([disabled])',
+        'select:not([disabled]):not([data-gw-enhanced="true"])',
         'textarea:not([disabled])',
         '[contenteditable="true"]',
         '[tabindex]:not([tabindex="-1"])',
