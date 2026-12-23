@@ -1,0 +1,11 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1059,
+  "authorization_basis": "GitHub Issue #1059 (QIN-752), /static 前端代码资源补充 Cache-Control: no-cache 并验证 304 条件协商",
+  "files": [
+    "gw/api/app.py",
+    "tests/contracts/observability/test_qin_752_static_cache_control.py",
+    "tests/hygiene/fixtures/admissions/issue-1059.json"
+  ],
+  "notes": "仅改 gw/api/app.py 为 /static 下 .js/.mjs/.css/.html 响应补充 Cache-Control: no-cache（setdefault 保留既有显式策略），新增真实 TestClient 契约测试验证 304 与新 ETag；只写本票卫生分片，不改基础账本。"
+}
