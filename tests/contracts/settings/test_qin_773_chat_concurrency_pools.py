@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
+import socket
+import struct
 import threading
 import time
+import uvicorn
 from types import SimpleNamespace
 
 import pytest
@@ -441,7 +446,7 @@ def test_open_chat_stream_disconnect_and_close_release_slot_once(monkeypatch):
     assert chat._pool_semaphore(chat.FOREGROUND_POOL).summary()["active_count"] == 1
     events = handle.events()
     assert next(events)["type"] == "delta"
-    # Starlette StreamingResponse 在客户端断开时对同步生成器执行 close()。
+    # 单元层验证直接 close 生成器触发 finally 幂等释放（非路由层 ASGI 断连路径，路由层见下方真实断连用例）。
     events.close()
     assert closed.is_set(), "断连关闭事件流时应同步关闭上游流"
     assert chat._pool_semaphore(chat.FOREGROUND_POOL).summary()["active_count"] == 0
@@ -506,3 +511,485 @@ def test_invalid_pool_identifier_rejected_without_request(monkeypatch):
     assert caught.value.status_code == 400
     assert caught.value.code == "INVALID_REQUEST"
     assert http["entered"] == []
+
+
+
+class _SilentAfterFirstUpstream:
+    """真实回环 HTTP 上游：流式请求只发首帧 SSE 后无限静默（不 EOF、不发后续块），非流式返回完整 JSON。"""
+
+    def __init__(self) -> None:
+        self.stop = threading.Event()
+        self.lock = threading.Lock()
+        self.open_sockets: set[socket.socket] = set()
+        self.peer_closed_times: list[float] = []
+        self.stream_started = 0
+
+        outer = self
+
+        from socketserver import BaseRequestHandler, ThreadingTCPServer
+
+        class _TcpHandler(BaseRequestHandler):
+            def handle(self) -> None:
+                conn = self.request
+                with outer.lock:
+                    outer.open_sockets.add(conn)
+                try:
+                    conn.settimeout(5.0)
+                    buf = bytearray()
+                    while b"\r\n\r\n" not in buf:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            return
+                        buf.extend(chunk)
+                    head, _, rest = bytes(buf).partition(b"\r\n\r\n")
+                    content_length = 0
+                    for line in head.decode("latin-1").split("\r\n")[1:]:
+                        if ":" in line:
+                            key, value = line.split(":", 1)
+                            if key.strip().lower() == "content-length":
+                                content_length = int(value.strip() or "0")
+                    body_buf = bytearray(rest)
+                    while len(body_buf) < content_length:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        body_buf.extend(chunk)
+                    body = (
+                        json.loads(bytes(body_buf[:content_length]).decode("utf-8"))
+                        if content_length
+                        else {}
+                    )
+                    if body.get("stream"):
+                        with outer.lock:
+                            outer.stream_started += 1
+                        frame = b'data: {"choices":[{"delta":{"content":"first-chunk"}}]}\n\n'
+                        packet = (
+                            b"HTTP/1.1 200 OK\r\n"
+                            b"Content-Type: text/event-stream\r\n"
+                            b"Transfer-Encoding: chunked\r\n"
+                            b"Connection: keep-alive\r\n\r\n"
+                            + f"{len(frame):X}\r\n".encode("ascii")
+                            + frame
+                            + b"\r\n"
+                        )
+                        conn.sendall(packet)
+                        # 首包后静默：绝不主动 EOF 或补发数据，仅观测后端是否主动关闭上游 socket。
+                        conn.settimeout(0.05)
+                        peer_closed = False
+                        while not outer.stop.is_set():
+                            try:
+                                data = conn.recv(4096)
+                                if not data:
+                                    peer_closed = True
+                                    break
+                            except TimeoutError:
+                                continue
+                            except OSError:
+                                peer_closed = True
+                                break
+                        if peer_closed:
+                            with outer.lock:
+                                outer.peer_closed_times.append(time.monotonic())
+                    else:
+                        body_out = json.dumps(
+                            {
+                                "choices": [
+                                    {"message": {"content": "fifth-ok"}, "finish_reason": "stop"}
+                                ],
+                                "usage": {"completion_tokens": 3},
+                            }
+                        ).encode("utf-8")
+                        conn.sendall(
+                            b"HTTP/1.1 200 OK\r\n"
+                            b"Content-Type: application/json\r\n"
+                            + f"Content-Length: {len(body_out)}\r\n".encode("ascii")
+                            + b"Connection: close\r\n\r\n"
+                            + body_out
+                        )
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    with outer.lock:
+                        outer.open_sockets.discard(conn)
+                    with contextlib.suppress(OSError):
+                        conn.close()
+
+        class _Server(ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        self._server = _Server(("127.0.0.1", 0), _TcpHandler)
+        self.port = self._server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}/v1"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        self.stop.set()
+        with self.lock:
+            sockets = list(self.open_sockets)
+            self.open_sockets.clear()
+        for conn in sockets:
+            with contextlib.suppress(OSError):
+                conn.close()
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+def _fg_active() -> int:
+    return chat._pool_semaphore(chat.FOREGROUND_POOL).summary()["active_count"]
+
+
+def _wait_active_zero(timeout_seconds: float) -> float:
+    start = time.monotonic()
+    deadline = start + timeout_seconds
+    while time.monotonic() < deadline:
+        if _fg_active() == 0:
+            return time.monotonic() - start
+        time.sleep(0.01)
+    raise AssertionError(
+        f"前台池槽位未在 {timeout_seconds}s 内释放: "
+        f"{chat._pool_semaphore(chat.FOREGROUND_POOL).summary()}"
+    )
+
+
+async def _await_active_zero(timeout_seconds: float) -> float:
+    start = time.monotonic()
+    deadline = start + timeout_seconds
+    while time.monotonic() < deadline:
+        if _fg_active() == 0:
+            return time.monotonic() - start
+        await asyncio.sleep(0.01)
+    raise AssertionError(
+        f"前台池槽位未在 {timeout_seconds}s 内释放: "
+        f"{chat._pool_semaphore(chat.FOREGROUND_POOL).summary()}"
+    )
+
+
+def _recv_until(sock: socket.socket, needle: bytes, timeout: float = 5.0) -> bytes:
+    sock.settimeout(timeout)
+    buf = bytearray()
+    while needle not in buf:
+        chunk = sock.recv(65536)
+        if not chunk:
+            raise AssertionError(f"首帧前连接已 EOF: {bytes(buf)!r}")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _open_sse_stream(port: int, endpoint: str) -> socket.socket:
+    body = json.dumps(
+        {
+            "message": "QIN-773 真实断连测试",
+            "provider_id": "provider-a",
+            "model": "server-model",
+            "stream": True,
+        }
+    ).encode("utf-8")
+    request = (
+        f"POST {endpoint} HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\n"
+        f"Authorization: {AUTH['Authorization']}\r\n"
+        f"X-User-Role: {AUTH['X-User-Role']}\r\n"
+        "Content-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Connection: keep-alive\r\n\r\n"
+    ).encode("latin-1") + body
+    sock = socket.create_connection(("127.0.0.1", port), timeout=5.0)
+    try:
+        sock.sendall(request)
+        head = _recv_until(sock, b"first-chunk")
+        assert b" 200 " in head.split(b"\r\n", 1)[0], f"流式请求非 200: {head[:200]!r}"
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+def _close_client_socket(sock: socket.socket, mode: str) -> None:
+    try:
+        if mode == "rst":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        else:
+            sock.shutdown(socket.SHUT_RDWR)
+    finally:
+        sock.close()
+
+
+def _post_sync(port: int, path: str, payload: dict) -> tuple[int, dict]:
+    body = json.dumps(payload).encode("utf-8")
+    request = (
+        f"POST {path} HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\n"
+        f"Authorization: {AUTH['Authorization']}\r\n"
+        f"X-User-Role: {AUTH['X-User-Role']}\r\n"
+        "Content-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Connection: close\r\n\r\n"
+    ).encode("latin-1") + body
+    with socket.create_connection(("127.0.0.1", port), timeout=10.0) as sock:
+        sock.sendall(request)
+        sock.settimeout(10.0)
+        chunks = []
+        while True:
+            data = sock.recv(65536)
+            if not data:
+                break
+            chunks.append(data)
+    raw_response = b"".join(chunks)
+    head, _, body_bytes = raw_response.partition(b"\r\n\r\n")
+    status_code = int(head.split(b"\r\n", 1)[0].split(b" ")[1])
+    return status_code, json.loads(body_bytes.decode("utf-8"))
+
+
+@pytest.fixture()
+def real_disconnect_servers(tmp_path, monkeypatch):
+    monkeypatch.setenv("GW_RUNTIME_MODE", "test")
+    monkeypatch.setenv("GW_AUTH_MODE", "local")
+    monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("GW_LOCAL_AUTH_DB", str(tmp_path / "auth" / "auth.sqlite3"))
+    monkeypatch.setenv("GW_VIDEO_DATA_DIR", str(tmp_path / "video"))
+    _configure(monkeypatch)
+    upstream = _SilentAfterFirstUpstream()
+    monkeypatch.setenv(
+        "GW_PROVIDER_RUNTIME_JSON",
+        json.dumps(
+            {
+                "provider-a": {
+                    "base_url": upstream.base_url,
+                    "api_key_env": "GW_TEST_CHAT_SECRET",
+                    "model": "server-model",
+                }
+            }
+        ),
+    )
+    app = create_app()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(128)
+    sock.set_inheritable(True)
+    port = sock.getsockname()[1]
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="error",
+        access_log=False,
+        loop="asyncio",
+        http="h11",
+    )
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10.0
+    while not server.started and time.monotonic() < deadline:
+        if not thread.is_alive():
+            upstream.close()
+            raise AssertionError("真实 uvicorn 线程启动失败退出")
+        time.sleep(0.02)
+    if not server.started:
+        server.should_exit = True
+        server.force_exit = True
+        thread.join(timeout=5)
+        upstream.close()
+        raise AssertionError("真实 uvicorn 在 10s 内未启动完成")
+    try:
+        yield {"app": app, "port": port, "upstream": upstream}
+    finally:
+        upstream.close()
+        server.should_exit = True
+        thread.join(timeout=8)
+        if thread.is_alive():
+            server.force_exit = True
+            thread.join(timeout=5)
+        with contextlib.suppress(OSError):
+            sock.close()
+
+
+@pytest.mark.parametrize("endpoint", ["/api/chat/agent", "/api/chat"])
+@pytest.mark.parametrize("close_mode", ["fin", "rst"])
+def test_real_uvicorn_tcp_disconnect_fin_rst_release_slot_and_upstream(
+    real_disconnect_servers, endpoint, close_mode
+):
+    """原始 TCP 客户端收到首帧后 FIN/RST 断开：从不手动 close 生成器，≤2s 内槽位与上游 socket 均释放。"""
+    port = real_disconnect_servers["port"]
+    upstream = real_disconnect_servers["upstream"]
+    assert chat._pool_semaphore(chat.FOREGROUND_POOL).summary()["limit"] == 4
+    assert _fg_active() == 0
+
+    sock = _open_sse_stream(port, endpoint)
+    assert _fg_active() == 1
+    t0 = time.monotonic()
+    _close_client_socket(sock, close_mode)
+
+    released_in = _wait_active_zero(2.0)
+    assert released_in < 2.0
+    deadline = t0 + 2.0
+    while not upstream.peer_closed_times and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert upstream.peer_closed_times, "断连后后端未主动关闭上游 TCP 连接"
+    assert min(upstream.peer_closed_times) - t0 < 2.0
+
+
+@pytest.mark.parametrize("endpoint", ["/api/chat/agent", "/api/chat"])
+def test_real_uvicorn_four_disconnects_then_fifth_foreground_not_503(
+    real_disconnect_servers, endpoint
+):
+    """连续 4 次真实断连（FIN/RST 交替）后第 5 个前台非流式请求返回 200 而非 503。"""
+    port = real_disconnect_servers["port"]
+    assert _fg_active() == 0
+    release_ms = []
+    for mode in ("fin", "rst", "fin", "rst"):
+        sock = _open_sse_stream(port, endpoint)
+        assert _fg_active() == 1
+        _close_client_socket(sock, mode)
+        release_ms.append(round(_wait_active_zero(2.0) * 1000, 1))
+
+    assert max(release_ms) < 2000, f"断连释放耗时超标(ms): {release_ms}"
+    status_code, body = _post_sync(
+        port,
+        "/api/chat",
+        {
+            "message": "第 5 次前台请求不应 503",
+            "provider_id": "provider-a",
+            "model": "server-model",
+            "stream": False,
+        },
+    )
+    assert status_code == 200, f"第 5 个前台请求被拒绝: {status_code} {body}"
+    assert body.get("reply") == "fifth-ok", f"非流式响应异常: {body}"
+    assert _fg_active() == 0
+
+
+def _asgi_http_scope(port: int, endpoint: str) -> tuple[dict, bytes]:
+    body = json.dumps(
+        {
+            "message": "ASGI 断连与取消测试",
+            "provider_id": "provider-a",
+            "model": "server-model",
+            "stream": True,
+        }
+    ).encode("utf-8")
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": endpoint,
+        "raw_path": endpoint.encode("ascii"),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", f"127.0.0.1:{port}".encode("ascii")),
+            (b"authorization", AUTH["Authorization"].encode("latin-1")),
+            (b"x-user-role", AUTH["X-User-Role"].encode("latin-1")),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode("ascii")),
+        ],
+        "client": ("127.0.0.1", port),
+        "server": ("127.0.0.1", port),
+    }
+    return scope, body
+
+
+def test_asgi_http_disconnect_releases_slot_without_manual_generator_close(real_disconnect_servers):
+    """向真实 FastAPI 路由的 ASGI receive 投递 http.disconnect：路由立即主动关闭句柄并释放槽位。"""
+    app = real_disconnect_servers["app"]
+    port = real_disconnect_servers["port"]
+    upstream = real_disconnect_servers["upstream"]
+    assert _fg_active() == 0
+
+    async def scenario() -> None:
+        async with app.router.lifespan_context(app):
+            scope, body = _asgi_http_scope(port, "/api/chat/agent")
+            inbox: asyncio.Queue[dict] = asyncio.Queue()
+            inbox.put_nowait({"type": "http.request", "body": body, "more_body": False})
+
+            async def receive():
+                return await inbox.get()
+
+            first_frame = asyncio.Event()
+            done_frame = asyncio.Event()
+
+            async def send(message):
+                if message.get("type") == "http.response.body":
+                    chunk = message.get("body", b"")
+                    if b"first-chunk" in chunk:
+                        first_frame.set()
+                    if b"[DONE]" in chunk:
+                        done_frame.set()
+
+            task = asyncio.create_task(app(scope, receive, send))
+            try:
+                await asyncio.wait_for(first_frame.wait(), timeout=5.0)
+                assert not done_frame.is_set(), "上游未发 EOF 前不应已结束流"
+                assert _fg_active() == 1
+                await inbox.put({"type": "http.disconnect"})
+                released_in = await _await_active_zero(2.0)
+                assert released_in < 2.0
+                await asyncio.wait_for(task, timeout=3.0)
+            finally:
+                if not task.done():
+                    task.cancel()
+                    with contextlib.suppress(BaseException):
+                        await task
+
+    asyncio.run(scenario())
+    deadline = time.monotonic() + 2.0
+    while not upstream.peer_closed_times and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert upstream.peer_closed_times, "ASGI http.disconnect 后上游 TCP socket 未关闭"
+    assert _fg_active() == 0
+
+
+def test_stream_task_cancellation_releases_slot_without_manual_generator_close(real_disconnect_servers):
+    """流任务被外层取消（CancelledError，如 BaseHTTPMiddleware 取消）也立即释放槽位与上游连接。"""
+    app = real_disconnect_servers["app"]
+    port = real_disconnect_servers["port"]
+    assert _fg_active() == 0
+
+    async def scenario() -> None:
+        async with app.router.lifespan_context(app):
+            scope, body = _asgi_http_scope(port, "/api/chat")
+            inbox: asyncio.Queue[dict] = asyncio.Queue()
+            inbox.put_nowait({"type": "http.request", "body": body, "more_body": False})
+
+            async def receive():
+                try:
+                    return inbox.get_nowait()
+                except asyncio.QueueEmpty:
+                    await asyncio.sleep(3600)
+                    return {"type": "http.disconnect"}
+
+            first_frame = asyncio.Event()
+
+            async def send(message):
+                if message.get("type") == "http.response.body" and b"first-chunk" in message.get(
+                    "body", b""
+                ):
+                    first_frame.set()
+
+            task = asyncio.create_task(app(scope, receive, send))
+            try:
+                await asyncio.wait_for(first_frame.wait(), timeout=5.0)
+                assert _fg_active() == 1
+                t0 = time.monotonic()
+                task.cancel()
+                try:
+                    await asyncio.wait_for(task, timeout=2.0)
+                except asyncio.CancelledError:
+                    pass
+                elapsed = time.monotonic() - t0
+                assert task.done() and elapsed < 2.0
+                assert _fg_active() == 0
+            finally:
+                if not task.done():
+                    task.cancel()
+                    with contextlib.suppress(BaseException):
+                        await task
+
+    asyncio.run(scenario())
+    assert _fg_active() == 0
