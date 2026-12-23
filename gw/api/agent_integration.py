@@ -70,6 +70,10 @@ from gw.core.storage import next_sequence
 from gw.projects_hub import service as projects_service_module
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 from gw.settings import chat as chat_runtime
+from gw.settings.execution_config import (
+    ModelCallLimitResolution,
+    resolve_effective_model_call_limit,
+)
 
 
 def _token_fingerprint(session_id: str) -> str:
@@ -137,14 +141,8 @@ def _build_host_artifact_writeback(
 
 
 def _configured_model_call_limit() -> int | None:
-    raw = os.environ.get(_MODEL_CALL_LIMIT_ENV)
-    if not isinstance(raw, str) or not raw or not raw.isascii() or not raw.isdecimal():
-        return None
-    try:
-        value = int(raw)
-    except ValueError:
-        return None
-    return value if value > 0 else None
+    """当前生效的单任务调用上限；兼容旧调用名，实际按 env > 持久化设置 > 默认 30 热解析。"""
+    return resolve_effective_model_call_limit().value
 
 
 def _decode_model_ref(value: Identifier) -> tuple[str, str]:
@@ -277,16 +275,30 @@ class UnknownCostBudget:
     _ACTIVE_STATES = ("reserved_unknown", "unknown")
 
     def __init__(
-        self, database: SQLiteDatabase, max_model_calls_per_run: int | None = None
+        self,
+        database: SQLiteDatabase,
+        max_model_calls_per_run: int | None = None,
+        limit_resolver: Callable[[], int | None] | None = None,
     ) -> None:
         self.database = database
         self.max_model_calls_per_run = max_model_calls_per_run
+        # 热读取：每次预占都取当前生效上限，设置页保存后无需重启服务。
+        self.limit_resolver = limit_resolver
         self._active_run_id: contextvars.ContextVar[str | None] = (
             contextvars.ContextVar(
                 f"agent_budget_run_{id(self)}",
                 default=None,
             )
         )
+
+    def current_model_call_limit(self) -> int | None:
+        """返回本次预占应使用的上限；解析失败保持 fail-closed（None）。"""
+        if self.limit_resolver is None:
+            return self.max_model_calls_per_run
+        try:
+            return self.limit_resolver()
+        except Exception:
+            return None
 
     def bind_run(self, run_id: Identifier):
         return self._active_run_id.set(run_id.root)
@@ -370,7 +382,7 @@ class UnknownCostBudget:
                 "Host pricing is unavailable; only an explicit unknown-cost reservation is allowed.",
                 request_id=request.operation_id.root,
             )
-        limit = self.max_model_calls_per_run
+        limit = self.current_model_call_limit()
         embedded_run_id = self._run_id_for_operation(request.operation_id.root)
         active_run_id = self._active_run_id.get()
         if (
@@ -537,6 +549,7 @@ class AgentIntegration:
         model_resolver: Callable[[str | None, str | None], Mapping[str, str]],
         configuration_provider: Callable[[], Mapping[str, Any]],
         max_model_calls_per_run: int | None = None,
+        model_call_limit_resolver: Callable[[], ModelCallLimitResolution] | None = None,
         start_worker: bool = True,
     ) -> None:
         self.database = database
@@ -548,6 +561,8 @@ class AgentIntegration:
         self.model_resolver = model_resolver
         self.configuration_provider = configuration_provider
         self.max_model_calls_per_run = max_model_calls_per_run
+        # 每次查询配置/创建任务都实时解析（无内存缓存），设置页保存后无需重启即生效。
+        self.model_call_limit_resolver = model_call_limit_resolver
         self.start_worker_enabled = start_worker
         # Covers the durable run row and its host identity binding as one
         # single-process unit. The worker takes the same lock only while it
@@ -755,7 +770,8 @@ class AgentIntegration:
             if allowed:
                 providers.append({"provider_id": provider_id, "models": allowed})
         provider_ready = bool(providers)
-        call_limit_ready = self.max_model_calls_per_run is not None
+        call_limit, call_limit_source = self.current_model_call_limit()
+        call_limit_ready = call_limit is not None
         ready = provider_ready and call_limit_ready
         default_provider_id = raw.get("default_provider_id")
         if default_provider_id not in {
@@ -804,10 +820,27 @@ class AgentIntegration:
                 "manual_review": True,
                 "revision_limit": 8,
                 "rollback_limit": 3,
-                "max_model_calls_per_run": self.max_model_calls_per_run,
+                "max_model_calls_per_run": call_limit,
+                "model_call_limit_source": call_limit_source,
                 "cost_state": "unknown",
             },
         }
+
+    def current_model_call_limit(self) -> tuple[int | None, str]:
+        """返回当前生效上限与来源；注入解析器失败时 fail-closed。"""
+        if self.model_call_limit_resolver is not None:
+            try:
+                resolution = self.model_call_limit_resolver()
+            except Exception:
+                return None, "settings_invalid"
+            if isinstance(resolution, ModelCallLimitResolution):
+                return resolution.value, resolution.source
+            if isinstance(resolution, tuple) and len(resolution) == 2:
+                return resolution[0], str(resolution[1])
+            return None, "settings_invalid"
+        if self.max_model_calls_per_run is not None:
+            return self.max_model_calls_per_run, "env"
+        return None, "default"
 
     def resolve_model(
         self, provider_id: str | None, model: str | None
@@ -1768,8 +1801,10 @@ def build_agent_integration(
         },
         registered_rule_version=Identifier(SCORING_RULE_VERSION),
     )
-    model_call_limit = _configured_model_call_limit()
-    budget = UnknownCostBudget(runtime_db, model_call_limit)
+    def _resolve_budget_limit() -> int | None:
+        return resolve_effective_model_call_limit().value
+
+    budget = UnknownCostBudget(runtime_db, limit_resolver=_resolve_budget_limit)
     dispatcher = _HostSafeInvocationDispatcher(repo, bridge, budget)
     writeback_port = (
         artifact_writeback
@@ -1804,7 +1839,7 @@ def build_agent_integration(
         model_resolver=model_resolver or chat_runtime.resolve_agent_model,
         configuration_provider=configuration_provider
         or chat_runtime.public_configuration,
-        max_model_calls_per_run=model_call_limit,
+        model_call_limit_resolver=resolve_effective_model_call_limit,
         start_worker=start_worker,
     )
     integration_ref["value"] = integration

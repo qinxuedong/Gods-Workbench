@@ -140,6 +140,7 @@
     });
     document.querySelectorAll('[data-panel]').forEach(panel=>panel.classList.toggle('active',panel.dataset.panel===section));
     const params=new URLSearchParams(location.hash.slice(1));params.set('section',section);if(document.documentElement.classList.contains('workspace-embedded'))params.set('embedded','1');history.replaceState(null,'',`${location.pathname}${location.search}#${params.toString()}`);
+    if(section==='general' && q('#agentCallLimitCard')) void loadAgentCallLimit({preserveInput:true});
   }
   // 设置页不消费项目上下文（见 BEHAVIOR-SPEC-PRODUCTION-PROJECTS-HUB.md 4.5）：
   // 旧链接或外部入口带来的 project_id 必须在进入时剔除，避免地址栏谎报一个页面并不持有的上下文。
@@ -160,12 +161,225 @@
       toggle.setAttribute('aria-pressed', String(dark));
     }
   }
+  // ---- QIN-747 智能体单任务模型调用上限（设置页持久化配置 + 热读取提示） ----
+  const agentCallLimitState = {
+    generation: 0,
+    saveSeq: 0,
+    revision: null,
+    savedValue: null,
+    loading: false,
+    saving: false,
+    envLocked: false,
+    envValid: false,
+    envValue: null,
+    dirty: false,
+    effective: null,
+  };
+  const AGENT_CALL_LIMIT_MIN = 1;
+  const AGENT_CALL_LIMIT_MAX = 500;
+  const AGENT_CALL_LIMIT_DEFAULT = 30;
+  const AGENT_CALL_LIMIT_SOURCE_LABELS = {
+    env: '环境变量 GW_AGENT_MAX_MODEL_CALLS_PER_RUN',
+    settings: '设置页保存值',
+    default: '默认安全初值',
+    env_invalid: '环境变量非法（fail-closed）',
+    settings_invalid: '配置文件损坏或含非法值（fail-closed）',
+  };
+  async function agentCallLimitRequest(url, options = {}) {
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...options,
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
+    });
+    let data = {};
+    try { data = await response.json(); } catch (_) { data = {}; }
+    if (!response.ok) {
+      const detail = data && data.detail && typeof data.detail === 'object' ? data.detail : {};
+      const message = detail.message
+        || (typeof data?.detail === 'string' ? data.detail : '')
+        || `请求失败（HTTP ${response.status}）`;
+      const error = new Error(message);
+      error.status = response.status;
+      error.code = String(detail.code || '');
+      throw error;
+    }
+    return data;
+  }
+  function setAgentCallLimitStatus(message) {
+    const node = q('#agentCallLimitStatus');
+    if (!node) return;
+    node.textContent = message || '';
+    node.classList.toggle('hidden', !message);
+  }
+  function setAgentCallLimitError(message) {
+    const node = q('#agentCallLimitError');
+    if (!node) return;
+    node.textContent = message || '';
+    node.classList.toggle('hidden', !message);
+  }
+  function renderAgentCallLimitEffective(effective, suffix = '') {
+    const node = q('#agentCallLimitEffective');
+    if (!node) return;
+    const source = String(effective?.source || '');
+    const label = AGENT_CALL_LIMIT_SOURCE_LABELS[source] || source || '未知来源';
+    const value = effective?.value;
+    const base = value === null || value === undefined
+      ? `当前未就绪：上限不可用（来源：${label}）`
+      : `当前生效上限：${value} 次（来源：${label}）`;
+    node.textContent = suffix ? `${base}；${suffix}` : base;
+  }
+  function renderAgentCallLimitNotice() {
+    const notice = q('#agentCallLimitEnvNotice');
+    if (!notice) return;
+    if (!agentCallLimitState.envLocked) {
+      notice.textContent = '';
+      notice.classList.add('hidden');
+      return;
+    }
+    notice.textContent = agentCallLimitState.envValid
+      ? `当前由环境变量 GW_AGENT_MAX_MODEL_CALLS_PER_RUN=${agentCallLimitState.envValue} 锁定，此处保存值暂不生效；如需修改请调整环境变量后重启服务。`
+      : '环境变量 GW_AGENT_MAX_MODEL_CALLS_PER_RUN 当前值非法，须修正为正整数或移除后重启服务；在此之前智能体任务保持未就绪。';
+    notice.classList.remove('hidden');
+  }
+  function syncAgentCallLimitControls() {
+    const input = q('#agentCallLimitInput');
+    const saveBtn = q('#agentCallLimitSave');
+    const reloadBtn = q('#agentCallLimitReload');
+    const busy = agentCallLimitState.loading || agentCallLimitState.saving;
+    if (input) {
+      input.disabled = busy || agentCallLimitState.envLocked;
+      if (!agentCallLimitState.loading && !agentCallLimitState.saving && !agentCallLimitState.envLocked && !agentCallLimitState.dirty && agentCallLimitState.savedValue !== null) {
+        input.value = String(agentCallLimitState.savedValue);
+      }
+    }
+    if (saveBtn) {
+      saveBtn.disabled = busy || agentCallLimitState.envLocked || agentCallLimitState.revision === null;
+      saveBtn.textContent = agentCallLimitState.saving ? '正在保存…' : '保存上限';
+    }
+    if (reloadBtn) reloadBtn.disabled = busy;
+  }
+  function applyAgentCallLimitSnapshot(snapshot, { preserveInput = false } = {}) {
+    agentCallLimitState.revision = Number.isInteger(snapshot?.revision) ? snapshot.revision : agentCallLimitState.revision;
+    agentCallLimitState.savedValue = Number.isInteger(snapshot?.max_model_calls_per_run)
+      ? snapshot.max_model_calls_per_run
+      : AGENT_CALL_LIMIT_DEFAULT;
+    const envOverride = snapshot?.env_override || {};
+    agentCallLimitState.envLocked = envOverride.active === true;
+    agentCallLimitState.envValid = envOverride.valid === true;
+    agentCallLimitState.envValue = Number.isInteger(envOverride.value) ? envOverride.value : null;
+    const input = q('#agentCallLimitInput');
+    if (input) {
+      const keepUserInput = preserveInput && agentCallLimitState.dirty;
+      if (!keepUserInput) {
+        input.value = String(agentCallLimitState.savedValue);
+        agentCallLimitState.dirty = false;
+      }
+    }
+    agentCallLimitState.effective = snapshot?.effective || null;
+    renderAgentCallLimitEffective(snapshot?.effective);
+    renderAgentCallLimitNotice();
+    syncAgentCallLimitControls();
+  }
+  async function loadAgentCallLimit({ preserveInput = false } = {}) {
+    if (!q('#agentCallLimitCard')) return;
+    const generation = ++agentCallLimitState.generation;
+    agentCallLimitState.loading = true;
+    syncAgentCallLimitControls();
+    try {
+      const snapshot = await agentCallLimitRequest('/api/settings/agent-call-limit');
+      if (generation !== agentCallLimitState.generation) return;
+      agentCallLimitState.loading = false;
+      setAgentCallLimitError('');
+      applyAgentCallLimitSnapshot(snapshot, { preserveInput });
+    } catch (error) {
+      if (generation !== agentCallLimitState.generation) return;
+      agentCallLimitState.loading = false;
+      setAgentCallLimitError(`读取智能体调用上限失败：${degradationText(error, error?.message || '请稍后重试')}`);
+      syncAgentCallLimitControls();
+    }
+  }
+  async function refreshAgentCallLimitEffective() {
+    const generation = agentCallLimitState.generation;
+    try {
+      const config = await agentCallLimitRequest('/api/agent/config');
+      if (generation !== agentCallLimitState.generation) return;
+      const capabilities = config?.capabilities || {};
+      const effective = {
+        value: Number.isInteger(capabilities.max_model_calls_per_run) ? capabilities.max_model_calls_per_run : null,
+        source: capabilities.model_call_limit_source || '',
+      };
+      agentCallLimitState.effective = effective;
+      renderAgentCallLimitEffective(effective);
+    } catch (_) {
+      if (generation !== agentCallLimitState.generation) return;
+      renderAgentCallLimitEffective(agentCallLimitState.effective, '生效状态刷新失败，可稍后重新读取');
+    }
+  }
+  async function saveAgentCallLimit() {
+    if (agentCallLimitState.saving || agentCallLimitState.loading || agentCallLimitState.envLocked) return;
+    const input = q('#agentCallLimitInput');
+    if (!input) return;
+    const raw = String(input.value ?? '').trim();
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < AGENT_CALL_LIMIT_MIN || value > AGENT_CALL_LIMIT_MAX) {
+      setAgentCallLimitStatus('');
+      setAgentCallLimitError(`单任务模型调用上限必须为 ${AGENT_CALL_LIMIT_MIN}–${AGENT_CALL_LIMIT_MAX} 的整数。`);
+      return;
+    }
+    if (agentCallLimitState.revision === null) {
+      setAgentCallLimitError('尚未读取到当前配置版本，请先点击「重新读取」。');
+      return;
+    }
+    const generation = agentCallLimitState.generation;
+    const saveSeq = ++agentCallLimitState.saveSeq;
+    agentCallLimitState.saving = true;
+    setAgentCallLimitError('');
+    setAgentCallLimitStatus('');
+    syncAgentCallLimitControls();
+    try {
+      const snapshot = await agentCallLimitRequest('/api/settings/agent-call-limit', {
+        method: 'PUT',
+        body: JSON.stringify({ max_model_calls_per_run: value, expected_version: agentCallLimitState.revision }),
+      });
+      if (saveSeq !== agentCallLimitState.saveSeq) return;
+      agentCallLimitState.saving = false;
+      agentCallLimitState.dirty = false;
+      if (generation === agentCallLimitState.generation) {
+        applyAgentCallLimitSnapshot(snapshot, { preserveInput: false });
+        setAgentCallLimitStatus(`已保存：单任务模型调用上限 ${value} 次，立即生效（无需重启）。`);
+        await refreshAgentCallLimitEffective();
+      } else {
+        syncAgentCallLimitControls();
+      }
+    } catch (error) {
+      if (saveSeq !== agentCallLimitState.saveSeq) return;
+      agentCallLimitState.saving = false;
+      setAgentCallLimitStatus('');
+      if (error?.status === 409) {
+        setAgentCallLimitError('版本冲突：设置已在别处修改，请点击「重新读取」后重试（当前输入已保留）。');
+      } else {
+        setAgentCallLimitError(`保存智能体调用上限失败：${degradationText(error, error?.message || '原配置保持不变')}`);
+      }
+      syncAgentCallLimitControls();
+    }
+  }
+
   function init(){
     stripOwnProjectParam();
     initContextPreferences();
     q('#defaultPage').value=preferences.default_page||'index';
     document.querySelectorAll('[data-setting]').forEach(toggle=>{const name=toggle.dataset.setting;const fallback=['task_refresh','restore_page'].includes(name);const on=preferences[name]??fallback;toggle.classList.toggle('on',on);toggle.setAttribute('aria-pressed',String(on));});
     syncThemeToggle();
+    const callLimitInput = q('#agentCallLimitInput');
+    if (callLimitInput) {
+      callLimitInput.addEventListener('input', () => {
+        agentCallLimitState.dirty = String(callLimitInput.value ?? '').trim() !== String(agentCallLimitState.savedValue ?? '');
+      });
+    }
     setSection(new URLSearchParams(location.search).get('section')||new URLSearchParams(location.search).get('panel')||new URLSearchParams(location.hash.slice(1)).get('section')||'general');
   }
   window.addEventListener('studio-theme-change', event => {
@@ -211,6 +425,8 @@
     }
     const sourceReload=event.target.closest('[data-prompt-source-reload]');
     if(sourceReload){ loadPromptSources(); return; }
+    if(event.target.closest('#agentCallLimitSave')){ void saveAgentCallLimit(); return; }
+    if(event.target.closest('#agentCallLimitReload')){ void loadAgentCallLimit(); return; }
   });
   q('#defaultPage').addEventListener('change',event=>{preferences.default_page=event.target.value;save();});
 

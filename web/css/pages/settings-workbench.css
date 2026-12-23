@@ -185,6 +185,7 @@ html[data-theme="light"] body.gw-settings-page {
 html[data-theme="light"] .gw-settings-page #defaultPage,
 html[data-theme="light"] .gw-settings-page #teamNaming,
 html[data-theme="light"] .gw-settings-page #teamVisibility,
+html[data-theme="light"] .gw-settings-page #agentCallLimitInput,
 html[data-theme="light"] .gw-settings-page [data-panel="smart-search"] :is(input,textarea),
 html[data-theme="light"] .gw-settings-page [data-panel="permissions"] input[type="password"] {
   color:var(--gw-settings-light-control-text) !important;
@@ -199,3 +200,7 @@ html[data-theme="light"] .gw-settings-page .media-settings-grid summary {
 }
 html[data-theme="light"] .gw-settings-page .media-settings-grid summary { color:var(--gw-settings-light-gold); }
 html[data-theme="light"] .gw-settings-page #remoteBrowserFallback { color:var(--gw-settings-light-muted) !important; }
+/* 浅色主题下保留调用上限提示区的语义色，避免被 .bay-inset p 统一压成灰色。 */
+html[data-theme="light"] .gw-settings-page #agentCallLimitError { color:rgb(185, 28, 28) !important; }
+html[data-theme="light"] .gw-settings-page #agentCallLimitStatus { color:rgb(4, 120, 87) !important; }
+html[data-theme="light"] .gw-settings-page #agentCallLimitEnvNotice { color:rgb(146, 64, 14) !important; }

@@ -198,6 +198,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/settings/directories/pick-native",
         # 2026-12-16 QIN-720（issue #968）：设备/存储链路自检与索引并发配置。
         "/api/settings/index-concurrency",
+        # 2026-12-23 QIN-747（issue #1049）：智能体单任务模型调用上限持久化配置与热读取。
+        "/api/settings/agent-call-limit",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",
@@ -555,6 +557,8 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/settings/directories/pick-native",
         # 2026-12-16 QIN-720（issue #968）：设备/存储链路自检与索引并发配置。
         "/api/settings/index-concurrency",
+        # 2026-12-23 QIN-747（issue #1049）：智能体单任务模型调用上限持久化配置与热读取。
+        "/api/settings/agent-call-limit",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",
