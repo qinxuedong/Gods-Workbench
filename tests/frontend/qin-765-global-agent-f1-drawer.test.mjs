@@ -866,8 +866,15 @@ async function createHost(options = {}) {
     });
   };
   host.flushScripts = async () => {
-    await host.scriptChain;
-    await wait(0);
+    // 懒加载链可能多级（Shell -> floating-dismissal -> onload 再挂抽屉）；
+    // 必须等 scriptChain 稳定下来，不能只等第一次引用，否则慢机会偶发漏等后续脚本。
+    for (let round = 0; round < 50; round += 1) {
+      const pending = host.scriptChain;
+      await pending;
+      await wait(0);
+      if (host.scriptChain === pending) return;
+    }
+    throw new Error('脚本懒加载链未在预期轮次内稳定');
   };
   host.dispose = () => {
     for (const [key, descriptor] of host.saved) {
