@@ -1,6 +1,6 @@
 /**
  * QIN-751: 验证剧集流水线真实加载模块时：
- * 1. 剧本生成与送审请求显式携带 system_prompt 与 max_output_tokens: 4096；
+ * 1. 剧本生成与送审请求显式携带 system_prompt 与 max_output_tokens: 8192；
  * 2. 剧本/分镜送审接受外层单个 Markdown JSON 代码围栏并保留严格字段校验；
  * 3. finish_reason=length 截断或非 JSON 时清晰报错且不破坏已有剧本草稿。
  */
@@ -310,7 +310,7 @@ function validStoryboardReview(overrides = {}) {
   };
 }
 
-test('QIN-751: 生成剧本请求显式携带 system_prompt 与 max_output_tokens: 4096', async () => {
+test('QIN-751: 生成剧本请求显式携带 system_prompt 与 max_output_tokens: 8192', async () => {
   const generatedScript = '# 第一集：十三悬星\n\n## 场次 01\n永夜天幕之下，微光初生。';
   let chatRequest = null;
   const h = createHarness({
@@ -336,7 +336,7 @@ test('QIN-751: 生成剧本请求显式携带 system_prompt 与 max_output_token
   assert.equal(h.getStageStatus(), 'succeeded');
   assert.equal(h.getStageOutputText(), generatedScript);
   assert.ok(chatRequest, '必须真实发起 /api/chat 请求');
-  assert.equal(chatRequest.max_output_tokens, 4096);
+  assert.equal(chatRequest.max_output_tokens, 8192);
   assert.match(chatRequest.system_prompt, /请生成结构化剧本规划稿/);
   assert.match(chatRequest.system_prompt, /禁止编造设定/);
 });
@@ -364,7 +364,7 @@ test('QIN-751: 剧本送审接受 ```json 围栏并严格解析 7 维度与 surg
 
   assert.match(h.toastEl.textContent, /已返回评分与意见/);
   assert.ok(reviewRequest, '必须真实发起剧本送审请求');
-  assert.equal(reviewRequest.max_output_tokens, 4096);
+  assert.equal(reviewRequest.max_output_tokens, 8192);
   assert.match(reviewRequest.system_prompt, /请按 7 维度审核剧本规划稿并返回 JSON/);
 
   const workspace = h.readWorkspace();
@@ -407,7 +407,7 @@ test('QIN-751: 分镜送审接受无语言标记的 ``` 围栏并保留 5 维度
 
   assert.match(h.toastEl.textContent, /已返回评分与意见/);
   assert.ok(reviewRequest, '必须真实发起分镜送审请求');
-  assert.equal(reviewRequest.max_output_tokens, 4096);
+  assert.equal(reviewRequest.max_output_tokens, 8192);
 
   const workspace = h.readWorkspace();
   const review = workspace.storyboard.review;

@@ -146,6 +146,7 @@
     document.querySelectorAll('[data-panel]').forEach(panel=>panel.classList.toggle('active',panel.dataset.panel===section));
     const params=new URLSearchParams(location.hash.slice(1));params.set('section',section);if(document.documentElement.classList.contains('workspace-embedded'))params.set('embedded','1');history.replaceState(null,'',`${location.pathname}${location.search}#${params.toString()}`);
     if(section==='general' && q('#agentCallLimitCard')) void loadAgentCallLimit({preserveInput:true});
+    if(section==='general' && q('#chatGenerationBudgetCard')) void loadChatGenerationBudget();
     if(section==='directories' && q('#projectsRootCard')) {
       void loadProjectsRoot();
     } else if (typeof cancelProjectsRootLoad === 'function') {
@@ -378,6 +379,131 @@
     }
   }
 
+  // ---- QIN-758 剧集生成输出预算档位（设置页持久化配置 + 热读取提示） ----
+  const CHAT_OUTPUT_TOKEN_TIERS = [8192, 16384, 32768];
+  const CHAT_OUTPUT_TIMEOUT_BY_TOKEN = { 8192: 180, 16384: 300, 32768: 600 };
+  const chatGenerationBudgetState = {
+    generation: 0,
+    saveSeq: 0,
+    revision: null,
+    savedValue: null,
+    selectedValue: null,
+    loading: false,
+    saving: false,
+    loaded: false,
+  };
+  function setChatGenerationBudgetStatus(message) {
+    const node = q('#chatGenerationBudgetStatus');
+    if (!node) return;
+    node.textContent = message || '';
+    node.classList.toggle('hidden', !message);
+  }
+  function setChatGenerationBudgetError(message) {
+    const node = q('#chatGenerationBudgetError');
+    if (!node) return;
+    node.textContent = message || '';
+    node.classList.toggle('hidden', !message);
+  }
+  function syncChatGenerationBudgetControls() {
+    const select = q('#chatGenerationBudgetSelect');
+    const saveBtn = q('#chatGenerationBudgetSave');
+    const reloadBtn = q('#chatGenerationBudgetReload');
+    const busy = chatGenerationBudgetState.loading || chatGenerationBudgetState.saving;
+    if (select) select.disabled = busy;
+    if (saveBtn) {
+      saveBtn.disabled = busy || chatGenerationBudgetState.revision === null;
+      saveBtn.textContent = chatGenerationBudgetState.saving ? '正在保存…' : '保存档位';
+    }
+    if (reloadBtn) reloadBtn.disabled = busy;
+  }
+  function renderChatGenerationBudgetEffective(snapshot, suffix = '') {
+    const node = q('#chatGenerationBudgetEffective');
+    if (!node) return;
+    const tokens = Number(snapshot?.max_output_tokens);
+    const timeout = Number(snapshot?.timeout_seconds) || CHAT_OUTPUT_TIMEOUT_BY_TOKEN[tokens] || 180;
+    const sourceLabel = snapshot?.source === 'settings' ? '设置页保存值' : '默认档位';
+    const base = `当前生效档位：${tokens} tokens（超时 ${timeout} 秒，来源：${sourceLabel}）`;
+    node.textContent = suffix ? `${base}；${suffix}` : base;
+  }
+  function applyChatGenerationBudgetSnapshot(snapshot) {
+    chatGenerationBudgetState.revision = Number.isInteger(snapshot?.revision)
+      ? snapshot.revision
+      : chatGenerationBudgetState.revision;
+    const value = Number(snapshot?.max_output_tokens);
+    chatGenerationBudgetState.savedValue = CHAT_OUTPUT_TOKEN_TIERS.includes(value) ? value : 8192;
+    chatGenerationBudgetState.selectedValue = chatGenerationBudgetState.savedValue;
+    chatGenerationBudgetState.loaded = true;
+    const select = q('#chatGenerationBudgetSelect');
+    if (select) select.value = String(chatGenerationBudgetState.savedValue);
+    renderChatGenerationBudgetEffective(snapshot);
+    syncChatGenerationBudgetControls();
+  }
+  async function loadChatGenerationBudget() {
+    if (!q('#chatGenerationBudgetCard')) return;
+    const generation = ++chatGenerationBudgetState.generation;
+    chatGenerationBudgetState.loading = true;
+    syncChatGenerationBudgetControls();
+    try {
+      const snapshot = await agentCallLimitRequest('/api/settings/chat-generation');
+      if (generation !== chatGenerationBudgetState.generation) return;
+      chatGenerationBudgetState.loading = false;
+      setChatGenerationBudgetError('');
+      applyChatGenerationBudgetSnapshot(snapshot);
+    } catch (error) {
+      if (generation !== chatGenerationBudgetState.generation) return;
+      chatGenerationBudgetState.loading = false;
+      setChatGenerationBudgetError(`读取剧集生成输出预算失败：${degradationText(error, error?.message || '请稍后重试')}`);
+      syncChatGenerationBudgetControls();
+    }
+  }
+  async function saveChatGenerationBudget() {
+    if (chatGenerationBudgetState.saving || chatGenerationBudgetState.loading) return;
+    const select = q('#chatGenerationBudgetSelect');
+    if (!select) return;
+    const raw = String(select.value ?? '').trim();
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || !CHAT_OUTPUT_TOKEN_TIERS.includes(value)) {
+      setChatGenerationBudgetStatus('');
+      setChatGenerationBudgetError('输出预算档位仅允许 8192、16384 或 32768。');
+      return;
+    }
+    if (chatGenerationBudgetState.revision === null) {
+      setChatGenerationBudgetError('尚未读取到当前配置版本，请先点击「重新读取」。');
+      return;
+    }
+    const generation = chatGenerationBudgetState.generation;
+    const saveSeq = ++chatGenerationBudgetState.saveSeq;
+    chatGenerationBudgetState.saving = true;
+    chatGenerationBudgetState.selectedValue = value;
+    setChatGenerationBudgetError('');
+    setChatGenerationBudgetStatus('');
+    syncChatGenerationBudgetControls();
+    try {
+      const snapshot = await agentCallLimitRequest('/api/settings/chat-generation', {
+        method: 'PUT',
+        body: JSON.stringify({ max_output_tokens: value, expected_version: chatGenerationBudgetState.revision }),
+      });
+      if (saveSeq !== chatGenerationBudgetState.saveSeq) return;
+      chatGenerationBudgetState.saving = false;
+      if (generation === chatGenerationBudgetState.generation) {
+        applyChatGenerationBudgetSnapshot(snapshot);
+        setChatGenerationBudgetStatus(`已保存：剧集生成输出预算 ${value} tokens，立即生效（无需重启）。`);
+      } else {
+        syncChatGenerationBudgetControls();
+      }
+    } catch (error) {
+      if (saveSeq !== chatGenerationBudgetState.saveSeq) return;
+      chatGenerationBudgetState.saving = false;
+      setChatGenerationBudgetStatus('');
+      if (error?.status === 409) {
+        setChatGenerationBudgetError('版本冲突：设置已在别处修改，请点击「重新读取」后重试（当前选择已保留）。');
+      } else {
+        setChatGenerationBudgetError(`保存剧集生成输出预算失败：${degradationText(error, error?.message || '原配置保持不变')}`);
+      }
+      syncChatGenerationBudgetControls();
+    }
+  }
+
   function init(){
     stripOwnProjectParam();
     initContextPreferences();
@@ -437,6 +563,8 @@
     if(sourceReload){ loadPromptSources(); return; }
     if(event.target.closest('#agentCallLimitSave')){ void saveAgentCallLimit(); return; }
     if(event.target.closest('#agentCallLimitReload')){ void loadAgentCallLimit(); return; }
+    if(event.target.closest('#chatGenerationBudgetSave')){ void saveChatGenerationBudget(); return; }
+    if(event.target.closest('#chatGenerationBudgetReload')){ void loadChatGenerationBudget(); return; }
   });
   q('#defaultPage').addEventListener('change',event=>{preferences.default_page=event.target.value;save();});
 

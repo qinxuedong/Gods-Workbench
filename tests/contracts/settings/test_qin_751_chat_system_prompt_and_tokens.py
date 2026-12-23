@@ -134,7 +134,7 @@ def test_chat_without_effective_system_prompt_keeps_user_only_and_default_512(
     assert request["json"]["max_completion_tokens"] == 512
 
 
-@pytest.mark.parametrize("value", [64, 8192])
+@pytest.mark.parametrize("value", [64, 32768])
 def test_max_output_tokens_accepts_boundary_values(monkeypatch, client, value):
     _configure(monkeypatch)
     calls = _install_http(monkeypatch)
@@ -154,7 +154,7 @@ def test_max_output_tokens_accepts_boundary_values(monkeypatch, client, value):
     assert request["json"]["max_completion_tokens"] == value
 
 
-@pytest.mark.parametrize("value", [63, 8193, 0, -1, 4096.5, "abc", True])
+@pytest.mark.parametrize("value", [63, 32769, 0, -1, 4096.5, "abc", True])
 def test_max_output_tokens_out_of_range_is_rejected_without_upstream_call(
     monkeypatch, client, value
 ):
@@ -203,7 +203,7 @@ def test_complete_rejects_unbounded_output_tokens_directly(monkeypatch):
 
     with pytest.raises(CleanroomException) as excinfo:
         chat.complete(
-            {"message": "用户消息", "provider_id": "provider-a", "max_output_tokens": 8193}
+            {"message": "用户消息", "provider_id": "provider-a", "max_output_tokens": 32769}
         )
 
     assert excinfo.value.status_code == 400

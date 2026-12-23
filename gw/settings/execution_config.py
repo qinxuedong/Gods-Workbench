@@ -502,3 +502,42 @@ def resolve_effective_model_call_limit() -> ModelCallLimitResolution:
     except CleanroomException:
         return ModelCallLimitResolution(None, SOURCE_SETTINGS_INVALID)
     return resolve_with_persisted(persisted)
+
+
+# ---------------------------------------------------------------------------
+# 剧集生成输出预算档位（QIN-758）：默认 8192，可选 16384 / 32768，按档位派生超时
+# ---------------------------------------------------------------------------
+
+CHAT_OUTPUT_TOKEN_TIERS: tuple[int, ...] = (8192, 16384, 32768)
+CHAT_OUTPUT_TOKENS_DEFAULT = 8192
+CHAT_GENERATION_SETTINGS_NAMESPACE = "chat_generation_settings"
+CHAT_GENERATION_SETTINGS_FILE_NAME = "chat_generation_settings.json"
+CHAT_OUTPUT_TOKENS_MIN = 1
+CHAT_OUTPUT_TOKENS_MAX = 32768
+CHAT_TIMEOUT_SECONDS_LEGACY = 30
+CHAT_TIMEOUT_SECONDS_DEFAULT = 180
+CHAT_TIMEOUT_SECONDS_MID = 300
+CHAT_TIMEOUT_SECONDS_MAX = 600
+
+
+def normalize_chat_output_tokens(value: object) -> int:
+    """仅接受三档严格整数档位，拒绝 bool、字符串、其它数值。"""
+    if type(value) is not int or value not in CHAT_OUTPUT_TOKEN_TIERS:
+        raise ValueError("CHAT_OUTPUT_TOKEN_INVALID")
+    return value
+
+
+def resolve_chat_timeout_seconds(max_output_tokens: int) -> int:
+    """按输出预算档位派生 Chat 调用总超时（秒）；越界拒绝，不放任无上限。"""
+    if (
+        type(max_output_tokens) is not int
+        or not CHAT_OUTPUT_TOKENS_MIN <= max_output_tokens <= CHAT_OUTPUT_TOKENS_MAX
+    ):
+        raise ValueError("CHAT_OUTPUT_TOKENS_OUT_OF_RANGE")
+    if max_output_tokens <= 4096:
+        return CHAT_TIMEOUT_SECONDS_LEGACY
+    if max_output_tokens <= 8192:
+        return CHAT_TIMEOUT_SECONDS_DEFAULT
+    if max_output_tokens <= 16384:
+        return CHAT_TIMEOUT_SECONDS_MID
+    return CHAT_TIMEOUT_SECONDS_MAX

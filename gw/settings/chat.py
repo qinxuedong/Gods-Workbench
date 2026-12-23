@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import math
 import re
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 from gw.core.errors import CleanroomException
@@ -30,12 +32,16 @@ from gw.settings import execution_config
 TIMEOUT_SECONDS = 30.0
 MAX_OUTPUT_TOKENS = 512
 MIN_REQUESTED_OUTPUT_TOKENS = 64
-MAX_REQUESTED_OUTPUT_TOKENS = 8192
+MAX_REQUESTED_OUTPUT_TOKENS = 32768
 MAX_CONCURRENT_REQUESTS = 2
 _USAGE_SOURCE = "chat_completions.usage.completion_tokens"
 _CHAT_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
 _INLINE_IMAGE_MAX_BYTES = 1_500_000
 _INLINE_JPEG_RE = re.compile(r"^data:image/jpeg;base64,([A-Za-z0-9+/]+={0,2})$")
+_STREAM_THINKING_HEARTBEAT_SECONDS = 1.0
+_STREAM_ERROR_MESSAGE = (
+    "连接对话上游失败或超时，未返回任何回复；不会自动重试付费请求"
+)
 
 
 def _metric(
@@ -376,6 +382,7 @@ def complete_messages(
     output_schema: dict[str, Any] | None = None,
     endpoint: str = "/api/agent/model-invocation",
     include_agent_usage: bool = False,
+    _allow_derived_timeout: bool = False,
 ) -> dict[str, Any]:
     """按服务端 Provider 配置发送完整 typed messages，供受信任的后台Agent使用。
 
@@ -384,9 +391,23 @@ def complete_messages(
     """
     from gw.settings.probes import guard_provider_url
 
-    if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= int(
-        TIMEOUT_SECONDS
-    ):
+    if _allow_derived_timeout:
+        # 仅单轮 Chat 路径传入：超时必须精确等于按预算档位派生的受控值。
+        try:
+            derived_timeout = execution_config.resolve_chat_timeout_seconds(
+                max_output_tokens
+            )
+        except ValueError:
+            derived_timeout = None
+        timeout_valid = (
+            type(timeout_seconds) is int and timeout_seconds == derived_timeout
+        )
+    else:
+        timeout_valid = (
+            type(timeout_seconds) is int
+            and 1 <= timeout_seconds <= int(TIMEOUT_SECONDS)
+        )
+    if not timeout_valid:
         _fail(
             400,
             "INVALID_REQUEST",
@@ -394,7 +415,10 @@ def complete_messages(
             endpoint,
             reason="invalid_timeout",
         )
-    if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 8192:
+    if (
+        type(max_output_tokens) is not int
+        or not 1 <= max_output_tokens <= MAX_REQUESTED_OUTPUT_TOKENS
+    ):
         _fail(
             400,
             "INVALID_REQUEST",
@@ -687,18 +711,21 @@ def complete_messages(
         _CHAT_SLOTS.release()
 
 
-def complete(payload: dict[str, Any], *, agent: bool = False) -> dict[str, Any]:
-    """调用单轮真实 Chat Completions；维持已有 `/api/chat` 兼容行为。"""
-    endpoint = "/api/chat/agent" if agent else "/api/chat"
-    raw_payload = payload or {}
+def _single_turn_messages(raw_payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """构造单轮对话 messages：可选 system_prompt + 用户消息，保持既有清洗口径。"""
     message = str(raw_payload.get("message") or "")
     messages: list[dict[str, Any]] = []
     system_prompt = raw_payload.get("system_prompt")
     if isinstance(system_prompt, str) and system_prompt.strip():
         messages.append({"role": "system", "content": system_prompt.strip()})
     messages.append({"role": "user", "content": message})
-    # 未显式传 max_output_tokens 时保留历史 512 默认值以兼容既有契约；
-    # 调用方可在 64–8192 的受控边界内申请更长的输出预算。
+    return messages
+
+
+def _resolve_single_turn_output_tokens(
+    raw_payload: dict[str, Any], endpoint: str
+) -> int:
+    """未显式传 max_output_tokens 时保留历史 512 默认值；显式值受 64..32768 约束。"""
     max_output_tokens = MAX_OUTPUT_TOKENS
     requested_output_tokens = raw_payload.get("max_output_tokens")
     if requested_output_tokens is not None:
@@ -711,17 +738,326 @@ def complete(payload: dict[str, Any], *, agent: bool = False) -> dict[str, Any]:
             _fail(
                 400,
                 "INVALID_REQUEST",
-                "max_output_tokens 必须是 64-8192 的整数",
+                "max_output_tokens 必须是 64-32768 的整数",
                 endpoint,
                 reason="invalid_output_limit",
             )
         max_output_tokens = requested_output_tokens
+    return max_output_tokens
+
+
+def complete(payload: dict[str, Any], *, agent: bool = False) -> dict[str, Any]:
+    """调用单轮真实 Chat Completions；维持已有 `/api/chat` 兼容行为。"""
+    endpoint = "/api/chat/agent" if agent else "/api/chat"
+    raw_payload = payload or {}
+    messages = _single_turn_messages(raw_payload)
+    max_output_tokens = _resolve_single_turn_output_tokens(raw_payload, endpoint)
     result = complete_messages(
         raw_payload,
         messages,
-        timeout_seconds=int(TIMEOUT_SECONDS),
+        timeout_seconds=execution_config.resolve_chat_timeout_seconds(
+            max_output_tokens
+        ),
         max_output_tokens=max_output_tokens,
         endpoint=endpoint,
+        _allow_derived_timeout=True,
     )
     result["agent"] = bool(agent)
     return result
+
+
+def _close_stream_resources(response: Any, client: Any) -> None:
+    for resource in (response, client):
+        if resource is None:
+            continue
+        try:
+            resource.close()
+        except Exception:
+            pass
+
+
+class ChatStreamHandle:
+    """一次已建立的上游流式调用；events() 产出 SSE 事件，close() 幂等释放连接与并发槽。"""
+
+    def __init__(
+        self,
+        *,
+        client: Any,
+        response: Any,
+        config: dict[str, str],
+        endpoint: str,
+        timeout_seconds: int,
+        started_at: float,
+        agent: bool,
+    ) -> None:
+        self._client = client
+        self._response = response
+        self._config = config
+        self._endpoint = endpoint
+        self._timeout_seconds = timeout_seconds
+        self._started_at = started_at
+        self._agent = bool(agent)
+        self._closed = False
+        self._close_lock = threading.Lock()
+
+    def close(self) -> None:
+        with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+        _close_stream_resources(self._response, self._client)
+        _CHAT_SLOTS.release()
+
+    def __enter__(self) -> ChatStreamHandle:
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        self.close()
+        return False
+
+    @staticmethod
+    def _error_event() -> dict[str, Any]:
+        return {
+            "type": "error",
+            "detail": {"code": "CHAT_PROVIDER_FAILED", "message": _STREAM_ERROR_MESSAGE},
+        }
+
+    def _done_event(
+        self, reply: str, finish_reason: str | None, metrics: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {
+            "type": "done",
+            "reply": reply,
+            "provider_id": self._config["provider_id"],
+            "model": self._config["model"],
+            "status_code": int(getattr(self._response, "status_code", 200) or 200),
+            "finish_reason": finish_reason,
+            "metrics": metrics,
+            "data_status": "ok",
+            "data_gaps": (
+                [] if metrics["unavailable_reason"] is None else [metrics["unavailable_reason"]]
+            ),
+            "agent": self._agent,
+        }
+
+    def events(self) -> Iterator[dict[str, Any]]:
+        """生成事件序列；无论正常结束、异常还是 g.close() 都会释放连接与并发槽。"""
+        try:
+            yield from self._iter_events()
+        finally:
+            self.close()
+
+    def _iter_events(self) -> Iterator[dict[str, Any]]:
+        response = self._response
+        config = self._config
+        headers = getattr(response, "headers", None)
+        content_type = (
+            str(headers.get("content-type", "")).lower()
+            if headers is not None and hasattr(headers, "get")
+            else ""
+        )
+        if "text/event-stream" not in content_type:
+            # 上游忽略 stream 返回普通 JSON 时兜底解析为单个 done 事件。
+            try:
+                raw: Any = response.json()
+            except Exception:
+                yield self._error_event()
+                return
+            reply, _model_echo = _extract_reply(raw)
+            finish_reason = _extract_finish_reason(raw)
+            metrics = _build_metrics(
+                raw,
+                self._started_at,
+                max(time.monotonic(), self._started_at + 1e-6),
+                config["provider_id"],
+                config["model"],
+            )
+            yield self._done_event(reply, finish_reason, metrics)
+            return
+
+        reply_parts: list[str] = []
+        finish_reason: str | None = None
+        usage: dict[str, Any] | None = None
+        last_heartbeat = 0.0
+        try:
+            for raw_line in response.iter_lines():
+                if time.monotonic() - self._started_at > self._timeout_seconds:
+                    yield self._error_event()
+                    return
+                line = (
+                    raw_line.decode("utf-8", errors="ignore")
+                    if isinstance(raw_line, bytes)
+                    else str(raw_line)
+                ).rstrip("\r")
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if not data:
+                    continue
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except Exception:
+                    continue
+                if not isinstance(chunk, dict):
+                    continue
+                chunk_usage = chunk.get("usage")
+                if isinstance(chunk_usage, dict):
+                    usage = chunk_usage
+                choices = chunk.get("choices")
+                if (
+                    not isinstance(choices, list)
+                    or not choices
+                    or not isinstance(choices[0], dict)
+                ):
+                    continue
+                choice = choices[0]
+                if isinstance(choice.get("finish_reason"), str):
+                    finish_reason = choice["finish_reason"]
+                delta = choice.get("delta")
+                if not isinstance(delta, dict):
+                    continue
+                content = delta.get("content")
+                if isinstance(content, str) and content:
+                    reply_parts.append(content)
+                    yield {"type": "delta", "text": content}
+                    continue
+                # 深度思考增量：绝不把 reasoning_content 拼进正文，仅在正文前发无文本心跳。
+                has_reasoning = any(
+                    isinstance(delta.get(name), str) and bool(delta.get(name))
+                    for name in ("reasoning_content", "reasoning")
+                )
+                if has_reasoning and not reply_parts:
+                    now = time.monotonic()
+                    if now - last_heartbeat >= _STREAM_THINKING_HEARTBEAT_SECONDS:
+                        last_heartbeat = now
+                        yield {"type": "thinking"}
+        except Exception:
+            yield self._error_event()
+            return
+        completed_at = time.monotonic()
+        if completed_at - self._started_at > self._timeout_seconds:
+            yield self._error_event()
+            return
+        # 极快回复可能落在同一时钟刻度；保证 elapsed 为正，避免误报 elapsed_invalid。
+        completed_at = max(completed_at, self._started_at + 1e-6)
+        raw_for_metrics: dict[str, Any] = {}
+        if usage is not None:
+            raw_for_metrics["usage"] = usage
+        metrics = _build_metrics(
+            raw_for_metrics,
+            self._started_at,
+            completed_at,
+            config["provider_id"],
+            config["model"],
+        )
+        yield self._done_event("".join(reply_parts), finish_reason, metrics)
+
+
+def open_chat_stream(payload: dict[str, Any], *, agent: bool = False) -> ChatStreamHandle:
+    """建立上游流式 Chat 调用；同步阶段失败走既有 JSON 错误（不进入 200 流）。"""
+    from gw.settings.probes import guard_provider_url, is_lan_provider_url
+
+    endpoint = "/api/chat/agent" if agent else "/api/chat"
+    raw_payload = payload or {}
+    messages = _single_turn_messages(raw_payload)
+    max_output_tokens = _resolve_single_turn_output_tokens(raw_payload, endpoint)
+    timeout_seconds = execution_config.resolve_chat_timeout_seconds(max_output_tokens)
+    config = _resolve_config(raw_payload, endpoint)
+    try:
+        base_url = guard_provider_url(config["base_url"], allow_lan=True)
+    except CleanroomException as exc:
+        metric = _metric(
+            provider_id=config["provider_id"],
+            model=config["model"],
+            unavailable_reason="provider_url_rejected",
+        )
+        raise CleanroomException(
+            exc.status_code,
+            exc.code,
+            exc.message,
+            extra={"endpoint": endpoint, "metrics": metric},
+            expose_extra_fields={"endpoint"},
+        ) from None
+
+    if not _CHAT_SLOTS.acquire(blocking=False):
+        _fail(
+            503,
+            "CHAT_CAPACITY_EXCEEDED",
+            "对话并发已达服务端上限，请稍后由用户重新发起；未自动重试",
+            endpoint,
+            reason="concurrency_limit",
+            provider_id=config["provider_id"],
+            model=config["model"],
+        )
+
+    client: Any = None
+    response: Any = None
+    try:
+        httpx = _httpx(endpoint, config)
+        body: dict[str, Any] = {
+            "model": config["model"],
+            "messages": messages,
+            "max_completion_tokens": max_output_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        headers = {
+            "Accept": "text/event-stream",
+            "Content-Type": "application/json",
+            "User-Agent": "Gods-Workbench/cleanroom",
+            "Authorization": f"Bearer {config['api_key']}",
+        }
+        client_options: dict[str, Any] = {
+            "timeout": httpx.Timeout(float(timeout_seconds), connect=10.0),
+            "follow_redirects": False,
+        }
+        if is_lan_provider_url(base_url):
+            client_options["trust_env"] = False
+        client = httpx.Client(**client_options)
+        started_at = time.monotonic()
+        request = client.build_request(
+            "POST", _completion_url(base_url), json=body, headers=headers
+        )
+        response = client.send(request, stream=True)
+    except CleanroomException:
+        _close_stream_resources(response, client)
+        _CHAT_SLOTS.release()
+        raise
+    except Exception:
+        _close_stream_resources(response, client)
+        _CHAT_SLOTS.release()
+        _fail(
+            503,
+            "CHAT_PROVIDER_FAILED",
+            _STREAM_ERROR_MESSAGE,
+            endpoint,
+            reason="upstream_error",
+            provider_id=config["provider_id"],
+            model=config["model"],
+        )
+
+    if response.status_code >= 400:
+        status_code = response.status_code
+        _close_stream_resources(response, client)
+        _CHAT_SLOTS.release()
+        _fail(
+            503,
+            "CHAT_PROVIDER_FAILED",
+            f"上游返回错误状态 {status_code}，未返回任何回复；不会自动重试付费请求",
+            endpoint,
+            reason="upstream_error",
+            provider_id=config["provider_id"],
+            model=config["model"],
+        )
+
+    return ChatStreamHandle(
+        client=client,
+        response=response,
+        config=config,
+        endpoint=endpoint,
+        timeout_seconds=timeout_seconds,
+        started_at=started_at,
+        agent=agent,
+    )

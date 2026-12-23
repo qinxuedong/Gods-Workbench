@@ -85,11 +85,11 @@ def _create_structure(client: TestClient, expected_version: int | None = 1) -> d
 
 
 def test_catalog_declares_expected_methods():
-    """契约必须恰好声明授权方法集合：Phase 10D 的 14 个 + QIN-747 新增的 2 个 + QIN-753 新增的 2 个。"""
+    """契约必须恰好声明授权方法集合：Phase 10D 的 14 个 + QIN-747 新增的 2 个 + QIN-753 新增的 2 个 + QIN-758 新增的 2 个。"""
     pairs = re.findall(
         r"method:\s*(\w+)\s*\n\s*path:\s*(\S+)", CATALOG.read_text(encoding="utf-8")
     )
-    assert len(pairs) == 18, f"契约方法数应为 18，实际 {len(pairs)}: {pairs}"
+    assert len(pairs) == 20, f"契约方法数应为 20，实际 {len(pairs)}: {pairs}"
 
 
 def test_catalog_forbids_unauthorized_neighbors():

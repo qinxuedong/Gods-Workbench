@@ -325,61 +325,61 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 123,
+    "line": 126,
     "col": 465,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 382,
+    "line": 385,
     "col": 15,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 415,
+    "line": 418,
     "col": 15,
     "pattern": "data-script-mode"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 962,
+    "line": 965,
     "col": 17,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 1091,
+    "line": 1094,
     "col": 7,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 1761,
+    "line": 1764,
     "col": 665,
     "pattern": "data-pipeline-select"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 1831,
+    "line": 1834,
     "col": 15,
     "pattern": "w-full"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2608,
+    "line": 2711,
     "col": 18,
     "pattern": "data-video-context-canvas"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2609,
+    "line": 2712,
     "col": 18,
     "pattern": "data-video-context-entity"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2940,
+    "line": 3043,
     "col": 1254,
     "pattern": "data-asset-detail-field"
   }

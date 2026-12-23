@@ -48,7 +48,10 @@
   const STORYBOARD_OUTLINE_KEYS = ['coreConflict', 'protagonistMotivation', 'informationGain', 'fiveActs', 'sceneQuality', 'shots'];
   const STORYBOARD_SHOT_KEYS = ['index', 'title', 'scriptContent', 'shotType', 'keyBeats'];
   const params = new URLSearchParams(location.search);
-  const state = {projects: [], libraries: [], providers: [], projectId: params.get('project_id') || localStorage.getItem('workspace_project_id') || '', pipelines: [], selected: null, selectedPipelineId: params.get('pipeline_id') || '', activeStep: STAGES.some(item => item.key === params.get('step')) ? params.get('step') : 'script', busy: false, toastTimer: 0, uploadAssetId: '', uploadPipelineId: '', assetGroups: {}, focusedAsset: null, detailReturnFocus: null, pending: {}, assetRuns: {}, scriptEditorMode: 'preview', storyboardSubStep: 1, videoActorId: '', videoIdentityReadGeneration: 0};
+  const state = {projects: [], libraries: [], providers: [], projectId: params.get('project_id') || localStorage.getItem('workspace_project_id') || '', pipelines: [], selected: null, selectedPipelineId: params.get('pipeline_id') || '', activeStep: STAGES.some(item => item.key === params.get('step')) ? params.get('step') : 'script', busy: false, toastTimer: 0, uploadAssetId: '', uploadPipelineId: '', assetGroups: {}, focusedAsset: null, detailReturnFocus: null, pending: {}, assetRuns: {}, scriptEditorMode: 'preview', storyboardSubStep: 1, videoActorId: '', videoIdentityReadGeneration: 0, chatGeneration: {max_output_tokens: 8192, timeout_seconds: 180, revision: null, loaded: false}};
+  const CHAT_OUTPUT_TOKEN_DEFAULT = 8192;
+  const CHAT_OUTPUT_TOKEN_TIERS = [8192, 16384, 32768];
+  const CHAT_OUTPUT_TIMEOUT_BY_TOKEN = {8192: 180, 16384: 300, 32768: 600};
   const WORKSPACE_KEY = 'gwb_episode_workspace_v2';
   const SCRIPT_ASSET_KEY = 'gwb_script_assets_v1';
   const ASSET_POLL_INTERVAL_MS = 2500;
@@ -1961,6 +1964,7 @@
     // 每次重新读取都清空上一轮的降级清单：否则端点接入后用户点「重新读取」，
     // 陈旧横幅仍会显示「该功能尚未接入后端」，与真实状态相反地误导（审核发现 D1）。
     resetDegradations();
+    void refreshChatGenerationSettings();
     q('#episodePipeline').innerHTML = '<div class="episode-loading panel">正在读取项目、提示词和模型配置…</div>';
     try {
       const [projects, libraries, providers, videoIdentity] = await Promise.all([
@@ -2241,17 +2245,111 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   async function stopStage(pipeline, stageKey, automatic = false) { const target = pipelineFor(pipeline?.pipeline_id); if (!target) throw new Error('未找到剧集流水线'); const stage = stageFor(target, stageKey); const run = ensureAssetRun(target); if (run?.stopRequested) return; if (run) { run.stopRequested = true; if (run.timer) window.clearTimeout(run.timer); if (run.autoStopTimer) window.clearTimeout(run.autoStopTimer); if (run.controller) run.controller.abort(); } toast(automatic ? '资产生成超过 2 分钟，正在自动停止' : '正在停止资产生成，等待后台确认'); try { const result = await api(`/api/episode-pipelines/${encodeURIComponent(target.pipeline_id)}/stages/${encodeURIComponent(stageKey)}/cancel`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({expected_version: stage.version, message: automatic ? '资产生成超时自动停止' : '用户手动停止资产生成'})}); await loadPipelines(); const finalStatus = String(result.stage?.status || stageFor(currentPipeline(), stageKey).status || ''); toast(finalStatus === 'succeeded' ? '资产生成已完成，无需停止' : automatic ? '资产生成已自动停止，可重新执行' : '资产生成已停止，可重新执行'); } catch (error) { if ((error?.code || error?.detail?.code) === 'VERSION_CONFLICT') { if (run) run.stopRequested = false; await recoverStageVersionConflict(error); } throw error; } finally { clearAssetPoll(target.pipeline_id); } }
   async function completeStage(stage, pipelineId, payload = {}) { const pipeline = pipelineFor(pipelineId); if (!pipeline) throw new Error('未找到剧集流水线'); const current = stageFor(pipeline, stage); try { await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(stage)}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: payload.status || 'succeeded', output_asset_ids: payload.assets || [], output_text: String(payload.text || ''), source_job_id: String(payload.sourceJobId || ''), message: String(payload.message || ''), expected_version: current.version})}); } catch (error) { await recoverStageVersionConflict(error); throw error; } await loadPipelines(); }
   function updateInputData(pipeline) { const data = localData(pipeline); const draft = q('[data-script-draft]'); if (draft) data.scriptDraft = draft.value; const output = q('[data-script-output]'); if (output) data.scriptOutput = output.value; const mode = q('[data-script-mode]'); if (mode && SCRIPT_MODES.some(item => item.key === mode.value)) data.scriptMode = mode.value; const genre = q('[data-script-genre]'); if (genre) data.scriptGenre = genre.value; const style = q('[data-script-style]'); if (style) data.scriptStyle = style.value; const duration = q('[data-script-duration]'); if (duration) data.scriptDuration = duration.value; const pacing = q('[data-script-pacing]'); if (pacing) data.scriptPacing = SCRIPT_PACINGS[Number(pacing.value)] || data.scriptPacing; const outline = q('[data-outline]'); if (outline) data.storyboard.outline = outline.value; const outlineFieldsPresent = document.querySelector('[data-outline-field]') || document.querySelector('[data-outline-act]'); if (!outline && outlineFieldsPresent) { const current = outlineFields(data.storyboard.outline); document.querySelectorAll('[data-outline-field]').forEach(input => { if (Object.prototype.hasOwnProperty.call(current, input.dataset.outlineField)) current[input.dataset.outlineField] = input.value; }); document.querySelectorAll('[data-outline-act]').forEach(input => { const index = Number(input.dataset.outlineAct); if (Number.isInteger(index) && index >= 0 && index < current.fiveActs.length) current.fiveActs[index] = input.value; }); data.storyboard.outline = JSON.stringify(current, null, 2); } document.querySelectorAll('[data-shot-field]').forEach(input => { const shot = data.storyboard.shots.find(item => item.id === input.dataset.shotId); if (shot) shot[input.dataset.shotField] = input.value; }); document.querySelectorAll('[data-video-field]').forEach(input => { const item = data.videoScripts.find(value => value.id === input.dataset.videoId); if (item) item[input.dataset.videoField] = input.value; }); writeWorkspace(pipeline, data); return data; }
-  function requestPayload(pipeline, stageKey, itemId, message, kindOverride, generationContext = null, systemPromptOverride = '') { const selection = selectedProviderModel(pipeline, stageKey, kindOverride); if (!selection.provider_id || !selection.model) throw new Error('请先在当前阶段选择已配置模型'); const documentPrompt = promptDocument(pipeline, itemId); const context = contextParams(pipeline, stageFor(pipeline, stageKey)); const isScriptAgent = stageKey === 'script'; const payload = {conversation_id: '', message: promptMessage(documentPrompt, message), system_prompt: systemPromptOverride || `${documentPrompt.positive}\n\n${documentPrompt.negative ? `负面约束：${documentPrompt.negative}` : ''}`, mode: 'agent', model: selection.model, ms_model: selection.provider_id === 'modelscope' ? selection.model : '', provider_id: selection.provider_id, provider: selection.provider_id, image_model: '', image_provider: '', prompt_library_id: context.episode_prompt_library_id, prompt_item_id: itemId, max_output_tokens: 4096, production_context: context, agent_id: isScriptAgent ? SCRIPT_ARCHITECT_AGENT_ID : '', agent_route: isScriptAgent ? SCRIPT_ARCHITECT_ROUTE : ''}; if (generationContext && typeof generationContext === 'object') payload.generation_context = generationContext; return payload; }
+  function requestPayload(pipeline, stageKey, itemId, message, kindOverride, generationContext = null, systemPromptOverride = '') { const selection = selectedProviderModel(pipeline, stageKey, kindOverride); if (!selection.provider_id || !selection.model) throw new Error('请先在当前阶段选择已配置模型'); const documentPrompt = promptDocument(pipeline, itemId); const context = contextParams(pipeline, stageFor(pipeline, stageKey)); const isScriptAgent = stageKey === 'script'; const payload = {conversation_id: '', message: promptMessage(documentPrompt, message), system_prompt: systemPromptOverride || `${documentPrompt.positive}\n\n${documentPrompt.negative ? `负面约束：${documentPrompt.negative}` : ''}`, mode: 'agent', model: selection.model, ms_model: selection.provider_id === 'modelscope' ? selection.model : '', provider_id: selection.provider_id, provider: selection.provider_id, image_model: '', image_provider: '', prompt_library_id: context.episode_prompt_library_id, prompt_item_id: itemId, max_output_tokens: chatOutputTokens(), production_context: context, agent_id: isScriptAgent ? SCRIPT_ARCHITECT_AGENT_ID : '', agent_route: isScriptAgent ? SCRIPT_ARCHITECT_ROUTE : ''}; if (generationContext && typeof generationContext === 'object') payload.generation_context = generationContext; return payload; }
+  function chatOutputTokens() { const value = Number(state.chatGeneration?.max_output_tokens); return CHAT_OUTPUT_TOKEN_TIERS.includes(value) ? value : CHAT_OUTPUT_TOKEN_DEFAULT; }
+  async function refreshChatGenerationSettings() {
+    try {
+      const snapshot = await api('/api/settings/chat-generation');
+      const value = Number(snapshot?.max_output_tokens);
+      if (CHAT_OUTPUT_TOKEN_TIERS.includes(value)) {
+        state.chatGeneration = {max_output_tokens: value, timeout_seconds: Number(snapshot?.timeout_seconds) || CHAT_OUTPUT_TIMEOUT_BY_TOKEN[value] || 180, revision: Number.isInteger(snapshot?.revision) ? snapshot.revision : state.chatGeneration.revision, loaded: true};
+      }
+    } catch (_) { /* 设置读取失败只读回落默认 8192，不阻塞剧集生成，也不写盘。 */ }
+    return chatOutputTokens();
+  }
   function responseText(response) { const candidates = [response?.reply, response?.response, response?.message?.content, response?.message?.text, response?.content]; for (const candidate of candidates) { if (candidate === null || candidate === undefined) continue; const text = typeof candidate === 'object' ? JSON.stringify(candidate) : String(candidate).trim(); if (text) return text; } throw new Error('模型返回空结果'); }
   function responseFinishReason(response) { const reason = response?.finish_reason ?? response?.agent_finish_reason ?? ''; return typeof reason === 'string' ? reason.trim().toLowerCase() : ''; }
-  function ensureNotTruncated(response) { if (responseFinishReason(response) === 'length') throw new Error('模型输出被长度截断（finish_reason=length），请提高 max_output_tokens 或缩短输入后重试'); }
+  function ensureNotTruncated(response) { if (responseFinishReason(response) === 'length') throw new Error(`模型输出被长度截断（finish_reason=length，当前输出预算 ${chatOutputTokens()} tokens），请到设置页「剧集生成输出预算」提高档位或缩短输入后重试`); }
+  async function streamTextRequest(url, payload, options = {}) {
+    const { signal, onDelta, onThinking } = options;
+    const fetchImpl = typeof fetch === 'function' ? fetch : null;
+    if (!fetchImpl) {
+      // 旧运行宿主（无 fetch，如既有前端测试沙箱）保留 Workspace.api 的 JSON 路径。
+      return await api(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload), signal});
+    }
+    const streamPayload = {...payload, stream: true};
+    const response = await fetchImpl(url, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'Accept': 'text/event-stream, application/json'}, body: JSON.stringify(streamPayload), signal});
+    const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
+    if (!response.ok) {
+      let data = {};
+      try { data = await response.json(); } catch (_) { data = {}; }
+      const detail = data && typeof data.detail === 'object' && data.detail ? data.detail : {};
+      const message = detail.message || (typeof data?.detail === 'string' ? data.detail : '') || `请求失败（HTTP ${response.status}）`;
+      const error = new Error(message);
+      error.status = response.status;
+      error.statusCode = response.status;
+      error.code = String(detail.code || '');
+      error.detail = detail;
+      throw error;
+    }
+    if (!contentType.includes('text/event-stream') || !response.body?.getReader) {
+      return await response.json();
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let full = '';
+    let doneEvent = null;
+    let finished = false;
+    const consume = (chunk) => {
+      buffer += chunk;
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const rawEvent = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf('\n\n');
+        for (const line of rawEvent.split(/\r?\n/)) {
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (!data || data === '[DONE]') continue;
+          let event;
+          try { event = JSON.parse(data); } catch (_) { continue; }
+          if (event?.type === 'delta') {
+            const text = typeof event.text === 'string' ? event.text : '';
+            if (text) { full += text; if (typeof onDelta === 'function') onDelta(text, full); }
+          } else if (event?.type === 'thinking') {
+            if (typeof onThinking === 'function') onThinking();
+          } else if (event?.type === 'done') {
+            doneEvent = event;
+          } else if (event?.type === 'error') {
+            const detail = event.detail && typeof event.detail === 'object' ? event.detail : {};
+            const error = new Error(detail.message || '模型流式生成失败');
+            error.code = String(detail.code || 'CHAT_PROVIDER_FAILED');
+            error.detail = detail;
+            throw error;
+          }
+        }
+      }
+    };
+    try {
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        consume(decoder.decode(value, {stream: true}));
+        if (doneEvent) break;
+      }
+      consume(decoder.decode());
+      if (!doneEvent) throw new Error('模型流式响应意外中断，请重试');
+      if (!doneEvent.reply && full) doneEvent.reply = full;
+      finished = true;
+      return doneEvent;
+    } finally {
+      try { await reader.cancel(); } catch (_) {}
+      if (finished) { try { reader.releaseLock?.(); } catch (_) {} }
+    }
+  }
   async function callTextAgent(pipeline, stageKey, itemId, message, kindOverride = 'text', signal) {
+    await refreshChatGenerationSettings();
     const payload = requestPayload(pipeline, stageKey, itemId, message, kindOverride);
     const operation = auraOperation(stageKey, itemId);
     auraTrace(stageKey, 'INPUT', `已接收：${operation}`, {itemId, provider: payload.provider, model: payload.model}, operation, 'running', pipeline);
     auraTrace(stageKey, 'THINK', `已路由至 ${auraAgentFor(stageKey)}，等待模型返回`, {route: '/api/chat/agent', prompt_item_id: itemId}, operation, 'running', pipeline);
+    let sawThinking = false;
+    let lastReported = 0;
+    const onThinking = () => { if (sawThinking) return; sawThinking = true; auraTrace(stageKey, 'THINK', `模型思考中（${payload.model}），等待正文…`, {route: '/api/chat/agent', prompt_item_id: itemId}, operation, 'running', pipeline); };
+    const onDelta = (_chunk, full) => { if (lastReported && full.length - lastReported < 80) return; lastReported = full.length; auraTrace(stageKey, 'SYNTH', `模型生成中…已接收 ${String(full || '').length} 字`, {route: '/api/chat/agent', prompt_item_id: itemId}, operation, 'running', pipeline); };
     try {
-      const response = await api('/api/chat/agent', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload), signal});
+      const response = await streamTextRequest('/api/chat/agent', payload, {signal, onDelta, onThinking});
       ensureNotTruncated(response);
       const text = responseText(response);
       auraTrace(stageKey, 'SYNTH', auraResultSummary(text), {content_chars: text.length, content_checksum: checksum(text)}, operation, 'succeeded', pipeline);
@@ -2262,13 +2360,18 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     }
   }
   async function callTextModel(pipeline, stageKey, itemId, message, generationContext, signal, systemPromptOverride = '') {
+    await refreshChatGenerationSettings();
     const payload = requestPayload(pipeline, stageKey, itemId, message, 'text', generationContext, systemPromptOverride);
     payload.mode = 'chat';
     const operation = auraOperation(stageKey, itemId);
     auraTrace(stageKey, 'INPUT', `已接收：${operation}`, {generation_context: payload.generation_context || null, itemId, provider: payload.provider, model: payload.model}, operation, 'running', pipeline);
     auraTrace(stageKey, 'THINK', `已路由至 ${auraAgentFor(stageKey)}，等待模型返回`, {route: '/api/chat', agent_id: payload.agent_id || '', agent_route: payload.agent_route || '', prompt_item_id: itemId, mode: payload.mode}, operation, 'running', pipeline);
+    let sawThinking = false;
+    let lastReported = 0;
+    const onThinking = () => { if (sawThinking) return; sawThinking = true; auraTrace(stageKey, 'THINK', `模型思考中（${payload.model}），等待正文…`, {route: '/api/chat', prompt_item_id: itemId}, operation, 'running', pipeline); };
+    const onDelta = (_chunk, full) => { if (lastReported && full.length - lastReported < 80) return; lastReported = full.length; auraTrace(stageKey, 'SYNTH', `模型生成中…已接收 ${String(full || '').length} 字`, {route: '/api/chat', prompt_item_id: itemId}, operation, 'running', pipeline); };
     try {
-      const response = await api('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload), signal});
+      const response = await streamTextRequest('/api/chat', payload, {signal, onDelta, onThinking});
       ensureNotTruncated(response);
       const text = responseText(response);
       auraTrace(stageKey, 'SYNTH', auraResultSummary(text), {content_chars: text.length, content_checksum: checksum(text)}, operation, 'succeeded', pipeline);
