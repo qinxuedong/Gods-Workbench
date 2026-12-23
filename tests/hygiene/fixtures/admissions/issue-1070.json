@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1070,
+  "authorization_basis": "GitHub Issue #1070 (QIN-757), 2026-12-23",
+  "files": [
+    "gw/agent_episode/workflow.py",
+    "gw/agent_episode/runtime_bridge.py",
+    "tests/contracts/agent/test_qin_757_episode_schema_in_context.py",
+    "tests/hygiene/fixtures/admissions/issue-1070.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-757：六阶段创作者/评审者与规划器的模型可见消息注入 output_schema，修复 Provider 忽略 response_format 时模型臆造字段导致简报阶段 VALIDATION_FAILED 暂停；新增忽略 response_format 的契约回归测试。"
+}
