@@ -50,6 +50,85 @@ STAGE_LABELS = {
 }
 STAGE_STATUS = ("pending", "running", "completed", "cancelled", "failed")
 
+SCHEMA_VERSION_S1_S6 = "episode.s1_s6.v1"
+BACKBONE_STAGE_SPECS: tuple[dict[str, Any], ...] = (
+    {
+        "stage_code": "S1",
+        "stage_key": "outline",
+        "label": "策划与大纲",
+        "legacy_stage_key": None,
+        "default_bucket": "01_script",
+    },
+    {
+        "stage_code": "S2",
+        "stage_key": "script",
+        "label": "剧本与审校",
+        "legacy_stage_key": "script",
+        "default_bucket": "01_script",
+    },
+    {
+        "stage_code": "S3",
+        "stage_key": "assets",
+        "label": "资产与定妆",
+        "legacy_stage_key": "assets",
+        "default_bucket": "02_references",
+    },
+    {
+        "stage_code": "S4",
+        "stage_key": "storyboard",
+        "label": "分镜设计",
+        "legacy_stage_key": "video",
+        "default_bucket": "01_script",
+    },
+    {
+        "stage_code": "S5",
+        "stage_key": "animatic_i2v",
+        "label": "动态样片与 I2V",
+        "legacy_stage_key": None,
+        "default_bucket": "03_animatic",
+    },
+    {
+        "stage_code": "S6",
+        "stage_key": "timeline_export",
+        "label": "时间线与母带",
+        "legacy_stage_key": "audio_compose",
+        "default_bucket": "05_exports",
+    },
+)
+BACKBONE_STAGE_CODES: tuple[str, ...] = tuple(
+    spec["stage_code"] for spec in BACKBONE_STAGE_SPECS
+)
+BACKBONE_SPEC_BY_CODE: dict[str, dict[str, Any]] = {
+    spec["stage_code"]: spec for spec in BACKBONE_STAGE_SPECS
+}
+LEGACY_TO_BACKBONE_CODE: dict[str, str] = {
+    spec["legacy_stage_key"]: spec["stage_code"]
+    for spec in BACKBONE_STAGE_SPECS
+    if spec["legacy_stage_key"] is not None
+}
+BACKBONE_TO_LEGACY_KEY: dict[str, str] = {
+    spec["stage_code"]: spec["legacy_stage_key"]
+    for spec in BACKBONE_STAGE_SPECS
+    if spec["legacy_stage_key"] is not None
+}
+STAGE_ALIAS_TO_CODE: dict[str, str] = {
+    **{spec["stage_code"].lower(): spec["stage_code"] for spec in BACKBONE_STAGE_SPECS},
+    **{spec["stage_key"].lower(): spec["stage_code"] for spec in BACKBONE_STAGE_SPECS},
+    **{
+        spec["legacy_stage_key"].lower(): spec["stage_code"]
+        for spec in BACKBONE_STAGE_SPECS
+        if spec["legacy_stage_key"] is not None
+    },
+}
+
+ORCHESTRATION_MODES = frozenset({"copilot", "stage_auto", "cross_stage_auto"})
+ORCHESTRATION_ACTIONS = frozenset({"generate", "review", "revise"})
+ORCHESTRATION_STATUSES = frozenset(
+    {"idle", "queued", "running", "waiting_review", "paused", "completed", "failed", "cancelled"}
+)
+ORCHESTRATION_ACTIVE_STATUSES = frozenset({"queued", "running", "waiting_review", "paused"})
+ORCHESTRATION_RUNNING_STATUSES = frozenset({"queued", "running"})
+
 SHOT_STATUS = ("submitting", "queued", "running", "waiting", "completed", "failed", "unknown")
 SHOT_ACTIVE_STATUS = frozenset({"submitting", "queued", "running", "waiting"})
 SHOT_NEXT_ACTION = {
@@ -72,11 +151,14 @@ def _blank() -> dict[str, Any]:
         "revision": 1,
         "pipelines": {},
         "stages": {},
+        "backbone_stages": {},
+        "orchestrations": {},
         "shots": {},
         "timeline_manifests": {},
         "seq": 0,
         "shot_seq": 0,
         "timeline_seq": 0,
+        "draft_seq": 0,
     }
 
 
@@ -119,6 +201,239 @@ def _ensure_shot_state(raw: dict[str, Any]) -> None:
         raw["shots"] = {}
     if not isinstance(raw.get("shot_seq"), int):
         raw["shot_seq"] = 0
+
+
+def _ensure_backbone_state(raw: dict[str, Any]) -> None:
+    """兼容 QIN-763 升级前已有的旧 4 阶段 episode_pipeline 快照。"""
+    if not isinstance(raw.get("backbone_stages"), dict):
+        raw["backbone_stages"] = {}
+    if not isinstance(raw.get("orchestrations"), dict):
+        raw["orchestrations"] = {}
+    if not isinstance(raw.get("draft_seq"), int):
+        raw["draft_seq"] = 0
+
+
+def _backbone_key(pipeline_id: str, stage_code: str) -> str:
+    return f"{pipeline_id}:{stage_code}"
+
+
+def normalize_stage_code(stage_ref: Any) -> str:
+    """将 S1..S6 或阶段别名归一化为规范阶段码（S1～S6）。"""
+    if not isinstance(stage_ref, str) or not stage_ref.strip():
+        raise CleanroomException(400, "INVALID_STAGE_CODE", "stage_code 不能为空")
+    code = STAGE_ALIAS_TO_CODE.get(stage_ref.strip().lower())
+    if code is None:
+        raise CleanroomException(
+            400,
+            "INVALID_STAGE_CODE",
+            f"不支持的剧集阶段标识：{stage_ref}（合法值：S1～S6）",
+        )
+    return code
+
+
+def _default_orchestration_record(pipeline_id: str) -> dict[str, Any]:
+    return {
+        "pipeline_id": pipeline_id,
+        "status": "idle",
+        "mode": None,
+        "action": None,
+        "stage_range": [],
+        "stop_gates": [],
+        "max_model_calls": None,
+        "active_run_id": None,
+        "active_job_id": None,
+        "current_stage": None,
+        "active_agent_stage": None,
+        "waiting_gate_stage": None,
+        "orchestration_epoch": 0,
+        "base_stage_versions": {},
+        "paused_stage_versions": {},
+        "stage_snapshots": {},
+        "last_event_version": 0,
+        "error": None,
+        "paused_at": None,
+        "updated_at": None,
+    }
+
+
+def _orchestration_view(raw: dict[str, Any], pipeline_id: str) -> dict[str, Any]:
+    _ensure_backbone_state(raw)
+    item = raw["orchestrations"].get(pipeline_id)
+    if not isinstance(item, dict):
+        return _default_orchestration_record(pipeline_id)
+    merged = _default_orchestration_record(pipeline_id)
+    merged.update(item)
+    merged["stage_range"] = list(merged.get("stage_range") or [])
+    merged["stop_gates"] = list(merged.get("stop_gates") or [])
+    merged["base_stage_versions"] = dict(merged.get("base_stage_versions") or {})
+    merged["paused_stage_versions"] = dict(merged.get("paused_stage_versions") or {})
+    merged["stage_snapshots"] = dict(merged.get("stage_snapshots") or {})
+    return merged
+
+
+def _legacy_stage_by_key(
+    raw: dict[str, Any], pipeline_id: str, legacy_key: str | None
+) -> dict[str, Any] | None:
+    if not legacy_key:
+        return None
+    for item in raw.get("stages", {}).values():
+        if item.get("pipeline_id") == pipeline_id and item.get("stage_key") == legacy_key:
+            return item
+    return None
+
+
+def _build_backbone_stage_record(
+    pipeline_id: str,
+    spec: dict[str, Any],
+    *,
+    legacy_stage: dict[str, Any] | None = None,
+    now: str | None = None,
+) -> dict[str, Any]:
+    ts = now or storage.now_iso()
+    code = spec["stage_code"]
+    status = "pending"
+    version = 1
+    current_content: dict[str, Any] = {}
+    versions: list[dict[str, Any]] = []
+    legacy_stage_id: str | None = None
+    updated_at = ts
+    if isinstance(legacy_stage, dict):
+        legacy_stage_id = str(legacy_stage.get("stage_id") or "") or None
+        status = str(legacy_stage.get("status") or "pending")
+        version = max(1, int(legacy_stage.get("version") or 1))
+        updated_at = str(legacy_stage.get("updated_at") or ts)
+        legacy_result = legacy_stage.get("result")
+        if isinstance(legacy_result, dict) and legacy_result:
+            output_text = str(legacy_result.get("output_text") or "")
+            output_assets = list(legacy_result.get("output_asset_ids") or [])
+            if output_text or output_assets or legacy_result.get("message"):
+                current_content = {
+                    "text": output_text,
+                    "output_asset_ids": output_assets,
+                    "legacy_result": dict(legacy_result),
+                }
+                versions.append(
+                    {
+                        "version_id": f"{pipeline_id}-{code}-v{version:03d}",
+                        "version": version,
+                        "source": "legacy_migration",
+                        "summary": str(legacy_result.get("message") or "兼容读取旧 4 阶段快照"),
+                        "content": dict(current_content),
+                        "artifact_refs": list(output_assets),
+                        "run_id": None,
+                        "created_at": updated_at,
+                    }
+                )
+    return {
+        "pipeline_id": pipeline_id,
+        "stage_code": code,
+        "stage_key": spec["stage_key"],
+        "label": spec["label"],
+        "legacy_stage_key": spec["legacy_stage_key"],
+        "legacy_stage_id": legacy_stage_id,
+        "default_bucket": spec["default_bucket"],
+        "status": status,
+        "version": version,
+        "current_content": current_content,
+        "versions": versions,
+        "pending_drafts": [],
+        "exports": [],
+        "stale": False,
+        "stale_reason": None,
+        "stale_source_stage": None,
+        "stale_source_version": None,
+        "updated_at": updated_at,
+    }
+
+
+def _ensure_pipeline_backbone(
+    raw: dict[str, Any], pipeline: dict[str, Any], *, persist: bool = False
+) -> dict[str, dict[str, Any]]:
+    """无损投影或落盘初始化指定剧集的 S1～S6 单一真源阶段集合。"""
+    _ensure_backbone_state(raw)
+    pipeline_id = pipeline["pipeline_id"]
+    now = str(pipeline.get("updated_at") or storage.now_iso())
+    stages_map: dict[str, dict[str, Any]] = {}
+    for spec in BACKBONE_STAGE_SPECS:
+        code = spec["stage_code"]
+        bkey = _backbone_key(pipeline_id, code)
+        existing = raw["backbone_stages"].get(bkey)
+        if isinstance(existing, dict):
+            record = existing if persist else dict(existing)
+        else:
+            legacy = _legacy_stage_by_key(raw, pipeline_id, spec["legacy_stage_key"])
+            record = _build_backbone_stage_record(
+                pipeline_id, spec, legacy_stage=legacy, now=now
+            )
+            if persist:
+                raw["backbone_stages"][bkey] = record
+        stages_map[code] = record
+    return stages_map
+
+
+def _backbone_stage_view(record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "stage_code": record["stage_code"],
+        "stage_key": record["stage_key"],
+        "label": record["label"],
+        "legacy_stage_key": record.get("legacy_stage_key"),
+        "legacy_stage_id": record.get("legacy_stage_id"),
+        "default_bucket": record.get("default_bucket"),
+        "status": record.get("status") or "pending",
+        "version": int(record.get("version") or 1),
+        "current_content": dict(record.get("current_content") or {}),
+        "versions": [dict(v) for v in (record.get("versions") or [])],
+        "pending_drafts": [dict(d) for d in (record.get("pending_drafts") or [])],
+        "exports": [dict(e) for e in (record.get("exports") or [])],
+        "stale": bool(record.get("stale")),
+        "stale_reason": record.get("stale_reason"),
+        "stale_source_stage": record.get("stale_source_stage"),
+        "stale_source_version": record.get("stale_source_version"),
+        "updated_at": record.get("updated_at"),
+    }
+
+
+def _sync_legacy_stage_to_backbone(
+    raw: dict[str, Any], pipeline: dict[str, Any], legacy_stage: dict[str, Any]
+) -> None:
+    code = LEGACY_TO_BACKBONE_CODE.get(str(legacy_stage.get("stage_key") or ""))
+    if code is None:
+        return
+    stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+    record = stages_map[code]
+    record["status"] = str(legacy_stage.get("status") or record.get("status") or "pending")
+    record["legacy_stage_id"] = str(legacy_stage.get("stage_id") or "") or record.get("legacy_stage_id")
+    record["updated_at"] = str(legacy_stage.get("updated_at") or storage.now_iso())
+    legacy_result = legacy_stage.get("result")
+    if isinstance(legacy_result, dict) and legacy_result:
+        text = str(legacy_result.get("output_text") or "")
+        assets = list(legacy_result.get("output_asset_ids") or [])
+        if text or assets:
+            record["current_content"] = {
+                **dict(record.get("current_content") or {}),
+                "text": text,
+                "output_asset_ids": assets,
+            }
+
+
+def _sync_backbone_to_legacy_stage(
+    raw: dict[str, Any], pipeline_id: str, stage_code: str, record: dict[str, Any]
+) -> None:
+    legacy_key = BACKBONE_TO_LEGACY_KEY.get(stage_code)
+    legacy = _legacy_stage_by_key(raw, pipeline_id, legacy_key)
+    if legacy is None:
+        return
+    content = record.get("current_content") or {}
+    text = ""
+    if isinstance(content, dict):
+        text = str(content.get("text") or content.get("script") or content.get("summary") or "")
+    legacy["result"] = {
+        **dict(legacy.get("result") or {}),
+        "output_text": text,
+        "backbone_stage_code": stage_code,
+        "backbone_version": int(record.get("version") or 1),
+    }
+    legacy["updated_at"] = record.get("updated_at") or storage.now_iso()
 
 
 def _shot_view(item: dict[str, Any]) -> dict[str, Any]:
@@ -165,21 +480,30 @@ def _latest_shot_records(raw: dict[str, Any], pipeline_id: str) -> list[dict[str
 
 def _pipeline_view(raw: dict[str, Any], item: dict[str, Any]) -> dict[str, Any]:
     _ensure_shot_state(raw)
+    _ensure_backbone_state(raw)
     stages = [
         _stage_view(v, item.get("prompt_item_ids") or {})
         for v in raw["stages"].values() if v.get("pipeline_id") == item["pipeline_id"]
     ]
     order = {key: index for index, key in enumerate(STAGE_KEYS)}
     stages.sort(key=lambda s: order.get(s["stage"], 99))
+    backbone_map = _ensure_pipeline_backbone(raw, item, persist=False)
+    backbone_stages = [
+        _backbone_stage_view(backbone_map[code]) for code in BACKBONE_STAGE_CODES
+    ]
     return {
         "pipeline_id": item["pipeline_id"],
         "project_id": item.get("project_id") or "",
         "title": item.get("title") or "",
+        "episode_code": item.get("episode_code") or "EP01",
+        "schema_version": SCHEMA_VERSION_S1_S6,
         "seed": item.get("seed") or "",
         "prompt_library_id": item.get("prompt_library_id") or "",
         "prompt_item_ids": dict(item.get("prompt_item_ids") or {}),
         "production_context": dict(item.get("production_context") or {}),
         "stages": stages,
+        "backbone_stages": backbone_stages,
+        "orchestration": _orchestration_view(raw, item["pipeline_id"]),
         "shots": [_shot_view(shot) for shot in _latest_shot_records(raw, item["pipeline_id"])],
         "version": item.get("version"),
         "created_at": item.get("created_at"),
@@ -216,10 +540,18 @@ def create_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
         prompt_item_ids = payload.get("prompt_item_ids") or {}
         if not isinstance(prompt_item_ids, dict):
             prompt_item_ids = {}
+        raw_episode_code = payload.get("episode_code")
+        episode_code = (
+            storage.sanitize_episode_subdir(str(raw_episode_code))
+            if raw_episode_code is not None and str(raw_episode_code).strip()
+            else f"EP{raw['seq']:02d}"
+        )
         record = {
             "pipeline_id": pipeline_id,
             "project_id": str(payload.get("project_id")),
             "title": str(payload.get("title") or "未命名剧集"),
+            "episode_code": episode_code or "EP01",
+            "schema_version": SCHEMA_VERSION_S1_S6,
             "seed": str(payload.get("seed") or ""),
             "prompt_library_id": str(payload.get("prompt_library_id") or ""),
             "prompt_item_ids": {k: str(v) for k, v in prompt_item_ids.items()},
@@ -245,6 +577,7 @@ def create_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
                 "created_at": now,
                 "updated_at": now,
             }
+        _ensure_pipeline_backbone(raw, record, persist=True)
         _bump(raw)
         return _pipeline_view(raw, record)
 
@@ -681,6 +1014,7 @@ def start_stage(pipeline_id: str, stage_id: str, payload: dict[str, Any]) -> dic
         stage["started_at"] = storage.now_iso()
         stage["finished_at"] = None
         stage["version"] = int(stage.get("version") or 1) + 1
+        _sync_legacy_stage_to_backbone(raw, raw["pipelines"][pipeline_id], stage)
         _touch(raw, raw["pipelines"][pipeline_id])
         _bump(raw)
         return {"stage": _stage_view(stage, raw["pipelines"][pipeline_id].get("prompt_item_ids") or {})}
@@ -711,6 +1045,7 @@ def complete_stage(pipeline_id: str, stage_id: str, payload: dict[str, Any]) -> 
         }
         stage["finished_at"] = storage.now_iso()
         stage["version"] = int(stage.get("version") or 1) + 1
+        _sync_legacy_stage_to_backbone(raw, raw["pipelines"][pipeline_id], stage)
         _touch(raw, raw["pipelines"][pipeline_id])
         _bump(raw)
         return {"stage": _stage_view(stage, raw["pipelines"][pipeline_id].get("prompt_item_ids") or {})}
@@ -730,6 +1065,7 @@ def cancel_stage(pipeline_id: str, stage_id: str, payload: dict[str, Any]) -> di
         stage["result"] = {"status": "cancelled", "message": str(payload.get("message") or "")}
         stage["finished_at"] = storage.now_iso()
         stage["version"] = int(stage.get("version") or 1) + 1
+        _sync_legacy_stage_to_backbone(raw, raw["pipelines"][pipeline_id], stage)
         _touch(raw, raw["pipelines"][pipeline_id])
         _bump(raw)
         return {"stage": _stage_view(stage, raw["pipelines"][pipeline_id].get("prompt_item_ids") or {})}
@@ -1007,3 +1343,608 @@ def get_single_shot(pipeline_id: str, shot_id: str) -> dict[str, Any]:
         raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
     item = _shot_record(raw, pipeline_id, _shot_identifier(shot_id))
     return {"shot": _shot_view(item), "revision": raw.get("revision", 1), "data_status": "ok", "data_gaps": list(item.get("data_gaps") or [])}
+
+
+# ---------------------------------------------------------------------------
+# QIN-763: 剧集 S1～S6 单一真源、版本/草稿 CAS 与阶段托管状态机
+# ---------------------------------------------------------------------------
+
+
+def get_backbone_stage(pipeline_id: str, stage_code: str) -> dict[str, Any]:
+    """读取单个 S1～S6 规范阶段视图（兼容旧 4 阶段快照无损投影）。"""
+    code = normalize_stage_code(stage_code)
+    raw = state().read()
+    pipeline = raw.get("pipelines", {}).get(pipeline_id)
+    if pipeline is None:
+        raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+    stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=False)
+    return {
+        "pipeline_id": pipeline_id,
+        "stage": _backbone_stage_view(stages_map[code]),
+        "revision": raw.get("revision", 1),
+    }
+
+
+def _require_positive_int(value: Any, *, field: str, code: str = "INVALID_VERSION") -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise CleanroomException(400, code, f"{field} 必须为正整数")
+    return value
+
+
+def _mark_backbone_descendants_stale(
+    stages_map: dict[str, dict[str, Any]],
+    changed_stage: str,
+    *,
+    source_version: int,
+    reason: str = "upstream_stage_edited",
+) -> list[str]:
+    """上游主干阶段变更后，将后续 S1～S6 衍生阶段标记为 stale。"""
+    if changed_stage not in BACKBONE_STAGE_CODES:
+        return []
+    start_idx = BACKBONE_STAGE_CODES.index(changed_stage) + 1
+    stale_codes: list[str] = []
+    for code in BACKBONE_STAGE_CODES[start_idx:]:
+        stage = stages_map.get(code)
+        if isinstance(stage, dict):
+            stage["stale"] = True
+            stage["stale_reason"] = reason
+            stage["stale_source_stage"] = changed_stage
+            stage["stale_source_version"] = int(source_version)
+            stale_codes.append(code)
+    return stale_codes
+
+
+def commit_stage_version(
+    pipeline_id: str,
+    stage_code: str,
+    *,
+    content: Mapping[str, Any],
+    expected_version: int,
+    source: str = "manual",
+    summary: str = "",
+    run_id: str | None = None,
+    artifact_refs: list[str] | None = None,
+    status: str | None = None,
+    allow_while_active: bool = False,
+    expected_epoch: int | None = None,
+) -> dict[str, Any]:
+    """以 expected_version CAS 提交 S1～S6 阶段新版本，并标记下游衍生版本 stale。"""
+    code = normalize_stage_code(stage_code)
+    expected_int = _require_positive_int(expected_version, field="expected_version")
+    if not isinstance(content, Mapping):
+        raise CleanroomException(400, "INVALID_STAGE_CONTENT", "content 必须是对象")
+    if status is not None and status not in STAGE_STATUS:
+        raise CleanroomException(400, "INVALID_REQUEST", f"非法阶段状态：{status}")
+
+    mark_backbone_descendants_stale = _mark_backbone_descendants_stale
+
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        orch = _orchestration_view(raw, pipeline_id)
+        if expected_epoch is not None and int(expected_epoch) != int(orch["orchestration_epoch"]):
+            raise CleanroomException(
+                409,
+                "ORCHESTRATION_EPOCH_STALE",
+                "托管代际已变更（可能已暂停或取消），拒绝写入在途迟到结果",
+            )
+        if not allow_while_active and orch["status"] in ORCHESTRATION_RUNNING_STATUSES:
+            raise CleanroomException(
+                409,
+                "EPISODE_RUN_ACTIVE",
+                "剧集托管运行中，请先暂停托管后再手改阶段内容",
+            )
+        stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+        record = stages_map[code]
+        current = int(record.get("version") or 1)
+        if expected_int != current:
+            raise VersionConflictException(
+                expected_int, current, f"阶段 {code} 版本冲突，请重新读取后重试"
+            )
+        now = storage.now_iso()
+        next_version = current + 1
+        copied_content = dict(content)
+        version_entry = {
+            "version_id": f"{pipeline_id}-{code}-v{next_version:03d}",
+            "version": next_version,
+            "source": str(source or "manual"),
+            "summary": str(summary or ""),
+            "content": copied_content,
+            "artifact_refs": [str(ref) for ref in (artifact_refs or []) if str(ref).strip()],
+            "run_id": str(run_id) if run_id else None,
+            "created_at": now,
+        }
+        record["version"] = next_version
+        record["current_content"] = copied_content
+        record.setdefault("versions", []).append(version_entry)
+        record["stale"] = False
+        record["stale_reason"] = None
+        record["stale_source_stage"] = None
+        record["stale_source_version"] = None
+        if status is not None:
+            record["status"] = status
+        elif record.get("status") == "pending":
+            record["status"] = "completed"
+        record["updated_at"] = now
+        stale_stages = mark_backbone_descendants_stale(
+            stages_map,
+            code,
+            source_version=next_version,
+            reason=f"{source}_update_{code}",
+        )
+        _sync_backbone_to_legacy_stage(raw, pipeline_id, code, record)
+        _touch(raw, pipeline)
+        _bump(raw)
+        return {
+            "pipeline_id": pipeline_id,
+            "stage": _backbone_stage_view(record),
+            "stale_downstream_stages": stale_stages,
+            "revision": raw["revision"],
+        }
+
+    return state().mutate(mutate)
+
+
+def record_stage_draft(
+    pipeline_id: str,
+    stage_code: str,
+    *,
+    content: Mapping[str, Any],
+    diff_summary: str = "",
+    run_id: str | None = None,
+    agent_stage: str | None = None,
+    expected_epoch: int | None = None,
+    artifact_refs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Copilot 模式写入候选草稿，绝不覆写阶段 current_content 或推进版本号。"""
+    code = normalize_stage_code(stage_code)
+    if not isinstance(content, Mapping):
+        raise CleanroomException(400, "INVALID_STAGE_CONTENT", "草稿 content 必须是对象")
+
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        orch = _orchestration_view(raw, pipeline_id)
+        if expected_epoch is not None and int(expected_epoch) != int(orch["orchestration_epoch"]):
+            raise CleanroomException(
+                409,
+                "ORCHESTRATION_EPOCH_STALE",
+                "托管代际已变更，拒绝写入迟到候选草稿",
+            )
+        stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+        record = stages_map[code]
+        raw["draft_seq"] = int(raw.get("draft_seq") or 0) + 1
+        draft_id = f"draft-{raw['draft_seq']:04d}"
+        now = storage.now_iso()
+        draft = {
+            "draft_id": draft_id,
+            "stage_code": code,
+            "base_version": int(record.get("version") or 1),
+            "status": "pending",
+            "content": dict(content),
+            "diff_summary": str(diff_summary or ""),
+            "run_id": str(run_id) if run_id else None,
+            "agent_stage": str(agent_stage) if agent_stage else None,
+            "artifact_refs": [str(ref) for ref in (artifact_refs or []) if str(ref).strip()],
+            "created_at": now,
+            "adopted_at": None,
+        }
+        record.setdefault("pending_drafts", []).append(draft)
+        record["updated_at"] = now
+        _bump(raw)
+        return {
+            "pipeline_id": pipeline_id,
+            "draft": dict(draft),
+            "stage": _backbone_stage_view(record),
+            "revision": raw["revision"],
+        }
+
+    return state().mutate(mutate)
+
+
+def adopt_stage_draft(
+    pipeline_id: str,
+    stage_code: str,
+    draft_id: str,
+    *,
+    expected_version: int,
+) -> dict[str, Any]:
+    """显式采纳 Copilot 候选草稿并按 expected_version CAS 生成新阶段版本。"""
+    code = normalize_stage_code(stage_code)
+    expected_int = _require_positive_int(expected_version, field="expected_version")
+    clean_draft_id = str(draft_id or "").strip()
+    if not clean_draft_id:
+        raise CleanroomException(400, "INVALID_REQUEST", "draft_id 不能为空")
+
+    mark_backbone_descendants_stale = _mark_backbone_descendants_stale
+
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+        record = stages_map[code]
+        current = int(record.get("version") or 1)
+        if expected_int != current:
+            raise VersionConflictException(
+                expected_int, current, f"阶段 {code} 版本冲突，无法采纳草稿"
+            )
+        draft = next(
+            (
+                item
+                for item in record.get("pending_drafts", [])
+                if item.get("draft_id") == clean_draft_id
+            ),
+            None,
+        )
+        if draft is None:
+            raise CleanroomException(404, "STAGE_DRAFT_NOT_FOUND", "候选草稿不存在")
+        if draft.get("status") != "pending":
+            raise CleanroomException(409, "STAGE_DRAFT_ALREADY_RESOLVED", "候选草稿已处理")
+        now = storage.now_iso()
+        next_version = current + 1
+        copied_content = dict(draft.get("content") or {})
+        version_entry = {
+            "version_id": f"{pipeline_id}-{code}-v{next_version:03d}",
+            "version": next_version,
+            "source": "copilot_adopted",
+            "summary": str(draft.get("diff_summary") or f"采纳草稿 {clean_draft_id}"),
+            "content": copied_content,
+            "artifact_refs": list(draft.get("artifact_refs") or []),
+            "run_id": draft.get("run_id"),
+            "draft_id": clean_draft_id,
+            "created_at": now,
+        }
+        draft["status"] = "adopted"
+        draft["adopted_at"] = now
+        record["version"] = next_version
+        record["current_content"] = copied_content
+        record.setdefault("versions", []).append(version_entry)
+        record["stale"] = False
+        record["stale_reason"] = None
+        record["stale_source_stage"] = None
+        record["stale_source_version"] = None
+        if record.get("status") == "pending":
+            record["status"] = "completed"
+        record["updated_at"] = now
+        stale_stages = mark_backbone_descendants_stale(
+            stages_map,
+            code,
+            source_version=next_version,
+            reason=f"copilot_adopted_{code}",
+        )
+        _sync_backbone_to_legacy_stage(raw, pipeline_id, code, record)
+        _touch(raw, pipeline)
+        _bump(raw)
+        return {
+            "pipeline_id": pipeline_id,
+            "adopted_draft_id": clean_draft_id,
+            "stage": _backbone_stage_view(record),
+            "stale_downstream_stages": stale_stages,
+            "revision": raw["revision"],
+        }
+
+    return state().mutate(mutate)
+
+
+def record_stage_export(
+    pipeline_id: str,
+    stage_code: str,
+    *,
+    export_record: Mapping[str, Any],
+) -> dict[str, Any]:
+    """在物理文件原子落盘成功后，登记阶段导出记录到单一真源。"""
+    code = normalize_stage_code(stage_code)
+
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+        record = stages_map[code]
+        entry = dict(export_record)
+        record.setdefault("exports", []).append(entry)
+        record["updated_at"] = storage.now_iso()
+        _touch(raw, pipeline)
+        _bump(raw)
+        return {
+            "pipeline_id": pipeline_id,
+            "stage": _backbone_stage_view(record),
+            "export": entry,
+            "revision": raw["revision"],
+        }
+
+    return state().mutate(mutate)
+
+
+def get_orchestration(pipeline_id: str) -> dict[str, Any]:
+    raw = state().read()
+    if pipeline_id not in raw.get("pipelines", {}):
+        raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+    return _orchestration_view(raw, pipeline_id)
+
+
+def begin_orchestration(
+    pipeline_id: str,
+    *,
+    mode: str,
+    action: str,
+    stage_range: list[str],
+    stop_gates: list[str],
+    max_model_calls: int | None = None,
+) -> dict[str, Any]:
+    """原子预占单剧集托管槽位并递增围栏代际；已有活跃托管时返回 409。"""
+    if mode not in ORCHESTRATION_MODES:
+        raise CleanroomException(400, "INVALID_ORCHESTRATION_MODE", f"不支持的托管模式：{mode}")
+    if action not in ORCHESTRATION_ACTIONS:
+        raise CleanroomException(400, "INVALID_EPISODE_ACTION", f"不支持的剧集动作：{action}")
+    normalized_range = [normalize_stage_code(code) for code in stage_range]
+    if not normalized_range:
+        raise CleanroomException(400, "INVALID_STAGE_RANGE", "stage_range 不能为空")
+    normalized_gates = [normalize_stage_code(code) for code in stop_gates]
+    if max_model_calls is not None:
+        _require_positive_int(max_model_calls, field="max_model_calls", code="INVALID_REQUEST")
+
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        _ensure_backbone_state(raw)
+        existing = _orchestration_view(raw, pipeline_id)
+        if existing["status"] in ORCHESTRATION_ACTIVE_STATUSES:
+            raise CleanroomException(
+                409,
+                "EPISODE_RUN_ALREADY_ACTIVE",
+                f"剧集 {pipeline_id} 已有进行中的托管任务（status={existing['status']}）",
+            )
+        stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+        base_versions = {
+            code: int(stages_map[code].get("version") or 1) for code in BACKBONE_STAGE_CODES
+        }
+        snapshots = {
+            code: {
+                "version": int(stages_map[code].get("version") or 1),
+                "content": dict(stages_map[code].get("current_content") or {}),
+            }
+            for code in BACKBONE_STAGE_CODES
+        }
+        next_epoch = int(existing["orchestration_epoch"]) + 1
+        now = storage.now_iso()
+        record = {
+            **_default_orchestration_record(pipeline_id),
+            "status": "queued",
+            "mode": mode,
+            "action": action,
+            "stage_range": normalized_range,
+            "stop_gates": normalized_gates,
+            "max_model_calls": max_model_calls,
+            "current_stage": normalized_range[0],
+            "orchestration_epoch": next_epoch,
+            "base_stage_versions": base_versions,
+            "stage_snapshots": snapshots,
+            "updated_at": now,
+        }
+        raw["orchestrations"][pipeline_id] = record
+        _touch(raw, pipeline)
+        _bump(raw)
+        return _orchestration_view(raw, pipeline_id)
+
+    return state().mutate(mutate)
+
+
+def attach_orchestration_run(
+    pipeline_id: str,
+    *,
+    expected_epoch: int,
+    run_id: str,
+    job_id: str,
+    status: str = "running",
+    current_stage: str | None = None,
+) -> dict[str, Any]:
+    """将 agent_runtime 创建的 run_id/job_id 绑定到已预占的剧集托管代际。"""
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        _ensure_backbone_state(raw)
+        record = raw["orchestrations"].get(pipeline_id)
+        if not isinstance(record, dict) or int(record.get("orchestration_epoch") or 0) != int(expected_epoch):
+            raise CleanroomException(409, "ORCHESTRATION_EPOCH_STALE", "托管代际已变更，无法绑定运行")
+        record["active_run_id"] = str(run_id)
+        record["active_job_id"] = str(job_id)
+        record["status"] = status
+        if current_stage is not None:
+            record["current_stage"] = normalize_stage_code(current_stage)
+        record["updated_at"] = storage.now_iso()
+        _bump(raw)
+        return _orchestration_view(raw, pipeline_id)
+
+    return state().mutate(mutate)
+
+
+def abort_orchestration_reservation(
+    pipeline_id: str,
+    *,
+    expected_epoch: int,
+    reason: str = "",
+) -> None:
+    """agent_runtime 建单失败时回滚托管预占，不留死锁。"""
+    def mutate(raw: dict[str, Any]) -> None:
+        _ensure_backbone_state(raw)
+        record = raw["orchestrations"].get(pipeline_id)
+        if not isinstance(record, dict) or int(record.get("orchestration_epoch") or 0) != int(expected_epoch):
+            return
+        record["status"] = "failed"
+        record["error"] = {"code": "ORCHESTRATION_START_FAILED", "message": str(reason or "启动失败")}
+        record["updated_at"] = storage.now_iso()
+        _bump(raw)
+
+    state().mutate(mutate)
+
+
+def update_orchestration_state(
+    pipeline_id: str,
+    *,
+    expected_epoch: int | None = None,
+    status: str | None = None,
+    current_stage: str | None = None,
+    active_agent_stage: str | None = None,
+    waiting_gate_stage: str | None = None,
+    last_event_version: int | None = None,
+    error: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        if pipeline_id not in raw.get("pipelines", {}):
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        _ensure_backbone_state(raw)
+        record = raw["orchestrations"].get(pipeline_id)
+        if not isinstance(record, dict):
+            raise CleanroomException(404, "ORCHESTRATION_NOT_FOUND", "剧集无托管记录")
+        if expected_epoch is not None and int(record.get("orchestration_epoch") or 0) != int(expected_epoch):
+            raise CleanroomException(409, "ORCHESTRATION_EPOCH_STALE", "托管代际已过期")
+        if status is not None:
+            if status not in ORCHESTRATION_STATUSES:
+                raise CleanroomException(400, "INVALID_REQUEST", f"非法托管状态：{status}")
+            record["status"] = status
+        if current_stage is not None:
+            record["current_stage"] = normalize_stage_code(current_stage)
+        if active_agent_stage is not None:
+            record["active_agent_stage"] = active_agent_stage
+        if waiting_gate_stage is not None:
+            record["waiting_gate_stage"] = waiting_gate_stage
+        if last_event_version is not None:
+            record["last_event_version"] = int(last_event_version)
+        if error is not None:
+            record["error"] = dict(error)
+        record["updated_at"] = storage.now_iso()
+        _bump(raw)
+        return _orchestration_view(raw, pipeline_id)
+
+    return state().mutate(mutate)
+
+
+def pause_orchestration(pipeline_id: str, *, reason: str = "") -> dict[str, Any]:
+    """暂停活跃托管、递增围栏代际并记录当前阶段版本快照，开放人工手改。"""
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        _ensure_backbone_state(raw)
+        record = raw["orchestrations"].get(pipeline_id)
+        if not isinstance(record, dict) or record.get("status") not in {
+            "queued",
+            "running",
+            "waiting_review",
+        }:
+            raise CleanroomException(
+                409, "INVALID_STATE_TRANSITION", "当前没有可暂停的活跃剧集托管任务"
+            )
+        stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+        now = storage.now_iso()
+        record["orchestration_epoch"] = int(record.get("orchestration_epoch") or 0) + 1
+        record["status"] = "paused"
+        record["paused_at"] = now
+        record["paused_stage_versions"] = {
+            code: int(stages_map[code].get("version") or 1) for code in BACKBONE_STAGE_CODES
+        }
+        if reason:
+            record["pause_reason"] = str(reason)
+        record["updated_at"] = now
+        _touch(raw, pipeline)
+        _bump(raw)
+        return _orchestration_view(raw, pipeline_id)
+
+    return state().mutate(mutate)
+
+
+def resume_orchestration(
+    pipeline_id: str,
+    *,
+    expected_version: int,
+    target_stage: str | None = None,
+) -> dict[str, Any]:
+    """校验最新 expected_version 后恢复暂停的托管，并捕获用户手改快照供下游消费。"""
+    expected_int = _require_positive_int(expected_version, field="expected_version")
+
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        _ensure_backbone_state(raw)
+        record = raw["orchestrations"].get(pipeline_id)
+        if not isinstance(record, dict) or record.get("status") not in {"paused", "waiting_review"}:
+            raise CleanroomException(
+                409, "INVALID_STATE_TRANSITION", "当前剧集托管未处于 paused/waiting_review，无法续跑"
+            )
+        stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
+        stage_code = (
+            normalize_stage_code(target_stage)
+            if target_stage is not None
+            else str(record.get("current_stage") or "S1")
+        )
+        current_stage_version = int(stages_map[stage_code].get("version") or 1)
+        if expected_int != current_stage_version:
+            raise VersionConflictException(
+                expected_int,
+                current_stage_version,
+                f"续跑 CAS 校验失败：阶段 {stage_code} 当前版本为 {current_stage_version}",
+            )
+        snapshots = {
+            code: {
+                "version": int(stages_map[code].get("version") or 1),
+                "content": dict(stages_map[code].get("current_content") or {}),
+                "stale": bool(stages_map[code].get("stale")),
+            }
+            for code in BACKBONE_STAGE_CODES
+        }
+        now = storage.now_iso()
+        record["orchestration_epoch"] = int(record.get("orchestration_epoch") or 0) + 1
+        record["status"] = "running"
+        record["current_stage"] = stage_code
+        record["waiting_gate_stage"] = None
+        record["stage_snapshots"] = snapshots
+        record["resumed_from_version"] = current_stage_version
+        record["updated_at"] = now
+        _touch(raw, pipeline)
+        _bump(raw)
+        return _orchestration_view(raw, pipeline_id)
+
+    return state().mutate(mutate)
+
+
+def cancel_orchestration(pipeline_id: str, *, reason: str = "") -> dict[str, Any]:
+    """取消活跃托管、递增围栏代际并释放单剧集互斥占用。"""
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
+        pipeline = raw.get("pipelines", {}).get(pipeline_id)
+        if pipeline is None:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        _ensure_backbone_state(raw)
+        record = raw["orchestrations"].get(pipeline_id)
+        if not isinstance(record, dict) or record.get("status") not in ORCHESTRATION_ACTIVE_STATUSES:
+            raise CleanroomException(
+                409, "INVALID_STATE_TRANSITION", "当前没有可取消的活跃剧集托管任务"
+            )
+        now = storage.now_iso()
+        record["orchestration_epoch"] = int(record.get("orchestration_epoch") or 0) + 1
+        record["status"] = "cancelled"
+        if reason:
+            record["cancel_reason"] = str(reason)
+        record["updated_at"] = now
+        _touch(raw, pipeline)
+        _bump(raw)
+        return _orchestration_view(raw, pipeline_id)
+
+    return state().mutate(mutate)
+
+
+def list_active_orchestrations() -> list[dict[str, Any]]:
+    """列出全部处于活跃状态的剧集托管记录（供冷启动恢复使用）。"""
+    raw = state().read()
+    _ensure_backbone_state(raw)
+    result: list[dict[str, Any]] = []
+    for pipeline_id, item in raw["orchestrations"].items():
+        if isinstance(item, dict) and item.get("status") in ORCHESTRATION_ACTIVE_STATUSES:
+            result.append(_orchestration_view(raw, pipeline_id))
+    return result

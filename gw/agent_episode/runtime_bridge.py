@@ -8,9 +8,11 @@ from typing import Any
 
 from gw.agent_episode.exports import EpisodeArtifactExporter
 from gw.agent_episode.models import (
+    AGENT_STAGE_TO_BACKBONE,
     STAGE_INPUTS,
     EpisodeInputArtifact,
     EpisodeStageRequest,
+    EpisodeStageWritebackPayload,
     HumanRevisionFeedback,
     ReviewFinding,
     RevisionResponse,
@@ -185,9 +187,21 @@ class EpisodeRuntimeBridge:
                 RevisionResponse.model_validate(item)
                 for item in previous_review.get("revision_responses", [])
             ]
-        answers = runtime_context.get(
-            "clarification_answers", input.get("clarification_answers", {})
+        answers = dict(
+            runtime_context.get(
+                "clarification_answers", input.get("clarification_answers", {})
+            )
+            or {}
         )
+        # 若运行绑定了剧集 S1～S6 单一真源（QIN-763），将最新阶段快照（含暂停手改内容）注入下游输入。
+        pipeline_id = self._resolve_bound_pipeline_id(run_id, state, runtime_context)
+        if pipeline_id:
+            snapshot_payload = self._load_episode_backbone_snapshot(pipeline_id)
+            if snapshot_payload:
+                answers.setdefault(
+                    "episode_backbone_snapshot",
+                    json.dumps(snapshot_payload, ensure_ascii=False, sort_keys=True),
+                )
         raw_feedback = input.get("human_revision_feedback")
         human_feedback = (
             HumanRevisionFeedback.model_validate(raw_feedback)
@@ -214,6 +228,146 @@ class EpisodeRuntimeBridge:
             human_revision_feedback=human_feedback,
             clarification_answers=answers,
         )
+
+    def _resolve_bound_pipeline_id(
+        self,
+        run_id: Identifier,
+        state: Mapping[str, Any],
+        runtime_context: Mapping[str, Any],
+    ) -> str | None:
+        raw_id = runtime_context.get("episode_pipeline_id") or state.get("episode_pipeline_id")
+        if isinstance(raw_id, str) and raw_id.strip():
+            return raw_id.strip()
+        database = getattr(self.run_repository, "database", None)
+        if database is None:
+            return None
+        try:
+            with database.connect() as db:
+                row = db.execute(
+                    "SELECT pipeline_id FROM host_episode_orchestrations WHERE run_id=?",
+                    (run_id.root,),
+                ).fetchone()
+            if row is not None and row["pipeline_id"]:
+                return str(row["pipeline_id"])
+        except Exception:
+            return None
+        return None
+
+    @staticmethod
+    def _load_episode_backbone_snapshot(pipeline_id: str) -> dict[str, Any]:
+        from gw.episode_pipeline import repository as episode_repo
+
+        try:
+            detail = episode_repo.get_pipeline(pipeline_id)
+        except Exception:
+            return {}
+        pipeline = detail.get("pipeline") or {}
+        stages = pipeline.get("backbone_stages") or []
+        return {
+            "pipeline_id": pipeline_id,
+            "episode_code": pipeline.get("episode_code") or "EP01",
+            "stages": {
+                item["stage_code"]: {
+                    "version": item.get("version"),
+                    "status": item.get("status"),
+                    "stale": bool(item.get("stale")),
+                    "current_content": dict(item.get("current_content") or {}),
+                }
+                for item in stages
+                if isinstance(item, Mapping) and item.get("stage_code")
+            },
+        }
+
+    def sync_stage_writeback(
+        self,
+        *,
+        pipeline_id: str,
+        run_id: str,
+        agent_stage: StageId | str,
+        content: Mapping[str, Any],
+        mode: str,
+        orchestration_epoch: int,
+        expected_stage_version: int | None = None,
+        summary: str = "",
+        diff_summary: str = "",
+        artifact_refs: list[str] | None = None,
+        review_status: str | None = None,
+    ) -> dict[str, Any]:
+        """将 agent_episode 阶段产物按单一真源与 CAS/围栏规则回写至剧集 S1～S6。"""
+        from gw.core.errors import CleanroomException
+        from gw.episode_pipeline import repository as episode_repo
+
+        resolved_agent_stage = (
+            agent_stage if isinstance(agent_stage, StageId) else StageId(str(agent_stage))
+        )
+        stage_code = AGENT_STAGE_TO_BACKBONE[resolved_agent_stage]
+        payload = EpisodeStageWritebackPayload(
+            pipeline_id=pipeline_id,
+            stage_code=stage_code,
+            agent_stage=resolved_agent_stage,
+            run_id=run_id,
+            mode=mode,  # type: ignore[arg-type]
+            orchestration_epoch=orchestration_epoch,
+            expected_stage_version=expected_stage_version,
+            content=dict(content),
+            summary=summary,
+            diff_summary=diff_summary,
+            review_status=review_status,
+        )
+        try:
+            if payload.mode == "copilot":
+                draft_res = episode_repo.record_stage_draft(
+                    payload.pipeline_id,
+                    payload.stage_code,
+                    content=payload.content,
+                    diff_summary=payload.diff_summary or payload.summary,
+                    run_id=payload.run_id,
+                    agent_stage=payload.agent_stage.value,
+                    expected_epoch=payload.orchestration_epoch,
+                    artifact_refs=artifact_refs,
+                )
+                return {
+                    "written": True,
+                    "writeback_kind": "copilot_draft",
+                    "stage_code": payload.stage_code,
+                    "draft_id": draft_res["draft"]["draft_id"],
+                    "stage_version": draft_res["stage"]["version"],
+                }
+
+            target_version = payload.expected_stage_version
+            if target_version is None:
+                current_stage = episode_repo.get_backbone_stage(
+                    payload.pipeline_id, payload.stage_code
+                )["stage"]
+                target_version = int(current_stage.get("version") or 1)
+            commit_res = episode_repo.commit_stage_version(
+                payload.pipeline_id,
+                payload.stage_code,
+                content=payload.content,
+                expected_version=target_version,
+                source="agent_writeback",
+                summary=payload.summary or f"agent_episode:{payload.agent_stage.value}",
+                run_id=payload.run_id,
+                artifact_refs=artifact_refs,
+                allow_while_active=True,
+                expected_epoch=payload.orchestration_epoch,
+            )
+            return {
+                "written": True,
+                "writeback_kind": "stage_commit",
+                "stage_code": payload.stage_code,
+                "stage_version": commit_res["stage"]["version"],
+                "stale_downstream_stages": commit_res["stale_downstream_stages"],
+            }
+        except CleanroomException as exc:
+            if exc.code in {"ORCHESTRATION_EPOCH_STALE", "VERSION_CONFLICT"}:
+                return {
+                    "written": False,
+                    "stage_code": payload.stage_code,
+                    "rejected_reason": exc.code,
+                    "message": exc.message,
+                }
+            raise
 
     async def orchestrate(
         self,

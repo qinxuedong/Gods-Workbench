@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from gw.agent_runtime.models import ArtifactLifecycle, ArtifactRef, ArtifactSourceRef
 
-from .models import STAGE_ORDER, StageId
+from .models import EPISODE_BACKBONE_STAGES, STAGE_ORDER, StageId
 
 
 class EpisodeArtifactVersion(BaseModel):
@@ -77,9 +78,50 @@ def artifact_source_refs(artifact: ArtifactRef) -> tuple[tuple[str, str], ...]:
     )
 
 
+def backbone_downstream_stages(stage_code: str) -> tuple[str, ...]:
+    """返回 S1～S6 单一主干中位于指定阶段之后的下游阶段列表。"""
+    normalized = str(stage_code or "").strip().upper()
+    if normalized not in EPISODE_BACKBONE_STAGES:
+        return ()
+    index = EPISODE_BACKBONE_STAGES.index(normalized)
+    return EPISODE_BACKBONE_STAGES[index + 1 :]
+
+
+def mark_backbone_descendants_stale(
+    stages: Mapping[str, dict[str, Any]],
+    changed_stage_code: str,
+    *,
+    source_version: int,
+    reason: str = "upstream_stage_edited",
+) -> list[str]:
+    """上游阶段内容变更后，将已有产出的下游 S1～S6 阶段标记为 stale（保留全部历史版本）。"""
+    affected: list[str] = []
+    normalized = str(changed_stage_code or "").strip().upper()
+    for downstream_code in backbone_downstream_stages(normalized):
+        record = stages.get(downstream_code)
+        if not isinstance(record, dict):
+            continue
+        has_output = bool(
+            record.get("current_content")
+            or record.get("versions")
+            or int(record.get("version") or 1) > 1
+            or str(record.get("status") or "pending") != "pending"
+        )
+        if not has_output:
+            continue
+        record["stale"] = True
+        record["stale_reason"] = reason
+        record["stale_source_stage"] = normalized
+        record["stale_source_version"] = int(source_version)
+        affected.append(downstream_code)
+    return affected
+
+
 __all__ = [
     "EpisodeArtifactVersion",
     "artifact_source_refs",
+    "backbone_downstream_stages",
     "downstream_stages",
+    "mark_backbone_descendants_stale",
     "mark_derived_versions_stale",
 ]
