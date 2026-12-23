@@ -131,7 +131,12 @@ window.WorkbenchProjects = (function () {
     loadGeneration: 0,
     loadAbortController: null,
     isLoading: false,
-    countsGeneration: 0
+    countsGeneration: 0,
+    projectsRootSnapshot: null,
+    projectsRootPreviewGen: 0,
+    newProjectWorkspaceMode: 'default',
+    createSubmitting: false,
+    createSubmissionGen: 0
   };
 
   // 全局统一回收站数据状态池（工程、素材资产、工程画布集中隔离）
@@ -407,6 +412,247 @@ window.WorkbenchProjects = (function () {
     return Number.isFinite(n) ? n : null;
   }
 
+  function sanitizePreviewProjectDirName(name) {
+    const raw = String(name || '').normalize('NFC');
+    let cleaned = raw
+      .replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^[ ._-]+|[ ._-]+$/g, '');
+    if (!cleaned) cleaned = 'project';
+    const stem = cleaned.split('.')[0].toUpperCase();
+    const reserved = new Set([
+      'CON', 'PRN', 'AUX', 'NUL',
+      'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+      'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
+    ]);
+    if (reserved.has(cleaned.toUpperCase()) || reserved.has(stem)) {
+      cleaned = `project_${cleaned}`;
+    }
+    if (cleaned.length > 48) {
+      cleaned = cleaned.slice(0, 48).replace(/[ ._-]+$/g, '');
+    }
+    return `${cleaned || 'project'}__<short_id>`;
+  }
+
+  function joinDisplayPath(base, leaf) {
+    const cleanBase = String(base || '').replace(/[\\/]+$/, '');
+    if (!cleanBase) return String(leaf || '');
+    const sep = cleanBase.includes('\\') && !cleanBase.includes('/') ? '\\' : '/';
+    return `${cleanBase}${sep}${leaf}`;
+  }
+
+  function resolveProjectWorkspaceDisplay(project) {
+    const mode = project && project.workspace_mode ? String(project.workspace_mode) : null;
+    const rawDir = project && typeof project.workspace_dir === 'string' ? project.workspace_dir.trim() : '';
+    const effectiveRoot = state.projectsRootSnapshot && (
+      state.projectsRootSnapshot.effective_projects_root || state.projectsRootSnapshot.default_projects_root
+    );
+    if (mode === 'custom' && rawDir) {
+      return {
+        mode: 'custom',
+        fullPath: rawDir,
+        shortText: rawDir,
+        title: `自定义项目目录（已冻结）：${rawDir}`
+      };
+    }
+    if (rawDir) {
+      const fullPath = effectiveRoot ? joinDisplayPath(effectiveRoot, rawDir) : `ProjectsRoot/${rawDir}`;
+      return {
+        mode: 'default',
+        fullPath,
+        shortText: rawDir,
+        title: `默认项目根子目录锚点（已冻结）：${rawDir}（按当前项目根拼接预览：${fullPath}；若已切换项目根，需以创建时目录为准）`
+      };
+    }
+    return {
+      mode: 'legacy',
+      fullPath: effectiveRoot ? `${effectiveRoot}（按项目名动态回落）` : '继承默认项目根路径',
+      shortText: '默认项目根',
+      title: '老项目兼容：按默认项目根路径动态回落'
+    };
+  }
+
+  function setCreateModalError(message) {
+    const box = document.getElementById('newProjectCreateError');
+    if (!box) return;
+    if (message) {
+      box.textContent = String(message);
+      box.hidden = false;
+    } else {
+      box.textContent = '';
+      box.hidden = true;
+    }
+  }
+
+  function setCreateModalBusy(busy) {
+    state.createSubmitting = Boolean(busy);
+    const submitBtn = document.getElementById('newProjectSubmitBtn');
+    if (submitBtn) {
+      submitBtn.disabled = state.createSubmitting;
+      submitBtn.textContent = state.createSubmitting ? '正在创建…' : '立即立项';
+    }
+    const modeDefaultBtn = document.getElementById('newProjectWorkspaceModeDefault');
+    const modeCustomBtn = document.getElementById('newProjectWorkspaceModeCustom');
+    const pickBtn = document.getElementById('newProjectPickWorkspaceDirBtn');
+    if (modeDefaultBtn) modeDefaultBtn.disabled = state.createSubmitting;
+    if (modeCustomBtn) modeCustomBtn.disabled = state.createSubmitting;
+    if (pickBtn) pickBtn.disabled = state.createSubmitting;
+  }
+
+  function updateNewProjectWorkspacePreview() {
+    const previewEl = document.getElementById('newProjectWorkspacePreview');
+    if (!previewEl) return;
+    const nameInput = document.getElementById('newProjectNameInput');
+    const dirSegment = sanitizePreviewProjectDirName(nameInput?.value || '');
+    const snap = state.projectsRootSnapshot;
+    const baseRoot = snap && (snap.effective_projects_root || snap.default_projects_root);
+    const fullPreview = baseRoot ? joinDisplayPath(baseRoot, dirSegment) : `<ProjectsRoot>/${dirSegment}`;
+    previewEl.textContent = fullPreview;
+    previewEl.title = fullPreview;
+  }
+
+  function setNewProjectWorkspaceMode(mode) {
+    const normalized = mode === 'custom' ? 'custom' : 'default';
+    state.newProjectWorkspaceMode = normalized;
+    const defaultBtn = document.getElementById('newProjectWorkspaceModeDefault');
+    const customBtn = document.getElementById('newProjectWorkspaceModeCustom');
+    const defaultPanel = document.getElementById('newProjectWorkspaceDefaultPanel');
+    const customPanel = document.getElementById('newProjectWorkspaceCustomPanel');
+    const isCustom = normalized === 'custom';
+
+    if (defaultBtn) {
+      defaultBtn.classList.toggle('active', !isCustom);
+      defaultBtn.setAttribute('aria-checked', String(!isCustom));
+      defaultBtn.setAttribute('aria-pressed', String(!isCustom));
+    }
+    if (customBtn) {
+      customBtn.classList.toggle('active', isCustom);
+      customBtn.setAttribute('aria-checked', String(isCustom));
+      customBtn.setAttribute('aria-pressed', String(isCustom));
+    }
+    if (defaultPanel) defaultPanel.hidden = isCustom;
+    if (customPanel) customPanel.hidden = !isCustom;
+    setCreateModalError('');
+    updateNewProjectWorkspacePreview();
+  }
+
+  async function loadProjectsRootPreview() {
+    const gen = ++state.projectsRootPreviewGen;
+    try {
+      const res = await fetch('/api/settings/projects-root', { credentials: 'same-origin' });
+      if (gen !== state.projectsRootPreviewGen) return null;
+      if (!res.ok) return null;
+      const snap = await res.json();
+      if (gen !== state.projectsRootPreviewGen) return null;
+      state.projectsRootSnapshot = snap;
+      updateNewProjectWorkspacePreview();
+      return snap;
+    } catch (_) {
+      if (gen === state.projectsRootPreviewGen) {
+        updateNewProjectWorkspacePreview();
+      }
+      return null;
+    }
+  }
+
+  function invalidateNewProjectCreateSession() {
+    // 递增代际并复位提交态，使任何在途创建响应返回时被严格丢弃，不得误关新会话弹窗或清空新输入。
+    state.createSubmissionGen = (state.createSubmissionGen || 0) + 1;
+    setCreateModalBusy(false);
+    setCreateModalError('');
+  }
+
+  function bindNewProjectModalCloseGuard() {
+    const deck = window.HardwareDeck;
+    if (deck && typeof deck.closeModal === 'function' && !deck.closeModal._gwNewProjectGuardWrapped) {
+      const originalCloseModal = deck.closeModal.bind(deck);
+      const guardedCloseModal = function (modalId) {
+        if (modalId === 'newProjectModal') {
+          invalidateNewProjectCreateSession();
+        }
+        return originalCloseModal(modalId);
+      };
+      guardedCloseModal._gwNewProjectGuardWrapped = true;
+      deck.closeModal = guardedCloseModal;
+    }
+
+    const modalEl = document.getElementById('newProjectModal');
+    if (modalEl && typeof MutationObserver === 'function' && !modalEl._gwCloseGuardObserved) {
+      let wasOpen = modalEl.classList.contains('open') && modalEl.getAttribute('aria-hidden') !== 'true';
+      const observer = new MutationObserver(() => {
+        const isOpen = modalEl.classList.contains('open') && modalEl.getAttribute('aria-hidden') !== 'true';
+        if (wasOpen && !isOpen) {
+          invalidateNewProjectCreateSession();
+        }
+        wasOpen = isOpen;
+      });
+      observer.observe(modalEl, { attributes: true, attributeFilter: ['class', 'aria-hidden'] });
+      modalEl._gwCloseGuardObserved = true;
+    }
+  }
+
+  function openNewProjectModal() {
+    bindNewProjectModalCloseGuard();
+    invalidateNewProjectCreateSession();
+    setNewProjectWorkspaceMode(state.newProjectWorkspaceMode || 'default');
+    window.HardwareDeck?.openModal('newProjectModal');
+    loadProjectsRootPreview();
+  }
+
+  function closeNewProjectModal() {
+    invalidateNewProjectCreateSession();
+    window.HardwareDeck?.closeModal('newProjectModal');
+  }
+
+  async function refreshAfterProjectCreate(createdProject) {
+    try {
+      const res = await fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
+      if (!res.ok) {
+        showToast('项目已创建成功，但列表刷新失败，可稍后手动刷新', 'warning');
+        return;
+      }
+      const data = await res.json();
+      const rawList = Array.isArray(data?.projects) ? data.projects : (Array.isArray(data) ? data : null);
+      if (!rawList) return;
+      if (state.filterScope === 'active') {
+        const normalized = rawList.map(item => ({ ...item, id: item.id || item.project_id }));
+        const hasCreated = createdProject?.id && normalized.some(item => item.id === createdProject.id);
+        state.projects = hasCreated ? normalized : [createdProject, ...normalized];
+        render();
+      }
+    } catch (_) {
+      showToast('项目已创建成功，但列表刷新失败，可稍后手动刷新', 'warning');
+    }
+  }
+
+  async function pickNewProjectWorkspaceDir() {
+    if (state.createSubmitting) return;
+    const input = document.getElementById('newProjectWorkspaceDirInput');
+    try {
+      const res = await fetch('/api/settings/directories/pick-native', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ title: '选择项目文件夹' })
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const msg = extractErrorMessage(errJson, res) || '当前环境不支持原生目录选择器，请手动输入绝对路径';
+        setCreateModalError(msg);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      const picked = typeof data.path === 'string' ? data.path.trim() : '';
+      if (picked && input) {
+        input.value = picked;
+        setCreateModalError('');
+      }
+    } catch (_) {
+      setCreateModalError('无法打开本机目录选择器，请手动输入绝对路径');
+    }
+  }
+
   function assetScaleMeta(project) {
     const count = rawNumber(project && project.asset_count);
     if (count !== null && count >= 0) {
@@ -637,6 +883,10 @@ window.WorkbenchProjects = (function () {
         <div class="flex items-center space-x-1 min-w-0 overflow-hidden">
           <span class="gw-type-body-sm font-mono text-slate-400 font-semibold whitespace-nowrap shrink-0" data-gw-card-footer-optional>主创:</span>
           <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded bg-[#0a0c10] border border-white/10 text-slate-200 min-w-0 truncate" data-gw-card-footer-owner title="${esc(p.owner || 'admin')}">${esc(p.owner || 'admin')}</span>
+          ${(() => {
+            const wsMeta = resolveProjectWorkspaceDisplay(p);
+            return `<span class="gw-type-body-sm font-mono gw-project-workspace-pill" data-gw-project-workspace data-project-id="${esc(p.id)}" data-workspace-mode="${esc(wsMeta.mode)}" title="${esc(wsMeta.title)}">${esc(wsMeta.shortText)}</span>`;
+          })()}
           <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded bg-[#0a0c10] border border-white/10 text-[#eddab3] shrink-0" data-gw-card-footer-optional>
             AURA
           </span>
@@ -1245,26 +1495,50 @@ window.WorkbenchProjects = (function () {
   // 9. 处理新建项目提交
   async function handleCreateProject(event) {
     event.preventDefault();
+    if (state.createSubmitting) return;
     const nameInput = document.getElementById('newProjectNameInput');
     const typeSelect = document.getElementById('newProjectTypeSelect');
     const descInput = document.getElementById('newProjectDescInput');
     const startAtInput = document.getElementById('newProjectStartAt');
     const dueAtInput = document.getElementById('newProjectDueAt');
     const gatesInput = document.getElementById('newProjectGatesInput');
+    const workspaceDirInput = document.getElementById('newProjectWorkspaceDirInput');
+
+    const reportCreateError = message => {
+      if (typeof setCreateModalError === 'function') setCreateModalError(message);
+    };
+    const setBusy = busy => {
+      if (typeof setCreateModalBusy === 'function') setCreateModalBusy(busy);
+      else state.createSubmitting = Boolean(busy);
+    };
 
     const name = nameInput?.value?.trim();
     if (!name) return;
+
+    const workspaceMode = state.newProjectWorkspaceMode === 'custom' ? 'custom' : 'default';
+    const customDir = workspaceDirInput?.value?.trim() || '';
+    if (workspaceMode === 'custom' && !customDir) {
+      const msg = '请填写或选择自定义项目文件夹的绝对路径';
+      reportCreateError(msg);
+      showToast(msg, 'error');
+      return;
+    }
 
     const payload = {
       name,
       project_type: typeSelect?.value || 'film',
       description: descInput?.value?.trim() || '',
       start_at: dateInputTimestamp(startAtInput?.value),
-      due_at: dateInputTimestamp(dueAtInput?.value)
+      due_at: dateInputTimestamp(dueAtInput?.value),
+      workspace_mode: workspaceMode
     };
+    if (workspaceMode === 'custom') {
+      payload.workspace_dir = customDir;
+    }
 
     const gateLines = String(gatesInput?.value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (gateLines.length > 32) {
+      reportCreateError('初始阶段门最多32项');
       showToast('初始阶段门最多32项', 'error');
       return;
     }
@@ -1273,7 +1547,9 @@ window.WorkbenchProjects = (function () {
       for (const [index, line] of gateLines.entries()) {
         const divider = line.indexOf('|');
         if (divider < 1 || !line.slice(divider + 1).trim()) {
-          showToast(`第${index + 1}行阶段门格式错误，请使用 code|阶段名称`, 'error');
+          const msg = `第${index + 1}行阶段门格式错误，请使用 code|阶段名称`;
+          reportCreateError(msg);
+          showToast(msg, 'error');
           return;
         }
         gates.push({ code: line.slice(0, divider).trim(), name: line.slice(divider + 1).trim() });
@@ -1282,10 +1558,16 @@ window.WorkbenchProjects = (function () {
       try {
         payload.client_request_id = projectCreateRequestId(payload);
       } catch (e) {
-        showToast(e.message || '无法创建幂等请求键', 'error');
+        const msg = e.message || '无法创建幂等请求键';
+        reportCreateError(msg);
+        showToast(msg, 'error');
         return;
       }
     }
+
+    reportCreateError('');
+    setBusy(true);
+    const submissionGen = (state.createSubmissionGen = (state.createSubmissionGen || 0) + 1);
 
     try {
       const res = await fetch('/api/asset-registry/projects', {
@@ -1294,67 +1576,94 @@ window.WorkbenchProjects = (function () {
         credentials: 'same-origin',
         body: JSON.stringify(payload)
       });
-      if (res.ok) {
-        const resData = await res.json();
-        const raw = resData.project || resData;
-        // 契约只回传稳定ID与版本；补齐项目卡片渲染所需名称。
-        const created = { ...raw, id: raw.id || raw.project_id, name: raw.name || payload.name };
-        const existingIndex = state.projects.findIndex(item => (item.id || item.project_id) === created.id);
-        if (existingIndex >= 0) state.projects[existingIndex] = { ...state.projects[existingIndex], ...created };
-        else state.projects.unshift(created);
-        if (created.id) {
-          localStorage.setItem('workspace_project_id', created.id);
-          localStorage.setItem('workspace_project_name', created.name || created.title || payload.name);
-          selectProject(created.id);
-        }
-
-        let verifiedGates = null;
-        if (Array.isArray(payload.gates)) {
-          try {
-            const gatesRes = await fetch(`/api/asset-registry/projects/${encodeURIComponent(created.id)}/gates`, {
-              method: 'GET', credentials: 'same-origin'
-            });
-            const gatesData = await gatesRes.json().catch(() => null);
-            const gates = gatesData?.gates;
-            const matchesRequest = Array.isArray(gates) && gates.length === payload.gates.length &&
-              gates.every((gate, index) => gate.project_id === created.id &&
-                gate.code === String(payload.gates[index].code).trim().toLowerCase() &&
-                gate.name === payload.gates[index].name && gate.state === 'pending' && gate.version === 1);
-            if (!gatesRes.ok || gatesData?.project_id !== created.id || !matchesRequest) {
-              throw new Error('gate readback did not match the submitted project');
-            }
-            verifiedGates = gates;
-          } catch (e) {
-            console.warn('\u9879\u76ee\u521b\u5efa\u5df2\u786e\u8ba4\uff0c\u9636\u6bb5\u95e8\u56de\u8bfb\u5c1a\u672a\u9a8c\u8bc1:', e);
-            setDispatchStatus('service_unavailable', 'GET /api/asset-registry/projects/{project_id}/gates');
-            showToast('\u9879\u76ee\u5df2\u521b\u5efa\uff0c\u4f46\u9636\u6bb5\u95e8\u56de\u8bfb\u672a\u9a8c\u8bc1\uff1b\u8bf7\u4fdd\u6301\u5185\u5bb9\u76f8\u540c\u91cd\u8bd5\uff0c\u5e42\u7b49\u952e\u4f1a\u9632\u6b62\u91cd\u590d\u521b\u5efa', 'warning');
-            render();
-            return;
-          }
-        }
-
-        const requestKeyCleared = clearProjectCreateRequestId(payload.client_request_id);
-        if (!requestKeyCleared) {
-          showToast('\u9879\u76ee\u5df2\u521b\u5efa\uff0c\u4f46\u6d4f\u89c8\u5668\u672a\u80fd\u6e05\u7406\u5e42\u7b49\u952e\uff1b\u8bf7\u5237\u65b0\u9875\u9762\u540e\u518d\u521b\u5efa\u540c\u540d\u9879\u76ee', 'warning');
-        }
-        showToast(verifiedGates ? verifiedProjectGateSummary(verifiedGates) : '\u9879\u76ee\u5df2\u6210\u529f\u521b\u5efa\u5e76\u521d\u59cb\u5316\u672c\u5730\u5de5\u7a0b\u76ee\u5f55', 'success');
-        setDispatchStatus('ok', 'POST /api/asset-registry/projects \u771f\u5b9e\u521b\u5efa\u6210\u529f');
-        HardwareDeck.closeModal('newProjectModal');
-        nameInput.value = '';
-        if (descInput) descInput.value = '';
-        if (gatesInput) gatesInput.value = '';
-        window.GWProjectDateRange?.setRange(document.querySelector('#newProjectModal [data-project-date-range]'), '', '');
-        render();
-      } else {
+      if (submissionGen !== state.createSubmissionGen) return;
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
+        if (submissionGen !== state.createSubmissionGen) return;
         if (res.status === 503) setDispatchStatus('service_unavailable', 'HTTP ' + res.status);
         else if (res.status === 404 || res.status === 501) setDispatchStatus('not_integrated', 'HTTP ' + res.status);
-        const errMsg = extractErrorMessage(errJson, res) || '新建项目失败';
+        const errMsg = (typeof extractErrorMessage === 'function' ? extractErrorMessage(errJson, res) : null) || '新建项目失败';
+        reportCreateError(errMsg);
         showToast(errMsg, 'error');
+        setBusy(false);
+        return;
       }
+
+      const resData = await res.json();
+      if (submissionGen !== state.createSubmissionGen) return;
+      const raw = resData.project || resData;
+      // 契约回传稳定ID、版本与冻结目录绑定；补齐项目卡片渲染所需名称。
+      const created = {
+        ...raw,
+        id: raw.id || raw.project_id,
+        name: raw.name || payload.name,
+        project_type: raw.project_type || payload.project_type,
+        description: raw.description ?? payload.description,
+        workspace_mode: raw.workspace_mode || payload.workspace_mode,
+        workspace_dir: raw.workspace_dir ?? payload.workspace_dir ?? null
+      };
+      const existingIndex = state.projects.findIndex(item => (item.id || item.project_id) === created.id);
+      if (existingIndex >= 0) state.projects[existingIndex] = { ...state.projects[existingIndex], ...created };
+      else state.projects.unshift(created);
+      if (created.id) {
+        localStorage.setItem('workspace_project_id', created.id);
+        localStorage.setItem('workspace_project_name', created.name || created.title || payload.name);
+        selectProject(created.id);
+      }
+
+      let verifiedGates = null;
+      if (Array.isArray(payload.gates)) {
+        try {
+          const gatesRes = await fetch(`/api/asset-registry/projects/${encodeURIComponent(created.id)}/gates`, {
+            method: 'GET', credentials: 'same-origin'
+          });
+          if (submissionGen !== state.createSubmissionGen) return;
+          const gatesData = await gatesRes.json().catch(() => null);
+          const gates = gatesData?.gates;
+          const matchesRequest = Array.isArray(gates) && gates.length === payload.gates.length &&
+            gates.every((gate, index) => gate.project_id === created.id &&
+              gate.code === String(payload.gates[index].code).trim().toLowerCase() &&
+              gate.name === payload.gates[index].name && gate.state === 'pending' && gate.version === 1);
+          if (!gatesRes.ok || gatesData?.project_id !== created.id || !matchesRequest) {
+            throw new Error('gate readback did not match the submitted project');
+          }
+          verifiedGates = gates;
+        } catch (e) {
+          if (submissionGen !== state.createSubmissionGen) return;
+          console.warn('\u9879\u76ee\u521b\u5efa\u5df2\u786e\u8ba4\uff0c\u9636\u6bb5\u95e8\u56de\u8bfb\u5c1a\u672a\u9a8c\u8bc1:', e);
+          setDispatchStatus('service_unavailable', 'GET /api/asset-registry/projects/{project_id}/gates');
+          showToast('\u9879\u76ee\u5df2\u521b\u5efa\uff0c\u4f46\u9636\u6bb5\u95e8\u56de\u8bfb\u672a\u9a8c\u8bc1\uff1b\u8bf7\u4fdd\u6301\u5185\u5bb9\u76f8\u540c\u91cd\u8bd5\uff0c\u5e42\u7b49\u952e\u4f1a\u9632\u6b62\u91cd\u590d\u521b\u5efa', 'warning');
+          setBusy(false);
+          render();
+          return;
+        }
+      }
+
+      const requestKeyCleared = clearProjectCreateRequestId(payload.client_request_id);
+      setDispatchStatus('ok', 'POST /api/asset-registry/projects 真实创建成功');
+      if (!requestKeyCleared) {
+        showToast('项目已创建，但浏览器未能清理幂等键；请刷新页面后再创建同名项目', 'warning');
+      }
+      showToast(verifiedGates ? verifiedProjectGateSummary(verifiedGates) : '项目已成功创建并初始化本地工程目录', 'success');
+      setBusy(false);
+      HardwareDeck.closeModal('newProjectModal');
+      nameInput.value = '';
+      if (descInput) descInput.value = '';
+      if (gatesInput) gatesInput.value = '';
+      if (workspaceDirInput) workspaceDirInput.value = '';
+      if (typeof setNewProjectWorkspaceMode === 'function') setNewProjectWorkspaceMode('default');
+      window.GWProjectDateRange?.setRange(document.querySelector('#newProjectModal [data-project-date-range]'), '', '');
+      render();
+
+      // 写后刷新：尝试从后端同步最新项目列表；刷新失败不得否定已成功创建。
+      if (typeof refreshAfterProjectCreate === 'function') refreshAfterProjectCreate(created);
     } catch (e) {
+      if (submissionGen !== state.createSubmissionGen) return;
       console.error('新建项目请求失败:', e);
-      showToast('网络连接异常，新建项目失败', 'error');
+      const errMsg = '网络连接异常，新建项目失败';
+      reportCreateError(errMsg);
+      showToast(errMsg, 'error');
+      setBusy(false);
     }
   }
 
@@ -1388,6 +1697,12 @@ window.WorkbenchProjects = (function () {
     if (shotsInput) shotsInput.value = rawNumber(p.shots) === null ? 0 : rawNumber(p.shots);
     if (progressInput) progressInput.value = rawNumber(p.progress) === null ? '' : rawNumber(p.progress);
     if (descInput) descInput.value = p.description || '';
+    const wsDisplay = document.getElementById('editProjectWorkspaceDirDisplay');
+    if (wsDisplay) {
+      const wsMeta = resolveProjectWorkspaceDisplay(p);
+      wsDisplay.textContent = wsMeta.fullPath;
+      wsDisplay.title = wsMeta.title;
+    }
     const dateRange = document.querySelector('#editProjectModal [data-project-date-range]');
     window.GWProjectDateRange?.setRange(dateRange, p.start_at, p.due_at);
 
@@ -1784,6 +2099,7 @@ window.WorkbenchProjects = (function () {
 
   function init() {
     if (!document.getElementById('projectsCardsStream')) return;
+    bindNewProjectModalCloseGuard();
     syncFilters();
     // 不在初始化阶段读资产规模：此时卡片尚未由 render() 生成，会命中 0 个节点。
     load();
@@ -1845,6 +2161,11 @@ window.WorkbenchProjects = (function () {
     restoreAssetFromTrash,
     restoreProjectContentFromTrash,
     restoreCanvasFromTrash,
+    openNewProjectModal,
+    closeNewProjectModal,
+    setNewProjectWorkspaceMode,
+    updateNewProjectWorkspacePreview,
+    pickNewProjectWorkspaceDir,
     handleCreateProject,
     confirmAction,
     executeConfirmedAction,

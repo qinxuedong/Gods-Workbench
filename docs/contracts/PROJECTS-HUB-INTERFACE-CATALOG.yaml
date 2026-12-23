@@ -32,6 +32,8 @@ interfaces:
             version: integer
             archived_at: "string(datetime) | null"
             deleted_at: "string(datetime) | null"
+            workspace_mode: "enum(default|custom) | null | optional"
+            workspace_dir: "string | null | optional"
     errors:
       401: "未认证，需重新登录"
       403: "无读取权限"
@@ -50,6 +52,8 @@ interfaces:
       gates: "array<object> | optional; 最多32项，按输入顺序创建"
       gate.code: "string(1..64); 字母数字/下划线/短横线，trim后小写去重"
       gate.name: "string(1..120)"
+      workspace_mode: "enum(default|custom) | optional; 默认 default"
+      workspace_dir: "string | null | optional; workspace_mode=custom 时必填绝对路径"
     status:
       - 200
       - 201
@@ -57,17 +61,21 @@ interfaces:
       - 401
       - 403
       - 409
+      - 503
     schema:
       response_200_201:
         project:
           project_id: string
           version: integer
+          workspace_mode: "enum(default|custom) | optional"
+          workspace_dir: "string | optional"
     errors:
-      400: "请求体不合法或缺少必填字段"
+      400: "请求体不合法、缺少必填字段，或目录冲突/越界（PROJECT_WORKSPACE_CONFLICT / PROJECT_WORKSPACE_OVERLAPS_ASSET_ROOT / INVALID_PROJECTS_ROOT）"
       401: "未认证"
       403: "无创建权限"
       409: "同主体同幂等键对应不同请求内容"
-    acceptance: "创建成功后返回稳定 project_id；同键重试不重复创建项目或门。"
+      503: "目录初始化或状态提交失败已回滚，或项目媒体根路径不可用（PROJECT_WORKSPACE_INIT_FAILED / PROJECTS_ROOT_UNAVAILABLE）"
+    acceptance: "创建成功后返回稳定 project_id 与冻结的 workspace_mode/workspace_dir，并原子初始化 5 个标准阶段子目录；同键重试不重复创建项目或门。"
 
   - name: update_project
     method: PATCH
@@ -95,10 +103,11 @@ interfaces:
           project_id: string
           version: integer
     errors:
+      400: "请求体不合法或尝试修改创建时已冻结的 workspace_mode/workspace_dir（extra=forbid）"
       409: "CAS 版本冲突"
       403: "无编辑权限"
       401: "未认证"
-    acceptance: "expected_version 匹配时更新成功并返回新版本；冲突必须返回 409。"
+    acceptance: "expected_version 匹配时更新成功并返回新版本；改名不迁移已冻结物理目录；冲突必须返回 409。"
 
   - name: archive_project
     method: DELETE
