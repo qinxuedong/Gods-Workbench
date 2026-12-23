@@ -196,6 +196,7 @@ tests/frontend/qin-751-script-review-json.test.mjs
 tests/frontend/qin-753-projects-root-settings.test.mjs
 tests/frontend/qin-755-project-card-asset-count.test.mjs
 tests/frontend/qin-758-script-output-budget-streaming.test.mjs
+tests/frontend/qin-773-episode-action-reentry-abort.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

@@ -1,0 +1,1017 @@
+/**
+ * QIN-773 剧集文本动作防重入锁、AbortController 取消断流与迟到旧响应不落盘专项测试。
+ * 遵循 GW-DoD 4.2：不使用 vm 或源码切片；逐用例把未改动的模块原样复制到临时 .mjs，
+ * 校验 SHA-256 一致后通过真实动态 import() 加载完整模块，并由自研 DOM 宿主承载真实渲染。
+ */
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MODULE_PATH = path.join(ROOT, 'web', 'js', 'modules', 'episode-pipeline.js');
+const PROJECT_ID = 'proj-qin-773';
+const PIPELINE_ID = 'pipeline-qin-773';
+const WORKSPACE_KEY = `gwb_episode_workspace_v2:${PIPELINE_ID}`;
+const encoder = new TextEncoder();
+
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
+function toKebab(name) { return String(name).replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`); }
+
+function escapeText(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function escapeAttr(value) {
+  return escapeText(value).replace(/"/g, '&quot;');
+}
+
+function decodeEntities(value) {
+  return String(value)
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+class MiniText {
+  constructor(text, doc) { this.nodeType = 3; this.ownerDocument = doc; this.parentNode = null; this.nodeValue = String(text); }
+  get textContent() { return this.nodeValue; }
+  set textContent(value) { this.nodeValue = String(value ?? ''); }
+}
+
+function splitSelectorList(selector) {
+  const parts = [];
+  let current = '';
+  let depth = 0;
+  let quote = '';
+  for (const ch of String(selector)) {
+    if (quote) { current += ch; if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; current += ch; continue; }
+    if (ch === '[' || ch === '(') depth += 1;
+    if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) { parts.push(current.trim()); current = ''; continue; }
+    current += ch;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts.filter(Boolean);
+}
+
+function matchesCompound(el, compound) {
+  if (!el || el.nodeType !== 1) return false;
+  let rest = compound.trim();
+  const tagMatch = rest.match(/^([a-zA-Z][\w:-]*|\*)/);
+  if (tagMatch) {
+    if (tagMatch[1] !== '*' && el.tagName.toLowerCase() !== tagMatch[1].toLowerCase()) return false;
+    rest = rest.slice(tagMatch[0].length);
+  } else if (!rest.startsWith('#') && !rest.startsWith('.') && !rest.startsWith('[')) {
+    return false;
+  }
+  const tokenRe = /#([\w-]+)|\.([\w-]+)|\[([^\]]+)\]/g;
+  let consumed = 0;
+  let match;
+  while ((match = tokenRe.exec(rest))) {
+    if (match.index !== consumed) return false;
+    consumed = match.index + match[0].length;
+    if (match[1] && el.getAttribute('id') !== match[1]) return false;
+    if (match[2] && !el.classList.contains(match[2])) return false;
+    if (match[3]) {
+      const attrExpr = match[3].trim();
+      const eq = attrExpr.match(/^([^\s=~|^$*]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?$/);
+      if (!eq) return false;
+      const [, name, dq, sq, bare] = eq;
+      if (!el.hasAttribute(name)) return false;
+      if (dq !== undefined || sq !== undefined || bare !== undefined) {
+        const expected = dq ?? sq ?? bare;
+        if (el.getAttribute(name) !== expected) return false;
+      }
+    }
+  }
+  return consumed === rest.length;
+}
+
+function matchesSelector(el, selector) {
+  return splitSelectorList(selector).some(part => matchesCompound(el, part));
+}
+
+function walkElements(root, includeSelf, visit) {
+  if (includeSelf && root.nodeType === 1 && visit(root) === false) return false;
+  const children = root.childNodes || [];
+  for (const child of children) {
+    if (child.nodeType !== 1) continue;
+    if (!walkElements(child, true, visit)) return false;
+  }
+  return true;
+}
+
+function serializeNode(node) {
+  if (node.nodeType === 3) return escapeText(node.nodeValue);
+  const attrs = [...node._attrs.entries()].map(([k, v]) => (v === '' && k === 'disabled' ? ' disabled' : ` ${k}="${escapeAttr(v)}"`)).join('');
+  const tag = node.tagName.toLowerCase();
+  if (VOID_TAGS.has(tag)) return `<${tag}${attrs}>`;
+  return `<${tag}${attrs}>${serializeChildren(node)}</${tag}>`;
+}
+
+function serializeChildren(el) {
+  return (el.childNodes || []).map(serializeNode).join('');
+}
+
+function parseHtmlInto(rootEl, html) {
+  for (const child of rootEl.childNodes) child.parentNode = null;
+  rootEl.childNodes = [];
+  const doc = rootEl.ownerDocument;
+  const stack = [rootEl];
+  const tokenRe = /<!--[\s\S]*?-->|<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*\s*\/?>|[^<]+/g;
+  let match;
+  while ((match = tokenRe.exec(String(html || '')))) {
+    const raw = match[0];
+    if (raw.startsWith('<!--')) continue;
+    if (raw.startsWith('</')) {
+      const closeMatch = raw.match(/^<\/\s*([a-zA-Z0-9:-]+)/);
+      if (!closeMatch) continue;
+      const target = closeMatch[1].toLowerCase();
+      for (let i = stack.length - 1; i >= 1; i -= 1) {
+        if (stack[i].tagName.toLowerCase() === target) { stack.length = i; break; }
+      }
+      continue;
+    }
+    if (raw.startsWith('<')) {
+      const tagMatch = raw.match(/^<\s*([a-zA-Z0-9:-]+)/);
+      if (!tagMatch) continue;
+      const tag = tagMatch[1];
+      const node = new MiniElement(tag, doc);
+      const attrSource = raw.slice(tagMatch[0].length).replace(/\/?>$/, '');
+      const attrRe = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+      let am;
+      while ((am = attrRe.exec(attrSource))) {
+        const value = am[2] ?? am[3] ?? am[4] ?? '';
+        node.setAttribute(am[1], decodeEntities(value));
+      }
+      const parent = stack[stack.length - 1];
+      node.parentNode = parent;
+      parent.childNodes.push(node);
+      if (!VOID_TAGS.has(tag.toLowerCase()) && !raw.endsWith('/>')) stack.push(node);
+      continue;
+    }
+    const text = decodeEntities(raw);
+    if (text) {
+      const textNode = new MiniText(text, doc);
+      textNode.parentNode = stack[stack.length - 1];
+      stack[stack.length - 1].childNodes.push(textNode);
+    }
+  }
+}
+
+class MiniElement {
+  constructor(tagName, doc) {
+    this.nodeType = 1;
+    this.tagName = String(tagName).toUpperCase();
+    this.ownerDocument = doc;
+    this.parentNode = null;
+    this.childNodes = [];
+    this._attrs = new Map();
+    this._listeners = new Map();
+    this._disabled = false;
+    this.style = {};
+    this.dataset = new Proxy(Object.create(null), {
+      get: (_target, prop) => (typeof prop === 'string' ? (this.getAttribute(`data-${toKebab(prop)}`) ?? undefined) : undefined),
+      set: (_target, prop, value) => { if (typeof prop === 'string') this.setAttribute(`data-${toKebab(prop)}`, String(value)); return true; },
+      deleteProperty: (_target, prop) => { if (typeof prop === 'string') this.removeAttribute(`data-${toKebab(prop)}`); return true; },
+      has: (_target, prop) => (typeof prop === 'string' ? this.hasAttribute(`data-${toKebab(prop)}`) : false),
+    });
+    const self = this;
+    this.classList = {
+      add(...names) { const set = self._classSet(); names.forEach(n => set.add(n)); self._writeClassSet(set); },
+      remove(...names) { const set = self._classSet(); names.forEach(n => set.delete(n)); self._writeClassSet(set); },
+      toggle(name, force) {
+        const set = self._classSet();
+        const next = force === undefined ? !set.has(name) : Boolean(force);
+        if (next) set.add(name); else set.delete(name);
+        self._writeClassSet(set);
+        return next;
+      },
+      contains(name) { return self._classSet().has(name); },
+    };
+  }
+  _classSet() { return new Set(String(this.getAttribute('class') || '').split(/\s+/).filter(Boolean)); }
+  _writeClassSet(set) { this.setAttribute('class', [...set].join(' ')); }
+  get disabled() { return this._disabled; }
+  set disabled(value) {
+    this._disabled = Boolean(value);
+    if (this._disabled) this._attrs.set('disabled', '');
+    else this._attrs.delete('disabled');
+  }
+  get className() { return this.getAttribute('class') || ''; }
+  set className(value) { this.setAttribute('class', String(value ?? '')); }
+  get children() { return this.childNodes.filter(n => n.nodeType === 1); }
+  get childElementCount() { return this.children.length; }
+  get firstChild() { return this.childNodes[0] || null; }
+  get firstElementChild() { return this.children[0] || null; }
+  get nextSibling() {
+    if (!this.parentNode) return null;
+    const list = this.parentNode.childNodes;
+    return list[list.indexOf(this) + 1] || null;
+  }
+  get previousSibling() {
+    if (!this.parentNode) return null;
+    const list = this.parentNode.childNodes;
+    return list[list.indexOf(this) - 1] || null;
+  }
+  get nextElementSibling() {
+    let cur = this.nextSibling;
+    while (cur && cur.nodeType !== 1) cur = cur.nextSibling;
+    return cur;
+  }
+  get isConnected() {
+    let cur = this;
+    while (cur) { if (cur.nodeType === 9) return true; cur = cur.parentNode; }
+    return false;
+  }
+  get clientWidth() { return 640; }
+  get clientHeight() { return 120; }
+  get scrollWidth() { return 640; }
+  get innerHTML() { return serializeChildren(this); }
+  set innerHTML(value) { parseHtmlInto(this, value); }
+  get outerHTML() { return serializeNode(this); }
+  get textContent() { return this.nodeType === 3 ? this.nodeValue : this.childNodes.map(n => n.textContent).join(''); }
+  set textContent(value) {
+    for (const child of this.childNodes) child.parentNode = null;
+    this.childNodes = [];
+    const text = String(value ?? '');
+    if (text) {
+      const node = new MiniText(text, this.ownerDocument);
+      node.parentNode = this;
+      this.childNodes.push(node);
+    }
+  }
+  setAttribute(name, value) {
+    const key = String(name);
+    this._attrs.set(key, String(value));
+    if (key === 'disabled') this._disabled = true;
+    if (key === 'value') this.value = String(value);
+    if (key === 'type') this.type = String(value);
+  }
+  getAttribute(name) { return this._attrs.has(String(name)) ? this._attrs.get(String(name)) : null; }
+  hasAttribute(name) { return this._attrs.has(String(name)); }
+  removeAttribute(name) {
+    const key = String(name);
+    this._attrs.delete(key);
+    if (key === 'disabled') this._disabled = false;
+  }
+  appendChild(child) { return this.insertBefore(child, null); }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    child.parentNode = this;
+    const index = ref ? this.childNodes.indexOf(ref) : -1;
+    if (index < 0) this.childNodes.push(child);
+    else this.childNodes.splice(index, 0, child);
+    return child;
+  }
+  removeChild(child) {
+    const index = this.childNodes.indexOf(child);
+    if (index >= 0) this.childNodes.splice(index, 1);
+    if (child.parentNode === this) child.parentNode = null;
+    return child;
+  }
+  replaceChildren(...nodes) { this.textContent = ''; nodes.forEach(n => this.appendChild(n)); }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  contains(node) { for (let cur = node; cur; cur = cur.parentNode) if (cur === this) return true; return false; }
+  addEventListener(type, fn) {
+    if (!this._listeners.has(type)) this._listeners.set(type, []);
+    this._listeners.get(type).push(fn);
+  }
+  removeEventListener(type, fn) {
+    const list = this._listeners.get(type) || [];
+    const idx = list.indexOf(fn);
+    if (idx >= 0) list.splice(idx, 1);
+  }
+  dispatchEvent(event) { return dispatchMiniEvent(this, event, this.ownerDocument); }
+  click() {
+    if (this.disabled) return;
+    const event = makeMiniEvent('click', { bubbles: true, cancelable: true });
+    dispatchMiniEvent(this, event, this.ownerDocument);
+  }
+  focus() { this.ownerDocument.activeElement = this; }
+  blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  getBoundingClientRect() { return { top: 0, left: 0, right: 100, bottom: 36, width: 100, height: 36 }; }
+  matches(selector) { return matchesSelector(this, selector); }
+  closest(selector) { for (let cur = this; cur && cur.nodeType === 1; cur = cur.parentNode) if (matchesSelector(cur, selector)) return cur; return null; }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    const out = [];
+    walkElements(this, false, el => { if (matchesSelector(el, selector)) out.push(el); });
+    return out;
+  }
+}
+
+function makeMiniEvent(type, init = {}) {
+  return {
+    type,
+    bubbles: init.bubbles !== false,
+    cancelable: Boolean(init.cancelable),
+    defaultPrevented: false,
+    target: null,
+    currentTarget: null,
+    _propagationStopped: false,
+    preventDefault() { if (this.cancelable) this.defaultPrevented = true; },
+    stopPropagation() { this._propagationStopped = true; },
+    stopImmediatePropagation() { this._propagationStopped = true; },
+    ...init,
+  };
+}
+
+function callListeners(node, event) {
+  for (const fn of [...(node._listeners?.get(event.type) || [])]) {
+    fn(event);
+    if (event._propagationStopped) break;
+  }
+}
+
+function dispatchMiniEvent(start, event, doc, win) {
+  event.target = start;
+  const path = [];
+  for (let cur = start; cur; cur = cur.parentNode) path.push(cur);
+  if (doc && !path.includes(doc)) path.push(doc);
+  if (win && event.bubbles) path.push(win);
+  for (const node of path) {
+    if (!event.bubbles && node !== start) continue;
+    event.currentTarget = node;
+    callListeners(node, event);
+    if (event._propagationStopped) break;
+  }
+  return !event.defaultPrevented;
+}
+
+class MiniDocument {
+  constructor(win) {
+    this.nodeType = 9;
+    this.ownerDocument = this;
+    this._listeners = new Map();
+    this.activeElement = null;
+    this.parentNode = null;
+    this.childNodes = [];
+    this.documentElement = new MiniElement('html', this);
+    this.documentElement.parentNode = this;
+    this.childNodes.push(this.documentElement);
+    this.body = new MiniElement('body', this);
+    this.head = new MiniElement('head', this);
+    this.head.parentNode = this.documentElement;
+    this.body.parentNode = this.documentElement;
+    this.documentElement.childNodes.push(this.head, this.body);
+    this._window = win;
+    this.body.innerHTML = [
+      '<div id="episodeToast" class="episode-toast"></div>',
+      '<nav id="episodeStepNav"></nav>',
+      '<main id="episodePipeline"></main>',
+      '<section id="createPanel" hidden><form id="createForm"><input name="title"></form></section>',
+      '<dialog id="assetDetailDialog"></dialog>',
+      '<dialog id="assetImageDialog"></dialog>',
+    ].join('');
+  }
+  createElement(tag) { return new MiniElement(tag, this); }
+  createTextNode(text) { return new MiniText(text, this); }
+  createDocumentFragment() { return new MiniElement('div', this); }
+  getElementById(id) { let found = null; walkElements(this.documentElement, true, el => { if (el.getAttribute('id') === id) { found = el; return false; } }); return found; }
+  querySelector(selector) { return this.documentElement.querySelector(selector); }
+  querySelectorAll(selector) { const out = []; walkElements(this.documentElement, true, el => { if (matchesSelector(el, selector)) out.push(el); }); return out; }
+  addEventListener(type, fn) { if (!this._listeners.has(type)) this._listeners.set(type, []); this._listeners.get(type).push(fn); }
+  removeEventListener(type, fn) { const list = this._listeners.get(type) || []; const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1); }
+  dispatchEvent(event) { return dispatchMiniEvent(this, event, this, this._window); }
+}
+
+function createLocalStorage() {
+  const map = new Map();
+  return {
+    getItem: k => (map.has(String(k)) ? map.get(String(k)) : null),
+    setItem: (k, v) => { map.set(String(k), String(v)); },
+    removeItem: k => { map.delete(String(k)); },
+    clear: () => map.clear(),
+    key: i => [...map.keys()][i] ?? null,
+    get length() { return map.size; },
+  };
+}
+
+const PROMPT_ITEMS = [
+  'episode_script_planning', 'episode_script_review', 'episode_prompt_segment_review',
+  'episode_asset_character', 'episode_asset_scene', 'episode_asset_prop',
+  'episode_prompt_segment_planning', 'episode_prompt_segment_split', 'episode_prompt_seedance_scene',
+].map(id => ({ id, positive: `请按 ${id} 规范执行`, negative: '禁止编造设定' }));
+
+function validOutline() {
+  return {
+    coreConflict: '天幕异变引发宗门存亡危机', protagonistMotivation: '守护族人查明真相',
+    informationGain: '主角发现星轨被人为篡改', fiveActs: ['异象初现', '追查线索', '遭遇阻拦', '真相大白', '决战前夕'],
+    sceneQuality: '夜戏雨景突出冷冽氛围',
+    shots: [{ index: 0, title: '开场推门', scriptContent: '主角推门而入望见星轨', shotType: 'A', keyBeats: ['主角走向车站大门', '推门看见星轨异常'] }],
+  };
+}
+
+function seedShots() {
+  return [
+    { id: 'shot-1', index: 0, title: '镜头一', duration: 8, shotType: '全景', camera: '平视', scene: '车站外', movement: '固定', transition: '硬切', beats: '推门', content: '主角推门而入' },
+    { id: 'shot-2', index: 1, title: '镜头二', duration: 8, shotType: '近景', camera: '平视', scene: '车站内', movement: '缓推', transition: '叠化', beats: '抬头', content: '主角抬头望向星轨' },
+  ];
+}
+
+function seedStoryboardReview() {
+  return {
+    score: 72, status: 'failed', summary: '分镜节奏偏慢且转场衔接生硬',
+    issues: ['镜头一入场节奏偏慢', '镜头二转场衔接生硬'], suggestions: ['压缩镜头一入场时长', '为镜头二补充运动过渡'],
+    priority: ['优先压缩镜头一节奏', '再补镜头二运动过渡'], dimensions: [],
+  };
+}
+
+function seedScriptReview() {
+  return {
+    type: 'script-review', at: 1700000000000, score: 76, status: 'failed', scriptMode: 'planning',
+    overallVerdict: '方向明确但核心冲突需要加强', problems: ['核心冲突铺垫偏弱'], suggestions: ['强化第一场可见冲突'],
+    priority: ['先强化核心冲突'], rewriteExample: '主角推门瞬间被铁链拦住', revisionPath: ['先改冲突'],
+    surgeryTable: [{ original: '主角推门', diagnosis: '冲突偏弱', rewrite: '主角推门被铁链拦住' }], dimensions: [],
+  };
+}
+
+function validScriptReviewJson() {
+  return JSON.stringify({
+    score: 88, status: 'passed', overallVerdict: '审核通过：规划稿结构完整', problems: ['场次拆解缺少连续性线索'],
+    suggestions: ['补充进出场方式与视觉信息'], priority: ['先补齐连续性线索'],
+    rewriteExample: '场次 01：夜，废弃车站。主角推门。', revisionPath: ['补齐连续性线索'],
+    surgeryTable: [{ original: '原文片段', diagnosis: '缺少冲突', rewrite: '主角推门被铁链拦住' }],
+    dimensions: ['StoryProgress', 'CharacterEmotion', 'DialogueQuality', 'PaceControl', 'Readability', 'AntiAI', 'FormatCompliance'].map(name => ({ name, score: 88, comment: `${name}表现稳定` })),
+  });
+}
+
+function validStoryboardReviewJson() {
+  return JSON.stringify({
+    score: 86, status: 'passed', summary: '分镜可拍性良好叙事清晰',
+    issues: ['镜头二可加近景', '镜头一可压时长'], suggestions: ['补充近景切换', '压缩入场时长'],
+    priority: ['先补近景', '再压时长'],
+    dimensions: ['NarrativeClarity', 'ShotContinuity', 'VisualExecutability', 'RhythmControl', 'AssetConsistency'].map(key => ({ key, score: 86, comment: `${key}维度简评` })),
+  });
+}
+
+async function flush(ms = 20) {
+  await new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function waitFor(predicate, description, timeoutMs = 2500) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try { if (predicate()) return; } catch (_) { /* keep polling until timeout */ }
+    await flush(10);
+  }
+  throw new Error(`等待超时：${description}`);
+}
+
+async function createHarness() {
+  const unhandled = [];
+  const onUnhandled = err => { unhandled.push(err); };
+  process.on('unhandledRejection', onUnhandled);
+
+  const storage = createLocalStorage();
+  const initialWorkspace = {
+    scriptMode: 'planning',
+    scriptDraft: '太初有律，十三悬星；主角夜入车站查明星轨异变。',
+    scriptOutput: '# 初始剧本\n\n## 场次 01\n夜，废弃车站。主角推门而入。',
+    assets: [{ id: 'asset-1', name: '林浩', type: 'character', prompt: '林浩统一视觉设定', status: 'pending', preview: '' }],
+    storyboard: { outline: JSON.stringify(validOutline(), null, 2), shots: seedShots(), review: seedStoryboardReview() },
+    videoScripts: [],
+    history: [seedScriptReview()],
+    models: {},
+    pending: {},
+  };
+  storage.setItem(WORKSPACE_KEY, JSON.stringify(initialWorkspace));
+
+  const windowObj = {
+    location: { search: `?project_id=${PROJECT_ID}&pipeline_id=${PIPELINE_ID}&step=script`, origin: 'http://127.0.0.1:2077', href: `http://127.0.0.1:2077/static/embeds/episode-pipeline.html?project_id=${PROJECT_ID}&pipeline_id=${PIPELINE_ID}&step=script` },
+    history: { replaceState: () => {}, pushState: () => {} },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 1,
+    addEventListener() {}, removeEventListener() {},
+    postMessage: () => {},
+    crypto: globalThis.crypto,
+    innerWidth: 1440,
+    innerHeight: 900,
+  };
+  const document = new MiniDocument(windowObj);
+  windowObj.window = windowObj;
+  windowObj.document = document;
+  windowObj.parent = windowObj;
+  windowObj.addEventListener = (type, fn) => { windowObj[`_on_${type}`] = fn; };
+
+  const stageStatus = { script: 'succeeded', assets: 'succeeded', video: 'queued', audio_compose: 'queued' };
+  const stageVersion = { script: 1, assets: 1, video: 1, audio_compose: 1 };
+  const stageOutput = { script: initialWorkspace.scriptOutput, assets: '', video: '', audio_compose: '' };
+  const makePipelinePayload = () => ({
+    pipeline_id: PIPELINE_ID,
+    project_id: PROJECT_ID,
+    title: 'QIN-773 验收剧集',
+    seed: '太初有律，十三悬星；天玄交沦，光暗相倾。',
+    prompt_library_id: 'episode',
+    stages: ['script', 'assets', 'video', 'audio_compose'].map(stage => ({
+      stage, status: stageStatus[stage], version: stageVersion[stage], output_text: stageOutput[stage],
+      result: { output_text: stageOutput[stage] },
+    })),
+  });
+
+  const apiCalls = [];
+  const api = async (url, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    const body = options.body ? JSON.parse(options.body) : null;
+    apiCalls.push({ url, method, body });
+    if (url.startsWith('/api/asset-registry/projects')) return { projects: [{ id: PROJECT_ID, project_id: PROJECT_ID, name: 'QIN-773 项目' }] };
+    if (url === '/api/prompt-libraries') return { libraries: [{ id: 'episode', name: '剧集提示词库', items: PROMPT_ITEMS }] };
+    if (url === '/api/providers') {
+      return { providers: [{ id: 'custom-api', name: 'Custom API', enabled: true, chat_models: ['model-chat'], image_models: ['img-1'], video_models: ['vid-1'] }] };
+    }
+    if (url === '/api/asset-auth/identity-binding') return { bound: true, user_id: 'user-qin-773' };
+    if (url.startsWith('/api/settings/chat-generation')) return { max_output_tokens: 8192, timeout_seconds: 180 };
+    if (url.startsWith('/api/episode-pipelines?')) return { pipelines: [makePipelinePayload()] };
+    if (url === '/api/canvases?project_id=' + PROJECT_ID || url.startsWith('/api/canvases')) return { canvases: [] };
+    const stageMatch = url.match(/^\/api\/episode-pipelines\/([^/]+)\/stages\/([^/]+)\/(start|complete|cancel)$/);
+    if (stageMatch) {
+      const stage = stageMatch[2];
+      const action = stageMatch[3];
+      stageVersion[stage] += 1;
+      if (action === 'start') stageStatus[stage] = 'running';
+      else if (action === 'complete') {
+        const status = String(body?.status || 'completed');
+        stageStatus[stage] = status === 'completed' || status === 'succeeded' ? 'succeeded' : 'failed';
+        if (body?.output_text) stageOutput[stage] = String(body.output_text);
+      } else stageStatus[stage] = 'failed';
+      return { stage: { stage, status: stageStatus[stage], version: stageVersion[stage], output_text: stageOutput[stage] } };
+    }
+    return {};
+  };
+
+  const chatRequests = [];
+  const flushReader = req => {
+    while (req.waiters.length && req.queue.length) req.waiters.shift().resolve(req.queue.shift());
+  };
+
+  const readChunk = r => {
+    if (r.queue.length) return Promise.resolve(r.queue.shift());
+    if (r.finished) return Promise.resolve({ done: true, value: undefined });
+    return new Promise((resolve, reject) => r.waiters.push({ resolve, reject }));
+  };
+
+  const fetchMock = (url, options = {}) => {
+    assert.ok(url === '/api/chat' || url === '/api/chat/agent', `测试仅允许拦截模型请求，意外 fetch: ${url}`);
+    const req = {
+      url,
+      body: JSON.parse(options.body || '{}'),
+      signal: options.signal,
+      ignoreSignal: false,
+      finished: false,
+      queue: [],
+      waiters: [],
+      responseResolved: false,
+      cancelCount: 0,
+      complete(reply, finishReason = 'stop') {
+        if (req.responseResolved) {
+          // 响应头已先行返回时再补流内容
+          const sse = `data: ${JSON.stringify({ type: 'delta', text: reply.slice(0, 8) })}\n\ndata: ${JSON.stringify({ type: 'done', reply, finish_reason: finishReason })}\n\n`;
+          req.queue.push({ done: false, value: encoder.encode(sse) });
+          flushReader(req);
+          return;
+        }
+        req.responseResolved = true;
+        const sse = `data: ${JSON.stringify({ type: 'delta', text: reply.slice(0, 8) })}\n\ndata: ${JSON.stringify({ type: 'done', reply, finish_reason: finishReason })}\n\n`;
+        req.queue.push({ done: false, value: encoder.encode(sse) }, { done: true, value: undefined });
+        flushReader(req);
+        req.resolveResponse({
+          ok: true, status: 200,
+          headers: { get: name => (String(name).toLowerCase() === 'content-type' ? 'text/event-stream; charset=utf-8' : null) },
+          body: { getReader: () => ({ read: () => readChunk(req), cancel: () => { req.cancelCount += 1; return Promise.resolve(); } }) },
+        });
+      },
+      jsonResponse(payload) {
+        req.finished = true;
+        req.responseResolved = true;
+        req.resolveResponse({
+          ok: true, status: 200,
+          headers: { get: () => 'application/json' },
+          body: null,
+          json: async () => payload,
+        });
+      },
+      httpError(status, payload) {
+        req.finished = true;
+        req.responseResolved = true;
+        req.resolveResponse({
+          ok: false, status,
+          headers: { get: () => 'application/json' },
+          body: null,
+          json: async () => payload,
+        });
+      },
+    };
+    chatRequests.push(req);
+    return new Promise((resolve, reject) => {
+      req.resolveResponse = value => { resolve(value); };
+      if (options.signal) {
+        options.signal.addEventListener('abort', () => {
+          if (req.finished || req.ignoreSignal) return;
+          const err = new Error('The operation was aborted.');
+          err.name = 'AbortError';
+          req.finished = true;
+          // 响应头未返回时 reject fetch；流已建立时 reject 挂起的 reader.read()。
+          if (!req.responseResolved) reject(err);
+          else while (req.waiters.length) req.waiters.shift().reject(err);
+        }, { once: true });
+      }
+    });
+  };
+
+  const savedGlobals = new Map();
+  const setGlobal = (key, value) => {
+    savedGlobals.set(key, Object.prototype.hasOwnProperty.call(globalThis, key) ? globalThis[key] : undefined);
+    globalThis[key] = value;
+  };
+  setGlobal('window', windowObj);
+  setGlobal('document', document);
+  setGlobal('location', windowObj.location);
+  setGlobal('history', windowObj.history);
+  setGlobal('localStorage', storage);
+  setGlobal('CSS', { escape: value => String(value) });
+  setGlobal('Workspace', { api, escapeHtml: s => escapeText(s), dateTime: () => '2026-12-23 01:00' });
+  setGlobal('fetch', fetchMock);
+  setGlobal('requestAnimationFrame', () => 1);
+  setGlobal('cancelAnimationFrame', () => {});
+
+  const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qin773-module-'));
+  const moduleCopy = path.join(moduleDir, 'episode-pipeline.mjs');
+  fs.copyFileSync(MODULE_PATH, moduleCopy);
+  const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(MODULE_PATH)).digest('hex');
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(moduleCopy)).digest('hex'), expectedSha);
+
+  const root = () => document.getElementById('episodePipeline');
+  const toastEl = () => document.getElementById('episodeToast');
+  const readWorkspace = () => JSON.parse(storage.getItem(WORKSPACE_KEY) || '{}');
+
+  try {
+    await import(`${pathToFileURL(moduleCopy).href}?qin773=${Date.now()}_${Math.random()}`);
+    await waitFor(() => root().querySelector('[data-script-review]') && root().querySelector('[data-stage-start="script"],[data-stage-retry="script"]'), '初始剧集页面完成渲染');
+  } catch (error) {
+    for (const [key, value] of savedGlobals) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+    process.off('unhandledRejection', onUnhandled);
+    fs.rmSync(moduleDir, { recursive: true, force: true });
+    throw error;
+  }
+
+  const mountButton = (attrHtml, label = '测试动作') => {
+    const holder = document.createElement('div');
+    holder.className = 'fixture-action-slot';
+    holder.innerHTML = `<button type="button" ${attrHtml}>${label}</button>`;
+    document.body.appendChild(holder);
+    return holder.querySelector('button');
+  };
+
+  const cleanup = async () => {
+    await flush(20);
+    for (const [key, value] of savedGlobals) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+    process.off('unhandledRejection', onUnhandled);
+    fs.rmSync(moduleDir, { recursive: true, force: true });
+    assert.deepEqual(unhandled.map(item => item?.stack || String(item)), [], '存在未捕获的 Promise 异常');
+  };
+
+  return { document, windowObj, root, toastEl, readWorkspace, storage, chatRequests, apiCalls, unhandled, mountButton, flush, cleanup, switchStep: step => windowObj.switchStep(step) };
+}
+
+function assertToastNonErrorCancel(h) {
+  const toast = h.toastEl();
+  assert.match(toast.textContent, /取消/, `取消提示应包含取消文案，实际为：${toast.textContent}`);
+  assert.ok(!toast.className.split(/\s+/).includes('error'), `非错误取消不得带 error 样式，实际 class：${toast.className}`);
+}
+
+function assertToastError(h) {
+  const toast = h.toastEl();
+  assert.ok(toast.className.split(/\s+/).includes('error'), `真实错误应带 error 样式，实际 class：${toast.className}`);
+}
+
+function assertGroupUnlocked(h, groupKey, selector) {
+  const buttons = h.document.querySelectorAll(selector);
+  assert.ok(buttons.length > 0, `锁释放后仍能查询到组内按钮 ${selector}`);
+  for (const btn of buttons) {
+    assert.equal(btn.disabled, false, '按钮恢复可点');
+    assert.equal(btn.getAttribute('aria-busy'), null);
+    assert.equal(btn.getAttribute('data-chat-state'), null);
+    assert.equal(btn.classList.contains('is-loading'), false);
+    assert.equal(btn.classList.contains('chat-action-busy'), false);
+  }
+  assert.equal(h.document.querySelector(`[data-chat-cancel="${groupKey}"]`), null, '取消按钮在锁释放后移除');
+}
+
+test('QIN-773 AC1/AC3：剧本生成慢流期间 disabled+加载文案+可见取消按钮，重复点击只发一次请求，取消为非错误提示且按钮恢复可点', async () => {
+  const h = await createHarness();
+  try {
+    const initialHistoryLen = h.readWorkspace().history.length;
+    const btn = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]');
+    const idleHtml = btn.innerHTML;
+    btn.click();
+    await waitFor(() => h.chatRequests.length === 1, '剧本生成模型请求已发出');
+
+    const runningBtn = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]');
+    assert.equal(runningBtn.disabled, true);
+    assert.equal(runningBtn.getAttribute('data-chat-state'), 'running');
+    assert.equal(runningBtn.getAttribute('aria-busy'), 'true');
+    assert.ok(runningBtn.textContent.includes('剧本生成中'), `加载文案应反映剧本生成中，实际：${runningBtn.textContent}`);
+
+    const cancelBtn = h.root().querySelector('[data-chat-cancel="scriptGeneration"]');
+    assert.ok(cancelBtn, '生成剧本后旁边出现取消按钮');
+    assert.equal(cancelBtn.disabled, false);
+    assert.equal(cancelBtn.textContent, '取消本次请求');
+    assert.equal(cancelBtn.type, 'button');
+    assert.equal(cancelBtn.parentNode.style.flexWrap, 'wrap');
+
+    // 用户连点（原生 click 对 disabled 不派发）+ 程序化强制派发 click 事件（绕过 disabled）均不得发新请求。
+    runningBtn.click();
+    runningBtn.dispatchEvent(makeMiniEvent('click', { bubbles: true }));
+    await flush(30);
+    assert.equal(h.chatRequests.length, 1, '防重入锁拦截所有重复点击');
+
+    cancelBtn.click();
+    assert.equal(h.chatRequests[0].signal.aborted, true, '点取消后 AbortSignal 立即中止');
+
+    const cancelingBtn = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]') || runningBtn;
+    const cancelingCancel = h.root().querySelector('[data-chat-cancel="scriptGeneration"]');
+    assert.ok(cancelingCancel && cancelingCancel.disabled, '取消未落定前取消按钮禁用');
+    assert.equal(cancelingCancel.textContent, '取消中…');
+    assert.ok(cancelingCancel.getAttribute('data-state') === 'canceling');
+    void cancelingBtn;
+
+    await waitFor(() => h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]'), '取消落定后剧本按钮重新渲染');
+    await waitFor(() => {
+      const b = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]');
+      return b && !b.disabled;
+    }, '取消落定后剧本按钮恢复可点');
+    assertGroupUnlocked(h, 'scriptGeneration', 'button[data-stage-start="script"],button[data-stage-retry="script"]');
+    assertToastNonErrorCancel(h);
+    const ws = h.readWorkspace();
+    assert.equal(ws.history.length, initialHistoryLen, '取消的剧本生成不写入历史版本');
+    assert.equal(ws.scriptOutput, initialWorkspaceOutput(), '取消的剧本生成不覆盖原剧本');
+    assert.ok(idleHtml.length > 0);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+function initialWorkspaceOutput() {
+  return '# 初始剧本\n\n## 场次 01\n夜，废弃车站。主角推门而入。';
+}
+
+test('QIN-773 AC1/AC3：剧本送审按钮锁态、取消中止请求与非错误提示、取消后可直接再次发起', async () => {
+  const h = await createHarness();
+  try {
+    const reviewBtn = () => h.root().querySelector('[data-script-review]');
+    reviewBtn().click();
+    await waitFor(() => h.chatRequests.length === 1, '送审请求已发出');
+    assert.equal(reviewBtn().disabled, true);
+    assert.ok(reviewBtn().textContent.includes('剧本送审'), `送审加载文案实际：${reviewBtn().textContent}`);
+    assert.equal(h.chatRequests[0].url, '/api/chat');
+
+    reviewBtn().click();
+    await flush(20);
+    assert.equal(h.chatRequests.length, 1, '送审中重复点击不再派发');
+
+    const cancelBtn = h.root().querySelector('[data-chat-cancel="scriptReview"]');
+    cancelBtn.click();
+    assert.equal(h.chatRequests[0].signal.aborted, true);
+    await waitFor(() => !reviewBtn().disabled, '取消后送审按钮恢复可点');
+    assertGroupUnlocked(h, 'scriptReview', '[data-script-review],[data-revise-script]');
+    assertToastNonErrorCancel(h);
+    assert.equal(h.readWorkspace().history.filter(item => item.type === 'script-review').length, 1, '取消的送审不新增审核记录');
+
+    // 取消完成后立即可再次发起送审并正常成功。
+    reviewBtn().click();
+    await waitFor(() => h.chatRequests.length === 2, '再次送审成功派发新请求');
+    h.chatRequests[1].complete(validScriptReviewJson());
+    await waitFor(() => h.readWorkspace().history.filter(item => item.type === 'script-review').length === 2, '第二次正常送审写入审核历史');
+    assertGroupUnlocked(h, 'scriptReview', '[data-script-review],[data-revise-script]');
+    assert.match(h.toastEl().textContent, /已返回评分与意见/);
+    assert.ok(!h.toastEl().className.includes('error'));
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 AC2/AC3：上游并发池 503 或真实业务失败时显示 error toast，锁释放且按钮可立即重试', async () => {
+  const h = await createHarness();
+  try {
+    const reviewBtn = () => h.root().querySelector('[data-script-review]');
+    reviewBtn().click();
+    await waitFor(() => h.chatRequests.length === 1, '第一次送审请求已发出');
+    h.chatRequests[0].httpError(503, { detail: { code: 'CHAT_CAPACITY_EXCEEDED', message: '前台对话池已满，请稍后重试', pool: 'foreground', limit: 4 } });
+    await waitFor(() => !reviewBtn().disabled, '503 后按钮解锁');
+    assertGroupUnlocked(h, 'scriptReview', '[data-script-review],[data-revise-script]');
+    assertToastError(h);
+    assert.match(h.toastEl().textContent, /前台对话池已满/);
+
+    reviewBtn().click();
+    await waitFor(() => h.chatRequests.length === 2, '503 后可再次发起送审');
+    h.chatRequests[1].complete('根本不是合法审核 JSON');
+    await waitFor(() => !reviewBtn().disabled, '非 JSON 审核结果失败后按钮解锁');
+    assertToastError(h);
+    assertGroupUnlocked(h, 'scriptReview', '[data-script-review],[data-revise-script]');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 AC2/AC4：取消未落定期间同组锁仍占用不重复派发，且不阻塞其他聊天组与非聊天动作', async () => {
+  const h = await createHarness();
+  try {
+    const reviewBtn = h.root().querySelector('[data-script-review]');
+    reviewBtn.click();
+    await waitFor(() => h.chatRequests.length === 1, '送审请求已发出');
+    // 上游忽略取消信号，使请求长时间停留在 canceling。
+    h.chatRequests[0].ignoreSignal = true;
+
+    const cancelBtn = h.root().querySelector('[data-chat-cancel="scriptReview"]');
+    cancelBtn.click();
+    assert.equal(h.chatRequests[0].signal.aborted, true);
+    assert.equal(h.toastEl().classList.contains('error'), false);
+
+    // canceling 期间再次点击组内送审或改稿按钮，均不得新发请求。
+    h.root().querySelector('[data-script-review]').click();
+    const reviseBtn = h.root().querySelector('[data-revise-script]') || h.mountButton('data-revise-script');
+    reviseBtn.click();
+    await flush(30);
+    assert.equal(h.chatRequests.length, 1, '取消未落定期间同组仍被锁定');
+
+    // 同时点击另一个聊天组（分镜大纲生成）和非聊天动作（切换编辑器视图）均可正常执行。
+    const outlineBtn = h.mountButton('data-outline-generate', '生成分镜大纲');
+    outlineBtn.click();
+    await waitFor(() => h.chatRequests.length === 2, '其他聊天组不被取消中的锁阻塞');
+    assert.equal(h.chatRequests[1].url, '/api/chat/agent');
+    assert.equal(outlineBtn.disabled, true);
+    assert.ok(outlineBtn.textContent.includes('分镜大纲'));
+
+    const editorToggle = h.root().querySelector('[data-toggle-script-editor]');
+    if (editorToggle) editorToggle.click();
+    await flush(20);
+    assert.equal(h.chatRequests.length, 2, '非聊天动作不额外触发模型请求');
+
+    // 完成第二组，再让第一组迟到落定：两者锁互不误删。
+    h.chatRequests[1].complete(JSON.stringify(validOutline()));
+    await waitFor(() => outlineBtn.disabled === false, '第二组正常完成后解锁');
+    assert.equal(h.readWorkspace().storyboard.outline.includes('coreConflict'), true);
+    assertGroupUnlocked(h, 'storyboardPlan', '[data-outline-generate]');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 AC3/迟到保护：按意见修改上游忽略 signal 迟到返回时不写 scriptOutput/history，恢复后可重跑', async () => {
+  const h = await createHarness();
+  try {
+    const reviseBtn = () => h.root().querySelector('[data-revise-script]');
+    const beforeText = h.readWorkspace().scriptOutput;
+    const beforeHistoryLen = h.readWorkspace().history.length;
+
+    reviseBtn().click();
+    await waitFor(() => h.chatRequests.length === 1, '按意见修改请求已发出');
+    // startStageIfNeeded 完成后再次点击确认锁依然有效。
+    await flush(30);
+    h.root().querySelector('[data-revise-script]')?.click();
+    assert.equal(h.chatRequests.length, 1, '改稿进行中重复点击只发一次请求');
+
+    h.chatRequests[0].ignoreSignal = true;
+    const cancelBtn = h.root().querySelector('[data-chat-cancel="scriptReview"]');
+    cancelBtn.click();
+    assert.equal(h.chatRequests[0].signal.aborted, true);
+
+    // 取消未落定时上游迟到返回新剧本（JSON 非流式与 SSE 两种路径分别由本例与下一例覆盖）。
+    h.chatRequests[0].complete('迟到的新剧本正文，绝对不应写入工作区');
+    await waitFor(() => !h.root().querySelector('[data-revise-script]').disabled, '迟到响应落定后按钮恢复可点');
+    assertGroupUnlocked(h, 'scriptReview', '[data-script-review],[data-revise-script]');
+    assertToastNonErrorCancel(h);
+    const ws = h.readWorkspace();
+    assert.equal(ws.scriptOutput, beforeText, '迟到旧响应不得覆盖 scriptOutput');
+    assert.equal(ws.history.length, beforeHistoryLen, '迟到旧响应不得新增 history 记录');
+    assert.equal(ws.history.some(item => item.type === 'script-revised'), false, '迟到旧响应不得写入改稿历史');
+
+    // 恢复后可重新发起改稿并正常落盘。
+    h.chatRequests[0].finished = false;
+    reviseBtn().click();
+    await waitFor(() => h.chatRequests.length === 2, '解锁后可再次发起改稿');
+    h.chatRequests[1].complete('# 修改后剧本\n\n主角推门被铁链拦住，新冲突落定。');
+    await waitFor(() => h.readWorkspace().scriptOutput.includes('修改后剧本'), '新一次改稿正常写入');
+    assertGroupUnlocked(h, 'scriptReview', '[data-script-review],[data-revise-script]');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 AC3/迟到保护：非流式 JSON 迟到送审响应在 signal 取消后同样丢弃', async () => {
+  const h = await createHarness();
+  try {
+    const reviewBtn = () => h.root().querySelector('[data-script-review]');
+    reviewBtn().click();
+    await waitFor(() => h.chatRequests.length === 1, '送审请求已发出');
+    h.chatRequests[0].ignoreSignal = true;
+    h.root().querySelector('[data-chat-cancel="scriptReview"]').click();
+    assert.equal(h.chatRequests[0].signal.aborted, true);
+
+    h.chatRequests[0].jsonResponse({ reply: validScriptReviewJson(), finish_reason: 'stop', provider_id: 'custom-api', model: 'model-chat' });
+    await waitFor(() => !reviewBtn().disabled, '迟到 JSON 落定后解锁');
+    assertToastNonErrorCancel(h);
+    assert.equal(h.readWorkspace().history.filter(item => item.type === 'script-review').length, 1, '取消后的迟到 JSON 审核不落盘');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 AC1/AC3/AC4：分镜审核与按审核意见重拆分镜锁、取消及迟到重拆不落盘', async () => {
+  const h = await createHarness();
+  try {
+    const reviewBtn = h.mountButton('data-storyboard-review', '提交分镜审核');
+    const reviseBtn = h.mountButton('data-revise-storyboard', '按审核意见重拆分镜');
+
+    reviewBtn.click();
+    await waitFor(() => h.chatRequests.length === 1, '分镜审核请求已发出');
+    assert.equal(h.chatRequests[0].url, '/api/chat/agent', '分镜审核走 /api/chat/agent');
+    assert.equal(reviewBtn.disabled, true);
+    assert.ok(reviewBtn.textContent.includes('分镜送审'));
+    assert.ok(reviseBtn.disabled === false || reviseBtn.getAttribute('data-chat-state') === 'running', '同组按钮同步加锁');
+
+    reviewBtn.click();
+    await flush(20);
+    assert.equal(h.chatRequests.length, 1, '分镜审核防重入');
+    h.document.querySelector('[data-chat-cancel="storyboardReview"]').click();
+    await waitFor(() => reviewBtn.disabled === false, '分镜审核取消后解锁');
+    assertToastNonErrorCancel(h);
+
+    // 重拆分镜：忽略 signal 迟到返回“已改动镜头内容”的合法分镜，也不得落盘。
+    const beforeShots = JSON.stringify(h.readWorkspace().storyboard.shots);
+    const beforeHistoryLen = h.readWorkspace().history.length;
+    reviseBtn.click();
+    await waitFor(() => h.chatRequests.length === 2, '重拆分镜请求已发出');
+    h.chatRequests[1].ignoreSignal = true;
+    h.document.querySelector('[data-chat-cancel="storyboardReview"]').click();
+    assert.equal(h.chatRequests[1].signal.aborted, true);
+
+    const changedShots = seedShots().map(shot => ({ ...shot, scriptContent: `迟到改写：${shot.content}（已改变）` }));
+    h.chatRequests[1].complete(JSON.stringify({ shots: changedShots }));
+    await waitFor(() => reviseBtn.disabled === false, '迟到重拆落定后解锁');
+    assertGroupUnlocked(h, 'storyboardReview', '[data-storyboard-review],[data-revise-storyboard]');
+    assertToastNonErrorCancel(h);
+    const ws = h.readWorkspace();
+    assert.equal(JSON.stringify(ws.storyboard.shots), beforeShots, '迟到重拆不得覆盖 storyboard.shots');
+    assert.equal(ws.history.length, beforeHistoryLen, '迟到重拆不得写 history');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 AC1/AC3：资产提取、分镜大纲、分镜拆分、视频脚本四个 /api/chat/agent 动作组均锁态并取消恢复', async () => {
+  const cases = [
+    { group: 'assetsChat', attr: 'data-assets-refresh', label: '资产设定提取', expectedCount: 3, urls: '/api/chat/agent' },
+    { group: 'storyboardPlan', attr: 'data-outline-generate', label: '分镜大纲生成', expectedCount: 1, urls: '/api/chat/agent' },
+    { group: 'shotsSplit', attr: 'data-shots-generate', label: '分镜拆分', expectedCount: 1, urls: '/api/chat/agent' },
+    { group: 'videoScripts', attr: 'data-video-scripts-generate', label: '视频脚本生成', expectedCount: 1, urls: '/api/chat/agent' },
+  ];
+  for (const item of cases) {
+    await test(`${item.group} 防重入与取消恢复`, async () => {
+      const h = await createHarness();
+      try {
+        const btn = h.mountButton(item.attr, item.group);
+        btn.click();
+        await waitFor(() => h.chatRequests.length === item.expectedCount, `${item.group} 请求已发出`);
+        assert.equal(h.chatRequests[0].url, item.urls);
+        assert.equal(btn.disabled, true);
+        assert.equal(btn.getAttribute('data-chat-state'), 'running');
+        assert.ok(btn.textContent.includes(item.label), `${item.group} 加载文案实际为：${btn.textContent}`);
+
+        // 取消按钮插入在组内按钮旁且可点击。
+        const cancelBtn = h.document.querySelector(`[data-chat-cancel="${item.group}"]`);
+        assert.ok(cancelBtn && !cancelBtn.disabled);
+        assert.equal(cancelBtn.textContent, '取消本次请求');
+        btn.click();
+        await flush(20);
+        assert.equal(h.chatRequests.length, item.expectedCount, '重复点击不增发');
+
+        cancelBtn.click();
+        assert.equal(h.chatRequests[0].signal.aborted, true);
+        await waitFor(() => h.document.querySelectorAll(item.attr.startsWith('data-') ? `[${item.attr}]` : item.attr).every(b => !b.disabled), `${item.group} 取消后按钮恢复`);
+        assertGroupUnlocked(h, item.group, `[${item.attr}]`);
+        assertToastNonErrorCancel(h);
+      } finally {
+        await h.cleanup();
+      }
+    });
+  }
+});

@@ -1,0 +1,17 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1092,
+  "authorization_basis": "GitHub Issue #1092 (QIN-773), 剧集送审/改稿防重入与取消断流，及对话并发前后台分池与可配上限, 2026-12-23",
+  "files": [
+    "gw/asset_registry/video_descriptions.py",
+    "gw/settings/chat.py",
+    "tests/contracts/settings/test_qin_773_chat_concurrency_pools.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-773-episode-action-reentry-abort.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1092.json",
+    "web/js/modules/episode-pipeline.js"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-773：剧集流水线文本生成/送审/改稿按钮防重入锁、取消断流与非错误提示及迟到旧响应不落盘；对话并发拆分前台池（默认4）与后台池（默认2）及环境变量上限与503占用摘要；补充后端与前端专项测试及 node-files 登记。"
+}
