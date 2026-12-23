@@ -29,6 +29,8 @@ from gw.settings import execution_config
 
 TIMEOUT_SECONDS = 30.0
 MAX_OUTPUT_TOKENS = 512
+MIN_REQUESTED_OUTPUT_TOKENS = 64
+MAX_REQUESTED_OUTPUT_TOKENS = 8192
 MAX_CONCURRENT_REQUESTS = 2
 _USAGE_SOURCE = "chat_completions.usage.completion_tokens"
 _CHAT_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
@@ -299,6 +301,17 @@ def _extract_reply(raw: Any) -> tuple[str, str | None]:
                 raw.get("model"), str
             ) else None
     return "", raw.get("model") if isinstance(raw.get("model"), str) else None
+
+
+def _extract_finish_reason(raw: Any) -> str | None:
+    """仅提取标准 choices[0].finish_reason 字符串，便于调用方诊断长度截断。"""
+    if not isinstance(raw, dict):
+        return None
+    choices = raw.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return None
+    reason = choices[0].get("finish_reason")
+    return reason if isinstance(reason, str) else None
 
 
 def _build_metrics(
@@ -610,6 +623,7 @@ def complete_messages(
             "provider_id": config["provider_id"],
             "model": config["model"],
             "status_code": response.status_code,
+            "finish_reason": _extract_finish_reason(raw),
             "metrics": metrics,
             "data_status": "ok",
             "data_gaps": []
@@ -676,14 +690,37 @@ def complete_messages(
 def complete(payload: dict[str, Any], *, agent: bool = False) -> dict[str, Any]:
     """调用单轮真实 Chat Completions；维持已有 `/api/chat` 兼容行为。"""
     endpoint = "/api/chat/agent" if agent else "/api/chat"
-    message = str((payload or {}).get("message") or "")
-    # The legacy chat path retains its 512-token bound; only the typed agent
-    # entry point may use the separately validated agent output budget.
+    raw_payload = payload or {}
+    message = str(raw_payload.get("message") or "")
+    messages: list[dict[str, Any]] = []
+    system_prompt = raw_payload.get("system_prompt")
+    if isinstance(system_prompt, str) and system_prompt.strip():
+        messages.append({"role": "system", "content": system_prompt.strip()})
+    messages.append({"role": "user", "content": message})
+    # 未显式传 max_output_tokens 时保留历史 512 默认值以兼容既有契约；
+    # 调用方可在 64–8192 的受控边界内申请更长的输出预算。
+    max_output_tokens = MAX_OUTPUT_TOKENS
+    requested_output_tokens = raw_payload.get("max_output_tokens")
+    if requested_output_tokens is not None:
+        if (
+            type(requested_output_tokens) is not int
+            or not MIN_REQUESTED_OUTPUT_TOKENS
+            <= requested_output_tokens
+            <= MAX_REQUESTED_OUTPUT_TOKENS
+        ):
+            _fail(
+                400,
+                "INVALID_REQUEST",
+                "max_output_tokens 必须是 64-8192 的整数",
+                endpoint,
+                reason="invalid_output_limit",
+            )
+        max_output_tokens = requested_output_tokens
     result = complete_messages(
-        payload or {},
-        [{"role": "user", "content": message}],
+        raw_payload,
+        messages,
         timeout_seconds=int(TIMEOUT_SECONDS),
-        max_output_tokens=MAX_OUTPUT_TOKENS,
+        max_output_tokens=max_output_tokens,
         endpoint=endpoint,
     )
     result["agent"] = bool(agent)
