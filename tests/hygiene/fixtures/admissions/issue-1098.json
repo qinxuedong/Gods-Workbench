@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1098,
+  "authorization_basis": "GitHub Issue #1098 (QIN-775), 2026-12-23",
+  "files": [
+    "gw/asset_registry/store.py",
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/repository.py",
+    "tests/contracts/assets/test_qin_775_index_snapshot_cache.py",
+    "tests/contracts/assets/test_qin_370_asset_index_batching.py",
+    "tests/contracts/assets/test_qin_722_registry_sqlite_store.py",
+    "tests/hygiene/fixtures/admissions/issue-1098.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-775：根快照缓存键由整库 change_seq 改为 roots_revision（store 层根 section 写入自动 bump），根快照构建移出全局 condition 锁并加 single-flight，根配置改用轻量只读 section；新增契约测试覆盖缓存不再被 enrich flush 击穿。"
+}
+

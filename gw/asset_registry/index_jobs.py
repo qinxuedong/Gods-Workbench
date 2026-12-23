@@ -56,6 +56,8 @@ MAX_ACTIVE = 16
 MAX_JOBS = 1000
 MAX_FILES = 250000
 MAX_ENTRIES = 500000
+# QIN-775：等待同一根快照键的 single-flight 构建结果上限；超时后自行构建。
+ROOT_SNAPSHOT_WAIT_SECONDS = 30.0
 _LIFECYCLE_LOG = logging.getLogger("gw.asset_registry.index_jobs")
 # 单文件完整 sha256 上限：超过该大小的文件改用采样哈希（QIN-564）。
 # 完整哈希大文件代价过高（试点库 102 个 >512MiB 文件占 48.4% 字节），
@@ -1074,6 +1076,14 @@ def _root_configuration_fingerprint(aliases):
 def _legacy_root_configuration_fingerprint(aliases):
     """读取升级前已入队任务使用的指纹格式。"""
     return _digest({key: str(value) for key, value in sorted(aliases.items())})
+
+
+def _normalize_root_snapshot(value):
+    """兼容历史三元组缓存值，统一成 (指纹, 旧指纹, 根别名, 阻断 ID) 四元组。"""
+    if len(value) == 4:
+        return value
+    fingerprint, legacy_fingerprint, canonical = value
+    return fingerprint, legacy_fingerprint, canonical, set()
 
 
 def _actor(auth):
@@ -2734,6 +2744,8 @@ class IndexJobs:
         self.condition = threading.Condition(self.lock)
         self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gw-index")
         self._root_snapshot_cache = {}
+        # QIN-775：根快照 single-flight 登记（键=根快照缓存键，值=完成事件）。
+        self._root_snapshot_inflight: dict[str, threading.Event] = {}
         self._runtime_path_configuration = _runtime_path_configuration()
         self._lifecycle_hooks_lock = threading.Lock()
         self._lifecycle_hooks: dict[str, dict[str, Any]] = {}
@@ -2887,50 +2899,85 @@ class IndexJobs:
                     state_files.append(None)
                 else:
                     state_files.append((info.st_mtime_ns, info.st_size))
-            # QIN-722 / QIN-723：SQLite 主存储激活后，根配置缓存签名须纳入
-            # change_seq；按主库与 WAL 文件 stat 签名缓存序号，避免扫描热路径
-            # 每文件多次开关只读 SQLite 连接。
+            # QIN-775：根快照缓存键改用「根配置版本」（roots_revision），不再纳入
+            # 整库 change_seq。enrich 每次 flush 都会推进 change_seq，若继续参与
+            # 缓存键，则每 8MiB chunk 的 checkpoint 都会判定缓存失效，进而在全局
+            # 锁内重建 24 万级只读快照，把哈希/视频 worker 全部串行化。
             from gw.asset_registry import store as registry_store
 
             db_path = self.root / registry_store.REGISTRY_DB_FILENAME
-            wal_path = Path(f"{db_path}-wal")
-            try:
-                db_info = db_path.stat()
-                db_stat = (db_info.st_mtime_ns, db_info.st_size)
-            except OSError:
-                db_stat = None
-            try:
-                wal_info = wal_path.stat()
-                wal_stat = (wal_info.st_mtime_ns, wal_info.st_size)
-            except OSError:
-                wal_stat = None
-            if db_stat is None:
-                sqlite_change_seq = None
-            else:
-                db_key = os.path.normcase(os.path.abspath(db_path))
-                stat_sig = (db_stat, wal_stat)
-                seq_lock = getattr(self, "_sqlite_seq_cache_lock", None)
-                seq_cache = getattr(self, "_sqlite_seq_cache", None)
-                cached = None
-                if seq_lock is not None and isinstance(seq_cache, dict):
-                    with seq_lock:
-                        cached = seq_cache.get(db_key)
-                if cached is not None and cached[0] == stat_sig:
-                    sqlite_change_seq = cached[1]
-                else:
-                    sqlite_change_seq = registry_store.read_change_seq(db_path)
-                    if seq_lock is not None and isinstance(seq_cache, dict):
-                        with seq_lock:
-                            seq_cache[db_key] = (stat_sig, sqlite_change_seq)
+            roots_revision = self._sqlite_roots_revision(registry_store, db_path)
             return _digest(
                 {
                     "allowed_roots": os.environ.get(storage.ALLOWED_ROOTS_ENV, ""),
                     "state_files": state_files,
-                    "registry_sqlite_change_seq": sqlite_change_seq,
+                    "registry_roots_revision": roots_revision,
                 }
             )
         except (CleanroomException, OSError, ValueError):
             return None
+
+    def _sqlite_roots_revision(self, registry_store, db_path):
+        """按主库/WAL 的 stat 签名缓存根配置版本，避免热路径反复开关 SQLite。"""
+        try:
+            db_info = db_path.stat()
+            db_stat = (db_info.st_mtime_ns, db_info.st_size)
+        except OSError:
+            return None
+        wal_path = Path(f"{db_path}-wal")
+        try:
+            wal_info = wal_path.stat()
+            wal_stat = (wal_info.st_mtime_ns, wal_info.st_size)
+        except OSError:
+            wal_stat = None
+        db_key = os.path.normcase(os.path.abspath(db_path))
+        stat_sig = (db_stat, wal_stat)
+        seq_lock = getattr(self, "_sqlite_seq_cache_lock", None)
+        seq_cache = getattr(self, "_sqlite_seq_cache", None)
+        if seq_lock is not None and isinstance(seq_cache, dict):
+            with seq_lock:
+                cached = seq_cache.get(db_key)
+            if cached is not None and cached[0] == stat_sig:
+                return cached[1]
+        revision = registry_store.read_roots_revision(db_path)
+        if seq_lock is not None and isinstance(seq_cache, dict):
+            with seq_lock:
+                seq_cache[db_key] = (stat_sig, revision)
+        return revision
+
+    def _begin_root_snapshot(self, key):
+        """登记根快照构建的 single-flight，返回 ``(完成事件, 是否本线程构建)``。
+
+        QIN-775：只在登记时短暂持有 ``self.condition``，登记后立即释放，真正的
+        快照构建在锁外进行，避免持全局锁做整库级只读快照而阻塞 flush 与 worker。
+        """
+        if not key:
+            return None, True
+        event = threading.Event()
+        with self.condition:
+            existing = self._root_snapshot_inflight.get(key)
+            if existing is not None:
+                return existing, False
+            self._root_snapshot_inflight[key] = event
+        return event, True
+
+    def _end_root_snapshot(self, key, event, owner, snapshot):
+        """在 ``finally`` 内收尾：写缓存、清理 in_flight、notify_all 并唤醒等待者。
+
+        无论构建成功还是抛异常都会执行，避免异常路径下其他 worker 永久挂死。
+        """
+        if snapshot is not None and key:
+            with self.condition:
+                self._root_snapshot_cache[key] = _normalize_root_snapshot(snapshot)
+                if len(self._root_snapshot_cache) > MAX_ACTIVE:
+                    self._root_snapshot_cache.pop(next(iter(self._root_snapshot_cache)))
+        if not key or event is None:
+            return
+        with self.condition:
+            if owner:
+                self._root_snapshot_inflight.pop(key, None)
+            self.condition.notify_all()
+        event.set()
 
     def _check(self, job, *, refresh_roots: bool = False):
         if (
@@ -2953,7 +3000,8 @@ class IndexJobs:
         if refresh_roots and cache_key:
             self._root_snapshot_cache.pop(cache_key, None)
 
-        def _compute_snapshot():
+        def _build_root_snapshot():
+            """在全局锁外构建根快照（QIN-775），不触碰 ``self.condition``。"""
             data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
             purging_ids, _ = repo._purging_root_ids_and_keys(data_root=data_root)
             removed_ids = repo._removed_root_ids(data_root=data_root) if data_root is not None else set()
@@ -2961,16 +3009,29 @@ class IndexJobs:
             can, aliases = _roots()
             fp = _root_configuration_fingerprint(aliases)
             legacy_fp = _legacy_root_configuration_fingerprint(aliases)
-            if cache_key:
-                self._root_snapshot_cache[cache_key] = (
-                    fp,
-                    legacy_fp,
-                    can,
-                    blocked,
-                )
-                if len(self._root_snapshot_cache) > MAX_ACTIVE:
-                    self._root_snapshot_cache.pop(next(iter(self._root_snapshot_cache)))
             return fp, legacy_fp, can, blocked
+
+        def _compute_snapshot():
+            """single-flight 构建根快照：持锁登记后立即释放锁再构建。"""
+            key = cache_key or self._root_snapshot_key()
+            event, owner = self._begin_root_snapshot(key)
+            snapshot = None
+            try:
+                if not owner:
+                    event.wait(ROOT_SNAPSHOT_WAIT_SECONDS)
+                    cached_value = self._root_snapshot_cache.get(key) if key else None
+                    if cached_value is not None:
+                        return _normalize_root_snapshot(cached_value)
+                    # 构建方失败或超时：回退为自行构建，避免整条流水线卡死。
+                key_before = self._root_snapshot_key()
+                snapshot = _build_root_snapshot()
+                # QIN-775：构建前后比对「根快照键」本身；严禁比对 change_seq，
+                # enrich 每 1.5s 一次的 flush 会持续误判过期并触发无限重试。
+                if key_before != self._root_snapshot_key():
+                    snapshot = _build_root_snapshot()
+                return snapshot
+            finally:
+                self._end_root_snapshot(key, event, owner, snapshot)
 
         cached = self._root_snapshot_cache.get(cache_key) if cache_key else None
         if cached is None:

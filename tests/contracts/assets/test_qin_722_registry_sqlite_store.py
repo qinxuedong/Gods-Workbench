@@ -879,7 +879,8 @@ def test_snapshot_and_caches_invalidate_after_sqlite_commit(
     removed_after = repo._removed_root_ids_for_search()
     assert {"root_gone", "root_gone_child"} <= removed_after
     key_after = scanner._root_snapshot_key()
-    assert key_after != key_before, "SQLite change_seq 变化必须使根配置缓存键失效"
+    # QIN-775：缓存键改为根配置版本（roots_revision），purging_roots 写入必须使其失效。
+    assert key_after != key_before, "根相关 section 变化必须使根配置缓存键失效"
 
 
 def test_receipt_section_read_write_never_loads_or_rewrites_whole_registry(
