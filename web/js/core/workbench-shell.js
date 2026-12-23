@@ -792,8 +792,31 @@
     loadGlobalAgentDrawer();
     return null;
   }
-  function loadGlobalAgentDrawer() {
-    loadWorkbenchContextProvider();
+  function loadFloatingDismissal(onReady) {
+    if (window.FloatingDismissal?.register) {
+      if (typeof onReady === 'function') onReady();
+      return;
+    }
+    const host = document.head || document.body;
+    if (!host || !document.createElement) return;
+    const existing = document.querySelector('script[data-gw-floating-dismissal]');
+    if (existing) {
+      if (typeof onReady !== 'function') return;
+      if (window.FloatingDismissal?.register) onReady();
+      else existing.addEventListener('load', onReady, {once: true});
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = '/static/js/core/floating-dismissal.js';
+    script.async = false;
+    script.dataset.gwFloatingDismissal = '1';
+    if (typeof onReady === 'function') {
+      script.addEventListener('load', onReady, {once: true});
+      script.addEventListener('error', onReady, {once: true});
+    }
+    host.appendChild(script);
+  }
+  function appendGlobalAgentDrawerScript() {
     if (window.GlobalAgentDrawer?.toggle) {
       runPendingGlobalAgentToggle();
       return;
@@ -809,6 +832,17 @@
       runPendingGlobalAgentToggle();
     };
     host.appendChild(script);
+  }
+  function loadGlobalAgentDrawer() {
+    loadWorkbenchContextProvider();
+    if (window.GlobalAgentDrawer?.toggle) {
+      runPendingGlobalAgentToggle();
+      return;
+    }
+    // assets.html 等页面未预载 floating-dismissal.js；抽屉依赖浮层栈（Esc/外部点击/还焦），
+    // 先确保浮层栈脚本就绪再挂载抽屉脚本，避免无浮层栈时抽屉无法按 GW-UI-FW-01 关闭。
+    if (window.FloatingDismissal?.register) appendGlobalAgentDrawerScript();
+    else loadFloatingDismissal(appendGlobalAgentDrawerScript);
   }
   function bindGlobalAgentSurface() {
     if (window.__gwGlobalAgentShellBound) return;

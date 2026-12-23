@@ -969,7 +969,7 @@ async function bootShellHost(options = {}) {
   // 测试只聚焦本票链路，跳过无关的 shortcuts/omnibar 动态加载，避免注入无关脚本。
   globalThis.WorkbenchShortcuts = { bind() {} };
   globalThis.GWOmnibar = { init() {} };
-  await importFreshScript(SCRIPT.floating);
+  // 真实 assets.html 未预载 floating-dismissal.js：由 Shell 懒加载浮层栈后再加载抽屉脚本。
   await importFreshScript(SCRIPT.shell);
   await host.flushScripts();
   return { host, dom };
