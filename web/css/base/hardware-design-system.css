@@ -3162,6 +3162,124 @@ html[data-theme="light"] body .asset-organize-toast button.asset-organize-toast-
   color: var(--gw-text) !important;
   border-color: var(--gw-text-muted) !important;
 }
+
+/* QIN-772-PASS5-GW-SELECT-BRIDGE */
+html[data-theme="light"] body .workflow-workbench {
+  --text-main: var(--gw-text) !important;
+  --text-muted: var(--gw-text-muted) !important;
+  --text-dim: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger,
+html[data-theme="light"] body button.gw-select-trigger:hover:not(:disabled),
+html[data-theme="light"] body button.gw-select-trigger[aria-expanded="true"],
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger,
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger:hover:not(:disabled),
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger[aria-expanded="true"] {
+  background-color: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border-strong) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body button.gw-select-trigger .gw-select-trigger-text,
+html[data-theme="light"] body button.gw-select-trigger:hover:not(:disabled) .gw-select-trigger-text {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger .gw-select-trigger-arrow {
+  stroke: var(--gw-text-muted) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger[aria-expanded="true"] .gw-select-trigger-arrow {
+  stroke: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .select-shell:not([data-gw-select-shell="true"])::after, body .gw-select-shell:not([data-gw-select-shell="true"])::after {
+  background-color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger:focus-visible,
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger:focus-visible {
+  border-color: var(--gold-primary) !important;
+  outline: 2px solid var(--gw-focus-color) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body button.gw-select-trigger:disabled,
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger:disabled {
+  background-color: var(--gw-button-disabled-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-text) !important;
+  border-color: var(--gw-button-disabled-border) !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body button.gw-select-trigger:disabled .gw-select-trigger-text, body button.gw-select-trigger:disabled .gw-select-trigger-arrow {
+  color: var(--gw-button-disabled-text) !important;
+  stroke: var(--gw-button-disabled-text) !important;
+}
+html[data-theme="light"] body .gw-select-menu {
+  background: var(--gw-surface-overlay) !important;
+  background-color: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border-strong) !important;
+  box-shadow: 0 12px 28px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option {
+  color: var(--gw-text) !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option:hover:not(:disabled),
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-highlighted:not(:disabled),
+html[data-theme="light"] body .gw-select-menu .gw-select-option:focus-visible:not(:disabled) {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-selected,
+html[data-theme="light"] body .gw-select-menu .gw-select-option[aria-selected="true"],
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-selected:hover:not(:disabled),
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-selected.is-highlighted {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option:disabled,
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-disabled,
+html[data-theme="light"] body .gw-select-menu .gw-select-option[aria-disabled="true"],
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-disabled:hover,
+html[data-theme="light"] body .gw-select-menu .gw-select-option:disabled:hover {
+  color: var(--gw-text-muted) !important;
+  background-color: transparent !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-group-label {
+  color: rgb(55, 65, 81) !important;
+  background: transparent !important;
+}
+
+/* QIN-772-PASS5B-ACTIVE-AND-GOLDBTN */
+html[data-theme="light"] body .topbar-master-deck ~ * [data-section].active :is(span, strong, small, p, a, label),
+html[data-theme="light"] body .topbar-master-deck ~ * [data-section].active > *,
+html[data-theme="light"] body aside [data-section].active :is(span, strong, small, p, a, label),
+html[data-theme="light"] body nav [data-section].active :is(span, strong, small, p, a, label),
+html[data-theme="light"] body .topbar-master-deck ~ * [data-section]:hover :is(span, strong, small, p, a, label) {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .hw-btn-gold:not(:disabled):not([aria-disabled="true"]) :is(span, strong, small, b),
+html[data-theme="light"] body .primary-ignite:not(:disabled):not([aria-disabled="true"]) :is(span, strong, small, b),
+html[data-theme="light"] body .project-card-item .gw-card-footer .hw-btn-gold:not(:disabled):not([aria-disabled="true"]) :is(span, strong, small, b) {
+  color: var(--gw-engraved-text) !important;
+}
+
+/* QIN-772-PASS5B-OMNIBAR-SCRIM */
+html[data-theme="light"] body #gwOmnibar.gw-omnibar-backdrop,
+html[data-theme="light"] body .gw-omnibar-backdrop#gwOmnibar {
+  background: rgb(30 32 36 / .34) !important;
+  background-image: none !important;
+}
+
 /* QIN-772 GW-UI-THM-01 end */
 
 /* ==========================================================================

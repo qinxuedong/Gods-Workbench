@@ -2228,4 +2228,32 @@ html[data-theme="light"] .workflow-workbench .credential-cmd-line,
 html[data-theme="light"] .workflow-workbench .cmd-block code {
   color: var(--gold-primary) !important;
 }
+
+/* QIN-772-PASS5-WORKFLOW-VAR-BRIDGE */
+html[data-theme="light"] body .workflow-workbench {
+  --text-main: var(--gw-text) !important;
+  --text-muted: var(--gw-text-muted) !important;
+  --text-dim: var(--gw-text-muted) !important;
+}
+
+/* QIN-772-PASS5B-WORKFLOW-TEXT */
+html[data-theme="light"] body .workflow-workbench .wf-tree-idx,
+html[data-theme="light"] body .gw-side-bus-unified .wf-tree-idx {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .workflow-workbench .wf-tree-item.active :is(.wf-tree-name, .wf-tree-idx, .capsule-badge),
+html[data-theme="light"] body .gw-side-bus-unified .wf-tree-item.active :is(.wf-tree-name, .wf-tree-idx),
+html[data-theme="light"] body .workflow-workbench .wf-tree-item.active:hover :is(.wf-tree-name, .wf-tree-idx) {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .workflow-workbench [style*="color:rgba(255,255,255,0.65)"],
+html[data-theme="light"] body .workflow-workbench [style*="color: rgba(255, 255, 255, 0.65)"],
+html[data-theme="light"] body .workflow-workbench [style*="color:rgba(255,255,255,0.55)"],
+html[data-theme="light"] body .workflow-workbench [style*="color: rgba(255, 255, 255, 0.55)"] {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .workflow-workbench [style*="color:var(--primary)"],
+html[data-theme="light"] body .workflow-workbench [style*="color: var(--primary)"] {
+  color: var(--gold-primary) !important;
+}
 /* QIN-772 GW-UI-THM-01 end */

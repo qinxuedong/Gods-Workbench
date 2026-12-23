@@ -207,6 +207,7 @@ html[data-theme="light"] body {
   --text: rgb(30, 32, 36) !important;
   --strong-text: rgb(30, 32, 36) !important;
   --text-main: rgb(30, 32, 36) !important;
+  --text-muted: rgb(75, 80, 88) !important;
   --muted: rgb(75, 80, 88) !important;
   --gw-muted: rgb(75, 80, 88) !important;
   --faint: rgb(94, 99, 108) !important;

@@ -325,4 +325,13 @@ html[data-theme="light"] body #shareApp [role="status"],
 html[data-theme="light"] body #shareApp .share-status {
   color: var(--muted) !important;
 }
+
+/* QIN-772-PASS5B-SHARE-ERROR-PLAIN */
+html[data-theme="light"] body .share-access-error {
+  background: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
 /* QIN-772 GW-UI-THM-01 end */

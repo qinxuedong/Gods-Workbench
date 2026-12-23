@@ -526,4 +526,16 @@ html[data-theme="light"] body .gw-omnibar-panel :focus-visible:not(.gw-omnibar-i
 html[data-theme="light"] body .gw-omnibar-search-icon {
   color: var(--gold-primary) !important;
 }
+
+/* QIN-772-PASS5B-OMNIBAR-SCRIM-2 */
+html[data-theme="light"] body #gwOmnibar.gw-omnibar-backdrop,
+html[data-theme="light"] body .gw-omnibar-backdrop#gwOmnibar {
+  background: rgb(30 32 36 / .34) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body .gw-omnibar-panel {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+}
+
 /* QIN-772 GW-UI-THM-01 end */

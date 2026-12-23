@@ -1965,4 +1965,23 @@ html[data-theme="light"] body select[data-move-project] {
   color: var(--gw-text) !important;
   border-color: var(--gw-border) !important;
 }
+
+/* QIN-772-PASS5B-ASSET-BOOT-SKELETON */
+html[data-theme="light"] body #assetManagerBootSkeleton,
+html[data-theme="light"] body .asset-page #assetManagerBootSkeleton {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #assetManagerBootSkeleton strong {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #assetManagerBootSkeleton span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #assetManagerBootSkeleton .asset-boot-spinner {
+  border-color: rgb(185, 154, 96) !important;
+  border-top-color: var(--gold-primary) !important;
+}
+
 /* QIN-772 GW-UI-THM-01 end */
