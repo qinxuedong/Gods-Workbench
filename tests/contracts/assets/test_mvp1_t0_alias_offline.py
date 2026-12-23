@@ -26,6 +26,14 @@ def test_background_scan_accepts_network_root_resolved_to_unc(
     scanner.condition = threading.Condition(threading.RLock())
     job = {"scanned": 0}
     saved_counts = []
+
+    class _StubStore:
+        """QIN-775 起进度落盘在锁内回读最新任务记录，需要最小状态容器。"""
+
+        def read(self):
+            return {"jobs": {"mvp1-t0-network-root": dict(job)}}
+
+    scanner.store = _StubStore()
     monkeypatch.setattr(scanner, "_checkpoint", lambda *_args: job)
     monkeypatch.setattr(scanner, "_save", lambda data: saved_counts.append(data["scanned"]))
     monkeypatch.setattr(index_jobs, "PROGRESS_MIN_INTERVAL_SECONDS", 0)
