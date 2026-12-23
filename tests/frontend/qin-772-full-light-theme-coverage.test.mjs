@@ -168,6 +168,12 @@ test('QIN-772 自包含与登记守护: node-files.txt 登记唯一、测试不�
   assert.ok(!selfSrc.includes('https://' + 'cdn.') && !selfSrc.includes('http://' + 'cdn.'), '不得引用外部 CDN');
   const themeJs = readRepo('web/js/core/theme.js');
   assert.ok(themeJs.includes('window.StudioTheme') && themeJs.includes('throw originalError;'), 'theme.js 必须保留 QIN-613 StudioTheme 与原始异常上抛契约');
+  // QIN-411 settings-workbench-visual 契约兼容：smart-search h2 保留字面内联属性，同时亮色 CSS !important 桥接为深古铜 Token
+  const settingsHtml = readRepo('web/pages/settings.html');
+  const ssPanel = (settingsHtml.match(/<section\b(?=[^>]*\bdata-panel="smart-search")[^>]*>([\s\S]*?)<\/section>/i) || [null, ''])[1];
+  assert.ok(/<h2\b(?=[^>]*\bstyle="color:#dfc384")[^>]*>/i.test(ssPanel), 'smart-search h2 必须保留 QIN-411 style="color:#dfc384" 静态契约属性');
+  const htk = readRepo('web/css/base/hardware-tokens.css');
+  assert.ok(htk.includes('section[data-panel="smart-search"] .gw-settings-panel-head h2') && htk.includes('color: var(--gw-settings-title-gold) !important'), '亮色 CSS 必须将 smart-search h2 内联金色桥接为 --gw-settings-title-gold');
 });
 
 const PYTHON_COMMAND = process.env.PYTHON || 'python';
