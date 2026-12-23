@@ -38,7 +38,7 @@
     'a[href]',
     'button:not([disabled])',
     'input:not([disabled])',
-    'select:not([disabled])',
+    'select:not([disabled]):not([data-gw-enhanced="true"])',
     'textarea:not([disabled])',
     '[contenteditable="true"]',
     '[tabindex]:not([tabindex="-1"])'
@@ -89,7 +89,7 @@
     const tag = String(target?.tagName || '').toUpperCase();
     return ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)
       || Boolean(target?.isContentEditable)
-      || Boolean(target?.closest?.('[contenteditable="true"], [role="textbox"]'));
+      || Boolean(target?.closest?.('[contenteditable="true"], [role="textbox"], [role="combobox"], .gw-select-menu'));
   }
 
   function isVisible(element) {
@@ -261,8 +261,13 @@
   }
 
   function trapTab(event) {
-    const scope = event.target?.closest?.(FOCUS_SCOPE_SELECTOR)
+    let scope = event.target?.closest?.(FOCUS_SCOPE_SELECTOR)
       || openSurfaces().at(-1);
+    if (scope && (classHas(scope, 'gw-select-menu') || scope.closest?.('.gw-select-menu'))) {
+      // 自绘下拉 listbox 为瞬态 aria-activedescendant 菜单，Tab 不作为选项困绑，交由下拉控制器或外层模态接管
+      scope = event.target?.closest?.('[data-gw-focus-scope], [data-gw-shortcut-surface], dialog[open], [role="dialog"]');
+      if (!scope || classHas(scope, 'gw-select-menu') || scope.closest?.('.gw-select-menu')) return false;
+    }
     if (!scope || !isOpenSurface(scope)) return false;
     const elements = focusables(scope);
     if (!elements.length) return false;
