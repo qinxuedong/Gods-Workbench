@@ -44,17 +44,25 @@ router = APIRouter(prefix="/api/asset-registry", tags=["projects-hub"])
 
 
 def _attach_project_asset_counts(projects: list) -> None:
-    """单次批量聚合各项目真实关联资产数并回填，避免前端 N+1 查询。"""
+    """单次批量聚合各项目真实关联资产数并回填，避免前端 N+1 查询。
+
+    资产注册表聚合失败时如实标记降级（asset_count=None,
+    asset_count_degradation='service_unavailable'），绝不静默吞错伪造 0。
+    """
     if not projects:
         return
     try:
         from gw.asset_registry import repository as asset_repo
 
         asset_counts = asset_repo.project_asset_counts()
-        for proj in projects:
-            proj.asset_count = asset_counts.get(proj.project_id, 0)
     except Exception:
-        pass
+        for proj in projects:
+            proj.asset_count = None
+            proj.asset_count_degradation = "service_unavailable"
+        return
+    for proj in projects:
+        proj.asset_count = asset_counts.get(proj.project_id, 0)
+        proj.asset_count_degradation = None
 
 
 @router.get(
@@ -285,7 +293,9 @@ def get_project_compat(
     except CleanroomException:
         raise
     except Exception:
-        # 注册表读失败不阻断项目详情主读取；条目键保持缺省，不伪造条目数据。
+        # 注册表读失败不阻断项目详情主读取；但资产计数必须如实标记降级，绝不伪造 0。
+        proj.asset_count = None
+        proj.asset_count_degradation = "service_unavailable"
         return ProjectDetailResponse(project=proj)
 
 

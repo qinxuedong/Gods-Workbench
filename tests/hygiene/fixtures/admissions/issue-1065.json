@@ -5,8 +5,10 @@
   "files": [
     "gw/api/routes_projects.py",
     "gw/asset_registry/repository.py",
+    "gw/projects_hub/models.py",
     "web/js/controllers/projects-controller.js",
     "tests/contracts/projects/test_qin_755_project_asset_counts.py",
+    "tests/contracts/observability/test_phase12_runtime_degradation.py",
     "tests/frontend/qin-755-project-card-asset-count.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-1065.json"

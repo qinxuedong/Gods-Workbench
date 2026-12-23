@@ -132,3 +132,29 @@ def test_project_list_aggregates_in_single_batch_no_n_plus_one(
     assert resp_compat.status_code == 200
     assert len(resp_compat.json()["projects"]) >= 20
     assert call_count == 1, f"/api/projects 期望单次批量统计，实际调用 {call_count} 次"
+
+
+def test_project_list_degrades_honestly_when_asset_counts_fail(
+    client: TestClient, monkeypatch
+):
+    """B2 / 异步失败：资产注册表聚合异常时如实降级（asset_count=None + service_unavailable），绝不伪造 0。"""
+    pid = _create_project(client, "统计故障验证项目")
+
+    def boom():
+        raise RuntimeError("sqlite registry unavailable")
+
+    monkeypatch.setattr(asset_repo, "project_asset_counts", boom)
+
+    for endpoint in ("/api/asset-registry/projects", "/api/projects"):
+        resp = client.get(endpoint, headers=AUTH_HEADERS)
+        assert resp.status_code == 200, f"{endpoint} 列表不应因计数异常 500: {resp.text}"
+        matched = [p for p in resp.json()["projects"] if p["project_id"] == pid]
+        assert len(matched) == 1
+        assert matched[0]["asset_count"] is None, f"{endpoint}: 聚合异常不得伪造 0: {matched[0]}"
+        assert matched[0]["asset_count_degradation"] == "service_unavailable", matched[0]
+
+    detail_resp = client.get(f"/api/projects/{pid}", headers=AUTH_HEADERS)
+    assert detail_resp.status_code == 200
+    detail_proj = detail_resp.json()["project"]
+    assert detail_proj["asset_count"] is None, detail_proj
+    assert detail_proj["asset_count_degradation"] == "service_unavailable", detail_proj

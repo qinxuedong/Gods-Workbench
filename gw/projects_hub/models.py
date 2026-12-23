@@ -50,7 +50,12 @@ class ProjectItem(BaseModel):
     archived_at: str | None = Field(None, description="归档时间戳或ISO字符串")
     deleted_at: str | None = Field(None, description="逻辑删除/回收站时间戳或ISO字符串")
     updated_at: str | None = Field(None, description="最近更新时间")
-    asset_count: int = Field(0, ge=0, description="关联素材数")
+    asset_count: int | None = Field(
+        0, ge=0, description="关联素材数；None 表示资产注册表统计暂不可用"
+    )
+    asset_count_degradation: str | None = Field(
+        None, description="资产计数降级状态标识（正常为 None，异常时如 service_unavailable）"
+    )
 
 
 class ProjectDetailResponse(BaseModel):
