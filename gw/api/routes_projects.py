@@ -43,6 +43,20 @@ from gw.projects_hub.service import (
 router = APIRouter(prefix="/api/asset-registry", tags=["projects-hub"])
 
 
+def _attach_project_asset_counts(projects: list) -> None:
+    """单次批量聚合各项目真实关联资产数并回填，避免前端 N+1 查询。"""
+    if not projects:
+        return
+    try:
+        from gw.asset_registry import repository as asset_repo
+
+        asset_counts = asset_repo.project_asset_counts()
+        for proj in projects:
+            proj.asset_count = asset_counts.get(proj.project_id, 0)
+    except Exception:
+        pass
+
+
 @router.get(
     "/projects",
     response_model=ProjectListResponse,
@@ -61,13 +75,7 @@ def list_projects(
     projects = default_projects_service.list_projects(
         archived=archived, deleted=deleted, viewer_owner_key=owner_key, viewer_role=role
     )
-    try:
-        from gw.asset_registry import repository as asset_repo
-        asset_counts = asset_repo.project_asset_counts()
-        for proj in projects:
-            proj.asset_count = asset_counts.get(proj.project_id, 0)
-    except Exception:
-        pass
+    _attach_project_asset_counts(projects)
     return ProjectListResponse(projects=projects)
 
 
@@ -232,14 +240,14 @@ def list_projects_compat(
     """兼容旧工作台路径，复用项目中心同一内存真值。"""
     context = require_authenticated(authorization, x_user_role)
     owner_key, role = _viewer(context)
-    return ProjectListResponse(
-        projects=default_projects_service.list_projects(
-            archived=archived,
-            deleted=deleted,
-            viewer_owner_key=owner_key,
-            viewer_role=role,
-        )
+    projects = default_projects_service.list_projects(
+        archived=archived,
+        deleted=deleted,
+        viewer_owner_key=owner_key,
+        viewer_role=role,
     )
+    _attach_project_asset_counts(projects)
+    return ProjectListResponse(projects=projects)
 
 
 @legacy_router.get(

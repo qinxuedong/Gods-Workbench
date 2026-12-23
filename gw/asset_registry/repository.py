@@ -4184,7 +4184,14 @@ def project_asset_counts() -> Dict[str, int]:
     hidden_filter = mounted_asset_hidden_filter()
     counts: Counter[str] = Counter()
     for a in raw["assets"].values():
-        if not asset_visible(a) or hidden_filter(a) or _is_removed_asset(a, removed_ids):
+        if (
+            not asset_visible(a)
+            or _hidden_builtin(a)
+            or hidden_filter(a)
+            or _is_removed_asset(a, removed_ids)
+            or bool(a.get("archived"))
+            or bool(a.get("deleted_at"))
+        ):
             continue
         pids = set(a.get("project_ids") or [])
         if a.get("project_id"):

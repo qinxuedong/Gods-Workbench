@@ -1,0 +1,17 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1065,
+  "authorization_basis": "GitHub Issue #1065, 2026-12-23",
+  "files": [
+    "gw/api/routes_projects.py",
+    "gw/asset_registry/repository.py",
+    "web/js/controllers/projects-controller.js",
+    "tests/contracts/projects/test_qin_755_project_asset_counts.py",
+    "tests/frontend/qin-755-project-card-asset-count.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1065.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-755：项目中心卡片「资产规模」改为按单项目真实统计（统一后端批量聚合计数并移除前端全库 total 广播），补充后端契约测试与前端运行态回归测试。"
+}
