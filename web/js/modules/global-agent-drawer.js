@@ -468,6 +468,19 @@
     });
   }
 
+  // QIN-765 R1：把抽屉开合状态同步给同源内嵌工作区（资产库 iframe），
+  // 供其决定是否拦截 Esc 与把外部指针事件转发回父页。
+  function notifyEmbeddedFrames(open) {
+    const frames = document.querySelectorAll?.('iframe#assetVaultFrame, iframe[data-gw-global-agent-frame]') || [];
+    frames.forEach(frame => {
+      try {
+        const target = frame.contentWindow;
+        if (!target || typeof target.postMessage !== 'function') return;
+        target.postMessage({ type: 'gw:global-agent-state', open: Boolean(open) }, global.location?.origin || '*');
+      } catch (_) {}
+    });
+  }
+
   function syncDraftFromStorage() {
     if (state.draft) return;
     const stored = storageGet(STORAGE_KEYS.draft);
@@ -585,6 +598,7 @@
     root.classList.add('is-open');
     root.setAttribute('aria-hidden', 'false');
     syncOrbExpanded(true);
+    notifyEmbeddedFrames(true);
     registerWithFloating(trigger || state.lastTrigger);
     syncDraftFromStorage();
     if (state.els.input && state.draft && !state.els.input.value) {
@@ -639,6 +653,7 @@
       state.root.setAttribute('aria-hidden', 'true');
     }
     syncOrbExpanded(false);
+    notifyEmbeddedFrames(false);
     renderMessages();
     renderSendingState();
     return true;

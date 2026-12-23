@@ -428,6 +428,12 @@ class FakeElement extends FakeEventTarget {
   get rel() {
     return this.getAttribute('rel') || '';
   }
+  get contentWindow() {
+    return this._contentWindow || null;
+  }
+  get contentDocument() {
+    return this._contentDocument || null;
+  }
   set rel(value) {
     this.setAttribute('rel', value);
   }
@@ -561,6 +567,9 @@ class FakeElement extends FakeEventTarget {
   focus() {
     if (this.disabled) return;
     this.ownerDocument.activeElement = this;
+    // 同源 iframe 内元素获得焦点时，父文档 activeElement 指向 iframe 元素本身（浏览器语义）。
+    const frame = this.ownerDocument?._frame;
+    if (frame && frame.ownerDocument) frame.ownerDocument.activeElement = frame;
   }
   blur() {
     if (this.ownerDocument?.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body;
@@ -965,14 +974,17 @@ const ASSET_SNAPSHOT = {
 };
 
 async function bootShellHost(options = {}) {
+  const { assetsProvider = true, ...hostOptions } = options;
   const host = await createHost({
     pathname: '/static/pages/assets.html',
     readyState: 'complete',
-    ...options,
+    ...hostOptions,
   });
   const dom = buildShellPage(host.document);
   // 模拟真实页面顺序：控制器先于 Shell 执行，把上下文提供器排入队列，context-provider.js 懒加载后排空。
-  globalThis.__gwContextProviderQueue = [['assets', () => ({ ...ASSET_SNAPSHOT, selectedAssetIds: [...ASSET_SNAPSHOT.selectedAssetIds] }), {}]];
+  globalThis.__gwContextProviderQueue = assetsProvider
+    ? [['assets', () => ({ ...ASSET_SNAPSHOT, selectedAssetIds: [...ASSET_SNAPSHOT.selectedAssetIds] }), {}]]
+    : [];
   // 测试只聚焦本票链路，跳过无关的 shortcuts/omnibar 动态加载，避免注入无关脚本。
   globalThis.WorkbenchShortcuts = { bind() {} };
   globalThis.GWOmnibar = { init() {} };
@@ -980,6 +992,97 @@ async function bootShellHost(options = {}) {
   await importFreshScript(SCRIPT.shell);
   await host.flushScripts();
   return { host, dom };
+}
+
+function createAssetFrame(host, options = {}) {
+  const frame = host.document.createElement('iframe');
+  frame.id = 'assetVaultFrame';
+  frame.setAttribute('src', '/static/asset-manager.html?embedded=1&vault=1');
+  frame.setAttribute('title', '资产库');
+  const frameWindow = new FakeWindow();
+  frameWindow.parent = host.window;
+  frameWindow.top = host.window;
+  frameWindow.location = createLocation('http://127.0.0.1:2077/static/asset-manager.html?embedded=1&vault=1');
+  const frameDocument = new FakeDocument({ window: frameWindow, location: frameWindow.location });
+  frameDocument._frame = frame;
+  frameWindow.document = frameDocument;
+  frameWindow.frameElement = frame;
+  frame._contentWindow = frameWindow;
+  frame._contentDocument = frameDocument;
+  frame._posted = [];
+  frameWindow.postMessage = (data, targetOrigin) => {
+    frame._posted.push({ data, targetOrigin });
+    if (typeof frame._onPostMessage === 'function') frame._onPostMessage(data, targetOrigin);
+    if (options.deliverToChild) {
+      frameWindow.dispatchEvent(new FakeEvent('message', {
+        origin: 'http://127.0.0.1:2077',
+        source: host.window,
+        data,
+      }));
+    }
+  };
+  frame._postToParent = data => {
+    host.window.dispatchEvent(new FakeEvent('message', {
+      origin: 'http://127.0.0.1:2077',
+      source: frameWindow,
+      data,
+    }));
+  };
+  return frame;
+}
+
+// 资产库嵌入页桥接的最小协议替身：真实产品桥接逻辑位于 asset-manager.js，
+// 这里只复刻「iframe 内键盘/指针 -> postMessage -> 父页 Shell」的消息契约，
+// 供 Node 宿主验证父页 origin/source 校验、状态同步与跨帧还焦。
+function installFakeEmbeddedAgentBridge(host, frame) {
+  const doc = frame.contentDocument;
+  const win = frame.contentWindow;
+  const state = { open: false, suppressClickUntil: 0, clicks: 0 };
+  const inner = doc.createElement('button');
+  inner.id = 'iframeActionButton';
+  inner.setAttribute('type', 'button');
+  inner.textContent = 'iframe 内操作';
+  inner.addEventListener('click', () => {
+    state.clicks += 1;
+  });
+  doc.body.appendChild(inner);
+  win.addEventListener('message', event => {
+    if (event.origin !== 'http://127.0.0.1:2077') return;
+    if (event.data?.type === 'gw:global-agent-state') state.open = Boolean(event.data.open);
+  });
+  win.addEventListener('keydown', event => {
+    const isF1 = event.key === 'F1' && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const isAltBackquote = Boolean(event.altKey) && !event.ctrlKey && !event.metaKey && !event.isComposing && event.code === 'Backquote';
+    if (isF1 || isAltBackquote) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      frame._postToParent({ type: 'gw:global-agent-key', action: 'toggle', key: isF1 ? 'F1' : 'Alt+Backquote' });
+      return;
+    }
+    if (event.key === 'Escape' && state.open) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      frame._postToParent({ type: 'gw:global-agent-key', action: 'close', key: 'Escape' });
+    }
+  }, true);
+  win.addEventListener('pointerdown', event => {
+    if (!state.open) return;
+    state.suppressClickUntil = Date.now() + 400;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    frame._postToParent({ type: 'gw:global-agent-outside-pointer' });
+  }, true);
+  win.addEventListener('click', event => {
+    if (Date.now() > state.suppressClickUntil) return;
+    state.suppressClickUntil = 0;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  }, true);
+  return { state, inner };
 }
 
 function keydown(target, init) {
@@ -1579,6 +1682,210 @@ test('QIN-765 AC2/持久化-冷读: 「全屏展开」携带 sessionStorage 活�
     } finally {
       coldHost.host.dispose();
     }
+  } finally {
+    host.dispose();
+  }
+});
+
+/* ------------------------------------------------------------------------- *
+ * R1 返工：资产库 iframe 上下文桥接动态刷新 + 跨帧键盘/指针链路
+ * ------------------------------------------------------------------------- */
+
+test('QIN-765 R1 AC1/AC3: 资产库 iframe 桥接动态推送、缓存非空仍节流拉取、来源校验与胶囊实时刷新', async () => {
+  const host = await createHost({ pathname: '/static/pages/assets.html' });
+  try {
+    const dom = buildShellPage(host.document);
+    const frame = createAssetFrame(host);
+    dom.main.appendChild(frame);
+    const frameState = {
+      snapshot: {
+        page: '资产库',
+        projectId: null,
+        episodeId: null,
+        stage: null,
+        selectedAssetIds: [],
+        selectedNodeIds: [],
+        activeTaskIds: [],
+        filters: { tab: 'registry' },
+      },
+    };
+    const requests = [];
+    frame._onPostMessage = (data, targetOrigin) => {
+      if (data?.type !== 'gw:asset-context-request') return;
+      requests.push({ data, targetOrigin });
+      const snapshot = JSON.parse(JSON.stringify(frameState.snapshot));
+      queueMicrotask(() => {
+        host.window.dispatchEvent(new FakeEvent('message', {
+          origin: 'http://127.0.0.1:2077',
+          source: frame.contentWindow,
+          data: { type: 'gw:asset-context', snapshot },
+        }));
+      });
+    };
+    globalThis.WorkbenchShortcuts = { bind() {} };
+    globalThis.GWOmnibar = { init() {} };
+    globalThis.__gwContextProviderQueue = [];
+    await importFreshScript(SCRIPT.shell);
+    await host.flushScripts();
+    const provider = globalThis.GWContextProvider;
+
+    // 首次读取：无缓存 -> 发起拉取；响应到达后快照更新。
+    const first = provider.getSnapshot();
+    assert.equal(first.page, '资产库');
+    assert.equal(requests.length, 1, '首次读取应发起一次桥接拉取');
+    assert.equal(requests[0].targetOrigin, 'http://127.0.0.1:2077');
+    await wait(0);
+    assert.deepEqual(provider.getSnapshot().filters, { tab: 'registry' });
+
+    // 打开抽屉：胶囊来自 iframe 首帧快照。
+    keydown(host.document.body, { key: 'F1', code: 'F1' });
+    assert.deepEqual(capsuleLabels(host.document), ['当前页：资产库', '筛选：tab=registry']);
+
+    // iframe 内切 tab + 勾选素材后主动推送：快照与抽屉胶囊实时刷新。
+    frameState.snapshot = {
+      ...frameState.snapshot,
+      selectedAssetIds: ['wf-1', 'wf-2'],
+      filters: { tab: 'workflows' },
+    };
+    frame._postToParent({ type: 'gw:asset-context', snapshot: frameState.snapshot });
+    const pushed = provider.getSnapshot();
+    assert.deepEqual(pushed.filters, { tab: 'workflows' });
+    assert.deepEqual(pushed.selectedAssetIds, ['wf-1', 'wf-2']);
+    assert.deepEqual(capsuleLabels(host.document), ['当前页：资产库', '已选 2 项素材', '筛选：tab=workflows']);
+
+    // 同源但非 iframe 来源 / 跨源消息都必须被拒绝，不得污染单一真源。
+    host.window.dispatchEvent(new FakeEvent('message', {
+      origin: 'http://127.0.0.1:2077',
+      source: new FakeWindow(),
+      data: { type: 'gw:asset-context', snapshot: { selectedAssetIds: ['forged-source'], filters: { tab: 'evil' } } },
+    }));
+    host.window.dispatchEvent(new FakeEvent('message', {
+      origin: 'https://evil.example',
+      source: frame.contentWindow,
+      data: { type: 'gw:asset-context', snapshot: { selectedAssetIds: ['forged-origin'], filters: { tab: 'evil' } } },
+    }));
+    assert.deepEqual(provider.getSnapshot().selectedAssetIds, ['wf-1', 'wf-2']);
+    assert.deepEqual(provider.getSnapshot().filters, { tab: 'workflows' });
+
+    // 缓存非空时父页仍节流拉取：推送丢失后，下一次读取通过 300ms 节流请求纠正缓存。
+    await wait(330);
+    frameState.snapshot = {
+      ...frameState.snapshot,
+      selectedAssetIds: ['prompt-7'],
+      filters: { tab: 'prompts' },
+    };
+    const beforeRequests = requests.length;
+    for (let index = 0; index < 6; index += 1) provider.getSnapshot();
+    assert.equal(requests.length - beforeRequests, 1, '连续高频读取只能触发一次节流请求');
+    await wait(0);
+    const pulled = provider.getSnapshot();
+    assert.deepEqual(pulled.filters, { tab: 'prompts' }, '缓存非空时也必须能通过拉取拿到 iframe 最新状态');
+    assert.deepEqual(pulled.selectedAssetIds, ['prompt-7']);
+    assert.deepEqual(capsuleLabels(host.document), ['当前页：资产库', '已选 1 项素材', '筛选：tab=prompts']);
+    assert.equal(requests.length - beforeRequests, 1, '响应回写引发的读取不得突破 300ms 节流');
+  } finally {
+    host.dispose();
+  }
+});
+
+test('QIN-765 R1 AC2/AC4: 焦点位于同源 iframe 内时 F1 / Alt+Backquote / Esc / 外部指针链路与跨帧还焦', async () => {
+  const host = await createHost({ pathname: '/static/pages/assets.html' });
+  try {
+    const dom = buildShellPage(host.document);
+    const frame = createAssetFrame(host, { deliverToChild: true });
+    dom.main.appendChild(frame);
+    const { state, inner } = installFakeEmbeddedAgentBridge(host, frame);
+    globalThis.WorkbenchShortcuts = { bind() {} };
+    globalThis.GWOmnibar = { init() {} };
+    globalThis.__gwContextProviderQueue = [];
+    await importFreshScript(SCRIPT.shell);
+    await host.flushScripts();
+    const drawer = globalThis.GlobalAgentDrawer;
+
+    // 真实点击/聚焦 iframe 内元素：父文档 activeElement 指向 iframe，iframe 内记录具体控件。
+    inner.focus();
+    assert.equal(host.document.activeElement, frame);
+    assert.equal(frame.contentDocument.activeElement, inner);
+
+    // 1) iframe 内 F1：阻止默认帮助页、呼出抽屉并把焦点交给抽屉输入框。
+    const f1 = keydown(inner, { key: 'F1', code: 'F1' });
+    assert.equal(f1.defaultPrevented, true, 'iframe 内 F1 必须被拦截');
+    assert.equal(drawer.isOpen(), true, 'iframe 内 F1 应呼出抽屉');
+    assert.equal(host.document.activeElement, drawerPart(host.document, '.gw-gad-input'));
+    assert.equal(dom.orb.getAttribute('aria-expanded'), 'true');
+    assert.equal(state.open, true, '抽屉打开应把状态同步给 iframe');
+
+    // 2) 再按 F1 收起并还焦到 iframe 内触发前控件。
+    const closeF1 = keydown(drawerPart(host.document, '.gw-gad-input'), { key: 'F1', code: 'F1' });
+    assert.equal(closeF1.defaultPrevented, true);
+    assert.equal(drawer.isOpen(), false);
+    assert.equal(frame.contentDocument.activeElement, inner, '关闭后焦点应回到 iframe 内原控件');
+    assert.equal(host.document.activeElement, frame);
+    assert.equal(state.open, false);
+
+    // 3) iframe 内 Alt+Backquote 呼出；焦点留在 iframe 内时 Esc 收起并还焦。
+    inner.focus();
+    const alt = keydown(inner, { key: '·', code: 'Backquote', altKey: true });
+    assert.equal(alt.defaultPrevented, true, 'iframe 内 Alt+Backquote 必须被拦截');
+    assert.equal(drawer.isOpen(), true);
+    assert.equal(state.open, true);
+    inner.focus();
+    const esc = keydown(inner, { key: 'Escape', code: 'Escape' });
+    assert.equal(esc.defaultPrevented, true, '抽屉打开时 iframe 内 Esc 必须被拦截');
+    assert.equal(drawer.isOpen(), false, '抽屉打开时 iframe 内 Esc 应收起抽屉');
+    assert.equal(frame.contentDocument.activeElement, inner, 'Esc 关闭后焦点应回到 iframe 内原控件');
+    assert.equal(state.open, false);
+
+    // 4) 抽屉打开时在 iframe 内按下指针：关闭抽屉且外部点击不穿透 iframe 内容。
+    inner.focus();
+    keydown(inner, { key: 'F1', code: 'F1' });
+    assert.equal(drawer.isOpen(), true);
+    inner.focus();
+    const pointer = new FakeEvent('pointerdown', { bubbles: true, cancelable: true });
+    inner.dispatchEvent(pointer);
+    assert.equal(pointer.defaultPrevented, true);
+    assert.equal(drawer.isOpen(), false, 'iframe 内按下指针应关闭抽屉');
+    const click = new FakeEvent('click', { bubbles: true, cancelable: true });
+    inner.dispatchEvent(click);
+    assert.equal(click.defaultPrevented, true, '外部点击应被消费，不穿透 iframe 内容');
+    assert.equal(state.clicks, 0);
+
+    // 5) 跨源 / 非 iframe 来源消息必须被拒绝，不得远程操控抽屉。
+    host.window.dispatchEvent(new FakeEvent('message', {
+      origin: 'https://evil.example',
+      source: frame.contentWindow,
+      data: { type: 'gw:global-agent-key', action: 'toggle', key: 'F1' },
+    }));
+    assert.equal(drawer.isOpen(), false, '跨源键盘桥消息必须被忽略');
+    host.window.dispatchEvent(new FakeEvent('message', {
+      origin: 'http://127.0.0.1:2077',
+      source: new FakeWindow(),
+      data: { type: 'gw:global-agent-key', action: 'toggle', key: 'F1' },
+    }));
+    assert.equal(drawer.isOpen(), false, '非 iframe 来源消息必须被忽略');
+
+    // 6) iframe 重新加载后主动询问抽屉状态，父页回传当前开合状态。
+    inner.focus();
+    keydown(inner, { key: 'F1', code: 'F1' });
+    assert.equal(drawer.isOpen(), true);
+    frame._posted.length = 0;
+    frame._postToParent({ type: 'gw:global-agent-state-request' });
+    assert.equal(
+      frame._posted.some(message => message.data?.type === 'gw:global-agent-state' && message.data.open === true),
+      true,
+      '父页应回复 iframe 当前抽屉状态',
+    );
+    keydown(drawerPart(host.document, '.gw-gad-input'), { key: 'Escape', code: 'Escape' });
+    assert.equal(drawer.isOpen(), false);
+
+    // 7) iframe 卸载后旧 source 的消息不再生效。
+    frame.remove();
+    host.window.dispatchEvent(new FakeEvent('message', {
+      origin: 'http://127.0.0.1:2077',
+      source: frame.contentWindow,
+      data: { type: 'gw:global-agent-key', action: 'toggle', key: 'F1' },
+    }));
+    assert.equal(drawer.isOpen(), false, '已卸载 iframe 的旧 source 消息必须被忽略');
   } finally {
     host.dispose();
   }

@@ -844,9 +844,69 @@
     if (window.FloatingDismissal?.register) appendGlobalAgentDrawerScript();
     else loadFloatingDismissal(appendGlobalAgentDrawerScript);
   }
+  function findEmbeddedAgentFrameBySource(source) {
+    if (!source) return null;
+    const frames = document.querySelectorAll?.('iframe#assetVaultFrame, iframe[data-gw-global-agent-frame]') || [];
+    for (const frame of frames) {
+      try {
+        if (frame.contentWindow === source) return frame;
+      } catch (_) {}
+    }
+    return null;
+  }
+  function embeddedFrameActiveElement(frame) {
+    try {
+      const doc = frame.contentDocument;
+      const active = doc?.activeElement;
+      if (active && active !== doc.body && typeof active.focus === 'function') return active;
+    } catch (_) {}
+    return frame;
+  }
+  function postEmbeddedFrameState(frame, open) {
+    try {
+      const target = frame?.contentWindow;
+      if (!target || typeof target.postMessage !== 'function') return;
+      target.postMessage({ type: 'gw:global-agent-state', open: Boolean(open) }, window.location.origin);
+    } catch (_) {}
+  }
+  function handleEmbeddedAgentMessage(event) {
+    // QIN-765 R1：同源内嵌工作区（资产库 iframe）键盘/指针桥接消息。
+    // 必须同时校验 origin 与 source，拒绝其他同源窗口伪造抽屉开关指令。
+    try {
+      if (!event || event.origin !== window.location.origin) return;
+    } catch (_) {
+      return;
+    }
+    const data = event.data;
+    if (!data || typeof data.type !== 'string') return;
+    const frame = findEmbeddedAgentFrameBySource(event.source);
+    if (!frame) return;
+    if (data.type === 'gw:global-agent-key') {
+      if (data.action === 'close') {
+        if (window.GlobalAgentDrawer?.isOpen?.()) window.GlobalAgentDrawer.close();
+        return;
+      }
+      if (data.action === 'toggle') {
+        const trigger = embeddedFrameActiveElement(frame);
+        toggleGlobalAgentDrawer({
+          trigger,
+          source: data.key === 'Alt+Backquote' ? 'iframe-keyboard-alt-backquote' : 'iframe-keyboard-f1',
+        });
+      }
+      return;
+    }
+    if (data.type === 'gw:global-agent-outside-pointer') {
+      if (window.GlobalAgentDrawer?.isOpen?.()) window.GlobalAgentDrawer.close();
+      return;
+    }
+    if (data.type === 'gw:global-agent-state-request') {
+      postEmbeddedFrameState(frame, Boolean(window.GlobalAgentDrawer?.isOpen?.()));
+    }
+  }
   function bindGlobalAgentSurface() {
     if (window.__gwGlobalAgentShellBound) return;
     window.__gwGlobalAgentShellBound = true;
+    window.addEventListener('message', handleEmbeddedAgentMessage);
     document.addEventListener('click', event => {
       const orb = event.target?.closest?.('.topbar-master-deck .launch-orb-btn');
       if (!orb || !isTopbarAgentOrb(orb)) return;

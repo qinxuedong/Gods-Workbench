@@ -15723,15 +15723,105 @@ function readWorkbenchAssetContext() {
         else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
         return;
     }
-    const publish = () => {
+    const ORIGIN = window.location.origin;
+    const ASSET_CONTEXT_PUSH_THROTTLE_MS = 120;
+    const GLOBAL_AGENT_KEY_MESSAGE = 'gw:global-agent-key';
+    const GLOBAL_AGENT_OUTSIDE_POINTER = 'gw:global-agent-outside-pointer';
+    const GLOBAL_AGENT_STATE_MESSAGE = 'gw:global-agent-state';
+    const GLOBAL_AGENT_STATE_REQUEST = 'gw:global-agent-state-request';
+    let globalAgentDrawerOpen = false;
+    let pushTimer = 0;
+    let lastPublished = '';
+    let suppressClickUntil = 0;
+
+    const postToParent = payload => {
         try {
-            window.parent.postMessage({ type: 'gw:asset-context', snapshot: readWorkbenchAssetContext() }, window.location.origin);
+            window.parent.postMessage(payload, ORIGIN);
         } catch (_) {}
     };
-    window.addEventListener('message', event => {
-        if (event.origin && window.location.origin && event.origin !== window.location.origin) return;
-        if (event.data?.type === 'gw:asset-context-request') publish();
+    const publishAssetContext = (force = false) => {
+        const snapshot = readWorkbenchAssetContext();
+        const signature = JSON.stringify(snapshot);
+        if (!force && signature === lastPublished) return;
+        lastPublished = signature;
+        postToParent({ type: 'gw:asset-context', snapshot });
+    };
+    const scheduleAssetContextPublish = () => {
+        if (pushTimer) return;
+        pushTimer = window.setTimeout(() => {
+            pushTimer = 0;
+            publishAssetContext(false);
+        }, ASSET_CONTEXT_PUSH_THROTTLE_MS);
+    };
+
+    // QIN-765 R1：资产库 iframe 内切 tab / 改筛选 / 勾选素材后主动推送最新快照。
+    // DOM 渲染变化与交互事件双触发，120ms 尾沿节流 + 签名去重，避免高频渲染造成消息风暴。
+    try {
+        const observeTarget = document.body || document.documentElement;
+        if (observeTarget && typeof window.MutationObserver === 'function') {
+            new window.MutationObserver(scheduleAssetContextPublish).observe(observeTarget, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'hidden', 'aria-selected', 'aria-pressed', 'aria-checked', 'data-active', 'data-selected', 'value'],
+            });
+        }
+    } catch (_) {}
+    ['click', 'input', 'change', 'keyup', 'drop'].forEach(type => {
+        document.addEventListener(type, scheduleAssetContextPublish, true);
     });
-    publish();
-    document.addEventListener('DOMContentLoaded', publish, { once: true });
+
+    // QIN-765 R1：焦点位于资产库 iframe 内时的键盘/指针同源桥。
+    // 挂在 window 捕获阶段，确保先于资产库自身的 document 捕获监听（如 Esc 关闭详情/反引号快捷键）。
+    window.addEventListener('keydown', event => {
+        const isF1 = event.key === 'F1' && !event.ctrlKey && !event.metaKey && !event.altKey;
+        const isAltBackquote = Boolean(event.altKey) && !event.ctrlKey && !event.metaKey && !event.isComposing && event.code === 'Backquote';
+        if (isF1 || isAltBackquote) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+            postToParent({ type: GLOBAL_AGENT_KEY_MESSAGE, action: 'toggle', key: isF1 ? 'F1' : 'Alt+Backquote' });
+            return;
+        }
+        if (event.key === 'Escape' && globalAgentDrawerOpen) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+            postToParent({ type: GLOBAL_AGENT_KEY_MESSAGE, action: 'close', key: 'Escape' });
+        }
+    }, true);
+    window.addEventListener('pointerdown', event => {
+        if (!globalAgentDrawerOpen) return;
+        suppressClickUntil = Date.now() + 400;
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+        postToParent({ type: GLOBAL_AGENT_OUTSIDE_POINTER });
+    }, true);
+    window.addEventListener('click', event => {
+        if (Date.now() > suppressClickUntil) return;
+        suppressClickUntil = 0;
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+    }, true);
+
+    window.addEventListener('message', event => {
+        if (!event.origin || !ORIGIN || event.origin !== ORIGIN) return;
+        if (event.data?.type === 'gw:asset-context-request') {
+            if (pushTimer) {
+                window.clearTimeout(pushTimer);
+                pushTimer = 0;
+            }
+            publishAssetContext(true);
+        } else if (event.data?.type === GLOBAL_AGENT_STATE_MESSAGE) {
+            globalAgentDrawerOpen = Boolean(event.data.open);
+        }
+    });
+    publishAssetContext(true);
+    postToParent({ type: GLOBAL_AGENT_STATE_REQUEST });
+    document.addEventListener('DOMContentLoaded', () => {
+        publishAssetContext(true);
+        postToParent({ type: GLOBAL_AGENT_STATE_REQUEST });
+    }, { once: true });
 })();

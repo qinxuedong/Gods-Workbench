@@ -192,9 +192,11 @@
         snapshot.projectId = toId(assetBridgeCache.projectId ?? snapshot.projectId);
         snapshot.selectedAssetIds = toIdList(assetBridgeCache.selectedAssetIds);
         snapshot.filters = { ...snapshot.filters, ...toPlainFilters(assetBridgeCache.filters) };
-      } else {
-        requestAssetBridgeSnapshot();
       }
+      // QIN-765 R1：即使已有缓存也必须发起节流拉取。资产库 iframe 内切 tab / 改筛选 /
+      // 勾选素材时桥接会主动推送，但推送可能丢失或页面刚恢复；requestAssetBridgeSnapshot
+      // 自带 300ms 节流，不会形成消息风暴，却能让抽屉打开瞬间拿到最新快照。
+      requestAssetBridgeSnapshot();
     }
     return snapshot;
   }
@@ -257,7 +259,12 @@
     try {
       const origin = String(event.origin || '');
       const selfOrigin = String(global.location?.origin || '');
-      if (origin && selfOrigin && origin !== selfOrigin) return;
+      if (!origin || !selfOrigin || origin !== selfOrigin) return;
+      // QIN-765 R1：除 origin 外再校验消息源必须是资产库 iframe 本身，
+      // 防止同源其他窗口/脚本伪造上下文快照污染单一真源。
+      const frame = document.querySelector('#assetVaultFrame');
+      const frameWindow = frame?.contentWindow;
+      if (frameWindow && event.source !== frameWindow) return;
     } catch (_) {
       return;
     }
