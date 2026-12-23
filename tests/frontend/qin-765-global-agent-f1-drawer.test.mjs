@@ -1224,6 +1224,7 @@ test('QIN-765 AC2/AC3: F1 拦截与备用键、顶栏能量球呼出、非顶栏
     assert.equal(root.getAttribute('data-floating-dismiss'), 'outside');
     assert.equal(dom.orb.getAttribute('aria-expanded'), 'true');
     assert.equal(dom.orb.classList.contains('is-active'), true);
+    assert.equal(dom.orb.classList.contains('gw-gad-orb-active'), true);
     assert.equal(host.document.activeElement, drawerPart(host.document, '.gw-gad-input'), '打开后焦点进入输入框');
     assert.equal(dom.pageInput.value, '页面正在编辑的内容', '打开抽屉不得丢失宿主表单内容');
     assert.equal(pageKeyHandler.includes('F1'), false, 'F1 被 Shell 捕获拦截，不应冒泡到页面监听');
@@ -1234,6 +1235,7 @@ test('QIN-765 AC2/AC3: F1 拦截与备用键、顶栏能量球呼出、非顶栏
     assert.equal(root.hidden, true);
     assert.equal(root.classList.contains('is-open'), false);
     assert.equal(dom.orb.getAttribute('aria-expanded'), 'false');
+    assert.equal(dom.orb.classList.contains('gw-gad-orb-active'), false);
     assert.equal(host.document.activeElement, dom.pageInput, '关闭后焦点归还打开前的页面输入框');
     assert.equal(dom.pageInput.value, '页面正在编辑的内容');
 
@@ -1333,6 +1335,7 @@ test('QIN-765 AC2/UI: 抽屉注入样式遵守黑金浮窗作用域、主题变�
     // 避免 shell 页面未定义 --sf-* 时浅色主题仍落回暗色。
     assert.match(css, /:where\(html\[data-theme="light"\],html\.theme-light,body\[data-theme="light"\],body\.theme-light\) \.gw-gad-root\{[^}]*--sf-raised:#eeede8;[^}]*--sf-text:#2d302d;[^}]*--sf-primary-fill:#9bd5c0;[^}]*\}/);
     assert.match(css, /\.gw-gad-panel\{[^}]*background:var\(--sf-raised,#182532\);color:var\(--sf-text,#eef5f7\)/);
+    assert.match(css, /\.gw-gad-orb-active\{[^}]*box-shadow:[^}]*outline:2px solid var\(--sf-amber,#f2c66d\)/);
     // 根节点单例复用，不重复创建。
     keydown(host.document.body, { key: 'F1', code: 'F1' });
     keydown(host.document.body, { key: 'F1', code: 'F1' });
