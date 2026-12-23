@@ -967,21 +967,53 @@ class ProjectsService:
 
             workspace_mode = payload.workspace_mode or "default"
             resolved_custom_dir: Path | None = None
-            created_custom_leaf = False
+            created_dirs: list[Path] = []
             effective_projects_root: Path | None = None
+            if workspace_mode == "custom" or self._persistent:
+                effective_projects_root = storage.get_effective_projects_root()
+            existing_workspace_dirs = self._collect_existing_workspace_dirs(
+                state, effective_projects_root
+            )
+
             if workspace_mode == "custom":
                 raw_custom = str(payload.workspace_dir or "").strip()
+                if (
+                    raw_custom
+                    and "\x00" not in raw_custom
+                    and not any(ord(ch) < 32 for ch in raw_custom)
+                    and storage._is_absolute_projects_root_path(raw_custom)
+                    and ".." not in Path(raw_custom).parts
+                    and ".." not in re.split(r"[\\/]+", raw_custom)
+                ):
+                    candidate_custom = Path(raw_custom)
+                    storage.assert_no_public_asset_root_overlap(candidate_custom)
+                    storage.assert_no_project_workspace_conflict(
+                        candidate_custom,
+                        existing_workspace_dirs=existing_workspace_dirs,
+                        projects_root=effective_projects_root,
+                    )
                 pre_exists = False
                 with suppress(OSError):
-                    pre_exists = Path(raw_custom).exists()
+                    os.lstat(Path(raw_custom))
+                    pre_exists = True
                 resolved_custom_dir = storage.validate_project_workspace_dir(
                     raw_custom,
                     allow_create=True,
                     check_writable=True,
                 )
-                created_custom_leaf = not pre_exists
+                if not pre_exists:
+                    created_dirs.append(resolved_custom_dir)
+                try:
+                    storage.assert_no_project_workspace_conflict(
+                        resolved_custom_dir,
+                        existing_workspace_dirs=existing_workspace_dirs,
+                        projects_root=effective_projects_root,
+                    )
+                except CleanroomException:
+                    storage.cleanup_created_workspace_dirs(created_dirs)
+                    raise
             elif self._persistent:
-                effective_projects_root = storage.get_effective_projects_root()
+                assert effective_projects_root is not None
                 storage.assert_no_public_asset_root_overlap(effective_projects_root)
 
             if root is not None and reservations is not None:
@@ -990,7 +1022,6 @@ class ProjectsService:
                 project_sequence = next_reservations["project_sequence"]
                 first_gate_sequence = next_reservations["gate_sequence"] + 1
                 next_reservations["gate_sequence"] += len(gates)
-                self._persist_reservations(root, next_reservations)
                 namespace = next_reservations["namespace"]
                 project_id = f"prj-p-{namespace}-{project_sequence}"
                 gate_ids = [
@@ -998,10 +1029,9 @@ class ProjectsService:
                     for offset in range(len(gates))
                 ]
             else:
-                self._seq += 1
-                project_id = f"prj-{self._seq:04d}"
+                next_reservations = None
+                project_id = f"prj-{self._seq + 1:04d}"
                 first_gate_sequence = self._gate_seq + 1
-                self._gate_seq += len(gates)
                 gate_ids = [
                     f"gate-test-{first_gate_sequence + offset:04d}"
                     for offset in range(len(gates))
@@ -1011,7 +1041,6 @@ class ProjectsService:
                 assert resolved_custom_dir is not None
                 frozen_workspace_dir = str(resolved_custom_dir)
                 target_physical_dir: Path | None = resolved_custom_dir
-                created_target_dir = created_custom_leaf
             else:
                 frozen_workspace_dir = storage.sanitize_project_dir_name(
                     payload.name, project_id
@@ -1021,26 +1050,36 @@ class ProjectsService:
                     if effective_projects_root is not None
                     else None
                 )
-                created_target_dir = bool(
-                    target_physical_dir is not None and not target_physical_dir.exists()
-                )
+                if target_physical_dir is not None:
+                    storage.assert_no_public_asset_root_overlap(target_physical_dir)
+                    storage.assert_no_project_workspace_conflict(
+                        target_physical_dir,
+                        existing_workspace_dirs=existing_workspace_dirs,
+                        projects_root=effective_projects_root,
+                    )
+
+            if root is not None and next_reservations is not None:
+                self._persist_reservations(root, next_reservations)
+            else:
+                self._seq += 1
+                self._gate_seq += len(gates)
 
             if target_physical_dir is not None:
                 try:
                     storage.assert_no_public_asset_root_overlap(target_physical_dir)
                     if workspace_mode == "default":
-                        target_physical_dir = storage.resolve_project_workspace_dir(
-                            project_id,
-                            payload.name,
-                            create=True,
-                            workspace_dir=frozen_workspace_dir,
-                            workspace_mode="default",
+                        assert effective_projects_root is not None
+                        target_physical_dir = storage.create_default_project_workspace_dir(
+                            effective_projects_root,
+                            frozen_workspace_dir,
+                            created_dirs=created_dirs,
                         )
-                    storage.initialize_project_workspace_buckets(target_physical_dir)
-                except CleanroomException as exc:
-                    self._cleanup_empty_workspace_dir(
-                        target_physical_dir, remove_root=created_target_dir
+                    storage.initialize_project_workspace_buckets(
+                        target_physical_dir,
+                        created_dirs=created_dirs,
                     )
+                except CleanroomException as exc:
+                    storage.cleanup_created_workspace_dirs(created_dirs)
                     if exc.status_code == 400:
                         raise
                     raise CleanroomException(
@@ -1049,9 +1088,7 @@ class ProjectsService:
                         f"项目目录初始化失败，已中止创建：{exc.message}",
                     ) from exc
                 except OSError as exc:
-                    self._cleanup_empty_workspace_dir(
-                        target_physical_dir, remove_root=created_target_dir
-                    )
+                    storage.cleanup_created_workspace_dirs(created_dirs)
                     raise CleanroomException(
                         503,
                         "PROJECT_WORKSPACE_INIT_FAILED",
@@ -1076,39 +1113,58 @@ class ProjectsService:
                 workspace_mode=workspace_mode,
                 workspace_dir=frozen_workspace_dir,
             )
-            if before_publish is not None:
-                before_publish(project_id)
+            try:
+                # 若 before_publish 已写入隔离区 owner 登记但后续 _commit_state 失败，
+                # 该 project_id 已从单调保留序列消耗且绝不复用，不会暴露到公开项目列表；
+                # 本次新建的所有物理空目录仍会由下方补偿逻辑精确回收。
+                if before_publish is not None:
+                    before_publish(project_id)
+            except Exception:
+                storage.cleanup_created_workspace_dirs(created_dirs)
+                raise
 
-            next_state = copy.deepcopy(state)
-            next_state["projects"][project_id] = item.model_dump(mode="json")
-            next_state["owners"][project_id] = effective_owner
-            # C4-AC7/AC8：本变更之后创建的项目一律 explicit 模式，授权名单为空。
-            next_state.setdefault("read_access", {})[project_id] = {
-                "mode": "explicit",
-                "grants": [],
-                "revoked": [],
-                "version": 1,
-            }
-            # C4-AC7：新建项目一律 explicit 读授权（仅 owner + admin/governor + 授权名单）。
-            for gate_id, gate_input in zip(gate_ids, gates, strict=False):
-                next_state["gates"][gate_id] = {
-                    "gate_id": gate_id,
-                    "project_id": project_id,
-                    "code": gate_input["code"],
-                    "name": gate_input["name"],
-                    "state": "pending",
+            try:
+                next_state = copy.deepcopy(state)
+                next_state["projects"][project_id] = item.model_dump(mode="json")
+                next_state["owners"][project_id] = effective_owner
+                # C4-AC7/AC8：本变更之后创建的项目一律 explicit 模式，授权名单为空。
+                next_state.setdefault("read_access", {})[project_id] = {
+                    "mode": "explicit",
+                    "grants": [],
+                    "revoked": [],
                     "version": 1,
-                    "created_at": _now_iso(),
-                    "updated_at": None,
-                    "note": None,
                 }
-            if idem_key:
-                next_state["idempotency"][idem_key] = {
-                    "request_digest": digest,
-                    "project_id": project_id,
-                }
-            next_state["revision"] += 1
-            self._commit_state(root, next_state)
+                # C4-AC7：新建项目一律 explicit 读授权（仅 owner + admin/governor + 授权名单）。
+                for gate_id, gate_input in zip(gate_ids, gates, strict=False):
+                    next_state["gates"][gate_id] = {
+                        "gate_id": gate_id,
+                        "project_id": project_id,
+                        "code": gate_input["code"],
+                        "name": gate_input["name"],
+                        "state": "pending",
+                        "version": 1,
+                        "created_at": _now_iso(),
+                        "updated_at": None,
+                        "note": None,
+                    }
+                if idem_key:
+                    next_state["idempotency"][idem_key] = {
+                        "request_digest": digest,
+                        "project_id": project_id,
+                    }
+                next_state["revision"] += 1
+                self._commit_state(root, next_state)
+            except CleanroomException:
+                storage.cleanup_created_workspace_dirs(created_dirs)
+                raise
+            except Exception as exc:
+                storage.cleanup_created_workspace_dirs(created_dirs)
+                raise CleanroomException(
+                    503,
+                    "PROJECT_WORKSPACE_INIT_FAILED",
+                    "项目状态提交失败，已回滚本次新建目录",
+                ) from exc
+
             return ProjectMutationResult(
                 project_id=project_id,
                 version=item.version,
@@ -1117,16 +1173,26 @@ class ProjectsService:
             )
 
     @staticmethod
-    def _cleanup_empty_workspace_dir(
-        workspace_dir: Path, *, remove_root: bool
-    ) -> None:
-        """目录初始化失败时仅尽力回收本次新建的空桶目录与空根目录，绝不删除非空用户目录。"""
-        for bucket in storage.PROJECT_WORKSPACE_BUCKETS:
-            with suppress(OSError):
-                (workspace_dir / bucket).rmdir()
-        if remove_root:
-            with suppress(OSError):
-                workspace_dir.rmdir()
+    def _collect_existing_workspace_dirs(
+        state: dict[str, Any], effective_projects_root: Path | None
+    ) -> list[Path]:
+        """收集所有未物理清除项目（活跃/归档/回收站）的已绑定物理目录，用于防重/防父子嵌套校验。"""
+        dirs: list[Path] = []
+        for raw_proj in (state.get("projects") or {}).values():
+            if not isinstance(raw_proj, dict):
+                continue
+            p_mode = raw_proj.get("workspace_mode")
+            p_dir = str(raw_proj.get("workspace_dir") or "").strip()
+            if p_mode == "custom" and p_dir:
+                dirs.append(Path(p_dir))
+            elif p_dir and effective_projects_root is not None:
+                dirs.append(effective_projects_root / p_dir)
+            elif effective_projects_root is not None and raw_proj.get("project_id"):
+                legacy_seg = storage.sanitize_project_dir_name(
+                    str(raw_proj.get("name") or ""), str(raw_proj["project_id"])
+                )
+                dirs.append(effective_projects_root / legacy_seg)
+        return dirs
 
     def update_project(
         self, project_id: str, payload: ProjectUpdateRequest

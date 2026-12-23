@@ -247,7 +247,7 @@ def test_bucket_init_failure_aborts_projects_json_commit(
     client, data_dir = _isolated_client(monkeypatch, tmp_path)
     custom_dir = tmp_path / "fail_point_project"
 
-    def _boom(_workspace_dir: Path) -> Path:
+    def _boom(_workspace_dir: Path, *, created_dirs: list[Path] | None = None) -> Path:
         raise OSError("simulated disk full")
 
     monkeypatch.setattr(storage, "initialize_project_workspace_buckets", _boom)
@@ -357,3 +357,218 @@ def test_memory_service_still_validates_model_and_freezes_default_dir():
     res = svc.create_project(ProjectCreateRequest(name="内存测试", project_type=ProjectType.FILM))
     assert res.workspace_mode == "default"
     assert res.workspace_dir is not None and "__" in res.workspace_dir
+
+
+def test_guardrail_rejects_custom_equal_projects_root_and_project_workspace_conflicts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    client, data_dir = _isolated_client(monkeypatch, tmp_path)
+    projects_root = tmp_path / "studio_root" / "projects"
+    projects_root.mkdir(parents=True)
+    storage.save("storage_settings", {"schema_version": 1, "revision": 2, "projects_root": str(projects_root)})
+
+    # 1) 自定义目录等于 ProjectsRoot 本身或包含 ProjectsRoot -> 400 PROJECT_WORKSPACE_CONFLICT
+    for bad_root_target in (projects_root, projects_root.parent):
+        r = client.post(
+            "/api/asset-registry/projects",
+            headers=_auth_headers(),
+            json={
+                "name": "根冲突项目",
+                "project_type": "film",
+                "workspace_mode": "custom",
+                "workspace_dir": str(bad_root_target),
+            },
+        )
+        assert r.status_code == 400, (bad_root_target, r.status_code, r.text)
+        assert r.json()["detail"]["code"] == "PROJECT_WORKSPACE_CONFLICT"
+
+    # 2) 创建活跃 custom 项目 A、活跃 default 项目 D、归档项目 B、回收站项目 C
+    dir_a = tmp_path / "custom_pool" / "proj_a"
+    dir_b = tmp_path / "custom_pool" / "proj_b"
+    dir_c = tmp_path / "custom_pool" / "proj_c"
+    dir_a.mkdir(parents=True)
+    dir_b.mkdir(parents=True)
+    dir_c.mkdir(parents=True)
+
+    r_a = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "活跃自定义A", "project_type": "film", "workspace_mode": "custom", "workspace_dir": str(dir_a)},
+    )
+    assert r_a.status_code == 201, r_a.text
+
+    r_d = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "活跃默认D", "project_type": "film"},
+    )
+    assert r_d.status_code == 201, r_d.text
+    dir_d = projects_root / r_d.json()["project"]["workspace_dir"]
+
+    r_b = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "归档项目B", "project_type": "series", "workspace_mode": "custom", "workspace_dir": str(dir_b)},
+    )
+    assert r_b.status_code == 201, r_b.text
+    b_id = r_b.json()["project"]["project_id"]
+    arch_b = client.request(
+        "DELETE",
+        f"/api/asset-registry/projects/{b_id}",
+        headers=_auth_headers(),
+        json={"expected_version": 1},
+    )
+    assert arch_b.status_code == 200, arch_b.text
+
+    r_c = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "回收站项目C", "project_type": "other", "workspace_mode": "custom", "workspace_dir": str(dir_c)},
+    )
+    assert r_c.status_code == 201, r_c.text
+    c_id = r_c.json()["project"]["project_id"]
+    arch_c = client.request(
+        "DELETE",
+        f"/api/asset-registry/projects/{c_id}",
+        headers=_auth_headers(),
+        json={"expected_version": 1},
+    )
+    assert arch_c.status_code == 200, arch_c.text
+    trash_c = client.post(
+        f"/api/asset-registry/projects/{c_id}/trash",
+        headers=_auth_headers(),
+        json={"expected_version": arch_c.json()["project"]["version"]},
+    )
+    assert trash_c.status_code == 200, trash_c.text
+
+    before_json = _read_projects_json(data_dir)
+    # 冲突矩阵：与活跃/归档/回收站/默认项目相等、子目录、父目录均必须 400 PROJECT_WORKSPACE_CONFLICT 且零磁盘副作用
+    nonexistent_child_a = dir_a / "nested_child_should_not_create"
+    nonexistent_child_c = dir_c / "nested_trash_child"
+    conflict_targets = [
+        dir_a,
+        nonexistent_child_a,
+        dir_a.parent,
+        dir_b,
+        dir_c,
+        nonexistent_child_c,
+        dir_d,
+        dir_d / "nested_default_child",
+    ]
+    for target in conflict_targets:
+        resp = client.post(
+            "/api/asset-registry/projects",
+            headers=_auth_headers(),
+            json={
+                "name": "冲突候选",
+                "project_type": "film",
+                "workspace_mode": "custom",
+                "workspace_dir": str(target),
+            },
+        )
+        assert resp.status_code == 400, (target, resp.status_code, resp.text)
+        assert resp.json()["detail"]["code"] == "PROJECT_WORKSPACE_CONFLICT"
+
+    assert not nonexistent_child_a.exists()
+    assert not nonexistent_child_c.exists()
+    assert _read_projects_json(data_dir) == before_json
+
+
+def test_default_mode_frozen_dir_fails_closed_after_projects_root_switch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    client, _ = _isolated_client(monkeypatch, tmp_path)
+    root_a = tmp_path / "root_a"
+    root_b = tmp_path / "root_b"
+    root_a.mkdir()
+    root_b.mkdir()
+    storage.save("storage_settings", {"schema_version": 1, "revision": 2, "projects_root": str(root_a)})
+
+    resp = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "切换根回归项目", "project_type": "film"},
+    )
+    assert resp.status_code == 201, resp.text
+    proj = resp.json()["project"]
+    frozen_dir = proj["workspace_dir"]
+    assert (root_a / frozen_dir / "01_script").is_dir()
+
+    # 切换全局 ProjectsRoot 到新空根 root_b
+    storage.save("storage_settings", {"schema_version": 1, "revision": 3, "projects_root": str(root_b)})
+
+    # 无论是 create=False 还是 create=True，都必须 fail-closed 503，绝不在 root_b 下静默重建假空目录
+    for create_flag in (False, True):
+        with pytest.raises(CleanroomException) as exc_info:
+            storage.resolve_project_workspace_dir(
+                proj["project_id"],
+                "切换根回归项目",
+                bucket="04_clips",
+                create=create_flag,
+                workspace_dir=frozen_dir,
+                workspace_mode="default",
+            )
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.code == "PROJECT_WORKSPACE_UNAVAILABLE"
+
+    assert not (root_b / frozen_dir).exists()
+
+
+def test_commit_state_and_before_publish_failure_rollback_preserves_preexisting_empty_buckets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    client, data_dir = _isolated_client(monkeypatch, tmp_path)
+    from gw.api import routes_projects
+
+    # 场景 1：已有目录且用户预先建好一个空 01_script；_commit_state 失败时必须返回业务 503，
+    # 精确回收本次新建的 02..05 桶，绝不误删用户原有的空 01_script 与根目录。
+    preexisting_custom = tmp_path / "user_existing_custom"
+    preexisting_script = preexisting_custom / "01_script"
+    preexisting_script.mkdir(parents=True)
+
+    service = routes_projects.default_projects_service
+
+    def _fail_commit(_root: Path | None, _next_state: dict) -> None:
+        raise OSError("simulated atomic commit failure")
+
+    monkeypatch.setattr(service, "_commit_state", _fail_commit)
+    resp1 = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={
+            "name": "提交失败回滚测试",
+            "project_type": "film",
+            "workspace_mode": "custom",
+            "workspace_dir": str(preexisting_custom),
+        },
+    )
+    assert resp1.status_code == 503, resp1.text
+    assert resp1.json()["detail"]["code"] == "PROJECT_WORKSPACE_INIT_FAILED"
+    assert preexisting_custom.is_dir()
+    assert preexisting_script.is_dir()
+    for new_bucket in ("02_references", "03_animatic", "04_clips", "05_exports"):
+        assert not (preexisting_custom / new_bucket).exists()
+    if (data_dir / "projects.json").exists():
+        assert _read_projects_json(data_dir)["projects"] == {}
+
+    # 场景 2：before_publish（视频归属登记）抛异常时，default 模式新建目录与 5 桶必须整体回滚且返回 503。
+    projects_root = tmp_path / "bp_root"
+    projects_root.mkdir()
+    storage.save("storage_settings", {"schema_version": 1, "revision": 2, "projects_root": str(projects_root)})
+
+    from gw.video_tasks.service import get_video_service
+
+    def _fail_register(_project_id: str, _context: object) -> None:
+        raise RuntimeError("simulated owner register error")
+
+    monkeypatch.setattr(get_video_service(), "register_project_owner", _fail_register)
+    resp2 = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "发布前回调失败", "project_type": "film"},
+    )
+    assert resp2.status_code == 503, resp2.text
+    assert resp2.json()["detail"]["code"] == "PROJECT_WORKSPACE_INIT_FAILED"
+    assert list(projects_root.iterdir()) == []
+    if (data_dir / "projects.json").exists():
+        assert _read_projects_json(data_dir)["projects"] == {}

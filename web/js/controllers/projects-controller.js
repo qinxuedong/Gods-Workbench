@@ -462,7 +462,7 @@ window.WorkbenchProjects = (function () {
         mode: 'default',
         fullPath,
         shortText: rawDir,
-        title: `默认项目根子目录（已冻结）：${fullPath}`
+        title: `默认项目根子目录锚点（已冻结）：${rawDir}（按当前项目根拼接预览：${fullPath}；若已切换项目根，需以创建时目录为准）`
       };
     }
     return {
@@ -556,19 +556,52 @@ window.WorkbenchProjects = (function () {
     }
   }
 
-  function openNewProjectModal() {
-    setCreateModalError('');
+  function invalidateNewProjectCreateSession() {
+    // 递增代际并复位提交态，使任何在途创建响应返回时被严格丢弃，不得误关新会话弹窗或清空新输入。
+    state.createSubmissionGen = (state.createSubmissionGen || 0) + 1;
     setCreateModalBusy(false);
+    setCreateModalError('');
+  }
+
+  function bindNewProjectModalCloseGuard() {
+    const deck = window.HardwareDeck;
+    if (deck && typeof deck.closeModal === 'function' && !deck.closeModal._gwNewProjectGuardWrapped) {
+      const originalCloseModal = deck.closeModal.bind(deck);
+      const guardedCloseModal = function (modalId) {
+        if (modalId === 'newProjectModal') {
+          invalidateNewProjectCreateSession();
+        }
+        return originalCloseModal(modalId);
+      };
+      guardedCloseModal._gwNewProjectGuardWrapped = true;
+      deck.closeModal = guardedCloseModal;
+    }
+
+    const modalEl = document.getElementById('newProjectModal');
+    if (modalEl && typeof MutationObserver === 'function' && !modalEl._gwCloseGuardObserved) {
+      let wasOpen = modalEl.classList.contains('open') && modalEl.getAttribute('aria-hidden') !== 'true';
+      const observer = new MutationObserver(() => {
+        const isOpen = modalEl.classList.contains('open') && modalEl.getAttribute('aria-hidden') !== 'true';
+        if (wasOpen && !isOpen) {
+          invalidateNewProjectCreateSession();
+        }
+        wasOpen = isOpen;
+      });
+      observer.observe(modalEl, { attributes: true, attributeFilter: ['class', 'aria-hidden'] });
+      modalEl._gwCloseGuardObserved = true;
+    }
+  }
+
+  function openNewProjectModal() {
+    bindNewProjectModalCloseGuard();
+    invalidateNewProjectCreateSession();
     setNewProjectWorkspaceMode(state.newProjectWorkspaceMode || 'default');
     window.HardwareDeck?.openModal('newProjectModal');
     loadProjectsRootPreview();
   }
 
   function closeNewProjectModal() {
-    // 递增代际，使在途创建响应返回时被静默丢弃，不得误刷新或污染列表。
-    state.createSubmissionGen += 1;
-    setCreateModalBusy(false);
-    setCreateModalError('');
+    invalidateNewProjectCreateSession();
     window.HardwareDeck?.closeModal('newProjectModal');
   }
 
@@ -852,7 +885,7 @@ window.WorkbenchProjects = (function () {
           <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded bg-[#0a0c10] border border-white/10 text-slate-200 min-w-0 truncate" data-gw-card-footer-owner title="${esc(p.owner || 'admin')}">${esc(p.owner || 'admin')}</span>
           ${(() => {
             const wsMeta = resolveProjectWorkspaceDisplay(p);
-            return `<span class="gw-type-body-sm font-mono px-1 py-0.5 rounded bg-[#0a0c10] border border-white/10 text-slate-300 min-w-0 truncate max-w-[140px]" data-gw-project-workspace data-project-id="${esc(p.id)}" data-workspace-mode="${esc(wsMeta.mode)}" title="${esc(wsMeta.title)}">${esc(wsMeta.shortText)}</span>`;
+            return `<span class="gw-type-body-sm font-mono gw-project-workspace-pill" data-gw-project-workspace data-project-id="${esc(p.id)}" data-workspace-mode="${esc(wsMeta.mode)}" title="${esc(wsMeta.title)}">${esc(wsMeta.shortText)}</span>`;
           })()}
           <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded bg-[#0a0c10] border border-white/10 text-[#eddab3] shrink-0" data-gw-card-footer-optional>
             AURA
@@ -1596,6 +1629,7 @@ window.WorkbenchProjects = (function () {
           }
           verifiedGates = gates;
         } catch (e) {
+          if (submissionGen !== state.createSubmissionGen) return;
           console.warn('\u9879\u76ee\u521b\u5efa\u5df2\u786e\u8ba4\uff0c\u9636\u6bb5\u95e8\u56de\u8bfb\u5c1a\u672a\u9a8c\u8bc1:', e);
           setDispatchStatus('service_unavailable', 'GET /api/asset-registry/projects/{project_id}/gates');
           showToast('\u9879\u76ee\u5df2\u521b\u5efa\uff0c\u4f46\u9636\u6bb5\u95e8\u56de\u8bfb\u672a\u9a8c\u8bc1\uff1b\u8bf7\u4fdd\u6301\u5185\u5bb9\u76f8\u540c\u91cd\u8bd5\uff0c\u5e42\u7b49\u952e\u4f1a\u9632\u6b62\u91cd\u590d\u521b\u5efa', 'warning');
@@ -2064,6 +2098,7 @@ window.WorkbenchProjects = (function () {
 
   function init() {
     if (!document.getElementById('projectsCardsStream')) return;
+    bindNewProjectModalCloseGuard();
     syncFilters();
     // 不在初始化阶段读资产规模：此时卡片尚未由 render() 生成，会命中 0 个节点。
     load();

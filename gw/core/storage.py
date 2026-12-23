@@ -1411,11 +1411,96 @@ def validate_project_workspace_dir(
     return resolved
 
 
-def initialize_project_workspace_buckets(workspace_dir: Path) -> Path:
-    """在已校验的项目物理目录下初始化标准 5 阶段子目录（01_script..05_exports）。"""
+def assert_no_project_workspace_conflict(
+    target_dir: Path,
+    *,
+    existing_workspace_dirs: Iterable[Path] = (),
+    projects_root: Path | None = None,
+    code: str = "PROJECT_WORKSPACE_CONFLICT",
+    status_code: int = 400,
+) -> None:
+    """校验项目物理目录不得与全局项目媒体根路径相同/包含之，且不得与任意未物理清除项目目录重叠或互为父子。"""
+    target_norm = _normalize_overlap_compare_path(target_dir)
+    if projects_root is not None:
+        root_norm = _normalize_overlap_compare_path(projects_root)
+        if target_norm == root_norm:
+            raise CleanroomException(
+                status_code,
+                code,
+                "项目目录不得与全局项目媒体根路径相同",
+            )
+        try:
+            if root_norm.is_relative_to(target_norm):
+                raise CleanroomException(
+                    status_code,
+                    code,
+                    "项目目录不得包含全局项目媒体根路径",
+                )
+        except (OSError, ValueError):
+            pass
+
+    for existing_dir in existing_workspace_dirs:
+        if _paths_overlap_or_nest(target_dir, existing_dir):
+            raise CleanroomException(
+                status_code,
+                code,
+                "项目目录不得与已有项目的物理目录相同或互为父子路径",
+            )
+
+
+def cleanup_created_workspace_dirs(created_dirs: Iterable[Path]) -> None:
+    """仅逆序回收本次调用新创建的空目录，绝不删除已存在的用户目录或非空目录。"""
+    for path in reversed(list(created_dirs)):
+        with contextlib.suppress(OSError):
+            path.rmdir()
+
+
+def create_default_project_workspace_dir(
+    root: Path,
+    dir_name: str,
+    *,
+    created_dirs: list[Path] | None = None,
+) -> Path:
+    """新建项目在 default 模式下创建冻结子目录，并精确记录本次新建的目录以便失败回滚。"""
+    safe_name = _validate_frozen_project_dir_segment(dir_name)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise CleanroomException(
+            503,
+            "PROJECTS_ROOT_UNAVAILABLE",
+            "无法创建项目媒体根路径，请检查目录权限",
+        ) from exc
+    _check_no_reparse_in_chain(root, code="OUTPUT_PATH_NOT_ALLOWED")
+
+    candidate = root / safe_name
+    pre_exists = False
+    with contextlib.suppress(OSError):
+        os.lstat(candidate)
+        pre_exists = True
+
+    resolved = _checked_relative_dir(root, (safe_name,), create=True)
+    if not pre_exists and created_dirs is not None:
+        created_dirs.append(resolved)
+    return resolved
+
+
+def initialize_project_workspace_buckets(
+    workspace_dir: Path,
+    *,
+    created_dirs: list[Path] | None = None,
+) -> Path:
+    """在已校验的项目物理目录下初始化标准 5 阶段子目录（01_script..05_exports），并可记录本次新建的空桶目录。"""
     _check_no_reparse_in_chain(workspace_dir, code="PROJECT_WORKSPACE_UNAVAILABLE")
     for bucket in PROJECT_WORKSPACE_BUCKETS:
-        _checked_relative_dir(workspace_dir, (bucket,), create=True)
+        candidate = workspace_dir / bucket
+        pre_exists = False
+        with contextlib.suppress(OSError):
+            os.lstat(candidate)
+            pre_exists = True
+        resolved_bucket = _checked_relative_dir(workspace_dir, (bucket,), create=True)
+        if not pre_exists and created_dirs is not None:
+            created_dirs.append(resolved_bucket)
     return workspace_dir
 
 
@@ -1452,7 +1537,11 @@ def resolve_project_workspace_dir(
     workspace_dir: str | None = None,
     workspace_mode: str | None = None,
 ) -> Path:
-    """统一项目物理目录解析器（支持冻结目录锚点、自定义目录 fail-closed、标准 5 子目录与老项目回落）。"""
+    """统一项目物理目录解析器（支持冻结目录锚点、自定义/默认冻结目录 fail-closed、标准 5 子目录与老项目回落）。
+
+    下游媒体落盘调用方应从项目持久化记录显式传入 `workspace_dir` 与 `workspace_mode`，
+    以便自定义目录与 default 冻结子目录严格按创建时锚点解析，失联时 fail-closed 返回 503。
+    """
     if bucket is not None:
         if not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET:
             raise CleanroomException(
@@ -1489,6 +1578,50 @@ def resolve_project_workspace_dir(
         return resolved_custom
 
     root = get_effective_projects_root()
+    if raw_bound:
+        dir_name = _validate_frozen_project_dir_segment(raw_bound)
+        _check_no_reparse_in_chain(root, code="PROJECT_WORKSPACE_UNAVAILABLE")
+        project_root = root / dir_name
+        try:
+            info = os.lstat(project_root)
+        except FileNotFoundError:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录在当前项目媒体根路径下不存在，已拒绝静默重建",
+            ) from None
+        except OSError as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不可访问，已拒绝静默回落",
+            ) from exc
+        if stat.S_ISLNK(info.st_mode) or _is_reparse_point_info(info):
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不允许符号链接或重解析点",
+            )
+        if not stat.S_ISDIR(info.st_mode):
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不是有效目录",
+            )
+        try:
+            resolved_root = root.resolve(strict=True)
+            resolved_project = project_root.resolve(strict=True)
+            resolved_project.relative_to(resolved_root)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不在允许的项目媒体根路径内",
+            ) from exc
+        if bucket is not None:
+            return _checked_relative_dir(resolved_project, (bucket,), create=create)
+        return resolved_project
+
     if create:
         try:
             root.mkdir(parents=True, exist_ok=True)
@@ -1500,10 +1633,7 @@ def resolve_project_workspace_dir(
             ) from exc
         _check_no_reparse_in_chain(root, code="OUTPUT_PATH_NOT_ALLOWED")
 
-    if raw_bound:
-        dir_name = _validate_frozen_project_dir_segment(raw_bound)
-    else:
-        dir_name = sanitize_project_dir_name(project_name, project_id)
+    dir_name = sanitize_project_dir_name(project_name, project_id)
     segments = (dir_name, bucket) if bucket is not None else (dir_name,)
     return _checked_relative_dir(root, segments, create=create)
 

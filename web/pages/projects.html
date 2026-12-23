@@ -240,6 +240,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
     }
+    #newProjectModal > .hw-modal-dialog { max-width: 520px; width: min(520px, calc(100vw - 24px)); }
     .gw-workspace-mode-btn {
       display: inline-flex;
       align-items: center;
@@ -273,26 +274,25 @@
       background: rgba(127, 29, 29, 0.28);
       color: #fecaca;
     }
-    :root[data-theme="light"] .gw-workspace-mode-btn {
-      border-color: rgba(15, 23, 42, 0.18);
-      background: #f8fafc;
-      color: #334155;
+    .gw-project-workspace-pill {
+      display: inline-block;
+      flex: 1 1 56px;
+      min-width: 48px;
+      max-width: 140px;
+      padding: 2px 4px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: #0a0c10;
+      color: #cbd5e1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    :root[data-theme="light"] .gw-workspace-mode-btn.active {
-      border-color: #9a6d20;
-      background: #fef3c7;
-      color: #78350f;
-    }
-    :root[data-theme="light"] .gw-workspace-preview-box {
-      border-color: rgba(15, 23, 42, 0.14);
-      background: #f1f5f9;
-      color: #1e293b;
-    }
-    :root[data-theme="light"] .gw-workspace-error-box {
-      border-color: #dc2626;
-      background: #fef2f2;
-      color: #991b1b;
-    }
+    :root[data-theme="light"] .gw-workspace-mode-btn { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #334155; }
+    :root[data-theme="light"] .gw-workspace-mode-btn.active { border-color: #9a6d20; background: #fef3c7; color: #78350f; }
+    :root[data-theme="light"] .gw-workspace-preview-box { border-color: rgba(15, 23, 42, 0.14); background: #f1f5f9; color: #1e293b; }
+    :root[data-theme="light"] .gw-workspace-error-box { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+    :root[data-theme="light"] .gw-project-workspace-pill { border-color: rgba(15, 23, 42, 0.16); background: #f1f5f9; color: #1e293b; }
 
     /* 定制香槟金曜石极细平滑滚轮翻页通道 */
     #projectsCardsStream {

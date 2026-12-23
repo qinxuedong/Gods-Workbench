@@ -126,7 +126,7 @@ function createHarness(fetchImpl) {
   toastContainer.appendChild = child => toasts.push(child);
 
   const ctrl = context.window.WorkbenchProjects;
-  return { ctrl, getEl, toasts, openedModals, closedModals };
+  return { ctrl, getEl, toasts, openedModals, closedModals, HardwareDeck: context.HardwareDeck };
 }
 
 test('projects.html 声明新建项目存储位置控件、双主题样式与编辑弹窗只读目录展示', () => {
@@ -257,6 +257,60 @@ test('慢请求防重入与关闭取消丢弃迟到响应', async () => {
   assert.equal(getEl('projectsCardsStream').innerHTML.includes('prj-late-001'), false);
 });
 
+test('ESC/背景点击（HardwareDeck.closeModal）取消在途提交：重开输入新内容后迟到 201 不误关新弹窗或清空输入', async () => {
+  let resolvePost;
+  const { ctrl, getEl, closedModals, HardwareDeck } = createHarness(async (url, opts) => {
+    if (opts?.method === 'POST' && String(url).includes('/api/asset-registry/projects')) {
+      return new Promise(resolve => { resolvePost = resolve; });
+    }
+    if (String(url).includes('/api/settings/projects-root')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ effective_projects_root: '/mnt/studio/projects', source: 'settings' })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+  });
+
+  ctrl.openNewProjectModal();
+  getEl('newProjectNameInput').value = '旧会话项目';
+  const pOld = ctrl.handleCreateProject({ preventDefault() {} });
+  assert.equal(getEl('newProjectSubmitBtn').disabled, true);
+
+  // 模拟 ESC / 背景点击走全局 HardwareDeck.closeModal，绕过 closeNewProjectModal()
+  HardwareDeck.closeModal('newProjectModal');
+  const closeCountAfterEsc = closedModals.length;
+  assert.equal(getEl('newProjectSubmitBtn').disabled, false);
+
+  // 立刻重新打开弹窗并输入新会话内容
+  ctrl.openNewProjectModal();
+  ctrl.setNewProjectWorkspaceMode('custom');
+  getEl('newProjectNameInput').value = '新会话项目';
+  getEl('newProjectWorkspaceDirInput').value = '/mnt/ext/new_session_dir';
+
+  // 旧会话迟到 201 返回
+  resolvePost({
+    ok: true,
+    status: 201,
+    json: async () => ({
+      project: {
+        project_id: 'prj-late-esc-001',
+        version: 1,
+        workspace_mode: 'default',
+        workspace_dir: '旧会话项目__1122334455'
+      }
+    })
+  });
+  await pOld;
+
+  // 断言：新会话弹窗未被误关、新输入未被清空、卡片流未被旧响应污染
+  assert.equal(closedModals.length, closeCountAfterEsc);
+  assert.equal(getEl('newProjectNameInput').value, '新会话项目');
+  assert.equal(getEl('newProjectWorkspaceDirInput').value, '/mnt/ext/new_session_dir');
+  assert.equal(getEl('projectsCardsStream').innerHTML.includes('prj-late-esc-001'), false);
+});
+
 test('创建成功写后刷新失败不否定成功，且卡片与编辑弹窗只读展示路径摘要', async () => {
   let capturedBody = null;
   const { ctrl, getEl, closedModals } = createHarness(async (url, opts) => {
@@ -302,4 +356,31 @@ test('创建成功写后刷新失败不否定成功，且卡片与编辑弹窗�
     '/mnt/ext_ssd/client_commercial_very_long_folder_name'
   );
   assert.match(getEl('editProjectWorkspaceDirDisplay').title, /已冻结/);
+});
+
+test('default 模式只读提示明确标注冻结子目录锚点与项目根切换说明', async () => {
+  const { ctrl, getEl } = createHarness(async (url, opts) => {
+    if (opts?.method === 'POST' && String(url).includes('/api/asset-registry/projects')) {
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          project: {
+            project_id: 'prj-def-tip-001',
+            version: 1,
+            workspace_mode: 'default',
+            workspace_dir: '默认锚点__aabbccddee'
+          }
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+  });
+
+  ctrl.openNewProjectModal();
+  getEl('newProjectNameInput').value = '默认锚点';
+  await ctrl.handleCreateProject({ preventDefault() {} });
+  ctrl.openEditProject('prj-def-tip-001');
+  assert.match(getEl('editProjectWorkspaceDirDisplay').title, /锚点（已冻结）/);
+  assert.match(getEl('editProjectWorkspaceDirDisplay').title, /若已切换项目根/);
 });

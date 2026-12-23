@@ -106,12 +106,23 @@ def create_project(
     from gw.video_tasks.service import get_video_service
 
     video_service = get_video_service()
+
+    def _register_owner(project_id: str) -> None:
+        try:
+            video_service.register_project_owner(project_id, context)
+        except CleanroomException:
+            raise
+        except Exception as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_INIT_FAILED",
+                "项目归属登记失败，已中止创建并回滚目录",
+            ) from exc
+
     result = default_projects_service.create_project(
         payload,
         owner_key=owner_key_for_context(context),
-        before_publish=lambda project_id: video_service.register_project_owner(
-            project_id, context
-        ),
+        before_publish=_register_owner,
     )
     return ProjectMutationResponse(project=result)
 
