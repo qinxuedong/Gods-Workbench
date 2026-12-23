@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1083,
+  "authorization_basis": "GitHub Issue #1083 (QIN-767), 智能画布常用节点目录（15 节点）、SQLite 持久任务表与真实工作流执行接入, 2026-12-23",
+  "files": [
+    "gw/api/routes_god_canvas.py",
+    "gw/god_canvas/catalog.py",
+    "gw/god_canvas/executor.py",
+    "gw/god_canvas/gate_node.py",
+    "gw/god_canvas/models.py",
+    "gw/god_canvas/service.py",
+    "gw/god_canvas/task_store.py",
+    "gw/god_canvas/tasks.py",
+    "tests/contracts/god_canvas/test_job_acl.py",
+    "tests/contracts/god_canvas/test_qin_767_canvas_catalog_and_persistent_tasks.py",
+    "tests/hygiene/fixtures/admissions/issue-1083.json"
+  ],
+  "notes": "落地官方 5 大类 15 节点目录（GET /api/canvases/node-catalog）、SQLite 持久任务表（canvas_tasks.sqlite3，摘除内存原型占位标记）、真实节点执行器与 SINGLE/CASCADE DAG 编排、Gate 审批暂停恢复（POST /api/jobs/{job_id}/resume 与 /cancel）、Wave A 项目分桶落盘与统一资产台账登记及剧集 S3-S5 兼容回写。按 PM 设计表裁决不修改 CANVAS-INTERFACE-CATALOG.yaml 与基础卫生账本。"
+}

@@ -26,6 +26,8 @@ from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import ErrorCode, Identifier
 from gw.core.auth import EDIT_ROLES, require_authenticated
 from gw.core.errors import CleanroomException, ForbiddenException, UnauthorizedException
+from gw.god_canvas.catalog import CanvasNodeCatalogResponse, list_node_catalog
+from gw.god_canvas.executor import register_workflow_tool_runner
 from gw.god_canvas.models import (
     CanvasCreateRequest,
     CanvasExportRequest,
@@ -37,6 +39,7 @@ from gw.god_canvas.models import (
 )
 from gw.god_canvas.service import default_god_canvas_service
 from gw.god_canvas.tasks import (
+    SmartCanvasGateResumeRequest,
     SmartCanvasTaskRequest,
     SmartCanvasTaskResponse,
     TaskStatus,
@@ -45,6 +48,17 @@ from gw.projects_hub.models import CasVersionRequest
 
 router = APIRouter(prefix="/api/canvases", tags=["god-canvas"])
 jobs_router = APIRouter(prefix="/api/jobs", tags=["god-canvas-jobs"])
+
+
+def _workflow_tool_comfy_bridge(payload: dict) -> dict:
+    """API 装配层桥接 god_workflow 执行器，保持领域包无循环导入。"""
+    from gw.god_workflow import comfy_executor
+
+    comfy_executor.require_endpoint()
+    return comfy_executor.submit(payload.get("prompt_graph") or {})
+
+
+register_workflow_tool_runner(_workflow_tool_comfy_bridge)
 
 
 def _canvas_read_context(
@@ -238,6 +252,25 @@ def create_canvas(
 
 
 @router.get(
+    "/node-catalog",
+    response_model=CanvasNodeCatalogResponse,
+    summary="获取智能画布官方常用节点目录（5 大类 15 节点）",
+    status_code=status.HTTP_200_OK,
+)
+def get_canvas_node_catalog(
+    authorization: str | None = Header(None),
+    x_user_role: str = Header(
+        "editor", alias="X-User-Role", description="用户角色权限"
+    ),
+):
+    """返回 5 大类 15 个常用节点的标准化分类、端口定义、参数 Schema 与默认值。"""
+    if authorization == "invalid":
+        raise UnauthorizedException()
+    require_authenticated(authorization, x_user_role)
+    return list_node_catalog()
+
+
+@router.get(
     "/{canvas_id}",
     response_model=CanvasTopology,
     summary="获取画布当前拓扑",
@@ -378,6 +411,7 @@ def run_smart_canvas_task(
         payload=payload,
         authorization=authorization,
         user_role=x_user_role,
+        auto_execute=default_god_canvas_service.persistent,
     )
 
 
@@ -456,11 +490,47 @@ async def get_smart_job_status(
     except CleanroomException as exc:
         default_god_canvas_service._audit_job_access("query", exc.status_code)
         raise
-    result = default_god_canvas_service.get_owned_job(job_id, auth)
-    return result.model_copy(
-        update={
-            "prototype": True,
-            "durability": "process_memory",
-            "execution_enabled": False,
-        }
+    return default_god_canvas_service.get_owned_job(job_id, auth)
+
+
+@jobs_router.post(
+    "/{job_id}/cancel",
+    response_model=SmartCanvasTaskResponse,
+    summary="取消运行中或等待审批的画布任务",
+    status_code=status.HTTP_200_OK,
+)
+def cancel_smart_job(
+    job_id: str,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """仅处理画布 job-* 前缀任务（不劫持 job_agent_* 与工作流任务）；严格校验写权限与主体归属。"""
+    auth = require_authenticated(authorization, x_user_role)
+    if not job_id.startswith("job-"):
+        raise CleanroomException(404, "JOB_NOT_FOUND", "任务不存在或不可访问")
+    return default_god_canvas_service.cancel_owned_job(job_id, auth)
+
+
+@jobs_router.post(
+    "/{job_id}/resume",
+    response_model=SmartCanvasTaskResponse,
+    summary="提交门禁审批决策并恢复画布任务",
+    status_code=status.HTTP_200_OK,
+)
+def resume_smart_job(
+    job_id: str,
+    payload: SmartCanvasGateResumeRequest,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """仅处理画布 job-* 前缀任务（不劫持 job_agent_* 与工作流任务）；提交 gate 决策后恢复命中分支。"""
+    auth = require_authenticated(authorization, x_user_role)
+    if not job_id.startswith("job-"):
+        raise CleanroomException(404, "JOB_NOT_FOUND", "任务不存在或不可访问")
+    return default_god_canvas_service.resume_gate_job(
+        job_id,
+        payload.decision,
+        auth,
+        node_id=payload.node_id,
+        auto_execute=True,
     )

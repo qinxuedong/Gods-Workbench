@@ -36,6 +36,12 @@ from gw.core.errors import (
     ForbiddenException,
 )
 from gw.core.storage import JsonState, data_root, now_iso
+from gw.god_canvas.executor import (
+    CanvasNodeAdapters,
+    CanvasWorkflowExecutor,
+    plan_execution_order,
+)
+from gw.god_canvas.gate_node import GateEvaluationError, resolve_gate_active_subgraph
 from gw.god_canvas.godmap import export_to_godmap, parse_godmap_content
 from gw.god_canvas.models import (
     CanvasConnection,
@@ -51,7 +57,13 @@ from gw.god_canvas.models import (
     NodePosition,
     NodeReferences,
 )
+from gw.god_canvas.task_store import (
+    ALLOWED_STATE_TRANSITIONS,
+    TERMINAL_TASK_STATES,
+    CanvasTaskStore,
+)
 from gw.god_canvas.tasks import (
+    SmartCanvasRunMode,
     SmartCanvasTaskRequest,
     SmartCanvasTaskResponse,
     TaskStatus,
@@ -63,16 +75,26 @@ _PERSISTENCE_LOCK = threading.RLock()
 class GodCanvasService:
     """god-canvas 统一拓扑与智能任务服务。"""
 
-    def __init__(self, seed_golden_fixture: bool = True, *, persistent: bool = False):
+    def __init__(
+        self,
+        seed_golden_fixture: bool = True,
+        *,
+        persistent: bool = False,
+        adapters: CanvasNodeAdapters | None = None,
+    ):
         self._lock = threading.RLock()
         self.persistent = persistent
         # 构造不访问运行目录；真实快照只在请求/显式服务操作时读取。
         self._state = JsonState("canvases_registry", lambda: None)
+        self._task_store = CanvasTaskStore()
+        self._executor = CanvasWorkflowExecutor(adapters=adapters)
         self._canvases: dict[str, CanvasItem] = {}
         self._topologies: dict[str, CanvasTopology] = {}
         self._jobs: dict[str, SmartCanvasTaskResponse] = {}
         # 黄金种子无归属：仅内部夹具可读，HTTP不得公开。
         self._job_owners: dict[str, dict[str, str]] = {}
+        self._mem_job_meta: dict[str, dict[str, Any]] = {}
+        self._mem_job_nodes: dict[str, dict[str, dict[str, Any]]] = {}
         self._canvas_owners: dict[str, str] = {}
         self._lifecycle: dict[str, dict[str, Any]] = {}
         self._seq = 1 if seed_golden_fixture and not persistent else 0
@@ -1141,12 +1163,111 @@ class GodCanvasService:
     # 2. 智能画布异步任务管理能力 (Smart Canvas Task Management)
     # ------------------------------------------------------------------
 
+    def _sync_legacy_jobs_to_sqlite(self) -> None:
+        """兼容迁移旧 canvases_registry.json 中可能残留的任务记录与序号到 SQLite。"""
+        if not self.persistent:
+            return
+        if self._jobs or self._job_seq > 0:
+            self._task_store.import_legacy_jobs(
+                self._jobs, self._job_owners, self._job_seq
+            )
+
+    def _resolve_project_name(self, project_id: str) -> str:
+        if project_id == "default":
+            return "default"
+        try:
+            from gw.projects_hub import service as projects
+
+            with projects.default_projects_service._operation() as (_, state, __):
+                item = (state.get("projects") or {}).get(project_id)
+                if isinstance(item, dict) and item.get("name"):
+                    return str(item["name"])
+        except Exception:
+            pass
+        return project_id
+
+    def wait_for_job(self, job_id: str, timeout: float = 10.0) -> bool:
+        """等待指定后台画布任务执行线程结束（供单测与诊断使用）。"""
+        return self._executor.wait_for_job(job_id, timeout=timeout)
+
+    def _update_node_state_internal(
+        self,
+        job_id: str,
+        entity_id: str,
+        *,
+        state: str,
+        kind: str | None = None,
+        topo_order: int | None = None,
+        inputs: dict[str, Any] | None = None,
+        output: dict[str, Any] | None = None,
+        output_asset_ids: list[str] | None = None,
+        error_code: str | None = None,
+        error_message: str | None = None,
+        mark_started: bool = False,
+        mark_finished: bool = False,
+    ) -> None:
+        if self.persistent:
+            self._task_store.update_node_state(
+                job_id,
+                entity_id,
+                state=state,
+                kind=kind,
+                topo_order=topo_order,
+                inputs=inputs,
+                output=output,
+                output_asset_ids=output_asset_ids,
+                error_code=error_code,
+                error_message=error_message,
+                mark_started=mark_started,
+                mark_finished=mark_finished,
+            )
+            return
+        stamp = now_iso()
+        with self._lock:
+            nodes = self._mem_job_nodes.setdefault(job_id, {})
+            cur = nodes.get(entity_id) or {
+                "entity_id": entity_id,
+                "kind": kind or "unknown",
+                "topo_order": topo_order if topo_order is not None else 0,
+                "state": "pending",
+                "output": None,
+                "output_asset_ids": [],
+                "error_code": None,
+                "error_message": None,
+                "started_at": None,
+                "finished_at": None,
+            }
+            cur["state"] = state
+            if output is not None:
+                cur["output"] = copy.deepcopy(output)
+            if output_asset_ids is not None:
+                cur["output_asset_ids"] = list(output_asset_ids)
+            cur["error_code"] = error_code
+            cur["error_message"] = error_message
+            if mark_started and not cur.get("started_at"):
+                cur["started_at"] = stamp
+            if mark_finished:
+                cur["finished_at"] = stamp
+            nodes[entity_id] = cur
+            job = self._jobs.get(job_id)
+            if job is not None:
+                job.node_states = copy.deepcopy(nodes)
+                assets: list[str] = []
+                for info in nodes.values():
+                    for aid in info.get("output_asset_ids") or []:
+                        if aid not in assets:
+                            assets.append(aid)
+                job.output_asset_ids = assets
+                job.updated_at = stamp
+
     def submit_smart_task(
         self,
         canvas_id: str,
         payload: SmartCanvasTaskRequest,
         authorization: str | None = None,
         user_role: str = "editor",
+        *,
+        auto_execute: bool = False,
     ) -> SmartCanvasTaskResponse:
         """发起智能画布任务，返回 202 Accepted 及稳定 job_id。"""
         # 服务层也保留写权限边界，避免绕过 HTTP 路由直接提交任务。
@@ -1188,35 +1309,97 @@ class GodCanvasService:
                     canvas_id=canvas_id,
                 )
 
-            node_ids = {node.entity_id for node in top.nodes}
-            missing_entry_nodes = [
-                node_id for node_id in payload.entry_nodes if node_id not in node_ids
-            ]
-            if missing_entry_nodes:
-                raise CleanroomException(
-                    status_code=409,
-                    code="TASK_PRECONDITION_FAILED",
-                    message=f"任务入口节点不存在: {', '.join(missing_entry_nodes)}",
+            # 拓扑前置校验（缺失入口节点 409 / 级联成环 409），不消耗 job_id
+            plan = plan_execution_order(top, payload.entry_nodes, payload.run_mode)
+            planned_rows = [
+                (
+                    node.entity_id,
+                    node.kind.value if hasattr(node.kind, "value") else str(node.kind),
+                    topo_order,
                 )
+                for node, topo_order in plan
+            ]
+            top_copy = copy.deepcopy(top)
+            project_id = item.project_id
 
-            # 生成稳定 job_id
-            self._job_seq += 1
-            job_id = f"job-{self._job_seq:04d}"
-            poll_hint = f"/api/jobs/{job_id}"
-
-            task_resp = SmartCanvasTaskResponse(
-                job_id=job_id,
-                state=TaskStatus.ACCEPTED.value,
-                poll_hint=poll_hint,
-            )
-            self._jobs[job_id] = task_resp
-            self._job_owners[job_id] = {
-                "owner_key": owner_key,
-                "canvas_id": canvas_id,
-                "project_id": item.project_id,
-            }
+            if self.persistent:
+                self._sync_legacy_jobs_to_sqlite()
+                task_resp = self._task_store.create_job(
+                    canvas_id=canvas_id,
+                    project_id=project_id,
+                    owner_key=owner_key,
+                    run_mode=payload.run_mode.value,
+                    expected_version=payload.expected_version,
+                    entry_nodes=list(payload.entry_nodes),
+                    inputs=dict(payload.inputs),
+                    planned_nodes=planned_rows,
+                    episode_code=payload.inputs.get("episode_code"),
+                    pipeline_id=payload.inputs.get("pipeline_id"),
+                )
+            else:
+                self._job_seq += 1
+                job_id = f"job-{self._job_seq:04d}"
+                poll_hint = f"/api/jobs/{job_id}"
+                stamp = now_iso()
+                init_nodes = {
+                    eid: {
+                        "entity_id": eid,
+                        "kind": knd,
+                        "topo_order": order,
+                        "state": "pending",
+                        "output": None,
+                        "output_asset_ids": [],
+                        "error_code": None,
+                        "error_message": None,
+                        "started_at": None,
+                        "finished_at": None,
+                    }
+                    for eid, knd, order in planned_rows
+                }
+                self._mem_job_nodes[job_id] = init_nodes
+                self._mem_job_meta[job_id] = {
+                    "entry_nodes": list(payload.entry_nodes),
+                    "run_mode": payload.run_mode.value,
+                    "inputs": copy.deepcopy(payload.inputs),
+                }
+                task_resp = SmartCanvasTaskResponse(
+                    job_id=job_id,
+                    state=TaskStatus.ACCEPTED.value,
+                    poll_hint=poll_hint,
+                    canvas_id=canvas_id,
+                    project_id=project_id,
+                    run_mode=payload.run_mode.value,
+                    durability="memory",
+                    execution_enabled=True,
+                    node_states=copy.deepcopy(init_nodes),
+                    output_asset_ids=[],
+                    created_at=stamp,
+                    updated_at=stamp,
+                )
+                self._jobs[job_id] = task_resp
+                self._job_owners[job_id] = {
+                    "owner_key": owner_key,
+                    "canvas_id": canvas_id,
+                    "project_id": project_id,
+                }
             self._audit_job_access("submit", 202, context)
-            return task_resp
+            accepted_snapshot = copy.deepcopy(task_resp)
+
+        if auto_execute:
+            project_name = self._resolve_project_name(project_id)
+            self._executor.start_job(
+                job_id=accepted_snapshot.job_id,
+                topology=top_copy,
+                project_id=project_id,
+                project_name=project_name,
+                entry_nodes=list(payload.entry_nodes),
+                run_mode=payload.run_mode,
+                inputs=dict(payload.inputs),
+                update_job_fn=self._update_job_state_from_executor,
+                update_node_fn=self._update_node_state_internal,
+                get_job_fn=self._get_job_or_none,
+            )
+        return accepted_snapshot
 
     @staticmethod
     def _audit_job_access(
@@ -1254,6 +1437,44 @@ class GodCanvasService:
             raise CleanroomException(404, "JOB_NOT_FOUND", "任务不存在或不可访问")
         return owner_key
 
+    def _get_job_or_none(self, job_id: str) -> SmartCanvasTaskResponse | None:
+        if self.persistent:
+            return self._task_store.get_job(job_id)
+        with self._lock:
+            job = self._jobs.get(job_id)
+            return copy.deepcopy(job) if job is not None else None
+
+    def _update_job_state_from_executor(
+        self,
+        job_id: str,
+        state: str,
+        *,
+        result: dict[str, Any] | None = None,
+        error: str | None = None,
+        error_code: str | None = None,
+        preserve_result: bool = False,
+    ) -> SmartCanvasTaskResponse | None:
+        try:
+            if self.persistent:
+                return self._task_store.update_job_state(
+                    job_id,
+                    state,
+                    result=result,
+                    error=error,
+                    error_code=error_code,
+                    preserve_result=preserve_result,
+                )
+            return self.update_job_state(
+                job_id,
+                state,
+                result=result,
+                error=error,
+                error_code=error_code,
+                preserve_result=preserve_result,
+            )
+        except CleanroomException:
+            return None
+
     def get_owned_job(
         self, job_id: str, context: AuthContext
     ) -> SmartCanvasTaskResponse:
@@ -1263,12 +1484,14 @@ class GodCanvasService:
         try:
             owner_key = owner_key_for_context(context)
             with self._transaction():
-                binding = self._job_owners.get(job_id)
-                if (
-                    not binding
-                    or binding["owner_key"] != owner_key
-                    or job_id not in self._jobs
-                ):
+                if self.persistent:
+                    self._sync_legacy_jobs_to_sqlite()
+                    binding = self._task_store.get_job_binding(job_id)
+                    job = self._task_store.get_job(job_id)
+                else:
+                    binding = self._job_owners.get(job_id)
+                    job = self._jobs.get(job_id)
+                if not binding or binding["owner_key"] != owner_key or job is None:
                     raise CleanroomException(
                         404, "JOB_NOT_FOUND", "任务不存在或不可访问"
                     )
@@ -1281,15 +1504,142 @@ class GodCanvasService:
                     raise CleanroomException(
                         404, "JOB_NOT_FOUND", "任务不存在或不可访问"
                     )
-                result = copy.deepcopy(self._jobs[job_id])
+                result = copy.deepcopy(job)
         except CleanroomException as exc:
             self._audit_job_access("query", exc.status_code, context)
             raise
         self._audit_job_access("query", 200, context)
         return result
 
+    def cancel_owned_job(
+        self, job_id: str, context: AuthContext
+    ) -> SmartCanvasTaskResponse:
+        """受写权限与主体归属保护的画布任务取消（跨主体隐藏为 404）。"""
+        from gw.projects_hub.service import owner_key_for_context
+
+        owner_key = owner_key_for_context(context)
+        with self._transaction():
+            if self.persistent:
+                self._sync_legacy_jobs_to_sqlite()
+                binding = self._task_store.get_job_binding(job_id)
+            else:
+                binding = self._job_owners.get(job_id)
+            if not binding or binding["owner_key"] != owner_key:
+                raise CleanroomException(404, "JOB_NOT_FOUND", "任务不存在或不可访问")
+            canvas_id = binding["canvas_id"]
+        self.authorize_canvas_write(canvas_id, context)
+        self._executor.request_cancel(job_id)
+        return self.cancel_job(job_id)
+
+    def resume_gate_job(
+        self,
+        job_id: str,
+        decision: dict[str, Any],
+        context: AuthContext,
+        *,
+        node_id: str | None = None,
+        auto_execute: bool = True,
+    ) -> SmartCanvasTaskResponse:
+        """提交 Gate 人工审批决策并恢复等待中的画布任务。"""
+        from gw.projects_hub.service import owner_key_for_context
+
+        owner_key = owner_key_for_context(context)
+        with self._transaction():
+            if self.persistent:
+                self._sync_legacy_jobs_to_sqlite()
+                rec = self._task_store.get_job_record(job_id)
+                binding = self._task_store.get_job_binding(job_id)
+            else:
+                binding = self._job_owners.get(job_id)
+                job_obj = self._jobs.get(job_id)
+                meta = self._mem_job_meta.get(job_id) or {}
+                rec = (
+                    {
+                        "job_id": job_id,
+                        "canvas_id": binding["canvas_id"] if binding else "",
+                        "project_id": binding["project_id"] if binding else "",
+                        "owner_key": binding["owner_key"] if binding else "",
+                        "run_mode": meta.get("run_mode", "cascade"),
+                        "state": job_obj.state,
+                        "entry_nodes": meta.get("entry_nodes", []),
+                        "inputs": meta.get("inputs", {}),
+                        "nodes": self._mem_job_nodes.get(job_id, {}),
+                    }
+                    if job_obj is not None
+                    else None
+                )
+            if not binding or binding["owner_key"] != owner_key or rec is None:
+                raise CleanroomException(404, "JOB_NOT_FOUND", "任务不存在或不可访问")
+            canvas_id = binding["canvas_id"]
+            project_id = binding["project_id"]
+            top = self._topologies.get(canvas_id)
+            if top is None:
+                raise CleanroomException(404, "CANVAS_NOT_FOUND", "画布不存在或不可访问")
+            top_copy = copy.deepcopy(top)
+
+        self.authorize_canvas_write(canvas_id, context)
+
+        if rec["state"] != TaskStatus.WAITING_REVIEW.value:
+            raise CleanroomException(
+                409,
+                "JOB_NOT_WAITING_REVIEW",
+                f"任务 {job_id} 当前状态为 {rec['state']}，不可执行门禁审批恢复",
+            )
+
+        nodes_map = rec.get("nodes") or {}
+        target_gate_id = node_id
+        if not target_gate_id:
+            for eid, info in nodes_map.items():
+                if info.get("state") == "waiting_review":
+                    target_gate_id = eid
+                    break
+        if not target_gate_id:
+            raise CleanroomException(409, "GATE_NODE_NOT_FOUND", "未找到等待审批的门禁节点")
+
+        gate_node_obj = next(
+            (n for n in top_copy.nodes if n.entity_id == target_gate_id), None
+        )
+        if gate_node_obj is None:
+            raise CleanroomException(409, "GATE_NODE_NOT_FOUND", "门禁节点已不在当前拓扑中")
+
+        # 前置求值校验：无效决策同步返回 400，不破坏 waiting_review 状态
+        try:
+            resolve_gate_active_subgraph(
+                gate_node_obj.model_dump(mode="json"),
+                decision,
+                top_copy.connections,
+                nodes=[n.model_dump(mode="json") for n in top_copy.nodes],
+            )
+        except GateEvaluationError as exc:
+            raise CleanroomException(400, "GATE_EVALUATION_FAILED", str(exc)) from exc
+
+        updated = self.update_job_state(
+            job_id, TaskStatus.RUNNING.value, preserve_result=True
+        )
+        if auto_execute:
+            project_name = self._resolve_project_name(project_id)
+            self._executor.start_job(
+                job_id=job_id,
+                topology=top_copy,
+                project_id=project_id,
+                project_name=project_name,
+                entry_nodes=list(rec.get("entry_nodes") or []),
+                run_mode=SmartCanvasRunMode(rec.get("run_mode") or "cascade"),
+                inputs=dict(rec.get("inputs") or {}),
+                update_job_fn=self._update_job_state_from_executor,
+                update_node_fn=self._update_node_state_internal,
+                get_job_fn=self._get_job_or_none,
+                resume_gate_node_id=target_gate_id,
+                resume_decision=decision,
+            )
+        return updated
+
     def recover_interrupted_jobs(self) -> list[str]:
         """启动恢复：上次进程遗留的 accepted/running 任务标为中断终态，不自动重发。"""
+        if self.persistent:
+            with self._transaction():
+                self._sync_legacy_jobs_to_sqlite()
+            return self._task_store.recover_interrupted()
         interrupted: list[str] = []
         with self._transaction():
             stamp = now_iso()
@@ -1309,8 +1659,13 @@ class GodCanvasService:
 
     def list_owned_jobs(self, context: AuthContext) -> list[SmartCanvasTaskResponse]:
         """观测列表使用与单任务相同的当前项目权限，不公开种子。"""
-        with self._transaction():
-            job_ids = list(self._jobs)
+        if self.persistent:
+            with self._transaction():
+                self._sync_legacy_jobs_to_sqlite()
+            job_ids = self._task_store.list_job_ids()
+        else:
+            with self._transaction():
+                job_ids = list(self._jobs)
         result = []
         for job_id in job_ids:
             try:
@@ -1321,16 +1676,27 @@ class GodCanvasService:
         return result
 
     def list_jobs(self) -> list[SmartCanvasTaskResponse]:
-        """只读返回当前进程内全部任务快照（供观测层读取，不暴露内部字典）。
-
-        返回深拷贝，调用方无法借返回值修改服务内部状态。
-        生产任务快照可重启回读；显式黄金夹具为内存模式，多 worker 不支持。
-        """
+        """只读返回当前全部任务快照（持久态来自 SQLite，黄金夹具态来自内存）。"""
+        if self.persistent:
+            with self._transaction():
+                self._sync_legacy_jobs_to_sqlite()
+            return self._task_store.list_jobs()
         with self._transaction():
             return [copy.deepcopy(job) for job in self._jobs.values()]
 
     def get_job(self, job_id: str) -> SmartCanvasTaskResponse:
         """查询任务执行状态。"""
+        if self.persistent:
+            with self._transaction():
+                self._sync_legacy_jobs_to_sqlite()
+            job = self._task_store.get_job(job_id)
+            if job is None:
+                raise CleanroomException(
+                    status_code=404,
+                    code="JOB_NOT_FOUND",
+                    message=f"任务 {job_id} 不存在",
+                )
+            return job
         with self._transaction():
             job = self._jobs.get(job_id)
             if not job:
@@ -1347,8 +1713,22 @@ class GodCanvasService:
         state: str,
         result: dict[str, Any] | None = None,
         error: str | None = None,
+        *,
+        error_code: str | None = None,
+        preserve_result: bool = False,
     ) -> SmartCanvasTaskResponse:
         """推进任务状态机状态（线程安全）。"""
+        if self.persistent:
+            with self._transaction():
+                self._sync_legacy_jobs_to_sqlite()
+            return self._task_store.update_job_state(
+                job_id,
+                state,
+                result=result,
+                error=error,
+                error_code=error_code,
+                preserve_result=preserve_result,
+            )
         with self._transaction():
             job = self._jobs.get(job_id)
             if not job:
@@ -1358,34 +1738,14 @@ class GodCanvasService:
                     message=f"任务 {job_id} 不存在",
                 )
 
-            # 终端状态不可再变更
-            allowed_transitions = {
-                "accepted": {"running", "cancelled"},
-                "running": {
-                    "waiting_review",
-                    "paused",
-                    "completed",
-                    "failed",
-                    "cancelled",
-                },
-                "waiting_review": {
-                    "running",
-                    "paused",
-                    "completed",
-                    "failed",
-                    "cancelled",
-                },
-                "paused": {"running", "failed", "cancelled"},
-            }
-            terminal_states = {"completed", "failed", "cancelled"}
-            if job.state in terminal_states:
+            if job.state in TERMINAL_TASK_STATES:
                 raise CleanroomException(
                     status_code=400,
                     code="ILLEGAL_STATE_TRANSITION",
                     message=f"任务 {job_id} 当前已处于终端状态 {job.state}，不可流转至 {state}",
                 )
 
-            if state not in allowed_transitions.get(job.state, set()):
+            if state not in ALLOWED_STATE_TRANSITIONS.get(job.state, set()):
                 raise CleanroomException(
                     status_code=400,
                     code="ILLEGAL_STATE_TRANSITION",
@@ -1393,14 +1753,21 @@ class GodCanvasService:
                 )
 
             job.state = state
-            job.result = copy.deepcopy(result)
+            if not preserve_result or result is not None:
+                job.result = copy.deepcopy(result)
             job.error = error
-            if state in terminal_states:
+            if error_code is not None:
+                job.error_code = error_code
+            stamp = now_iso()
+            job.updated_at = stamp
+            if state in TERMINAL_TASK_STATES:
                 job.poll_hint = None
+                job.finished_at = stamp
             return copy.deepcopy(job)
 
     def cancel_job(self, job_id: str) -> SmartCanvasTaskResponse:
         """取消未进入终端状态的任务。"""
+        self._executor.request_cancel(job_id)
         return self.update_job_state(job_id, state="cancelled")
 
 
