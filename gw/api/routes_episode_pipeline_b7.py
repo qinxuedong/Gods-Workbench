@@ -367,7 +367,7 @@ async def update_backbone_stage_content(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """手改剧集 S1～S6 阶段内容（强制 expected_version CAS 并标记下游 stale）。"""
-    _write(authorization, x_user_role)
+    context = _write(authorization, x_user_role)
     payload = await _json(request)
     return episode_service.update_stage_content(
         pipeline_id,
@@ -376,6 +376,7 @@ async def update_backbone_stage_content(
         expected_version=payload.get("expected_version"),
         summary=str(payload.get("summary") or ""),
         status=payload.get("status"),
+        auth=context,
     )
 
 
@@ -392,13 +393,14 @@ async def adopt_backbone_stage_draft(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """显式采纳 Copilot 候选草稿并按 expected_version CAS 生成新版本。"""
-    _write(authorization, x_user_role)
+    context = _write(authorization, x_user_role)
     payload = await _json(request)
     return episode_service.adopt_stage_draft(
         pipeline_id,
         stage_code,
         draft_id,
         expected_version=payload.get("expected_version"),
+        auth=context,
     )
 
 
@@ -414,7 +416,7 @@ async def export_backbone_stage_artifact(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """调用 QIN-754 分桶解析器将阶段产物以 100% 纯 ASCII 文件名原子落盘。"""
-    _write(authorization, x_user_role)
+    context = _write(authorization, x_user_role)
     payload = await _json(request)
     return episode_service.export_stage_artifact(
         pipeline_id,
@@ -423,6 +425,7 @@ async def export_backbone_stage_artifact(
         export_format=str(payload.get("format") or "markdown"),
         bucket_override=payload.get("bucket"),
         filename_stem=payload.get("filename_stem"),
+        auth=context,
     )
 
 

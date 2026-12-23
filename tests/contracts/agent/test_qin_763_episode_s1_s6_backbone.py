@@ -51,7 +51,9 @@ class FakeGateway:
 @dataclass
 class EpisodeHarness:
     client: TestClient
+    app: Any
     integration: Any
+    projects: Any
     project_id: str
     project_name: str
     gateway: FakeGateway
@@ -71,11 +73,13 @@ def episode_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("GW_DISABLE_AGENT_INTEGRATION", "0")
     monkeypatch.setenv("GW_AGENT_MAX_MODEL_CALLS_PER_RUN", "6")
 
+    from gw.api import routes_projects
     from gw.api.agent_integration import build_agent_integration
     from gw.api.app import create_app
     from gw.core import local_accounts, session
     from gw.core.auth import AuthContext
     from gw.core.runtime_paths import resolve_runtime_paths
+    from gw.projects_hub import service as projects_service_module
     from gw.projects_hub.models import ProjectCreateRequest, ProjectType
     from gw.projects_hub.service import ProjectsService, owner_key_for_context
 
@@ -90,6 +94,8 @@ def episode_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         identity_domain="local_account",
     )
     projects = ProjectsService(seed_golden_fixture=False, persistent=True)
+    monkeypatch.setattr(projects_service_module, "default_projects_service", projects)
+    monkeypatch.setattr(routes_projects, "default_projects_service", projects)
     project_name = "星际迷航测试剧集"
     project = projects.create_project(
         ProjectCreateRequest(name=project_name, project_type=ProjectType.FILM),
@@ -135,7 +141,9 @@ def episode_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         client.cookies.set(session_cookie_name(), session_token)
         yield EpisodeHarness(
             client=client,
+            app=app,
             integration=integration,
+            projects=projects,
             project_id=project.project_id,
             project_name=project_name,
             gateway=gateway,
@@ -741,3 +749,527 @@ def test_restart_recovery_pauses_inflight_orchestration_safely(
     )
     assert edit_resp.status_code == 200
     assert edit_resp.json()["stage"]["version"] == 2
+
+
+def test_r1_m1_cross_project_acl_rejects_all_8_endpoints_with_zero_side_effects(
+    episode_host: EpisodeHarness,
+):
+    """R1 M1：跨项目/非写者调用全部 8 个新增端点均被 403/404 拒绝，且零写盘/零代际递增/零 runtime 副作用。"""
+    from gw.core import local_accounts
+    from gw.core.auth import AuthContext
+    from gw.core.session import session_cookie_name
+    from gw.episode_pipeline import repository as repo
+    from gw.projects_hub.models import ProjectCreateRequest, ProjectType
+    from gw.projects_hub.service import owner_key_for_context
+
+    pipeline = _create_pipeline(episode_host, episode_code="EP01")
+    pid = pipeline["pipeline_id"]
+
+    # 先准备一条待采纳草稿与一条运行中托管，覆盖全部 8 个端点的真实状态
+    draft_res = repo.record_stage_draft(
+        pid,
+        "S2",
+        content={"text": "待采纳草稿"},
+        diff_summary="测试草稿",
+    )
+    draft_id = draft_res["draft"]["draft_id"]
+
+    start_resp = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "copilot",
+            "action": "generate",
+            "target_stage": "S2",
+            "user_goal": "归属者启动托管",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert start_resp.status_code == 202, start_resp.text
+
+    # 记录跨项目调用前的真源快照与 runtime.sqlite3 行数
+    before_state = repo.state().read()
+    before_backbone = json.dumps(
+        before_state.get("backbone_stages", {}), ensure_ascii=False, sort_keys=True
+    )
+    before_orch = json.dumps(
+        before_state.get("orchestrations", {}), ensure_ascii=False, sort_keys=True
+    )
+    with episode_host.integration.database.connect() as db:
+        before_runs_count = int(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0])
+        before_orch_count = int(
+            db.execute("SELECT COUNT(*) FROM host_episode_orchestrations").fetchone()[0]
+        )
+
+    # 创建第二个非管理员用户（editor）及其自有项目 B
+    other_salt = b"othereditor-salt"
+    with local_accounts.database() as db:
+        db.execute(
+            "INSERT INTO local_users(user_id,username,salt,password_hash,role) VALUES(?,?,?,?,?)",
+            (
+                "usr-othereditor",
+                "othereditor",
+                other_salt,
+                local_accounts.password_hash("OtherPass2026!", other_salt),
+                "editor",
+            ),
+        )
+    other_user, other_token = local_accounts.login(
+        "othereditor", "OtherPass2026!", "othereditor-client"
+    )
+    other_auth = AuthContext(
+        role=other_user["role"],
+        subject=other_user["user_id"],
+        mode="local_account",
+        identity_domain="local_account",
+    )
+    episode_host.projects.create_project(
+        ProjectCreateRequest(name="他人的项目B", project_type=ProjectType.FILM),
+        owner_key=owner_key_for_context(other_auth),
+    )
+
+    with TestClient(
+        episode_host.app,
+        base_url="http://localhost",
+        client=("127.0.0.1", 50001),
+        headers={"Origin": "http://localhost"},
+    ) as other_client:
+        other_client.cookies.set(session_cookie_name(), other_token)
+
+        calls = [
+            (
+                "PUT",
+                f"/api/episode-pipelines/{pid}/stages/S2",
+                {"expected_version": 1, "content": {"text": "越权篡改"}},
+            ),
+            (
+                "POST",
+                f"/api/episode-pipelines/{pid}/stages/S2/drafts/{draft_id}/adopt",
+                {"expected_version": 1},
+            ),
+            (
+                "POST",
+                f"/api/episode-pipelines/{pid}/stages/S2/export",
+                {"project_name": episode_host.project_name, "format": "markdown"},
+            ),
+            (
+                "POST",
+                f"/api/episode-pipelines/{pid}/orchestration/run",
+                {
+                    "mode": "stage_auto",
+                    "action": "generate",
+                    "target_stage": "S2",
+                    "provider_id": "fake-provider",
+                    "model": "fake-model",
+                },
+            ),
+            (
+                "GET",
+                f"/api/episode-pipelines/{pid}/orchestration/status",
+                None,
+            ),
+            (
+                "POST",
+                f"/api/episode-pipelines/{pid}/orchestration/pause",
+                {"reason": "越权暂停"},
+            ),
+            (
+                "POST",
+                f"/api/episode-pipelines/{pid}/orchestration/resume",
+                {"expected_version": 1, "target_stage": "S2"},
+            ),
+            (
+                "POST",
+                f"/api/episode-pipelines/{pid}/orchestration/cancel",
+                {"reason": "越权取消"},
+            ),
+        ]
+        for method, url, payload in calls:
+            resp = (
+                other_client.request(method, url, json=payload)
+                if payload is not None
+                else other_client.request(method, url)
+            )
+            assert resp.status_code in {403, 404}, (
+                f"{method} {url} should reject cross-project caller, got {resp.status_code}: {resp.text}"
+            )
+
+    # 校验零副作用：backbone_stages、orchestrations（含 epoch）与 runtime.sqlite3 均未变化
+    after_state = repo.state().read()
+    assert (
+        json.dumps(
+            after_state.get("backbone_stages", {}), ensure_ascii=False, sort_keys=True
+        )
+        == before_backbone
+    )
+    assert (
+        json.dumps(
+            after_state.get("orchestrations", {}), ensure_ascii=False, sort_keys=True
+        )
+        == before_orch
+    )
+    with episode_host.integration.database.connect() as db:
+        after_runs_count = int(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0])
+        after_orch_count = int(
+            db.execute("SELECT COUNT(*) FROM host_episode_orchestrations").fetchone()[0]
+        )
+    assert after_runs_count == before_runs_count
+    assert after_orch_count == before_orch_count
+
+
+def test_r1_m2_terminal_runtime_run_self_heals_and_unlocks_single_active_run(
+    episode_host: EpisodeHarness,
+):
+    """R1 M2：runtime run 到达终态（succeeded/failed）后无需手动 cancel，自动收敛解锁避免 409 死锁。"""
+    pipeline = _create_pipeline(episode_host, episode_code="EP03")
+    pid = pipeline["pipeline_id"]
+
+    # 1) 启动托管 -> 运行中重复发起返回 409 EPISODE_RUN_ALREADY_ACTIVE
+    first = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "stage_auto",
+            "action": "generate",
+            "target_stage": "S2",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert first.status_code == 202, first.text
+    run_id_1 = first.json()["run_id"]
+    epoch_1 = first.json()["orchestration_epoch"]
+
+    dup = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "stage_auto",
+            "action": "generate",
+            "target_stage": "S2",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert dup.status_code == 409
+    assert dup.json()["detail"]["code"] == "EPISODE_RUN_ALREADY_ACTIVE"
+
+    # 2) 将 runtime.sqlite3 中的 run 状态推进为 succeeded（不调 cancel）
+    with episode_host.integration.database.connect() as db:
+        row = db.execute(
+            "SELECT run_json FROM runs WHERE run_id=?", (run_id_1,)
+        ).fetchone()
+        run_obj = json.loads(row["run_json"])
+        run_obj["status"] = "succeeded"
+        db.execute(
+            "UPDATE runs SET run_json=? WHERE run_id=?",
+            (json.dumps(run_obj, ensure_ascii=False), run_id_1),
+        )
+        db.commit()
+
+    # orchestration/status 必须自动收敛为 completed 并清空 active_run_id
+    st = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    )
+    assert st.status_code == 200, st.text
+    orch = st.json()["orchestration"]
+    assert orch["status"] == "completed"
+    assert orch["active_run_id"] is None
+    assert orch["orchestration_epoch"] > epoch_1
+
+    # 收敛后重新发起托管必须返回 202（而非 409 死锁）
+    second = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "stage_auto",
+            "action": "revise",
+            "target_stage": "S2",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert second.status_code == 202, second.text
+    run_id_2 = second.json()["run_id"]
+    assert run_id_2 != run_id_1
+
+    # 3) 将第二次 run 推进为 failed，不调 status 也不调 cancel，直接再次发起 run 也必须自动收敛并返回 202
+    with episode_host.integration.database.connect() as db:
+        row2 = db.execute(
+            "SELECT run_json FROM runs WHERE run_id=?", (run_id_2,)
+        ).fetchone()
+        run_obj2 = json.loads(row2["run_json"])
+        run_obj2["status"] = "failed"
+        db.execute(
+            "UPDATE runs SET run_json=? WHERE run_id=?",
+            (json.dumps(run_obj2, ensure_ascii=False), run_id_2),
+        )
+        db.commit()
+
+    third = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "stage_auto",
+            "action": "review",
+            "target_stage": "S2",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert third.status_code == 202, third.text
+    assert third.json()["run_id"] not in {run_id_1, run_id_2}
+
+
+def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
+    episode_host: EpisodeHarness, monkeypatch: pytest.MonkeyPatch
+):
+    """R1 M3：通过真实编排执行路径与 EpisodeRuntimeBridge.write/review 自动完成三档托管、门禁暂停与预算上限。"""
+    from gw.agent_episode.models import EpisodeStageRequest, StageId
+    from gw.agent_runtime.models import (
+        ArtifactRef,
+        ArtifactVersionInput,
+        Identifier,
+    )
+    from gw.agent_runtime.policy import ReviewDraft
+
+    pipeline = _create_pipeline(episode_host, episode_code="EP04")
+    pid = pipeline["pipeline_id"]
+
+    # 1) copilot 模式走 drive_episode_orchestration：只写 pending_drafts，不覆写 current_content
+    copilot_run = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "copilot",
+            "action": "generate",
+            "target_stage": "S2",
+            "user_goal": "生成 Copilot 候选剧本",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert copilot_run.status_code == 202, copilot_run.text
+    copilot_run_id = copilot_run.json()["run_id"]
+    copilot_exec = asyncio.run(
+        episode_host.integration.drive_episode_orchestration(copilot_run_id)
+    )
+    assert copilot_exec["status"] == "waiting_review"
+    assert copilot_exec["executed_stages"] == ["S2"]
+    assert copilot_exec["stopped_reason"] == "copilot_draft_ready"
+    snap_after_copilot = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}"
+    ).json()["pipeline"]
+    s2_copilot = next(
+        s for s in snap_after_copilot["backbone_stages"] if s["stage_code"] == "S2"
+    )
+    assert s2_copilot["version"] == 1
+    assert s2_copilot["current_content"] == {}
+    assert len(s2_copilot["pending_drafts"]) == 1
+    assert (
+        s2_copilot["pending_drafts"][0]["content"]["text"] == "synthetic test response"
+    )
+
+    # 取消 copilot 以便验证 stage_auto
+    assert (
+        episode_host.client.post(
+            f"/api/episode-pipelines/{pid}/orchestration/cancel",
+            json={"reason": "switch-to-stage-auto"},
+        ).status_code
+        == 200
+    )
+
+    # 2) stage_auto 模式走 drive_episode_orchestration：自动写回 S2 新版本并停在 waiting_review 门禁
+    stage_auto_run = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "stage_auto",
+            "action": "generate",
+            "target_stage": "S2",
+            "user_goal": "单阶段自动生成 S2",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert stage_auto_run.status_code == 202, stage_auto_run.text
+    stage_auto_exec = asyncio.run(
+        episode_host.integration.drive_episode_orchestration(
+            stage_auto_run.json()["run_id"]
+        )
+    )
+    assert stage_auto_exec["status"] == "waiting_review"
+    assert stage_auto_exec["waiting_gate_stage"] == "S2"
+    assert stage_auto_exec["stopped_reason"] == "stop_gate_reached"
+    snap_after_stage_auto = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}"
+    ).json()["pipeline"]
+    s2_auto = next(
+        s for s in snap_after_stage_auto["backbone_stages"] if s["stage_code"] == "S2"
+    )
+    assert s2_auto["version"] == 2
+    assert s2_auto["current_content"]["text"] == "synthetic test response"
+
+    assert (
+        episode_host.client.post(
+            f"/api/episode-pipelines/{pid}/orchestration/cancel",
+            json={"reason": "switch-to-cross-stage"},
+        ).status_code
+        == 200
+    )
+
+    # 3) cross_stage_auto (S1..S4, stop_gates=["S2","S4"])：自动推进 S1->S2 写回并在 S2 门禁暂停
+    cross_run = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "cross_stage_auto",
+            "action": "generate",
+            "from_stage": "S1",
+            "to_stage": "S4",
+            "stop_gates": ["S2", "S4"],
+            "max_model_calls": 5,
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert cross_run.status_code == 202, cross_run.text
+    cross_exec = asyncio.run(
+        episode_host.integration.drive_episode_orchestration(cross_run.json()["run_id"])
+    )
+    assert cross_exec["status"] == "waiting_review"
+    assert cross_exec["waiting_gate_stage"] == "S2"
+    assert cross_exec["executed_stages"] == ["S1", "S2"]
+    assert cross_exec["model_calls_used"] == 3
+
+    assert (
+        episode_host.client.post(
+            f"/api/episode-pipelines/{pid}/orchestration/cancel",
+            json={"reason": "switch-to-budget-cap"},
+        ).status_code
+        == 200
+    )
+
+    # 4) cross_stage_auto 预算上限 max_model_calls=1：跑完 S1 后在 S2 前命中 MAX_MODEL_CALLS_REACHED 暂停
+    budget_run = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "cross_stage_auto",
+            "action": "generate",
+            "from_stage": "S1",
+            "to_stage": "S4",
+            "stop_gates": ["S4"],
+            "max_model_calls": 1,
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert budget_run.status_code == 202, budget_run.text
+    budget_exec = asyncio.run(
+        episode_host.integration.drive_episode_orchestration(budget_run.json()["run_id"])
+    )
+    assert budget_exec["status"] == "paused"
+    assert budget_exec["executed_stages"] == ["S1"]
+    assert budget_exec["stopped_reason"] == "max_model_calls_reached"
+    budget_status = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()["orchestration"]
+    assert budget_status["status"] == "paused"
+    assert budget_status["error"]["code"] == "MAX_MODEL_CALLS_REACHED"
+
+    assert (
+        episode_host.client.post(
+            f"/api/episode-pipelines/{pid}/orchestration/cancel",
+            json={"reason": "switch-to-bridge-write-review"},
+        ).status_code
+        == 200
+    )
+
+    # 5) 真实 EpisodeRuntimeBridge.write() + review() 路径自动触发 sync_stage_writeback 与门禁停驻
+    bridge_run = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/run",
+        json={
+            "mode": "stage_auto",
+            "action": "generate",
+            "target_stage": "S1",
+            "provider_id": "fake-provider",
+            "model": "fake-model",
+        },
+    )
+    assert bridge_run.status_code == 202, bridge_run.text
+    bridge_run_id = bridge_run.json()["run_id"]
+    bridge = episode_host.integration.bridge
+    assert bridge is not None
+
+    class _StubPlugin:
+        async def create_candidate(self, request, *, runtime_context):
+            return ArtifactVersionInput(
+                artifact_id=Identifier("art-s1-test"),
+                parent_version_id=None,
+                content='{"text": "桥接 write() 自动回写 S1 大纲"}',
+                metadata={},
+                source_refs=[],
+                idempotency_key="idem-bridge-s1-1",
+            )
+
+        async def review_candidate(self, request, artifact, content, *, runtime_context):
+            return ReviewDraft(
+                dimension_scores={},
+                program_checks=(),
+                rule_version=Identifier("rule-v1"),
+            )
+
+    async def _fake_stage_request(stage, input_data, *, runtime_context):
+        return EpisodeStageRequest(
+            run_id=bridge_run_id,
+            stage=StageId(stage),
+            project_id=episode_host.project_id,
+            request_id="req-bridge-test",
+            stage_attempt_id="att-bridge-1",
+            attempt_number=1,
+            artifact_id="art-s1-test",
+            user_goal="bridge hook test",
+        )
+
+    from gw.agent_runtime.models import CallLimits, ConfigSnapshot, Mode, Version
+
+    real_config_snapshot = ConfigSnapshot(
+        schema_version=1,
+        config_snapshot_id=Identifier("cfg-test-1"),
+        mode=next(iter(Mode)),
+        scoring_rule_version=Identifier("rule-v1"),
+        model_ref=Identifier("fake-model"),
+        prompt_refs=[],
+        call_limits=CallLimits(timeout_seconds=30, max_output_tokens=1024),
+        effective_from_version=Version(1),
+        created_at="2026-12-23T00:00:00Z",
+    ).model_dump(mode="json")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(bridge, "_stage_request", _fake_stage_request)
+        mp.setattr(bridge, "_plugin", lambda _profile: _StubPlugin())
+        run_input = {"run_id": bridge_run_id, "config_snapshot": real_config_snapshot}
+        asyncio.run(
+            bridge.write(
+                stage=StageId.outline_characters.value,
+                input=run_input,
+                runtime_context={},
+            )
+        )
+        asyncio.run(
+            bridge.review(
+                stage=StageId.outline_characters.value,
+                artifact=ArtifactRef.model_construct(
+                    artifact_id=Identifier("art-s1-test"),
+                ),
+                content="{}",
+                input=run_input,
+                runtime_context={},
+            )
+        )
+
+    final_snap = episode_host.client.get(f"/api/episode-pipelines/{pid}").json()[
+        "pipeline"
+    ]
+    s1_final = next(
+        s for s in final_snap["backbone_stages"] if s["stage_code"] == "S1"
+    )
+    assert s1_final["current_content"]["text"] == "桥接 write() 自动回写 S1 大纲"
+    bridge_orch = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()["orchestration"]
+    assert bridge_orch["status"] == "waiting_review"
+    assert bridge_orch["waiting_gate_stage"] == "S1"

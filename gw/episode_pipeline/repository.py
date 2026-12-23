@@ -1564,6 +1564,16 @@ def adopt_stage_draft(
         pipeline = raw.get("pipelines", {}).get(pipeline_id)
         if pipeline is None:
             raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+        orch = _orchestration_view(raw, pipeline_id)
+        if (
+            orch["status"] in ORCHESTRATION_RUNNING_STATUSES
+            and orch.get("mode") != "copilot"
+        ):
+            raise CleanroomException(
+                409,
+                "EPISODE_RUN_ACTIVE",
+                "剧集自动托管运行中，请先暂停托管后再采纳候选草稿",
+            )
         stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
         record = stages_map[code]
         current = int(record.get("version") or 1)
@@ -1793,7 +1803,10 @@ def update_orchestration_state(
     active_agent_stage: str | None = None,
     waiting_gate_stage: str | None = None,
     last_event_version: int | None = None,
+    model_calls_used: int | None = None,
     error: dict[str, Any] | None = None,
+    bump_epoch: bool = False,
+    clear_active: bool = False,
 ) -> dict[str, Any]:
     def mutate(raw: dict[str, Any]) -> dict[str, Any]:
         if pipeline_id not in raw.get("pipelines", {}):
@@ -1816,8 +1829,16 @@ def update_orchestration_state(
             record["waiting_gate_stage"] = waiting_gate_stage
         if last_event_version is not None:
             record["last_event_version"] = int(last_event_version)
+        if model_calls_used is not None:
+            record["model_calls_used"] = int(model_calls_used)
         if error is not None:
             record["error"] = dict(error)
+        if bump_epoch:
+            record["orchestration_epoch"] = int(record.get("orchestration_epoch") or 0) + 1
+        if clear_active:
+            record["active_run_id"] = None
+            record["active_job_id"] = None
+            record["waiting_gate_stage"] = None
         record["updated_at"] = storage.now_iso()
         _bump(raw)
         return _orchestration_view(raw, pipeline_id)

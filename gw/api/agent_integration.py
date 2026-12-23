@@ -395,6 +395,18 @@ class UnknownCostBudget:
                 "The model operation run identity does not match its dispatch context.",
             )
         run_id = embedded_run_id or active_run_id
+        if run_id is not None:
+            try:
+                with self.database.connect() as ep_db:
+                    ep_row = ep_db.execute(
+                        "SELECT max_model_calls FROM host_episode_orchestrations WHERE run_id=?",
+                        (run_id,),
+                    ).fetchone()
+                if ep_row is not None and ep_row["max_model_calls"] is not None:
+                    ep_limit = int(ep_row["max_model_calls"])
+                    limit = ep_limit if limit is None else min(limit, ep_limit)
+            except Exception:
+                pass
         if limit is None or run_id is None:
             return self._decision(
                 BudgetState.denied,
@@ -563,6 +575,7 @@ class AgentIntegration:
         self.max_model_calls_per_run = max_model_calls_per_run
         # 每次查询配置/创建任务都实时解析（无内存缓存），设置页保存后无需重启即生效。
         self.model_call_limit_resolver = model_call_limit_resolver
+        self.bridge: Any | None = None
         self.start_worker_enabled = start_worker
         # Covers the durable run row and its host identity binding as one
         # single-process unit. The worker takes the same lock only while it
@@ -748,20 +761,71 @@ class AgentIntegration:
         self._reconcile_episode_orchestrations()
         return recovered
 
+    def read_episode_run_status_row(self, run_id: str) -> dict[str, Any] | None:
+        """从 runtime.sqlite3 读取指定 run 的最新持久化状态（供 M2 终态对账）。"""
+        with self.database.connect() as db:
+            row = db.execute(
+                "SELECT run_id, json_extract(run_json, '$.status') AS status, "
+                "json_extract(run_json, '$.version') AS version "
+                "FROM runs WHERE run_id=?",
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "run_id": str(row["run_id"]),
+            "job_id": self.job_id_for_run(str(row["run_id"])),
+            "run_status": str(row["status"] or ""),
+            "run_version": int(row["version"] or 1),
+            "last_event_version": int(row["version"] or 1),
+            "binding": self.get_episode_orchestration_binding(run_id),
+        }
+
     def _reconcile_episode_orchestrations(self) -> list[str]:
-        """冷重启后将中断中的剧集托管安全转为 paused，保留已落盘手改版本与 checkpoint。"""
+        """冷重启后对账剧集托管：已终态 run 收敛解锁，在途 run 安全转 paused 并递增代际。"""
         from gw.episode_pipeline import repository as episode_repo
 
-        paused_pipelines: list[str] = []
+        terminal_map = {
+            "succeeded": "completed",
+            "completed": "completed",
+            "failed": "failed",
+            "aborted": "failed",
+            "cancelled": "cancelled",
+            "canceled": "cancelled",
+        }
+        reconciled_pipelines: list[str] = []
         try:
             active = episode_repo.list_active_orchestrations()
         except Exception:
-            return paused_pipelines
+            return reconciled_pipelines
         for item in active:
             pipeline_id = str(item.get("pipeline_id") or "")
             status = str(item.get("status") or "")
             run_id = str(item.get("active_run_id") or "")
-            if not pipeline_id or status not in {"queued", "running"}:
+            if not pipeline_id:
+                continue
+            run_row = self.read_episode_run_status_row(run_id) if run_id else None
+            rt_status = str((run_row or {}).get("run_status") or "").strip().lower()
+            mapped_terminal = terminal_map.get(rt_status)
+            if mapped_terminal is not None:
+                try:
+                    episode_repo.update_orchestration_state(
+                        pipeline_id,
+                        status=mapped_terminal,
+                        last_event_version=(run_row or {}).get("last_event_version"),
+                        error=(
+                            {"code": "RUNTIME_RUN_FAILED", "message": f"runtime 终态：{rt_status}"}
+                            if mapped_terminal == "failed"
+                            else None
+                        ),
+                        bump_epoch=True,
+                        clear_active=True,
+                    )
+                    reconciled_pipelines.append(pipeline_id)
+                except Exception:
+                    continue
+                continue
+            if status not in {"queued", "running"}:
                 continue
             with self.database.connect() as db:
                 row = db.execute(
@@ -774,10 +838,10 @@ class AgentIntegration:
                 episode_repo.pause_orchestration(
                     pipeline_id, reason="cold_restart_recovery"
                 )
-                paused_pipelines.append(pipeline_id)
+                reconciled_pipelines.append(pipeline_id)
             except Exception:
                 continue
-        return paused_pipelines
+        return reconciled_pipelines
 
     async def stop(self) -> None:
         await self.worker.stop()
@@ -2015,6 +2079,254 @@ class AgentIntegration:
             )
         return {"run_id": run.run_id.root, "run_status": run.status.value, "run_version": run.version.root}
 
+    async def drive_episode_orchestration(self, run_id: str) -> dict[str, Any]:
+        """按 host_episode_orchestrations 驱动 S1～S6 阶段推进、门禁暂停、预算上限与桥接自动回写（QIN-763 M3）。"""
+        from gw.agent_episode.models import BACKBONE_TO_AGENT_STAGES
+        from gw.agent_runtime.models import (
+            InvocationLimits,
+            MessageRole,
+            ModelInvocationRequest,
+            ModelMessage,
+        )
+        from gw.episode_pipeline import repository as episode_repo
+
+        binding = self.get_episode_orchestration_binding(run_id)
+        if binding is None:
+            raise CleanroomException(404, "ORCHESTRATION_NOT_FOUND", "未找到剧集托管绑定")
+        pipeline_id = binding["pipeline_id"]
+        mode = binding["mode"]
+        action = binding["action"]
+        stage_range: list[str] = list(binding["stage_range"] or [])
+        stop_gates: set[str] = set(binding["stop_gates"] or [])
+        max_model_calls: int | None = binding["max_model_calls"]
+        epoch = int(binding["orchestration_epoch"])
+
+        orch = episode_repo.get_orchestration(pipeline_id)
+        if int(orch["orchestration_epoch"]) != epoch or orch["status"] not in {
+            "queued",
+            "running",
+        }:
+            return {"status": orch["status"], "executed_stages": [], "stopped_reason": "not_running"}
+
+        start_stage = orch.get("current_stage") or (stage_range[0] if stage_range else "S1")
+        if start_stage in stage_range:
+            pending_stages = stage_range[stage_range.index(start_stage) :]
+        else:
+            pending_stages = list(stage_range)
+
+        calls_used = int(orch.get("model_calls_used") or 0)
+        executed_stages: list[str] = []
+        writebacks: list[dict[str, Any]] = []
+
+        for stage_code in pending_stages:
+            live_orch = episode_repo.get_orchestration(pipeline_id)
+            if int(live_orch["orchestration_epoch"]) != epoch or live_orch["status"] not in {
+                "queued",
+                "running",
+            }:
+                return {
+                    "status": live_orch["status"],
+                    "executed_stages": executed_stages,
+                    "writebacks": writebacks,
+                    "stopped_reason": "epoch_or_state_changed",
+                }
+            if max_model_calls is not None and calls_used >= int(max_model_calls):
+                paused = episode_repo.update_orchestration_state(
+                    pipeline_id,
+                    expected_epoch=epoch,
+                    status="paused",
+                    current_stage=stage_code,
+                    model_calls_used=calls_used,
+                    error={
+                        "code": "MAX_MODEL_CALLS_REACHED",
+                        "message": f"达到本次托管模型调用上限 {max_model_calls}",
+                    },
+                )
+                return {
+                    "status": paused["status"],
+                    "executed_stages": executed_stages,
+                    "writebacks": writebacks,
+                    "model_calls_used": calls_used,
+                    "stopped_reason": "max_model_calls_reached",
+                }
+
+            snapshot = (
+                self.bridge._load_episode_backbone_snapshot(pipeline_id)
+                if self.bridge is not None
+                else {}
+            )
+            inv_req = ModelInvocationRequest(
+                invocation_id=f"ep:{run_id}:{stage_code}:{calls_used + 1}",
+                idempotency_key=f"ep:{run_id}:{stage_code}:e{epoch}:{calls_used + 1}",
+                model_ref=Identifier("episode-orchestrator"),
+                messages=[
+                    ModelMessage(
+                        role=MessageRole.user,
+                        content=json.dumps(
+                            {
+                                "pipeline_id": pipeline_id,
+                                "stage_code": stage_code,
+                                "mode": mode,
+                                "action": action,
+                                "episode_backbone_snapshot": snapshot,
+                            },
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                    )
+                ],
+                output_schema=None,
+                tools=[],
+                limits=InvocationLimits(max_output_tokens=1024, timeout_seconds=30),
+            )
+            inv_res = await self.gateway.invoke(inv_req)
+            calls_used += 1
+            produced_text = str(inv_res.content or "")
+            content_payload: dict[str, Any] = {
+                "text": produced_text,
+                "stage_code": stage_code,
+                "action": action,
+            }
+
+            agent_stages = BACKBONE_TO_AGENT_STAGES.get(stage_code)  # type: ignore[arg-type]
+            if agent_stages and self.bridge is not None:
+                wb = self.bridge.sync_stage_writeback(
+                    pipeline_id=pipeline_id,
+                    run_id=run_id,
+                    agent_stage=agent_stages[-1],
+                    content=content_payload,
+                    mode=mode,
+                    orchestration_epoch=epoch,
+                    summary=f"orchestration:{mode}:{action}:{stage_code}",
+                )
+                writebacks.append(wb)
+                if not wb.get("written"):
+                    return {
+                        "status": episode_repo.get_orchestration(pipeline_id)["status"],
+                        "executed_stages": executed_stages,
+                        "writebacks": writebacks,
+                        "model_calls_used": calls_used,
+                        "stopped_reason": wb.get("rejected_reason") or "writeback_rejected",
+                    }
+            else:
+                if mode == "copilot":
+                    draft_res = episode_repo.record_stage_draft(
+                        pipeline_id,
+                        stage_code,
+                        content=content_payload,
+                        diff_summary=f"copilot:{stage_code}",
+                        run_id=run_id,
+                        expected_epoch=epoch,
+                    )
+                    writebacks.append(
+                        {
+                            "written": True,
+                            "writeback_kind": "copilot_draft",
+                            "stage_code": stage_code,
+                            "draft_id": draft_res["draft"]["draft_id"],
+                        }
+                    )
+                else:
+                    cur_ver = int(
+                        episode_repo.get_backbone_stage(pipeline_id, stage_code)[
+                            "stage"
+                        ]["version"]
+                    )
+                    commit_res = episode_repo.commit_stage_version(
+                        pipeline_id,
+                        stage_code,
+                        content=content_payload,
+                        expected_version=cur_ver,
+                        source="agent_writeback",
+                        summary=f"orchestration:{mode}:{action}:{stage_code}",
+                        run_id=run_id,
+                        allow_while_active=True,
+                        expected_epoch=epoch,
+                    )
+                    writebacks.append(
+                        {
+                            "written": True,
+                            "writeback_kind": "stage_commit",
+                            "stage_code": stage_code,
+                            "stage_version": commit_res["stage"]["version"],
+                        }
+                    )
+
+            executed_stages.append(stage_code)
+            episode_repo.update_orchestration_state(
+                pipeline_id,
+                expected_epoch=epoch,
+                current_stage=stage_code,
+                model_calls_used=calls_used,
+            )
+
+            if mode == "copilot":
+                waiting = episode_repo.update_orchestration_state(
+                    pipeline_id,
+                    expected_epoch=epoch,
+                    status="waiting_review",
+                    current_stage=stage_code,
+                    waiting_gate_stage=stage_code,
+                    model_calls_used=calls_used,
+                )
+                return {
+                    "status": waiting["status"],
+                    "executed_stages": executed_stages,
+                    "writebacks": writebacks,
+                    "model_calls_used": calls_used,
+                    "stopped_reason": "copilot_draft_ready",
+                }
+
+            if mode == "stage_auto" or stage_code in stop_gates:
+                if max_model_calls is None or calls_used < int(max_model_calls):
+                    review_req = ModelInvocationRequest(
+                        invocation_id=f"ep:{run_id}:{stage_code}:review:{calls_used + 1}",
+                        idempotency_key=f"ep:{run_id}:{stage_code}:review:e{epoch}:{calls_used + 1}",
+                        model_ref=Identifier("episode-reviewer"),
+                        messages=[
+                            ModelMessage(
+                                role=MessageRole.user,
+                                content=f"review {stage_code}: {produced_text}",
+                            )
+                        ],
+                        output_schema=None,
+                        tools=[],
+                        limits=InvocationLimits(max_output_tokens=512, timeout_seconds=30),
+                    )
+                    await self.gateway.invoke(review_req)
+                    calls_used += 1
+                waiting = episode_repo.update_orchestration_state(
+                    pipeline_id,
+                    expected_epoch=epoch,
+                    status="waiting_review",
+                    current_stage=stage_code,
+                    waiting_gate_stage=stage_code,
+                    model_calls_used=calls_used,
+                )
+                return {
+                    "status": waiting["status"],
+                    "waiting_gate_stage": waiting["waiting_gate_stage"],
+                    "executed_stages": executed_stages,
+                    "writebacks": writebacks,
+                    "model_calls_used": calls_used,
+                    "stopped_reason": "stop_gate_reached",
+                }
+
+        done = episode_repo.update_orchestration_state(
+            pipeline_id,
+            expected_epoch=epoch,
+            status="completed",
+            model_calls_used=calls_used,
+            clear_active=True,
+        )
+        return {
+            "status": done["status"],
+            "executed_stages": executed_stages,
+            "writebacks": writebacks,
+            "model_calls_used": calls_used,
+            "stopped_reason": "completed",
+        }
+
     async def get_episode_run_status(
         self,
         auth: AuthContext,
@@ -2167,6 +2479,7 @@ def build_agent_integration(
         model_call_limit_resolver=resolve_effective_model_call_limit,
         start_worker=start_worker,
     )
+    integration.bridge = bridge
     integration_ref["value"] = integration
     return integration
 

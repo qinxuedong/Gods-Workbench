@@ -100,9 +100,51 @@ class EpisodeRuntimeBridge:
             stage, input, runtime_context=runtime_context
         )
         profile = ConfigSnapshot.model_validate(input["config_snapshot"])
-        return await self._plugin(profile).create_candidate(
+        candidate = await self._plugin(profile).create_candidate(
             request, runtime_context=runtime_context
         )
+        # QIN-763 M3：若当前运行绑定了剧集 S1～S6 托管，自动按模式与 epoch 围栏回写 S1/S2/S4。
+        run_id = Identifier(input["run_id"])
+        binding = self._load_episode_orchestration_binding(run_id)
+        if binding is not None:
+            parsed_content: dict[str, Any]
+            raw_content = getattr(candidate, "content", "")
+            if isinstance(raw_content, Mapping):
+                parsed_content = dict(raw_content)
+            elif isinstance(raw_content, str):
+                try:
+                    decoded = json.loads(raw_content)
+                    parsed_content = (
+                        dict(decoded)
+                        if isinstance(decoded, Mapping)
+                        else {"text": raw_content}
+                    )
+                except Exception:
+                    parsed_content = {"text": raw_content}
+            else:
+                parsed_content = {"text": str(raw_content)}
+            wb = self.sync_stage_writeback(
+                pipeline_id=binding["pipeline_id"],
+                run_id=run_id.root,
+                agent_stage=StageId(stage),
+                content=parsed_content,
+                mode=binding["mode"],
+                orchestration_epoch=int(binding["orchestration_epoch"]),
+                summary=f"agent_episode:{stage}",
+            )
+            if wb.get("written"):
+                from gw.episode_pipeline import repository as episode_repo
+
+                try:
+                    episode_repo.update_orchestration_state(
+                        binding["pipeline_id"],
+                        expected_epoch=int(binding["orchestration_epoch"]),
+                        current_stage=wb["stage_code"],
+                        active_agent_stage=stage,
+                    )
+                except Exception:
+                    pass
+        return candidate
 
     async def review(
         self,
@@ -117,12 +159,35 @@ class EpisodeRuntimeBridge:
             stage, input, runtime_context=runtime_context
         )
         profile = ConfigSnapshot.model_validate(input["config_snapshot"])
-        return await self._plugin(profile).review_candidate(
+        draft = await self._plugin(profile).review_candidate(
             request,
             artifact,
             content,
             runtime_context=runtime_context,
         )
+        # QIN-763 M3：阶段自审完成后若命中 stop_gates 或处于 stage_auto，则停在审阅门禁。
+        run_id = Identifier(input["run_id"])
+        binding = self._load_episode_orchestration_binding(run_id)
+        if binding is not None:
+            stage_code = AGENT_STAGE_TO_BACKBONE.get(StageId(stage))
+            if stage_code and (
+                binding["mode"] == "stage_auto"
+                or stage_code in (binding.get("stop_gates") or [])
+            ):
+                from gw.episode_pipeline import repository as episode_repo
+
+                try:
+                    episode_repo.update_orchestration_state(
+                        binding["pipeline_id"],
+                        expected_epoch=int(binding["orchestration_epoch"]),
+                        status="waiting_review",
+                        current_stage=stage_code,
+                        waiting_gate_stage=stage_code,
+                        active_agent_stage=stage,
+                    )
+                except Exception:
+                    pass
+        return draft
 
     def _plugin(self, profile: ConfigSnapshot) -> EpisodeTextPlugin:
         return EpisodeTextPlugin(
@@ -228,6 +293,37 @@ class EpisodeRuntimeBridge:
             human_revision_feedback=human_feedback,
             clarification_answers=answers,
         )
+
+    def _load_episode_orchestration_binding(
+        self, run_id: Identifier
+    ) -> dict[str, Any] | None:
+        database = getattr(self.run_repository, "database", None)
+        if database is None:
+            return None
+        try:
+            with database.connect() as db:
+                row = db.execute(
+                    "SELECT run_id,pipeline_id,project_id,mode,action,stage_range_json,"
+                    "stop_gates_json,max_model_calls,orchestration_epoch,stage_snapshots_json "
+                    "FROM host_episode_orchestrations WHERE run_id=?",
+                    (run_id.root,),
+                ).fetchone()
+            if row is None or not row["pipeline_id"]:
+                return None
+            return {
+                "run_id": str(row["run_id"]),
+                "pipeline_id": str(row["pipeline_id"]),
+                "project_id": str(row["project_id"]),
+                "mode": str(row["mode"]),
+                "action": str(row["action"]),
+                "stage_range": json.loads(row["stage_range_json"] or "[]"),
+                "stop_gates": json.loads(row["stop_gates_json"] or "[]"),
+                "max_model_calls": row["max_model_calls"],
+                "orchestration_epoch": int(row["orchestration_epoch"] or 0),
+                "stage_snapshots": json.loads(row["stage_snapshots_json"] or "{}"),
+            }
+        except Exception:
+            return None
 
     def _resolve_bound_pipeline_id(
         self,
