@@ -427,12 +427,35 @@ def test_ac3_path_security_symlink_traversal_and_cross_project_isolation(
     )
     assert cross_param.status_code == 403
 
-    # 3. 跨项目用户越权（OWNER_B 无权读 OWNER_A 的私有项目资产）-> 403/404 均拦截
+    # 3. 跨项目用户越权（OWNER_B 无权读 OWNER_A 的私有项目资产）-> 404 隔离拦截
     cross_user = client.get(
         f"/api/asset-registry/assets/{asset_id}/media",
         headers=OWNER_B_HEADERS,
     )
-    assert cross_user.status_code in (403, 404), cross_user.text
+    assert cross_user.status_code == 404, cross_user.text
+
+    # 3b. B1：/api/download-output 对 projects_root/...（path 与 asset_id 两分支）严格执行项目读权限收口
+    ok_dl_by_id = client.get(
+        "/api/download-output",
+        params={"asset_id": asset_id},
+        headers=OWNER_A_HEADERS,
+    )
+    assert ok_dl_by_id.status_code == 200
+    assert ok_dl_by_id.content == b"ALPHA-PRIVATE-CLIP-DATA"
+
+    cross_dl_path = client.get(
+        "/api/download-output",
+        params={"path": rel_output},
+        headers=OWNER_B_HEADERS,
+    )
+    assert cross_dl_path.status_code == 403, cross_dl_path.text
+
+    cross_dl_id = client.get(
+        "/api/download-output",
+        params={"asset_id": asset_id},
+        headers=OWNER_B_HEADERS,
+    )
+    assert cross_dl_id.status_code == 403, cross_dl_id.text
 
     # 4. 目录穿越与非法桶/非 ASCII 文件名一律 403
     for bad_path in (
@@ -547,3 +570,122 @@ def test_dod_failure_atomicity_cold_read_and_fail_closed_recovery(
         )
     assert corrupt_exc.value.status_code == 503
     assert corrupt_exc.value.code == "STORAGE_SETTINGS_CORRUPT"
+
+
+def test_b2_b3_b4_b5_http_permissions_transcode_storage_delete_and_lifecycle(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """B2–B5：项目写权限校验、/api/media-transcode 落盘与回读、禁裸删 projects_root、重命名与回收站闭环。"""
+    _, projects_root, shared_pool = _setup_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(routes_export.ffmpeg_master, "render_master_mp4", _stub_render_master)
+
+    # 准备允许根内的输入视频并 stub ffmpeg 转码落盘步骤
+    src_video = shared_pool / "input_source.mp4"
+    src_video.write_bytes(b"RAW-INPUT-VIDEO")
+
+    def _stub_transcode_file(_src: Path, output_path: Path, **_kwargs) -> int:
+        payload = b"TRANSCODED-PROJECT-CLIP"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(payload)
+        return len(payload)
+
+    monkeypatch.setattr(media_repo, "_transcode_video_file", _stub_transcode_file)
+
+    client = TestClient(create_app())
+    proj_a = _create_project(client, "Alpha Studio", OWNER_A_HEADERS)
+    proj_b = _create_project(client, "Beta Studio", OWNER_B_HEADERS)
+    pid_a = proj_a["project_id"]
+    pid_b = proj_b["project_id"]
+
+    # 1. B2/B3：非项目所有者调用 /api/media-transcode 与 /api/online-image 均被 require_project_write_context 拒绝（私有项目防枚举返回 404），且零写盘、零登记
+    assets_before = len(asset_repo.state().read()["assets"])
+    bad_tc = client.get(
+        "/api/media-transcode",
+        params={"path": str(src_video), "project_id": pid_a, "stage": "04_clips"},
+        headers=OWNER_B_HEADERS,
+    )
+    assert bad_tc.status_code == 404, bad_tc.text
+    assert len(asset_repo.state().read()["assets"]) == assets_before
+
+    bad_online = client.post(
+        "/api/online-image",
+        json={"url": "https://example.com/ref.png", "project_id": pid_a},
+        headers=OWNER_B_HEADERS,
+    )
+    assert bad_online.status_code == 404, bad_online.text
+    assert len(asset_repo.state().read()["assets"]) == assets_before
+
+    # 2. B2：项目所有者调用 /api/media-transcode 带 project_id -> 200 返回真实字节并落盘 04_clips/
+    ok_tc = client.get(
+        "/api/media-transcode",
+        params={"path": str(src_video), "project_id": pid_a, "stage": "04_clips", "episode_code": "EP02"},
+        headers=OWNER_A_HEADERS,
+    )
+    assert ok_tc.status_code == 200, ok_tc.text
+    assert ok_tc.content == b"TRANSCODED-PROJECT-CLIP"
+    assets_after = asset_repo.state().read()["assets"]
+    assert len(assets_after) == assets_before + 1
+    tc_asset = next(iter(assets_after.values()))
+    tc_asset_id = tc_asset["asset_id"]
+    tc_rel = tc_asset["display_path"]
+    assert tc_rel.startswith("projects_root/")
+    assert "/04_clips/EP02/" in tc_rel
+    assert tc_asset["storage_domain"] == "project_owned"
+
+    # 3. B2 前半：导出路由写权限校验 & 禁止 payload.project_id 越权覆盖流水线所属项目
+    pipe_auth_id = _create_pipeline_with_manifest(pid_a, tc_asset_id, episode_code="EP01")
+    cross_export = client.post(
+        f"/api/episode-pipelines/{pipe_auth_id}/export",
+        json={"use_hardware_acceleration": False},
+        headers=OWNER_B_HEADERS,
+    )
+    assert cross_export.status_code == 404, cross_export.text
+
+    override_export = client.post(
+        f"/api/episode-pipelines/{pipe_auth_id}/export",
+        json={"use_hardware_acceleration": False, "project_id": pid_b},
+        headers=OWNER_A_HEADERS,
+    )
+    assert override_export.status_code == 403, override_export.text
+
+    # 4. B4：/api/storage-files/delete 严格拒绝 projects_root/...（403），原文件完好
+    del_storage = client.post(
+        "/api/storage-files/delete",
+        json={"names": [tc_rel]},
+        headers=OWNER_B_HEADERS,
+    )
+    assert del_storage.status_code == 403, del_storage.text
+    assert storage.resolve_project_media_path(tc_rel).is_file()
+
+    # 5. B5：严禁将 projects_root 混入 allowed_roots()，同时项目所有者可重命名与移入回收站
+    assert all(root.resolve() != projects_root.resolve() for root in storage.allowed_roots())
+
+    rev1 = tc_asset["version"]
+    rename_resp = client.post(
+        f"/api/asset-registry/assets/{tc_asset_id}/file-operations/rename",
+        json={"new_name": "renamed_ep02_clip.mp4", "expected_version": rev1},
+        headers=OWNER_A_HEADERS,
+    )
+    assert rename_resp.status_code == 200, rename_resp.text
+    renamed_display = rename_resp.json()["asset"]["display_path"]
+    assert renamed_display.endswith("/04_clips/EP02/renamed_ep02_clip.mp4")
+    assert storage.resolve_project_media_path(renamed_display).read_bytes() == b"TRANSCODED-PROJECT-CLIP"
+
+    media_after_rename = client.get(
+        f"/api/asset-registry/assets/{tc_asset_id}/media",
+        headers=OWNER_A_HEADERS,
+    )
+    assert media_after_rename.status_code == 200
+    assert media_after_rename.content == b"TRANSCODED-PROJECT-CLIP"
+
+    rev2 = asset_repo.state().read()["revision"]
+    recycle_resp = client.request(
+        "DELETE",
+        f"/api/asset-registry/assets/{tc_asset_id}",
+        json={"expected_version": rev2},
+        headers=OWNER_A_HEADERS,
+    )
+    assert recycle_resp.status_code == 200, recycle_resp.text
+    assert recycle_resp.json()["deleted"] is True
+    assert not storage.resolve_project_media_path(renamed_display, must_exist=False).exists()

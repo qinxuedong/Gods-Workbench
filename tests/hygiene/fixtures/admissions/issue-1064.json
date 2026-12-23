@@ -5,6 +5,9 @@
   "files": [
     "gw/api/routes_asset_registry.py",
     "gw/api/routes_export.py",
+    "gw/api/routes_media.py",
+    "gw/asset_library/repository.py",
+    "gw/asset_registry/lifecycle.py",
     "gw/asset_registry/repository.py",
     "gw/core/storage.py",
     "gw/media/repository.py",

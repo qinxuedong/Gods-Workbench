@@ -124,7 +124,7 @@ async def export_master_mp4(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """从已保存时间线压制本地 1080p H.264 Master MP4。"""
-    require_edit_access(authorization, x_user_role)
+    context = require_edit_access(authorization, x_user_role)
     try:
         payload = await request.json()
     except Exception:
@@ -139,12 +139,23 @@ async def export_master_mp4(
     manifest = _timeline_manifest(stored)
     asset_paths = _registered_media_paths(manifest)
 
-    project_id = str(
-        payload.get("project_id")
-        or manifest.get("project_id")
+    stored_project_id = str(
+        manifest.get("project_id")
         or stored.get("project_id")
         or ""
     ).strip()
+    payload_project_id = str(payload.get("project_id") or "").strip()
+    if stored_project_id and payload_project_id and payload_project_id != stored_project_id:
+        raise CleanroomException(
+            403,
+            "CROSS_PROJECT_ACCESS_DENIED",
+            "禁止通过 payload.project_id 覆盖流水线所属项目",
+        )
+    project_id = stored_project_id or payload_project_id
+    if project_id:
+        from gw.projects_hub.service import require_project_write_context
+
+        require_project_write_context(project_id, context)
     episode_code = (
         str(
             payload.get("episode_code")
@@ -198,24 +209,31 @@ async def export_master_mp4(
                 pass
             raise
 
-        registered = asset_repository.register_project_media_asset(
-            project_id=project_id,
-            bucket=bucket_name,
-            display_path=relative_output,
-            name=filename,
-            kind="video",
-            size_bytes=result["bytes"],
-            sha256=result.get("sha256") or None,
-            duration=result.get("duration_seconds"),
-            episode_code=episode_code,
-            metadata={
-                "pipeline_id": pipeline_id,
-                "source": "master_export",
-                "video_codec": result["video_codec"],
-                "audio_codec": result["audio_codec"],
-                "encoder": result["encoder"],
-            },
-        )
+        try:
+            registered = asset_repository.register_project_media_asset(
+                project_id=project_id,
+                bucket=bucket_name,
+                display_path=relative_output,
+                name=filename,
+                kind="video",
+                size_bytes=result["bytes"],
+                sha256=result.get("sha256") or None,
+                duration=result.get("duration_seconds"),
+                episode_code=episode_code,
+                metadata={
+                    "pipeline_id": pipeline_id,
+                    "source": "master_export",
+                    "video_codec": result["video_codec"],
+                    "audio_codec": result["audio_codec"],
+                    "encoder": result["encoder"],
+                },
+            )
+        except Exception:
+            try:
+                output_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         registered_asset_id = registered["asset_id"]
         storage_domain = registered.get("storage_domain", "project_owned")
     else:

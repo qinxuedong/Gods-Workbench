@@ -2251,6 +2251,19 @@ def rename_asset_file(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _edit_auth(authorization, x_user_role)
+    raw_asset = repo.get_asset(asset_id)
+    project_ids = [
+        pid
+        for pid in dict.fromkeys(
+            [
+                str(raw_asset.get("project_id") or "").strip(),
+                *(str(p or "").strip() for p in (raw_asset.get("project_ids") or [])),
+            ]
+        )
+        if pid
+    ]
+    for pid in project_ids:
+        require_project_write_context(pid, context)
     from gw.asset_registry import lifecycle
     return lifecycle.rename_file(asset_id, _payload(payload), context)
 

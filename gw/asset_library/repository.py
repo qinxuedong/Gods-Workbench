@@ -1988,7 +1988,15 @@ def storage_files() -> dict[str, Any]:
 
 def delete_storage_files(names: list[str]) -> dict[str, Any]:
     """完整预检后逐个删除准入产物；磁盘失败如实报告，不承诺文件系统事务。"""
+    project_prefix = f"{storage.PROJECT_MEDIA_PREFIX}/"
     for name in names:
+        normalized = str(name or "").replace("\\", "/").lstrip("/")
+        if normalized == storage.PROJECT_MEDIA_PREFIX or normalized.startswith(project_prefix):
+            raise CleanroomException(
+                403,
+                "PROJECT_MEDIA_DIRECT_DELETE_FORBIDDEN",
+                "项目工作区受管媒体禁止通过通用存储清理接口直接删除，请通过资产回收站删除",
+            )
         storage.resolve_output_path(name, must_exist=False)
     deleted, skipped, failed = [], [], []
     for name in dict.fromkeys(names):
