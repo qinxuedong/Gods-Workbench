@@ -30,6 +30,7 @@
     return fallback;
   }
   const q = selector => document.querySelector(selector);
+  let activeSection = 'general'; // QIN-765：供 WorkbenchContextProvider 输出当前设置分组
   const key = 'workspace_preferences';
   const promptSourceKey = 'prompt_source_settings_v1';
   const contextPreferences = {
@@ -137,6 +138,7 @@
   function setSection(section){
     if(['appearance','system'].includes(section)) section='general';
     if(![...document.querySelectorAll('[data-panel]')].some(panel=>panel.dataset.panel===section)) section='general';
+    activeSection = section;
     document.querySelectorAll('[data-section]').forEach(button=>{
       const selected=button.dataset.section===section;
       button.classList.toggle('active',selected);
@@ -932,4 +934,21 @@
       }
     });
   }
+
+  // QIN-765：向全站统一上下文总线注册设置页场景读取器（单一真源）。
+  (function registerWorkbenchContextProvider() {
+    const entry = ['settings', () => ({
+      page: '设置页',
+      // 设置页不持有项目上下文（stripOwnProjectParam 会剔除 project_id），避免向总线谎报项目。
+      projectId: null,
+      episodeId: null,
+      stage: activeSection,
+      selectedAssetIds: [],
+      selectedNodeIds: [],
+      activeTaskIds: [],
+      filters: { section: activeSection },
+    }), {}];
+    if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
+    else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+  })();
 })();
