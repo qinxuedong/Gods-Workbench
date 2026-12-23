@@ -1,0 +1,5 @@
+--- a/web/js/modules/episode-pipeline.js
++++ b/web/js/modules/episode-pipeline.js
+@@ web/js/modules/episode-pipeline.js:3339
+-const needsExternalItems = rawList.length > 0 && rawList.some(lib => !Array.isArray(lib?.items));
++const needsExternalItems = false;

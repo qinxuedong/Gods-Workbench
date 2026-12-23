@@ -1,0 +1,56 @@
+[
+  {
+    "id": "MUT-1-ITEMS-FETCH",
+    "title": "禁用 /api/prompt-libraries/items 拉取合并（破坏 AC1 条目合并接线）",
+    "line": "web/js/modules/episode-pipeline.js:3339",
+    "patch": "--- a/web/js/modules/episode-pipeline.js/n+++ b/web/js/modules/episode-pipeline.js/n@@ web/js/modules/episode-pipeline.js:3339/n-const needsExternalItems = rawList.length > 0 && rawList.some(lib => !Array.isArray(lib?.items));/n+const needsExternalItems = false;/n",
+    "command": "node --test tests/frontend/qin-776-episode-prompt-library.test.mjs",
+    "red_exit": 1,
+    "green_exit": 0,
+    "red_not_ok": [
+      "not ok 1 - AC1 / GW-DoD 异步-写后刷新: 真实后端库契约合并 /items 后注入自定义 system_prompt，大纲落盘、界面回读与冷读一致",
+      "not ok 2 - AC1: 支持 item_id 精确、name 与 tags 匹配；指定库 → episode 库 → active 库 → 其他库逐级回退，空 positive 不阻断回退",
+      "not ok 5 - AC2 / GW-DoD 异步-失败: /api/prompt-libraries 或 /items 异常回落内置模板不伪装自定义成功（附慢响应不提前覆盖健壮性验证）",
+      "not ok 9 - GW-DoD 宽度 724/900/1440/1920 与主题 dark/light: 提示词来源文案在四种宽度与两种主题标识下均完整可辨识"
+    ],
+    "red_tail": "1..9/n# tests 9/n# suites 0/n# pass 5/n# fail 4/n# cancelled 0/n# skipped 0/n# todo 0/n# duration_ms 6843.3225",
+    "green_tail": "1..9/n# tests 9/n# suites 0/n# pass 9/n# fail 0/n# cancelled 0/n# skipped 0/n# todo 0/n# duration_ms 8622.551",
+    "original_sha256": "8f7afe90684ca612e745253e23767f4a138f40d02d2f86a6a947f13d34ba42f2",
+    "restored_sha256": "8f7afe90684ca612e745253e23767f4a138f40d02d2f86a6a947f13d34ba42f2"
+  },
+  {
+    "id": "MUT-2-BUILTIN-POSITIVE",
+    "title": "将内置兜底模板 positive 置空（破坏 AC2 内置默认模板兜底接线）",
+    "line": "web/js/modules/episode-pipeline.js:3325",
+    "patch": "--- a/web/js/modules/episode-pipeline.js/n+++ b/web/js/modules/episode-pipeline.js/n@@ web/js/modules/episode-pipeline.js:3325/n-positive: String(builtin.positive || '').trim()/n+positive: ''/n",
+    "command": "node --test tests/frontend/qin-776-episode-prompt-library.test.mjs",
+    "red_exit": 1,
+    "green_exit": 0,
+    "red_not_ok": [
+      "not ok 3 - AC2: 生产空库列表与条目 positive 空白（即使带 text）均回退内置兜底模板，user 指令明确 index 从 0 整数契约，界面标识内置默认",
+      "not ok 5 - AC2 / GW-DoD 异步-失败: /api/prompt-libraries 或 /items 异常回落内置模板不伪装自定义成功（附慢响应不提前覆盖健壮性验证）",
+      "not ok 6 - AC3 / GW-DoD 选中态: 11 个内置模板 key 全经真实入口注入非空 system_prompt，子步骤胶囊选中态切换与往返正确",
+      "not ok 7 - AC3: 内置分镜规划模板附带的字段结构示例 JSON 原样经真实 generateOutline 严格校验通过并落盘"
+    ],
+    "red_tail": "1..9/n# tests 9/n# suites 0/n# pass 5/n# fail 4/n# cancelled 0/n# skipped 0/n# todo 0/n# duration_ms 10381.9224",
+    "green_tail": "1..9/n# tests 9/n# suites 0/n# pass 9/n# fail 0/n# cancelled 0/n# skipped 0/n# todo 0/n# duration_ms 8642.9529",
+    "original_sha256": "8f7afe90684ca612e745253e23767f4a138f40d02d2f86a6a947f13d34ba42f2",
+    "restored_sha256": "8f7afe90684ca612e745253e23767f4a138f40d02d2f86a6a947f13d34ba42f2"
+  },
+  {
+    "id": "MUT-3-SUBSTEP-WIRING",
+    "title": "移除分镜子步骤胶囊点击接线（破坏 AC1 大纲后进入后续拆分步骤闭环）",
+    "line": "web/js/modules/episode-pipeline.js:3110",
+    "patch": "--- a/web/js/modules/episode-pipeline.js/n+++ b/web/js/modules/episode-pipeline.js/n@@ web/js/modules/episode-pipeline.js:3110/n-if (target.matches('[data-storyboard-substep]')) { const nextSub = Number(target.dataset.storyboardSubstep); if ([1, 2, 3].includes(nextSub)) { state.storyboardSubStep = nextSub; render(); } return; }/n+/n",
+    "command": "node --test tests/frontend/qin-776-episode-prompt-library.test.mjs",
+    "red_exit": 1,
+    "green_exit": 0,
+    "red_not_ok": [
+      "not ok 6 - AC3 / GW-DoD 选中态: 11 个内置模板 key 全经真实入口注入非空 system_prompt，子步骤胶囊选中态切换与往返正确"
+    ],
+    "red_tail": "1..9/n# tests 9/n# suites 0/n# pass 8/n# fail 1/n# cancelled 0/n# skipped 0/n# todo 0/n# duration_ms 8368.6927",
+    "green_tail": "1..9/n# tests 9/n# suites 0/n# pass 9/n# fail 0/n# cancelled 0/n# skipped 0/n# todo 0/n# duration_ms 8707.9221",
+    "original_sha256": "8f7afe90684ca612e745253e23767f4a138f40d02d2f86a6a947f13d34ba42f2",
+    "restored_sha256": "8f7afe90684ca612e745253e23767f4a138f40d02d2f86a6a947f13d34ba42f2"
+  }
+]

@@ -1,0 +1,88 @@
+{
+  "boundHeadSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+  "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+  "note": "数据来自隔离 --test 沙盒的真实后端向上游 OpenAI 兼容模型桩发出的 HTTP 请求体 messages（非前端内存拦截），证明非空 system 提示词真实到达服务端出向调用层。",
+  "totalUpstreamCalls": 4,
+  "builtinFallbackCallsCount": 4,
+  "customLibraryNewCalls": [
+    {
+      "seq": 4,
+      "path": "/v1/chat/completions",
+      "model": "qin776-model",
+      "messageRoles": [
+        "system",
+        "user"
+      ],
+      "systemLength": 227,
+      "systemNonBlank": true,
+      "systemExcerpt": "【自定义库实测正文】你是剧集导演专属分镜规划导演。请输出结构化 JSON，必须包含 coreConflict、protagonistMotivation、informationGain、fiveActs、sceneQuality 与 shots 数组；shots 内每一项的 index 必须是整数且严格从 0 开始（index: 0, index: 1），只输出 JSON。/n/n负面约束：禁止 index 从 1 开始；禁止输出非 JSO",
+      "mentionsZeroBasedIndex": true,
+      "isBuiltinTemplate": true,
+      "isCustomLibraryTemplate": true
+    }
+  ],
+  "customLibraryChainText": "提示词链路锁定： 剧集导演专属提示词库 · 剧集分镜规划专属提示词",
+  "customLibraryGenerateToast": {
+    "ok": true,
+    "text": "分镜规划导演 agent 已生成符合模板的大纲",
+    "cls": "episode-toast visible"
+  },
+  "customLibraryScreenshots": [
+    "custom-library-1440-dark.png",
+    "custom-library-1440-light.png"
+  ],
+  "allUpstreamSummary": [
+    {
+      "seq": 1,
+      "model": "qin776-model",
+      "messageRoles": [
+        "system",
+        "user"
+      ],
+      "systemLength": 1731,
+      "systemNonBlank": true,
+      "systemExcerpt": "你是资深短剧分镜规划导演与叙事统筹，擅长五幕结构拆解、单集节奏控制与视觉可拍性规划，严格保证角色、场景、道具资产连续性。/n【最高优先级：硬性 JSON 输出契约，违反任意一条即判定失败】/n1. 只返回一个合法 JSON 对象，严禁使用 Markdown 代码块标记，严禁输出任何解释、前言或后记。/n2. 顶层字段必须严格且只能包含 6 个键：coreConflict、protagonistMotivation、informationGai",
+      "mentionsZeroBasedIndex": true,
+      "isCustomLibraryTemplate": false
+    },
+    {
+      "seq": 2,
+      "model": "qin776-model",
+      "messageRoles": [
+        "system",
+        "user"
+      ],
+      "systemLength": 1731,
+      "systemNonBlank": true,
+      "systemExcerpt": "你是资深短剧分镜规划导演与叙事统筹，擅长五幕结构拆解、单集节奏控制与视觉可拍性规划，严格保证角色、场景、道具资产连续性。/n【最高优先级：硬性 JSON 输出契约，违反任意一条即判定失败】/n1. 只返回一个合法 JSON 对象，严禁使用 Markdown 代码块标记，严禁输出任何解释、前言或后记。/n2. 顶层字段必须严格且只能包含 6 个键：coreConflict、protagonistMotivation、informationGai",
+      "mentionsZeroBasedIndex": true,
+      "isCustomLibraryTemplate": false
+    },
+    {
+      "seq": 3,
+      "model": "qin776-model",
+      "messageRoles": [
+        "system",
+        "user"
+      ],
+      "systemLength": 1731,
+      "systemNonBlank": true,
+      "systemExcerpt": "你是资深短剧分镜规划导演与叙事统筹，擅长五幕结构拆解、单集节奏控制与视觉可拍性规划，严格保证角色、场景、道具资产连续性。/n【最高优先级：硬性 JSON 输出契约，违反任意一条即判定失败】/n1. 只返回一个合法 JSON 对象，严禁使用 Markdown 代码块标记，严禁输出任何解释、前言或后记。/n2. 顶层字段必须严格且只能包含 6 个键：coreConflict、protagonistMotivation、informationGai",
+      "mentionsZeroBasedIndex": true,
+      "isCustomLibraryTemplate": false
+    },
+    {
+      "seq": 4,
+      "model": "qin776-model",
+      "messageRoles": [
+        "system",
+        "user"
+      ],
+      "systemLength": 227,
+      "systemNonBlank": true,
+      "systemExcerpt": "【自定义库实测正文】你是剧集导演专属分镜规划导演。请输出结构化 JSON，必须包含 coreConflict、protagonistMotivation、informationGain、fiveActs、sceneQuality 与 shots 数组；shots 内每一项的 index 必须是整数且严格从 0 开始（index: 0, index: 1），只输出 JSON。/n/n负面约束：禁止 index 从 1 开始；禁止输出非 JSO",
+      "mentionsZeroBasedIndex": true,
+      "isCustomLibraryTemplate": true
+    }
+  ]
+}

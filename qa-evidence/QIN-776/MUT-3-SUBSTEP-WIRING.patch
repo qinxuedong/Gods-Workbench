@@ -1,0 +1,5 @@
+--- a/web/js/modules/episode-pipeline.js
++++ b/web/js/modules/episode-pipeline.js
+@@ web/js/modules/episode-pipeline.js:3110
+-if (target.matches('[data-storyboard-substep]')) { const nextSub = Number(target.dataset.storyboardSubstep); if ([1, 2, 3].includes(nextSub)) { state.storyboardSubStep = nextSub; render(); } return; }
++

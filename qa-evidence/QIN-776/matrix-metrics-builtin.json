@@ -1,0 +1,370 @@
+[
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 724,
+    "themeRequested": "dark",
+    "screenshot": "qw776-prompt-source-724-dark.png",
+    "metrics": {
+      "themeAttr": "dark",
+      "themeClassDark": true,
+      "themeClassLight": false,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 171,
+        "y": 69,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 67,
+        "y": 69,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 724,
+        "innerHeight": 960
+      }
+    }
+  },
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 900,
+    "themeRequested": "dark",
+    "screenshot": "qw776-prompt-source-900-dark.png",
+    "metrics": {
+      "themeAttr": "dark",
+      "themeClassDark": true,
+      "themeClassLight": false,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 183,
+        "y": 71,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 79,
+        "y": 71,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 900,
+        "innerHeight": 960
+      }
+    }
+  },
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 1440,
+    "themeRequested": "dark",
+    "screenshot": "qw776-prompt-source-1440-dark.png",
+    "metrics": {
+      "themeAttr": "dark",
+      "themeClassDark": true,
+      "themeClassLight": false,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 183,
+        "y": 80,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 79,
+        "y": 80,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 1440,
+        "innerHeight": 960
+      }
+    }
+  },
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 1920,
+    "themeRequested": "dark",
+    "screenshot": "qw776-prompt-source-1920-dark.png",
+    "metrics": {
+      "themeAttr": "dark",
+      "themeClassDark": true,
+      "themeClassLight": false,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 275,
+        "y": 80,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 171,
+        "y": 80,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 1920,
+        "innerHeight": 960
+      }
+    }
+  },
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 724,
+    "themeRequested": "light",
+    "screenshot": "qw776-prompt-source-724-light.png",
+    "metrics": {
+      "themeAttr": "light",
+      "themeClassDark": false,
+      "themeClassLight": true,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 171,
+        "y": 69,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 67,
+        "y": 69,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 724,
+        "innerHeight": 960
+      }
+    }
+  },
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 900,
+    "themeRequested": "light",
+    "screenshot": "qw776-prompt-source-900-light.png",
+    "metrics": {
+      "themeAttr": "light",
+      "themeClassDark": false,
+      "themeClassLight": true,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 183,
+        "y": 71,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 79,
+        "y": 71,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 900,
+        "innerHeight": 960
+      }
+    }
+  },
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 1440,
+    "themeRequested": "light",
+    "screenshot": "qw776-prompt-source-1440-light.png",
+    "metrics": {
+      "themeAttr": "light",
+      "themeClassDark": false,
+      "themeClassLight": true,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 183,
+        "y": 80,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 79,
+        "y": 80,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 1440,
+        "innerHeight": 960
+      }
+    }
+  },
+  {
+    "headSha": "8e7c517be0da3c717e640b9f6b6aa7411ea7073f",
+    "productBlobSha": "ae7213aee80155b8f843c2b9e7db2c9078b923eb",
+    "scenario": "builtin-fallback-empty-prompt-library",
+    "widthRequested": 1920,
+    "themeRequested": "light",
+    "screenshot": "qw776-prompt-source-1920-light.png",
+    "metrics": {
+      "themeAttr": "light",
+      "themeClassDark": false,
+      "themeClassLight": true,
+      "chainFullText": "提示词链路锁定： 内置默认提示词库 · 分镜规划（内置默认）",
+      "sourceText": "内置默认提示词库 · 分镜规划（内置默认）",
+      "color": "rgb(241, 245, 249)",
+      "backgroundColor": "rgba(0, 0, 0, 0)",
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "opacity": "1",
+      "display": "flex",
+      "visibility": "visible",
+      "sourceRect": {
+        "x": 275,
+        "y": 80,
+        "width": 271.8,
+        "height": 24
+      },
+      "containerRect": {
+        "x": 171,
+        "y": 80,
+        "width": 395.2,
+        "height": 24
+      },
+      "containerOverflowX": false,
+      "bodyOverflowX": false,
+      "generateBtn": {
+        "text": "重新生成大纲",
+        "color": "rgb(241, 245, 249)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "disabled": false
+      },
+      "viewport": {
+        "innerWidth": 1920,
+        "innerHeight": 960
+      }
+    }
+  }
+]
