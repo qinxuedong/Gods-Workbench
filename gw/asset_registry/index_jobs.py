@@ -2754,6 +2754,9 @@ class IndexJobs:
         self._enrich_search_engine_key: str | None = None
         self._sqlite_seq_cache_lock = threading.Lock()
         self._sqlite_seq_cache: dict[str, tuple[Any, Any]] = {}
+        # QIN-775：扫描期并发写检测用的整库内容序列缓存（与根快照缓存键解耦）。
+        self._sqlite_change_seq_cache_lock = threading.Lock()
+        self._sqlite_change_seq_cache: dict[str, tuple[Any, Any]] = {}
         self._scan_check_verified_at: dict[tuple[str, int], float] = {}
         self._scan_seq_cache_lock = threading.Lock()
         self._scan_seq_cache: dict[str, Any] = {}
@@ -2944,6 +2947,45 @@ class IndexJobs:
             with seq_lock:
                 seq_cache[db_key] = (stat_sig, revision)
         return revision
+
+    def _current_change_seq(self):
+        """按主库/WAL 的 stat 签名缓存整库内容序列（QIN-775）。
+
+        根快照缓存键已改用 ``roots_revision``，但扫描期仍需感知「别人写过注册表」
+        （QIN-723 generation 回填契约）。此处只用于扫描期并发写判定，绝不参与根
+        快照缓存键，避免 enrich flush 推进序列导致快照反复失效。
+        """
+        from gw.asset_registry import store as registry_store
+
+        root = getattr(self, "root", None)
+        if root is None:
+            return None
+        db_path = Path(root) / registry_store.REGISTRY_DB_FILENAME
+        try:
+            db_info = db_path.stat()
+            db_stat = (db_info.st_mtime_ns, db_info.st_size)
+        except OSError:
+            return None
+        wal_path = Path(f"{db_path}-wal")
+        try:
+            wal_info = wal_path.stat()
+            wal_stat = (wal_info.st_mtime_ns, wal_info.st_size)
+        except OSError:
+            wal_stat = None
+        stat_sig = (db_stat, wal_stat)
+        db_key = os.path.normcase(os.path.abspath(db_path))
+        lock = getattr(self, "_sqlite_change_seq_cache_lock", None)
+        cache = getattr(self, "_sqlite_change_seq_cache", None)
+        if lock is not None and isinstance(cache, dict):
+            with lock:
+                cached = cache.get(db_key)
+            if cached is not None and cached[0] == stat_sig:
+                return cached[1]
+        seq = registry_store.read_change_seq(db_path)
+        if lock is not None and isinstance(cache, dict):
+            with lock:
+                cache[db_key] = (stat_sig, seq)
+        return seq
 
     def _begin_root_snapshot(self, key):
         """登记根快照构建的 single-flight，返回 ``(完成事件, 是否本线程构建)``。
@@ -6142,6 +6184,13 @@ class IndexJobs:
             if getattr(self, "root", None) is not None
             else None
         )
+        # QIN-775：根快照键不再随整库内容变化，扫描期「别人写过注册表」改用内容
+        # 序列单独判定，保住 QIN-723 的 generation 回填契约。
+        baseline_change_seq = (
+            self._current_change_seq()
+            if getattr(self, "root", None) is not None
+            else None
+        )
         baseline: dict[tuple[str, str], dict[str, Any]] = {}
         if want_generation:
             try:
@@ -6378,6 +6427,11 @@ class IndexJobs:
                                         and self._root_snapshot_key()
                                         != baseline_root_key
                                     )
+                                    or (
+                                        baseline_change_seq is not None
+                                        and self._current_change_seq()
+                                        != baseline_change_seq
+                                    )
                                 ):
                                     backfill_needed = True
                         if want_generation:
@@ -6453,6 +6507,8 @@ class IndexJobs:
                                         dirty_batch = []
                                         if baseline_root_key is not None:
                                             baseline_root_key = self._root_snapshot_key()
+                                        if baseline_change_seq is not None:
+                                            baseline_change_seq = self._current_change_seq()
                                         with suppress(OSError):
                                             with self.condition:
                                                 live_job = self.store.read()["jobs"].get(job_id)
