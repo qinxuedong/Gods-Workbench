@@ -268,6 +268,9 @@ class EpisodeOrchestrator:
                 runtime_context.get("clarification_answers", {})
             ),
         }
+        capability_schema: dict[str, Any] = {"type": ["string", "null"]}
+        if available_roles:
+            capability_schema["enum"] = [*sorted(available_roles), None]
         schema = {
             "type": "object",
             "properties": {
@@ -282,7 +285,7 @@ class EpisodeOrchestrator:
                         "rollback",
                     ],
                 },
-                "capability": {"type": ["string", "null"]},
+                "capability": capability_schema,
                 "target_stage": {
                     "type": ["string", "null"],
                     "enum": [item.value for item in StageId] + [None],
@@ -350,8 +353,7 @@ class EpisodeOrchestrator:
                     "Clarification proposals require a non-empty question."
                 )
             if (
-                proposal.action in {"select_capability", "create", "revise", "review"}
-                and proposal.capability is not None
+                proposal.capability is not None
                 and proposal.capability not in available_roles
             ):
                 raise ValueError("Planner proposed an unregistered capability.")
