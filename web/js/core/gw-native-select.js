@@ -21,6 +21,7 @@
   let menuSeq = 0;
   const openStates = new Set();
   const docObserverRoots = typeof WeakSet === 'function' ? new WeakSet() : null;
+  const keyHookWindows = typeof WeakSet === 'function' ? new WeakSet() : null;
 
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('focusin', function (e) {
@@ -150,6 +151,8 @@
 
         const btn = doc.createElement('button');
         btn.type = 'button';
+        btn.tabIndex = -1;
+        btn.setAttribute('tabindex', '-1');
         btn.className = 'gw-select-option';
         btn.setAttribute('role', 'option');
         btn.id = state.menu.id + '-opt-' + idx;
@@ -495,83 +498,17 @@
       else openMenu(selectEl);
     });
 
+    state.trigger._gwSelectState = state;
+    state.menu._gwSelectState = state;
+    ensureWindowKeyCapture(doc);
+
     trigger.addEventListener('keydown', function (e) {
-      if (selectEl.disabled) return;
-      const key = e.key;
-      if (key === 'ArrowDown' || key === 'Down') {
-        e.preventDefault();
-        if (e.stopPropagation) e.stopPropagation();
-        if (!state.open) openMenu(selectEl);
-        else moveHighlight(state, 1);
-        return;
-      }
-      if (key === 'ArrowUp' || key === 'Up') {
-        e.preventDefault();
-        if (e.stopPropagation) e.stopPropagation();
-        if (!state.open) openMenu(selectEl);
-        else moveHighlight(state, -1);
-        return;
-      }
-      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
-        // Space/Enter 在按钮上默认会再派发 click，这里统一拦截自行处理避免二次开关
-        e.preventDefault();
-        if (e.stopPropagation) e.stopPropagation();
-        if (!state.open) {
-          openMenu(selectEl);
-        } else if (state.highlightIndex >= 0) {
-          chooseOptionAtIndex(state, state.highlightIndex);
-        } else {
-          closeMenu(selectEl, { restoreFocus: true });
-        }
-        return;
-      }
-      if (state.open && key === 'Home') {
-        e.preventDefault();
-        if (e.stopPropagation) e.stopPropagation();
-        const indices = enabledOptionIndices(selectEl);
-        if (indices.length) updateHighlight(state, indices[0]);
-        return;
-      }
-      if (state.open && key === 'End') {
-        e.preventDefault();
-        if (e.stopPropagation) e.stopPropagation();
-        const indices = enabledOptionIndices(selectEl);
-        if (indices.length) updateHighlight(state, indices[indices.length - 1]);
-        return;
-      }
-      if (key === 'Escape' || key === 'Esc') {
-        if (state.open) {
-          e.preventDefault();
-          if (e.stopPropagation) e.stopPropagation();
-          closeMenu(selectEl, { restoreFocus: true });
-        }
-        return;
-      }
-      if (key === 'Tab') {
-        if (state.open) closeMenu(selectEl, { restoreFocus: false });
-        return;
-      }
-      // 单字符快速检索（原生 typeahead 等价能力）
-      if (key && key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && key.trim()) {
-        state.typeaheadBuffer = (state.typeaheadBuffer + key).toLowerCase();
-        if (state.typeaheadTimer && global.clearTimeout) global.clearTimeout(state.typeaheadTimer);
-        if (global.setTimeout) {
-          state.typeaheadTimer = global.setTimeout(function () { state.typeaheadBuffer = ''; }, 600);
-        }
-        const options = selectEl.options || [];
-        for (let i = 0; i < options.length; i++) {
-          if (isOptionEnabled(options[i]) && optionLabel(options[i]).toLowerCase().indexOf(state.typeaheadBuffer) === 0) {
-            if (state.open) {
-              e.preventDefault();
-              updateHighlight(state, i);
-            } else {
-              e.preventDefault();
-              chooseOptionAtIndex(state, i);
-            }
-            break;
-          }
-        }
-      }
+      handleComponentKey(state, e, false);
+    });
+
+    menu.addEventListener('keydown', function (e) {
+      handleComponentKey(state, e, false);
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
     });
 
     menu.addEventListener('click', function (e) {
@@ -598,6 +535,175 @@
     return state;
   }
 
+  function handleComponentKey(state, e, fromWindow) {
+    const selectEl = state.select;
+    if (!selectEl || selectEl.disabled || !e) return false;
+    if (e.__gwSelectHandled) return true;
+    const key = e.key || '';
+    const stop = function () {
+      e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+    };
+
+    if (key === 'Tab') {
+      if (!state.open) return false;
+      closeMenu(selectEl, { restoreFocus: false });
+      e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+      const shift = Boolean(e.shiftKey);
+      // 在宏任务中移动焦点，确保排在 FloatingDismissal 异步（microtask 二次调度）的自动焦点恢复之后
+      const runMove = function () { moveFocusAfterTab(state, shift); };
+      if (typeof global.setTimeout === 'function') global.setTimeout(runMove, 0);
+      else runMove();
+      e.__gwSelectHandled = true;
+      return true;
+    }
+
+    if (key === 'Escape' || key === 'Esc') {
+      if (!state.open) return false;
+      const fd = global.FloatingDismissal;
+      if (fd && typeof fd.register === 'function' && fromWindow) {
+        // 由 FloatingDismissal 在 document capture 关闭最顶层菜单，避免外层模态连带关闭
+        return false;
+      }
+      stop();
+      closeMenu(selectEl, { restoreFocus: true });
+      e.__gwSelectHandled = true;
+      return true;
+    }
+
+    if (key === 'ArrowDown' || key === 'Down') {
+      stop();
+      if (!state.open) openMenu(selectEl); else moveHighlight(state, 1);
+      e.__gwSelectHandled = true;
+      return true;
+    }
+    if (key === 'ArrowUp' || key === 'Up') {
+      stop();
+      if (!state.open) openMenu(selectEl); else moveHighlight(state, -1);
+      e.__gwSelectHandled = true;
+      return true;
+    }
+    if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+      // 统一拦截 Space/Enter 默认按钮 click，由组件自行开关或选定
+      stop();
+      if (!state.open) openMenu(selectEl);
+      else if (state.highlightIndex >= 0) chooseOptionAtIndex(state, state.highlightIndex);
+      else closeMenu(selectEl, { restoreFocus: true });
+      e.__gwSelectHandled = true;
+      return true;
+    }
+    if (state.open && key === 'Home') {
+      stop();
+      const indices = enabledOptionIndices(selectEl);
+      if (indices.length) updateHighlight(state, indices[0]);
+      e.__gwSelectHandled = true;
+      return true;
+    }
+    if (state.open && key === 'End') {
+      stop();
+      const indices = enabledOptionIndices(selectEl);
+      if (indices.length) updateHighlight(state, indices[indices.length - 1]);
+      e.__gwSelectHandled = true;
+      return true;
+    }
+    if (state.open && (key === 'Backspace' || key === 'Delete')) {
+      // 展开期间拦截删除键，防止泄漏触发画布/列表全局删除快捷键
+      stop();
+      e.__gwSelectHandled = true;
+      return true;
+    }
+
+    // 单字符 typeahead 与物理 Backquote：无论是否匹配到选项都必须收口事件传播，
+    // 防止业务模块只认 SELECT 标签的全局热键（` / q / e / 数字 / f 等）被触发。
+    const printable = !e.ctrlKey && !e.metaKey && !e.altKey && key.length === 1;
+    const isBackquoteKey = key === '`' || key === '~' || key === '·' || e.code === 'Backquote';
+    if ((printable || isBackquoteKey) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      stop();
+      e.__gwSelectHandled = true;
+      if (printable) {
+        state.typeaheadBuffer = (state.typeaheadBuffer + key).toLowerCase();
+        if (state.typeaheadTimer && global.clearTimeout) global.clearTimeout(state.typeaheadTimer);
+        if (global.setTimeout) {
+          state.typeaheadTimer = global.setTimeout(function () { state.typeaheadBuffer = ''; }, 600);
+        }
+        const options = selectEl.options || [];
+        for (let i = 0; i < options.length; i++) {
+          if (isOptionEnabled(options[i]) && optionLabel(options[i]).toLowerCase().indexOf(state.typeaheadBuffer) === 0) {
+            if (state.open) updateHighlight(state, i);
+            else chooseOptionAtIndex(state, i);
+            break;
+          }
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function isFocusableVisible(el) {
+    if (!el || el.disabled || typeof el.getClientRects !== 'function' || !el.getClientRects().length) return false;
+    if (typeof el.closest === 'function' && el.closest('.gw-select-menu, [hidden], [inert], [aria-hidden="true"]')) return false;
+    const doc = ownerDoc(el);
+    const win = (doc && doc.defaultView) || global;
+    const style = win && typeof win.getComputedStyle === 'function' ? win.getComputedStyle(el) : null;
+    return !style || (style.display !== 'none' && style.visibility !== 'hidden');
+  }
+
+  function findEnclosingModalScope(trigger) {
+    if (!trigger || typeof trigger.closest !== 'function') return null;
+    const candidates = [
+      trigger.closest('[data-floating-kind="modal"]'),
+      trigger.closest('.hw-modal-dialog'),
+      trigger.closest('dialog[open]'),
+      trigger.closest('[role="dialog"], [role="alertdialog"]')
+    ].filter(Boolean);
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (el.classList && el.classList.contains('gw-select-menu')) continue;
+      if (isFocusableVisible(el)) return el;
+    }
+    return null;
+  }
+
+  function moveFocusAfterTab(state, shiftKey) {
+    const doc = ownerDoc(state.select);
+    if (!doc || typeof doc.querySelectorAll !== 'function') return;
+    const modalScope = findEnclosingModalScope(state.trigger);
+    const root = modalScope || doc;
+    const selector = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]):not([data-gw-enhanced="true"]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+    const list = Array.from(root.querySelectorAll(selector)).filter(isFocusableVisible);
+    if (!list.length) {
+      if (typeof state.trigger.focus === 'function') state.trigger.focus({ preventScroll: true });
+      return;
+    }
+    const anchorIdx = list.indexOf(state.trigger);
+    let nextIdx;
+    if (anchorIdx >= 0) {
+      nextIdx = shiftKey ? (anchorIdx - 1 + list.length) % list.length : (anchorIdx + 1) % list.length;
+    } else {
+      nextIdx = shiftKey ? list.length - 1 : 0;
+    }
+    const targetEl = list[nextIdx];
+    if (targetEl && typeof targetEl.focus === 'function') targetEl.focus({ preventScroll: true });
+  }
+
+  function ensureWindowKeyCapture(doc) {
+    const win = (doc && doc.defaultView) || global;
+    if (!win || typeof win.addEventListener !== 'function' || (keyHookWindows && keyHookWindows.has(win))) return;
+    win.addEventListener('keydown', function (e) {
+      let node = e.target;
+      let state = null;
+      while (node && node.nodeType === 1) {
+        if (node._gwSelectState) { state = node._gwSelectState; break; }
+        node = node.parentElement;
+      }
+      if (!state) return;
+      handleComponentKey(state, e, true);
+    }, true);
+    if (keyHookWindows) keyHookWindows.add(win);
+  }
+
   function setupFallbackDismissal(state) {
     const doc = ownerDoc(state.select);
     const win = (doc && doc.defaultView) || global;
@@ -618,15 +724,6 @@
       };
       doc.addEventListener('click', swallow, true);
       global.setTimeout(function () { doc.removeEventListener('click', swallow, true); }, 0);
-    }, true);
-
-    doc.addEventListener('keydown', function (e) {
-      if (!state.open || (global.FloatingDismissal && typeof global.FloatingDismissal.register === 'function')) return;
-      if (e.key === 'Escape' || e.key === 'Esc') {
-        if (e.stopPropagation) e.stopPropagation();
-        if (e.preventDefault) e.preventDefault();
-        closeMenu(state.select, { restoreFocus: true });
-      }
     }, true);
 
     if (win && typeof win.addEventListener === 'function') {
@@ -692,6 +789,11 @@
       }
     } else {
       wrapper.classList.add('gw-select-shell');
+    }
+
+    // 若原 select 声明了内联宽度（如工具栏小胶囊 48px），同步到外层 shell 避免被拉满父容器
+    if (selectEl.style && selectEl.style.width && wrapper.style) {
+      wrapper.style.width = selectEl.style.width;
     }
 
     if (wrapper.dataset) {

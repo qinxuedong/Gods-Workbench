@@ -241,7 +241,7 @@ select.gw-native-select-input {
   padding: 6px 10px 3px;
   margin-top: 2px;
   color: var(--gw-text-muted);
-  font-size: var(--gw-type-caption, 12px);
+  font-size: var(--gw-type-body-sm);
   line-height: 1.3;
   font-weight: var(--gw-weight-medium, 500);
   user-select: none;
@@ -295,6 +295,20 @@ html.theme-light .gw-select-menu {
   background: rgb(255 255 255);
   border-color: rgb(140 104 40 / 0.32);
   box-shadow: 0 14px 32px rgb(15 23 42 / 0.16);
+  color: var(--text-main, rgb(17, 20, 26));
+}
+
+html[data-theme="light"] .gw-select-menu .gw-select-group-label,
+body[data-theme="light"] .gw-select-menu .gw-select-group-label,
+html.theme-light .gw-select-menu .gw-select-group-label {
+  color: rgb(55 65 81);
+}
+
+html[data-theme="light"] .gw-select-shell .gw-select-trigger-arrow,
+html[data-theme="light"] .gw-select-shell > .gw-select-trigger[aria-expanded="true"] .gw-select-trigger-arrow,
+body[data-theme="light"] .gw-select-shell .gw-select-trigger-arrow,
+html.theme-light .gw-select-shell .gw-select-trigger-arrow {
+  stroke: var(--text-main, rgb(17, 20, 26));
 }
 
 html[data-theme="light"] .gw-select-menu .gw-select-option,

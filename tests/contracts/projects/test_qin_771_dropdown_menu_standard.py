@@ -146,25 +146,16 @@ def test_browser_dropdown_unified_to_group_style_and_compatible(tmp_path):
     css_text = (REPO_ROOT / "web/css/components/gw-native-select.css").read_text(encoding="utf-8")
     js_text = (REPO_ROOT / "web/js/core/gw-native-select.js").read_text(encoding="utf-8")
     fd_text = (REPO_ROOT / "web/js/core/floating-dismissal.js").read_text(encoding="utf-8")
+    shortcuts_text = (REPO_ROOT / "web/js/modules/shortcuts.js").read_text(encoding="utf-8")
+    tokens_text = (REPO_ROOT / "web/css/base/hardware-tokens.css").read_text(encoding="utf-8")
 
     harness_html = f"""<!doctype html>
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
+<style>{tokens_text}</style>
 <style>
-  :root {{
-    --gw-control-bg: rgb(15 17 21);
-    --gw-border: rgb(52 56 65);
-    --gw-text: rgb(229 231 235);
-    --gw-text-muted: rgb(174 182 195);
-    --gw-warning: rgb(223 195 132);
-    --gw-type-body-md: 14px;
-    --gw-leading-body-md: 20px;
-    --gw-weight-regular: 400;
-    --gw-weight-bold: 600;
-    --gw-font-body: sans-serif;
-  }}
-  body {{ background: #07080b; color: var(--gw-text); margin: 24px; font-family: sans-serif; }}
+  body {{ background: rgb(7 8 11); color: var(--gw-text); margin: 24px; font-family: sans-serif; }}
   .panel {{ width: 480px; padding: 20px; background: #10131a; border: 1px solid #252a35; border-radius: 10px; }}
   .hw-modal-backdrop {{ position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100; }}
   .hw-modal-dialog {{ position: relative; width: 520px; margin: 40px auto; padding: 20px; background: #10131a; border: 1px solid #2a2f3a; border-radius: 10px; }}
@@ -180,6 +171,7 @@ def test_browser_dropdown_unified_to_group_style_and_compatible(tmp_path):
     <option value="optimize">剧本优化重生系统</option>
   </select>
 </div>
+<button type="button" id="afterSelectBtn">后置按钮</button>
 
 <div class="hw-modal-backdrop" id="outerModal" data-floating-surface="outer-modal" data-floating-open-class="open" style="display:none">
   <div class="hw-modal-dialog">
@@ -201,7 +193,9 @@ def test_browser_dropdown_unified_to_group_style_and_compatible(tmp_path):
 <select id="disabledSel" disabled><option value="x">禁用项</option></select>
 
 <script>{fd_text}</script>
+<script>{shortcuts_text}</script>
 <script>{js_text}</script>
+<script>if (window.GWShortcuts && window.GWShortcuts.bind) window.GWShortcuts.bind();</script>
 <script>
 window.changeCounts = {{ ingest: 0, modal: 0, dyn: 0 }};
 window.underBtnClicks = 0;
@@ -364,6 +358,70 @@ window._registerFdModal();
             assert ingest_trigger.get_attribute("aria-expanded") == "false"
             assert page.evaluate("document.activeElement === document.querySelector('.gw-select-trigger')")
 
+            # 必改2（AC5/GW-UI-SEL-01 §3）：Backquote、q、1、e 及 IME 物理 Backquote 绝不触发 document/window 全局热键
+            page.evaluate("""() => {
+              window.__hotkeyHits = [];
+              const spy = (e) => {
+                if (['`', '~', '·', 'q', '1', 'e', 'Backquote'].includes(e.key) || e.code === 'Backquote') {
+                  window.__hotkeyHits.push(e.key + ':' + (e.code || ''));
+                }
+              };
+              window.addEventListener('keydown', spy, false);
+              document.addEventListener('keydown', spy, false);
+              document.addEventListener('keydown', spy, true);
+            }""")
+            before_url = page.url
+            ingest_trigger.focus()
+            page.keyboard.press("Enter")
+            assert ingest_trigger.get_attribute("aria-expanded") == "true"
+            for key in ("`", "q", "1", "e", "Backquote"):
+                page.keyboard.press(key)
+            # 中文输入法组合态物理 Backquote（key=Process, code=Backquote）也不得泄漏
+            page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Process', code: 'Backquote', bubbles: true }))")
+            leak_check = page.evaluate("""({
+              hits: window.__hotkeyHits,
+              menuStillOpen: document.querySelectorAll('.gw-select-menu:not([hidden])').length,
+              href: location.href
+            })""")
+            assert leak_check["hits"] == [], f"全局热键间谍被误触发: {leak_check}"
+            assert leak_check["menuStillOpen"] == 1, "展开下拉按未匹配单字符不得被意外关闭"
+            assert leak_check["href"] == before_url
+
+            # menu 内 option 若被 AT 脚本聚焦，menu 级 keydown 同样阻断热键冒泡
+            page.evaluate("document.querySelector('.gw-select-menu:not([hidden]) .gw-select-option').focus()")
+            page.keyboard.press("`")
+            page.keyboard.press("q")
+            assert page.evaluate("window.__hotkeyHits") == []
+            page.keyboard.press("Escape")
+
+            # 必改3（AC5）：shortcuts.js trapTab 活跃环境下，非模态页 Tab 关闭菜单且焦点不在 option
+            page.locator("#afterSelectBtn").scroll_into_view_if_needed()
+            ingest_trigger.focus()
+            page.keyboard.press("Enter")
+            assert ingest_trigger.get_attribute("aria-expanded") == "true"
+            page.keyboard.press("Tab")
+            page.wait_for_function("document.activeElement && document.activeElement.id === 'afterSelectBtn'", timeout=2000)
+            tab_outside = page.evaluate("""({
+              expanded: document.querySelector('#ingestMode').parentElement.querySelector('.gw-select-trigger').getAttribute('aria-expanded'),
+              openMenus: document.querySelectorAll('.gw-select-menu:not([hidden])').length,
+              activeId: document.activeElement.id,
+              activeIsOption: document.activeElement.classList.contains('gw-select-option'),
+              activeHtml: document.activeElement.outerHTML.slice(0, 160),
+              activedescendant: document.activeElement.getAttribute('aria-activedescendant')
+            })""")
+            assert tab_outside["expanded"] == "false"
+            assert tab_outside["openMenus"] == 0, f"Tab 后菜单未关闭: {tab_outside}"
+            assert tab_outside["activeIsOption"] is False
+            assert tab_outside["activeId"] == "afterSelectBtn", f"Tab 落点非预期（应为下一个可聚焦元素 afterSelectBtn）: {tab_outside}"
+
+            # Shift+Tab 同样关闭菜单且不在 option 停靠
+            ingest_trigger.focus()
+            page.keyboard.press("Enter")
+            page.keyboard.press("Shift+Tab")
+            page.wait_for_timeout(40)
+            assert page.evaluate("document.querySelector('#ingestMode').parentElement.classList.contains('is-open')") is False
+            assert page.evaluate("document.activeElement.classList.contains('gw-select-option')") is False
+
             # AC5：模态弹窗内打开下拉并点选，外层弹窗不被误关；Escape 只关下拉；外部点击不穿透
             page.evaluate("window.openModal()")
             modal_trigger = page.evaluate("document.getElementById('modalSel').parentElement.querySelector('.gw-select-trigger').id || (document.getElementById('modalSel').parentElement.querySelector('.gw-select-trigger').id = 'modalTrigger')")
@@ -391,6 +449,21 @@ window._registerFdModal();
             assert after_first_outside["clicks"] == 0, "关闭弹层的首次外部点击不得穿透触发底层按钮"
             assert after_first_outside["modalOpen"] is True
 
+            # 必改3：模态内展开菜单按 Tab 后菜单关闭且焦点不逃逸出外层模态
+            page.locator(f"#{modal_trigger}").click()
+            assert page.locator("#modalSel").evaluate("el => el.parentElement.classList.contains('is-open')")
+            page.keyboard.press("Tab")
+            page.wait_for_timeout(40)
+            tab_modal = page.evaluate("""({
+              open: document.getElementById('modalSel').parentElement.classList.contains('is-open'),
+              modalOpen: document.getElementById('outerModal').style.display !== 'none',
+              focusInsideModal: document.querySelector('#outerModal .hw-modal-dialog').contains(document.activeElement),
+              activeTag: document.activeElement.tagName + ':' + document.activeElement.id + ':' + document.activeElement.className
+            })""")
+            assert tab_modal["open"] is False, f"模态内 Tab 未关闭下拉: {tab_modal}"
+            assert tab_modal["modalOpen"] is True, "模态内 Tab 不得关闭外层模态"
+            assert tab_modal["focusInsideModal"] is True, f"焦点逃逸出模态弹窗: {tab_modal}"
+
             # 窗口失焦关闭
             page.locator(f"#{modal_trigger}").click()
             assert page.evaluate("document.getElementById('modalSel').parentElement.classList.contains('is-open')")
@@ -408,16 +481,49 @@ window._registerFdModal();
             assert light_style["color"] == "rgb(17, 20, 26)"
             page.keyboard.press("Escape")
 
+            # 必改4（AC6）：浅色 optgroup 标题/容器默认字色/箭头对比度 ≥ 4.5（等待过渡稳定后读取）
+            page.locator(f"#{grouped_trigger}").click()
+            page.wait_for_timeout(350)
+            light_grp = page.evaluate("""() => {
+              const m = document.querySelector('.gw-select-menu:not([hidden])');
+              const lbl = m.querySelector('.gw-select-group-label');
+              const arrow = document.getElementById('groupedSel').parentElement.querySelector('.gw-select-trigger-arrow');
+              return {
+                labelColor: getComputedStyle(lbl).color,
+                menuBg: getComputedStyle(m).backgroundColor,
+                menuColor: getComputedStyle(m).color,
+                arrowStroke: getComputedStyle(arrow).stroke,
+                labelSize: getComputedStyle(lbl).fontSize
+              };
+            }""")
+            ratio = _contrast_ratio(light_grp["labelColor"], light_grp["menuBg"])
+            assert ratio >= 4.5, f"浅色分组标题对比度不足 4.5:1: {light_grp}, 实测 {ratio:.2f}:1"
+            assert light_grp["menuColor"] == "rgb(17, 20, 26)", f"浅色菜单容器默认字色须为深字: {light_grp}"
+            assert light_grp["arrowStroke"] == "rgb(17, 20, 26)", f"浅色箭头 stroke 须为深字色: {light_grp}"
+            assert light_grp["labelSize"] == "12px", f"分组标题字阶应为 --gw-type-body-sm (12px): {light_grp}"
+            page.keyboard.press("Escape")
+            page.evaluate("document.documentElement.setAttribute('data-theme', 'dark'); document.body.setAttribute('data-theme', 'dark');")
+
             # AC5 降级路径：不加载 FloatingDismissal 的页面由组件内置兜底关闭
             page2 = browser.new_page(viewport={"width": 900, "height": 700})
             bare_html = f"""<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><style>{css_text}</style></head>
 <body style="background:#0b0d12;color:#eee;padding:30px"><div style="height:20px"></div>
 <select id="bareSel" aria-label="独立下拉"><option value="1">第一项</option><option value="2">第二项</option></select>
+<button type="button" id="bareNextBtn" style="position:fixed;left:400px;top:500px">下一控件</button>
 <button type="button" id="outsideBtn" style="position:fixed;left:700px;top:500px">外部按钮</button>
 <script>window.outsideClicks = 0; document.getElementById('outsideBtn').addEventListener('click', () => window.outsideClicks++);</script>
 <script>{js_text}</script></body></html>"""
             page2.set_content(bare_html, wait_until="load")
             page2.wait_for_selector("#bareSel")
+            # 无 FloatingDismissal 页面 Tab 必须显式关闭菜单并移动到下一可聚焦元素（变异反证锚点）
+            bare_trigger = page2.locator("#bareSel").locator("..").locator("> .gw-select-trigger")
+            bare_trigger.focus()
+            page2.keyboard.press("Enter")
+            assert page2.locator(".gw-select-menu:not([hidden])").count() == 1
+            page2.keyboard.press("Tab")
+            page2.wait_for_function("document.querySelector('.gw-select-menu').hidden === true && document.activeElement.id === 'bareNextBtn'", timeout=2000)
+            assert page2.evaluate("document.querySelector('.gw-select-menu').hidden") is True, "无 FD 兜底页 Tab 后菜单未关闭"
+            assert page2.evaluate("document.activeElement.id") == "bareNextBtn"
             page2.locator("#bareSel").locator("..").locator("> .gw-select-trigger").click()
             assert page2.locator(".gw-select-menu:not([hidden])").count() == 1
             page2.locator("#outsideBtn").click()
@@ -428,3 +534,119 @@ window._registerFdModal();
             page2.close()
         finally:
             browser.close()
+
+
+def _parse_rgb(value: str) -> tuple[float, float, float]:
+    nums = [float(n) for n in value.replace("rgba(", "").replace("rgb(", "").replace(")", "").split(",")[:3]]
+    return nums[0], nums[1], nums[2]
+
+
+def _relative_luminance(rgb: tuple[float, float, float]) -> float:
+    channels = []
+    for channel in rgb:
+        c = channel / 255.0
+        channels.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def _contrast_ratio(color_a: str, color_b: str) -> float:
+    l1 = _relative_luminance(_parse_rgb(color_a))
+    l2 = _relative_luminance(_parse_rgb(color_b))
+    lighter, darker = max(l1, l2), min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def collect_dropdown_ui_matrix(browser) -> list[dict]:
+    """收集 GW-DoD §4.5 四宽度 × 双主题 × 选中态叠加键盘高亮回读数据。"""
+    css_text = (REPO_ROOT / "web/css/components/gw-native-select.css").read_text(encoding="utf-8")
+    js_text = (REPO_ROOT / "web/js/core/gw-native-select.js").read_text(encoding="utf-8")
+    tokens_text = (REPO_ROOT / "web/css/base/hardware-tokens.css").read_text(encoding="utf-8")
+    html = f"""<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head><meta charset="utf-8">
+<style>{tokens_text}</style>
+<style>
+  body {{ margin: 24px; background: rgb(11 13 18); font-family: sans-serif; }}
+  .panel {{ max-width: 640px; padding: 16px; background: rgb(16 19 26); border-radius: 10px; }}
+</style>
+<style>{css_text}</style>
+</head>
+<body>
+<div class="panel">
+  <div style="margin-bottom:8px;font-size:12px;color:#c9b998">生成逻辑模式 (INGEST MODE)</div>
+  <select id="modeSel" style="max-width:520px" aria-label="生成逻辑模式">
+    <option value="planning" selected>剧情描述生成剧本</option>
+    <option value="continuity">图片生成连续性剧本</option>
+    <option value="optimize">剧本优化重生系统</option>
+  </select>
+</div>
+<select id="grpSel" aria-label="协议分组"><optgroup label="分组A"><option value="g1">甲选项</option></optgroup><optgroup label="分组B"><option value="g2">乙选项</option></optgroup></select>
+<script>{js_text}</script>
+</body></html>"""
+    rows: list[dict] = []
+    page = browser.new_page(viewport={"width": 1920, "height": 800})
+    page.set_content(html, wait_until="load")
+    page.wait_for_selector(".gw-select-trigger")
+    for width in (724, 900, 1440, 1920):
+        page.set_viewport_size({"width": width, "height": 800})
+        for theme in ("dark", "light"):
+            page.evaluate("(t) => { document.documentElement.setAttribute('data-theme', t); document.body.setAttribute('data-theme', t); }", theme)
+            page.wait_for_timeout(350)
+            trigger = page.evaluate("""() => {
+              const t = document.getElementById('modeSel').parentElement.querySelector('.gw-select-trigger');
+              t.id = 'matrixTrigger';
+              t.focus();
+              return true;
+            }""")
+            assert trigger
+            page.keyboard.press("Enter")
+            page.keyboard.press("End")
+            page.keyboard.press("Home")  # 回到选中项，使「选中态 + 键盘高亮态」叠加并行读取
+            row = page.evaluate("""(theme) => {
+              const m = document.querySelector('.gw-select-menu:not([hidden])');
+              const sel = m.querySelector('.is-selected');
+              const cs = getComputedStyle(m);
+              const scs = getComputedStyle(sel);
+              const r = m.getBoundingClientRect();
+              return {
+                width: window.innerWidth, theme,
+                left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+                menuWidth: Math.round(r.width), radius: cs.borderRadius,
+                bgType: cs.backgroundImage !== 'none' ? 'gradient' : cs.backgroundColor,
+                selectedBg: scs.backgroundColor, selectedColor: scs.color,
+                selectedText: sel.textContent.trim(),
+                hasSelected: sel.classList.contains('is-selected'),
+                hasHighlight: sel.classList.contains('is-highlighted'),
+                ariaSelected: sel.getAttribute('aria-selected'),
+                triggerExpanded: document.getElementById('matrixTrigger').getAttribute('aria-expanded')
+              };
+            }""", theme)
+            rows.append(row)
+            page.keyboard.press("Escape")
+    page.close()
+    return rows
+
+
+def test_browser_dropdown_four_widths_two_themes_matrix():
+    """§4.5：724/900/1440/1920 × dark/light 下拉几何、圆角、选中+高亮并行状态回读。"""
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
+    with sync_playwright() as p:
+        browser = _launch_chromium_or_skip(p)
+        try:
+            rows = collect_dropdown_ui_matrix(browser)
+        finally:
+            browser.close()
+
+    assert len(rows) == 8
+    for row in rows:
+        assert 0 <= row["left"] and row["right"] <= row["width"], f"菜单越出视口: {row}"
+        assert row["radius"] == "10px", row
+        assert row["hasSelected"] and row["hasHighlight"], f"选中与高亮并行态丢失: {row}"
+        assert row["ariaSelected"] == "true" and row["triggerExpanded"] == "true", row
+        assert "223, 195, 132" in row["selectedBg"], f"选中底色应含金调而非系统蓝: {row}"
+        if row["theme"] == "dark":
+            assert row["bgType"] == "gradient", row
+            assert row["selectedColor"] == "rgb(223, 195, 132)", row
+        else:
+            assert row["bgType"] == "rgb(255, 255, 255)", row
+            assert row["selectedColor"] == "rgb(17, 20, 26)", row
