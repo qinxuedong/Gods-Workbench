@@ -191,6 +191,17 @@ def test_browser_dropdown_unified_to_group_style_and_compatible(tmp_path):
   <optgroup label="特殊接口"><option value="special">特殊渠道接口</option></optgroup>
 </select>
 <select id="disabledSel" disabled><option value="x">禁用项</option></select>
+<div class="flex items-center justify-between">
+  <div><strong class="block">默认启动页</strong><p>关闭「恢复上次页面」后生效</p></div>
+  <select id="axDefaultPage"><option value="index" selected>首页 · 控制台</option><option value="projects">项目中心</option></select>
+</div>
+<div class="flex items-center justify-between">
+  <div><strong class="block">团队可见范围</strong><p>新建审阅流与评审任务的默认可见性</p></div>
+  <select id="axTeamVisibility"><option value="team" selected>团队成员 (全组公开)</option><option value="private">仅自己</option></select>
+</div>
+<div><label class="block">项目类型</label><select id="axProjectType"><option value="film" selected>院线长片 (Film)</option><option value="series">连续短剧</option></select></div>
+<div><span id="axLangLabel">字幕语言</span><select id="axLabelledBy" aria-labelledby="axLangLabel"><option value="zh" selected>简体中文</option></select></div>
+<div><label for="axForSel">审阅模式</label><select id="axForSel"><option value="auto" selected>自动审阅</option></select></div>
 
 <script>{fd_text}</script>
 <script>{shortcuts_text}</script>
@@ -236,11 +247,11 @@ window._registerFdModal();
             page.wait_for_selector(".gw-select-shell > .gw-select-trigger")
 
             # AC1：静态全部单选 select 均被增强，disabled 同步
-            enhanced_count = page.evaluate("document.querySelectorAll('select[data-gw-enhanced=\"true\"]').length")
-            assert enhanced_count == 4, f"4 个静态 select 应全部被增强，实际 {enhanced_count}"
+            counts = page.evaluate("({total: document.querySelectorAll('select').length, enhanced: document.querySelectorAll('select[data-gw-enhanced=\"true\"]').length})")
+            assert counts["total"] == 9 and counts["enhanced"] == counts["total"], f"9 个静态 select 应全部被增强: {counts}"
             disabled_state = page.evaluate("""({
-              triggerDisabled: document.querySelectorAll('.gw-select-trigger')[3].disabled,
-              shellDisabled: document.querySelectorAll('.gw-select-shell')[3].classList.contains('is-disabled')
+              triggerDisabled: document.getElementById('disabledSel').parentElement.querySelector('.gw-select-trigger').disabled,
+              shellDisabled: document.getElementById('disabledSel').parentElement.classList.contains('is-disabled')
             })""")
             assert disabled_state["triggerDisabled"] and disabled_state["shellDisabled"]
 
@@ -280,6 +291,35 @@ window._registerFdModal();
             assert styles["selectedRadius"] == "7px"
             assert float(styles["nativeOpacity"]) == 0.0
             assert styles["nativePointer"] == "none"
+
+            # AC4 / QA-B1：用 Chrome CDP Accessibility 树实测 combobox 可访问名称（nameFrom=author）
+            cdp = page.context.new_cdp_session(page)
+            doc_root = cdp.send("DOM.getDocument")
+
+            def ax_info(css_selector):
+                q = cdp.send("DOM.querySelector", {"nodeId": doc_root["root"]["nodeId"], "selector": css_selector})
+                desc = cdp.send("DOM.describeNode", {"nodeId": q["nodeId"]})
+                tree = cdp.send("Accessibility.getPartialAXTree", {
+                    "backendNodeId": desc["node"]["backendNodeId"],
+                    "fetchRelatives": False,
+                })
+                node = tree["nodes"][0]
+                return node.get("role", {}).get("value"), node.get("name", {}).get("value", "")
+
+            expected_ax = {
+                "#ingestMode ~ .gw-select-trigger": "选择生成逻辑模式",  # 纯 aria-label，不混入选中值
+                "#axDefaultPage ~ .gw-select-trigger": "默认启动页",      # 相邻 strong 标题 + p 描述（无 label 关联）
+                "#axTeamVisibility ~ .gw-select-trigger": "团队可见范围",
+                "#axProjectType ~ .gw-select-trigger": "项目类型",        # 同级无 for <label>
+                "#axLabelledBy ~ .gw-select-trigger": "字幕语言",        # aria-labelledby 引用优先
+                "#axForSel ~ .gw-select-trigger": "审阅模式",            # 标准 label[for]
+            }
+            ax_report = {}
+            for sel_css, expected_name in expected_ax.items():
+                role, name = ax_info(sel_css)
+                ax_report[sel_css] = {"role": role, "name": name}
+                assert role == "combobox" and name == expected_name, f"AX 可访问名称不符 {sel_css}: 期望 {expected_name!r}，实测 {role}/{name!r}"
+            print("\nCDP_AX_REPORT=" + json.dumps(ax_report, ensure_ascii=False))
 
             # 弹层必须紧贴触发器下方且不遮挡触发器文案、左边缘对齐
             menu_box = menu_locator.bounding_box()

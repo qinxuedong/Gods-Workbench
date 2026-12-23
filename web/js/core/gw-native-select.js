@@ -173,6 +173,103 @@
     syncCustomUi(state, true);
   }
 
+  function cleanLabelNodeText(node) {
+    if (!node || typeof node.cloneNode !== 'function') return '';
+    const clone = node.cloneNode(true);
+    if (typeof clone.querySelectorAll === 'function') {
+      Array.from(clone.querySelectorAll('select, input, textarea, button, .gw-select-shell, .gw-select-menu, .gw-select-trigger, script, style, svg')).forEach(el => {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      });
+    }
+    return String(clone.textContent || '').replace(/\s+/g, ' ').replace(/[：:\s]+$/, '').trim();
+  }
+
+  function isFollowedBy(refEl, targetEl) {
+    if (!refEl || !targetEl || typeof refEl.compareDocumentPosition !== 'function') return false;
+    return Boolean(refEl.compareDocumentPosition(targetEl) & 4);
+  }
+
+  function textFromSiblingBlock(sib) {
+    if (!sib || !sib.tagName) return '';
+    const tag = sib.tagName.toUpperCase();
+    if (tag === 'LABEL' || tag === 'STRONG' || tag === 'B' || tag === 'SPAN' || /^H[1-6]$/.test(tag)) {
+      return cleanLabelNodeText(sib);
+    }
+    if (tag === 'DIV' || tag === 'SECTION' || tag === 'HEADER' || tag === 'FIELDSET') {
+      // 优先取块内标题元素（如 settings 的 <strong>标题</strong><p>说明</p>，忽略 p 描述）
+      const titleEl = typeof sib.querySelector === 'function'
+        ? sib.querySelector('strong, b, h1, h2, h3, h4, h5, .gw-select-label, [data-gw-label]')
+        : null;
+      if (titleEl) return cleanLabelNodeText(titleEl);
+      if (sib.querySelector && !sib.querySelector('div, select, .gw-select-shell')) {
+        const plain = cleanLabelNodeText(sib);
+        if (plain && plain.length <= 30) return plain;
+      }
+    }
+    return '';
+  }
+
+  function resolveSelectAccessibleLabel(selectEl, wrapper) {
+    if (!selectEl) return { mode: 'label', text: '' };
+    const getAttr = (name) => (typeof selectEl.getAttribute === 'function' ? (selectEl.getAttribute(name) || '').trim() : '');
+
+    const labelledby = getAttr('aria-labelledby');
+    if (labelledby) {
+      const doc = ownerDoc(selectEl);
+      let refText = '';
+      if (doc && typeof doc.getElementById === 'function') {
+        refText = labelledby.split(/\s+/).map(id => {
+          const el = doc.getElementById(id);
+          return el ? cleanLabelNodeText(el) : '';
+        }).filter(Boolean).join(' ');
+      }
+      return { mode: 'labelledby', labelledby: labelledby, text: refText };
+    }
+
+    const explicit = getAttr('aria-label');
+    if (explicit) return { mode: 'label', text: explicit };
+
+    // 1. 标准 label[for] 或包裹 <label>
+    const labels = selectEl.labels;
+    if (labels && labels.length) {
+      for (let i = 0; i < labels.length; i++) {
+        const t = cleanLabelNodeText(labels[i]);
+        if (t) return { mode: 'label', text: t };
+      }
+    }
+
+    // 2. 相邻/同级未关联 <label>（如项目弹窗 <label>标题</label> 后直接放 select）与相邻标题块
+    let node = wrapper || selectEl;
+    for (let depth = 0; depth < 3 && node && node.parentElement; depth++) {
+      const container = node.parentElement;
+      const ctag = String(container.tagName || '').toUpperCase();
+      if (ctag === 'BODY' || ctag === 'HTML' || ctag === 'FORM') break;
+
+      let sib = node.previousElementSibling;
+      for (let s = 0; sib && s < 3; s++, sib = sib.previousElementSibling) {
+        if (sib.classList && sib.classList.contains('gw-select-shell')) continue;
+        const st = textFromSiblingBlock(sib);
+        if (st) return { mode: 'label', text: st };
+      }
+
+      // 嵌套一层 div 的 label（位于当前 select 之前且不包裹其他控件）兜底
+      if (typeof container.querySelectorAll === 'function') {
+        const candLabels = Array.from(container.querySelectorAll('label')).filter(l =>
+          !l.contains(selectEl) && !(wrapper && l.contains(wrapper)) && isFollowedBy(l, node)
+        );
+        for (let i = 0; i < candLabels.length; i++) {
+          const t = cleanLabelNodeText(candLabels[i]);
+          if (t) return { mode: 'label', text: t };
+        }
+      }
+
+      node = container;
+    }
+
+    // 3. 兜底保证可访问名称非空
+    return { mode: 'label', text: getAttr('title') || getAttr('name') || getAttr('id') || '下拉选择' };
+  }
+
   function syncCustomUi(state, skipRebuild) {
     const selectEl = state.select;
     if (!state || !selectEl || !state.trigger) return;
@@ -199,12 +296,17 @@
       state.trigger.removeAttribute('title');
     }
 
-    if (state.baseAriaLabel) {
-      state.trigger.setAttribute('aria-label', label ? state.baseAriaLabel + '：' + label : state.baseAriaLabel);
+    // combobox 的 nameFrom=author：写纯标签名称，选中值由控件自身 value/文本表达；aria-labelledby 优先
+    const labelInfo = resolveSelectAccessibleLabel(selectEl, state.wrapper);
+    if (labelInfo.mode === 'labelledby') {
+      state.trigger.setAttribute('aria-labelledby', labelInfo.labelledby);
+      state.trigger.removeAttribute('aria-label');
+    } else {
+      state.trigger.removeAttribute('aria-labelledby');
+      if (labelInfo.text) state.trigger.setAttribute('aria-label', labelInfo.text);
+      else state.trigger.removeAttribute('aria-label');
     }
-    if (selectEl.getAttribute && selectEl.getAttribute('aria-labelledby')) {
-      state.trigger.setAttribute('aria-labelledby', selectEl.getAttribute('aria-labelledby'));
-    }
+    if (labelInfo.text && state.menu) state.menu.setAttribute('aria-label', labelInfo.text);
 
     if (!skipRebuild && optionsSignature(selectEl) !== state.optionsSignature) {
       renderMenuOptions(state);
@@ -450,8 +552,7 @@
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', 'false');
 
-    const baseAriaLabel = (typeof selectEl.getAttribute === 'function' && selectEl.getAttribute('aria-label')) ||
-      (selectEl.labels && selectEl.labels[0] && String(selectEl.labels[0].textContent || '').trim()) || '';
+    const baseAriaLabel = resolveSelectAccessibleLabel(selectEl, wrapper).text;
     const menuId = 'gw-select-menu-' + (++menuSeq);
 
     trigger.innerHTML = '<span class="gw-select-trigger-text"></span><svg class="gw-select-trigger-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline points="6 9 12 15 18 9"></polyline></svg>';
