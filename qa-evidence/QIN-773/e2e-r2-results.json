@@ -1,0 +1,221 @@
+{
+  "commitSha": "58a3b5fd5565d0f83172fe2443b6a331d3c2156c",
+  "testedAtIso": "2026-12-23T15:49:19.650Z",
+  "isolatedServerPort": 53808,
+  "upstreamModeProtocol": "real-loopback-http-sse-upstream-silent-after-first-chunk",
+  "pageFetchIntercepted": false,
+  "fetchIsNative": true,
+  "providerPutStatus": 200,
+  "projectId": "prj-p-95d79b90638d3c39eacdca7457bc63032d93f8c5fab02b31ef12dd79456b6a9e-1",
+  "pipelineId": "ep-0001",
+  "disconnects": [
+    {
+      "round": 1,
+      "openStreamsBeforeCancel": 1,
+      "openStreamsAfterCancel": 0,
+      "upstreamClosedLatencyFromClickStartMs": 114,
+      "upstreamClosedLatencyFromClickDoneMs": -3,
+      "uiUnlockLatencyFromClickDoneMs": 3,
+      "sawCancelingInTrace": true,
+      "stateTrace": [
+        {
+          "t": 766,
+          "state": "running",
+          "disabled": true,
+          "cancelText": "取消本次请求"
+        },
+        {
+          "t": 1178.9,
+          "state": "canceling",
+          "disabled": true,
+          "cancelText": "取消中…"
+        },
+        {
+          "t": 1194.8,
+          "state": null,
+          "disabled": false,
+          "cancelText": null
+        }
+      ],
+      "toasts": [
+        {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "openStreamsBeforeCancel": 1,
+      "openStreamsAfterCancel": 0,
+      "upstreamClosedLatencyFromClickStartMs": 103,
+      "upstreamClosedLatencyFromClickDoneMs": -6,
+      "uiUnlockLatencyFromClickDoneMs": 1,
+      "sawCancelingInTrace": true,
+      "stateTrace": [
+        {
+          "t": 1482.7,
+          "state": "running",
+          "disabled": true,
+          "cancelText": "取消本次请求"
+        },
+        {
+          "t": 1845.7,
+          "state": "canceling",
+          "disabled": true,
+          "cancelText": "取消中…"
+        },
+        {
+          "t": 1861.3,
+          "state": null,
+          "disabled": false,
+          "cancelText": null
+        }
+      ],
+      "toasts": [
+        {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "openStreamsBeforeCancel": 1,
+      "openStreamsAfterCancel": 0,
+      "upstreamClosedLatencyFromClickStartMs": 78,
+      "upstreamClosedLatencyFromClickDoneMs": -3,
+      "uiUnlockLatencyFromClickDoneMs": 1,
+      "sawCancelingInTrace": true,
+      "stateTrace": [
+        {
+          "t": 2132,
+          "state": "running",
+          "disabled": true,
+          "cancelText": "取消本次请求"
+        },
+        {
+          "t": 2512.8,
+          "state": "canceling",
+          "disabled": true,
+          "cancelText": "取消中…"
+        },
+        {
+          "t": 2528.7,
+          "state": null,
+          "disabled": false,
+          "cancelText": null
+        }
+      ],
+      "toasts": [
+        {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "openStreamsBeforeCancel": 1,
+      "openStreamsAfterCancel": 0,
+      "upstreamClosedLatencyFromClickStartMs": 80,
+      "upstreamClosedLatencyFromClickDoneMs": -3,
+      "uiUnlockLatencyFromClickDoneMs": 2,
+      "sawCancelingInTrace": true,
+      "stateTrace": [
+        {
+          "t": 2799.8,
+          "state": "running",
+          "disabled": true,
+          "cancelText": "取消本次请求"
+        },
+        {
+          "t": 3130.5,
+          "state": "canceling",
+          "disabled": true,
+          "cancelText": "取消中…"
+        },
+        {
+          "t": 3146.1,
+          "state": null,
+          "disabled": false,
+          "cancelText": null
+        }
+      ],
+      "toasts": [
+        {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "visible": true
+        }
+      ]
+    }
+  ],
+  "disconnectSummary": {
+    "count": 4,
+    "maxUpstreamCloseMs": 114,
+    "maxUiUnlockMs": 3,
+    "perRoundUpstreamCloseMs": [
+      114,
+      103,
+      78,
+      80
+    ],
+    "perRoundUiUnlockMs": [
+      3,
+      1,
+      1,
+      2
+    ],
+    "allClosedWithin2s": true,
+    "allOpenStreamsZero": true,
+    "allSawCancelingState": true,
+    "allShowNonErrorCancelToast": true
+  },
+  "fifthRequest": {
+    "durationMs": 845,
+    "httpStatusImplicit200": true,
+    "historyReviewCount": 1,
+    "foundScore86": true,
+    "score86Verdict": "审核通过：核心冲突明确、夜入车站的悬念递进紧凑，可进入下一步。",
+    "score86DimensionsCount": 7,
+    "has86InPageText": true,
+    "auditPassedInDomNormalized": true,
+    "successToast": "审核管 agent 已返回评分与意见",
+    "toasts": [
+      {
+        "text": "审核管 agent 已返回评分与意见",
+        "cls": "episode-toast visible"
+      }
+    ],
+    "trace": [
+      {
+        "t": 3416,
+        "state": "running",
+        "disabled": true,
+        "cancelText": "取消本次请求"
+      },
+      {
+        "t": 3916.6,
+        "state": null,
+        "disabled": false,
+        "cancelText": null
+      }
+    ],
+    "errorToasts": [],
+    "screenshotFiles": [
+      "QIN-773-r2-e2e-5th-review-score.png",
+      "QIN-773-r2-e2e-5th-review-card.png"
+    ]
+  },
+  "explicitHttpProbeAfter5": {
+    "status": 200,
+    "upstreamOpenStreamsAfterProbe": 0,
+    "upstreamStreamRequestsTotal": 10,
+    "replyHead": "{\"score\": 86, \"status\": \"passed\", \"overallVerdict\": \"审核通过：核心"
+  },
+  "passed": true
+}

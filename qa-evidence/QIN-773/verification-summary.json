@@ -1,0 +1,328 @@
+{
+  "schemaVersion": 1,
+  "ticket": "QIN-773",
+  "issueNumber": 1092,
+  "prNumber": 1094,
+  "codeCommitSha": "58a3b5fd5565d0f83172fe2443b6a331d3c2156c",
+  "baseMergeBase": "2ff18e46cb6e190f1e788513fa9a8328175099bd",
+  "originMasterAtVerification": "2ff18e46cb6e190f1e788513fa9a8328175099bd",
+  "verifiedDate": "2026-12-23",
+  "changedFilesVsBase": [
+    "gw/api/routes_ai.py",
+    "gw/asset_registry/video_descriptions.py",
+    "gw/settings/chat.py",
+    "tests/contracts/settings/test_qin_773_chat_concurrency_pools.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-773-episode-action-reentry-abort.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1092.json",
+    "web/js/modules/episode-pipeline.js"
+  ],
+  "pmScopeExpansion": {
+    "decision": "方案 A",
+    "scope": "gw/api/routes_ai.py 仅限 _stream_chat 断连收口最小改动",
+    "issueCommentUrl": "https://github.com/qinxuedong/Gods-Workbench/issues/1092#issuecomment-7997969762",
+    "routesAiDiffSummary": "仅顶部新增 import asyncio / import anyio（函数体外），以及 _stream_chat 函数体内新增局部 _DisconnectStreamingResponse 并将返回类型由 StreamingResponse 换为 _DisconnectStreamingResponse；其他函数/路由零改动"
+  },
+  "narrowTests": {
+    "backendCommand": "py -3.11 -m pytest tests/contracts/settings tests/hygiene tests/contracts/assets/test_qin_657_video_descriptions.py tests/contracts/observability/test_phase12_chat_metrics.py -n 4 --dist loadscope -q --no-header -p no:cacheprovider --basetemp=<外部临时 basetemp>",
+    "backendExitCode": 0,
+    "backendResultLine": "581 passed, 7 skipped, 2 warnings in 101.90s (0:01:41)",
+    "frontend18RefFilesCommand": "node --test --test-reporter=tap tests/frontend/c12-t4-timeline-sync.test.mjs tests/frontend/c13-t2-player.test.mjs tests/frontend/c14-t3-multi-take.test.mjs tests/frontend/c8-t3-production-review-context.test.mjs tests/frontend/c8-t4-storyboard-version-review.test.mjs tests/frontend/c9-t2-production-real-actions.test.mjs tests/frontend/c9-t3-storyboard-real-actions.test.mjs tests/frontend/qin-493-navigation-project-context.test.mjs tests/frontend/qin-555-production-timeline-lut.test.mjs tests/frontend/qin-613-theme-preference-fix.test.mjs tests/frontend/qin-631-native-select-pilot.test.mjs tests/frontend/qin-645-signal-flow-retired.test.mjs tests/frontend/qin-746-episode-create-formdata.test.mjs tests/frontend/qin-749-episode-script-reply.test.mjs tests/frontend/qin-751-script-review-json.test.mjs tests/frontend/qin-758-script-output-budget-streaming.test.mjs tests/frontend/qin-773-episode-action-reentry-abort.test.mjs tests/frontend/typography-governance.test.mjs",
+    "frontend18RefFiles": [
+      "tests/frontend/c12-t4-timeline-sync.test.mjs",
+      "tests/frontend/c13-t2-player.test.mjs",
+      "tests/frontend/c14-t3-multi-take.test.mjs",
+      "tests/frontend/c8-t3-production-review-context.test.mjs",
+      "tests/frontend/c8-t4-storyboard-version-review.test.mjs",
+      "tests/frontend/c9-t2-production-real-actions.test.mjs",
+      "tests/frontend/c9-t3-storyboard-real-actions.test.mjs",
+      "tests/frontend/qin-493-navigation-project-context.test.mjs",
+      "tests/frontend/qin-555-production-timeline-lut.test.mjs",
+      "tests/frontend/qin-613-theme-preference-fix.test.mjs",
+      "tests/frontend/qin-631-native-select-pilot.test.mjs",
+      "tests/frontend/qin-645-signal-flow-retired.test.mjs",
+      "tests/frontend/qin-746-episode-create-formdata.test.mjs",
+      "tests/frontend/qin-749-episode-script-reply.test.mjs",
+      "tests/frontend/qin-751-script-review-json.test.mjs",
+      "tests/frontend/qin-758-script-output-budget-streaming.test.mjs",
+      "tests/frontend/qin-773-episode-action-reentry-abort.test.mjs",
+      "tests/frontend/typography-governance.test.mjs"
+    ],
+    "frontend18ExitCode": 0,
+    "frontend18ResultLine": "# tests 139 / # pass 139 / # fail 0",
+    "uiGovernanceCommand": "node --test --test-reporter=tap tests/frontend/ui-governance.test.mjs",
+    "uiGovernanceExitCode": 0,
+    "uiGovernanceResultLine": "# tests 17 / # pass 17 / # fail 0",
+    "combined19TargetsPass": 156
+  },
+  "staticAndHygiene": {
+    "ruffCommand": "py -3.11 -m ruff check gw/api/routes_ai.py gw/asset_registry/video_descriptions.py gw/settings/chat.py tests/contracts/settings/test_qin_773_chat_concurrency_pools.py",
+    "ruffExitCode": 0,
+    "ruffOutput": "All checks passed!",
+    "cleanroomExitCode": 0,
+    "cleanroomOutput": "EXIT_CODE=0\nauthorized_issue_file_sets: 248\nadmission_shards: 234\nadmitted_files: 119\nunion_digest: 608d6198eecd47c3aaa5d10d866e0ebac064906426eca6c0c3db75632aa9539f",
+    "gitDiffCheckExitCode": 0,
+    "issue1092ShardSha256": "2668b0d91826a4397868880181fdb0773d77d2ed277740cf53bd6b64ed3f5d02",
+    "baseMetadataChanged": false,
+    "protectedFilesChanged": []
+  },
+  "linuxCrossPlatform": {
+    "failingIntermediateRun": {
+      "headSha": "fc7e8c2b",
+      "runId": 51369155938,
+      "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51369155938",
+      "failedJobId": 158709212438,
+      "summary": "9 job success，1 job（shard c-agent-settings-godcanvas-auth）5 failed：4 个真实 uvicorn 断连测试在上游 TCP peer_closed_times 断言失败（计数槽已归零但上游 socket 未立即关闭），1 个 ASGI 断连用例 3s 超时；根因为 Linux 下线程阻塞 recv() 时另一线程仅 close(fd) 不唤醒 recv、不立即发 FIN"
+    },
+    "fix": "gw/settings/chat.py:929 新增 _shutdown_stream_sockets，在 _close_stream_resources（:963）开头对底层 socket.socket 先执行 shutdown(SHUT_RDWR)（OSError 忽略）再 close",
+    "wslPreVerification": {
+      "note": "被测工作区字节与随后提交的 58a3b5fd 完全一致（提交后 git status --short 干净）",
+      "env": "WSL Ubuntu Linux，Python 3.12.3，starlette 0.50.0，httpx 0.28.1，uvicorn 0.33.0（/tmp 独立 venv，不动 WSL 全局；PYTHONDONTWRITEBYTECODE=1、-p no:cacheprovider、仓外 basetemp）",
+      "command": "py -3.11 -m pytest tests/contracts/settings/test_qin_773_chat_concurrency_pools.py -k \"real_uvicorn or asgi_http_disconnect_releases or stream_task_cancellation_releases\" -q -p no:cacheprovider（WSL 内以 python -m pytest 执行）",
+      "result": "8 passed, 16 deselected in 13.37s",
+      "exitCode": 0
+    }
+  },
+  "ci": {
+    "ciRunId": 51372985360,
+    "ciRunUrl": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360",
+    "ciHeadSha": "58a3b5fd5565d0f83172fe2443b6a331d3c2156c",
+    "ciJobs": [
+      {
+        "name": "Ruff lint and dependency lock guard",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722477610"
+      },
+      {
+        "name": "Governance performance budget",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478262"
+      },
+      {
+        "name": "Python contracts shard c-agent-settings-godcanvas-auth",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478285"
+      },
+      {
+        "name": "Python contracts shard d-longtail-sweep",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478359"
+      },
+      {
+        "name": "Python contracts shard b-assets-browser-2",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478386"
+      },
+      {
+        "name": "Frontend contracts and binary guard",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478466"
+      },
+      {
+        "name": "Python contracts shard b-assets-browser-1",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478480"
+      },
+      {
+        "name": "Python contracts shard b-assets-core",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478546"
+      },
+      {
+        "name": "Python contracts shard b-assets-browser-3-sweep",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478554"
+      },
+      {
+        "name": "Python contracts shard a-projects-media-prompts",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372985360/job/158722478698"
+      }
+    ],
+    "claRunId": 51372982351,
+    "claRunUrl": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51372982351",
+    "statusCheckRollupSuccessCount": 11,
+    "mergeStateStatus": "CLEAN",
+    "isDraft": false,
+    "blockedBy": []
+  },
+  "mutationsOnFinalHead": [
+    {
+      "blocker": "R1 阻断1：客户端断连/取消未主动收口释放前台槽位与上游 socket",
+      "targetFile": "gw/api/routes_ai.py",
+      "targetLine": 1136,
+      "changeDescription": "将 return _DisconnectStreamingResponse( 改回 return StreamingResponse(（退回 R1 未接线断连监听的响应类型）",
+      "unifiedDiff": "--- a/gw/api/routes_ai.py\n+++ b/gw/api/routes_ai.py\n@@ -1133,7 +1133,7 @@\n             finally:\n                 handle.close()\n \n-    return _DisconnectStreamingResponse(\n+    return StreamingResponse(\n         event_stream(),\n         media_type=\"text/event-stream; charset=utf-8\",\n         headers={\"Cache-Control\": \"no-cache\", \"X-Accel-Buffering\": \"no\"},\n",
+      "command": "py -3.11 -m pytest tests/contracts/settings/test_qin_773_chat_concurrency_pools.py -k \"real_uvicorn or asgi_http_disconnect_releases or stream_task_cancellation_releases\" -q --tb=line -p no:cacheprovider",
+      "mutationExitCode": 1,
+      "mutationOutputTail": "FAILED tests/contracts/settings/test_qin_773_chat_concurrency_pools.py::test_real_uvicorn_tcp_disconnect_fin_rst_release_slot_and_upstream[rst-/api/chat]\nFAILED tests/contracts/settings/test_qin_773_chat_concurrency_pools.py::test_real_uvicorn_four_disconnects_then_fifth_foreground_not_503[/api/chat/agent]\nFAILED tests/contracts/settings/test_qin_773_chat_concurrency_pools.py::test_real_uvicorn_four_disconnects_then_fifth_foreground_not_503[/api/chat]\nFAILED tests/contracts/settings/test_qin_773_chat_concurrency_pools.py::test_asgi_http_disconnect_releases_slot_without_manual_generator_close\nFAILED tests/contracts/settings/test_qin_773_chat_concurrency_pools.py::test_stream_task_cancellation_releases_slot_without_manual_generator_close\n8 failed, 16 deselected, 2 warnings in 80.43s (0:01:20)",
+      "restoredSha256Match": true,
+      "restoreExitCode": 0,
+      "restoreOutputTail": "tests/contracts/settings/test_qin_773_chat_concurrency_pools.py::test_real_uvicorn_tcp_disconnect_fin_rst_release_slot_and_upstream[fin-/api/chat/agent]\n  <本机路径> DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated\n    from websockets.server import WebSocketServerProtocol\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n8 passed, 16 deselected, 2 warnings in 14.85s"
+    },
+    {
+      "blocker": "R1 阻断2：generateAssets 将 stopRequested 重新纳入 completeStage 与 stopStage /cancel 并发双写触发 409",
+      "targetFile": "web/js/modules/episode-pipeline.js",
+      "targetLine": 2479,
+      "changeDescription": "把首个 stopRequested 分支中的 loadPipelines 改为执行 completeStage(...status:'failed', message:'已取消本次资产提取')（等价恢复 R1 把 run.stopRequested 纳入 completeStage 条件的写法）",
+      "unifiedDiff": "--- a/web/js/modules/episode-pipeline.js\n+++ b/web/js/modules/episode-pipeline.js\n@@ 行 2479（generateAssets 的 catch 首个分支，单行函数内精确片段）@@\n- 原文：if (run?.stopRequested) { await loadPipelines().catch(() => {}); return; }\n+ 改坏：if (run?.stopRequested) { try { await completeStage('assets', pipeline.pipeline_id, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) { await loadPipelines().catch(() => {}); } return; }\n",
+      "command": "node --test --test-reporter=tap tests/frontend/qin-773-episode-action-reentry-abort.test.mjs",
+      "mutationExitCode": 1,
+      "mutationPass": 13,
+      "mutationFail": 6,
+      "mutationOutputTail": "# tests 19\n# pass 13\n# fail 6\n# cancelled 0",
+      "restoredSha256Match": true,
+      "restoreExitCode": 0,
+      "restorePass": 19,
+      "restoreFail": 0,
+      "restoreOutputTail": "# tests 19\n# pass 19\n# fail 0\n# cancelled 0"
+    },
+    {
+      "blocker": "后台池隔离护栏：video_descriptions 第 2 处打标任务误改走前台池",
+      "targetFile": "gw/asset_registry/video_descriptions.py",
+      "targetLine": 515,
+      "changeDescription": "第 2 处 pool=\"background\", 改为 pool=\"foreground\",（第 306 行保持不变）",
+      "unifiedDiff": "--- a/gw/asset_registry/video_descriptions.py\n+++ b/gw/asset_registry/video_descriptions.py\n@@ -515 +515 @@\n-        pool=\"background\",\n+        pool=\"foreground\",\n",
+      "command": "py -3.11 -m pytest tests/contracts/settings/test_qin_773_chat_concurrency_pools.py -k test_video_descriptions_video_and_label_jobs_explicitly_use_background_pool -q --tb=line -p no:cacheprovider",
+      "mutationExitCode": 1,
+      "mutationOutputTail": "      At index 0 diff: 'foreground' != 'background'\n      Use -v to get more diff\n<本机路径> Pro\\GW-worktrees\\gw-qin-773-mut-r2-final\\tests\\contracts\\settings\\test_qin_773_chat_concurrency_pools.py:361: AssertionError: assert ['foreground', 'background'] == ['background', 'background']\n=========================== short test summary info ===========================\nFAILED tests/contracts/settings/test_qin_773_chat_concurrency_pools.py::test_video_descriptions_video_and_label_jobs_explicitly_use_background_pool\n1 failed, 23 deselected in 1.27s",
+      "restoredSha256Match": true,
+      "restoreExitCode": 0,
+      "restoreOutputTail": ".                                                                        [100%]\n1 passed, 23 deselected in 1.13s"
+    }
+  ],
+  "b1MutationPerTestErrors": [],
+  "screenshotsManifest": {
+    "QIN-773-dark-724-running.png": {
+      "width": 724,
+      "height": 1050,
+      "sha256": "818c8e587369a32a72819f66868bf3ebb2357c9ed3fb837605d4289686ee2d2a",
+      "bytes": 161007
+    },
+    "QIN-773-dark-724-canceling.png": {
+      "width": 724,
+      "height": 1050,
+      "sha256": "ff55aff7e24e9eaec0d7af94f36c09c80b402ad9455654dd9ed0a3e353974359",
+      "bytes": 158180
+    },
+    "QIN-773-dark-900-running.png": {
+      "width": 900,
+      "height": 1050,
+      "sha256": "6bce6ac59b32bde75226fc6295547974d4f3ced92b53e27ff2f645298cf8fa55",
+      "bytes": 173246
+    },
+    "QIN-773-dark-900-canceling.png": {
+      "width": 900,
+      "height": 1050,
+      "sha256": "f3c2ca677d466757eb43898a2e8d55f260d3409e912f1dc1fa510fc21cbb63bd",
+      "bytes": 170859
+    },
+    "QIN-773-dark-1440-running.png": {
+      "width": 1440,
+      "height": 1050,
+      "sha256": "c17582be8eb920b23012ee0c5a929962d7f9b9220820bb0e8acd0ebb84bff0ed",
+      "bytes": 270503
+    },
+    "QIN-773-dark-1440-canceling.png": {
+      "width": 1440,
+      "height": 1050,
+      "sha256": "e60b61e3e2de962ebaa23f76563a764d74798d38bacd425b564814867d3bd2fb",
+      "bytes": 268281
+    },
+    "QIN-773-dark-1920-running.png": {
+      "width": 1920,
+      "height": 1050,
+      "sha256": "1bc659bcc4612b7b1d8d22cef08db0b52d6fa27dc026810d16c6ccf180e18790",
+      "bytes": 292413
+    },
+    "QIN-773-dark-1920-canceling.png": {
+      "width": 1920,
+      "height": 1050,
+      "sha256": "702f686cc7b74139498bf01d35092bbecb53121f866afd16ca9b7cd0cc06e384",
+      "bytes": 290294
+    },
+    "QIN-773-light-724-running.png": {
+      "width": 724,
+      "height": 1050,
+      "sha256": "7875df913e8e03e862eec66dcf9578905b7ca7bc3c184a79981db2a36a6a8e44",
+      "bytes": 153755
+    },
+    "QIN-773-light-724-canceling.png": {
+      "width": 724,
+      "height": 1050,
+      "sha256": "2a63b278afaf8ac921ffb82e385e5a109860aa723562bcf22e7a225c37eb17e5",
+      "bytes": 151455
+    },
+    "QIN-773-light-900-running.png": {
+      "width": 900,
+      "height": 1050,
+      "sha256": "13c3a3c1d9476014b40b9a463c9dfbe614914a71554fd23dc353c1c050aae4ca",
+      "bytes": 164706
+    },
+    "QIN-773-light-900-canceling.png": {
+      "width": 900,
+      "height": 1050,
+      "sha256": "34600a623f591f42d3d85f8d835f2b9a74dcb4f6bfe73401ffd22e85ae9fed47",
+      "bytes": 162126
+    },
+    "QIN-773-light-1440-running.png": {
+      "width": 1440,
+      "height": 1050,
+      "sha256": "66dffbe2f2041a90ce693069a3682d7f58776340365906fc380e233331369b9f",
+      "bytes": 257188
+    },
+    "QIN-773-light-1440-canceling.png": {
+      "width": 1440,
+      "height": 1050,
+      "sha256": "5994b2a94dc88dcaa84e5964ba66e908dd3e00bb1b74cdd83d78500c05748d5d",
+      "bytes": 255163
+    },
+    "QIN-773-light-1920-running.png": {
+      "width": 1920,
+      "height": 1050,
+      "sha256": "da14b05faa18f5d9484d967254d1a413bc4324daca5143fdfded4280c938def7",
+      "bytes": 279806
+    },
+    "QIN-773-light-1920-canceling.png": {
+      "width": 1920,
+      "height": 1050,
+      "sha256": "62627b5b34e1b81fa4a044a4d648e2c931797955a6ba9fa77b99d585dfb3dbdb",
+      "bytes": 277593
+    },
+    "QIN-773-dark-1440-late-discarded-toast.png": {
+      "width": 1440,
+      "height": 1050,
+      "sha256": "218a0e62d8258307c1e4673025a690a7904d54dfeed1d683cf325ba3eaf74e6d",
+      "bytes": 267990
+    },
+    "QIN-773-r2-e2e-5th-review-score.png": {
+      "width": 1514,
+      "height": 1097,
+      "sha256": "c08b2cf975b6c964631190aed3fd30fbc69eb6435c173c5a273c846ec4237520",
+      "bytes": 369372
+    },
+    "QIN-773-r2-e2e-5th-review-card.png": {
+      "width": 1514,
+      "height": 1097,
+      "sha256": "69d82d2c9820fd33ca834d4afab09d4cd8cff44f9eb678e128364dd8fa744dce",
+      "bytes": 313343
+    }
+  },
+  "links": {
+    "r1ReviewComment": "https://github.com/qinxuedong/Gods-Workbench/pull/1094#issuecomment-7996512993",
+    "qaR1Comment": "https://github.com/qinxuedong/Gods-Workbench/pull/1094#issuecomment-7997930390",
+    "pmExpansionComment": "https://github.com/qinxuedong/Gods-Workbench/issues/1092#issuecomment-7997969762",
+    "partialReworkComment": "https://github.com/qinxuedong/Gods-Workbench/issues/1092#issuecomment-7997728939",
+    "qaIssueSyncComment": "https://github.com/qinxuedong/Gods-Workbench/issues/1092#issuecomment-7997941946"
+  }
+}

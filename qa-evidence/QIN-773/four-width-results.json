@@ -1,1277 +1,1600 @@
 {
-  "commitSha": "41458ed93ee788b9490ce7da1888c2c2c11d09c3",
-  "originPort": 53992,
-  "projectId": "prj-p-41dcd262d211f20329a3a31cfd1dbeac59b1e0bd484281a9fbae24c8393d66f8-1",
+  "commitSha": "58a3b5fd5565d0f83172fe2443b6a331d3c2156c",
+  "originPort": 53808,
+  "projectId": "prj-p-95d79b90638d3c39eacdca7457bc63032d93f8c5fab02b31ef12dd79456b6a9e-1",
   "pipelineId": "ep-0001",
-  "testedAtIso": "2026-12-23T13:46:12.139Z",
+  "testedAtIso": "2026-12-23T16:04:59.333Z",
+  "themeMechanism": "official window.StudioTheme.apply; verified html & body data-theme, theme-light/theme-dark classes and color-scheme across running/canceling/after",
+  "themeBaselineChassisNote": "web/css/pages/episode-pipeline.css:815 hardcodes --sf-bg:#090a0d !important on .gw-page--episode-pipeline regardless of light/dark preference (pre-existing black-gold hardware chassis, outside Cut scope); bodyBg/mainPanelBg recorded truthfully",
+  "networkMode": "native-window-fetch-real-loopback-sse-upstream-zero-fetch-stub",
+  "fetchIsNative": true,
   "results": [
     {
       "theme": "dark",
       "width": 724,
       "runningFile": "QIN-773-dark-724-running.png",
       "cancelingFile": "QIN-773-dark-724-canceling.png",
-      "runningSha256": "fb30430799a76d94fa5d45fd50cf22313ff94dfbbe9b0dc1b93747bd1387d0f9",
-      "cancelingSha256": "53423260ae522fd01d47616238094603b045bfe19e64982dee60dff532188dfe",
+      "runningSha256": "818c8e587369a32a72819f66868bf3ebb2357c9ed3fb837605d4289686ee2d2a",
+      "cancelingSha256": "ff55aff7e24e9eaec0d7af94f36c09c80b402ad9455654dd9ed0a3e353974359",
+      "runningBodyLuminance": 15,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 43,
-          "right": 555,
-          "top": 711,
-          "bottom": 743,
-          "width": 512,
-          "height": 32
+          "x": 43,
+          "y": 531,
+          "w": 512,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(209, 213, 219)",
         "cancelRect": {
-          "left": 567,
-          "right": 673,
-          "top": 711,
-          "bottom": 743,
-          "width": 106,
-          "height": 32
+          "x": 567,
+          "y": 531,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 724,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 43,
-          "right": 579,
-          "top": 711,
-          "bottom": 743,
-          "width": 536,
-          "height": 32
+          "x": 43,
+          "y": 531,
+          "w": 536,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 591,
-          "right": 673,
-          "top": 711,
-          "bottom": 743,
-          "width": 82,
-          "height": 32
+          "x": 591,
+          "y": 531,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 724,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 43,
+          "y": 531,
+          "w": 536,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 591,
+          "y": 531,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
+        "viewportWidth": 724,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 43,
-          "right": 673,
-          "top": 709,
-          "bottom": 741,
-          "width": 630,
-          "height": 32
+          "x": 43,
+          "y": 529,
+          "w": 630,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 724,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     },
     {
       "theme": "dark",
       "width": 900,
       "runningFile": "QIN-773-dark-900-running.png",
       "cancelingFile": "QIN-773-dark-900-canceling.png",
-      "runningSha256": "d6c11cf077da1ab17daff7551cafef7b889cc114ec5abd2aa42de91cc22181f1",
-      "cancelingSha256": "1194e7caa287ac236d1d2358866569901deb1afa2b8e128b6a3e36bb6c19057b",
+      "runningSha256": "6bce6ac59b32bde75226fc6295547974d4f3ced92b53e27ff2f645298cf8fa55",
+      "cancelingSha256": "f3c2ca677d466757eb43898a2e8d55f260d3409e912f1dc1fa510fc21cbb63bd",
+      "runningBodyLuminance": 15,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 714,
-          "top": 700,
-          "bottom": 732,
-          "width": 654,
-          "height": 32
+          "x": 60,
+          "y": 527,
+          "w": 654,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(209, 213, 219)",
         "cancelRect": {
-          "left": 726,
-          "right": 832,
-          "top": 700,
-          "bottom": 732,
-          "width": 106,
-          "height": 32
+          "x": 726,
+          "y": 527,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 900,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 738,
-          "top": 700,
-          "bottom": 732,
-          "width": 678,
-          "height": 32
+          "x": 60,
+          "y": 527,
+          "w": 678,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 750,
-          "right": 832,
-          "top": 700,
-          "bottom": 732,
-          "width": 82,
-          "height": 32
+          "x": 750,
+          "y": 527,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 900,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 60,
+          "y": 527,
+          "w": 678,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 750,
+          "y": 527,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
+        "viewportWidth": 900,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 60,
-          "right": 832,
-          "top": 698,
-          "bottom": 730,
-          "width": 772,
-          "height": 32
+          "x": 60,
+          "y": 525,
+          "w": 772,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 900,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     },
     {
       "theme": "dark",
       "width": 1440,
       "runningFile": "QIN-773-dark-1440-running.png",
       "cancelingFile": "QIN-773-dark-1440-canceling.png",
-      "runningSha256": "f8984c297e01b307a937e86b9e006012e2c14899be07a7dddf2770e1d4989cf9",
-      "cancelingSha256": "52111d9ea3d3e69f41ebef51c2e2a425ddccc4ffe7a9a7fa133d63246d449d00",
+      "runningSha256": "c17582be8eb920b23012ee0c5a929962d7f9b9220820bb0e8acd0ebb84bff0ed",
+      "cancelingSha256": "e60b61e3e2de962ebaa23f76563a764d74798d38bacd425b564814867d3bd2fb",
+      "runningBodyLuminance": 15,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 460.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 400.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 400.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(209, 213, 219)",
         "cancelRect": {
-          "left": 472.5,
-          "right": 578.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 106,
-          "height": 32
+          "x": 472.5,
+          "y": 509,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 1440,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 484.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 424.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 424.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 496.5,
-          "right": 578.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 82,
-          "height": 32
+          "x": 496.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 1440,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 60,
+          "y": 509,
+          "w": 424.5,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 496.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
+        "viewportWidth": 1440,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 60,
-          "right": 578.5,
-          "top": 698,
-          "bottom": 730,
-          "width": 518.5,
-          "height": 32
+          "x": 60,
+          "y": 507,
+          "w": 518.5,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 1440,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     },
     {
       "theme": "dark",
       "width": 1920,
       "runningFile": "QIN-773-dark-1920-running.png",
       "cancelingFile": "QIN-773-dark-1920-canceling.png",
-      "runningSha256": "1d487523a8585b16643c4407211d16630c8817c2c29632d2c444f1cd2b21c84b",
-      "cancelingSha256": "b44a43910922089e8ba1ab6fd4da8587b1c496b19b1df1d9d529b8016695fa32",
+      "runningSha256": "1bc659bcc4612b7b1d8d22cef08db0b52d6fa27dc026810d16c6ccf180e18790",
+      "cancelingSha256": "702f686cc7b74139498bf01d35092bbecb53121f866afd16ca9b7cd0cc06e384",
+      "runningBodyLuminance": 15,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 660.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 600.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 600.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(209, 213, 219)",
         "cancelRect": {
-          "left": 672.5,
-          "right": 778.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 106,
-          "height": 32
+          "x": 672.5,
+          "y": 509,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 1920,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 684.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 624.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 624.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 696.5,
-          "right": 778.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 82,
-          "height": 32
+          "x": 696.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 1920,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 60,
+          "y": 509,
+          "w": 624.5,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 696.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
+        "viewportWidth": 1920,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "dark",
-        "htmlThemeClasses": "studio-theme-dark theme-dark",
-        "bodyBg": "rgb(10, 16, 22)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 60,
-          "right": 778.5,
-          "top": 698,
-          "bottom": 730,
-          "width": 718.5,
-          "height": 32
+          "x": 60,
+          "y": 507,
+          "w": 718.5,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "dark",
+        "bodyDataTheme": "dark",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md studio-theme-dark theme-dark is-script-step",
+        "htmlThemeClass": "studio-scale-managed studio-theme-dark theme-dark",
+        "bodyBg": "rgb(10, 16, 22)",
+        "colorScheme": "dark",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#0a1016",
+        "sfContentToken": "#111b23",
         "viewportWidth": 1920,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     },
     {
       "theme": "light",
       "width": 724,
       "runningFile": "QIN-773-light-724-running.png",
       "cancelingFile": "QIN-773-light-724-canceling.png",
-      "runningSha256": "01e6ed87b5e56be01ea0a42ea644bba9a2d8c278be57da393ac348473a146e5e",
-      "cancelingSha256": "985ee110bf3a72b74c47e520285527ec647dd47f43e890b03411b628de9b1a16",
+      "runningSha256": "7875df913e8e03e862eec66dcf9578905b7ca7bc3c184a79981db2a36a6a8e44",
+      "cancelingSha256": "2a63b278afaf8ac921ffb82e385e5a109860aa723562bcf22e7a225c37eb17e5",
+      "runningBodyLuminance": 10,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 43,
-          "right": 555,
-          "top": 711,
-          "bottom": 743,
-          "width": 512,
-          "height": 32
+          "x": 43,
+          "y": 531,
+          "w": 512,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(241, 245, 249)",
         "cancelRect": {
-          "left": 567,
-          "right": 673,
-          "top": 711,
-          "bottom": 743,
-          "width": 106,
-          "height": 32
+          "x": 567,
+          "y": 531,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 724,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 43,
-          "right": 579,
-          "top": 711,
-          "bottom": 743,
-          "width": 536,
-          "height": 32
+          "x": 43,
+          "y": 531,
+          "w": 536,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 591,
-          "right": 673,
-          "top": 711,
-          "bottom": 743,
-          "width": 82,
-          "height": 32
+          "x": 591,
+          "y": 531,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 724,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 43,
+          "y": 531,
+          "w": 536,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 591,
+          "y": 531,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
+        "viewportWidth": 724,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 43,
-          "right": 673,
-          "top": 709,
-          "bottom": 741,
-          "width": 630,
-          "height": 32
+          "x": 43,
+          "y": 529,
+          "w": 630,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 724,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     },
     {
       "theme": "light",
       "width": 900,
       "runningFile": "QIN-773-light-900-running.png",
       "cancelingFile": "QIN-773-light-900-canceling.png",
-      "runningSha256": "90305c96367e00f2574c01d22a7b122476056180c736c259d1fa0548898c988b",
-      "cancelingSha256": "125baadc0ebe9dd818a26d75437c40983ede0b80eaeefacfa60d4c6d6c165c96",
+      "runningSha256": "13c3a3c1d9476014b40b9a463c9dfbe614914a71554fd23dc353c1c050aae4ca",
+      "cancelingSha256": "34600a623f591f42d3d85f8d835f2b9a74dcb4f6bfe73401ffd22e85ae9fed47",
+      "runningBodyLuminance": 10,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 714,
-          "top": 700,
-          "bottom": 732,
-          "width": 654,
-          "height": 32
+          "x": 60,
+          "y": 527,
+          "w": 654,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(241, 245, 249)",
         "cancelRect": {
-          "left": 726,
-          "right": 832,
-          "top": 700,
-          "bottom": 732,
-          "width": 106,
-          "height": 32
+          "x": 726,
+          "y": 527,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 900,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 738,
-          "top": 700,
-          "bottom": 732,
-          "width": 678,
-          "height": 32
+          "x": 60,
+          "y": 527,
+          "w": 678,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 750,
-          "right": 832,
-          "top": 700,
-          "bottom": 732,
-          "width": 82,
-          "height": 32
+          "x": 750,
+          "y": 527,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 900,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 60,
+          "y": 527,
+          "w": 678,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 750,
+          "y": 527,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
+        "viewportWidth": 900,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 60,
-          "right": 832,
-          "top": 698,
-          "bottom": 730,
-          "width": 772,
-          "height": 32
+          "x": 60,
+          "y": 525,
+          "w": 772,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 900,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     },
     {
       "theme": "light",
       "width": 1440,
       "runningFile": "QIN-773-light-1440-running.png",
       "cancelingFile": "QIN-773-light-1440-canceling.png",
-      "runningSha256": "87bcd0bfc41815af467d89248a28a6cb4e90226df9b88093e9429844e3a48dae",
-      "cancelingSha256": "b915eb55a07af37456121cadf1e431644bb78ddf51041ff643a39daa615ac187",
+      "runningSha256": "66dffbe2f2041a90ce693069a3682d7f58776340365906fc380e233331369b9f",
+      "cancelingSha256": "5994b2a94dc88dcaa84e5964ba66e908dd3e00bb1b74cdd83d78500c05748d5d",
+      "runningBodyLuminance": 10,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 460.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 400.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 400.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(241, 245, 249)",
         "cancelRect": {
-          "left": 472.5,
-          "right": 578.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 106,
-          "height": 32
+          "x": 472.5,
+          "y": 509,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 1440,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 484.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 424.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 424.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 496.5,
-          "right": 578.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 82,
-          "height": 32
+          "x": 496.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 1440,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 60,
+          "y": 509,
+          "w": 424.5,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 496.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
+        "viewportWidth": 1440,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 60,
-          "right": 578.5,
-          "top": 698,
-          "bottom": 730,
-          "width": 518.5,
-          "height": 32
+          "x": 60,
+          "y": 507,
+          "w": 518.5,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 1440,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     },
     {
       "theme": "light",
       "width": 1920,
       "runningFile": "QIN-773-light-1920-running.png",
       "cancelingFile": "QIN-773-light-1920-canceling.png",
-      "runningSha256": "4999e5bf57cbe6ba139c3afa5d61e8ddff482f4023309f9347bbe3bad442a21d",
-      "cancelingSha256": "e5546005dc498490870a578eb49bbb12fece9374c4a2c8380fd5ce032b37745b",
+      "runningSha256": "da14b05faa18f5d9484d967254d1a413bc4324daca5143fdfded4280c938def7",
+      "cancelingSha256": "62627b5b34e1b81fa4a044a4d648e2c931797955a6ba9fa77b99d585dfb3dbdb",
+      "runningBodyLuminance": 10,
+      "themeAttributesAndColorSchemeVerified": true,
       "running": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "剧本生成中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "running",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 660.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 600.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 600.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消本次请求",
         "cancelDisabled": false,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgba(0, 0, 0, 0)",
-        "cancelColor": "rgb(241, 245, 249)",
         "cancelRect": {
-          "left": 672.5,
-          "right": 778.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 106,
-          "height": 32
+          "x": 672.5,
+          "y": 509,
+          "w": 106,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 1920,
-        "chatCalls": 1,
-        "signalAborted": false,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
-        "toasts": []
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "当前阶段模型已保存",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
       },
       "canceling": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "取消中…",
         "btnDisabled": true,
-        "ariaBusy": "true",
         "dataChatState": "canceling",
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
         "btnOpacity": "0.72",
         "btnBg": "rgb(33, 29, 21)",
         "btnColor": "rgb(201, 184, 143)",
         "btnRect": {
-          "left": 60,
-          "right": 684.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 624.5,
-          "height": 32
+          "x": 60,
+          "y": 509,
+          "w": 624.5,
+          "h": 32
         },
-        "parentFlexWrap": "wrap",
         "cancelText": "取消中…",
         "cancelDisabled": true,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": "nowrap",
-        "cancelBg": "rgb(26, 29, 36)",
-        "cancelColor": "rgb(163, 172, 185)",
         "cancelRect": {
-          "left": 696.5,
-          "right": 778.5,
-          "top": 700,
-          "bottom": 732,
-          "width": 82,
-          "height": 32
+          "x": 696.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
         },
         "overlapArea": 0,
         "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 1920,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "正在取消本次请求…",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
+        ],
+        "fetchIsNative": true
+      },
+      "verifiedAfterScreenshot": {
+        "btnText": "取消中…",
+        "btnDisabled": true,
+        "dataChatState": "canceling",
+        "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy chat-action-canceling",
+        "btnOpacity": "0.72",
+        "btnBg": "rgb(33, 29, 21)",
+        "btnColor": "rgb(201, 184, 143)",
+        "btnRect": {
+          "x": 60,
+          "y": 509,
+          "w": 624.5,
+          "h": 32
+        },
+        "cancelText": "取消中…",
+        "cancelDisabled": true,
+        "cancelWhiteSpace": "nowrap",
+        "cancelRect": {
+          "x": 696.5,
+          "y": 509,
+          "w": 82,
+          "h": 32
+        },
+        "overlapArea": 0,
+        "cancelInViewport": true,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
+        "viewportWidth": 1920,
+        "viewportHeight": 1050,
+        "toasts": [
+          {
+            "cls": "episode-toast visible",
+            "text": "正在取消本次请求…",
+            "visible": true
+          }
+        ],
+        "fetchIsNative": true
+      },
+      "cancelingPixelsVerified": true,
+      "cdpBreakpointLocation": {
+        "lineNumber": 3185,
+        "columnNumber": 2
       },
       "after": {
-        "htmlDataTheme": "light",
-        "htmlThemeClasses": "theme-light",
-        "bodyBg": "rgb(9, 10, 13)",
         "btnText": "生成剧本",
         "btnDisabled": false,
-        "ariaBusy": null,
         "dataChatState": null,
         "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
         "btnOpacity": "1",
         "btnBg": "rgba(0, 0, 0, 0)",
         "btnColor": "rgb(23, 17, 7)",
         "btnRect": {
-          "left": 60,
-          "right": 778.5,
-          "top": 698,
-          "bottom": 730,
-          "width": 718.5,
-          "height": 32
+          "x": 60,
+          "y": 507,
+          "w": 718.5,
+          "h": 32
         },
-        "parentFlexWrap": "nowrap",
         "cancelText": null,
         "cancelDisabled": null,
-        "cancelDataChatState": null,
         "cancelWhiteSpace": null,
-        "cancelBg": null,
-        "cancelColor": null,
         "cancelRect": null,
         "overlapArea": 0,
         "cancelInViewport": null,
+        "htmlDataTheme": "light",
+        "bodyDataTheme": "light",
+        "bodyClass": "gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md theme-light is-script-step",
+        "htmlThemeClass": "studio-scale-managed theme-light",
+        "bodyBg": "rgb(9, 10, 13)",
+        "colorScheme": "light",
+        "mainPanelBg": "rgb(13, 15, 20)",
+        "sfBgToken": "#090a0d",
+        "sfContentToken": "#101217",
         "viewportWidth": 1920,
-        "chatCalls": 1,
-        "signalAborted": true,
-        "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-        "historyCount": 1,
+        "viewportHeight": 1050,
         "toasts": [
           {
             "cls": "episode-toast visible",
             "text": "已取消本次请求",
-            "color": "rgb(237, 218, 179)"
+            "visible": true
           }
-        ]
-      }
+        ],
+        "fetchIsNative": true
+      },
+      "upstreamStreamRequestsDelta": 1,
+      "pass": true
     }
   ],
   "slowWindows": [
     {
       "delayMs": 300,
-      "sampleAtMs": 180,
-      "midChatCalls": 1,
-      "midDisabled": true,
-      "afterClicksChatCalls": 1
+      "upstreamStreamsDeltaDuring": 1,
+      "stillRunningAfterHold": true,
+      "unlockedAfterCancel": true,
+      "cancelButtonLabelDuringRunning": "取消本次请求",
+      "pass": true
     },
     {
       "delayMs": 2000,
-      "sampleAtMs": 1000,
-      "midChatCalls": 1,
-      "midDisabled": true,
-      "afterClicksChatCalls": 1
+      "upstreamStreamsDeltaDuring": 1,
+      "stillRunningAfterHold": true,
+      "unlockedAfterCancel": true,
+      "cancelButtonLabelDuringRunning": "取消本次请求",
+      "pass": true
     }
   ],
   "lateEvidence": {
     "beforeLate": {
-      "htmlDataTheme": "dark",
-      "htmlThemeClasses": "studio-theme-dark theme-dark",
-      "bodyBg": "rgb(10, 16, 22)",
-      "btnText": "剧本生成中…",
-      "btnDisabled": true,
-      "ariaBusy": "true",
-      "dataChatState": "running",
-      "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer is-loading chat-action-busy",
-      "btnOpacity": "0.72",
-      "btnBg": "rgb(33, 29, 21)",
-      "btnColor": "rgb(201, 184, 143)",
-      "btnRect": {
-        "left": 60,
-        "right": 460.5,
-        "top": 700,
-        "bottom": 732,
-        "width": 400.5,
-        "height": 32
-      },
-      "parentFlexWrap": "wrap",
-      "cancelText": "取消本次请求",
-      "cancelDisabled": false,
-      "cancelDataChatState": null,
-      "cancelWhiteSpace": "nowrap",
-      "cancelBg": "rgba(0, 0, 0, 0)",
-      "cancelColor": "rgb(209, 213, 219)",
-      "cancelRect": {
-        "left": 472.5,
-        "right": 578.5,
-        "top": 700,
-        "bottom": 732,
-        "width": 106,
-        "height": 32
-      },
-      "overlapArea": 0,
-      "cancelInViewport": true,
-      "viewportWidth": 1440,
-      "chatCalls": 1,
-      "signalAborted": false,
-      "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-      "historyCount": 1,
-      "toasts": []
+      "scriptOutput": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
+      "historyLen": 0,
+      "scriptOutputSha256": "6e74d259f6489d333e058b2f535cece5b7221281c5524b1d73d474c6fc3cb1f8"
     },
     "afterLate": {
-      "htmlDataTheme": "dark",
-      "htmlThemeClasses": "studio-theme-dark theme-dark",
-      "bodyBg": "rgb(10, 16, 22)",
-      "btnText": "生成剧本",
+      "scriptOutput": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
+      "historyLen": 0,
+      "scriptOutputSha256": "6e74d259f6489d333e058b2f535cece5b7221281c5524b1d73d474c6fc3cb1f8",
       "btnDisabled": false,
-      "ariaBusy": null,
       "dataChatState": null,
-      "btnClasses": "hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer",
-      "btnOpacity": "1",
-      "btnBg": "rgba(0, 0, 0, 0)",
-      "btnColor": "rgb(23, 17, 7)",
-      "btnRect": {
-        "left": 60,
-        "right": 578.5,
-        "top": 698,
-        "bottom": 730,
-        "width": 518.5,
-        "height": 32
-      },
-      "parentFlexWrap": "nowrap",
-      "cancelText": null,
-      "cancelDisabled": null,
-      "cancelDataChatState": null,
-      "cancelWhiteSpace": null,
-      "cancelBg": null,
-      "cancelColor": null,
-      "cancelRect": null,
-      "overlapArea": 0,
-      "cancelInViewport": null,
-      "viewportWidth": 1440,
-      "chatCalls": 1,
-      "signalAborted": true,
-      "scriptOutputHead": "# 初始剧本\n\n## 场次 01\n夜，废弃车站。",
-      "historyCount": 1,
-      "toasts": [
+      "errorToastCount": 0,
+      "lateTextInPersisted": false,
+      "observedToasts": [
         {
           "cls": "episode-toast visible",
-          "text": "已取消本次请求",
-          "color": "rgb(237, 218, 179)"
+          "text": "已取消本次请求"
         }
       ]
     },
+    "unlockMsAfterLateCancel": 388,
+    "visibleToastsAtScreenshot": [
+      "已取消本次请求"
+    ],
+    "screenshotCaptureStage": "cancel-toast-visible-before-upstream-1.6s-late-send",
+    "afterLateObservedMsPastCancel": 3388,
+    "upstreamPeerClosedTotal": 34,
     "lateFile": "QIN-773-dark-1440-late-discarded-toast.png",
-    "lateSha256": "def8e8208f7953f78686aae461d8a2169fbabe378ab5f3751db5797dd7926f6b"
+    "lateSha256": "218a0e62d8258307c1e4673025a690a7904d54dfeed1d683cf325ba3eaf74e6d"
   },
-  "lateDiscarded": true
+  "lateDiscarded": true,
+  "allPassed": true
 }
