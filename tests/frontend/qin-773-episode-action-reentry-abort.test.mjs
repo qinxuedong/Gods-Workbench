@@ -488,11 +488,13 @@ async function createHarness() {
   };
   storage.setItem(WORKSPACE_KEY, JSON.stringify(initialWorkspace));
 
+  const windowTimers = [];
+  let nextTimerId = 1;
   const windowObj = {
     location: { search: `?project_id=${PROJECT_ID}&pipeline_id=${PIPELINE_ID}&step=script`, origin: 'http://127.0.0.1:2077', href: `http://127.0.0.1:2077/static/embeds/episode-pipeline.html?project_id=${PROJECT_ID}&pipeline_id=${PIPELINE_ID}&step=script` },
     history: { replaceState: () => {}, pushState: () => {} },
-    setTimeout: () => 1,
-    clearTimeout: () => {},
+    setTimeout: (cb, ms, ...args) => { const id = nextTimerId; nextTimerId += 1; windowTimers.push({ id, cb, ms, args, cleared: false }); return id; },
+    clearTimeout: id => { for (const timer of windowTimers) if (timer.id === id) timer.cleared = true; },
     requestAnimationFrame: () => 1,
     addEventListener() {}, removeEventListener() {},
     postMessage: () => {},
@@ -522,6 +524,28 @@ async function createHarness() {
   });
 
   const apiCalls = [];
+  const heldStageWrites = [];
+  const settledStageWrites = [];
+  let stageWriteGate = null;
+  // 严格对齐 gw/episode_pipeline/repository.py：版本检查先于状态处理，写后版本 +1。
+  const commitStageWrite = (stage, action, body) => {
+    const expected = Number(body?.expected_version);
+    if (!Number.isFinite(expected) || expected !== stageVersion[stage]) {
+      const error = new Error('阶段版本已变化');
+      error.status = 409;
+      error.code = 'VERSION_CONFLICT';
+      throw error;
+    }
+    stageVersion[stage] += 1;
+    if (action === 'start') stageStatus[stage] = 'running';
+    else if (action === 'complete') {
+      const status = String(body?.status || 'completed');
+      stageStatus[stage] = status === 'completed' || status === 'succeeded' ? 'succeeded' : 'failed';
+      if (body?.output_text) stageOutput[stage] = String(body.output_text);
+    } else stageStatus[stage] = 'cancelled';
+    return { stage: { stage, status: stageStatus[stage], version: stageVersion[stage], output_text: stageOutput[stage] } };
+  };
+
   const api = async (url, options = {}) => {
     const method = (options.method || 'GET').toUpperCase();
     const body = options.body ? JSON.parse(options.body) : null;
@@ -539,14 +563,16 @@ async function createHarness() {
     if (stageMatch) {
       const stage = stageMatch[2];
       const action = stageMatch[3];
-      stageVersion[stage] += 1;
-      if (action === 'start') stageStatus[stage] = 'running';
-      else if (action === 'complete') {
-        const status = String(body?.status || 'completed');
-        stageStatus[stage] = status === 'completed' || status === 'succeeded' ? 'succeeded' : 'failed';
-        if (body?.output_text) stageOutput[stage] = String(body.output_text);
-      } else stageStatus[stage] = 'failed';
-      return { stage: { stage, status: stageStatus[stage], version: stageVersion[stage], output_text: stageOutput[stage] } };
+      if (stageWriteGate && stageWriteGate({ stage, action, body })) {
+        const pending = new Promise((resolve, reject) => {
+          heldStageWrites.push({ stage, action, body, resolve, reject });
+        });
+        pending.catch(() => {});
+        return pending;
+      }
+      // 写请求附带 8ms 网络延迟，模拟并发请求在 CAS 检查前交错在途。
+      await new Promise(resolve => setTimeout(resolve, 8));
+      return commitStageWrite(stage, action, body);
     }
     return {};
   };
@@ -654,6 +680,16 @@ async function createHarness() {
 
   const root = () => document.getElementById('episodePipeline');
   const toastEl = () => document.getElementById('episodeToast');
+  const toastEvents = [];
+  const toastNode = toastEl();
+  const originalToastSetAttribute = toastNode.setAttribute.bind(toastNode);
+  toastNode.setAttribute = (name, value) => {
+    originalToastSetAttribute(name, value);
+    if (String(name) === 'class' && String(value).includes('visible')) {
+      const cls = String(value);
+      toastEvents.push({ text: toastNode.textContent, className: cls, isError: cls.split(/\s+/).includes('error') });
+    }
+  };
   const readWorkspace = () => JSON.parse(storage.getItem(WORKSPACE_KEY) || '{}');
 
   try {
@@ -677,7 +713,31 @@ async function createHarness() {
     return holder.querySelector('button');
   };
 
+  const releaseHeldStageWrites = async (preferredOrder = ['cancel', 'complete']) => {
+    const orderWeight = action => {
+      const index = preferredOrder.indexOf(action);
+      return index === -1 ? preferredOrder.length : index;
+    };
+    const queue = heldStageWrites.splice(0).sort((a, b) => orderWeight(a.action) - orderWeight(b.action));
+    for (const item of queue) {
+      // 按指定到达顺序加 8ms 间隔落库，CAS 在到达时刻读取最新版本。
+      await new Promise(resolve => setTimeout(resolve, 8));
+      try {
+        const payload = commitStageWrite(item.stage, item.action, item.body);
+        item.resolve(payload);
+        settledStageWrites.push({ action: item.action, ok: true, status: 200, expectedVersion: Number(item.body?.expected_version), versionAfter: payload.stage.version });
+      } catch (error) {
+        item.reject(error);
+        settledStageWrites.push({ action: item.action, ok: false, status: error?.status || 0, expectedVersion: Number(item.body?.expected_version) });
+      }
+    }
+  };
+
   const cleanup = async () => {
+    for (const item of heldStageWrites.splice(0)) {
+      try { item.resolve(commitStageWrite(item.stage, item.action, item.body)); }
+      catch (_) { item.resolve({ stage: { stage: item.stage, status: stageStatus[item.stage], version: stageVersion[item.stage], output_text: stageOutput[item.stage] } }); }
+    }
     await flush(20);
     for (const [key, value] of savedGlobals) {
       if (value === undefined) delete globalThis[key];
@@ -688,7 +748,7 @@ async function createHarness() {
     assert.deepEqual(unhandled.map(item => item?.stack || String(item)), [], '存在未捕获的 Promise 异常');
   };
 
-  return { document, windowObj, root, toastEl, readWorkspace, storage, chatRequests, apiCalls, unhandled, mountButton, flush, cleanup, switchStep: step => windowObj.switchStep(step) };
+  return { document, windowObj, root, toastEl, toastEvents, readWorkspace, storage, chatRequests, apiCalls, unhandled, windowTimers, stageVersion, stageStatus, heldStageWrites, settledStageWrites, releaseHeldStageWrites, setStageWriteGate: fn => { stageWriteGate = fn; }, mountButton, flush, cleanup, switchStep: step => windowObj.switchStep(step) };
 }
 
 function assertToastNonErrorCancel(h) {
@@ -1013,5 +1073,118 @@ test('QIN-773 AC1/AC3：资产提取、分镜大纲、分镜拆分、视频脚�
         await h.cleanup();
       }
     });
+  }
+});
+async function runAssetStopScenario({ manualStop, preferredOrder, label }) {
+  const h = await createHarness();
+  try {
+    const extractBtn = h.mountButton('data-assets-refresh', '资产设定提取');
+    extractBtn.click();
+    await waitFor(() => h.chatRequests.length === 3 && h.stageStatus.assets === 'running', `${label}：资产进入 running 且 3 路请求发出`);
+
+    // 仅挂起 cancel/complete 写请求以控制到达后端的先后顺序；start 与轮询照常完成。
+    h.setStageWriteGate(({ stage, action }) => stage === 'assets' && (action === 'cancel' || action === 'complete'));
+    const versionBeforeStop = h.stageVersion.assets;
+    const apiCallsBefore = h.apiCalls.length;
+    const toastCountBefore = h.toastEvents.length;
+
+    if (manualStop) {
+      const stopBtn = h.mountButton('data-stage-stop="assets"', '停止资产生成');
+      stopBtn.setAttribute('data-pipeline-id', PIPELINE_ID);
+      stopBtn.click();
+    } else {
+      const autoTimers = h.windowTimers.filter(t => !t.cleared && t.ms > 60000);
+      assert.ok(autoTimers.length > 0, `${label}：ensureAssetRun 注册了 120s 自动停止定时器`);
+      // 直接触发产品 ensureAssetRun 注册的真实 autoStopTimer 回调，内部调用 stopStage(pipeline, 'assets', true)。
+      autoTimers[autoTimers.length - 1].cb();
+    }
+
+    await flush(30);
+    const writesDispatched = h.apiCalls.slice(apiCallsBefore).filter(call => /\/stages\/assets\/(cancel|complete)$/.test(call.url));
+    const cancelDispatched = writesDispatched.filter(call => call.url.endsWith('/cancel'));
+    const completeDispatched = writesDispatched.filter(call => call.url.endsWith('/complete'));
+
+    await h.releaseHeldStageWrites(preferredOrder);
+    await flush(80);
+
+    assert.equal(cancelDispatched.length, 1, `${label}：自动/手动停止全程只发起 1 次 /cancel，实际 ${cancelDispatched.length}`);
+    assert.equal(completeDispatched.length, 0, `${label}：stopStage 路径从不发起 /complete，实际发起 ${completeDispatched.length} 次`);
+    assert.equal(h.heldStageWrites.length, 0, `${label}：所有挂起写请求均已按序释放`);
+
+    const settledCancel = h.settledStageWrites.filter(item => item.action === 'cancel');
+    const settledComplete = h.settledStageWrites.filter(item => item.action === 'complete');
+    assert.equal(settledCancel.length, 1, `${label}：落库 /cancel 恰好一次`);
+    assert.equal(settledCancel[0].ok, true, `${label}：/cancel 以 200 成功落库而非 409`);
+    assert.equal(settledCancel[0].expectedVersion, versionBeforeStop, `${label}：/cancel 携带停止前版本 V`);
+    assert.equal(settledComplete.length, 0, `${label}：无任何 /complete 到达后端`);
+    assert.equal(h.stageVersion.assets, versionBeforeStop + 1, `${label}：资产阶段版本仅由 /cancel 递增一次`);
+    assert.equal(h.stageStatus.assets, 'cancelled', `${label}：资产阶段终态由 /cancel 落为 cancelled`);
+
+    const newToasts = h.toastEvents.slice(toastCountBefore);
+    const errorToasts = newToasts.filter(item => item.isError);
+    assert.equal(errorToasts.length, 0, `${label}：全程 0 个 error 类 toast，实际：${JSON.stringify(errorToasts)}`);
+    assert.ok(!newToasts.some(item => String(item.text).includes('内容已变化')), `${label}：不得出现版本冲突提示「内容已变化，请刷新」`);
+    const expectedFinalText = manualStop ? '资产生成已停止，可重新执行' : '资产生成已自动停止，可重新执行';
+    assert.equal(h.toastEl().textContent, expectedFinalText, `${label}：最终停留正常非报错停止文案`);
+    assert.ok(!h.toastEl().className.split(/\s+/).includes('error'), `${label}：最终 toast 不带 error class`);
+    assertGroupUnlocked(h, 'assetsChat', '[data-assets-refresh]');
+  } finally {
+    await h.cleanup();
+  }
+}
+
+test('QIN-773 R1 阻断2回归：资产 120s 自动停止（autoStopTimer → stopStage）只由 /cancel 单一写入，两种到达顺序均 0 红错', async t => {
+  for (const [name, preferredOrder] of [
+    ['cancel 先到 / complete 若误发后到', ['cancel', 'complete']],
+    ['complete 若误发先到 / cancel 后到', ['complete', 'cancel']],
+  ]) {
+    await t.test(name, async () => {
+      await runAssetStopScenario({ manualStop: false, preferredOrder, label: `120s自动停止(${name})` });
+    });
+  }
+});
+
+test('QIN-773 R1 阻断2回归：手动 stopStage 与请求 abort 并发时也只发一次 /cancel、0 红错', async t => {
+  for (const [name, preferredOrder] of [
+    ['cancel 先到', ['cancel', 'complete']],
+    ['complete 若误发先到', ['complete', 'cancel']],
+  ]) {
+    await t.test(name, async () => {
+      await runAssetStopScenario({ manualStop: true, preferredOrder, label: `手动stopStage(${name})` });
+    });
+  }
+});
+
+test('QIN-773 R1 阻断2边界保留：资产「取消本次请求」按钮单独取消落 failed（非 cancelled 不可重启终态）且非报错提示', async () => {
+  const h = await createHarness();
+  try {
+    const extractBtn = h.mountButton('data-assets-refresh', '资产设定提取');
+    extractBtn.click();
+    await waitFor(() => h.chatRequests.length === 3 && h.stageStatus.assets === 'running', '资产进入 running 且 3 路请求发出');
+    const versionBeforeCancel = h.stageVersion.assets;
+    const apiCallsBefore = h.apiCalls.length;
+
+    const cancelBtn = h.document.querySelector('[data-chat-cancel="assetsChat"]');
+    assert.ok(cancelBtn && !cancelBtn.disabled, '资产取消按钮可见且可点击');
+    cancelBtn.click();
+    assert.equal(h.chatRequests[0].signal.aborted, true, '外部取消触发资产请求 signal abort');
+    await waitFor(() => h.document.querySelectorAll('[data-assets-refresh]').every(b => !b.disabled), '资产按钮恢复可点');
+    await flush(60);
+
+    const writes = h.apiCalls.slice(apiCallsBefore).filter(call => /\/stages\/assets\/(cancel|complete)$/.test(call.url));
+    const completes = writes.filter(call => call.url.endsWith('/complete'));
+    const cancels = writes.filter(call => call.url.endsWith('/cancel'));
+    assert.equal(cancels.length, 0, '外部「取消本次请求」不调用后端不可重启的 /cancel');
+    assert.equal(completes.length, 1, '外部「取消本次请求」只发一次 /complete');
+    assert.equal(completes[0].body.status, 'failed');
+    assert.equal(completes[0].body.message, '已取消本次资产提取');
+    assert.equal(completes[0].body.expected_version, versionBeforeCancel);
+    assert.equal(h.stageStatus.assets, 'failed', '资产阶段落为可重启的 failed 而非 cancelled');
+    assert.equal(h.stageVersion.assets, versionBeforeCancel + 1);
+    assertToastNonErrorCancel(h);
+    assert.equal(h.toastEvents.slice(0).filter(e => e.isError).length, 0, '取消本次请求全程无 error toast');
+    assertGroupUnlocked(h, 'assetsChat', '[data-assets-refresh]');
+  } finally {
+    await h.cleanup();
   }
 });
