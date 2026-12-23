@@ -18,6 +18,7 @@
     "tests/hygiene/fixtures/admissions/issue-1049.json",
     "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
     "tests/hygiene/test_cleanroom_hygiene.py",
+    "web/css/pages/settings-workbench.css",
     "web/js/controllers/agent-tasks.js",
     "web/js/controllers/settings.js",
     "web/pages/agents.html",
