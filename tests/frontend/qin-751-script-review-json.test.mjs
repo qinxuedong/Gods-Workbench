@@ -443,6 +443,55 @@ test('QIN-751: 送审 JSON 被长度截断（finish_reason=length）时明确报
   assert.ok(!workspace.history || !workspace.history.some(item => item.type === 'script-review'));
 });
 
+test('QIN-751: 剧本送审提示词内置硬性 JSON 契约，不依赖外部提示词文档即可约束 status', async () => {
+  let reviewRequest = null;
+  const h = createHarness({
+    chatHandler: (url, body) => {
+      assert.equal(url, '/api/chat');
+      reviewRequest = body;
+      return {
+        reply: JSON.stringify(validScriptReview()),
+        finish_reason: 'stop',
+        provider_id: 'custom-api',
+        model: 'deepseek-v4.1-flash',
+        status_code: 200,
+      };
+    },
+  });
+  await flush();
+
+  h.document.dispatchClick(makeNode('button', { dataset: { scriptReview: '' } }));
+  await flush(16);
+
+  assert.ok(reviewRequest, '必须真实发起剧本送审请求');
+  assert.match(reviewRequest.system_prompt, /status 只能是字符串 "passed" 或 "failed"/);
+  assert.match(reviewRequest.system_prompt, /score >= 80 时必须为 "passed"/);
+  assert.match(reviewRequest.message, /硬性输出格式/);
+  assert.match(reviewRequest.message, /StoryProgress/);
+  assert.match(reviewRequest.message, /surgeryTable/);
+});
+
+test('QIN-751: 剧本送审 status 大小写与首尾空白归一化后通过严格校验', async () => {
+  const h = createHarness({
+    chatHandler: () => ({
+      reply: JSON.stringify(validScriptReview({ status: ' Passed ' })),
+      finish_reason: 'stop',
+      provider_id: 'custom-api',
+      model: 'deepseek-v4.1-flash',
+      status_code: 200,
+    }),
+  });
+  await flush();
+
+  h.document.dispatchClick(makeNode('button', { dataset: { scriptReview: '' } }));
+  await flush(16);
+
+  const workspace = h.readWorkspace();
+  const review = workspace.history.find(item => item.type === 'script-review');
+  assert.ok(review, '归一化后必须写入 script-review 历史记录');
+  assert.equal(review.status, 'passed');
+});
+
 test('QIN-751: 非 JSON 与残缺围栏仍清晰报错，且不放宽字段完整性校验', async () => {
   const draft = '# 剧本规划稿\n\n## 方向确认\n原草稿。';
   const cases = [
