@@ -78,6 +78,8 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     message: str = Field(..., min_length=1, max_length=200_000)
+    system_prompt: str | None = Field(None, max_length=100_000)
+    max_output_tokens: int | None = Field(None, ge=64, le=8192)
     mode: str | None = Field(None, max_length=64)
     model: str | None = Field(None, max_length=256)
     provider_id: str | None = Field(None, max_length=128)

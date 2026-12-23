@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1058,
+  "authorization_basis": "GitHub Issue #1058 (QIN-751), 2026-12-23",
+  "files": [
+    "gw/api/routes_ai.py",
+    "gw/settings/chat.py",
+    "web/js/modules/episode-pipeline.js",
+    "tests/contracts/settings/test_qin_751_chat_system_prompt_and_tokens.py",
+    "tests/frontend/qin-751-script-review-json.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1058.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-751：/api/chat 与 /api/chat/agent 支持 system_prompt、受控 max_output_tokens 与 finish_reason；剧集流水线显式请求 4096 tokens 并稳健剥离送审 JSON 外层围栏，同步更新原生 select 基线行号与前端回归测试。"
+}
