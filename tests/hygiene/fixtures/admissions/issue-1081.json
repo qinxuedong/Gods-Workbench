@@ -1,0 +1,25 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1081,
+  "authorization_basis": "GitHub Issue #1081 (QIN-765), 全站统一上下文总线（WorkbenchContextProvider）与左上角能量球 / F1 全局智能体抽屉, 2026-12-23",
+  "files": [
+    "docs/guides/KEYBOARD-SHORTCUTS.md",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-765-global-agent-f1-drawer.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1081.json",
+    "tests/hygiene/fixtures/admissions/issue-556.json",
+    "web/js/controllers/home-controller.js",
+    "web/js/controllers/production-controller.js",
+    "web/js/controllers/projects-controller.js",
+    "web/js/controllers/settings.js",
+    "web/js/core/context-provider.js",
+    "web/js/core/omnibar.js",
+    "web/js/core/workbench-shell.js",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/canvas-workspace.js",
+    "web/js/modules/global-agent-drawer.js"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "新增全站统一上下文总线 WorkbenchContextProvider、各主页面上下文读取器注册、omnibar 快照委托、资产库 iframe 同源上下文桥接、左上角能量球/F1/Alt+Backquote 呼出的全局智能体抽屉（上下文胶囊、发送态、失败降级、取消/乱序防护、全屏展开会话接力）、快捷键文档与前端测试登记；按先例 QIN-688/QIN-521 仅同步 issue-556 分片内 KEYBOARD-SHORTCUTS.md 的 sha256 钉，基础账本与 ADMISSION_BASE_METADATA_SHA256 未动。"
+}

@@ -79,19 +79,19 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/pages/projects.html",
-    "line": 776,
+    "line": 836,
     "col": 13,
     "pattern": "w-full"
   },
   {
     "file": "web/pages/projects.html",
-    "line": 914,
+    "line": 1007,
     "col": 13,
     "pattern": "w-full"
   },
   {
     "file": "web/pages/projects.html",
-    "line": 922,
+    "line": 1015,
     "col": 13,
     "pattern": "w-full"
   },

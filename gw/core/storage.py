@@ -1156,6 +1156,14 @@ PROJECT_WORKSPACE_BUCKETS: tuple[str, ...] = (
     "05_exports",
 )
 _PROJECT_WORKSPACE_BUCKET_SET = frozenset(PROJECT_WORKSPACE_BUCKETS)
+#: 支持按分集子目录（EPxx）二级分桶的阶段目录（QIN-754 PM 护栏）。
+EPISODE_SCOPED_BUCKETS: frozenset[str] = frozenset(
+    {"01_script", "03_animatic", "04_clips", "05_exports"}
+)
+#: 项目分桶产物逻辑相对路径前缀（与旧 media_output / registry_uploads 解耦）。
+PROJECT_MEDIA_PREFIX = "projects_root"
+_EPISODE_SUBDIR_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+_CANONICAL_EPISODE_CODE_RE = re.compile(r"^(?:[Ss]\d{1,3})?[Ee][Pp]\d{1,4}$")
 _PROJECT_DIR_ILLEGAL_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 _PROJECT_DIR_WHITESPACE_RE = re.compile(r"\s+")
 _PROJECT_DIR_RESERVED_WIN_NAMES = frozenset(
@@ -1348,14 +1356,354 @@ def sanitize_project_dir_name(project_name: str, project_id: str) -> str:
     return f"{cleaned}__{short_id}"
 
 
+def _normalize_overlap_compare_path(path: Path) -> Path:
+    """规范化路径用于父子嵌套/重叠比较（Windows 下大小写不敏感）。"""
+    resolved = path.expanduser().resolve(strict=False)
+    return Path(os.path.normcase(os.path.normpath(str(resolved))))
+
+
+def _paths_overlap_or_nest(left: Path, right: Path) -> bool:
+    """判断两个路径是否相等或互为父子目录。"""
+    a = _normalize_overlap_compare_path(left)
+    b = _normalize_overlap_compare_path(right)
+    if a == b:
+        return True
+    try:
+        if a.is_relative_to(b) or b.is_relative_to(a):
+            return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def assert_no_public_asset_root_overlap(
+    target_dir: Path,
+    *,
+    code: str = "PROJECT_WORKSPACE_OVERLAPS_ASSET_ROOT",
+    status_code: int = 400,
+) -> None:
+    """校验项目目录不得与已挂载的外部公共资产源目录重叠或互为父子路径。"""
+    for root in allowed_roots():
+        if _paths_overlap_or_nest(target_dir, root):
+            raise CleanroomException(
+                status_code,
+                code,
+                "项目目录不得与已挂载的外部公共资产源目录重叠或互为父子路径",
+            )
+
+
+def validate_project_workspace_dir(
+    raw_path: str,
+    *,
+    allow_create: bool = True,
+    check_writable: bool = True,
+) -> Path:
+    """校验自定义项目文件夹路径：复用 Projects Root 安全边界并禁止与外部公共资产源父子嵌套。"""
+    if isinstance(raw_path, str):
+        stripped = unicodedata.normalize("NFC", raw_path.strip())
+        if (
+            stripped
+            and "\x00" not in stripped
+            and not any(ord(ch) < 32 for ch in stripped)
+            and _is_absolute_projects_root_path(stripped)
+            and ".." not in Path(stripped).parts
+            and ".." not in re.split(r"[\\/]+", stripped)
+        ):
+            assert_no_public_asset_root_overlap(Path(stripped))
+    resolved = validate_projects_root(
+        raw_path,
+        allow_create=allow_create,
+        check_writable=check_writable,
+    )
+    assert_no_public_asset_root_overlap(resolved)
+    return resolved
+
+
+def assert_no_project_workspace_conflict(
+    target_dir: Path,
+    *,
+    existing_workspace_dirs: Iterable[Path] = (),
+    projects_root: Path | None = None,
+    code: str = "PROJECT_WORKSPACE_CONFLICT",
+    status_code: int = 400,
+) -> None:
+    """校验项目物理目录不得与全局项目媒体根路径相同/包含之，且不得与任意未物理清除项目目录重叠或互为父子。"""
+    target_norm = _normalize_overlap_compare_path(target_dir)
+    if projects_root is not None:
+        root_norm = _normalize_overlap_compare_path(projects_root)
+        if target_norm == root_norm:
+            raise CleanroomException(
+                status_code,
+                code,
+                "项目目录不得与全局项目媒体根路径相同",
+            )
+        try:
+            if root_norm.is_relative_to(target_norm):
+                raise CleanroomException(
+                    status_code,
+                    code,
+                    "项目目录不得包含全局项目媒体根路径",
+                )
+        except (OSError, ValueError):
+            pass
+
+    for existing_dir in existing_workspace_dirs:
+        if _paths_overlap_or_nest(target_dir, existing_dir):
+            raise CleanroomException(
+                status_code,
+                code,
+                "项目目录不得与已有项目的物理目录相同或互为父子路径",
+            )
+
+
+def cleanup_created_workspace_dirs(created_dirs: Iterable[Path]) -> None:
+    """仅逆序回收本次调用新创建的空目录，绝不删除已存在的用户目录或非空目录。"""
+    for path in reversed(list(created_dirs)):
+        with contextlib.suppress(OSError):
+            path.rmdir()
+
+
+def create_default_project_workspace_dir(
+    root: Path,
+    dir_name: str,
+    *,
+    created_dirs: list[Path] | None = None,
+) -> Path:
+    """新建项目在 default 模式下创建冻结子目录，并精确记录本次新建的目录以便失败回滚。"""
+    safe_name = _validate_frozen_project_dir_segment(dir_name)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise CleanroomException(
+            503,
+            "PROJECTS_ROOT_UNAVAILABLE",
+            "无法创建项目媒体根路径，请检查目录权限",
+        ) from exc
+    _check_no_reparse_in_chain(root, code="OUTPUT_PATH_NOT_ALLOWED")
+
+    candidate = root / safe_name
+    pre_exists = False
+    with contextlib.suppress(OSError):
+        os.lstat(candidate)
+        pre_exists = True
+
+    resolved = _checked_relative_dir(root, (safe_name,), create=True)
+    if not pre_exists and created_dirs is not None:
+        created_dirs.append(resolved)
+    return resolved
+
+
+def initialize_project_workspace_buckets(
+    workspace_dir: Path,
+    *,
+    created_dirs: list[Path] | None = None,
+) -> Path:
+    """在已校验的项目物理目录下初始化标准 5 阶段子目录（01_script..05_exports），并可记录本次新建的空桶目录。"""
+    _check_no_reparse_in_chain(workspace_dir, code="PROJECT_WORKSPACE_UNAVAILABLE")
+    for bucket in PROJECT_WORKSPACE_BUCKETS:
+        candidate = workspace_dir / bucket
+        pre_exists = False
+        with contextlib.suppress(OSError):
+            os.lstat(candidate)
+            pre_exists = True
+        resolved_bucket = _checked_relative_dir(workspace_dir, (bucket,), create=True)
+        if not pre_exists and created_dirs is not None:
+            created_dirs.append(resolved_bucket)
+    return workspace_dir
+
+
+def _validate_frozen_project_dir_segment(raw_dir: str) -> str:
+    """校验 default 模式下冻结的相对项目目录名（单段、无路径穿越或非法字符）。"""
+    from pathlib import PureWindowsPath
+
+    value = unicodedata.normalize("NFC", str(raw_dir or "").strip())
+    if (
+        not value
+        or len(value) > 128
+        or "/" in value
+        or "\\" in value
+        or ":" in value
+        or value in {".", ".."}
+        or value.endswith((" ", "."))
+        or _PROJECT_DIR_ILLEGAL_CHARS_RE.search(value)
+        or PureWindowsPath(value).is_reserved()
+    ):
+        raise CleanroomException(
+            503,
+            "PROJECT_WORKSPACE_UNAVAILABLE",
+            "项目绑定的目录锚点不合法，已拒绝回落",
+        )
+    return value
+
+
+def sanitize_episode_subdir(episode_code: str | None) -> str | None:
+    """校验并归一化分集二级子目录名（100% 纯 ASCII，如 EP01 / S01EP02）。"""
+    from pathlib import PureWindowsPath
+
+    if episode_code is None:
+        return None
+    raw = str(episode_code).strip()
+    if not raw:
+        return None
+    if _CANONICAL_EPISODE_CODE_RE.fullmatch(raw):
+        raw = raw.upper()
+    if (
+        not _EPISODE_SUBDIR_RE.fullmatch(raw)
+        or raw in {".", ".."}
+        or PureWindowsPath(raw).is_reserved()
+    ):
+        raise CleanroomException(
+            400,
+            "INVALID_EPISODE_CODE",
+            "分集子目录名必须为纯 ASCII 标识（例如 EP01 或 S01EP01）",
+        )
+    return raw
+
+
+def sanitize_ascii_media_filename(
+    raw_name: str,
+    *,
+    default_stem: str = "media",
+    default_ext: str = "",
+    max_len: int = 96,
+) -> str:
+    """将任意原始文件名清洗为 100% 纯 ASCII 安全单段文件名（遵循 GLOBAL-NAMING-SPEC）。"""
+    from pathlib import PureWindowsPath
+
+    raw = str(raw_name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    stem, dot, ext = raw.rpartition(".")
+    if not dot:
+        stem, ext = raw, ""
+    clean_stem = "".join(ch for ch in stem if ch.isascii() and (ch.isalnum() or ch in "-_")).strip("-_")
+    if not clean_stem:
+        clean_stem = default_stem
+    if clean_stem.upper() in _PROJECT_DIR_RESERVED_WIN_NAMES or PureWindowsPath(clean_stem).is_reserved():
+        clean_stem = f"f_{clean_stem}"
+    raw_ext = ext or default_ext.lstrip(".")
+    clean_ext = "".join(ch for ch in raw_ext if ch.isascii() and ch.isalnum()).lower()[:16]
+    budget = max(8, max_len - (len(clean_ext) + 1 if clean_ext else 0))
+    clean_stem = clean_stem[:budget].rstrip("-_") or default_stem
+    return f"{clean_stem}.{clean_ext}" if clean_ext else clean_stem
+
+
+def write_file_atomic(target: Path, data: bytes) -> int:
+    """使用同目录唯一 .part 临时文件 + fsync + os.replace 原子落盘，失败时清理半文件。"""
+    import uuid
+
+    partial = target.parent / f".{target.name}.{uuid.uuid4().hex[:8]}.part"
+    try:
+        with partial.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(partial, target)
+    except Exception:
+        try:
+            partial.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return len(data)
+
+
+def _projects_state_file_candidates() -> list[Path]:
+    """返回当前上下文可能存放 projects.json 的候选路径（零循环依赖）。"""
+    candidates: list[Path] = []
+    try:
+        from gw.workspaces import context as workspace_context
+
+        exec_root = workspace_context.execution_root()
+        if exec_root is not None:
+            candidates.append(Path(exec_root).expanduser().resolve(strict=False) / "projects.json")
+    except Exception:
+        pass
+    try:
+        d_root = data_root().expanduser().resolve(strict=False) / "projects.json"
+        if d_root not in candidates:
+            candidates.append(d_root)
+    except Exception:
+        pass
+    return candidates
+
+
+def _lookup_persisted_project_workspace_binding(
+    project_id: str | None = None,
+    *,
+    project_dir_hint: str | None = None,
+) -> tuple[str | None, str | None]:
+    """从持久化 projects.json 查询项目的 (workspace_dir, workspace_mode) 绑定。
+
+    - 不导入 gw.projects_hub，避免循环依赖；
+    - 仅做只读查找：文件不存在、结构缺失或老项目未登记绑定时返回 (None, None)。
+    """
+    pid = str(project_id or "").strip()
+    dir_hint = str(project_dir_hint or "").strip()
+    if not pid and not dir_hint:
+        return None, None
+    hint_short: str | None = None
+    if dir_hint and "__" in dir_hint:
+        tail = dir_hint.rsplit("__", 1)[-1]
+        if len(tail) == 10 and all(ch in "0123456789abcdef" for ch in tail.lower()):
+            hint_short = tail.lower()
+
+    for projects_path in _projects_state_file_candidates():
+        try:
+            if not projects_path.is_file():
+                continue
+            raw_data = json.loads(projects_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw_data, dict):
+            continue
+        projects = raw_data.get("projects")
+        if not isinstance(projects, dict):
+            continue
+
+        record: dict[str, Any] | None = None
+        if pid:
+            candidate = projects.get(pid)
+            if isinstance(candidate, dict):
+                record = candidate
+        elif dir_hint:
+            for item_id, candidate in projects.items():
+                if not isinstance(candidate, dict):
+                    continue
+                cand_dir = str(candidate.get("workspace_dir") or "").strip()
+                if cand_dir and cand_dir == dir_hint:
+                    record = candidate
+                    break
+            if record is None and hint_short is not None:
+                for item_id, candidate in projects.items():
+                    if not isinstance(candidate, dict):
+                        continue
+                    if hashlib.sha256(str(item_id).encode("utf-8")).hexdigest()[:10] == hint_short:
+                        record = candidate
+                        break
+
+        if record is not None:
+            raw_dir = str(record.get("workspace_dir") or "").strip()
+            raw_mode = str(record.get("workspace_mode") or "").strip() or None
+            if raw_dir:
+                return raw_dir, raw_mode
+            return None, None
+    return None, None
+
+
 def resolve_project_workspace_dir(
     project_id: str,
     project_name: str,
     bucket: str | None = None,
     *,
+    episode_code: str | None = None,
     create: bool = False,
+    workspace_dir: str | None = None,
+    workspace_mode: str | None = None,
 ) -> Path:
-    """统一项目物理目录解析器（支持标准 5 阶段子目录与防路径逃逸拦截）。"""
+    """统一项目物理目录解析器（支持冻结目录锚点、custom/default 失联 fail-closed、标准 5 桶、EPxx 分集子目录与老项目回落）。
+
+    当调用方未显式传入 `workspace_dir` / `workspace_mode` 时，自动按 `project_id` 从持久化
+    `projects.json` 查询绑定锚点，确保下游媒体上传/生成/导出无需修改调用签名即可尊重项目目录绑定。
+    """
     if bucket is not None:
         if not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET:
             raise CleanroomException(
@@ -1363,7 +1711,91 @@ def resolve_project_workspace_dir(
                 "INVALID_PROJECT_BUCKET",
                 f"非法的项目阶段子目录：{bucket}",
             )
+
+    ep_dir = sanitize_episode_subdir(episode_code) if (bucket in EPISODE_SCOPED_BUCKETS) else None
+    sub_segments: tuple[str, ...]
+    if bucket is None:
+        sub_segments = ()
+    elif ep_dir is not None:
+        sub_segments = (bucket, ep_dir)
+    else:
+        sub_segments = (bucket,)
+
+    if workspace_dir is None and workspace_mode is None and project_id:
+        workspace_dir, workspace_mode = _lookup_persisted_project_workspace_binding(project_id)
+
+    raw_bound = workspace_dir.strip() if isinstance(workspace_dir, str) else ""
+    is_custom = workspace_mode == "custom" or (
+        workspace_mode is None and bool(raw_bound) and _is_absolute_projects_root_path(raw_bound)
+    )
+    if is_custom:
+        if not raw_bound:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目自定义目录绑定缺失，已拒绝静默回落",
+            )
+        try:
+            resolved_custom = validate_project_workspace_dir(
+                raw_bound,
+                allow_create=False,
+                check_writable=create,
+            )
+        except CleanroomException as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                f"项目绑定的自定义目录不可用：{exc.message}",
+            ) from exc
+        if sub_segments:
+            return _checked_relative_dir(resolved_custom, sub_segments, create=create)
+        return resolved_custom
+
     root = get_effective_projects_root()
+    if raw_bound:
+        dir_name = _validate_frozen_project_dir_segment(raw_bound)
+        _check_no_reparse_in_chain(root, code="PROJECT_WORKSPACE_UNAVAILABLE")
+        project_root = root / dir_name
+        try:
+            info = os.lstat(project_root)
+        except FileNotFoundError:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录在当前项目媒体根路径下不存在，已拒绝静默重建",
+            ) from None
+        except OSError as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不可访问，已拒绝静默回落",
+            ) from exc
+        if stat.S_ISLNK(info.st_mode) or _is_reparse_point_info(info):
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不允许符号链接或重解析点",
+            )
+        if not stat.S_ISDIR(info.st_mode):
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不是有效目录",
+            )
+        try:
+            resolved_root = root.resolve(strict=True)
+            resolved_project = project_root.resolve(strict=True)
+            resolved_project.relative_to(resolved_root)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目绑定的默认子目录不在允许的项目媒体根路径内",
+            ) from exc
+        if sub_segments:
+            return _checked_relative_dir(resolved_project, sub_segments, create=create)
+        return resolved_project
+
     if create:
         try:
             root.mkdir(parents=True, exist_ok=True)
@@ -1374,9 +1806,158 @@ def resolve_project_workspace_dir(
                 "无法创建项目媒体根路径，请检查目录权限",
             ) from exc
         _check_no_reparse_in_chain(root, code="OUTPUT_PATH_NOT_ALLOWED")
+
     dir_name = sanitize_project_dir_name(project_name, project_id)
-    segments = (dir_name, bucket) if bucket is not None else (dir_name,)
+    segments: tuple[str, ...] = (dir_name, *sub_segments)
     return _checked_relative_dir(root, segments, create=create)
+
+
+def format_project_media_relative_path(
+    project_id: str,
+    project_name: str,
+    bucket: str,
+    filename: str,
+    *,
+    episode_code: str | None = None,
+) -> str:
+    """构造项目分桶产物的受管逻辑相对路径 `projects_root/<项目目录>/<桶>/[EPxx/]<纯ASCII文件名>`。
+
+    - default 冻结目录项目优先使用持久化冻结子目录名（改名后仍保持一致）；
+    - custom 目录项目使用 `<清洗名>__<short_id>` 作为不含宿主机绝对路径的逻辑锚点，
+      读回时由 `resolve_project_media_path` 自动映射到受管 custom 物理目录。
+    """
+    if not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET:
+        raise CleanroomException(400, "INVALID_PROJECT_BUCKET", f"非法的项目阶段子目录：{bucket}")
+    safe_name = _validate_safe_segment(
+        filename,
+        code="INVALID_FILENAME",
+        message="项目媒体文件名必须为纯 ASCII 安全单段名",
+    )
+    bound_dir, bound_mode = _lookup_persisted_project_workspace_binding(project_id)
+    if (
+        bound_dir
+        and bound_mode != "custom"
+        and not _is_absolute_projects_root_path(bound_dir)
+    ):
+        dir_name = _validate_frozen_project_dir_segment(bound_dir)
+    else:
+        dir_name = sanitize_project_dir_name(project_name, project_id)
+    ep_dir = sanitize_episode_subdir(episode_code) if (bucket in EPISODE_SCOPED_BUCKETS) else None
+    if ep_dir is not None:
+        return f"{PROJECT_MEDIA_PREFIX}/{dir_name}/{bucket}/{ep_dir}/{safe_name}"
+    return f"{PROJECT_MEDIA_PREFIX}/{dir_name}/{bucket}/{safe_name}"
+
+
+def resolve_project_media_path(
+    raw_path: str,
+    *,
+    must_exist: bool = True,
+    expected_project_dir: str | None = None,
+    expected_project_id: str | None = None,
+) -> Path:
+    """将逻辑相对路径 `projects_root/<项目目录>/<桶>/[EPxx/]<文件名>` 解析为真实文件并严控安全边界。
+
+    兼容三类项目：
+    1. custom 自定义目录项目：通过项目持久化绑定映射到已校验的 custom 物理根目录（失联/软链 fail-closed 返回 503）；
+    2. default 冻结目录项目：在受管 ProjectsRoot 下按冻结目录解析；
+    3. 老项目回落：在受管 ProjectsRoot 下按 `<项目目录>` 解析。
+    """
+    from pathlib import PureWindowsPath
+
+    raw = str(raw_path or "")
+    pieces = raw.replace("\\", "/").split("/")
+    if (
+        not raw
+        or len(raw) > 2048
+        or ":" in raw
+        or any(ord(ch) < 32 for ch in raw)
+        or len(pieces) not in (4, 5)
+        or pieces[0] != PROJECT_MEDIA_PREFIX
+        or any(
+            part in {"", ".", ".."}
+            or part.endswith((" ", "."))
+            or PureWindowsPath(part).is_reserved()
+            for part in pieces
+        )
+    ):
+        raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "目标不是已准入的项目工作区产物")
+
+    project_dir = pieces[1]
+    bucket = pieces[2]
+    if bucket not in _PROJECT_WORKSPACE_BUCKET_SET:
+        raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "目标不在合法的项目阶段子目录内")
+    if len(pieces) == 5:
+        episode_dir = pieces[3]
+        filename = pieces[4]
+        if bucket not in EPISODE_SCOPED_BUCKETS or not _EPISODE_SUBDIR_RE.fullmatch(episode_dir):
+            raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "目标分集子目录不合法")
+    else:
+        filename = pieces[3]
+    if not _SAFE_SEGMENT_RE.fullmatch(filename):
+        raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "项目产物文件名必须为纯 ASCII 安全名")
+
+    if expected_project_dir is not None and project_dir != expected_project_dir:
+        raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "目标文件不属于当前项目工作区")
+    if expected_project_id is not None:
+        pid = str(expected_project_id or "").strip()
+        if pid:
+            expected_short = hashlib.sha256(pid.encode("utf-8")).hexdigest()[:10]
+            if not project_dir.endswith(f"__{expected_short}"):
+                raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "目标文件与资产所属项目不匹配")
+
+    bound_dir, bound_mode = _lookup_persisted_project_workspace_binding(
+        expected_project_id,
+        project_dir_hint=project_dir,
+    )
+    is_custom_binding = bool(bound_dir) and (
+        bound_mode == "custom" or _is_absolute_projects_root_path(bound_dir or "")
+    )
+    if is_custom_binding:
+        try:
+            base = validate_project_workspace_dir(
+                bound_dir or "",
+                allow_create=False,
+                check_writable=False,
+            )
+        except CleanroomException as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                f"项目绑定的自定义目录不可用：{exc.message}",
+            ) from exc
+        rel_parts = pieces[2:]
+    else:
+        root = get_effective_projects_root()
+        base = root.expanduser().resolve(strict=False)
+        _check_no_reparse_in_chain(base, code="OUTPUT_PATH_NOT_ALLOWED")
+        rel_parts = pieces[1:]
+
+    current = base
+    exists = True
+    for index, part in enumerate(rel_parts):
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            exists = False
+            continue
+        except OSError:
+            raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "无法安全核实项目产物路径") from None
+        if stat.S_ISLNK(info.st_mode) or _is_reparse_point_info(info):
+            raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "项目产物路径不允许链接或重解析点")
+        require_directory = index < len(rel_parts) - 1
+        if not (stat.S_ISDIR(info.st_mode) if require_directory else stat.S_ISREG(info.st_mode)):
+            raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "项目产物路径类型不符合准入要求")
+    try:
+        resolved = current.resolve(strict=must_exist)
+        resolved.relative_to(base)
+    except FileNotFoundError:
+        raise CleanroomException(404, "FILE_NOT_FOUND", "项目产物不存在") from None
+    except (ValueError, OSError, RuntimeError):
+        raise CleanroomException(403, "OUTPUT_PATH_NOT_ALLOWED", "目标不在受管项目媒体根路径内") from None
+    if must_exist and not exists:
+        raise CleanroomException(404, "FILE_NOT_FOUND", "项目产物不存在")
+    return resolved
 
 
 def _output_parts(raw_path: str) -> list[str]:
@@ -1425,7 +2006,10 @@ def _checked_output_path(raw_path: str, *, must_exist: bool, directory: bool = F
 
 
 def resolve_output_path(raw_path: str, *, must_exist: bool = True) -> Path:
-    """通用产物只接收相对数据根路径，内部状态即使存在也不得被下载或删除。"""
+    """通用产物只接收受管相对路径（旧 data_root 产物或新 projects_root 项目分桶产物），内部状态不得被访问。"""
+    normalized = str(raw_path or "").replace("\\", "/")
+    if normalized.startswith(f"{PROJECT_MEDIA_PREFIX}/"):
+        return resolve_project_media_path(raw_path, must_exist=must_exist)
     return _checked_output_path(raw_path, must_exist=must_exist)
 
 

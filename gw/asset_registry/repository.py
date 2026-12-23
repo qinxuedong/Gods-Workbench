@@ -6301,9 +6301,93 @@ def export_pdf(asset_ids: List[str]) -> bytes:
 # Phase 12 路由对齐补充（A2）
 # ---------------------------------------------------------------------------
 
-def _resolve_display(display: str, *, root_id: Optional[str] = None) -> Path:
+STORAGE_DOMAIN_PROJECT_OWNED = "project_owned"
+STORAGE_DOMAIN_SHARED_POOL = "shared_pool"
+
+
+def register_project_media_asset(
+    *,
+    project_id: str,
+    bucket: str,
+    display_path: str,
+    name: str,
+    kind: str,
+    size_bytes: Optional[int] = None,
+    sha256: Optional[str] = None,
+    duration: Optional[float] = None,
+    episode_code: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """在项目分桶产物真实落盘之后登记资产，强制校验文件存在且归属当前项目。
+
+    失败关闭：文件尚未落盘或路径越出当前项目目录时拒绝写入资产注册表，不留悬空记录。
+    """
+    pid = str(project_id or "").strip()
+    if not pid:
+        raise CleanroomException(400, "INVALID_REQUEST", "project_id 不能为空")
+    if bucket not in storage.PROJECT_WORKSPACE_BUCKETS:
+        raise CleanroomException(400, "INVALID_PROJECT_BUCKET", f"非法的项目阶段子目录：{bucket}")
+    normalized_display = str(display_path or "").replace("\\", "/")
+    resolved = storage.resolve_project_media_path(
+        normalized_display,
+        must_exist=True,
+        expected_project_id=pid,
+    )
+    actual_size = int(size_bytes) if size_bytes is not None else int(resolved.stat().st_size)
+    safe_ep = (
+        storage.sanitize_episode_subdir(episode_code)
+        if (episode_code and bucket in storage.EPISODE_SCOPED_BUCKETS)
+        else None
+    )
+    meta = dict(metadata or {})
+    meta["storage_domain"] = STORAGE_DOMAIN_PROJECT_OWNED
+    meta["project_bucket"] = bucket
+    if safe_ep:
+        meta["episode_code"] = safe_ep
+
+    def mutate(raw: Dict[str, Any]) -> Dict[str, Any]:
+        asset_id = _seq(raw, "ast_", raw["assets"].keys())
+        extra: Dict[str, Any] = {
+            "size_bytes": actual_size,
+            "tags": [],
+            "metadata": meta,
+            "project_id": pid,
+            "project_ids": [pid],
+            "display_path": normalized_display,
+            "stored_name": None,
+            "storage_domain": STORAGE_DOMAIN_PROJECT_OWNED,
+        }
+        if sha256:
+            extra["sha256"] = str(sha256)
+            extra["hash_mode"] = "full"
+        if duration is not None:
+            extra["duration"] = duration
+        record = _plain_asset(asset_id, str(name or resolved.name).strip() or resolved.name, kind or "unknown", **extra)
+        raw["assets"][asset_id] = record
+        raw["sequences"][asset_id] = True
+        _upsert_asset_search_documents([dict(record)])
+        _bump(raw)
+        return dict(record)
+
+    return state().mutate(mutate)
+
+
+def _resolve_display(
+    display: str,
+    *,
+    root_id: Optional[str] = None,
+    expected_project_dir: Optional[str] = None,
+    expected_project_id: Optional[str] = None,
+) -> Path:
     """把相对展示路径解析回允许根目录内的真实文件；越界或缺失一律失败关闭。"""
     normalized = str(display or "").replace("\\", "/")
+    if normalized.startswith(f"{storage.PROJECT_MEDIA_PREFIX}/"):
+        return storage.resolve_project_media_path(
+            normalized,
+            must_exist=True,
+            expected_project_dir=expected_project_dir,
+            expected_project_id=expected_project_id,
+        )
     if normalized.startswith(("registry_uploads/", "media_output/")):
         # 上传素材与受管产物（如 QIN-581 的 LUT 渲染结果）都落在产物命名空间。
         return storage.resolve_output_path(normalized)
@@ -6423,8 +6507,13 @@ def _media_file_in_state(raw: dict, asset_id: str, version_id: Optional[str] = N
         # 上传素材（QIN-550）：display_path 为空时回退受管 registry_uploads 内的
         # stored_name 文件；失败关闭返回 None，不伪造可读性。
         return _stored_name_media_path(str(asset_record.get("stored_name") or ""))
+    expected_project_id = str(asset_record.get("project_id") or "").strip() or None
     try:
-        path = _resolve_display(str(display), root_id=str(root_id) if root_id else None)
+        path = _resolve_display(
+            str(display),
+            root_id=str(root_id) if root_id else None,
+            expected_project_id=expected_project_id,
+        )
     except CleanroomException as exc:
         if exc.code == "ROOT_ID_REQUIRED":
             raise
