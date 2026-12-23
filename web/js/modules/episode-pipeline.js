@@ -2427,7 +2427,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     return `${documentPrompt.positive}\n\n当前模式规则优先级高于通用剧本格式规则：${rules}\n\n${documentPrompt.negative ? `负面约束：${documentPrompt.negative}` : ''}`; }
   function scriptReviewInstruction(mode, text) {
     const rules = scriptReviewRules(mode);
-    return `你是 Gods' Workbench 的剧本审核 agent。当前输出模式：${mode.label}（${mode.key}）。${rules}${scriptReviewFormatRules()}当前剧集提示词库中的 episode_script_review 文档若存在，其审核标准与风格要求一并遵守，但格式冲突时一律以本消息的硬性输出格式为准。审核意见必须针对当前模式，不得把另一种模式的格式要求当作扣分依据。\n\n待审核内容：\n${text}`;
+    return `你是 Gods' Workbench 的剧本审核 agent。当前输出模式：${mode.label}（${mode.key}）。${rules}${scriptReviewFormatRules()}已注入的剧本审核系统提示词中的审核标准与风格要求一并遵守，但格式冲突时一律以本消息的硬性输出格式为准。审核意见必须针对当前模式，不得把另一种模式的格式要求当作扣分依据。\n\n待审核内容：\n${text}`;
   }
   function scriptRevisionInstruction(mode, text, review, generationContext) {
     const settings = scriptGenerationSettingsText(generationContext);
@@ -3107,7 +3107,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     if (target.matches('#newEpisode,[data-open-create]')) return openCreate();
     if (target.matches('#closeCreate,#cancelCreate')) return closeCreate();
     if (target.matches('[data-retry]')) { toast('正在执行：重新读取剧集流水线'); return load(); }
-    if (target.matches('[data-step]')) return switchStep(target.dataset.step);
+    if (target.matches('[data-step]')) return switchStep(target.dataset.step); if (target.matches('[data-storyboard-substep]')) { const nextSub = Number(target.dataset.storyboardSubstep); if ([1, 2, 3].includes(nextSub)) { state.storyboardSubStep = nextSub; render(); } return; }
     if (target.matches('[data-toggle-script-editor]')) { state.scriptEditorMode = state.scriptEditorMode === 'edit' ? 'preview' : 'edit'; render(); return; }
     if (target.matches('[data-confirm-next]')) return switchStep('assets');
     if (target.matches('[data-asset-group]')) { if (pipeline) { state.assetGroups[pipeline.pipeline_id] = target.dataset.assetGroup || 'all'; render(); } return; }
