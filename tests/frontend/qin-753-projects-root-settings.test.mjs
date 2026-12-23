@@ -395,6 +395,75 @@ test('QIN-753 异步/写后刷新: 保存成功后背景刷新失败不得否定
   assert.equal(feedback.dataset.state, 'ok', '写后刷新失败不得否定已成功保存');
 });
 
+test('QIN-753 AC3 冷加载与草稿保护: 冷加载自动回填已持久化路径，未提交编辑草稿不被后台刷新覆盖', async () => {
+  let state = makeProjectsRootSnapshot({
+    configured: true,
+    projects_root: '<persisted_media_drive>/GW_Projects',
+    effective_projects_root: '<persisted_media_drive>/GW_Projects',
+    source: 'custom',
+    revision: 3,
+  });
+  const { document } = await bootSettings({
+    section: 'directories',
+    fetchImpl: async req => {
+      if (!req.url.includes('/api/settings/projects-root')) return null;
+      if (req.method === 'GET') return jsonResponse(state);
+      if (req.method === 'PUT') {
+        state = makeProjectsRootSnapshot({
+          configured: !req.body.reset_default,
+          projects_root: req.body.reset_default ? null : req.body.projects_root,
+          effective_projects_root: req.body.reset_default ? '<data_root>/projects' : req.body.projects_root,
+          source: req.body.reset_default ? 'default' : 'custom',
+          revision: state.revision + 1,
+        });
+        return jsonResponse(state);
+      }
+      return null;
+    },
+  });
+
+  const input = document.querySelector('#projectsRootInput');
+  const badge = document.querySelector('#projectsRootSourceBadge');
+  assert.equal(badge.textContent, '用户自定义');
+  assert.equal(
+    input.value,
+    '<persisted_media_drive>/GW_Projects',
+    '冷加载已持久化路径时，输入框必须自动回填 snapshot.projects_root'
+  );
+
+  // 用户开始编辑未提交草稿后，切换分区再切回不得覆盖草稿
+  input.value = '<draft_drive>/Unsaved_Edit';
+  input.dispatchEvent({ type: 'input', target: input });
+  clickNode(document, '[data-section="general"]');
+  clickNode(document, '[data-section="directories"]');
+  await wait(30);
+  assert.equal(
+    input.value,
+    '<draft_drive>/Unsaved_Edit',
+    '用户正在编辑的未提交草稿不得被重新读取覆盖'
+  );
+
+  // 保存成功后清除脏标记，后续切回目录设置应同步服务端最新真值
+  clickNode(document, '#btnSaveProjectsRoot');
+  await wait(30);
+  assert.equal(input.value, '<draft_drive>/Unsaved_Edit');
+  state = makeProjectsRootSnapshot({
+    configured: true,
+    projects_root: '<server_updated_drive>/GW_Projects_V2',
+    effective_projects_root: '<server_updated_drive>/GW_Projects_V2',
+    source: 'custom',
+    revision: 5,
+  });
+  clickNode(document, '[data-section="general"]');
+  clickNode(document, '[data-section="directories"]');
+  await wait(30);
+  assert.equal(
+    input.value,
+    '<server_updated_drive>/GW_Projects_V2',
+    '保存清脏后重新进入目录分区应回填最新持久化路径'
+  );
+});
+
 test('QIN-753 UI 主题与响应式结构: 支持 dark/light 主题样式与长路径换行防溢出', () => {
   const html = readFileSync(SETTINGS_HTML, 'utf8');
   assert.match(html, /html\[data-theme="light"\]\s+\.gw-projects-root-path/);

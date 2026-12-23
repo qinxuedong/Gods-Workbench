@@ -64,6 +64,8 @@
   let projectsRootLoadGen = 0;
   let projectsRootRevision = null;
   let projectsRootSaving = false;
+  let projectsRootInputDirty = false;
+  let projectsRootLastSavedValue = '';
   try { preferences = JSON.parse(localStorage.getItem(key) || '{}'); } catch(e) {}
   function setSaveState(text){const state=q('#saveState');if(state) state.textContent=text;}
   function save(){localStorage.setItem(key,JSON.stringify(preferences));setSaveState('SAVED');setTimeout(()=>setSaveState('LOCAL SETTINGS'),900);}
@@ -145,7 +147,7 @@
     const params=new URLSearchParams(location.hash.slice(1));params.set('section',section);if(document.documentElement.classList.contains('workspace-embedded'))params.set('embedded','1');history.replaceState(null,'',`${location.pathname}${location.search}#${params.toString()}`);
     if(section==='general' && q('#agentCallLimitCard')) void loadAgentCallLimit({preserveInput:true});
     if(section==='directories' && q('#projectsRootCard')) {
-      void loadProjectsRoot({preserveInput:true});
+      void loadProjectsRoot();
     } else if (typeof cancelProjectsRootLoad === 'function') {
       cancelProjectsRootLoad();
     }
@@ -698,8 +700,12 @@
         diskEl.textContent = '暂不可读取';
       }
     }
-    if (input && !preserveInput) {
-      input.value = snapshot.projects_root || '';
+    const persistedValue = snapshot.projects_root || '';
+    projectsRootLastSavedValue = persistedValue;
+    const isFocusedEditing = Boolean(input && document.activeElement === input && projectsRootInputDirty);
+    const shouldPreserveInput = Boolean(preserveInput) || projectsRootInputDirty || isFocusedEditing;
+    if (input && !shouldPreserveInput) {
+      input.value = persistedValue;
     }
     if (snapshot.status === 'invalid' && snapshot.error_message) {
       setProjectsRootFeedback(`当前配置不可用：${snapshot.error_message}`, 'error');
@@ -759,6 +765,7 @@
       });
       // 使早先未返回的读取失效，直接采纳写响应真值
       projectsRootLoadGen += 1;
+      projectsRootInputDirty = false;
       applyProjectsRootSnapshot(updated, { preserveInput: false });
       setProjectsRootFeedback(
         resetDefault ? '已恢复默认项目媒体根路径。' : '已保存项目媒体根路径。',
@@ -787,6 +794,9 @@
     const input = q('#projectsRootInput');
     btnSave?.addEventListener('click', () => { void submitProjectsRoot({ resetDefault: false }); });
     btnReset?.addEventListener('click', () => { void submitProjectsRoot({ resetDefault: true }); });
+    input?.addEventListener('input', () => {
+      projectsRootInputDirty = input.value.trim() !== projectsRootLastSavedValue;
+    });
     input?.addEventListener('keydown', event => {
       if (event.key === 'Enter') {
         event.preventDefault();
