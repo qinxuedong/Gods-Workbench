@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1052,
+  "authorization_basis": "GitHub Issue #1052, 2026-12-23",
+  "files": [
+    "web/js/modules/episode-pipeline.js",
+    "tests/frontend/qin-749-episode-script-reply.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1052.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-749：修复剧集流水线 episode-pipeline.js 的 responseText 未读取 /api/chat 返回的 reply 字段导致误报「模型返回空结果」及 requestPayload 漏传 provider_id，并新增前端运行态回归测试。"
+}
