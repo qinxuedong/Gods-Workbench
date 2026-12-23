@@ -40,6 +40,37 @@ def _timeline_manifest(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     return manifest
 
 
+def _resolve_lut_asset_path(lut_asset_id: str) -> Path:
+    """校验已登记 LUT 资产存在、未入回收站且类型正确，并返回本地 .cube 文件路径。"""
+    try:
+        asset = asset_repository.get_asset(lut_asset_id)
+    except CleanroomException as exc:
+        if exc.status_code == 404:
+            raise CleanroomException(
+                404, "LUT_ASSET_NOT_FOUND", "时间线引用的 LUT 资产未登记或不可用"
+            ) from exc
+        raise
+    if (
+        not isinstance(asset, Mapping)
+        or asset.get("deleted_at")
+        or asset.get("trashed_at")
+        or str(asset.get("status") or "").strip().lower() in {"trashed", "deleted"}
+    ):
+        raise CleanroomException(
+            404, "LUT_ASSET_NOT_FOUND", "时间线引用的 LUT 资产已删除或不可用"
+        )
+    if str(asset.get("kind") or "").strip().lower() != "lut":
+        raise CleanroomException(
+            400, "INVALID_TIMELINE_LUT", "时间线引用的资产不是 LUT 类型"
+        )
+    media_path = asset_repository.media_file(lut_asset_id)
+    if media_path is None or not Path(media_path).is_file():
+        raise CleanroomException(
+            404, "LUT_ASSET_NOT_FOUND", "时间线引用的 LUT 资产文件缺失或不可用"
+        )
+    return Path(media_path)
+
+
 def _registered_media_paths(manifest: Mapping[str, Any]) -> dict[str, Path]:
     tracks = manifest.get("tracks")
     if not isinstance(tracks, list):
@@ -55,13 +86,18 @@ def _registered_media_paths(manifest: Mapping[str, Any]) -> dict[str, Path]:
             if not isinstance(clip, Mapping):
                 raise CleanroomException(400, "INVALID_TIMELINE_MANIFEST", "时间线片段结构不合法")
             asset_id = str(clip.get("asset_id") or "").strip()
-            if not asset_id:
-                continue
-            if asset_id not in paths:
+            if asset_id and asset_id not in paths:
                 media_path = asset_repository.media_file(asset_id)
                 if media_path is None or not Path(media_path).is_file():
                     raise CleanroomException(404, "MEDIA_NOT_AVAILABLE", "时间线素材未登记或不可用")
                 paths[asset_id] = Path(media_path)
+            overrides = clip.get("overrides")
+            if isinstance(overrides, Mapping):
+                raw_lut = overrides.get("lut")
+                if isinstance(raw_lut, Mapping):
+                    lut_asset_id = str(raw_lut.get("lut_asset_id") or "").strip()
+                    if lut_asset_id and lut_asset_id not in paths:
+                        paths[lut_asset_id] = _resolve_lut_asset_path(lut_asset_id)
     return paths
 
 
