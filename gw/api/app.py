@@ -97,6 +97,10 @@ QUARANTINED_STATIC_PATHS = frozenset({
     "system-prompts/infinite-canvas-prompt-templates.md",
 })
 
+# QIN-752：/static 下前端代码资源必须每次向本地服务协商缓存（ETag/Last-Modified）。
+# 缺少 Cache-Control 时浏览器会按启发式缓存复用旧版 JS/CSS，代码升级后普通刷新不生效。
+STATIC_REVALIDATE_SUFFIXES = (".js", ".mjs", ".css", ".html")
+
 # S-01：**OIDC** Cookie 写操作 Origin 门禁的豁免路径（OIDC 认证端点自身）。
 # OIDC 登录发起/登出/首次引导不以现有 Cookie 会话为前提，必须能在缺失 Origin 时工作，
 # 否则 OIDC 会话一旦失效就无法登出、也无法重新登录。
@@ -665,6 +669,14 @@ def create_app(*, agent_integration_factory=None) -> FastAPI:
             )
         else:
             response = await call_next(request)
+
+        # QIN-752：只给 /static 前端代码资源补 no-cache，字体/图片等二进制资源不受影响；
+        # 使用 setdefault，保留路由已显式声明的 Cache-Control（如 private, no-store）。
+        request_path = request.url.path
+        if request_path.startswith("/static/") and request_path.lower().endswith(
+            STATIC_REVALIDATE_SUFFIXES
+        ):
+            response.headers.setdefault("Cache-Control", "no-cache")
 
         script_src = "'self' 'unsafe-inline'"
         if (
