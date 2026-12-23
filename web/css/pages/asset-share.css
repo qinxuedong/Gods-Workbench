@@ -192,3 +192,137 @@ to {transform:rotate(360deg)}}
   --scrollbar: var(--sf-faint);
   --scrollbar-hover: var(--sf-muted);
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）公开分享页全状态浅色覆盖 */
+html[data-theme="light"] {
+  color-scheme: light !important;
+  --bg: rgb(234, 232, 226) !important;
+  --panel: rgb(252, 251, 248) !important;
+  --line: rgb(198, 196, 188) !important;
+  --muted: rgb(75, 80, 88) !important;
+  --text: rgb(30, 32, 36) !important;
+  --brand: rgb(117, 85, 28) !important;
+  --danger: rgb(180, 35, 24) !important;
+}
+html[data-theme="light"] body,
+html[data-theme="light"] body.gw-page--asset-share,
+html[data-theme="light"] body.gw-signal.gw-legacy-signal.gw-page--asset-share {
+  color-scheme: light !important;
+  background-color: rgb(234, 232, 226) !important;
+  background-image: none !important;
+  color: rgb(30, 32, 36) !important;
+  --bg: rgb(234, 232, 226) !important;
+  --panel: rgb(252, 251, 248) !important;
+  --line: rgb(198, 196, 188) !important;
+  --muted: rgb(75, 80, 88) !important;
+  --text: rgb(30, 32, 36) !important;
+  --brand: rgb(117, 85, 28) !important;
+  --danger: rgb(180, 35, 24) !important;
+  --gw-bg: rgb(234, 232, 226) !important;
+  --gw-surface: rgb(252, 251, 248) !important;
+  --gw-surface-2: rgb(229, 227, 220) !important;
+  --gw-surface-3: rgb(243, 242, 238) !important;
+  --gw-line: rgb(198, 196, 188) !important;
+  --gw-line-strong: rgb(158, 154, 144) !important;
+  --gw-text: rgb(30, 32, 36) !important;
+  --gw-muted: rgb(75, 80, 88) !important;
+  --gw-faint: rgb(94, 99, 108) !important;
+  --page: rgb(234, 232, 226) !important;
+  --sf-bg: rgb(234, 232, 226) !important;
+  --sf-surface: rgb(252, 251, 248) !important;
+  --sf-content: rgb(252, 251, 248) !important;
+  --sf-raised: rgb(243, 242, 238) !important;
+  --sf-text: rgb(30, 32, 36) !important;
+  --sf-muted: rgb(75, 80, 88) !important;
+  --sf-faint: rgb(94, 99, 108) !important;
+  --sf-line: rgb(198, 196, 188) !important;
+  --sf-line-strong: rgb(158, 154, 144) !important;
+  --sf-amber: rgb(117, 85, 28) !important;
+}
+html[data-theme="light"] body .share-access-card,
+html[data-theme="light"] body .share-head,
+html[data-theme="light"] body .share-assets,
+html[data-theme="light"] body .share-review,
+html[data-theme="light"] body .share-tools {
+  background: var(--panel) !important;
+  background-image: none !important;
+  border-color: var(--line) !important;
+  color: var(--text) !important;
+  box-shadow: 0 8px 24px rgb(45 42 34 / .08) !important;
+}
+html[data-theme="light"] body .share-head {
+  background: rgb(243, 242, 238) !important;
+}
+html[data-theme="light"] body .share-head :is(h1, strong) {
+  color: var(--text) !important;
+}
+html[data-theme="light"] body .share-brand span,
+html[data-theme="light"] body .share-access-card p,
+html[data-theme="light"] body .share-asset-row span,
+html[data-theme="light"] body .share-comment time,
+html[data-theme="light"] body .share-comment footer,
+html[data-theme="light"] body .share-empty {
+  color: var(--muted) !important;
+}
+html[data-theme="light"] body .share-access-card input,
+html[data-theme="light"] body .share-comment-form input,
+html[data-theme="light"] body .share-comment-form textarea {
+  background: rgb(255, 255, 255) !important;
+  background-image: none !important;
+  border-color: var(--line) !important;
+  color: var(--text) !important;
+}
+html[data-theme="light"] body .share-access-error,
+html[data-theme="light"] body .share-tools .share-time {
+  color: var(--danger) !important;
+}
+html[data-theme="light"] body .share-tools .share-time {
+  background-color: var(--gw-error-bg) !important;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+html[data-theme="light"] body .share-head-actions a {
+  background: rgb(255, 255, 255) !important;
+  border-color: var(--line) !important;
+  color: var(--text) !important;
+}
+html[data-theme="light"] body .share-asset-row {
+  background: transparent !important;
+  color: var(--text) !important;
+}
+html[data-theme="light"] body .share-asset-row.active {
+  background: rgb(241, 232, 210) !important;
+  color: var(--text) !important;
+  border-left-color: var(--brand) !important;
+}
+html[data-theme="light"] body .share-asset-row.active span {
+  color: var(--brand) !important;
+}
+html[data-theme="light"] body .share-asset-thumb {
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] body .share-stage {
+  background: radial-gradient(circle at 50% 35%, rgb(243, 242, 238), rgb(234, 232, 226) 75%) !important;
+  border-color: var(--line) !important;
+}
+html[data-theme="light"] body .share-watermark {
+  color: rgb(75 80 88 / .25) !important;
+}
+html[data-theme="light"] body .share-comment {
+  background: rgb(243, 242, 238) !important;
+  border-color: var(--line) !important;
+}
+html[data-theme="light"] body .share-comment p {
+  color: var(--text) !important;
+}
+html[data-theme="light"] body .share-spinner {
+  border-color: var(--line) !important;
+  border-top-color: var(--brand) !important;
+  color: var(--brand) !important;
+}
+html[data-theme="light"] body #shareApp [role="status"],
+html[data-theme="light"] body #shareApp .share-status {
+  color: var(--muted) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

@@ -2001,3 +2001,231 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）工作流页浅色变量与硬编码覆盖 */
+html[data-theme="light"] .workflow-workbench,
+html[data-theme="light"] body.workflow-workbench {
+  --surface: rgb(234, 232, 226) !important;
+  --surface-deep: rgb(222, 220, 213) !important;
+  --surface-panel: rgb(243, 242, 238) !important;
+  --surface-raised: rgb(252, 251, 248) !important;
+  --surface-card-top: rgb(252, 251, 248) !important;
+  --surface-card-bottom: rgb(243, 242, 238) !important;
+  --border-subtle: rgb(198, 196, 188) !important;
+  --border-gold: rgb(117 85 28 / .35) !important;
+  --border-gold-bright: rgb(117 85 28 / .65) !important;
+  --primary: rgb(117, 85, 28) !important;
+  --primary-soft: rgb(96, 70, 22) !important;
+  --secondary: rgb(15, 102, 110) !important;
+  --gold-dim: rgb(117 85 28 / .14) !important;
+  --compute: rgb(15, 102, 110) !important;
+  --emerald-bright: rgb(31, 107, 67) !important;
+  --amber: rgb(138, 90, 0) !important;
+  --rose: rgb(180, 35, 24) !important;
+  background-color: var(--chassis-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .workflow-workbench #diffSummaryText,
+html[data-theme="light"] .workflow-workbench .action-deck,
+html[data-theme="light"] .workflow-workbench .actuator-group-card,
+html[data-theme="light"] .workflow-workbench .actuator-pane,
+html[data-theme="light"] .workflow-workbench .asset-card,
+html[data-theme="light"] .workflow-workbench .atomic-footer,
+html[data-theme="light"] .workflow-workbench .canvas-footer-bar,
+html[data-theme="light"] .workflow-workbench .canvas-node.note-node,
+html[data-theme="light"] .workflow-workbench .canvas-toolbar,
+html[data-theme="light"] .workflow-workbench .capsule-runway,
+html[data-theme="light"] .workflow-workbench .center-actuator-rack,
+html[data-theme="light"] .workflow-workbench .clipboard-item-row,
+html[data-theme="light"] .workflow-workbench .credential-cmd-line,
+html[data-theme="light"] .workflow-workbench .diff-meter-row,
+html[data-theme="light"] .workflow-workbench .env-diff-drawer,
+html[data-theme="light"] .workflow-workbench .env-diff-panel,
+html[data-theme="light"] .workflow-workbench .folder-inline-editor,
+html[data-theme="light"] .workflow-workbench .hw-node-pod,
+html[data-theme="light"] .workflow-workbench .ingest-omnibar,
+html[data-theme="light"] .workflow-workbench .left-bus-sidebar,
+html[data-theme="light"] .workflow-workbench .mini-link-btn,
+html[data-theme="light"] .workflow-workbench .mini-link-btn:focus,
+html[data-theme="light"] .workflow-workbench .missing-item-card,
+html[data-theme="light"] .workflow-workbench .modal-backdrop,
+html[data-theme="light"] .workflow-workbench .modal-footer,
+html[data-theme="light"] .workflow-workbench .node-media-detail,
+html[data-theme="light"] .workflow-workbench .node-note-body,
+html[data-theme="light"] .workflow-workbench .pane-sub-header,
+html[data-theme="light"] .workflow-workbench .rack-header,
+html[data-theme="light"] .workflow-workbench .rack-tier-1,
+html[data-theme="light"] .workflow-workbench .rack-tier-2,
+html[data-theme="light"] .workflow-workbench .right-canvas-bay,
+html[data-theme="light"] .workflow-workbench .task-panel,
+html[data-theme="light"] .workflow-workbench .toast-banner,
+html[data-theme="light"] .workflow-workbench .wf-context-menu,
+html[data-theme="light"] .workflow-workbench .wf-folder-group,
+html[data-theme="light"] .workflow-workbench .wf-folder-header,
+html[data-theme="light"] .workflow-workbench .wf-tree-item,
+html[data-theme="light"] .workflow-workbench .wf-tree-list,
+html[data-theme="light"] .workflow-workbench .workflow-sub-deck {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] .workflow-workbench #settingsModal .cmd-block code,
+html[data-theme="light"] .workflow-workbench #settingsModal .credential-guide-box,
+html[data-theme="light"] .workflow-workbench #settingsModal .field-hint code,
+html[data-theme="light"] .workflow-workbench #settingsModal .form-field small code,
+html[data-theme="light"] .workflow-workbench .asset-card-thumb-box,
+html[data-theme="light"] .workflow-workbench .asset-card-type-pill,
+html[data-theme="light"] .workflow-workbench .contract-json-box,
+html[data-theme="light"] .workflow-workbench .credential-guide-box,
+html[data-theme="light"] .workflow-workbench .form-field code,
+html[data-theme="light"] .workflow-workbench .hw-bay-row,
+html[data-theme="light"] .workflow-workbench .icon-box,
+html[data-theme="light"] .workflow-workbench .infinite-grid-bg,
+html[data-theme="light"] .workflow-workbench .missing-scroll-box,
+html[data-theme="light"] .workflow-workbench .node-attr-row,
+html[data-theme="light"] .workflow-workbench .node-id-pill,
+html[data-theme="light"] .workflow-workbench .node-media-thumb,
+html[data-theme="light"] .workflow-workbench .node-widget-row,
+html[data-theme="light"] .workflow-workbench .param-node-badge,
+html[data-theme="light"] .workflow-workbench .progress-track,
+html[data-theme="light"] .workflow-workbench .telemetry-pill,
+html[data-theme="light"] .workflow-workbench .wf-source-badge,
+html[data-theme="light"] .workflow-workbench::-webkit-scrollbar-track {
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] .workflow-workbench .asset-card:hover,
+html[data-theme="light"] .workflow-workbench .clipboard-item-row.active,
+html[data-theme="light"] .workflow-workbench .clipboard-item-row:hover,
+html[data-theme="light"] .workflow-workbench .mini-link-btn:hover,
+html[data-theme="light"] .workflow-workbench .node-attr-row.is-promoted {
+  background: rgb(241, 232, 210) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] .workflow-workbench .param-input,
+html[data-theme="light"] .workflow-workbench .param-num-input,
+html[data-theme="light"] .workflow-workbench .param-select,
+html[data-theme="light"] .workflow-workbench .param-textarea,
+html[data-theme="light"] .workflow-workbench .selected-node-meta-bar,
+html[data-theme="light"] .workflow-workbench .wf-folder-move-select {
+  background: rgb(255, 255, 255) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] .workflow-workbench #diffSummaryText,
+html[data-theme="light"] .workflow-workbench .asset-card-name,
+html[data-theme="light"] .workflow-workbench .asset-card-sub,
+html[data-theme="light"] .workflow-workbench .asset-card-title,
+html[data-theme="light"] .workflow-workbench .atomic-footer,
+html[data-theme="light"] .workflow-workbench .brand-title,
+html[data-theme="light"] .workflow-workbench .canvas-footer-bar,
+html[data-theme="light"] .workflow-workbench .capsule-badge,
+html[data-theme="light"] .workflow-workbench .clipboard-item-row,
+html[data-theme="light"] .workflow-workbench .clipboard-item-tag,
+html[data-theme="light"] .workflow-workbench .clipboard-item-text,
+html[data-theme="light"] .workflow-workbench .cluster-tag,
+html[data-theme="light"] .workflow-workbench .cluster-tag b,
+html[data-theme="light"] .workflow-workbench .col-collapsed-rail,
+html[data-theme="light"] .workflow-workbench .col-rail-title,
+html[data-theme="light"] .workflow-workbench .diff-meter-top,
+html[data-theme="light"] .workflow-workbench .group-card-title,
+html[data-theme="light"] .workflow-workbench .hw-bay-row,
+html[data-theme="light"] .workflow-workbench .icon-box,
+html[data-theme="light"] .workflow-workbench .ingest-input,
+html[data-theme="light"] .workflow-workbench .ingest-input::placeholder,
+html[data-theme="light"] .workflow-workbench .legend-item,
+html[data-theme="light"] .workflow-workbench .mini-link-btn,
+html[data-theme="light"] .workflow-workbench .missing-item-card,
+html[data-theme="light"] .workflow-workbench .missing-item-head,
+html[data-theme="light"] .workflow-workbench .missing-item-title,
+html[data-theme="light"] .workflow-workbench .modal-title,
+html[data-theme="light"] .workflow-workbench .node-id-pill,
+html[data-theme="light"] .workflow-workbench .node-media-meta,
+html[data-theme="light"] .workflow-workbench .node-media-spec,
+html[data-theme="light"] .workflow-workbench .node-media-specs,
+html[data-theme="light"] .workflow-workbench .node-note-body,
+html[data-theme="light"] .workflow-workbench .node-title-text,
+html[data-theme="light"] .workflow-workbench .node-widget-key,
+html[data-theme="light"] .workflow-workbench .node-widget-val,
+html[data-theme="light"] .workflow-workbench .pane-sub-title,
+html[data-theme="light"] .workflow-workbench .param-input,
+html[data-theme="light"] .workflow-workbench .param-label-row,
+html[data-theme="light"] .workflow-workbench .param-node-badge,
+html[data-theme="light"] .workflow-workbench .param-num-input,
+html[data-theme="light"] .workflow-workbench .param-select,
+html[data-theme="light"] .workflow-workbench .param-textarea,
+html[data-theme="light"] .workflow-workbench .port-item,
+html[data-theme="light"] .workflow-workbench .section-title-cn,
+html[data-theme="light"] .workflow-workbench .section-title-en,
+html[data-theme="light"] .workflow-workbench .selected-node-meta-bar,
+html[data-theme="light"] .workflow-workbench .source-origin-link,
+html[data-theme="light"] .workflow-workbench .source-origin-text,
+html[data-theme="light"] .workflow-workbench .source-prefix,
+html[data-theme="light"] .workflow-workbench .source-url-box,
+html[data-theme="light"] .workflow-workbench .telemetry-cluster,
+html[data-theme="light"] .workflow-workbench .telemetry-pill,
+html[data-theme="light"] .workflow-workbench .wf-empty-folder-hint,
+html[data-theme="light"] .workflow-workbench .wf-folder-move-select,
+html[data-theme="light"] .workflow-workbench .wf-folder-name,
+html[data-theme="light"] .workflow-workbench .wf-source-badge,
+html[data-theme="light"] .workflow-workbench .wf-tree-name,
+html[data-theme="light"] .workflow-workbench .wire-legend {
+  color: var(--gw-text) !important;
+}
+
+html[data-theme="light"] .workflow-workbench .ingest-input::placeholder,
+html[data-theme="light"] .workflow-workbench .wf-empty-folder-hint {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .workflow-workbench .canvas-node {
+  background: var(--gw-surface-card) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 6px 16px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] .workflow-workbench .canvas-node.selected,
+html[data-theme="light"] .workflow-workbench .canvas-node.is-selected {
+  border-color: var(--gold-primary) !important;
+  box-shadow: 0 0 0 2px rgb(117 85 28 / .25), 0 6px 16px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] .workflow-workbench .node-media-thumb,
+html[data-theme="light"] .workflow-workbench .asset-card-thumb-box,
+html[data-theme="light"] .workflow-workbench .thumb-placeholder {
+  background-color: var(--gw-inset-surface) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .workflow-workbench :is(.modal-card, .modal-box, .modal-content, .wf-modal, #settingsModal .modal-body) {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .workflow-workbench :is(.modal-overlay, .wf-modal-backdrop) {
+  background-color: rgb(30 32 36 / .32) !important;
+}
+html[data-theme="light"] .workflow-workbench :is(.node-note-body, .node-note-text) {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .workflow-workbench .workflow-sub-deck,
+html[data-theme="light"] .workflow-workbench .left-bus-sidebar,
+html[data-theme="light"] .workflow-workbench .rack-header,
+html[data-theme="light"] .workflow-workbench .canvas-footer-bar,
+html[data-theme="light"] .workflow-workbench .atomic-footer {
+  background: var(--gw-surface-panel) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .workflow-workbench .workflow-sub-deck :is(span, small, label),
+html[data-theme="light"] .workflow-workbench .rack-tier-2 :is(span, small, label) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .workflow-workbench .toast-banner {
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .workflow-workbench .credential-cmd-line,
+html[data-theme="light"] .workflow-workbench .cmd-block code {
+  color: var(--gold-primary) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

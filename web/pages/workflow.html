@@ -184,7 +184,7 @@
       <div class="flex items-center space-x-3 shrink-0">
         <div class="telemetry-pill" id="localComfyBadge" title="本地 ComfyUI 运行状态（点击可尝试启动或打开）" style="cursor:pointer;" role="button" tabindex="0">
           <span id="localComfyDot" class="led-dot led-amber"></span>
-          <span>LOCAL COMFY: <b id="localComfyText" style="color:#ffffff;">检测中</b></span>
+          <span>LOCAL COMFY: <b id="localComfyText" style="color:var(--gw-strong-ink, rgb(255, 255, 255));">检测中</b></span>
         </div>
         <button type="button" id="topbarUnifiedTrashBtn" class="hw-mini-knob-box group cursor-pointer relative" title="统一回收站（制片工程与素材库全局回收池）" aria-label="打开统一回收站">
           <div class="hw-mini-knob border border-[#dfc384]/40 hover:border-[#dfc384] transition">
@@ -214,7 +214,7 @@
           ✕ 全部关闭
         </button>
         <div class="capsule-runway" id="capsuleRunway">
-          <span style="color:rgba(255,255,255,0.55);font-family: var(--gw-font-mono);padding-left:4px;" class="gw-type-body-sm">暂无已打开工作流（请从左侧目录点击打开）</span>
+          <span style="color:var(--gw-bright-ink-soft, rgba(255, 255, 255, 0.55));font-family: var(--gw-font-mono);padding-left:4px;" class="gw-type-body-sm">暂无已打开工作流（请从左侧目录点击打开）</span>
         </div>
         <div class="workflow-sub-deck-actions">
           <span class="capsule-badge" id="completenessTag">FULL CANVAS JSON</span>
@@ -353,9 +353,9 @@
 
         <!-- 底部双端执行甲板 -->
         <div class="action-deck">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-family: var(--gw-font-mono);color:#ffffff;" class="gw-type-body-sm">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-family: var(--gw-font-mono);color:var(--gw-strong-ink, rgb(255, 255, 255));" class="gw-type-body-sm">
             <span>EXECUTION TARGET (选择运行环境)</span>
-            <span id="recommendedTargetHint" style="color:#ffffff;">推荐: RH 云端运行</span>
+            <span id="recommendedTargetHint" style="color:var(--gw-strong-ink, rgb(255, 255, 255));">推荐: RH 云端运行</span>
           </div>
           <div class="target-switch-bar btn-segmented-deck" role="group" aria-label="执行环境">
             <button id="btnTargetRH" class="target-option-btn btn-segmented-item active" aria-pressed="true" type="button" data-target="rh_cloud">
@@ -401,7 +401,7 @@
         <div class="diff-meter-row">
           <div class="diff-meter-top">
             <span>节点就绪 (NODES)</span>
-            <b id="diffNodeRatio" style="color:#ffffff;">0 / 0</b>
+            <b id="diffNodeRatio" style="color:var(--gw-strong-ink, rgb(255, 255, 255));">0 / 0</b>
           </div>
           <div class="progress-track">
             <div id="diffNodeBar" class="progress-fill" style="width:0%;background:var(--emerald-bright);"></div>
@@ -411,7 +411,7 @@
         <div class="diff-meter-row">
           <div class="diff-meter-top">
             <span>模型就绪 (MODELS)</span>
-            <b id="diffModelRatio" style="color:#ffffff;">0 / 0</b>
+            <b id="diffModelRatio" style="color:var(--gw-strong-ink, rgb(255, 255, 255));">0 / 0</b>
           </div>
           <div class="progress-track">
             <div id="diffModelBar" class="progress-fill" style="width:0%;background:var(--primary);"></div>
@@ -420,7 +420,7 @@
 
         <!-- 缺失模型与缺失节点明细滚动列表 -->
         <div class="missing-scroll-box" id="missingItemsContainer">
-          <div style="color:#ffffff;text-align:center;padding:18px 6px;" class="gw-type-body-md">
+          <div style="color:var(--gw-strong-ink, rgb(255, 255, 255));text-align:center;padding:18px 6px;" class="gw-type-body-md">
             解析工作流后自动显示本地缺失模型与节点对比报告
           </div>
         </div>
@@ -438,7 +438,7 @@
             <div class="zoom-control-group">
               <div class="btn-rocker-housing" role="group" aria-label="画布缩放">
               <button id="btnZoomIn" class="zoom-btn hw-rocker-btn" type="button" title="放大画布" aria-label="放大画布">+</button>
-              <span id="zoomPercentText" style="font-family: var(--gw-font-mono);color:#ffffff;padding:0 4px;font-weight:700;" class="gw-type-body-sm">100%</span>
+              <span id="zoomPercentText" style="font-family: var(--gw-font-mono);color:var(--gw-strong-ink, rgb(255, 255, 255));padding:0 4px;font-weight:700;" class="gw-type-body-sm">100%</span>
               <button id="btnZoomOut" class="zoom-btn hw-rocker-btn" type="button" title="缩小画布" aria-label="缩小画布">-</button>
               </div>
               <div class="divider-v" style="height:10px;"></div>
@@ -517,11 +517,11 @@
         <!-- 画布底部状态条 -->
         <div class="canvas-footer-bar">
           <div class="canvas-footer-stats">
-            <span>● <b id="statNodesCount" style="color:#ffffff;">0</b> Nodes Online</span>
+            <span>● <b id="statNodesCount" style="color:var(--gw-strong-ink, rgb(255, 255, 255));">0</b> Nodes Online</span>
             <span>·</span>
-            <span><b id="statWiresCount" style="color:#ffffff;">0</b> Bus Wires Linked</span>
+            <span><b id="statWiresCount" style="color:var(--gw-strong-ink, rgb(255, 255, 255));">0</b> Bus Wires Linked</span>
             <span>·</span>
-            <span>Parser Overhead: <b id="statParseOverhead" style="color:#ffffff;">0.0ms</b></span>
+            <span>Parser Overhead: <b id="statParseOverhead" style="color:var(--gw-strong-ink, rgb(255, 255, 255));">0.0ms</b></span>
           </div>
           <div class="source-url-box" id="statSourceUrl">
             <span class="source-prefix">SOURCE:</span>
@@ -621,7 +621,7 @@
       <div class="modal-body">
         <div id="workflowTaskList" role="list" aria-label="当前工作流任务（新→旧）"></div>
         <div id="taskModalBody">
-          <div style="color:#ffffff;font-family: var(--gw-font-mono);" class="gw-type-body-sm">
+          <div style="color:var(--gw-strong-ink, rgb(255, 255, 255));font-family: var(--gw-font-mono);" class="gw-type-body-sm">
             当前暂无正在运行的任务。点击左下角「生成 / 排队运行」即可提交至 RunningHub 云端或本地 ComfyUI。
           </div>
         </div>
@@ -645,7 +645,7 @@
       </div>
       <div class="modal-body">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <span style="color:#ffffff;" class="gw-type-body-sm">点击下方最近复制的链接即可立即获取并解析（也支持直接按 Ctrl+V 粘贴）：</span>
+          <span style="color:var(--gw-strong-ink, rgb(255, 255, 255));" class="gw-type-body-sm">点击下方最近复制的链接即可立即获取并解析（也支持直接按 Ctrl+V 粘贴）：</span>
           <button id="btnRefreshClipboardList" class="hw-btn" type="button">
             🔄 刷新读取剪贴板
           </button>
@@ -684,7 +684,7 @@
         <button id="btnCloseContractModal" class="hw-round-btn" type="button" aria-label="关闭画布契约"><span class="hw-round-inner">✕</span></button>
       </div>
       <div class="modal-body">
-        <div style="color:#ffffff;line-height:1.45;" class="gw-type-body-md">
+        <div style="color:var(--gw-strong-ink, rgb(255, 255, 255));line-height:1.45;" class="gw-type-body-md">
           当外部画布通过 <code style="color:var(--primary);">GET /api/god_workflow/canvas-contract/{workflow_id}</code> 加载该工作流时，系统<b>仅返回下方『工作流提取列表』中的被提升参数</b>，完全屏蔽内部冗杂的节点拓扑与未提升属性：
         </div>
         <pre id="contractJsonPreview" class="contract-json-box">正在加载契约数据...</pre>
@@ -719,7 +719,7 @@
             <button class="btn-segmented-item asset-filter-btn" data-filter="image" type="button" aria-pressed="false">🖼️ 图像</button>
             <button class="btn-segmented-item asset-filter-btn" data-filter="video" type="button" aria-pressed="false">🎬 视频</button>
           </div>
-          <span id="assetCountText" style="font-family: var(--gw-font-mono);color:rgba(255,255,255,0.75);" class="gw-type-body-sm">共 0 项素材</span>
+          <span id="assetCountText" style="font-family: var(--gw-font-mono);color:var(--gw-bright-ink-soft, rgba(255, 255, 255, 0.75));" class="gw-type-body-sm">共 0 项素材</span>
         </div>
         <div id="assetLibraryGrid" class="asset-library-grid">
           <!-- 动态渲染素材库缩略图卡片 -->
@@ -741,10 +741,10 @@
         <button id="btnCloseConfirmAllModal" class="hw-round-btn" type="button" aria-label="关闭全部工作流确认"><span class="hw-round-inner">✕</span></button>
       </div>
       <div class="modal-body" style="gap:10px;">
-        <div style="color:#ffffff;line-height:1.6;" class="gw-type-body-md">
+        <div style="color:var(--gw-strong-ink, rgb(255, 255, 255));line-height:1.6;" class="gw-type-body-md">
           确定要关闭顶部已打开的全部 <b id="closeAllCountNum" style="color:var(--primary);">0</b> 个工作流标签吗？
         </div>
-        <div style="color:rgba(255,255,255,0.65);line-height:1.5;" class="gw-type-body-md">
+        <div style="color:var(--gw-bright-ink-soft, rgba(255, 255, 255, 0.65));line-height:1.5;" class="gw-type-body-md">
           提示：此操作仅清空顶部已打开标签栏，左侧『工作流目录』中的工作流与已保存参数不会被删除，随时可再次点击打开。
         </div>
       </div>

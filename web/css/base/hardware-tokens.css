@@ -171,3 +171,135 @@ button, input, select, textarea { font-family: inherit; font-size: var(--gw-type
 small, [data-type="meta"], [data-type="caption"] { font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); font-weight:var(--gw-weight-regular); }
 .gw-type-body-sm.font-bold { font-weight:var(--gw-weight-bold); }
 .gw-type-body-sm.font-medium { font-weight:var(--gw-weight-medium); }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* 表面层级：暖灰铝底盘 -> 浅铝面板 -> 雾白卡片 -> 纯白浮层；凹槽略深于卡片以保留嵌套层次 */
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="light"],
+html[data-theme="light"] body {
+  color-scheme: light;
+  --chassis-bg: rgb(234, 232, 226) !important;
+  --gw-surface-bg: rgb(234, 232, 226) !important;
+  --bg: rgb(234, 232, 226) !important;
+  --bg-base: rgb(234, 232, 226) !important;
+  --page: rgb(234, 232, 226) !important;
+  --panel-dark: rgb(243, 242, 238) !important;
+  --gw-surface-panel: rgb(243, 242, 238) !important;
+  --panel: rgb(243, 242, 238) !important;
+  --panel-raised: rgb(252, 251, 248) !important;
+  --card-start: rgb(252, 251, 248) !important;
+  --card-end: rgb(246, 245, 241) !important;
+  --gw-surface-card: rgb(252, 251, 248) !important;
+  --gw-surface-card-end: rgb(246, 245, 241) !important;
+  --card-solid: rgb(252, 251, 248) !important;
+  --card: rgb(252, 251, 248) !important;
+  --gw-inset-surface: rgb(234, 232, 226) !important;
+  --gw-control-bg: rgb(229, 227, 220) !important;
+  --soft: rgb(234, 232, 226) !important;
+  --soft-2: rgb(229, 227, 220) !important;
+  --gw-surface-overlay: rgb(255, 255, 255) !important;
+
+  --gw-text: rgb(30, 32, 36) !important;
+  --gw-text-muted: rgb(75, 80, 88) !important;
+  --gw-text-faint: rgb(94, 99, 108) !important;
+  --text: rgb(30, 32, 36) !important;
+  --strong-text: rgb(30, 32, 36) !important;
+  --text-main: rgb(30, 32, 36) !important;
+  --muted: rgb(75, 80, 88) !important;
+  --gw-muted: rgb(75, 80, 88) !important;
+  --faint: rgb(94, 99, 108) !important;
+  --gw-faint: rgb(94, 99, 108) !important;
+
+  --gw-border: rgb(198, 196, 188) !important;
+  --line: rgb(198, 196, 188) !important;
+  --border: rgb(198, 196, 188) !important;
+  --gw-line-strong: rgb(158, 154, 144) !important;
+  --line-2: rgb(158, 154, 144) !important;
+  --stage-border: rgb(158, 154, 144) !important;
+  --line-strong: rgb(158, 154, 144) !important;
+  --gw-zebra-2: rgb(30 32 36 / .035) !important;
+
+  --gold-primary: rgb(117, 85, 28) !important;
+  --gold-light: var(--gold-primary) !important;
+  --gold-medium: rgb(138, 102, 38) !important;
+  --gold-dim: rgb(117 85 28 / .12) !important;
+  --gold-glow: rgb(117 85 28 / .18) !important;
+  --gold-deep: rgb(241, 232, 210) !important;
+  --gold-ink: rgb(96, 70, 22) !important;
+  --accent: rgb(117, 85, 28) !important;
+  --accent-soft: rgb(117 85 28 / .12) !important;
+  --accent-line: rgb(117 85 28 / .35) !important;
+  --gw-keycap-gold: rgb(212, 181, 108);
+  --gw-keycap-flare: rgb(238, 222, 182);
+  --gw-keycap-edge: rgb(184, 147, 84);
+  --gw-engraved-text: rgb(23, 17, 7);
+
+  --gw-button-disabled-bg: rgb(222, 221, 216);
+  --gw-button-disabled-text: rgb(82, 87, 95);
+  --gw-button-disabled-border: rgb(188, 190, 186);
+  --gw-button-disabled-gold-bg: rgb(232, 224, 204);
+  --gw-button-disabled-gold-text: rgb(96, 74, 38);
+  --gw-button-disabled-gold-border: rgb(196, 176, 132);
+  --gw-button-disabled-danger-bg: rgb(244, 226, 224);
+  --gw-button-disabled-danger-text: rgb(130, 48, 48);
+  --gw-button-disabled-danger-border: rgb(206, 152, 148);
+
+  --gw-success: rgb(31, 107, 67);
+  --gw-success-bg: rgb(231, 245, 237);
+  --gw-success-border: rgb(143, 195, 164);
+  --gw-warning: rgb(138, 90, 0);
+  --gw-warning-bg: rgb(250, 241, 220);
+  --gw-warning-border: rgb(206, 172, 104);
+  --gw-error: rgb(180, 35, 24);
+  --gw-danger: rgb(180, 35, 24);
+  --gw-error-bg: rgb(253, 236, 234);
+  --gw-error-border: rgb(222, 148, 141);
+  --gw-danger-bg: rgb(253, 236, 234);
+  --gw-danger-border: rgb(222, 148, 141);
+  --gw-focus-color: rgb(117, 85, 28);
+  --gw-info: rgb(15, 102, 110);
+  --gw-info-bg: rgb(227, 243, 244);
+
+  --gw-settings-container-background: rgb(252, 251, 248);
+  --gw-settings-card-background: rgb(252, 251, 248);
+  --gw-settings-card-border: rgb(198, 196, 188);
+  --gw-settings-card-shadow: 0 2px 8px rgb(45 42 34 / .07), inset 0 1px 0 rgb(255, 255, 255 / .8);
+  --gw-settings-field-background: rgb(255, 255, 255);
+  --gw-settings-field-text: rgb(30, 32, 36);
+  --gw-settings-field-border: rgb(198, 196, 188);
+
+  /* 内联亮字语义回退：暗色下变量未定义回退原色，浅色下压深 */
+  --gw-strong-ink: rgb(30, 32, 36);
+  --gw-bright-ink-soft: rgb(75, 80, 88);
+  --gw-settings-title-gold: rgb(117, 85, 28);
+
+  /* 旧变量别名桥接（全部直写值避免循环引用） */
+  --sf-bg: rgb(234, 232, 226) !important;
+  --sf-surface: rgb(252, 251, 248) !important;
+  --sf-surface-2: rgb(229, 227, 220) !important;
+  --sf-surface-3: rgb(243, 242, 238) !important;
+  --sf-sidebar: rgb(243, 242, 238) !important;
+  --sf-content: rgb(252, 251, 248) !important;
+  --sf-raised: rgb(255, 255, 255) !important;
+  --sf-panel: rgb(243, 242, 238) !important;
+  --sf-card: rgb(252, 251, 248) !important;
+  --sf-bg-panel: rgb(243, 242, 238) !important;
+  --sf-bg-deep: rgb(234, 232, 226) !important;
+  --sf-text: rgb(30, 32, 36) !important;
+  --sf-text-strong: rgb(30, 32, 36) !important;
+  --sf-muted: rgb(75, 80, 88) !important;
+  --sf-text-muted: rgb(75, 80, 88) !important;
+  --sf-faint: rgb(94, 99, 108) !important;
+  --sf-text-faint: rgb(94, 99, 108) !important;
+  --sf-line: rgb(198, 196, 188) !important;
+  --sf-line-strong: rgb(158, 154, 144) !important;
+  --sf-border: rgb(198, 196, 188) !important;
+  --sf-amber: rgb(117, 85, 28) !important;
+  --sf-amber-ink: rgb(96, 70, 22) !important;
+  --sf-gold: rgb(117, 85, 28) !important;
+  --gw-shadow-panel: 0 6px 18px rgb(45 42 34 / .09), inset 0 1px 0 rgb(255 255 255 / .85);
+  --gw-shadow-key: 0 2px 4px rgb(45 42 34 / .16), inset 0 1px 0 rgb(255 255 255 / .7);
+}
+/* QIN-772 GW-UI-THM-01 end */

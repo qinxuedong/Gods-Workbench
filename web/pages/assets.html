@@ -559,5 +559,66 @@
   <script src="/static/js/core/hardware-telemetry.js?v=20261008-auth6"></script>
   <script src="/static/js/controllers/assets-controller.js"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] .asset-shell-nav-group-heading {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-shell-nav-empty,
+html[data-theme="light"] .asset-shell-nav-count,
+html[data-theme="light"] .governance-topbar-count,
+html[data-theme="light"] #assetSidebarVaultFooter .asset-shell-vault-footer-entry :is([data-governance-total], [data-unassigned-count]) {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-shell-nav-item.active .asset-shell-nav-count {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #assetVaultFrame {
+  background: var(--gw-surface-panel) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.is-active,
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.active {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  border-color: rgb(185, 154, 96) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.is-active :is(span, div, strong, p),
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.active :is(span, div, strong, p) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body p#assetVaultStatus,
+html[data-theme="light"] body p#assetVaultStatus span,
+html[data-theme="light"] body .asset-shell-deck-status span {
+  color: var(--gold-primary) !important;
+}
+
+html[data-theme="light"] body .asset-tree-group-label > span,
+html[data-theme="light"] body .asset-tree-group-label {
+  color: var(--gw-text-muted) !important;
+}
+
+/* QIN-772-PASS5-OVERVIEW-CARD */
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview {
+  background: transparent !important;
+  color: var(--gw-text) !important;
+  border-color: transparent !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview span {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview i {
+  color: var(--gold-primary) !important;
+}
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
 </body>
 </html>

@@ -289,3 +289,25 @@
         background: Canvas; border-color: CanvasText; color: CanvasText; forced-color-adjust: auto;
     }
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）非全屏 Coverflow 亮色适配；全屏暗房 .gw-coverflow--fullscreen 原样保留 */
+html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen),
+html[data-theme="light"] body .gw-coverflow-shell:not(.gw-coverflow--fullscreen) {
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) .gw-coverflow-header,
+html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) .gw-coverflow-footer {
+  background-color: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) :is(h3, h4, .gw-coverflow-title, strong) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) :is(p, small, .gw-coverflow-subtitle, .gw-coverflow-meta) {
+  color: var(--gw-text-muted) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

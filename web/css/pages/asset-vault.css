@@ -1689,3 +1689,280 @@ body.gw-signal.gw-page--asset-manager .asset-detail-media-canvas-toolbar :is(but
 .registry-lut-conflict-modal .asset-modal {
     max-width: min(460px, calc(100vw - 32px));
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）补漏：修复上方后写暗色 !important 规则盖掉本文件既有浅色规则的问题 */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-search-wrap, .asset-search, .manage-select, .manage-select select, .canvas-sort-select) {
+  background: rgb(255, 255, 255) !important;
+  background-image: none !important;
+  color: rgb(30, 32, 36) !important;
+  border-color: rgb(198, 196, 188) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .08) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-search, .manage-select select, .canvas-sort-select)::placeholder {
+  color: rgb(75, 80, 88) !important;
+}
+
+/* QIN-772 补漏：压过 asset-manager.css 高特异度输入框深渐变 !important 规则（实测级联根因） */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap,
+html[data-theme="light"] body #assetManagerRoot .asset-search-wrap {
+  background: rgb(255, 255, 255) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .06) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap .asset-search,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .asset-search {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+
+/* QIN-772 pass4：树标签、格式角标、计量槽与资产右键上下文菜单浅色闭环 */
+html[data-theme="light"] body .asset-tree-group-label > span,
+html[data-theme="light"] body .asset-tree-group-label {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card .registry-card-format,
+html[data-theme="light"] body .registry-card-format {
+  background: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card .registry-card-segment-badge,
+html[data-theme="light"] body .registry-card-segment-badge,
+html[data-theme="light"] body .registry-structure-badge {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .registry-structure-badge svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .asset-kind-badge {
+  background: rgba(252, 251, 248, .94) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .registry-stat-meter {
+  background: var(--gw-control-bg) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .2) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu,
+html[data-theme="light"] body .registry-structure-context-menu,
+html[data-theme="light"] body .asset-video-storyboard-context-menu {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 8px 24px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button,
+html[data-theme="light"] body .registry-structure-context-menu > button,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button,
+html[data-theme="light"] body .registry-structure-context-menu > button > span,
+html[data-theme="light"] body .asset-detail-media-context-menu > button span,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button span {
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button small,
+html[data-theme="light"] body .registry-structure-context-menu > button > small,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button small {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button svg,
+html[data-theme="light"] body .registry-structure-context-menu > button > svg,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button:hover:not(:disabled),
+html[data-theme="light"] body .asset-detail-media-context-menu > button:focus:not(:disabled),
+html[data-theme="light"] body .registry-structure-context-menu > button:hover:not(:disabled),
+html[data-theme="light"] body .registry-structure-context-menu > button:focus-visible:not(:disabled),
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button:hover:not(:disabled),
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button:focus-visible {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  border-color: var(--gold-primary) !important;
+  border-left-color: var(--gold-primary) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button:hover small,
+html[data-theme="light"] body .asset-detail-media-context-menu > button:focus small,
+html[data-theme="light"] body .registry-structure-context-menu > button:hover small,
+html[data-theme="light"] body .registry-structure-context-menu > button:hover > span,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button:hover small {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu section,
+html[data-theme="light"] body .asset-detail-media-context-menu section > header,
+html[data-theme="light"] body .asset-detail-media-context-menu section > header span,
+html[data-theme="light"] body .asset-detail-media-context-menu section > header small {
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu section > div button {
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu section > div button:hover:not(:disabled) {
+  background: var(--gold-deep) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+}
+
+/* QIN-772 补漏：压过 asset-manager.css 高特异度输入框深渐变 !important 规则（实测级联根因） */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap,
+html[data-theme="light"] body #assetManagerRoot .asset-search-wrap {
+  background: rgb(255, 255, 255) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .06) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap .asset-search,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .asset-search {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+
+/* QIN-772 pass4：树标签、格式角标、计量槽与资产右键上下文菜单浅色闭环 */
+html[data-theme="light"] body .asset-tree-group-label > span,
+html[data-theme="light"] body .asset-tree-group-label {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card .registry-card-format,
+html[data-theme="light"] body .registry-card-format {
+  background: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card .registry-card-segment-badge,
+html[data-theme="light"] body .registry-card-segment-badge,
+html[data-theme="light"] body .registry-structure-badge {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .registry-structure-badge svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .asset-kind-badge {
+  background: rgba(252, 251, 248, .94) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .registry-stat-meter {
+  background: var(--gw-control-bg) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .2) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu,
+html[data-theme="light"] body .registry-structure-context-menu,
+html[data-theme="light"] body .asset-video-storyboard-context-menu {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 8px 24px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button,
+html[data-theme="light"] body .registry-structure-context-menu > button,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button,
+html[data-theme="light"] body .registry-structure-context-menu > button > span,
+html[data-theme="light"] body .asset-detail-media-context-menu > button span,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button span {
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button small,
+html[data-theme="light"] body .registry-structure-context-menu > button > small,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button small {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button svg,
+html[data-theme="light"] body .registry-structure-context-menu > button > svg,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button:hover:not(:disabled),
+html[data-theme="light"] body .asset-detail-media-context-menu > button:focus:not(:disabled),
+html[data-theme="light"] body .registry-structure-context-menu > button:hover:not(:disabled),
+html[data-theme="light"] body .registry-structure-context-menu > button:focus-visible:not(:disabled),
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button:hover:not(:disabled),
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button:focus-visible {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  border-color: var(--gold-primary) !important;
+  border-left-color: var(--gold-primary) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu > button:hover small,
+html[data-theme="light"] body .asset-detail-media-context-menu > button:focus small,
+html[data-theme="light"] body .registry-structure-context-menu > button:hover small,
+html[data-theme="light"] body .registry-structure-context-menu > button:hover > span,
+html[data-theme="light"] body .asset-video-storyboard-context-menu > button:hover small {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu section,
+html[data-theme="light"] body .asset-detail-media-context-menu section > header,
+html[data-theme="light"] body .asset-detail-media-context-menu section > header span,
+html[data-theme="light"] body .asset-detail-media-context-menu section > header small {
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu section > div button {
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu section > div button:hover:not(:disabled) {
+  background: var(--gold-deep) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+}
+
+/* QIN-772-PASS5-ASSET-VAULT */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .tree-empty,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .nav-empty,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .tree-empty p,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .tree-empty small,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .nav-empty p,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .nav-empty small {
+  color: var(--gw-text-muted) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .registry-structure-context-title,
+html[data-theme="light"] body .registry-structure-context-title span {
+  color: var(--gw-text) !important;
+  background: transparent !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .registry-structure-context-title b {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .asset-organize-menu select[data-move-project],
+html[data-theme="light"] body select[data-move-project] {
+  background-color: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

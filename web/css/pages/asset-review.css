@@ -39,3 +39,78 @@
 .studio-theme-dark .asset-account-modal,.studio-theme-dark .asset-share-modal,.studio-theme-dark .asset-review-drawer,.studio-theme-dark .asset-team-modal{color:var(--text,#e6eaf2);background:var(--panel,#171b24);border-color:var(--line,#303747)}.studio-theme-dark .review-drawer-head,.studio-theme-dark .review-drawbar,.studio-theme-dark .review-approval,.studio-theme-dark .review-thread{background:var(--panel,#1d222d);border-color:var(--line,#303746)}.studio-theme-dark .review-workspace{background:var(--soft,#141821)}.studio-theme-dark .review-comment{background:var(--soft,#202632);border-color:var(--line,#313947)}.studio-theme-dark .review-drawer-head{border-color:var(--line,#303746)}.studio-theme-dark input,.studio-theme-dark textarea,.studio-theme-dark select{background:var(--soft,#111620)!important;color:var(--text,#e6eaf2)!important;border-color:var(--line,#394152)!important}
 .team-group-actions{display:flex;align-items:center;gap:8px;min-width:0}.team-group-actions button{display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}.team-group-actions button:hover{}.team-group-actions button svg{width:12px;height:12px}.team-member-add{grid-template-columns:minmax(180px,1fr) 96px}
 @media(max-width:900px){.asset-review-drawer{inset:0;border-radius:0}.review-drawer-head{height:auto;min-height:64px;flex-wrap:wrap;padding:10px}.review-workspace{grid-template-columns:1fr;overflow:auto}.review-stage-wrap{min-height:52vh}.review-sidebar{min-height:520px}.share-form-grid{grid-template-columns:1fr}.review-drawbar{overflow-x:auto}.review-drawbar>span{display:none}.asset-team-modal{inset:0;width:100%;height:100%;transform:none;border-radius:0}.asset-team-workspace{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.asset-team-workspace>nav{padding:8px;border-right:0;border-bottom:1px solid var(--line,#dfe5eb);flex-direction:row;overflow:auto}.asset-team-workspace>nav button{width:auto;min-width:130px}.asset-team-workspace>main{padding:14px}.team-create-grid{grid-template-columns:1fr 1fr}.team-create-grid button{grid-column:1/-1}.team-approval-row{grid-template-columns:110px minmax(180px,1fr)}.team-approval-actions,.team-approval-row>footer,.team-approval-limit{grid-column:1/-1}}
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）审阅弹窗、抽屉、Token 结果、Toast 浅色覆盖（媒体审阅画布保留深色豁免） */
+html[data-theme="light"] body .token-result code,
+html[data-theme="light"] body .share-result code {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-account-modal,
+html[data-theme="light"] body .asset-share-modal,
+html[data-theme="light"] body .asset-team-modal,
+html[data-theme="light"] body .review-drawer-head,
+html[data-theme="light"] body .review-drawbar,
+html[data-theme="light"] body .review-approval,
+html[data-theme="light"] body .review-thread {
+  background-color: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-review-drawer,
+html[data-theme="light"] body .review-workspace {
+  background-color: var(--chassis-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-team-workspace > nav,
+html[data-theme="light"] body .team-group > header,
+html[data-theme="light"] body .team-member-add,
+html[data-theme="light"] body .review-comment,
+html[data-theme="light"] body .team-create-grid {
+  background-color: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-review-layer .review-drawer input,
+html[data-theme="light"] body .asset-review-layer input,
+html[data-theme="light"] body .asset-team-modal input,
+html[data-theme="light"] body .asset-team-modal select,
+html[data-theme="light"] body .asset-account-modal input,
+html[data-theme="light"] body .asset-share-modal input {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .review-approval,
+html[data-theme="light"] body .review-comment,
+html[data-theme="light"] body .review-thread {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .review-comment p,
+html[data-theme="light"] body .review-approval p,
+html[data-theme="light"] body .review-drawbar > span,
+html[data-theme="light"] body .review-drawer-head span,
+html[data-theme="light"] body .review-comment time,
+html[data-theme="light"] body .review-comment footer button,
+html[data-theme="light"] body .review-comment footer span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .review-status.changes_requested {
+  background-color: var(--gw-warning-bg) !important;
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body .review-status.approved,
+html[data-theme="light"] body .team-approval-status.approved {
+  background-color: var(--gw-success-bg) !important;
+  color: var(--gw-success) !important;
+  border-color: var(--gw-success-border) !important;
+}
+html[data-theme="light"] body .asset-review-toast {
+  background-color: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border: 1px solid var(--gold-primary) !important;
+  box-shadow: 0 8px 24px rgb(45 42 34 / .18) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */
