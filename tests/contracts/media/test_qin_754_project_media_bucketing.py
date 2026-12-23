@@ -590,6 +590,7 @@ def test_b2_b3_b4_b5_http_permissions_transcode_storage_delete_and_lifecycle(
         output_path.write_bytes(payload)
         return len(payload)
 
+    monkeypatch.setattr(media_repo, "_tool", lambda name: f"/stub/{name}")
     monkeypatch.setattr(media_repo, "_transcode_video_file", _stub_transcode_file)
 
     client = TestClient(create_app())
