@@ -1348,14 +1348,111 @@ def sanitize_project_dir_name(project_name: str, project_id: str) -> str:
     return f"{cleaned}__{short_id}"
 
 
+def _normalize_overlap_compare_path(path: Path) -> Path:
+    """规范化路径用于父子嵌套/重叠比较（Windows 下大小写不敏感）。"""
+    resolved = path.expanduser().resolve(strict=False)
+    return Path(os.path.normcase(os.path.normpath(str(resolved))))
+
+
+def _paths_overlap_or_nest(left: Path, right: Path) -> bool:
+    """判断两个路径是否相等或互为父子目录。"""
+    a = _normalize_overlap_compare_path(left)
+    b = _normalize_overlap_compare_path(right)
+    if a == b:
+        return True
+    try:
+        if a.is_relative_to(b) or b.is_relative_to(a):
+            return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def assert_no_public_asset_root_overlap(
+    target_dir: Path,
+    *,
+    code: str = "PROJECT_WORKSPACE_OVERLAPS_ASSET_ROOT",
+    status_code: int = 400,
+) -> None:
+    """校验项目目录不得与已挂载的外部公共资产源目录重叠或互为父子路径。"""
+    for root in allowed_roots():
+        if _paths_overlap_or_nest(target_dir, root):
+            raise CleanroomException(
+                status_code,
+                code,
+                "项目目录不得与已挂载的外部公共资产源目录重叠或互为父子路径",
+            )
+
+
+def validate_project_workspace_dir(
+    raw_path: str,
+    *,
+    allow_create: bool = True,
+    check_writable: bool = True,
+) -> Path:
+    """校验自定义项目文件夹路径：复用 Projects Root 安全边界并禁止与外部公共资产源父子嵌套。"""
+    if isinstance(raw_path, str):
+        stripped = unicodedata.normalize("NFC", raw_path.strip())
+        if (
+            stripped
+            and "\x00" not in stripped
+            and not any(ord(ch) < 32 for ch in stripped)
+            and _is_absolute_projects_root_path(stripped)
+            and ".." not in Path(stripped).parts
+            and ".." not in re.split(r"[\\/]+", stripped)
+        ):
+            assert_no_public_asset_root_overlap(Path(stripped))
+    resolved = validate_projects_root(
+        raw_path,
+        allow_create=allow_create,
+        check_writable=check_writable,
+    )
+    assert_no_public_asset_root_overlap(resolved)
+    return resolved
+
+
+def initialize_project_workspace_buckets(workspace_dir: Path) -> Path:
+    """在已校验的项目物理目录下初始化标准 5 阶段子目录（01_script..05_exports）。"""
+    _check_no_reparse_in_chain(workspace_dir, code="PROJECT_WORKSPACE_UNAVAILABLE")
+    for bucket in PROJECT_WORKSPACE_BUCKETS:
+        _checked_relative_dir(workspace_dir, (bucket,), create=True)
+    return workspace_dir
+
+
+def _validate_frozen_project_dir_segment(raw_dir: str) -> str:
+    """校验 default 模式下冻结的相对项目目录名（单段、无路径穿越或非法字符）。"""
+    from pathlib import PureWindowsPath
+
+    value = unicodedata.normalize("NFC", str(raw_dir or "").strip())
+    if (
+        not value
+        or len(value) > 128
+        or "/" in value
+        or "\\" in value
+        or ":" in value
+        or value in {".", ".."}
+        or value.endswith((" ", "."))
+        or _PROJECT_DIR_ILLEGAL_CHARS_RE.search(value)
+        or PureWindowsPath(value).is_reserved()
+    ):
+        raise CleanroomException(
+            503,
+            "PROJECT_WORKSPACE_UNAVAILABLE",
+            "项目绑定的目录锚点不合法，已拒绝回落",
+        )
+    return value
+
+
 def resolve_project_workspace_dir(
     project_id: str,
     project_name: str,
     bucket: str | None = None,
     *,
     create: bool = False,
+    workspace_dir: str | None = None,
+    workspace_mode: str | None = None,
 ) -> Path:
-    """统一项目物理目录解析器（支持标准 5 阶段子目录与防路径逃逸拦截）。"""
+    """统一项目物理目录解析器（支持冻结目录锚点、自定义目录 fail-closed、标准 5 子目录与老项目回落）。"""
     if bucket is not None:
         if not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET:
             raise CleanroomException(
@@ -1363,6 +1460,34 @@ def resolve_project_workspace_dir(
                 "INVALID_PROJECT_BUCKET",
                 f"非法的项目阶段子目录：{bucket}",
             )
+
+    raw_bound = workspace_dir.strip() if isinstance(workspace_dir, str) else ""
+    is_custom = workspace_mode == "custom" or (
+        workspace_mode is None and bool(raw_bound) and _is_absolute_projects_root_path(raw_bound)
+    )
+    if is_custom:
+        if not raw_bound:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                "项目自定义目录绑定缺失，已拒绝静默回落",
+            )
+        try:
+            resolved_custom = validate_project_workspace_dir(
+                raw_bound,
+                allow_create=False,
+                check_writable=create,
+            )
+        except CleanroomException as exc:
+            raise CleanroomException(
+                503,
+                "PROJECT_WORKSPACE_UNAVAILABLE",
+                f"项目绑定的自定义目录不可用：{exc.message}",
+            ) from exc
+        if bucket is not None:
+            return _checked_relative_dir(resolved_custom, (bucket,), create=create)
+        return resolved_custom
+
     root = get_effective_projects_root()
     if create:
         try:
@@ -1374,7 +1499,11 @@ def resolve_project_workspace_dir(
                 "无法创建项目媒体根路径，请检查目录权限",
             ) from exc
         _check_no_reparse_in_chain(root, code="OUTPUT_PATH_NOT_ALLOWED")
-    dir_name = sanitize_project_dir_name(project_name, project_id)
+
+    if raw_bound:
+        dir_name = _validate_frozen_project_dir_segment(raw_bound)
+    else:
+        dir_name = sanitize_project_dir_name(project_name, project_id)
     segments = (dir_name, bucket) if bucket is not None else (dir_name,)
     return _checked_relative_dir(root, segments, create=create)
 

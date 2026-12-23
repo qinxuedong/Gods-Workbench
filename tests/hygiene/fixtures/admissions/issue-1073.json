@@ -1,0 +1,17 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1073,
+  "authorization_basis": "GitHub Issue #1073 (QIN-759), 新建项目弹窗支持「默认继承项目根 / 自定义选择项目文件夹」与目录绑定持久化, 2026-12-23",
+  "files": [
+    "gw/core/storage.py",
+    "gw/projects_hub/models.py",
+    "gw/projects_hub/service.py",
+    "tests/contracts/projects/test_qin_759_project_folder_binding.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-759-project-folder-binding.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1073.json",
+    "web/js/controllers/projects-controller.js",
+    "web/pages/projects.html"
+  ],
+  "notes": "新增新建项目物理目录绑定持久化（workspace_mode/workspace_dir 创建即冻结、改名不迁物理目录）、防外部公共资产源父子嵌套校验、5 标准桶原子初始化、前端新建项目弹窗存储位置选择与卡片/编辑弹窗只读展示及对应契约/前端测试。"
+}

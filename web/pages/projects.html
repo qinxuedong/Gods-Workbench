@@ -234,6 +234,67 @@
       box-shadow: 0 0 12px #dfc384, 0 0 4px #fae2c8;
     }
 
+    /* 新建项目存储位置切换与双主题适配（QIN-759） */
+    .gw-workspace-mode-group {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .gw-workspace-mode-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(10, 12, 16, 0.85);
+      color: #cbd5e1;
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+    }
+    .gw-workspace-mode-btn.active {
+      border-color: #dfc384;
+      background: rgba(223, 195, 132, 0.16);
+      color: #fae2c8;
+      font-weight: 600;
+    }
+    .gw-workspace-preview-box {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(10, 12, 16, 0.72);
+      color: #cbd5e1;
+    }
+    .gw-workspace-error-box {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      background: rgba(127, 29, 29, 0.28);
+      color: #fecaca;
+    }
+    :root[data-theme="light"] .gw-workspace-mode-btn {
+      border-color: rgba(15, 23, 42, 0.18);
+      background: #f8fafc;
+      color: #334155;
+    }
+    :root[data-theme="light"] .gw-workspace-mode-btn.active {
+      border-color: #9a6d20;
+      background: #fef3c7;
+      color: #78350f;
+    }
+    :root[data-theme="light"] .gw-workspace-preview-box {
+      border-color: rgba(15, 23, 42, 0.14);
+      background: #f1f5f9;
+      color: #1e293b;
+    }
+    :root[data-theme="light"] .gw-workspace-error-box {
+      border-color: #dc2626;
+      background: #fef2f2;
+      color: #991b1b;
+    }
+
     /* 定制香槟金曜石极细平滑滚轮翻页通道 */
     #projectsCardsStream {
       scroll-behavior: smooth;
@@ -625,7 +686,7 @@
 
           <div class="h-4 w-px bg-white/10"></div>
 
-          <button class="hw-btn hw-btn-gold flex items-center space-x-1.5 cursor-pointer" title="新建项目" onclick="HardwareDeck.openModal('newProjectModal')">
+          <button class="hw-btn hw-btn-gold flex items-center space-x-1.5 cursor-pointer" title="新建项目" onclick="WorkbenchProjects.openNewProjectModal()">
             <i data-lucide="plus" class="w-3.5 h-3.5" aria-hidden="true"></i>
             <span>新建项目</span>
           </button>
@@ -745,19 +806,19 @@
 
   <!-- 快速立项模态框 (#newProjectModal) -->
   <div class="hw-modal-backdrop" id="newProjectModal">
-    <div class="hw-modal-dialog w-[480px] p-4 text-slate-200">
+    <div class="hw-modal-dialog w-full max-w-[520px] max-h-[90vh] overflow-y-auto p-4 text-slate-200">
       <div class="flex items-center justify-between pb-2 mb-3 border-b border-white/10">
         <div class="flex items-center space-x-2">
           <i data-lucide="folder-plus" class="w-4 h-4 text-[#dfc384]"></i>
           <h3 class="text-slate-100 gw-type-title">创建新影视制片工程</h3>
         </div>
-        <button type="button" class="btn-hw-round" onclick="HardwareDeck.closeModal('newProjectModal')" aria-label="关闭新建项目"><span class="btn-hw-round-inner"><i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i></span></button>
+        <button type="button" class="btn-hw-round" onclick="WorkbenchProjects.closeNewProjectModal()" aria-label="关闭新建项目"><span class="btn-hw-round-inner"><i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i></span></button>
       </div>
 
-      <form onsubmit="WorkbenchProjects.handleCreateProject(event)" class="space-y-3 gw-type-body-sm">
+      <form onsubmit="WorkbenchProjects.handleCreateProject(event)" class="space-y-3 gw-type-body-sm" id="newProjectForm">
         <div>
-          <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">工程代号 / 项目名称</label>
-          <input type="text" id="newProjectNameInput" required placeholder="例如：《深渊回响 · 先导概念片》" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2.5 py-1.5 gw-type-body-md text-slate-100 focus:outline-none focus:border-[#dfc384]">
+          <label class="block gw-type-body-sm font-mono text-slate-400 mb-1" for="newProjectNameInput">工程代号 / 项目名称</label>
+          <input type="text" id="newProjectNameInput" required oninput="WorkbenchProjects.updateNewProjectWorkspacePreview()" placeholder="例如：《深渊回响 · 先导概念片》" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2.5 py-1.5 gw-type-body-md text-slate-100 focus:outline-none focus:border-[#dfc384]">
         </div>
 
         <div class="grid grid-cols-2 gap-2">
@@ -800,9 +861,37 @@
           <div class="project-date-range-popover" data-date-range-popover hidden></div>
         </div>
 
+        <div id="newProjectWorkspaceSection" class="space-y-2">
+          <label class="block gw-type-body-sm font-mono text-slate-400">存储位置</label>
+          <div class="gw-workspace-mode-group" role="radiogroup" aria-label="项目存储位置模式">
+            <button type="button" id="newProjectWorkspaceModeDefault" class="gw-workspace-mode-btn active" role="radio" aria-checked="true" aria-pressed="true" data-workspace-mode="default" onclick="WorkbenchProjects.setNewProjectWorkspaceMode('default')">
+              <span>继承默认项目根路径</span>
+            </button>
+            <button type="button" id="newProjectWorkspaceModeCustom" class="gw-workspace-mode-btn" role="radio" aria-checked="false" aria-pressed="false" data-workspace-mode="custom" onclick="WorkbenchProjects.setNewProjectWorkspaceMode('custom')">
+              <span>自定义文件夹</span>
+            </button>
+          </div>
+
+          <div id="newProjectWorkspaceDefaultPanel" class="gw-workspace-preview-box space-y-1">
+            <div class="gw-type-body-sm font-mono text-slate-400">目标子目录预览</div>
+            <div id="newProjectWorkspacePreview" class="gw-type-body-sm font-mono truncate" title="等待读取默认项目根路径">等待读取默认项目根路径…</div>
+            <div class="gw-type-body-sm text-slate-400">创建时自动初始化 01_script～05_exports 五个标准目录并冻结绑定；后续改名不迁移物理目录。</div>
+          </div>
+
+          <div id="newProjectWorkspaceCustomPanel" class="space-y-1.5" hidden>
+            <div class="flex items-center gap-2">
+              <input type="text" id="newProjectWorkspaceDirInput" placeholder="输入项目专属绝对路径（如 /data/my_project）" class="flex-1 min-w-0 bg-[#0a0c10] border border-white/10 rounded-lg px-2.5 py-1.5 gw-type-body-md font-mono text-slate-100 focus:outline-none focus:border-[#dfc384]">
+              <button type="button" id="newProjectPickWorkspaceDirBtn" class="hw-btn shrink-0" onclick="WorkbenchProjects.pickNewProjectWorkspaceDir()">选择文件夹</button>
+            </div>
+            <p class="gw-type-body-sm text-slate-400">须为可写绝对路径，且不得与已挂载的外部公共资产源目录重叠或互为父子路径。</p>
+          </div>
+        </div>
+
+        <div id="newProjectCreateError" class="gw-workspace-error-box gw-type-body-sm" role="alert" hidden></div>
+
         <div class="pt-2 border-t border-white/10 flex justify-end space-x-2">
-          <button type="button" class="hw-btn" onclick="HardwareDeck.closeModal('newProjectModal')">取消</button>
-          <button type="submit" class="hw-btn hw-btn-gold">立即立项</button>
+          <button type="button" id="newProjectCancelBtn" class="hw-btn" onclick="WorkbenchProjects.closeNewProjectModal()">取消</button>
+          <button type="submit" id="newProjectSubmitBtn" class="hw-btn hw-btn-gold">立即立项</button>
         </div>
       </form>
     </div>
@@ -906,6 +995,11 @@
         <div>
           <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">工程代号 / 项目名称</label>
           <input type="text" id="editProjectNameInput" required placeholder="例如：《神谕之地：纪元重启》" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2.5 py-1.5 gw-type-body-md text-slate-100 focus:outline-none focus:border-[#dfc384]">
+        </div>
+
+        <div id="editProjectWorkspaceDirRow" class="gw-workspace-preview-box space-y-0.5">
+          <div class="gw-type-body-sm font-mono text-slate-400">绑定存储位置（创建即冻结，改名不迁移物理目录）</div>
+          <div id="editProjectWorkspaceDirDisplay" class="gw-type-body-sm font-mono truncate" title="继承默认项目根路径">继承默认项目根路径</div>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
