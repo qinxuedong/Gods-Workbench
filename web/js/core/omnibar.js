@@ -724,6 +724,19 @@
     return true;
   }
 
+  // QIN-765：Omnibar 与未来 space-hotbox.js 统一从 WorkbenchContextProvider 读取当前场景上下文，
+  // 单一真源，避免各自重复抓取 DOM / 项目 / 选中项状态。
+  function getContextSnapshot() {
+    const provider = global.GWContextProvider;
+    if (provider && typeof provider.getSnapshot === 'function') {
+      try {
+        const snapshot = provider.getSnapshot();
+        if (snapshot && typeof snapshot === 'object') return snapshot;
+      } catch (_) {}
+    }
+    return {page: null, projectId: null, episodeId: null, stage: null, selectedAssetIds: [], selectedNodeIds: [], activeTaskIds: [], filters: {}};
+  }
+
   const api = Object.freeze({
     init,
     open,
@@ -732,6 +745,7 @@
     setResults,
     activateResult,
     handleKeydown,
+    getContextSnapshot,
     snapshot: () => Object.freeze({open: isOpen, mode, selectedIndex, resultCount: results.length}),
   });
   global.GWOmnibar = api;

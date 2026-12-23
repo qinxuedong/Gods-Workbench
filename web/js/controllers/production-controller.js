@@ -1906,6 +1906,26 @@ window.WorkbenchProduction = (function () {
     init();
   }
 
+  // QIN-765：向全站统一上下文总线注册制片页场景读取器（单一真源）。
+  (function registerWorkbenchContextProvider() {
+    const entry = ['production', () => {
+      const params = new URLSearchParams(location.search || '');
+      const stageNode = document.querySelector?.('[data-production-stage].active, [data-production-stage][aria-current="true"]');
+      return {
+        page: '制片页',
+        projectId: state.projectId || params.get('project_id') || params.get('project') || null,
+        episodeId: state.activeEpisodeId || params.get('episode_id') || params.get('episode') || null,
+        stage: stageNode?.getAttribute?.('data-production-stage') || state.currentShot?.stage || params.get('stage') || null,
+        selectedAssetIds: [],
+        selectedNodeIds: [],
+        activeTaskIds: [],
+        filters: {},
+      };
+    }, {}];
+    if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
+    else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+  })();
+
   return {
     initRouting,
     renderSceneCatalog,

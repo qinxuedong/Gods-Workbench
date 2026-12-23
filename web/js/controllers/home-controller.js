@@ -1718,6 +1718,22 @@ window.WorkbenchHome = (function () {
     init();
   }
 
+  // QIN-765：向全站统一上下文总线注册控制台场景读取器（单一真源）。
+  (function registerWorkbenchContextProvider() {
+    const entry = ['index', () => ({
+      page: '控制台',
+      projectId: state.activeProject?.id || null,
+      episodeId: null,
+      stage: null,
+      selectedAssetIds: [],
+      selectedNodeIds: [],
+      activeTaskIds: [],
+      filters: { viewMode: state.viewMode },
+    }), {}];
+    if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
+    else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+  })();
+
   return {
     rebind: () => { if (document.getElementById('workbenchMainDashboard')) { renderProjectsList(); reloadAssetOverview(); } },
     reloadProjects,
