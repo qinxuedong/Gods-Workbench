@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1057,
+  "authorization_basis": "GitHub Issue #1057, 2026-12-23",
+  "files": [
+    "gw/agent_episode/prompts.py",
+    "gw/agent_episode/runtime_bridge.py",
+    "tests/contracts/agent/test_qin_750_planner_capability_contract.py",
+    "tests/hygiene/fixtures/admissions/issue-1057.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-750：收紧六阶段规划器 output_schema 的 capability enum 约束并明确提示词填写 registered_capabilities[].role，保持未注册能力 fail-closed 拦截与回归契约测试。"
+}

@@ -197,17 +197,20 @@ CREATOR_OUTPUT_MODELS = {
 }
 
 
+ORCHESTRATOR_TEMPLATE_VERSION = "1.2.0"
 ORCHESTRATOR_BODY = (
-    "episode-template=episode.orchestrator; version=1.1.0\n"
+    f"episode-template=episode.orchestrator; version={ORCHESTRATOR_TEMPLATE_VERSION}\n"
     "Propose exactly one bounded action for the current episode run. Return JSON fields action, capability, target_stage, question. "
-    "Allowed actions: clarify, select_capability, create, review, revise, rollback. Use only capabilities in registered_capabilities. "
+    "Allowed actions: clarify, select_capability, create, review, revise, rollback. "
+    "For capability, return only the exact registered_capabilities[].role identifier string (or null); never return a description string. "
+    "Set question to a non-empty string only when action is clarify; for all other actions set question to null. "
     "When human_revision_feedback is present, prefer revise and preserve its exact user direction for the creator and reviewer. "
     "Do not claim an action has executed or decide authorization, score, quota, approval, or state transitions."
 )
 ORCHESTRATOR_TEMPLATE = PromptTemplate(
     ref=PromptTemplateRef(
         template_id="episode.orchestrator",
-        version="1.1.0",
+        version=ORCHESTRATOR_TEMPLATE_VERSION,
         content_hash=sha256(ORCHESTRATOR_BODY.encode("utf-8")).hexdigest(),
     ),
     purpose="episode.orchestrator",
