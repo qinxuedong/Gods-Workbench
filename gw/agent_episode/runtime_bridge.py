@@ -260,14 +260,6 @@ class EpisodeOrchestrator:
             or isinstance(item, Mapping)
             and isinstance(item.get("role"), str)
         }
-        context = {
-            "stage": stage,
-            "input": dict(input),
-            "registered_capabilities": list(available),
-            "clarification_answers": dict(
-                runtime_context.get("clarification_answers", {})
-            ),
-        }
         capability_schema: dict[str, Any] = {"type": ["string", "null"]}
         if available_roles:
             capability_schema["enum"] = [*sorted(available_roles), None]
@@ -294,6 +286,16 @@ class EpisodeOrchestrator:
             },
             "required": ["action", "capability", "target_stage", "question"],
             "additionalProperties": False,
+        }
+        context = {
+            "stage": stage,
+            "input": dict(input),
+            "registered_capabilities": list(available),
+            "clarification_answers": dict(
+                runtime_context.get("clarification_answers", {})
+            ),
+            # 模型可见消息携带输出 Schema，避免 Provider 忽略 response_format 时臆造字段。
+            "output_schema": schema,
         }
         result = await dispatch(
             "orchestrator",

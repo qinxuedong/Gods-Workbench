@@ -115,6 +115,10 @@ class EpisodeTextPlugin:
             request.clarification_answers
             or runtime_context.get("clarification_answers", {})
         )
+        creator_schema = output_schema(request.stage, "creator")
+        # 模型可见消息必须携带输出 Schema：部分 OpenAI 兼容 Provider 不执行
+        # response_format 的 json_schema 约束，只依赖它会导致模型臆造字段名。
+        create_context["output_schema"] = creator_schema
         creator_output, _ = await self._invoke_json(
             request,
             runtime_context=runtime_context,
@@ -122,7 +126,7 @@ class EpisodeTextPlugin:
             prompt_role="creator",
             prompt_body=creator_prompt.body,
             user_content=json.dumps(create_context, ensure_ascii=False, sort_keys=True),
-            schema=output_schema(request.stage, "creator"),
+            schema=creator_schema,
             validator=lambda payload: CREATOR_OUTPUT_MODELS[
                 request.stage
             ].model_validate(payload),
@@ -279,11 +283,13 @@ class EpisodeTextPlugin:
             request.clarification_answers
             or runtime_context.get("clarification_answers", {})
         )
+        reviewer_schema = output_schema(request.stage, "reviewer")
         review_context.update(
             {
                 "artifact_version_id": artifact.version_id.root,
                 "artifact": canonical_payload,
                 "artifact_content_hash": artifact.content_hash.root,
+                "output_schema": reviewer_schema,
             }
         )
         review_output, _ = await self._invoke_json(
@@ -293,7 +299,7 @@ class EpisodeTextPlugin:
             prompt_role="reviewer",
             prompt_body=reviewer_prompt.body,
             user_content=json.dumps(review_context, ensure_ascii=False, sort_keys=True),
-            schema=output_schema(request.stage, "reviewer"),
+            schema=reviewer_schema,
             validator=IndependentReviewOutput.model_validate,
         )
         invalid_locations = review_finding_location_issues(
