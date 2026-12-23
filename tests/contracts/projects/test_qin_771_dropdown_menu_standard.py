@@ -521,8 +521,8 @@ window._registerFdModal();
             page2.keyboard.press("Enter")
             assert page2.locator(".gw-select-menu:not([hidden])").count() == 1
             page2.keyboard.press("Tab")
-            page2.wait_for_function("document.querySelector('.gw-select-menu').hidden === true && document.activeElement.id === 'bareNextBtn'", timeout=2000)
-            assert page2.evaluate("document.querySelector('.gw-select-menu').hidden") is True, "无 FD 兜底页 Tab 后菜单未关闭"
+            page2.wait_for_timeout(60)
+            assert page2.evaluate("document.querySelector('.gw-select-menu').hidden") is True, "无 FD 兜底页 Tab 后菜单未关闭（menu.hidden 仍为 false）"
             assert page2.evaluate("document.activeElement.id") == "bareNextBtn"
             page2.locator("#bareSel").locator("..").locator("> .gw-select-trigger").click()
             assert page2.locator(".gw-select-menu:not([hidden])").count() == 1
