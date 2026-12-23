@@ -4330,8 +4330,17 @@ class IndexJobs:
             return self.detail(job_id, auth)
 
     def _checkpoint(self, job_id, attempt, *, scan_hot_path: bool = False):
-        with self.condition:
-            while True:
+        """任务检查点：`_check`（可能重建整库根快照）一律在全局锁外执行。
+
+        QIN-775：``_check`` 未命中根快照缓存时会做挂载探测与目录解析（整库级
+        只读快照代价），绝不能在 ``self.condition`` 内执行。锁内只保留廉价的
+        状态读取、attempt/终态校验与暂停等待，校验本身放到锁外。
+        """
+        while True:
+            run_check = False
+            verify_key = None
+            verify_since = None
+            with self.condition:
                 job = self.store.read()["jobs"][job_id]
                 if job["attempt"] != attempt or job["status"] in TERMINAL:
                     raise _Stopped()
@@ -4341,20 +4350,32 @@ class IndexJobs:
                         or _runtime_path_configuration() != self._runtime_path_configuration
                     ):
                         _error(409, "INDEX_PROCESS_INTERRUPTED", "任务执行环境已停止")
-                    key = (job_id, attempt)
-                    now = time.monotonic()
-                    last_verified = self._scan_check_verified_at.get(key)
+                    verify_key = (job_id, attempt)
+                    verify_since = time.monotonic()
+                    last_verified = self._scan_check_verified_at.get(verify_key)
                     if (
                         last_verified is None
-                        or now - last_verified >= SCAN_CHECK_CACHE_TTL_SECONDS
+                        or verify_since - last_verified >= SCAN_CHECK_CACHE_TTL_SECONDS
                     ):
-                        self._check(job)
-                        self._scan_check_verified_at[key] = now
+                        run_check = True
+                    else:
+                        verify_key = None
                 else:
-                    self._check(job)
-                if job["status"] != "paused":
-                    return job
-                self.condition.wait(0.2)
+                    run_check = True
+                paused = job["status"] == "paused"
+            if run_check:
+                # 锁外校验：构建根快照期间不得占用全局条件锁。
+                self._check(job)
+                if verify_key is not None:
+                    with self.condition:
+                        self._scan_check_verified_at[verify_key] = verify_since
+            if not paused:
+                return job
+            with self.condition:
+                latest = self.store.read()["jobs"].get(job_id) or {}
+                if latest.get("attempt") == attempt and latest.get("status") == "paused":
+                    self.condition.wait(0.2)
+                # 状态已变化则回到循环开头立即重新判定，不再空等一轮 0.2s。
 
     def _hot_checkpoint(self, job_id, attempt):
         """扫描热路径检查点：若测试覆写了实例级 _checkpoint，则只传 2 个位置参数。"""
@@ -4433,8 +4454,10 @@ class IndexJobs:
                 except Exception:
                     failed += 1
                 processed += 1
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     job.update(
                         phase="embedding",
                         scanned=processed,
@@ -4615,8 +4638,10 @@ class IndexJobs:
             if len(result["errors"]) < 100:
                 result["errors"].extend(item_result.get("errors") or [])
                 result["errors"] = result["errors"][:100]
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                current = self._checkpoint(job_id, attempt)
+                current = self.store.read()["jobs"][job_id]
                 current.update(
                     phase="generating_descriptions",
                     scanned=result["assets"],
@@ -4925,8 +4950,10 @@ class IndexJobs:
                 cursor=position + 1,
             )
             progress = self._content_label_result(total, cp)
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                current = self._checkpoint(job_id, attempt)
+                current = self.store.read()["jobs"][job_id]
                 current["_content_label_checkpoint"] = cp
                 current.update(
                     phase="tagging",
@@ -5616,8 +5643,10 @@ class IndexJobs:
             request = dict(job["_request"])
             if request.get("kind") == "video_descriptions":
                 result = self._run_video_descriptions(job_id, attempt, roots)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     failed = int(result.get("failed") or 0)
                     if failed:
                         self._mark_job_failed(
@@ -5640,8 +5669,10 @@ class IndexJobs:
                 return
             if request.get("kind") == "content_labels":
                 result = self._run_content_labels(job_id, attempt, roots)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     failed = int(result.get("failed") or 0)
                     scanned = int(result.get("assets") or 0)
                     if failed:
@@ -5667,8 +5698,10 @@ class IndexJobs:
                 return
             if request.get("kind") == "shot_vectors":
                 result = self._run_shot_vector_rebuild(job_id, attempt, roots)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     self._mark_job_succeeded(
                         job,
                         scanned=result["assets"],
@@ -5680,8 +5713,10 @@ class IndexJobs:
                 return
             if request.get("kind") == "asr_transcription":
                 result = self._run_asr_transcription(job_id, attempt, request)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     if result["failed"]:
                         self._mark_job_failed(
                             job,
@@ -5724,8 +5759,10 @@ class IndexJobs:
                     "video_concurrency": _enrich_video_concurrency(),
                     "hash_concurrency": _enrich_hash_concurrency(),
                 }
+            # QIN-775：检查点在锁外执行；锁内回读最新记录后推进 phase 并提交。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                job = self._checkpoint(job_id, attempt)
+                job = self.store.read()["jobs"][job_id]
                 job.update(phase="indexing", scanned=len(files))
                 self._save(job)
                 if job["error_count"]:
@@ -5841,8 +5878,10 @@ class IndexJobs:
                 self.condition.notify_all()
             if not enrich_tasks:
                 return
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                job = self._checkpoint(job_id, attempt)
+                job = self.store.read()["jobs"][job_id]
                 job.update(phase="enriching")
                 self._save(job)
                 self.condition.notify_all()
@@ -5865,8 +5904,10 @@ class IndexJobs:
                 result["auto_video_descriptions"] = self._enqueue_auto_video_descriptions(
                     job, files, enrich_tasks, pre_commit_existing
                 )
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘终态。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                job = self._checkpoint(job_id, attempt)
+                job = self.store.read()["jobs"][job_id]
                 if interrupted:
                     job.update(
                         status="interrupted",
@@ -5953,8 +5994,9 @@ class IndexJobs:
 
     def _children(self, job_id, attempt, folder, root, *, hash_files=False, resolved_root=None):
         # 目录项枚举与元数据读取共享一次检查点，paused 后不继续读取新条目。
+        # QIN-775：检查点在锁外执行（可能触发整库根快照构建）。
+        self._checkpoint(job_id, attempt)
         with self.condition:
-            self._checkpoint(job_id, attempt)
             resolved_folder = folder.resolve()
             if resolved_root is None:
                 resolved_root = root.resolve()
@@ -5971,8 +6013,8 @@ class IndexJobs:
             iterator = os.scandir(folder)
         try:
             while True:
+                self._hot_checkpoint(job_id, attempt)
                 with self.condition:
-                    self._hot_checkpoint(job_id, attempt)
                     try:
                         child = next(iterator)
                     except StopIteration:
@@ -6009,8 +6051,8 @@ class IndexJobs:
         QIN-717：富化通道传入 ``heartbeat`` 时按 chunk 上报真实读盘进展，
         大文件哈希耗时超过看门狗阈值也不会被误判 stalled。
         """
+        self._checkpoint(job_id, attempt)
         with self.condition:
-            self._checkpoint(job_id, attempt)
             # 与 scandir 分支一致：映射盘上 resolve() 返回 UNC 而 absolute() 保留
             # 盘符，形态差本身不代表路径被篡改，故网络路径不按形态判失败。
             # 真实变更仍由下方打开句柄后的 inode/dev/size 比对失败关闭。
@@ -6031,8 +6073,9 @@ class IndexJobs:
         digest = hashlib.sha256()
         try:
             while True:
+                # QIN-775：检查点在锁外执行，避免整库根快照构建阻塞其他 worker。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    self._checkpoint(job_id, attempt)
                     chunk = handle.read(chunk_bytes)
                 if not chunk:
                     break
@@ -6061,8 +6104,8 @@ class IndexJobs:
         防篡改三件套与 _hash 一致：形态差 + 网络路径豁免（QIN-466 口径）、
         打开句柄后 ino/dev/size 比对、摘要后 size/mtime_ns 终检。
         """
+        self._checkpoint(job_id, attempt)
         with self.condition:
-            self._checkpoint(job_id, attempt)
             if (
                 path.resolve() != path.absolute()
                 and not storage._is_network_path(str(path))
@@ -6084,8 +6127,8 @@ class IndexJobs:
         try:
             for offset in (0, max(0, size - _HASH_SAMPLE_BYTES)):
                 handle.seek(offset)
-                with self.condition:
-                    self._checkpoint(job_id, attempt)
+                # QIN-775：检查点在锁外执行。
+                self._checkpoint(job_id, attempt)
                 sample = handle.read(_HASH_SAMPLE_BYTES)
                 if heartbeat is not None:
                     heartbeat.beat()
@@ -6107,8 +6150,9 @@ class IndexJobs:
         打开句柄后与读取结束后两次 fstat 校验，绝不写入源文件。
         """
         size = int(expected.st_size)
+        # QIN-775：检查点在锁外执行。
+        self._hot_checkpoint(job_id, attempt)
         with self.condition:
-            self._hot_checkpoint(job_id, attempt)
             if (
                 path.resolve() != path.absolute()
                 and not storage._is_network_path(str(path))
@@ -6236,8 +6280,9 @@ class IndexJobs:
                 else root.joinpath(*Path(prefix or ".").parts)
             )
             boundary = scan_root if scan_path is not None else root
+            # QIN-775：检查点在锁外执行（可能触发整库根快照构建）。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                self._checkpoint(job_id, attempt)
                 try:
                     scan_root_resolved = scan_root.resolve(strict=True)
                     root_resolved = root.resolve(strict=True) if scan_path is None else None
@@ -6486,9 +6531,9 @@ class IndexJobs:
                         if allow_incremental_batches and (not unchanged_in_baseline or backfill_needed):
                             dirty_batch.append(item)
                             if len(dirty_batch) >= scan_batch_size:
-                                with self.condition:
-                                    live_job = self._checkpoint(job_id, attempt)
-                                    can_flush = int(live_job.get("error_count") or 0) == 0
+                                # QIN-775：检查点在锁外执行，flush 不再与整库快照构建争锁。
+                                live_job = self._checkpoint(job_id, attempt)
+                                can_flush = int(live_job.get("error_count") or 0) == 0
                                 if can_flush:
                                     batch_res = self._commit_scan_batch_incremental(
                                         live_job,
@@ -6536,8 +6581,7 @@ class IndexJobs:
                                                         resume_scanned_floor, len(files)
                                                     )
                                                     self._save(live_job)
-                                        with self.condition:
-                                            self._checkpoint(job_id, attempt)
+                                        self._checkpoint(job_id, attempt)
                                     else:
                                         dirty_batch = []
                                         allow_incremental_batches = False
@@ -6572,8 +6616,10 @@ class IndexJobs:
                             # 替换会抛 PermissionError。这里跳过本个节流点、下一批继续，
                             # 绝不把状态盘抖动算成素材文件不可读而整单失败（INDEX_FILE_ERRORS）。
                             with suppress(OSError):
+                                # QIN-775：检查点在锁外执行；锁内只做最新状态回读与落盘。
+                                self._hot_checkpoint(job_id, attempt)
                                 with self.condition:
-                                    job = self._hot_checkpoint(job_id, attempt)
+                                    job = self.store.read()["jobs"][job_id]
                                     job["scanned"] = max(resume_scanned_floor, len(files))
                                     self._save_progress(job)
                             progress_saved_at = now
@@ -6583,8 +6629,10 @@ class IndexJobs:
                         ):
                             time.sleep(SCAN_THROTTLE_SECONDS)
                     except OSError:
+                        # QIN-775：检查点在锁外执行，锁内基于最新状态累加错误计数。
+                        self._checkpoint(job_id, attempt)
                         with self.condition:
-                            job = self._checkpoint(job_id, attempt)
+                            job = self.store.read()["jobs"][job_id]
                             job["error_count"] += 1
                             self._save(job)
                             if job["error_count"] >= 100:

@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import sqlite3
 import threading
@@ -19,7 +21,9 @@ import time
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
+from gw.api.app import create_app
 from gw.asset_registry import index_jobs as jobs
 from gw.asset_registry import repository as repo
 from gw.asset_registry import store as registry_store
@@ -69,6 +73,9 @@ def _scanner(runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch):
     scanner._root_snapshot_inflight = {}
     scanner._sqlite_seq_cache_lock = threading.Lock()
     scanner._sqlite_seq_cache = {}
+    scanner._sqlite_change_seq_cache_lock = threading.Lock()
+    scanner._sqlite_change_seq_cache = {}
+    scanner._scan_check_verified_at = {}
     repo._REGISTRY_SNAPSHOT_CACHE = None
     return scanner
 
@@ -77,10 +84,21 @@ def _job() -> dict:
     return {
         "job_id": "job_qin775",
         "attempt": 1,
+        "status": "running",
         "_actor": {"mode": "local"},
         "_request": {"kind": "reindex", "roots": [], "scopes": []},
         "_fingerprint": jobs._root_configuration_fingerprint({}),
     }
+
+
+class _FakeJobStore:
+    """最小任务状态容器：``_checkpoint`` 只依赖 ``read()`` 返回任务真源副本。"""
+
+    def __init__(self, job: dict) -> None:
+        self.job = job
+
+    def read(self) -> dict:
+        return {"jobs": {self.job["job_id"]: copy.deepcopy(self.job)}}
 
 
 def _stub_roots(monkeypatch: pytest.MonkeyPatch, calls: list[float], delay: float = 0.0):
@@ -199,26 +217,81 @@ def test_lightweight_root_sections_skip_whole_registry(
     assert full_reads == [], "SQLite 激活时不应回退到整库只读快照"
 
 
-def test_snapshot_build_runs_outside_global_lock(
+def test_snapshot_build_through_checkpoint_releases_global_lock(
     runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC4：构建根快照期间其他线程能立即取得全局 condition 锁。"""
+    """AC4：真实 ``_checkpoint`` 入口构建根快照期间，其他 worker 能立即取到锁。"""
+def test_snapshot_build_through_checkpoint_releases_global_lock(
+    runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC4：真实 ``_checkpoint`` 入口构建根快照期间，其他 worker 能立即取到锁。"""
     _activate_db(runtime)
+    job = _job()
     scanner = _scanner(runtime, monkeypatch)
-    lock_wait: list[float] = []
+    scanner.store = _FakeJobStore(job)
+    started = threading.Event()
+    release = threading.Event()
+    waits: list[float] = []
 
     def _slow_roots():
-        started = time.monotonic()
-        with scanner.condition:
-            lock_wait.append(time.monotonic() - started)
-        time.sleep(0.3)
+        started.set()
+        release.wait(3)
         return {}, {}
 
+    def _probe():
+        assert started.wait(10), "根快照构建未开始"
+        begun = time.monotonic()
+        with scanner.condition:
+            waits.append(time.monotonic() - begun)
+        release.set()
+
     monkeypatch.setattr(jobs, "_roots", _slow_roots)
-    scanner._check(_job())
-    assert lock_wait and lock_wait[0] < 0.2, (
-        f"构建期间全局锁被占用 {lock_wait} 秒"
+    probe = threading.Thread(target=_probe, daemon=True)
+    probe.start()
+    scanner._checkpoint(job["job_id"], job["attempt"])
+    probe.join(timeout=10)
+    assert waits and waits[0] < 0.2, (
+        f"_checkpoint 构建期间全局锁被占用 {waits} 秒"
     )
+    assert scanner._root_snapshot_inflight == {}, "single-flight 登记未清理"
+
+
+def test_hash_chunk_checkpoints_release_global_lock(
+    runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC4：``_hash`` 每 chunk 的检查点同样不在持锁状态下构建根快照。"""
+    _activate_db(runtime)
+    job = _job()
+    scanner = _scanner(runtime, monkeypatch)
+    scanner.store = _FakeJobStore(job)
+    payload = runtime["roots_dir"] / "hash-payload.bin"
+    payload.write_bytes(b"qin-775-payload" * 200_000)
+    expected = payload.stat()
+    started = threading.Event()
+    release = threading.Event()
+    waits: list[float] = []
+
+    def _slow_roots():
+        started.set()
+        release.wait(3)
+        return {}, {}
+
+    def _probe():
+        assert started.wait(10), "根快照构建未开始"
+        begun = time.monotonic()
+        with scanner.condition:
+            waits.append(time.monotonic() - begun)
+        release.set()
+
+    monkeypatch.setattr(jobs, "_roots", _slow_roots)
+    probe = threading.Thread(target=_probe, daemon=True)
+    probe.start()
+    digest = scanner._hash(
+        job["job_id"], job["attempt"], payload, expected, chunk_bytes=1024 * 1024
+    )
+    probe.join(timeout=10)
+    assert digest == hashlib.sha256(payload.read_bytes()).hexdigest()
+    assert waits and waits[0] < 0.2, f"_hash 构建期间全局锁被占用 {waits} 秒"
 
 
 def test_concurrent_checkpoints_share_single_build(
@@ -279,3 +352,97 @@ def test_key_change_during_build_rebuilds_once(
     monkeypatch.setattr(scanner, "_root_snapshot_key", lambda: next(keys, "k3"))
     scanner._check(_job())
     assert len(calls) == 2
+
+
+# AC5：1,000 文件 ``hash_files=true`` 小规模吞吐基准。
+# 本机实测（Windows 11 / RTX 5090 工作站，TestClient 端到端）：
+# - 修复前（``027c9d03``）：16.0 文件/秒（62.56s / 1,000 文件）；
+# - 修复后：18.0 ~ 21.5 文件/秒（1,000 文件 46.8 ~ 55.6s）。
+# 阈值取实测下限的 1/3（设计表「3× 安全余量」口径），避免脆断言；本基准同时
+# 断言根快照构建次数，缓存被击穿（每个 chunk 重建一次）时必然失败。
+BENCH_FILE_COUNT = 1000
+BENCH_MIN_FILES_PER_SECOND = 6.0
+BENCH_MAX_ROOT_BUILDS = 3
+BASE = "/api/asset-registry"
+BENCH_AUTH = {"Authorization": "Bearer qin-775-bench", "X-User-Role": "editor"}
+
+
+@pytest.fixture()
+def bench_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """AC5 基准专用运行时：真实 HTTP 入口 + 隔离数据盘与允许根。"""
+    root = tmp_path / "bench-sources"
+    root.mkdir()
+    data_dir = tmp_path / "bench-data"
+    data_dir.mkdir()
+    monkeypatch.setenv("GW_AUTH_MODE", "local")
+    monkeypatch.setenv("GW_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("GW_ALLOWED_ROOTS", str(root))
+    monkeypatch.setenv("GW_INDEX_ENRICH_CONCURRENCY", "2")
+    monkeypatch.setenv("GW_INDEX_VIDEO_CONCURRENCY", "1")
+    if jobs._default:
+        jobs._default.shutdown()
+    jobs._default = None
+    yield root
+    if jobs._default:
+        jobs._default.shutdown()
+    jobs._default = None
+
+
+def test_ac5_hash_benchmark_1000_files(
+    bench_runtime: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC5：1,000 个文件 ``hash_files=true`` 端到端吞吐不得低于设计阈值。"""
+    for index in range(BENCH_FILE_COUNT):
+        (bench_runtime / f"bench-{index:04d}.bin").write_bytes(
+            b"qin-775-benchmark-" + str(index).encode()
+        )
+
+    # 统计根快照构建次数：修复后整轮只允许构建常数次，缓存被击穿会逐文件重建。
+    root_builds: list[int] = []
+    real_roots = jobs._roots
+
+    def counting_roots():
+        root_builds.append(1)
+        return real_roots()
+
+    monkeypatch.setattr(jobs, "_roots", counting_roots)
+
+    with TestClient(create_app()) as client:
+        started = time.monotonic()
+        created = client.post(
+            BASE + "/reindex",
+            headers={**BENCH_AUTH, "Idempotency-Key": "qin-775-bench"},
+            json={"background": True, "hash_files": True},
+        )
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        deadline = time.monotonic() + 180
+        job = None
+        while time.monotonic() < deadline:
+            job = client.get(
+                f"{BASE}/workspace-jobs/{job_id}", headers=BENCH_AUTH
+            ).json()["job"]
+            if job["status"] in jobs.TERMINAL:
+                break
+            time.sleep(0.02)
+        elapsed = time.monotonic() - started
+    assert job is not None and job["status"] == "succeeded", job
+
+    assert job["result"]["hashed"] == BENCH_FILE_COUNT
+    assets = repo.state().read()["assets"]
+    assert len(assets) == BENCH_FILE_COUNT
+    assert all(asset.get("sha256") for asset in assets.values())
+
+    throughput = BENCH_FILE_COUNT / elapsed
+    print(
+        f"[qin-775] 1,000 文件 hash_files 吞吐 {throughput:.1f} 文件/秒（{elapsed:.2f}s），"
+        f"根快照构建 {len(root_builds)} 次"
+    )
+    assert len(root_builds) <= BENCH_MAX_ROOT_BUILDS, (
+        f"1,000 文件期间根快照构建了 {len(root_builds)} 次，"
+        "说明内容写入仍在击穿根快照缓存"
+    )
+    assert throughput >= BENCH_MIN_FILES_PER_SECOND, (
+        f"吞吐 {throughput:.1f} 文件/秒 低于阈值 {BENCH_MIN_FILES_PER_SECOND}，"
+        "疑似根快照缓存再次被击穿"
+    )

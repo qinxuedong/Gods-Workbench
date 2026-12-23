@@ -15,4 +15,3 @@
   "accepted_test_files": [],
   "notes": "QIN-775：根快照缓存键由整库 change_seq 改为 roots_revision（store 层根 section 写入自动 bump），根快照构建移出全局 condition 锁并加 single-flight，根配置改用轻量只读 section；新增契约测试覆盖缓存不再被 enrich flush 击穿。"
 }
-
