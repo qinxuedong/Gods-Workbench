@@ -294,7 +294,7 @@
               </select>
             </label>
           </div>
-          <p id="agentBillingNotice" class="gw-type-body-md text-amber-200/80 shrink-0">点击发送会调用真实模型，可能产生费用；请求超时或失败后不会自动重试。</p>
+          <div class="flex items-center justify-between gap-2 shrink-0"><p id="agentBillingNotice" class="gw-type-body-md text-amber-200/80">点击发送会调用真实模型，可能产生费用；请求超时或失败后不会自动重试。</p><span class="flex items-center gap-1.5 shrink-0"><span data-gw-confirm-skip-status role="status" aria-live="polite" class="gw-type-body-sm text-cyan-300"></span><button type="button" class="hw-btn gw-type-body-md" data-gw-confirm-skip-recovery hidden style="display:none">恢复发送前确认</button></span></div>
 
           <!-- 调试测试输入槽；只有用户主动提交才调用模型。 -->
           <form onsubmit="WorkbenchAgents.sendTestPrompt(event)" class="bay-inset p-1 rounded-xl flex items-center space-x-2 border border-[#dfc384]/30 shrink-0">
@@ -372,6 +372,7 @@
   <script src="/static/js/core/hardware-telemetry.js?v=20261008-auth6"></script>
   <script src="/static/js/core/aura-trace.js?v=20260916"></script>
   <script src="/static/js/core/gw-native-select.js"></script>
+  <script src="/static/js/core/chat-confirm-modal.js"></script>
   <script src="/static/js/controllers/agents-controller.js"></script>
   <script src="/static/js/controllers/agent-tasks.js"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>

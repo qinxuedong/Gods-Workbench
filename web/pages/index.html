@@ -808,7 +808,7 @@
                         </button>
                       </div>
                       <div id="workbenchAuraModelOptions" class="space-y-1 gw-type-body-sm">正在读取服务端模型配置</div>
-                      <p class="gw-type-body-md text-amber-300">发送消息可能产生真实模型费用；不会自动重试。</p>
+                      <div class="flex items-center justify-between gap-2"><p class="gw-type-body-md text-amber-300">发送消息可能产生真实模型费用；不会自动重试。</p><span class="flex items-center gap-1.5 shrink-0"><span data-gw-confirm-skip-status role="status" aria-live="polite" class="gw-type-body-sm text-cyan-300"></span><button type="button" class="hw-btn gw-type-body-md" data-gw-confirm-skip-recovery hidden style="display:none">恢复发送前确认</button></span></div>
                     </div>
                   </div>
 
@@ -852,7 +852,7 @@
                 <!-- 右侧原路由直达标志 -->
                 <div class="gw-type-body-sm text-slate-500 font-mono flex items-center space-x-1">
                   <span>ROUTER:</span>
-                  <a href="agents.html" class="text-cyan-400/80 hover:text-cyan-300 hover:underline">/agents</a>
+                  <a href="agents.html" class="text-cyan-400/80 hover:text-cyan-300 hover:underline">/agents</a><span class="flex items-center gap-1.5 ml-2"><span data-gw-confirm-skip-status role="status" aria-live="polite" class="gw-type-body-sm text-cyan-300 font-body"></span><button type="button" class="hw-btn gw-type-body-md" data-gw-confirm-skip-recovery hidden style="display:none">恢复发送前确认</button></span>
                 </div>
               </div>
             </div>
@@ -1527,6 +1527,7 @@
 <script src="/static/js/core/task-queue.js?v=20261008-auth6"></script>
   <script src="/static/js/modules/directory-settings-nav.js?v=20260917"></script>
   <script src="/static/js/modules/project-date-range.js"></script>
+  <script src="/static/js/core/chat-confirm-modal.js"></script>
   <script src="/static/js/controllers/home-controller.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
