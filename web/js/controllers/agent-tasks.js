@@ -25,6 +25,8 @@
     pendingCreateAccepted: false,
     profiles: [],
     configReady: false,
+    callLimit: null,
+    callLimitSource: '',
     busy: false,
     pollTimer: null,
     controller: null,
@@ -390,6 +392,31 @@
     return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   }
 
+  const AGENT_CALL_LIMIT_SOURCE_LABELS = {
+    env: '环境变量 GW_AGENT_MAX_MODEL_CALLS_PER_RUN',
+    settings: '设置页保存值',
+    default: '默认安全初值',
+  };
+  function renderAgentCallLimitNotice(ready, callLimit, callLimitSource, reason = '') {
+    const notice = byId('agentTaskCallLimit');
+    const goSettings = byId('agentTaskGoSettings');
+    if (notice) {
+      if (ready && callLimit) {
+        const label = AGENT_CALL_LIMIT_SOURCE_LABELS[callLimitSource] || callLimitSource || '未知来源';
+        notice.textContent = `单任务模型调用上限：${callLimit} 次（来源：${label}）`;
+      } else if (callLimitSource === 'env_invalid') {
+        notice.textContent = '环境变量 GW_AGENT_MAX_MODEL_CALLS_PER_RUN 非法（须为正整数）；请修正或移除后重启服务。';
+      } else if (callLimitSource === 'settings_invalid') {
+        notice.textContent = '智能体调用上限配置文件损坏或含非法值，请前往设置页重新保存或检查数据目录。';
+      } else if (reason === 'model_call_limit_missing_or_invalid' || !callLimit) {
+        notice.textContent = '单任务模型调用上限未就绪；请前往设置页配置。';
+      } else {
+        notice.textContent = '模型配置未就绪；请前往设置页配置模型平台。';
+      }
+    }
+    if (goSettings) goSettings.classList.toggle('hidden', Boolean(ready));
+  }
+
   async function loadAgentConfig() {
     try {
       const config = await request('/api/agent/config');
@@ -410,7 +437,15 @@
           : '<option value="">没有可用的服务端任务配置</option>';
         profileSelect.value = uniqueProfiles[0]?.config_snapshot_id || '';
       }
-      state.configReady = config?.ready === true && state.profiles.length > 0;
+      const capabilities = config?.capabilities || {};
+      const callLimit = Number.isInteger(capabilities.max_model_calls_per_run) && capabilities.max_model_calls_per_run > 0
+        ? capabilities.max_model_calls_per_run
+        : null;
+      const callLimitSource = typeof capabilities.model_call_limit_source === 'string' ? capabilities.model_call_limit_source : '';
+      state.callLimit = callLimit;
+      state.callLimitSource = callLimitSource;
+      state.configReady = config?.ready === true && state.profiles.length > 0 && callLimit !== null;
+      renderAgentCallLimitNotice(state.configReady, callLimit, callLimitSource, String(config?.reason || ''));
       if (!state.configReady) {
         setStatus('模型配置或单任务调用上限未就绪；创建任务会失败关闭。', 'error');
       } else {
@@ -420,11 +455,14 @@
     } catch (error) {
       state.profiles = [];
       state.configReady = false;
+      state.callLimit = null;
+      state.callLimitSource = '';
       const profileSelect = byId('agentTaskConfigProfile');
       if (profileSelect) {
         profileSelect.innerHTML = '<option value="">服务端任务配置读取失败</option>';
         profileSelect.value = '';
       }
+      renderAgentCallLimitNotice(false, null, '', '');
       setStatus(`模型配置读取失败：${error.message}`, 'error');
       syncControls();
     }

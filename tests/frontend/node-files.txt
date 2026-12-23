@@ -189,6 +189,7 @@ tests/frontend/qin-719-directory-settings-polish.test.mjs
 tests/frontend/qin-720-index-concurrency-settings.test.mjs
 tests/frontend/qin-727-content-labels.test.mjs
 tests/frontend/qin-746-episode-create-formdata.test.mjs
+tests/frontend/qin-747-agent-call-limit-settings.test.mjs
 tests/frontend/qin-748-chat-confirm-modal.test.mjs
 tests/frontend/qin-749-episode-script-reply.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs

@@ -1,0 +1,27 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1049,
+  "authorization_basis": "GitHub Issue #1049 (QIN-747), Agent 单任务模型调用上限接入设置页持久化配置并支持热读取, 2026-12-23",
+  "files": [
+    "docs/contracts/SETTINGS-INTERFACE-CATALOG.yaml",
+    "gw/api/agent_integration.py",
+    "gw/api/routes_settings.py",
+    "gw/settings/execution_config.py",
+    "gw/settings/models.py",
+    "gw/settings/service.py",
+    "tests/contracts/agent/test_agent_integration.py",
+    "tests/contracts/agent/test_qin_747_agent_call_limit_settings.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/settings/test_phase10d_settings.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-747-agent-call-limit-settings.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1049.json",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "web/js/controllers/agent-tasks.js",
+    "web/js/controllers/settings.js",
+    "web/pages/agents.html",
+    "web/pages/settings.html"
+  ],
+  "notes": "新增智能体单任务模型调用上限持久化设置（agent_settings.json CAS 原子写）、设置页配置卡片与智能体页就绪提示，以及后端/前端契约测试；因契约目录追加端点声明，经授权按先例 e64c03e5 仅同步基础账本中 SETTINGS-INTERFACE-CATALOG.yaml 一条哈希与基础账本钉。"
+}

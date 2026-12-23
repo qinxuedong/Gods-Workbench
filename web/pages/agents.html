@@ -332,6 +332,8 @@
               <label class="block text-slate-400">服务端任务配置档案
                 <select id="agentTaskConfigProfile" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" required aria-label="服务端任务配置档案"><option value="">读取服务端配置中…</option></select>
               </label>
+              <p id="agentTaskCallLimit" class="gw-type-body-sm text-slate-300" data-agent-call-limit>单任务模型调用上限：读取中…</p>
+              <a id="agentTaskGoSettings" href="/static/pages/settings.html?section=general" class="hw-btn hw-btn-sm hidden" data-agent-go-settings>前往设置页</a>
               <p class="gw-type-body-md text-amber-200/80">提交后会启动服务器配置的真实模型任务，可能计费。调配、创作、审核和返修阶段均可能调用模型；失败不自动重试，费用金额未知且无总额上限。</p>
               <button id="agentTaskCreate" type="submit" class="hw-btn hw-btn-gold w-full">创建六阶段任务</button>
             </form>

@@ -354,3 +354,38 @@ class AssetStructureDeleteResponse(BaseModel):
 
     deleted_structure_id: str
     revision: int = Field(..., ge=1)
+
+
+class AgentCallLimitEffective(BaseModel):
+    """当前实际生效的单任务模型调用上限与来源。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: int | None = Field(None, description="实际生效上限；None 表示 fail-closed 未就绪")
+    source: str = Field(..., description="env / settings / default / env_invalid / settings_invalid")
+
+
+class AgentCallLimitEnvOverride(BaseModel):
+    """环境变量覆盖状态：active 时设置页输入与保存只读提示，避免误导。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    active: bool = Field(..., description="环境变量是否非空并锁定生效上限")
+    valid: bool = Field(..., description="环境变量值是否为合法正整数")
+    value: int | None = Field(None, description="合法环境变量时的上限值")
+
+
+class AgentCallLimitSnapshot(BaseModel):
+    """``GET/PUT /api/settings/agent-call-limit`` 响应：持久化设置与生效值快照。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    revision: int = Field(..., ge=1, description="智能体设置 CAS 版本号")
+    max_model_calls_per_run: int = Field(..., ge=1, description="当前保存值；未保存过时为默认安全初值")
+    saved: bool = Field(..., description="是否显式保存过持久化值")
+    default_max_model_calls_per_run: int = Field(..., ge=1)
+    min: int = Field(..., ge=1)
+    max: int = Field(..., ge=1)
+    updated_at: str | None = Field(None)
+    effective: AgentCallLimitEffective
+    env_override: AgentCallLimitEnvOverride

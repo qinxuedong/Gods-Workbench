@@ -450,6 +450,72 @@ endpoints:
       409: "STRUCTURE_VERSION_CONFLICT 目标结构 version 不一致"
     acceptance: "删除成功后集合 revision 递增且结构从集合移除；目标不存在或 CAS 不一致必须失败关闭。"
 
+  - name: get_agent_call_limit
+    method: GET
+    path: /api/settings/agent-call-limit
+    body: null
+    status:
+      - 200
+      - 401
+      - 503
+    schema:
+      response_200:
+        revision: integer
+        max_model_calls_per_run: integer
+        saved: boolean
+        default_max_model_calls_per_run: integer
+        min: integer
+        max: integer
+        updated_at: "string | null"
+        effective:
+          value: "integer | null（None 表示 fail-closed 未就绪）"
+          source: "env | settings | default | env_invalid | settings_invalid"
+        env_override:
+          active: boolean
+          valid: boolean
+          value: "integer | null"
+    errors:
+      401: "未认证"
+      503: "AGENT_SETTINGS_UNAVAILABLE 配置文件损坏、链接异常或读取失败（fail-closed，不覆盖原文件）"
+    acceptance: "每次读取实时解析 env > 持久化设置 > 默认 30；未保存过时返回默认 30 与 revision=1；配置文件损坏或含非法值必须 503 且不静默退化为默认值或无上限。"
+
+  - name: put_agent_call_limit
+    method: PUT
+    path: /api/settings/agent-call-limit
+    body:
+      max_model_calls_per_run: "integer（1..500，非 bool）"
+      expected_version: "integer（必填正整数 CAS 版本）"
+    status:
+      - 200
+      - 400
+      - 401
+      - 403
+      - 409
+      - 503
+    schema:
+      response_200:
+        revision: integer
+        max_model_calls_per_run: integer
+        saved: boolean
+        default_max_model_calls_per_run: integer
+        min: integer
+        max: integer
+        updated_at: "string | null"
+        effective:
+          value: "integer | null"
+          source: "env | settings | default | env_invalid | settings_invalid"
+        env_override:
+          active: boolean
+          valid: boolean
+          value: "integer | null"
+    errors:
+      400: "EXPECTED_VERSION_REQUIRED / INVALID_AGENT_CALL_LIMIT（非法值或未知字段）"
+      401: "未认证"
+      403: "无写权限（只读角色）"
+      409: "VERSION_CONFLICT 期望版本与当前 revision 不一致"
+      503: "AGENT_SETTINGS_UNAVAILABLE 落盘失败或配置不可读（原配置保持不变）"
+    acceptance: "成功提交后 revision 递增并原子落盘，/api/agent/config 与预算预占无需重启即读取新值；环境变量合法正整数时仍可保存但 effective 如实返回 env 来源；并发同旧版本仅一个成功、另一个 409 VERSION_CONFLICT。"
+
 unimplemented:
   note: "下列相邻端点未获本阶段契约授权，属 KNOWN_UNIMPLEMENTED；契约测试显式反向断言其保持 404/405。"
   paths:

@@ -433,3 +433,72 @@ def public_configuration() -> dict:
         "data_status": "ok" if configured else "not_integrated",
         "data_gaps": [] if configured else ["provider_runtime_configuration_missing"],
     }
+
+
+# ---------------------------------------------------------------------------
+# 智能体单任务模型调用上限（QIN-747）：环境变量 > 持久化设置值 > 默认 30
+# ---------------------------------------------------------------------------
+
+AGENT_MODEL_CALL_LIMIT_ENV = "GW_AGENT_MAX_MODEL_CALLS_PER_RUN"
+AGENT_MODEL_CALL_LIMIT_MIN = 1
+AGENT_MODEL_CALL_LIMIT_MAX = 500
+AGENT_MODEL_CALL_LIMIT_DEFAULT = 30
+AGENT_SETTINGS_NAMESPACE = "agent_settings"
+AGENT_SETTINGS_FILE_NAME = "agent_settings.json"
+
+#: 生效来源：合法环境变量 / 持久化设置 / 默认值 / 非法环境变量 fail-closed / 配置损坏 fail-closed。
+SOURCE_ENV = "env"
+SOURCE_SETTINGS = "settings"
+SOURCE_DEFAULT = "default"
+SOURCE_ENV_INVALID = "env_invalid"
+SOURCE_SETTINGS_INVALID = "settings_invalid"
+
+
+@dataclass(frozen=True)
+class ModelCallLimitResolution:
+    """一次解析得到的单任务模型调用上限与来源；value 为 None 表示 fail-closed。"""
+
+    value: int | None
+    source: str
+    env_locked: bool = False
+
+
+def _parse_env_model_call_limit(raw: str | None) -> tuple[bool, int | None]:
+    """返回 (环境变量是否非空, 合法正整数或 None)；保持既有 ASCII 十进制口径。"""
+    if not isinstance(raw, str) or not raw:
+        return False, None
+    if not raw.isascii() or not raw.isdecimal():
+        return True, None
+    try:
+        value = int(raw)
+    except ValueError:
+        return True, None
+    return True, (value if value > 0 else None)
+
+
+def resolve_with_persisted(persisted: int | None) -> ModelCallLimitResolution:
+    """按 env > 持久化值 > 默认值解析；持久化值由调用方给定（保存提交后避免重读旧文件）。"""
+    raw = os.environ.get(AGENT_MODEL_CALL_LIMIT_ENV)
+    present, env_value = _parse_env_model_call_limit(raw)
+    if present:
+        if env_value is None:
+            return ModelCallLimitResolution(None, SOURCE_ENV_INVALID, env_locked=True)
+        return ModelCallLimitResolution(env_value, SOURCE_ENV, env_locked=True)
+    if persisted is None:
+        return ModelCallLimitResolution(AGENT_MODEL_CALL_LIMIT_DEFAULT, SOURCE_DEFAULT)
+    return ModelCallLimitResolution(persisted, SOURCE_SETTINGS)
+
+
+def resolve_effective_model_call_limit() -> ModelCallLimitResolution:
+    """每次调用实时解析上限（无内存缓存），供配置查询与预算预占热读取。"""
+    raw = os.environ.get(AGENT_MODEL_CALL_LIMIT_ENV)
+    present, _ = _parse_env_model_call_limit(raw)
+    if present:
+        return resolve_with_persisted(None)
+    try:
+        from gw.settings.service import read_persisted_agent_call_limit
+
+        persisted = read_persisted_agent_call_limit()
+    except CleanroomException:
+        return ModelCallLimitResolution(None, SOURCE_SETTINGS_INVALID)
+    return resolve_with_persisted(persisted)

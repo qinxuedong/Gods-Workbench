@@ -51,6 +51,7 @@ from gw.settings import data_location as data_location_service
 from gw.settings import native_picker
 from gw.settings import probes as provider_probes
 from gw.settings.models import (
+    AgentCallLimitSnapshot,
     AssetStructureCreateRequest,
     AssetStructureCurrentRequest,
     AssetStructureDeleteResponse,
@@ -65,6 +66,7 @@ from gw.settings.models import (
     StorageSettingsSnapshot,
 )
 from gw.settings.service import (
+    default_agent_execution_settings_service,
     default_asset_structure_service,
     default_provider_service,
     default_storage_allowed_roots_service,
@@ -918,3 +920,34 @@ def put_index_concurrency(
     from gw.asset_registry import index_jobs
 
     return index_jobs.update_index_concurrency(payload if isinstance(payload, dict) else {})
+
+
+@router.get(
+    "/api/settings/agent-call-limit",
+    summary="读取智能体单任务模型调用上限（持久化值、生效值与来源）",
+    status_code=status.HTTP_200_OK,
+    response_model=AgentCallLimitSnapshot,
+)
+def get_agent_call_limit(
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    require_authenticated(authorization, x_user_role)
+    return default_agent_execution_settings_service.get_snapshot()
+
+
+@router.put(
+    "/api/settings/agent-call-limit",
+    summary="保存智能体单任务模型调用上限（CAS，热读取立即生效）",
+    status_code=status.HTTP_200_OK,
+    response_model=AgentCallLimitSnapshot,
+)
+def put_agent_call_limit(
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    require_edit_access(authorization, x_user_role)
+    return default_agent_execution_settings_service.update(
+        payload if isinstance(payload, dict) else payload
+    )

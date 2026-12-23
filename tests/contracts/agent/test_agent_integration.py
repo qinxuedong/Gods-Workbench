@@ -1211,7 +1211,7 @@ def _client_with_host_session(integration: Any, token: str):
     return client
 
 
-@pytest.mark.parametrize("limit_value", [None, "", "0", "not-a-number", "-1", " 2"])
+@pytest.mark.parametrize("limit_value", ["0", "not-a-number", "-1", " 2"])
 def test_agent_requires_valid_server_call_limit_before_ready_or_queueing(
     host_agent: Harness,
     monkeypatch: pytest.MonkeyPatch,
@@ -1247,6 +1247,30 @@ def test_agent_requires_valid_server_call_limit_before_ready_or_queueing(
             db.execute("SELECT COUNT(*) FROM host_agent_create_keys").fetchone()[0] == 0
         )
     assert host_agent.gateway.calls == []
+
+
+@pytest.mark.parametrize("limit_value", [None, ""])
+def test_agent_default_call_limit_applies_when_env_missing_or_empty(
+    host_agent: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    limit_value: str | None,
+):
+    """QIN-747：未设置/空环境变量时回退持久化设置或默认安全初值 30。"""
+    if limit_value is None:
+        monkeypatch.delenv("GW_AGENT_MAX_MODEL_CALLS_PER_RUN", raising=False)
+    else:
+        monkeypatch.setenv("GW_AGENT_MAX_MODEL_CALLS_PER_RUN", limit_value)
+
+    integration = _build_secondary_integration(host_agent)
+    with _client_with_host_session(integration, host_agent.session_token) as client:
+        configuration = client.get("/api/agent/config")
+        assert configuration.status_code == 200
+        payload = configuration.json()
+        assert payload["ready"] is True
+        assert payload["configured"] is True
+        assert payload["reason"] is None
+        assert payload["capabilities"]["max_model_calls_per_run"] == 30
+        assert payload["capabilities"]["model_call_limit_source"] == "default"
 
 
 def test_unknown_cost_budget_enforces_per_run_boundary_across_restart(

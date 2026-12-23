@@ -458,6 +458,25 @@
             </div>
           </div>
 
+          <!-- 槽 6: 智能体任务预算（QIN-747） -->
+          <div class="bay-inset p-4 rounded-xl space-y-3.5" id="agentCallLimitCard" data-agent-call-limit-card>
+            <div class="flex items-center space-x-2 pb-2 border-b border-white/5">
+              <i data-lucide="gauge" class="w-4 h-4 text-[#dfc384]"></i>
+              <h3 class="text-slate-200 gw-type-section">智能体单任务模型调用上限</h3>
+            </div>
+            <p class="gw-type-body-md text-slate-400">限制每个六阶段任务最多可发起的模型调用次数；保存后立即生效，无需重启服务。</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="gw-type-body-sm text-slate-300" for="agentCallLimitInput">上限（1–500）</label>
+              <input type="number" id="agentCallLimitInput" min="1" max="500" step="1" inputmode="numeric" aria-label="智能体单任务模型调用上限" class="bg-[#0e1117] border border-white/10 rounded-lg px-2.5 py-1 gw-type-body-md text-slate-200 font-mono w-28 focus:outline-none focus:border-[#dfc384]">
+              <button type="button" class="hw-btn hw-btn-gold gw-type-body-md transition" id="agentCallLimitSave">保存上限</button>
+              <button type="button" class="hw-btn gw-type-body-md" id="agentCallLimitReload">重新读取</button>
+            </div>
+            <p class="gw-type-body-sm text-slate-300" id="agentCallLimitEffective" data-agent-call-limit-effective>正在读取当前生效值…</p>
+            <p class="gw-type-body-sm text-amber-200 hidden" id="agentCallLimitEnvNotice" role="note"></p>
+            <p class="gw-type-body-sm text-emerald-300 hidden" id="agentCallLimitStatus" role="status" aria-live="polite"></p>
+            <p class="gw-type-body-sm text-red-300 hidden" id="agentCallLimitError" role="alert"></p>
+          </div>
+
         </div>
       </section>
 
