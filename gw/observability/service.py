@@ -1195,21 +1195,19 @@ class ObservabilityService:
         if not owner_key:
             return [], False, "SOURCE_UNAVAILABLE:agent_runtime"
 
-        where_clauses: list[str] = ["TRIM(COALESCE(project_id, '')) != ''"]
+        where_clauses: list[str] = ["TRIM(COALESCE(r.project_id, '')) != ''"]
         params: list[Any] = []
         if filters is not None and filters.job_id:
-            where_clauses.append("run_id = ?")
+            where_clauses.append("r.run_id = ?")
             params.append(filters.job_id)
         if filters is not None and filters.project_id:
-            where_clauses.append("project_id = ?")
+            where_clauses.append("r.project_id = ?")
             params.append(filters.project_id)
         where_sql = " AND ".join(where_clauses)
-        query_sql = (
-            "SELECT run_id, project_id, version, run_json, state_json "
-            f"FROM runs WHERE {where_sql} "
-            "ORDER BY CASE WHEN json_valid(run_json) "
-            "THEN COALESCE(json_extract(run_json, '$.updated_at'), json_extract(run_json, '$.created_at'), '') "
-            "ELSE '' END DESC, run_id DESC"
+        order_sql = (
+            "ORDER BY CASE WHEN json_valid(r.run_json) "
+            "THEN COALESCE(json_extract(r.run_json, '$.updated_at'), json_extract(r.run_json, '$.created_at'), '') "
+            "ELSE '' END DESC, r.run_id DESC"
         )
 
         role = getattr(auth_context, "role", "")
@@ -1227,6 +1225,23 @@ class ObservabilityService:
             ).fetchone()
             if has_runs is None:
                 return [], False, None
+
+            has_orchestrations = (
+                connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='host_episode_orchestrations'"
+                ).fetchone()
+                is not None
+            )
+            pipeline_select = (
+                "(SELECT h.pipeline_id FROM host_episode_orchestrations h "
+                "WHERE h.run_id = r.run_id ORDER BY h.updated_at DESC LIMIT 1) AS pipeline_id"
+                if has_orchestrations
+                else "NULL AS pipeline_id"
+            )
+            query_sql = (
+                f"SELECT r.run_id, r.project_id, r.version, r.run_json, r.state_json, {pipeline_select} "
+                f"FROM runs r WHERE {where_sql} {order_sql}"
+            )
 
             cursor = connection.execute(query_sql, params)
             for row in cursor:
@@ -1254,9 +1269,19 @@ class ObservabilityService:
                     run_payload = {}
                 if not isinstance(state_payload, Mapping):
                     state_payload = {}
+                pipeline_id = (
+                    str(
+                        row["pipeline_id"]
+                        or run_payload.get("pipeline_id")
+                        or state_payload.get("pipeline_id")
+                        or ""
+                    ).strip()
+                    or None
+                )
                 task = self._project_agent_runtime_task(
                     run_id=str(row["run_id"] or ""),
                     project_id=project_id,
+                    pipeline_id=pipeline_id,
                     version=int(row["version"]) if row["version"] is not None else None,
                     run_payload=run_payload,
                     state_payload=state_payload,
@@ -1283,6 +1308,7 @@ class ObservabilityService:
         *,
         run_id: str,
         project_id: str | None,
+        pipeline_id: str | None = None,
         version: int | None,
         run_payload: Mapping[str, Any],
         state_payload: Mapping[str, Any],
@@ -1325,6 +1351,7 @@ class ObservabilityService:
         return ObservabilityTask(
             job_id=run_id,
             run_id=run_id,
+            pipeline_id=pipeline_id,
             status=unified_status,
             poll_hint=f"/api/agent/runs/{run_id}",
             has_result=unified_status == "completed",

@@ -197,6 +197,8 @@ function createHarness(apiHandler, { embedded = false, role = 'editor', search =
         return Object.prototype.hasOwnProperty.call(attrs, m[1]);
       },
       closest(sel) {
+        if (sel === '[data-view]' && Object.prototype.hasOwnProperty.call(attrs, 'data-view')) return fakeBtn;
+        if (sel === '[data-view-target]' && Object.prototype.hasOwnProperty.call(attrs, 'data-view-target')) return fakeBtn;
         if (sel === 'button,[data-nav]') return fakeBtn;
         return null;
       },
@@ -650,4 +652,227 @@ test('R2 P1-2 回归：409 REVISION_CONFLICT 提示状态变化并自动刷新�
   await harness.clickTarget({ 'data-run-task-action': 'cancel' });
   assert.deepEqual(seenVersions, [7, 9]);
   assert.match(harness.elements.get('taskRows').innerHTML, /status-chip cancelled/);
+});
+
+test('QA Blocker 1 回归：剧集页按钮透传 pipeline_id 且 production-controller 优先选中目标剧集', async () => {
+  const harness = createHarness(
+    async (url) => {
+      if (url.startsWith('/api/observability/tasks')) {
+        return {
+          data_status: 'ok',
+          items: [
+            {
+              job_id: 'run_ep_0002',
+              run_id: 'run_ep_0002',
+              pipeline_id: 'ep-0002',
+              source: 'agent_runtime',
+              job_type: 'agent_run',
+              stage: 'script',
+              status: 'running',
+              project_id: 'prj_774_ep',
+              cancellable: true,
+              version: 3,
+            },
+          ],
+        };
+      }
+      if (url.startsWith('/api/asset-registry/status')) return { jobs: [] };
+      return { data_status: 'ok', items: [], events: [] };
+    },
+    { embedded: true },
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  const rowsHtml = harness.elements.get('taskRows').innerHTML;
+  assert.match(rowsHtml, /data-open-task-episode="prj_774_ep"/);
+  assert.match(rowsHtml, /data-pipeline-id="ep-0002"/);
+
+  await harness.clickTarget({
+    'data-open-task-episode': 'prj_774_ep',
+    'data-pipeline-id': 'ep-0002',
+    'data-run-id': 'run_ep_0002',
+  });
+  assert.equal(
+    harness.topLocation.href,
+    '/static/pages/production.html?project_id=prj_774_ep&pipeline_id=ep-0002&run_id=run_ep_0002',
+    '点击剧集页必须透传 pipeline_id=ep-0002 与 run_id=run_ep_0002',
+  );
+
+  // 验证 production-controller.js 路由初始化优先按 pipeline_id / run_id 匹配目标剧集而非硬编码首条
+  const prodControllerJs = readFileSync(
+    path.join(repoRoot, 'web/js/controllers/production-controller.js'),
+    'utf8',
+  );
+  const matchBlock = prodControllerJs.match(
+    /const requestedPipelineId =[\s\S]*?\|\| candidatePipelines\[0\];/,
+  );
+  assert.ok(matchBlock, 'production-controller.js 必须包含基于 pipeline_id/run_id 的剧集匹配逻辑');
+  const selectPipeline = new Function(
+    'params',
+    'pipelines',
+    'state',
+    `${matchBlock[0]}\nreturn pipeline;`,
+  );
+  const mockPipelines = [
+    { project_id: 'prj_774_ep', pipeline_id: 'ep-0001', run_id: 'run_ep_0001' },
+    { project_id: 'prj_774_ep', pipeline_id: 'ep-0002', run_id: 'run_ep_0002' },
+  ];
+  const byPipelineId = selectPipeline(
+    new URLSearchParams('project_id=prj_774_ep&pipeline_id=ep-0002&run_id=run_ep_0002'),
+    mockPipelines,
+    { projectId: 'prj_774_ep' },
+  );
+  assert.equal(byPipelineId?.pipeline_id, 'ep-0002');
+  const byRunId = selectPipeline(
+    new URLSearchParams('project_id=prj_774_ep&run_id=run_ep_0002'),
+    mockPipelines,
+    { projectId: 'prj_774_ep' },
+  );
+  assert.equal(byRunId?.pipeline_id, 'ep-0002');
+});
+
+test('QA Blocker 2 回归：点击日志仅限定日志视图，切回任务页或切源不锁死任务列表', async () => {
+  const allTasks = [
+    {
+      job_id: 'run_ep_0002',
+      run_id: 'run_ep_0002',
+      pipeline_id: 'ep-0002',
+      source: 'agent_runtime',
+      job_type: 'agent_run',
+      stage: 'script',
+      status: 'running',
+      project_id: 'prj_774_ep',
+      cancellable: true,
+      version: 2,
+    },
+    {
+      job_id: 'vid_0001',
+      source: 'video_tasks',
+      job_type: 'video.generate',
+      stage: 'render',
+      status: 'completed',
+      project_id: 'prj_774_ep',
+      cancellable: false,
+    },
+  ];
+
+  const harness = createHarness(
+    async (url) => {
+      if (url.startsWith('/api/observability/tasks')) {
+        const parsed = new URL(url, 'http://127.0.0.1');
+        const sourceFilter = parsed.searchParams.get('source') || '';
+        const jobFilter = parsed.searchParams.get('job_id') || '';
+        const filtered = allTasks.filter((t) => {
+          if (sourceFilter && sourceFilter !== 'all' && t.source !== sourceFilter) return false;
+          if (jobFilter && t.job_id !== jobFilter && t.run_id !== jobFilter) return false;
+          return true;
+        });
+        return { data_status: 'ok', items: filtered, degraded_sources: [], data_gaps: [] };
+      }
+      if (url.startsWith('/api/asset-registry/status')) return { jobs: [] };
+      return { data_status: 'ok', items: [], events: [] };
+    },
+    { embedded: true },
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(harness.elements.get('taskRows').innerHTML, /run_ep_0002/);
+  assert.match(harness.elements.get('taskRows').innerHTML, /vid_0001/);
+
+  // 1) 点击某条 run 的「日志」：日志请求带 source=agent_runtime & job_id=run_ep_0002
+  const reqIdxBeforeLog = harness.requests.length;
+  await harness.clickTarget({ 'data-open-task-logs': 'run_ep_0002' });
+  const postLogReqs = harness.requests.slice(reqIdxBeforeLog);
+  assert.ok(
+    postLogReqs.some(
+      (r) =>
+        r.url.startsWith('/api/observability/events') &&
+        r.url.includes('source=agent_runtime') &&
+        r.url.includes('job_id=run_ep_0002'),
+    ),
+    '点击日志必须按 run_id 查询运行事件',
+  );
+  assert.ok(
+    postLogReqs
+      .filter((r) => r.url.startsWith('/api/observability/tasks'))
+      .every((r) => !r.url.includes('job_id=')),
+    '点击日志不得把 job_id 锁定到 /api/observability/tasks 请求上',
+  );
+
+  // 2) 切回「任务」Tab：应返回全部 2 条任务而非被锁死为 1 条
+  await harness.clickTarget({ 'data-view': 'tasks' });
+  assert.match(harness.elements.get('taskRows').innerHTML, /run_ep_0002/);
+  assert.match(harness.elements.get('taskRows').innerHTML, /vid_0001/);
+
+  // 3) 切换来源为 all 与 video_tasks：均正常返回匹配全集
+  const sourceSelect = harness.elements.get('observationSource');
+  sourceSelect.value = 'all';
+  sourceSelect.dispatch('change');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(harness.elements.get('taskRows').innerHTML, /run_ep_0002/);
+  assert.match(harness.elements.get('taskRows').innerHTML, /vid_0001/);
+
+  sourceSelect.value = 'video_tasks';
+  sourceSelect.dispatch('change');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.doesNotMatch(harness.elements.get('taskRows').innerHTML, /run_ep_0002/);
+  assert.match(harness.elements.get('taskRows').innerHTML, /vid_0001/);
+  assert.ok(
+    harness.requests
+      .filter((r) => r.url.startsWith('/api/observability/tasks'))
+      .every((r) => !r.url.includes('job_id=')),
+    '整个切换链路中任务查询不应残留 job_id 过滤参数',
+  );
+});
+
+test('QA Blocker 3 回归：embedded 态单源损坏返回 degraded 空列表时清空陈旧行并展示降级源提示', async () => {
+  let degradeNext = false;
+  const harness = createHarness(
+    async (url) => {
+      if (url.startsWith('/api/observability/tasks')) {
+        if (!degradeNext) {
+          return {
+            data_status: 'ok',
+            items: [
+              {
+                job_id: 'vid_prev_round',
+                source: 'video_tasks',
+                job_type: 'video.generate',
+                stage: 'render',
+                status: 'completed',
+              },
+            ],
+            degraded_sources: [],
+            data_gaps: [],
+          };
+        }
+        return {
+          data_status: 'degraded',
+          items: [],
+          degraded_sources: ['agent_runtime'],
+          data_gaps: ['SOURCE_UNAVAILABLE:agent_runtime'],
+        };
+      }
+      if (url.startsWith('/api/asset-registry/status')) return { jobs: [] };
+      return { data_status: 'ok', items: [], events: [] };
+    },
+    { embedded: true },
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(harness.elements.get('taskRows').innerHTML, /vid_prev_round/);
+
+  // 下一轮任务源真实降级且 items=[]
+  degradeNext = true;
+  const sourceSelect = harness.elements.get('observationSource');
+  sourceSelect.value = 'agent_runtime';
+  sourceSelect.dispatch('change');
+  await new Promise((r) => setTimeout(r, 30));
+
+  const taskRowsHtml = harness.elements.get('taskRows').innerHTML;
+  const noticeHtml = harness.elements.get('observabilityNotice').innerHTML;
+  assert.doesNotMatch(taskRowsHtml, /vid_prev_round/, '降级空结果不得保留上一轮陈旧任务行');
+  assert.match(noticeHtml, /notice-degraded/, '降级空结果必须在顶部横幅渲染 .notice-degraded');
+  assert.match(noticeHtml, /Agent 运行/, '顶部降级横幅必须指明具体降级源「Agent 运行」');
+  assert.match(noticeHtml, /data-gw-degradation="error"/, '顶部横幅需保持错误态降级标记');
 });

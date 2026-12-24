@@ -6,6 +6,7 @@
     "gw/observability/models.py",
     "gw/observability/service.py",
     "gw/api/routes_observability.py",
+    "web/js/controllers/production-controller.js",
     "web/js/modules/task-center.js",
     "tests/contracts/observability/test_qin_774_agent_runtime_tasks.py",
     "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
@@ -15,5 +16,5 @@
   ],
   "admitted_files": [],
   "accepted_test_files": [],
-  "notes": "统一接入 agent_runtime 只读投影，修复默认时间窗与缺失 identity_domain 导致的 degraded 误报，补齐前端 4 源筛选、快捷控制与回归测试。"
+  "notes": "统一接入 agent_runtime 只读投影（含 pipeline_id 关联），修复默认时间窗与缺失 identity_domain 导致的 degraded 误报，补齐前端 4 源筛选、快捷控制、多流水线剧集页直达（PM 授权扩围 production-controller.js）与回归测试。"
 }

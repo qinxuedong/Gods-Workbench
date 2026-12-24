@@ -240,6 +240,7 @@ class ObservabilityTask(BaseModel):
 
     job_id: str
     run_id: str | None = None
+    pipeline_id: str | None = None
     status: str
     poll_hint: str | None = None
     has_result: bool = False

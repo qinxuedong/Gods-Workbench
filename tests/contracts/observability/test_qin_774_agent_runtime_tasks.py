@@ -552,3 +552,97 @@ def test_agent_runtime_acl_fail_closed_on_owner_key_error_and_empty_project_id(
     assert body_fail["data_status"] == "degraded"
     assert "agent_runtime" in body_fail["degraded_sources"]
     assert "SOURCE_UNAVAILABLE:agent_runtime" in body_fail["data_gaps"]
+
+
+def test_agent_runtime_projects_pipeline_id_from_host_orchestrations(isolated_env):
+    """QA Blocker 1 回归：从 host_episode_orchestrations 投影最新 pipeline_id，支持精准跳转指定剧集。"""
+    client, data_root = isolated_env
+    now = datetime.now(UTC)
+    iso = lambda delta_sec: (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
+
+    db_path = _seed_runtime_db(
+        data_root,
+        [
+            (
+                "run-ep-0002",
+                "prj-owned",
+                2,
+                {
+                    "run_id": "run-ep-0002",
+                    "project_id": "prj-owned",
+                    "status": "running",
+                    "current_stage": "script",
+                    "created_at": iso(40),
+                    "updated_at": iso(10),
+                },
+                {"current_stage": "script"},
+            ),
+            (
+                "run-payload-fallback",
+                "prj-owned",
+                1,
+                {
+                    "run_id": "run-payload-fallback",
+                    "project_id": "prj-owned",
+                    "pipeline_id": "ep-0003",
+                    "status": "paused",
+                    "current_stage": "storyboard",
+                    "created_at": iso(50),
+                    "updated_at": iso(20),
+                },
+                {},
+            ),
+            (
+                "run-no-pipeline",
+                "prj-owned",
+                1,
+                {
+                    "run_id": "run-no-pipeline",
+                    "project_id": "prj-owned",
+                    "status": "completed",
+                    "current_stage": "delivery",
+                    "created_at": iso(60),
+                    "updated_at": iso(30),
+                },
+                {},
+            ),
+        ],
+    )
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS host_episode_orchestrations (
+                orchestration_id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                pipeline_id TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        # 同一 run_id 存在多条编排记录时，取 updated_at 最新的一条（ep-0002）
+        conn.execute(
+            "INSERT INTO host_episode_orchestrations(orchestration_id, run_id, pipeline_id, updated_at) "
+            "VALUES (?, ?, ?, ?)",
+            ("orch-old", "run-ep-0002", "ep-0001", iso(35)),
+        )
+        conn.execute(
+            "INSERT INTO host_episode_orchestrations(orchestration_id, run_id, pipeline_id, updated_at) "
+            "VALUES (?, ?, ?, ?)",
+            ("orch-new", "run-ep-0002", "ep-0002", iso(5)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    res = client.get(
+        "/api/observability/tasks?source=agent_runtime&range=15m",
+        headers=AUTH_OWNER,
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["data_status"] == "ok", body
+    by_id = {item["job_id"]: item for item in body["items"]}
+    assert by_id["run-ep-0002"]["pipeline_id"] == "ep-0002"
+    assert by_id["run-payload-fallback"]["pipeline_id"] == "ep-0003"
+    assert by_id["run-no-pipeline"]["pipeline_id"] is None

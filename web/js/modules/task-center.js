@@ -90,7 +90,7 @@
   const state = {
     view: EMBEDDED ? (initial.get('view') === 'logs' ? 'logs' : 'tasks') : (initial.get('view') || (hasTaskContext || deepLink ? 'tasks' : 'overview')), range: initial.get('range') || '15m', source: initial.get('source') || 'all',
     level: initial.get('level') === 'warning' ? 'warn' : (initial.get('level') || 'all'), status: initial.get('status') || 'all', logStatus: initial.get('status') || 'all', stableId: initial.get('stable_id') || initial.get('asset_id') || (deepLink?.type === 'asset' ? deepLink.id : ''),
-    projectId: initial.get('project_id') || '', entityId: initial.get('entity_id') || '', assetId: initial.get('asset_id') || '', canvasId: initial.get('canvas_id') || '', jobId: initial.get('job_id') || (deepLink?.type === 'task' ? deepLink.id : ''),
+    projectId: initial.get('project_id') || '', entityId: initial.get('entity_id') || '', assetId: initial.get('asset_id') || '', canvasId: initial.get('canvas_id') || '', jobId: initial.get('job_id') || (deepLink?.type === 'task' ? deepLink.id : ''), logJobId: '', logSource: '',
     eventId: initial.get('event_id') || (deepLink?.type === 'event' ? deepLink.id : ''), overview: {}, tasks: [], stalledTasks: [], events: [], series: {}, health: [], sources: [], assetVolumes: [], longTasks: [], eventWindow: null, taskWindow: null,
     nextCursor: '', hasMore: false, taskNextCursor: '', taskHasMore: false, assetVolumeNextCursor: '', assetVolumeHasMore: false, assetVolumeLoading: false, assetVolumeError: '', longTaskLoading: false, longTasksError: '', stalledTasksError: '', stalledTasksDataStatus: 'ok', loading: false, loadError: '', loadErrorKind: '', tasksError: '', eventsError: '', renderError: '', degraded: [], degradedKinds: [], permissionDenied: false, summaryOnly: false, role: '', lastUpdated: '', detail: null,
     detailActions: {}, detailActionReasons: {}, selectedJobId: '', detailTrigger: null, detailLoading: false, detailError: '', pendingAction: '', actionBusy: '',
@@ -572,7 +572,8 @@
   function observationQuery(extra = {}, scope = '') {
     const query = new URLSearchParams({range: state.range});
     if (scope === 'events') {
-      query.set('source', state.source === 'all' ? '' : state.source);
+      const eventSource = state.logSource || (state.source === 'all' ? '' : state.source);
+      query.set('source', eventSource);
       query.set('level', state.level === 'all' ? '' : state.level);
       query.set('status', state.status === 'all' ? '' : state.status);
     }
@@ -586,7 +587,7 @@
       if (state.entityId) query.set('entity_id', state.entityId);
       if (state.assetId) query.set('asset_id', state.assetId);
       if (state.canvasId) query.set('canvas_id', state.canvasId);
-      if (state.jobId && scope === 'events') query.set('job_id', state.jobId);
+      if ((state.logJobId || state.jobId) && scope === 'events') query.set('job_id', state.logJobId || state.jobId);
       if (state.jobId && scope === 'tasks') query.set('job_id', state.jobId);
       if (state.eventId && scope === 'events') query.set('event_id', state.eventId);
     }
@@ -1003,7 +1004,9 @@
     if (isAgent) {
       quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-open-task-logs="${esc(runId)}">${locale() === 'en-US' ? 'Logs' : '日志'}</button>`);
       if (task.project_id) {
-        quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-open-task-episode="${esc(task.project_id)}" data-run-id="${esc(runId)}">${locale() === 'en-US' ? 'Production' : '剧集页'}</button>`);
+        const pipelineId = cleanId(task.pipeline_id || task.episode_pipeline_id);
+        const pipelineAttr = pipelineId ? ` data-pipeline-id="${esc(pipelineId)}"` : '';
+        quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-open-task-episode="${esc(task.project_id)}" data-run-id="${esc(runId)}"${pipelineAttr}>${locale() === 'en-US' ? 'Production' : '剧集页'}</button>`);
       }
       if (canEdit() && task.cancellable) {
         const st = String(task.status || '').toLowerCase();
@@ -1596,7 +1599,12 @@
         if (events.status === 'fulfilled') {
           if (hasSourceUnavailableEmpty(events.value)) {
             hasFailure = true;
+            state.events = [];
+            state.eventWindow = responseWindow(events.value);
+            state.nextCursor = '';
+            state.hasMore = false;
             state.eventsError = tr('taskCenter.eventsUnavailable');
+            noteDataStatus(events.value, tr('taskCenter.eventsUnavailable'));
           } else {
             state.events = firstArray(events.value, ['events', 'items', 'data']).map(eventRecord);
             state.eventWindow = responseWindow(events.value);
@@ -1612,7 +1620,12 @@
         if (tasks.status === 'fulfilled') {
           if (hasSourceUnavailableEmpty(tasks.value)) {
             hasFailure = true;
+            state.tasks = [];
+            state.taskWindow = responseWindow(tasks.value);
+            state.taskNextCursor = '';
+            state.taskHasMore = false;
             state.tasksError = tr('taskCenter.tasksUnavailable');
+            noteDataStatus(tasks.value, tr('taskCenter.tasksUnavailable'));
           } else {
             state.tasks = firstArray(tasks.value, ['items', 'tasks']).map(persistentTask).filter(item => item.id);
             state.taskWindow = responseWindow(tasks.value);
@@ -1848,7 +1861,20 @@
     finally { indexRequestBusy = false; button.disabled = false; }
   }
 
-  function setView(view) { if (EMBEDDED && !['tasks', 'logs'].includes(view)) return; if (!['overview', 'tasks', 'logs', 'metrics'].includes(view)) return; state.view = view; syncUrl(); render(); }
+  function setView(view, {userInitiated = false} = {}) {
+    if (EMBEDDED && !['tasks', 'logs'].includes(view)) return;
+    if (!['overview', 'tasks', 'logs', 'metrics'].includes(view)) return;
+    const hadScopedJob = Boolean(state.logJobId || state.logSource || state.jobId);
+    if (userInitiated && view === 'tasks') {
+      state.logJobId = '';
+      state.logSource = '';
+      state.jobId = '';
+    }
+    state.view = view;
+    syncUrl();
+    render();
+    if (userInitiated && view === 'tasks' && hadScopedJob) resetAndLoad();
+  }
   function resetAndLoad() {
     if (EMBEDDED) { resetPaginationState(); void load(); return; }
     if (dataRequestOwner && dataRequestOwner !== 'refresh') { queuedReload = true; return; }
@@ -1860,15 +1886,16 @@
   }
 
   async function handleClick(event) {
-    const viewTab = event.target.closest('[data-view]'); if (viewTab) return setView(viewTab.dataset.view);
-    const viewTarget = event.target.closest('[data-view-target]'); if (viewTarget) return setView(viewTarget.dataset.viewTarget);
+    const viewTab = event.target.closest('[data-view]'); if (viewTab) return setView(viewTab.dataset.view, {userInitiated: true});
+    const viewTarget = event.target.closest('[data-view-target]'); if (viewTarget) return setView(viewTarget.dataset.viewTarget, {userInitiated: true});
     const target = event.target.closest('button,[data-nav]'); if (!target) return;
     if (target.matches('[data-refresh]')) return load();
     if (target.matches('[data-start-index]')) return startIndexJob();
     if (target.matches('[data-open-task-logs]')) {
       const runId = cleanId(target.dataset.openTaskLogs);
-      state.source = 'agent_runtime';
-      state.jobId = runId;
+      state.logSource = 'agent_runtime';
+      state.logJobId = runId;
+      state.jobId = '';
       state.eventId = '';
       state.view = 'logs';
       populateTaskSourceOptions(state.sources);
@@ -1879,8 +1906,10 @@
     if (target.matches('[data-open-task-episode]')) {
       const projectId = cleanId(target.dataset.openTaskEpisode);
       const runId = cleanId(target.dataset.runId);
+      const pipelineId = cleanId(target.dataset.pipelineId);
       if (!projectId) return;
       const query = new URLSearchParams({project_id: projectId});
+      if (pipelineId) query.set('pipeline_id', pipelineId);
       if (runId) query.set('run_id', runId);
       const targetUrl = `/static/pages/production.html?${query.toString()}`;
       if (EMBEDDED && window.top && window.top !== window) {
@@ -1916,12 +1945,12 @@
     const tabs = [...q('#observationViews').querySelectorAll('[data-view]')]; if (!tabs.length) return;
     const current = Math.max(0, tabs.indexOf(document.activeElement));
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-    event.preventDefault(); tabs[next].focus(); setView(tabs[next].dataset.view);
+    event.preventDefault(); tabs[next].focus(); setView(tabs[next].dataset.view, {userInitiated: true});
   });
-  q('#observationRange').addEventListener('change', event => { state.range = event.target.value; syncUrl(); resetAndLoad(); });
-  q('#observationSource').addEventListener('change', event => { state.source = event.target.value; syncUrl(); resetAndLoad(); });
+  q('#observationRange').addEventListener('change', event => { state.range = event.target.value; state.jobId = ''; state.logJobId = ''; state.logSource = ''; syncUrl(); resetAndLoad(); });
+  q('#observationSource').addEventListener('change', event => { state.source = event.target.value; state.jobId = ''; state.logJobId = ''; state.logSource = ''; syncUrl(); resetAndLoad(); });
   q('#observationLevel').addEventListener('change', event => { state.level = event.target.value; syncUrl(); resetAndLoad(); });
-  q('#observationStatus').addEventListener('change', event => { state.status = event.target.value; state.logStatus = state.status; syncUrl(); resetAndLoad(); });
+  q('#observationStatus').addEventListener('change', event => { state.status = event.target.value; state.logStatus = state.status; state.jobId = ''; state.logJobId = ''; state.logSource = ''; syncUrl(); resetAndLoad(); });
   q('#observationStableId').addEventListener('input', event => { state.stableId = event.target.value.trim(); syncUrl(); clearTimeout(state.stableIdTimer); state.stableIdTimer = setTimeout(resetAndLoad, 260); });
   q('#loadMoreEvents').addEventListener('click', loadMoreEvents);
   q('#loadMoreTasks').addEventListener('click', loadMoreTasks);
