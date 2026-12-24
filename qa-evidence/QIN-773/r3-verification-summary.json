@@ -1,0 +1,1357 @@
+{
+  "ticket": "QIN-773",
+  "issue": 1092,
+  "pr": 1094,
+  "round": "R3 (QA R2 FAIL 后返工)",
+  "code_sha": "cdc7a56907acb46e4534ef0982a1e6c9b0ff2975",
+  "merged_master_sha": "d7fff60ba8d1ecae2f63012f7ba10e1a22e12d7a",
+  "ci_run_url": "https://github.com/qinxuedong/Gods-Workbench/actions/runs/51524030446",
+  "isolated_backend_verification": {
+    "method": "独立临时 git worktree checkout cdc7a569，独立 .local/runtime-dev（GW_RUNTIME_MODE=dev）独立三数据根，本地回环独立端口 61098 运行真实 uvicorn/FastAPI 实例；验收结束已关闭 ego TaskSpace、停止服务并移除临时 worktree。",
+    "real_backend_percent": "所有 /stages/*、项目/流水线 CRUD 与 localStorage 持久化均直连真实后端与真实浏览器 DOM；仅拦截 GET /api/providers（返回一个测试文本 provider）与 POST /api/chat、/api/chat/agent（按测试脚本返回 SSE 流，模拟慢窗口/挂起取消/忽略 abort 迟到/503 容量超限）。"
+  },
+  "narrow_tests": {
+    "frontend_20_files": {
+      "cmd": "node --test tests/frontend/c12-t4-timeline-sync.test.mjs tests/frontend/c13-t2-player.test.mjs tests/frontend/c14-t3-multi-take.test.mjs tests/frontend/c8-t3-production-review-context.test.mjs tests/frontend/c8-t4-storyboard-version-review.test.mjs tests/frontend/c9-t2-production-real-actions.test.mjs tests/frontend/c9-t3-storyboard-real-actions.test.mjs tests/frontend/qin-493-navigation-project-context.test.mjs tests/frontend/qin-555-production-timeline-lut.test.mjs tests/frontend/qin-613-theme-preference-fix.test.mjs tests/frontend/qin-631-native-select-pilot.test.mjs tests/frontend/qin-645-signal-flow-retired.test.mjs tests/frontend/qin-746-episode-create-formdata.test.mjs tests/frontend/qin-749-episode-script-reply.test.mjs tests/frontend/qin-751-script-review-json.test.mjs tests/frontend/qin-758-script-output-budget-streaming.test.mjs tests/frontend/qin-773-episode-action-reentry-abort.test.mjs tests/frontend/qin-776-episode-prompt-library.test.mjs tests/frontend/typography-governance.test.mjs tests/frontend/ui-governance.test.mjs",
+      "exit_code": 0,
+      "tests": 177,
+      "pass": 177,
+      "fail": 0,
+      "tail": [
+        "  ...",
+        "1..152",
+        "# tests 177",
+        "# suites 1",
+        "# pass 177",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 9340.6783"
+      ]
+    },
+    "frontend_own_31": {
+      "exit_code": 0,
+      "tests": 31,
+      "pass": 31,
+      "fail": 0,
+      "tail_excerpt": "# Subtest: QIN-773 R3 非阻断提示：剧本送审与分镜送审忙态文案均为「送审中…」结构且无叠字，完成后正常解锁\nok 18 - QIN-773 R3 非阻断提示：剧本送审与分镜送审忙态文案均为「送审中…」结构且无叠字，完成后正常解锁\n  ---\n  duration_ms: 155.5196\n  type: 'test'\n  ...\n1..18\n# tests 31\n# suites 0\n# pass 31\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 4175.2364"
+    },
+    "backend_pytest_settings_hygiene": {
+      "cmd": "py -3.11 -m pytest -q tests/contracts/settings tests/hygiene",
+      "exit_code": 0,
+      "summary_line": "543 passed, 7 skipped, 2 warnings in 299.95s (0:04:59)"
+    },
+    "backend_pytest_own": {
+      "cmd": "py -3.11 -m pytest -q tests/contracts/settings/test_qin_773_chat_concurrency_pools.py",
+      "exit_code": 0,
+      "summary_line": "24 passed, 2 warnings in 43.92s"
+    },
+    "ruff": {
+      "cmd": "py -3.11 -m ruff check gw/api/routes_ai.py gw/asset_registry/video_descriptions.py gw/settings/chat.py tests/contracts/settings/test_qin_773_chat_concurrency_pools.py",
+      "exit_code": 0,
+      "stdout": "All checks passed!",
+      "note": "既有 0 条，与 master 一致，改动行零诊断"
+    }
+  },
+  "falsifications": {
+    "F1": {
+      "cmd_and_exit": "$ node --test tests/frontend/qin-773-episode-action-reentry-abort.test.mjs\nEXIT_CODE=1",
+      "not_ok_lines": "not ok 12 - QIN-773 R3 阻断1契约：pending v1 首次生成剧本先 /start 再 /complete completed 落库，写后刷新一致\nnot ok 14 - QIN-773 R3 阻断1契约：pending 首次生成中途取消落 failed 可重启，随后重生成成功\n    not ok 1 - pending 资产正常完成落 completed\n    not ok 2 - pending 资产取消落 failed 且可立即重启成功\nnot ok 15 - QIN-773 R3 阻断1契约：pending 资产生成正常完成无连续 409，取消落 failed 后可重启",
+      "broken_summary": "# tests 31\n# pass 26\n# fail 5\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 15893.2546",
+      "restored_summary": "# tests 31\n# pass 31\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 4221.9064"
+    },
+    "F2": {
+      "cmd_and_exit": "$ node --test tests/frontend/qin-773-episode-action-reentry-abort.test.mjs tests/frontend/qin-749-episode-script-reply.test.mjs tests/frontend/qin-751-script-review-json.test.mjs tests/frontend/qin-758-script-output-budget-streaming.test.mjs\nEXIT_CODE=1",
+      "not_ok_lines": "not ok 1 - QIN-749: 点击生成剧本正确发送 provider_id 并解析 /api/chat 的 reply 响应\nnot ok 3 - QIN-749: 兼容旧格式 message.content 且 /api/chat/agent 同样携带 provider_id 并解析 reply\nnot ok 4 - QIN-751: 生成剧本请求显式携带 system_prompt 与 max_output_tokens: 8192\nnot ok 11 - QIN-758: 剧集流水线按设置档位 16384 发送 stream:true 并消费 SSE（thinking/delta/done）\nnot ok 12 - QIN-758: 设置读取失败时只读回落默认档位 8192，不阻塞剧本生成\nnot ok 13 - QIN-758: 服务端返回非流式 JSON（Content-Type: application/json）时正常兜底\nnot ok 34 - QIN-773 R3 阻断1契约：pending v1 首次生成剧本先 /start 再 /complete completed 落库，写后刷新一致\nnot ok 35 - QIN-773 R3 阻断1契约：外部已 running v2 阶段完成时不重复 /start，/complete completed 200 而非 400\nnot ok 36 - QIN-773 R3 阻断1契约：pending 首次生成中途取消落 failed 可重启，随后重生成成功\n    not ok 1 - pending 资产正常完成落 completed\n    not ok 2 - pending 资产取消落 failed 且可立即重启成功\nnot ok 37 - QIN-773 R3 阻断1契约：pending 资产生成正常完成无连续 409，取消落 failed 后可重启",
+      "broken_summary": "# tests 53\n# pass 41\n# fail 12\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 24209.1787",
+      "restored_summary": "# tests 53\n# pass 53\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 4527.8097"
+    },
+    "F3": {
+      "cmd_and_exit": "$ node --test tests/frontend/qin-773-episode-action-reentry-abort.test.mjs\nEXIT_CODE=1",
+      "not_ok_lines": "not ok 17 - QIN-773 R3 阻断2契约：分镜子步骤胶囊与引导按钮真实点击切换，分镜审核与重拆可达并完成锁/取消闭环",
+      "broken_summary": "# tests 31\n# pass 30\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 4036.5207",
+      "restored_summary": "# tests 31\n# pass 31\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 4168.013"
+    }
+  },
+  "owner_scope_grant": {
+    "url": "https://github.com/qinxuedong/Gods-Workbench/issues/1092#issuecomment-8022303599",
+    "files": [
+      "tests/frontend/qin-749-episode-script-reply.test.mjs",
+      "tests/frontend/qin-751-script-review-json.test.mjs",
+      "tests/frontend/qin-758-script-output-budget-streaming.test.mjs"
+    ],
+    "change": "仅将 6 行 assert.equal(h.getStageStatus(), 'succeeded'); 的期望值改为 'completed'（diff +6/-6），未删除、未 skip、未改测试桩；其余 11 文件白名单与分片 files 严格一致。"
+  },
+  "e2e_round1": {
+    "code_sha": "cdc7a56907acb46e4534ef0982a1e6c9b0ff2975",
+    "server_base": "http://127.0.0.1:61098",
+    "project": {
+      "reusedExisting": false,
+      "createStatus": 201,
+      "createBody": {
+        "project": {
+          "project_id": "prj-p-4c21f5426daa7095bf928a52e9752a58d11b3837eb5a7fdda5f9c5db43a22b7a-1",
+          "version": 1,
+          "archived_at": null,
+          "deleted_at": null,
+          "workspace_mode": "default",
+          "workspace_dir": "QIN-773_R3_真机验收项目__caae2c0c0e"
+        }
+      },
+      "projectId": "prj-p-4c21f5426daa7095bf928a52e9752a58d11b3837eb5a7fdda5f9c5db43a22b7a-1"
+    },
+    "round": "R3-round1",
+    "scenarios": {
+      "S1": {
+        "name": "pending v1 首次生成剧本：/start→/complete completed，写后刷新保持 completed",
+        "pass": true,
+        "initial": {
+          "status": "pending",
+          "version": 1
+        },
+        "click": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "生成剧本",
+          "disabled": false,
+          "attrs": "class=hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer type=button data-stage-retry=script data-pipeline-id=ep-0001"
+        },
+        "busySnapshot": {
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "text": "剧本生成中…",
+          "cancelText": "取消本次请求",
+          "overflowX": false
+        },
+        "stageRequests": [
+          {
+            "t": 1798091787453,
+            "method": "POST",
+            "pathname": "/api/episode-pipelines/ep-0001/stages/script/start",
+            "bodyRaw": "{\"expected_version\":1}",
+            "status": null,
+            "expected_version": 1,
+            "responseStatus": 200
+          },
+          {
+            "t": 1798091788439,
+            "method": "POST",
+            "pathname": "/api/episode-pipelines/ep-0001/stages/script/complete",
+            "bodyRaw": "{\"status\":\"completed\",\"output_asset_ids\":[],\"output_text\":\"# 第一集 雨夜归渡\\n\\n场景一：雨夜渡口外。冷雨斜织，青石板泛着寒光。\\n\\n沈砚（压低嗓音）：三年前那把火，究竟是谁点的？\\n\\n守夜人（后退半步）：你走错了渡口。\\n\\n沈砚按住剑柄，铁链在风里绷紧。门后的灯笼忽然齐齐熄灭，黑暗里只剩急促的呼吸声。\",\"source_job_id\":\"\",\"message\":\"剧本模型生成已完成\",\"expected_version\":2}",
+            "status": "completed",
+            "expected_version": 2,
+            "responseStatus": 200
+          }
+        ],
+        "chatRequestCount": 2,
+        "nonOkStageWrites": 0,
+        "backendAfter": {
+          "status": "completed",
+          "version": 3
+        },
+        "workspace": {
+          "scriptOutputLen": 120,
+          "archiveCount": 1
+        },
+        "toast": {
+          "text": "剧本已生成并自动保存，点击送审继续",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "afterReload": {
+          "badgeText": true,
+          "scriptOutputLen": 120,
+          "backendScript": {
+            "status": "completed",
+            "version": 3
+          }
+        },
+        "screenshot": "QIN-773-r3-pending-completed-badge.png"
+      },
+      "S2": {
+        "name": "外部 running v2 生成剧本：不重复 /start，/complete completed 200 非 400",
+        "pass": true,
+        "externalStartStatus": 200,
+        "beforeClick": {
+          "status": "running",
+          "version": 2
+        },
+        "click": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "生成剧本",
+          "disabled": false,
+          "attrs": "class=hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer type=button data-stage-retry=script data-pipeline-id=ep-0002"
+        },
+        "stageRequests": [
+          {
+            "t": 1798091791388,
+            "method": "POST",
+            "pathname": "/api/episode-pipelines/ep-0002/stages/script/complete",
+            "bodyRaw": "{\"status\":\"completed\",\"output_asset_ids\":[],\"output_text\":\"# 第一集 雨夜归渡（重写稿）\\n\\n场景一：子夜古渡。浓雾锁江，渡口木桩上缠着陌生黑绫。\\n\\n沈砚（冷声）：让开。\\n\\n守夜人：没有令牌，谁也别想过河。\\n\\n沈砚一步踏前，剑指黑绫上的暗纹，江风骤紧。\",\"source_job_id\":\"\",\"message\":\"剧本模型生成已完成\",\"expected_version\":2}",
+            "status": "completed",
+            "expected_version": 2,
+            "responseStatus": 200
+          }
+        ],
+        "nonOkStageWrites": 0,
+        "backendAfter": {
+          "status": "completed",
+          "version": 3
+        },
+        "toast": {
+          "text": "剧本已生成并自动保存，点击送审继续",
+          "cls": "episode-toast visible",
+          "isError": false
+        }
+      },
+      "S3": {
+        "name": "pending 首次生成中途取消落 failed（1 start+1 complete failed、0 /cancel、非报错），随后重启到 completed",
+        "pass": true,
+        "beforeClick": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "生成剧本",
+          "disabled": false,
+          "attrs": "class=hw-btn hw-btn-gold flex-1 flex items-center justify-center gap-2 cursor-pointer type=button data-stage-retry=script data-pipeline-id=ep-0003"
+        },
+        "duringRun": {
+          "status": "running",
+          "version": 2
+        },
+        "cancelClick": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "取消本次请求",
+          "disabled": false,
+          "attrs": "type=button class=hw-btn chat-cancel-btn data-chat-cancel=scriptGeneration data-pipeline-id=ep-0003 data-state=running aria-label=取消本次请求 style=flex: 0 0 auto; max-width: 100%; white-space: nowrap; border-color: rgba(223, 195, 132, 0.55); cursor: pointer;"
+        },
+        "cancelingSnapshot": {
+          "btnState": "canceling",
+          "btnText": "取消中…",
+          "cancelState": "canceling",
+          "cancelText": "取消中…"
+        },
+        "cancelStageRequests": [
+          {
+            "t": 1798091793113,
+            "method": "POST",
+            "pathname": "/api/episode-pipelines/ep-0003/stages/script/start",
+            "bodyRaw": "{\"expected_version\":1}",
+            "status": null,
+            "expected_version": 1,
+            "responseStatus": 200
+          },
+          {
+            "t": 1798091793411,
+            "method": "POST",
+            "pathname": "/api/episode-pipelines/ep-0003/stages/script/complete",
+            "bodyRaw": "{\"status\":\"failed\",\"output_asset_ids\":[],\"output_text\":\"\",\"source_job_id\":\"\",\"message\":\"已取消本次剧本生成\",\"expected_version\":2}",
+            "status": "failed",
+            "expected_version": 2,
+            "responseStatus": 200
+          }
+        ],
+        "nonOkDuringCancel": 0,
+        "backendAfterCancel": {
+          "status": "failed",
+          "version": 3
+        },
+        "cancelToast": {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "restartStageRequests": [
+          {
+            "t": 1798091793879,
+            "method": "POST",
+            "pathname": "/api/episode-pipelines/ep-0003/stages/script/start",
+            "bodyRaw": "{\"expected_version\":3}",
+            "status": null,
+            "expected_version": 3,
+            "responseStatus": 200
+          },
+          {
+            "t": 1798091794520,
+            "method": "POST",
+            "pathname": "/api/episode-pipelines/ep-0003/stages/script/complete",
+            "bodyRaw": "{\"status\":\"completed\",\"output_asset_ids\":[],\"output_text\":\"# 第一集 雨夜归渡（重写稿）\\n\\n场景一：子夜古渡。浓雾锁江，渡口木桩上缠着陌生黑绫。\\n\\n沈砚（冷声）：让开。\\n\\n守夜人：没有令牌，谁也别想过河。\\n\\n沈砚一步踏前，剑指黑绫上的暗纹，江风骤紧。\",\"source_job_id\":\"\",\"message\":\"剧本模型生成已完成\",\"expected_version\":4}",
+            "status": "completed",
+            "expected_version": 4,
+            "responseStatus": 200
+          }
+        ],
+        "backendAfterRestart": {
+          "status": "completed",
+          "version": 5
+        },
+        "restartToast": {
+          "text": "剧本已生成并自动保存，点击送审继续",
+          "cls": "episode-toast visible",
+          "isError": false
+        }
+      }
+    },
+    "round1AllPass": true
+  },
+  "e2e_round2a": {
+    "codeSha": "cdc7a56907acb46e4534ef0982a1e6c9b0ff2975",
+    "projectId": "prj-p-4c21f5426daa7095bf928a52e9752a58d11b3837eb5a7fdda5f9c5db43a22b7a-1",
+    "scenarios": {
+      "S4a": {
+        "name": "pending 首次资产生成正常完成：恰好 1 次 /start + 1 次 /complete completed，无连续 409",
+        "pass": true,
+        "click": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "重新提取",
+          "disabled": false
+        },
+        "busyButtons": [
+          {
+            "text": "资产设定提取中…",
+            "disabled": true,
+            "ariaBusy": "true",
+            "chatState": "running"
+          },
+          {
+            "text": "资产设定提取中…",
+            "disabled": true,
+            "ariaBusy": "true",
+            "chatState": "running"
+          }
+        ],
+        "stageRequests": [
+          {
+            "method": "POST",
+            "path": "assets/start",
+            "status": null,
+            "responseStatus": 200
+          },
+          {
+            "method": "POST",
+            "path": "assets/complete",
+            "status": "completed",
+            "responseStatus": 200
+          }
+        ],
+        "nonOkStageWrites": 0,
+        "backendAfter": {
+          "status": "completed",
+          "version": 3
+        },
+        "toast": {
+          "text": "角色、场景和道具提示词已生成",
+          "cls": "episode-toast visible",
+          "isError": false
+        }
+      },
+      "S4b": {
+        "name": "pending 资产取消落 failed（无 409）并可立即重启到 completed",
+        "pass": true,
+        "duringRun": {
+          "status": "running",
+          "version": 2
+        },
+        "cancelStageRequests": [
+          {
+            "method": "POST",
+            "path": "assets/start",
+            "status": null,
+            "responseStatus": 200
+          },
+          {
+            "method": "POST",
+            "path": "assets/complete",
+            "status": "failed",
+            "responseStatus": 200
+          }
+        ],
+        "nonOkDuringCancel": 0,
+        "backendAfterCancel": {
+          "status": "failed",
+          "version": 3
+        },
+        "cancelToast": {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "restartStageRequests": [
+          {
+            "method": "POST",
+            "path": "assets/start",
+            "status": null,
+            "responseStatus": 200
+          },
+          {
+            "method": "POST",
+            "path": "assets/complete",
+            "status": "completed",
+            "responseStatus": 200
+          }
+        ],
+        "backendAfterRestart": {
+          "status": "completed",
+          "version": 5
+        }
+      },
+      "S5": {
+        "name": "已 completed 阶段：送审(无叠字)、按意见修改(正常/取消)、重新生成、资产再提取均 0 次 /stages/ 写请求，本地归档与刷新保持",
+        "pass": true,
+        "initialGenCompleted": {
+          "status": "completed",
+          "version": 3
+        },
+        "wsAfterInitialGen": {
+          "len": 68,
+          "historyTypes": [
+            "script-generated"
+          ]
+        },
+        "reviewBusy": {
+          "disabled": true,
+          "ariaBusy": "true",
+          "text": "剧本送审中…",
+          "chatState": "running",
+          "hasOverlapWord": false
+        },
+        "afterReviewState": {
+          "reviewScoreInHistory": 86,
+          "review86InDom": true
+        },
+        "afterReviewStageRequestsCount": 0,
+        "scriptVersionBeforeRevise": {
+          "status": "completed",
+          "version": 3
+        },
+        "scriptVersionAfterRevise": {
+          "status": "completed",
+          "version": 3
+        },
+        "reviseStageRequestsCount": 0,
+        "reviseWorkspace": {
+          "isRevised": true,
+          "hasRevisedHistory": true,
+          "archiveCount": 2
+        },
+        "reviseToast": {
+          "text": "已按审核意见重新生成剧本，旧版本仍保留",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "afterReload": {
+          "localStillRevised": true,
+          "domShowsRevised": true,
+          "review86StillThere": true,
+          "modelSelectEnabled": true,
+          "modelSelectLabel": "E2E测试模型源 / E2E Chat V1"
+        },
+        "reviseCancelStageRequestsCount": 0,
+        "reviseCancelToast": {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "reviseCancelVersion": {
+          "status": "completed",
+          "version": 3
+        },
+        "regenStageRequestsCount": 0,
+        "regenVersion": {
+          "status": "completed",
+          "version": 3
+        },
+        "regenWorkspaceUpdated": {
+          "localUpdated": true
+        },
+        "assetReExtractStageRequestsCount": 0,
+        "assetVersionBefore": {
+          "status": "completed",
+          "version": 3
+        },
+        "assetVersionAfter": {
+          "status": "completed",
+          "version": 3
+        },
+        "assetNamesAfter": [
+          "守渡人首领",
+          "渡口茶棚",
+          "铜制渡符"
+        ],
+        "assetReToast": {
+          "text": "角色、场景和道具提示词已生成",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "supplementaryReloadDomCheck": {
+          "note": "补做：在已有 completed 的 p5 上再执行一次真实「按意见修改」并 reload，验证刷新后 DOM 可见正文与模型下拉",
+          "clickRes": {
+            "ok": true,
+            "tag": "BUTTON",
+            "text": "按意见修改",
+            "disabled": false
+          },
+          "stageRequestsCount": 0,
+          "toast": {
+            "text": "已按审核意见重新生成剧本，旧版本仍保留",
+            "cls": "episode-toast visible",
+            "isError": false
+          },
+          "backendScriptVersion": {
+            "status": "completed",
+            "version": 3
+          },
+          "afterReload": {
+            "modelSelectEnabled": true,
+            "modelSelectLabel": "E2E测试模型源 / E2E Chat V1",
+            "domTextHasMarker": true,
+            "localStorageHasMarker": true,
+            "stageStatusBadgeCompleted": true
+          },
+          "pass": true
+        }
+      }
+    },
+    "pipelines": {
+      "p4": "ep-0007",
+      "p4b": "ep-0008",
+      "p5": "ep-0009"
+    },
+    "round2aAllPass": true
+  },
+  "e2e_round2b": {
+    "codeSha": "cdc7a56907acb46e4534ef0982a1e6c9b0ff2975",
+    "projectId": "prj-p-4c21f5426daa7095bf928a52e9752a58d11b3837eb5a7fdda5f9c5db43a22b7a-1",
+    "scenarios": {
+      "S6": {
+        "name": "分镜子步骤引导按钮与胶囊双向可达、分镜送审忙态/取消/72分failed出重拆按钮、重拆取消不改稿与正常改稿字段变化并刷新保持",
+        "pass": true,
+        "initialSub": {
+          "pillPressed": [
+            "true",
+            "false",
+            "false"
+          ],
+          "activeStepNum": 1,
+          "reviewBtnExists": false,
+          "reviseBtnExists": false,
+          "overflowX": false
+        },
+        "go2Click": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "前往步骤 2 拆分分镜",
+          "disabled": false
+        },
+        "afterGo2": {
+          "pillPressed": [
+            "false",
+            "true",
+            "false"
+          ],
+          "activeStepNum": 2,
+          "reviewBtnExists": false,
+          "reviseBtnExists": false,
+          "overflowX": false
+        },
+        "go3Click": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "前往步骤 3 提交审核",
+          "disabled": false
+        },
+        "afterGo3": {
+          "pillPressed": [
+            "false",
+            "false",
+            "true"
+          ],
+          "activeStepNum": 3,
+          "reviewBtnExists": true,
+          "reviseBtnExists": false,
+          "overflowX": false
+        },
+        "cap2Click": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "步骤 2 分镜节拍拆解\n                2 镜",
+          "disabled": false
+        },
+        "afterCap2": {
+          "pillPressed": [
+            "false",
+            "true",
+            "false"
+          ],
+          "activeStepNum": 2,
+          "reviewBtnExists": false,
+          "reviseBtnExists": false,
+          "overflowX": false
+        },
+        "cap3Click": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "步骤 3 镜头机位与审片",
+          "disabled": false
+        },
+        "afterCap3": {
+          "pillPressed": [
+            "false",
+            "false",
+            "true"
+          ],
+          "activeStepNum": 3,
+          "reviewBtnExists": true,
+          "reviseBtnExists": false,
+          "overflowX": false
+        },
+        "sbRevClick": {
+          "ok": true,
+          "tag": "BUTTON",
+          "text": "提交严格分镜审片官审核",
+          "disabled": false
+        },
+        "sbBusy": {
+          "disabled": true,
+          "ariaBusy": "true",
+          "text": "分镜送审中…",
+          "chatState": "running",
+          "hasOverlapWord": false
+        },
+        "sbCancelToast": {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "after72": {
+          "pillPressed": [
+            "false",
+            "false",
+            "true"
+          ],
+          "activeStepNum": 3,
+          "reviewBtnExists": true,
+          "reviseBtnExists": true,
+          "overflowX": false
+        },
+        "review72Score": {
+          "score": 72,
+          "status": "failed"
+        },
+        "review72Toast": {
+          "text": "分镜审核官 agent 已返回评分与意见",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "reviseBusy": {
+          "text": "按意见重拆分镜中…",
+          "disabled": true,
+          "hasOverlapWord": false
+        },
+        "shotsUnchangedOnCancel": true,
+        "reviseCancelToast": {
+          "text": "已取消本次请求",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "shotsAfterReviseSummary": {
+          "movement0": "手持急推",
+          "content1Head": "守渡人瞳孔骤缩，袖口暗器滑入掌心，江面芦苇深处亮起一排火把。",
+          "firstHistoryType": "storyboard-revised"
+        },
+        "reviseOkToast": {
+          "text": "已按审核意见逐条修改并重新拆分分镜",
+          "cls": "episode-toast visible",
+          "isError": false
+        },
+        "afterReload": {
+          "reviseBtnExists": false,
+          "shotsPersisted": true,
+          "pillPressed": [
+            "true",
+            "false",
+            "false"
+          ]
+        },
+        "backToStep1Pill": [
+          "true",
+          "false",
+          "false"
+        ],
+        "supplementaryReloadStep3": {
+          "note": "刷新后默认回到步骤 1（产品既有行为），点击胶囊步骤 3 后胶囊切到步骤 3 且改后镜头与 72 分审核对应的按意见重拆按钮均在",
+          "reloadInitPill": [
+            "true",
+            "false",
+            "false"
+          ],
+          "cap3ClickAfterReload": {
+            "ok": true,
+            "tag": "BUTTON",
+            "text": "步骤 3 镜头机位与审片\n                72分",
+            "disabled": false
+          },
+          "step3AfterReload": {
+            "pillPressed": [
+              "false",
+              "false",
+              "true"
+            ],
+            "reviseBtnExists": true,
+            "shotsPersistedMovement": "手持急推",
+            "reviewScore": 72
+          },
+          "pass": true
+        }
+      },
+      "S7": {
+        "name": "回归：300ms/2000ms 慢窗口锁态互锁与连点 0 增发、503 容量超限不自动重试+错误 toast+解锁、迟到结果丢弃不污染新评分且无红错/未捕获异常",
+        "pass": true,
+        "fast300ms": {
+          "extraClicks": 5,
+          "revDisabled": true,
+          "modDisabled": true,
+          "revText": "剧本送审中…",
+          "modelRequests": 1,
+          "toast": {
+            "text": "审核管 agent 已返回评分与意见",
+            "cls": "episode-toast visible",
+            "isError": false
+          }
+        },
+        "slow2000ms": {
+          "btnDisabled": true,
+          "chatState": "running",
+          "btnText": "剧本生成中…",
+          "modelRequests": 1,
+          "toast": {
+            "text": "剧本已生成并自动保存，点击送审继续",
+            "cls": "episode-toast visible",
+            "isError": false
+          }
+        },
+        "assetsBurst": {
+          "btnDisabled": true,
+          "modelRequests": 3
+        },
+        "capacity503": {
+          "modelRequests": 1,
+          "toast": {
+            "text": "对话容量已满（CHAT_CAPACITY_EXCEEDED）",
+            "cls": "episode-toast visible error",
+            "isError": true
+          },
+          "btnAfter": {
+            "disabled": false,
+            "text": "送审 (SUBMIT AUDIT)"
+          }
+        },
+        "lateDiscard": {
+          "cancelToastNow": {
+            "text": "正在取消本次请求…",
+            "cls": "episode-toast visible",
+            "isError": false
+          },
+          "latestReviewScore": 85,
+          "domHas91": false,
+          "domHas62ScorePattern": false,
+          "pageErrors": 0,
+          "toastText": "已取消本次请求",
+          "toastIsError": false
+        },
+        "lateDiscardVerified": {
+          "note": "模型忽略 abort 迟到完成场景：取消进入 canceling（按钮 disabled 且 toast 非报错）→ 取消未落定期间连点同组 0 新发请求 → 旧流迟到结束后丢弃 62 分写入、toast 非报错并释放锁 → 解锁后再送审 91 分正常生效",
+          "scoreBeforeLateTest": 85,
+          "cancelingState": {
+            "sendBtnDisabled": true,
+            "sendBtnChatState": "canceling",
+            "sendBtnText": "取消中…",
+            "cancelBtns": [
+              {
+                "text": "取消中…",
+                "disabled": true,
+                "chatState": null,
+                "ariaPressed": null
+              }
+            ],
+            "toast": {
+              "text": "正在取消本次请求…",
+              "isError": false
+            }
+          },
+          "cancelingAttempts": {
+            "sendDisabledNow": true,
+            "modifyDisabledNow": true
+          },
+          "modelRequestsInWindow": 1,
+          "afterSettle": {
+            "scoresInHistory": [
+              85,
+              86
+            ],
+            "latestScore": 85,
+            "has62InReviews": false,
+            "toastText": "已取消本次请求",
+            "toastIsError": false
+          },
+          "after91": {
+            "latestScore": 91,
+            "domHas91": true,
+            "pageErrors": 0,
+            "toastText": "审核管 agent 已返回评分与意见",
+            "toastIsError": false
+          },
+          "pass": true
+        }
+      }
+    },
+    "pipelines": {
+      "p6": "ep-0010",
+      "p7": "ep-0011"
+    },
+    "round2bAllPass": true
+  },
+  "matrix_4width_2theme": {
+    "all_pass": true,
+    "code_sha": "cdc7a56907acb46e4534ef0982a1e6c9b0ff2975",
+    "cells": [
+      {
+        "theme": "dark",
+        "width": 724,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 307,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "dark",
+        "data_theme_canceling": "dark",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-dark-724-running.png",
+          "QIN-773-r3-dark-724-canceling.png"
+        ]
+      },
+      {
+        "theme": "dark",
+        "width": 900,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 395,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "dark",
+        "data_theme_canceling": "dark",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-dark-900-running.png",
+          "QIN-773-r3-dark-900-canceling.png"
+        ]
+      },
+      {
+        "theme": "dark",
+        "width": 1440,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 952,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "dark",
+        "data_theme_canceling": "dark",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-dark-1440-running.png",
+          "QIN-773-r3-dark-1440-canceling.png"
+        ]
+      },
+      {
+        "theme": "dark",
+        "width": 1920,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 1292,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "dark",
+        "data_theme_canceling": "dark",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-dark-1920-running.png",
+          "QIN-773-r3-dark-1920-canceling.png"
+        ]
+      },
+      {
+        "theme": "light",
+        "width": 724,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 307,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "light",
+        "data_theme_canceling": "light",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-light-724-running.png",
+          "QIN-773-r3-light-724-canceling.png"
+        ]
+      },
+      {
+        "theme": "light",
+        "width": 900,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 395,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "light",
+        "data_theme_canceling": "light",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-light-900-running.png",
+          "QIN-773-r3-light-900-canceling.png"
+        ]
+      },
+      {
+        "theme": "light",
+        "width": 1440,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 952,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "light",
+        "data_theme_canceling": "light",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-light-1440-running.png",
+          "QIN-773-r3-light-1440-canceling.png"
+        ]
+      },
+      {
+        "theme": "light",
+        "width": 1920,
+        "pass": true,
+        "running_send_btn": {
+          "text": "剧本送审中…",
+          "disabled": true,
+          "ariaBusy": "true",
+          "chatState": "running",
+          "color": "rgb(201, 184, 143)",
+          "backgroundColor": "rgb(33, 29, 21)",
+          "borderColor": "rgb(90, 75, 44)",
+          "opacity": "0.72",
+          "rect": {
+            "x": 1292,
+            "y": 460,
+            "w": 136,
+            "h": 40
+          },
+          "inViewport": true,
+          "hitSelfOrChild": true
+        },
+        "running_modify_disabled": true,
+        "canceling_chat_state_elements": [
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn hw-btn-gold btn-size-lg flex items-center gap-2.5 cursor-pointer is-loadi"
+          },
+          {
+            "tag": "BUTTON",
+            "chatState": "canceling",
+            "text": "取消中…",
+            "cls": "hw-btn flex items-center gap-2 cursor-pointer is-loading chat-action-busy chat-a"
+          }
+        ],
+        "data_theme_running": "light",
+        "data_theme_canceling": "light",
+        "sf_bg_computed": "#0a1016",
+        "overflow_x_running": false,
+        "overflow_x_canceling": false,
+        "files": [
+          "QIN-773-r3-light-1920-running.png",
+          "QIN-773-r3-light-1920-canceling.png"
+        ]
+      }
+    ],
+    "baseline_light_plate_disclosure": "web/css/pages/episode-pipeline.css:815 (--sf-bg: #090a0d !important) 与 :270–279 将本页面板底盘固定为 #090a0d 黑金硬件色板，属基线既有规则（本票未改 CSS）；切到 light 时 <html data-theme=\"light\"> 与 theme-light 类均生效，外框/滚动条切换浅色而面板底盘维持基线黑金。"
+  },
+  "png_manifest": [
+    {
+      "file": "QIN-773-r3-capacity-503-toast.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 314976,
+      "sha256": "4143f6f61ed79087d732ab5c5b31dde2ce305db180af24a7fa5bcd0038519846"
+    },
+    {
+      "file": "QIN-773-r3-dark-1440-canceling.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 253430,
+      "sha256": "933712507f85d83731bb791ed5019b3935e03233db31e8af6578bc53d06b8236"
+    },
+    {
+      "file": "QIN-773-r3-dark-1440-running.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 251727,
+      "sha256": "d862edac260d719e0179bc4fc13eb5de7efbb8f381706ab640c939f56259ac0d"
+    },
+    {
+      "file": "QIN-773-r3-dark-1920-canceling.png",
+      "width": 1920,
+      "height": 960,
+      "bytes": 274730,
+      "sha256": "7abb732b8e0dcf2f22b6f8021a5e1ab3d79ebbca6820f88f8b9c75734f69cedb"
+    },
+    {
+      "file": "QIN-773-r3-dark-1920-running.png",
+      "width": 1920,
+      "height": 960,
+      "bytes": 272258,
+      "sha256": "29656a5ac0127adbf06eafc779d5b0899ea4c378f371240c6ffa5c2a227c1330"
+    },
+    {
+      "file": "QIN-773-r3-dark-724-canceling.png",
+      "width": 724,
+      "height": 960,
+      "bytes": 124337,
+      "sha256": "f9e313912812e615852d1f0387e2f0afe197d2981c7978e3a4bdbf8899d3ca1b"
+    },
+    {
+      "file": "QIN-773-r3-dark-724-running.png",
+      "width": 724,
+      "height": 960,
+      "bytes": 122742,
+      "sha256": "67ebe0969da3a0aa5210307c72abe05346e0794694dbbd19652243b9b5ff1a30"
+    },
+    {
+      "file": "QIN-773-r3-dark-900-canceling.png",
+      "width": 900,
+      "height": 960,
+      "bytes": 137337,
+      "sha256": "9b1c5a832bc5db20a2c304ee907530c96d9f282eaa1c58094bb2f0997997465a"
+    },
+    {
+      "file": "QIN-773-r3-dark-900-running.png",
+      "width": 900,
+      "height": 960,
+      "bytes": 136162,
+      "sha256": "ac202a111bfa0125009268139ba5f56484a78a8764e721fd1f27384a54a9d6fd"
+    },
+    {
+      "file": "QIN-773-r3-late-canceling-window.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 313299,
+      "sha256": "761dcf7d50395b1bfde40aea0e2c8c3791003768b9da5e2fdcbe97427477ffd4"
+    },
+    {
+      "file": "QIN-773-r3-late-result-discarded.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 315006,
+      "sha256": "873e2fde27f4a9ba5b2ec091c867e6618a517725bb4280d8847c669f0c6c23d5"
+    },
+    {
+      "file": "QIN-773-r3-light-1440-canceling.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 242477,
+      "sha256": "73ca5fd32d2a3ce5f458679be95db13bfbe44a52db1f7fabcafdc84ecf3617e9"
+    },
+    {
+      "file": "QIN-773-r3-light-1440-running.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 240447,
+      "sha256": "37dc848090316e090a16cfd216ef432ad70b9095343d5333e29a8c3f142d3f7c"
+    },
+    {
+      "file": "QIN-773-r3-light-1920-canceling.png",
+      "width": 1920,
+      "height": 960,
+      "bytes": 262457,
+      "sha256": "08d1f5f54a6dd9eef744a32cf0a2c653e31b11b904a250ed4a8aa478ffcda6b4"
+    },
+    {
+      "file": "QIN-773-r3-light-1920-running.png",
+      "width": 1920,
+      "height": 960,
+      "bytes": 260157,
+      "sha256": "7d2dd352f14409d65d848d9bb4afefe7b715890a8dc30092b88cb1590e366323"
+    },
+    {
+      "file": "QIN-773-r3-light-724-canceling.png",
+      "width": 724,
+      "height": 960,
+      "bytes": 117541,
+      "sha256": "9140ed91d04b344089a53e2062addb8cdbbf47d4bd3db7ea34f48d461791f6da"
+    },
+    {
+      "file": "QIN-773-r3-light-724-running.png",
+      "width": 724,
+      "height": 960,
+      "bytes": 115753,
+      "sha256": "099e3f10d29706478abd4323330e32c7079785ccc3dba55eed74faa2cd9e890f"
+    },
+    {
+      "file": "QIN-773-r3-light-900-canceling.png",
+      "width": 900,
+      "height": 960,
+      "bytes": 129881,
+      "sha256": "ee0992128eac50ca8adc9529e9616f93d1644514fcf15e3d8e9eb3188de52165"
+    },
+    {
+      "file": "QIN-773-r3-light-900-running.png",
+      "width": 900,
+      "height": 960,
+      "bytes": 127915,
+      "sha256": "c5d506057ed4e5f64f6a8feedd6967b6dd9e27945287a0c61b7f31ecc4a87f5d"
+    },
+    {
+      "file": "QIN-773-r3-pending-completed-badge.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 314966,
+      "sha256": "6ca03935acce763520cc30147493593da970ff5fdb7d1a40a6566fd090d2f75d"
+    },
+    {
+      "file": "QIN-773-r3-storyboard-revised.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 230715,
+      "sha256": "5bb533ad2fd427789bc71156c4a40289028b96a12d0b921467c6354c92bf9bda"
+    },
+    {
+      "file": "QIN-773-r3-substep3-review-72-revise.png",
+      "width": 1440,
+      "height": 960,
+      "bytes": 244074,
+      "sha256": "7e42a81c252cdd2998f9bf7815cafed24e381863b08a9235949ad931a1bbfaff"
+    }
+  ]
+}
