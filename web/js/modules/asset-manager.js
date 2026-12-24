@@ -15824,4 +15824,120 @@ function readWorkbenchAssetContext() {
         publishAssetContext(true);
         postToParent({ type: GLOBAL_AGENT_STATE_REQUEST });
     }, { once: true });
+
+    // QIN-769：素材库场景 Space Hotbox 懒加载与动作注册（独立代码块，兼容独立页与 iframe 嵌入态）
+    (function registerAssetSpaceHotbox() {
+        if (!window.GWSpaceHotbox?.__gwInitialized && document.head && !document.querySelector('script[data-gw-space-hotbox]')) {
+            const script = document.createElement('script');
+            script.src = '/static/js/modules/space-hotbox.js';
+            script.async = false;
+            script.dataset.gwSpaceHotbox = '1';
+            document.head.appendChild(script);
+        }
+
+        const getSelectedAssetIds = (snapshot) => {
+            const fromSnap = Array.isArray(snapshot?.selectedAssetIds) ? snapshot.selectedAssetIds.filter(Boolean) : [];
+            if (fromSnap.length) return fromSnap.map(String);
+            const checked = Array.from(document.querySelectorAll(
+                '[data-registry-card][aria-current="true"], [data-registry-card].selected, [data-registry-card].active, [data-asset-card][aria-current="true"], [data-asset-card].selected'
+            )).map(el => el.dataset?.registryCard || el.dataset?.assetCard || '').filter(Boolean);
+            if (checked.length) return [...new Set(checked)];
+            const focused = document.activeElement?.closest?.('[data-registry-card], [data-asset-card]');
+            const fid = focused?.dataset?.registryCard || focused?.dataset?.assetCard || '';
+            return fid ? [fid] : [];
+        };
+
+        const provider = {
+            isApplicable(snapshot) {
+                if (typeof detailViewerState !== 'undefined' && detailViewerState?.open) return false;
+                return getSelectedAssetIds(snapshot).length > 0;
+            },
+            describeAction(actionId, snapshot) {
+                const ids = getSelectedAssetIds(snapshot);
+                if (actionId === 'quick_preview') {
+                    return { disabled: ids.length === 0 };
+                }
+                if (actionId === 'send_to_canvas') {
+                    const canSend = typeof canAddRegistryAssetToCanvas === 'function' ? canAddRegistryAssetToCanvas() : true;
+                    return { disabled: !canSend || ids.length === 0 };
+                }
+                if (actionId === 'locate_or_trash') {
+                    return { danger: true, disabled: ids.length === 0 };
+                }
+                return { disabled: ids.length === 0 };
+            },
+            execute(actionId, snapshot) {
+                const ids = getSelectedAssetIds(snapshot);
+                const firstId = ids[0] || '';
+                if (!firstId) return false;
+
+                if (actionId === 'quick_preview') {
+                    if (typeof prioritizedRegistryPreviewCall === 'function') {
+                        prioritizedRegistryPreviewCall('showDetailPreview', 'registry', firstId);
+                        return true;
+                    }
+                    window.dispatchEvent(new CustomEvent('gw:shortcut-preview', { detail: { assetId: firstId } }));
+                    return true;
+                }
+                if (actionId === 'batch_tag') {
+                    const tagBtn = document.querySelector('[data-registry-batch-tag], [data-batch-tag-trigger], #registryBatchTagBtn');
+                    if (tagBtn?.click) { tagBtn.click(); return true; }
+                    window.dispatchEvent(new CustomEvent('gw:asset-hotbox-batch-tag', { detail: { assetIds: ids } }));
+                    return true;
+                }
+                if (actionId === 'send_to_canvas') {
+                    const addBtn = document.querySelector('[data-registry-add-to-canvas]:not([disabled])');
+                    if (addBtn?.click) { addBtn.click(); return true; }
+                    if (typeof gwCall === 'function') {
+                        gwCall('canvas', 'attachSelectedRegistryAssetsToCanvas', false);
+                        return true;
+                    }
+                    window.dispatchEvent(new CustomEvent('gw:asset-hotbox-send-to-canvas', { detail: { assetIds: ids } }));
+                    return true;
+                }
+                if (actionId === 'send_to_agent') {
+                    publishAssetContext(true);
+                    if (window.parent && window.parent !== window) {
+                        postToParent({ type: GLOBAL_AGENT_KEY_MESSAGE, action: 'toggle', key: 'F1', source: 'space-hotbox' });
+                        return true;
+                    }
+                    if (window.GlobalAgentDrawer?.open) {
+                        window.GlobalAgentDrawer.open({ source: 'space-hotbox', context: snapshot });
+                        return true;
+                    }
+                    if (window.GlobalAgentDrawer?.toggle) {
+                        window.GlobalAgentDrawer.toggle({ source: 'space-hotbox', context: snapshot });
+                        return true;
+                    }
+                    return false;
+                }
+                if (actionId === 'locate_or_trash') {
+                    const trashBtn = document.querySelector('[data-registry-recycle], [data-registry-batch-recycle], [data-asset-trash]');
+                    if (trashBtn?.click) { trashBtn.click(); return true; }
+                    window.dispatchEvent(new CustomEvent('gw:asset-hotbox-locate-or-trash', { detail: { assetIds: ids } }));
+                    return true;
+                }
+                return false;
+            },
+        };
+
+        const entry = ['asset', provider];
+        if (window.GWSpaceHotbox?.registerScene) window.GWSpaceHotbox.registerScene(...entry);
+        else (window.__gwSpaceHotboxQueue = window.__gwSpaceHotboxQueue || []).push(entry);
+
+        // 资产库 iframe 独立运行时若未加载 shortcuts.js，由本桥接保证 Space 键同样进入热盒仲裁
+        document.addEventListener('keydown', (event) => {
+            if (window.WorkbenchShortcuts) return;
+            if (event.code === 'Space' || event.key === ' ' || window.GWSpaceHotbox?.getState?.() === 'open') {
+                window.GWSpaceHotbox?.handleKeyDown?.(event, {
+                    onShortPress: () => {
+                        const ids = getSelectedAssetIds();
+                        if (ids[0] && typeof prioritizedRegistryPreviewCall === 'function') {
+                            prioritizedRegistryPreviewCall('showDetailPreview', 'registry', ids[0]);
+                        }
+                    },
+                });
+            }
+        }, true);
+    })();
 })();

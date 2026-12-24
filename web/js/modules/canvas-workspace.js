@@ -1724,6 +1724,141 @@
     else (global.__gwContextProviderQueue = global.__gwContextProviderQueue || []).push(entry);
   })();
 
+  // QIN-769：向 Space Hotbox 注册画布选中卡片多动作闭环（独立代码块，降低并发冲突）
+  (function registerCanvasSpaceHotbox() {
+    const engine = global.CanvasWorkspaceEngine;
+    const getSelectedNodes = () => {
+      if (!engine || !Array.isArray(engine.nodes)) return [];
+      const ids = engine.selectedNodeIds?.size
+        ? Array.from(engine.selectedNodeIds)
+        : (engine.selectedNodeId ? [engine.selectedNodeId] : []);
+      const idSet = new Set(ids.map(String));
+      return engine.nodes.filter((n) => idSet.has(String(n.entity_id)));
+    };
+    const findFirstOutputAsset = (nodes) => {
+      for (const n of nodes) {
+        if (n?.refs?.asset_id) return String(n.refs.asset_id);
+        const rec = engine?.nodeExecutionStates?.get?.(n.entity_id);
+        if (Array.isArray(rec?.output_asset_ids) && rec.output_asset_ids.length) {
+          return String(rec.output_asset_ids[0]);
+        }
+      }
+      return null;
+    };
+    const duplicateSelectedNodes = () => {
+      const selected = getSelectedNodes().filter((n) => n.kind !== 'scene_swimlane');
+      if (!selected.length) return [];
+      const created = [];
+      for (const src of selected) {
+        const clone = JSON.parse(JSON.stringify(src));
+        const suffix = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        clone.entity_id = `node_${suffix}`;
+        clone.title = `${src.title || src.kind || '节点'} (副本)`;
+        clone.position = {
+          x: Math.round((Number(src.position?.x) || 120) + 40),
+          y: Math.round((Number(src.position?.y) || 120) + 40),
+        };
+        clone.refs = { asset_id: null, job_id: null };
+        engine.nodes.push(clone);
+        created.push(clone);
+      }
+      if (created.length) {
+        engine.selectedNodeIds.clear();
+        created.forEach((n) => engine.selectedNodeIds.add(n.entity_id));
+        engine.selectedNodeId = created[0].entity_id;
+        engine.renderAllNodes?.();
+        engine.renderAllWires?.();
+        engine.markDirty?.();
+      }
+      return created;
+    };
+
+    const provider = {
+      isApplicable(snapshot) {
+        if (typeof engine?.isCanvasActive === 'function' && !engine.isCanvasActive()) {
+          if (!(Array.isArray(snapshot?.selectedNodeIds) && snapshot.selectedNodeIds.length > 0)) {
+            return false;
+          }
+        }
+        return getSelectedNodes().length > 0;
+      },
+      describeAction(actionId) {
+        const selected = getSelectedNodes();
+        const hasGroup = selected.some((n) => n.kind === 'scene_swimlane');
+        const runnable = selected.some((n) => n.kind !== 'scene_swimlane');
+        if (actionId === 'run_node') {
+          return { disabled: !runnable };
+        }
+        if (actionId === 'duplicate_node') {
+          return { disabled: !runnable };
+        }
+        if (actionId === 'toggle_group') {
+          return {
+            label: hasGroup ? '解组选中泳道' : '打组选中卡片',
+            disabled: !hasGroup && selected.filter((n) => n.kind !== 'scene_swimlane').length < 1,
+          };
+        }
+        if (actionId === 'view_output') {
+          const assetId = findFirstOutputAsset(selected);
+          return { disabled: !assetId, badge: assetId ? '有输出' : '暂无' };
+        }
+        if (actionId === 'delete_node') {
+          return { danger: true, disabled: selected.length === 0 };
+        }
+        return {};
+      },
+      execute(actionId, snapshot) {
+        const selected = getSelectedNodes();
+        if (!selected.length) return false;
+        if (actionId === 'run_node') {
+          const targets = selected.filter((n) => n.kind !== 'scene_swimlane');
+          targets.forEach((node) => engine.runNode?.(node, 'single'));
+          return targets.length > 0;
+        }
+        if (actionId === 'duplicate_node') {
+          return duplicateSelectedNodes().length > 0;
+        }
+        if (actionId === 'toggle_group') {
+          const hasGroup = selected.some((n) => n.kind === 'scene_swimlane');
+          if (hasGroup) engine.ungroupSelectedNodes?.();
+          else engine.groupSelectedNodes?.();
+          return true;
+        }
+        if (actionId === 'view_output') {
+          const assetId = findFirstOutputAsset(selected);
+          if (!assetId) return false;
+          global.dispatchEvent?.(new global.CustomEvent('gw:canvas-view-output-asset', {
+            detail: { assetId, nodeIds: selected.map((n) => n.entity_id) },
+          }));
+          if (typeof global.open === 'function' && !global.__gwTestDisableWindowOpen) {
+            global.location.href = `/static/pages/assets.html?highlight=${encodeURIComponent(assetId)}`;
+          }
+          return true;
+        }
+        if (actionId === 'send_to_agent') {
+          if (global.GlobalAgentDrawer?.open) {
+            global.GlobalAgentDrawer.open({ source: 'space-hotbox', context: snapshot });
+            return true;
+          }
+          if (global.GlobalAgentDrawer?.toggle) {
+            global.GlobalAgentDrawer.toggle({ source: 'space-hotbox', context: snapshot });
+            return true;
+          }
+          return false;
+        }
+        if (actionId === 'delete_node') {
+          engine.deleteSelectedNodes?.();
+          return true;
+        }
+        return false;
+      },
+    };
+
+    const entry = ['canvas', provider];
+    if (global.GWSpaceHotbox?.registerScene) global.GWSpaceHotbox.registerScene(...entry);
+    else (global.__gwSpaceHotboxQueue = global.__gwSpaceHotboxQueue || []).push(entry);
+  })();
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => global.CanvasWorkspaceEngine.init());
   } else {

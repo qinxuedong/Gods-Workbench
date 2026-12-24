@@ -154,6 +154,9 @@
     } else if (typeof cancelProjectsRootLoad === 'function') {
       cancelProjectsRootLoad();
     }
+    if(section==='space-hotbox' && q('#spaceHotboxPanel')) {
+      void loadSpaceHotboxSettings();
+    }
   }
   // 设置页不消费项目上下文（见 BEHAVIOR-SPEC-PRODUCTION-PROJECTS-HUB.md 4.5）：
   // 旧链接或外部入口带来的 project_id 必须在进入时剔除，避免地址栏谎报一个页面并不持有的上下文。
@@ -567,6 +570,24 @@
     if(event.target.closest('#agentCallLimitReload')){ void loadAgentCallLimit(); return; }
     if(event.target.closest('#chatGenerationBudgetSave')){ void saveChatGenerationBudget(); return; }
     if(event.target.closest('#chatGenerationBudgetReload')){ void loadChatGenerationBudget(); return; }
+    if(event.target.closest('#spaceHotboxSaveBtn')){ void saveSpaceHotboxSettings(); return; }
+    if(event.target.closest('#spaceHotboxResetBtn')){ resetSpaceHotboxDraftToDefault(); return; }
+    if(event.target.closest('#spaceHotboxEnabledToggle')){
+      spaceHotboxState.draft.enabled = !spaceHotboxState.draft.enabled;
+      spaceHotboxState.dirty = true;
+      renderSpaceHotboxPanel();
+      return;
+    }
+    const hbToggle = event.target.closest('[data-hotbox-action-toggle]');
+    if(hbToggle){
+      toggleSpaceHotboxAction(hbToggle.dataset.hotboxScene, hbToggle.dataset.hotboxActionToggle);
+      return;
+    }
+    const hbMove = event.target.closest('[data-hotbox-action-move]');
+    if(hbMove){
+      moveSpaceHotboxAction(hbMove.dataset.hotboxScene, hbMove.dataset.hotboxActionId, Number(hbMove.dataset.hotboxActionMove));
+      return;
+    }
   });
   q('#defaultPage').addEventListener('change',event=>{preferences.default_page=event.target.value;save();});
 
@@ -932,6 +953,217 @@
         event.preventDefault();
         void submitProjectsRoot({ resetDefault: false });
       }
+    });
+  }
+
+  // QIN-769：Space Hotbox 空格热盒独立设置管理与 CAS 持久化
+  const SPACE_HOTBOX_DEFAULT_DRAFT = () => ({
+    enabled: true,
+    hold_threshold_ms: 220,
+    scenes: {
+      canvas: [
+        { id: 'run_node', label: '运行节点', enabled: true, order: 0 },
+        { id: 'duplicate_node', label: '复制节点', enabled: true, order: 1 },
+        { id: 'toggle_group', label: '打组 / 解组', enabled: true, order: 2 },
+        { id: 'view_output', label: '查看输出资产', enabled: true, order: 3 },
+        { id: 'send_to_agent', label: '交给 F1 智能体分析', enabled: true, order: 4 },
+        { id: 'delete_node', label: '删除节点', enabled: true, order: 5 },
+      ],
+      asset: [
+        { id: 'quick_preview', label: '快速预览', enabled: true, order: 0 },
+        { id: 'batch_tag', label: '批量打标 / 分类', enabled: true, order: 1 },
+        { id: 'send_to_canvas', label: '发送到当前项目画布', enabled: true, order: 2 },
+        { id: 'send_to_agent', label: '交给 F1 智能体处理', enabled: true, order: 3 },
+        { id: 'locate_or_trash', label: '定位 / 移入回收站', enabled: true, order: 4 },
+      ],
+    },
+  });
+
+  const spaceHotboxState = {
+    revision: 1,
+    busy: false,
+    dirty: false,
+    loaded: false,
+    draft: SPACE_HOTBOX_DEFAULT_DRAFT(),
+  };
+
+  function setSpaceHotboxFeedback(message, tone = 'info') {
+    const el = q('#spaceHotboxFeedback');
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    el.textContent = message;
+    el.classList.remove('hidden');
+    el.dataset.tone = tone;
+    el.style.color = tone === 'error'
+      ? 'var(--gw-danger, rgb(220 38 38))'
+      : tone === 'success'
+        ? 'var(--gw-success, rgb(22 163 74))'
+        : 'var(--text-muted, inherit)';
+  }
+
+  function syncSpaceHotboxButtons() {
+    const saveBtn = q('#spaceHotboxSaveBtn');
+    const resetBtn = q('#spaceHotboxResetBtn');
+    const thresholdInput = q('#spaceHotboxThresholdInput');
+    if (saveBtn) {
+      saveBtn.disabled = spaceHotboxState.busy;
+      saveBtn.textContent = spaceHotboxState.busy ? '保存中…' : '保存热盒配置';
+    }
+    if (resetBtn) resetBtn.disabled = spaceHotboxState.busy;
+    if (thresholdInput) thresholdInput.disabled = spaceHotboxState.busy;
+  }
+
+  function renderSpaceHotboxSceneList(sceneKey, containerId) {
+    const container = q(containerId);
+    if (!container) return;
+    const items = spaceHotboxState.draft.scenes[sceneKey] || [];
+    container.innerHTML = items.map((item, idx) => `
+      <div class="flex items-center justify-between gap-2 p-2 rounded-lg" style="background: var(--gw-control-bg, rgb(20 23 29 / 0.6)); border: 1px solid var(--gw-border-subtle, rgb(148 163 184 / 0.2));" data-hotbox-row="${esc(item.id)}">
+        <label class="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+          <input type="checkbox" data-hotbox-scene="${esc(sceneKey)}" data-hotbox-action-toggle="${esc(item.id)}" ${item.enabled ? 'checked' : ''} ${spaceHotboxState.busy ? 'disabled' : ''}>
+          <span class="gw-type-body-sm truncate">${esc(item.label)}</span>
+        </label>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" class="hw-btn px-2 py-1 gw-type-body-sm" data-hotbox-scene="${esc(sceneKey)}" data-hotbox-action-id="${esc(item.id)}" data-hotbox-action-move="-1" ${idx === 0 || spaceHotboxState.busy ? 'disabled' : ''} aria-label="上移 ${esc(item.label)}">↑</button>
+          <button type="button" class="hw-btn px-2 py-1 gw-type-body-sm" data-hotbox-scene="${esc(sceneKey)}" data-hotbox-action-id="${esc(item.id)}" data-hotbox-action-move="1" ${idx === items.length - 1 || spaceHotboxState.busy ? 'disabled' : ''} aria-label="下移 ${esc(item.label)}">↓</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderSpaceHotboxPanel() {
+    const toggle = q('#spaceHotboxEnabledToggle');
+    if (toggle) {
+      toggle.classList.toggle('on', Boolean(spaceHotboxState.draft.enabled));
+      toggle.setAttribute('aria-checked', String(Boolean(spaceHotboxState.draft.enabled)));
+    }
+    const thresholdInput = q('#spaceHotboxThresholdInput');
+    if (thresholdInput && document.activeElement !== thresholdInput) {
+      thresholdInput.value = String(spaceHotboxState.draft.hold_threshold_ms);
+    }
+    const meta = q('#spaceHotboxMeta');
+    if (meta) meta.textContent = `版本 v${spaceHotboxState.revision}`;
+    renderSpaceHotboxSceneList('canvas', '#spaceHotboxCanvasList');
+    renderSpaceHotboxSceneList('asset', '#spaceHotboxAssetList');
+    syncSpaceHotboxButtons();
+  }
+
+  function toggleSpaceHotboxAction(sceneKey, actionId) {
+    const list = spaceHotboxState.draft.scenes[sceneKey];
+    if (!Array.isArray(list)) return;
+    const target = list.find(item => item.id === actionId);
+    if (!target) return;
+    target.enabled = !target.enabled;
+    spaceHotboxState.dirty = true;
+    renderSpaceHotboxPanel();
+  }
+
+  function moveSpaceHotboxAction(sceneKey, actionId, delta) {
+    const list = spaceHotboxState.draft.scenes[sceneKey];
+    if (!Array.isArray(list)) return;
+    const idx = list.findIndex(item => item.id === actionId);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return;
+    const [moved] = list.splice(idx, 1);
+    list.splice(nextIdx, 0, moved);
+    list.forEach((item, i) => { item.order = i; });
+    spaceHotboxState.dirty = true;
+    renderSpaceHotboxPanel();
+  }
+
+  function resetSpaceHotboxDraftToDefault() {
+    if (spaceHotboxState.busy) return;
+    spaceHotboxState.draft = SPACE_HOTBOX_DEFAULT_DRAFT();
+    spaceHotboxState.dirty = true;
+    renderSpaceHotboxPanel();
+    setSpaceHotboxFeedback('已恢复默认草稿，点击「保存热盒配置」生效。', 'info');
+  }
+
+  function applySpaceHotboxSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return;
+    spaceHotboxState.revision = Number(snapshot.revision) || 1;
+    spaceHotboxState.loaded = true;
+    spaceHotboxState.dirty = false;
+    spaceHotboxState.draft = {
+      enabled: Boolean(snapshot.enabled),
+      hold_threshold_ms: Number(snapshot.hold_threshold_ms) || 220,
+      scenes: {
+        canvas: Array.isArray(snapshot.scenes?.canvas) ? snapshot.scenes.canvas.map((item, i) => ({ ...item, order: i })) : SPACE_HOTBOX_DEFAULT_DRAFT().scenes.canvas,
+        asset: Array.isArray(snapshot.scenes?.asset) ? snapshot.scenes.asset.map((item, i) => ({ ...item, order: i })) : SPACE_HOTBOX_DEFAULT_DRAFT().scenes.asset,
+      },
+    };
+    renderSpaceHotboxPanel();
+  }
+
+  async function loadSpaceHotboxSettings() {
+    if (!q('#spaceHotboxPanel')) return;
+    try {
+      const snapshot = await agentCallLimitRequest('/api/settings/space-hotbox');
+      if (!spaceHotboxState.dirty) {
+        applySpaceHotboxSnapshot(snapshot);
+      }
+      if (snapshot?.source === 'recovered') {
+        setSpaceHotboxFeedback('检测到旧配置字段异常，已自动回落安全默认值。', 'info');
+      }
+    } catch (error) {
+      setSpaceHotboxFeedback(error?.message || '读取空格热盒配置失败，当前展示默认草稿。', 'error');
+      renderSpaceHotboxPanel();
+    }
+  }
+
+  async function saveSpaceHotboxSettings() {
+    if (spaceHotboxState.busy) return;
+    const thresholdInput = q('#spaceHotboxThresholdInput');
+    const rawThreshold = Number(thresholdInput ? thresholdInput.value : spaceHotboxState.draft.hold_threshold_ms);
+    if (!Number.isInteger(rawThreshold) || rawThreshold < 100 || rawThreshold > 1000) {
+      setSpaceHotboxFeedback('长按触发阈值必须为 100 至 1000 之间的整数（毫秒）。', 'error');
+      return;
+    }
+    spaceHotboxState.draft.hold_threshold_ms = rawThreshold;
+    spaceHotboxState.busy = true;
+    syncSpaceHotboxButtons();
+    setSpaceHotboxFeedback('正在保存空格热盒配置…', 'info');
+    try {
+      const payload = {
+        expected_version: spaceHotboxState.revision,
+        enabled: Boolean(spaceHotboxState.draft.enabled),
+        hold_threshold_ms: rawThreshold,
+        scenes: {
+          canvas: spaceHotboxState.draft.scenes.canvas.map(item => ({ id: item.id, enabled: Boolean(item.enabled) })),
+          asset: spaceHotboxState.draft.scenes.asset.map(item => ({ id: item.id, enabled: Boolean(item.enabled) })),
+        },
+      };
+      const saved = await agentCallLimitRequest('/api/settings/space-hotbox', {
+        method: 'PUT',
+        body: payload,
+      });
+      applySpaceHotboxSnapshot(saved);
+      setSpaceHotboxFeedback('已保存空格热盒配置，切回画布或素材库立即生效。', 'success');
+      window.dispatchEvent(new CustomEvent('gw:space-hotbox-settings-updated', { detail: saved }));
+      try {
+        localStorage.setItem('gw:space-hotbox-settings-sync-v1', JSON.stringify({ ts: Date.now(), settings: saved }));
+      } catch (_) {}
+    } catch (error) {
+      // 保存失败保留用户草稿，不静默回滚
+      spaceHotboxState.dirty = true;
+      const msg = error?.payload?.detail?.message || error?.message || '保存空格热盒配置失败，已保留当前草稿。';
+      setSpaceHotboxFeedback(msg, 'error');
+    } finally {
+      spaceHotboxState.busy = false;
+      renderSpaceHotboxPanel();
+    }
+  }
+
+  const hotboxThresholdEl = q('#spaceHotboxThresholdInput');
+  if (hotboxThresholdEl) {
+    hotboxThresholdEl.addEventListener('input', () => {
+      const parsed = Number(hotboxThresholdEl.value);
+      if (Number.isFinite(parsed)) spaceHotboxState.draft.hold_threshold_ms = parsed;
+      spaceHotboxState.dirty = true;
     });
   }
 

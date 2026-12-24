@@ -235,7 +235,16 @@
 | 治理页面标签 | `←` / `→` | 切换相邻标签 |
 | 治理页面标签 | `Home` / `End` | 切换首个/最后一个标签 |
 
-## 7. 弹窗、收集面板与分享批注
+## 7. 弹窗、收集面板、Space Hotbox 空格热盒与分享批注
+
+### Space Hotbox 空格热盒（多场景快捷菜单）
+
+- 在**智能画布（选中节点卡片）**或**素材库（选中/聚焦素材）**中，**长按 `Space`**（默认 `220ms`，可在「设置页 → Space Hotbox 空格热盒」调整 `100–1000ms` 阈值）可在光标附近原地呼出对应场景的黑金快捷热盒。
+- **短按 `Space`**（低于长按阈值即松开）完整保留素材库既有快速预览，不破坏原行为；当焦点位于输入框（`<input>` / `<textarea>` / `[contenteditable]`）、下拉框或模态弹窗内时，严格放行原生空格输入。
+- 热盒打开后，指针悬停或按 `↑` / `↓` 高亮动作，松开 `Space`、按 `Enter` 或点击即可执行；按 `Esc`、点击热盒外部或窗口失焦立即取消且不穿透触发底层控件。
+- **画布选中卡片场景**：运行节点、复制节点、打组/解组、查看输出资产、交给 `F1` 全局智能体分析、删除节点。
+- **素材库选中项场景**：快速预览、批量打标/分类、发送到当前项目画布、交给 `F1` 全局智能体处理、定位/移入回收站。
+- **独立管理设置**：在「设置页 → Space Hotbox 空格热盒」可配置总开关、长按阈值及按场景开关/排序菜单项，保存后跨页即时生效。
 
 ### 弹窗与面板
 
@@ -259,7 +268,7 @@
 
 本指南按当前已接线处理器盘点，未启用或只有代码声明、没有页面绑定的处理器不作为可用快捷键列出。主要核对来源：
 
-- [全局列表/卡片快捷键](../../web/js/modules/shortcuts.js) 与 [搜索浮层](../../web/js/core/omnibar.js)
+- [全局列表/卡片快捷键](../../web/js/modules/shortcuts.js)、[空格热盒引擎](../../web/js/modules/space-hotbox.js) 与 [搜索浮层](../../web/js/core/omnibar.js)
 - [全局智能体抽屉](../../web/js/modules/global-agent-drawer.js)、[统一场景上下文总线](../../web/js/core/context-provider.js) 与 [浮层焦点与关闭](../../web/js/core/floating-dismissal.js)
 - [工作台导航](../../web/js/core/workbench-shell.js)
 - [首页项目](../../web/js/controllers/home-controller.js)、[项目中心](../../web/js/controllers/projects-controller.js)、[画布列表](../../web/js/modules/canvas-list.js)

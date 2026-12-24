@@ -289,14 +289,36 @@
     return Boolean(control && control !== item);
   }
 
+  function ensureSpaceHotboxLoaded() {
+    if (global.GWSpaceHotbox?.__gwInitialized) return;
+    if (typeof document.querySelector !== 'function' || !document.head) return;
+    if (document.querySelector('script[data-gw-space-hotbox]')) return;
+    const script = document.createElement('script');
+    script.src = '/static/js/modules/space-hotbox.js';
+    script.async = false;
+    script.dataset.gwSpaceHotbox = '1';
+    document.head.appendChild(script);
+  }
+
   function handleKeydown(event) {
     if (!event) return;
+    if (global.GWSpaceHotbox?.getState?.() === 'open') {
+      if (global.GWSpaceHotbox.handleKeyDown(event)) return;
+    }
     if (event.key === 'Tab' && trapTab(event)) return;
     if (event.key === 'Escape' && closeTopSurface(event)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
     const item = itemFromTarget(event.target) || itemFromTarget(document.activeElement);
     if (event.key === ' ' || event.code === 'Space') {
+      if (global.GWSpaceHotbox?.handleKeyDown) {
+        const handled = global.GWSpaceHotbox.handleKeyDown(event, {
+          onShortPress: () => {
+            if (item && !interactiveTarget(event.target, item)) previewItem(item);
+          },
+        });
+        if (handled) return;
+      }
       if (!item || interactiveTarget(event.target, item)) return;
       if (previewItem(item)) {
         event.preventDefault?.();
@@ -319,6 +341,7 @@
   function bind() {
     if (bound) return api;
     bound = true;
+    ensureSpaceHotboxLoaded();
     document.addEventListener('keydown', handleKeydown, true);
     document.addEventListener('focusin', rememberFocus, true);
     global.addEventListener?.('gw:route-loaded', rebind);
