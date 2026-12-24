@@ -387,3 +387,125 @@ test('PM 裁决 #1：先归档成功但 /trash 失败（500/403）时保留弹�
   ]);
   assert.ok(h.closedModals.includes('projectActionModal'));
 });
+
+function parseColor(raw) {
+  const s = raw.trim().toLowerCase();
+  const hex = s.match(/^#([0-9a-f]{6})$/);
+  if (hex) {
+    const v = hex[1];
+    return {
+      r: parseInt(v.slice(0, 2), 16),
+      g: parseInt(v.slice(2, 4), 16),
+      b: parseInt(v.slice(4, 6), 16),
+      a: 1
+    };
+  }
+  const rgba = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/);
+  if (rgba) {
+    return {
+      r: Number(rgba[1]),
+      g: Number(rgba[2]),
+      b: Number(rgba[3]),
+      a: rgba[4] === undefined ? 1 : Number(rgba[4])
+    };
+  }
+  throw new Error(`无法解析颜色值: ${raw}`);
+}
+
+function compositeOver(fg, bg) {
+  const a = fg.a ?? 1;
+  return {
+    r: Math.round(fg.r * a + bg.r * (1 - a)),
+    g: Math.round(fg.g * a + bg.g * (1 - a)),
+    b: Math.round(fg.b * a + bg.b * (1 - a)),
+    a: 1
+  };
+}
+
+function relativeLuminance({ r, g, b }) {
+  const ch = [r, g, b].map(v => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+function contrastRatio(fg, bg) {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function extractRuleProp(cssText, selector, prop) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g');
+  let matched = null;
+  let m;
+  while ((m = re.exec(cssText)) !== null) {
+    const propRe = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i');
+    const pm = m[1].match(propRe);
+    if (pm) matched = pm[1].trim();
+  }
+  return matched;
+}
+
+test('暗/亮主题两档删除选项子元素无硬编码深色工具类，且实际生效前景色与背景对比度均 ≥ 4.5:1', () => {
+  const optionsHtmlMatch = htmlSource.match(/id="actionModalCleanupOptions"[\s\S]*?<\/label>\s*<label[\s\S]*?<\/label>\s*<\/div>/);
+  assert.ok(optionsHtmlMatch, '必须存在 #actionModalCleanupOptions');
+  const optionsHtml = optionsHtmlMatch[0];
+
+  // 严禁在子元素上硬编码覆盖主题继承的 Tailwind 深色文字色工具类
+  for (const forbidden of ['text-slate-100', 'text-red-300', 'text-slate-400']) {
+    assert.equal(optionsHtml.includes(forbidden), false, `删除选项内部不得硬编码 ${forbidden}`);
+  }
+  assert.equal((optionsHtml.match(/class="gw-cleanup-option-title\b/g) || []).length, 2);
+  assert.equal((optionsHtml.match(/class="gw-cleanup-option-desc\b/g) || []).length, 2);
+
+  // 暗色主题：叠加在深色模态框底色 #14171f 上计算最终合成背景色
+  const darkBase = parseColor('#14171f');
+  const darkKeepBg = compositeOver(parseColor(extractRuleProp(htmlSource, '.gw-cleanup-option', 'background')), darkBase);
+  const darkKeepSelBg = compositeOver(parseColor(extractRuleProp(htmlSource, '.gw-cleanup-option.is-selected', 'background')), darkBase);
+  const darkDelSelBg = compositeOver(parseColor(extractRuleProp(htmlSource, '.gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected', 'background')), darkBase);
+
+  const darkKeepTitle = parseColor(extractRuleProp(htmlSource, '.gw-cleanup-option .gw-cleanup-option-title', 'color'));
+  const darkDelTitle = parseColor(extractRuleProp(htmlSource, '.gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title', 'color'));
+  const darkDesc = parseColor(extractRuleProp(htmlSource, '.gw-cleanup-option .gw-cleanup-option-desc', 'color'));
+
+  const checks = [
+    ['dark keep title unselected', darkKeepTitle, darkKeepBg],
+    ['dark keep title selected', darkKeepTitle, darkKeepSelBg],
+    ['dark delete title unselected', darkDelTitle, darkKeepBg],
+    ['dark delete title selected', darkDelTitle, darkDelSelBg],
+    ['dark desc unselected', darkDesc, darkKeepBg],
+    ['dark keep desc selected', darkDesc, darkKeepSelBg],
+    ['dark delete desc selected', darkDesc, darkDelSelBg],
+    ['light keep title unselected',
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-title', 'color')),
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option', 'background'))],
+    ['light keep desc unselected',
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-desc', 'color')),
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option', 'background'))],
+    ['light delete title unselected',
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title', 'color')),
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option', 'background'))],
+    ['light keep title selected',
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-title', 'color')),
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option.is-selected', 'background'))],
+    ['light keep desc selected',
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-desc', 'color')),
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option.is-selected', 'background'))],
+    ['light delete title selected',
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-title', 'color')),
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected', 'background'))],
+    ['light delete desc selected',
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-desc', 'color')),
+      parseColor(extractRuleProp(htmlSource, ':root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected', 'background'))]
+  ];
+
+  for (const [label, fg, bg] of checks) {
+    const ratio = contrastRatio(fg, bg);
+    assert.ok(ratio >= 4.5, `${label} 对比度不足: ${ratio.toFixed(2)}:1 (要求 >= 4.5:1)`);
+  }
+});

@@ -958,7 +958,7 @@
           </div>
           <p class="gw-type-body-md text-slate-300 leading-relaxed font-normal" id="actionModalDesc">说明文本</p>
         </div>
-        <div id="actionModalCleanupOptions" class="space-y-2 hidden" role="radiogroup" aria-label="删除项目媒体清理策略"><label id="actionCleanupOptionKeep" class="gw-cleanup-option is-selected" data-cleanup-mode="keep_files" aria-checked="true"><input type="radio" id="actionCleanupRadioKeep" name="projectMediaCleanup" value="keep_files" checked class="mt-0.5 accent-[#dfc384]" onchange="WorkbenchProjects.setDeleteMediaCleanupMode('keep_files')"><div class="space-y-0.5 min-w-0"><div class="font-bold text-slate-100">仅移除项目记录，保留磁盘文件</div><div class="text-slate-400 leading-snug">默认安全档：项目移入统一回收站，磁盘中生成的媒体文件与全局公共资产库均保持原样，随时可恢复。</div></div></label><label id="actionCleanupOptionDelete" class="gw-cleanup-option" data-cleanup-mode="delete_project_media" aria-checked="false"><input type="radio" id="actionCleanupRadioDelete" name="projectMediaCleanup" value="delete_project_media" class="mt-0.5 accent-red-400" onchange="WorkbenchProjects.setDeleteMediaCleanupMode('delete_project_media')"><div class="space-y-0.5 min-w-0"><div class="font-bold text-red-300">同时清理本项目专有生成媒体</div><div class="text-slate-400 leading-snug">清理本项目受管工作区 5 个阶段子目录（01_script～05_exports）内的专有生成媒体以释放空间。</div></div></label></div>
+        <div id="actionModalCleanupOptions" class="space-y-2 hidden" role="radiogroup" aria-label="删除项目媒体清理策略"><label id="actionCleanupOptionKeep" class="gw-cleanup-option is-selected" data-cleanup-mode="keep_files" aria-checked="true"><input type="radio" id="actionCleanupRadioKeep" name="projectMediaCleanup" value="keep_files" checked class="mt-0.5 accent-[#dfc384]" onchange="WorkbenchProjects.setDeleteMediaCleanupMode('keep_files')"><div class="space-y-0.5 min-w-0"><div class="gw-cleanup-option-title font-bold">仅移除项目记录，保留磁盘文件</div><div class="gw-cleanup-option-desc leading-snug">默认安全档：项目移入统一回收站，磁盘中生成的媒体文件与全局公共资产库均保持原样，随时可恢复。</div></div></label><label id="actionCleanupOptionDelete" class="gw-cleanup-option" data-cleanup-mode="delete_project_media" aria-checked="false"><input type="radio" id="actionCleanupRadioDelete" name="projectMediaCleanup" value="delete_project_media" class="mt-0.5 accent-red-400" onchange="WorkbenchProjects.setDeleteMediaCleanupMode('delete_project_media')"><div class="space-y-0.5 min-w-0"><div class="gw-cleanup-option-title font-bold">同时清理本项目专有生成媒体</div><div class="gw-cleanup-option-desc leading-snug">清理本项目受管工作区 5 个阶段子目录（01_script～05_exports）内的专有生成媒体以释放空间。</div></div></label></div>
         <div id="actionModalSafetyNotice" class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-start space-x-2">
           <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
           <div class="gw-type-body-sm text-emerald-300 leading-tight">
@@ -1142,6 +1142,9 @@
       border-color: rgba(248, 113, 113, 0.72);
       background: rgba(127, 29, 29, 0.25);
     }
+    .gw-cleanup-option .gw-cleanup-option-title { color: #f1f5f9; }
+    .gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title { color: #fca5a5; }
+    .gw-cleanup-option .gw-cleanup-option-desc { color: #cbd5e1; }
     .gw-delete-warning-box {
       padding: 10px 12px;
       border-radius: 10px;
@@ -1158,9 +1161,16 @@
       color: #fde68a;
       word-break: break-all;
     }
-    :root[data-theme="light"] .gw-cleanup-option { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #1e293b; }
+    :root[data-theme="light"] .gw-cleanup-option { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #0f172a; }
+    :root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-title { color: #0f172a; }
+    :root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-desc { color: #334155; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title { color: #b91c1c; }
     :root[data-theme="light"] .gw-cleanup-option.is-selected { border-color: #9a6d20; background: #fef3c7; color: #78350f; }
+    :root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-title { color: #78350f; }
+    :root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-desc { color: #451a03; }
     :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-title { color: #991b1b; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-desc { color: #7f1d1d; }
     :root[data-theme="light"] .gw-delete-warning-box { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
     :root[data-theme="light"] .gw-delete-path-box { border-color: rgba(15, 23, 42, 0.18); background: #ffffff; color: #7f1d1d; }
   </style>
