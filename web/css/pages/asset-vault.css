@@ -1985,3 +1985,885 @@ html[data-theme="light"] body #assetManagerBootSkeleton .asset-boot-spinner {
 }
 
 /* QIN-772 GW-UI-THM-01 end */
+
+/* QIN-783 GW-UI-THM-01 start */
+/* QIN-783：资产库卡片选中态 / 视频无预览缩略 / LUT 缩略图亮色兜底（iframe 内正文） */
+html[data-theme="light"] body .registry-card.active,
+html[data-theme="light"] body .registry-card.selected {
+  border-color: var(--gold-primary) !important;
+  background: linear-gradient(165deg, rgb(252 251 248) 0%, rgb(241 232 210) 100%) !important;
+  background-image: linear-gradient(165deg, rgb(252 251 248) 0%, rgb(241 232 210) 100%) !important;
+  box-shadow: 0 0 0 1px var(--gold-glow), 0 4px 12px rgb(45 42 34 / .12) !important;
+  --asset-type-ink: var(--gw-text);
+}
+html[data-theme="light"] body .registry-card.active .asset-card-body,
+html[data-theme="light"] body .registry-card.selected .asset-card-body,
+html[data-theme="light"] body .registry-card.active :is(.asset-card-name, .asset-card-meta, .registry-card-subline, .registry-card-format-inline, .registry-card-source),
+html[data-theme="light"] body .registry-card.selected :is(.asset-card-name, .asset-card-meta, .registry-card-subline, .registry-card-format-inline, .registry-card-source) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .registry-card.active .registry-card-meta-tag,
+html[data-theme="light"] body .registry-card.selected .registry-card-meta-tag {
+  border-color: var(--gw-border) !important;
+  background: rgb(252 251 248 / .72) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .registry-card-recycle {
+  border-color: var(--gw-border) !important;
+  background: rgb(252 251 248 / .94) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 1px 4px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] body .registry-card-recycle:hover:not(:disabled) {
+  border-color: var(--gw-error) !important;
+  background: rgb(253 236 234) !important;
+  background-image: none !important;
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body .registry-aspect-original .registry-card.asset-type-video .asset-thumb,
+html[data-theme="light"] body .registry-card.asset-type-video .asset-thumb {
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card.asset-type-video .asset-thumb::before,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card.asset-type-video .asset-thumb::after {
+  background-color: var(--gw-surface-panel) !important;
+  background-image: radial-gradient(rgb(75 80 88 / .72) 38%, transparent 42%) !important;
+  background-size: 8px 8px !important;
+}
+html[data-theme="light"] body .detail-media-frame > .detail-media-video-thumb {
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] body .registry-lut-thumb {
+  background: var(--gw-surface-panel) !important;
+}
+html[data-theme="light"] body .registry-lut-thumb-badge,
+html[data-theme="light"] body .registry-lut-thumb.is-ready .registry-lut-thumb-badge {
+  background: rgb(252 251 248 / .94) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] body .asset-workspace-panel-head {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-workspace-panel-head p {
+  color: var(--gw-text-muted) !important;
+}
+
+/* QIN-783：详情查看器公共舞台与媒体画布（html 直属 portal，不依赖 body 前缀） */
+html[data-theme="light"] .asset-detail-stage,
+html[data-theme="light"] .asset-detail-media-canvas-stage,
+html[data-theme="light"] .asset-detail-audio-stage {
+  background-color: var(--gw-surface-panel) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] .asset-detail-stage::before {
+  background-image:
+    linear-gradient(rgb(30 32 36 / .055) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(30 32 36 / .055) 1px, transparent 1px) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-grid {
+  background-color: var(--gw-surface-card) !important;
+  background-image:
+    linear-gradient(rgb(117 85 28 / .10) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(117 85 28 / .10) 1px, transparent 1px),
+    linear-gradient(rgb(30 32 36 / .04) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(30 32 36 / .04) 1px, transparent 1px) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-grid.is-snap-off {
+  background-image: none !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  border-bottom-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-media-toolbar-primary > span:not(.asset-detail-reference-title),
+html[data-theme="light"] .asset-detail-media-canvas-toolbar > span,
+html[data-theme="light"] .asset-detail-media-tool-group small,
+html[data-theme="light"] .asset-detail-media-select-capsule > span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-media-toolbar-primary > span:not(.asset-detail-reference-title) b,
+html[data-theme="light"] .asset-detail-media-canvas-toolbar > span b {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-reference-title {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-reference-title > svg,
+html[data-theme="light"] .asset-detail-reference-title.is-editing > svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar > label {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar > label svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar input {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar input::placeholder {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button:not(.primary):not(.hw-btn-gold):not(.is-active),
+html[data-theme="light"] .asset-detail-media-canvas-toolbar a:not(.primary):not(.hw-btn-gold) {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button:not(.primary):not(.hw-btn-gold):not(.is-active):hover:not(:disabled),
+html[data-theme="light"] .asset-detail-media-canvas-toolbar a:hover {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button.is-active {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-glow), 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button.is-active :is(svg, span, i) {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]),
+html[data-theme="light"]:has(body.gw-signal.gw-page--asset-manager) .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]),
+html[data-theme="light"] .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]) {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-glow), 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]) :is(svg, span, i),
+html[data-theme="light"]:has(body.gw-signal.gw-page--asset-manager) .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]) :is(svg, span, i),
+html[data-theme="light"] .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]) :is(svg, span, i) {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]):hover,
+html[data-theme="light"]:has(body.gw-signal.gw-page--asset-manager) .asset-detail-media-canvas-toolbar :is(button, .hw-btn):not(.primary):not(.hw-btn-gold):is(.is-active, .engaged, [aria-pressed="true"]):hover {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-select-capsule {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-media-select-capsule:is(:hover, :focus-within, .is-open) {
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-select-capsule .registry-select-trigger {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-help {
+  border-color: var(--gw-border) !important;
+  background: rgb(252 251 248 / .95) !important;
+  color: var(--gw-text-muted) !important;
+  box-shadow: 0 2px 8px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-help-toggle {
+  border-color: var(--gw-border) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-help-toggle:hover,
+html[data-theme="light"] .asset-detail-media-canvas-help-toggle:focus-visible {
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+  outline-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-help-hints span + span {
+  border-left-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-media-canvas-help b {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-minimap {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 4px 14px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] .asset-detail-media-minimap > header {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-media-minimap > header b {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-minimap > header button {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-media-minimap > header button:hover,
+html[data-theme="light"] .asset-detail-media-minimap > header button:focus-visible {
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+  outline-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-minimap > div button {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] .asset-detail-media-minimap > div button:hover,
+html[data-theme="light"] .asset-detail-media-minimap > div button.is-active {
+  border-color: var(--gold-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-media-sidebar-tabs button[role="tab"]:not(.is-active) {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-media-version-history .registry-detail-image-version.asset-detail-media-version-card.is-selected,
+html[data-theme="light"] .registry-detail-image-version.is-selected {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-glow) !important;
+}
+html[data-theme="light"] .asset-detail-media-version-history .registry-detail-image-version.asset-detail-media-version-card.is-selected :is(b, small, span),
+html[data-theme="light"] .registry-detail-image-version.is-selected :is(b, small, span) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-media-version-history .asset-detail-media-version-card > button {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-page-nav {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 2px 8px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] .asset-detail-page-nav:hover:not(:disabled) {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-zoom-controls {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-overlay) !important;
+}
+html[data-theme="light"] .asset-detail-zoom-controls button {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-zoom-controls button:hover {
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+
+/* QIN-783：音频详情查看器 */
+html[data-theme="light"] .asset-detail-audio-filebar {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-audio-filebar > span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-audio-player > span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-audio-player > span b {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-audio-list button.is-active {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gw-text) !important;
+}
+
+/* QIN-783：LUT 详情查看器与 LUT 卡片缩略 */
+html[data-theme="light"] .asset-detail-lut-library {
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-lut-item.is-active {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-lut-item.is-active small {
+  color: var(--gw-text-muted) !important;
+  opacity: 1 !important;
+}
+html[data-theme="light"] .asset-detail-lut-stage {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-panel) !important;
+}
+html[data-theme="light"] .asset-detail-lut-stage > header {
+  border-bottom-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-lut-stage > header span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-lut-compare {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] .asset-detail-lut-compare button {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-lut-compare button + button {
+  border-left-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-lut-compare button:hover {
+  background: var(--gold-primary) !important;
+  color: var(--gw-surface-overlay) !important;
+}
+html[data-theme="light"] .asset-detail-lut-compare button.is-active {
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-lut-canvas-shell {
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] .asset-detail-lut-frame {
+  background: var(--gw-surface-panel) !important;
+  box-shadow: 0 10px 28px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] .asset-detail-lut-tag,
+html[data-theme="light"] .asset-detail-lut-status,
+html[data-theme="light"] .asset-detail-lut-stage[data-lut-state="ready"] .asset-detail-lut-status,
+html[data-theme="light"] .asset-detail-lut-stage[data-lut-state="loading"] .asset-detail-lut-status {
+  border: 1px solid var(--gw-border) !important;
+  background: rgb(252 251 248 / .92) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-lut-controls {
+  border-top-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-lut-facts {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-lut-facts b {
+  color: var(--gw-text) !important;
+}
+
+/* QIN-783：视频详情查看器走带面板亮色化（<video> 本体像素按媒体内容豁免） */
+html[data-theme="light"] .asset-detail-video-dock,
+html[data-theme="light"] .asset-detail-video-dock.player-chassis {
+  background: linear-gradient(180deg, var(--gw-surface-card) 0%, var(--gw-surface-panel) 100%) !important;
+  border-color: var(--gw-border) !important;
+  border-top-color: var(--gw-border) !important;
+  box-shadow: 0 10px 28px rgb(45 42 34 / .16), inset 0 1px 0 rgb(255 255 255 / .8) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-player-header {
+  border-bottom-color: var(--gw-border) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-player-header strong span,
+html[data-theme="light"] .asset-detail-video-player-name {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-feed,
+html[data-theme="light"] .asset-detail-video-feed i {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-player-window.asset-detail-media-node-clip,
+html[data-theme="light"] .asset-detail-media-node.is-video .asset-detail-video-player-window {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-media-node-clip .asset-detail-video-center-play-socket {
+  background: radial-gradient(circle at 50% 50%, var(--gw-control-bg) 0%, var(--gw-surface-panel) 100%) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .16), 0 2px 10px rgb(45 42 34 / .2) !important;
+}
+html[data-theme="light"] .asset-detail-video-telemetry {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-video-telemetry .telemetry-deck {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-telemetry .telemetry-deck::before {
+  background: var(--gold-primary) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-video-telemetry .telemetry-specs {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-time,
+html[data-theme="light"] .asset-detail-video-time.timecode-recessed,
+html[data-theme="light"] .asset-detail-video-time.timecode-recessed.asset-detail-video-time-meta {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .16) !important;
+  color: var(--gw-text) !important;
+  text-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-video-time i {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-remaining {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-remaining b {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-transcript-toggle,
+html[data-theme="light"] .asset-detail-video-source-group .asset-detail-video-transcript-button {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-video-transcript-toggle:hover:not(:disabled),
+html[data-theme="light"] .asset-detail-video-source-group .asset-detail-video-transcript-button:hover:not(:disabled) {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-control-panel,
+html[data-theme="light"] .asset-detail-video-control-panel.transport-bar-trough {
+  background: linear-gradient(180deg, var(--gw-control-bg) 0%, var(--gw-surface-panel) 100%) !important;
+  border-color: var(--gw-border) !important;
+  border-top-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.asset-detail-video-play {
+  background: linear-gradient(180deg, var(--gw-surface-overlay) 0%, var(--gw-control-bg) 100%) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 1px 3px rgb(45 42 34 / .2), inset 0 1px 0 rgb(255 255 255 / .9) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.asset-detail-video-play .hw-play-tactile-inner,
+html[data-theme="light"] .asset-detail-video-dock .asset-detail-video-controls button.asset-detail-video-play .hw-play-tactile-inner {
+  background: radial-gradient(circle at 50% 35%, var(--gw-surface-overlay) 0%, var(--gold-deep) 65%, var(--gw-control-bg) 100%) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 1px 2px rgb(45 42 34 / .18) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.asset-detail-video-play svg,
+html[data-theme="light"] .asset-detail-video-dock .asset-detail-video-controls button.asset-detail-video-play svg {
+  fill: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.hw-tactile-btn,
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="jump-in"],
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="jump-out"],
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="mute"] {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .14) !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.hw-tactile-btn .hw-tactile-btn-inner,
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="jump-in"] .hw-tactile-btn-inner,
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="jump-out"] .hw-tactile-btn-inner,
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="mute"] .hw-tactile-btn-inner {
+  background: linear-gradient(180deg, var(--gw-surface-overlay) 0%, var(--gw-control-bg) 100%) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 1px 2px rgb(45 42 34 / .15) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.hw-tactile-btn:hover .hw-tactile-btn-inner,
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="jump-in"]:hover .hw-tactile-btn-inner,
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="jump-out"]:hover .hw-tactile-btn-inner,
+html[data-theme="light"] .asset-detail-video-controls button[data-detail-video-action="mute"]:hover .hw-tactile-btn-inner {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .scrubber-track-bar {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] .scrubber-loaded {
+  background: rgb(117 85 28 / .2) !important;
+}
+html[data-theme="light"] .asset-detail-video-volume {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-volume > span,
+html[data-theme="light"] .asset-detail-video-volume output {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-volume input::-webkit-slider-runnable-track {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] .asset-detail-video-volume input::-moz-range-track {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] .asset-detail-video-vu-meter {
+  border-left-color: var(--gw-border) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-vu-meter .vu-ch-name,
+html[data-theme="light"] .asset-detail-video-vu-meter .vu-ch-value {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-vu-meter .vu-bar-track {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.is-labeled,
+html[data-theme="light"] .asset-detail-video-controls button.hw-capsule-btn {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.is-labeled :is(span, svg),
+html[data-theme="light"] .asset-detail-video-controls button.hw-capsule-btn :is(span, svg) {
+  color: var(--gw-text) !important;
+  opacity: 1 !important;
+}
+html[data-theme="light"] .asset-detail-video-controls button.is-labeled:hover:not(:disabled),
+html[data-theme="light"] .asset-detail-video-controls button.hw-capsule-btn:hover:not(:disabled) {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-video-range {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .14) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-range b {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-range-action {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-range-action:hover:not(:disabled) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-rate,
+html[data-theme="light"] .asset-detail-video-rate-menu-trigger {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .14) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-rate button {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-rate button:hover {
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-rate-menu-trigger:hover,
+html[data-theme="light"] .asset-detail-video-rate-menu-trigger[aria-expanded="true"] {
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-icon-action {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-video-icon-action:hover:not(:disabled),
+html[data-theme="light"] .asset-detail-video-icon-action:focus-visible {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-dropdown,
+html[data-theme="light"] .asset-detail-video-transcript-popover {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-overlay) !important;
+  box-shadow: 0 8px 24px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] .asset-detail-video-dropdown-option {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-dropdown-option:is(:hover, :focus-visible) {
+  background: var(--gold-deep) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-dropdown-option.is-selected {
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-transcript-popover .asset-detail-transcript-timeline {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-transcript-popover .asset-detail-transcript-line button {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-video-transcript-popover .asset-detail-transcript-line button:hover {
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-video-bottom-telemetry {
+  color: var(--gw-text-muted) !important;
+}
+
+/* QIN-783：模型详情与 PDF 容器亮色兜底 */
+html[data-theme="light"] .asset-detail-model-preview {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-model-preview > header,
+html[data-theme="light"] .asset-detail-model-pipeline {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+}
+html[data-theme="light"] .asset-detail-model-preview > header span {
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-model-preview > header strong {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-model-preview > header p {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-model-stats {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-model-stats > div {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-model-stats dt {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-model-pipeline > div {
+  border-right-color: var(--gw-border) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-model-pipeline .is-checked,
+html[data-theme="light"] .asset-detail-model-pipeline .is-pending {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-model-pipeline .is-used {
+  color: var(--gw-text) !important;
+  background: var(--gold-deep) !important;
+  box-shadow: inset 0 3px 0 var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-model-pipeline small {
+  opacity: 1 !important;
+}
+html[data-theme="light"] .asset-detail-pdf-frame {
+  background: var(--gw-control-bg) !important;
+}
+/* QIN-783：素材库侧栏角标与图片历史版本轨亮色兜底 */
+html[data-theme="light"] .asset-detail-media-library-grid article > b {
+  background: rgb(252 251 248 / .94) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions {
+  border-right-color: var(--gw-border) !important;
+  border-bottom-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions > header {
+  border-bottom-color: var(--gw-border) !important;
+  background: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions > header button {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions > header button:hover,
+html[data-theme="light"] .asset-detail-image-versions > header button:focus-visible {
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions > header span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions.is-collapsed > button {
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions.is-collapsed > button:hover {
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-image-versions.is-collapsed b {
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-image-version-list > article {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+}
+html[data-theme="light"] .asset-detail-image-version-list > article.is-selected {
+  border-color: var(--gold-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-image-version-main {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-image-version-main small,
+html[data-theme="light"] .asset-detail-image-version-list > p {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-image-version-list > article > div button {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-image-version-list > article > div button:hover {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-image-version-loading span {
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] .asset-detail-structure-versions {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+}
+html[data-theme="light"] .asset-detail-structure-versions > header {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-detail-structure-versions > header > span {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-structure-versions > header small {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-structure-versions > header button {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-structure-versions > header button:hover {
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-structure-version {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+}
+html[data-theme="light"] .asset-detail-structure-version.is-current {
+  border-color: var(--gold-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-structure-version > button {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-detail-structure-version small {
+  color: var(--gw-text-muted) !important;
+}
+
+/* QIN-783：图片编辑器（查看器 portal 直属 html，全局 body 作用域亮色按钮规则覆盖不到，需在编辑器内补齐） */
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell {
+  background: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell > header,
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell > footer {
+  background: color-mix(in srgb, var(--gw-surface-card) 95%, transparent) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-toolbar {
+  background: color-mix(in srgb, var(--gw-surface-card) 92%, transparent) !important;
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-layers {
+  background: var(--gw-surface-card) !important;
+  border-left-color: var(--gw-border) !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-title small,
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell > footer > span,
+html[data-theme="light"] .asset-image-editor .asset-image-editor-stage > small,
+html[data-theme="light"] .asset-image-editor .asset-image-editor-layers > header span,
+html[data-theme="light"] .asset-image-editor .asset-image-editor-layer-list > p,
+html[data-theme="light"] .asset-image-editor .asset-image-editor-layers article small {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell button.hw-btn:not(.hw-btn-gold):not(.hw-btn-danger) {
+  background-color: var(--gw-surface-card) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .12) !important;
+  text-shadow: none !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell button.hw-btn:not(.hw-btn-gold):not(.hw-btn-danger):hover:not(:disabled) {
+  background-color: var(--gold-deep) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell button.hw-btn:not(.hw-btn-gold):not(.hw-btn-danger)[aria-pressed="true"],
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell button.hw-btn:not(.hw-btn-gold):not(.hw-btn-danger).is-active {
+  background-color: var(--gold-deep) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-glow) !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell button.hw-btn:not(.hw-btn-gold) :is(span, kbd, svg) {
+  color: inherit !important;
+  opacity: 1 !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell button.hw-btn-danger:not(.hw-btn-gold) {
+  background-color: rgb(253 236 234) !important;
+  background-image: none !important;
+  border-color: rgb(224 170 165) !important;
+  color: var(--gw-error) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .12) !important;
+  text-shadow: none !important;
+}
+html[data-theme="light"] .asset-image-editor .asset-image-editor-shell button.hw-btn-danger:not(.hw-btn-gold):hover:not(:disabled) {
+  background-color: rgb(248 214 210) !important;
+  border-color: var(--gw-error) !important;
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] .asset-image-editor .gw-coverflow--embedded {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-image-editor .gw-coverflow--embedded .gw-coverflow-canvas {
+  border-color: var(--gw-border) !important;
+  background-color: var(--gw-surface-card) !important;
+  background-image:
+    linear-gradient(45deg, rgb(30 32 36 / .06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgb(30 32 36 / .06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgb(30 32 36 / .06) 75%),
+    linear-gradient(-45deg, transparent 75%, rgb(30 32 36 / .06) 75%) !important;
+}
+html[data-theme="light"] .asset-image-editor .gw-coverflow--embedded .gw-coverflow-header,
+html[data-theme="light"] .asset-image-editor .gw-coverflow--embedded .gw-coverflow-footer {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-image-editor .gw-coverflow--embedded :is(h3, h4, .gw-coverflow-title, strong, .gw-coverflow-current-name) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] .asset-image-editor .gw-coverflow--embedded :is(p, small, .gw-coverflow-subtitle, .gw-coverflow-meta) {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .asset-manager-root-scripts {
+  color: var(--gw-text) !important;
+}
+/* QIN-783 GW-UI-THM-01 end */

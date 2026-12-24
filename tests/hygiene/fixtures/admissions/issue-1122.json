@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1122,
+  "authorization_basis": "GitHub Issue #1122 (QIN-783), asset vault detail views light-theme coverage and unassigned inbox layout fix, 2026-12-24",
+  "files": [
+    "web/css/pages/asset-vault.css",
+    "web/js/controllers/assets-controller.js",
+    "web/pages/assets.html",
+    "tests/frontend/qin-783-asset-detail-light-theme.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1122.json"
+  ],
+  "notes": "按 QIN-783 验收口径登记资产库详情查看器/图片编辑器亮色修复、未归属弹窗遮罩面板分离与真实浏览器回归测试；未新增受控二进制或基础账本改动。"
+}
