@@ -494,3 +494,288 @@
   :is(.hw-btn,.btn-hw-round,.hw-round-btn,.btn-segmented-item,.hw-segmented-btn,.hw-slide-toggle,.btn-slide-toggle,.launch-orb-btn,.btn-launch-orb) { border-color:ButtonText !important; box-shadow:none !important; }
   :is([aria-pressed="true"],[aria-checked="true"],[aria-selected="true"]) { outline:2px solid Highlight; outline-offset:-2px; }
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* ==========================================================================
+   GW-UI-THM-01（QIN-772）浅色硬件按钮材质
+   亮色下普通键为浅铝键帽，主键保留金色金属键帽与深色刻字（设计指南 §4），
+   危险键为浅绯金属键帽配深红字；三组禁用态对比度均 ≥4.5:1。
+   ========================================================================== */
+
+html[data-theme="light"] body .hw-btn,
+html[data-theme="light"] body .btn-hw-tactile,
+html[data-theme="light"] body .btn-tactile-keycap,
+html[data-theme="light"] body .btn-tactile-compound,
+html[data-theme="light"] body .hw-btn-compound,
+html[data-theme="light"] body .btn-hw-round,
+html[data-theme="light"] body .hw-round-btn,
+html[data-theme="light"] body .hw-btn-xs {
+  background: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(235, 233, 227) 100%) !important;
+  background-color: rgb(243, 242, 238) !important;
+  color: rgb(30, 32, 36) !important;
+  border: 1px solid rgb(184, 182, 174) !important;
+  box-shadow: 0 2px 3px rgb(45 42 34 / .14), inset 0 1px 0 rgb(255 255 255 / .92) !important;
+  text-shadow: none !important;
+}
+html[data-theme="light"] body .hw-btn:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-theme="light"] body .btn-hw-tactile:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-theme="light"] body .btn-tactile-keycap:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: linear-gradient(180deg, rgb(255, 255, 255) 0%, rgb(242, 240, 234) 100%) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+  box-shadow: 0 3px 5px rgb(45 42 34 / .16), inset 0 1px 0 rgb(255 255 255 / .95) !important;
+}
+html[data-theme="light"] body .hw-btn:active:not(:disabled):not([aria-disabled="true"]),
+html[data-theme="light"] body .hw-btn[aria-pressed="true"],
+html[data-theme="light"] body .hw-btn.active {
+  background: rgb(229, 227, 220) !important;
+  box-shadow: inset 0 2px 4px rgb(45 42 34 / .2) !important;
+  color: var(--gold-primary) !important;
+}
+
+/* 顶栏平面胶囊按钮（仅顶栏范围，几何尺寸不变） */
+html[data-theme="light"] body .topbar-master-deck .pill-capsule,
+html[data-theme="light"] body .topbar-master-deck .pill-capsule-inactive,
+html[data-theme="light"] body .topbar-master-deck .btn-pill-inactive,
+html[data-theme="light"] body .topbar-master-deck .home-topbar-date-control {
+  background: linear-gradient(180deg, rgb(250, 249, 246) 0%, rgb(236, 234, 228) 100%) !important;
+  color: rgb(30, 32, 36) !important;
+  border-color: rgb(184, 182, 174) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .12), inset 0 1px 0 rgb(255 255 255 / .9) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .pill-capsule-active,
+html[data-theme="light"] body .topbar-master-deck .btn-pill-active,
+html[data-theme="light"] body .topbar-master-deck .pill-capsule[aria-current="true"] {
+  background: linear-gradient(180deg, rgb(245, 234, 208) 0%, rgb(230, 211, 165) 100%) !important;
+  color: rgb(96, 70, 22) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .pill-capsule span,
+html[data-theme="light"] body .topbar-master-deck .pill-capsule-inactive span {
+  color: inherit !important;
+}
+
+/* 金色主键：金属键帽 + 深色刻字，hover/active 同样保持金色材质 */
+html[data-theme="light"] body .hw-btn-gold,
+html[data-theme="light"] body .primary-ignite,
+html[data-theme="light"] body .btn-tactile-keycap.primary-ignite {
+  background: linear-gradient(180deg, var(--gw-keycap-gold) 0%, var(--gw-keycap-edge) 100%) !important;
+  background-color: var(--gw-keycap-gold) !important;
+  color: var(--gw-engraved-text) !important;
+  border-color: var(--gw-keycap-flare) !important;
+  border-bottom-color: rgb(140, 104, 40) !important;
+  box-shadow: 0 2px 4px rgb(45 42 34 / .22), inset 0 1px 0 rgb(255 243 220 / .85) !important;
+  text-shadow: none !important;
+}
+html[data-theme="light"] body .hw-btn-gold:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-theme="light"] body .primary-ignite:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: linear-gradient(180deg, var(--gw-keycap-flare) 0%, var(--gw-keycap-gold) 100%) !important;
+  color: var(--gw-engraved-text) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .hw-btn-gold:active:not(:disabled):not([aria-disabled="true"]),
+html[data-theme="light"] body .primary-ignite:active:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--gw-keycap-gold) !important;
+  box-shadow: inset 0 2px 4px rgb(45 42 34 / .25) !important;
+  color: var(--gw-engraved-text) !important;
+}
+html[data-theme="light"] body .hw-btn-gold span,
+html[data-theme="light"] body .hw-btn-gold strong,
+html[data-theme="light"] body .hw-btn-gold small,
+html[data-theme="light"] body .hw-btn-gold b {
+  color: var(--gw-engraved-text) !important;
+}
+
+/* 危险键：浅绯金属面 + 深红字（对比度 5.7+） */
+html[data-theme="light"] body .hw-btn-danger,
+html[data-theme="light"] body .btn-hw-danger,
+html[data-theme="light"] body .btn-abort-carmine {
+  background: linear-gradient(180deg, rgb(253, 240, 238) 0%, rgb(242, 218, 214) 100%) !important;
+  background-color: rgb(244, 226, 224) !important;
+  color: var(--gw-error) !important;
+  border-color: var(--gw-error-border) !important;
+  border-bottom-color: rgb(196, 126, 118) !important;
+  box-shadow: 0 2px 3px rgb(45 42 34 / .12), inset 0 1px 0 rgb(255 255 255 / .85) !important;
+}
+html[data-theme="light"] body .hw-btn-danger:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: linear-gradient(180deg, rgb(255, 247, 245) 0%, rgb(247, 225, 222) 100%) !important;
+  border-color: var(--gw-error) !important;
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body .hw-btn-danger span,
+html[data-theme="light"] body .hw-btn-danger strong,
+html[data-theme="light"] body .hw-btn-danger small {
+  color: var(--gw-error) !important;
+}
+
+/* 描边/幽灵金色按钮（沿用 --gold-primary 古铜文字） */
+html[data-theme="light"] body .btn-gold-outline,
+html[data-theme="light"] body .hw-btn-outline-gold {
+  background-color: rgb(252, 251, 248) !important;
+  color: var(--gold-primary) !important;
+  border-color: rgb(194, 164, 110) !important;
+}
+
+/* 三组禁用态：普通、金键、危险键各自保色且对比度达标 */
+html[data-theme="light"] body .hw-btn:disabled,
+html[data-theme="light"] body .hw-btn[aria-disabled="true"],
+html[data-theme="light"] body .btn-hw-tactile:disabled,
+html[data-theme="light"] body .btn-tactile-keycap:disabled,
+html[data-theme="light"] body .btn-pill-disabled:disabled,
+html[data-theme="light"] body .btn-pill-disabled[aria-disabled="true"] {
+  background: var(--gw-button-disabled-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-text) !important;
+  border: 1px dashed var(--gw-button-disabled-border) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+}
+html[data-theme="light"] body .hw-btn-gold:disabled,
+html[data-theme="light"] body .hw-btn-gold[aria-disabled="true"],
+html[data-theme="light"] body .primary-ignite:disabled,
+html[data-theme="light"] body .primary-ignite[aria-disabled="true"] {
+  background: var(--gw-button-disabled-gold-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-gold-text) !important;
+  border: 1px dashed var(--gw-button-disabled-gold-border) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+/* 金键状态切换过渡只保留阴影/位移：background-image 不支持插值会瞬切，若 color/background-color 插值，
+   禁用↔启用切换会叠加出「禁用棕字 + 金色渐变底」的 <4.5:1 过渡帧（亮色禁用 6.37:1、启用 7.93:1 均达标）。 */
+html[data-theme="light"] body .hw-btn-gold,
+html[data-theme="light"] body .primary-ignite {
+  transition-property: box-shadow, transform !important;
+  transition-duration: .12s !important;
+}
+html[data-theme="light"] body .hw-btn-danger:disabled,
+html[data-theme="light"] body .hw-btn-danger[aria-disabled="true"],
+html[data-theme="light"] body .btn-hw-danger:disabled,
+html[data-theme="light"] body .btn-abort-carmine:disabled {
+  background: var(--gw-button-disabled-danger-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-danger-text) !important;
+  border: 1px dashed var(--gw-button-disabled-danger-border) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+html[data-theme="light"] body .hw-btn-gold:disabled span,
+html[data-theme="light"] body .hw-btn-danger:disabled span,
+html[data-theme="light"] body .hw-btn:disabled span {
+  color: inherit !important;
+}
+
+/* 分段键组与滑块开关浅色材质 */
+html[data-theme="light"] body .btn-segmented-group,
+html[data-theme="light"] body .btn-segmented-deck,
+html[data-theme="light"] body .hw-segmented-group {
+  background-color: var(--gw-inset-surface) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .btn-segmented-item {
+  background-color: transparent !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .btn-segmented-item.active,
+html[data-theme="light"] body .btn-segmented-item[aria-pressed="true"] {
+  background-color: rgb(252, 251, 248) !important;
+  color: var(--gold-primary) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .hw-slide-toggle {
+  background: linear-gradient(180deg, rgb(218, 216, 209) 0%, rgb(230, 228, 222) 100%) !important;
+  border-color: var(--gw-line-strong) !important;
+  box-shadow: inset 0 2px 3px rgb(45 42 34 / .2) !important;
+}
+html[data-theme="light"] body .hw-slide-toggle.on,
+html[data-theme="light"] body .hw-slide-toggle[aria-checked="true"] {
+  background: linear-gradient(180deg, rgb(117, 85, 28) 0%, rgb(150, 112, 48) 100%) !important;
+  border-color: rgb(117, 85, 28) !important;
+}
+html[data-theme="light"] body .hw-slide-toggle .hw-slide-toggle-thumb,
+html[data-theme="light"] body .hw-slide-toggle > span {
+  background: linear-gradient(180deg, rgb(255, 255, 255) 0%, rgb(226, 224, 217) 100%) !important;
+  border-color: rgb(180, 178, 170) !important;
+}
+
+/* 棱彩微球与霓虹微球保持原有彩色发光外观（豁免清单） */
+
+/* QIN-772 分段按钮、摇杆与圆钮浅色金属面（背景简写清掉深渐变） */
+html[data-theme="light"] body .hw-segmented-btn,
+html[data-theme="light"] body .btn-segmented-item,
+html[data-theme="light"] body button.hw-segmented-btn,
+html[data-theme="light"] body button.btn-segmented-item {
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--gw-text-muted) !important;
+  border-color: transparent !important;
+}
+html[data-theme="light"] body .hw-segmented-btn.active,
+html[data-theme="light"] body .hw-segmented-btn.is-active,
+html[data-theme="light"] body .hw-segmented-btn[aria-selected="true"],
+html[data-theme="light"] body .hw-segmented-btn[aria-pressed="true"],
+html[data-theme="light"] body .btn-segmented-item.active,
+html[data-theme="light"] body .btn-segmented-item.is-active,
+html[data-theme="light"] body .btn-segmented-item[aria-selected="true"],
+html[data-theme="light"] body .btn-segmented-item[aria-pressed="true"] {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  border-color: rgb(185, 154, 96) !important;
+  box-shadow: 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .hw-rocker-stepper,
+html[data-theme="light"] body .btn-rocker-housing,
+html[data-theme="light"] body .hw-rocker-track {
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .hw-rocker-btn,
+html[data-theme="light"] body .btn-rocker-paddle {
+  background: linear-gradient(180deg, rgb(250, 249, 246) 0%, rgb(232, 230, 223) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .12), inset 0 1px 0 rgb(255 255 255 / .9) !important;
+}
+html[data-theme="light"] body .btn-hw-round-inner,
+html[data-theme="light"] body .hw-round-inner {
+  background: linear-gradient(145deg, rgb(252, 251, 248) 0%, rgb(226, 224, 216) 100%) !important;
+  color: var(--gw-text-muted) !important;
+  border-color: rgb(168, 165, 156) !important;
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / .85) !important;
+}
+html[data-theme="light"] body .btn-hw-round-inner.active,
+html[data-theme="light"] body .hw-round-inner.active,
+html[data-theme="light"] body .hw-rocker-btn.active,
+html[data-theme="light"] body .btn-rocker-paddle.active {
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+  border-color: rgb(185, 154, 96) !important;
+}
+
+/* QIN-772 pass4：分段凹槽与圆形外环去重黑内阴影，拨杆滑块改亮银金属 */
+html[data-theme="light"] body .btn-segmented-deck,
+html[data-theme="light"] body .btn-segmented-group,
+html[data-theme="light"] body .hw-segmented-group {
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body .hw-slide-toggle .hw-slide-peg,
+html[data-theme="light"] body .hw-slide-toggle > span.hw-slide-peg,
+html[data-theme="light"] body .hw-slide-toggle.on .hw-slide-peg,
+html[data-theme="light"] body .hw-slide-toggle.active .hw-slide-peg {
+  background: linear-gradient(180deg, rgb(255, 255, 255) 0%, rgb(228, 226, 219) 100%) !important;
+  border-color: rgb(148, 144, 136) !important;
+  box-shadow: 0 1px 3px rgb(45 42 34 / .28), inset 0 1px 0 rgb(255 255 255 / .9) !important;
+}
+html[data-theme="light"] body .btn-hw-round,
+html[data-theme="light"] body .hw-round-btn {
+  box-shadow: 0 2px 5px rgb(45 42 34 / .16), inset 0 1px 0 rgb(255 255 255 / .8) !important;
+  border-color: var(--gw-border) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

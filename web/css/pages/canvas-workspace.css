@@ -195,3 +195,48 @@
   justify-content: center;
   color: #dfc384;
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）画布工作台浅色节点与网格 */
+html[data-theme="light"] body .canvas-workspace-stage .infinite-grid-bg {
+  background-color: var(--chassis-bg) !important;
+  background-image: linear-gradient(to right, rgb(45 42 34 / .06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(45 42 34 / .06) 1px, transparent 1px) !important;
+}
+html[data-theme="light"] body .canvas-workspace-node {
+  background: var(--gw-surface-card) !important;
+  border: 1px solid var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 4px 12px rgb(45 42 34 / .1) !important;
+}
+html[data-theme="light"] body .canvas-workspace-node.selected {
+  border-color: var(--gold-primary) !important;
+  background: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .canvas-workspace-node .node-title-text {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .canvas-workspace-node.selected .node-title-text {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .canvas-workspace-node .node-id-pill {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .canvas-workspace-node .port-item {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .canvas-workspace-node.selected .port-item {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .canvas-workspace-empty {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .canvas-workspace-empty-icon {
+  background: rgb(241, 232, 210) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

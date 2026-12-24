@@ -663,3 +663,87 @@ body.gw-page--task-center .task-detail-tech pre {
 body.gw-page--task-center .observability-notice {
   border-radius: var(--sf-radius-control, 6px);
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* QIN-772 补漏：压过 #observationViews 分段按钮 active 高特异度 !important 浅金字（实测根因） */
+html[data-theme="light"].task-center-embedded body.gw-signal.gw-page--task-center #observationViews .btn-segmented-item,
+html[data-theme="light"] body.gw-signal.gw-page--task-center #observationViews .btn-segmented-item {
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"].task-center-embedded body.gw-signal.gw-page--task-center #observationViews .btn-segmented-item.active,
+html[data-theme="light"] body.gw-signal.gw-page--task-center #observationViews .btn-segmented-item.active,
+html[data-theme="light"].task-center-embedded body.gw-signal.gw-page--task-center #observationViews .btn-segmented-item[aria-pressed="true"] {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  border-color: rgb(185, 154, 96) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"].task-center-embedded body.gw-signal.gw-page--task-center #observationViews .btn-segmented-item .tab-count-badge {
+  background: var(--gw-control-bg) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"].task-center-embedded body.gw-signal.gw-page--task-center #observationViews .btn-segmented-item.active .tab-count-badge {
+  background: rgb(255, 255, 255) !important;
+  color: var(--gold-primary) !important;
+}
+
+html[data-theme="light"].task-center-embedded body.gw-signal.gw-page--task-center header.view-heading {
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"].task-center-embedded body.gw-signal.gw-page--task-center #observationViews {
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .12) !important;
+  border-color: var(--gw-border) !important;
+}
+
+/* QIN-772-PASS5-TASK-CENTER-LEGACY */
+html[data-theme="light"] body.gw-signal.gw-page--task-center.gw-legacy-signal:not(.gw-page--home):not([data-theme="dark"]):not(.theme-dark):not(:where(.gw-shell)) {
+  color-scheme: light !important;
+  --sf-bg: rgb(234, 232, 226) !important;
+  --sf-sidebar: var(--gw-surface-card) !important;
+  --sf-surface: var(--gw-surface-card) !important;
+  --sf-content: var(--gw-surface-card) !important;
+  --sf-raised: var(--gw-control-bg) !important;
+  --sf-line: var(--gw-border) !important;
+  --sf-line-strong: var(--gw-border-strong) !important;
+  --sf-text: var(--gw-text) !important;
+  --sf-muted: var(--gw-text-muted) !important;
+  --sf-faint: var(--gw-text-muted) !important;
+  --page: var(--sf-bg) !important;
+  --bg: var(--sf-bg) !important;
+  --panel: var(--sf-surface) !important;
+  --panel-bg: var(--sf-surface) !important;
+  --panel-solid: var(--sf-surface) !important;
+  --card: var(--sf-content) !important;
+  --card-solid: var(--sf-content) !important;
+  --soft: var(--sf-raised) !important;
+  --soft-2: var(--sf-raised) !important;
+  --line: var(--sf-line) !important;
+  --line-2: var(--sf-line-strong) !important;
+  --text: var(--sf-text) !important;
+  --muted: var(--sf-muted) !important;
+  --faint: var(--sf-faint) !important;
+  --border: var(--sf-line) !important;
+  background: var(--sf-bg) !important;
+  background-image: none !important;
+  color: var(--sf-text) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--task-center .observability-panel,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .summary-item,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .task-table-wrap,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .event-list,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .longtask-row,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .asset-volume-row,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .metric-chart-grid > div {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body.gw-signal.gw-page--task-center .data-gap,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .muted,
+html[data-theme="light"] body.gw-signal.gw-page--task-center .faint {
+  color: var(--gw-text-muted) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */
