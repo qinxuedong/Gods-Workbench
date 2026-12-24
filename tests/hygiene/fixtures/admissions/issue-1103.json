@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1103,
+  "authorization_basis": "GitHub Issue #1103 (QIN-778), Windows subprocess text=True 默认解码 UnicodeDecodeError 修复, 2026-12-24",
+  "files": [
+    "gw/core/trusted_local.py",
+    "gw/asset_registry/asr_transcription.py",
+    "gw/asset_registry/index_jobs.py",
+    "tests/contracts/assets/test_qin_778_subprocess_decoding.py",
+    "tests/hygiene/fixtures/admissions/issue-1103.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-778：trusted_local 三处 whoami/icacls 子进程改为字节捕获 + UTF-8→GB18030→替换 回退解码；asr_transcription._run 显式 encoding=utf-8/errors=replace；index_jobs 异常兜底补堆栈日志（AC5）；新增契约测试与 AST 防回归扫描。"
+}

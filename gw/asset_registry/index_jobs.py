@@ -5786,6 +5786,9 @@ class IndexJobs:
         except _Stopped:
             return
         except Exception as exc:
+            # QIN-778：异常收敛为 interrupted/failed 前先落一条堆栈，避免状态里只有
+            # error_code 而无从诊断（例如子线程解码异常导致的中途失败）。
+            _LIFECYCLE_LOG.exception("索引任务执行异常：job=%s attempt=%s", job_id, attempt)
             with self.condition:
                 if storage.data_root().resolve() != self.root:
                     return
