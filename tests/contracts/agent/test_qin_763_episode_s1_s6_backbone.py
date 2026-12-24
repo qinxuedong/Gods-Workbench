@@ -1678,3 +1678,253 @@ def test_r3_m2_default_resume_after_gate_preserves_manual_edit_and_advances_down
                 )
     finally:
         session.reset_stores()
+
+
+def test_r4_p1_copilot_pause_adopt_default_resume_completes_without_rerun_in_live_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """R4 P1-1：Copilot 门禁停驻 -> 暂停 -> 采纳草稿（source=copilot_adopted）-> 默认 resume 必须收敛为 completed 且不重复调模型。"""
+    from gw.core import session
+    from gw.core.session import session_cookie_name
+    from gw.episode_pipeline import repository
+
+    (
+        app,
+        integration,
+        projects,
+        project_id,
+        project_name,
+        gateway,
+        data_root,
+        session_token,
+    ) = _build_live_worker_harness(tmp_path, monkeypatch)
+
+    try:
+        with TestClient(
+            app,
+            base_url="http://localhost",
+            client=("127.0.0.1", 50000),
+            headers={"Origin": "http://localhost"},
+        ) as client:
+            client.cookies.set(session_cookie_name(), session_token)
+            host = EpisodeHarness(
+                client=client,
+                app=app,
+                integration=integration,
+                projects=projects,
+                project_id=project_id,
+                project_name=project_name,
+                gateway=gateway,
+                data_root=data_root,
+            )
+            pid = _create_pipeline(host, episode_code="EP08")["pipeline_id"]
+
+            run_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/run",
+                json={
+                    "mode": "copilot",
+                    "action": "generate",
+                    "stage_code": "S1",
+                    "max_model_calls": 4,
+                    "provider_id": "fake-provider",
+                    "model": "fake-model",
+                },
+            )
+            assert run_resp.status_code == 202, run_resp.text
+            orig_run_id = run_resp.json()["run_id"]
+
+            gate_st = _wait_for_orchestration_status(client, pid, {"waiting_review"})
+            assert gate_st["orchestration"]["waiting_gate_stage"] == "S1"
+            assert gate_st["stage_versions"]["S1"] == 1
+            calls_after_draft = len(gateway.calls)
+            assert calls_after_draft == 1
+
+            # 暂停后再采纳 Copilot 待采纳草稿
+            pause_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/pause",
+                json={"reason": "review_before_adopt"},
+            )
+            assert pause_resp.status_code == 200, pause_resp.text
+            assert pause_resp.json()["orchestration"]["status"] == "paused"
+
+            pipe_detail = client.get(f"/api/episode-pipelines/{pid}").json()["pipeline"]
+            s1_stage = next(
+                s for s in pipe_detail["backbone_stages"] if s["stage_code"] == "S1"
+            )
+            pending_drafts = [
+                d for d in s1_stage["pending_drafts"] if d["status"] == "pending"
+            ]
+            assert len(pending_drafts) == 1
+            draft_id = pending_drafts[0]["draft_id"]
+            adopted_text = pending_drafts[0]["content"]["text"]
+
+            adopt_resp = client.post(
+                f"/api/episode-pipelines/{pid}/stages/S1/drafts/{draft_id}/adopt",
+                json={"expected_version": 1},
+            )
+            assert adopt_resp.status_code == 200, adopt_resp.text
+            adopted_stage = adopt_resp.json()["stage"]
+            assert adopted_stage["version"] == 2
+            latest_source = adopted_stage["versions"][-1]["source"]
+            assert latest_source == repository.STAGE_VERSION_SOURCE_COPILOT_ADOPTED
+            assert latest_source in repository.USER_CONFIRMED_EDIT_SOURCES
+
+            # 过期版本 resume 仍返回 409 VERSION_CONFLICT
+            stale_resume = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/resume",
+                json={"expected_version": 1},
+            )
+            assert stale_resume.status_code == 409
+            assert stale_resume.json()["detail"]["code"] == "VERSION_CONFLICT"
+
+            # 默认 resume（省略 target_stage）：S1 为末阶段，应直接收敛为 completed，不重复调模型
+            resume_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/resume",
+                json={"expected_version": 2},
+            )
+            assert resume_resp.status_code == 200, resume_resp.text
+            resumed_body = resume_resp.json()
+            assert resumed_body["orchestration"]["status"] == "completed"
+            assert resumed_body["orchestration"]["active_run_id"] is None
+            assert resumed_body["runtime"]["run_status"] == "succeeded"
+
+            # 验证 runtime 绑定元数据中的 orchestration_epoch 也同步刷新
+            binding = integration.get_episode_orchestration_binding(orig_run_id)
+            assert binding is not None
+            assert (
+                binding["orchestration_epoch"]
+                == resumed_body["orchestration"]["orchestration_epoch"]
+            )
+
+            # 持续观察多个轮询周期：不得再触发任何额外模型调用，已采纳正文完整保留
+            time.sleep(0.45)
+            assert len(gateway.calls) == calls_after_draft
+            final_pipe = client.get(f"/api/episode-pipelines/{pid}").json()["pipeline"]
+            s1_final = next(
+                s for s in final_pipe["backbone_stages"] if s["stage_code"] == "S1"
+            )
+            assert s1_final["version"] == 2
+            assert s1_final["current_content"]["text"] == adopted_text
+    finally:
+        session.reset_stores()
+
+
+def test_r4_p1_cross_stage_pause_adopt_default_resume_advances_downstream_in_live_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """R4 P1-1：cross_stage_auto 暂停态采纳遗留 Copilot 草稿后默认 resume，必须保留已采纳内容并直接推进至下游 S2。"""
+    from gw.agent_episode.models import StageId
+    from gw.core import session
+    from gw.core.session import session_cookie_name
+
+    (
+        app,
+        integration,
+        projects,
+        project_id,
+        project_name,
+        gateway,
+        data_root,
+        session_token,
+    ) = _build_live_worker_harness(tmp_path, monkeypatch)
+
+    try:
+        with TestClient(
+            app,
+            base_url="http://localhost",
+            client=("127.0.0.1", 50000),
+            headers={"Origin": "http://localhost"},
+        ) as client:
+            client.cookies.set(session_cookie_name(), session_token)
+            host = EpisodeHarness(
+                client=client,
+                app=app,
+                integration=integration,
+                projects=projects,
+                project_id=project_id,
+                project_name=project_name,
+                gateway=gateway,
+                data_root=data_root,
+            )
+            pid = _create_pipeline(host, episode_code="EP09")["pipeline_id"]
+
+            # 预置一个 S1 待采纳 Copilot 草稿（模拟初始/历史 Copilot 产出）
+            adopted_marker = "COPILOT_ADOPTED_MARKER_R4_P1"
+            assert integration.bridge is not None
+            draft_wb = integration.bridge.sync_stage_writeback(
+                pipeline_id=pid,
+                run_id="run-pre-copilot",
+                agent_stage=StageId.brief,
+                content={"text": f"已采纳的 Copilot 大纲::{adopted_marker}"},
+                mode="copilot",
+                orchestration_epoch=0,
+                diff_summary="预置 Copilot 草稿",
+            )
+            assert draft_wb["written"] is True
+            draft_id = draft_wb["draft_id"]
+
+            # 启动 cross_stage_auto S1..S2，首调失败令其停在 S1 paused（v1）
+            gateway.fail_model_ref = "episode-orchestrator"
+            run_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/run",
+                json={
+                    "mode": "cross_stage_auto",
+                    "action": "generate",
+                    "from_stage": "S1",
+                    "to_stage": "S2",
+                    "stop_gates": [],
+                    "max_model_calls": 6,
+                    "provider_id": "fake-provider",
+                    "model": "fake-model",
+                },
+            )
+            assert run_resp.status_code == 202, run_resp.text
+            orig_run_id = run_resp.json()["run_id"]
+            _wait_for_orchestration_status(client, pid, {"paused"})
+
+            # 恢复上游并采纳 S1 的 Copilot 草稿（S1: v1 -> v2, source=copilot_adopted）
+            gateway.fail_model_ref = None
+            adopt_resp = client.post(
+                f"/api/episode-pipelines/{pid}/stages/S1/drafts/{draft_id}/adopt",
+                json={"expected_version": 1},
+            )
+            assert adopt_resp.status_code == 200, adopt_resp.text
+            assert adopt_resp.json()["stage"]["version"] == 2
+
+            calls_before_resume = len(gateway.calls)
+            # 默认 resume（省略 target_stage）：必须保留 S1 v2 已采纳正文并直接从 S2 推进至 completed
+            resume_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/resume",
+                json={"expected_version": 2},
+            )
+            assert resume_resp.status_code == 200, resume_resp.text
+            resumed_orch = resume_resp.json()["orchestration"]
+            assert resumed_orch["active_run_id"] == orig_run_id
+            assert resumed_orch["current_stage"] == "S2"
+            assert resumed_orch["status"] == "running"
+
+            done_st = _wait_for_orchestration_status(client, pid, {"completed"})
+            assert done_st["orchestration"]["active_run_id"] is None
+            assert done_st["stage_versions"]["S1"] == 2
+            assert done_st["stage_versions"]["S2"] == 2
+
+            # 验证 S1 未被重跑覆盖，且 S2 上游 prompt 携带已采纳的 Copilot 草稿正文
+            final_pipe = client.get(f"/api/episode-pipelines/{pid}").json()["pipeline"]
+            s1_final = next(
+                s for s in final_pipe["backbone_stages"] if s["stage_code"] == "S1"
+            )
+            assert s1_final["version"] == 2
+            assert adopted_marker in s1_final["current_content"]["text"]
+
+            downstream_calls = gateway.calls[calls_before_resume:]
+            assert len(downstream_calls) == 1
+            s2_payload = json.loads(downstream_calls[0].messages[0].content)
+            assert s2_payload["stage_code"] == "S2"
+            assert (
+                adopted_marker
+                in s2_payload["episode_backbone_snapshot"]["stages"]["S1"][
+                    "current_content"
+                ]["text"]
+            )
+    finally:
+        session.reset_stores()

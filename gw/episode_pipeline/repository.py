@@ -128,6 +128,11 @@ ORCHESTRATION_STATUSES = frozenset(
 )
 ORCHESTRATION_ACTIVE_STATUSES = frozenset({"queued", "running", "waiting_review", "paused"})
 ORCHESTRATION_RUNNING_STATUSES = frozenset({"queued", "running"})
+STAGE_VERSION_SOURCE_MANUAL = "manual"
+STAGE_VERSION_SOURCE_COPILOT_ADOPTED = "copilot_adopted"
+USER_CONFIRMED_EDIT_SOURCES = frozenset(
+    {STAGE_VERSION_SOURCE_MANUAL, STAGE_VERSION_SOURCE_COPILOT_ADOPTED}
+)
 
 SHOT_STATUS = ("submitting", "queued", "running", "waiting", "completed", "failed", "unknown")
 SHOT_ACTIVE_STATUS = frozenset({"submitting", "queued", "running", "waiting"})
@@ -1448,7 +1453,7 @@ def commit_stage_version(
         version_entry = {
             "version_id": f"{pipeline_id}-{code}-v{next_version:03d}",
             "version": next_version,
-            "source": str(source or "manual"),
+            "source": str(source or STAGE_VERSION_SOURCE_MANUAL),
             "summary": str(summary or ""),
             "content": copied_content,
             "artifact_refs": [str(ref) for ref in (artifact_refs or []) if str(ref).strip()],
@@ -1599,7 +1604,7 @@ def adopt_stage_draft(
         version_entry = {
             "version_id": f"{pipeline_id}-{code}-v{next_version:03d}",
             "version": next_version,
-            "source": "copilot_adopted",
+            "source": STAGE_VERSION_SOURCE_COPILOT_ADOPTED,
             "summary": str(draft.get("diff_summary") or f"采纳草稿 {clean_draft_id}"),
             "content": copied_content,
             "artifact_refs": list(draft.get("artifact_refs") or []),
@@ -1930,7 +1935,7 @@ def resume_orchestration(
         )
         base_ver = int((record.get("base_stage_versions") or {}).get(cas_stage) or 0)
         manually_edited_after_start = (
-            latest_source in {"manual", "copilot_adopt"}
+            latest_source in USER_CONFIRMED_EDIT_SOURCES
             and current_stage_version > base_ver
         )
         advance_past_cas = (

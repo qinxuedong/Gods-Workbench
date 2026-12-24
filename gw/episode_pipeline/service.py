@@ -1121,6 +1121,20 @@ async def resume_episode_orchestration(
     run_id = orch.get("active_run_id") or prev_run_id
     if run_id and integration is not None:
         if orch.get("status") == "completed":
+            binding = integration.get_episode_orchestration_binding(str(run_id))
+            if binding is not None:
+                integration._upsert_episode_orchestration_binding(
+                    run_id=str(run_id),
+                    pipeline_id=pipeline_id,
+                    project_id=binding["project_id"],
+                    mode=binding["mode"],
+                    action=binding["action"],
+                    stage_range=binding["stage_range"],
+                    stop_gates=binding["stop_gates"],
+                    max_model_calls=binding["max_model_calls"],
+                    orchestration_epoch=int(orch["orchestration_epoch"]),
+                    stage_snapshots=orch["stage_snapshots"],
+                )
             await integration._sync_episode_runtime_run_state(
                 str(run_id),
                 target="succeeded",
