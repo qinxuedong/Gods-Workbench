@@ -61,6 +61,12 @@ test('QIN-772 AC1/AC2 静态门禁: 5 个共享/组件 CSS 与 13 个页面 CSS 
   const buttonsCss = readRepo('web/css/base/hardware-buttons.css');
   const btnBlock = extractBlock(buttonsCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
   assert.match(btnBlock, /html\[data-theme=["']light["']\] body \.hw-btn-gold[\s\S]*?transition-property:\s*box-shadow,\s*transform\s*!important/, '亮色金键必须关闭 color/background 过渡插值，杜绝禁用↔启用切换低对比过渡帧');
+  const dsCss = readRepo('web/css/base/hardware-design-system.css');
+  const dsBlock = extractBlock(dsCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  assert.match(dsBlock, /html\[data-theme=["']light["']\] body \[role=["']dialog["']\]:not\(\.gw-coverflow-overlay\):not\(\.gw-coverflow--fullscreen\)/, '亮色弹窗刷白规则必须同时排除外层 .gw-coverflow-overlay 与内层 .gw-coverflow--fullscreen，禁止破坏全屏暗房豁免');
+  const cfCss = readRepo('web/css/pages/asset-manager-coverflow.css');
+  const cfBlock = extractBlock(cfCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  assert.match(cfBlock, /\.gw-coverflow:not\(\.gw-coverflow--fullscreen\)\s*:is\([^)]*\.gw-coverflow-current-name[^)]*\)\s*\{\s*color:\s*var\(--gw-text\)\s*!important/, '亮色非全屏 Coverflow 深字选择器必须覆盖 .gw-coverflow-current-name 并设置 var(--gw-text) !important');
 });
 
 test('QIN-772 AC2 防退化棘轮: 11 个 HTML 硬编码暗底亮字工具类计数只降不升', () => {
@@ -673,6 +679,204 @@ async def probe_select_menu(owner, trigger_css, audit_js, label):
         "disabledRatio": dis_t.get("ratio") if dis_t else None,
         "escClosed": esc_closed,
     }
+
+
+
+COVERFLOW_AUDIT_JS = r"""
+(surfaceSel) => {
+  const root = document.querySelector(surfaceSel);
+  if (!root) return {exists: false, rootSelector: surfaceSel};
+  const parseRgba = (s) => {
+    const m = String(s || '').match(/rgba?\(([^)]+)\)/);
+    if (!m) return [0, 0, 0, 0];
+    const ps = m[1].replace(/\//g, ' ').replace(/,/g, ' ').trim().split(/\s+/).map(Number);
+    if (ps.length < 3 || ps.slice(0, 3).some(Number.isNaN)) return [0, 0, 0, 0];
+    return [ps[0], ps[1], ps[2], ps.length >= 4 && !Number.isNaN(ps[3]) ? Math.max(0, Math.min(1, ps[3])) : 1];
+  };
+  const bgAt = (el) => {
+    const chain = [];
+    let n = el;
+    while (n && n.nodeType === 1) { chain.unshift(getComputedStyle(n).backgroundColor); n = n.parentElement; }
+    let rgb = [255, 255, 255];
+    for (const c of chain) {
+      const p = parseRgba(c);
+      rgb = [rgb[0] * (1 - p[3]) + p[0] * p[3], rgb[1] * (1 - p[3]) + p[1] * p[3], rgb[2] * (1 - p[3]) + p[2] * p[3]];
+    }
+    return rgb;
+  };
+  const lin = (v) => { const x = Math.max(0, Math.min(255, v)) / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+  const lum = (rgb) => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  const ratioOf = (fg, bg) => {
+    const l1 = lum(fg), l2 = lum(bg);
+    return Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100) / 100;
+  };
+  const isVisible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || el.getClientRects().length === 0) return false;
+    let n = el;
+    while (n && n.nodeType === 1) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return false;
+      if (parseFloat(cs.opacity || '1') === 0) return false;
+      n = n.parentElement;
+    }
+    return true;
+  };
+
+  const rcs = getComputedStyle(root);
+  const rbg = bgAt(root);
+  const rootLum = Math.round(lum(rbg) * 10000) / 10000;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  let scanned = 0;
+  let minRatio = 999;
+  const contrastIssues = [];
+  const probes = {};
+  while (node) {
+    const txt = (node.nodeValue || '').replace(/\s+/g, ' ').trim();
+    const el = node.parentElement;
+    if (txt && el && !['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName) && isVisible(el)) {
+      scanned += 1;
+      const bg = bgAt(el);
+      const c = parseRgba(getComputedStyle(el).color);
+      const fg = [c[0] * c[3] + bg[0] * (1 - c[3]), c[1] * c[3] + bg[1] * (1 - c[3]), c[2] * c[3] + bg[2] * (1 - c[3])];
+      const ratio = ratioOf(fg, bg);
+      if (ratio < minRatio) minRatio = ratio;
+      const rec = {
+        tag: el.tagName.toLowerCase() + '.' + String(el.className || '').trim().replace(/\s+/g, '.'),
+        text: txt.slice(0, 40),
+        color: getComputedStyle(el).color,
+        bg: 'rgb(' + bg.map((v) => Math.round(v)).join(', ') + ')',
+        ratio: ratio,
+      };
+      if (ratio < 4.5) contrastIssues.push(rec);
+      if (el.closest('.gw-coverflow-current-name') && !probes.currentName) probes.currentName = rec;
+      if (txt === 'CHANNELS:' && !probes.channelLabel) probes.channelLabel = rec;
+      if (el.closest('.gw-coverflow-count') && !probes.countLabel) probes.countLabel = rec;
+    }
+    node = walker.nextNode();
+  }
+  return {
+    exists: true,
+    rootSelector: surfaceSel,
+    htmlTheme: document.documentElement.getAttribute('data-theme'),
+    role: root.getAttribute('role') || '',
+    rootBg: rcs.backgroundColor,
+    rootLum: rootLum,
+    scanned: scanned,
+    minRatio: scanned ? minRatio : 0,
+    contrastTotal: contrastIssues.length,
+    contrastIssues: contrastIssues.slice(0, 12),
+    probes: probes,
+  };
+}
+"""
+
+
+async def run_coverflow_native_check(browser, proxy, failures, summary):
+    from urllib.parse import quote
+    cf_sum = {}
+    ctx = await browser.new_context(viewport={"width": 1440, "height": 960}, service_workers="block", locale="zh-CN")
+    await ctx.route("**/*", proxy)
+    await ctx.add_init_script(THEME_INIT + '("light");')
+    page = await ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    try:
+        await page.goto(ORIGIN + "/static/embeds/asset-manager.html", wait_until="domcontentloaded", timeout=30000)
+        await page.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'light'", timeout=15000)
+        await page.wait_for_function("() => { const sk = document.getElementById('assetManagerBootSkeleton'); return !sk || sk.hidden || getComputedStyle(sk).display === 'none'; }", arg=None, timeout=15000)
+        await page.wait_for_timeout(1200)
+        svg_a = "data:image/svg+xml;utf8," + quote('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="100%" height="100%" fill="rgb(32,48,64)"/><circle cx="320" cy="180" r="90" fill="rgb(216,184,110)"/></svg>', safe="")
+        svg_b = "data:image/svg+xml;utf8," + quote('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="100%" height="100%" fill="rgb(52,42,60)"/><rect x="180" y="100" width="280" height="160" fill="rgb(120,160,190)"/></svg>', safe="")
+        assets = [
+            {"id": "q772-cf-1", "name": "雨夜破庙定妆母带01.png", "kind": "image", "mime_type": "image/png", "mediaSrc": svg_a},
+            {"id": "q772-cf-2", "name": "雨夜破庙参考图02.png", "kind": "image", "mime_type": "image/png", "mediaSrc": svg_b},
+        ]
+
+        async def open_native(mode, sel):
+            detail = {"mode": mode, "assets": assets, "currentAssetId": "q772-cf-1"}
+            if mode == "editor":
+                detail["host"] = ".asset-page"
+            for _ in range(20):
+                await page.evaluate("(d) => window.dispatchEvent(new CustomEvent('gw:asset-coverflow-open', { detail: d }))", detail)
+                try:
+                    await page.wait_for_selector(sel, state="visible", timeout=600)
+                    return True
+                except Exception:
+                    continue
+            return False
+
+        # 1) 非全屏/嵌入式 Coverflow（mode='editor' -> section.gw-coverflow--embedded）：必须翻浅且所有可见文字 >= 4.5
+        try:
+            ok_open = await open_native("editor", "section.gw-coverflow--embedded")
+            if not ok_open:
+                failures.append({"tag": "coverflow/embedded_open", "detail": "未打开原生嵌入式 Coverflow"})
+                cf_sum["embedded"] = {"exists": False}
+            else:
+                await page.wait_for_function("() => { const el = document.querySelector('section.gw-coverflow--embedded .gw-coverflow-current-name'); return el && el.textContent.trim().length > 0; }", arg=None, timeout=15000)
+                emb = await eval_safe(page, "section.gw-coverflow--embedded", COVERFLOW_AUDIT_JS)
+                if not emb.get("exists"):
+                    # 若页面内嵌模块异步重绘移除挂载节点，重开一次后仍严格按原阈值审计（不跳过、不放宽）
+                    await open_native("editor", "section.gw-coverflow--embedded")
+                    emb = await eval_safe(page, "section.gw-coverflow--embedded", COVERFLOW_AUDIT_JS)
+                cf_sum["embedded"] = emb
+                if not emb.get("exists"):
+                    failures.append({"tag": "coverflow/embedded_missing", "detail": emb})
+                else:
+                    if emb.get("htmlTheme") != "light" or float(emb.get("rootLum") or 0) < 0.5:
+                        failures.append({"tag": "coverflow/embedded_bg_not_light", "detail": {"rootBg": emb.get("rootBg"), "rootLum": emb.get("rootLum")}})
+                    if int(emb.get("scanned") or 0) < 2:
+                        failures.append({"tag": "coverflow/embedded_scanned_too_few", "detail": emb.get("scanned")})
+                    if int(emb.get("contrastTotal") if emb.get("contrastTotal") is not None else -1) != 0:
+                        failures.append({"tag": "coverflow/embedded_contrast", "detail": {"minRatio": emb.get("minRatio"), "issues": emb.get("contrastIssues")}})
+                    cur = (emb.get("probes") or {}).get("currentName") or {}
+                    if not cur or float(cur.get("ratio") or 0) < 4.5:
+                        failures.append({"tag": "coverflow/embedded_current_name", "detail": cur or "未找到可见 .gw-coverflow-current-name"})
+        except Exception as exc:
+            cf_sum["embedded_error"] = str(exc)[:300]
+            failures.append({"tag": "coverflow/embedded_exception", "detail": str(exc)[:300]})
+
+        # 2) 全屏 Coverflow（mode='fullscreen' -> section.gw-coverflow--fullscreen[role=dialog]）：暗房豁免不翻转且所有可见文字 >= 4.5
+        try:
+            ok_open_fs = await open_native("fullscreen", "section.gw-coverflow--fullscreen")
+            if not ok_open_fs:
+                failures.append({"tag": "coverflow/fullscreen_open", "detail": "未打开原生全屏 Coverflow"})
+                cf_sum["fullscreen"] = {"exists": False}
+            else:
+                await page.wait_for_function("() => { const el = document.querySelector('section.gw-coverflow--fullscreen .gw-coverflow-channel > span'); return el && el.textContent.trim() === 'CHANNELS:'; }", arg=None, timeout=15000)
+                full = await eval_safe(page, "section.gw-coverflow--fullscreen", COVERFLOW_AUDIT_JS)
+                cf_sum["fullscreen"] = full
+                if not full.get("exists"):
+                    failures.append({"tag": "coverflow/fullscreen_missing", "detail": full})
+                else:
+                    if full.get("role") != "dialog":
+                        failures.append({"tag": "coverflow/fullscreen_role", "detail": full.get("role")})
+                    if full.get("rootBg") == "rgb(255, 255, 255)" or float(full.get("rootLum") if full.get("rootLum") is not None else 1) > 0.05:
+                        failures.append({"tag": "coverflow/fullscreen_darkroom_flipped", "detail": {"rootBg": full.get("rootBg"), "rootLum": full.get("rootLum")}})
+                    if int(full.get("scanned") or 0) < 10:
+                        failures.append({"tag": "coverflow/fullscreen_scanned_too_few", "detail": full.get("scanned")})
+                    if int(full.get("contrastTotal") if full.get("contrastTotal") is not None else -1) != 0:
+                        failures.append({"tag": "coverflow/fullscreen_contrast", "detail": {"minRatio": full.get("minRatio"), "issues": full.get("contrastIssues")}})
+                    ch = (full.get("probes") or {}).get("channelLabel") or {}
+                    cnt = (full.get("probes") or {}).get("countLabel") or {}
+                    if not ch or float(ch.get("ratio") or 0) < 4.5:
+                        failures.append({"tag": "coverflow/fullscreen_channel_label", "detail": ch or "未找到 CHANNELS:"})
+                    if not cnt or float(cnt.get("ratio") or 0) < 4.5:
+                        failures.append({"tag": "coverflow/fullscreen_count", "detail": cnt or "未找到 .gw-coverflow-count"})
+        except Exception as exc:
+            cf_sum["fullscreen_error"] = str(exc)[:300]
+            failures.append({"tag": "coverflow/fullscreen_exception", "detail": str(exc)[:300]})
+
+        if errs:
+            cf_sum["pageErrors"] = errs[:5]
+    finally:
+        await ctx.close()
+    cf_sum["pass"] = not any(str(f.get("tag", "")).startswith("coverflow/") for f in failures)
+    summary["coverflowNative"] = cf_sum
+    emb_r = (cf_sum.get("embedded") or {}).get("minRatio")
+    fs_r = (cf_sum.get("fullscreen") or {}).get("minRatio")
+    print("QIN772-MAIN [7/7] native coverflow embedded(minRatio=" + str(emb_r) + ") + fullscreen(minRatio=" + str(fs_r) + ", rootBg=" + str((cf_sum.get("fullscreen") or {}).get("rootBg")) + ") done, failures=" + str(len(failures)), flush=True)
 
 
 async def run_main():
@@ -1472,6 +1676,8 @@ async def run_main():
             summary["selectResults"] = select_results
             print("QIN772-MAIN [6/6] GWNativeSelect 6 hosts done, total failures=" + str(len(failures)), flush=True)
 
+            await run_coverflow_native_check(browser, proxy, failures, summary)
+
             await browser.close()
 
     print("QIN772_MAIN_RESULT=" + json.dumps({"failures": failures, "summary": summary}, ensure_ascii=False), flush=True)
@@ -1924,6 +2130,10 @@ test('QIN-772 浏览器 AC1/AC2/AC3/AC5: 1440 真实 Chromium 全链路（主页
   assert.equal(data.summary.selectResults.length, 6, 'GWNativeSelect 必须实测 6 个宿主');
   assert.ok(data.summary.selectResults.every((s) => s.pass), 'GWNativeSelect 6 宿主必须全部通过');
   assert.ok(Object.values(data.summary.menuResults).filter(Boolean).length >= 8, '右键菜单/对话框/Toast/推子专项至少 8 项通过');
+  const cfNative = data.summary.coverflowNative || {};
+  assert.ok(cfNative.pass === true, `原生 Coverflow 亮色打开态审计必须全部通过：${JSON.stringify(cfNative)}`);
+  assert.ok(cfNative.embedded && cfNative.embedded.contrastTotal === 0 && cfNative.embedded.rootLum >= 0.5, '非全屏 Coverflow 必须翻浅且可见文本对比度全部 >= 4.5');
+  assert.ok(cfNative.fullscreen && cfNative.fullscreen.contrastTotal === 0 && cfNative.fullscreen.rootLum <= 0.05 && cfNative.fullscreen.role === 'dialog', '全屏 Coverflow 必须保持暗房不翻转且可见文本对比度全部 >= 4.5');
   process.stdout.write('QIN772-MAIN-EVIDENCE=' + JSON.stringify(data.summary) + '\n');
 });
 

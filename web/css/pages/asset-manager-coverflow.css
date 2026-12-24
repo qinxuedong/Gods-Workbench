@@ -304,7 +304,7 @@ html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) .gw-c
   color: var(--gw-text) !important;
   border-color: var(--gw-border) !important;
 }
-html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) :is(h3, h4, .gw-coverflow-title, strong) {
+html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) :is(h3, h4, .gw-coverflow-title, strong, .gw-coverflow-current-name) {
   color: var(--gw-text) !important;
 }
 html[data-theme="light"] body .gw-coverflow:not(.gw-coverflow--fullscreen) :is(p, small, .gw-coverflow-subtitle, .gw-coverflow-meta) {

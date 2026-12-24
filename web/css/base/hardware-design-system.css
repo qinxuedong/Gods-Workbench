@@ -1629,7 +1629,7 @@ html[data-theme="light"] body tbody tr:hover {
 /* 弹窗、抽屉、菜单、右键菜单 */
 html[data-theme="light"] body .hw-modal-dialog,
 html[data-theme="light"] body .hw-drawer-panel,
-html[data-theme="light"] body [role="dialog"]:not(.gw-coverflow-overlay),
+html[data-theme="light"] body [role="dialog"]:not(.gw-coverflow-overlay):not(.gw-coverflow--fullscreen),
 html[data-theme="light"] body .modal-panel,
 html[data-theme="light"] body .dialog-panel,
 html[data-theme="light"] body .menu-panel,
