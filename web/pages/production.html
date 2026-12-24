@@ -26,6 +26,8 @@
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478">
   <link rel="stylesheet" href="/static/css/components/gw-native-select.css">
   <style>
+    /* 确保原生 hidden 属性不被 Tailwind .flex/.grid/.block 覆盖 */
+    [hidden] { display: none !important; }
     /* 页面主区重排，正文滚动与二维工作区各自保留。 */
     #productionWorkspace, #productionMain, #productionMain > div { min-width: 0; }
     #productionMain :is(h2,h3,p) { overflow-wrap: anywhere; }
@@ -691,11 +693,11 @@
   </div>
 
   <!-- QIN-764: CAS 409 版本冲突对比浮窗（严格遵守 GW-UI-FW-01） -->
-  <div id="stageConflictModal" hidden role="dialog" aria-modal="true" aria-labelledby="stageConflictTitle" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div id="stageConflictModal" hidden role="dialog" aria-modal="true" aria-labelledby="stageConflictTitle" data-floating-surface="stage-conflict" data-floating-kind="modal" data-floating-content="#stageConflictDialog" data-floating-dismiss="outside" data-floating-escape="close-only" class="fixed inset-0 z-50 flex items-center justify-center p-4">
     <div id="stageConflictDialog" class="w-full max-w-2xl rounded-xl p-4 space-y-3 shadow-2xl">
       <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--gw-border-subtle, rgba(255,255,255,0.14));">
         <h3 id="stageConflictTitle" class="gw-type-title">检测到版本冲突 (409 VERSION_CONFLICT)</h3>
-        <button type="button" id="stageConflictCloseBtn" class="hw-btn btn-size-sm" aria-label="关闭冲突对比弹窗" onclick="WorkbenchProduction.closeConflictModal()">✕</button>
+        <button type="button" id="stageConflictCloseBtn" data-floating-close class="hw-btn btn-size-sm" aria-label="关闭冲突对比弹窗" onclick="WorkbenchProduction.closeConflictModal()">✕</button>
       </div>
       <p id="stageConflictMessage" class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">服务端阶段版本已更新，您的本地输入已完整保留，未静默覆盖。</p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

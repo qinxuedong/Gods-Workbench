@@ -95,6 +95,7 @@ window.WorkbenchProduction = (function () {
     stageAbortController: null,
     orchestration: { status: 'idle' },
     orchBusy: false,
+    orchPollTimer: null,
     conflictState: null,
     conflictReturnFocus: null,
     conflictDismissUnreg: null
@@ -190,6 +191,7 @@ window.WorkbenchProduction = (function () {
   }
 
   function renderNotIntegratedState() {
+    stopOrchestrationPolling();
     state.pipelineId = '';
     state.pipelineVersion = 0;
     state.pipeline = null;
@@ -299,11 +301,14 @@ window.WorkbenchProduction = (function () {
     };
     const statusLabel = status => ({
       not_started: '未开始',
+      pending: '未开始',
       draft: '草稿中',
       running: '托管运行中',
-      waiting_gate: '待门禁确认',
+      waiting_gate: '待门禁审阅',
+      waiting_review: '待门禁审阅',
       paused: '已暂停',
       completed: '已完成',
+      cancelled: '已终止',
       failed: '执行失败'
     }[String(status || 'not_started').toLowerCase()] || String(status || '未开始'));
     return {
@@ -432,15 +437,62 @@ window.WorkbenchProduction = (function () {
     } catch (_) { /* 单元测试或受限环境跳过地址栏同步 */ }
   }
 
+  function isOrchestrationActiveStatus(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return s === 'running' || s === 'queued';
+  }
+
+  function isOrchestrationWaitingGate(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return s === 'waiting_gate' || s === 'waiting_review';
+  }
+
+  function formatOrchestrationError(err) {
+    if (!err) return '';
+    if (typeof err === 'string') return err.trim();
+    if (typeof err === 'object') {
+      const msg = String(err.message || err.detail || err.reason || '').trim();
+      const code = String(err.code || '').trim();
+      const stage = String(err.stage_code || err.stage || '').trim();
+      if (msg && code && !msg.includes(code)) return `${msg} (${code})`;
+      if (msg) return msg;
+      if (code) return stage ? `${stage}: ${code}` : code;
+      try { return JSON.stringify(err); } catch (_) { return '托管执行异常'; }
+    }
+    return String(err);
+  }
+
+  function stopOrchestrationPolling() {
+    if (state.orchPollTimer) {
+      clearTimeout(state.orchPollTimer);
+      state.orchPollTimer = null;
+    }
+  }
+
+  function startOrchestrationPolling(intervalMs = 1500) {
+    stopOrchestrationPolling();
+    if (!state.pipelineId) return;
+    if (!isOrchestrationActiveStatus(state.orchestration?.status)) return;
+    const targetPipelineId = state.pipelineId;
+    state.orchPollTimer = setTimeout(async () => {
+      state.orchPollTimer = null;
+      if (!state.pipelineId || state.pipelineId !== targetPipelineId) return;
+      await pollOrchestrationStatus();
+      if (state.pipelineId === targetPipelineId && isOrchestrationActiveStatus(state.orchestration?.status)) {
+        startOrchestrationPolling(intervalMs);
+      }
+    }, intervalMs);
+  }
+
   function renderStageRail() {
     const rail = document.getElementById('productionStageRail');
     if (!rail) return;
     const helper = backboneHelper();
     const stages = ensureBackboneStages();
     const orch = state.orchestration || {};
-    const runningStage = orch.status === 'running' ? helper.normalizeStageCode(orch.current_stage) : '';
-    const waitingGateStage = orch.status === 'waiting_gate'
-      ? helper.normalizeStageCode(orch.waiting_gate_stage || orch.current_stage)
+    const runningStage = isOrchestrationActiveStatus(orch.status) ? helper.normalizeStageCode(orch.current_stage) : '';
+    const waitingGateStage = isOrchestrationWaitingGate(orch.status)
+      ? helper.normalizeStageCode(orch.waiting_review_stage || orch.waiting_gate_stage || orch.current_stage)
       : '';
 
     stages.forEach(stage => {
@@ -448,7 +500,7 @@ window.WorkbenchProduction = (function () {
       if (!btn) return;
       const isActive = stage.stage_code === state.activeStageCode;
       const isRunning = stage.status === 'running' || runningStage === stage.stage_code;
-      const isGateWaiting = stage.status === 'waiting_gate' || waitingGateStage === stage.stage_code;
+      const isGateWaiting = isOrchestrationWaitingGate(stage.status) || waitingGateStage === stage.stage_code;
       const isCompleted = stage.status === 'completed';
 
       btn.classList?.toggle('active', isActive);
@@ -457,7 +509,7 @@ window.WorkbenchProduction = (function () {
       btn.classList?.toggle('gw-stage-completed', isCompleted);
       btn.setAttribute('aria-current', isActive ? 'true' : 'false');
       btn.setAttribute('data-stage-version', String(stage.version || 1));
-      btn.setAttribute('data-stage-state', isGateWaiting ? 'waiting_gate' : (isRunning ? 'running' : stage.status));
+      btn.setAttribute('data-stage-state', isGateWaiting ? 'waiting_review' : (isRunning ? 'running' : stage.status));
       if (stage.stale) btn.setAttribute('data-stage-stale', 'true');
       else btn.removeAttribute('data-stage-stale');
       const dirtyFlag = isStageDirty(stage.stage_code);
@@ -468,7 +520,7 @@ window.WorkbenchProduction = (function () {
       if (verTag) verTag.textContent = `v${stage.version || 1}`;
       const statusTag = btn.querySelector?.(`[data-stage-status="${stage.stage_code}"]`);
       if (statusTag) {
-        let label = helper.statusLabel(isGateWaiting ? 'waiting_gate' : (isRunning ? 'running' : stage.status));
+        let label = helper.statusLabel(isGateWaiting ? 'waiting_review' : (isRunning ? 'running' : stage.status));
         if (stage.stale) label += ' · 待复核';
         if (dirtyFlag) label += ' · 未保存草稿';
         statusTag.textContent = label;
@@ -476,7 +528,7 @@ window.WorkbenchProduction = (function () {
     });
   }
 
-  function renderStageEditor({ preserveLocalDraft = false } = {}) {
+  function renderStageEditor({ preserveLocalDraft = false, preserveSaveStatus = false } = {}) {
     const helper = backboneHelper();
     const stage = getActiveBackboneStage();
     if (!stage) return;
@@ -502,7 +554,7 @@ window.WorkbenchProduction = (function () {
     syncActiveStageFlags();
     const stageDraft = getStageDraft(stage.stage_code);
     const saveStatusEl = document.getElementById('stageSaveStatus');
-    if (saveStatusEl && !state.stageSaving) {
+    if (saveStatusEl && !state.stageSaving && !preserveSaveStatus) {
       saveStatusEl.textContent = state.pipelineId
         ? `当前阶段：${stage.shortLabel || stage.stage_code} · v${stage.version || 1}${state.stageDirty ? '（有未保存草稿）' : ''}`
         : '当前阶段：等待接入真实剧集流水线';
@@ -586,8 +638,8 @@ window.WorkbenchProduction = (function () {
     const orch = state.orchestration || { status: 'idle' };
     const status = String(orch.status || 'idle').toLowerCase();
     const hasPipeline = Boolean(state.pipelineId);
-    const isRunning = status === 'running' || status === 'queued';
-    const isPausedOrGate = status === 'paused' || status === 'waiting_gate';
+    const isRunning = isOrchestrationActiveStatus(status);
+    const isPausedOrGate = status === 'paused' || isOrchestrationWaitingGate(status);
 
     const readout = document.getElementById('orchStatusReadout');
     if (readout) {
@@ -596,16 +648,19 @@ window.WorkbenchProduction = (function () {
         queued: '排队中',
         running: '托管运行中',
         waiting_gate: '停靠门禁等待确认（可手改后从当前版本继续）',
+        waiting_review: '待门禁审阅（可手改后从当前版本继续或终止）',
         paused: '已暂停（可手改保存后从当前版本继续）',
         completed: '本轮托管已完成',
         cancelled: '已终止',
         failed: '托管异常中止'
       };
-      const stageHint = orch.waiting_gate_stage || orch.current_stage ? ` · 阶段 ${orch.waiting_gate_stage || orch.current_stage}` : '';
+      const gateStage = orch.waiting_review_stage || orch.waiting_gate_stage || orch.current_stage;
+      const stageHint = gateStage ? ` · 阶段 ${gateStage}` : '';
       const budgetHint = orch.max_model_calls
         ? ` · 调用 ${Number(orch.model_calls_used || 0)}/${Number(orch.max_model_calls)}`
         : '';
-      const errHint = orch.error ? ` · ${orch.error}` : '';
+      const errText = formatOrchestrationError(orch.error);
+      const errHint = errText ? ` · ${errText}` : '';
       readout.textContent = `托管状态：${labelMap[status] || status}${stageHint}${budgetHint}${errHint}`;
       readout.setAttribute('data-orchestration-status', status);
     }
@@ -627,7 +682,7 @@ window.WorkbenchProduction = (function () {
     setDisabled('orchCancelBtn', !hasPipeline || state.orchBusy || !(isRunning || isPausedOrGate));
   }
 
-  function hydrateBackboneFromPipeline(pipeline, { preserveLocalDraft = false } = {}) {
+  function hydrateBackboneFromPipeline(pipeline, { preserveLocalDraft = false, skipAutoPoll = false } = {}) {
     const helper = backboneHelper();
     state.backboneStages = helper.extractBackboneStages(pipeline || {});
     state.orchestration = pipeline?.orchestration && typeof pipeline.orchestration === 'object'
@@ -636,6 +691,13 @@ window.WorkbenchProduction = (function () {
     renderStageRail();
     renderStageEditor({ preserveLocalDraft });
     renderOrchestrationBar();
+    if (!skipAutoPoll) {
+      if (isOrchestrationActiveStatus(state.orchestration?.status)) {
+        startOrchestrationPolling();
+      } else {
+        stopOrchestrationPolling();
+      }
+    }
   }
 
   function applyUpdatedStage(updatedStage, pipelinePayload = null, options = {}) {
@@ -767,7 +829,10 @@ window.WorkbenchProduction = (function () {
 
   function closeConflictModal() {
     const modal = document.getElementById('stageConflictModal');
-    if (modal) modal.hidden = true;
+    if (modal) {
+      modal.hidden = true;
+      if (modal.style) modal.style.display = 'none';
+    }
     if (typeof state.conflictDismissUnreg === 'function') {
       try { state.conflictDismissUnreg(); } catch (_) {}
       state.conflictDismissUnreg = null;
@@ -795,7 +860,10 @@ window.WorkbenchProduction = (function () {
     if (localEl) localEl.textContent = state.conflictState.localDraft;
     if (verEl) verEl.textContent = `v${state.conflictState.serverVersion}`;
     if (serverEl) serverEl.textContent = state.conflictState.serverContent;
-    if (modal) modal.hidden = false;
+    if (modal) {
+      modal.hidden = false;
+      if (modal.style) modal.style.display = 'flex';
+    }
 
     const closeBtn = document.getElementById('conflictKeepDraftBtn') || document.getElementById('stageConflictCloseBtn');
     if (closeBtn && typeof closeBtn.focus === 'function') {
@@ -804,6 +872,22 @@ window.WorkbenchProduction = (function () {
 
     if (typeof state.conflictDismissUnreg === 'function') {
       try { state.conflictDismissUnreg(); } catch (_) {}
+    }
+    const fd = typeof window !== 'undefined' && window.FloatingDismissal?.register ? window.FloatingDismissal : null;
+    if (fd && modal) {
+      fd.register(modal, {
+        surface: 'stage-conflict',
+        kind: 'modal',
+        content: '#stageConflictDialog',
+        dismiss: 'outside',
+        escape: 'close-only',
+        isOpen: () => Boolean(modal && !modal.hidden),
+        onClose: () => {
+          if (modal && !modal.hidden) closeConflictModal();
+        }
+      });
+      state.conflictDismissUnreg = null;
+      return;
     }
     const onKeyDown = ev => {
       if (ev.key === 'Escape') {
@@ -816,16 +900,9 @@ window.WorkbenchProduction = (function () {
     };
     document.addEventListener?.('keydown', onKeyDown);
     modal?.addEventListener?.('click', onBackdropClick);
-    const gwUnreg = typeof window !== 'undefined' && window.GWFloatingDismissal?.register
-      ? window.GWFloatingDismissal.register({
-          element: document.getElementById('stageConflictDialog') || modal,
-          onDismiss: closeConflictModal
-        })
-      : null;
     state.conflictDismissUnreg = () => {
       document.removeEventListener?.('keydown', onKeyDown);
       modal?.removeEventListener?.('click', onBackdropClick);
-      if (typeof gwUnreg === 'function') gwUnreg();
     };
   }
 
@@ -984,7 +1061,7 @@ window.WorkbenchProduction = (function () {
       delete state.stageSavingMap[writeKey];
       syncActiveStageFlags();
       if (state.pipelineId === pipelineId && state.activeStageCode === stageCode && state.stageRequestSeq === reqSeq) {
-        renderStageEditor({ preserveLocalDraft: isStageDirty(stageCode, pipelineId) });
+        renderStageEditor({ preserveLocalDraft: isStageDirty(stageCode, pipelineId), preserveSaveStatus: true });
       }
     }
   }
@@ -1047,7 +1124,7 @@ window.WorkbenchProduction = (function () {
       delete state.stageSavingMap[writeKey];
       syncActiveStageFlags();
       if (state.pipelineId === pipelineId && state.activeStageCode === stageCode && state.stageRequestSeq === reqSeq) {
-        renderStageEditor({ preserveLocalDraft: isStageDirty(stageCode, pipelineId) });
+        renderStageEditor({ preserveLocalDraft: isStageDirty(stageCode, pipelineId), preserveSaveStatus: true });
       }
     }
   }
@@ -1057,7 +1134,7 @@ window.WorkbenchProduction = (function () {
     const stage = getActiveBackboneStage();
     if (!stage) return null;
     state.stageSaving = true;
-    renderStageEditor({ preserveLocalDraft: true });
+    renderStageEditor({ preserveLocalDraft: true, preserveSaveStatus: true });
     const statusEl = document.getElementById('stageSaveStatus');
     try {
       const payload = await requestJson(
@@ -1077,7 +1154,7 @@ window.WorkbenchProduction = (function () {
       return null;
     } finally {
       state.stageSaving = false;
-      renderStageEditor({ preserveLocalDraft: state.stageDirty });
+      renderStageEditor({ preserveLocalDraft: state.stageDirty, preserveSaveStatus: true });
     }
   }
 
@@ -1087,6 +1164,7 @@ window.WorkbenchProduction = (function () {
     if (!panel) return false;
     const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : Boolean(panel.hidden);
     panel.hidden = !nextOpen;
+    if (panel.style) panel.style.display = nextOpen ? 'flex' : 'none';
     if (btn) btn.setAttribute('aria-expanded', String(nextOpen));
     return nextOpen;
   }
@@ -1155,11 +1233,14 @@ window.WorkbenchProduction = (function () {
       );
       if (payload?.pipeline) {
         state.pipeline = payload.pipeline;
-        hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
+        hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: isStageDirty(state.activeStageCode) });
       } else if (payload?.orchestration) {
         state.orchestration = { ...payload.orchestration };
         renderStageRail();
         renderOrchestrationBar();
+        if (isOrchestrationActiveStatus(state.orchestration.status)) {
+          startOrchestrationPolling();
+        }
       } else if (payload?.status) {
         state.orchestration = {
           ...state.orchestration,
@@ -1168,6 +1249,9 @@ window.WorkbenchProduction = (function () {
         };
         renderStageRail();
         renderOrchestrationBar();
+        if (isOrchestrationActiveStatus(state.orchestration.status)) {
+          startOrchestrationPolling();
+        }
       }
       return payload;
     } catch (error) {
@@ -1182,17 +1266,49 @@ window.WorkbenchProduction = (function () {
 
   async function pollOrchestrationStatus() {
     if (!state.pipelineId) return null;
+    const targetPipelineId = state.pipelineId;
     try {
       const payload = await requestJson(
-        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/orchestration/status`
+        `/api/episode-pipelines/${encodeURIComponent(targetPipelineId)}/orchestration/status`
       );
+      if (state.pipelineId !== targetPipelineId) return null;
       if (payload?.pipeline) {
         state.pipeline = payload.pipeline;
-        hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
-      } else if (payload?.orchestration) {
-        state.orchestration = { ...payload.orchestration };
-        renderStageRail();
-        renderOrchestrationBar();
+        hydrateBackboneFromPipeline(payload.pipeline, {
+          preserveLocalDraft: isStageDirty(state.activeStageCode),
+          skipAutoPoll: true
+        });
+      } else {
+        if (payload?.orchestration && typeof payload.orchestration === 'object') {
+          state.orchestration = { ...payload.orchestration };
+        }
+        try {
+          const fresh = await requestJson(`/api/episode-pipelines/${encodeURIComponent(targetPipelineId)}`);
+          const freshPipeline = fresh?.pipeline || fresh;
+          if (state.pipelineId === targetPipelineId && freshPipeline && typeof freshPipeline === 'object') {
+            state.pipeline = freshPipeline;
+            if (payload?.orchestration && typeof payload.orchestration === 'object' && !freshPipeline.orchestration) {
+              freshPipeline.orchestration = { ...payload.orchestration };
+            }
+            hydrateBackboneFromPipeline(freshPipeline, {
+              preserveLocalDraft: isStageDirty(state.activeStageCode),
+              skipAutoPoll: true
+            });
+          } else if (state.pipelineId === targetPipelineId) {
+            renderStageRail();
+            renderStageEditor({ preserveLocalDraft: isStageDirty(state.activeStageCode) });
+            renderOrchestrationBar();
+          }
+        } catch (_) {
+          if (state.pipelineId === targetPipelineId) {
+            renderStageRail();
+            renderStageEditor({ preserveLocalDraft: isStageDirty(state.activeStageCode) });
+            renderOrchestrationBar();
+          }
+        }
+      }
+      if (!isOrchestrationActiveStatus(state.orchestration?.status)) {
+        stopOrchestrationPolling();
       }
       return payload;
     } catch (_) {
@@ -1202,6 +1318,7 @@ window.WorkbenchProduction = (function () {
 
   async function pauseOrchestration(reason = 'manual_pause') {
     if (state.orchBusy || !state.pipelineId) return null;
+    stopOrchestrationPolling();
     state.orchBusy = true;
     renderOrchestrationBar();
     try {
@@ -1213,7 +1330,7 @@ window.WorkbenchProduction = (function () {
         }
       );
       if (payload?.orchestration) state.orchestration = { ...payload.orchestration };
-      if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
+      if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: isStageDirty(state.activeStageCode) });
       else {
         renderStageRail();
         renderOrchestrationBar();
@@ -1254,6 +1371,16 @@ window.WorkbenchProduction = (function () {
         state.orchestration = { ...payload.orchestration };
         renderStageRail();
         renderOrchestrationBar();
+        if (isOrchestrationActiveStatus(state.orchestration.status)) {
+          startOrchestrationPolling();
+        }
+      } else if (payload?.status) {
+        state.orchestration = { ...state.orchestration, ...payload };
+        renderStageRail();
+        renderOrchestrationBar();
+        if (isOrchestrationActiveStatus(state.orchestration.status)) {
+          startOrchestrationPolling();
+        }
       }
       return payload;
     } catch (error) {
@@ -1273,6 +1400,7 @@ window.WorkbenchProduction = (function () {
 
   async function cancelOrchestration(reason = 'user_cancelled') {
     if (state.orchBusy || !state.pipelineId) return null;
+    stopOrchestrationPolling();
     state.orchBusy = true;
     renderOrchestrationBar();
     try {
@@ -1284,7 +1412,7 @@ window.WorkbenchProduction = (function () {
         }
       );
       if (payload?.orchestration) state.orchestration = { ...payload.orchestration };
-      if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
+      if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: isStageDirty(state.activeStageCode) });
       else {
         renderStageRail();
         renderOrchestrationBar();
@@ -2970,6 +3098,10 @@ window.WorkbenchProduction = (function () {
     window.lucide?.createIcons();
   }
 
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('beforeunload', stopOrchestrationPolling);
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {
@@ -3037,6 +3169,8 @@ window.WorkbenchProduction = (function () {
     toggleCrossStageConfig,
     startOrchestration,
     pollOrchestrationStatus,
+    startOrchestrationPolling,
+    stopOrchestrationPolling,
     pauseOrchestration,
     resumeOrchestration,
     cancelOrchestration,

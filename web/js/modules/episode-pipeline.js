@@ -3542,6 +3542,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     if (value === 'queued') return 'pending';
     if (value === 'succeeded') return 'completed';
     if (value === 'canceled') return 'cancelled';
+    if (value === 'waiting_gate') return 'waiting_review';
     if (['pending', 'running', 'waiting_review', 'paused', 'completed', 'failed', 'cancelled', 'interrupted'].includes(value)) {
       return value;
     }

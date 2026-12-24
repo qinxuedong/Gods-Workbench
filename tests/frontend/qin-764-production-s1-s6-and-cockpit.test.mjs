@@ -77,6 +77,22 @@ function createFakeElement(tag = 'div', id = '') {
       el.children.push(child);
       return child;
     },
+    insertBefore(child, ref) {
+      child.parentElement = el;
+      const idx = ref ? el.children.indexOf(ref) : -1;
+      if (idx >= 0) el.children.splice(idx, 0, child);
+      else el.children.push(child);
+      return child;
+    },
+    replaceChildren(...nodes) {
+      el.children.length = 0;
+      for (const node of nodes) {
+        if (node && typeof node === 'object') {
+          node.parentElement = el;
+          el.children.push(node);
+        }
+      }
+    },
     querySelector(selector) {
       return el.querySelectorAll(selector)[0] || null;
     },
@@ -861,4 +877,303 @@ test('AC2 真执行：agents.html 5 角色路由配置无自动付费调用 + �
   const jumpLink = queueList.querySelector('[data-cockpit-jump-production="true"]');
   assert.ok(jumpLink, '应渲染一键跳转剧集主舞台链接');
   assert.equal(jumpLink.getAttribute('href'), 'production.html?project_id=proj-99&pipeline_id=pipe-99');
+});
+
+test('QA 返修回归（阻断 1/2/5）：[hidden] 强隐藏规则、#stageConflictModal FloatingDismissal 属性注册与冲突按钮完整可执行', async () => {
+  const prodHtml = readText('web/pages/production.html');
+  const agentsHtml = readText('web/pages/agents.html');
+  assert.match(prodHtml, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/, 'production.html 必须包含 [hidden] 强隐藏规则防止 Tailwind .flex 覆盖');
+  assert.match(agentsHtml, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/, 'agents.html 必须包含 [hidden] 强隐藏规则');
+  assert.match(prodHtml, /id="stageConflictModal"[^>]*data-floating-surface="stage-conflict"/, '#stageConflictModal 必须声明 data-floating-surface');
+  assert.match(prodHtml, /id="stageConflictModal"[^>]*data-floating-content="#stageConflictDialog"/, '#stageConflictModal 必须声明 data-floating-content 避免 FloatingDismissal 吞噬弹窗内按钮点击');
+  assert.match(prodHtml, /id="stageConflictCloseBtn"[^>]*data-floating-close/, '#stageConflictCloseBtn 必须声明 data-floating-close');
+
+  const registeredCalls = [];
+  let pipeline = makeSamplePipeline();
+  const fetchImpl = async (url, options = {}) => {
+    if (url.startsWith('/api/projects/')) return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    if (url.startsWith('/api/episode-pipelines?')) return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    if (url.includes('/timeline-manifest')) return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    if (url.endsWith('/stages/S1') && options.method === 'PUT') {
+      const body = JSON.parse(options.body);
+      if (body.expected_version < 3) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            detail: {
+              code: 'VERSION_CONFLICT',
+              current_version: 3,
+              current_stage: { ...pipeline.backbone_stages[0], version: 3, current_content: { text: '服务端 v3 最新内容' } }
+            }
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          stage: { ...pipeline.backbone_stages[0], version: 4, current_content: body.content }
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({ search: '?project_id=proj-1&pipeline_id=pipe-1&stage=S1', fetchImpl });
+  harness.window.FloatingDismissal = {
+    register(el, opts) {
+      registeredCalls.push({ el, opts });
+    }
+  };
+  await new Promise(r => setTimeout(r, 20));
+  const api = harness.window.WorkbenchProduction;
+
+  // 验证跨阶段配置面板展开/折叠同步 display（阻断 5）
+  assert.equal(api.toggleCrossStageConfig(true), true);
+  assert.equal(harness.byId.get('orchCrossStagePanel').hidden, false);
+  assert.equal(harness.byId.get('orchCrossStagePanel').style.display, 'flex');
+  assert.equal(api.toggleCrossStageConfig(false), false);
+  assert.equal(harness.byId.get('orchCrossStagePanel').hidden, true);
+  assert.equal(harness.byId.get('orchCrossStagePanel').style.display, 'none');
+
+  // 触发 409 冲突弹窗并验证 window.FloatingDismissal.register 被正确调用
+  harness.byId.get('stageContentEditor').value = '本地编辑草稿 v1-local';
+  await api.saveCurrentStage();
+  assert.equal(harness.conflictModal.hidden, false);
+  assert.equal(harness.conflictModal.style.display, 'flex');
+  assert.equal(registeredCalls.length, 1, '应使用 window.FloatingDismissal.register 注册冲突弹窗');
+  assert.equal(registeredCalls[0].opts.content, '#stageConflictDialog');
+
+  // 验证冲突解决动作（force_resave）正常提交并关闭弹窗
+  await api.resolveConflict('force_resave');
+  assert.equal(harness.conflictModal.hidden, true);
+  assert.equal(harness.conflictModal.style.display, 'none');
+  assert.equal(api.getState().backboneStages.find(s => s.stage_code === 'S1').version, 4);
+  assert.match(harness.byId.get('stageSaveStatus').textContent, /已保存 S1 · v4/, '保存成功后不得被 finally 立即覆写状态文案');
+});
+
+test('QA 返修回归（阻断 3/4）：后端 waiting_review 识别、自动轮询同步当前阶段 Copilot 草稿、对象型 error 不渲染 [object Object]', async () => {
+  let pollStep = 0;
+  let pipeline = makeSamplePipeline({
+    backbone_stages: makeSamplePipeline().backbone_stages.map(s => (
+      s.stage_code === 'S1' ? { ...s, pending_drafts: [] } : s
+    ))
+  });
+
+  const fetchImpl = async (url, options = {}) => {
+    if (url.startsWith('/api/projects/')) return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    if (url.startsWith('/api/episode-pipelines?')) return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    if (url.includes('/timeline-manifest')) return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    if (url === '/api/episode-pipelines/pipe-1/orchestration/run') {
+      // 真实后端仅返回精简字段（不含 pipeline）
+      return { ok: true, status: 202, json: async () => ({ pipeline_id: 'pipe-1', status: 'running', mode: 'copilot', stage_range: ['S1'] }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/orchestration/status') {
+      pollStep += 1;
+      if (pollStep === 1) {
+        // 模拟真实后端返回 waiting_review（不含 pipeline 字段），同时服务端 S1 已写入 Copilot 草稿
+        pipeline = {
+          ...pipeline,
+          orchestration: { status: 'waiting_review', current_stage: 'S1', model_calls_used: 1, max_model_calls: 12 },
+          backbone_stages: pipeline.backbone_stages.map(s => (
+            s.stage_code === 'S1'
+              ? { ...s, status: 'waiting_review', pending_drafts: [{ draft_id: 'draft-0001', source: 'copilot', content: { text: '自动轮询刷出的 Copilot 草稿' } }] }
+              : s
+          ))
+        };
+        return { ok: true, status: 200, json: async () => ({ pipeline_id: 'pipe-1', orchestration: pipeline.orchestration }) };
+      }
+      // 模拟 503 失败时后端返回对象型 error
+      pipeline = {
+        ...pipeline,
+        orchestration: {
+          status: 'paused',
+          current_stage: 'S1',
+          error: { code: 'MODEL_INVOCATION_FAILED', message: '阶段 S1 模型调用失败（已暂停等待恢复或人工介入）：RuntimeError', stage_code: 'S1' }
+        }
+      };
+      return { ok: true, status: 200, json: async () => ({ pipeline_id: 'pipe-1', orchestration: pipeline.orchestration }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1') {
+      return { ok: true, status: 200, json: async () => ({ pipeline }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({ search: '?project_id=proj-1&pipeline_id=pipe-1&stage=S1', fetchImpl });
+  await new Promise(r => setTimeout(r, 20));
+  const api = harness.window.WorkbenchProduction;
+
+  assert.equal(harness.byId.get('stagePendingDraftsPanel').hidden, true);
+  await api.startOrchestration('copilot');
+  // 验证启动运行后已挂起自动轮询定时器
+  assert.ok(api.getState().orchPollTimer, 'startOrchestration 返回 running 后必须自动启动轮询定时器');
+  api.stopOrchestrationPolling();
+
+  // 执行一次轮询：即使 /orchestration/status 不含 pipeline，也会补拉整条 pipeline 刷新当前阶段 Copilot 草稿与 waiting_review 按钮态
+  await api.pollOrchestrationStatus();
+  assert.equal(harness.byId.get('stagePendingDraftsPanel').hidden, false, '当前阶段 S1 无需切走再切回即可看到 Copilot 候选草稿');
+  assert.match(harness.byId.get('stagePendingDraftsList').innerHTML, /draft-0001/);
+  assert.match(harness.byId.get('orchStatusReadout').textContent, /待门禁审阅/, 'waiting_review 应渲染中文状态而非原样英文');
+  assert.equal(harness.byId.get('orchResumeBtn').disabled, false, 'waiting_review 必须启用「从当前版本继续」按钮');
+  assert.equal(harness.byId.get('orchCancelBtn').disabled, false, 'waiting_review 必须启用「终止」按钮');
+
+  // 执行第二次轮询：验证对象型 error 不得渲染为 [object Object]
+  await api.pollOrchestrationStatus();
+  const readoutText = harness.byId.get('orchStatusReadout').textContent;
+  assert.ok(!readoutText.includes('[object Object]'), '对象型 orch.error 绝不得渲染为 [object Object]');
+  assert.match(readoutText, /MODEL_INVOCATION_FAILED/);
+});
+
+test('QA 返修回归（阻断 6）：agents.html 队列识别 active_run_id/active_job_id、支持直接输入 run_id 查阅并透传 pipeline_id', async () => {
+  const byId = new Map();
+  const reg = (tag, id, init = {}) => {
+    const el = createFakeElement(tag, id);
+    Object.assign(el, init);
+    byId.set(id, el);
+    return el;
+  };
+  reg('div', 'agentCockpitQueueHost');
+  reg('span', 'agentCockpitCostSummary');
+  reg('div', 'agentCockpitQueueList');
+  reg('a', 'agentRunJumpProduction', { hidden: true });
+  reg('input', 'agentTaskRunId', { value: '' });
+  reg('button', 'agentTaskLoad');
+  reg('span', 'agentTaskStatus');
+  reg('div', 'agentTaskTimeline');
+
+  const jsonResp = (data, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify(data),
+    json: async () => data
+  });
+
+  const fetchImpl = async url => {
+    if (url.startsWith('/api/episode-pipelines')) {
+      return jsonResp({
+        pipelines: [
+          {
+            pipeline_id: 'pipe-live-1',
+            project_id: 'proj-live-1',
+            title: '《神谕之地》EP02',
+            orchestration: {
+              status: 'waiting_review',
+              current_stage: 'S2',
+              active_run_id: 'arun_live_001',
+              active_job_id: 'job_live_001',
+              model_calls_used: 2,
+              max_model_calls: 12
+            }
+          }
+        ]
+      });
+    }
+    if (url === '/api/jobs/job_live_001') {
+      return jsonResp({ job_id: 'job_live_001', run_id: 'arun_live_001', status: 'waiting_review' });
+    }
+    if (url === '/api/jobs/arun_standalone_999') {
+      return jsonResp({ detail: { message: '任务不存在' } }, 404);
+    }
+    if (url === '/api/agent/runs/arun_live_001') {
+      return jsonResp({
+        run_id: 'arun_live_001',
+        project_id: 'proj-live-1',
+        status: 'waiting_review',
+        stage: 'S2',
+        version: 3,
+        cost_ledger: { recorded_model_calls: 0, state: 'unknown' }
+      });
+    }
+    if (url === '/api/agent/runs/arun_standalone_999') {
+      return jsonResp({
+        run_id: 'arun_standalone_999',
+        project_id: 'proj-live-1',
+        status: 'completed',
+        stage: 'S1',
+        version: 2,
+        cost_ledger: { recorded_model_calls: 1, state: 'recorded' }
+      });
+    }
+    if (url.includes('/events')) return jsonResp({ events: [] });
+    if (url.includes('/candidate')) return jsonResp({ candidate: null });
+    if (url.includes('/clarifications')) return jsonResp({ questions: [], is_pending: false });
+    if (url.includes('/exports')) return jsonResp({ exports: [] });
+    if (url.includes('/gates')) return jsonResp({ gates: [] });
+    return jsonResp({});
+  };
+
+  const document = {
+    readyState: 'complete',
+    body: { prepend() {}, appendChild() {} },
+    createElement: tag => createFakeElement(tag),
+    getElementById: id => byId.get(id) || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const storage = new Map([['workspace_project_id', 'proj-live-1']]);
+  const window = {
+    document,
+    location: { href: 'http://localhost/agents.html?project_id=proj-live-1', search: '?project_id=proj-live-1', origin: 'http://localhost' },
+    localStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: k => storage.delete(k)
+    },
+    fetch: fetchImpl,
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    URL,
+    URLSearchParams,
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    clearInterval() {}
+  };
+  const ctx = vm.createContext({
+    window,
+    document,
+    localStorage: window.localStorage,
+    location: window.location,
+    fetch: fetchImpl,
+    URL,
+    URLSearchParams,
+    console,
+    setTimeout: window.setTimeout,
+    clearTimeout: window.clearTimeout,
+    setInterval: window.setInterval,
+    clearInterval: window.clearInterval
+  });
+
+  vm.runInContext(readText('web/js/controllers/agent-tasks.js'), ctx, { filename: 'agent-tasks.js' });
+  await new Promise(r => setTimeout(r, 30));
+
+  // 1. 队列应正确读取 active_run_id / active_job_id 并渲染 [data-cockpit-load-run] 只读查阅按钮
+  const queueList = byId.get('agentCockpitQueueList');
+  assert.equal(queueList.children.length, 1);
+  assert.equal(queueList.children[0].getAttribute('data-cockpit-run-id'), 'arun_live_001');
+  const loadBtn = queueList.querySelector('[data-cockpit-load-run="arun_live_001"]');
+  assert.ok(loadBtn, '后端返回 active_run_id/active_job_id 时必须渲染「只读查阅」按钮');
+
+  // 2. 点击「只读查阅」加载后，跳转链接必须保留 pipeline_id，费用台账应同步显示已调用次数 2/12
+  loadBtn.dispatchEvent({ type: 'click' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(byId.get('agentRunJumpProduction').hidden, false);
+  assert.equal(
+    byId.get('agentRunJumpProduction').getAttribute('href'),
+    'production.html?project_id=proj-live-1&pipeline_id=pipe-live-1',
+    '查阅运行详情后，跳转回剧集主舞台链接必须携带 pipeline_id'
+  );
+  assert.match(byId.get('agentCockpitCostSummary').textContent, /已调用 2\/12 次/);
+
+  // 3. 手动输入独立 run_id（/api/jobs/{id} 返回 404）应自动回落 GET /api/agent/runs/{id} 成功读取
+  byId.get('agentTaskRunId').value = 'arun_standalone_999';
+  byId.get('agentTaskLoad').dispatchEvent({ type: 'click' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.match(byId.get('agentTaskStatus').textContent, /已读取任务 arun_standalone_999；状态：completed/);
 });

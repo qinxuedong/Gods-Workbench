@@ -26,6 +26,8 @@
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478">
   <link rel="stylesheet" href="/static/css/components/gw-native-select.css">
   <style>
+    /* 确保原生 hidden 属性不被 Tailwind .flex/.grid/.block 覆盖 */
+    [hidden] { display: none !important; }
     .aura-trace-row { cursor: pointer; border: 1px solid transparent; border-radius: 8px; padding: 4px 6px; transition: border-color .16s ease, background-color .16s ease; }
     .aura-trace-row:hover, .aura-trace-row:focus-visible, .aura-trace-row.is-expanded { border-color: rgba(223,195,132,.28); background: rgba(255,255,255,.035); outline: none; }
     .aura-trace-summary { min-width: 0; display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: start; gap: 8px; }
