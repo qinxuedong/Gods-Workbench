@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import time
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 @dataclass
 class FakeGateway:
     calls: list[Any]
+    fail_model_ref: str | None = None
 
     async def describe_capabilities(self, model_ref):
         from gw.agent_runtime.models import MessageRole, ModelCapabilities
@@ -38,6 +40,8 @@ class FakeGateway:
         from gw.agent_runtime.models import FinishReason, ModelInvocationResult
 
         self.calls.append(request)
+        if self.fail_model_ref and request.model_ref.root == self.fail_model_ref:
+            raise RuntimeError(f"simulated upstream failure for {self.fail_model_ref}")
         return ModelInvocationResult(
             content="synthetic test response",
             tool_calls=[],
@@ -1310,3 +1314,367 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
     ).json()["orchestration"]
     assert bridge_orch["status"] == "waiting_review"
     assert bridge_orch["waiting_gate_stage"] == "S1"
+
+
+def _build_live_worker_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    data_root = tmp_path / "data"
+    auth_db = tmp_path / "auth" / "auth.sqlite3"
+    video_root = tmp_path / "video"
+    monkeypatch.setenv("GW_RUNTIME_MODE", "test")
+    monkeypatch.setenv("GW_DATA_DIR", str(data_root))
+    monkeypatch.setenv("GW_LOCAL_AUTH_DB", str(auth_db))
+    monkeypatch.setenv("GW_VIDEO_DATA_DIR", str(video_root))
+    monkeypatch.setenv("GW_AUTH_MODE", "local_account")
+    monkeypatch.setenv("GW_DISABLE_AGENT_INTEGRATION", "0")
+    monkeypatch.setenv("GW_AGENT_MAX_MODEL_CALLS_PER_RUN", "8")
+
+    from gw.api import routes_projects
+    from gw.api.agent_integration import build_agent_integration
+    from gw.api.app import create_app
+    from gw.core import local_accounts, session
+    from gw.core.auth import AuthContext
+    from gw.core.runtime_paths import resolve_runtime_paths
+    from gw.projects_hub import service as projects_service_module
+    from gw.projects_hub.models import ProjectCreateRequest, ProjectType
+    from gw.projects_hub.service import ProjectsService, owner_key_for_context
+
+    session.reset_stores()
+    principal, session_token = local_accounts.create_first_admin(
+        "liveworkerowner", "EpisodeLive2026"
+    )
+    auth = AuthContext(
+        role=principal["role"],
+        subject=principal["user_id"],
+        mode="local_account",
+        identity_domain="local_account",
+    )
+    projects = ProjectsService(seed_golden_fixture=False, persistent=True)
+    monkeypatch.setattr(projects_service_module, "default_projects_service", projects)
+    monkeypatch.setattr(routes_projects, "default_projects_service", projects)
+    project_name = "后台Worker实测剧集"
+    project = projects.create_project(
+        ProjectCreateRequest(name=project_name, project_type=ProjectType.FILM),
+        owner_key=owner_key_for_context(auth),
+    )
+    gateway = FakeGateway(calls=[])
+    config: dict[str, Any] = {
+        "configured": True,
+        "default_provider_id": "fake-provider",
+        "providers": [
+            {
+                "provider_id": "fake-provider",
+                "configured": True,
+                "models": ["fake-model"],
+            }
+        ],
+    }
+
+    def model_resolver(provider_id: str | None, model: str | None) -> Mapping[str, str]:
+        selected_provider = provider_id or "fake-provider"
+        selected_model = model or "fake-model"
+        if selected_provider != "fake-provider" or selected_model != "fake-model":
+            raise ValueError("unsupported provider/model")
+        return {"provider_id": selected_provider, "model": selected_model}
+
+    integration = build_agent_integration(
+        gateway=gateway,
+        runtime_paths=resolve_runtime_paths(),
+        projects=projects,
+        model_resolver=model_resolver,
+        configuration_provider=lambda: config,
+        start_worker=True,
+    )
+    integration.worker.poll_seconds = 0.08
+    app = create_app(agent_integration_factory=integration)
+    return app, integration, projects, project.project_id, project_name, gateway, data_root, session_token
+
+
+def _wait_for_orchestration_status(
+    client: TestClient,
+    pipeline_id: str,
+    target_statuses: set[str],
+    *,
+    timeout_sec: float = 5.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout_sec
+    last_body: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        resp = client.get(f"/api/episode-pipelines/{pipeline_id}/orchestration/status")
+        assert resp.status_code == 200, resp.text
+        last_body = resp.json()
+        if last_body["orchestration"]["status"] in target_statuses:
+            return last_body
+        time.sleep(0.05)
+    raise AssertionError(
+        f"Timed out waiting for status in {target_statuses}; last={last_body}"
+    )
+
+
+def test_r3_ma_idle_pipeline_epoch_zero_bridge_writeback(
+    episode_host: EpisodeHarness,
+):
+    """R3/QA M-a：初始 idle pipeline（orchestration_epoch=0）直接调用 sync_stage_writeback 不抛 ValidationError 且不误报过期。"""
+    from gw.agent_episode.models import StageId
+
+    pipeline = _create_pipeline(episode_host, episode_code="EP05")
+    pid = pipeline["pipeline_id"]
+    bridge = episode_host.integration.bridge
+    assert bridge is not None
+
+    initial_st = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()["orchestration"]
+    assert initial_st["status"] == "idle"
+    assert initial_st["orchestration_epoch"] == 0
+
+    # 1) copilot 模式 epoch=0 写入待采纳草稿
+    copilot_wb = bridge.sync_stage_writeback(
+        pipeline_id=pid,
+        run_id="run-idle-copilot-0",
+        agent_stage=StageId.full_script,
+        content={"text": "idle 阶段 Copilot 草稿"},
+        mode="copilot",
+        orchestration_epoch=0,
+        diff_summary="idle epoch=0 copilot",
+    )
+    assert copilot_wb["written"] is True
+    assert copilot_wb["writeback_kind"] == "copilot_draft"
+
+    # 2) stage_auto 模式 epoch=0 写入正式版本
+    auto_wb = bridge.sync_stage_writeback(
+        pipeline_id=pid,
+        run_id="run-idle-auto-0",
+        agent_stage=StageId.full_script,
+        content={"text": "idle 阶段自动写回剧本"},
+        mode="stage_auto",
+        orchestration_epoch=0,
+        summary="idle epoch=0 stage_auto",
+    )
+    assert auto_wb["written"] is True
+    assert auto_wb["writeback_kind"] == "stage_commit"
+    assert auto_wb["stage_version"] == 2
+
+    # 3) 错误代际仍必须被围栏拦截
+    stale_wb = bridge.sync_stage_writeback(
+        pipeline_id=pid,
+        run_id="run-idle-stale-99",
+        agent_stage=StageId.full_script,
+        content={"text": "非法代际覆盖"},
+        mode="stage_auto",
+        orchestration_epoch=99,
+    )
+    assert stale_wb["written"] is False
+    assert stale_wb["rejected_reason"] == "ORCHESTRATION_EPOCH_STALE"
+
+
+def test_r3_m1_continuous_model_failure_converges_without_hot_retry_in_live_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """R3/QA M1：真实后台 worker 循环下模型持续失败必须立即收敛到 paused + error，停止热重试，故障恢复后可续跑完成。"""
+    from gw.core import session
+    from gw.core.session import session_cookie_name
+
+    (
+        app,
+        integration,
+        projects,
+        project_id,
+        project_name,
+        gateway,
+        data_root,
+        session_token,
+    ) = _build_live_worker_harness(tmp_path, monkeypatch)
+    gateway.fail_model_ref = "episode-orchestrator"
+
+    try:
+        with TestClient(
+            app,
+            base_url="http://localhost",
+            client=("127.0.0.1", 50000),
+            headers={"Origin": "http://localhost"},
+        ) as client:
+            client.cookies.set(session_cookie_name(), session_token)
+            host = EpisodeHarness(
+                client=client,
+                app=app,
+                integration=integration,
+                projects=projects,
+                project_id=project_id,
+                project_name=project_name,
+                gateway=gateway,
+                data_root=data_root,
+            )
+            pid = _create_pipeline(host, episode_code="EP06")["pipeline_id"]
+
+            run_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/run",
+                json={
+                    "mode": "cross_stage_auto",
+                    "action": "generate",
+                    "from_stage": "S1",
+                    "to_stage": "S2",
+                    "stop_gates": [],
+                    "max_model_calls": 6,
+                    "provider_id": "fake-provider",
+                    "model": "fake-model",
+                },
+            )
+            assert run_resp.status_code == 202, run_resp.text
+            orig_run_id = run_resp.json()["run_id"]
+
+            # 真实后台 worker 自动收敛到 paused + MODEL_INVOCATION_FAILED
+            paused_st = _wait_for_orchestration_status(client, pid, {"paused"})
+            assert paused_st["orchestration"]["error"] is not None
+            assert (
+                paused_st["orchestration"]["error"]["code"] == "MODEL_INVOCATION_FAILED"
+            )
+            assert paused_st["runtime"]["run_status"] == "paused"
+            assert paused_st["stage_versions"]["S1"] == 1
+
+            # 持续观察 >6 个后台轮询周期，确认绝无热重试
+            calls_at_pause = len(gateway.calls)
+            assert calls_at_pause == 1
+            time.sleep(0.55)
+            assert len(gateway.calls) == calls_at_pause
+
+            # 上游恢复后，调用默认 resume 接同一 run_id 自动跑完至 completed
+            gateway.fail_model_ref = None
+            resume_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/resume",
+                json={"expected_version": 1},
+            )
+            assert resume_resp.status_code == 200, resume_resp.text
+            assert resume_resp.json()["orchestration"]["active_run_id"] == orig_run_id
+            assert resume_resp.json()["orchestration"]["error"] is None
+
+            done_st = _wait_for_orchestration_status(client, pid, {"completed"})
+            assert done_st["orchestration"]["active_run_id"] is None
+            assert done_st["stage_versions"]["S1"] == 2
+            assert done_st["stage_versions"]["S2"] == 2
+    finally:
+        session.reset_stores()
+
+
+def test_r3_m2_default_resume_after_gate_preserves_manual_edit_and_advances_downstream_in_live_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """R3/QA M2：门禁停驻后用户手改当前阶段并调用默认 resume（不传 target_stage），必须保留手改且向下游推进。"""
+    from gw.core import session
+    from gw.core.session import session_cookie_name
+
+    (
+        app,
+        integration,
+        projects,
+        project_id,
+        project_name,
+        gateway,
+        data_root,
+        session_token,
+    ) = _build_live_worker_harness(tmp_path, monkeypatch)
+
+    try:
+        with TestClient(
+            app,
+            base_url="http://localhost",
+            client=("127.0.0.1", 50000),
+            headers={"Origin": "http://localhost"},
+        ) as client:
+            client.cookies.set(session_cookie_name(), session_token)
+            host = EpisodeHarness(
+                client=client,
+                app=app,
+                integration=integration,
+                projects=projects,
+                project_id=project_id,
+                project_name=project_name,
+                gateway=gateway,
+                data_root=data_root,
+            )
+            pid = _create_pipeline(host, episode_code="EP07")["pipeline_id"]
+
+            run_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/run",
+                json={
+                    "mode": "cross_stage_auto",
+                    "action": "generate",
+                    "from_stage": "S1",
+                    "to_stage": "S4",
+                    "stop_gates": ["S2"],
+                    "max_model_calls": 8,
+                    "provider_id": "fake-provider",
+                    "model": "fake-model",
+                },
+            )
+            assert run_resp.status_code == 202, run_resp.text
+            orig_run_id = run_resp.json()["run_id"]
+
+            # 真实后台 worker 自动推进 S1->S2 并停驻在 S2 门禁
+            gate_st = _wait_for_orchestration_status(client, pid, {"waiting_review"})
+            assert gate_st["orchestration"]["waiting_gate_stage"] == "S2"
+            assert gate_st["stage_versions"]["S1"] == 2
+            assert gate_st["stage_versions"]["S2"] == 2
+            assert gate_st["stage_versions"]["S3"] == 1
+
+            # 用户手改 S2 正文至 v3
+            marker = "MANUAL_EDIT_MARKER_R3_M2"
+            edit_resp = client.put(
+                f"/api/episode-pipelines/{pid}/stages/S2",
+                json={
+                    "expected_version": 2,
+                    "content": {"text": f"用户手改正文::{marker}"},
+                    "summary": "门禁后人工精修",
+                },
+            )
+            assert edit_resp.status_code == 200, edit_resp.text
+            assert edit_resp.json()["stage"]["version"] == 3
+
+            # 携带过期 expected_version=2 必须返回 409 VERSION_CONFLICT
+            stale_resume = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/resume",
+                json={"expected_version": 2},
+            )
+            assert stale_resume.status_code == 409
+            assert stale_resume.json()["detail"]["code"] == "VERSION_CONFLICT"
+
+            calls_before_resume = len(gateway.calls)
+            # 省略 target_stage 默认续跑：必须接同一 run_id、保留 S2 v3 并从 S3 推进至 completed
+            resume_resp = client.post(
+                f"/api/episode-pipelines/{pid}/orchestration/resume",
+                json={"expected_version": 3},
+            )
+            assert resume_resp.status_code == 200, resume_resp.text
+            resumed_orch = resume_resp.json()["orchestration"]
+            assert resumed_orch["active_run_id"] == orig_run_id
+            assert resumed_orch["current_stage"] == "S3"
+            assert resumed_orch["status"] == "running"
+
+            done_st = _wait_for_orchestration_status(client, pid, {"completed"})
+            assert done_st["orchestration"]["active_run_id"] is None
+            assert done_st["stage_versions"]["S2"] == 3
+            assert done_st["stage_versions"]["S3"] == 2
+            assert done_st["stage_versions"]["S4"] == 2
+
+            # 验证 S2 用户手改正文未被覆盖，且下游 S3/S4 上游 prompt 均真实携带手改 marker
+            pipe_detail = client.get(f"/api/episode-pipelines/{pid}").json()["pipeline"]
+            s2_final = next(
+                s for s in pipe_detail["backbone_stages"] if s["stage_code"] == "S2"
+            )
+            assert s2_final["version"] == 3
+            assert marker in s2_final["current_content"]["text"]
+
+            downstream_calls = gateway.calls[calls_before_resume:]
+            assert len(downstream_calls) == 2
+            for req in downstream_calls:
+                payload = json.loads(req.messages[0].content)
+                assert payload["stage_code"] in {"S3", "S4"}
+                assert (
+                    marker
+                    in payload["episode_backbone_snapshot"]["stages"]["S2"][
+                        "current_content"
+                    ]["text"]
+                )
+    finally:
+        session.reset_stores()

@@ -1111,23 +1111,32 @@ async def resume_episode_orchestration(
     _require_pipeline_write_access(
         pipeline_id, auth, projects_service=getattr(integration, "projects", None)
     )
+    prev_run_id = repository.get_orchestration(pipeline_id).get("active_run_id")
     orch = repository.resume_orchestration(
         pipeline_id,
         expected_version=expected_version,
         target_stage=target_stage,
     )
     runtime_result: dict[str, Any] | None = None
-    run_id = orch.get("active_run_id")
+    run_id = orch.get("active_run_id") or prev_run_id
     if run_id and integration is not None:
-        runtime_result = await integration.resume_episode_run(
-            auth,
-            fingerprint,
-            run_id=str(run_id),
-            pipeline_id=pipeline_id,
-            orchestration_epoch=int(orch["orchestration_epoch"]),
-            stage_snapshots=orch["stage_snapshots"],
-            request_id=f"req:ep-resume:{pipeline_id}:e{orch['orchestration_epoch']}",
-        )
+        if orch.get("status") == "completed":
+            await integration._sync_episode_runtime_run_state(
+                str(run_id),
+                target="succeeded",
+                reason="episode_orchestration_completed_on_resume",
+            )
+            runtime_result = integration.read_episode_run_status_row(str(run_id))
+        else:
+            runtime_result = await integration.resume_episode_run(
+                auth,
+                fingerprint,
+                run_id=str(run_id),
+                pipeline_id=pipeline_id,
+                orchestration_epoch=int(orch["orchestration_epoch"]),
+                stage_snapshots=orch["stage_snapshots"],
+                request_id=f"req:ep-resume:{pipeline_id}:e{orch['orchestration_epoch']}",
+            )
     return {
         "pipeline_id": pipeline_id,
         "orchestration": orch,

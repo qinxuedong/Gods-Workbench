@@ -289,7 +289,7 @@ class EpisodeStageWritebackPayload(EpisodeModel):
     agent_stage: StageId
     run_id: OpaqueId
     mode: OrchestrationMode
-    orchestration_epoch: int = Field(ge=1)
+    orchestration_epoch: int = Field(ge=0)
     expected_stage_version: int | None = Field(default=None, ge=1)
     artifact_id: OpaqueId | None = None
     version_id: OpaqueId | None = None

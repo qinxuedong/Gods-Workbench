@@ -1906,18 +1906,49 @@ def resume_orchestration(
                 409, "INVALID_STATE_TRANSITION", "当前剧集托管未处于 paused/waiting_review，无法续跑"
             )
         stages_map = _ensure_pipeline_backbone(raw, pipeline, persist=True)
-        stage_code = (
+        prev_status = str(record.get("status") or "")
+        prev_gate = record.get("waiting_gate_stage")
+        prev_current = str(record.get("current_stage") or "S1")
+        stage_range = list(record.get("stage_range") or [])
+        cas_stage = (
             normalize_stage_code(target_stage)
             if target_stage is not None
-            else str(record.get("current_stage") or "S1")
+            else prev_current
         )
-        current_stage_version = int(stages_map[stage_code].get("version") or 1)
+        current_stage_version = int(stages_map[cas_stage].get("version") or 1)
         if expected_int != current_stage_version:
             raise VersionConflictException(
                 expected_int,
                 current_stage_version,
-                f"续跑 CAS 校验失败：阶段 {stage_code} 当前版本为 {current_stage_version}",
+                f"续跑 CAS 校验失败：阶段 {cas_stage} 当前版本为 {current_stage_version}",
             )
+        versions_list = stages_map[cas_stage].get("versions") or []
+        latest_source = (
+            str(versions_list[-1].get("source") or "")
+            if versions_list and isinstance(versions_list[-1], dict)
+            else ""
+        )
+        base_ver = int((record.get("base_stage_versions") or {}).get(cas_stage) or 0)
+        manually_edited_after_start = (
+            latest_source in {"manual", "copilot_adopt"}
+            and current_stage_version > base_ver
+        )
+        advance_past_cas = (
+            prev_status == "waiting_review"
+            and cas_stage == (prev_gate or prev_current)
+        ) or (
+            prev_status == "paused"
+            and cas_stage == prev_current
+            and manually_edited_after_start
+        )
+        completed_on_resume = False
+        next_exec_stage = cas_stage
+        if advance_past_cas and cas_stage in stage_range:
+            idx = stage_range.index(cas_stage)
+            if idx + 1 < len(stage_range):
+                next_exec_stage = stage_range[idx + 1]
+            else:
+                completed_on_resume = True
         snapshots = {
             code: {
                 "version": int(stages_map[code].get("version") or 1),
@@ -1928,12 +1959,19 @@ def resume_orchestration(
         }
         now = storage.now_iso()
         record["orchestration_epoch"] = int(record.get("orchestration_epoch") or 0) + 1
-        record["status"] = "running"
-        record["current_stage"] = stage_code
         record["waiting_gate_stage"] = None
+        record["error"] = None
         record["stage_snapshots"] = snapshots
         record["resumed_from_version"] = current_stage_version
         record["updated_at"] = now
+        if completed_on_resume:
+            record["status"] = "completed"
+            record["current_stage"] = cas_stage
+            record["active_run_id"] = None
+            record["active_job_id"] = None
+        else:
+            record["status"] = "running"
+            record["current_stage"] = next_exec_stage
         _touch(raw, pipeline)
         _bump(raw)
         return _orchestration_view(raw, pipeline_id)

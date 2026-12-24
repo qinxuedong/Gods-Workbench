@@ -2272,6 +2272,57 @@ class AgentIntegration:
         executed_stages: list[str] = []
         writebacks: list[dict[str, Any]] = []
 
+        async def _handle_model_failure(stage_code: str, exc: Exception) -> dict[str, Any]:
+            live_after = episode_repo.get_orchestration(pipeline_id)
+            if int(live_after["orchestration_epoch"]) != epoch or live_after["status"] not in {
+                "queued",
+                "running",
+            }:
+                if live_after["status"] in {"paused", "waiting_review"}:
+                    await self._sync_episode_runtime_run_state(
+                        run_id,
+                        target="paused",
+                        reason=f"orchestration_{live_after['status']}",
+                    )
+                elif live_after["status"] == "completed":
+                    await self._sync_episode_runtime_run_state(
+                        run_id,
+                        target="succeeded",
+                        reason="episode_orchestration_completed",
+                    )
+                return {
+                    "status": live_after["status"],
+                    "executed_stages": executed_stages,
+                    "writebacks": writebacks,
+                    "model_calls_used": calls_used,
+                    "stopped_reason": "epoch_or_state_changed",
+                }
+            paused_err = episode_repo.update_orchestration_state(
+                pipeline_id,
+                expected_epoch=epoch,
+                status="paused",
+                current_stage=stage_code,
+                model_calls_used=calls_used,
+                error={
+                    "code": "MODEL_INVOCATION_FAILED",
+                    "message": f"阶段 {stage_code} 模型调用失败（已暂停等待恢复或人工介入）：{type(exc).__name__}",
+                    "stage_code": stage_code,
+                },
+            )
+            await self._sync_episode_runtime_run_state(
+                run_id,
+                target="paused",
+                reason=f"MODEL_INVOCATION_FAILED:{stage_code}",
+            )
+            return {
+                "status": paused_err["status"],
+                "executed_stages": executed_stages,
+                "writebacks": writebacks,
+                "model_calls_used": calls_used,
+                "error": paused_err["error"],
+                "stopped_reason": "model_invocation_failed",
+            }
+
         for stage_code in pending_stages:
             live_orch = episode_repo.get_orchestration(pipeline_id)
             if int(live_orch["orchestration_epoch"]) != epoch or live_orch["status"] not in {
@@ -2338,7 +2389,10 @@ class AgentIntegration:
                 tools=[],
                 limits=InvocationLimits(max_output_tokens=1024, timeout_seconds=30),
             )
-            inv_res = await self.gateway.invoke(inv_req)
+            try:
+                inv_res = await self.gateway.invoke(inv_req)
+            except Exception as exc:
+                return await _handle_model_failure(stage_code, exc)
             calls_used += 1
             produced_text = str(inv_res.content or "")
             content_payload: dict[str, Any] = {
@@ -2368,48 +2422,66 @@ class AgentIntegration:
                         "stopped_reason": wb.get("rejected_reason") or "writeback_rejected",
                     }
             else:
-                if mode == "copilot":
-                    draft_res = episode_repo.record_stage_draft(
-                        pipeline_id,
-                        stage_code,
-                        content=content_payload,
-                        diff_summary=f"copilot:{stage_code}",
-                        run_id=run_id,
-                        expected_epoch=epoch,
-                    )
-                    writebacks.append(
-                        {
-                            "written": True,
-                            "writeback_kind": "copilot_draft",
-                            "stage_code": stage_code,
-                            "draft_id": draft_res["draft"]["draft_id"],
+                try:
+                    if mode == "copilot":
+                        draft_res = episode_repo.record_stage_draft(
+                            pipeline_id,
+                            stage_code,
+                            content=content_payload,
+                            diff_summary=f"copilot:{stage_code}",
+                            run_id=run_id,
+                            expected_epoch=epoch,
+                        )
+                        writebacks.append(
+                            {
+                                "written": True,
+                                "writeback_kind": "copilot_draft",
+                                "stage_code": stage_code,
+                                "draft_id": draft_res["draft"]["draft_id"],
+                            }
+                        )
+                    else:
+                        cur_ver = int(
+                            episode_repo.get_backbone_stage(pipeline_id, stage_code)[
+                                "stage"
+                            ]["version"]
+                        )
+                        commit_res = episode_repo.commit_stage_version(
+                            pipeline_id,
+                            stage_code,
+                            content=content_payload,
+                            expected_version=cur_ver,
+                            source="agent_writeback",
+                            summary=f"orchestration:{mode}:{action}:{stage_code}",
+                            run_id=run_id,
+                            allow_while_active=True,
+                            expected_epoch=epoch,
+                        )
+                        writebacks.append(
+                            {
+                                "written": True,
+                                "writeback_kind": "stage_commit",
+                                "stage_code": stage_code,
+                                "stage_version": commit_res["stage"]["version"],
+                            }
+                        )
+                except CleanroomException as exc:
+                    if exc.code in {"ORCHESTRATION_EPOCH_STALE", "VERSION_CONFLICT"}:
+                        live_after = episode_repo.get_orchestration(pipeline_id)
+                        if live_after["status"] in {"paused", "waiting_review"}:
+                            await self._sync_episode_runtime_run_state(
+                                run_id,
+                                target="paused",
+                                reason=f"writeback_fenced:{exc.code}",
+                            )
+                        return {
+                            "status": live_after["status"],
+                            "executed_stages": executed_stages,
+                            "writebacks": writebacks,
+                            "model_calls_used": calls_used,
+                            "stopped_reason": exc.code,
                         }
-                    )
-                else:
-                    cur_ver = int(
-                        episode_repo.get_backbone_stage(pipeline_id, stage_code)[
-                            "stage"
-                        ]["version"]
-                    )
-                    commit_res = episode_repo.commit_stage_version(
-                        pipeline_id,
-                        stage_code,
-                        content=content_payload,
-                        expected_version=cur_ver,
-                        source="agent_writeback",
-                        summary=f"orchestration:{mode}:{action}:{stage_code}",
-                        run_id=run_id,
-                        allow_while_active=True,
-                        expected_epoch=epoch,
-                    )
-                    writebacks.append(
-                        {
-                            "written": True,
-                            "writeback_kind": "stage_commit",
-                            "stage_code": stage_code,
-                            "stage_version": commit_res["stage"]["version"],
-                        }
-                    )
+                    raise
 
             executed_stages.append(stage_code)
             episode_repo.update_orchestration_state(
@@ -2457,7 +2529,10 @@ class AgentIntegration:
                         tools=[],
                         limits=InvocationLimits(max_output_tokens=512, timeout_seconds=30),
                     )
-                    await self.gateway.invoke(review_req)
+                    try:
+                        await self.gateway.invoke(review_req)
+                    except Exception as exc:
+                        return await _handle_model_failure(stage_code, exc)
                     calls_used += 1
                 waiting = episode_repo.update_orchestration_state(
                     pipeline_id,
