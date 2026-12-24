@@ -123,6 +123,33 @@ textarea[data-gw-text-surface-enhanced="true"] {
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
+/* 2.1 高特异度语义 Token 守护：对抗旧版 theme.css (#111722 !important) 与 asset-review.css (#111620 !important) 的全局 textarea 强刷 */
+html body .gw-text-surface,
+html body [data-gw-text-surface],
+html body textarea.gw-text-surface,
+html body textarea[data-gw-text-surface-enhanced="true"],
+html.studio-theme-dark body .gw-text-surface,
+html.studio-theme-dark body [data-gw-text-surface],
+html.studio-theme-dark body textarea.gw-text-surface,
+html.studio-theme-dark body textarea[data-gw-text-surface-enhanced="true"],
+html body.studio-theme-dark .gw-text-surface,
+html body.studio-theme-dark [data-gw-text-surface],
+html body.studio-theme-dark textarea.gw-text-surface,
+html body.studio-theme-dark textarea[data-gw-text-surface-enhanced="true"],
+html[data-theme="dark"] body .gw-text-surface,
+html[data-theme="dark"] body [data-gw-text-surface],
+html[data-theme="dark"] body textarea.gw-text-surface,
+html[data-theme="dark"] body textarea[data-gw-text-surface-enhanced="true"],
+html[data-theme="light"] body .gw-text-surface,
+html[data-theme="light"] body [data-gw-text-surface],
+html[data-theme="light"] body textarea.gw-text-surface,
+html[data-theme="light"] body textarea[data-gw-text-surface-enhanced="true"] {
+  background: var(--gw-text-surface-bg) !important;
+  background-color: var(--gw-text-surface-bg) !important;
+  color: var(--gw-text-surface-fg) !important;
+  border-color: var(--gw-text-surface-border) !important;
+}
+
 /* 独立外框内的正文体去重外边框 */
 .gw-text-surface-shell > .gw-text-surface,
 .gw-text-surface-shell > [data-gw-text-surface] {
@@ -174,10 +201,34 @@ textarea[data-gw-text-surface-enhanced="true"]::selection {
 [data-gw-text-surface]:focus,
 [data-gw-text-surface]:focus-visible,
 textarea[data-gw-text-surface-enhanced="true"]:focus,
-textarea[data-gw-text-surface-enhanced="true"]:focus-visible {
+textarea[data-gw-text-surface-enhanced="true"]:focus-visible,
+html.studio-theme-dark body .gw-text-surface:focus,
+html.studio-theme-dark body .gw-text-surface:focus-visible,
+html.studio-theme-dark body [data-gw-text-surface]:focus,
+html.studio-theme-dark body [data-gw-text-surface]:focus-visible,
+html.studio-theme-dark body textarea[data-gw-text-surface-enhanced="true"]:focus,
+html.studio-theme-dark body textarea[data-gw-text-surface-enhanced="true"]:focus-visible,
+html body.studio-theme-dark .gw-text-surface:focus,
+html body.studio-theme-dark .gw-text-surface:focus-visible,
+html body.studio-theme-dark [data-gw-text-surface]:focus,
+html body.studio-theme-dark [data-gw-text-surface]:focus-visible,
+html body.studio-theme-dark textarea[data-gw-text-surface-enhanced="true"]:focus,
+html body.studio-theme-dark textarea[data-gw-text-surface-enhanced="true"]:focus-visible,
+html[data-theme="dark"] body .gw-text-surface:focus,
+html[data-theme="dark"] body .gw-text-surface:focus-visible,
+html[data-theme="dark"] body [data-gw-text-surface]:focus,
+html[data-theme="dark"] body [data-gw-text-surface]:focus-visible,
+html[data-theme="dark"] body textarea[data-gw-text-surface-enhanced="true"]:focus,
+html[data-theme="dark"] body textarea[data-gw-text-surface-enhanced="true"]:focus-visible,
+html[data-theme="light"] body .gw-text-surface:focus,
+html[data-theme="light"] body .gw-text-surface:focus-visible,
+html[data-theme="light"] body [data-gw-text-surface]:focus,
+html[data-theme="light"] body [data-gw-text-surface]:focus-visible,
+html[data-theme="light"] body textarea[data-gw-text-surface-enhanced="true"]:focus,
+html[data-theme="light"] body textarea[data-gw-text-surface-enhanced="true"]:focus-visible {
   outline: none;
-  border-color: var(--gw-text-surface-focus);
-  box-shadow: 0 0 0 2px var(--gw-text-surface-focus-ring);
+  border-color: var(--gw-text-surface-focus) !important;
+  box-shadow: 0 0 0 2px var(--gw-text-surface-focus-ring) !important;
 }
 
 .gw-text-surface:disabled,
@@ -280,6 +331,7 @@ textarea[data-gw-text-surface-enhanced="true"]:disabled {
   .gw-text-surface,
   [data-gw-text-surface],
   textarea.gw-text-surface,
+  textarea[data-gw-text-surface-enhanced="true"],
   .gw-text-surface-zoom-pill {
     transition: none;
     transform: none;

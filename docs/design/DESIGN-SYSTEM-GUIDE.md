@@ -110,11 +110,11 @@
 4. **业务与值同步契约**：点击自绘选项更新底层 `select.value` 并触发原生 `input`/`change`（业务监听一次收到新值）；外部 `page.select_option()`、直接写入 `select.value`（value setter 拦截同步）、异步替换 `innerHTML`/`options` 及修改 `disabled` 均实时同步到触发器文案、选中态与菜单项。已挂载选项的 `registry-select-menu` 胶囊沿用既有语义。
 5. **CI 与验收要求**：改动下拉样式或控制器后必须通过 `tests/frontend/qin-631-native-select-pilot.test.mjs`（Token、浅底深字、60 处源码基线与防裸 hex 棘轮）及本标准对应窄测（真实浏览器断言弹层计算样式、无系统蓝高亮、模态内不误关与 `select_option` 兼容）。设计评审与 Code Review 发现新的未包装自绘私有下拉、系统原生蓝底弹层或旧主题硬编码色，一律打回。
 
-### 4.2 文本输入与文档预览统一标准（`GW-UI-TXT-01`，强制）
+### 4.2 文本输入与文档预览统一标准（GW-UI-TXT-01，强制）
 
 > **视觉真源**：素材库文本资产详情预览与正文编辑控制台（`.asset-detail-console-editor-shell` / `.asset-detail-console-textarea` / `.asset-detail-console-document`，`QIN-688` 已验收基线）。
 > **实现载体**：`web/css/components/gw-text-surface.css` 与 `web/js/core/gw-text-surface.js`（`window.GWTextSurface`）。
-> **适用强制级别**：全站 10 个核心产品页、内嵌页（`web/embeds/episode-pipeline.html`）、弹窗/抽屉内的多行 `<textarea>`、可编辑文档区（`contenteditable`）与长文本/Markdown/JSON/Prompt/Log/结果预览块（`.gw-text-surface` / `[data-gw-text-surface]`），后续新增或改造**一律按本标准执行**，严禁回退到历史冷蓝灰（`#182532` / `#18232d` 或 `--sf-raised !important`）或暗色硬编码底色。
+> **适用强制级别**：全站 10 个核心产品页、内嵌页（`web/embeds/episode-pipeline.html`）、弹窗/抽屉内的多行 `<textarea>`、可编辑文档区（`contenteditable`）与长文本/Markdown/JSON/Prompt/Log/结果预览块（`.gw-text-surface` / `[data-gw-text-surface]`），后续新增或改造**一律按本标准执行**，严禁回退到历史冷蓝灰（`#182532` / `#18232d`、`bg-slate-*` 或 `--sf-raised !important`）或暗色硬编码底色。
 
 1. **表面色板与双主题语义 Token（零裸 hex）**：
    - 统一消费语义变量：编辑与文档承载底 `var(--gw-surface-bg)`、外框容器 `var(--gw-surface-panel)`、正文 `var(--gw-text)`、辅助/占位符 `var(--gw-text-muted)`、边框 `1px solid var(--gw-border)`、聚焦态 `border-color: var(--gold-medium)` 与香槟金焦点环 `rgb(226 196 120 / 0.16)`、选区高亮 `rgb(226 196 120 / 0.38)`。

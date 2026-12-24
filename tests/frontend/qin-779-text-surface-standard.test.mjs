@@ -770,4 +770,34 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
     env.api.enhanceAll(env.doc);
     assert.equal(dynTa.dataset.gwTextSurfaceEnhanced, 'true');
   });
+
+  test('QA 阻断回归：高特异度 Token 守护压过 theme.css (#111722 !important) 与 asset-review.css (#111620 !important) 强刷，且对齐 AC3 与 reduced-motion', () => {
+    const css = fs.readFileSync(CSS_PATH, 'utf8');
+    // 必须具备高于 html.studio-theme-dark body textarea (0,1,3) 与 .studio-theme-dark textarea (0,1,1) 的特异度与 !important
+    assert.match(
+      css,
+      /html\.studio-theme-dark\s+body\s+textarea\[data-gw-text-surface-enhanced="true"\][^{]*\{[^}]*background-color:\s*var\(--gw-text-surface-bg\)\s*!important;[^}]*color:\s*var\(--gw-text-surface-fg\)\s*!important;[^}]*border-color:\s*var\(--gw-text-surface-border\)\s*!important;/s,
+      'gw-text-surface.css 必须以高特异度 + !important 压过 theme.css 与 asset-review.css 的旧 textarea 强刷',
+    );
+    assert.match(
+      css,
+      /html\.studio-theme-dark\s+body\s+textarea\[data-gw-text-surface-enhanced="true"\]:focus[^{]*\{[^}]*border-color:\s*var\(--gw-text-surface-focus\)\s*!important;/s,
+      '聚焦金边同样必须压过 theme.css 的 border-color: #334155 !important',
+    );
+    assert.match(
+      css,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*textarea\[data-gw-text-surface-enhanced="true"\]/,
+      'prefers-reduced-motion 必须覆盖自动增强的裸 textarea',
+    );
+    const guide = fs.readFileSync(
+      path.join(REPO_ROOT, 'docs/design/DESIGN-SYSTEM-GUIDE.md'),
+      'utf8',
+    );
+    assert.match(
+      guide,
+      /^### 4\.2 文本输入与文档预览统一标准（GW-UI-TXT-01，强制）$/m,
+      'DSG §4.2 标题必须与票面指定字符串逐字一致（无反引号）',
+    );
+    assert.match(guide, /bg-slate-\*/, 'DSG §4.2 禁令必须包含 bg-slate-* 字样');
+  });
 });
