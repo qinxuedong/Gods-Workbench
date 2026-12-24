@@ -172,7 +172,7 @@
     .gw-canvas-notice { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 60; padding: 6px 12px; border-radius: 8px; border: 1px solid rgb(223 195 132 / 0.55); background: var(--gw-surface-overlay, rgb(17 20 29)); color: var(--text-main, rgb(248 250 252)); font-size: var(--gw-type-body-sm); box-shadow: 0 10px 26px rgb(0 0 0 / 0.5); pointer-events: none; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
     .gw-canvas-notice[hidden] { display: none !important; }
     /* QIN-780：多图端口数量徽标、顺序弹层与连线序号 */
-    .canvas-workspace-node .port-count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px; margin-left: 4px; padding: 0 5px; border-radius: 999px; border: 1px solid rgb(223 195 132 / 0.7); background: rgb(223 195 132 / 0.18); color: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; pointer-events: auto; }
+    .canvas-workspace-node .port-count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px; margin-left: 4px; padding: 0 5px; border-radius: 999px; border: 1px solid rgb(223 195 132 / 0.7); background: rgb(223 195 132 / 0.18); color: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: var(--gw-type-label-sm); font-weight: 700; line-height: 1; cursor: pointer; pointer-events: auto; }
     .canvas-workspace-node .port-count-badge:hover { background: rgb(223 195 132 / 0.34); }
     .gw-canvas-port-order-popover { position: fixed; z-index: 985; min-width: 240px; max-width: 320px; padding: 10px; border-radius: 10px; border: 1px solid rgb(223 195 132 / 0.65); background: var(--gw-surface-overlay, rgb(17 20 29)); color: var(--text-main, rgb(248 250 252)); box-shadow: 0 14px 36px rgb(0 0 0 / 0.65); }
     .gw-canvas-port-order-title { font-size: var(--gw-type-label-md); font-weight: 700; color: var(--gw-warning, rgb(223 195 132)); margin-bottom: 3px; }
@@ -181,12 +181,12 @@
     .gw-canvas-port-order-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px; border: 1px solid rgb(148 163 184 / 0.3); background: var(--gw-surface-card, rgb(24 28 40)); color: var(--text-main, rgb(241 245 249)); font-size: var(--gw-type-label-lg); cursor: grab; user-select: none; }
     .gw-canvas-port-order-item:hover { border-color: rgb(223 195 132 / 0.75); }
     .gw-canvas-port-order-item.is-dragging { opacity: 0.72; border-color: rgb(223 195 132); background: rgb(223 195 132 / 0.16); cursor: grabbing; }
-    .gw-canvas-port-order-grip { color: var(--text-dim, rgb(148 163 184)); font-size: 12px; letter-spacing: -1px; }
-    .gw-canvas-port-order-index { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(223 195 132 / 0.22); color: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: 11px; font-weight: 700; flex-shrink: 0; }
+    .gw-canvas-port-order-grip { color: var(--text-dim, rgb(148 163 184)); font-size: var(--gw-type-label-sm); letter-spacing: -1px; }
+    .gw-canvas-port-order-index { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(223 195 132 / 0.22); color: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: var(--gw-type-label-sm); font-weight: 700; flex-shrink: 0; }
     .gw-canvas-port-order-source { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .gw-canvas-port-order-port { color: var(--text-dim, rgb(148 163 184)); font-size: 11px; }
+    .gw-canvas-port-order-port { color: var(--text-dim, rgb(148 163 184)); font-size: var(--gw-type-label-sm); }
     .gw-canvas-wire-order-halo { fill: rgb(17 20 29); stroke: rgb(223 195 132); stroke-width: 1.4; }
-    .gw-canvas-wire-order-text { fill: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: 10px; font-weight: 700; pointer-events: none; }
+    .gw-canvas-wire-order-text { fill: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: var(--gw-type-label-sm); font-weight: 700; pointer-events: none; }
     html[data-theme="light"] .canvas-workspace-node .port-count-badge { background: rgb(212 181 108 / 0.22); color: rgb(117 85 28); border-color: rgb(117 85 28 / 0.55); }
     html[data-theme="light"] .gw-canvas-port-order-popover { background: rgb(255 255 255); border-color: rgb(198 196 188); color: rgb(30 32 36); box-shadow: 0 14px 36px rgb(45 42 34 / 0.18); }
     html[data-theme="light"] .gw-canvas-port-order-title { color: rgb(117 85 28); }
