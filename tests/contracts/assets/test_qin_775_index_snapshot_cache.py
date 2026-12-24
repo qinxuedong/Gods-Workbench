@@ -221,10 +221,6 @@ def test_snapshot_build_through_checkpoint_releases_global_lock(
     runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC4：真实 ``_checkpoint`` 入口构建根快照期间，其他 worker 能立即取到锁。"""
-def test_snapshot_build_through_checkpoint_releases_global_lock(
-    runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """AC4：真实 ``_checkpoint`` 入口构建根快照期间，其他 worker 能立即取到锁。"""
     _activate_db(runtime)
     job = _job()
     scanner = _scanner(runtime, monkeypatch)
@@ -355,10 +351,11 @@ def test_key_change_during_build_rebuilds_once(
 
 
 # AC5：1,000 文件 ``hash_files=true`` 小规模吞吐基准。
-# 本机实测（Windows 11 / RTX 5090 工作站，TestClient 端到端）：
-# - 修复前（``027c9d03``）：16.0 文件/秒（62.56s / 1,000 文件）；
-# - 修复后：18.0 ~ 21.5 文件/秒（1,000 文件 46.8 ~ 55.6s）。
-# 阈值取实测下限的 1/3（设计表「3× 安全余量」口径），避免脆断言；本基准同时
+# 独立 A/B 实测（merge-base ``0dd4a037`` vs 本 PR HEAD，Windows / TestClient 端到端）：
+# - 修复前（``0dd4a037``，纯净库）：18.6 ~ 19.3 文件/秒（51.8 ~ 53.7s），根快照构建 53 次；
+# - 修复后：21.5 ~ 21.8 文件/秒（45.8 ~ 46.5s），根快照构建 3 次；
+# - 预置 3 万库存时：11.9 ~ 13.6 → 16.8 ~ 17.0 文件/秒（全库快照重读 58 → 4 次）。
+# 阈值取修复前基线的 1/3（设计表「3× 安全余量」口径），避免脆断言；本基准同时
 # 断言根快照构建次数，缓存被击穿（每个 chunk 重建一次）时必然失败。
 BENCH_FILE_COUNT = 1000
 BENCH_MIN_FILES_PER_SECOND = 6.0

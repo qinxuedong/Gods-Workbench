@@ -9,7 +9,6 @@
     "tests/contracts/assets/test_qin_775_index_snapshot_cache.py",
     "tests/contracts/assets/test_qin_370_asset_index_batching.py",
     "tests/contracts/assets/test_qin_722_registry_sqlite_store.py",
-    "tests/contracts/assets/test_mvp1_t0_alias_offline.py",
     "tests/hygiene/fixtures/admissions/issue-1098.json"
   ],
   "admitted_files": [],

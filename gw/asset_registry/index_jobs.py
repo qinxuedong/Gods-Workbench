@@ -6616,10 +6616,10 @@ class IndexJobs:
                             # 替换会抛 PermissionError。这里跳过本个节流点、下一批继续，
                             # 绝不把状态盘抖动算成素材文件不可读而整单失败（INDEX_FILE_ERRORS）。
                             with suppress(OSError):
-                                # QIN-775：检查点在锁外执行；锁内只做最新状态回读与落盘。
-                                self._hot_checkpoint(job_id, attempt)
+                                # QIN-775：检查点在锁外执行并返回最新任务快照；锁内只
+                                # 更新扫描进度后落盘（保持既有 _checkpoint 桩契约）。
+                                job = self._hot_checkpoint(job_id, attempt)
                                 with self.condition:
-                                    job = self.store.read()["jobs"][job_id]
                                     job["scanned"] = max(resume_scanned_floor, len(files))
                                     self._save_progress(job)
                             progress_saved_at = now
@@ -6629,10 +6629,9 @@ class IndexJobs:
                         ):
                             time.sleep(SCAN_THROTTLE_SECONDS)
                     except OSError:
-                        # QIN-775：检查点在锁外执行，锁内基于最新状态累加错误计数。
-                        self._checkpoint(job_id, attempt)
+                        # QIN-775：检查点在锁外执行并返回最新任务快照；锁内累加错误计数。
+                        job = self._checkpoint(job_id, attempt)
                         with self.condition:
-                            job = self.store.read()["jobs"][job_id]
                             job["error_count"] += 1
                             self._save(job)
                             if job["error_count"] >= 100:
