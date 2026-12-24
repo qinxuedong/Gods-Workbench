@@ -257,7 +257,10 @@ def patch_thumbnail_settings(
                     "缩略图设置已变化，请重新读取后重试",
                 )
         current = raw["thumbnails"]
-        current.setdefault("format", DEFAULT_THUMBNAIL_FORMAT)
+        # 既有落盘值缺失或非法（含 None）时先归一为默认格式，避免无关字段 PATCH
+        # 的响应与紧随冷读口径矛盾，也避免非法值继续留在设置文件里。
+        if current.get("format") not in ("jxl", "webp"):
+            current["format"] = DEFAULT_THUMBNAIL_FORMAT
         for key in ("mode", "directory", "cache_folder"):
             if payload.get(key) is not None:
                 current[key] = str(payload.get(key))
@@ -2118,7 +2121,9 @@ def write_preview_fast_cache(
     try:
         width = max(64, min(2048, int((payload or {}).get("w") or 256)))
         video = path.suffix.lower() in _VIDEO_SUFFIXES
-        image_format = str(descriptor.get("effective_format") or DEFAULT_THUMBNAIL_FORMAT)
+        image_format = str(
+            descriptor.get("effective_format") or DEFAULT_THUMBNAIL_FORMAT
+        )
         if result.get("fallback") == "webp" or result.get("media_type") == "image/webp":
             image_format = "webp"
         if image_format not in {"png", "jxl", "webp"}:
@@ -2127,6 +2132,9 @@ def write_preview_fast_cache(
         if video:
             media_type = "image/jpeg"
         elif media_type not in {"image/png", "image/jxl", "image/webp"}:
+            return None
+        elif MIME_BY_SUFFIX["." + image_format] != media_type:
+            # descriptor 缺省/声明格式与回传 MIME 矛盾时拒绝写缓存，避免扩展名与内容不一致。
             return None
         target = directory / _preview_cache_name(
             asset_id,

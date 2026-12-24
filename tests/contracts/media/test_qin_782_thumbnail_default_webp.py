@@ -90,6 +90,17 @@ def test_fresh_settings_default_to_webp_and_generate_webp(
     assert preview["media_type"] == "image/webp"
     assert preview["bytes"].startswith(b"RIFF")
 
+    # 预览未命中按默认设置落盘时，缓存文件名必须是 .webp 后缀。
+    source = media_runtime["roots"] / "qin782-preview-miss.png"
+    Image.new("RGB", (400, 200), (90, 100, 110)).save(source, format="PNG")
+    missed = media_repo.preview_bytes({"path": str(source), "w": 256})
+    assert missed["media_type"] == "image/webp"
+    assert missed["bytes"].startswith(b"RIFF")
+    cache_root = media_runtime["data"] / "media_output" / "god-cache"
+    preview_files = sorted(path for path in cache_root.rglob("media-*") if path.is_file())
+    assert [path.suffix for path in preview_files] == [".webp"]
+    assert preview_files[0].name.endswith(".webp")
+
 
 def test_missing_or_invalid_format_falls_back_to_webp(
     media_runtime: dict[str, Path],
@@ -106,21 +117,35 @@ def test_missing_or_invalid_format_falls_back_to_webp(
     patched = media_repo.patch_thumbnail_settings({"width": 128, "expected_version": 3})
     assert patched["format"] == "webp"
     assert patched["revision"] == 4
-
-    media_repo.settings_state().write(
-        {
-            "revision": 5,
-            "asset_proxy": {"enabled": False},
-            "thumbnails": {"mode": "source", "format": "png"},
-        }
-    )
+    persisted = media_repo.settings_state().read()
+    assert persisted["thumbnails"]["format"] == "webp"
     assert media_repo.get_thumbnail_settings()["format"] == "webp"
+
+    # 已落盘非法 / 空 format 时，无关字段 PATCH 也须在响应与落盘两侧归一为 webp。
+    for revision, stored_format in ((7, "png"), (9, None), (11, "")):
+        media_repo.settings_state().write(
+            {
+                "revision": revision,
+                "asset_proxy": {"enabled": False},
+                "thumbnails": {"mode": "source", "format": stored_format},
+            }
+        )
+        assert media_repo.get_thumbnail_settings()["format"] == "webp", stored_format
+        patched = media_repo.patch_thumbnail_settings(
+            {"width": 128, "expected_version": revision}
+        )
+        assert patched["format"] == "webp", stored_format
+        assert patched["revision"] == revision + 1
+        persisted = media_repo.settings_state().read()
+        assert persisted["thumbnails"]["format"] == "webp", stored_format
+        assert media_repo.get_thumbnail_settings()["format"] == "webp"
+
     assert media_repo._thumbnail_format({}) == "webp"
     assert media_repo._thumbnail_format({"format": "unknown"}) == "webp"
     assert media_repo._resolve_effective_preview_format({}, {}) == ("webp", False)
 
     with pytest.raises(CleanroomException) as exc:
-        media_repo.patch_thumbnail_settings({"format": "png", "expected_version": 5})
+        media_repo.patch_thumbnail_settings({"format": "png", "expected_version": 12})
     assert exc.value.status_code == 400
     assert exc.value.code == "INVALID_REQUEST"
 
@@ -183,7 +208,7 @@ def test_write_preview_fast_cache_defaults_missing_effective_format_to_webp(
     written = media_repo.write_preview_fast_cache(
         {"asset_id": "qin782_asset", "w": 256},
         descriptor,
-        {"bytes": body, "media_type": "image/jxl"},
+        {"bytes": body, "media_type": "image/webp"},
     )
     assert written is not None
     expected = media_repo._preview_cache_name(
@@ -195,3 +220,12 @@ def test_write_preview_fast_cache_defaults_missing_effective_format_to_webp(
     )
     assert sorted(path.name for path in cache_dir.iterdir()) == [expected]
     assert (cache_dir / expected).read_bytes() == body
+
+    # 缺省格式（webp）与回传 MIME（image/jxl）矛盾时拒绝写入，不产出扩展名与内容不一致的缓存。
+    rejected = media_repo.write_preview_fast_cache(
+        {"asset_id": "qin782_asset", "w": 256},
+        descriptor,
+        {"bytes": body, "media_type": "image/jxl"},
+    )
+    assert rejected is None
+    assert sorted(path.name for path in cache_dir.iterdir()) == [expected]
