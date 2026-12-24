@@ -18,9 +18,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+import json
 import math
+import os
+from pathlib import Path
 from typing import Any
+import uuid
 
+from gw.core import storage
 from gw.core.errors import CleanroomException, VersionConflictException
 from gw.episode_pipeline import repository
 from gw.media import audio_timing
@@ -605,3 +610,577 @@ def migrate_legacy_lut_override(
             400, "INVALID_TIMELINE_LUT", "候选 LUT 资产缺少有效 asset_id"
         )
     return {"lut_asset_id": asset_id, "intensity": 1.0}
+
+
+# ---------------------------------------------------------------------------
+# QIN-763: 剧集 S1～S6 单一真源编辑、草稿采纳、分桶导出与托管编排服务
+# ---------------------------------------------------------------------------
+
+
+_RUNTIME_TERMINAL_STATUS_MAP: dict[str, str] = {
+    "succeeded": "completed",
+    "completed": "completed",
+    "failed": "failed",
+    "aborted": "failed",
+    "cancelled": "cancelled",
+    "canceled": "cancelled",
+}
+
+
+def _require_pipeline_write_access(
+    pipeline_id: str,
+    auth: Any | None,
+    *,
+    projects_service: Any | None = None,
+) -> dict[str, Any]:
+    """写盘/启停托管前强制校验项目写门禁（QIN-763 M1）。"""
+    detail = repository.get_pipeline(pipeline_id)
+    pipeline = detail["pipeline"]
+    project_id = str(pipeline.get("project_id") or "").strip()
+    if auth is not None and project_id:
+        from gw.projects_hub import service as projects_service_module
+
+        if projects_service is not None:
+            projects_service.require_project_write_access(
+                project_id,
+                owner_key=projects_service_module.owner_key_for_context(auth),
+                role=str(getattr(auth, "role", "") or ""),
+            )
+        else:
+            projects_service_module.require_project_write_context(project_id, auth)
+    return pipeline
+
+
+def _require_pipeline_read_access(
+    pipeline_id: str,
+    auth: Any | None,
+    *,
+    projects_service: Any | None = None,
+) -> dict[str, Any]:
+    """读托管状态前强制校验项目可读门禁（QIN-763 M1），跨项目一律隐藏为 404。"""
+    detail = repository.get_pipeline(pipeline_id)
+    pipeline = detail["pipeline"]
+    project_id = str(pipeline.get("project_id") or "").strip()
+    if auth is not None and project_id:
+        from gw.projects_hub import service as projects_service_module
+
+        try:
+            owner_key = projects_service_module.owner_key_for_context(auth)
+        except CleanroomException:
+            owner_key = None
+        role = str(getattr(auth, "role", "") or "viewer")
+        svc = projects_service or projects_service_module.default_projects_service
+        if not svc.can_read_project(project_id, owner_key=owner_key, role=role):
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "剧集流水线不存在")
+    return pipeline
+
+
+async def reconcile_orchestration_with_runtime(
+    pipeline_id: str,
+    *,
+    integration: Any | None,
+    auth: Any | None = None,
+    fingerprint: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """对账本地托管状态与 agent_runtime 状态：若 runtime 已终态则先收敛解锁（QIN-763 M2）。"""
+    orch = repository.get_orchestration(pipeline_id)
+    run_id = orch.get("active_run_id")
+    runtime_status: dict[str, Any] | None = None
+    if not run_id or integration is None:
+        return orch, None
+
+    if auth is not None and fingerprint is not None:
+        try:
+            runtime_status = await integration.get_episode_run_status(
+                auth,
+                fingerprint,
+                run_id=str(run_id),
+                request_id=f"req:ep-reconcile:{pipeline_id}",
+            )
+        except Exception:
+            runtime_status = None
+    if runtime_status is None and hasattr(integration, "read_episode_run_status_row"):
+        runtime_status = integration.read_episode_run_status_row(str(run_id))
+
+    if runtime_status is None:
+        return orch, None
+
+    rt_state = str(runtime_status.get("run_status") or "").strip().lower()
+    if orch.get("status") in repository.ORCHESTRATION_ACTIVE_STATUSES:
+        mapped_terminal = _RUNTIME_TERMINAL_STATUS_MAP.get(rt_state)
+        if mapped_terminal is not None:
+            error_payload = (
+                {"code": "RUNTIME_RUN_FAILED", "message": f"agent_runtime 已终态：{rt_state}"}
+                if mapped_terminal == "failed"
+                else None
+            )
+            orch = repository.update_orchestration_state(
+                pipeline_id,
+                status=mapped_terminal,
+                last_event_version=runtime_status.get("last_event_version"),
+                error=error_payload,
+                bump_epoch=True,
+                clear_active=True,
+            )
+        elif rt_state == "waiting_review" and orch.get("status") != "waiting_review":
+            orch = repository.update_orchestration_state(
+                pipeline_id,
+                status="waiting_review",
+                last_event_version=runtime_status.get("last_event_version"),
+            )
+        elif rt_state == "paused" and orch.get("status") not in {"paused", "waiting_review"}:
+            orch = repository.update_orchestration_state(
+                pipeline_id,
+                status="paused",
+                last_event_version=runtime_status.get("last_event_version"),
+            )
+    return orch, runtime_status
+
+
+def update_stage_content(
+    pipeline_id: str,
+    stage_code: str,
+    *,
+    content: Mapping[str, Any],
+    expected_version: int,
+    summary: str = "",
+    status: str | None = None,
+    auth: Any | None = None,
+) -> dict[str, Any]:
+    """人工编辑指定 S1～S6 阶段内容（先校验项目写门禁，再强制 expected_version CAS）。"""
+    _require_pipeline_write_access(pipeline_id, auth)
+    return repository.commit_stage_version(
+        pipeline_id,
+        stage_code,
+        content=content,
+        expected_version=expected_version,
+        source="manual",
+        summary=summary,
+        status=status,
+        allow_while_active=False,
+    )
+
+
+def adopt_stage_draft(
+    pipeline_id: str,
+    stage_code: str,
+    draft_id: str,
+    *,
+    expected_version: int,
+    auth: Any | None = None,
+) -> dict[str, Any]:
+    """显式采纳 Copilot 候选草稿并按 CAS 提交新版本（先校验项目写门禁）。"""
+    _require_pipeline_write_access(pipeline_id, auth)
+    return repository.adopt_stage_draft(
+        pipeline_id,
+        stage_code,
+        draft_id,
+        expected_version=expected_version,
+    )
+
+
+def _resolve_project_display_name(project_id: str, explicit_name: str | None = None) -> str:
+    if explicit_name and str(explicit_name).strip():
+        return str(explicit_name).strip()
+    try:
+        from gw.projects_hub import service as projects_service_module
+
+        record = projects_service_module.default_projects_service.get_project(project_id)
+        if isinstance(record, Mapping) and record.get("name"):
+            return str(record["name"])
+        name = getattr(record, "name", None)
+        if name:
+            return str(name)
+    except Exception:
+        pass
+    return project_id
+
+
+def _render_stage_export_bytes(
+    pipeline: Mapping[str, Any],
+    stage: Mapping[str, Any],
+    *,
+    export_format: str,
+) -> bytes:
+    content = stage.get("current_content") or {}
+    if export_format == "json":
+        payload = {
+            "pipeline_id": pipeline.get("pipeline_id"),
+            "project_id": pipeline.get("project_id"),
+            "episode_code": pipeline.get("episode_code") or "EP01",
+            "stage_code": stage.get("stage_code"),
+            "stage_key": stage.get("stage_key"),
+            "version": stage.get("version"),
+            "status": stage.get("status"),
+            "content": content,
+        }
+        return (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    text = ""
+    if isinstance(content, Mapping):
+        text = str(content.get("text") or content.get("script") or "")
+        if not text and content:
+            text = json.dumps(dict(content), ensure_ascii=False, indent=2)
+    header = (
+        f"# {pipeline.get('episode_code') or 'EP01'} {stage.get('stage_code')} "
+        f"({stage.get('label')}) v{int(stage.get('version') or 1):03d}\n\n"
+    )
+    return (header + text + "\n").encode("utf-8")
+
+
+def export_stage_artifact(
+    pipeline_id: str,
+    stage_code: str,
+    *,
+    project_name: str | None = None,
+    export_format: str = "markdown",
+    bucket_override: str | None = None,
+    filename_stem: str | None = None,
+    auth: Any | None = None,
+) -> dict[str, Any]:
+    """按 QIN-754 分桶解析器与纯 ASCII 命名规范原子导出阶段产物（落盘前校验项目写门禁）。"""
+    pipeline = _require_pipeline_write_access(pipeline_id, auth)
+    code = repository.normalize_stage_code(stage_code)
+    fmt = str(export_format or "markdown").strip().lower()
+    if fmt not in {"markdown", "json", "text"}:
+        raise CleanroomException(
+            400, "INVALID_EXPORT_FORMAT", "export_format 仅支持 markdown / json / text"
+        )
+    stage = next(
+        item for item in pipeline["backbone_stages"] if item["stage_code"] == code
+    )
+    spec = repository.BACKBONE_SPEC_BY_CODE[code]
+    bucket = str(bucket_override).strip() if bucket_override else str(spec["default_bucket"])
+    project_id = str(pipeline.get("project_id") or "")
+    resolved_project_name = _resolve_project_display_name(project_id, project_name)
+    episode_code = str(pipeline.get("episode_code") or "EP01")
+
+    ext = "json" if fmt == "json" else ("txt" if fmt == "text" else "md")
+    raw_stem = (
+        str(filename_stem).strip()
+        if filename_stem and str(filename_stem).strip()
+        else f"{episode_code}_{code}_{stage['stage_key']}_v{int(stage['version']):03d}"
+    )
+    filename = f"{raw_stem}.{ext}"
+    if not filename.isascii() or any(ch.isspace() for ch in filename):
+        raise CleanroomException(
+            400,
+            "INVALID_FILENAME",
+            "阶段导出文件名必须为 100% 纯 ASCII 且不含空白字符",
+        )
+
+    logical_path = storage.format_project_media_relative_path(
+        project_id,
+        resolved_project_name,
+        bucket,
+        filename,
+        episode_code=episode_code,
+    )
+    target_dir = storage.resolve_project_workspace_dir(
+        project_id,
+        resolved_project_name,
+        bucket,
+        episode_code=episode_code,
+        create=True,
+    )
+    target_path = target_dir / filename
+    data = _render_stage_export_bytes(pipeline, stage, export_format=fmt)
+
+    tmp_path = target_dir / f".{filename}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(tmp_path, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target_path)
+    except OSError as exc:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+        raise CleanroomException(
+            503,
+            "STAGE_EXPORT_WRITE_FAILED",
+            f"阶段导出落盘失败（已中止提交以保持原子一致）：{exc}",
+        ) from None
+
+    export_record = {
+        "export_id": f"exp-{uuid.uuid4().hex[:8]}",
+        "stage_code": code,
+        "stage_version": int(stage["version"]),
+        "episode_code": episode_code,
+        "bucket": bucket,
+        "filename": filename,
+        "logical_path": logical_path,
+        "size_bytes": len(data),
+        "format": fmt,
+        "created_at": storage.now_iso(),
+    }
+    return repository.record_stage_export(
+        pipeline_id, code, export_record=export_record
+    )
+
+
+def _resolve_stage_range(mode: str, payload: Mapping[str, Any]) -> list[str]:
+    if mode in {"copilot", "stage_auto"}:
+        target = payload.get("target_stage") or payload.get("stage_code") or payload.get("from_stage") or "S1"
+        return [repository.normalize_stage_code(target)]
+    raw_range = payload.get("stage_range")
+    if isinstance(raw_range, list) and raw_range:
+        codes = [repository.normalize_stage_code(item) for item in raw_range]
+        return sorted(
+            dict.fromkeys(codes),
+            key=lambda code: repository.BACKBONE_STAGE_CODES.index(code),
+        )
+    from_stage = repository.normalize_stage_code(payload.get("from_stage") or "S1")
+    to_stage = repository.normalize_stage_code(payload.get("to_stage") or "S4")
+    start_idx = repository.BACKBONE_STAGE_CODES.index(from_stage)
+    end_idx = repository.BACKBONE_STAGE_CODES.index(to_stage)
+    if end_idx < start_idx:
+        raise CleanroomException(
+            400, "INVALID_STAGE_RANGE", "to_stage 不能早于 from_stage"
+        )
+    return list(repository.BACKBONE_STAGE_CODES[start_idx : end_idx + 1])
+
+
+async def start_episode_orchestration(
+    pipeline_id: str,
+    *,
+    integration: Any,
+    auth: Any,
+    fingerprint: str,
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    """发起三档剧集托管或「生成/送审/按意见修改」，统一收敛经 agent_runtime 落盘。"""
+    pipeline = _require_pipeline_write_access(
+        pipeline_id, auth, projects_service=getattr(integration, "projects", None)
+    )
+    mode = str(payload.get("mode") or "stage_auto").strip()
+    action = str(payload.get("action") or "generate").strip()
+    stage_range = _resolve_stage_range(mode, payload)
+    raw_gates = payload.get("stop_gates")
+    if isinstance(raw_gates, list):
+        stop_gates = [repository.normalize_stage_code(item) for item in raw_gates]
+    elif mode == "stage_auto":
+        stop_gates = [stage_range[0]]
+    elif mode == "cross_stage_auto":
+        stop_gates = [stage_range[-1]]
+    else:
+        stop_gates = []
+    max_model_calls = payload.get("max_model_calls")
+    if max_model_calls is not None and (
+        isinstance(max_model_calls, bool)
+        or not isinstance(max_model_calls, int)
+        or max_model_calls < 1
+    ):
+        raise CleanroomException(400, "INVALID_REQUEST", "max_model_calls 必须为正整数")
+
+    await reconcile_orchestration_with_runtime(
+        pipeline_id,
+        integration=integration,
+        auth=auth,
+        fingerprint=fingerprint,
+    )
+    project_id = str(pipeline.get("project_id") or "")
+    reserved = repository.begin_orchestration(
+        pipeline_id,
+        mode=mode,
+        action=action,
+        stage_range=stage_range,
+        stop_gates=stop_gates,
+        max_model_calls=max_model_calls,
+    )
+    epoch = int(reserved["orchestration_epoch"])
+    try:
+        runtime_info = await integration.create_episode_run(
+            auth,
+            fingerprint,
+            project_id=project_id,
+            pipeline_id=pipeline_id,
+            mode=mode,
+            action=action,
+            stage_range=stage_range,
+            stop_gates=stop_gates,
+            orchestration_epoch=epoch,
+            stage_snapshots=reserved["stage_snapshots"],
+            user_goal=str(payload.get("user_goal") or "").strip(),
+            max_model_calls=max_model_calls,
+            provider_id=payload.get("provider_id"),
+            model=payload.get("model"),
+            idempotency_key=payload.get("idempotency_key"),
+            request_id=payload.get("request_id"),
+        )
+    except Exception as exc:
+        repository.abort_orchestration_reservation(
+            pipeline_id, expected_epoch=epoch, reason=str(exc)
+        )
+        raise
+
+    attached = repository.attach_orchestration_run(
+        pipeline_id,
+        expected_epoch=epoch,
+        run_id=runtime_info["run_id"],
+        job_id=runtime_info["job_id"],
+        status="running",
+        current_stage=stage_range[0],
+    )
+    return {
+        "pipeline_id": pipeline_id,
+        "project_id": project_id,
+        "run_id": runtime_info["run_id"],
+        "job_id": runtime_info["job_id"],
+        "mode": attached["mode"],
+        "action": attached["action"],
+        "stage_range": attached["stage_range"],
+        "stop_gates": attached["stop_gates"],
+        "max_model_calls": attached["max_model_calls"],
+        "orchestration_epoch": attached["orchestration_epoch"],
+        "status": attached["status"],
+        "run_status": runtime_info["run_status"],
+        "poll_hint": {
+            "url": f"/api/episode-pipelines/{pipeline_id}/orchestration/status",
+            "interval_ms": 1500,
+        },
+    }
+
+
+async def get_episode_orchestration_status(
+    pipeline_id: str,
+    *,
+    integration: Any,
+    auth: Any,
+    fingerprint: str,
+) -> dict[str, Any]:
+    detail = _require_pipeline_read_access(
+        pipeline_id, auth, projects_service=getattr(integration, "projects", None)
+    )
+    orch, runtime_status = await reconcile_orchestration_with_runtime(
+        pipeline_id,
+        integration=integration,
+        auth=auth,
+        fingerprint=fingerprint,
+    )
+    stage_versions = {
+        item["stage_code"]: item["version"] for item in detail["backbone_stages"]
+    }
+    return {
+        "pipeline_id": pipeline_id,
+        "orchestration": orch,
+        "runtime": runtime_status,
+        "stage_versions": stage_versions,
+    }
+
+
+async def pause_episode_orchestration(
+    pipeline_id: str,
+    *,
+    integration: Any,
+    auth: Any,
+    fingerprint: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    _require_pipeline_write_access(
+        pipeline_id, auth, projects_service=getattr(integration, "projects", None)
+    )
+    orch = repository.pause_orchestration(pipeline_id, reason=reason)
+    runtime_result: dict[str, Any] | None = None
+    run_id = orch.get("active_run_id")
+    if run_id and integration is not None:
+        runtime_result = await integration.pause_episode_run(
+            auth,
+            fingerprint,
+            run_id=str(run_id),
+            request_id=f"req:ep-pause:{pipeline_id}:e{orch['orchestration_epoch']}",
+        )
+    return {
+        "pipeline_id": pipeline_id,
+        "orchestration": orch,
+        "runtime": runtime_result,
+    }
+
+
+async def resume_episode_orchestration(
+    pipeline_id: str,
+    *,
+    integration: Any,
+    auth: Any,
+    fingerprint: str,
+    expected_version: int,
+    target_stage: str | None = None,
+) -> dict[str, Any]:
+    _require_pipeline_write_access(
+        pipeline_id, auth, projects_service=getattr(integration, "projects", None)
+    )
+    prev_run_id = repository.get_orchestration(pipeline_id).get("active_run_id")
+    orch = repository.resume_orchestration(
+        pipeline_id,
+        expected_version=expected_version,
+        target_stage=target_stage,
+    )
+    runtime_result: dict[str, Any] | None = None
+    run_id = orch.get("active_run_id") or prev_run_id
+    if run_id and integration is not None:
+        if orch.get("status") == "completed":
+            binding = integration.get_episode_orchestration_binding(str(run_id))
+            if binding is not None:
+                integration._upsert_episode_orchestration_binding(
+                    run_id=str(run_id),
+                    pipeline_id=pipeline_id,
+                    project_id=binding["project_id"],
+                    mode=binding["mode"],
+                    action=binding["action"],
+                    stage_range=binding["stage_range"],
+                    stop_gates=binding["stop_gates"],
+                    max_model_calls=binding["max_model_calls"],
+                    orchestration_epoch=int(orch["orchestration_epoch"]),
+                    stage_snapshots=orch["stage_snapshots"],
+                )
+            await integration._sync_episode_runtime_run_state(
+                str(run_id),
+                target="succeeded",
+                reason="episode_orchestration_completed_on_resume",
+            )
+            runtime_result = integration.read_episode_run_status_row(str(run_id))
+        else:
+            runtime_result = await integration.resume_episode_run(
+                auth,
+                fingerprint,
+                run_id=str(run_id),
+                pipeline_id=pipeline_id,
+                orchestration_epoch=int(orch["orchestration_epoch"]),
+                stage_snapshots=orch["stage_snapshots"],
+                request_id=f"req:ep-resume:{pipeline_id}:e{orch['orchestration_epoch']}",
+            )
+    return {
+        "pipeline_id": pipeline_id,
+        "orchestration": orch,
+        "runtime": runtime_result,
+    }
+
+
+async def cancel_episode_orchestration(
+    pipeline_id: str,
+    *,
+    integration: Any,
+    auth: Any,
+    fingerprint: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    _require_pipeline_write_access(
+        pipeline_id, auth, projects_service=getattr(integration, "projects", None)
+    )
+    orch = repository.cancel_orchestration(pipeline_id, reason=reason)
+    runtime_result: dict[str, Any] | None = None
+    run_id = orch.get("active_run_id")
+    if run_id and integration is not None:
+        runtime_result = await integration.cancel_episode_run(
+            auth,
+            fingerprint,
+            run_id=str(run_id),
+            request_id=f"req:ep-cancel:{pipeline_id}:e{orch['orchestration_epoch']}",
+        )
+    return {
+        "pipeline_id": pipeline_id,
+        "orchestration": orch,
+        "runtime": runtime_result,
+    }
