@@ -91,7 +91,7 @@ function createElement(tagName = 'div', id = '') {
   return el;
 }
 
-function createHarness(apiHandler, { embedded = false, role = 'editor' } = {}) {
+function createHarness(apiHandler, { embedded = false, role = 'editor', search = '' } = {}) {
   const elements = new Map();
   const ids = [
     'observationViews', 'observationRange', 'observationSource', 'observationLevel',
@@ -130,6 +130,7 @@ function createHarness(apiHandler, { embedded = false, role = 'editor' } = {}) {
     },
   };
 
+  const initialSearch = search || (embedded ? '?embedded=1' : '?view=tasks');
   const i18nStore = {};
   const sandbox = {
     console,
@@ -140,8 +141,8 @@ function createHarness(apiHandler, { embedded = false, role = 'editor' } = {}) {
     HTMLElement: class HTMLElement {},
     document: documentMock,
     location: {
-      href: embedded ? 'http://127.0.0.1/task-center.html?embedded=1' : 'http://127.0.0.1/task-center.html?view=tasks',
-      search: embedded ? '?embedded=1' : '?view=tasks',
+      href: `http://127.0.0.1/task-center.html${initialSearch}`,
+      search: initialSearch,
       hash: '',
       origin: 'http://127.0.0.1',
       pathname: '/task-center.html',
@@ -174,7 +175,9 @@ function createHarness(apiHandler, { embedded = false, role = 'editor' } = {}) {
   };
   sandbox.window = sandbox;
   sandbox.self = sandbox;
-  sandbox.top = embedded ? { postMessage() {} } : sandbox;
+  sandbox.top = embedded
+    ? { postMessage() {}, location: { href: 'http://127.0.0.1/static/pages/collab.html' } }
+    : sandbox;
   sandbox.parent = sandbox.top;
   sandbox.addEventListener = (type, fn) => {
     if (!winListeners.has(type)) winListeners.set(type, []);
@@ -209,7 +212,14 @@ function createHarness(apiHandler, { embedded = false, role = 'editor' } = {}) {
     await new Promise((r) => setTimeout(r, 25));
   };
 
-  return { elements, requests, navigations, clickTarget };
+  return {
+    elements,
+    requests,
+    navigations,
+    location: sandbox.location,
+    topLocation: sandbox.top.location,
+    clickTarget,
+  };
 }
 
 test('AC3.1: 4 源下拉补齐、source=agent_runtime 筛选以及日志与剧集页跳转', async () => {
@@ -261,13 +271,6 @@ test('AC3.1: 4 源下拉补齐、source=agent_runtime 筛选以及日志与剧�
   assert.match(taskRowsHtml, /data-quick-agent-action="pause"/);
   assert.match(taskRowsHtml, /data-quick-agent-action="cancel"/);
 
-  // 跳转剧集页
-  await harness.clickTarget({ 'data-open-task-episode': 'prj_774_demo', 'data-run-id': 'run_774_alpha' });
-  assert.deepEqual(JSON.parse(JSON.stringify(harness.navigations[0])), {
-    page: 'production',
-    params: { project_id: 'prj_774_demo', run_id: 'run_774_alpha' },
-  });
-
   // 跳转日志页（source=agent_runtime & job_id=run_774_alpha）
   await harness.clickTarget({ 'data-open-task-logs': 'run_774_alpha' });
   assert.ok(
@@ -278,6 +281,13 @@ test('AC3.1: 4 源下拉补齐、source=agent_runtime 筛选以及日志与剧�
         r.url.includes('job_id=run_774_alpha'),
     ),
     '点击日志跳转必须按 source=agent_runtime 与 job_id 请求运行事件',
+  );
+
+  // 跳转剧集页（真实制片路由 /static/pages/production.html）
+  await harness.clickTarget({ 'data-open-task-episode': 'prj_774_demo', 'data-run-id': 'run_774_alpha' });
+  assert.equal(
+    harness.location.href,
+    '/static/pages/production.html?project_id=prj_774_demo&run_id=run_774_alpha',
   );
 });
 
@@ -407,4 +417,54 @@ test('AC3.3: 慢响应/乱序丢弃、AbortController 取消与单源降级不�
   await new Promise((r) => setTimeout(r, 25));
   assert.doesNotMatch(harness.elements.get('taskRows').innerHTML, /stale_slow_task/);
   assert.match(harness.elements.get('taskRows').innerHTML, /fresh_healthy_asset_job/);
+});
+
+test('P1-2 & P2-2 回归：embedded iframe 剧集页真实跳转 + 日志跳转清除残留 event_id', async () => {
+  const harness = createHarness(
+    async (url) => {
+      if (url.startsWith('/api/observability/tasks')) {
+        return {
+          data_status: 'ok',
+          items: [
+            {
+              job_id: 'run_774_embed',
+              run_id: 'run_774_embed',
+              source: 'agent_runtime',
+              job_type: 'agent_run',
+              stage: 'script',
+              status: 'running',
+              project_id: 'prj_774_embed',
+              cancellable: true,
+              version: 2,
+            },
+          ],
+        };
+      }
+      if (url.startsWith('/api/asset-registry/status')) return { jobs: [] };
+      return { data_status: 'ok', items: [], events: [] };
+    },
+    { embedded: true, search: '?embedded=1&view=logs&event_id=evt_stale_999' },
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+
+  // P1-2: embedded iframe 点击剧集页必须导航顶层窗口到真实 /static/pages/production.html
+  await harness.clickTarget({ 'data-open-task-episode': 'prj_774_embed', 'data-run-id': 'run_774_embed' });
+  assert.equal(
+    harness.topLocation.href,
+    '/static/pages/production.html?project_id=prj_774_embed&run_id=run_774_embed',
+    'embedded 模式下点击剧集页必须真实跳转顶层窗口到 production.html',
+  );
+
+  // P2-2: 预先选中了 event_id 深链后，点击某条 run 的「日志」必须清除残留 event_id
+  const reqCountBefore = harness.requests.length;
+  await harness.clickTarget({ 'data-open-task-logs': 'run_774_embed' });
+  const newEventReqs = harness.requests
+    .slice(reqCountBefore)
+    .filter((r) => r.url.startsWith('/api/observability/events'));
+  assert.ok(newEventReqs.length >= 1, '点击日志必须触发新的 /api/observability/events 请求');
+  const latestEventUrl = newEventReqs[newEventReqs.length - 1].url;
+  assert.match(latestEventUrl, /source=agent_runtime/);
+  assert.match(latestEventUrl, /job_id=run_774_embed/);
+  assert.doesNotMatch(latestEventUrl, /event_id=/, '点击运行任务日志时必须清除残留 event_id');
 });

@@ -46,7 +46,7 @@ import json
 import re
 import sqlite3
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -1035,21 +1035,6 @@ class ObservabilityService:
                         degraded_sources.append("video_tasks")
                         persistent_gaps.append("SOURCE_UNAVAILABLE:video_tasks")
 
-            if "agent_runtime" in active_sources:
-                agent_tasks, agent_truncated, agent_error = (
-                    self._read_agent_runtime_tasks(auth_context)
-                )
-                if agent_error:
-                    degraded_sources.append("agent_runtime")
-                    persistent_gaps.append(agent_error)
-                else:
-                    tasks.extend(agent_tasks)
-                    source_limits["agent_runtime"] = _AGENT_RUNTIME_TASK_LIMIT
-                    source_counts["agent_runtime"] = len(agent_tasks)
-                    if agent_truncated:
-                        truncated_sources.append("agent_runtime")
-                        persistent_gaps.append("SOURCE_WINDOW_TRUNCATED:agent_runtime")
-
         def _task_status_matches(filter_status: str | None, task_status: str) -> bool:
             if not filter_status:
                 return True
@@ -1082,32 +1067,52 @@ class ObservabilityService:
                 return False
             return True
 
-        selected = [
-            task
-            for task in tasks
-            if _task_status_matches(filters.status, task.status)
-            and _task_in_window(task)
-            and (
-                not filters.job_id
-                or filters.job_id in {task.job_id, task.run_id}
+        def _task_matches_filters(task: ObservabilityTask) -> bool:
+            return (
+                _task_status_matches(filters.status, task.status)
+                and _task_in_window(task)
+                and (
+                    not filters.job_id
+                    or filters.job_id in {task.job_id, task.run_id}
+                )
+                and (not filters.project_id or task.project_id == filters.project_id)
+                and (not filters.entity_id or task.entity_id == filters.entity_id)
+                and (not filters.asset_id or task.asset_id == filters.asset_id)
+                and (not filters.canvas_id or task.canvas_id == filters.canvas_id)
+                and (
+                    not filters.stable_id
+                    or filters.stable_id
+                    in {
+                        task.job_id,
+                        task.run_id,
+                        task.project_id,
+                        task.entity_id,
+                        task.asset_id,
+                        task.canvas_id,
+                    }
+                )
             )
-            and (not filters.project_id or task.project_id == filters.project_id)
-            and (not filters.entity_id or task.entity_id == filters.entity_id)
-            and (not filters.asset_id or task.asset_id == filters.asset_id)
-            and (not filters.canvas_id or task.canvas_id == filters.canvas_id)
-            and (
-                not filters.stable_id
-                or filters.stable_id
-                in {
-                    task.job_id,
-                    task.run_id,
-                    task.project_id,
-                    task.entity_id,
-                    task.asset_id,
-                    task.canvas_id,
-                }
+
+        if auth_context is not None and "agent_runtime" in active_sources:
+            agent_tasks, agent_truncated, agent_error = (
+                self._read_agent_runtime_tasks(
+                    auth_context,
+                    filters=filters,
+                    task_matches=_task_matches_filters,
+                )
             )
-        ]
+            if agent_error:
+                degraded_sources.append("agent_runtime")
+                persistent_gaps.append(agent_error)
+            else:
+                tasks.extend(agent_tasks)
+                source_limits["agent_runtime"] = _AGENT_RUNTIME_TASK_LIMIT
+                source_counts["agent_runtime"] = len(agent_tasks)
+                if agent_truncated:
+                    truncated_sources.append("agent_runtime")
+                    persistent_gaps.append("SOURCE_WINDOW_TRUNCATED:agent_runtime")
+
+        selected = [task for task in tasks if _task_matches_filters(task)]
         gaps: list[str] = []
         if reader_gap:
             gaps.append(reader_gap)
@@ -1149,20 +1154,68 @@ class ObservabilityService:
         )
 
     def _read_agent_runtime_tasks(
-        self, auth_context: Any
+        self,
+        auth_context: Any,
+        *,
+        filters: AppliedFilters | None = None,
+        task_matches: Callable[[ObservabilityTask], bool] | None = None,
     ) -> tuple[list[ObservabilityTask], bool, str | None]:
-        """以只读 URI 方式从 runtime.sqlite3 投影已授权的 agent_runtime 运行任务。"""
+        """以只读 URI 方式从 runtime.sqlite3 投影已授权的 agent_runtime 运行任务。
+
+        严格 fail-closed：无身份或 owner_key 解析失败时绝不跳过 ACL；先按 updated_at/created_at
+        排序并应用 SQL/ACL/业务过滤条件，再在已授权结果集上截断到窗口上限。
+        """
+        if filters is not None and (
+            filters.entity_id or filters.asset_id or filters.canvas_id
+        ):
+            return [], False, None
+
         database = resolve_runtime_paths().data_root / "agent" / "runtime.sqlite3"
         if not database.is_file():
+            return [], False, None
+
+        has_identity = bool(
+            getattr(auth_context, "subject", None)
+            and getattr(auth_context, "identity_domain", None)
+        )
+        if not has_identity:
             return [], False, None
 
         try:
             from gw.projects_hub.service import owner_key_for_context
 
             owner_key = owner_key_for_context(auth_context)
+        except CleanroomException as exc:
+            if getattr(exc, "code", "") == "IDENTITY_REQUIRED":
+                return [], False, None
+            return [], False, "SOURCE_UNAVAILABLE:agent_runtime"
         except Exception:
-            owner_key = None
+            return [], False, "SOURCE_UNAVAILABLE:agent_runtime"
 
+        if not owner_key:
+            return [], False, "SOURCE_UNAVAILABLE:agent_runtime"
+
+        where_clauses: list[str] = ["TRIM(COALESCE(project_id, '')) != ''"]
+        params: list[Any] = []
+        if filters is not None and filters.job_id:
+            where_clauses.append("run_id = ?")
+            params.append(filters.job_id)
+        if filters is not None and filters.project_id:
+            where_clauses.append("project_id = ?")
+            params.append(filters.project_id)
+        where_sql = " AND ".join(where_clauses)
+        query_sql = (
+            "SELECT run_id, project_id, version, run_json, state_json "
+            f"FROM runs WHERE {where_sql} "
+            "ORDER BY CASE WHEN json_valid(run_json) "
+            "THEN COALESCE(json_extract(run_json, '$.updated_at'), json_extract(run_json, '$.created_at'), '') "
+            "ELSE '' END DESC, run_id DESC"
+        )
+
+        role = getattr(auth_context, "role", "")
+        readable_projects: dict[str, bool] = {}
+        projected: list[ObservabilityTask] = []
+        truncated = False
         connection: sqlite3.Connection | None = None
         try:
             ro_uri = f"{database.resolve().as_uri()}?mode=ro"
@@ -1174,11 +1227,46 @@ class ObservabilityService:
             ).fetchone()
             if has_runs is None:
                 return [], False, None
-            rows = connection.execute(
-                "SELECT run_id, project_id, version, run_json, state_json "
-                "FROM runs ORDER BY rowid DESC LIMIT ?",
-                (_AGENT_RUNTIME_TASK_LIMIT + 1,),
-            ).fetchall()
+
+            cursor = connection.execute(query_sql, params)
+            for row in cursor:
+                project_id = str(row["project_id"] or "").strip()
+                if not project_id:
+                    continue
+                can_read = readable_projects.get(project_id)
+                if can_read is None:
+                    can_read = bool(
+                        default_projects_service.can_read_project(
+                            project_id,
+                            owner_key=owner_key,
+                            role=role,
+                        )
+                    )
+                    readable_projects[project_id] = can_read
+                if not can_read:
+                    continue
+                try:
+                    run_payload = json.loads(row["run_json"]) if row["run_json"] else {}
+                    state_payload = json.loads(row["state_json"]) if row["state_json"] else {}
+                except Exception:
+                    continue
+                if not isinstance(run_payload, Mapping):
+                    run_payload = {}
+                if not isinstance(state_payload, Mapping):
+                    state_payload = {}
+                task = self._project_agent_runtime_task(
+                    run_id=str(row["run_id"] or ""),
+                    project_id=project_id,
+                    version=int(row["version"]) if row["version"] is not None else None,
+                    run_payload=run_payload,
+                    state_payload=state_payload,
+                )
+                if task_matches is not None and not task_matches(task):
+                    continue
+                if len(projected) >= _AGENT_RUNTIME_TASK_LIMIT:
+                    truncated = True
+                    break
+                projected.append(task)
         except Exception:
             return [], False, "SOURCE_UNAVAILABLE:agent_runtime"
         finally:
@@ -1188,34 +1276,6 @@ class ObservabilityService:
                 except Exception:
                     pass
 
-        truncated = len(rows) > _AGENT_RUNTIME_TASK_LIMIT
-        projected: list[ObservabilityTask] = []
-        for row in rows[:_AGENT_RUNTIME_TASK_LIMIT]:
-            project_id = str(row["project_id"] or "") or None
-            if owner_key is not None and project_id and not default_projects_service.can_read_project(
-                project_id,
-                owner_key=owner_key,
-                role=getattr(auth_context, "role", ""),
-            ):
-                continue
-            try:
-                run_payload = json.loads(row["run_json"]) if row["run_json"] else {}
-                state_payload = json.loads(row["state_json"]) if row["state_json"] else {}
-            except Exception:
-                continue
-            if not isinstance(run_payload, Mapping):
-                run_payload = {}
-            if not isinstance(state_payload, Mapping):
-                state_payload = {}
-            projected.append(
-                self._project_agent_runtime_task(
-                    run_id=str(row["run_id"] or ""),
-                    project_id=project_id,
-                    version=int(row["version"]) if row["version"] is not None else None,
-                    run_payload=run_payload,
-                    state_payload=state_payload,
-                )
-            )
         return projected, truncated, None
 
     @staticmethod

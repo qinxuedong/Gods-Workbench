@@ -107,10 +107,12 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     owner_key_expected = owner_key_for_context(owner_auth)
 
-    # 仅允许 owner 访问 prj-owned，拒绝 other 访问
+    # 仅允许 owner 访问 prj-owned，拒绝 other 及缺失 owner_key 的调用（严格 fail-closed）
     def _can_read(project_id: str, *, owner_key: str | None = None, role: str = "") -> bool:
+        if not owner_key or not project_id:
+            return False
         if project_id == "prj-owned":
-            return owner_key is None or owner_key == owner_key_expected
+            return owner_key == owner_key_expected
         if project_id == "prj-private":
             return False
         return True
@@ -386,3 +388,167 @@ def test_corrupted_runtime_sqlite_reports_honest_degraded(isolated_env):
     assert body["data_status"] == "degraded"
     assert "agent_runtime" in body["degraded_sources"]
     assert "SOURCE_UNAVAILABLE:agent_runtime" in body["data_gaps"]
+
+
+def test_agent_runtime_window_sorting_acl_and_job_id_beyond_101_rows(isolated_env):
+    """P1-1 回归：先按 updated_at/created_at 排序并完成 ACL/条件过滤，再在已授权结果集截断。"""
+    client, data_root = isolated_env
+    now = datetime.now(UTC)
+    iso = lambda delta_sec: (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
+
+    rows: list[tuple[str, str, int, dict, dict]] = [
+        # 最早插入（rowid 最小），但刚刚更新（updated_at 最新）
+        (
+            "run-old-updated",
+            "prj-owned",
+            9,
+            {
+                "status": "running",
+                "current_stage": "video",
+                "created_at": iso(600),
+                "updated_at": iso(1),
+            },
+            {"current_stage": "video"},
+        ),
+        # 较早插入且较早更新，用于验证 job_id 精确查询不被其他项目/新任务挤出
+        (
+            "run-old-deep-link",
+            "prj-owned",
+            2,
+            {
+                "status": "paused",
+                "current_stage": "script",
+                "created_at": iso(500),
+                "updated_at": iso(400),
+            },
+            {"current_stage": "script"},
+        ),
+    ]
+    # 写入 110 条未授权项目的更新任务（rowid 更大），不得挤出授权用户的任务或触发误截断
+    for idx in range(110):
+        rows.append(
+            (
+                f"run-other-noise-{idx:03d}",
+                "prj-private",
+                1,
+                {
+                    "status": "running",
+                    "current_stage": "storyboard",
+                    "created_at": iso(60 + idx),
+                    "updated_at": iso(10 + idx),
+                },
+                {},
+            )
+        )
+    _seed_runtime_db(data_root, rows)
+
+    res = client.get(
+        "/api/observability/tasks?source=agent_runtime&range=15m&limit=100",
+        headers=AUTH_OWNER,
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["data_status"] == "ok", body
+    assert body["truncated_sources"] == []
+    assert [item["job_id"] for item in body["items"]] == [
+        "run-old-updated",
+        "run-old-deep-link",
+    ]
+
+    # 额外写入 102 条已授权任务（总授权数 104 > 100），验证授权窗口截断与 job_id 精确查询
+    extra_rows = list(rows)
+    for idx in range(102):
+        extra_rows.append(
+            (
+                f"run-owned-bulk-{idx:03d}",
+                "prj-owned",
+                1,
+                {
+                    "status": "completed",
+                    "current_stage": "compose",
+                    "created_at": iso(200 + idx),
+                    "updated_at": iso(20 + idx),
+                },
+                {},
+            )
+        )
+    _seed_runtime_db(data_root, extra_rows)
+
+    res_trunc = client.get(
+        "/api/observability/tasks?source=agent_runtime&range=15m&limit=100",
+        headers=AUTH_OWNER,
+    )
+    assert res_trunc.status_code == 200
+    body_trunc = res_trunc.json()
+    assert "agent_runtime" in body_trunc["truncated_sources"]
+    assert body_trunc["source_counts"]["agent_runtime"] == 100
+    assert body_trunc["items"][0]["job_id"] == "run-old-updated"
+
+    # job_id 精确查询必须命中已授权的旧任务且不触发截断
+    res_deep = client.get(
+        "/api/observability/tasks?source=agent_runtime&job_id=run-old-deep-link&range=15m",
+        headers=AUTH_OWNER,
+    )
+    assert res_deep.status_code == 200
+    body_deep = res_deep.json()
+    assert body_deep["data_status"] == "ok", body_deep
+    assert body_deep["truncated_sources"] == []
+    assert [item["job_id"] for item in body_deep["items"]] == ["run-old-deep-link"]
+
+
+def test_agent_runtime_acl_fail_closed_on_owner_key_error_and_empty_project_id(
+    isolated_env, monkeypatch: pytest.MonkeyPatch
+):
+    """P2-1 回归：owner_key 解析失败必须 fail-closed 降级，缺失 project_id 的记录不得泄露。"""
+    client, data_root = isolated_env
+    now = datetime.now(UTC)
+    iso = lambda delta_sec: (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
+
+    _seed_runtime_db(
+        data_root,
+        [
+            (
+                "run-valid-owned",
+                "prj-owned",
+                1,
+                {"status": "running", "created_at": iso(20), "updated_at": iso(5)},
+                {},
+            ),
+            (
+                "run-empty-project",
+                "",
+                1,
+                {"status": "running", "created_at": iso(15), "updated_at": iso(3)},
+                {},
+            ),
+        ],
+    )
+
+    # 1) 缺失 project_id 的行必须被严格拒绝，不得绕过 ACL
+    res_ok = client.get(
+        "/api/observability/tasks?source=agent_runtime&range=15m",
+        headers=AUTH_OWNER,
+    )
+    assert res_ok.status_code == 200
+    body_ok = res_ok.json()
+    assert body_ok["data_status"] == "ok"
+    assert [item["job_id"] for item in body_ok["items"]] == ["run-valid-owned"]
+
+    # 2) owner_key_for_context 异常时必须 fail-closed（空列表 + degraded），绝不跳过 ACL
+    from gw.projects_hub import service as projects_service_mod
+
+    monkeypatch.setattr(
+        projects_service_mod,
+        "owner_key_for_context",
+        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("owner key store failed")),
+    )
+    res_fail = client.get(
+        "/api/observability/tasks?source=agent_runtime&range=15m",
+        headers=AUTH_OWNER,
+    )
+    assert res_fail.status_code == 200
+    body_fail = res_fail.json()
+    assert body_fail["items"] == []
+    assert body_fail["data_status"] == "degraded"
+    assert "agent_runtime" in body_fail["degraded_sources"]
+    assert "SOURCE_UNAVAILABLE:agent_runtime" in body_fail["data_gaps"]

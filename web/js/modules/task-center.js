@@ -1853,6 +1853,7 @@
       const runId = cleanId(target.dataset.openTaskLogs);
       state.source = 'agent_runtime';
       state.jobId = runId;
+      state.eventId = '';
       state.view = 'logs';
       populateTaskSourceOptions(state.sources);
       syncUrl();
@@ -1863,12 +1864,19 @@
       const projectId = cleanId(target.dataset.openTaskEpisode);
       const runId = cleanId(target.dataset.runId);
       if (!projectId) return;
-      const params = runId ? {project_id: projectId, run_id: runId} : {project_id: projectId};
-      if (EMBEDDED && window.parent !== window) {
-        window.parent.postMessage({type: 'gw-workspace-navigate', version: 1, page: 'production', ...params}, location.origin);
-        return;
+      const query = new URLSearchParams({project_id: projectId});
+      if (runId) query.set('run_id', runId);
+      const targetUrl = `/static/pages/production.html?${query.toString()}`;
+      if (EMBEDDED && window.top && window.top !== window) {
+        try {
+          window.top.location.href = targetUrl;
+          return;
+        } catch (_) {
+          // 跨源上下文退回到当前窗口跳转
+        }
       }
-      return navigate('production', params);
+      location.href = targetUrl;
+      return;
     }
     if (target.matches('[data-quick-agent-action]')) {
       const action = cleanId(target.dataset.quickAgentAction);
