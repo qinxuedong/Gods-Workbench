@@ -568,7 +568,9 @@ test('AC1 异步竞态与托管闭环：阶段切换乱序丢弃 + 跨阶段托�
   // 2. 跨阶段托管 -> 暂停 -> 切 S2 手改保存 -> 从当前版本继续（带 expected_version=2） -> 终止
   await api.startOrchestration('cross_stage_auto');
   const runReq = requests.find(r => r.url.endsWith('/orchestration/run'));
-  assert.deepEqual(runReq.body.stage_range, ['S1', 'S4']);
+  assert.equal(runReq.body.from_stage, 'S1');
+  assert.equal(runReq.body.to_stage, 'S4');
+  assert.deepEqual(runReq.body.stage_range, ['S1', 'S2', 'S3', 'S4']);
   assert.deepEqual(runReq.body.stop_gates, ['S2', 'S4']);
   assert.equal(runReq.body.max_model_calls, 12);
   assert.equal(harness.byId.get('orchPauseBtn').disabled, false, '运行中应启用暂停按钮');
@@ -587,6 +589,166 @@ test('AC1 异步竞态与托管闭环：阶段切换乱序丢弃 + 跨阶段托�
 
   await api.cancelOrchestration();
   assert.equal(api.getState().orchestration.status, 'cancelled');
+});
+
+test('AC1 返修回归（P1-1）：S3 发起单阶段托管与 Copilot 必须发送后端可识别的 target_stage 且停靠门准确落点 S3', async () => {
+  const runPayloads = [];
+  const pipeline = makeSamplePipeline();
+
+  // 严格镜像 gw/episode_pipeline/service.py:_resolve_stage_range 语义（仅读取 target_stage / stage_code / from_stage，缺省回落 S1）
+  const resolveBackendStageRange = (mode, payload) => {
+    if (mode === 'copilot' || mode === 'stage_auto') {
+      return [payload.target_stage || payload.stage_code || payload.from_stage || 'S1'];
+    }
+    if (Array.isArray(payload.stage_range) && payload.stage_range.length) {
+      return [...new Set(payload.stage_range)];
+    }
+    return ['S1', 'S2', 'S3', 'S4'];
+  };
+
+  const fetchImpl = async (url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : null;
+    if (url.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    }
+    if (url.startsWith('/api/episode-pipelines?')) {
+      return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    }
+    if (url.includes('/timeline-manifest')) {
+      return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/orchestration/run') {
+      const stageRange = resolveBackendStageRange(body.mode, body);
+      const stopGates = Array.isArray(body.stop_gates)
+        ? body.stop_gates
+        : (body.mode === 'stage_auto' ? [stageRange[0]] : []);
+      runPayloads.push({ body, stageRange, stopGates });
+      return {
+        ok: true,
+        status: 202,
+        json: async () => ({
+          pipeline_id: 'pipe-1',
+          mode: body.mode,
+          stage_range: stageRange,
+          stop_gates: stopGates,
+          status: 'running'
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({ search: '?project_id=proj-1&pipeline_id=pipe-1&stage=S3', fetchImpl });
+  await new Promise(r => setTimeout(r, 20));
+  const api = harness.window.WorkbenchProduction;
+  assert.equal(api.getState().activeStageCode, 'S3');
+
+  await api.startOrchestration('stage_auto');
+  assert.equal(runPayloads[0].body.target_stage, 'S3', 'stage_auto 必须发送 target_stage=S3');
+  assert.deepEqual(runPayloads[0].stageRange, ['S3'], '后端解析 stage_range 必须为 ["S3"] 而非回落 S1');
+  assert.deepEqual(runPayloads[0].stopGates, ['S3'], 'stage_auto 停靠门必须落在 S3');
+
+  await api.startOrchestration('copilot');
+  assert.equal(runPayloads[1].body.target_stage, 'S3', 'copilot 必须发送 target_stage=S3');
+  assert.deepEqual(runPayloads[1].stageRange, ['S3'], 'copilot 后端解析 stage_range 必须为 ["S3"]');
+  assert.deepEqual(runPayloads[1].stopGates, []);
+});
+
+test('AC1 返修回归（P1-2）：保存与采纳草稿在途切阶段后输入 S2 草稿，旧响应不得覆盖 S2 编辑器或清零 dirty，且分阶段草稿不静默丢失', async () => {
+  let resolveSlowSaveS1 = null;
+  let resolveSlowAdoptS1 = null;
+  const pipeline = makeSamplePipeline();
+
+  const fetchImpl = async (url, options = {}) => {
+    if (url.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    }
+    if (url.startsWith('/api/episode-pipelines?')) {
+      return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    }
+    if (url.includes('/timeline-manifest')) {
+      return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/stages/S1' && options.method === 'PUT') {
+      return await new Promise(resolve => {
+        resolveSlowSaveS1 = () => resolve({
+          ok: true,
+          status: 200,
+          // 真实后端仅返回 stage（不含 pipeline）
+          json: async () => ({
+            stage: {
+              ...pipeline.backbone_stages[0],
+              version: 3,
+              current_content: { text: 'S1 已保存的新内容 v3' }
+            }
+          })
+        });
+      });
+    }
+    if (url === '/api/episode-pipelines/pipe-1/stages/S1/drafts/draft-s1-1/adopt' && options.method === 'POST') {
+      return await new Promise(resolve => {
+        resolveSlowAdoptS1 = () => resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            stage: {
+              ...pipeline.backbone_stages[0],
+              version: 4,
+              current_content: { text: 'S1 采纳后的内容 v4' },
+              pending_drafts: []
+            }
+          })
+        });
+      });
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({ search: '?project_id=proj-1&pipeline_id=pipe-1&stage=S1', fetchImpl });
+  await new Promise(r => setTimeout(r, 20));
+  const api = harness.window.WorkbenchProduction;
+  const editor = harness.byId.get('stageContentEditor');
+
+  // 场景 1：S1 保存慢响应在途 -> 切 S2 -> 输入 S2 未保存草稿 -> S1 保存返回 -> S2 编辑器与 dirty 不受破坏
+  editor.value = 'S1 正在保存的内容';
+  editor.dispatchEvent({ type: 'input' });
+  const slowSavePromise = api.saveCurrentStage();
+
+  await api.selectStage('S2', { skipFetch: true });
+  editor.value = 'S2 用户刚刚输入的未保存剧本草稿';
+  editor.dispatchEvent({ type: 'input' });
+  assert.equal(api.getState().stageDirty, true, 'S2 输入后 dirty 必须为 true');
+
+  resolveSlowSaveS1();
+  await slowSavePromise;
+
+  assert.equal(api.getState().activeStageCode, 'S2', 'S1 旧响应返回后当前仍应停留在 S2');
+  assert.equal(editor.value, 'S2 用户刚刚输入的未保存剧本草稿', 'S1 旧保存响应绝不得覆写 S2 编辑器');
+  assert.equal(api.getState().stageDirty, true, 'S1 旧保存响应绝不得把 S2 的 dirty 清零');
+  assert.equal(api.getState().backboneStages.find(s => s.stage_code === 'S1').version, 3, 'S1 缓存版本号应静默更新至 v3');
+
+  // 场景 2：分阶段草稿防静默丢失：从 dirty 的 S2 切回 S1，应提示暂存且再次切回 S2 完整恢复草稿
+  await api.selectStage('S1', { skipFetch: true });
+  assert.match(harness.byId.get('stageSaveStatus').textContent, /已暂存 S2 未保存草稿/);
+  await api.selectStage('S2', { skipFetch: true });
+  assert.equal(editor.value, 'S2 用户刚刚输入的未保存剧本草稿', '切回 S2 必须完整恢复未保存草稿');
+  assert.equal(api.getState().stageDirty, true, '切回 S2 后 dirty 仍为 true');
+
+  // 场景 3：S1 采纳草稿在途 -> 切 S2 -> 保留 S2 未保存草稿 -> S1 采纳返回 -> 不得覆写 S2 编辑器与 dirty
+  await api.selectStage('S1', { skipFetch: true });
+  const slowAdoptPromise = api.adoptStageDraft('draft-s1-1');
+
+  await api.selectStage('S2', { skipFetch: true });
+  editor.value = 'S2 采纳在途期间的新草稿';
+  editor.dispatchEvent({ type: 'input' });
+
+  resolveSlowAdoptS1();
+  await slowAdoptPromise;
+
+  assert.equal(api.getState().activeStageCode, 'S2');
+  assert.equal(editor.value, 'S2 采纳在途期间的新草稿', 'S1 旧采纳响应绝不得覆写 S2 编辑器');
+  assert.equal(api.getState().stageDirty, true, 'S1 旧采纳响应绝不得清零 S2 dirty');
+  assert.equal(api.getState().backboneStages.find(s => s.stage_code === 'S1').version, 4, 'S1 缓存版本号应更新至 v4');
 });
 
 test('AC2 真执行：agents.html 5 角色路由配置无自动付费调用 + 全屏指挥舱队列监控与一键跳转', async () => {

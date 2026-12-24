@@ -88,6 +88,8 @@ window.WorkbenchProduction = (function () {
     backboneStages: [],
     activeStageCode: 'S1',
     stageDirty: false,
+    stageDrafts: {},
+    stageSavingMap: {},
     stageSaving: false,
     stageRequestSeq: 0,
     stageAbortController: null,
@@ -194,6 +196,9 @@ window.WorkbenchProduction = (function () {
     state.backboneStages = [];
     state.orchestration = { status: 'idle' };
     state.stageDirty = false;
+    state.stageDrafts = {};
+    state.stageSavingMap = {};
+    state.stageSaving = false;
     state.episodes = [];
     state.currentEpisode = null;
     state.activeEpisodeId = '';
@@ -369,6 +374,55 @@ window.WorkbenchProduction = (function () {
     return stages.find(s => s.stage_code === code) || stages[0];
   }
 
+  function stageDraftKey(stageCode = state.activeStageCode, pipelineId = state.pipelineId) {
+    const code = backboneHelper().normalizeStageCode(stageCode);
+    return `${pipelineId || '__none__'}:${code}`;
+  }
+
+  function getStageDraft(stageCode = state.activeStageCode, pipelineId = state.pipelineId) {
+    return state.stageDrafts[stageDraftKey(stageCode, pipelineId)] || null;
+  }
+
+  function isStageDirty(stageCode = state.activeStageCode, pipelineId = state.pipelineId) {
+    return Boolean(getStageDraft(stageCode, pipelineId)?.dirty);
+  }
+
+  function isStageSaving(stageCode = state.activeStageCode, pipelineId = state.pipelineId) {
+    return Boolean(state.stageSavingMap[stageDraftKey(stageCode, pipelineId)]);
+  }
+
+  function syncActiveStageFlags() {
+    state.stageDirty = isStageDirty(state.activeStageCode, state.pipelineId);
+    state.stageSaving = isStageSaving(state.activeStageCode, state.pipelineId);
+  }
+
+  function setStageDraft(stageCode, { text, summary, dirty = true } = {}, pipelineId = state.pipelineId) {
+    const code = backboneHelper().normalizeStageCode(stageCode);
+    const key = stageDraftKey(code, pipelineId);
+    const prev = state.stageDrafts[key] || { text: '', summary: '', dirty: false, revision: 0 };
+    const next = {
+      text: text !== undefined ? String(text) : prev.text,
+      summary: summary !== undefined ? String(summary) : prev.summary,
+      dirty: Boolean(dirty),
+      revision: prev.revision + 1
+    };
+    state.stageDrafts[key] = next;
+    if (pipelineId === state.pipelineId && code === state.activeStageCode) {
+      state.stageDirty = next.dirty;
+    }
+    return next;
+  }
+
+  function clearStageDraft(stageCode = state.activeStageCode, pipelineId = state.pipelineId) {
+    const code = backboneHelper().normalizeStageCode(stageCode);
+    const key = stageDraftKey(code, pipelineId);
+    const prev = state.stageDrafts[key];
+    state.stageDrafts[key] = { text: '', summary: '', dirty: false, revision: (prev?.revision || 0) + 1 };
+    if (pipelineId === state.pipelineId && code === state.activeStageCode) {
+      state.stageDirty = false;
+    }
+  }
+
   function syncStageUrlParam(stageCode) {
     try {
       if (typeof window === 'undefined' || !window.location || !window.history?.replaceState) return;
@@ -406,6 +460,9 @@ window.WorkbenchProduction = (function () {
       btn.setAttribute('data-stage-state', isGateWaiting ? 'waiting_gate' : (isRunning ? 'running' : stage.status));
       if (stage.stale) btn.setAttribute('data-stage-stale', 'true');
       else btn.removeAttribute('data-stage-stale');
+      const dirtyFlag = isStageDirty(stage.stage_code);
+      if (dirtyFlag) btn.setAttribute('data-stage-dirty', 'true');
+      else btn.removeAttribute('data-stage-dirty');
 
       const verTag = btn.querySelector?.(`[data-stage-ver="${stage.stage_code}"]`);
       if (verTag) verTag.textContent = `v${stage.version || 1}`;
@@ -413,6 +470,7 @@ window.WorkbenchProduction = (function () {
       if (statusTag) {
         let label = helper.statusLabel(isGateWaiting ? 'waiting_gate' : (isRunning ? 'running' : stage.status));
         if (stage.stale) label += ' · 待复核';
+        if (dirtyFlag) label += ' · 未保存草稿';
         statusTag.textContent = label;
       }
     });
@@ -441,6 +499,8 @@ window.WorkbenchProduction = (function () {
       }
     }
 
+    syncActiveStageFlags();
+    const stageDraft = getStageDraft(stage.stage_code);
     const saveStatusEl = document.getElementById('stageSaveStatus');
     if (saveStatusEl && !state.stageSaving) {
       saveStatusEl.textContent = state.pipelineId
@@ -449,10 +509,16 @@ window.WorkbenchProduction = (function () {
     }
 
     const editor = document.getElementById('stageContentEditor');
-    if (editor && !preserveLocalDraft) {
-      editor.value = helper.extractStageText(stage);
+    if (editor) {
+      if (!preserveLocalDraft) {
+        editor.value = stageDraft?.dirty ? stageDraft.text : helper.extractStageText(stage);
+      }
       editor.setAttribute('data-stage-code', stage.stage_code);
       editor.setAttribute('data-expected-version', String(stage.version || 1));
+    }
+    const summaryInput = document.getElementById('stageEditSummary');
+    if (summaryInput && !preserveLocalDraft) {
+      summaryInput.value = stageDraft?.dirty ? (stageDraft.summary || '') : '';
     }
 
     const saveBtn = document.getElementById('stageSaveBtn');
@@ -572,21 +638,39 @@ window.WorkbenchProduction = (function () {
     renderOrchestrationBar();
   }
 
-  function applyUpdatedStage(updatedStage, pipelinePayload = null) {
+  function applyUpdatedStage(updatedStage, pipelinePayload = null, options = {}) {
+    const helper = backboneHelper();
+    const targetPipelineId = options.pipelineId || state.pipelineId;
+    if (targetPipelineId && state.pipelineId && targetPipelineId !== state.pipelineId) {
+      return;
+    }
+    const targetCode = helper.normalizeStageCode(
+      options.targetStageCode || updatedStage?.stage_code || updatedStage?.stage_key || state.activeStageCode
+    );
+    const isCurrentStage =
+      targetCode === state.activeStageCode &&
+      (options.reqSeq === undefined || options.reqSeq === state.stageRequestSeq);
+
     if (pipelinePayload && Array.isArray(pipelinePayload.backbone_stages)) {
-      hydrateBackboneFromPipeline(pipelinePayload, { preserveLocalDraft: false });
+      state.backboneStages = helper.extractBackboneStages(pipelinePayload);
+      if (pipelinePayload.orchestration && typeof pipelinePayload.orchestration === 'object') {
+        state.orchestration = { ...pipelinePayload.orchestration };
+      }
+      renderStageRail();
+      if (isCurrentStage) {
+        renderStageEditor({ preserveLocalDraft: Boolean(options.preserveLocalDraft || isStageDirty(state.activeStageCode)) });
+      }
+      renderOrchestrationBar();
       return;
     }
     if (!updatedStage || typeof updatedStage !== 'object') return;
-    const helper = backboneHelper();
-    const code = helper.normalizeStageCode(updatedStage.stage_code || updatedStage.stage_key || state.activeStageCode);
     const stages = ensureBackboneStages();
-    const idx = stages.findIndex(s => s.stage_code === code);
+    const idx = stages.findIndex(s => s.stage_code === targetCode);
     if (idx >= 0) {
       stages[idx] = {
         ...stages[idx],
         ...updatedStage,
-        stage_code: code,
+        stage_code: targetCode,
         version: Number(updatedStage.version) || stages[idx].version,
         current_content: updatedStage.current_content && typeof updatedStage.current_content === 'object'
           ? { ...updatedStage.current_content }
@@ -597,13 +681,42 @@ window.WorkbenchProduction = (function () {
       };
     }
     renderStageRail();
-    renderStageEditor({ preserveLocalDraft: false });
+    if (isCurrentStage) {
+      renderStageEditor({ preserveLocalDraft: Boolean(options.preserveLocalDraft || isStageDirty(state.activeStageCode)) });
+    }
     renderOrchestrationBar();
   }
 
-  async function selectStage(stageCode, { skipFetch = false } = {}) {
+  async function selectStage(stageCode, { skipFetch = false, confirmDiscard } = {}) {
     const helper = backboneHelper();
     const normalized = helper.normalizeStageCode(stageCode);
+    const prevStageCode = state.activeStageCode;
+    const prevStage = getActiveBackboneStage();
+    let preservedPrevDraftStage = '';
+
+    if (prevStage && prevStageCode !== normalized) {
+      const editorEl = document.getElementById('stageContentEditor');
+      const summaryEl = document.getElementById('stageEditSummary');
+      const prevServerText = helper.extractStageText(prevStage);
+      const prevEditorText = editorEl ? String(editorEl.value ?? '') : '';
+      const hasPrevUnsaved = Boolean(
+        state.stageDirty ||
+        isStageDirty(prevStageCode) ||
+        (editorEl && editorEl.getAttribute?.('data-stage-code') === prevStageCode && prevEditorText !== prevServerText)
+      );
+      if (hasPrevUnsaved) {
+        if (typeof confirmDiscard === 'function' && confirmDiscard(prevStageCode) === false) {
+          return prevStage;
+        }
+        setStageDraft(prevStageCode, {
+          text: prevEditorText,
+          summary: summaryEl ? String(summaryEl.value ?? '') : '',
+          dirty: true
+        });
+        preservedPrevDraftStage = prevStageCode;
+      }
+    }
+
     const seq = ++state.stageRequestSeq;
 
     if (state.stageAbortController && typeof state.stageAbortController.abort === 'function') {
@@ -613,10 +726,18 @@ window.WorkbenchProduction = (function () {
     state.stageAbortController = controller;
 
     state.activeStageCode = normalized;
-    state.stageDirty = false;
+    syncActiveStageFlags();
     syncStageUrlParam(normalized);
     renderStageRail();
     renderStageEditor({ preserveLocalDraft: false });
+
+    if (preservedPrevDraftStage) {
+      const saveStatusEl = document.getElementById('stageSaveStatus');
+      const activeStage = getActiveBackboneStage();
+      if (saveStatusEl && activeStage) {
+        saveStatusEl.textContent = `已暂存 ${preservedPrevDraftStage} 未保存草稿，切回可继续编辑 · 当前阶段：${activeStage.shortLabel || activeStage.stage_code} · v${activeStage.version || 1}${state.stageDirty ? '（有未保存草稿）' : ''}`;
+      }
+    }
 
     if (skipFetch || !state.pipelineId) {
       return getActiveBackboneStage();
@@ -633,7 +754,7 @@ window.WorkbenchProduction = (function () {
       const pipeline = payload?.pipeline || payload;
       if (pipeline && typeof pipeline === 'object') {
         state.pipeline = pipeline;
-        hydrateBackboneFromPipeline(pipeline, { preserveLocalDraft: false });
+        hydrateBackboneFromPipeline(pipeline, { preserveLocalDraft: isStageDirty(state.activeStageCode) });
       }
       return getActiveBackboneStage();
     } catch (error) {
@@ -708,14 +829,15 @@ window.WorkbenchProduction = (function () {
     };
   }
 
-  async function handleStageVersionConflict(stageCode, localDraft, error) {
+  async function handleStageVersionConflict(stageCode, localDraft, error, options = {}) {
     const helper = backboneHelper();
-    state.stageDirty = true;
+    const targetPipelineId = options.pipelineId || state.pipelineId;
+    setStageDraft(stageCode, { text: localDraft, dirty: true }, targetPipelineId);
     let serverStage = error?.payload?.detail?.current_stage || error?.payload?.stage || null;
     let serverVersion = Number(error?.payload?.detail?.current_version || error?.payload?.detail?.actual_version || serverStage?.version || 0);
-    if ((!serverStage || !serverVersion) && state.pipelineId) {
+    if ((!serverStage || !serverVersion) && targetPipelineId) {
       try {
-        const latest = await requestJson(`/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}`);
+        const latest = await requestJson(`/api/episode-pipelines/${encodeURIComponent(targetPipelineId)}`);
         const latestPipeline = latest?.pipeline || latest;
         if (latestPipeline) {
           const latestStages = helper.extractBackboneStages(latestPipeline);
@@ -723,6 +845,14 @@ window.WorkbenchProduction = (function () {
           serverVersion = Number(serverStage?.version || serverVersion || 1);
         }
       } catch (_) {}
+    }
+    const isStillCurrent =
+      state.pipelineId === targetPipelineId &&
+      state.activeStageCode === stageCode &&
+      (options.reqSeq === undefined || options.reqSeq === state.stageRequestSeq);
+    if (!isStillCurrent) {
+      renderStageRail();
+      return;
     }
     const serverContent = serverStage ? helper.extractStageText(serverStage) : '';
     const statusEl = document.getElementById('stageSaveStatus');
@@ -756,7 +886,7 @@ window.WorkbenchProduction = (function () {
       } else if (idx >= 0) {
         stages[idx] = { ...stages[idx], version: serverVersion, current_content: { text: conflict.serverContent } };
       }
-      state.stageDirty = false;
+      clearStageDraft(stageCode);
       state.conflictState = null;
       closeConflictModal();
       renderStageRail();
@@ -776,6 +906,7 @@ window.WorkbenchProduction = (function () {
     }
 
     // keep_draft: 刷新本地版本号并保留编辑器草稿，待用户继续编辑或再次点击保存
+    setStageDraft(stageCode, { text: localDraft, dirty: true });
     renderStageEditor({ preserveLocalDraft: true });
     const statusEl = document.getElementById('stageSaveStatus');
     if (statusEl) statusEl.textContent = `已同步至最新版本 v${serverVersion}，本地草稿已保留`;
@@ -783,10 +914,15 @@ window.WorkbenchProduction = (function () {
   }
 
   async function saveCurrentStage(options = {}) {
-    if (state.stageSaving || !state.pipelineId) return null;
+    if (!state.pipelineId) return null;
     const stage = getActiveBackboneStage();
     if (!stage) return null;
+    const pipelineId = state.pipelineId;
     const stageCode = stage.stage_code;
+    const writeKey = stageDraftKey(stageCode, pipelineId);
+    if (state.stageSavingMap[writeKey]) return null;
+    const reqSeq = state.stageRequestSeq;
+
     const editor = document.getElementById('stageContentEditor');
     const summaryInput = document.getElementById('stageEditSummary');
     const text = options.text !== undefined ? String(options.text) : String(editor?.value ?? '');
@@ -794,15 +930,17 @@ window.WorkbenchProduction = (function () {
     const expectedVersion = Number.isFinite(Number(options.expectedVersion))
       ? Number(options.expectedVersion)
       : (Number(stage.version) || 1);
+    const sentRevision = getStageDraft(stageCode, pipelineId)?.revision || 0;
 
-    state.stageSaving = true;
+    state.stageSavingMap[writeKey] = true;
+    syncActiveStageFlags();
     const statusEl = document.getElementById('stageSaveStatus');
     if (statusEl) statusEl.textContent = `正在保存 ${stageCode} (v${expectedVersion})…`;
     renderStageEditor({ preserveLocalDraft: true });
 
     try {
       const payload = await requestJson(
-        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/stages/${encodeURIComponent(stageCode)}`,
+        `/api/episode-pipelines/${encodeURIComponent(pipelineId)}/stages/${encodeURIComponent(stageCode)}`,
         {
           method: 'PUT',
           body: JSON.stringify({
@@ -812,59 +950,105 @@ window.WorkbenchProduction = (function () {
           })
         }
       );
-      state.stageDirty = false;
-      if (summaryInput) summaryInput.value = '';
-      applyUpdatedStage(payload?.stage || { ...stage, version: expectedVersion + 1, current_content: { ...(stage.current_content || {}), text } }, payload?.pipeline || null);
-      if (statusEl) {
+      const latestRevision = getStageDraft(stageCode, pipelineId)?.revision || 0;
+      if (latestRevision === sentRevision) {
+        clearStageDraft(stageCode, pipelineId);
+      }
+      const isStillCurrent =
+        state.pipelineId === pipelineId &&
+        state.activeStageCode === stageCode &&
+        state.stageRequestSeq === reqSeq;
+      if (isStillCurrent && summaryInput) summaryInput.value = '';
+      applyUpdatedStage(
+        payload?.stage || { ...stage, version: expectedVersion + 1, current_content: { ...(stage.current_content || {}), text } },
+        payload?.pipeline || null,
+        { targetStageCode: stageCode, reqSeq, pipelineId, preserveLocalDraft: isStageDirty(stageCode, pipelineId) }
+      );
+      if (isStillCurrent && statusEl) {
         const updated = getActiveBackboneStage();
         statusEl.textContent = `已保存 ${stageCode} · v${updated?.version || expectedVersion + 1}`;
       }
-      return payload?.stage || getActiveBackboneStage();
+      return payload?.stage || ensureBackboneStages().find(s => s.stage_code === stageCode) || null;
     } catch (error) {
+      const isStillCurrent =
+        state.pipelineId === pipelineId &&
+        state.activeStageCode === stageCode &&
+        state.stageRequestSeq === reqSeq;
       if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
-        await handleStageVersionConflict(stageCode, text, error);
+        await handleStageVersionConflict(stageCode, text, error, { reqSeq, pipelineId });
         return null;
       }
-      if (statusEl) statusEl.textContent = `保存失败：${error?.code || error?.message || 'REQUEST_FAILED'}`;
+      if (isStillCurrent && statusEl) statusEl.textContent = `保存失败：${error?.code || error?.message || 'REQUEST_FAILED'}`;
       return null;
     } finally {
-      state.stageSaving = false;
-      renderStageEditor({ preserveLocalDraft: state.stageDirty });
+      delete state.stageSavingMap[writeKey];
+      syncActiveStageFlags();
+      if (state.pipelineId === pipelineId && state.activeStageCode === stageCode && state.stageRequestSeq === reqSeq) {
+        renderStageEditor({ preserveLocalDraft: isStageDirty(stageCode, pipelineId) });
+      }
     }
   }
 
   async function adoptStageDraft(draftId) {
-    if (state.stageSaving || !state.pipelineId || !draftId) return null;
+    if (!state.pipelineId || !draftId) return null;
     const stage = getActiveBackboneStage();
     if (!stage) return null;
+    const pipelineId = state.pipelineId;
     const stageCode = stage.stage_code;
-    state.stageSaving = true;
+    const writeKey = stageDraftKey(stageCode, pipelineId);
+    if (state.stageSavingMap[writeKey]) return null;
+    const reqSeq = state.stageRequestSeq;
+    const sentRevision = getStageDraft(stageCode, pipelineId)?.revision || 0;
+    const localTextAtSend = String(document.getElementById('stageContentEditor')?.value ?? '');
+
+    state.stageSavingMap[writeKey] = true;
+    syncActiveStageFlags();
     renderStageEditor({ preserveLocalDraft: true });
     try {
       const payload = await requestJson(
-        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/stages/${encodeURIComponent(stageCode)}/drafts/${encodeURIComponent(draftId)}/adopt`,
+        `/api/episode-pipelines/${encodeURIComponent(pipelineId)}/stages/${encodeURIComponent(stageCode)}/drafts/${encodeURIComponent(draftId)}/adopt`,
         {
           method: 'POST',
           body: JSON.stringify({ expected_version: Number(stage.version) || 1 })
         }
       );
-      state.stageDirty = false;
-      applyUpdatedStage(payload?.stage, payload?.pipeline || null);
+      const latestRevision = getStageDraft(stageCode, pipelineId)?.revision || 0;
+      if (latestRevision === sentRevision) {
+        clearStageDraft(stageCode, pipelineId);
+      }
+      const isStillCurrent =
+        state.pipelineId === pipelineId &&
+        state.activeStageCode === stageCode &&
+        state.stageRequestSeq === reqSeq;
+      applyUpdatedStage(payload?.stage, payload?.pipeline || null, {
+        targetStageCode: stageCode,
+        reqSeq,
+        pipelineId,
+        preserveLocalDraft: isStageDirty(stageCode, pipelineId)
+      });
       const statusEl = document.getElementById('stageSaveStatus');
-      if (statusEl) statusEl.textContent = `已采纳草稿 ${draftId} · ${stageCode} v${getActiveBackboneStage()?.version || ''}`;
-      return payload?.stage || getActiveBackboneStage();
+      if (isStillCurrent && statusEl) {
+        statusEl.textContent = `已采纳草稿 ${draftId} · ${stageCode} v${getActiveBackboneStage()?.version || ''}`;
+      }
+      return payload?.stage || ensureBackboneStages().find(s => s.stage_code === stageCode) || null;
     } catch (error) {
+      const isStillCurrent =
+        state.pipelineId === pipelineId &&
+        state.activeStageCode === stageCode &&
+        state.stageRequestSeq === reqSeq;
       if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
-        const editor = document.getElementById('stageContentEditor');
-        await handleStageVersionConflict(stageCode, editor?.value ?? '', error);
+        await handleStageVersionConflict(stageCode, localTextAtSend, error, { reqSeq, pipelineId });
         return null;
       }
       const statusEl = document.getElementById('stageSaveStatus');
-      if (statusEl) statusEl.textContent = `采纳草稿失败：${error?.code || error?.message || 'ADOPT_FAILED'}`;
+      if (isStillCurrent && statusEl) statusEl.textContent = `采纳草稿失败：${error?.code || error?.message || 'ADOPT_FAILED'}`;
       return null;
     } finally {
-      state.stageSaving = false;
-      renderStageEditor({ preserveLocalDraft: state.stageDirty });
+      delete state.stageSavingMap[writeKey];
+      syncActiveStageFlags();
+      if (state.pipelineId === pipelineId && state.activeStageCode === stageCode && state.stageRequestSeq === reqSeq) {
+        renderStageEditor({ preserveLocalDraft: isStageDirty(stageCode, pipelineId) });
+      }
     }
   }
 
@@ -918,11 +1102,15 @@ window.WorkbenchProduction = (function () {
 
     if (normalizedMode === 'cross_stage_auto') {
       const startStage = helper.normalizeStageCode(
-        overrides.start_stage || document.getElementById('orchStartStage')?.value || state.activeStageCode
+        overrides.from_stage || overrides.start_stage || document.getElementById('orchStartStage')?.value || state.activeStageCode
       );
       const endStage = helper.normalizeStageCode(
-        overrides.end_stage || document.getElementById('orchEndStage')?.value || 'S4'
+        overrides.to_stage || overrides.end_stage || document.getElementById('orchEndStage')?.value || 'S4'
       );
+      const allCodes = helper.STAGE_CODES || ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+      const startIdx = Math.max(0, allCodes.indexOf(startStage));
+      const endIdx = Math.max(startIdx, allCodes.indexOf(endStage));
+      const expandedRange = allCodes.slice(startIdx, endIdx + 1);
       const checkedGates = Array.isArray(overrides.stop_gates)
         ? overrides.stop_gates.map(helper.normalizeStageCode)
         : Array.from(document.querySelectorAll?.('input[name="orchStopGate"]:checked') || [])
@@ -931,18 +1119,27 @@ window.WorkbenchProduction = (function () {
       const maxCalls = Math.max(1, Number(maxCallsRaw) || 12);
       body = {
         ...body,
+        from_stage: startStage,
+        to_stage: endStage,
         start_stage: startStage,
         end_stage: endStage,
-        stage_range: [startStage, endStage],
+        stage_range: expandedRange,
         stop_gates: checkedGates,
         max_model_calls: maxCalls
       };
     } else {
+      const targetStage = helper.normalizeStageCode(
+        overrides.target_stage || overrides.stage_code || overrides.from_stage || overrides.start_stage || state.activeStageCode
+      );
       body = {
         ...body,
-        start_stage: state.activeStageCode,
-        end_stage: state.activeStageCode,
-        stage_range: [state.activeStageCode, state.activeStageCode]
+        target_stage: targetStage,
+        stage_code: targetStage,
+        from_stage: targetStage,
+        to_stage: targetStage,
+        start_stage: targetStage,
+        end_stage: targetStage,
+        stage_range: [targetStage]
       };
     }
 
@@ -961,6 +1158,14 @@ window.WorkbenchProduction = (function () {
         hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
       } else if (payload?.orchestration) {
         state.orchestration = { ...payload.orchestration };
+        renderStageRail();
+        renderOrchestrationBar();
+      } else if (payload?.status) {
+        state.orchestration = {
+          ...state.orchestration,
+          ...payload,
+          current_stage: payload.current_stage || (Array.isArray(payload.stage_range) ? payload.stage_range[0] : state.activeStageCode)
+        };
         renderStageRail();
         renderOrchestrationBar();
       }
@@ -2746,7 +2951,13 @@ window.WorkbenchProduction = (function () {
     const editor = document.getElementById('stageContentEditor');
     if (editor && typeof editor.addEventListener === 'function') {
       editor.addEventListener('input', () => {
-        state.stageDirty = true;
+        const summaryInput = document.getElementById('stageEditSummary');
+        setStageDraft(state.activeStageCode, {
+          text: String(editor.value ?? ''),
+          summary: summaryInput ? String(summaryInput.value ?? '') : '',
+          dirty: true
+        });
+        renderStageRail();
       });
     }
     await initRouting();
