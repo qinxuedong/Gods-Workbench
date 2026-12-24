@@ -239,14 +239,20 @@ class ObservabilityTask(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     job_id: str
+    run_id: str | None = None
     status: str
     poll_hint: str | None = None
     has_result: bool = False
     error_safe: str | None = None
     source: str = "god_canvas"
     job_type: str | None = None
+    stage: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+    cancellable: bool = False
+    version: int | None = None
     project_id: str | None = None
     entity_id: str | None = None
     asset_id: str | None = None

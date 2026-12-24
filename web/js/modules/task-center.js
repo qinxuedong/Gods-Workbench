@@ -34,10 +34,17 @@
   };
   const STATUS_KEYS = {
     running: 'taskCenter.status.running', queued: 'taskCenter.status.queued', pending: 'taskCenter.status.pending',
+    waiting_review: 'taskCenter.status.waitingReview', paused: 'taskCenter.status.paused',
     succeeded: 'taskCenter.status.succeeded', completed: 'taskCenter.status.completed', failed: 'taskCenter.status.failed',
-    canceled: 'taskCenter.status.canceled', interrupted: 'taskCenter.status.interrupted', recovering: 'taskCenter.status.recovering',
+    canceled: 'taskCenter.status.canceled', cancelled: 'taskCenter.status.canceled', interrupted: 'taskCenter.status.interrupted', recovering: 'taskCenter.status.recovering',
     cancel_requested: 'taskCenter.status.cancelRequested', degraded: 'taskCenter.degraded', warning: 'taskCenter.levelWarning',
   };
+  const TASK_SOURCE_OPTIONS = Object.freeze([
+    {value: 'agent_runtime', zh: 'Agent 运行', en: 'Agent Runtime'},
+    {value: 'god_canvas', zh: '画布任务', en: 'Canvas'},
+    {value: 'asset_registry', zh: '资产索引', en: 'Asset Registry'},
+    {value: 'video_tasks', zh: '视频任务', en: 'Video Tasks'},
+  ]);
   const TYPE_KEYS = {
     generation: 'taskCenter.generation', transcode: 'taskCenter.transcode', review: 'taskCenter.review',
     index: 'taskCenter.index', system: 'taskCenter.system',
@@ -61,7 +68,10 @@
   });
   const STATUS_GROUPS = {
     running: new Set(['running', 'recovering', 'cancel_requested']), queued: new Set(['queued', 'pending']),
-    succeeded: new Set(['succeeded', 'completed']), failed: new Set(['failed', 'interrupted']),
+    waiting_review: new Set(['waiting_review']), paused: new Set(['paused']),
+    succeeded: new Set(['succeeded', 'completed']), completed: new Set(['succeeded', 'completed']),
+    failed: new Set(['failed', 'interrupted']),
+    canceled: new Set(['canceled', 'cancelled']), cancelled: new Set(['canceled', 'cancelled']),
   };
 
   function parseDeepLinkHash(hash) {
@@ -232,8 +242,16 @@
     return ` style="--asset-type-color:color-mix(in srgb, ${color} 78%, var(--sf-text, var(--ink)) 22%) !important"`;
   }
 
+  function sourceLabel(source) {
+    const value = cleanId(source).toLowerCase();
+    const match = TASK_SOURCE_OPTIONS.find(opt => opt.value === value);
+    if (match) return locale() === 'en-US' ? match.en : match.zh;
+    return cleanId(source) || tr('taskCenter.observabilitySource');
+  }
+
   function statusText(status) {
     const value = String(status || 'pending').toLowerCase();
+    if (value === 'waiting_review') return locale() === 'en-US' ? 'Waiting review' : '待审阅';
     if (value === 'paused') return locale() === 'en-US' ? 'Paused' : '已暂停';
     if (value === 'cancelled') return tr('taskCenter.status.canceled');
     return tr(STATUS_KEYS[value] || 'taskCenter.status.pending');
@@ -255,6 +273,7 @@
   }
 
   const TASK_ACTION_NAMES = Object.freeze([
+    [/agent_run|agent_runtime/i, ['Agent 制作运行', 'Agent runtime run']],
     [/generation\.(?:online_)?image|online-image|image-generation/i, ['生成图片', 'Generate image']],
     [/generation\.(?:video|tudou)|video-generation|video\.generate/i, ['生成视频', 'Generate video']],
     [/generation\.workflow|workflow/i, ['执行工作流', 'Run workflow']],
@@ -320,10 +339,16 @@
 
   function persistentTask(item) {
     const jobType = String(item.job_type || item.type || 'system');
-    const id = cleanId(item.job_id || item.id || item.task_id);
+    const id = cleanId(item.job_id || item.run_id || item.id || item.task_id);
+    const source = cleanId(item.source || item.provider || item.origin);
+    const runId = cleanId(item.run_id || (source === 'agent_runtime' ? id : ''));
+    const stage = cleanId(item.stage || item.current_stage);
     const summary = taskDisplayName(item);
     return {
-      ...item, id, job_id: id, jobType, summary, title: summary, source: cleanId(item.source || item.provider || item.origin),
+      ...item, id, job_id: id, run_id: runId || null, stage: stage || null,
+      cancellable: Boolean(item.cancellable),
+      version: Number.isFinite(Number(item.version)) ? Number(item.version) : null,
+      jobType, summary, title: summary, source,
       type: taskType(jobType), status: String(item.status || 'queued'), progress: item.progress ?? null,
       created_at: item.created_at || item.timestamp, updated_at: item.updated_at || item.timestamp || item.created_at,
     };
@@ -551,7 +576,10 @@
       query.set('level', state.level === 'all' ? '' : state.level);
       query.set('status', state.status === 'all' ? '' : state.status);
     }
-    if (scope === 'tasks') query.set('status', state.status === 'all' ? '' : state.status);
+    if (scope === 'tasks') {
+      query.set('status', state.status === 'all' ? '' : state.status);
+      if (state.source && state.source !== 'all') query.set('source', state.source);
+    }
     if (scope === 'events' || scope === 'tasks') {
       if (state.stableId) query.set('stable_id', state.stableId);
       if (state.projectId) query.set('project_id', state.projectId);
@@ -636,7 +664,13 @@
     if (data?.data_status !== 'degraded') return;
     if (isTimeWindowSnapshotGapOnly(data)) return;
     if (Array.isArray(data.degraded_sources) && data.degraded_sources.includes('permission') && state.role === 'reviewer') state.summaryOnly = true;
-    pushDegraded(`${label} · ${tr('taskCenter.degradedData')}`, '');
+    const degradedSources = Array.isArray(data.degraded_sources)
+      ? data.degraded_sources.map(cleanId).filter(Boolean)
+      : [];
+    const suffix = degradedSources.length
+      ? `${tr('taskCenter.degradedData')}（${degradedSources.map(sourceLabel).join(' / ')}）`
+      : tr('taskCenter.degradedData');
+    pushDegraded(`${label} · ${suffix}`, '');
   }
 
   function renderStatus(status) {
@@ -962,7 +996,25 @@
   function taskRow(item) {
     const task = persistentTask(item);
     const selected = Boolean(state.selectedJobId && state.selectedJobId === task.id);
-    return `<tr${selected ? ' class="is-selected"' : ''} data-job-row="${esc(task.id)}" aria-selected="${String(selected)}"><td class="task-title"><button class="task-detail-trigger" type="button" data-open-task="${esc(task.id)}" title="${esc(tr('taskCenter.openDetails'))}"><strong>${esc(task.summary || task.title)}</strong><span>${esc(task.source || tr('taskCenter.observabilitySource'))} · ${esc(task.id)}</span></button></td><td>${esc(tr(TYPE_KEYS[task.type] || 'taskCenter.system'))}</td><td>${renderTaskStatus(task)}</td><td>${renderTaskProgress(task)}</td><td>${esc(taskActivityText(task))}</td><td><button class="hw-btn hw-btn-sm" type="button" data-open-task="${esc(task.id)}">${esc(tr('taskCenter.openDetails'))}</button></td></tr>`;
+    const isAgent = task.source === 'agent_runtime';
+    const runId = task.run_id || task.id;
+    const subtitleParts = [sourceLabel(task.source), isAgent && task.stage ? task.stage : '', task.id].filter(Boolean);
+    const quickButtons = [];
+    if (isAgent) {
+      quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-open-task-logs="${esc(runId)}">${locale() === 'en-US' ? 'Logs' : '日志'}</button>`);
+      if (task.project_id) {
+        quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-open-task-episode="${esc(task.project_id)}" data-run-id="${esc(runId)}">${locale() === 'en-US' ? 'Production' : '剧集页'}</button>`);
+      }
+      if (!EMBEDDED && canEdit() && task.cancellable) {
+        const st = String(task.status || '').toLowerCase();
+        if (st === 'running' || st === 'queued' || st === 'waiting_review') {
+          quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-quick-agent-action="pause" data-run-id="${esc(runId)}">${locale() === 'en-US' ? 'Pause' : '暂停'}</button>`);
+        }
+        quickButtons.push(`<button class="hw-btn hw-btn-sm hw-btn-danger" type="button" data-quick-agent-action="cancel" data-run-id="${esc(runId)}">${locale() === 'en-US' ? 'Cancel' : '取消'}</button>`);
+      }
+    }
+    quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-open-task="${esc(task.id)}">${esc(tr('taskCenter.openDetails'))}</button>`);
+    return `<tr${selected ? ' class="is-selected"' : ''} data-job-row="${esc(task.id)}" data-task-source="${esc(task.source)}" aria-selected="${String(selected)}"><td class="task-title"><button class="task-detail-trigger" type="button" data-open-task="${esc(task.id)}" title="${esc(tr('taskCenter.openDetails'))}"><strong>${esc(task.summary || task.title)}</strong><span>${esc(subtitleParts.join(' · '))}</span></button></td><td>${esc(isAgent && task.stage ? task.stage : tr(TYPE_KEYS[task.type] || 'taskCenter.system'))}</td><td>${renderTaskStatus(task)}</td><td>${renderTaskProgress(task)}</td><td>${esc(taskActivityText(task))}</td><td><div class="task-row-actions">${quickButtons.join('')}</div></td></tr>`;
   }
 
   function filteredTasks() {
@@ -1150,7 +1202,8 @@
     if (!canEdit()) return '';
     const disabled = state.actionBusy ? ' disabled aria-disabled="true"' : '';
     if (state.pendingAction === 'cancel') return `<section class="task-inline-confirm"><strong>${esc(tr('taskCenter.cancelConfirm'))}</strong><p>${esc(tr('taskCenter.cancelHint'))}</p><div><button class="hw-btn" type="button" data-clear-task-confirm${disabled}>${esc(tr('taskCenter.keepTask'))}</button><button class="hw-btn hw-btn-danger" type="button" data-run-task-action="cancel"${disabled}>${esc(tr('taskCenter.confirmCancel'))}</button></div></section>`;
-    const buttons = `${actions.pause ? `<button class="hw-btn" type="button" data-run-task-action="pause"${disabled}>${locale() === 'en-US' ? 'Pause' : '暂停任务'}</button>` : ''}${actions.cancel ? `<button class="hw-btn hw-btn-danger" type="button" data-confirm-task-action="cancel"${disabled}>${esc(tr('taskCenter.cancelTask'))}</button>` : ''}${actions.retry ? `<button class="hw-btn" type="button" data-run-task-action="retry"${disabled}>${esc(tr('taskCenter.retryTask'))}</button>` : ''}${actions.resume ? `<button class="hw-btn hw-btn-gold" type="button" data-run-task-action="resume"${disabled}>${esc(tr('taskCenter.resumeTask'))}</button>` : ''}`;
+    if (state.pendingAction === 'pause') return `<section class="task-inline-confirm"><strong>${locale() === 'en-US' ? 'Pause this run?' : '确认暂停该运行任务？'}</strong><p>${locale() === 'en-US' ? 'The run will pause at a safe checkpoint and can be resumed later.' : '任务将在安全检查点暂停，稍后可继续恢复执行。'}</p><div><button class="hw-btn" type="button" data-clear-task-confirm${disabled}>${esc(tr('taskCenter.keepTask'))}</button><button class="hw-btn hw-btn-gold" type="button" data-run-task-action="pause"${disabled}>${locale() === 'en-US' ? 'Confirm Pause' : '确认暂停'}</button></div></section>`;
+    const buttons = `${actions.pause ? `<button class="hw-btn" type="button" data-confirm-task-action="pause"${disabled}>${locale() === 'en-US' ? 'Pause' : '暂停任务'}</button>` : ''}${actions.cancel ? `<button class="hw-btn hw-btn-danger" type="button" data-confirm-task-action="cancel"${disabled}>${esc(tr('taskCenter.cancelTask'))}</button>` : ''}${actions.retry ? `<button class="hw-btn" type="button" data-run-task-action="retry"${disabled}>${esc(tr('taskCenter.retryTask'))}</button>` : ''}${actions.resume ? `<button class="hw-btn hw-btn-gold" type="button" data-run-task-action="resume"${disabled}>${esc(tr('taskCenter.resumeTask'))}</button>` : ''}`;
     return `${buttons ? `<div class="task-detail-actions">${buttons}</div>` : ''}${reasons}`;
   }
 
@@ -1289,7 +1342,39 @@
     if (window.lucide?.createIcons) window.lucide.createIcons({attrs: {'aria-hidden': 'true'}});
   }
 
-  async function openTaskDetail(jobId, trigger = null) {
+  function normalizeAgentRunDetail(data, fallbackTask) {
+    const run = (data && typeof data === 'object' && data.run && typeof data.run === 'object') ? data.run : (data || {});
+    const runId = cleanId(run.run_id || fallbackTask?.run_id || fallbackTask?.id);
+    const rawStatus = String(run.status || fallbackTask?.status || 'unknown').toLowerCase();
+    const status = rawStatus === 'succeeded' ? 'completed' : (rawStatus === 'canceled' ? 'cancelled' : rawStatus);
+    const version = Number.isFinite(Number(run.version)) ? Number(run.version) : Number(fallbackTask?.version ?? 0);
+    const detail = {
+      ...fallbackTask,
+      ...run,
+      id: runId,
+      job_id: runId,
+      run_id: runId,
+      source: 'agent_runtime',
+      job_type: 'agent_run',
+      stage: cleanId(run.current_stage || fallbackTask?.stage) || null,
+      status,
+      version,
+      project_id: cleanId(run.project_id || fallbackTask?.project_id) || null,
+      created_at: run.created_at || fallbackTask?.created_at || null,
+      updated_at: run.updated_at || fallbackTask?.updated_at || null,
+      started_at: run.started_at || run.created_at || fallbackTask?.started_at || null,
+      finished_at: run.finished_at || fallbackTask?.finished_at || null,
+    };
+    const actions = {
+      pause: ['queued', 'running', 'waiting_review'].includes(status),
+      cancel: ['queued', 'running', 'waiting_review', 'paused'].includes(status),
+      resume: status === 'paused',
+      retry: false,
+    };
+    return {detail, actions};
+  }
+
+  async function openTaskDetail(jobId, trigger = null, pendingAction = '') {
     const id = cleanId(jobId); if (!id) return;
     if (!knownTasks().some(item => item.id === id)) {
       try {
@@ -1302,10 +1387,11 @@
         return;
       }
     }
-    if (!knownTasks().some(item => item.id === id)) { showToast(tr('taskCenter.deepLinkNotFound'), 'error'); return; }
+    const matchedTask = knownTasks().find(item => item.id === id);
+    if (!matchedTask) { showToast(tr('taskCenter.deepLinkNotFound'), 'error'); return; }
     const fallbackTrigger = [...document.querySelectorAll('[data-open-task]')].find(element => element.dataset.openTask === id);
     state.detailTrigger = trigger instanceof HTMLElement ? trigger : (fallbackTrigger || null);
-    state.selectedJobId = id; state.jobId = id; state.detail = null; state.detailActions = {}; state.detailActionReasons = {}; state.detailError = ''; state.pendingAction = '';
+    state.selectedJobId = id; state.jobId = id; state.detail = null; state.detailActions = {}; state.detailActionReasons = {}; state.detailError = ''; state.pendingAction = pendingAction || '';
     renderLongTaskProgress(); renderTasks();
     syncUrl(); const dialog = q('#taskDetail'); if (!dialog.open) { dialog.showModal(); q('[data-close-task-detail]', dialog)?.focus(); }
     state.detailLoading = true; renderDetail();
@@ -1314,7 +1400,23 @@
       renderDetail();
       return;
     }
-    try { const data = await api(`/api/asset-registry/workspace-jobs/${encodeURIComponent(id)}`); if (state.selectedJobId !== id) return; state.detail = data.job || null; state.detailActions = data.actions || {}; state.detailActionReasons = data.action_reasons || {}; }
+    try {
+      if (matchedTask.source === 'agent_runtime') {
+        const runId = matchedTask.run_id || id;
+        const data = await api(`/api/agent/runs/${encodeURIComponent(runId)}`);
+        if (state.selectedJobId !== id) return;
+        const normalized = normalizeAgentRunDetail(data, matchedTask);
+        state.detail = normalized.detail;
+        state.detailActions = normalized.actions;
+        state.detailActionReasons = {};
+      } else {
+        const data = await api(`/api/asset-registry/workspace-jobs/${encodeURIComponent(id)}`);
+        if (state.selectedJobId !== id) return;
+        state.detail = data.job || null;
+        state.detailActions = data.actions || {};
+        state.detailActionReasons = data.action_reasons || {};
+      }
+    }
     catch (error) { if (state.selectedJobId === id) state.detailError = error.message || tr('taskCenter.detailUnavailable'); }
     finally { if (state.selectedJobId === id) { state.detailLoading = false; renderDetail(); } }
   }
@@ -1334,8 +1436,44 @@
   async function runTaskAction(action) {
     if (EMBEDDED) return;
     const job = state.detail; if (!job || !state.detailActions?.[action] || state.actionBusy) return; state.actionBusy = action; renderDetail();
-    try { const options = {method: 'POST', headers: {'Content-Type': 'application/json'}}; options.body = JSON.stringify({expected_version: Number(job.version || 0)}); const data = await api(`/api/asset-registry/workspace-jobs/${encodeURIComponent(job.job_id)}/${action}`, options); state.pendingAction = ''; showToast(tr('taskCenter.actionAccepted')); await load(); await openTaskDetail(String(data.job?.job_id || job.job_id)); }
-    catch (error) { showToast(error.message || tr('taskCenter.actionFailed'), 'error'); }
+    try {
+      const options = {method: 'POST', headers: {'Content-Type': 'application/json'}};
+      if (job.source === 'agent_runtime') {
+        const runId = cleanId(job.run_id || job.job_id || job.id);
+        const version = Number(job.version ?? 0);
+        const stamp = Date.now().toString(36);
+        const nonce = Math.random().toString(36).slice(2, 8);
+        options.body = JSON.stringify({
+          expected_version: version,
+          idempotency_key: `tc.${action}.${runId}.${version}.${stamp}.${nonce}`,
+          request_id: `tc-${action}-${stamp}-${nonce}`,
+        });
+        const actionUrl = action === 'pause'
+          ? `/api/agent/runs/${encodeURIComponent(runId)}/pause`
+          : (action === 'resume'
+            ? `/api/agent/runs/${encodeURIComponent(runId)}/resume`
+            : `/api/agent/runs/${encodeURIComponent(runId)}/cancel`);
+        await api(actionUrl, options);
+        state.pendingAction = '';
+        showToast(tr('taskCenter.actionAccepted'));
+        await load();
+        await openTaskDetail(runId);
+      } else {
+        options.body = JSON.stringify({expected_version: Number(job.version || 0)});
+        const data = await api(`/api/asset-registry/workspace-jobs/${encodeURIComponent(job.job_id)}/${action}`, options);
+        state.pendingAction = '';
+        showToast(tr('taskCenter.actionAccepted'));
+        await load();
+        await openTaskDetail(String(data.job?.job_id || job.job_id));
+      }
+    }
+    catch (error) {
+      // 403/409 等失败时严禁本地伪造终态，如实提示并保持当前真实状态
+      const message = isPermissionError(error)
+        ? (error.message || tr('taskCenter.permissionDenied'))
+        : (error.message || tr('taskCenter.actionFailed'));
+      showToast(message, 'error');
+    }
     finally { state.actionBusy = ''; if (q('#taskDetail')?.open) renderDetail(); }
   }
 
@@ -1356,9 +1494,29 @@
 
   async function loadPrincipal() { try { const data = await api('/api/asset-auth/status'); window.__taskCenterPrincipal = data.principal || null; state.role = cleanId(data.principal?.role); } catch (_) { window.__taskCenterPrincipal = null; state.role = ''; } }
 
+  function populateTaskSourceOptions(extraSources = []) {
+    const select = q('#observationSource'); if (!select) return;
+    const selected = state.source;
+    const seen = new Set();
+    const options = [`<option value="all">${esc(tr('taskCenter.allSources'))}</option>`];
+    TASK_SOURCE_OPTIONS.forEach(opt => {
+      seen.add(opt.value);
+      options.push(`<option value="${esc(opt.value)}">${esc(locale() === 'en-US' ? opt.en : opt.zh)}</option>`);
+    });
+    (Array.isArray(extraSources) ? extraSources : []).forEach(item => {
+      const value = cleanId(item.id || item.source || item.name);
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      options.push(`<option value="${esc(value)}">${esc(item.name || item.source || value)}</option>`);
+    });
+    select.innerHTML = options.join('');
+    select.value = (selected === 'all' || seen.has(selected)) ? selected : 'all';
+    if (select.value !== selected) state.source = select.value;
+  }
+
   function updateSources(data) {
-    state.sources = firstArray(data, ['sources', 'items', 'data']); const select = q('#observationSource'); if (!select) return;
-    const selected = state.source; select.innerHTML = `<option value="all">${esc(tr('taskCenter.allSources'))}</option>` + state.sources.map(item => { const value = cleanId(item.id || item.source || item.name); return value ? `<option value="${esc(value)}">${esc(item.name || item.source || value)}</option>` : ''; }).join(''); select.value = [...select.options].some(option => option.value === selected) ? selected : 'all'; if (select.value !== selected) state.source = select.value;
+    state.sources = firstArray(data, ['sources', 'items', 'data']);
+    populateTaskSourceOptions(state.sources);
   }
 
   async function focusEventDeepLink(eventId) {
@@ -1481,7 +1639,8 @@
     }
     [longRunningQuery, longQueuedQuery, longPausedQuery, longSucceededQuery, longFailedQuery, longCanceledQuery].forEach(query => ['stable_id', 'project_id', 'entity_id', 'asset_id', 'canvas_id', 'job_id'].forEach(key => query.delete(key)));
     try {
-      const results = await Promise.allSettled([api(`${ENDPOINTS.overview}?${observationQuery()}`), api(`${ENDPOINTS.series}?${observationQuery({metrics: 'asset_response_bytes,asset_search_duration_ms'})}`), api(`${ENDPOINTS.events}?${eventQuery}`), api(`${ENDPOINTS.tasks}?${taskQuery}`), api(`${ENDPOINTS.health}?${observationQuery()}`), api(`${ENDPOINTS.sources}?${observationQuery()}`), api(`${ENDPOINTS.assetVolumes}?${assetVolumeQueryString}`), api(`${ENDPOINTS.tasks}?${longRunningQuery}`), api(`${ENDPOINTS.tasks}?${longQueuedQuery}`), api(`${ENDPOINTS.tasks}?${longPausedQuery}`), api(`${ENDPOINTS.tasks}?${longSucceededQuery}`), api(`${ENDPOINTS.tasks}?${longFailedQuery}`), api(`${ENDPOINTS.tasks}?${longCanceledQuery}`), api(`${ENDPOINTS.tasks}?${stalledQueuedQuery}`), api(`${ENDPOINTS.tasks}?${stalledRecoveringQuery}`)]);
+      const results = await Promise.allSettled([api(`${ENDPOINTS.overview}?${observationQuery()}`, reqOpts), api(`${ENDPOINTS.series}?${observationQuery({metrics: 'asset_response_bytes,asset_search_duration_ms'})}`, reqOpts), api(`${ENDPOINTS.events}?${eventQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${taskQuery}`, reqOpts), api(`${ENDPOINTS.health}?${observationQuery()}`, reqOpts), api(`${ENDPOINTS.sources}?${observationQuery()}`, reqOpts), api(`${ENDPOINTS.assetVolumes}?${assetVolumeQueryString}`, reqOpts), api(`${ENDPOINTS.tasks}?${longRunningQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${longQueuedQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${longPausedQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${longSucceededQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${longFailedQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${longCanceledQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${stalledQueuedQuery}`, reqOpts), api(`${ENDPOINTS.tasks}?${stalledRecoveringQuery}`, reqOpts)]);
+      if (gen !== requestGeneration || controller?.signal?.aborted) return;
       const [overview, series, events, tasks, health, sources, assetVolumes, longRunning, longQueued, longPaused, longSucceeded, longFailed, longCanceled, stalledQueued, stalledRecovering] = results;
       if (overview.status === 'fulfilled') { state.overview = overview.value; noteDataStatus(overview.value, tr('taskCenter.overviewUnavailable')); state.lastUpdated = overview.value.updated_at_ms || overview.value.generated_at_ms || overview.value.updated_at || overview.value.generated_at || overview.value.timestamp || new Date().toISOString(); } else failed(overview, tr('taskCenter.overviewUnavailable'));
       if (series.status === 'fulfilled') { state.series = series.value; noteDataStatus(series.value, tr('taskCenter.seriesUnavailable')); } else failed(series, tr('taskCenter.seriesUnavailable'));
@@ -1489,12 +1648,16 @@
       if (tasks.status === 'fulfilled') { state.tasks = firstArray(tasks.value, ['items', 'tasks']).map(persistentTask).filter(item => item.id); state.taskWindow = responseWindow(tasks.value); noteDataStatus(tasks.value, tr('taskCenter.tasksUnavailable')); state.taskNextCursor = cleanId(tasks.value.next_cursor || tasks.value.cursor?.next || tasks.value.meta?.next_cursor); state.taskHasMore = Boolean(tasks.value.has_more || state.taskNextCursor); } else failed(tasks, tr('taskCenter.tasksUnavailable'));
       // 后台索引是独立持久任务；发现源不能用观测日志代替。
       try {
-        const indexData = await api('/api/asset-registry/status');
+        const indexData = await api('/api/asset-registry/status', reqOpts);
+        if (gen !== requestGeneration || controller?.signal?.aborted) return;
         const indexTasks = firstArray(indexData, ['jobs']).map(persistentTask);
         const byId = new Map(state.tasks.map(item => [item.job_id, item]));
         indexTasks.forEach(item => { if (!state.jobId || item.job_id === state.jobId) byId.set(item.job_id, item); });
         state.tasks = [...byId.values()];
-      } catch (error) { pushDegraded('索引任务暂不可读取', error.message || ''); }
+      } catch (error) {
+        if (gen !== requestGeneration || controller?.signal?.aborted || error?.name === 'AbortError') return;
+        pushDegraded('索引任务暂不可读取', error.message || '');
+      }
       const longTaskResults = [longRunning, longQueued, longPaused, longSucceeded, longFailed, longCanceled];
       longTaskResults.forEach(result => failed(result, tr('taskCenter.longTasksUnavailable')));
       const longTaskDegraded = longTaskResults.some(result => result.status === 'fulfilled' && result.value?.data_status === 'degraded');
@@ -1543,21 +1706,26 @@
         state.assetVolumeError = assetVolumes.reason?.message || '';
         failed(assetVolumes, tr('taskCenter.assetVolumesUnavailable'));
       }
-    } catch (error) { state.loadError = taskCenterDegradationNotice(error); }
+    } catch (error) {
+      if (gen !== requestGeneration || controller?.signal?.aborted || error?.name === 'AbortError') return;
+      state.loadError = taskCenterDegradationNotice(error);
+    }
     finally {
-      const shouldReload = finishDataRequest('refresh');
-      state.loading = false; state.assetVolumeLoading = false; state.longTaskLoading = false;
-      const nextSignature = buildRenderSnapshotSignature();
-      if (background && prevSignature && nextSignature === prevSignature) {
-        updateRefreshStateText();
-      } else {
-        render();
-      }
-      runQueuedReload(shouldReload);
-      if (state.deepLinkPending) {
-        state.deepLinkPending = false;
-        if (state.jobId) { state.view = 'tasks'; syncUrl(); render(); await openTaskDetail(state.jobId); }
-        else if (state.eventId) { state.view = 'logs'; syncUrl(); render(); await focusEventDeepLink(state.eventId); }
+      if (gen === requestGeneration) {
+        const shouldReload = finishDataRequest('refresh');
+        state.loading = false; state.assetVolumeLoading = false; state.longTaskLoading = false;
+        const nextSignature = buildRenderSnapshotSignature();
+        if (background && prevSignature && nextSignature === prevSignature) {
+          updateRefreshStateText();
+        } else {
+          render();
+        }
+        runQueuedReload(shouldReload);
+        if (state.deepLinkPending) {
+          state.deepLinkPending = false;
+          if (state.jobId) { state.view = 'tasks'; syncUrl(); render(); await openTaskDetail(state.jobId); }
+          else if (state.eventId) { state.view = 'logs'; syncUrl(); render(); await focusEventDeepLink(state.eventId); }
+        }
       }
     }
   }
@@ -1667,7 +1835,12 @@
   function setView(view) { if (EMBEDDED && !['tasks', 'logs'].includes(view)) return; if (!['overview', 'tasks', 'logs', 'metrics'].includes(view)) return; state.view = view; syncUrl(); render(); }
   function resetAndLoad() {
     if (EMBEDDED) { resetPaginationState(); void load(); return; }
-    if (dataRequestOwner) { queuedReload = true; return; } queuedReload = false; resetPaginationState(); void load();
+    if (dataRequestOwner && dataRequestOwner !== 'refresh') { queuedReload = true; return; }
+    if (dataRequestOwner === 'refresh') {
+      if (activeAbortController) { activeAbortController.abort(); activeAbortController = null; }
+      dataRequestOwner = '';
+    }
+    queuedReload = false; resetPaginationState(); void load();
   }
 
   async function handleClick(event) {
@@ -1676,6 +1849,33 @@
     const target = event.target.closest('button,[data-nav]'); if (!target) return;
     if (target.matches('[data-refresh]')) return load();
     if (target.matches('[data-start-index]')) return startIndexJob();
+    if (target.matches('[data-open-task-logs]')) {
+      const runId = cleanId(target.dataset.openTaskLogs);
+      state.source = 'agent_runtime';
+      state.jobId = runId;
+      state.view = 'logs';
+      populateTaskSourceOptions(state.sources);
+      syncUrl();
+      render();
+      return resetAndLoad();
+    }
+    if (target.matches('[data-open-task-episode]')) {
+      const projectId = cleanId(target.dataset.openTaskEpisode);
+      const runId = cleanId(target.dataset.runId);
+      if (!projectId) return;
+      const params = runId ? {project_id: projectId, run_id: runId} : {project_id: projectId};
+      if (EMBEDDED && window.parent !== window) {
+        window.parent.postMessage({type: 'gw-workspace-navigate', version: 1, page: 'production', ...params}, location.origin);
+        return;
+      }
+      return navigate('production', params);
+    }
+    if (target.matches('[data-quick-agent-action]')) {
+      const action = cleanId(target.dataset.quickAgentAction);
+      const runId = cleanId(target.dataset.runId);
+      if (!runId || !['pause', 'cancel'].includes(action)) return;
+      return openTaskDetail(runId, target, action);
+    }
     if (target.matches('[data-open-event]')) { const id = target.dataset.openEvent; state.eventId = id; state.view = 'logs'; syncUrl(); render(); return focusEventDeepLink(id); }
     if (target.matches('[data-open-task]')) return openTaskDetail(target.dataset.openTask, target);
     if (target.matches('[data-close-task-detail]')) return closeTaskDetail();
@@ -1789,6 +1989,7 @@
   }
   (async function initialize(){
     syncAutoRefresh();
+    populateTaskSourceOptions();
     if (EMBEDDED) {
       document.documentElement.classList.add('task-center-embedded');
       const viewNav = q('#observationViews');

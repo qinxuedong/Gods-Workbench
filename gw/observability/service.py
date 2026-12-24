@@ -81,6 +81,23 @@ CONTRACT_VERSION = "p12-a4-1"
 SERVICE_NAME = "observability"
 AUDIT_SOURCE = "core.audit"
 CURSOR_PREFIX = "obs1:"
+TASK_SOURCES = frozenset({"god_canvas", "asset_registry", "video_tasks", "agent_runtime"})
+_AGENT_RUNTIME_TASK_LIMIT = 100
+_AGENT_RUNTIME_STATUS_MAP = {
+    "queued": "queued",
+    "running": "running",
+    "waiting_review": "waiting_review",
+    "paused": "paused",
+    "succeeded": "completed",
+    "completed": "completed",
+    "failed": "failed",
+    "cancelled": "cancelled",
+    "canceled": "cancelled",
+}
+_AGENT_RUNTIME_CANCELLABLE_STATUSES = frozenset(
+    {"queued", "running", "waiting_review", "paused"}
+)
+_AGENT_RUNTIME_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
 # 事件结果 → 对外状态口径（封闭映射，不引入自由文本）。
 _OUTCOME_STATUS = {
@@ -416,8 +433,20 @@ class ObservabilityService:
             )
         try:
             if auth_context is not None:
+                if not (
+                    getattr(auth_context, "subject", None)
+                    and getattr(auth_context, "identity_domain", None)
+                ):
+                    return [], None
                 return list(self._canvas.list_owned_jobs(auth_context)), None
             return list(reader()), None
+        except CleanroomException as exc:
+            if getattr(exc, "code", "") == "IDENTITY_REQUIRED":
+                return [], None
+            return (
+                [],
+                "GodCanvasService 任务快照读取失败，任务计数降级为 0（不代表真实为 0）",
+            )
         except Exception:
             return (
                 [],
@@ -857,35 +886,39 @@ class ObservabilityService:
         )
 
     # ------------------------------------------------------------------
-    # 任务（真实内存任务表）
+    # 任务（多源统一只读投影：agent_runtime / god_canvas / asset_registry / video_tasks）
     # ------------------------------------------------------------------
     def tasks(
         self, filters: AppliedFilters, auth_context=None
     ) -> ObservabilityListResponse:
-        """返回已授权的持久任务窗口及内存任务投影。
+        """返回已授权的多源持久任务窗口及内存任务投影。
 
         过滤口径（**分档处理，绝不静默忽略**）：
 
-        1. **作用域 ID 过滤**（project_id/entity_id/asset_id/canvas_id/stable_id）与
-           任务投影不存在的维度（source/level）：无法求值 → 返回**空集合** +
-           ``data_status=degraded`` 并披露。理由：无法验证就无法声称命中。
-        2. **时间窗过滤**（range/start_ms/end_ms）：任务表**不记录任何时间戳**，
-           因此它是「当前状态快照」而非历史序列。此时返回**真实任务**快照 +
-           ``data_status=degraded``，并在 ``data_gaps`` 明确写出「时间条件未生效」
-           （前端任务中心默认携带 range，若返回空会把真实任务误报为「窗口内无任务」）。
-
-        证据边界：本端点不为任务补造时间戳，也不从画布反推 project_id 等关联。
+        1. **来源与不支持维度过滤**：``source`` 支持白名单
+           （``god_canvas`` / ``asset_registry`` / ``video_tasks`` / ``agent_runtime`` / ``all``）；
+           传入非任务来源（如 ``core.audit``）或任务投影不记录的 ``level`` 维度时，
+           无法求值 → 返回**空集合** + ``data_status=degraded`` 并显式披露。
+        2. **作用域 ID 过滤**（project_id/entity_id/asset_id/canvas_id/stable_id）：
+           持久源（agent_runtime/asset_registry/video_tasks）按真实字段精确求值；
+           仅当本次查询包含 ``god_canvas`` 且内存中存在无作用域字段的 ``god_canvas`` 任务时，
+           跳过 ``god_canvas`` 并披露 ``scope_gaps`` + ``degraded``。
+        3. **时间窗过滤**（range/start_ms/end_ms）：带时间戳的持久任务按 ``[start_ms, end_ms]``
+           精确过滤；仅当本次查询包含 ``god_canvas`` 且内存中存在无时间戳的 ``god_canvas`` 任务时，
+           保留当前状态快照并披露时间条件未生效 + ``degraded``。
         """
-        scope_gaps = self._id_scope_gaps(
-            filters, subject="god-canvas 任务", allow_job_id=True
-        )
+        raw_source = (filters.source or "").strip().lower()
         dimension_gaps: list[str] = []
-        for attribute, label in (("source", "source"), ("level", "level")):
-            if getattr(filters, attribute):
-                dimension_gaps.append(
-                    f"god-canvas 任务投影不记录 {label} 维度，按 {label} 过滤无法求值；"
-                    "返回空结果而非忽略该过滤条件"
-                )
+        if raw_source and raw_source != "all" and raw_source not in TASK_SOURCES:
+            dimension_gaps.append(
+                f"任务投影不支持 source={filters.source}，仅支持 "
+                "agent_runtime/god_canvas/asset_registry/video_tasks；返回空结果而非忽略该过滤条件"
+            )
+        if filters.level:
+            dimension_gaps.append(
+                "god-canvas 任务投影不记录 level 维度，按 level 过滤无法求值；"
+                "返回空结果而非忽略该过滤条件"
+            )
         if dimension_gaps:
             return ObservabilityListResponse(
                 data_status=DataStatus.DEGRADED,
@@ -900,53 +933,122 @@ class ObservabilityService:
                 applied_filters=filters,
             )
 
+        active_sources = (
+            frozenset({raw_source})
+            if raw_source and raw_source != "all"
+            else TASK_SOURCES
+        )
+        scope_gaps = self._id_scope_gaps(
+            filters, subject="god-canvas 任务", allow_job_id=True
+        )
         window_requested = any(
             value is not None for value in (filters.start_ms, filters.end_ms)
         ) or bool(filters.range and filters.range.strip() != "all")
+        win_start_ms, win_end_ms = (
+            filters.resolve_window(_now_ms()) if window_requested else (None, None)
+        )
 
         tasks: list[ObservabilityTask] = []
         reader_gap: str | None = None
-        if not scope_gaps:
-            jobs, reader_gap = self._job_snapshot(auth_context)
-            tasks.extend(self._project_task(job) for job in jobs)
-        source_limits: dict[str, int] = {"god_canvas": 200}
-        source_counts: dict[str, int] = {"god_canvas": len(tasks)}
+        source_limits: dict[str, int] = {}
+        source_counts: dict[str, int] = {}
         degraded_sources: list[str] = []
         truncated_sources: list[str] = []
         persistent_gaps: list[str] = []
+        effective_scope_gaps: list[str] = []
+        has_untimestamped_god_canvas = False
+
+        if "god_canvas" in active_sources:
+            jobs, reader_gap = self._job_snapshot(auth_context)
+            source_limits["god_canvas"] = 200
+            if scope_gaps:
+                # 仅当本次查询包含 god_canvas 时披露内存任务不支持作用域过滤
+                effective_scope_gaps.extend(scope_gaps)
+                source_counts["god_canvas"] = 0
+            else:
+                gc_tasks = [self._project_task(job) for job in jobs]
+                has_untimestamped_god_canvas = any(
+                    not (t.updated_at or t.created_at) for t in gc_tasks
+                )
+                tasks.extend(gc_tasks)
+                source_counts["god_canvas"] = len(gc_tasks)
+
         if auth_context is not None:
-            try:
-                from gw.asset_registry import dedup_confirm, index_jobs
+            if "asset_registry" in active_sources:
+                try:
+                    from gw.asset_registry import dedup_confirm, index_jobs
 
-                index_items = index_jobs.service().listing(auth_context)
-                dedup_items = dedup_confirm.service().listing(auth_context)
-                index_tasks = [
-                    self._project_index_task(item)
-                    for item in (index_items + dedup_items)
-                ]
-                tasks.extend(index_tasks)
-                source_limits["asset_registry"] = 100
-                source_counts["asset_registry"] = len(index_tasks)
-                if len(index_items) >= 100 or len(dedup_items) >= 100:
-                    truncated_sources.append("asset_registry")
-                    persistent_gaps.append("SOURCE_WINDOW_TRUNCATED:asset_registry")
-            except Exception:
-                degraded_sources.append("asset_registry")
-                persistent_gaps.append("SOURCE_UNAVAILABLE:asset_registry")
-            try:
-                from gw.video_tasks.service import get_video_service
+                    index_items = index_jobs.service().listing(auth_context)
+                    dedup_items = dedup_confirm.service().listing(auth_context)
+                    index_tasks = [
+                        self._project_index_task(item)
+                        for item in (index_items + dedup_items)
+                    ]
+                    tasks.extend(index_tasks)
+                    source_limits["asset_registry"] = 100
+                    source_counts["asset_registry"] = len(index_tasks)
+                    if len(index_items) >= 100 or len(dedup_items) >= 100:
+                        truncated_sources.append("asset_registry")
+                        persistent_gaps.append("SOURCE_WINDOW_TRUNCATED:asset_registry")
+                except CleanroomException as exc:
+                    if getattr(exc, "code", "") == "IDENTITY_REQUIRED":
+                        source_limits["asset_registry"] = 100
+                        source_counts["asset_registry"] = 0
+                    else:
+                        degraded_sources.append("asset_registry")
+                        persistent_gaps.append("SOURCE_UNAVAILABLE:asset_registry")
+                except Exception:
+                    degraded_sources.append("asset_registry")
+                    persistent_gaps.append("SOURCE_UNAVAILABLE:asset_registry")
 
-                video_items = get_video_service().list_jobs(auth_context, 50)
-                video_tasks = [self._project_video_task(item) for item in video_items["items"]]
-                tasks.extend(video_tasks)
-                source_limits["video_tasks"] = 50
-                source_counts["video_tasks"] = len(video_tasks)
-                if len(video_tasks) >= 50:
-                    truncated_sources.append("video_tasks")
-                    persistent_gaps.append("SOURCE_WINDOW_TRUNCATED:video_tasks")
-            except Exception:
-                degraded_sources.append("video_tasks")
-                persistent_gaps.append("SOURCE_UNAVAILABLE:video_tasks")
+            if "video_tasks" in active_sources:
+                has_video_identity = bool(
+                    getattr(auth_context, "subject", None)
+                    and getattr(auth_context, "identity_domain", None)
+                )
+                if not has_video_identity:
+                    source_limits["video_tasks"] = 50
+                    source_counts["video_tasks"] = 0
+                else:
+                    try:
+                        from gw.video_tasks.service import get_video_service
+
+                        video_items = get_video_service().list_jobs(auth_context, 50)
+                        video_tasks = [
+                            self._project_video_task(item)
+                            for item in video_items["items"]
+                        ]
+                        tasks.extend(video_tasks)
+                        source_limits["video_tasks"] = 50
+                        source_counts["video_tasks"] = len(video_tasks)
+                        if len(video_tasks) >= 50:
+                            truncated_sources.append("video_tasks")
+                            persistent_gaps.append("SOURCE_WINDOW_TRUNCATED:video_tasks")
+                    except CleanroomException as exc:
+                        if getattr(exc, "code", "") == "IDENTITY_REQUIRED":
+                            source_limits["video_tasks"] = 50
+                            source_counts["video_tasks"] = 0
+                        else:
+                            degraded_sources.append("video_tasks")
+                            persistent_gaps.append("SOURCE_UNAVAILABLE:video_tasks")
+                    except Exception:
+                        degraded_sources.append("video_tasks")
+                        persistent_gaps.append("SOURCE_UNAVAILABLE:video_tasks")
+
+            if "agent_runtime" in active_sources:
+                agent_tasks, agent_truncated, agent_error = (
+                    self._read_agent_runtime_tasks(auth_context)
+                )
+                if agent_error:
+                    degraded_sources.append("agent_runtime")
+                    persistent_gaps.append(agent_error)
+                else:
+                    tasks.extend(agent_tasks)
+                    source_limits["agent_runtime"] = _AGENT_RUNTIME_TASK_LIMIT
+                    source_counts["agent_runtime"] = len(agent_tasks)
+                    if agent_truncated:
+                        truncated_sources.append("agent_runtime")
+                        persistent_gaps.append("SOURCE_WINDOW_TRUNCATED:agent_runtime")
 
         def _task_status_matches(filter_status: str | None, task_status: str) -> bool:
             if not filter_status:
@@ -955,13 +1057,40 @@ class ObservabilityService:
             actual = str(task_status or "").strip().lower()
             if wanted in {"canceled", "cancelled"}:
                 return actual in {"canceled", "cancelled"}
+            if wanted in {"completed", "succeeded"}:
+                return actual in {"completed", "succeeded"}
             return actual == wanted
+
+        def _task_in_window(task: ObservabilityTask) -> bool:
+            if not window_requested:
+                return True
+            raw_ts = task.updated_at or task.created_at or task.started_at
+            if not raw_ts:
+                return True
+            try:
+                ts_ms = int(
+                    datetime.fromisoformat(
+                        str(raw_ts).replace("Z", "+00:00")
+                    ).timestamp()
+                    * 1000
+                )
+            except (TypeError, ValueError):
+                return True
+            if win_start_ms is not None and ts_ms < win_start_ms:
+                return False
+            if win_end_ms is not None and ts_ms > win_end_ms:
+                return False
+            return True
 
         selected = [
             task
             for task in tasks
             if _task_status_matches(filters.status, task.status)
-            and (not filters.job_id or task.job_id == filters.job_id)
+            and _task_in_window(task)
+            and (
+                not filters.job_id
+                or filters.job_id in {task.job_id, task.run_id}
+            )
             and (not filters.project_id or task.project_id == filters.project_id)
             and (not filters.entity_id or task.entity_id == filters.entity_id)
             and (not filters.asset_id or task.asset_id == filters.asset_id)
@@ -971,6 +1100,7 @@ class ObservabilityService:
                 or filters.stable_id
                 in {
                     task.job_id,
+                    task.run_id,
                     task.project_id,
                     task.entity_id,
                     task.asset_id,
@@ -981,9 +1111,9 @@ class ObservabilityService:
         gaps: list[str] = []
         if reader_gap:
             gaps.append(reader_gap)
-        gaps.extend(scope_gaps)
+        gaps.extend(effective_scope_gaps)
         gaps.extend(persistent_gaps)
-        if window_requested:
+        if window_requested and has_untimestamped_god_canvas:
             gaps.append(
                 "god-canvas 任务不记录时间戳，range/start_ms/end_ms 未生效；"
                 "本次返回的是当前状态快照（显式披露，非静默忽略时间条件）"
@@ -1016,6 +1146,139 @@ class ObservabilityService:
             source_counts=source_counts,
             truncated_sources=truncated_sources,
             applied_filters=filters,
+        )
+
+    def _read_agent_runtime_tasks(
+        self, auth_context: Any
+    ) -> tuple[list[ObservabilityTask], bool, str | None]:
+        """以只读 URI 方式从 runtime.sqlite3 投影已授权的 agent_runtime 运行任务。"""
+        database = resolve_runtime_paths().data_root / "agent" / "runtime.sqlite3"
+        if not database.is_file():
+            return [], False, None
+
+        try:
+            from gw.projects_hub.service import owner_key_for_context
+
+            owner_key = owner_key_for_context(auth_context)
+        except Exception:
+            owner_key = None
+
+        connection: sqlite3.Connection | None = None
+        try:
+            ro_uri = f"{database.resolve().as_uri()}?mode=ro"
+            connection = sqlite3.connect(ro_uri, uri=True, timeout=5.0)
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout = 5000")
+            has_runs = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='runs'"
+            ).fetchone()
+            if has_runs is None:
+                return [], False, None
+            rows = connection.execute(
+                "SELECT run_id, project_id, version, run_json, state_json "
+                "FROM runs ORDER BY rowid DESC LIMIT ?",
+                (_AGENT_RUNTIME_TASK_LIMIT + 1,),
+            ).fetchall()
+        except Exception:
+            return [], False, "SOURCE_UNAVAILABLE:agent_runtime"
+        finally:
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:
+                    pass
+
+        truncated = len(rows) > _AGENT_RUNTIME_TASK_LIMIT
+        projected: list[ObservabilityTask] = []
+        for row in rows[:_AGENT_RUNTIME_TASK_LIMIT]:
+            project_id = str(row["project_id"] or "") or None
+            if owner_key is not None and project_id and not default_projects_service.can_read_project(
+                project_id,
+                owner_key=owner_key,
+                role=getattr(auth_context, "role", ""),
+            ):
+                continue
+            try:
+                run_payload = json.loads(row["run_json"]) if row["run_json"] else {}
+                state_payload = json.loads(row["state_json"]) if row["state_json"] else {}
+            except Exception:
+                continue
+            if not isinstance(run_payload, Mapping):
+                run_payload = {}
+            if not isinstance(state_payload, Mapping):
+                state_payload = {}
+            projected.append(
+                self._project_agent_runtime_task(
+                    run_id=str(row["run_id"] or ""),
+                    project_id=project_id,
+                    version=int(row["version"]) if row["version"] is not None else None,
+                    run_payload=run_payload,
+                    state_payload=state_payload,
+                )
+            )
+        return projected, truncated, None
+
+    @staticmethod
+    def _project_agent_runtime_task(
+        *,
+        run_id: str,
+        project_id: str | None,
+        version: int | None,
+        run_payload: Mapping[str, Any],
+        state_payload: Mapping[str, Any],
+    ) -> ObservabilityTask:
+        raw_status = str(run_payload.get("status") or "unknown").strip().lower()
+        unified_status = _AGENT_RUNTIME_STATUS_MAP.get(raw_status, raw_status or "unknown")
+        stage = (
+            str(
+                run_payload.get("current_stage")
+                or state_payload.get("current_stage")
+                or ""
+            ).strip()
+            or None
+        )
+        created_at = str(run_payload.get("created_at") or "") or None
+        updated_at = str(run_payload.get("updated_at") or "") or None
+        started_at = str(run_payload.get("started_at") or created_at or "") or None
+        finished_at = (
+            str(run_payload.get("finished_at") or "")
+            or (updated_at if unified_status in _AGENT_RUNTIME_TERMINAL_STATUSES else None)
+        )
+        raw_error = (
+            run_payload.get("error")
+            or run_payload.get("last_error")
+            or run_payload.get("failure_reason")
+            or state_payload.get("error")
+            or state_payload.get("last_error")
+        )
+        if isinstance(raw_error, Mapping):
+            raw_error_text = str(
+                raw_error.get("message") or raw_error.get("code") or ""
+            ).strip()
+        else:
+            raw_error_text = str(raw_error or "").strip()
+        error_safe = (
+            _sanitize_runtime_message(raw_error_text, fallback="")
+            if raw_error_text
+            else None
+        ) or None
+        return ObservabilityTask(
+            job_id=run_id,
+            run_id=run_id,
+            status=unified_status,
+            poll_hint=f"/api/agent/runs/{run_id}",
+            has_result=unified_status == "completed",
+            error_safe=error_safe,
+            source="agent_runtime",
+            job_type="agent_run",
+            stage=stage,
+            created_at=created_at,
+            updated_at=updated_at,
+            started_at=started_at,
+            finished_at=finished_at,
+            cancellable=unified_status in _AGENT_RUNTIME_CANCELLABLE_STATUSES,
+            version=version,
+            project_id=project_id,
         )
 
     def _project_task(self, job: Any) -> ObservabilityTask:
