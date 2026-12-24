@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1086,
+  "authorization_basis": "GitHub Issue #1086 (QIN-770), 画布高阶手势打磨（Ctrl+左/右键金色轨迹删节点与断线、拖放替换自动重连）, 2026-12-24",
+  "files": [
+    "docs/guides/KEYBOARD-SHORTCUTS.md",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-770-canvas-advanced-gestures.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1086.json",
+    "tests/hygiene/fixtures/admissions/issue-556.json",
+    "web/js/modules/canvas-gestures.js",
+    "web/js/modules/canvas-workspace.js"
+  ],
+  "notes": "落地画布高阶手势模块 canvas-gestures.js（Ctrl+左键金色轨迹斜切删节点与关联端口、Ctrl+右键金色轨迹划断连线并拦截右键菜单、拖放同类型/兼容端口节点悬停高亮与黑金确认弹窗原地替换自动重连，含 409/网络失败回滚、慢保存防重入、Ctrl松开/Esc撤销与双主题样式）并接入 canvas-workspace.js；同步更新 KEYBOARD-SHORTCUTS.md 并按先例 QIN-765/QIN-768 同步 issue-556 分片内 KEYBOARD-SHORTCUTS.md 的 sha256 钉以通过卫生门禁。"
+}
