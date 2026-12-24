@@ -1094,8 +1094,11 @@ class ProjectsService:
                     )
                     manifest_file = target_physical_dir / storage.PROJECT_MANIFEST_FILENAME
                     manifest_pre_exists = False
-                    with suppress(OSError):
+                    try:
                         pre_info = os.lstat(manifest_file)
+                    except FileNotFoundError:
+                        pre_info = None
+                    if pre_info is not None:
                         manifest_pre_exists = True
                         if (
                             not stat.S_ISLNK(pre_info.st_mode)
@@ -1294,12 +1297,16 @@ class ProjectsService:
                 except CleanroomException:
                     workspace_root = None
                 if workspace_root is not None and workspace_root.is_dir():
-                    storage.update_project_manifest_metadata(
-                        workspace_root,
-                        project_id=project_id,
-                        name=item.name,
-                        updated_at=item.updated_at,
-                    )
+                    try:
+                        storage.update_project_manifest_metadata(
+                            workspace_root,
+                            project_id=project_id,
+                            name=item.name,
+                            updated_at=item.updated_at,
+                        )
+                    except Exception:
+                        self._commit_state(root, state)
+                        raise
             return ProjectMutationResult(
                 project_id=project_id,
                 version=item.version,

@@ -2448,8 +2448,11 @@ def update_project_manifest_metadata(
     project_id: str,
     name: str,
     updated_at: str | None = None,
-) -> Path:
-    """在同项目命名空间锁内仅更新 `project.manifest.json` 元数据，保留既有资产条目（避免领域循环导入）。"""
+) -> Path | None:
+    """在同项目命名空间锁内仅更新已有 `project.manifest.json` 元数据，保留既有资产条目（避免领域循环导入）。
+
+    对于尚无清单文件的老项目，安全跳过并返回 `None`（保持缺清单读取 fail-closed 404，不伪造空清单）。
+    """
     pid = str(project_id or "").strip()
     if not pid:
         raise CleanroomException(400, "INVALID_REQUEST", "project_id 不能为空")
@@ -2457,20 +2460,11 @@ def update_project_manifest_metadata(
         try:
             current = read_project_manifest(project_workspace_dir)
         except CleanroomException as exc:
-            if exc.code != "PROJECT_MANIFEST_NOT_FOUND":
-                raise
-            current = {
-                "schema_version": PROJECT_MANIFEST_SCHEMA_VERSION,
-                "project_id": pid,
-                "name": name,
-                "updated_at": updated_at or now_iso(),
-                "buckets": dict(PROJECT_MANIFEST_BUCKETS),
-                "owned_assets": [],
-                "shared_references": [],
-            }
-        else:
-            current["name"] = name
-            current["updated_at"] = updated_at or now_iso()
+            if exc.code == "PROJECT_MANIFEST_NOT_FOUND":
+                return None
+            raise
+        current["name"] = name
+        current["updated_at"] = updated_at or now_iso()
         return write_project_manifest_atomic(
             project_workspace_dir,
             current,

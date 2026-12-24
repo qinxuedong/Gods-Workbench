@@ -537,3 +537,86 @@ def test_custom_workspace_rollback_preserves_existing_manifest_and_asset_delete_
     asset_repo.restore_from_recycle(del_owned["recycle_entry_id"], expected_version=rev3)
     m4 = storage.read_project_manifest(pdir)
     assert [a["asset_id"] for a in m4["owned_assets"]] == [owned["asset_id"]]
+
+
+def test_legacy_project_without_manifest_rename_skips_safely_and_corrupt_manifest_rolls_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """P1-1 回归：老项目（已有资产但无 manifest）改名安全跳过不伪造空清单；清单损坏时改名回滚状态。"""
+    client, _ = _isolated_client(monkeypatch, tmp_path)
+    root_dir = tmp_path / "projects_root_legacy_rename"
+    root_dir.mkdir(parents=True, exist_ok=True)
+    storage.save("storage_settings", {"revision": 1, "projects_root": str(root_dir)})
+
+    resp = client.post(
+        "/api/asset-registry/projects",
+        headers=_auth_headers(),
+        json={"name": "旧项目有资产", "project_type": "film"},
+    )
+    assert resp.status_code == 201
+    proj = resp.json()["project"]
+    pid = proj["project_id"]
+    pdir = root_dir / proj["workspace_dir"]
+
+    owned = media_repo.persist_project_media_output(
+        pid,
+        "clips",
+        data=b"LEGACY-CLIP-DATA",
+        prefix="shot",
+        ext=".mp4",
+        kind="video",
+        name="legacy_shot.mp4",
+    )
+    asset_id = owned["asset_id"]
+    assert [a["asset_id"] for a in storage.read_project_manifest(pdir)["owned_assets"]] == [asset_id]
+
+    # 移除 project.manifest.json 模拟 QIN-761 之前的存量老项目（物理目录与注册表资产均在，无清单）
+    manifest_path = pdir / storage.PROJECT_MANIFEST_FILENAME
+    manifest_path.unlink()
+    assert not manifest_path.exists()
+
+    # 改名应成功，且安全跳过清单写入（绝不伪造 owned_assets=[] 空清单）
+    patch_resp = client.patch(
+        f"/api/asset-registry/projects/{pid}",
+        headers=_auth_headers(),
+        json={"name": "旧项目改名后", "expected_version": 1},
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert not manifest_path.exists()
+    with pytest.raises(CleanroomException) as exc_info:
+        storage.read_project_manifest(pdir)
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.code == "PROJECT_MANIFEST_NOT_FOUND"
+
+    # 既有资产在注册表与流式媒体读取均保持完好
+    assert asset_repo.get_asset(asset_id)["project_id"] == pid
+    media_resp = client.get(
+        f"/api/asset-registry/assets/{asset_id}/media",
+        headers=_auth_headers(),
+    )
+    assert media_resp.status_code == 200
+    assert media_resp.content == b"LEGACY-CLIP-DATA"
+
+    # 非阻断观察 #1 回归：清单损坏时改名 fail-closed 且回滚项目状态（不递增版本导致重试 409）
+    manifest_path.write_text("{broken json", encoding="utf-8")
+    bad_patch = client.patch(
+        f"/api/asset-registry/projects/{pid}",
+        headers=_auth_headers(),
+        json={"name": "损坏清单不应提交", "expected_version": 2},
+    )
+    assert bad_patch.status_code == 422
+    get_resp = client.get(f"/api/projects/{pid}", headers=_auth_headers())
+    assert get_resp.status_code == 200, get_resp.text
+    current_proj = get_resp.json()["project"]
+    assert current_proj["name"] == "旧项目改名后"
+    assert current_proj["version"] == 2
+    # 移除损坏清单后用原 expected_version=2 重试改名应成功（不会 409 冲突）
+    manifest_path.unlink()
+    retry_patch = client.patch(
+        f"/api/asset-registry/projects/{pid}",
+        headers=_auth_headers(),
+        json={"name": "旧项目重试改名成功", "expected_version": 2},
+    )
+    assert retry_patch.status_code == 200, retry_patch.text
+    assert not manifest_path.exists()
