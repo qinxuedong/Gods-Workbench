@@ -1762,11 +1762,17 @@ def attach_orchestration_run(
         record = raw["orchestrations"].get(pipeline_id)
         if not isinstance(record, dict) or int(record.get("orchestration_epoch") or 0) != int(expected_epoch):
             raise CleanroomException(409, "ORCHESTRATION_EPOCH_STALE", "托管代际已变更，无法绑定运行")
-        record["active_run_id"] = str(run_id)
-        record["active_job_id"] = str(job_id)
-        record["status"] = status
-        if current_stage is not None:
-            record["current_stage"] = normalize_stage_code(current_stage)
+        if record.get("status") == "queued":
+            record["active_run_id"] = str(run_id)
+            record["active_job_id"] = str(job_id)
+            record["status"] = status
+            if current_stage is not None:
+                record["current_stage"] = normalize_stage_code(current_stage)
+        elif record.get("status") in {"running", "waiting_review", "paused"}:
+            if not record.get("active_run_id"):
+                record["active_run_id"] = str(run_id)
+            if not record.get("active_job_id"):
+                record["active_job_id"] = str(job_id)
         record["updated_at"] = storage.now_iso()
         _bump(raw)
         return _orchestration_view(raw, pipeline_id)

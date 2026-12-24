@@ -728,7 +728,7 @@ async def reconcile_orchestration_with_runtime(
                 status="waiting_review",
                 last_event_version=runtime_status.get("last_event_version"),
             )
-        elif rt_state == "paused" and orch.get("status") != "paused":
+        elif rt_state == "paused" and orch.get("status") not in {"paused", "waiting_review"}:
             orch = repository.update_orchestration_state(
                 pipeline_id,
                 status="paused",

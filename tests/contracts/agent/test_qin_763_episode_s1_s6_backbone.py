@@ -1020,7 +1020,7 @@ def test_r1_m2_terminal_runtime_run_self_heals_and_unlocks_single_active_run(
 def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
     episode_host: EpisodeHarness, monkeypatch: pytest.MonkeyPatch
 ):
-    """R1 M3：通过真实编排执行路径与 EpisodeRuntimeBridge.write/review 自动完成三档托管、门禁暂停与预算上限。"""
+    """R1/R2 M3：通过真实 HTTP API + 真实 RuntimeBackgroundWorker 单驱动执行路径完成三档托管、门禁暂停、续跑终态收敛与预算上限。"""
     from gw.agent_episode.models import EpisodeStageRequest, StageId
     from gw.agent_runtime.models import (
         ArtifactRef,
@@ -1032,7 +1032,19 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
     pipeline = _create_pipeline(episode_host, episode_code="EP04")
     pid = pipeline["pipeline_id"]
 
-    # 1) copilot 模式走 drive_episode_orchestration：只写 pending_drafts，不覆写 current_content
+    # 单驱动器断言：剧集托管 run 绝不能同时落入通用 execute_current_stage 造成双驱动竞态
+    async def _forbid_generic_stage_exec(*_args, **_kwargs):
+        raise AssertionError(
+            "generic execute_current_stage must not run for episode-orchestration runs"
+        )
+
+    monkeypatch.setattr(
+        episode_host.integration.service,
+        "execute_current_stage",
+        _forbid_generic_stage_exec,
+    )
+
+    # 1) copilot 模式经 POST /orchestration/run + 真实 worker.run_once()：只写 pending_drafts，不覆写 current_content
     copilot_run = episode_host.client.post(
         f"/api/episode-pipelines/{pid}/orchestration/run",
         json={
@@ -1045,13 +1057,21 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
         },
     )
     assert copilot_run.status_code == 202, copilot_run.text
-    copilot_run_id = copilot_run.json()["run_id"]
-    copilot_exec = asyncio.run(
-        episode_host.integration.drive_episode_orchestration(copilot_run_id)
-    )
-    assert copilot_exec["status"] == "waiting_review"
-    assert copilot_exec["executed_stages"] == ["S2"]
-    assert copilot_exec["stopped_reason"] == "copilot_draft_ready"
+    asyncio.run(episode_host.integration.worker.run_once())
+    copilot_st = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()
+    assert copilot_st["orchestration"]["status"] == "waiting_review"
+    assert copilot_st["orchestration"]["waiting_gate_stage"] == "S2"
+    assert copilot_st["orchestration"]["model_calls_used"] == 1
+    assert copilot_st["runtime"]["run_status"] == "paused"
+    # 停驻后再次轮询 worker 不得空转重复调用模型
+    asyncio.run(episode_host.integration.worker.run_once())
+    copilot_st_again = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()
+    assert copilot_st_again["orchestration"]["model_calls_used"] == 1
+
     snap_after_copilot = episode_host.client.get(
         f"/api/episode-pipelines/{pid}"
     ).json()["pipeline"]
@@ -1074,7 +1094,7 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
         == 200
     )
 
-    # 2) stage_auto 模式走 drive_episode_orchestration：自动写回 S2 新版本并停在 waiting_review 门禁
+    # 2) stage_auto 模式经 POST /orchestration/run + 真实 worker.run_once()：自动写回 S2 新版本并停在 waiting_review 门禁
     stage_auto_run = episode_host.client.post(
         f"/api/episode-pipelines/{pid}/orchestration/run",
         json={
@@ -1087,14 +1107,13 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
         },
     )
     assert stage_auto_run.status_code == 202, stage_auto_run.text
-    stage_auto_exec = asyncio.run(
-        episode_host.integration.drive_episode_orchestration(
-            stage_auto_run.json()["run_id"]
-        )
-    )
-    assert stage_auto_exec["status"] == "waiting_review"
-    assert stage_auto_exec["waiting_gate_stage"] == "S2"
-    assert stage_auto_exec["stopped_reason"] == "stop_gate_reached"
+    asyncio.run(episode_host.integration.worker.run_once())
+    stage_auto_st = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()
+    assert stage_auto_st["orchestration"]["status"] == "waiting_review"
+    assert stage_auto_st["orchestration"]["waiting_gate_stage"] == "S2"
+    assert stage_auto_st["runtime"]["run_status"] == "paused"
     snap_after_stage_auto = episode_host.client.get(
         f"/api/episode-pipelines/{pid}"
     ).json()["pipeline"]
@@ -1112,7 +1131,8 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
         == 200
     )
 
-    # 3) cross_stage_auto (S1..S4, stop_gates=["S2","S4"])：自动推进 S1->S2 写回并在 S2 门禁暂停
+    # 3) cross_stage_auto (S1..S4, stop_gates=["S2"]) 经真实 worker：
+    #    第一轮推进 S1->S2 在 S2 门禁暂停；经 POST /orchestration/resume 续跑后由真实 worker 完成 S3->S4 并终态收敛释放锁
     cross_run = episode_host.client.post(
         f"/api/episode-pipelines/{pid}/orchestration/run",
         json={
@@ -1120,30 +1140,49 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
             "action": "generate",
             "from_stage": "S1",
             "to_stage": "S4",
-            "stop_gates": ["S2", "S4"],
-            "max_model_calls": 5,
+            "stop_gates": ["S2"],
+            "max_model_calls": 8,
             "provider_id": "fake-provider",
             "model": "fake-model",
         },
     )
     assert cross_run.status_code == 202, cross_run.text
-    cross_exec = asyncio.run(
-        episode_host.integration.drive_episode_orchestration(cross_run.json()["run_id"])
-    )
-    assert cross_exec["status"] == "waiting_review"
-    assert cross_exec["waiting_gate_stage"] == "S2"
-    assert cross_exec["executed_stages"] == ["S1", "S2"]
-    assert cross_exec["model_calls_used"] == 3
+    cross_run_id = cross_run.json()["run_id"]
+    asyncio.run(episode_host.integration.worker.run_once())
+    cross_st = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()
+    assert cross_st["orchestration"]["status"] == "waiting_review"
+    assert cross_st["orchestration"]["waiting_gate_stage"] == "S2"
+    assert cross_st["orchestration"]["model_calls_used"] == 3
+    assert cross_st["runtime"]["run_status"] == "paused"
+    assert cross_st["stage_versions"]["S1"] == 2
+    assert cross_st["stage_versions"]["S2"] == 3
+    assert cross_st["stage_versions"]["S3"] == 1
 
-    assert (
-        episode_host.client.post(
-            f"/api/episode-pipelines/{pid}/orchestration/cancel",
-            json={"reason": "switch-to-budget-cap"},
-        ).status_code
-        == 200
+    # 通过真实 HTTP resume 从 S3 续跑，再由真实 worker 完成 S3->S4 并自动收敛 completed / succeeded
+    resume_resp = episode_host.client.post(
+        f"/api/episode-pipelines/{pid}/orchestration/resume",
+        json={"expected_version": 1, "target_stage": "S3"},
     )
+    assert resume_resp.status_code == 200, resume_resp.text
+    assert resume_resp.json()["orchestration"]["status"] == "running"
+    assert resume_resp.json()["runtime"]["run_status"] == "running"
 
-    # 4) cross_stage_auto 预算上限 max_model_calls=1：跑完 S1 后在 S2 前命中 MAX_MODEL_CALLS_REACHED 暂停
+    asyncio.run(episode_host.integration.worker.run_once())
+    completed_st = episode_host.client.get(
+        f"/api/episode-pipelines/{pid}/orchestration/status"
+    ).json()
+    assert completed_st["orchestration"]["status"] == "completed"
+    assert completed_st["orchestration"]["active_run_id"] is None
+    assert completed_st["stage_versions"]["S3"] == 2
+    assert completed_st["stage_versions"]["S4"] == 2
+    rt_row = episode_host.integration.read_episode_run_status_row(cross_run_id)
+    assert rt_row is not None
+    assert rt_row["run_status"] == "succeeded"
+
+    # 4) 终态收敛已自动释放单剧集互斥锁：直接发起下一次 cross_stage_auto 预算上限 max_model_calls=1，
+    #    经真实 worker 跑完 S1 后在 S2 前命中 MAX_MODEL_CALLS_REACHED 暂停
     budget_run = episode_host.client.post(
         f"/api/episode-pipelines/{pid}/orchestration/run",
         json={
@@ -1158,17 +1197,15 @@ def test_r1_m3_real_orchestration_and_bridge_write_review_execution_paths(
         },
     )
     assert budget_run.status_code == 202, budget_run.text
-    budget_exec = asyncio.run(
-        episode_host.integration.drive_episode_orchestration(budget_run.json()["run_id"])
-    )
-    assert budget_exec["status"] == "paused"
-    assert budget_exec["executed_stages"] == ["S1"]
-    assert budget_exec["stopped_reason"] == "max_model_calls_reached"
-    budget_status = episode_host.client.get(
+    asyncio.run(episode_host.integration.worker.run_once())
+    budget_full = episode_host.client.get(
         f"/api/episode-pipelines/{pid}/orchestration/status"
-    ).json()["orchestration"]
+    ).json()
+    budget_status = budget_full["orchestration"]
     assert budget_status["status"] == "paused"
     assert budget_status["error"]["code"] == "MAX_MODEL_CALLS_REACHED"
+    assert budget_status["model_calls_used"] == 1
+    assert budget_full["runtime"]["run_status"] == "paused"
 
     assert (
         episode_host.client.post(

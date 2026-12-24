@@ -42,8 +42,10 @@ from gw.agent_runtime.models import (
     ModelInvocationRequest,
     ModelInvocationResult,
     Reason,
+    RunStatus,
     Usage,
     UsageUnavailableReason,
+    UtcDateTime,
     Version,
 )
 from gw.agent_runtime.policy import CapabilityRegistry, RoleRegistration, RuntimePolicy
@@ -547,6 +549,66 @@ class _HostSafeInvocationDispatcher(SafeInvocationDispatcher):
             self.host_budget.reset_run(token)
 
 
+class EpisodeAwareRuntimeWorker(RuntimeBackgroundWorker):
+    """单驱动器后台 Worker：剧集托管绑定 run 走三档编排驱动，其余 run 走默认阶段执行器。"""
+
+    async def run_once(self) -> None:
+        await self.integration.reconcile_recovery(pause_inflight_episodes=False)
+        cursor = None
+        while True:
+            async with self.integration.run_lock:
+                runs, cursor = await self.integration.repository.scan_recoverable(
+                    cursor, 100
+                )
+            for run in runs:
+                if run.status not in {RunStatus.queued, RunStatus.running}:
+                    continue
+                try:
+                    await self._advance(run)
+                except Exception:
+                    continue
+            if cursor is None:
+                break
+
+    async def _advance(self, run: Any) -> None:
+        episode_binding = self.integration.get_episode_orchestration_binding(
+            run.run_id.root
+        )
+        if episode_binding is None:
+            await super()._advance(run)
+            return
+
+        async with self.integration.run_lock:
+            binding = self.integration.get_binding(run.run_id.root)
+            if binding is None:
+                await self._pause_for_authorization(
+                    run, "Run identity binding is unavailable."
+                )
+                return
+            if not await self.integration.authorize_background(
+                run.project_id,
+                Identifier(binding["actor_id"]),
+                run.run_id,
+            ):
+                await self._pause_for_authorization(
+                    run,
+                    "The authenticated session or project permission is no longer valid.",
+                )
+                return
+
+            current = run
+            if current.status is RunStatus.queued:
+                current = await self.integration.service.start_run(
+                    current.project_id,
+                    current.run_id,
+                    expected_version=current.version.root,
+                    idempotency_key=Identifier(f"host-start:{current.run_id.root}"),
+                )
+        if current.status is not RunStatus.running:
+            return
+        await self.integration.drive_episode_orchestration(current.run_id.root)
+
+
 class AgentIntegration:
     """Host-authenticated composition root for one process and trusted data root."""
 
@@ -581,7 +643,7 @@ class AgentIntegration:
         # single-process unit. The worker takes the same lock only while it
         # discovers/starts runs; it releases it before model I/O.
         self.run_lock = asyncio.Lock()
-        self.worker = RuntimeBackgroundWorker(self)
+        self.worker = EpisodeAwareRuntimeWorker(self)
         self._initialize_host_tables()
         self._load_profiles()
 
@@ -747,7 +809,9 @@ class AgentIntegration:
             await self.reconcile_recovery()
             await self.worker.start()
 
-    async def reconcile_recovery(self) -> list[Any]:
+    async def reconcile_recovery(
+        self, *, pause_inflight_episodes: bool = True
+    ) -> list[Any]:
         """生产路径的恢复入口：供 start() 与 worker.run_once() 共用。"""
         from gw.agent_runtime.recovery import RecoveryCoordinator
 
@@ -758,7 +822,9 @@ class AgentIntegration:
             artifacts=getattr(self.service, "artifacts", None),
         )
         recovered = await coordinator.reconcile()
-        self._reconcile_episode_orchestrations()
+        self._reconcile_episode_orchestrations(
+            pause_inflight_episodes=pause_inflight_episodes
+        )
         return recovered
 
     def read_episode_run_status_row(self, run_id: str) -> dict[str, Any] | None:
@@ -781,7 +847,9 @@ class AgentIntegration:
             "binding": self.get_episode_orchestration_binding(run_id),
         }
 
-    def _reconcile_episode_orchestrations(self) -> list[str]:
+    def _reconcile_episode_orchestrations(
+        self, *, pause_inflight_episodes: bool = True
+    ) -> list[str]:
         """冷重启后对账剧集托管：已终态 run 收敛解锁，在途 run 安全转 paused 并递增代际。"""
         from gw.episode_pipeline import repository as episode_repo
 
@@ -825,7 +893,7 @@ class AgentIntegration:
                 except Exception:
                     continue
                 continue
-            if status not in {"queued", "running"}:
+            if not pause_inflight_episodes or status not in {"queued", "running"}:
                 continue
             with self.database.connect() as db:
                 row = db.execute(
@@ -1951,32 +2019,33 @@ class AgentIntegration:
             if request_id and str(request_id).strip()
             else f"req:ep:{pipeline_id}:e{orchestration_epoch}"
         )
-        run = await self.create_run(
-            auth,
-            fingerprint,
-            project_id=project_id,
-            user_goal=user_goal or f"剧集 {pipeline_id} {action} ({','.join(stage_range)})",
-            provider_id=selected.get("provider_id"),
-            model=selected.get("model"),
-            mode=resolved_mode,
-            config_snapshot_id=str(selected["config_snapshot_id"]),
-            input_artifact_refs=[],
-            idempotency_key=resolved_idem,
-            request_id=resolved_req_id,
-        )
-        job_id = self.job_id_for_run(run.run_id.root)
-        self._upsert_episode_orchestration_binding(
-            run_id=run.run_id.root,
-            pipeline_id=pipeline_id,
-            project_id=project_id,
-            mode=mode,
-            action=action,
-            stage_range=stage_range,
-            stop_gates=stop_gates,
-            max_model_calls=max_model_calls,
-            orchestration_epoch=orchestration_epoch,
-            stage_snapshots=stage_snapshots,
-        )
+        async with self.run_lock:
+            run = await self._create_run_locked(
+                auth,
+                fingerprint,
+                project_id=project_id,
+                user_goal=user_goal or f"剧集 {pipeline_id} {action} ({','.join(stage_range)})",
+                provider_id=selected.get("provider_id"),
+                model=selected.get("model"),
+                mode=resolved_mode,
+                config_snapshot_id=str(selected["config_snapshot_id"]),
+                input_artifact_refs=[],
+                idempotency_key=resolved_idem,
+                request_id=resolved_req_id,
+            )
+            job_id = self.job_id_for_run(run.run_id.root)
+            self._upsert_episode_orchestration_binding(
+                run_id=run.run_id.root,
+                pipeline_id=pipeline_id,
+                project_id=project_id,
+                mode=mode,
+                action=action,
+                stage_range=stage_range,
+                stop_gates=stop_gates,
+                max_model_calls=max_model_calls,
+                orchestration_epoch=orchestration_epoch,
+                stage_snapshots=stage_snapshots,
+            )
         return {
             "run_id": run.run_id.root,
             "job_id": job_id,
@@ -2079,6 +2148,83 @@ class AgentIntegration:
             )
         return {"run_id": run.run_id.root, "run_status": run.status.value, "run_version": run.version.root}
 
+    async def _sync_episode_runtime_run_state(
+        self,
+        run_id: str,
+        *,
+        target: str,
+        reason: str,
+    ) -> None:
+        """将剧集编排驱动的停驻/完成状态同步回 runtime.sqlite3 的 runs 行，避免 worker 空转并保持终态一致。"""
+        from gw.agent_runtime.events import make_event
+
+        rid = Identifier(run_id)
+        run = await self.repository.read_run_by_id(rid)
+        if run is None:
+            return
+        if target == "paused":
+            if run.status not in {
+                RunStatus.queued,
+                RunStatus.running,
+                RunStatus.waiting_review,
+            }:
+                return
+            try:
+                await self.service.pause_run(
+                    run.project_id,
+                    run.run_id,
+                    expected_version=run.version.root,
+                    idempotency_key=Identifier(
+                        f"ep-sync-pause:{run.run_id.root}:{run.version.root}"
+                    ),
+                    reason=reason,
+                )
+            except Exception:
+                return
+            return
+
+        if target == "succeeded":
+            if run.status in {
+                RunStatus.succeeded,
+                RunStatus.failed,
+                RunStatus.cancelled,
+            }:
+                return
+            lease = await self.service._claim(rid)
+            try:
+                latest = await self.repository.read_run_by_id(rid)
+                if latest is None or latest.status in {
+                    RunStatus.succeeded,
+                    RunStatus.failed,
+                    RunStatus.cancelled,
+                }:
+                    return
+                next_run = latest.model_copy(
+                    update={
+                        "status": RunStatus.succeeded,
+                        "paused_reason": None,
+                        "version": latest.version.__class__(latest.version.root + 1),
+                        "updated_at": UtcDateTime(utc_now()),
+                    }
+                )
+                event = make_event(
+                    rid,
+                    next_run.version.root,
+                    "run.completed",
+                    reason,
+                    stage=latest.current_stage,
+                )
+                await self.repository.commit_transition(
+                    rid,
+                    latest.version.root,
+                    next_run,
+                    [event],
+                    {},
+                    lease=lease,
+                )
+            finally:
+                await self.repository.release_lease(lease)
+
     async def drive_episode_orchestration(self, run_id: str) -> dict[str, Any]:
         """按 host_episode_orchestrations 驱动 S1～S6 阶段推进、门禁暂停、预算上限与桥接自动回写（QIN-763 M3）。"""
         from gw.agent_episode.models import BACKBONE_TO_AGENT_STAGES
@@ -2106,6 +2252,14 @@ class AgentIntegration:
             "queued",
             "running",
         }:
+            if orch["status"] in {"paused", "waiting_review"}:
+                await self._sync_episode_runtime_run_state(
+                    run_id, target="paused", reason=f"orchestration_{orch['status']}"
+                )
+            elif orch["status"] == "completed":
+                await self._sync_episode_runtime_run_state(
+                    run_id, target="succeeded", reason="episode_orchestration_completed"
+                )
             return {"status": orch["status"], "executed_stages": [], "stopped_reason": "not_running"}
 
         start_stage = orch.get("current_stage") or (stage_range[0] if stage_range else "S1")
@@ -2141,6 +2295,11 @@ class AgentIntegration:
                         "code": "MAX_MODEL_CALLS_REACHED",
                         "message": f"达到本次托管模型调用上限 {max_model_calls}",
                     },
+                )
+                await self._sync_episode_runtime_run_state(
+                    run_id,
+                    target="paused",
+                    reason=f"MAX_MODEL_CALLS_REACHED:{max_model_calls}",
                 )
                 return {
                     "status": paused["status"],
@@ -2269,6 +2428,11 @@ class AgentIntegration:
                     waiting_gate_stage=stage_code,
                     model_calls_used=calls_used,
                 )
+                await self._sync_episode_runtime_run_state(
+                    run_id,
+                    target="paused",
+                    reason=f"copilot_draft_ready:{stage_code}",
+                )
                 return {
                     "status": waiting["status"],
                     "executed_stages": executed_stages,
@@ -2303,6 +2467,11 @@ class AgentIntegration:
                     waiting_gate_stage=stage_code,
                     model_calls_used=calls_used,
                 )
+                await self._sync_episode_runtime_run_state(
+                    run_id,
+                    target="paused",
+                    reason=f"stop_gate_reached:{stage_code}",
+                )
                 return {
                     "status": waiting["status"],
                     "waiting_gate_stage": waiting["waiting_gate_stage"],
@@ -2318,6 +2487,11 @@ class AgentIntegration:
             status="completed",
             model_calls_used=calls_used,
             clear_active=True,
+        )
+        await self._sync_episode_runtime_run_state(
+            run_id,
+            target="succeeded",
+            reason="episode_orchestration_completed",
         )
         return {
             "status": done["status"],
