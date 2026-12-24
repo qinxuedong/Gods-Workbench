@@ -383,6 +383,12 @@
         stroke-opacity: 1 !important;
         filter: drop-shadow(0 0 6px rgb(223 195 132 / 0.85));
       }
+      [data-theme="light"] .wire-group.is-slash-cut-target .canvas-topology-wire-base {
+        stroke: #b45309 !important;
+        stroke-width: 3.6px !important;
+        stroke-opacity: 1 !important;
+        filter: drop-shadow(0 0 4px rgb(180 83 9 / 0.42));
+      }
       .gw-canvas-replace-dialog-backdrop {
         position: fixed;
         inset: 0;
@@ -785,6 +791,10 @@
       }
       if (!saveRes?.ok) {
         this.restoreTopologySnapshot(snapshot);
+        if (saveRes?.error === '正在保存中') {
+          this.engine.showBanner('info', '当前有拓扑正在保存，本次操作未生效，请稍后重试。');
+          return saveRes;
+        }
         const kind = saveRes?.status === 409 ? 'conflict' : 'error';
         const baseMsg = saveRes?.message || '斜切删除节点保存失败';
         this.engine.showBanner(
@@ -817,6 +827,10 @@
       }
       if (!saveRes?.ok) {
         this.restoreTopologySnapshot(snapshot);
+        if (saveRes?.error === '正在保存中') {
+          this.engine.showBanner('info', '当前有拓扑正在保存，本次操作未生效，请稍后重试。');
+          return saveRes;
+        }
         const kind = saveRes?.status === 409 ? 'conflict' : 'error';
         const baseMsg = saveRes?.message || '划断连线保存失败';
         this.engine.showBanner(
@@ -937,30 +951,35 @@
 
       const backdrop = document.createElement('div');
       backdrop.className = 'gw-canvas-replace-dialog-backdrop';
-      backdrop.setAttribute('role', 'dialog');
-      backdrop.setAttribute('aria-modal', 'true');
       backdrop.setAttribute('data-gesture-dialog', 'replace-node');
+      backdrop.setAttribute('data-floating-surface', 'gw-canvas-replace-dialog');
+      backdrop.setAttribute('data-floating-kind', 'modal');
+      backdrop.setAttribute('data-floating-content', '.gw-canvas-replace-dialog');
+      backdrop.setAttribute('data-floating-dismiss', 'outside');
+      backdrop.setAttribute('data-floating-escape', 'close-only');
 
       backdrop.innerHTML = `
-        <div class="gw-canvas-replace-dialog">
-          <h3 class="gw-canvas-replace-dialog-title">确认替换节点并自动重连</h3>
+        <div class="gw-canvas-replace-dialog" role="dialog" aria-modal="true" aria-labelledby="gwCanvasReplaceDialogTitle" data-floating-content="true">
+          <h3 id="gwCanvasReplaceDialogTitle" class="gw-canvas-replace-dialog-title">确认替换节点并自动重连</h3>
           <p class="gw-canvas-replace-dialog-body">
             将使用 <strong>${escapeHtml(sourceNode.title || sourceNode.entity_id)}</strong> 原地替换
             <strong>${escapeHtml(targetNode.title || targetNode.entity_id)}</strong>，并按端口类型与序号自动迁移
             ${inCount} 条入边与 ${outCount} 条出边。
           </p>
           <div class="gw-canvas-replace-dialog-actions">
-            <button type="button" class="gw-canvas-replace-btn" data-replace-action="cancel">取消</button>
+            <button type="button" class="gw-canvas-replace-btn" data-replace-action="cancel" data-floating-close="true">取消</button>
             <button type="button" class="gw-canvas-replace-btn is-primary" data-replace-action="confirm">确认替换并重连</button>
           </div>
         </div>
       `;
 
+      const panelEl = backdrop.querySelector('.gw-canvas-replace-dialog');
       const cancelBtn = backdrop.querySelector('[data-replace-action="cancel"]');
       const confirmBtn = backdrop.querySelector('[data-replace-action="confirm"]');
 
-      this.replaceDialogState = {
+      const dialogState = {
         backdropEl: backdrop,
+        panelEl,
         cancelBtn,
         confirmBtn,
         sourceNode,
@@ -968,7 +987,9 @@
         plan,
         originPos,
         submitting: false,
+        unregisterFloating: null,
       };
+      this.replaceDialogState = dialogState;
 
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop && !this.replaceDialogState?.submitting) {
@@ -985,14 +1006,35 @@
       });
 
       document.body.appendChild(backdrop);
+
+      if (global.FloatingDismissal && typeof global.FloatingDismissal.register === 'function') {
+        dialogState.unregisterFloating = global.FloatingDismissal.register(backdrop, {
+          surface: 'gw-canvas-replace-dialog',
+          kind: 'modal',
+          content: panelEl || '.gw-canvas-replace-dialog',
+          beforeClose: () => !(this.replaceDialogState === dialogState && dialogState.submitting),
+          close: () => {
+            if (this.replaceDialogState === dialogState && !dialogState.submitting) {
+              this.cancelReplaceDialog();
+            }
+          },
+        });
+      }
+
       confirmBtn?.focus?.();
     }
 
     closeReplaceDialogDom() {
-      if (this.replaceDialogState?.backdropEl?.parentNode) {
-        this.replaceDialogState.backdropEl.parentNode.removeChild(this.replaceDialogState.backdropEl);
-      }
+      const state = this.replaceDialogState;
       this.replaceDialogState = null;
+      if (state?.unregisterFloating) {
+        try {
+          state.unregisterFloating();
+        } catch (_) {}
+      }
+      if (state?.backdropEl?.parentNode) {
+        state.backdropEl.parentNode.removeChild(state.backdropEl);
+      }
     }
 
     cancelReplaceDialog() {
@@ -1110,6 +1152,10 @@
       }
       if (!saveRes?.ok) {
         this.restoreTopologySnapshot(snapshot);
+        if (saveRes?.error === '正在保存中') {
+          this.engine.showBanner('info', '当前有拓扑正在保存，本次操作未生效，请稍后重试。');
+          return saveRes;
+        }
         const kind = saveRes?.status === 409 ? 'conflict' : 'error';
         const baseMsg = saveRes?.message || '替换节点保存失败';
         this.engine.showBanner(

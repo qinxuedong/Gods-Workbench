@@ -137,12 +137,16 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
       this.cancelable = init.cancelable !== false;
       this.defaultPrevented = false;
       this._stopped = false;
+      this._immediateStopped = false;
+      this._path = [];
       this.target = null;
       this.currentTarget = null;
       Object.assign(this, init);
     }
     preventDefault() { this.defaultPrevented = true; }
     stopPropagation() { this._stopped = true; }
+    stopImmediatePropagation() { this._stopped = true; this._immediateStopped = true; }
+    composedPath() { return this._path.length ? [...this._path] : (this.target ? [this.target] : []); }
   }
 
   function attrToDatasetKey(attr) {
@@ -255,6 +259,31 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
       }
       return child;
     }
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this);
+    }
+    get parentElement() {
+      return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null;
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === this.ownerDocument?.documentElement) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    hasAttribute(name) {
+      return this.attributes.has(String(name || '').toLowerCase());
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
     addEventListener(type, fn) {
       if (!this.listeners.has(type)) this.listeners.set(type, []);
       this.listeners.get(type).push(fn);
@@ -262,18 +291,43 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
     dispatchEvent(event) {
       const ev = event instanceof MiniEvent ? event : new MiniEvent(event.type || 'event', event);
       ev.target = ev.target || this;
+      const path = [];
+      let walker = this;
+      while (walker) {
+        path.push(walker);
+        walker = walker.parentNode;
+      }
+      if (this.ownerDocument) path.push(this.ownerDocument);
+      if (this.ownerDocument?._win) path.push(this.ownerDocument._win);
+      ev._path = path;
+
+      // Capture phase on document (mirrors real FloatingDismissal capture listeners)
+      const docCap = this.ownerDocument?._captureListeners?.get(ev.type) || [];
+      for (const fn of [...docCap]) {
+        ev.currentTarget = this.ownerDocument;
+        fn.call(this.ownerDocument, ev);
+        if (ev._immediateStopped) break;
+      }
+      if (ev._stopped) return !ev.defaultPrevented;
+
       let cur = this;
       while (cur) {
         ev.currentTarget = cur;
         const fns = cur.listeners.get(ev.type) || [];
-        for (const fn of [...fns]) fn.call(cur, ev);
+        for (const fn of [...fns]) {
+          fn.call(cur, ev);
+          if (ev._immediateStopped) break;
+        }
         if (ev._stopped || !ev.bubbles) break;
         cur = cur.parentNode;
       }
       if (!ev._stopped && ev.bubbles && this.ownerDocument._win) {
         const wFns = this.ownerDocument._win._listeners.get(ev.type) || [];
         ev.currentTarget = this.ownerDocument._win;
-        for (const fn of [...wFns]) fn.call(this.ownerDocument._win, ev);
+        for (const fn of [...wFns]) {
+          fn.call(this.ownerDocument._win, ev);
+          if (ev._immediateStopped) break;
+        }
       }
       return !ev.defaultPrevented;
     }
@@ -289,6 +343,9 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
       const left = Number.parseFloat(this.style.left) || 0;
       const top = Number.parseFloat(this.style.top) || 0;
       return { left, top, width: this.offsetWidth, height: this.offsetHeight, right: left + this.offsetWidth, bottom: top + this.offsetHeight };
+    }
+    getClientRects() {
+      return this.hidden ? [] : [this.getBoundingClientRect()];
     }
     matches(selector) {
       return selector.split(',').some((part) => matchSingleSelector(this, part.trim()));
@@ -334,6 +391,11 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
 
   function matchAtom(el, atom) {
     let rem = atom;
+    if (rem.includes(':not([disabled])')) {
+      if (el.disabled || el.hasAttribute('disabled')) return false;
+      rem = rem.replace(/:not\(\[disabled\]\)/g, '');
+    }
+    rem = rem.replace(/:not\([^)]*\)/g, '');
     const tagMatch = rem.match(/^([a-zA-Z0-9_-]+)/);
     if (tagMatch) {
       if (el.tagName !== tagMatch[1].toUpperCase()) return false;
@@ -393,6 +455,8 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
 
   const doc = {
     _win: null,
+    _captureListeners: new Map(),
+    readyState: 'complete',
     activeElement: null,
     documentElement: null,
     head: null,
@@ -404,7 +468,19 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
     },
     querySelector(sel) { return this.documentElement.querySelector(sel); },
     querySelectorAll(sel) { return this.documentElement.querySelectorAll(sel); },
-    addEventListener(type, fn) { this.documentElement.addEventListener(type, fn); },
+    addEventListener(type, fn, opts) {
+      const capture = opts === true || Boolean(opts && opts.capture);
+      if (capture) {
+        if (!this._captureListeners.has(type)) this._captureListeners.set(type, []);
+        this._captureListeners.get(type).push(fn);
+      } else {
+        this.documentElement.addEventListener(type, fn);
+      }
+    },
+    dispatchEvent(event) {
+      const target = this.activeElement || this.body || this.documentElement;
+      return target.dispatchEvent(event);
+    },
   };
   doc.documentElement = new MiniElement('html', doc);
   doc.head = new MiniElement('head', doc);
@@ -444,8 +520,18 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
     Event: MiniEvent,
     MouseEvent: MiniEvent,
     KeyboardEvent: MiniEvent,
+    Element: MiniElement,
     AbortController,
     CSS: { escape: (s) => String(s).replace(/["\\]/g, '\\$&') },
+    getComputedStyle(el) {
+      if (!el || el.hidden) return { display: 'none', visibility: 'hidden' };
+      return {
+        display: el.style?.display || 'block',
+        visibility: el.style?.visibility || 'visible',
+      };
+    },
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    queueMicrotask,
     fetch: fetchImpl,
     setTimeout,
     clearTimeout,
@@ -468,6 +554,7 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
 
   const ctx = vm.createContext(win);
   const scripts = [
+    'web/js/core/floating-dismissal.js',
     'web/js/modules/canvas-gate-node.js',
     'web/js/modules/canvas-node-cards.js',
     'web/js/modules/canvas-node-menu.js',
@@ -955,5 +1042,119 @@ test('P1-2 回归：斜切删除 / 划断连线 / 替换确认保存在途（300
     assert.deepEqual(engine.nodes.map((n) => n.entity_id), ['new-node']);
     assert.equal(engine.connections.length, 0);
     assert.equal(engine.statusBanner, null);
+  }
+});
+
+test('QA B1/B2/N1 回归：FloatingDismissal 全局捕获下替换弹窗确认/取消/Esc/遮罩/保存中守卫、light 断线高亮对比度、saveInFlight 友好提示', async () => {
+  // (1) B2：light 主题下断线高亮连线必须具备深琥珀金高对比度覆盖（>= 4.0:1 对 light 舞台背景 #eae8e2）
+  {
+    const server = createCanvasServerMock(makeInitialCanvas());
+    const { doc, engine } = createDomHost(server.fetchImpl);
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+    const styleEl = doc.getElementById('gw-canvas-gestures-style');
+    assert.ok(styleEl);
+    assert.match(
+      styleEl.textContent,
+      /\[data-theme="light"\]\s+\.wire-group\.is-slash-cut-target\s+\.canvas-topology-wire-base\s*\{[^}]*stroke:\s*#b45309\s*!important;/i,
+      'light 主题下断线高亮连线应覆盖为高对比度深琥珀金 #b45309'
+    );
+  }
+
+  // (2) B1：真实加载 web/js/core/floating-dismissal.js 后，弹窗点击「取消」/ 按 Esc / 点遮罩均可关闭并回弹原位
+  {
+    const server = createCanvasServerMock(makeInitialCanvas());
+    const { win, doc, MiniEvent, engine } = createDomHost(server.fetchImpl);
+    assert.ok(win.FloatingDismissal, '应真实加载全局 FloatingDismissal');
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+
+    const openDialogByDrag = () => {
+      const nodeAEl = doc.querySelector('[data-node-id="node-img-a"]');
+      nodeAEl.dispatchEvent(new MiniEvent('mousedown', { button: 0, clientX: 460, clientY: 460 }));
+      win.dispatchEvent(new MiniEvent('mousemove', { button: 0, clientX: 460, clientY: 200 }));
+      win.dispatchEvent(new MiniEvent('mouseup', { button: 0, clientX: 460, clientY: 200 }));
+      const dlg = doc.querySelector('[data-gesture-dialog="replace-node"]');
+      assert.ok(dlg, '拖放悬停松手后应弹出替换确认弹窗');
+      assert.equal(dlg.getAttribute('data-floating-surface'), 'gw-canvas-replace-dialog');
+      assert.ok(dlg.querySelector('[role="dialog"][data-floating-content="true"]'));
+      return dlg;
+    };
+
+    // 2a) 点击「取消」按钮（经 document 捕获阶段 FloatingDismissal 校验与 close 回调）
+    const dlgCancel = openDialogByDrag();
+    dlgCancel.querySelector('[data-replace-action="cancel"]').click();
+    assert.equal(doc.querySelector('[data-gesture-dialog="replace-node"]'), null, '点取消后弹窗 DOM 应移除');
+    assert.equal(engine.gestures.replaceDialogState, null);
+    const aAfterCancel = engine.nodes.find((n) => n.entity_id === 'node-img-a');
+    assert.deepEqual({ x: aAfterCancel.position.x, y: aAfterCancel.position.y }, { x: 420, y: 420 }, '点取消后 A 应回弹原位');
+    assert.equal(server.patchCalls.length, 0);
+
+    // 2b) 按 Escape 键（经 document 捕获阶段 FloatingDismissal.handleKeydown）
+    openDialogByDrag();
+    doc.dispatchEvent(new MiniEvent('keydown', { key: 'Escape' }));
+    assert.equal(doc.querySelector('[data-gesture-dialog="replace-node"]'), null, '按 Esc 后弹窗 DOM 应移除');
+    assert.equal(engine.gestures.replaceDialogState, null);
+    const aAfterEsc = engine.nodes.find((n) => n.entity_id === 'node-img-a');
+    assert.deepEqual({ x: aAfterEsc.position.x, y: aAfterEsc.position.y }, { x: 420, y: 420 }, '按 Esc 后 A 应回弹原位');
+    assert.equal(server.patchCalls.length, 0);
+
+    // 2c) 点击遮罩空白处（经 document 捕获阶段 outside-dismiss）
+    const dlgBackdrop = openDialogByDrag();
+    dlgBackdrop.click();
+    assert.equal(doc.querySelector('[data-gesture-dialog="replace-node"]'), null, '点遮罩空白处弹窗应关闭');
+    assert.equal(engine.gestures.replaceDialogState, null);
+    const aAfterBackdrop = engine.nodes.find((n) => n.entity_id === 'node-img-a');
+    assert.deepEqual({ x: aAfterBackdrop.position.x, y: aAfterBackdrop.position.y }, { x: 420, y: 420 }, '点遮罩后 A 应回弹原位');
+    assert.equal(server.patchCalls.length, 0);
+  }
+
+  // (3) B1 慢保存提交中：点击「确认替换并重连」不被 FloatingDismissal 吞掉，且 submitting 期间 Esc/点遮罩不得提前关窗
+  {
+    const serverSlow = createCanvasServerMock(makeInitialCanvas(), { delayMs: 120 });
+    const { win, doc, MiniEvent, engine } = createDomHost(serverSlow.fetchImpl);
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+
+    const nodeAEl = doc.querySelector('[data-node-id="node-img-a"]');
+    nodeAEl.dispatchEvent(new MiniEvent('mousedown', { button: 0, clientX: 460, clientY: 460 }));
+    win.dispatchEvent(new MiniEvent('mousemove', { button: 0, clientX: 460, clientY: 200 }));
+    win.dispatchEvent(new MiniEvent('mouseup', { button: 0, clientX: 460, clientY: 200 }));
+
+    const dlg = doc.querySelector('[data-gesture-dialog="replace-node"]');
+    const confirmBtn = dlg.querySelector('[data-replace-action="confirm"]');
+    confirmBtn.click();
+    assert.equal(engine.gestures.replaceDialogState?.submitting, true, '点击确认后应进入 submitting 态');
+
+    // 提交在途按 Esc 和点遮罩均不得关闭弹窗
+    doc.dispatchEvent(new MiniEvent('keydown', { key: 'Escape' }));
+    dlg.click();
+    assert.ok(doc.querySelector('[data-gesture-dialog="replace-node"]'), '提交在途期间 Esc/点遮罩不得提前关闭弹窗');
+
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(doc.querySelector('[data-gesture-dialog="replace-node"]'), null, 'PATCH 完成后弹窗应关闭');
+    assert.equal(engine.nodes.some((n) => n.entity_id === 'node-img-b'), false, '目标节点 B 应被原地替换');
+    assert.equal(serverSlow.patchCalls.length, 1);
+  }
+
+  // (4) N1：慢保存仍在途时再次斜切被 saveInFlight 拦截，应显示友好提示而非红色“保存失败”
+  {
+    const serverSlow = createCanvasServerMock(makeInitialCanvas(), { delayMs: 150 });
+    const { win, doc, MiniEvent, engine } = createDomHost(serverSlow.fetchImpl);
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+
+    const stageEl = doc.getElementById('canvasTopologyStage');
+    // 第一刀：斜切 node-prompt，启动 150ms 在途 PATCH
+    stageEl.dispatchEvent(new MiniEvent('mousedown', { button: 0, ctrlKey: true, clientX: 60, clientY: 80 }));
+    win.dispatchEvent(new MiniEvent('mousemove', { button: 0, ctrlKey: true, clientX: 340, clientY: 290 }));
+    win.dispatchEvent(new MiniEvent('mouseup', { button: 0, ctrlKey: true, clientX: 340, clientY: 290 }));
+
+    // 立即第二刀：斜切 node-ref，触发 saveInFlight 拦截
+    stageEl.dispatchEvent(new MiniEvent('mousedown', { button: 0, ctrlKey: true, clientX: 60, clientY: 320 }));
+    win.dispatchEvent(new MiniEvent('mousemove', { button: 0, ctrlKey: true, clientX: 340, clientY: 530 }));
+    win.dispatchEvent(new MiniEvent('mouseup', { button: 0, ctrlKey: true, clientX: 340, clientY: 530 }));
+    await new Promise((r) => setTimeout(r, 15));
+
+    assert.equal(engine.statusBanner?.kind, 'info', 'saveInFlight 拦截应使用 info 提示而非 error');
+    assert.match(engine.statusBanner?.message || '', /当前有拓扑正在保存/);
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(serverSlow.patchCalls.length, 1);
   }
 });
