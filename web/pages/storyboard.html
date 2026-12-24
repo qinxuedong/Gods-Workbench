@@ -40,6 +40,10 @@
     .gw-canvas-banner[data-banner-kind="conflict"] { border-color: rgb(245 158 11 / 0.55); background: rgb(245 158 11 / 0.14); }
     .gw-canvas-banner-text { flex: 1 1 240px; min-width: 0; }
     #canvasTopologyStage.is-panning { cursor: grabbing; }
+    .canvas-workspace-stage.is-space-pan,
+    .canvas-workspace-stage.is-space-pan * { cursor: grab !important; }
+    .canvas-workspace-stage.is-panning,
+    .canvas-workspace-stage.is-panning * { cursor: grabbing !important; }
     .gw-canvas-viewport { position: absolute; inset: 0; transform-origin: 0 0; overflow: visible; }
     .gw-canvas-marquee { position: absolute; z-index: 40; pointer-events: none; border: 1px dashed rgb(223 195 132 / 0.9); background: rgb(223 195 132 / 0.12); border-radius: 4px; }
     .gw-canvas-card { width: 256px; max-width: 300px; background: var(--gw-surface-card, rgb(14 17 24)); border: 1px solid var(--gw-border-subtle, rgb(42 48 64)); color: var(--text-main, rgb(241 245 249)); }
@@ -167,6 +171,29 @@
     .gw-canvas-wire-delete:hover .gw-canvas-wire-delete-x { stroke: rgb(255 255 255); }
     .gw-canvas-notice { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 60; padding: 6px 12px; border-radius: 8px; border: 1px solid rgb(223 195 132 / 0.55); background: var(--gw-surface-overlay, rgb(17 20 29)); color: var(--text-main, rgb(248 250 252)); font-size: var(--gw-type-body-sm); box-shadow: 0 10px 26px rgb(0 0 0 / 0.5); pointer-events: none; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
     .gw-canvas-notice[hidden] { display: none !important; }
+    /* QIN-780：多图端口数量徽标、顺序弹层与连线序号 */
+    .canvas-workspace-node .port-count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px; margin-left: 4px; padding: 0 5px; border-radius: 999px; border: 1px solid rgb(223 195 132 / 0.7); background: rgb(223 195 132 / 0.18); color: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; pointer-events: auto; }
+    .canvas-workspace-node .port-count-badge:hover { background: rgb(223 195 132 / 0.34); }
+    .gw-canvas-port-order-popover { position: fixed; z-index: 985; min-width: 240px; max-width: 320px; padding: 10px; border-radius: 10px; border: 1px solid rgb(223 195 132 / 0.65); background: var(--gw-surface-overlay, rgb(17 20 29)); color: var(--text-main, rgb(248 250 252)); box-shadow: 0 14px 36px rgb(0 0 0 / 0.65); }
+    .gw-canvas-port-order-title { font-size: var(--gw-type-label-md); font-weight: 700; color: var(--gw-warning, rgb(223 195 132)); margin-bottom: 3px; }
+    .gw-canvas-port-order-hint { font-size: var(--gw-type-label-sm); color: var(--text-dim, rgb(148 163 184)); margin-bottom: 7px; line-height: 1.4; }
+    .gw-canvas-port-order-list { display: flex; flex-direction: column; gap: 5px; }
+    .gw-canvas-port-order-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px; border: 1px solid rgb(148 163 184 / 0.3); background: var(--gw-surface-card, rgb(24 28 40)); color: var(--text-main, rgb(241 245 249)); font-size: var(--gw-type-label-lg); cursor: grab; user-select: none; }
+    .gw-canvas-port-order-item:hover { border-color: rgb(223 195 132 / 0.75); }
+    .gw-canvas-port-order-item.is-dragging { opacity: 0.72; border-color: rgb(223 195 132); background: rgb(223 195 132 / 0.16); cursor: grabbing; }
+    .gw-canvas-port-order-grip { color: var(--text-dim, rgb(148 163 184)); font-size: 12px; letter-spacing: -1px; }
+    .gw-canvas-port-order-index { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(223 195 132 / 0.22); color: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: 11px; font-weight: 700; flex-shrink: 0; }
+    .gw-canvas-port-order-source { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gw-canvas-port-order-port { color: var(--text-dim, rgb(148 163 184)); font-size: 11px; }
+    .gw-canvas-wire-order-halo { fill: rgb(17 20 29); stroke: rgb(223 195 132); stroke-width: 1.4; }
+    .gw-canvas-wire-order-text { fill: rgb(250 231 184); font-family: var(--gw-font-mono); font-size: 10px; font-weight: 700; pointer-events: none; }
+    html[data-theme="light"] .canvas-workspace-node .port-count-badge { background: rgb(212 181 108 / 0.22); color: rgb(117 85 28); border-color: rgb(117 85 28 / 0.55); }
+    html[data-theme="light"] .gw-canvas-port-order-popover { background: rgb(255 255 255); border-color: rgb(198 196 188); color: rgb(30 32 36); box-shadow: 0 14px 36px rgb(45 42 34 / 0.18); }
+    html[data-theme="light"] .gw-canvas-port-order-title { color: rgb(117 85 28); }
+    html[data-theme="light"] .gw-canvas-port-order-item { background: rgb(252 251 248); border-color: rgb(198 196 188); color: rgb(30 32 36); }
+    html[data-theme="light"] .gw-canvas-port-order-index { background: rgb(212 181 108 / 0.28); color: rgb(117 85 28); }
+    html[data-theme="light"] .gw-canvas-wire-order-halo { fill: rgb(255 255 255); stroke: rgb(117 85 28); }
+    html[data-theme="light"] .gw-canvas-wire-order-text { fill: rgb(117 85 28); }
     .gw-canvas-inline-hint { position: absolute; left: 10px; bottom: 10px; z-index: 30; max-width: calc(100% - 20px); padding: 4px 10px; border-radius: 7px; border: 1px solid rgb(148 163 184 / 0.22); background: rgb(10 12 18 / 0.72); color: var(--text-dim, rgb(148 163 184)); font-family: var(--gw-font-mono); font-size: var(--gw-type-label-md); line-height: 1.5; pointer-events: none; }
     .gw-canvas-help-panel { position: absolute; right: 10px; top: 10px; z-index: 55; width: min(430px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto; padding: 10px 12px; border-radius: 10px; border: 1px solid rgb(223 195 132 / 0.5); background: var(--gw-surface-overlay, rgb(16 19 27)); color: var(--text-main, rgb(241 245 249)); box-shadow: 0 16px 40px rgb(0 0 0 / 0.55); font-size: var(--gw-type-body-sm); }
     .gw-canvas-help-panel[hidden] { display: none !important; }
@@ -595,15 +622,16 @@
             <div class="gw-canvas-marquee" id="canvasMarqueeRect" hidden></div>
           </div>
           <!-- QIN-780：常驻操作提示与可展开操作提示面板 -->
-          <div class="gw-canvas-inline-hint" id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线 · Shift+长按左/右键拖线 · 点击连线选中/删除 · Tab 或右键空白新建节点</div>
+          <div class="gw-canvas-inline-hint" id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线（文本默认 1 条） · 多图端口点数字调序 · Shift+长按拖线 · 点击连线选中/删除 · Space 拖动画布 · F 聚焦选中卡片 · Tab/右键新建节点</div>
           <div class="gw-canvas-help-panel" id="canvasWorkspaceHelpPanel" role="region" aria-label="画布操作提示" hidden>
             <div class="gw-canvas-help-title">画布工作台操作提示</div>
             <ul class="gw-canvas-help-list">
-              <li><strong>连线：</strong>按住端口圆点（端口行）直接拖到目标端口松手；也可 <code>Shift + 长按左键/右键</code> 在卡片上拖到目标卡片（多端口弹出选择器，左键第 1 口 / 右键第 2 口）。</li>
+              <li><strong>连线：</strong>按住端口圆点（端口行）直接拖到目标端口松手；也可 <code>Shift + 长按左键/右键</code> 在卡片上拖到目标卡片（多端口弹出选择器，左键第 1 口 / 右键第 2 口）。文本等输入默认只接 1 条；参考图等多图端口可接多条。</li>
+              <li><strong>多图顺序：</strong>多图端口标签后显示数量（1 条不显示），点击数字弹出竖列顺序，按住上下拖动调整；连线上的序号同步更新，删除后自动顺延。</li>
               <li><strong>删线：</strong>单击连线选中，再点击连线中点的 <code>×</code> 或按 <code>Delete</code> / <code>Backspace</code>；点击空白或 <code>Esc</code> 取消选中。</li>
               <li><strong>新建节点：</strong><code>Tab</code> 或右键画布空白打开节点创建弹窗；先选中节点再新建会自动连线首个兼容端口。</li>
               <li><strong>选择与移动：</strong>左键点选、<code>Shift+点选</code> 加选、空白拖拽框选；拖动卡片移动，松手自动拉开防遮挡。</li>
-              <li><strong>视图：</strong>中键长按拖动平移，滚轮以指针为中心缩放（25%～200%），顶栏缩放标签可重置视图。</li>
+              <li><strong>视图：</strong>按住 <code>Space</code> 左键拖动（或中键长按拖动）平移画布；选中卡片按 <code>F</code> 放大聚焦；滚轮以指针为中心缩放（25%～200%），顶栏缩放标签可重置视图。</li>
               <li><strong>编辑：</strong><code>Delete</code> 删除选中节点及其连线；<code>Ctrl+G</code> 打组、<code>Shift+G</code> 解组；<code>Ctrl+S</code> 保存拓扑。</li>
             </ul>
           </div>
@@ -1024,9 +1052,9 @@
   <script src="/static/js/modules/contact-sheet.js?v=20261020-c14-t3"></script>
   <script src="/static/js/controllers/storyboard-controller.js"></script>
   <script src="/static/js/modules/canvas-gate-node.js?v=20261022-c17-t3"></script>
-  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin780b"></script>
+  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin780c"></script>
   <script src="/static/js/modules/canvas-node-menu.js?v=20261224-qin768"></script>
-  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780b"></script>
+  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780c"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 <!-- QIN-772 INLINE LIGHT START -->
 <style id="gwQin772InlineLight">

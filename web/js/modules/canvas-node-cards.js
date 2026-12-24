@@ -113,6 +113,13 @@
     }
   }
 
+  function normalizePortMaxConnections(value) {
+    if (value === null) return null;
+    if (value === undefined) return 1;
+    const num = Number(value);
+    return Number.isFinite(num) && num >= 1 ? Math.floor(num) : 1;
+  }
+
   function dedupePorts(inPorts, outPorts) {
     const seen = new Set();
     const result = [];
@@ -120,10 +127,14 @@
       const portId = String(p?.port_id || p?.name || '').trim();
       if (!portId || seen.has(portId)) return;
       seen.add(portId);
-      result.push({
+      const entry = {
         port_id: portId,
         data_type: String(p?.data_type || 'TEXT').toUpperCase(),
-      });
+      };
+      if (p && Object.prototype.hasOwnProperty.call(p, 'max_connections')) {
+        entry.max_connections = normalizePortMaxConnections(p.max_connections);
+      }
+      result.push(entry);
     });
     return result;
   }
@@ -137,6 +148,7 @@
       name: p.label || p.port_id,
       data_type: p.data_type || 'TEXT',
       required: Boolean(p.required),
+      max_connections: normalizePortMaxConnections(p.max_connections),
     }));
     const outPorts = (Array.isArray(spec.outputs) ? spec.outputs : []).map((p) => ({
       port_id: p.port_id,
@@ -551,16 +563,21 @@
     `;
   }
 
-  function renderPortsColumn(ports, direction) {
+  function renderPortsColumn(ports, direction, ctx = {}) {
+    const inputPortCounts = ctx?.inputPortCounts || {};
     return (ports || []).map((p, idx) => {
       const color = getPortColor(p.data_type);
       const portId = p.port_id || p.name || `${direction}_${idx}`;
       const label = p.name || p.label || portId;
       if (direction === 'in') {
+        const count = Number(inputPortCounts[portId] || 0);
+        const countHtml = count > 1
+          ? `<button type="button" class="port-count-badge" data-port-order-trigger="true" data-port-id="${escapeHtml(portId)}" title="点击查看并拖动调整顺序" aria-label="${escapeHtml(label)}已连接 ${count} 个，点击调整顺序">${count}</button>`
+          : '';
         return `
           <div class="port-item" data-port-index="${idx}" data-port-id="${escapeHtml(portId)}" data-port-type="in" data-data-type="${escapeHtml(p.data_type || 'DEFAULT')}" title="按住拖到输出端口连线（${escapeHtml(p.data_type || 'DEFAULT')}）">
             <span class="port-dot" style="background:${color};" aria-hidden="true"></span>
-            <span class="port-label">${escapeHtml(label)}</span>
+            <span class="port-label">${escapeHtml(label)}</span>${countHtml}
           </div>
         `;
       }
@@ -621,8 +638,8 @@
           <span class="node-id-pill">${escapeHtml(node.entity_id)}</span>
         </div>
         <div class="ports-container">
-          <div class="ports-col ports-col-in">${renderPortsColumn(inPorts, 'in')}</div>
-          <div class="ports-col ports-col-out">${renderPortsColumn(outPorts, 'out')}</div>
+          <div class="ports-col ports-col-in">${renderPortsColumn(inPorts, 'in', ctx)}</div>
+          <div class="ports-col ports-col-out">${renderPortsColumn(outPorts, 'out', ctx)}</div>
         </div>
         ${renderCardBody(node, ctx)}
         <div class="gw-canvas-card-footer">
@@ -689,6 +706,7 @@
     buildNodeFromCatalog,
     dedupePorts,
     getPortColor,
+    normalizePortMaxConnections,
     renderNodeCardElement,
   });
 })(window);

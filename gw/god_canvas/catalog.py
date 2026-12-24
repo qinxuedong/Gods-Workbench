@@ -52,6 +52,11 @@ class CanvasNodeCatalogPort(BaseModel):
     label: str = Field(..., min_length=1)
     data_type: PortDataType
     required: bool = False
+    max_connections: int | None = Field(
+        default=1,
+        ge=1,
+        description="输入端口最大连线数；1 为默认单输入，null 表示不限",
+    )
 
 
 class CanvasNodeCatalogItem(BaseModel):
@@ -98,12 +103,14 @@ def _p(
     data_type: PortDataType,
     *,
     required: bool = False,
+    max_connections: int | None = 1,
 ) -> CanvasNodeCatalogPort:
     return CanvasNodeCatalogPort(
         port_id=port_id,
         label=label,
         data_type=data_type,
         required=required,
+        max_connections=max_connections,
     )
 
 
@@ -196,7 +203,13 @@ _CATALOG_ITEMS: tuple[CanvasNodeCatalogItem, ...] = (
         description="复用 /api/chat 模型路由执行扩写、分镜拆解或提示词润色。",
         inputs=[
             _p("prompt", "文本输入", PortDataType.TEXT, required=False),
-            _p("reference_image", "参考图", PortDataType.IMAGE, required=False),
+            _p(
+                "reference_image",
+                "参考图",
+                PortDataType.IMAGE,
+                required=False,
+                max_connections=None,
+            ),
         ],
         outputs=[_p("text", "生成文本", PortDataType.TEXT)],
         params_schema={
@@ -291,7 +304,13 @@ _CATALOG_ITEMS: tuple[CanvasNodeCatalogItem, ...] = (
         description="调用图像生成与即梦 CLI 队列生成参考图/关键帧，并落盘项目分桶。",
         inputs=[
             _p("prompt", "提示词", PortDataType.TEXT, required=False),
-            _p("reference_image", "参考图", PortDataType.IMAGE, required=False),
+            _p(
+                "reference_image",
+                "参考图",
+                PortDataType.IMAGE,
+                required=False,
+                max_connections=None,
+            ),
         ],
         outputs=[_p("image", "生成图像", PortDataType.IMAGE)],
         params_schema={
@@ -454,7 +473,15 @@ _CATALOG_ITEMS: tuple[CanvasNodeCatalogItem, ...] = (
         label_zh="分镜联系表",
         icon_key="contact-sheet",
         description="汇总上游多张图像资产生成审阅清单或网格拼版预览元数据。",
-        inputs=[_p("images", "图像输入", PortDataType.IMAGE, required=False)],
+        inputs=[
+            _p(
+                "images",
+                "图像输入",
+                PortDataType.IMAGE,
+                required=False,
+                max_connections=None,
+            )
+        ],
         outputs=[
             _p("sheet", "联系表图像", PortDataType.IMAGE),
             _p("manifest", "审阅清单", PortDataType.TEXT),
@@ -556,6 +583,21 @@ def get_node_spec(kind: str | CanvasNodeKind) -> CanvasNodeCatalogItem | None:
     return spec.model_copy(deep=True) if spec is not None else None
 
 
+def get_input_port_spec(
+    kind: str | CanvasNodeKind,
+    port_id: str,
+) -> CanvasNodeCatalogPort | None:
+    """查询官方节点输入端口规范；未知节点/端口返回 None。"""
+    key = kind.value if isinstance(kind, CanvasNodeKind) else str(kind or "")
+    spec = _CATALOG_BY_KIND.get(key)
+    if spec is None:
+        return None
+    for port in spec.inputs:
+        if port.port_id == port_id:
+            return port.model_copy(deep=True)
+    return None
+
+
 def validate_node_params(
     kind: str | CanvasNodeKind,
     params: dict[str, Any] | None = None,
@@ -594,6 +636,7 @@ __all__ = [
     "CanvasNodeCatalogResponse",
     "CanvasNodeCategoryGroup",
     "NodeCategoryKey",
+    "get_input_port_spec",
     "get_node_spec",
     "list_node_catalog",
     "validate_node_params",

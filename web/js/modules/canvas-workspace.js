@@ -70,6 +70,22 @@
     return false;
   }
 
+  function isInteractiveControlElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (isTextInputElement(el)) return true;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'OPTION') return true;
+    const role = String(el.getAttribute?.('role') || '').toLowerCase();
+    return ['button', 'textbox', 'combobox', 'searchbox', 'menuitem', 'option', 'tab'].includes(role);
+  }
+
+  function normalizeMaxConnections(value) {
+    if (value === null) return null;
+    if (value === undefined) return 1;
+    const num = Number(value);
+    return Number.isFinite(num) && num >= 1 ? Math.floor(num) : 1;
+  }
+
   function escapeSelector(value) {
     if (global.CSS && typeof global.CSS.escape === 'function') {
       return global.CSS.escape(String(value));
@@ -112,6 +128,9 @@
       this.dragStartClient = { x: 0, y: 0 };
       this.dragOrigins = new Map();
       this.isPanning = false;
+      this.spaceHeld = false;
+      this.spacePanActive = false;
+      this.suppressWireClick = false;
       this.panStart = { x: 0, y: 0, panX: 0, panY: 0 };
       this.isMarquee = false;
       this.marqueeStart = { x: 0, y: 0 };
@@ -119,6 +138,12 @@
       // Shift+左/右键多端口放大连线状态与端口圆点直拖状态
       this.wiringState = null;
       this.portPickerEl = null;
+
+      // QIN-780：多图端口顺序弹层与拖拽状态
+      this.portOrderPopoverEl = null;
+      this.portOrderState = null;
+      this.portOrderDrag = null;
+      this.portOrderEscHandler = null;
 
       // 连线选中/删除状态与一次性提示（QIN-780）
       this.selectedConnectionId = null;
@@ -185,6 +210,8 @@
       window.addEventListener('mousemove', (e) => this.onMouseMove(e));
       window.addEventListener('mouseup', (e) => this.onMouseUp(e));
       window.addEventListener('keydown', (e) => this.onKeyDown(e));
+      window.addEventListener('keyup', (e) => this.onKeyUp(e));
+      window.addEventListener('blur', () => this.onWindowBlur());
 
       // QIN-780：连线点击命中（选中/删除），mousedown 阻断防止穿透到空白框选
       this.wiresSvgEl.addEventListener('mousedown', (e) => this.onWiresMouseDown(e));
@@ -196,6 +223,9 @@
         this.toggleHelpPanel();
       });
       document.addEventListener('mousedown', (e) => {
+        if (this.portOrderPopoverEl && !this.portOrderPopoverEl.contains?.(e.target) && !e.target?.closest?.('[data-port-order-trigger]')) {
+          this.closePortOrderPopover();
+        }
         if (!this.helpPanelEl || this.helpPanelEl.hidden) return;
         if (this.helpPanelEl.contains?.(e.target) || this.helpBtnEl?.contains?.(e.target)) return;
         this.toggleHelpPanel(false);
@@ -310,6 +340,8 @@
       this.selectedNodeId = null;
       this.selectedNodeIds.clear();
       this.selectedConnectionId = null;
+      this.closePortOrderPopover();
+      this.resetSpacePan();
       this.nodeRuntimeStates.clear();
       this.isDirty = false;
       this.setSaveStatus('clean');
@@ -364,6 +396,7 @@
 
         this.nodes = Array.isArray(data.nodes) ? data.nodes.map((n) => this.hydrateNodeFromCatalog(n)) : [];
         this.connections = Array.isArray(data.connections) ? data.connections : [];
+        const droppedOverCapacity = this.pruneOverCapacityConnections();
         this.currentCanvasMeta.version = Number.parseInt(data.version ?? meta.version ?? 1, 10) || 1;
         this.updateVersionBadge();
 
@@ -385,6 +418,10 @@
         this.recomputeAllSwimlaneBounds();
         this.render();
         global.GodCanvasGateNode?.decorateStage?.(this.stageEl, this.nodes);
+        if (droppedOverCapacity > 0) {
+          this.markDirty();
+          this.showTransientNotice(`已自动移除 ${droppedOverCapacity} 条超出端口容量的连线`);
+        }
       } catch (err) {
         if (err?.name === 'AbortError' || loadSeq !== this.canvasLoadSeq) return;
         console.warn('获取画布拓扑降级:', err);
@@ -401,14 +438,37 @@
         if (!node.category) node.category = spec.category;
         if (!node.title) node.title = spec.label_zh;
         if (!node.icon_key) node.icon_key = spec.icon_key;
-        if (!Array.isArray(node.in_ports)) {
-          node.in_ports = (spec.inputs || []).map((p) => ({
-            port_id: p.port_id,
-            name: p.label || p.port_id,
-            data_type: p.data_type || 'TEXT',
-            required: Boolean(p.required),
-          }));
-        }
+        const specInputs = Array.isArray(spec.inputs) ? spec.inputs : [];
+        const specInputMap = new Map(specInputs.map((p) => [String(p.port_id), p]));
+        const existingInputs = Array.isArray(node.in_ports) ? node.in_ports.slice() : [];
+        const mergedInputs = existingInputs.map((port) => {
+          const pid = String(port?.port_id || '');
+          const specPort = specInputMap.get(pid);
+          const hasOwnCap = port && Object.prototype.hasOwnProperty.call(port, 'max_connections');
+          const cap = specPort && Object.prototype.hasOwnProperty.call(specPort, 'max_connections')
+            ? normalizeMaxConnections(specPort.max_connections)
+            : (hasOwnCap ? normalizeMaxConnections(port.max_connections) : 1);
+          return {
+            ...port,
+            port_id: pid || port?.port_id,
+            name: port?.name || specPort?.label || pid,
+            data_type: port?.data_type || specPort?.data_type || 'TEXT',
+            required: port?.required ?? Boolean(specPort?.required),
+            max_connections: cap,
+          };
+        });
+        specInputs.forEach((specPort) => {
+          const pid = String(specPort.port_id);
+          if (mergedInputs.some((p) => String(p.port_id) === pid)) return;
+          mergedInputs.push({
+            port_id: pid,
+            name: specPort.label || pid,
+            data_type: specPort.data_type || 'TEXT',
+            required: Boolean(specPort.required),
+            max_connections: normalizeMaxConnections(specPort.max_connections),
+          });
+        });
+        node.in_ports = mergedInputs;
         if (!Array.isArray(node.out_ports)) {
           node.out_ports = (spec.outputs || []).map((p) => ({
             port_id: p.port_id,
@@ -602,6 +662,11 @@
         && (c.to_port || '') === (toPortId || '')
       ));
       if (duplicate) return null;
+      const capacityCheck = this.checkInputPortCapacity(toNodeId, toPortId);
+      if (!capacityCheck.ok) {
+        this.showTransientNotice(capacityCheck.message);
+        return null;
+      }
       const conn = {
         connection_id: `conn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         from: fromNodeId,
@@ -615,11 +680,175 @@
       this.connections.push(conn);
       this.markDirty();
       this.renderWires();
+      this.refreshPortCountBadges();
+      if (this.portOrderState) this.refreshPortOrderPopover();
       return conn;
     }
 
     // ------------------------------------------------------------------
-    // Shift + 长按左/右键连线与多端口放大选择器
+    // QIN-780：输入端口连线容量（默认 1；null 表示不限）与多图顺序
+    // ------------------------------------------------------------------
+    getInputPortCapacity(node, portId) {
+      const pid = String(portId || '');
+      if (!node || !pid) return null;
+      const spec = this.findCatalogSpec(node.kind);
+      const specPort = spec?.inputs?.find((p) => String(p.port_id) === pid);
+      if (specPort) {
+        return Object.prototype.hasOwnProperty.call(specPort, 'max_connections')
+          ? normalizeMaxConnections(specPort.max_connections)
+          : 1;
+      }
+      const nodePort = (Array.isArray(node.in_ports) ? node.in_ports : []).find((p) => String(p.port_id) === pid);
+      if (nodePort) {
+        return Object.prototype.hasOwnProperty.call(nodePort, 'max_connections')
+          ? normalizeMaxConnections(nodePort.max_connections)
+          : 1;
+      }
+      // 未知节点的历史自定义端口保持兼容，不做容量限制
+      return null;
+    }
+
+    countInputPortConnections(nodeId, portId) {
+      return this.connections.filter((c) => (
+        String(c.to_node || c.to || '') === String(nodeId)
+        && String(c.to_port || '') === String(portId || '')
+      )).length;
+    }
+
+    getInputPortConnections(nodeId, portId) {
+      return this.connections
+        .filter((c) => (
+          String(c.to_node || c.to || '') === String(nodeId)
+          && String(c.to_port || '') === String(portId || '')
+        ))
+        .map((conn, idx) => {
+          const sourceId = conn.from_node || conn.from;
+          const source = this.nodes.find((n) => n.entity_id === sourceId);
+          return {
+            conn,
+            key: this.connectionKey(conn),
+            order: idx + 1,
+            sourceTitle: source?.title || sourceId || '未知来源',
+            sourcePortLabel: (Array.isArray(source?.out_ports) ? source.out_ports : [])
+              .find((p) => String(p.port_id) === String(conn.from_port || ''))?.name || conn.from_port || '',
+          };
+        });
+    }
+
+    getInputPortCounts(node) {
+      const counts = {};
+      (Array.isArray(node?.in_ports) ? node.in_ports : []).forEach((port) => {
+        const pid = String(port.port_id || '');
+        if (pid) counts[pid] = this.countInputPortConnections(node.entity_id, pid);
+      });
+      return counts;
+    }
+
+    checkInputPortCapacity(nodeId, portId) {
+      const node = this.nodes.find((n) => n.entity_id === String(nodeId));
+      if (!node) return { ok: true, capacity: null, count: 0 };
+      const capacity = this.getInputPortCapacity(node, portId);
+      const count = this.countInputPortConnections(nodeId, portId);
+      if (capacity === null) return { ok: true, capacity, count };
+      if (count < capacity) return { ok: true, capacity, count };
+      const port = (Array.isArray(node.in_ports) ? node.in_ports : []).find((p) => String(p.port_id) === String(portId));
+      const label = port?.name || portId;
+      const verb = capacity === 1 ? '只接收 1 条连线' : `最多接收 ${capacity} 条连线`;
+      return {
+        ok: false,
+        capacity,
+        count,
+        message: `节点「${node.title || node.entity_id}」的输入端口「${label}」${verb}，请先删除原连线`,
+      };
+    }
+
+    pruneOverCapacityConnections() {
+      const counts = new Map();
+      const kept = [];
+      let dropped = 0;
+      this.connections.forEach((conn) => {
+        const toNodeId = conn.to_node || conn.to;
+        const toPortId = conn.to_port || '';
+        const node = this.nodes.find((n) => n.entity_id === toNodeId);
+        const capacity = node && toPortId ? this.getInputPortCapacity(node, toPortId) : null;
+        if (capacity === null) {
+          kept.push(conn);
+          return;
+        }
+        const key = `${toNodeId}::${toPortId}`;
+        const nextCount = (counts.get(key) || 0) + 1;
+        if (nextCount > capacity) {
+          dropped += 1;
+          return;
+        }
+        counts.set(key, nextCount);
+        kept.push(conn);
+      });
+      if (dropped > 0) this.connections = kept;
+      return dropped;
+    }
+
+    applyInputPortConnectionOrder(nodeId, portId, orderedKeys = []) {
+      const keys = orderedKeys.map(String);
+      if (!keys.length) return false;
+      const groupKey = (conn) => `${conn.to_node || conn.to}::${conn.to_port || ''}`;
+      const targetKey = `${nodeId}::${portId}`;
+      const currentGroup = this.connections.filter((c) => groupKey(c) === targetKey);
+      if (currentGroup.length !== keys.length) return false;
+      const byKey = new Map(currentGroup.map((c) => [this.connectionKey(c), c]));
+      if (keys.some((k) => !byKey.has(k))) return false;
+      const ordered = keys.map((k) => byKey.get(k));
+      let cursor = 0;
+      let changed = false;
+      const next = this.connections.map((conn) => {
+        if (groupKey(conn) !== targetKey) return conn;
+        const replacement = ordered[cursor];
+        cursor += 1;
+        if (replacement !== conn) changed = true;
+        return replacement;
+      });
+      if (changed) this.connections = next;
+      return changed;
+    }
+
+    refreshPortCountBadges() {
+      if (!this.nodesLayerEl) return;
+      this.nodesLayerEl.querySelectorAll('.canvas-workspace-node').forEach((nodeEl) => {
+        const node = this.nodes.find((n) => n.entity_id === nodeEl.dataset?.nodeId);
+        if (!node) return;
+        const counts = this.getInputPortCounts(node);
+        nodeEl.querySelectorAll('.port-item[data-port-type="in"]').forEach((portEl) => {
+          const portId = String(portEl.dataset?.portId || '');
+          const count = Number(counts[portId] || 0);
+          const port = (Array.isArray(node.in_ports) ? node.in_ports : []).find((p) => String(p.port_id) === portId);
+          const label = port?.name || portId;
+          let badge = portEl.querySelector('.port-count-badge');
+          if (count > 1) {
+            if (!badge) {
+              badge = document.createElement('button');
+              badge.type = 'button';
+              badge.className = 'port-count-badge';
+              badge.addEventListener('mousedown', (e) => e.stopPropagation());
+              badge.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.openPortOrderPopover(node, portId, badge);
+              });
+              portEl.appendChild(badge);
+            }
+            badge.setAttribute('data-port-order-trigger', 'true');
+            badge.setAttribute('data-port-id', portId);
+            badge.textContent = String(count);
+            badge.setAttribute('title', '点击查看并拖动调整顺序');
+            badge.setAttribute('aria-label', `${label}已连接 ${count} 个，点击调整顺序`);
+          } else if (badge && badge.parentNode) {
+            badge.parentNode.removeChild(badge);
+          }
+        });
+      });
+    }
+
+    // Shift+长按左键/右键连线与多端口放大选择器
     // ------------------------------------------------------------------
     startShiftWiring(sourceNode, e) {
       const outPorts = Array.isArray(sourceNode.out_ports) ? sourceNode.out_ports : [];
@@ -783,6 +1012,10 @@
       const inNode = sourceDirection === 'out' ? targetNode : sourceNode;
       const inPort = sourceDirection === 'out' ? targetPort : sourcePort;
       if (!portsCompatible(outPort?.data_type, inPort?.data_type)) return { ok: false, reason: 'type' };
+      const capacityCheck = this.checkInputPortCapacity(inNode.entity_id, inPort.port_id);
+      if (!capacityCheck.ok) {
+        return { ok: false, reason: 'capacity', message: capacityCheck.message };
+      }
       return {
         ok: true,
         outNodeId: outNode.entity_id,
@@ -890,6 +1123,7 @@
       if (!check.ok) {
         if (check.reason === 'type') this.showTransientNotice('端口类型不兼容，无法连线');
         else if (check.reason === 'self') this.showTransientNotice('不能连接同一节点');
+        else if (check.reason === 'capacity') this.showTransientNotice(check.message || '该输入端口只接收 1 条连线，请先删除原连线');
         this.renderWires();
         return false;
       }
@@ -910,6 +1144,7 @@
 
     onWiresMouseDown(e) {
       if (!this.isCanvasActive()) return;
+      if (this.spaceHeld) return;
       if (e.target?.closest?.('.wire-group')) {
         e.stopPropagation?.();
       }
@@ -917,6 +1152,7 @@
 
     onWiresClick(e) {
       if (!this.isCanvasActive()) return;
+      if (this.spaceHeld || this.suppressWireClick) return;
       const deleteEl = e.target?.closest?.('[data-wire-delete-id]');
       if (deleteEl) {
         e.stopPropagation?.();
@@ -950,6 +1186,8 @@
       if (this.selectedConnectionId === connKey) this.selectedConnectionId = null;
       this.markDirty();
       this.renderWires();
+      this.refreshPortCountBadges();
+      if (this.portOrderState) this.refreshPortOrderPopover();
       return true;
     }
 
@@ -1031,6 +1269,182 @@
         this.portPickerEl.parentNode.removeChild(this.portPickerEl);
       }
       this.portPickerEl = null;
+    }
+
+    // ------------------------------------------------------------------
+    // QIN-780：多图端口数量徽标、顺序弹层与上下拖动调序
+    // ------------------------------------------------------------------
+    openPortOrderPopover(node, portId, triggerEl) {
+      if (!node || !portId) return;
+      const same = this.portOrderState
+        && this.portOrderState.nodeId === node.entity_id
+        && this.portOrderState.portId === portId;
+      if (same && this.portOrderPopoverEl) {
+        this.closePortOrderPopover();
+        return;
+      }
+      this.closePortOrderPopover();
+      const entries = this.getInputPortConnections(node.entity_id, portId);
+      if (entries.length <= 1) return;
+      const popover = document.createElement('div');
+      popover.className = 'gw-canvas-port-order-popover';
+      popover.setAttribute('role', 'dialog');
+      popover.setAttribute('aria-label', '调整输入顺序');
+      // 由画布自行处理外部点击/拖拽与 Esc，避免全局 FloatingDismissal 的 pointerdown 捕获拦截列表项 mousedown 拖拽
+      popover.setAttribute('data-floating-dismiss', 'none');
+      popover.setAttribute('data-floating-escape', 'none');
+      popover.addEventListener('mousedown', (e) => e.stopPropagation());
+      document.body.appendChild(popover);
+      this.portOrderPopoverEl = popover;
+      this.portOrderState = { nodeId: node.entity_id, portId, triggerEl };
+      if (!this.portOrderEscHandler) {
+        this.portOrderEscHandler = (e) => {
+          if (e.key !== 'Escape' || !this.portOrderState) return;
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          e.stopImmediatePropagation?.();
+          this.closePortOrderPopover();
+        };
+        window.addEventListener('keydown', this.portOrderEscHandler, true);
+      }
+      this.renderPortOrderPopoverContent();
+      const rect = triggerEl?.getBoundingClientRect?.();
+      if (rect) {
+        popover.style.left = `${Math.max(8, Math.round(rect.left || 0))}px`;
+        popover.style.top = `${Math.max(8, Math.round((rect.bottom ?? rect.top ?? 0) + 6))}px`;
+      }
+    }
+
+    renderPortOrderPopoverContent() {
+      const state = this.portOrderState;
+      const popover = this.portOrderPopoverEl;
+      if (!state || !popover) return;
+      const entries = this.getInputPortConnections(state.nodeId, state.portId);
+      if (entries.length <= 1) {
+        this.closePortOrderPopover();
+        return;
+      }
+      const node = this.nodes.find((n) => n.entity_id === state.nodeId);
+      const port = (Array.isArray(node?.in_ports) ? node.in_ports : [])
+        .find((p) => String(p.port_id) === String(state.portId));
+      const portLabel = port?.name || state.portId;
+      popover.innerHTML = `
+        <div class="gw-canvas-port-order-title">${escapeHtml(node?.title || state.nodeId)} · ${escapeHtml(portLabel)} 顺序（${entries.length}）</div>
+        <div class="gw-canvas-port-order-hint">按住列表项上下拖动调整顺序，连线序号同步更新</div>
+        <div class="gw-canvas-port-order-list">
+          ${entries.map((entry) => `
+            <div class="gw-canvas-port-order-item" data-order-key="${escapeHtml(entry.key)}" data-order-index="${entry.order}" title="按住上下拖动调整顺序">
+              <span class="gw-canvas-port-order-grip" aria-hidden="true">⋮⋮</span>
+              <span class="gw-canvas-port-order-index">${entry.order}</span>
+              <span class="gw-canvas-port-order-source">${escapeHtml(entry.sourceTitle)}${entry.sourcePortLabel ? `<span class="gw-canvas-port-order-port"> · ${escapeHtml(entry.sourcePortLabel)}</span>` : ''}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      popover.querySelectorAll('.gw-canvas-port-order-item').forEach((row) => {
+        row.addEventListener('mousedown', (e) => this.startPortOrderDrag(e, row));
+      });
+    }
+
+    refreshPortOrderPopover() {
+      if (!this.portOrderState || !this.portOrderPopoverEl || this.portOrderDrag) return;
+      this.renderPortOrderPopoverContent();
+    }
+
+    closePortOrderPopover() {
+      if (this.portOrderEscHandler) {
+        window.removeEventListener?.('keydown', this.portOrderEscHandler, true);
+        this.portOrderEscHandler = null;
+      }
+      if (this.portOrderDrag) {
+        if (this.portOrderDrag.moveHandler) document.removeEventListener?.('mousemove', this.portOrderDrag.moveHandler);
+        if (this.portOrderDrag.upHandler) document.removeEventListener?.('mouseup', this.portOrderDrag.upHandler);
+        this.portOrderDrag = null;
+      }
+      if (this.portOrderPopoverEl?.parentNode) {
+        this.portOrderPopoverEl.parentNode.removeChild(this.portOrderPopoverEl);
+      }
+      this.portOrderPopoverEl = null;
+      this.portOrderState = null;
+    }
+
+    startPortOrderDrag(e, row) {
+      if (!e || e.button !== 0 || !row) return;
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      const drag = {
+        row,
+        key: row.dataset?.orderKey || '',
+        changed: false,
+        moveHandler: null,
+        upHandler: null,
+      };
+      drag.moveHandler = (ev) => this.handlePortOrderDragMove(ev);
+      drag.upHandler = () => this.finishPortOrderDrag();
+      row.classList?.add?.('is-dragging');
+      this.portOrderDrag = drag;
+      document.addEventListener('mousemove', drag.moveHandler);
+      document.addEventListener('mouseup', drag.upHandler);
+    }
+
+    handlePortOrderDragMove(e) {
+      const drag = this.portOrderDrag;
+      const popover = this.portOrderPopoverEl;
+      if (!drag || !popover) return;
+      const list = popover.querySelector('.gw-canvas-port-order-list');
+      if (!list) return;
+      const rows = Array.from(list.querySelectorAll('.gw-canvas-port-order-item'));
+      if (rows.length < 2) return;
+      const dragged = drag.row;
+      const currentIndex = rows.indexOf(dragged);
+      if (currentIndex < 0) return;
+      let insertBeforeRow = null;
+      for (const row of rows) {
+        if (row === dragged) continue;
+        const rect = row.getBoundingClientRect?.() || { top: 0, height: 0 };
+        if (!rect.height) continue;
+        if (Number(e.clientY) < rect.top + rect.height / 2) {
+          insertBeforeRow = row;
+          break;
+        }
+      }
+      const rawTarget = insertBeforeRow ? rows.indexOf(insertBeforeRow) : rows.length;
+      const targetIndex = rawTarget > currentIndex ? rawTarget - 1 : rawTarget;
+      if (targetIndex === currentIndex) return;
+      if (insertBeforeRow) list.insertBefore(dragged, insertBeforeRow);
+      else list.appendChild(dragged);
+      const nextRows = Array.from(list.querySelectorAll('.gw-canvas-port-order-item'));
+      nextRows.forEach((row, idx) => {
+        row.dataset.orderIndex = String(idx + 1);
+        const indexEl = row.querySelector('.gw-canvas-port-order-index');
+        if (indexEl) indexEl.textContent = String(idx + 1);
+      });
+      const orderedKeys = nextRows.map((row) => row.dataset?.orderKey || '').filter(Boolean);
+      const changed = this.applyInputPortConnectionOrder(
+        this.portOrderState?.nodeId,
+        this.portOrderState?.portId,
+        orderedKeys
+      );
+      if (changed) {
+        drag.changed = true;
+        this.markDirty();
+        this.renderWires();
+      }
+    }
+
+    finishPortOrderDrag() {
+      const drag = this.portOrderDrag;
+      if (!drag) return;
+      if (drag.moveHandler) document.removeEventListener?.('mousemove', drag.moveHandler);
+      if (drag.upHandler) document.removeEventListener?.('mouseup', drag.upHandler);
+      drag.row?.classList?.remove?.('is-dragging');
+      const changed = Boolean(drag.changed);
+      this.portOrderDrag = null;
+      if (changed) {
+        this.markDirty();
+        this.renderWires();
+        this.refreshPortCountBadges();
+      }
     }
 
     // ------------------------------------------------------------------
@@ -1603,6 +2017,7 @@
               selected: this.selectedNodeIds.has(node.entity_id),
               runtimeState,
               projectAssets: this.projectAssets,
+              inputPortCounts: this.getInputPortCounts(node),
               onParamChange: (targetNode, key, value) => {
                 targetNode.params = Object.assign({}, targetNode.params, { [key]: value });
                 if (key === 'asset_id') {
@@ -1632,6 +2047,7 @@
 
         nodeEl.addEventListener('mousedown', (e) => {
           if (e.button === 1) return; // 中键留给舞台平移
+          if (e.button === 0 && this.spaceHeld) return; // Space 抓手平移：放行事件冒泡到舞台
           e.stopPropagation();
 
           // Shift + 长按左键/右键：拖线与多端口放大选择器
@@ -1660,10 +2076,20 @@
         // QIN-780：左键按住端口圆点/端口行直接拖线（阻断节点拖拽与画布框选）
         nodeEl.querySelectorAll('.port-item').forEach((portEl) => {
           portEl.addEventListener('mousedown', (e) => {
+            if (e.button === 0 && this.spaceHeld) return; // 放行给舞台抓手平移
             if (e.button !== 0 || e.shiftKey) return;
             e.preventDefault();
             e.stopPropagation();
             this.startPortWiring(node, portEl, e);
+          });
+        });
+
+        // QIN-780：多图输入端口数量徽标，点击弹出竖列顺序列表
+        nodeEl.querySelectorAll('[data-port-order-trigger]').forEach((triggerEl) => {
+          triggerEl.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.openPortOrderPopover(node, triggerEl.dataset?.portId || '', triggerEl);
           });
         });
 
@@ -1676,6 +2102,13 @@
       const pathsHtml = [];
       const selectedSet = this.selectedNodeIds;
       const selectedConn = this.selectedConnectionId;
+      // 多图输入端口：按 this.connections 顺序编号（先接入为 1），删除/调序后自动重算
+      const portGroupTotals = new Map();
+      this.connections.forEach((conn) => {
+        const groupKey = `${conn.to_node || conn.to}::${conn.to_port || ''}`;
+        portGroupTotals.set(groupKey, (portGroupTotals.get(groupKey) || 0) + 1);
+      });
+      const portGroupCursor = new Map();
 
       this.connections.forEach((conn) => {
         const fromNodeId = conn.from_node || conn.from;
@@ -1725,6 +2158,22 @@
 
         const midX = Math.round(((x1 + x2) / 2) * 10) / 10;
         const midY = Math.round(((y1 + y2) / 2) * 10) / 10;
+        const portGroupKey = `${toNodeId}::${conn.to_port || ''}`;
+        const groupTotal = portGroupTotals.get(portGroupKey) || 0;
+        let orderHtml = '';
+        if (groupTotal > 1) {
+          const orderNumber = (portGroupCursor.get(portGroupKey) || 0) + 1;
+          portGroupCursor.set(portGroupKey, orderNumber);
+          const t = 0.36;
+          const mt = 1 - t;
+          const bx = (mt ** 3) * x1 + 3 * (mt ** 2) * t * (x1 + dx) + 3 * mt * (t ** 2) * (x2 - dx) + (t ** 3) * x2;
+          const by = (mt ** 3) * y1 + 3 * (mt ** 2) * t * y1 + 3 * mt * (t ** 2) * y2 + (t ** 3) * y2;
+          const badgeOpacity = (isConnectedToSelected || isConnSelected) ? '1' : '0.86';
+          orderHtml = `<g class="gw-canvas-wire-order" data-wire-order="${orderNumber}" transform="translate(${Math.round(bx * 10) / 10}, ${Math.round(by * 10) / 10})" opacity="${badgeOpacity}" pointer-events="none">
+              <circle class="gw-canvas-wire-order-halo" r="8.5" />
+              <text class="gw-canvas-wire-order-text" text-anchor="middle" dominant-baseline="central">${orderNumber}</text>
+            </g>`;
+        }
         const deleteHtml = isConnSelected
           ? `<g class="gw-canvas-wire-delete" data-wire-delete-id="${escapeHtml(connKey)}" transform="translate(${midX}, ${midY})" role="button" aria-label="删除连线" pointer-events="all">
               <circle class="gw-canvas-wire-delete-halo" r="12" />
@@ -1739,6 +2188,7 @@
             ${flowSpindleHtml}
             <circle class="canvas-topology-wire-cap" cx="${x1}" cy="${y1}" r="3" fill="${dotColor}" opacity="${baseOpacity}" />
             <circle class="canvas-topology-wire-cap" cx="${x2}" cy="${y2}" r="3" fill="${dotColor}" opacity="${baseOpacity}" />
+            ${orderHtml}
             ${deleteHtml}
           </g>
         `);
@@ -1811,10 +2261,12 @@
 
     onStageMouseDown(e) {
       if (!this.isCanvasActive()) return;
-      // 鼠标中键长按：抓手平移画布
-      if (e.button === 1) {
+      // 鼠标中键长按 或 按住 Space 左键：抓手平移画布
+      if (e.button === 1 || (e.button === 0 && this.spaceHeld)) {
         e.preventDefault();
         this.isPanning = true;
+        this.spacePanActive = this.spaceHeld && e.button === 0;
+        this.suppressWireClick = false;
         this.panStart = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
         this.stageEl.classList.add('is-panning');
         return;
@@ -1840,7 +2292,7 @@
 
     onStageContextMenu(e) {
       if (!this.isCanvasActive()) return;
-      if (e.shiftKey || this.wiringState) {
+      if (this.spaceHeld || e.shiftKey || this.wiringState) {
         e.preventDefault();
         return;
       }
@@ -1951,8 +2403,15 @@
 
     onMouseUp(e) {
       if (this.isPanning) {
+        const moved = Math.abs(this.panX - this.panStart.panX) > 2 || Math.abs(this.panY - this.panStart.panY) > 2;
         this.isPanning = false;
+        this.spacePanActive = false;
         this.stageEl?.classList.remove('is-panning');
+        if (this.spaceHeld) this.stageEl?.classList.add('is-space-pan');
+        if (moved) {
+          this.suppressWireClick = true;
+          setTimeout(() => { this.suppressWireClick = false; }, 0);
+        }
       }
 
       if (this.isMarquee) {
@@ -2001,13 +2460,31 @@
       if (!this.isCanvasActive()) return;
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (global.GWCanvasNodeMenu?.isOpen?.()) return;
+
+      // Space 按住作为抓手：聚焦在输入框/按钮等交互控件内时不抢键
+      const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+      if (isSpaceKey) {
+        if (isInteractiveControlElement(document.activeElement)) return;
+        e.preventDefault();
+        if (!this.spaceHeld) {
+          this.spaceHeld = true;
+          this.stageEl?.classList.add('is-space-pan');
+        }
+        return;
+      }
+
       if (isTextInputElement(document.activeElement)) return;
 
-      // Esc：取消端口/Shift 拖线、取消连线选中或收起操作提示
+      // Esc：取消端口/Shift 拖线、取消连线选中、关闭顺序弹层或收起操作提示
       if (e.key === 'Escape') {
         if (this.wiringState) {
           e.preventDefault();
           this.cancelWiring();
+          return;
+        }
+        if (this.portOrderPopoverEl) {
+          e.preventDefault();
+          this.closePortOrderPopover();
           return;
         }
         if (this.selectedConnectionId) {
@@ -2021,6 +2498,13 @@
           this.toggleHelpPanel(false);
           return;
         }
+        return;
+      }
+
+      // F：聚焦并放大选中卡片
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && String(e.key).toLowerCase() === 'f') {
+        e.preventDefault();
+        this.focusSelectedNode();
         return;
       }
 
@@ -2062,6 +2546,46 @@
           this.deleteSelectedNodes();
         }
       }
+    }
+
+    onKeyUp(e) {
+      const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar';
+      if (!isSpaceKey) return;
+      if (this.spaceHeld) this.resetSpacePan();
+    }
+
+    onWindowBlur() {
+      this.resetSpacePan();
+      if (this.isPanning) {
+        this.isPanning = false;
+        this.spacePanActive = false;
+        this.stageEl?.classList.remove('is-panning');
+      }
+    }
+
+    resetSpacePan() {
+      this.spaceHeld = false;
+      this.spacePanActive = false;
+      this.stageEl?.classList.remove('is-space-pan');
+    }
+
+    focusSelectedNode() {
+      const nodeId = this.selectedNodeId || Array.from(this.selectedNodeIds)[0] || null;
+      if (!nodeId) return false;
+      const node = this.nodes.find((n) => n.entity_id === nodeId);
+      if (!node) return false;
+      const box = this.getNodeBox(node);
+      const stageRect = this.stageEl?.getBoundingClientRect?.() || {};
+      const stageW = Number(stageRect.width) || Number(this.stageEl?.clientWidth) || 0;
+      const stageH = Number(stageRect.height) || Number(this.stageEl?.clientHeight) || 0;
+      const targetZoom = Math.min(MAX_ZOOM, Math.max(1.5, this.zoom));
+      this.zoom = targetZoom;
+      const centerX = box.x + box.width / 2;
+      const centerY = box.y + box.height / 2;
+      this.panX = Math.round(stageW / 2 - centerX * targetZoom);
+      this.panY = Math.round(stageH / 2 - centerY * targetZoom);
+      this.applyViewportTransform();
+      return true;
     }
 
     async exportCurrentCanvas() {

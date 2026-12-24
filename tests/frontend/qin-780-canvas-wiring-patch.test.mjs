@@ -25,15 +25,15 @@ const CATALOG_FIXTURE = {
     { kind: 'image_asset', category: 'input_asset', category_label: '输入与素材', label_zh: '图像素材', icon_key: 'image-asset', description: '参考图', inputs: [], outputs: [{ port_id: 'image', label: '图像输出', data_type: 'IMAGE' }], params_schema: {}, default_params: { asset_id: null, display_path: null } },
     { kind: 'video_asset', category: 'input_asset', category_label: '输入与素材', label_zh: '视频素材', icon_key: 'video-asset', description: '参考视频', inputs: [], outputs: [{ port_id: 'video', label: '视频输出', data_type: 'VIDEO' }], params_schema: {}, default_params: { asset_id: null, display_path: null } },
     { kind: 'audio_asset', category: 'input_asset', category_label: '输入与素材', label_zh: '音频素材', icon_key: 'audio-asset', description: '参考音频', inputs: [], outputs: [{ port_id: 'audio', label: '音频输出', data_type: 'AUDIO' }], params_schema: {}, default_params: { asset_id: null, display_path: null } },
-    { kind: 'llm_generate', category: 'script_camera', category_label: '编剧与镜头', label_zh: '大模型编剧', icon_key: 'llm-generate', description: 'LLM', inputs: [{ port_id: 'prompt', label: '文本输入', data_type: 'TEXT' }, { port_id: 'reference_image', label: '参考图', data_type: 'IMAGE' }], outputs: [{ port_id: 'text', label: '生成文本', data_type: 'TEXT' }], params_schema: {}, default_params: { system_prompt: '', prompt: '', model: '', temperature: 0.7, max_tokens: 1024 } },
+    { kind: 'llm_generate', category: 'script_camera', category_label: '编剧与镜头', label_zh: '大模型编剧', icon_key: 'llm-generate', description: 'LLM', inputs: [{ port_id: 'prompt', label: '文本输入', data_type: 'TEXT' }, { port_id: 'reference_image', label: '参考图', data_type: 'IMAGE', max_connections: null }], outputs: [{ port_id: 'text', label: '生成文本', data_type: 'TEXT' }], params_schema: {}, default_params: { system_prompt: '', prompt: '', model: '', temperature: 0.7, max_tokens: 1024 } },
     { kind: 'shot_frame', category: 'script_camera', category_label: '编剧与镜头', label_zh: '分镜镜头卡', icon_key: 'shot-frame', description: '分镜', inputs: [{ port_id: 'script', label: '分镜文本', data_type: 'TEXT' }, { port_id: 'keyframe', label: '参考关键帧', data_type: 'IMAGE' }, { port_id: 'camera', label: '机位参数', data_type: 'TEXT' }], outputs: [{ port_id: 'shot_spec', label: '镜头规格', data_type: 'TEXT' }, { port_id: 'keyframe', label: '关键帧', data_type: 'IMAGE' }], params_schema: {}, default_params: { shot_code: 'SC01_SH001', shot_size: 'medium', duration_sec: 3.0, aspect_ratio: '16:9' } },
     { kind: 'camera_radar', category: 'script_camera', category_label: '编剧与镜头', label_zh: '机位雷达', icon_key: 'camera-radar', description: '机位', inputs: [{ port_id: 'context', label: '镜头上下文', data_type: 'TEXT' }], outputs: [{ port_id: 'camera_prompt', label: '机位描述', data_type: 'TEXT' }], params_schema: {}, default_params: { focal_length_mm: 35, movement: 'static', azimuth_deg: 0, elevation_deg: 0 } },
-    { kind: 'image_generate', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: 'AI 图像生成', icon_key: 'image-generate', description: '生图', inputs: [{ port_id: 'prompt', label: '提示词', data_type: 'TEXT' }, { port_id: 'reference_image', label: '参考图', data_type: 'IMAGE' }], outputs: [{ port_id: 'image', label: '生成图像', data_type: 'IMAGE' }], params_schema: {}, default_params: { provider_id: '', model: '', prompt: '', aspect_ratio: '16:9', resolution_type: '2k', bucket: '02_references' } },
+    { kind: 'image_generate', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: 'AI 图像生成', icon_key: 'image-generate', description: '生图', inputs: [{ port_id: 'prompt', label: '提示词', data_type: 'TEXT' }, { port_id: 'reference_image', label: '参考图', data_type: 'IMAGE', max_connections: null }], outputs: [{ port_id: 'image', label: '生成图像', data_type: 'IMAGE' }], params_schema: {}, default_params: { provider_id: '', model: '', prompt: '', aspect_ratio: '16:9', resolution_type: '2k', bucket: '02_references' } },
     { kind: 'video_i2v', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: 'AI 图生视频', icon_key: 'video-i2v', description: '图生视频', inputs: [{ port_id: 'image', label: '首帧图像', data_type: 'IMAGE' }, { port_id: 'prompt', label: '运镜提示词', data_type: 'TEXT' }], outputs: [{ port_id: 'video', label: '生成视频', data_type: 'VIDEO' }], params_schema: {}, default_params: { provider_id: '', model: '', prompt: '', duration_sec: 5, aspect_ratio: '16:9', bucket: '04_clips' } },
     { kind: 'audio_tts', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: '语音合成 / 样片音轨', icon_key: 'audio-tts', description: '语音合成', inputs: [{ port_id: 'text', label: '台词文本', data_type: 'TEXT' }], outputs: [{ port_id: 'audio', label: '合成音频', data_type: 'AUDIO' }], params_schema: {}, default_params: { text: '', voice: 'default', speed: 1.0, bucket: '03_animatic' } },
     { kind: 'workflow_tool', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: '工作流工具节点', icon_key: 'workflow-tool', description: '外部工作流', inputs: [{ port_id: 'prompt', label: '文本参数', data_type: 'TEXT' }, { port_id: 'image', label: '图像输入', data_type: 'IMAGE' }, { port_id: 'video', label: '视频输入', data_type: 'VIDEO' }, { port_id: 'latent', label: '潜空间输入', data_type: 'LATENT' }], outputs: [{ port_id: 'image', label: '图像输出', data_type: 'IMAGE' }, { port_id: 'video', label: '视频输出', data_type: 'VIDEO' }, { port_id: 'text', label: '元数据输出', data_type: 'TEXT' }], params_schema: { required: ['workflow_id'] }, default_params: { workflow_id: '', platform: 'local_workflow', prompt_graph: {}, parameters: {}, bucket: '02_references' } },
     { kind: 'gate', category: 'review_control', category_label: '审批与控流', label_zh: '门禁审批节点', icon_key: 'gate', description: '审批门禁', inputs: [{ port_id: 'in', label: '条件输入', data_type: 'CONDITION' }], outputs: [{ port_id: 'true', label: '通过分支', data_type: 'CONDITION' }, { port_id: 'false', label: '驳回分支', data_type: 'CONDITION' }], params_schema: {}, default_params: { decision_type: 'boolean', require_human_review: true, options: [], threshold: 70.0 } },
-    { kind: 'contact_sheet', category: 'review_control', category_label: '审批与控流', label_zh: '分镜联系表', icon_key: 'contact-sheet', description: '印样', inputs: [{ port_id: 'images', label: '图像输入', data_type: 'IMAGE' }], outputs: [{ port_id: 'sheet', label: '联系表图像', data_type: 'IMAGE' }, { port_id: 'manifest', label: '审阅清单', data_type: 'TEXT' }], params_schema: {}, default_params: { columns: 3, title: 'contact_sheet', bucket: '02_references' } },
+    { kind: 'contact_sheet', category: 'review_control', category_label: '审批与控流', label_zh: '分镜联系表', icon_key: 'contact-sheet', description: '印样', inputs: [{ port_id: 'images', label: '图像输入', data_type: 'IMAGE', max_connections: null }], outputs: [{ port_id: 'sheet', label: '联系表图像', data_type: 'IMAGE' }, { port_id: 'manifest', label: '审阅清单', data_type: 'TEXT' }], params_schema: {}, default_params: { columns: 3, title: 'contact_sheet', bucket: '02_references' } },
     { kind: 'scene_swimlane', category: 'group_export', category_label: '编组与落盘', label_zh: '场次泳道编组', icon_key: 'scene-swimlane', description: '泳道', inputs: [{ port_id: 'in', label: '编组输入', data_type: 'TEXT' }], outputs: [{ port_id: 'out', label: '编组输出', data_type: 'TEXT' }], params_schema: {}, default_params: { scene_code: 'SC01', label: '场次 01', member_ids: [] } },
     { kind: 'project_export', category: 'group_export', category_label: '编组与落盘', label_zh: '项目落盘导出', icon_key: 'project-export', description: '导出', inputs: [{ port_id: 'video', label: '视频输入', data_type: 'VIDEO' }, { port_id: 'image', label: '图像输入', data_type: 'IMAGE' }, { port_id: 'audio', label: '音频输入', data_type: 'AUDIO' }, { port_id: 'text', label: '清单输入', data_type: 'TEXT' }], outputs: [{ port_id: 'export_manifest', label: '导出回执', data_type: 'TEXT' }], params_schema: {}, default_params: { bucket: '05_exports', export_name: 'canvas_export', episode_code: null } },
   ],
@@ -165,6 +165,15 @@ function createDomHost(fetchImpl) {
       child.parentNode = this;
       this.children.push(child);
       return child;
+    }
+    insertBefore(newNode, refNode) {
+      if (!refNode) return this.appendChild(newNode);
+      const idx = this.children.indexOf(refNode);
+      if (idx < 0) return this.appendChild(newNode);
+      if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
+      newNode.parentNode = this;
+      this.children.splice(idx, 0, newNode);
+      return newNode;
     }
     removeChild(child) {
       const idx = this.children.indexOf(child);
@@ -333,6 +342,7 @@ function createDomHost(fetchImpl) {
     querySelector(sel) { return document.body.querySelector(sel); },
     querySelectorAll(sel) { return document.body.querySelectorAll(sel); },
     addEventListener() {},
+    removeEventListener() {},
   };
   document.documentElement = new MiniElement('html', document);
   document.body = new MiniElement('body', document);
@@ -361,10 +371,18 @@ function createDomHost(fetchImpl) {
           </div>
           <div id="canvasMarqueeRect" hidden></div>
         </div>
-        <div id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线 · Shift+长按左/右键拖线 · 点击连线选中/删除 · Tab 或右键空白新建节点</div>
+        <div id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线（文本默认 1 条） · 多图端口点数字调序 · Shift+长按拖线 · 点击连线选中/删除 · Space 拖动画布 · F 聚焦选中卡片 · Tab/右键新建节点</div>
         <div id="canvasWorkspaceHelpPanel" hidden>
           <div class="gw-canvas-help-title">画布工作台操作提示</div>
-          <ul class="gw-canvas-help-list"><li>拖端口圆点连线：输出端口拖到输入端口，或输入端口反向拖到输出端口</li><li>点击连线可选中，再点中点 × 删除，或按 Delete 删除；Esc 取消</li><li>Shift + 长按左键/右键：从卡片整卡拖线</li><li>Tab 或右键画布空白：新建节点</li><li>Ctrl+G 打组 / Shift+G 解组</li><li>Delete 删除选中项 · Ctrl+S 保存 · 中键平移 · 滚轮缩放</li></ul>
+          <ul class="gw-canvas-help-list">
+            <li>拖端口圆点连线：输出端口拖到输入端口，或输入端口反向拖到输出端口；文本默认 1 条，多图端口可多条</li>
+            <li>多图顺序：端口数量数字可点击，按住列表项上下拖动调整，连线序号同步</li>
+            <li>点击连线可选中，再点中点 × 删除，或按 Delete 删除；Esc 取消</li>
+            <li>Shift + 长按左键/右键：从卡片整卡拖线</li>
+            <li>Tab 或右键画布空白：新建节点</li>
+            <li>Ctrl+G 打组 / Shift+G 解组</li>
+            <li>Delete 删除选中项 · Ctrl+S 保存 · Space 抓手拖动或中键平移 · F 聚焦选中卡片 · 滚轮缩放</li>
+          </ul>
         </div>
       </div>
     </div>
@@ -388,6 +406,10 @@ function createDomHost(fetchImpl) {
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      if (!winListeners.has(type)) return;
+      winListeners.set(type, winListeners.get(type).filter((fnItem) => fnItem !== fn));
     },
     dispatchEvent(ev) {
       const fns = winListeners.get(ev.type) || [];
@@ -730,7 +752,7 @@ test('AC4：界面操作提示与快捷键文档/i18n 文案与实际操作一�
   assert.equal(helpPanel.hidden, false, '点击「操作提示」应展开面板');
   assert.equal(helpBtn.getAttribute('aria-expanded'), 'true');
   const helpText = helpPanel.textContent;
-  for (const needle of ['拖端口圆点', 'Shift', '点击连线', 'Tab', '中键', '滚轮', 'Delete', 'Ctrl+G', 'Shift+G', 'Ctrl+S']) {
+  for (const needle of ['拖端口圆点', 'Shift', '点击连线', 'Tab', 'Space', 'F', '多图顺序', '中键', '滚轮', 'Delete', 'Ctrl+G', 'Shift+G', 'Ctrl+S']) {
     assert.ok(helpText.includes(needle), `操作提示面板应包含：${needle}`);
   }
   host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
@@ -746,11 +768,305 @@ test('AC4：界面操作提示与快捷键文档/i18n 文案与实际操作一�
   const guide = readFileSync(path.join(ROOT, 'docs/guides/KEYBOARD-SHORTCUTS.md'), 'utf-8');
   assert.match(guide, /端口圆点\/端口行拖动/);
   assert.match(guide, /单击连线/);
+  assert.match(guide, /Space/);
+  assert.match(guide, /聚焦/);
+  assert.match(guide, /多图顺序/);
 
   let dict = null;
   const fakeWindow = { StudioI18n: { register(d) { dict = d; } } };
   vm.runInNewContext(readFileSync(path.join(ROOT, 'web/js/modules/i18n/canvas.js'), 'utf-8'), { window: fakeWindow });
   assert.ok(dict && dict['canvas.hint']);
   assert.match(dict['canvas.hint'].zh, /拖端口圆点连线/);
+  assert.match(dict['canvas.hint'].zh, /Space/);
   assert.equal(dict['canvas.hint'].zh.includes('右下端口拖线'), false);
+});
+
+test('AC6：Space 抓手持平移画布（含卡片/端口上放行）与 F 聚焦放大选中卡片', async () => {
+  const host = createCanvasHost({ topology: { ...TOPOLOGY_BASE, connections: [] } });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+  const stage = host.document.getElementById('canvasTopologyStage');
+  stage.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 });
+  const nodeEl = (id) => host.document.querySelector(`[data-node-id="${id}"]`);
+  const fire = (el, type, init = {}) => el.dispatchEvent(new host.MiniEvent(type, { bubbles: true, ...init }));
+
+  // 1) Space 按住：光标进入抓手态；焦点在交互控件上不抢键
+  const helpBtn = host.document.getElementById('btnCanvasWorkspaceHelp');
+  host.document.activeElement = helpBtn;
+  const spaceOnButton = new host.MiniEvent('keydown', { key: ' ', code: 'Space' });
+  host.window.dispatchEvent(spaceOnButton);
+  assert.equal(engine.spaceHeld, false, '焦点在按钮上按 Space 不应进入抓手模式');
+  assert.equal(spaceOnButton.defaultPrevented, false, '焦点在按钮上按 Space 不应阻止原生行为');
+
+  host.document.activeElement = host.document.body;
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: ' ', code: 'Space' }));
+  assert.equal(engine.spaceHeld, true);
+  assert.equal(stage.classList.contains('is-space-pan'), true, 'Space 按住时舞台应带抓手光标类');
+
+  // 在卡片上按住左键拖拽：必须转为平移，不得拖动卡片或框选
+  const beforeX = engine.panX;
+  const beforeY = engine.panY;
+  fire(nodeEl('nd-imagegen'), 'mousedown', { button: 0, clientX: 500, clientY: 400 });
+  assert.equal(engine.isPanning, true, 'Space+左键在卡片上应开始平移');
+  assert.equal(engine.isDraggingNode, false, 'Space+左键不得触发卡片拖拽');
+  assert.equal(engine.isMarquee, false, 'Space+左键不得触发框选');
+  host.window.dispatchEvent(new host.MiniEvent('mousemove', { clientX: 560, clientY: 430 }));
+  assert.equal(engine.panX, beforeX + 60, '水平平移量应跟随指针');
+  assert.equal(engine.panY, beforeY + 30, '垂直平移量应跟随指针');
+  host.window.dispatchEvent(new host.MiniEvent('mouseup', { button: 0, clientX: 560, clientY: 430 }));
+  assert.equal(engine.isPanning, false);
+  host.window.dispatchEvent(new host.MiniEvent('keyup', { key: ' ', code: 'Space' }));
+  assert.equal(engine.spaceHeld, false);
+  assert.equal(stage.classList.contains('is-space-pan'), false, '松开 Space 应恢复原光标');
+
+  // 在端口圆点上按住 Space 同样放行为平移而非拖线
+  const portEl = nodeEl('nd-prompt').querySelector('.port-item[data-port-type="out"][data-port-id="text"]');
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: ' ', code: 'Space' }));
+  fire(portEl, 'mousedown', { button: 0, clientX: 320, clientY: 170 });
+  assert.equal(engine.isPanning, true, 'Space+左键在端口圆点上应平移画布');
+  assert.equal(engine.wiringState, null, 'Space 平移不得启动端口拖线');
+  host.window.dispatchEvent(new host.MiniEvent('mouseup', { button: 0 }));
+  host.window.dispatchEvent(new host.MiniEvent('keyup', { key: ' ', code: 'Space' }));
+
+  // 2) 中键平移保持可用
+  const midBefore = engine.panX;
+  fire(stage, 'mousedown', { button: 1, clientX: 400, clientY: 300 });
+  assert.equal(engine.isPanning, true);
+  host.window.dispatchEvent(new host.MiniEvent('mousemove', { clientX: 450, clientY: 300 }));
+  assert.equal(engine.panX, midBefore + 50, '中键平移回归保持可用');
+  host.window.dispatchEvent(new host.MiniEvent('mouseup', { button: 1 }));
+
+  // 3) F 聚焦：未选中不改视口；选中后放大 >=150% 并居中该卡片
+  engine.panX = 0;
+  engine.panY = 0;
+  engine.zoom = 1;
+  engine.applyViewportTransform();
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'f' }));
+  assert.equal(engine.zoom, 1, '未选中卡片时 F 不改变视口');
+
+  engine.selectSingleNode('nd-imagegen');
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'f' }));
+  assert.ok(engine.zoom >= 1.5, 'F 聚焦后缩放应不小于 150%');
+  assert.equal(engine.zoomLabelEl.textContent, `${Math.round(engine.zoom * 100)}%`, '缩放标签应同步');
+  const box = engine.getNodeBox(engine.nodes.find((n) => n.entity_id === 'nd-imagegen'));
+  const expectedPanX = Math.round(500 - (box.x + box.width / 2) * engine.zoom);
+  const expectedPanY = Math.round(400 - (box.y + box.height / 2) * engine.zoom);
+  assert.equal(engine.panX, expectedPanX, 'F 聚焦应水平居中选中卡片');
+  assert.equal(engine.panY, expectedPanY, 'F 聚焦应垂直居中选中卡片');
+
+  // 焦点在输入框内时 F 让位给文本输入
+  const zoomBeforeInput = engine.zoom;
+  host.document.activeElement = host.document.getElementById('probeInput');
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'f' }));
+  assert.equal(engine.zoom, zoomBeforeInput, '输入框聚焦时 F 不应触发画布聚焦');
+  host.document.activeElement = host.document.body;
+
+  // 4) 窗口失焦清理 Space 状态
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: ' ', code: 'Space' }));
+  assert.equal(engine.spaceHeld, true);
+  host.window.dispatchEvent(new host.MiniEvent('blur'));
+  assert.equal(engine.spaceHeld, false, '窗口失焦应清理 Space 抓手持状态');
+  assert.equal(stage.classList.contains('is-space-pan'), false);
+});
+
+test('AC7：输入端口容量（文本默认 1 条、参考图/联系表不限、单图端口 1 条、旧数据加载收敛）', async () => {
+  const topology = {
+    canvas_id: 'cv-780',
+    project_id: 'prj-demo',
+    version: 2,
+    nodes: [
+      { entity_id: 'nd-prompt', kind: 'text_prompt', title: '提示词A', position: { x: 100, y: 120 } },
+      { entity_id: 'nd-prompt-2', kind: 'text_prompt', title: '提示词B', position: { x: 100, y: 260 } },
+      { entity_id: 'nd-img-a', kind: 'image_asset', title: '图A', position: { x: 100, y: 420 } },
+      { entity_id: 'nd-img-b', kind: 'image_asset', title: '图B', position: { x: 100, y: 560 } },
+      { entity_id: 'nd-imagegen', kind: 'image_generate', title: '生图', position: { x: 620, y: 120 } },
+      { entity_id: 'nd-video', kind: 'video_i2v', title: '图生视频', position: { x: 620, y: 420 } },
+    ],
+    connections: [],
+  };
+  const host = createCanvasHost({ topology });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+  const nodeEl = (id) => host.document.querySelector(`[data-node-id="${id}"]`);
+  const portEl = (nodeId, type, portId) => nodeEl(nodeId).querySelector(`.port-item[data-port-type="${type}"][data-port-id="${portId}"]`);
+  const fire = (el, type, init = {}) => el.dispatchEvent(new host.MiniEvent(type, { bubbles: true, ...init }));
+  const notice = () => host.document.querySelector('[data-canvas-notice]');
+
+  // 1) 第一条文本连线可正常落到「提示词」
+  fire(portEl('nd-prompt', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 170 });
+  const targetPrompt = portEl('nd-imagegen', 'in', 'prompt');
+  fire(targetPrompt, 'mousemove', { clientX: 620, clientY: 170 });
+  assert.equal(targetPrompt.classList.contains('is-port-drop-target'), true);
+  fire(targetPrompt, 'mouseup', { button: 0, clientX: 620, clientY: 170 });
+  assert.equal(engine.connections.length, 1, '提示词端口首条文本连线应成功');
+
+  // 2) 第二条文本连线被容量拦截并提示
+  fire(portEl('nd-prompt-2', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 310 });
+  assert.equal(targetPrompt.classList.contains('is-port-drop-candidate'), false, '已占用的文本输入端口不得再高亮为可落点');
+  fire(targetPrompt, 'mousemove', { clientX: 620, clientY: 170 });
+  assert.equal(targetPrompt.classList.contains('is-port-drop-incompatible'), true, '已占用的输入端应标记为不可落');
+  fire(targetPrompt, 'mouseup', { button: 0, clientX: 620, clientY: 170 });
+  assert.equal(engine.connections.length, 1, '文本输入默认只接收 1 条连线，不得创建第 2 条');
+  assert.match(notice().textContent, /提示词/);
+  assert.match(notice().textContent, /只接收 1 条连线/);
+  assert.equal(engine.addConnection('nd-prompt-2', 'text', 'nd-imagegen', 'prompt', 'TEXT'), null, 'addConnection 同样执行容量约束');
+  assert.equal(host.patches.length, 0, '拦截发生在本地，不应产生保存请求');
+
+  // 3) 参考图端口可接多张图，并出现数量徽标
+  assert.ok(engine.addConnection('nd-img-a', 'image', 'nd-imagegen', 'reference_image', 'IMAGE'));
+  assert.ok(engine.addConnection('nd-img-b', 'image', 'nd-imagegen', 'reference_image', 'IMAGE'));
+  const refItem = portEl('nd-imagegen', 'in', 'reference_image');
+  const refBadge = refItem.querySelector('.port-count-badge');
+  assert.ok(refBadge, '多图端口连接 ≥2 条后应显示数量徽标');
+  assert.equal(refBadge.textContent, '2');
+  assert.equal(refBadge.dataset.portOrderTrigger, 'true');
+  // 1 条连线的输入端口不显示数量徽标
+  assert.equal(targetPrompt.querySelector('.port-count-badge'), null, '只有 1 条连线时默认不显示数量');
+
+  // 4) 联系表图像输入不限；普通单图输入（首帧图像）仍只接 1 条
+  assert.ok(engine.addConnection('nd-img-a', 'image', 'nd-video', 'image', 'IMAGE'));
+  const secondVideoImage = engine.addConnection('nd-img-b', 'image', 'nd-video', 'image', 'IMAGE');
+  assert.equal(secondVideoImage, null, '首帧图像端口仍只接收 1 条连线');
+  assert.match(notice().textContent, /首帧图像/);
+  assert.equal(engine.getInputPortCapacity(engine.nodes.find((n) => n.entity_id === 'nd-imagegen'), 'reference_image'), null);
+  assert.equal(engine.getInputPortCapacity(engine.nodes.find((n) => n.entity_id === 'nd-video'), 'image'), 1);
+  assert.equal(engine.getInputPortCapacity(engine.nodes.find((n) => n.entity_id === 'nd-imagegen'), 'prompt'), 1);
+
+  // 5) 旧数据加载：文本端口多余连线自动移除并提示，多图端口连线保留
+  const dirtyTopology = {
+    ...topology,
+    connections: [
+      { connection_id: 'conn-t1', from: 'nd-prompt', to: 'nd-imagegen', from_port: 'text', to_port: 'prompt', data_type: 'TEXT' },
+      { connection_id: 'conn-t2', from: 'nd-prompt-2', to: 'nd-imagegen', from_port: 'text', to_port: 'prompt', data_type: 'TEXT' },
+      { connection_id: 'conn-i1', from: 'nd-img-a', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+      { connection_id: 'conn-i2', from: 'nd-img-b', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+    ],
+  };
+  const dirtyHost = createCanvasHost({ topology: dirtyTopology });
+  const dirtyEngine = dirtyHost.window.CanvasWorkspaceEngine;
+  await dirtyEngine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  assert.equal(dirtyEngine.connections.map((c) => c.connection_id).join(','), 'conn-t1,conn-i1,conn-i2', '加载旧数据应只保留文本端口首条连线，多图连线全保留');
+  assert.equal(dirtyEngine.isDirty, true, '自动收敛旧数据后应标记待保存');
+  const dirtyNotice = dirtyHost.document.querySelector('[data-canvas-notice]');
+  assert.ok(dirtyNotice && !dirtyNotice.hidden);
+  assert.match(dirtyNotice.textContent, /自动移除 1 条/);
+});
+
+test('AC8：多图数量徽标、连线序号、点击数量竖列拖动调序同步、删除顺延与顺序持久化', async () => {
+  const topology = {
+    canvas_id: 'cv-780',
+    project_id: 'prj-demo',
+    version: 2,
+    nodes: [
+      { entity_id: 'nd-prompt', kind: 'text_prompt', title: '提示词', position: { x: 100, y: 80 } },
+      { entity_id: 'nd-img-a', kind: 'image_asset', title: '图A', position: { x: 100, y: 300 } },
+      { entity_id: 'nd-img-b', kind: 'image_asset', title: '图B', position: { x: 100, y: 440 } },
+      { entity_id: 'nd-img-c', kind: 'image_asset', title: '图C', position: { x: 100, y: 580 } },
+      { entity_id: 'nd-imagegen', kind: 'image_generate', title: '生图', position: { x: 680, y: 300 } },
+    ],
+    connections: [
+      { connection_id: 'conn-text', from: 'nd-prompt', to: 'nd-imagegen', from_port: 'text', to_port: 'prompt', data_type: 'TEXT' },
+      { connection_id: 'conn-a', from: 'nd-img-a', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+      { connection_id: 'conn-b', from: 'nd-img-b', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+      { connection_id: 'conn-c', from: 'nd-img-c', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+    ],
+  };
+  const host = createCanvasHost({ topology });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+  const nodeEl = (id) => host.document.querySelector(`[data-node-id="${id}"]`);
+  const portEl = (nodeId, type, portId) => nodeEl(nodeId).querySelector(`.port-item[data-port-type="${type}"][data-port-id="${portId}"]`);
+  const wireOrderMap = () => {
+    const map = {};
+    host.document.querySelectorAll('.wire-group').forEach((g) => {
+      const badge = g.querySelector('.gw-canvas-wire-order');
+      map[g.getAttribute('data-connection-id')] = badge ? Number(badge.getAttribute('data-wire-order')) : null;
+    });
+    return map;
+  };
+
+  // 1) 多图端口数量徽标与连线上序号
+  const refItem = portEl('nd-imagegen', 'in', 'reference_image');
+  const badge = refItem.querySelector('.port-count-badge');
+  assert.ok(badge, '3 张图时参考图端口后应显示数量');
+  assert.equal(badge.textContent, '3');
+  assert.equal(portEl('nd-imagegen', 'in', 'prompt').querySelector('.port-count-badge'), null, '单条输入端口不显示数量');
+  assert.deepEqual(wireOrderMap(), {
+    'conn-text': null,
+    'conn-a': 1,
+    'conn-b': 2,
+    'conn-c': 3,
+  }, '多图端口连线应按接入顺序显示 1/2/3 序号，单条文本连线不显示序号');
+
+  // 2) 点击数量弹出竖列顺序列表
+  badge.click();
+  const popover = host.document.querySelector('.gw-canvas-port-order-popover');
+  assert.ok(popover, '点击数量应弹出顺序列表');
+  let rows = popover.querySelectorAll('.gw-canvas-port-order-item');
+  assert.equal(rows.length, 3);
+  assert.equal(rows.map((r) => r.getAttribute('data-order-key')).join('|'), 'conn-a|conn-b|conn-c');
+  const sourceTitles = rows.map((r) => r.querySelector('.gw-canvas-port-order-source')._textContent || '');
+  assert.ok(sourceTitles[0].includes('图A') && sourceTitles[1].includes('图B') && sourceTitles[2].includes('图C'), '列表应显示各图来源标题');
+  assert.equal(rows.map((r) => r.getAttribute('data-order-index')).join(','), '1,2,3');
+  // 模拟竖列几何（每行 40px 高）
+  rows.forEach((row, idx) => {
+    row.getBoundingClientRect = () => ({ left: 100, top: 100 + idx * 40, height: 36, width: 240, right: 340, bottom: 136 + idx * 40 });
+  });
+
+  // 3) 按住第 3 项向上拖到第 1 位：列表序号与连线序号同步
+  engine.startPortOrderDrag({ button: 0, preventDefault() {}, stopPropagation() {} }, rows[2]);
+  engine.handlePortOrderDragMove({ clientY: 90 });
+  rows = popover.querySelectorAll('.gw-canvas-port-order-item');
+  assert.equal(rows.map((r) => r.getAttribute('data-order-key')).join('|'), 'conn-c|conn-a|conn-b', '拖动后列表顺序应更新');
+  assert.equal(rows.map((r) => r.querySelector('.gw-canvas-port-order-index').textContent).join(','), '1,2,3', '列表序号应重排为 1/2/3');
+  assert.equal(engine.connections.map((c) => c.connection_id).join(','), 'conn-text,conn-c,conn-a,conn-b', '重排仅调整该端口组顺序，保留其他连线位置');
+  assert.deepEqual(wireOrderMap(), {
+    'conn-text': null,
+    'conn-c': 1,
+    'conn-a': 2,
+    'conn-b': 3,
+  }, '连线上的序号应随拖动即时同步');
+  engine.finishPortOrderDrag();
+  assert.equal(engine.isDirty, true, '调序后应标记 dirty');
+
+  // 4) 保存拓扑后刷新页面保持新顺序
+  const saveRes = await engine.saveTopology();
+  assert.equal(saveRes.ok, true);
+  assert.equal(host.patches[0].connections.map((c) => c.connection_id).join(','), 'conn-text,conn-c,conn-a,conn-b', '保存载荷应按调序后的 connections 顺序提交');
+  const reloadTopology = { ...topology, connections: host.patches[0].connections };
+  const reloadHost = createCanvasHost({ topology: reloadTopology });
+  const reloadEngine = reloadHost.window.CanvasWorkspaceEngine;
+  await reloadEngine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  assert.equal(reloadEngine.connections.map((c) => c.connection_id).join(','), 'conn-text,conn-c,conn-a,conn-b', '刷新后多图顺序应保持不变');
+  const reloadOrder = {};
+  reloadHost.document.querySelectorAll('.wire-group').forEach((g) => {
+    const b = g.querySelector('.gw-canvas-wire-order');
+    reloadOrder[g.getAttribute('data-connection-id')] = b ? Number(b.getAttribute('data-wire-order')) : null;
+  });
+  assert.deepEqual(reloadOrder, { 'conn-text': null, 'conn-c': 1, 'conn-a': 2, 'conn-b': 3 }, '刷新后连线序号应与保存顺序一致');
+
+  // 5) 删除后自动顺延；剩余 1 条时数量徽标与连线序号消失
+  engine.deleteConnectionByKey('conn-c');
+  assert.deepEqual(wireOrderMap(), {
+    'conn-text': null,
+    'conn-a': 1,
+    'conn-b': 2,
+  }, '删除首张图后剩余连线应自动顺延为 1/2');
+  assert.equal(portEl('nd-imagegen', 'in', 'reference_image').querySelector('.port-count-badge').textContent, '2');
+  engine.deleteConnectionByKey('conn-a');
+  assert.deepEqual(wireOrderMap(), {
+    'conn-text': null,
+    'conn-b': null,
+  }, '只剩 1 张图时连线不再显示序号');
+  assert.equal(portEl('nd-imagegen', 'in', 'reference_image').querySelector('.port-count-badge'), null, '只剩 1 张图时数量徽标应消失');
+
+  // 6) Esc 关闭顺序列表
+  engine.addConnection('nd-img-a', 'image', 'nd-imagegen', 'reference_image', 'IMAGE');
+  portEl('nd-imagegen', 'in', 'reference_image').querySelector('.port-count-badge').click();
+  assert.ok(host.document.querySelector('.gw-canvas-port-order-popover'));
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+  assert.equal(host.document.querySelector('.gw-canvas-port-order-popover'), null, 'Esc 应关闭多图顺序弹层');
 });
