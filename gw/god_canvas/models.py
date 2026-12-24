@@ -31,21 +31,35 @@ class CanvasMode(str, Enum):
 
 
 class CanvasNodeKind(str, Enum):
-    """统合画布的多模态节点词表；旧工作流自定义 kind 继续回环。"""
+    """统合画布的多模态节点词表（覆盖 5 大类 15 常用节点）；旧工作流自定义 kind 继续回环。"""
 
+    # 输入与素材（4）
     TEXT_PROMPT = "text_prompt"
-    TEXT_DIALOGUE = "text_dialogue"
-    TEXT_MEMO = "text_memo"
     IMAGE_ASSET = "image_asset"
     VIDEO_ASSET = "video_asset"
     AUDIO_ASSET = "audio_asset"
-    WORKFLOW_TOOL = "workflow_tool"
+    # 编剧与镜头（3）
+    LLM_GENERATE = "llm_generate"
     SHOT_FRAME = "shot_frame"
+    CAMERA_RADAR = "camera_radar"
+    # AI 多模态生成（4）
+    IMAGE_GENERATE = "image_generate"
+    VIDEO_I2V = "video_i2v"
+    AUDIO_TTS = "audio_tts"
+    WORKFLOW_TOOL = "workflow_tool"
+    # 审批与控流（2）
+    GATE = "gate"
+    CONTACT_SHEET = "contact_sheet"
+    # 编组与落盘（2）
     SCENE_SWIMLANE = "scene_swimlane"
+    PROJECT_EXPORT = "project_export"
+    # 历史兼容枚举
+    TEXT_DIALOGUE = "text_dialogue"
+    TEXT_MEMO = "text_memo"
 
 
 class PortDataType(str, Enum):
-    """端口承载的数据类型，不表示生成引擎已经接通。"""
+    """端口承载的数据类型。"""
 
     TEXT = "TEXT"
     IMAGE = "IMAGE"
@@ -53,6 +67,7 @@ class PortDataType(str, Enum):
     AUDIO = "AUDIO"
     MASK = "MASK"
     LATENT = "LATENT"
+    CONDITION = "CONDITION"
 
 
 class SubCanvasType(str, Enum):
