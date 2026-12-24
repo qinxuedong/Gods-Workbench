@@ -6469,10 +6469,13 @@ def sync_project_manifest(
                     continue
                 bucket_name = normalized_rel.split("/")[0]
                 parts = normalized_rel.split("/")
-                episode_code = (
-                    str(meta.get("episode_code") or "").strip()
-                    or (parts[1] if len(parts) == 3 else None)
+                inferred_episode = (
+                    parts[1]
+                    if len(parts) == 3
+                    and not (bucket_name == "02_references" and parts[1] == "collected")
+                    else None
                 )
+                episode_code = str(meta.get("episode_code") or "").strip() or inferred_episode
                 owned_assets.append(
                     {
                         "asset_id": str(asset.get("asset_id") or aid),
@@ -6528,6 +6531,295 @@ def _sync_project_manifests_best_effort(project_ids: Iterable[str]) -> None:
         if not clean:
             continue
         sync_project_manifest(clean, strict_missing_workspace=False)
+
+
+def collect_project_shared_reference_files(project_id: str) -> List[Dict[str, Any]]:
+    """枚举项目显式引用的全局公共库素材，以严格只读方式核验源文件与 SHA-256（QIN-762）。
+
+    PM 裁决：任一引用源文件缺失或不可读时 fail-closed 抛 404 EXTERNAL_REFERENCE_MISSING，
+    绝不静默产出残缺归档包；绝不修改或移动公共库源文件。
+    """
+    import hashlib as _hashlib
+
+    pid = str(project_id or "").strip()
+    if not pid:
+        raise CleanroomException(400, "INVALID_REQUEST", "project_id 不能为空")
+    raw = readonly_registry_snapshot()
+    collected: List[Dict[str, Any]] = []
+    used_arc_names: set[str] = set()
+
+    for aid, asset in sorted((raw.get("assets") or {}).items()):
+        if not isinstance(asset, dict):
+            continue
+        primary_pid = str(asset.get("project_id") or "").strip()
+        pid_list = [str(p or "").strip() for p in (asset.get("project_ids") or [])]
+        if primary_pid != pid and pid not in pid_list:
+            continue
+        meta = asset.get("metadata") if isinstance(asset.get("metadata"), dict) else {}
+        path_root_type = str(
+            asset.get("path_root_type") or meta.get("path_root_type") or ""
+        ).strip()
+        display = str(asset.get("display_path") or "").replace("\\", "/")
+        is_project_owned = (
+            path_root_type == storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE
+            or str(asset.get("storage_domain") or "") == STORAGE_DOMAIN_PROJECT_OWNED
+            or display.startswith(f"{storage.PROJECT_MEDIA_PREFIX}/")
+        )
+        if is_project_owned:
+            continue
+
+        resolved_src = _media_file_in_state(raw, aid)
+        if resolved_src is None or not resolved_src.exists():
+            raise CleanroomException(
+                404,
+                "EXTERNAL_REFERENCE_MISSING",
+                f"外部公共库引用源文件缺失，无法完成收集归档：{asset.get('name') or aid}",
+            )
+        storage._assert_not_symlink_or_reparse(
+            resolved_src,
+            code="OUTPUT_PATH_NOT_ALLOWED",
+            message=f"外部公共库引用不允许符号链接或重解析点：{aid}",
+        )
+        if not resolved_src.is_file():
+            raise CleanroomException(
+                404,
+                "EXTERNAL_REFERENCE_MISSING",
+                f"外部公共库引用源文件不可读取：{asset.get('name') or aid}",
+            )
+
+        digest = _hashlib.sha256()
+        total_size = 0
+        with open(resolved_src, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+                total_size += len(chunk)
+
+        raw_name = str(asset.get("name") or resolved_src.name).strip() or resolved_src.name
+        ext = Path(resolved_src.name).suffix or Path(raw_name).suffix or ".bin"
+        safe_base = storage.sanitize_ascii_media_filename(
+            f"ref_{aid}_{raw_name}",
+            default_ext=ext,
+        )
+        candidate_rel = f"02_references/collected/{safe_base}"
+        idx = 1
+        while candidate_rel in used_arc_names:
+            stem = Path(safe_base).stem
+            suffix = Path(safe_base).suffix
+            candidate_rel = f"02_references/collected/{stem}_{idx}{suffix}"
+            idx += 1
+        used_arc_names.add(candidate_rel)
+
+        collected.append(
+            {
+                "asset_id": str(asset.get("asset_id") or aid),
+                "name": raw_name,
+                "kind": str(asset.get("kind") or "unknown"),
+                "arc_relpath": candidate_rel,
+                "source_path": resolved_src,
+                "size_bytes": total_size,
+                "sha256": digest.hexdigest(),
+                "original_storage_domain": str(asset.get("storage_domain") or STORAGE_DOMAIN_SHARED_POOL),
+            }
+        )
+    return collected
+
+
+def import_project_manifest_assets(
+    *,
+    project_id: str,
+    project_name: str,
+    workspace_dir: Path,
+    manifest: Dict[str, Any],
+    original_project_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """将已拷入受管工作区的项目清单专有资产与收集副本重新登记到资产注册表（QIN-762）。
+
+    PM 补强：
+    - `on_conflict="new_id"` 时所有资产必须改绑为新 `project_id`、`project_ids=[new_project_id]`
+      与新 `display_path="projects_root/<new_project_dir>/<workspace_relpath>"`。
+    - `02_references/collected/` 下的收集副本一律登记为 `storage_domain="project_owned"`。
+    """
+    import hashlib as _hashlib
+
+    pid = str(project_id or "").strip()
+    pname = str(project_name or pid).strip() or pid
+    ws_base = Path(workspace_dir).expanduser().resolve(strict=True)
+    if not pid:
+        raise CleanroomException(400, "INVALID_REQUEST", "project_id 不能为空")
+
+    entries_to_register: List[Dict[str, Any]] = []
+    registered_rels: set[str] = set()
+    for raw_entry in manifest.get("owned_assets") or []:
+        rel = storage.normalize_project_workspace_relpath(str(raw_entry.get("relative_path") or ""))
+        if rel in registered_rels:
+            continue
+        target_file = ws_base.joinpath(*rel.split("/"))
+        storage._assert_not_symlink_or_reparse(
+            target_file,
+            code="INVALID_PROJECT_MANIFEST",
+            message=f"导入工作区资产缺失或含符号链接：{rel}",
+        )
+        if not target_file.is_file():
+            raise CleanroomException(422, "INVALID_PROJECT_MANIFEST", f"导入工作区资产文件缺失：{rel}")
+        registered_rels.add(rel)
+        entries_to_register.append(
+            {
+                "preferred_asset_id": str(raw_entry.get("asset_id") or "").strip(),
+                "name": str(raw_entry.get("name") or target_file.name).strip() or target_file.name,
+                "kind": str(raw_entry.get("kind") or "unknown").strip() or "unknown",
+                "workspace_relpath": rel,
+                "file_path": target_file,
+                "sha256": raw_entry.get("sha256"),
+                "episode_code": raw_entry.get("episode_code"),
+                "collected_reference": rel.startswith("02_references/collected/"),
+            }
+        )
+
+    collected_dir = ws_base / "02_references" / "collected"
+    if collected_dir.exists():
+        storage._assert_not_symlink_or_reparse(
+            collected_dir,
+            code="INVALID_PROJECT_MANIFEST",
+            message="收集引用目录不允许符号链接或重解析点",
+        )
+        if collected_dir.is_dir():
+            for child in sorted(collected_dir.iterdir()):
+                storage._assert_not_symlink_or_reparse(
+                    child,
+                    code="INVALID_PROJECT_MANIFEST",
+                    message="收集引用文件不允许符号链接或重解析点",
+                )
+                if not child.is_file():
+                    continue
+                rel = storage.normalize_project_workspace_relpath(f"02_references/collected/{child.name}")
+                if rel in registered_rels:
+                    continue
+                registered_rels.add(rel)
+                entries_to_register.append(
+                    {
+                        "preferred_asset_id": "",
+                        "name": child.name,
+                        "kind": "image" if child.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif"} else (
+                            "video" if child.suffix.lower() in {".mp4", ".mov", ".webm", ".mkv"} else (
+                                "audio" if child.suffix.lower() in {".mp3", ".wav", ".flac", ".m4a"} else "document"
+                            )
+                        ),
+                        "workspace_relpath": rel,
+                        "file_path": child,
+                        "sha256": None,
+                        "episode_code": None,
+                        "collected_reference": True,
+                    }
+                )
+
+    id_remapped: Dict[str, str] = {}
+    created_ids: List[str] = []
+
+    def mutate(raw: Dict[str, Any]) -> Dict[str, Any]:
+        assets_map = raw["assets"]
+        new_docs: List[Dict[str, Any]] = []
+        for entry in entries_to_register:
+            rel = entry["workspace_relpath"]
+            parts = rel.split("/")
+            bucket = parts[0]
+            filename = parts[-1]
+            is_collected = bool(entry["collected_reference"])
+            ep_code = (
+                None
+                if is_collected
+                else (
+                    entry["episode_code"]
+                    or (parts[1] if len(parts) == 3 and bucket in storage.EPISODE_SCOPED_BUCKETS else None)
+                )
+            )
+            project_dir_name = ws_base.name
+            stored_display = f"{storage.PROJECT_MEDIA_PREFIX}/{project_dir_name}/{rel}"
+            fpath: Path = entry["file_path"]
+            file_size = int(fpath.stat().st_size)
+            sha = entry["sha256"]
+            if not sha:
+                digest = _hashlib.sha256()
+                with open(fpath, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                sha = digest.hexdigest()
+
+            preferred = entry["preferred_asset_id"]
+            if preferred and preferred not in assets_map:
+                asset_id = preferred
+            else:
+                asset_id = _seq(raw, "ast_", assets_map.keys())
+                if preferred and preferred != asset_id:
+                    id_remapped[preferred] = asset_id
+
+            meta: Dict[str, Any] = {
+                "storage_domain": STORAGE_DOMAIN_PROJECT_OWNED,
+                "project_bucket": bucket,
+                "path_root_type": storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE,
+                "workspace_relpath": rel,
+            }
+            if ep_code:
+                meta["episode_code"] = ep_code
+            if is_collected:
+                meta["collected_reference"] = True
+            if original_project_id and original_project_id != pid:
+                meta["imported_from_project_id"] = original_project_id
+
+            record = _plain_asset(
+                asset_id,
+                entry["name"],
+                entry["kind"],
+                size_bytes=file_size,
+                tags=[],
+                metadata=meta,
+                project_id=pid,
+                project_ids=[pid],
+                display_path=stored_display,
+                path_root_type=storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE,
+                workspace_relpath=rel,
+                stored_name=None,
+                storage_domain=STORAGE_DOMAIN_PROJECT_OWNED,
+                sha256=str(sha),
+                hash_mode="full",
+            )
+            assets_map[asset_id] = record
+            raw["sequences"][asset_id] = True
+            new_docs.append(dict(record))
+            created_ids.append(asset_id)
+
+        if new_docs:
+            _upsert_asset_search_documents(new_docs)
+            _bump(raw)
+        return {
+            "imported_count": len(created_ids),
+            "asset_ids": list(created_ids),
+            "id_remapped": dict(id_remapped),
+        }
+
+    result = state().mutate(mutate)
+    try:
+        sync_project_manifest(pid, project_name=pname, strict_missing_workspace=False)
+    except Exception:
+        created_asset_ids = list(result.get("asset_ids") or [])
+        if created_asset_ids:
+            def _rollback_imported_assets(raw: Dict[str, Any]) -> None:
+                assets_map = raw.get("assets") or {}
+                seqs = raw.get("sequences") or {}
+                removed = False
+                for aid in created_asset_ids:
+                    if aid in assets_map:
+                        assets_map.pop(aid, None)
+                        removed = True
+                    seqs.pop(aid, None)
+                if removed:
+                    _bump(raw)
+
+            try:
+                state().mutate(_rollback_imported_assets)
+            except Exception:
+                pass
+        raise
+    return result
 
 
 def register_project_media_asset(

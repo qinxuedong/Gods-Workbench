@@ -971,6 +971,15 @@ class GodCanvasService:
                     canvas_id=canvas_id,
                 )
 
+            try:
+                payload.validate_input_port_capacities()
+            except ValueError as exc:
+                raise CleanroomException(
+                    status_code=400,
+                    code="INPUT_PORT_CAPACITY_EXCEEDED",
+                    message=str(exc),
+                ) from None
+
             top.nodes = copy.deepcopy(payload.nodes)
             top.connections = copy.deepcopy(payload.connections)
             top.references = copy.deepcopy(payload.references)

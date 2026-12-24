@@ -17,7 +17,10 @@
 严格对齐 docs/contracts/PROJECTS-HUB-INTERFACE-CATALOG.yaml 定义的 7 个端点，接驳 ProjectsService。
 """
 
+from typing import Literal
+
 from fastapi import APIRouter, Body, Header, Query, status
+from pydantic import BaseModel, Field
 
 from gw.core.auth import (
     require_authenticated,
@@ -351,6 +354,86 @@ def list_project_assets_compat(
     default_projects_service.get_readable_project(project_id, context)
     from gw.asset_registry import repository as asset_repo
     return asset_repo.project_assets(project_id, entity_id=entity_id, limit=limit, offset=offset)
+
+
+class ProjectArchiveRequest(BaseModel):
+    """单项目归档打包请求体（QIN-762）。"""
+
+    include_external_references: bool = Field(
+        False,
+        description="是否只读收集本项目引用的全局公共库素材至包内 02_references/collected/",
+    )
+    destination_dir: str | None = Field(
+        None,
+        description="可选受管 archives/ 内子目录（严禁受管目录外的任意宿主机路径）",
+    )
+
+
+class ProjectImportWorkspaceRequest(BaseModel):
+    """从包含 project.manifest.json 的目录离线导入项目请求体（QIN-762）。"""
+
+    source_dir: str = Field(..., min_length=1, description="待导入的项目工作区目录")
+    on_conflict: Literal["error", "new_id"] = Field(
+        "error",
+        description="已存在同 project_id 时的冲突策略：error 返回 409，new_id 生成新 ID 导入",
+    )
+
+
+@legacy_router.post(
+    "/api/projects/{project_id}/archive",
+    summary="单项目一键归档打包",
+    status_code=status.HTTP_200_OK,
+)
+def export_project_archive(
+    project_id: str,
+    payload: ProjectArchiveRequest = Body(default_factory=ProjectArchiveRequest),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """将项目工作区（及可选外部引用只读副本）打包为安全 ZIP 归档包（QIN-762）。"""
+    from gw.asset_registry import repository as asset_repo
+
+    context = require_authenticated(authorization, x_user_role)
+    require_project_write_context(project_id, context)
+    return default_projects_service.export_project_archive(
+        project_id,
+        include_external_references=payload.include_external_references,
+        destination_dir=payload.destination_dir,
+        sync_manifest_fn=asset_repo.sync_project_manifest,
+        collect_shared_refs_fn=asset_repo.collect_project_shared_reference_files,
+    )
+
+
+@legacy_router.post(
+    "/api/projects/import-workspace",
+    summary="从项目目录离线导入恢复",
+    status_code=status.HTTP_201_CREATED,
+)
+def import_project_workspace(
+    payload: ProjectImportWorkspaceRequest,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """校验离线目录中的 project.manifest.json 并恢复项目与专有资产（QIN-762）。"""
+    from gw.asset_registry import repository as asset_repo
+
+    context = require_authenticated(authorization, x_user_role)
+    require_edit_access(authorization, x_user_role)
+    owner_key = owner_key_for_context(context)
+    result = default_projects_service.import_project_workspace(
+        payload.source_dir,
+        on_conflict=payload.on_conflict,
+        owner_key=owner_key,
+        import_assets_fn=asset_repo.import_project_manifest_assets,
+    )
+    proj = result["project"]
+    return {
+        "project": proj.model_dump(mode="json") if hasattr(proj, "model_dump") else proj,
+        "imported_from_project_id": result["imported_from_project_id"],
+        "id_rewritten": result["id_rewritten"],
+        "imported_asset_count": result["imported_asset_count"],
+        "id_remapped": result["id_remapped"],
+    }
 
 
 # ---------------------------------------------------------------------------
