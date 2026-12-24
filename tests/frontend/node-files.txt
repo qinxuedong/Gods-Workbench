@@ -198,6 +198,7 @@ tests/frontend/qin-755-project-card-asset-count.test.mjs
 tests/frontend/qin-758-script-output-budget-streaming.test.mjs
 tests/frontend/qin-759-project-folder-binding.test.mjs
 tests/frontend/qin-760-project-delete-cleanup.test.mjs
+tests/frontend/qin-762-project-archive-import.test.mjs
 tests/frontend/qin-765-global-agent-f1-drawer.test.mjs
 tests/frontend/qin-768-canvas-editor-and-node-cards.test.mjs
 tests/frontend/qin-772-full-light-theme-coverage.test.mjs

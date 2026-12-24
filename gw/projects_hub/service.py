@@ -223,6 +223,17 @@ def _validate_projects_state(
     if set(owners) != set(projects):
         raise _state_error("PROJECT_STATE_CORRUPT", "项目与owner真源不一致")
 
+    imported_ids_raw = value.get("imported_project_ids")
+    if imported_ids_raw is None:
+        imported_ids: set[str] = set()
+    elif isinstance(imported_ids_raw, list) and all(
+        isinstance(pid, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", pid)
+        for pid in imported_ids_raw
+    ):
+        imported_ids = set(imported_ids_raw)
+    else:
+        raise _state_error("PROJECT_STATE_CORRUPT", "已导入项目 ID 列表结构不合法")
+
     max_project_sequence = 0
     for project_id, raw_item in projects.items():
         if not isinstance(project_id, str) or not isinstance(raw_item, dict):
@@ -241,10 +252,12 @@ def _validate_projects_state(
             raise _state_error("PROJECT_STATE_CORRUPT", "项目主键与记录不一致")
         sequence = _project_sequence(project_id, reservations["namespace"])
         if sequence is None:
-            raise _state_error(
-                "PROJECT_STATE_CORRUPT", "项目 ID 不符合持久命名空间契约"
-            )
-        max_project_sequence = max(max_project_sequence, sequence)
+            if project_id not in imported_ids:
+                raise _state_error(
+                    "PROJECT_STATE_CORRUPT", "项目 ID 不符合持久命名空间契约"
+                )
+        else:
+            max_project_sequence = max(max_project_sequence, sequence)
         if not isinstance(
             owners.get(project_id), str
         ) or not _OWNER_KEY_PATTERN.fullmatch(owners[project_id]):
@@ -1664,6 +1677,283 @@ class ProjectsService:
             next_state["revision"] += 1
             self._commit_state(root, next_state)
             return copy.deepcopy(next_gate)
+
+    def export_project_archive(
+        self,
+        project_id: str,
+        *,
+        include_external_references: bool = False,
+        destination_dir: str | None = None,
+        sync_manifest_fn: Any = None,
+        collect_shared_refs_fn: Any = None,
+    ) -> dict[str, Any]:
+        """打包单项目工作区为 ZIP 归档包，可选只读收集全局公共库引用副本（QIN-762）。"""
+        project = self.get_project(project_id)
+        workspace_root = storage.resolve_project_workspace_dir(
+            project.project_id,
+            project.name,
+            bucket=None,
+            create=False,
+            workspace_dir=project.workspace_dir,
+            workspace_mode=project.workspace_mode,
+        )
+        if sync_manifest_fn is not None:
+            sync_manifest_fn(
+                project.project_id,
+                project_name=project.name,
+                workspace_dir=project.workspace_dir,
+                workspace_mode=project.workspace_mode,
+                strict_missing_workspace=True,
+            )
+        manifest = storage.read_project_manifest(workspace_root)
+        archive_manifest = copy.deepcopy(manifest)
+        collected_files: list[tuple[str, Path]] = []
+
+        if include_external_references and collect_shared_refs_fn is not None:
+            collected_entries = collect_shared_refs_fn(project.project_id)
+            collected_asset_ids: set[str] = set()
+            for entry in collected_entries:
+                collected_files.append((entry["arc_relpath"], entry["source_path"]))
+                collected_asset_ids.add(entry["asset_id"])
+                archive_manifest.setdefault("owned_assets", []).append(
+                    {
+                        "asset_id": entry["asset_id"],
+                        "name": entry["name"],
+                        "kind": entry["kind"],
+                        "bucket": "02_references",
+                        "episode_code": None,
+                        "path_root_type": storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE,
+                        "relative_path": entry["arc_relpath"],
+                        "size_bytes": entry["size_bytes"],
+                        "sha256": entry["sha256"],
+                        "updated_at": _now_iso(),
+                    }
+                )
+            if collected_asset_ids:
+                archive_manifest["shared_references"] = [
+                    ref
+                    for ref in (archive_manifest.get("shared_references") or [])
+                    if str(ref.get("asset_id") or "") not in collected_asset_ids
+                ]
+            archive_manifest["updated_at"] = _now_iso()
+
+        project_slug = storage.sanitize_project_dir_name(project.name, project.project_id)
+        timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+        archive_filename = f"{project_slug}_archive_{timestamp}.zip"
+        result = storage.archive_project_workspace_to_zip(
+            workspace_root,
+            project_id=project.project_id,
+            manifest_payload=archive_manifest,
+            archive_filename=archive_filename,
+            destination_dir=destination_dir,
+            collected_files=collected_files,
+        )
+        return {
+            "project_id": project.project_id,
+            "project_name": project.name,
+            "include_external_references": bool(include_external_references),
+            **result,
+        }
+
+    def import_project_workspace(
+        self,
+        source_dir: str,
+        *,
+        on_conflict: str = "error",
+        owner_key: str | None = None,
+        import_assets_fn: Any = None,
+    ) -> dict[str, Any]:
+        """从包含 `project.manifest.json` 的离线目录安全导入恢复项目与专有资产（QIN-762）。"""
+        import shutil
+
+        if on_conflict not in {"error", "new_id"}:
+            raise CleanroomException(400, "INVALID_REQUEST", "on_conflict 仅支持 error 或 new_id")
+        effective_owner = self._require_owner_key(owner_key)
+
+        with storage.namespace_lock("project_import_workspace"):
+            resolved_source, manifest, files_to_copy = storage.validate_import_workspace_dir(
+                source_dir
+            )
+            original_pid = str(manifest["project_id"]).strip()
+            project_name = str(manifest["name"]).strip() or original_pid
+            id_rewritten = False
+            created_dirs: list[Path] = []
+            target_ws: Path | None = None
+            committed_root: Path | None = None
+            committed_pid: str | None = None
+
+            with self._operation() as (root, state, reservations):
+                committed_root = root
+                existing_projects = state["projects"]
+                next_reservations: dict[str, Any] | None = None
+                if original_pid in existing_projects:
+                    if on_conflict == "error":
+                        raise CleanroomException(
+                            409,
+                            "PROJECT_ID_CONFLICT",
+                            f"项目 {original_pid} 已存在，请选用「生成新 ID 导入」或更换目录",
+                        )
+                    if root is not None and reservations is not None:
+                        next_reservations = dict(reservations)
+                        next_reservations["project_sequence"] += 1
+                        target_pid = (
+                            f"prj-p-{next_reservations['namespace']}"
+                            f"-{next_reservations['project_sequence']}"
+                        )
+                        while target_pid in existing_projects:
+                            next_reservations["project_sequence"] += 1
+                            target_pid = (
+                                f"prj-p-{next_reservations['namespace']}"
+                                f"-{next_reservations['project_sequence']}"
+                            )
+                    else:
+                        target_pid = f"{original_pid}-imp-{hashlib.sha256(f'{original_pid}:{_now_iso()}'.encode()).hexdigest()[:6]}"
+                        suffix_idx = 1
+                        while target_pid in existing_projects:
+                            target_pid = f"{original_pid}-imp-{suffix_idx:02d}"
+                            suffix_idx += 1
+                    id_rewritten = True
+                else:
+                    target_pid = original_pid
+
+                effective_projects_root = storage.get_effective_projects_root()
+                frozen_workspace_dir = storage.sanitize_project_dir_name(project_name, target_pid)
+                existing_workspace_dirs = self._collect_existing_workspace_dirs(
+                    state, effective_projects_root
+                )
+                candidate_ws = effective_projects_root / frozen_workspace_dir
+                storage._assert_no_self_ref_or_overlap(resolved_source, candidate_ws)
+                storage.assert_no_public_asset_root_overlap(candidate_ws)
+                storage.assert_no_project_workspace_conflict(
+                    candidate_ws,
+                    existing_workspace_dirs=existing_workspace_dirs,
+                    projects_root=effective_projects_root,
+                )
+
+                try:
+                    target_ws = storage.create_default_project_workspace_dir(
+                        effective_projects_root,
+                        frozen_workspace_dir,
+                        created_dirs=created_dirs,
+                    )
+                    storage.initialize_project_workspace_buckets(
+                        target_ws,
+                        created_dirs=created_dirs,
+                    )
+                    for rel_posix, src_file in files_to_copy:
+                        dst_file = target_ws.joinpath(*rel_posix.split("/"))
+                        dst_file.parent.mkdir(parents=True, exist_ok=True)
+                        storage._assert_not_symlink_or_reparse(
+                            src_file,
+                            code="INVALID_PROJECT_MANIFEST",
+                            message="导入源文件不允许符号链接或重解析点",
+                        )
+                        shutil.copy2(src_file, dst_file)
+
+                    target_manifest = copy.deepcopy(manifest)
+                    target_manifest["project_id"] = target_pid
+                    target_manifest["updated_at"] = _now_iso()
+                    if id_rewritten:
+                        target_manifest["owned_assets"] = []
+                    storage.write_project_manifest_atomic(
+                        target_ws,
+                        target_manifest,
+                        project_id=target_pid,
+                    )
+                except Exception:
+                    if target_ws is not None and target_ws.exists():
+                        shutil.rmtree(target_ws, ignore_errors=True)
+                    else:
+                        storage.cleanup_created_workspace_dirs(created_dirs)
+                    raise
+
+                item = ProjectItem(
+                    project_id=target_pid,
+                    name=project_name,
+                    project_type="film",
+                    stage="planning",
+                    progress=0.0,
+                    scenes=0,
+                    shots=0,
+                    description=None,
+                    start_at=None,
+                    due_at=None,
+                    version=1,
+                    archived_at=None,
+                    deleted_at=None,
+                    updated_at=_now_iso(),
+                    workspace_mode="default",
+                    workspace_dir=frozen_workspace_dir,
+                )
+                try:
+                    next_state = copy.deepcopy(state)
+                    next_state["projects"][target_pid] = item.model_dump(mode="json")
+                    next_state["owners"][target_pid] = effective_owner
+                    next_state.setdefault("read_access", {})[target_pid] = {
+                        "mode": "explicit",
+                        "grants": [],
+                        "revoked": [],
+                        "version": 1,
+                    }
+                    if (
+                        root is not None
+                        and reservations is not None
+                        and _project_sequence(target_pid, reservations["namespace"]) is None
+                    ):
+                        imported_list = list(next_state.get("imported_project_ids") or [])
+                        if target_pid not in imported_list:
+                            imported_list.append(target_pid)
+                            imported_list.sort()
+                        next_state["imported_project_ids"] = imported_list
+                    next_state["revision"] += 1
+                    if root is not None and next_reservations is not None:
+                        self._persist_reservations(root, next_reservations)
+                    self._commit_state(root, next_state)
+                    committed_pid = target_pid
+                except Exception:
+                    if target_ws is not None and target_ws.exists():
+                        shutil.rmtree(target_ws, ignore_errors=True)
+                    raise
+
+            try:
+                assert target_ws is not None
+                if import_assets_fn is not None:
+                    asset_result = import_assets_fn(
+                        project_id=target_pid,
+                        project_name=project_name,
+                        workspace_dir=target_ws,
+                        manifest=manifest,
+                        original_project_id=original_pid if id_rewritten else None,
+                    )
+                else:
+                    asset_result = {"imported_count": 0, "id_remapped": {}}
+            except Exception:
+                # 资产登记失败时回滚项目记录与新建工作区，不留脏项目
+                if committed_pid is not None:
+                    with suppress(Exception), self._operation() as (rb_root, rb_state, _rb_res):
+                        rb_next = copy.deepcopy(rb_state)
+                        rb_next["projects"].pop(committed_pid, None)
+                        rb_next["owners"].pop(committed_pid, None)
+                        rb_next.get("read_access", {}).pop(committed_pid, None)
+                        if "imported_project_ids" in rb_next:
+                            rb_next["imported_project_ids"] = [
+                                pid
+                                for pid in rb_next["imported_project_ids"]
+                                if pid != committed_pid
+                            ]
+                        rb_next["revision"] += 1
+                        self._commit_state(rb_root or committed_root, rb_next)
+                if target_ws is not None and target_ws.exists():
+                    shutil.rmtree(target_ws, ignore_errors=True)
+                raise
+
+            return {
+                "project": item,
+                "imported_from_project_id": original_pid,
+                "id_rewritten": id_rewritten,
+                "imported_asset_count": asset_result["imported_count"],
+                "id_remapped": asset_result["id_remapped"],
+            }
 
 
 # 生产API单例使用持久真源；黄金项目仅由显式内存测试实例注入。
