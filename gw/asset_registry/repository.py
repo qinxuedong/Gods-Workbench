@@ -7071,6 +7071,117 @@ def project_assets(
     }
 
 
+# ---------------------------------------------------------------------------
+# QIN-760：删除项目专有媒体资产台账同步（严禁删除公共资产库或跨项目共享资产）
+# ---------------------------------------------------------------------------
+
+
+def cleanup_project_media_records(
+    project_id: str,
+    *,
+    cleaned_relpaths: Iterable[str] = (),
+    cleanup_mode: str = "keep_files",
+    context: Any = None,
+) -> Dict[str, int]:
+    """统计并按需清理仅归属该项目的已删除专有媒体资产记录，公共资产库零触碰。
+
+    - ``cleanup_mode == "keep_files"``：仅只读统计项目关联的外部/公共引用数，不改写任何记录；
+    - ``cleanup_mode == "delete_project_media"``：仅移除唯一归属本项目、非内置、无外部源根、
+      且逻辑路径命中 ``cleaned_relpaths`` 的专有媒体资产记录（同步移除素材库同 ID 桥接项）；
+      所有公共资产库资产、外部挂载目录资产及多项目共享资产均严格保留并计入 ``skipped_external_refs``。
+    """
+    from gw.asset_library.service import default_asset_library_service
+    from gw.core.asset_visibility import asset_visible
+
+    cleaned_norm = {
+        str(p).replace("\\", "/").strip("/")
+        for p in cleaned_relpaths
+        if isinstance(p, str) and p.strip()
+    }
+    prefix = f"{storage.PROJECT_MEDIA_PREFIX}/"
+
+    def _classify_asset(asset: Dict[str, Any]) -> tuple[bool, bool]:
+        """返回 (is_member, is_project_exclusive_cleaned)。"""
+        pids = {str(pid) for pid in (asset.get("project_ids") or []) if pid}
+        if asset.get("project_id"):
+            pids.add(str(asset["project_id"]))
+        if project_id not in pids:
+            return False, False
+        other_projects = pids - {project_id}
+        if other_projects or _is_builtin_record(asset):
+            return True, False
+        source_root_id = str(asset.get("source_root_id") or "").strip()
+        if source_root_id:
+            return True, False
+        candidates = {
+            str(asset.get(field) or "").replace("\\", "/").strip("/")
+            for field in ("canonical_relpath", "relative_path", "display_path", "storage_relpath")
+            if asset.get(field)
+        }
+        matched = any(c.startswith(prefix) and c in cleaned_norm for c in candidates)
+        return True, matched
+
+    snapshot = state().read()
+    removed_ids = _removed_root_ids()
+    to_remove_ids: list[str] = []
+    skipped_external_refs = 0
+
+    for asset_id, asset in (snapshot.get("assets") or {}).items():
+        if not asset_visible(asset) or _is_removed_asset(asset, removed_ids):
+            continue
+        is_member, is_exclusive_cleaned = _classify_asset(asset)
+        if not is_member:
+            continue
+        if cleanup_mode == "delete_project_media" and is_exclusive_cleaned:
+            to_remove_ids.append(str(asset_id))
+        else:
+            skipped_external_refs += 1
+
+    if cleanup_mode != "delete_project_media" or not to_remove_ids:
+        return {
+            "removed_asset_records": 0,
+            "skipped_external_refs": skipped_external_refs,
+        }
+
+    stashed_library_items: list[Dict[str, Any]] = []
+    try:
+        for asset_id in to_remove_ids:
+            removed_lib = default_asset_library_service.remove_item_snapshot(asset_id)
+            if removed_lib is not None:
+                stashed_library_items.append(removed_lib)
+
+        def mutate(raw: Dict[str, Any]) -> int:
+            removed_ids_in_tx: list[str] = []
+            remove_set = set(to_remove_ids)
+            for aid in list(remove_set):
+                if aid in raw.get("assets", {}):
+                    del raw["assets"][aid]
+                    removed_ids_in_tx.append(aid)
+            for entity in (raw.get("project_entities") or {}).values():
+                if isinstance(entity, dict) and entity.get("project_id") == project_id:
+                    e_assets = entity.get("asset_ids")
+                    if isinstance(e_assets, list):
+                        entity["asset_ids"] = [a for a in e_assets if str(a) not in remove_set]
+            if removed_ids_in_tx:
+                for aid in removed_ids_in_tx:
+                    audit_sink.append_event(raw, "asset.deleted", aid, context)
+                _bump(raw)
+            return len(removed_ids_in_tx)
+
+        removed_count = state().mutate(mutate)
+        return {
+            "removed_asset_records": removed_count,
+            "skipped_external_refs": skipped_external_refs,
+        }
+    except Exception:
+        for stashed in stashed_library_items:
+            try:
+                default_asset_library_service.insert_item_snapshot(stashed)
+            except Exception:
+                pass
+        raise
+
+
 def project_gates(
     project_id: Optional[str] = None,
     *,

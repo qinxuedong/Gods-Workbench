@@ -31,8 +31,11 @@ from typing import Any
 from gw.core import storage
 from gw.core.errors import CleanroomException, VersionConflictException
 from gw.projects_hub.models import (
+    MediaCleanupMode,
     ProjectCreateRequest,
     ProjectItem,
+    ProjectMediaCleanupFailureItem,
+    ProjectMediaCleanupSummary,
     ProjectMutationResult,
     ProjectType,
     ProjectUpdateRequest,
@@ -1314,10 +1317,144 @@ class ProjectsService:
         return self._lifecycle(project_id, expected_version, "unarchive")
 
     def move_to_trash(
-        self, project_id: str, expected_version: int
+        self,
+        project_id: str,
+        expected_version: int,
+        *,
+        media_cleanup: MediaCleanupMode = "keep_files",
+        media_record_cleanup_fn: Any = None,
     ) -> ProjectMutationResult:
-        """移入回收站（CAS 校验）。"""
-        return self._lifecycle(project_id, expected_version, "trash")
+        """移入回收站（CAS 校验），支持两档安全媒体清理策略（QIN-760）。"""
+        if media_cleanup not in {"keep_files", "delete_project_media"}:
+            raise CleanroomException(400, "INVALID_REQUEST", "非法的 media_cleanup 清理策略")
+
+        with self._operation() as (root, state, __):
+            raw = state["projects"].get(project_id)
+            if raw is None:
+                raise CleanroomException(
+                    404, "PROJECT_NOT_FOUND", f"项目 {project_id} 不存在"
+                )
+            item = ProjectItem.model_validate(raw)
+            if item.version != expected_version:
+                raise VersionConflictException(
+                    expected_version=expected_version, current_version=item.version
+                )
+            if item.deleted_at is not None or item.archived_at is None:
+                raise CleanroomException(
+                    409, "LIFECYCLE_CONFLICT", "只有已归档项目可以进入回收站"
+                )
+
+            effective_projects_root: Path | None = None
+            if self._persistent or item.workspace_dir:
+                with suppress(CleanroomException):
+                    effective_projects_root = storage.get_effective_projects_root()
+
+            other_project_dirs: list[Path] = []
+            for other_id, raw_proj in (state.get("projects") or {}).items():
+                if other_id == project_id or not isinstance(raw_proj, dict):
+                    continue
+                p_mode = raw_proj.get("workspace_mode")
+                p_dir = str(raw_proj.get("workspace_dir") or "").strip()
+                if p_mode == "custom" and p_dir:
+                    other_project_dirs.append(Path(p_dir))
+                elif p_dir and effective_projects_root is not None:
+                    other_project_dirs.append(effective_projects_root / p_dir)
+                elif effective_projects_root is not None and raw_proj.get("project_id"):
+                    legacy_seg = storage.sanitize_project_dir_name(
+                        str(raw_proj.get("name") or ""), str(raw_proj["project_id"])
+                    )
+                    other_project_dirs.append(effective_projects_root / legacy_seg)
+
+            if media_cleanup == "keep_files":
+                skipped_refs = 0
+                if self._persistent and callable(media_record_cleanup_fn):
+                    try:
+                        reg_info = media_record_cleanup_fn(
+                            project_id,
+                            cleaned_relpaths=(),
+                            cleanup_mode="keep_files",
+                        )
+                        skipped_refs = int(reg_info.get("skipped_external_refs", 0))
+                    except Exception:
+                        skipped_refs = 0
+                summary = ProjectMediaCleanupSummary(
+                    mode="keep_files",
+                    deleted_files=0,
+                    freed_bytes=0,
+                    skipped_external_refs=skipped_refs,
+                    failed_files=[],
+                    partial_failure=False,
+                )
+            else:
+                if self._persistent or item.workspace_dir:
+                    disk_result = storage.cleanup_project_workspace_media(
+                        project_id,
+                        item.name,
+                        workspace_dir=item.workspace_dir,
+                        workspace_mode=item.workspace_mode,
+                        other_project_dirs=other_project_dirs,
+                    )
+                else:
+                    disk_result = {
+                        "deleted_files": 0,
+                        "freed_bytes": 0,
+                        "cleaned_relpaths": [],
+                        "failed_files": [],
+                    }
+
+                skipped_refs = 0
+                if self._persistent and callable(media_record_cleanup_fn):
+                    reg_info = media_record_cleanup_fn(
+                        project_id,
+                        cleaned_relpaths=disk_result["cleaned_relpaths"],
+                        cleanup_mode="delete_project_media",
+                    )
+                    skipped_refs = int(reg_info.get("skipped_external_refs", 0))
+
+                failed_items = [
+                    ProjectMediaCleanupFailureItem(
+                        path=str(f.get("path") or ""),
+                        reason=str(f.get("reason") or "删除失败"),
+                    )
+                    for f in disk_result["failed_files"]
+                ]
+                summary = ProjectMediaCleanupSummary(
+                    mode="delete_project_media",
+                    deleted_files=int(disk_result["deleted_files"]),
+                    freed_bytes=int(disk_result["freed_bytes"]),
+                    skipped_external_refs=skipped_refs,
+                    failed_files=failed_items,
+                    partial_failure=bool(failed_items),
+                )
+                if summary.partial_failure:
+                    failed_preview = ", ".join(f.path for f in failed_items[:3])
+                    raise CleanroomException(
+                        500,
+                        "PROJECT_MEDIA_CLEANUP_PARTIAL_FAILURE",
+                        (
+                            f"项目专有媒体部分清理失败：已清理 {summary.deleted_files} 个文件"
+                            f"（释放 {summary.freed_bytes} 字节），保护 {summary.skipped_external_refs} 项外部引用，"
+                            f"{len(failed_items)} 个文件清理失败（{failed_preview}）"
+                        ),
+                        extra={"cleanup_summary": summary.model_dump(mode="json")},
+                    )
+
+            item.deleted_at = _now_iso()
+            item.version += 1
+            item.updated_at = _now_iso()
+            next_state = copy.deepcopy(state)
+            next_state["projects"][project_id] = item.model_dump(mode="json")
+            next_state["revision"] += 1
+            self._commit_state(root, next_state)
+            return ProjectMutationResult(
+                project_id=project_id,
+                version=item.version,
+                archived_at=item.archived_at,
+                deleted_at=item.deleted_at,
+                workspace_mode=item.workspace_mode,
+                workspace_dir=item.workspace_dir,
+                media_cleanup=summary,
+            )
 
     def restore_from_trash(
         self, project_id: str, expected_version: int

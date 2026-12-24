@@ -241,6 +241,7 @@
       gap: 6px;
     }
     #newProjectModal > .hw-modal-dialog { max-width: 520px; width: min(520px, calc(100vw - 24px)); }
+    #projectActionModal > .hw-modal-dialog { max-width: 520px; width: min(520px, calc(100vw - 24px)); }
     .gw-workspace-mode-btn {
       display: inline-flex;
       align-items: center;
@@ -288,11 +289,51 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .gw-cleanup-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(15, 23, 42, 0.45);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .gw-cleanup-option.is-selected {
+      border-color: rgba(223, 195, 132, 0.72);
+      background: rgba(223, 195, 132, 0.12);
+    }
+    .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected {
+      border-color: rgba(248, 113, 113, 0.72);
+      background: rgba(127, 29, 29, 0.25);
+    }
+    .gw-delete-warning-box {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      background: rgba(127, 29, 29, 0.28);
+      color: #fecaca;
+    }
+    .gw-delete-path-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(10, 12, 16, 0.72);
+      color: #fde68a;
+      word-break: break-all;
+    }
     :root[data-theme="light"] .gw-workspace-mode-btn { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #334155; }
     :root[data-theme="light"] .gw-workspace-mode-btn.active { border-color: #9a6d20; background: #fef3c7; color: #78350f; }
     :root[data-theme="light"] .gw-workspace-preview-box { border-color: rgba(15, 23, 42, 0.14); background: #f1f5f9; color: #1e293b; }
     :root[data-theme="light"] .gw-workspace-error-box { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
     :root[data-theme="light"] .gw-project-workspace-pill { border-color: rgba(15, 23, 42, 0.16); background: #f1f5f9; color: #1e293b; }
+    :root[data-theme="light"] .gw-cleanup-option { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #1e293b; }
+    :root[data-theme="light"] .gw-cleanup-option.is-selected { border-color: #9a6d20; background: #fef3c7; color: #78350f; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+    :root[data-theme="light"] .gw-delete-warning-box { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+    :root[data-theme="light"] .gw-delete-path-box { border-color: rgba(15, 23, 42, 0.18); background: #ffffff; color: #7f1d1d; }
 
     /* 定制香槟金曜石极细平滑滚轮翻页通道 */
     #projectsCardsStream {
@@ -941,13 +982,13 @@
 
   <!-- 项目治理操作二次确认模态框 (#projectActionModal) -->
   <div class="hw-modal-backdrop" id="projectActionModal">
-    <div class="hw-modal-dialog w-[480px] p-4 text-slate-200" id="projectActionModalDialog">
+    <div class="hw-modal-dialog w-full max-w-[520px] max-h-[90vh] overflow-y-auto p-4 text-slate-200" id="projectActionModalDialog">
       <div class="flex items-center justify-between pb-2 mb-3 border-b border-white/10">
         <div class="flex items-center space-x-2">
           <i id="actionModalIcon" data-lucide="alert-triangle" class="w-4 h-4 text-[#dfc384]"></i>
           <h3 class="text-slate-100 gw-type-title" id="actionModalTitle">项目操作确认</h3>
         </div>
-        <button type="button" class="hw-modal-close cursor-pointer btn-hw-round" onclick="HardwareDeck.closeModal('projectActionModal')" aria-label="关闭项目操作确认"><span class="btn-hw-round-inner"><i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i></span></button>
+        <button type="button" id="actionModalCloseBtn" class="hw-modal-close cursor-pointer btn-hw-round" onclick="WorkbenchProjects.closeActionModal()" aria-label="关闭项目操作确认"><span class="btn-hw-round-inner"><i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i></span></button>
       </div>
 
       <div class="space-y-3 gw-type-body-sm">
@@ -959,7 +1000,25 @@
           <p class="gw-type-body-md text-slate-300 leading-relaxed font-normal" id="actionModalDesc">说明文本</p>
         </div>
 
-        <!-- 针对删除到统一回收站的醒目安全说明 -->
+        <!-- QIN-760：删除项目两档媒体清理策略选项（仅 trash 操作显示，默认落于安全档 keep_files） -->
+        <div id="actionModalCleanupOptions" class="space-y-2 hidden" role="radiogroup" aria-label="删除项目媒体清理策略">
+          <label id="actionCleanupOptionKeep" class="gw-cleanup-option is-selected" data-cleanup-mode="keep_files" aria-checked="true">
+            <input type="radio" id="actionCleanupRadioKeep" name="projectMediaCleanup" value="keep_files" checked class="mt-0.5 accent-[#dfc384]" onchange="WorkbenchProjects.setDeleteMediaCleanupMode('keep_files')">
+            <div class="space-y-0.5 min-w-0">
+              <div class="font-bold text-slate-100">仅移除项目记录，保留磁盘文件</div>
+              <div class="text-slate-400 leading-snug">默认安全档：项目移入统一回收站，磁盘中生成的媒体文件与全局公共资产库均保持原样，随时可恢复。</div>
+            </div>
+          </label>
+          <label id="actionCleanupOptionDelete" class="gw-cleanup-option" data-cleanup-mode="delete_project_media" aria-checked="false">
+            <input type="radio" id="actionCleanupRadioDelete" name="projectMediaCleanup" value="delete_project_media" class="mt-0.5 accent-red-400" onchange="WorkbenchProjects.setDeleteMediaCleanupMode('delete_project_media')">
+            <div class="space-y-0.5 min-w-0">
+              <div class="font-bold text-red-300">同时清理本项目专有生成媒体</div>
+              <div class="text-slate-400 leading-snug">清理本项目受管工作区 5 个阶段子目录（01_script～05_exports）内的专有生成媒体以释放空间。</div>
+            </div>
+          </label>
+        </div>
+
+        <!-- 针对删除到统一回收站的醒目安全说明（keep_files 档显示） -->
         <div id="actionModalSafetyNotice" class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-start space-x-2">
           <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
           <div class="gw-type-body-sm text-emerald-300 leading-tight">
@@ -968,8 +1027,24 @@
           </div>
         </div>
 
+        <!-- QIN-760：勾选同时清理专有媒体时的二次警示与预计清理目录路径 -->
+        <div id="actionModalCleanupWarning" class="gw-delete-warning-box hidden space-y-1.5" role="status">
+          <div class="font-bold flex items-center space-x-1.5">
+            <i data-lucide="alert-octagon" class="w-4 h-4 shrink-0"></i>
+            <span>二次确认：将永久清理本项目专有生成媒体</span>
+          </div>
+          <p class="leading-relaxed">仅清理本项目受管 5 桶（01_script～05_exports）内文件，<strong>不会影响全局公共资产库与其他项目</strong>，也不删除项目根目录清单文件。</p>
+          <div class="space-y-0.5">
+            <div class="opacity-85">预计清理目录路径：</div>
+            <div id="actionModalCleanupPath" class="gw-delete-path-box font-mono text-xs">—</div>
+          </div>
+        </div>
+
+        <!-- 内联错误提示区（失败或部分清理失败时保留弹窗并如实反馈） -->
+        <div id="actionModalError" class="gw-workspace-error-box hidden" role="alert"></div>
+
         <div class="pt-2 border-t border-white/10 flex justify-end space-x-2">
-          <button type="button" class="hw-btn cursor-pointer" onclick="HardwareDeck.closeModal('projectActionModal')">取消</button>
+          <button type="button" id="actionModalCancelBtn" class="hw-btn cursor-pointer" onclick="WorkbenchProjects.closeActionModal()">取消</button>
           <button type="button" id="actionModalConfirmBtn" class="hw-btn hw-btn-gold cursor-pointer" onclick="WorkbenchProjects.executeConfirmedAction()">确定执行</button>
         </div>
       </div>
