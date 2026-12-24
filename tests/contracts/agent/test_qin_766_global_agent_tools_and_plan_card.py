@@ -1130,3 +1130,182 @@ def test_r2_p1_3_batch_delete_and_batch_move_atomic_cas_and_rollback(
         assert r_mv_conflict_confirm.status_code == 409, r_mv_conflict_confirm.text
         assert not asset_repo.get_asset("ast-mv-3").get("project_id")
         assert not asset_repo.get_asset("ast-mv-4").get("project_id")
+
+        # 5) R3 P2-1：409 冲突后携带最新 current_version=3 安全重试，整批移动成功
+        r_mv_retry = client.post(
+            f"/api/agent/global/plans/{mv_conflict_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={"retry": True, "expected_version": 3},
+        )
+        assert r_mv_retry.status_code == 200, r_mv_retry.text
+        snap_after_retry = asset_repo.state().read()["assets"]
+        assert snap_after_retry["ast-mv-3"]["project_id"] == target_project_id
+        assert snap_after_retry["ast-mv-4"]["project_id"] == target_project_id
+
+
+def test_r3_p1_1_batch_delete_mid_flight_failure_rollback_and_routing_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R3 P1-1 & P2-2：批量删除第 2 项中途失败时，按实时 revision 完整回滚第 1 项；「删除标签」不误路由到删除素材。"""
+    app, _, tokens = _build_isolated_app(tmp_path, monkeypatch)
+    from gw.asset_registry import repository as asset_repo
+
+    with TestClient(app) as client:
+        for aid in ("ast-rb-1", "ast-rb-2"):
+            asset_repo.register_asset_record(asset_id=aid, name=f"回滚素材{aid}", kind="image")
+
+        r_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "批量删除选中素材移入回收站",
+                "stream": False,
+                "session_id": "sess-r3-rb",
+                "context": {"page": "资产页", "selectedAssetIds": ["ast-rb-1", "ast-rb-2"]},
+            },
+        )
+        assert r_plan.status_code == 200, r_plan.text
+        plan_id = r_plan.json()["plan_card"]["plan_id"]
+
+        # 模拟第 1 个素材真实删除成功后，第 2 个素材中途抛出异常
+        real_delete = asset_repo.delete_asset
+
+        def _fail_on_second(asset_id: str, expected_version=None, *, context=None):
+            if asset_id == "ast-rb-2":
+                raise CleanroomException(500, "SIMULATED_SECOND_DELETE_FAIL", "模拟第二个素材删除中断")
+            return real_delete(asset_id, expected_version, context=context)
+
+        monkeypatch.setattr(asset_repo, "delete_asset", _fail_on_second)
+
+        r_confirm = client.post(
+            f"/api/agent/global/plans/{plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_confirm.status_code == 500, r_confirm.text
+
+        # 计划状态为 failed，且第 1 个素材已从回收站按实时 revision 完整恢复，零残留删除
+        r_state = client.get(
+            f"/api/agent/global/plans/{plan_id}", headers=_headers(tokens, "editor-a")
+        )
+        assert r_state.status_code == 200
+        assert r_state.json()["status"] == "failed"
+
+        snap = asset_repo.state().read()
+        assert "ast-rb-1" in snap["assets"], "第 1 个已删素材必须被完整回滚恢复到 assets"
+        assert "ast-rb-2" in snap["assets"], "第 2 个素材必须仍在 assets"
+        remaining_recycle = [
+            e for e in snap.get("recycle_bin", {}).values() if e.get("asset_id") in {"ast-rb-1", "ast-rb-2"}
+        ]
+        assert remaining_recycle == [], f"回收站不得残留已回滚条目：{remaining_recycle}"
+
+        # R3 P2-2 反例：资产页输入「删除标签」不得误路由到素材删除计划 asset_batch_organize_plan
+        r_tag_del = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "帮我删除标签「旧草稿」",
+                "stream": False,
+                "session_id": "sess-r3-tag-guard",
+                "context": {"page": "资产页", "selectedAssetIds": ["ast-rb-1"]},
+            },
+        )
+        assert r_tag_del.status_code == 200, r_tag_del.text
+        plan_card = r_tag_del.json().get("plan_card")
+        assert not (
+            isinstance(plan_card, dict) and plan_card.get("tool_name") == "asset_batch_organize_plan"
+        ), f"「删除标签」不得误命中素材删除计划：{plan_card}"
+
+
+def test_r3_p1_2_i2v_real_drawer_payload_auto_resolves_provider_and_confirms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R3 P1-2：真实抽屉 I2V 请求（不传 tool_arguments / provider_id / model）自动解析已配置视频 Provider 并确认成功。"""
+    monkeypatch.setenv("GW_VIDEO_TEST_KEY", "test-video-secret-do-not-log")
+    monkeypatch.setenv(
+        "GW_PROVIDER_RUNTIME_JSON",
+        json.dumps(
+            {
+                "video-test": {
+                    "base_url": "https://video.example.invalid/v1",
+                    "api_key_env": "GW_VIDEO_TEST_KEY",
+                    "models": ["video-test-model"],
+                    "default_model": "video-test-model",
+                    "video_protocol": "newapi_video",
+                }
+            }
+        ),
+    )
+
+    app, _, tokens = _build_isolated_app(tmp_path, monkeypatch)
+    from gw.asset_registry import repository as asset_repo
+    from gw.god_canvas.models import CanvasCreateRequest
+    from gw.god_canvas.service import default_god_canvas_service
+    from gw.video_tasks.service import get_video_service
+
+    with TestClient(app) as client:
+        # 1) 创建真实项目、画布、实体并绑定视频项目归属，屏蔽后台外部网络调度
+        project_id = _create_real_project(client, tokens, title="R3 I2V 真实抽屉项目")
+
+        entity_id = "ent-r3-i2v-shot-1"
+
+        def _seed_entity(raw: dict) -> None:
+            raw.setdefault("project_entities", {})[entity_id] = {
+                "entity_id": entity_id,
+                "project_id": project_id,
+                "kind": "shot",
+            }
+
+        asset_repo.state().mutate(_seed_entity)
+        canvas = default_god_canvas_service.create_canvas(
+            CanvasCreateRequest(project_id=project_id, name="主画布"),
+            owner_key="editor-a",
+        )
+        video_svc = get_video_service()
+        # 绑定视频服务项目归属（匹配 editor-a 的真实 owner_key）
+        source_owner = video_svc._project_source_owner_key(project_id)
+        video_svc.store.register_project_owner(project_id, source_owner, source_owner)
+        monkeypatch.setattr(video_svc, "schedule", lambda _job_id: None)
+
+        # 2) 严格模拟真实抽屉载荷：仅 message / stream / session_id / context，不传 tool_arguments / explicit_tool
+        r_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "帮我用图生视频生成这段雨夜霓虹追逐镜头",
+                "stream": False,
+                "session_id": "sess-r3-i2v-real",
+                "context": {
+                    "page": "制片页",
+                    "route": "/static/pages/production.html",
+                    "projectId": project_id,
+                    "episodeId": "ep-01",
+                    "selectedNodeIds": [entity_id],
+                },
+            },
+        )
+        assert r_plan.status_code == 200, r_plan.text
+        plan_card = r_plan.json()["plan_card"]
+        assert plan_card["tool_name"] == "i2v_submit_plan"
+        plan_args = plan_card["payload"]["arguments"]
+        assert plan_args["provider_id"] == "video-test"
+        assert plan_args["model"] == "video-test-model"
+        assert plan_args["production_context"]["project_id"] == project_id
+        assert plan_args["production_context"]["canvas_id"] == canvas.canvas_id
+        assert plan_args["production_context"]["entity_id"] == entity_id
+
+        # 3) 点击确认 -> 真实进入 VideoTaskService.create_generation 并落库返回 job_id
+        r_confirm = client.post(
+            f"/api/agent/global/plans/{plan_card['plan_id']}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_confirm.status_code == 200, r_confirm.text
+        confirmed = r_confirm.json()
+        assert confirmed["status"] == "executed"
+        job_id = confirmed["receipt"]["job_id"]
+        assert job_id
+        stored_job = video_svc.store.get_by_id(job_id)
+        assert stored_job is not None
+        assert stored_job["provider_id"] == "video-test"
+        assert stored_job["model"] == "video-test-model"

@@ -203,22 +203,30 @@ def select_global_tool(
         )
     ):
         return GLOBAL_TOOL_SPECS["episode_patch_dialogue_plan"], None
-    if "asset_batch_organize_plan" in mounted and any(
-        k in text
-        for k in (
-            "批量删除",
-            "删除素材",
-            "删除",
-            "移入回收站",
-            "批量移动",
-            "移动素材",
-            "移动到项目",
-            "移至项目",
-            "归入项目",
-            "清理素材",
-            "归档素材",
-            "批量归档",
+    if "asset_batch_organize_plan" in mounted and (
+        any(
+            k in text
+            for k in (
+                "批量删除",
+                "删除素材",
+                "删除资产",
+                "删除选中",
+                "删除已选",
+                "删除这些",
+                "移入回收站",
+                "放入回收站",
+                "批量移动",
+                "移动素材",
+                "移动到项目",
+                "移至项目",
+                "归入项目",
+                "清理素材",
+                "移除素材",
+                "归档素材",
+                "批量归档",
+            )
         )
+        or ("删除" in text and ("素材" in text or "资产" in text) and "标签" not in text)
     ):
         return GLOBAL_TOOL_SPECS["asset_batch_organize_plan"], None
     if "asset_batch_tag_plan" in mounted and (
@@ -1127,6 +1135,8 @@ class GlobalScopedToolService:
             enriched = dict(plan)
             enriched["_auth"] = auth
             enriched["_fingerprint"] = fingerprint
+            enriched["_retry"] = bool(retry)
+            enriched["_retry_expected_version"] = expected_version
             return await self._dispatch_confirmed_plan(enriched)
 
         return await self.plan_store.confirm_and_execute_plan(
@@ -1203,9 +1213,10 @@ class GlobalScopedToolService:
             if isinstance(raw_version, int) and not isinstance(raw_version, bool)
             else None
         )
-        # 真实前端抽屉不携带 expectedVersion 时，按真实后端数据源回填基线版本（与逐素材版本表）
+        # 真实前端抽屉不携带 expectedVersion 时，按真实后端数据源回填基线版本（与逐素材版本表 / 默认视频配置）
         resolved_ver, resolved_pid, extra_args = _resolve_plan_baseline_state(
             tool_spec.name,
+            message=message,
             context=context,
             args=args,
             selected_assets=selected_assets,
@@ -1425,9 +1436,68 @@ def _enrich_write_plan_arguments(
     return out
 
 
+def _resolve_default_video_provider_and_model(
+    message: str = "",
+) -> tuple[str | None, str | None]:
+    """从已配置的视频生成 Provider 运行配置解析默认可用（或消息显式提及）的 provider_id 与 model。"""
+    from gw.settings import execution_config
+
+    try:
+        providers = execution_config.load_provider_runtime()
+    except Exception:
+        return None, None
+
+    candidates: list[Any] = []
+    for pid in providers:
+        try:
+            resolved = execution_config.resolve_provider(pid, capability="video")
+        except Exception:
+            continue
+        if resolved is not None and resolved.models:
+            candidates.append(resolved)
+
+    if not candidates:
+        return None, None
+
+    lower_msg = str(message or "").casefold()
+
+    def _pick_model(prov: Any) -> str:
+        for m in prov.models:
+            if m and m.casefold() in lower_msg:
+                return str(m)
+        return str(prov.default_model or prov.models[0])
+
+    # 1. 若用户自然语言显式点名了已配置的 provider_id 或模型名，优先命中
+    if lower_msg:
+        for prov in candidates:
+            if prov.provider_id.casefold() in lower_msg or any(
+                m.casefold() in lower_msg for m in prov.models
+            ):
+                return str(prov.provider_id), _pick_model(prov)
+
+    # 2. 优先选取凭据/CLI 已就绪的视频 Provider
+    for prov in candidates:
+        try:
+            if prov.video_protocol == "jimeng_cli":
+                from gw.core import cli_runtime
+
+                ready, _ = cli_runtime.jimeng_cli_ready()
+                if ready:
+                    return str(prov.provider_id), _pick_model(prov)
+            elif execution_config.provider_api_key(prov):
+                return str(prov.provider_id), _pick_model(prov)
+        except Exception:
+            continue
+
+    # 3. 退回首个已配置的视频 Provider（确认时仍由 video_service 做凭据门禁）
+    first = candidates[0]
+    return str(first.provider_id), _pick_model(first)
+
+
 def _resolve_plan_baseline_state(
     tool_name: str,
     *,
+    message: str = "",
     context: Mapping[str, Any],
     args: Mapping[str, Any],
     selected_assets: list[str],
@@ -1472,6 +1542,42 @@ def _resolve_plan_baseline_state(
                     )
                     if isinstance(stage_obj, Mapping) and stage_obj.get("version") is not None:
                         resolved_ver = int(stage_obj["version"])
+
+        elif tool_name == "i2v_submit_plan":
+            if not str(args.get("provider_id") or "").strip() or not str(args.get("model") or "").strip():
+                def_provider, def_model = _resolve_default_video_provider_and_model(message)
+                if def_provider and not str(args.get("provider_id") or "").strip():
+                    extra["provider_id"] = def_provider
+                if def_model and not str(args.get("model") or "").strip():
+                    extra["model"] = def_model
+            prod_ctx = (
+                dict(args["production_context"])
+                if isinstance(args.get("production_context"), Mapping)
+                else {}
+            )
+            pid = str(prod_ctx.get("project_id") or args.get("project_id") or context.get("projectId") or "").strip()
+            if pid:
+                canvas_id = str(prod_ctx.get("canvas_id") or args.get("canvas_id") or "").strip()
+                entity_id = str(prod_ctx.get("entity_id") or args.get("entity_id") or "").strip()
+                if not canvas_id or canvas_id == "default" or not entity_id:
+                    from gw.god_canvas.service import default_god_canvas_service
+
+                    canvases = default_god_canvas_service.list_canvases(project_id=pid)
+                    if canvases:
+                        first_canvas = canvases[0]
+                        real_cid = str(getattr(first_canvas, "id", "") or getattr(first_canvas, "canvas_id", "") or "").strip()
+                        if real_cid and (not canvas_id or canvas_id == "default"):
+                            canvas_id = real_cid
+                        if real_cid and not entity_id:
+                            topo = default_god_canvas_service.get_topology(real_cid)
+                            nodes = getattr(topo, "nodes", None) or []
+                            if nodes:
+                                entity_id = str(getattr(nodes[0], "entity_id", "") or "").strip()
+                if pid and entity_id:
+                    prod_ctx["project_id"] = pid
+                    prod_ctx["canvas_id"] = canvas_id or "default"
+                    prod_ctx["entity_id"] = entity_id
+                    extra["production_context"] = prod_ctx
 
         elif tool_name == "settings_update_plan":
             if resolved_ver is None:
@@ -2036,13 +2142,30 @@ def register_default_global_tool_handlers(
                         deleted_entries.append(entry_id)
                     if res.get("revision") is not None:
                         current_rev = int(res["revision"])
-            except Exception:
-                # 整批原子语义：任一素材删除失败时逆序从回收站完整回滚已删项
+            except Exception as exc:
+                # 整批原子语义：任一素材删除失败时按实时注册表 revision 逆序从回收站完整回滚已删项
+                rollback_errors: list[str] = []
                 for entry_id in reversed(deleted_entries):
                     try:
-                        asset_repo.restore_from_recycle(entry_id, context=auth)
-                    except Exception:
-                        pass
+                        live_rev = int(asset_repo.state().read().get("revision", current_rev))
+                        asset_repo.restore_from_recycle(
+                            entry_id,
+                            context=auth,
+                            expected_version=live_rev,
+                        )
+                    except Exception as rb_exc:
+                        rollback_errors.append(f"{entry_id}:{rb_exc}")
+                if rollback_errors:
+                    raise CleanroomException(
+                        500,
+                        "BATCH_DELETE_ROLLBACK_FAILED",
+                        f"批量删除中途失败且回滚未完全成功（{'; '.join(rollback_errors)}）；原始错误：{exc}",
+                        extra={
+                            "rollback_errors": rollback_errors,
+                            "original_error": str(exc),
+                        },
+                        expose_extra_fields={"rollback_errors", "original_error"},
+                    ) from exc
                 raise
             op_label = "移入回收站"
             new_ver = results[-1].get("revision") if results and isinstance(results[-1], Mapping) else current_rev
@@ -2064,6 +2187,8 @@ def register_default_global_tool_handlers(
             # 预检：在移动任何素材前，逐项校验存在性、未归属与独立资产 version，避免半程落盘
             snap = asset_repo.state().read()
             assets_map = snap.get("assets") if isinstance(snap, Mapping) else {}
+            is_retry = bool(plan.get("_retry"))
+            retry_ev = plan.get("_retry_expected_version")
             rollback_snapshots: list[dict[str, Any]] = []
             for aid in asset_ids:
                 item = assets_map.get(aid) if isinstance(assets_map, Mapping) else None
@@ -2071,6 +2196,16 @@ def register_default_global_tool_handlers(
                     raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {aid} 不存在")
                 cur_av = int(item.get("version", 1))
                 exp_av = per_asset_expected[aid]
+                if (
+                    cur_av != exp_av
+                    and is_retry
+                    and retry_ev is not None
+                    and not isinstance(retry_ev, bool)
+                    and int(retry_ev) == cur_av
+                ):
+                    # 409 安全重试携带最新 current_version 时，仅对匹配最新版本的冲突项刷新预检基线
+                    exp_av = int(retry_ev)
+                    per_asset_expected[aid] = exp_av
                 if cur_av != exp_av:
                     raise CleanroomException(
                         409,
@@ -2363,11 +2498,17 @@ def register_default_global_tool_handlers(
         provider_id = str(args.get("provider_id") or "").strip()
         model_name = str(args.get("model") or "").strip()
         prompt_text = str(args.get("prompt") or payload.get("message") or "").strip()
+        if not provider_id or not model_name:
+            def_provider, def_model = _resolve_default_video_provider_and_model(prompt_text)
+            if not provider_id and def_provider:
+                provider_id = def_provider
+            if not model_name and def_model:
+                model_name = def_model
         if not provider_id or not model_name or not prompt_text:
             raise CleanroomException(
                 400,
                 "I2V_PARAMETERS_REQUIRED",
-                "提交图生视频必须指定 provider_id、model 与 prompt",
+                "提交图生视频必须指定已配置的 provider_id、model 与 prompt",
             )
         video_payload = {
             "provider_id": provider_id,
