@@ -96,10 +96,11 @@ body.theme-light {
   color: var(--gw-text-surface-focus);
 }
 
-/* 2. 核心文本表面（多行 textarea 与长文/代码/JSON/日志/Prompt 预览区） */
+/* 2. 核心文本表面（多行 textarea 与长文/代码/JSON/日志/Prompt 预览区；含动态注入的增强 textarea） */
 .gw-text-surface,
 [data-gw-text-surface],
-textarea.gw-text-surface {
+textarea.gw-text-surface,
+textarea[data-gw-text-surface-enhanced="true"] {
   --gw-type-body: calc(var(--gw-text-base-body) * var(--gw-text-zoom, 1));
   --gw-type-body-md: calc(var(--gw-text-base-body-md) * var(--gw-text-zoom, 1));
   --gw-type-body-sm: calc(var(--gw-text-base-body-sm) * var(--gw-text-zoom, 1));
@@ -127,18 +128,6 @@ textarea.gw-text-surface {
 .gw-text-surface-shell > [data-gw-text-surface] {
   border: 0;
   border-radius: 0;
-}
-
-/* 通用被 GWTextSurface 增强的原生多行文本框（不抢占资产库正文台 [data-detail-text-stage]） */
-textarea[data-gw-text-surface-enhanced="true"] {
-  --gw-type-body: calc(var(--gw-text-base-body) * var(--gw-text-zoom, 1));
-  --gw-type-body-md: calc(var(--gw-text-base-body-md) * var(--gw-text-zoom, 1));
-  --gw-type-body-sm: calc(var(--gw-text-base-body-sm) * var(--gw-text-zoom, 1));
-  --gw-type-label-md: calc(var(--gw-text-base-label-md) * var(--gw-text-zoom, 1));
-  --gw-leading-body-md: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
-  --gw-leading-body-sm: calc(var(--gw-text-base-leading-sm) * var(--gw-text-zoom, 1));
-  font-size: var(--gw-type-body-md);
-  line-height: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
 }
 
 .gw-text-surface--mono,
@@ -183,7 +172,9 @@ textarea[data-gw-text-surface-enhanced="true"]::selection {
 .gw-text-surface:focus,
 .gw-text-surface:focus-visible,
 [data-gw-text-surface]:focus,
-[data-gw-text-surface]:focus-visible {
+[data-gw-text-surface]:focus-visible,
+textarea[data-gw-text-surface-enhanced="true"]:focus,
+textarea[data-gw-text-surface-enhanced="true"]:focus-visible {
   outline: none;
   border-color: var(--gw-text-surface-focus);
   box-shadow: 0 0 0 2px var(--gw-text-surface-focus-ring);
@@ -192,7 +183,8 @@ textarea[data-gw-text-surface-enhanced="true"]::selection {
 .gw-text-surface:disabled,
 [data-gw-text-surface]:disabled,
 .gw-text-surface[aria-disabled="true"],
-[data-gw-text-surface][aria-disabled="true"] {
+[data-gw-text-surface][aria-disabled="true"],
+textarea[data-gw-text-surface-enhanced="true"]:disabled {
   cursor: not-allowed;
   opacity: 0.62;
 }

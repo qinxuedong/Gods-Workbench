@@ -23,13 +23,15 @@
   const DEFAULT_STORAGE_KEY = 'gw:text-surface:zoom:v1';
   const PILL_HIDE_DELAY_MS = 1800;
 
-  // 主动避让的专属滚轮区域：资产库文档正文控制台（QIN-688）、媒体/图片编辑器、显式禁用或自定义接管区
+  // 主动避让的专属滚轮区域：资产库文档正文控制台（QIN-688）、资产库网格缩放区、媒体/图片编辑器、显式禁用或自定义接管区
   const EXCLUDED_ANCESTOR_SELECTOR = [
     '[data-detail-text-stage]',
     '.asset-detail-console-editor-shell',
     '.asset-detail-text-console-stage',
     '[data-gw-text-zoom-owner="custom"]',
     '[data-gw-text-zoom="off"]',
+    '[data-registry-zoom-area]',
+    '.registry-content.registry-layout-grid',
     '.asset-image-editor-stage',
     '[data-detail-media-canvas-viewport]',
     '.registry-overview-shell',

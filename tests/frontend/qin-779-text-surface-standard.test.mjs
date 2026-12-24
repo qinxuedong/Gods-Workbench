@@ -663,4 +663,111 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
     assert.match(guide, /###\s+4\.2\s+文本输入与文档预览统一标准/, '设计指南必须包含 §4.2 章节');
     assert.match(guide, /GW-UI-TXT-01/, '设计指南必须包含 GW-UI-TXT-01 编号');
   });
+
+  test('P1-1 回归：资产库独立 iframe 窗口（无 window.GWTextSurface）下 preview.js 本地持久化与冷读恢复有效', () => {
+    const previewJs = fs.readFileSync(
+      path.join(REPO_ROOT, 'web/js/modules/asset-manager/preview.js'),
+      'utf8',
+    );
+    const fnMatch = previewJs.match(
+      /const DETAIL_TEXT_ZOOM_STORAGE_KEY[\s\S]*?function writeDetailTextStoredZoom\([\s\S]*?\n\}/,
+    );
+    assert.ok(fnMatch, 'preview.js 必须定义自包含的 DETAIL_TEXT_ZOOM_STORAGE_KEY 与读写降级函数');
+
+    const store = new Map();
+    const iframeCtx = {
+      window: {
+        // 真实复现 web/embeds/asset-manager.html 独立 iframe 窗口：不注入 GWTextSurface
+        GWTextSurface: undefined,
+        localStorage: {
+          getItem: (k) => (store.has(k) ? store.get(k) : null),
+          setItem: (k, v) => {
+            store.set(k, String(v));
+          },
+        },
+      },
+    };
+    vm.runInNewContext(
+      `${fnMatch[0]}\nthis.__api = { readDetailTextStoredZoom, writeDetailTextStoredZoom };`,
+      iframeCtx,
+    );
+    const { readDetailTextStoredZoom, writeDetailTextStoredZoom } = iframeCtx.__api;
+
+    assert.equal(readDetailTextStoredZoom(), 1, '首次冷读默认为 100%');
+    assert.equal(writeDetailTextStoredZoom(1.5), 1.5);
+    assert.equal(store.get('gw:asset-detail-text:zoom:v1'), '1.5', '独立 iframe 必须真实写入 localStorage');
+    assert.equal(readDetailTextStoredZoom(), 1.5, '刷新/重新打开正文控制台必须从 localStorage 冷读恢复 150%');
+
+    // 越界与非法值安全钳位
+    store.set('gw:asset-detail-text:zoom:v1', '9.9');
+    assert.equal(readDetailTextStoredZoom(), 2);
+    store.set('gw:asset-detail-text:zoom:v1', '0.1');
+    assert.equal(readDetailTextStoredZoom(), 0.75);
+    store.set('gw:asset-detail-text:zoom:v1', 'not-a-number');
+    assert.equal(readDetailTextStoredZoom(), 1);
+
+    // 存储抛错时静默降级不抛异常
+    const throwingCtx = {
+      window: {
+        GWTextSurface: undefined,
+        localStorage: {
+          getItem: () => {
+            throw new Error('SecurityError');
+          },
+          setItem: () => {
+            throw new Error('QuotaExceededError');
+          },
+        },
+      },
+    };
+    vm.runInNewContext(
+      `${fnMatch[0]}\nthis.__api = { readDetailTextStoredZoom, writeDetailTextStoredZoom };`,
+      throwingCtx,
+    );
+    assert.equal(throwingCtx.__api.readDetailTextStoredZoom(), 1);
+    assert.equal(throwingCtx.__api.writeDetailTextStoredZoom(1.35), 1.35);
+  });
+
+  test('P2-1 回归：资产库网格 [data-registry-zoom-area] 内即使存在 textarea 也不被 GWTextSurface 抢占', () => {
+    const env = createMiniDom();
+    const registryGrid = env.doc.createElement('div');
+    registryGrid.setAttribute('data-registry-zoom-area', 'true');
+    registryGrid.className = 'registry-content registry-layout-grid';
+    const innerTa = env.doc.createElement('textarea');
+    innerTa.setAttribute('data-gw-text-surface', 'true');
+    registryGrid.appendChild(innerTa);
+    env.doc.body.appendChild(registryGrid);
+
+    let gridWheelReceived = 0;
+    registryGrid.addEventListener('wheel', () => {
+      gridWheelReceived += 1;
+    });
+
+    const ev = env.makeWheelEvent({ shiftKey: true, deltaY: -120 });
+    innerTa.dispatchEvent(ev);
+
+    assert.equal(ev.defaultPrevented, false, '[data-registry-zoom-area] 内绝不得 preventDefault');
+    assert.equal(ev._stopped, false, '[data-registry-zoom-area] 内绝不得 stopPropagation');
+    assert.equal(gridWheelReceived, 1, '资产库网格 Shift+滚轮监听器必须正常收到事件');
+    assert.equal(innerTa.style.getPropertyValue('--gw-text-zoom'), '');
+  });
+
+  test('P2-2 回归：动态插入的无类名 textarea 增强后自动套用完整共享底板/边框/文字/聚焦态样式', () => {
+    const css = fs.readFileSync(CSS_PATH, 'utf8');
+    assert.match(
+      css,
+      /textarea\[data-gw-text-surface-enhanced="true"\][^{]*\{[^}]*background:\s*var\(--gw-text-surface-bg\)[^}]*color:\s*var\(--gw-text-surface-fg\)[^}]*border:\s*1px solid var\(--gw-text-surface-border\)/s,
+      '增强后的动态 textarea 必须自动获得完整底板/文字/边框视觉声明',
+    );
+    assert.match(
+      css,
+      /textarea\[data-gw-text-surface-enhanced="true"\]:focus/,
+      '增强后的动态 textarea 必须自动获得香槟金聚焦态',
+    );
+    const env = createMiniDom();
+    const dynTa = env.doc.createElement('textarea');
+    env.doc.body.appendChild(dynTa);
+    env.api.enhanceAll(env.doc);
+    assert.equal(dynTa.dataset.gwTextSurfaceEnhanced, 'true');
+  });
 });
