@@ -1188,3 +1188,716 @@ test('QIN-773 R1 阻断2边界保留：资产「取消本次请求」按钮单�
     await h.cleanup();
   }
 });
+
+// ============================================================================
+// QIN-773 QA R2 返工补强测试（R3 追加：原 1-1190 行旧 harness 与断言保持不动）
+// 1) 后端阶段桩严格按 gw/episode_pipeline/repository.py 五态契约：
+//    STAGE_STATUS = pending/running/completed/cancelled/failed；新建 v1=pending；
+//    CAS expected_version 检查先于状态检查；/complete 只接受 completed/failed；
+//    所有 400/409 拒绝均记录并可被测试直接断言为 0（含被业务 catch 吞掉的 409）。
+// 2) 不调用 mountButton 向 DOM 注入按钮：全部通过产品自身渲染出的真实按钮点击。
+// 3) 覆盖 QA R2 阻断 1 五个失败场景 + 阻断 2 分镜子步骤可达与审核/重拆锁取消 + 忙态叠字。
+// ============================================================================
+
+const R3_REPO_SOURCE = fs.readFileSync(path.join(ROOT, 'gw', 'episode_pipeline', 'repository.py'), 'utf8');
+
+function assertR3BackendContractAnchor() {
+  for (const needle of [
+    'STAGE_KEYS = ("script", "assets", "video", "audio_compose")',
+    'STAGE_STATUS = ("pending", "running", "completed", "cancelled", "failed")',
+    '"阶段已在运行"',
+    '"阶段已终态，不能重新启动"',
+    '"阶段尚未启动，不能直接完成"',
+    '"阶段已终态"',
+    '"status 只接受 completed/failed"',
+    '"阶段已终态，不能取消"',
+  ]) {
+    assert.ok(R3_REPO_SOURCE.includes(needle), `后端 repository.py 缺少契约锚点：${needle}`);
+  }
+}
+
+function r3ValidStoryboardReview72Json() {
+  return JSON.stringify({
+    score: 72, status: 'failed', summary: '镜头入场节奏偏慢且部分转场衔接不够顺滑',
+    issues: ['镜头一入场铺垫过长拖慢开场', '镜头二转场缺少视线引导'],
+    suggestions: ['压缩镜头一前摇时长', '为镜头二补充横移过渡'],
+    priority: ['先压缩镜头一前摇节奏', '再补镜头二运动过渡'],
+    dimensions: ['NarrativeClarity', 'ShotContinuity', 'VisualExecutability', 'RhythmControl', 'AssetConsistency'].map(key => ({ key, score: 72, comment: `${key}维度需按意见调整` })),
+  });
+}
+
+function r3AssetReplies() {
+  return [
+    JSON.stringify({ assets: [{ name: '林浩', type: 'character', prompt: '黑衣少年，目光坚毅' }] }),
+    JSON.stringify({ assets: [{ name: '废弃车站', type: 'scene', prompt: '雨夜霓虹废弃站台' }] }),
+    JSON.stringify({ assets: [{ name: '星轨罗盘', type: 'prop', prompt: '青铜罗盘内嵌星轨刻纹' }] }),
+  ];
+}
+
+async function createBackendContractHarness({ initialStageStates = {}, workspaceOverrides = {} } = {}) {
+  assertR3BackendContractAnchor();
+  const unhandled = [];
+  const onUnhandled = err => { unhandled.push(err); };
+  process.on('unhandledRejection', onUnhandled);
+
+  const storage = createLocalStorage();
+  const initialWorkspace = {
+    scriptMode: 'planning',
+    scriptDraft: '太初有律，十三悬星；主角夜入车站查明星轨异变。',
+    scriptOutput: '# 初始剧本\n\n## 场次 01\n夜，废弃车站。主角推门而入。',
+    assets: [{ id: 'asset-seed-1', name: '林浩', type: 'character', prompt: '林浩初始视觉设定', status: 'pending', preview: '' }],
+    storyboard: { outline: JSON.stringify(validOutline(), null, 2), shots: seedShots(), review: null },
+    videoScripts: [],
+    history: [seedScriptReview()],
+    models: {},
+    pending: {},
+    ...workspaceOverrides,
+  };
+  storage.setItem(WORKSPACE_KEY, JSON.stringify(initialWorkspace));
+
+  const labels = { script: '剧本创作', assets: '资产创作', video: '分镜脚本', audio_compose: '音频合成' };
+  const backendStages = {};
+  for (const key of ['script', 'assets', 'video', 'audio_compose']) {
+    const spec = initialStageStates[key];
+    const status = typeof spec === 'string' ? spec : (spec?.status || 'pending');
+    const version = typeof spec === 'object' && spec?.version ? spec.version : 1;
+    assert.ok(['pending', 'running', 'completed', 'cancelled', 'failed'].includes(status), `后端五态合法：${status}`);
+    backendStages[key] = {
+      stage_id: `stg-${key}`, stage: key, label: labels[key], status, version,
+      result: key === 'script' ? { output_text: initialWorkspace.scriptOutput } : {},
+      production_context: {}, prompt_item_id: null, started_at: null, finished_at: null,
+    };
+  }
+
+  const makeStageView = key => {
+    const s = backendStages[key];
+    return { ...s, result: { ...(s.result || {}) } };
+  };
+  const makePipelinePayload = () => ({
+    pipeline_id: PIPELINE_ID, project_id: PROJECT_ID, title: 'QIN-773 R3 契约验收剧集',
+    seed: '太初有律，十三悬星；天玄交沦，光暗相倾。', prompt_library_id: 'episode',
+    prompt_item_ids: {}, production_context: {}, shots: [],
+    stages: ['script', 'assets', 'video', 'audio_compose'].map(makeStageView),
+    version: 1,
+  });
+
+  const httpError = (status, code, message) => {
+    const error = new Error(message);
+    error.status = status; error.statusCode = status; error.code = code;
+    error.detail = { code, message };
+    return error;
+  };
+
+  // 与 repository.py 完全同序：先 _require_stage_version（CAS），再按 start/complete/cancel 状态机判定。
+  const commitStageTransition = (stage, action, body) => {
+    const s = backendStages[stage];
+    assert.ok(s, `未知阶段 ${stage}`);
+    const expected = Number(body?.expected_version);
+    if (!Number.isInteger(expected) || expected <= 0) throw httpError(400, 'INVALID_REQUEST', 'expected_version 必须为正整数');
+    if (expected !== s.version) throw httpError(409, 'VERSION_CONFLICT', '阶段版本已变化，请刷新后重试');
+    const versionBefore = s.version;
+    if (action === 'start') {
+      if (s.status === 'running') throw httpError(409, 'INVALID_STATE_TRANSITION', '阶段已在运行');
+      if (s.status === 'completed' || s.status === 'cancelled') throw httpError(409, 'INVALID_STATE_TRANSITION', '阶段已终态，不能重新启动');
+      s.status = 'running';
+      s.version += 1;
+    } else if (action === 'complete') {
+      if (s.status === 'pending') throw httpError(409, 'INVALID_STATE_TRANSITION', '阶段尚未启动，不能直接完成');
+      if (s.status === 'completed' || s.status === 'cancelled') throw httpError(409, 'INVALID_STATE_TRANSITION', '阶段已终态');
+      const requested = String(body?.status || 'completed');
+      if (requested !== 'completed' && requested !== 'failed') throw httpError(400, 'INVALID_REQUEST', 'status 只接受 completed/failed');
+      s.status = requested;
+      s.result = {
+        output_asset_ids: Array.isArray(body?.output_asset_ids) ? body.output_asset_ids : [],
+        output_text: String(body?.output_text || ''),
+        source_job_id: String(body?.source_job_id || ''),
+        message: String(body?.message || ''),
+      };
+      s.version += 1;
+    } else {
+      if (s.status === 'completed' || s.status === 'cancelled') throw httpError(409, 'INVALID_STATE_TRANSITION', '阶段已终态，不能取消');
+      s.status = 'cancelled';
+      s.result = { status: 'cancelled', message: String(body?.message || '') };
+      s.version += 1;
+    }
+    return { stage: makeStageView(stage), _versionBefore: versionBefore };
+  };
+
+  const apiCalls = [];
+  const stageWriteLog = [];
+  const api = async (url, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    const body = options.body ? JSON.parse(options.body) : null;
+    apiCalls.push({ url, method, body });
+    if (url.startsWith('/api/asset-registry/projects')) return { projects: [{ id: PROJECT_ID, project_id: PROJECT_ID, name: 'QIN-773 项目' }] };
+    if (url === '/api/prompt-libraries') return { libraries: [{ id: 'episode', name: '剧集提示词库', items: PROMPT_ITEMS }] };
+    if (url === '/api/providers') {
+      return { providers: [{ id: 'custom-api', name: 'Custom API', enabled: true, chat_models: ['model-chat'], image_models: ['img-1'], video_models: ['vid-1'] }] };
+    }
+    if (url === '/api/asset-auth/identity-binding') return { bound: true, user_id: 'user-qin-773' };
+    if (url.startsWith('/api/settings/chat-generation')) return { max_output_tokens: 8192, timeout_seconds: 180 };
+    if (url.startsWith('/api/episode-pipelines?') || url === '/api/episode-pipelines') return { pipelines: [makePipelinePayload()] };
+    if (url.startsWith('/api/canvases')) return { canvases: [] };
+    const stageMatch = url.match(/^\/api\/episode-pipelines\/([^/]+)\/stages\/([^/]+)\/(start|complete|cancel)$/);
+    if (stageMatch) {
+      const stage = stageMatch[2];
+      const action = stageMatch[3];
+      // 8ms 网络延迟模拟在途交错，随后按到达顺序串行执行后端原子 CAS + 状态迁移。
+      await new Promise(resolve => setTimeout(resolve, 8));
+      const expectedVersionSent = Number(body?.expected_version);
+      try {
+        const payload = commitStageTransition(stage, action, body);
+        stageWriteLog.push({ stage, action, body, ok: true, httpStatus: 200, versionBefore: payload._versionBefore, versionAfter: payload.stage.version });
+        return { stage: payload.stage };
+      } catch (error) {
+        stageWriteLog.push({
+          stage, action, body, ok: false, httpStatus: Number(error?.status || 0),
+          code: error?.code || '', message: error?.message || String(error), versionBefore: expectedVersionSent, versionAfter: backendStages[stage].version,
+        });
+        throw error;
+      }
+    }
+    return {};
+  };
+
+  const chatRequests = [];
+  const flushReader = req => { while (req.waiters.length && req.queue.length) req.waiters.shift().resolve(req.queue.shift()); };
+  const readChunk = r => {
+    if (r.queue.length) return Promise.resolve(r.queue.shift());
+    if (r.finished) return Promise.resolve({ done: true, value: undefined });
+    return new Promise((resolve, reject) => r.waiters.push({ resolve, reject }));
+  };
+  const fetchMock = (url, options = {}) => {
+    assert.ok(url === '/api/chat' || url === '/api/chat/agent', `测试仅允许拦截模型请求，意外 fetch: ${url}`);
+    const req = {
+      url, body: JSON.parse(options.body || '{}'), signal: options.signal,
+      ignoreSignal: false, finished: false, queue: [], waiters: [], responseResolved: false, cancelCount: 0,
+      complete(reply, finishReason = 'stop') {
+        const sse = `data: ${JSON.stringify({ type: 'delta', text: String(reply).slice(0, 8) })}\n\ndata: ${JSON.stringify({ type: 'done', reply, finish_reason: finishReason })}\n\n`;
+        req.queue.push({ done: false, value: encoder.encode(sse) }, { done: true, value: undefined });
+        flushReader(req);
+        req.finished = true;
+        if (req.responseResolved) return;
+        req.responseResolved = true;
+        req.resolveResponse({
+          ok: true, status: 200,
+          headers: { get: name => (String(name).toLowerCase() === 'content-type' ? 'text/event-stream; charset=utf-8' : null) },
+          body: { getReader: () => ({ read: () => readChunk(req), cancel: () => { req.cancelCount += 1; return Promise.resolve(); } }) },
+        });
+      },
+      jsonResponse(payload) {
+        req.finished = true; req.responseResolved = true;
+        req.resolveResponse({ ok: true, status: 200, headers: { get: () => 'application/json' }, body: null, json: async () => payload });
+      },
+      httpError(status, payload) {
+        req.finished = true; req.responseResolved = true;
+        req.resolveResponse({ ok: false, status, headers: { get: () => 'application/json' }, body: null, json: async () => payload });
+      },
+    };
+    chatRequests.push(req);
+    return new Promise((resolve, reject) => {
+      req.resolveResponse = value => { resolve(value); };
+      if (options.signal) {
+        options.signal.addEventListener('abort', () => {
+          if (req.finished || req.ignoreSignal) return;
+          const err = new Error('The operation was aborted.');
+          err.name = 'AbortError';
+          req.finished = true;
+          if (!req.responseResolved) reject(err);
+          else while (req.waiters.length) req.waiters.shift().reject(err);
+        }, { once: true });
+      }
+    });
+  };
+
+  const windowTimers = [];
+  let nextTimerId = 1;
+  const windowObj = {
+    location: { search: `?project_id=${PROJECT_ID}&pipeline_id=${PIPELINE_ID}&step=script`, origin: 'http://127.0.0.1:2077', href: `http://127.0.0.1:2077/static/embeds/episode-pipeline.html?project_id=${PROJECT_ID}&pipeline_id=${PIPELINE_ID}&step=script` },
+    history: { replaceState: () => {}, pushState: () => {} },
+    setTimeout: (cb, ms, ...args) => { const id = nextTimerId; nextTimerId += 1; windowTimers.push({ id, cb, ms, args, cleared: false }); return id; },
+    clearTimeout: id => { for (const timer of windowTimers) if (timer.id === id) timer.cleared = true; },
+    requestAnimationFrame: () => 1,
+    addEventListener() {}, removeEventListener() {},
+    postMessage: () => {}, crypto: globalThis.crypto, innerWidth: 1440, innerHeight: 900,
+  };
+  const document = new MiniDocument(windowObj);
+  windowObj.window = windowObj; windowObj.document = document; windowObj.parent = windowObj;
+  windowObj.addEventListener = (type, fn) => { windowObj[`_on_${type}`] = fn; };
+
+  const savedGlobals = new Map();
+  const setGlobal = (key, value) => {
+    savedGlobals.set(key, Object.prototype.hasOwnProperty.call(globalThis, key) ? globalThis[key] : undefined);
+    globalThis[key] = value;
+  };
+  setGlobal('window', windowObj);
+  setGlobal('document', document);
+  setGlobal('location', windowObj.location);
+  setGlobal('history', windowObj.history);
+  setGlobal('localStorage', storage);
+  setGlobal('CSS', { escape: value => String(value) });
+  setGlobal('Workspace', { api, escapeHtml: s => escapeText(s), dateTime: () => '2026-12-24 01:00' });
+  setGlobal('fetch', fetchMock);
+  setGlobal('requestAnimationFrame', () => 1);
+  setGlobal('cancelAnimationFrame', () => {});
+
+  const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qin773-r3-module-'));
+  const moduleCopy = path.join(moduleDir, 'episode-pipeline.mjs');
+  fs.copyFileSync(MODULE_PATH, moduleCopy);
+  const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(MODULE_PATH)).digest('hex');
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(moduleCopy)).digest('hex'), expectedSha);
+
+  const root = () => document.getElementById('episodePipeline');
+  const toastEl = () => document.getElementById('episodeToast');
+  const toastEvents = [];
+  const toastNode = toastEl();
+  const originalToastSetAttribute = toastNode.setAttribute.bind(toastNode);
+  toastNode.setAttribute = (name, value) => {
+    originalToastSetAttribute(name, value);
+    if (String(name) === 'class' && String(value).includes('visible')) {
+      const cls = String(value);
+      toastEvents.push({ text: toastNode.textContent, className: cls, isError: cls.split(/\s+/).includes('error') });
+    }
+  };
+  const readWorkspace = () => JSON.parse(storage.getItem(WORKSPACE_KEY) || '{}');
+  const stageWrites = (stage, action) => stageWriteLog.filter(item => item.stage === stage && (!action || item.action === action));
+  const getStage = stage => makeStageView(stage);
+
+  try {
+    await import(`${pathToFileURL(moduleCopy).href}?qin773r3=${Date.now()}_${Math.random()}`);
+    await waitFor(() => root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]'), '初始剧集页面完成渲染', 4000);
+  } catch (error) {
+    for (const [key, value] of savedGlobals) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+    process.off('unhandledRejection', onUnhandled);
+    fs.rmSync(moduleDir, { recursive: true, force: true });
+    throw error;
+  }
+
+  // 只从产品真实渲染出的 #episodePipeline 内查询可用按钮并点击，绝不创建或注入按钮节点。
+  const clickRendered = (selector, label = selector) => {
+    const candidates = root().querySelectorAll(selector).filter(el => !el.disabled);
+    assert.ok(candidates.length > 0, `产品页面内应存在可点击的真实渲染按钮：${label}（当前查询到 ${root().querySelectorAll(selector).length} 个节点）`);
+    const btn = candidates[0];
+    btn.click();
+    return btn;
+  };
+
+  const cleanup = async () => {
+    await flush(40);
+    for (const [key, value] of savedGlobals) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+    process.off('unhandledRejection', onUnhandled);
+    fs.rmSync(moduleDir, { recursive: true, force: true });
+    assert.deepEqual(unhandled.map(item => item?.stack || String(item)), [], '存在未捕获的 Promise 异常');
+  };
+
+  return {
+    document, windowObj, root, toastEl, toastEvents, readWorkspace, storage, chatRequests, apiCalls,
+    stageWriteLog, stageWrites, getStage, clickRendered, windowTimers, cleanup,
+    switchStep: step => windowObj.switchStep(step), flush,
+  };
+}
+
+async function waitR3(h, predicate, description) {
+  try {
+    await waitFor(predicate, description, 4000);
+  } catch (error) {
+    const writes = h.stageWriteLog.map(w => `${w.stage}/${w.action}:${w.ok ? '200' : `${w.httpStatus} ${w.message}`}`).join(' -> ');
+    const toasts = h.toastEvents.slice(-4).map(t => `${t.isError ? '[ERR]' : '[OK]'}${t.text}`).join(' | ');
+    error.message += `\n[诊断] 阶段写入序列：${writes || '（无）'}\n[诊断] 最近提示：${toasts || '（无）'}`;
+    throw error;
+  }
+}
+
+function assertR3Clean(h, label) {
+  const rejected = h.stageWriteLog.filter(w => !w.ok).map(w => `${w.stage}/${w.action} -> ${w.httpStatus} ${w.code} ${w.message}`);
+  assert.deepEqual(rejected, [], `${label}：不得有任何被后端拒绝的 /stages/ 请求（含被业务 catch 吞掉的 409）`);
+  assert.deepEqual(h.toastEvents.filter(t => t.isError), [], `${label}：不得出现 error 样式 toast`);
+}
+
+function assertR3ScriptButtonUnlocked(h) {
+  const btn = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]');
+  assert.ok(btn && !btn.disabled, '剧本主生成按钮应重新渲染且可点击');
+}
+
+test('QIN-773 R3 阻断1契约：pending v1 首次生成剧本先 /start 再 /complete completed 落库，写后刷新一致', async () => {
+  const h = await createBackendContractHarness();
+  try {
+    assert.equal(h.getStage('script').status, 'pending');
+    assert.equal(h.getStage('script').version, 1);
+    h.clickRendered('button[data-stage-start="script"],button[data-stage-retry="script"]', '生成剧本主按钮');
+
+    await waitR3(h, () => h.chatRequests.length === 1, '模型生成请求已发出');
+    assert.equal(h.stageWrites('script', 'start').length, 1, '首次 pending 生成必须先调 /start');
+    assert.equal(h.getStage('script').status, 'running');
+    assert.equal(h.getStage('script').version, 2);
+
+    const runningBtn = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]');
+    assert.equal(runningBtn.disabled, true);
+    assert.ok(h.root().querySelector('[data-chat-cancel="scriptGeneration"]'), '忙态下渲染真实取消按钮');
+
+    const scriptText = '# R3 首版正式剧本\n\n## 场次 01\n夜，废弃车站。主角推门看见星轨被铁链锁住。';
+    h.chatRequests[0].complete(scriptText);
+    await waitR3(h, () => h.getStage('script').status === 'completed' && h.toastEl().textContent.includes('剧本已生成并自动保存'), '剧本正常完成落 completed');
+
+    assert.equal(h.stageWrites('script', 'start').length, 1);
+    const completes = h.stageWrites('script', 'complete');
+    assert.equal(completes.length, 1);
+    assert.equal(completes[0].body.status, 'completed', '/complete 的 status 必须是后端枚举 completed 而非 succeeded');
+    assert.equal(completes[0].body.expected_version, 2, '/complete 携带 /start 后最新 expected_version=2');
+    assert.equal(completes[0].versionAfter, 3);
+    assert.equal(h.stageWrites('script', 'cancel').length, 0);
+
+    const apiIdxStart = h.apiCalls.findIndex(c => c.url.endsWith('/stages/script/start'));
+    const apiIdxComplete = h.apiCalls.findIndex(c => c.url.endsWith('/stages/script/complete'));
+    assert.ok(apiIdxStart >= 0 && apiIdxStart < apiIdxComplete, 'API 调用顺序必须先 /start 后 /complete');
+    assert.equal(h.getStage('script').result.output_text, scriptText, '后端 result.output_text 记录新稿');
+    assert.equal(h.readWorkspace().scriptOutput, scriptText);
+    assert.equal(JSON.parse(h.storage.getItem(WORKSPACE_KEY)).scriptOutput, scriptText, 'localStorage 冷读为新稿');
+
+    // 写后刷新：切换步骤离开再回来重新渲染，并模拟后端重新拉取流水线。
+    h.switchStep('assets');
+    h.switchStep('script');
+    assertR3ScriptButtonUnlocked(h);
+    assert.equal(h.getStage('script').status, 'completed', '步骤切换后后端状态保持 completed');
+    assert.equal(h.stageWrites('script', 'start').length, 1, '重新渲染不额外触发 /start');
+    assert.ok(h.root().querySelector('button[data-stage-retry="script"]').textContent.includes('重新生成'), '刷新重渲染后按已生成状态显示「重新生成」');
+    assert.ok(h.root().textContent.includes('R3 首版正式剧本'), '重渲染预览区呈现新稿');
+    assert.ok(h.root().textContent.includes('已完成'), 'completed 阶段徽标显示「已完成」');
+    assertR3Clean(h, 'pending 首次生成剧本');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 R3 阻断1契约：外部已 running v2 阶段完成时不重复 /start，/complete completed 200 而非 400', async () => {
+  const h = await createBackendContractHarness({ initialStageStates: { script: { status: 'running', version: 2 } } });
+  try {
+    assert.equal(h.getStage('script').status, 'running');
+    h.clickRendered('button[data-stage-start="script"],button[data-stage-retry="script"]');
+    await waitR3(h, () => h.chatRequests.length === 1, 'running 阶段模型请求已发出');
+    assert.equal(h.stageWrites('script', 'start').length, 0, 'running 阶段不得重复 /start（后端会 409 阶段已在运行）');
+
+    const text = '# 接管运行中阶段完成的剧本\n\n雨夜追逐戏落定。';
+    h.chatRequests[0].complete(text);
+    await waitR3(h, () => h.getStage('script').status === 'completed' && h.toastEl().textContent.includes('剧本已生成并自动保存'), 'running 阶段正常完成');
+
+    const completes = h.stageWrites('script', 'complete');
+    assert.equal(completes.length, 1);
+    assert.equal(completes[0].body.status, 'completed');
+    assert.equal(completes[0].body.expected_version, 2);
+    assert.equal(h.getStage('script').version, 3);
+    assert.equal(h.readWorkspace().scriptOutput, text);
+    assertR3Clean(h, 'running 阶段完成');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 R3 阻断1契约：pending 首次生成中途取消落 failed 可重启，随后重生成成功', async () => {
+  const h = await createBackendContractHarness();
+  try {
+    h.clickRendered('button[data-stage-start="script"],button[data-stage-retry="script"]');
+    await waitR3(h, () => h.chatRequests.length === 1 && h.getStage('script').status === 'running', 'pending 已 /start 为 running 且模型流已发出');
+    assert.equal(h.stageWrites('script', 'start').length, 1, '取消前已先 /start（修复 0 次 /start 导致取消无落点）');
+
+    h.clickRendered('[data-chat-cancel="scriptGeneration"]', '取消本次请求');
+    assert.equal(h.chatRequests[0].signal.aborted, true);
+    await waitR3(h, () => h.getStage('script').status === 'failed', '取消后阶段落 failed');
+
+    assert.equal(h.stageWrites('script', 'complete').length, 1, '取消路径恰好写一次 /complete 落 failed');
+    assert.equal(h.stageWrites('script', 'complete')[0].body.status, 'failed');
+    assert.equal(h.stageWrites('script', 'complete')[0].versionAfter, 3);
+    assert.equal(h.stageWrites('script', 'cancel').length, 0, '取消本次请求不走 /cancel 的不可重启 cancelled 终态');
+    assert.equal(h.readWorkspace().scriptOutput, initialWorkspaceOutput(), '取消不污染原 scriptOutput');
+    await waitR3(h, () => {
+      const b = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]');
+      return Boolean(b && !b.disabled);
+    }, '取消落定按钮解锁');
+    assertToastNonErrorCancel(h);
+    assertR3Clean(h, '首次生成中途取消');
+
+    // 紧接着从 failed 重启生成并正常完成。
+    h.clickRendered('button[data-stage-start="script"],button[data-stage-retry="script"]');
+    await waitR3(h, () => h.chatRequests.length === 2, 'failed 状态下重新发起生成');
+    assert.equal(h.stageWrites('script', 'start').length, 2, 'failed 阶段允许再次 /start');
+    assert.equal(h.getStage('script').status, 'running');
+    assert.equal(h.getStage('script').version, 4);
+
+    const restarted = '# 取消后重启的新剧本\n\n主角穿过雨幕找出星轨线索。';
+    h.chatRequests[1].complete(restarted);
+    await waitR3(h, () => h.getStage('script').status === 'completed' && h.toastEl().textContent.includes('剧本已生成并自动保存'), '重启后生成成功');
+    assert.equal(h.getStage('script').version, 5);
+    assert.equal(h.readWorkspace().scriptOutput, restarted);
+    assertR3Clean(h, 'failed 重启生成');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 R3 阻断1契约：pending 资产生成正常完成无连续 409，取消落 failed 后可重启', async () => {
+  await test('pending 资产正常完成落 completed', async () => {
+    const h = await createBackendContractHarness();
+    try {
+      h.switchStep('assets');
+      assert.ok(h.root().querySelector('[data-assets-refresh]'), '资产页由产品模板真实渲染 [data-assets-refresh]');
+      h.clickRendered('[data-assets-refresh]', '资产提取按钮');
+      await waitR3(h, () => h.chatRequests.length === 3 && h.getStage('assets').status === 'running', '资产 /start 完成且 3 路提取请求发出');
+      assert.equal(h.stageWrites('assets', 'start').length, 1);
+
+      const replies = r3AssetReplies();
+      replies.forEach((reply, idx) => h.chatRequests[idx].complete(reply));
+      await waitR3(h, () => h.getStage('assets').status === 'completed' && h.toastEl().textContent.includes('角色、场景和道具提示词已生成'), '资产正常完成落 completed');
+
+      assert.equal(h.stageWrites('assets', 'start').length, 1);
+      assert.equal(h.stageWrites('assets', 'complete').length, 1, '资产完成只发一次 /complete');
+      assert.equal(h.stageWrites('assets', 'complete')[0].body.status, 'completed');
+      assert.equal(h.stageWrites('assets', 'complete')[0].versionAfter, 3);
+      assert.equal(h.stageWrites('assets', 'cancel').length, 0);
+      assert.equal(h.getStage('assets').version, 3);
+      const names = h.readWorkspace().assets.map(item => item.name);
+      assert.ok(names.includes('林浩') && names.includes('废弃车站') && names.includes('星轨罗盘'), `工作区资产已写回：${names.join(',')}`);
+      assertR3Clean(h, 'pending 资产正常完成');
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  await test('pending 资产取消落 failed 且可立即重启成功', async () => {
+    const h = await createBackendContractHarness();
+    try {
+      h.switchStep('assets');
+      h.clickRendered('[data-assets-refresh]', '资产提取按钮');
+      await waitR3(h, () => h.chatRequests.length === 3 && h.getStage('assets').status === 'running', '首轮资产进入 running');
+      h.clickRendered('[data-chat-cancel="assetsChat"]', '取消本次请求');
+      await waitR3(h, () => h.getStage('assets').status === 'failed', '资产取消落 failed');
+      assert.equal(h.stageWrites('assets', 'cancel').length, 0);
+      assert.equal(h.stageWrites('assets', 'complete').length, 1);
+      assert.equal(h.stageWrites('assets', 'complete')[0].body.status, 'failed');
+      assert.equal(h.stageWrites('assets', 'complete')[0].body.message, '已取消本次资产提取');
+      await waitR3(h, () => h.root().querySelectorAll('[data-assets-refresh]').every(b => !b.disabled), '资产取消后按钮解锁');
+      assertToastNonErrorCancel(h);
+      assertR3Clean(h, '资产取消落 failed');
+
+      // 从 failed 重启并正常完成。
+      h.clickRendered('[data-assets-refresh]', '再次提取资产');
+      await waitR3(h, () => h.chatRequests.length === 6 && h.getStage('assets').status === 'running', 'failed 资产可再次 /start 为 running');
+      assert.equal(h.stageWrites('assets', 'start').length, 2);
+      r3AssetReplies().forEach((reply, idx) => h.chatRequests[idx + 3].complete(reply));
+      await waitR3(h, () => h.getStage('assets').status === 'completed', '资产重启后正常完成');
+      assert.equal(h.stageWrites('assets', 'complete').length, 2);
+      assert.equal(h.stageWrites('assets', 'complete')[1].body.status, 'completed');
+      assertR3Clean(h, '资产 failed 后重启');
+    } finally {
+      await h.cleanup();
+    }
+  });
+});
+
+test('QIN-773 R3 阻断1契约：completed 终态阶段生成/改稿/资产重跑与取消只落本地工作区，0 次 409 0 红错', async () => {
+  await test('completed 阶段「按意见修改」正常完成更新本地与归档', async () => {
+    const h = await createBackendContractHarness({ initialStageStates: { script: { status: 'completed', version: 3 } } });
+    try {
+      assert.ok(h.root().querySelector('[data-revise-script]'), 'script 页由产品模板真实渲染 [data-revise-script]');
+      h.clickRendered('[data-revise-script]', '按意见修改');
+      await waitR3(h, () => h.chatRequests.length === 1, '改稿模型请求已发出');
+      assert.equal(h.stageWrites('script').length, 0, 'completed 终态阶段不硬调 /start');
+
+      const revised = '# R3 按意见修改后的剧本\n\n主角推门瞬间被铁链拦住，核心冲突落定。';
+      h.chatRequests[0].complete(revised);
+      await waitR3(h, () => h.readWorkspace().scriptOutput === revised && h.toastEl().textContent.includes('已按审核意见重新生成剧本'), '改稿写入本地工作区并提示成功');
+
+      assert.equal(h.stageWrites('script').length, 0, 'completed 终态阶段 0 次 /start 0 次 /complete');
+      assert.equal(h.getStage('script').status, 'completed');
+      assert.equal(h.getStage('script').version, 3, '后端终态版本未被扰动');
+      const ws = h.readWorkspace();
+      assert.equal(ws.history[0].type, 'script-revised');
+      assert.ok(ws.history.some(item => item.type === 'script-review'), '原审核历史仍保留');
+      const archived = JSON.parse(h.storage.getItem('gwb_script_assets_v1') || '[]');
+      assert.ok(archived.some(item => item.content === revised), '改稿已归档到剧本资产库');
+
+      // 写后刷新：切走再切回重新从 localStorage 渲染。
+      h.switchStep('assets');
+      h.switchStep('script');
+      assert.equal(JSON.parse(h.storage.getItem(WORKSPACE_KEY)).scriptOutput, revised);
+      assert.ok(h.root().textContent.includes('主角推门瞬间被铁链拦住'), '刷新重渲染后页面展示新改稿');
+      assert.equal(h.getStage('script').status, 'completed');
+      assertR3Clean(h, 'completed 改稿正常完成');
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  await test('completed 阶段「生成剧本」中途取消与正常完成均不撞 409', async () => {
+    const h = await createBackendContractHarness({ initialStageStates: { script: { status: 'completed', version: 5 } } });
+    try {
+      // 先取消：started=false，不得向 completed 阶段发 /complete failed（否则 409「阶段已终态」）。
+      h.clickRendered('button[data-stage-start="script"],button[data-stage-retry="script"]');
+      await waitR3(h, () => h.chatRequests.length === 1, 'completed 阶段重生成请求已发出');
+      h.clickRendered('[data-chat-cancel="scriptGeneration"]', '取消本次请求');
+      await waitR3(h, () => {
+        const b = h.root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]');
+        return Boolean(b && !b.disabled);
+      }, '取消后按钮恢复可点');
+      assertToastNonErrorCancel(h);
+      assert.equal(h.stageWrites('script').length, 0, 'completed 终态取消也不发任何 /stages/ 写请求');
+      assert.equal(h.getStage('script').version, 5);
+      assert.equal(h.readWorkspace().scriptOutput, initialWorkspaceOutput());
+      assertR3Clean(h, 'completed 重生成取消');
+
+      // 再正常完成：结果正常落本地、历史版本递增、后端状态机零写入。
+      h.clickRendered('button[data-stage-start="script"],button[data-stage-retry="script"]');
+      await waitR3(h, () => h.chatRequests.length === 2, 'completed 阶段再次重生成请求已发出');
+      const text = '# completed 后再次重生成的新稿\n\n星轨真相大白。';
+      h.chatRequests[1].complete(text);
+      await waitR3(h, () => h.readWorkspace().scriptOutput === text && h.toastEl().textContent.includes('剧本已生成并自动保存'), 'completed 阶段重生成写入本地成功');
+      assert.equal(h.stageWrites('script').length, 0);
+      assert.equal(h.getStage('script').version, 5);
+      assert.ok(h.readWorkspace().history.some(item => item.type === 'script-generated'));
+      assertR3Clean(h, 'completed 重生成正常完成');
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  await test('completed 资产阶段再点提取只更新本地工作区不撞 409', async () => {
+    const h = await createBackendContractHarness({ initialStageStates: { assets: { status: 'completed', version: 4 } } });
+    try {
+      h.switchStep('assets');
+      h.clickRendered('[data-assets-refresh]', 'completed 资产再提取');
+      await waitR3(h, () => h.chatRequests.length === 3, '资产提取 3 路请求已发出');
+      assert.equal(h.stageWrites('assets').length, 0);
+      r3AssetReplies().forEach((reply, idx) => h.chatRequests[idx].complete(reply));
+      await waitR3(h, () => h.toastEl().textContent.includes('角色、场景和道具提示词已生成'), '资产提取成功提示');
+      assert.equal(h.stageWrites('assets').length, 0);
+      assert.equal(h.getStage('assets').version, 4);
+      assert.ok(h.readWorkspace().assets.some(item => item.name === '星轨罗盘'));
+      assertR3Clean(h, 'completed 资产重提取');
+    } finally {
+      await h.cleanup();
+    }
+  });
+});
+
+test('QIN-773 R3 阻断2契约：分镜子步骤胶囊与引导按钮真实点击切换，分镜审核与重拆可达并完成锁/取消闭环', async () => {
+  const h = await createBackendContractHarness();
+  try {
+    const capsulePressed = () => [1, 2, 3].map(n => h.root().querySelector(`button.btn-segmented-item[data-storyboard-substep="${n}"]`)?.getAttribute('aria-pressed'));
+
+    // 1. 进入分镜页：初始胶囊 1 激活，审核与重拆按钮均不存在（复刻 QA 起点）。
+    h.switchStep('video');
+    assert.deepEqual(capsulePressed(), ['true', 'false', 'false'], '初始步骤 1 胶囊 aria-pressed');
+    assert.equal(h.root().querySelector('[data-storyboard-review]'), null, '步骤 1 尚未渲染分镜审核按钮');
+
+    // 2. 点击步骤 2 胶囊切换。
+    h.clickRendered('button.btn-segmented-item[data-storyboard-substep="2"]', '步骤 2 胶囊');
+    assert.deepEqual(capsulePressed(), ['false', 'true', 'false'], '点击步骤 2 胶囊后 aria-pressed 切换');
+    assert.ok(h.root().querySelector('[data-shots-generate]'), '步骤 2 镜头节拍拆解视图已渲染');
+
+    // 3. 点击步骤 2 视图内的「前往步骤 3 提交审核」引导按钮（非胶囊）。
+    const goStep3Btn = h.root().querySelectorAll('[data-storyboard-substep="3"]').find(b => !b.classList.contains('btn-segmented-item') && !b.disabled);
+    assert.ok(goStep3Btn, '步骤 2 存在产品渲染的前往步骤 3 按钮');
+    assert.ok(goStep3Btn.textContent.includes('前往步骤 3'), `前往步骤 3 按钮文案：${goStep3Btn.textContent}`);
+    goStep3Btn.click();
+    assert.deepEqual(capsulePressed(), ['false', 'false', 'true'], '点击前往步骤 3 后胶囊 aria-pressed 切换为步骤 3');
+    assert.ok(h.root().querySelector('[data-storyboard-review]'), '步骤 3 真实渲染 [data-storyboard-review]（QA 阻断 2 修复）');
+
+    // 4. 分镜审核：锁态 + 文案无叠字 + 取消 + 非错误提示，再正常完成返回 72 分失败意见 -> 出现重拆按钮。
+    h.clickRendered('[data-storyboard-review]', '提交分镜审核');
+    await waitR3(h, () => h.chatRequests.length === 1, '分镜审核模型请求已发出');
+    assert.equal(h.chatRequests[0].url, '/api/chat/agent');
+    const reviewGroupBtns = () => [...h.root().querySelectorAll('[data-storyboard-review]'), ...h.root().querySelectorAll('[data-revise-storyboard]')];
+    assert.ok(reviewGroupBtns().length > 0 && reviewGroupBtns().every(b => b.disabled && b.getAttribute('data-chat-state') === 'running'), '分镜审核忙态同组按钮全部锁定');
+    for (const b of h.root().querySelectorAll('[data-storyboard-review]')) {
+      assert.equal(b.textContent.includes('分镜送审中…'), true, `分镜送审忙态文案为「分镜送审中…」，实际：${b.textContent}`);
+      assert.ok(!b.textContent.includes('审核审核') && !b.textContent.includes('送审审核'), '不得出现送审审核叠字');
+    }
+    h.root().querySelector('[data-storyboard-review]').dispatchEvent(makeMiniEvent('click', { bubbles: true }));
+    await h.flush(20);
+    assert.equal(h.chatRequests.length, 1, '分镜审核运行中重复点击不增发');
+
+    h.clickRendered('[data-chat-cancel="storyboardReview"]', '取消分镜审核');
+    await waitR3(h, () => h.root().querySelectorAll('[data-storyboard-review]').every(b => !b.disabled), '分镜审核取消后解锁');
+    assertToastNonErrorCancel(h);
+    assert.equal(h.readWorkspace().storyboard.review, null, '取消的分镜审核不落 review');
+    assertR3Clean(h, '分镜审核取消');
+
+    h.clickRendered('[data-storyboard-review]', '再次提交分镜审核');
+    await waitR3(h, () => h.chatRequests.length === 2, '第二次分镜审核请求已发出');
+    h.chatRequests[1].complete(r3ValidStoryboardReview72Json());
+    await waitR3(h, () => h.readWorkspace().storyboard.review?.score === 72 && Boolean(h.root().querySelector('[data-revise-storyboard]')), '72 分审核完成并渲染重拆按钮');
+    await waitR3(h, () => h.root().querySelectorAll('[data-revise-storyboard]').every(b => !b.disabled), '审核组解锁');
+    assert.equal(h.readWorkspace().storyboard.review.status, 'failed');
+    assert.match(h.toastEl().textContent, /已返回评分与意见/);
+    assertR3Clean(h, '分镜审核正常完成');
+
+    // 5. 「按审核意见重拆分」：先取消一次（锁生效 + 非错误提示 + 不改稿），再正常完成落盘。
+    const shotsBefore = JSON.stringify(h.readWorkspace().storyboard.shots);
+    h.clickRendered('[data-revise-storyboard]', '按审核意见重拆分镜');
+    await waitR3(h, () => h.chatRequests.length === 3, '重拆分镜模型请求已发出');
+    assert.equal(h.chatRequests[2].url, '/api/chat/agent');
+    assert.ok(reviewGroupBtns().every(b => b.disabled && b.getAttribute('data-chat-state') === 'running'), '重拆分镜期间同组按钮互锁');
+    assert.ok(reviewGroupBtns().some(b => b.textContent.includes('按意见重拆分镜中')), '重拆分镜忙态文案正确');
+    h.clickRendered('[data-chat-cancel="storyboardReview"]', '取消重拆分镜');
+    await waitR3(h, () => h.root().querySelectorAll('[data-revise-storyboard]').every(b => !b.disabled), '重拆取消后解锁');
+    assertToastNonErrorCancel(h);
+    assert.equal(JSON.stringify(h.readWorkspace().storyboard.shots), shotsBefore, '取消的重拆不覆盖原镜头');
+    assertR3Clean(h, '重拆分镜取消');
+
+    h.clickRendered('[data-revise-storyboard]', '再次按审核意见重拆分镜');
+    await waitR3(h, () => h.chatRequests.length === 4, '第二次重拆分镜请求已发出');
+    const revisedShots = {
+      shots: [
+        { id: 'shot-1', title: '镜头一', durationSec: 6, shotType: 'A', cameraPosition: '平视微仰', shotSize: '中全景', movement: '快速推镜', transitionIntent: '硬切', keyBeats: ['推门', '铁链拦阻'], scriptContent: '主角推门瞬间被铁链拦住去路' },
+        { id: 'shot-2', title: '镜头二', durationSec: 6, shotType: 'B', cameraPosition: '侧逆光', shotSize: '特写', movement: '横移跟拍', transitionIntent: '甩镜', keyBeats: ['抬头', '星轨异变加剧'], scriptContent: '主角抬头发现星轨出现裂痕' },
+      ],
+    };
+    h.chatRequests[3].complete(JSON.stringify(revisedShots));
+    await waitR3(h, () => h.readWorkspace().storyboard.shots[0]?.content === '主角推门瞬间被铁链拦住去路' && h.toastEl().textContent.includes('已按审核意见逐条修改并重新拆分分镜'), '重拆正常完成写入分镜');
+    const ws = h.readWorkspace();
+    assert.equal(ws.storyboard.shots.length, 2, '镜头数量保持不变');
+    assert.equal(ws.storyboard.shots[0].movement, '快速推镜');
+    assert.equal(ws.storyboard.shots[1].content, '主角抬头发现星轨出现裂痕');
+    assert.ok(ws.history.some(item => item.type === 'storyboard-revised'), '写入 storyboard-revised 历史');
+    assert.equal(JSON.parse(h.storage.getItem(WORKSPACE_KEY)).storyboard.shots[0].content, '主角推门瞬间被铁链拦住去路', '分镜写后冷读一致');
+    assertR3Clean(h, '重拆分镜正常完成');
+
+    // 6. 双向切换返回步骤 2 与步骤 1 胶囊，视图同步回退。
+    h.clickRendered('button.btn-segmented-item[data-storyboard-substep="2"]', '返回步骤 2 胶囊');
+    assert.deepEqual(capsulePressed(), ['false', 'true', 'false']);
+    assert.equal(h.root().querySelector('[data-revise-storyboard]'), null, '离开步骤 3 后不再渲染步骤 3 专属重拆按钮');
+    h.clickRendered('button.btn-segmented-item[data-storyboard-substep="1"]', '返回步骤 1 胶囊');
+    assert.deepEqual(capsulePressed(), ['true', 'false', 'false']);
+    assert.ok(h.root().querySelector('[data-outline-generate]'), '步骤 1 大纲规划视图重新渲染');
+    assertR3Clean(h, '分镜子步骤双向切换');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('QIN-773 R3 非阻断提示：剧本送审与分镜送审忙态文案均为「送审中…」结构且无叠字，完成后正常解锁', async () => {
+  const h = await createBackendContractHarness();
+  try {
+    h.clickRendered('[data-script-review]', '剧本送审');
+    await waitR3(h, () => h.chatRequests.length === 1, '剧本送审请求已发出');
+    for (const b of h.root().querySelectorAll('[data-script-review]')) {
+      assert.ok(b.textContent.includes('剧本送审中…'), `剧本送审忙态文案应为「剧本送审中…」，实际：${b.textContent}`);
+      assert.ok(!b.textContent.includes('送审审核'), '剧本送审无叠字');
+    }
+    h.clickRendered('[data-chat-cancel="scriptReview"]', '取消剧本送审');
+    await waitR3(h, () => h.root().querySelectorAll('[data-script-review]').every(b => !b.disabled), '剧本送审取消后解锁');
+    assertToastNonErrorCancel(h);
+
+    h.clickRendered('[data-script-review]', '再次剧本送审');
+    await waitR3(h, () => h.chatRequests.length === 2, '再次剧本送审请求已发出');
+    h.chatRequests[1].complete(validScriptReviewJson());
+    await waitR3(h, () => h.readWorkspace().history.filter(i => i.type === 'script-review').length === 2, '剧本送审成功写入审核历史');
+    assert.match(h.toastEl().textContent, /已返回评分与意见/);
+    assertR3Clean(h, '剧本送审闭环');
+  } finally {
+    await h.cleanup();
+  }
+});
