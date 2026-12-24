@@ -924,14 +924,21 @@ class DedupConfirmJobs:
         }
         return public
 
+    def _retry_quota(self, job: Mapping[str, Any]) -> tuple[bool, str | None, str | None]:
+        """QIN-781：retry 额度统一走 index_jobs.evaluate_retry_quota，不再按 attempt 拦截。"""
+        from gw.asset_registry.index_jobs import evaluate_retry_quota
+
+        return evaluate_retry_quota(job, exhausted_code="DEDUP_ACTION_CONFLICT")
+
     def detail(self, job_id: str, auth: Any) -> dict[str, Any]:
         with self.lock:
             job = self._job(job_id, auth)
             writable = getattr(auth, "role", "") in EDIT_ROLES
+            quota_ok = self._retry_quota(job)[0]
             actions = {
                 action: writable
                 and job["status"] in states
-                and (action != "retry" or int(job.get("attempt", 1)) < int(job.get("max_attempts", 5)))
+                and (action != "retry" or quota_ok)
                 for action, states in ACTIONS.items()
             }
             view = self.public(job)
@@ -1131,6 +1138,8 @@ class DedupConfirmJobs:
                     "version": 1,
                     "attempt": 1,
                     "max_attempts": 5,
+                    "consecutive_failures": 0,
+                    "last_failure_code": None,
                     "generation": new_gen,
                     "created_at": storage.now_iso(),
                     "updated_at": storage.now_iso(),
@@ -1202,7 +1211,7 @@ class DedupConfirmJobs:
                 _error(409, "VERSION_CONFLICT", "任务版本已改变，请重新读取")
             self._check(pre_job)
             if pre_job["status"] not in ACTIONS[action] or (
-                action == "retry" and int(pre_job.get("attempt", 1)) >= int(pre_job.get("max_attempts", 5))
+                action == "retry" and not self._retry_quota(pre_job)[0]
             ):
                 _error(409, "DEDUP_ACTION_CONFLICT", "当前任务状态不允许此操作")
 
@@ -1218,7 +1227,7 @@ class DedupConfirmJobs:
                         _error(404, "DEDUP_JOB_NOT_FOUND", "查重确认任务不存在")
                     if expected != cur["version"]:
                         _error(409, "VERSION_CONFLICT", "任务版本已改变，请重新读取")
-                    if cur["status"] not in ACTIONS["retry"] or int(cur.get("attempt", 1)) >= int(cur.get("max_attempts", 5)):
+                    if cur["status"] not in ACTIONS["retry"] or not self._retry_quota(cur)[0]:
                         _error(409, "DEDUP_ACTION_CONFLICT", "当前任务状态不允许此操作")
                     if sum(1 for item in raw["jobs"].values() if item.get("status") not in TERMINAL) >= MAX_ACTIVE:
                         _error(429, "DEDUP_QUEUE_FULL", "查重确认任务队列已满")
@@ -1765,11 +1774,19 @@ class DedupConfirmJobs:
                     cur["phase"] = "failed"
                     cur["error_code"] = "DEDUP_FILE_ERRORS"
                     cur["result"] = result_summary
+                    # QIN-781：同因连续失败计数，与索引任务共用 retry 额度口径。
+                    if cur.get("last_failure_code") == "DEDUP_FILE_ERRORS":
+                        cur["consecutive_failures"] = int(cur.get("consecutive_failures") or 0) + 1
+                    else:
+                        cur["consecutive_failures"] = 1
+                    cur["last_failure_code"] = "DEDUP_FILE_ERRORS"
                 else:
                     cur["status"] = "succeeded"
                     cur["phase"] = "completed"
                     cur["error_code"] = None
                     cur["result"] = result_summary
+                    cur["consecutive_failures"] = 0
+                    cur["last_failure_code"] = None
                 cur["processed_candidates"] = verified_count + reused_count
                 cur["version"] += 1
                 cur["updated_at"] = storage.now_iso()
@@ -1796,6 +1813,13 @@ class DedupConfirmJobs:
                 cur["status"] = target_status
                 cur["phase"] = target_status
                 cur["error_code"] = err_code
+                if target_status == "failed":
+                    # QIN-781：异常失败按「同因连续」累计；interrupted 不消耗额度。
+                    if cur.get("last_failure_code") == err_code:
+                        cur["consecutive_failures"] = int(cur.get("consecutive_failures") or 0) + 1
+                    else:
+                        cur["consecutive_failures"] = 1
+                    cur["last_failure_code"] = err_code
                 cur["version"] += 1
                 cur["updated_at"] = storage.now_iso()
 

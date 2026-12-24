@@ -33,7 +33,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any
@@ -103,6 +103,37 @@ SCAN_CHECK_CACHE_TTL_SECONDS = 0.25
 _INTERRUPT_ERROR_CODES = frozenset(
     {"INDEX_PROCESS_INTERRUPTED", "INDEX_ENRICH_INTERRUPTED", "INDEX_CANCELLED"}
 )
+
+
+def evaluate_retry_quota(
+    job: dict, *, exhausted_code: str = "INDEX_RETRY_EXHAUSTED"
+) -> tuple[bool, str | None, str | None]:
+    """QIN-781：全仓唯一的 retry 额度判定（QIN-723 语义）。
+
+    中断 / 取消不是「同一原因连续失败」，不消耗失败额度，``attempt`` 高于
+    ``max_attempts`` 仍允许续跑；只有 ``consecutive_failures`` 达到
+    ``max_attempts`` 才拦截。索引任务与查重确认任务共用本函数，不再各留一套。
+    """
+    error_code = str(job.get("error_code") or "")
+    status = str(job.get("status") or "")
+    if status in {"interrupted", "cancelled"} or error_code in _INTERRUPT_ERROR_CODES:
+        return True, None, None
+    if error_code.endswith(("_INTERRUPTED", "_CANCELLED")):
+        return True, None, None
+    limit = int(job.get("max_attempts") or DEFAULT_MAX_RETRY_FAILURES)
+    if "consecutive_failures" in job and job.get("consecutive_failures") is not None:
+        used = int(job.get("consecutive_failures") or 0)
+    else:
+        # 兼容未记录该字段的旧任务：回退到旧的 attempt 口径（attempt < max_attempts 才可重试）。
+        used = max(1, int(job.get("attempt") or 1))
+    if used >= limit:
+        reason_code = str(job.get("last_failure_code") or error_code or "UNKNOWN")
+        return (
+            False,
+            f"同一原因连续失败已达上限（{used}/{limit}，错误码：{reason_code}）",
+            exhausted_code,
+        )
+    return True, None, None
 
 
 def _configured_max_retry_failures() -> int:
@@ -205,6 +236,11 @@ class _EnrichHeartbeat:
         with self._lock:
             return self._last
 
+    def age(self) -> float:
+        """距最近一次真实进展的秒数；QIN-781 中断现场直接读取该口径。"""
+        with self._lock:
+            return max(0.0, time.monotonic() - self._last)
+
 
 # worker 线程绑定当前任务的心跳。``_enrich_hash_value`` 保持既有签名，
 # 在既有 monkeypatch 场景里仍从同一线程取到心跳，无需改测试桩。
@@ -213,6 +249,213 @@ _ENRICH_ACTIVITY = threading.local()
 
 def _current_enrich_heartbeat():
     return getattr(_ENRICH_ACTIVITY, "heartbeat", None)
+
+
+# ---------------------------------------------------------------------------
+# QIN-781：enrich 跨趟水位线、复用/计算拆分与中断现场
+#
+# 背景：job.enrich 是「单趟内存摘要」，每次 retry / 进程重启都会从
+# done=0 / pending=total 重新起算，外部观测每趟归零、无法判断真实剩余量。
+# 这里把上一次落盘的摘要作为水位带入新一趟：已完成单位先抵扣水位，
+# 只有水位之外的新增完成才累加 done，保证 done 不倒退、pending 不回升。
+# ---------------------------------------------------------------------------
+_INTERRUPT_REASON_LABELS = {
+    "stalled": "stalled",
+    "cancelled": "cancelled",
+    "canceled": "cancelled",
+    "exception": "exception",
+    "process_exit": "process_exit",
+    "closed": "process_exit",
+    "superseded": "process_exit",
+    "failed": "exception",
+}
+
+
+def _enrich_interrupt_reason_label(reason: object) -> str:
+    """把内部中断归因归一为现场口径：stalled / cancelled / exception / process_exit。"""
+    key = str(reason or "").strip().lower()
+    return _INTERRUPT_REASON_LABELS.get(key, key or "unknown")
+
+
+def _enrich_age_seconds_since(timestamp: object) -> float | None:
+    """ISO(UTC) 时间戳距当前时刻的秒数；缺失或畸形返回 None。"""
+    text = str(timestamp or "").strip()
+    if not text:
+        return None
+    parsed: datetime | None = None
+    try:
+        parsed = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00")).replace(
+                tzinfo=None
+            )
+        except ValueError:
+            parsed = None
+    if parsed is None:
+        return None
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    return max(0.0, (now_utc - parsed).total_seconds())
+
+
+def _enrich_watermark_from(previous: object) -> dict | None:
+    """从上一趟 enrich 摘要提取可续跑水位；没有有效水位返回 None。"""
+    if not isinstance(previous, dict):
+        return None
+    source = previous.get("watermark")
+    if not isinstance(source, dict):
+        source = previous
+    try:
+        done = int(source.get("done") or 0)
+        failed = int(source.get("failed") or 0)
+        skipped = int(source.get("skipped") or 0)
+    except (TypeError, ValueError):
+        return None
+    if done <= 0 and failed <= 0 and skipped <= 0:
+        return None
+    try:
+        attempt = int(source.get("attempt") or previous.get("attempt") or 0)
+    except (TypeError, ValueError):
+        attempt = 0
+    try:
+        total = int(source.get("total") or previous.get("total") or 0)
+    except (TypeError, ValueError):
+        total = 0
+    return {
+        "done": max(0, done),
+        "failed": max(0, failed),
+        "skipped": max(0, skipped),
+        "attempt": attempt,
+        "total": total,
+    }
+
+
+def _enrich_sync_pending(summary: dict) -> None:
+    """pending 由 done/failed 推导，保证 done + failed + pending == total。"""
+    total = int(summary.get("total") or 0)
+    if total:
+        done = max(0, int(summary.get("done") or 0))
+        failed = max(0, int(summary.get("failed") or 0))
+        summary["pending"] = max(0, total - done - failed)
+    else:
+        summary["pending"] = max(0, int(summary.get("pending") or 0))
+
+
+def _enrich_add_done(summary: dict, units: int = 1) -> None:
+    """新增已完成单位；不允许 done 越过 total - failed（水位抵扣后的上限）。"""
+    total = int(summary.get("total") or 0)
+    done = int(summary.get("done") or 0) + int(units)
+    if total:
+        failed = int(summary.get("failed") or 0)
+        done = min(done, max(0, total - failed))
+    summary["done"] = max(0, done)
+    _enrich_sync_pending(summary)
+
+
+def _enrich_record_reused(summary: dict, carry: int, *, skipped: bool = True) -> int:
+    """记一次复用命中：落在上一趟水位内的先抵扣水位，不重复累加 done。
+
+    ``carry`` 是上一趟水位里尚未被本趟复用命中的单位数；返回扣减后的余量。
+    ``skipped`` 区分「版本未变跳过」与「跨根内容复用」（后者不计入 skipped）。
+    """
+    if skipped:
+        summary["skipped"] = int(summary.get("skipped") or 0) + 1
+    summary["reused"] = int(summary.get("reused") or 0) + 1
+    if carry > 0:
+        return carry - 1
+    _enrich_add_done(summary, 1)
+    return 0
+
+
+def _enrich_touch_watermark(
+    summary: dict, attempt: int, *, mark_progress: bool = True
+) -> None:
+    """落盘前刷新水位与复用比例；中断路径用 mark_progress=False 保留最后进展时间。"""
+    total = int(summary.get("total") or 0)
+    done = max(0, int(summary.get("done") or 0))
+    if total:
+        done = min(done, total)
+    failed = max(0, int(summary.get("failed") or 0))
+    skipped = max(0, int(summary.get("skipped") or 0))
+    reused = max(0, int(summary.get("reused") or 0))
+    computed = max(0, int(summary.get("computed") or 0))
+    summary["done"] = done
+    summary["failed"] = failed
+    summary["skipped"] = skipped
+    summary["reused"] = reused
+    summary["computed"] = computed
+    denom = reused + computed
+    summary["reuse_ratio"] = round(reused / denom, 4) if denom else 0.0
+    _enrich_sync_pending(summary)
+    if mark_progress or not summary.get("last_progress_at"):
+        summary["last_progress_at"] = storage.now_iso()
+    summary["watermark"] = {
+        "done": done,
+        "failed": failed,
+        "skipped": skipped,
+        "attempt": int(attempt or 0),
+        "total": total,
+        "updated_at": storage.now_iso(),
+    }
+
+
+def _enrich_interrupt_detail(
+    summary: dict,
+    *,
+    reason: str,
+    attempt: int,
+    heartbeat_age_seconds: float | None = None,
+) -> dict:
+    """构造中断现场：原因、最后进展时间、心跳停滞秒数与退出时水位。"""
+    raw = str(summary.get("interrupt_reason") or reason or "")
+    return {
+        "reason": _enrich_interrupt_reason_label(reason),
+        "raw_reason": raw,
+        "phase": "enriching",
+        "last_progress_at": summary.get("last_progress_at"),
+        "heartbeat_age_seconds": (
+            round(float(heartbeat_age_seconds), 3)
+            if heartbeat_age_seconds is not None
+            else None
+        ),
+        "done_at_exit": int(summary.get("done") or 0),
+        "attempt": int(attempt or 0),
+    }
+
+
+def _enrich_stamp_interrupt(
+    summary: dict,
+    *,
+    reason: str,
+    attempt: int,
+    heartbeat_age_seconds: float | None = None,
+) -> dict:
+    """写入中断现场并落水位；不刷新 last_progress_at（保留真实最后进展时间）。"""
+    detail = _enrich_interrupt_detail(
+        summary,
+        reason=reason,
+        attempt=attempt,
+        heartbeat_age_seconds=heartbeat_age_seconds,
+    )
+    summary["interrupt_detail"] = detail
+    _enrich_touch_watermark(summary, attempt, mark_progress=False)
+    return detail
+
+
+def _log_enrich_interrupt(job_id: str, detail: object) -> None:
+    """生命周期日志：中断现场一行（不含任何本地路径与凭据）。"""
+    if not isinstance(detail, dict):
+        return
+    _LIFECYCLE_LOG.warning(
+        "索引富化中断：job=%s attempt=%s reason=%s last_progress_at=%s "
+        "heartbeat_age_seconds=%s done_at_exit=%s",
+        job_id,
+        detail.get("attempt"),
+        detail.get("reason"),
+        detail.get("last_progress_at"),
+        detail.get("heartbeat_age_seconds"),
+        detail.get("done_at_exit"),
+    )
 
 
 _ENRICH_VIDEO_LEASE_LARGE_BYTES = 64 * 1024 * 1024
@@ -2820,13 +3063,33 @@ class IndexJobs:
                         enrich = dict(receipt.get("enrich") or job.get("enrich") or {})
                         enrich["interrupted"] = True
                         enrich["interrupt_reason"] = "process_exit"
+                        # QIN-781：进程退出同样留现场；心跳已随进程消失，按最后
+                        # 进展时间距离散时刻折算停滞秒数。
+                        previous_detail = enrich.get("interrupt_detail")
+                        if not isinstance(previous_detail, dict) or int(
+                            previous_detail.get("attempt") or 0
+                        ) != int(job.get("attempt") or 0):
+                            detail = _enrich_interrupt_detail(
+                                enrich,
+                                reason="process_exit",
+                                attempt=int(job.get("attempt") or 0),
+                                heartbeat_age_seconds=_enrich_age_seconds_since(
+                                    enrich.get("last_progress_at")
+                                    or job.get("updated_at")
+                                ),
+                            )
+                        else:
+                            detail = previous_detail
+                        enrich["interrupt_detail"] = detail
                         receipt["enrich"] = enrich
                         job.update(
                             status="interrupted",
                             phase="interrupted",
                             result=receipt,
                             error_code="INDEX_ENRICH_INTERRUPTED",
+                            enrich=dict(enrich),
                         )
+                        _log_enrich_interrupt(str(job.get("job_id") or ""), detail)
                     else:
                         job.update(
                             status="succeeded",
@@ -3303,7 +3566,7 @@ class IndexJobs:
         return public
 
     def _retry_eligibility(self, job) -> tuple[bool, str | None, str | None]:
-        """QIN-723：统一判定任务是否允许 retry。
+        """QIN-723 / QIN-781：状态由索引任务判定，额度统一走 ``evaluate_retry_quota``。
 
         以任务内 max_attempts 快照为准（旧任务默认 5）；服务重启/人工取消/富化中断
         不消耗连续失败次数；仅同因连续失败达上限时返回 INDEX_RETRY_EXHAUSTED。
@@ -3311,19 +3574,7 @@ class IndexJobs:
         status = str(job.get("status") or "")
         if status not in ACTIONS["retry"]:
             return False, "当前状态或权限不允许此操作", "INDEX_ACTION_CONFLICT"
-        error_code = str(job.get("error_code") or "")
-        if status in {"interrupted", "cancelled"} or error_code in _INTERRUPT_ERROR_CODES:
-            return True, None, None
-        limit = int(job.get("max_attempts") or DEFAULT_MAX_RETRY_FAILURES)
-        used = int(job.get("consecutive_failures") or 0)
-        if used >= limit:
-            reason_code = str(job.get("last_failure_code") or error_code or "UNKNOWN")
-            return (
-                False,
-                f"同一原因连续失败已达上限（{used}/{limit}，错误码：{reason_code}）",
-                "INDEX_RETRY_EXHAUSTED",
-            )
-        return True, None, None
+        return evaluate_retry_quota(job, exhausted_code="INDEX_RETRY_EXHAUSTED")
 
     def _mark_job_failed(self, job, *, error_code: str, phase: str = "failed", **extra):
         """QIN-723：统一失败状态迁移助手，维护同因连续失败计数。"""
@@ -3374,10 +3625,15 @@ class IndexJobs:
                     else:
                         action_reasons[a] = "当前状态或权限不允许此操作"
             view = self.public(job)
+            limit = int(job.get("max_attempts") or DEFAULT_MAX_RETRY_FAILURES)
+            used = int(job.get("consecutive_failures") or 0)
             return {
                 "job": view,
                 "actions": actions,
                 "action_reasons": action_reasons,
+                # QIN-781：attempt 含中断续跑，不等于失败额度；用独立字段给前端/巡检。
+                "retry_eligible": bool(retry_ok),
+                "attempts_remaining": max(0, limit - used),
                 "data_status": view["data_status"],
                 "data_gaps": view["data_gaps"],
                 "next_action": view["next_action"],
@@ -5141,6 +5397,8 @@ class IndexJobs:
 
     def _save_enrich_progress(self, job, summary):
         """job 顶层 enrich 进度（progress 三键保持不动）。"""
+        # QIN-781：每次落盘前刷新跨趟水位，retry 后新一趟可从这里续上。
+        _enrich_touch_watermark(summary, int(job.get("attempt") or 0))
         with self.condition:
             current = self.store.read()["jobs"].get(job["job_id"])
             if (
@@ -5285,6 +5543,82 @@ class IndexJobs:
             index.setdefault(entry["fingerprint"], []).append(entry)
         return index
 
+    def _build_enrich_summary(self, job_id: str, total_units: int, attempt: int) -> dict:
+        """QIN-781：新建本趟 enrich 摘要；同一任务续跑时带入上一趟水位。
+
+        只有「首次富化」才从 0 起算；retry / 进程重启后沿用上一趟水位，
+        保证 done 不倒退、pending 不回升。扫根指纹或单位总数变化视为
+        全新索引，此时显式归零并写入 ``resume.reason`` 可观测。
+        """
+        with self.condition:
+            current = self.store.read()["jobs"].get(job_id) or {}
+        previous = current.get("enrich")
+        fingerprint = str(current.get("_fingerprint") or "")
+        summary = {
+            "total": total_units,
+            "done": 0,
+            "failed": 0,
+            "skipped": 0,
+            "reused": 0,
+            "computed": 0,
+            "reuse_ratio": 0.0,
+            "pending": total_units,
+            "video_concurrency": _enrich_video_concurrency(),
+            "hash_concurrency": _enrich_hash_concurrency(),
+            "attempt": attempt,
+            "roots_fingerprint": fingerprint,
+            "last_progress_at": None,
+            "watermark": None,
+            "resume": {
+                "mode": "fresh",
+                "from_attempt": None,
+                "carried_done": 0,
+                "reason": "first_pass",
+            },
+        }
+        watermark = _enrich_watermark_from(previous)
+        if watermark is not None:
+            from_attempt = watermark["attempt"] or max(0, attempt - 1)
+            previous_fingerprint = (
+                str(previous.get("roots_fingerprint") or "")
+                if isinstance(previous, dict)
+                else ""
+            )
+            if previous_fingerprint and fingerprint and previous_fingerprint != fingerprint:
+                summary["resume"] = {
+                    "mode": "reset",
+                    "from_attempt": from_attempt,
+                    "carried_done": 0,
+                    "reason": "roots_changed",
+                }
+            elif watermark["total"] and watermark["total"] != total_units:
+                summary["resume"] = {
+                    "mode": "reset",
+                    "from_attempt": from_attempt,
+                    "carried_done": 0,
+                    "reason": "total_changed",
+                }
+            else:
+                carried_done = min(watermark["done"], total_units)
+                carried_failed = min(
+                    watermark["failed"], max(0, total_units - carried_done)
+                )
+                summary.update(
+                    {
+                        "done": carried_done,
+                        "failed": carried_failed,
+                        "pending": max(0, total_units - carried_done - carried_failed),
+                    }
+                )
+                summary["resume"] = {
+                    "mode": "resumed",
+                    "from_attempt": from_attempt,
+                    "carried_done": carried_done,
+                    "reason": "retry_resume",
+                }
+        _enrich_touch_watermark(summary, attempt)
+        return summary
+
     def _enrich(self, job, files, tasks, snapshot_result, summary, pre_commit_existing):
         """双通道并发补齐视频元数据与哈希，按批次增量落盘。
 
@@ -5313,6 +5647,10 @@ class IndexJobs:
         ready = set()
         received = 0
         total = int(summary["total"])
+        # QIN-781：上一趟水位里尚未被本趟复用命中的单位数；这些单位已完成，
+        # 复用时只抵扣水位、不重复累加 done。
+        resume_info = summary.get("resume") if isinstance(summary.get("resume"), dict) else {}
+        carried_units = max(0, int(resume_info.get("carried_done") or 0))
 
         reuse_index = self._build_reuse_index(files, tasks)
         reuse_stats = _empty_reuse_stats(
@@ -5381,9 +5719,9 @@ class IndexJobs:
                             item[field] = current[field]
                     needed[index] -= 1
                     received += 1
-                    summary["skipped"] += 1
-                    summary["done"] += 1
-                    summary["pending"] -= 1
+                    carried_units = _enrich_record_reused(
+                        summary, carried_units, skipped=True
+                    )
                 elif reuse_match and reuse_match.get("full_sha256"):
                     digest = str(reuse_match["full_sha256"])
                     item["sha256"] = digest
@@ -5400,8 +5738,9 @@ class IndexJobs:
                         item.pop("full_sha256_cache", None)
                     needed[index] -= 1
                     received += 1
-                    summary["done"] += 1
-                    summary["pending"] -= 1
+                    carried_units = _enrich_record_reused(
+                        summary, carried_units, skipped=False
+                    )
                     reuse_applied[index] = True
                     reuse_stats["hash_reused"] += 1
                 else:
@@ -5417,9 +5756,9 @@ class IndexJobs:
                         item["duration"] = current["duration"]
                     needed[index] -= 1
                     received += 1
-                    summary["skipped"] += 1
-                    summary["done"] += 1
-                    summary["pending"] -= 1
+                    carried_units = _enrich_record_reused(
+                        summary, carried_units, skipped=True
+                    )
                 elif reuse_match and reuse_match.get("video"):
                     video_payload = reuse_match["video"]
                     metadata = dict(item.get("metadata") or {})
@@ -5436,8 +5775,9 @@ class IndexJobs:
                     item.update(video_detail_fields(metadata))
                     needed[index] -= 1
                     received += 1
-                    summary["done"] += 1
-                    summary["pending"] -= 1
+                    carried_units = _enrich_record_reused(
+                        summary, carried_units, skipped=False
+                    )
                     reuse_applied[index] = True
                     reuse_stats["video_reused"] += 1
                 else:
@@ -5543,17 +5883,22 @@ class IndexJobs:
                         last_flush = now
                     continue
                 received += 1
-                summary["pending"] -= 1
                 heartbeat.beat()
                 if error is not None:
-                    summary["failed"] += 1
+                    summary["failed"] = int(summary.get("failed") or 0) + 1
+                    _enrich_sync_pending(summary)
                 else:
                     results[index][kind] = value
                     scene_failed = kind == "video" and _record_scene_detection_failure(
                         summary, value["metadata"]
                     )
                     if not scene_failed:
-                        summary["done"] += 1
+                        # QIN-781：computed 只记本趟真正跑完 worker 的单位；
+                        # done 走统一口径（受水位抵扣后的上限钳制）。
+                        summary["computed"] = int(summary.get("computed") or 0) + 1
+                        _enrich_add_done(summary, 1)
+                    else:
+                        _enrich_sync_pending(summary)
                 needed[index] -= 1
                 if needed[index] == 0:
                     ready.add(index)
@@ -5571,6 +5916,17 @@ class IndexJobs:
                     last_flush = now
             if ready:
                 self._flush_enrich_batch(job, files, tasks, ready, results, summary)
+        except Exception:
+            # QIN-781：异常中断也要留下现场（含心跳停滞秒数），并落盘进 job.enrich。
+            _enrich_stamp_interrupt(
+                summary,
+                reason="exception",
+                attempt=attempt,
+                heartbeat_age_seconds=heartbeat.age(),
+            )
+            with suppress(Exception):
+                self._save_enrich_progress(job, summary)
+            raise
         finally:
             stop.set()
             for _ in range(video_workers):
@@ -5583,11 +5939,19 @@ class IndexJobs:
                 with suppress(Exception):
                     future.exception()
         # 取消/接管/停机/看门狗导致未收齐时，如实留下 pending，不伪造完成。
-        summary["pending"] = max(0, total - received)
+        # QIN-781：pending 由 done/failed 推导，不再按 received 重算（水位抵扣后
+        # received 与累计 done 不是同一口径）。
+        _enrich_sync_pending(summary)
         if received < total:
             reason = abort_reason or self._enrich_abort_reason(job_id, attempt)
             summary["interrupted"] = True
             summary["interrupt_reason"] = reason or "stalled"
+            _enrich_stamp_interrupt(
+                summary,
+                reason=_enrich_interrupt_reason_label(reason or "stalled"),
+                attempt=attempt,
+                heartbeat_age_seconds=heartbeat.age(),
+            )
             # QIN-717：看门狗停池时任务仍在 running，但富化未完成绝不能写
             # 终态收据——否则 _committed_truth 会把它投影回 succeeded 并锁死
             # retry。保留 snapshot_result 的 enrich_pending，由 _run 标 interrupted。
@@ -5599,9 +5963,16 @@ class IndexJobs:
         if reason is not None:
             summary["interrupted"] = True
             summary["interrupt_reason"] = reason
+            _enrich_stamp_interrupt(
+                summary,
+                reason=_enrich_interrupt_reason_label(reason),
+                attempt=attempt,
+                heartbeat_age_seconds=heartbeat.age(),
+            )
             return self._pending_enrich_result(
                 snapshot_result, summary, files=files, job=job
             )
+        _enrich_touch_watermark(summary, attempt)
         return self._finalize_enrich_result(job, files, snapshot_result, summary)
 
     def _run(self, job_id, attempt):
@@ -5750,15 +6121,7 @@ class IndexJobs:
                     int(task["want_video"]) + int(task["want_hash"])
                     for task in enrich_tasks
                 )
-                summary = {
-                    "total": total_units,
-                    "done": 0,
-                    "failed": 0,
-                    "skipped": 0,
-                    "pending": total_units,
-                    "video_concurrency": _enrich_video_concurrency(),
-                    "hash_concurrency": _enrich_hash_concurrency(),
-                }
+                summary = self._build_enrich_summary(job_id, total_units, attempt)
             # QIN-775：检查点在锁外执行；锁内回读最新记录后推进 phase 并提交。
             self._checkpoint(job_id, attempt)
             with self.condition:
@@ -5900,6 +6263,15 @@ class IndexJobs:
                 enrich_summary.get("interrupted") is True
                 or enrich_pending_count > 0
             )
+            if interrupted and not isinstance(summary.get("interrupt_detail"), dict):
+                # QIN-781：中断现场必须齐备；缺失时按已知原因补齐再落盘。
+                _enrich_stamp_interrupt(
+                    summary,
+                    reason=_enrich_interrupt_reason_label(
+                        summary.get("interrupt_reason") or "stalled"
+                    ),
+                    attempt=attempt,
+                )
             if not interrupted:
                 result["auto_video_descriptions"] = self._enqueue_auto_video_descriptions(
                     job, files, enrich_tasks, pre_commit_existing
@@ -5927,6 +6299,8 @@ class IndexJobs:
                 job["version"] += 1
                 self._save(job)
                 self.condition.notify_all()
+            if interrupted:
+                _log_enrich_interrupt(job_id, summary.get("interrupt_detail"))
         except _Stopped:
             return
         except Exception as exc:
@@ -5942,15 +6316,47 @@ class IndexJobs:
                 # 注册表已提交而任务状态落盘失败时，以同事务收据为准。
                 receipt = self._receipt_from_registry(job)
                 enrich_interrupted = False
+                exception_detail = None
                 if isinstance(receipt, dict) and receipt.get("enrich_pending"):
                     # 富化阶段异常：收据只是快照态，如实标注未补齐，不伪造完成。
                     # QIN-717：未完成富化必须收敛为可续跑的 interrupted，而不是
                     # 让「有收据」的旧口径把任务投影成 succeeded。
                     receipt = dict(receipt)
                     receipt.pop("enrich_pending", None)
-                    enrich = dict(receipt.get("enrich") or job.get("enrich") or {})
+                    job_enrich = job.get("enrich") if isinstance(job.get("enrich"), dict) else {}
+                    run_summary = locals().get("summary")
+                    # 优先用收据快照，其次本趟内存摘要（可能已带异常现场），最后才回退旧值。
+                    enrich = dict(
+                        receipt.get("enrich")
+                        or (run_summary if isinstance(run_summary, dict) else None)
+                        or job_enrich
+                        or {}
+                    )
+                    # QIN-781：优先取 _enrich 异常分支落盘的本趟现场（含心跳停滞秒数）。
+                    detail = None
+                    for candidate in (
+                        job_enrich.get("interrupt_detail"),
+                        enrich.get("interrupt_detail"),
+                    ):
+                        if (
+                            isinstance(candidate, dict)
+                            and int(candidate.get("attempt") or 0) == int(attempt)
+                        ):
+                            detail = candidate
+                            break
+                    if detail is None:
+                        detail = _enrich_interrupt_detail(
+                            enrich,
+                            reason="exception",
+                            attempt=int(attempt or 0),
+                            heartbeat_age_seconds=_enrich_age_seconds_since(
+                                (job_enrich or enrich).get("last_progress_at")
+                            ),
+                        )
                     enrich["interrupted"] = True
                     enrich["interrupt_reason"] = "exception"
+                    enrich["interrupt_detail"] = detail
+                    exception_detail = detail
                     receipt["enrich"] = enrich
                     enrich_interrupted = True
                 if enrich_interrupted:
@@ -5959,6 +6365,7 @@ class IndexJobs:
                         phase="interrupted",
                         result=receipt,
                         error_code="INDEX_ENRICH_INTERRUPTED",
+                        enrich=enrich,
                     )
                 elif receipt:
                     self._mark_job_succeeded(job, result=receipt)
@@ -5988,6 +6395,8 @@ class IndexJobs:
                 # 恢复时只相信注册表收据，禁止重新提交。
                 with suppress(Exception):
                     self._save(job)
+                if exception_detail is not None:
+                    _log_enrich_interrupt(job_id, exception_detail)
                 registration = job.get("_resource_folder_registration") or {}
                 if registration.get("operation_id"):
                     with suppress(Exception):

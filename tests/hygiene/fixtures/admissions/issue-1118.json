@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1118,
+  "authorization_basis": "GitHub Issue #1118 (QIN-781), B2 enrich 断点续跑与中断可观测性修复, 2026-12-24",
+  "files": [
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/dedup_confirm.py",
+    "tests/contracts/assets/test_qin_781_enrich_resume_observability.py",
+    "tests/hygiene/fixtures/admissions/issue-1118.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-781：enrich 跨趟水位线（done 不倒退/pending 不回升，指纹或总数变化显式 reset）；reused/computed 拆分与 reuse_ratio；interrupt_detail 中断现场（stalled/exception/process_exit）与不含本地路径的生命周期日志；evaluate_retry_quota 统一索引与查重任务的 retry 额度口径，detail() 暴露 retry_eligible/attempts_remaining；新增契约测试覆盖 AC1–AC4。"
+}
