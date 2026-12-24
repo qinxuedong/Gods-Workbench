@@ -45,7 +45,12 @@ from gw.api.app import create_app
 from gw.core.errors import CleanroomException
 
 
-def _build_isolated_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def _build_isolated_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    with_model_resolver: bool = False,
+):
     data_root = tmp_path / "data"
     auth_db = tmp_path / "auth" / "auth.sqlite3"
     video_root = tmp_path / "video"
@@ -83,10 +88,30 @@ def _build_isolated_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db = SQLiteDatabase(Path("agent/runtime.sqlite3"), trusted_root=data_root)
 
     def _factory():
-        return build_agent_integration(
-            database=db,
-            start_worker=False,
-        )
+        kwargs: dict[str, object] = {
+            "database": db,
+            "start_worker": False,
+        }
+        if with_model_resolver:
+            kwargs["model_resolver"] = lambda provider_id=None, model=None: {
+                "provider_id": provider_id or "test-provider",
+                "model": model or "test-model",
+            }
+            kwargs["configuration_provider"] = lambda: {
+                "configured": True,
+                "configuration_status": "configured",
+                "ready": True,
+                "default_provider_id": "test-provider",
+                "default_model": "test-model",
+                "providers": [
+                    {
+                        "provider_id": "test-provider",
+                        "configured": True,
+                        "models": ["test-model"],
+                    }
+                ],
+            }
+        return build_agent_integration(**kwargs)
 
     app = create_app(agent_integration_factory=_factory)
     tokens = {"editor-a": token_a, "editor-b": token_b}
@@ -786,3 +811,322 @@ def test_concurrency_single_execution_unregistered_fail_closed_and_restart_recov
     assert any(
         ev["event_type"] == "interrupted_on_restart" for ev in recovered["audit_events"]
     )
+
+
+def test_r2_p1_1_real_drawer_payload_without_tool_arguments_or_expected_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R2 P1-1：严格模拟真实前端抽屉请求体（不传 tool_arguments、不传 explicit_tool、不传 expectedVersion）。"""
+    app, _, tokens = _build_isolated_app(tmp_path, monkeypatch)
+
+    with TestClient(app) as client:
+        from gw.asset_registry import repository as asset_repo
+        from gw.episode_pipeline import repository as ep_repo
+        from gw.settings.service import AgentExecutionSettingsService
+
+        # 1) 资产批量打标：仅传自然语言 + selectedAssetIds，自动提取标签与注册表 revision 并真实落盘
+        asset_repo.register_asset_record(
+            asset_id="ast-nl-1",
+            name="赛博立绘",
+            kind="image",
+        )
+        r_tag = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "给选中素材打上「赛博夜雨」标签",
+                "stream": False,
+                "session_id": "sess-drawer-nl-1",
+                "context": {"page": "资产页", "selectedAssetIds": ["ast-nl-1"]},
+            },
+        )
+        assert r_tag.status_code == 200, r_tag.text
+        tag_plan = r_tag.json()["plan_card"]
+        assert tag_plan["tool_name"] == "asset_batch_tag_plan"
+        assert isinstance(tag_plan["target_version"], int) and tag_plan["target_version"] >= 1
+        r_tag_confirm = client.post(
+            f"/api/agent/global/plans/{tag_plan['plan_id']}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_tag_confirm.status_code == 200, r_tag_confirm.text
+        assert r_tag_confirm.json()["status"] == "executed"
+        snap = asset_repo.state().read()
+        tag_map = snap.get("tags") or {}
+        resolved_names = [
+            (tag_map.get(t) or {}).get("name", t) if isinstance(tag_map.get(t), dict) else t
+            for t in (asset_repo.get_asset("ast-nl-1").get("tags") or [])
+        ]
+        assert "赛博夜雨" in resolved_names
+
+        # 2) 系统设置修改：仅传自然语言 + 设置页上下文，自动回填 revision 并落盘
+        set_svc = AgentExecutionSettingsService()
+        before_rev = int(set_svc.get_snapshot()["revision"])
+        r_set = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "把智能体调用上限调整到 55",
+                "stream": False,
+                "session_id": "sess-drawer-nl-2",
+                "context": {"page": "设置页"},
+            },
+        )
+        assert r_set.status_code == 200, r_set.text
+        set_plan = r_set.json()["plan_card"]
+        assert set_plan["tool_name"] == "settings_update_plan"
+        assert set_plan["target_version"] == before_rev
+        r_set_confirm = client.post(
+            f"/api/agent/global/plans/{set_plan['plan_id']}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_set_confirm.status_code == 200, r_set_confirm.text
+        after_cfg = set_svc.get_snapshot()
+        assert after_cfg["max_model_calls_per_run"] == 55
+        assert after_cfg["revision"] == before_rev + 1
+
+        # 3) 剧集改台词：仅传自然语言 + 制片页上下文（无 expectedVersion / pipeline_id），自动解析并 CAS 落盘
+        project_id = _create_real_project(client, tokens, title="真实抽屉改稿测试剧")
+        created_ep = ep_repo.create_pipeline(
+            {"project_id": project_id, "title": "第三集·启程", "episode_code": "EP03"}
+        )
+        pipeline_id = str(created_ep["pipeline_id"])
+        s2_v0 = int(ep_repo.get_backbone_stage(pipeline_id, "S2")["stage"]["version"])
+
+        r_ep = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "按批注把台词改成「雨停之后再出发」",
+                "stream": False,
+                "session_id": "sess-drawer-nl-3",
+                "context": {
+                    "page": "制片页",
+                    "projectId": project_id,
+                    "episodeId": "EP03",
+                    "stage": "S2",
+                },
+            },
+        )
+        assert r_ep.status_code == 200, r_ep.text
+        ep_plan = r_ep.json()["plan_card"]
+        assert ep_plan["tool_name"] == "episode_patch_dialogue_plan"
+        assert ep_plan["target_version"] == s2_v0
+        r_ep_confirm = client.post(
+            f"/api/agent/global/plans/{ep_plan['plan_id']}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_ep_confirm.status_code == 200, r_ep_confirm.text
+        s2_after = ep_repo.get_backbone_stage(pipeline_id, "S2")["stage"]
+        assert s2_after["version"] == s2_v0 + 1
+        assert s2_after["current_content"]["dialogue"] == "雨停之后再出发"
+
+
+def test_r2_p1_2_episode_start_orchestration_stage_mapping_cas_and_flat_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R2 P1-2：验证 episode_start_orchestration_plan 的 S3 阶段映射、CAS 409 冲突阻断与平铺 run_id/job_id 回执。"""
+    app, db, tokens = _build_isolated_app(tmp_path, monkeypatch, with_model_resolver=True)
+
+    with TestClient(app) as client:
+        from gw.episode_pipeline import repository as ep_repo
+        from gw.episode_pipeline import service as ep_svc
+
+        project_id = _create_real_project(client, tokens, title="托管阶段与CAS测试剧")
+        created_ep = ep_repo.create_pipeline(
+            {"project_id": project_id, "title": "第四集·追击", "episode_code": "EP04"}
+        )
+        pipeline_id = str(created_ep["pipeline_id"])
+        s3_v0 = int(ep_repo.get_backbone_stage(pipeline_id, "S3")["stage"]["version"])
+
+        # 真实抽屉请求（无 tool_arguments、无 expectedVersion），上下文 stage=S3
+        r_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "发起 S3 单阶段托管",
+                "stream": False,
+                "session_id": "sess-orch-s3",
+                "context": {
+                    "page": "制片页",
+                    "projectId": project_id,
+                    "episodeId": "EP04",
+                    "stage": "S3",
+                },
+            },
+        )
+        assert r_plan.status_code == 200, r_plan.text
+        plan_card = r_plan.json()["plan_card"]
+        assert plan_card["tool_name"] == "episode_start_orchestration_plan"
+        assert plan_card["target_version"] == s3_v0
+        assert plan_card["target_summary"]["stage"] == "S3"
+        plan_id = plan_card["plan_id"]
+
+        # 外部推进 S3 版本（s3_v0 -> s3_v0 + 1），旧计划确认必须 409 VERSION_CONFLICT 且不得启动托管
+        bumped = ep_svc.update_stage_content(
+            pipeline_id,
+            "S3",
+            content={"storyboard_note": "外部已更新分镜"},
+            expected_version=s3_v0,
+            summary="外部并发推进 S3",
+        )
+        s3_v1 = int(bumped["stage"]["version"])
+        assert s3_v1 == s3_v0 + 1
+
+        r_conflict = client.post(
+            f"/api/agent/global/plans/{plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_conflict.status_code == 409, r_conflict.text
+        assert r_conflict.json()["detail"]["code"] == "VERSION_CONFLICT"
+
+        # 携带最新 expected_version 安全重试 -> 真正调用 start_episode_orchestration，stage_range=['S3'] 且回执含非空 run_id/job_id
+        r_retry = client.post(
+            f"/api/agent/global/plans/{plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={"retry": True, "expected_version": s3_v1},
+        )
+        assert r_retry.status_code == 200, r_retry.text
+        body = r_retry.json()
+        assert body["status"] == "executed"
+        receipt = body["receipt"]
+        assert receipt["stage_range"] == ["S3"]
+        assert isinstance(receipt["run_id"], str) and len(receipt["run_id"]) > 0
+        assert isinstance(receipt["job_id"], str) and len(receipt["job_id"]) > 0
+        assert "run=-" not in receipt["summary"]
+        assert "S3" in receipt["summary"]
+
+        # 验证 run_id 真实写入 runtime.sqlite3
+        with db.connect() as conn:
+            run_row = conn.execute(
+                "SELECT run_id FROM runs WHERE run_id = ?", (receipt["run_id"],)
+            ).fetchone()
+        assert run_row is not None
+
+
+def test_r2_p1_3_batch_delete_and_batch_move_atomic_cas_and_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R2 P1-3：验证多素材批量删除推进 revision 无自冲突、陈旧版本 409 零部分删除、逐素材独立 version 批量移动与冲突零部分移动。"""
+    app, _, tokens = _build_isolated_app(tmp_path, monkeypatch)
+
+    with TestClient(app) as client:
+        from gw.asset_registry import repository as asset_repo
+
+        target_project_id = _create_real_project(client, tokens, title="批量移动目标剧")
+
+        # 1) 多素材批量删除：两个素材连续移入回收站成功（不会在第二个素材自触发 409）
+        for aid in ("ast-del-1", "ast-del-2"):
+            asset_repo.register_asset_record(asset_id=aid, name=f"待删素材{aid}", kind="image")
+        r_del_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "批量删除选中素材移入回收站",
+                "stream": False,
+                "session_id": "sess-batch-del",
+                "context": {"page": "资产页", "selectedAssetIds": ["ast-del-1", "ast-del-2"]},
+            },
+        )
+        assert r_del_plan.status_code == 200, r_del_plan.text
+        del_plan_id = r_del_plan.json()["plan_card"]["plan_id"]
+        r_del_confirm = client.post(
+            f"/api/agent/global/plans/{del_plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_del_confirm.status_code == 200, r_del_confirm.text
+        assert r_del_confirm.json()["status"] == "executed"
+        snap_after_del = asset_repo.state().read()
+        assert "ast-del-1" not in snap_after_del["assets"]
+        assert "ast-del-2" not in snap_after_del["assets"]
+
+        # 2) 陈旧版本批量删除：外部推进注册表 revision 后确认 -> 409 VERSION_CONFLICT 且零部分删除
+        for aid in ("ast-del-3", "ast-del-4"):
+            asset_repo.register_asset_record(asset_id=aid, name=f"保底素材{aid}", kind="image")
+        r_del_stale_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "删除这两个素材",
+                "stream": False,
+                "session_id": "sess-batch-del-stale",
+                "context": {"page": "资产页", "selectedAssetIds": ["ast-del-3", "ast-del-4"]},
+            },
+        )
+        stale_del_id = r_del_stale_plan.json()["plan_card"]["plan_id"]
+        # 外部注册一个无关素材，推进注册表 revision
+        asset_repo.register_asset_record(asset_id="ast-bump-rev", name="推进版本", kind="image")
+        r_del_stale_confirm = client.post(
+            f"/api/agent/global/plans/{stale_del_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_del_stale_confirm.status_code == 409, r_del_stale_confirm.text
+        snap_still = asset_repo.state().read()
+        assert "ast-del-3" in snap_still["assets"]
+        assert "ast-del-4" in snap_still["assets"]
+
+        # 3) 多素材批量移动（两个素材各自 version 不同：v1 vs v2）：计划卡自动收集逐素材 version 并整批成功
+        for aid in ("ast-mv-1", "ast-mv-2"):
+            asset_repo.register_asset_record(asset_id=aid, name=f"待移素材{aid}", kind="image")
+
+        def _bump_mv2(raw: dict) -> None:
+            raw["assets"]["ast-mv-2"]["version"] = 2
+
+        asset_repo.state().mutate(_bump_mv2)
+
+        r_mv_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": f"把选中素材移动到项目 {target_project_id}",
+                "stream": False,
+                "session_id": "sess-batch-mv",
+                "context": {"page": "资产页", "selectedAssetIds": ["ast-mv-1", "ast-mv-2"]},
+            },
+        )
+        assert r_mv_plan.status_code == 200, r_mv_plan.text
+        mv_plan_id = r_mv_plan.json()["plan_card"]["plan_id"]
+        r_mv_confirm = client.post(
+            f"/api/agent/global/plans/{mv_plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_mv_confirm.status_code == 200, r_mv_confirm.text
+        assert r_mv_confirm.json()["receipt"]["operation"] == "move_to_project", r_mv_confirm.json()
+        snap_after_mv = asset_repo.state().read()["assets"]
+        assert snap_after_mv["ast-mv-1"]["project_id"] == target_project_id
+        assert snap_after_mv["ast-mv-2"]["project_id"] == target_project_id
+
+        # 4) 批量移动版本冲突：仅第二个素材被外部修改 -> 409 VERSION_CONFLICT 且第一个素材零部分移动
+        for aid in ("ast-mv-3", "ast-mv-4"):
+            asset_repo.register_asset_record(asset_id=aid, name=f"冲突素材{aid}", kind="image")
+        r_mv_conflict_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": f"把选中素材归入项目 {target_project_id}",
+                "stream": False,
+                "session_id": "sess-batch-mv-conflict",
+                "context": {"page": "资产页", "selectedAssetIds": ["ast-mv-3", "ast-mv-4"]},
+            },
+        )
+        mv_conflict_id = r_mv_conflict_plan.json()["plan_card"]["plan_id"]
+
+        def _bump_mv4(raw: dict) -> None:
+            raw["assets"]["ast-mv-4"]["version"] = 3
+
+        asset_repo.state().mutate(_bump_mv4)
+
+        r_mv_conflict_confirm = client.post(
+            f"/api/agent/global/plans/{mv_conflict_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_mv_conflict_confirm.status_code == 409, r_mv_conflict_confirm.text
+        assert not asset_repo.get_asset("ast-mv-3").get("project_id")
+        assert not asset_repo.get_asset("ast-mv-4").get("project_id")

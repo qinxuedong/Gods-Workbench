@@ -482,3 +482,70 @@ test('QIN-766 风险项: 取消作废、409 冲突报错与安全重试、暗/�
   assert.equal(refreshed[0].plan_id, 'plan-cas-002');
   off();
 });
+
+test('QIN-766 R2 P2-1: 计划执行完成真实触发资产 asset-refresh、制片 WorkbenchProduction.reloadBus 与设置区块重载', async () => {
+  const host = createHost(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+  const windowMessages = [];
+  const iframeMessages = [];
+  let prodReloadCalls = 0;
+  let settingsSectionClicks = 0;
+
+  // 1) 模拟资产页主窗口与嵌入 iframe 监听 postMessage('asset-refresh')（与 asset-manager.js:13241 一致）
+  host.win.postMessage = (msg, origin) => {
+    windowMessages.push({ msg, origin });
+  };
+  const fakeIframe = host.doc.createElement('iframe');
+  fakeIframe.contentWindow = {
+    postMessage(msg, origin) {
+      iframeMessages.push({ msg, origin });
+    },
+  };
+  host.doc.body.appendChild(fakeIframe);
+
+  // 2) 模拟制片页导出的真实 WorkbenchProduction.reloadBus（与 production-controller.js:1939 一致）
+  host.win.WorkbenchProduction = {
+    reloadBus() {
+      prodReloadCalls += 1;
+    },
+  };
+
+  // 3) 模拟设置页已绑定的 [data-section="general"] 按钮点击重载（与 settings.js:532 一致）
+  const settingsBtn = host.doc.createElement('button');
+  settingsBtn.setAttribute('data-section', 'general');
+  settingsBtn.classList.add('active');
+  settingsBtn.addEventListener('click', () => {
+    settingsSectionClicks += 1;
+  });
+  host.doc.body.appendChild(settingsBtn);
+
+  // 触发资产域计划完成事件
+  host.win.dispatchEvent(
+    new host.win.CustomEvent('gw:agent-plan-executed', {
+      detail: { plan_id: 'p-ast', tool_name: 'asset_batch_tag_plan', refresh_scope: 'assets' },
+    })
+  );
+  assert.ok(
+    windowMessages.some(m => m.msg?.type === 'asset-refresh'),
+    '资产域写后应向当前窗口派发 asset-refresh'
+  );
+  assert.ok(
+    iframeMessages.some(m => m.msg?.type === 'asset-refresh'),
+    '资产域写后应向同源 iframe 派发 asset-refresh'
+  );
+
+  // 触发制片域计划完成事件
+  host.win.dispatchEvent(
+    new host.win.CustomEvent('gw:agent-plan-executed', {
+      detail: { plan_id: 'p-ep', tool_name: 'episode_patch_dialogue_plan', refresh_scope: 'production' },
+    })
+  );
+  assert.equal(prodReloadCalls, 1, '制片域写后应调用 WorkbenchProduction.reloadBus()');
+
+  // 触发设置域计划完成事件
+  host.win.dispatchEvent(
+    new host.win.CustomEvent('gw:agent-plan-executed', {
+      detail: { plan_id: 'p-set', tool_name: 'settings_update_plan', refresh_scope: 'settings' },
+    })
+  );
+  assert.equal(settingsSectionClicks, 1, '设置域写后应触发当前 [data-section] 按钮重载设置快照');
+});

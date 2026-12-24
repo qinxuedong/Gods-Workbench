@@ -1247,10 +1247,14 @@ async def confirm_global_agent_plan(
     expected_version = (
         int(raw_ver) if isinstance(raw_ver, int) and not isinstance(raw_ver, bool) else None
     )
+    from gw.core.session import SESSION_COOKIE_NAME
+
     retry = bool(payload.get("retry", False))
+    session_token = str(request.cookies.get(SESSION_COOKIE_NAME) or "")
     return await _require_global_agent_integration(request).confirm_global_plan(
         plan_id,
         auth=auth,
+        session_token=session_token,
         expected_version=expected_version,
         retry=retry,
     )

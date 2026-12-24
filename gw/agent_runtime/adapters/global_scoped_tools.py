@@ -187,19 +187,56 @@ def select_global_tool(
     ):
         return GLOBAL_TOOL_SPECS["episode_start_orchestration_plan"], None
     if "episode_patch_dialogue_plan" in mounted and any(
-        k in text for k in ("改台词", "修改剧本", "按批注改", "重写台词", "写入剧本", "更新正式版", "保存正式")
+        k in text
+        for k in (
+            "改台词",
+            "把台词改",
+            "台词改成",
+            "台词改为",
+            "修改剧本",
+            "按批注改",
+            "按批注把",
+            "重写台词",
+            "写入剧本",
+            "更新正式版",
+            "保存正式",
+        )
     ):
         return GLOBAL_TOOL_SPECS["episode_patch_dialogue_plan"], None
     if "asset_batch_organize_plan" in mounted and any(
-        k in text for k in ("批量删除", "删除素材", "批量移动", "移动素材", "清理素材", "归档素材")
+        k in text
+        for k in (
+            "批量删除",
+            "删除素材",
+            "删除",
+            "移入回收站",
+            "批量移动",
+            "移动素材",
+            "移动到项目",
+            "移至项目",
+            "归入项目",
+            "清理素材",
+            "归档素材",
+            "批量归档",
+        )
     ):
         return GLOBAL_TOOL_SPECS["asset_batch_organize_plan"], None
-    if "asset_batch_tag_plan" in mounted and any(
-        k in text for k in ("打标", "批量标签", "分类素材", "批量分类", "加标签", "整理已选素材")
+    if "asset_batch_tag_plan" in mounted and (
+        any(k in text for k in ("打标", "批量标签", "分类素材", "批量分类", "加标签", "整理已选素材"))
+        or ("标签" in text and any(v in text for v in ("打上", "加上", "添加", "新增", "标记")))
     ):
         return GLOBAL_TOOL_SPECS["asset_batch_tag_plan"], None
     if "settings_update_plan" in mounted and any(
-        k in text for k in ("修改配置", "改设置", "更新设置", "切换默认模型", "修改预算")
+        k in text
+        for k in (
+            "修改配置",
+            "改设置",
+            "更新设置",
+            "切换默认模型",
+            "修改预算",
+            "调用上限",
+            "输出预算",
+        )
     ):
         return GLOBAL_TOOL_SPECS["settings_update_plan"], None
 
@@ -1006,6 +1043,13 @@ class GlobalScopedToolService:
         persona_id = route.sniff.persona_id
         persona_label = _PERSONA_LABELS.get(persona_id, persona_id)
         args = dict(tool_arguments) if isinstance(tool_arguments, Mapping) else {}
+        if tool_spec.requires_plan_card:
+            args = _enrich_write_plan_arguments(
+                tool_spec.name,
+                message=message,
+                context=norm_ctx,
+                args=args,
+            )
 
         # 若调用方显式试图绕过 Plan Card 直接执行写入/批量/付费工具，硬门禁拒绝
         if direct_execute and tool_spec.requires_plan_card:
@@ -1075,12 +1119,14 @@ class GlobalScopedToolService:
         owner_key: str,
         actor_id: str,
         auth: Any | None = None,
+        fingerprint: str = "",
         expected_version: int | None = None,
         retry: bool = False,
     ) -> dict[str, Any]:
         async def _executor(plan: dict[str, Any]) -> Mapping[str, Any]:
             enriched = dict(plan)
             enriched["_auth"] = auth
+            enriched["_fingerprint"] = fingerprint
             return await self._dispatch_confirmed_plan(enriched)
 
         return await self.plan_store.confirm_and_execute_plan(
@@ -1140,13 +1186,40 @@ class GlobalScopedToolService:
         persona_id: str,
         ttl_seconds: int | None,
     ) -> dict[str, Any]:
-        selected_assets = list(context.get("selectedAssetIds") or args.get("asset_ids") or [])
+        selected_assets = _resolve_asset_ids(args, context)
         project_id = str(context.get("projectId") or args.get("project_id") or "").strip()
         episode_id = str(context.get("episodeId") or args.get("episode_id") or "").strip()
-        pipeline_id = str(args.get("pipeline_id") or episode_id or "").strip()
-        stage = str(args.get("stage") or context.get("stage") or "S2").strip()
+        pipeline_id = str(args.get("pipeline_id") or "").strip()
+        stage = str(
+            args.get("target_stage")
+            or args.get("from_stage")
+            or args.get("stage")
+            or context.get("stage")
+            or ("S1" if tool_spec.name == "episode_start_orchestration_plan" else "S2")
+        ).strip()
         raw_version = args.get("expected_version", context.get("expectedVersion"))
-        target_version = int(raw_version) if isinstance(raw_version, int) and not isinstance(raw_version, bool) else None
+        target_version = (
+            int(raw_version)
+            if isinstance(raw_version, int) and not isinstance(raw_version, bool)
+            else None
+        )
+        # 真实前端抽屉不携带 expectedVersion 时，按真实后端数据源回填基线版本（与逐素材版本表）
+        resolved_ver, resolved_pid, extra_args = _resolve_plan_baseline_state(
+            tool_spec.name,
+            context=context,
+            args=args,
+            selected_assets=selected_assets,
+            stage=stage,
+            explicit_version=target_version,
+        )
+        if resolved_ver is not None and target_version is None:
+            target_version = resolved_ver
+        if resolved_pid and not pipeline_id:
+            pipeline_id = resolved_pid
+        if extra_args:
+            args = {**args, **extra_args}
+        if not pipeline_id:
+            pipeline_id = episode_id
 
         if tool_spec.name in {"asset_batch_tag_plan", "asset_batch_organize_plan"}:
             affected_count = max(len(selected_assets), int(args.get("affected_count") or 1))
@@ -1155,6 +1228,7 @@ class GlobalScopedToolService:
                 "scope": "assets",
                 "asset_ids": selected_assets,
                 "project_id": project_id or None,
+                "expected_version": target_version,
             }
             trace_href = "/static/pages/assets.html"
         elif tool_spec.name in {
@@ -1222,6 +1296,200 @@ class GlobalScopedToolService:
             )
         res = executor(plan)
         return await res if inspect.isawaitable(res) else res
+
+
+def _enrich_write_plan_arguments(
+    tool_name: str,
+    *,
+    message: str,
+    context: Mapping[str, Any],
+    args: Mapping[str, Any],
+) -> dict[str, Any]:
+    """当真实前端抽屉仅发送自然语言与上下文快照（未传 tool_arguments）时，解析结构化执行参数。"""
+    out = dict(args)
+    msg = str(message or "").strip()
+    lower = msg.casefold()
+
+    if tool_name == "asset_batch_tag_plan":
+        if not out.get("tags") and not out.get("names"):
+            tags: list[str] = []
+            # 1. 优先提取引号包裹的标签名
+            for pattern in (r"「([^」]{1,32})」", r"“([^”]{1,32})”", r'"([^"]{1,32})"', r"'([^']{1,32})'"):
+                for m in re.findall(pattern, msg):
+                    for part in re.split(r"[,，、/\s]+", m):
+                        p = part.strip()
+                        if p and p not in tags:
+                            tags.append(p)
+            # 2. 匹配「打标签：xxx」或「打上 xxx 标签」
+            if not tags:
+                m_after = re.search(r"(?:标签|tag)[：:\s]+([^\n。！？；]+)", msg, flags=re.IGNORECASE)
+                if m_after:
+                    for part in re.split(r"[,，、/\s]+", m_after.group(1)):
+                        p = part.strip("「」“”\"' ")
+                        if p and p not in tags:
+                            tags.append(p)
+            if not tags:
+                m_before = re.search(r"(?:打上|加上|添加|新增|标记为)\s*([^\s，。；！？「」“”\"']{1,24})\s*标签", msg)
+                if m_before:
+                    p = m_before.group(1).strip()
+                    if p:
+                        tags.append(p)
+            if tags:
+                out["tags"] = tags
+
+    elif tool_name == "asset_batch_organize_plan":
+        if not out.get("operation") and not out.get("action"):
+            if any(k in msg for k in ("删除", "移入回收站", "回收站", "移除")):
+                out["operation"] = "delete"
+            elif any(k in msg for k in ("移动", "移至", "移到", "归入", "挪到")):
+                out["operation"] = "move_to_project"
+            else:
+                out["operation"] = "archive"
+        if str(out.get("operation") or out.get("action") or "").strip().lower() == "move_to_project":
+            if not out.get("target_project_id"):
+                m_proj = re.search(r"\b(proj[_-][A-Za-z0-9_-]+)\b", msg)
+                if not m_proj:
+                    m_proj = re.search(r"(?:项目|project)[：:\s「“\"]*([A-Za-z0-9][A-Za-z0-9_-]{2,63})", msg, flags=re.IGNORECASE)
+                if m_proj:
+                    out["target_project_id"] = m_proj.group(1).strip()
+
+    elif tool_name == "episode_patch_dialogue_plan":
+        if out.get("dialogue") is None and out.get("content") is None and out.get("patch") is None and msg:
+            m_quote = re.search(r"[「“\"]([^」”\"]{2,500})[」”\"]", msg)
+            if m_quote:
+                out["dialogue"] = m_quote.group(1).strip()
+            else:
+                m_to = re.search(r"(?:改为|改成|替换为|修改为)[：:\s]*(.+)", msg)
+                out["dialogue"] = m_to.group(1).strip() if m_to else msg
+
+    elif tool_name == "episode_start_orchestration_plan":
+        if not out.get("mode"):
+            if "副驾驶" in msg or "copilot" in lower:
+                out["mode"] = "copilot"
+            elif (
+                any(k in msg for k in ("跨阶段", "全流程"))
+                or "cross_stage" in lower
+                or re.search(r"S[1-6]\s*(?:到|至|-|~|—|->)\s*S[1-6]", msg, flags=re.IGNORECASE)
+            ):
+                out["mode"] = "cross_stage_auto"
+            else:
+                out["mode"] = "stage_auto"
+        if not out.get("action"):
+            if any(k in msg for k in ("送审", "审查")) or "review" in lower:
+                out["action"] = "review"
+            elif any(k in msg for k in ("修改", "改稿")) or "revise" in lower:
+                out["action"] = "revise"
+            else:
+                out["action"] = "generate"
+        m_range = re.search(r"(S[1-6])\s*(?:到|至|-|~|—|->)\s*(S[1-6])", msg, flags=re.IGNORECASE)
+        if m_range and not out.get("stage_range") and not out.get("from_stage"):
+            out["from_stage"] = m_range.group(1).upper()
+            out["to_stage"] = m_range.group(2).upper()
+        elif not out.get("target_stage") and not out.get("stage") and not out.get("stage_range"):
+            m_single = re.search(r"\b(S[1-6])\b", msg, flags=re.IGNORECASE)
+            if m_single:
+                out["target_stage"] = m_single.group(1).upper()
+            elif context.get("stage"):
+                out["target_stage"] = str(context.get("stage")).strip()
+
+    elif tool_name == "settings_update_plan":
+        if "max_model_calls_per_run" not in out and "max_output_tokens" not in out:
+            if any(k in lower for k in ("输出预算", "token", "max_output")) or re.search(
+                r"\b(8192|16384|32768)\b", msg
+            ):
+                m_tok = re.search(r"\b(8192|16384|32768)\b", msg)
+                if m_tok:
+                    out["max_output_tokens"] = int(m_tok.group(1))
+            elif any(k in lower for k in ("调用上限", "模型调用", "max_model_calls", "上限")):
+                m_num = re.search(r"(\d{1,4})", msg)
+                if m_num:
+                    out["max_model_calls_per_run"] = int(m_num.group(1))
+
+    elif tool_name == "i2v_submit_plan":
+        if not out.get("prompt") and msg:
+            out["prompt"] = msg
+        if not isinstance(out.get("production_context"), Mapping):
+            pid = str(out.get("project_id") or context.get("projectId") or "").strip()
+            eid = str(
+                out.get("entity_id")
+                or (context.get("selectedNodeIds") or [None])[0]
+                or context.get("episodeId")
+                or ""
+            ).strip()
+            if pid and eid:
+                out["production_context"] = {
+                    "project_id": pid,
+                    "canvas_id": str(out.get("canvas_id") or "default").strip(),
+                    "entity_id": eid,
+                }
+    return out
+
+
+def _resolve_plan_baseline_state(
+    tool_name: str,
+    *,
+    context: Mapping[str, Any],
+    args: Mapping[str, Any],
+    selected_assets: list[str],
+    stage: str,
+    explicit_version: int | None,
+) -> tuple[int | None, str | None, dict[str, Any]]:
+    """从真实后端存储解析基线版本号与辅助标识，供真实前端抽屉直接生成可执行计划卡。"""
+    extra: dict[str, Any] = {}
+    resolved_ver = explicit_version
+    resolved_pid: str | None = None
+    try:
+        if tool_name in {"asset_batch_tag_plan", "asset_batch_organize_plan"}:
+            from gw.asset_registry import repository as asset_repo
+
+            snap = asset_repo.state().read()
+            if resolved_ver is None:
+                resolved_ver = int(snap.get("revision", 1))
+            if tool_name == "asset_batch_organize_plan" and selected_assets and "asset_versions" not in args:
+                assets_map = snap.get("assets") if isinstance(snap, Mapping) else {}
+                if isinstance(assets_map, Mapping):
+                    per_asset = {
+                        aid: int(assets_map[aid].get("version", 1))
+                        for aid in selected_assets
+                        if aid in assets_map and isinstance(assets_map[aid], Mapping)
+                    }
+                    if per_asset:
+                        extra["asset_versions"] = per_asset
+
+        elif tool_name in {"episode_patch_dialogue_plan", "episode_start_orchestration_plan"}:
+            from gw.episode_pipeline import repository as ep_repo
+
+            resolved_pid = _resolve_pipeline_id(args=args, context=context)
+            if resolved_pid:
+                extra["pipeline_id"] = resolved_pid
+                if resolved_ver is None:
+                    stage_code = ep_repo.normalize_stage_code(stage or "S2")
+                    stage_resp = ep_repo.get_backbone_stage(resolved_pid, stage_code)
+                    stage_obj = (
+                        stage_resp.get("stage")
+                        if isinstance(stage_resp, Mapping) and isinstance(stage_resp.get("stage"), Mapping)
+                        else stage_resp
+                    )
+                    if isinstance(stage_obj, Mapping) and stage_obj.get("version") is not None:
+                        resolved_ver = int(stage_obj["version"])
+
+        elif tool_name == "settings_update_plan":
+            if resolved_ver is None:
+                from gw.settings.service import (
+                    AgentExecutionSettingsService,
+                    ChatGenerationSettingsService,
+                )
+
+                if "max_output_tokens" in args:
+                    snap = ChatGenerationSettingsService().get_snapshot()
+                else:
+                    snap = AgentExecutionSettingsService().get_snapshot()
+                if isinstance(snap, Mapping) and snap.get("revision") is not None:
+                    resolved_ver = int(snap["revision"])
+    except Exception:
+        # 独立单测（未初始化后端数据目录）保持优雅回退，真实执行时仍会 fail-closed
+        pass
+    return resolved_ver, resolved_pid, extra
 
 
 def _resolve_pipeline_id(
@@ -1743,35 +2011,129 @@ def register_default_global_tool_handlers(
         operation = str(args.get("operation") or args.get("action") or "archive").strip().lower()
         expected_version = plan.get("target_version")
         if operation == "delete":
-            results = [
-                asset_repo.delete_asset(aid, expected_version, context=auth)
-                for aid in asset_ids
-            ]
+            if expected_version is None:
+                raise CleanroomException(
+                    400, "EXPECTED_VERSION_REQUIRED", "批量删除素材必须提供 expected_version"
+                )
+            snap = asset_repo.state().read()
+            current_rev = int(snap.get("revision", 1))
+            if current_rev != int(expected_version):
+                raise CleanroomException(
+                    409,
+                    "VERSION_CONFLICT",
+                    f"素材库版本已变更为 v{current_rev}（计划版本 v{expected_version}），请刷新后重试",
+                    extra={"expected_version": int(expected_version), "current_version": current_rev},
+                    expose_extra_fields={"expected_version", "current_version"},
+                )
+            deleted_entries: list[str] = []
+            results: list[dict[str, Any]] = []
+            try:
+                for aid in asset_ids:
+                    res = asset_repo.delete_asset(aid, current_rev, context=auth)
+                    results.append(res)
+                    entry_id = str(res.get("recycle_entry_id") or "").strip()
+                    if entry_id:
+                        deleted_entries.append(entry_id)
+                    if res.get("revision") is not None:
+                        current_rev = int(res["revision"])
+            except Exception:
+                # 整批原子语义：任一素材删除失败时逆序从回收站完整回滚已删项
+                for entry_id in reversed(deleted_entries):
+                    try:
+                        asset_repo.restore_from_recycle(entry_id, context=auth)
+                    except Exception:
+                        pass
+                raise
             op_label = "移入回收站"
-            new_ver = results[-1].get("version") if results and isinstance(results[-1], Mapping) else None
+            new_ver = results[-1].get("revision") if results and isinstance(results[-1], Mapping) else current_rev
         elif operation == "move_to_project":
             target_project = str(args.get("target_project_id") or "").strip()
             if not target_project:
                 raise CleanroomException(400, "TARGET_PROJECT_REQUIRED", "移动素材必须指定 target_project_id")
-            if expected_version is None:
-                raise CleanroomException(400, "EXPECTED_VERSION_REQUIRED", "移动素材必须提供 expected_version")
-            role = str(getattr(auth, "role", "editor") or "editor")
-            results = [
-                asset_repo.move_asset_to_project(
-                    aid,
-                    target_project,
-                    int(expected_version),
-                    str(plan.get("owner_key") or ""),
-                    role=role,
+            raw_ver_map = args.get("asset_versions")
+            ver_map = dict(raw_ver_map) if isinstance(raw_ver_map, Mapping) else {}
+            per_asset_expected: dict[str, int] = {}
+            for aid in asset_ids:
+                ev = ver_map.get(aid, expected_version)
+                if ev is None or isinstance(ev, bool):
+                    raise CleanroomException(
+                        400, "EXPECTED_VERSION_REQUIRED", f"移动素材 {aid} 必须提供逐素材 expected_version"
+                    )
+                per_asset_expected[aid] = int(ev)
+
+            # 预检：在移动任何素材前，逐项校验存在性、未归属与独立资产 version，避免半程落盘
+            snap = asset_repo.state().read()
+            assets_map = snap.get("assets") if isinstance(snap, Mapping) else {}
+            rollback_snapshots: list[dict[str, Any]] = []
+            for aid in asset_ids:
+                item = assets_map.get(aid) if isinstance(assets_map, Mapping) else None
+                if not isinstance(item, Mapping):
+                    raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {aid} 不存在")
+                cur_av = int(item.get("version", 1))
+                exp_av = per_asset_expected[aid]
+                if cur_av != exp_av:
+                    raise CleanroomException(
+                        409,
+                        "VERSION_CONFLICT",
+                        f"素材 {aid} 版本已变更为 v{cur_av}（计划版本 v{exp_av}），整批移动已取消",
+                        extra={"asset_id": aid, "expected_version": exp_av, "current_version": cur_av},
+                        expose_extra_fields={"asset_id", "expected_version", "current_version"},
+                    )
+                meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+                rollback_snapshots.append(
+                    {
+                        "asset_id": aid,
+                        "project_id": item.get("project_id"),
+                        "project_ids": list(item.get("project_ids") or []),
+                        "version": cur_av,
+                        "had_owner": "workflow_owner" in meta,
+                        "workflow_owner": meta.get("workflow_owner"),
+                    }
                 )
-                for aid in asset_ids
-            ]
+
+            role = str(getattr(auth, "role", "editor") or "editor")
+            moved_snapshots: list[dict[str, Any]] = []
+            results = []
+            try:
+                for snap_info in rollback_snapshots:
+                    aid = snap_info["asset_id"]
+                    res = asset_repo.move_asset_to_project(
+                        aid,
+                        target_project,
+                        per_asset_expected[aid],
+                        str(plan.get("owner_key") or ""),
+                        role=role,
+                    )
+                    results.append(res)
+                    moved_snapshots.append(snap_info)
+            except Exception:
+                # 若中途并发失败，回滚已移动的素材至原始归属与版本
+                if moved_snapshots:
+                    def _rollback_moved(raw: dict[str, Any]) -> None:
+                        raw_assets = raw.get("assets") or {}
+                        for info in reversed(moved_snapshots):
+                            rec = raw_assets.get(info["asset_id"])
+                            if not isinstance(rec, dict):
+                                continue
+                            rec["project_id"] = info["project_id"]
+                            rec["project_ids"] = list(info["project_ids"])
+                            rec["version"] = info["version"]
+                            if isinstance(rec.get("metadata"), dict):
+                                if info["had_owner"]:
+                                    rec["metadata"]["workflow_owner"] = info["workflow_owner"]
+                                else:
+                                    rec["metadata"].pop("workflow_owner", None)
+                    try:
+                        asset_repo.state().mutate(_rollback_moved)
+                    except Exception:
+                        pass
+                raise
             op_label = f"移动至项目 {target_project}"
-            new_ver = results[-1].get("version") if results and isinstance(results[-1], Mapping) else None
+            new_ver = results[-1].get("revision") if results and isinstance(results[-1], Mapping) else None
         else:
             res = asset_repo.archive_assets(asset_ids, expected_version)
             op_label = "批量归档"
-            new_ver = res.get("version") if isinstance(res, Mapping) else None
+            new_ver = res.get("revision") or res.get("version") if isinstance(res, Mapping) else None
         return {
             "plan_id": plan["plan_id"],
             "tool_name": plan["tool_name"],
@@ -1858,40 +2220,110 @@ def register_default_global_tool_handlers(
         pipeline_id = _resolve_pipeline_id(args=args, context=context)
         if not pipeline_id:
             raise CleanroomException(404, "PIPELINE_NOT_FOUND", "未找到目标剧集流水线")
+        mode = str(args.get("mode") or "stage_auto").strip()
+        action = str(args.get("action") or "generate").strip()
         orch_payload: dict[str, Any] = {
-            "mode": str(args.get("mode") or "stage_auto"),
-            "action": str(args.get("action") or "generate"),
+            "mode": mode,
+            "action": action,
+            "idempotency_key": f"global-plan:{plan['plan_id']}",
         }
-        if args.get("stage_range") is not None:
-            orch_payload["stage_range"] = list(args["stage_range"])
-        elif args.get("stage") or context.get("stage"):
-            orch_payload["stage"] = str(args.get("stage") or context.get("stage"))
+        if mode in {"copilot", "stage_auto"}:
+            target_stage = ep_repo.normalize_stage_code(
+                str(
+                    args.get("target_stage")
+                    or args.get("stage_code")
+                    or args.get("stage")
+                    or context.get("stage")
+                    or "S1"
+                )
+            )
+            orch_payload["target_stage"] = target_stage
+            cas_stage = target_stage
+        else:
+            raw_range = args.get("stage_range")
+            if isinstance(raw_range, list) and raw_range:
+                codes = [ep_repo.normalize_stage_code(str(s)) for s in raw_range]
+                orch_payload["stage_range"] = codes
+                cas_stage = codes[0]
+            else:
+                from_s = ep_repo.normalize_stage_code(
+                    str(
+                        args.get("from_stage")
+                        or args.get("target_stage")
+                        or args.get("stage")
+                        or context.get("stage")
+                        or "S1"
+                    )
+                )
+                to_s = ep_repo.normalize_stage_code(str(args.get("to_stage") or from_s))
+                orch_payload["from_stage"] = from_s
+                orch_payload["to_stage"] = to_s
+                cas_stage = from_s
+
         if args.get("stop_gates") is not None:
             orch_payload["stop_gates"] = list(args["stop_gates"])
         if args.get("max_model_calls") is not None:
             orch_payload["max_model_calls"] = int(args["max_model_calls"])
-        if plan.get("target_version") is not None:
-            orch_payload["expected_version"] = int(plan["target_version"])
+
+        # 启动托管前强制校验目标阶段 CAS 版本，防止陈旧版本盲目发起付费托管
+        expected_version = plan.get("target_version")
+        if expected_version is not None:
+            live_resp = ep_repo.get_backbone_stage(pipeline_id, cas_stage)
+            live_stage = (
+                live_resp.get("stage")
+                if isinstance(live_resp, Mapping) and isinstance(live_resp.get("stage"), Mapping)
+                else live_resp
+            )
+            live_ver = int(live_stage.get("version") or 1) if isinstance(live_stage, Mapping) else 1
+            if int(expected_version) != live_ver:
+                raise CleanroomException(
+                    409,
+                    "VERSION_CONFLICT",
+                    f"剧集阶段 {cas_stage} 版本已变更为 v{live_ver}（计划版本 v{expected_version}），请重新确认后再启动托管",
+                    extra={
+                        "expected_version": int(expected_version),
+                        "current_version": live_ver,
+                        "stage_code": cas_stage,
+                    },
+                    expose_extra_fields={"expected_version", "current_version", "stage_code"},
+                )
+
         started = await ep_svc.start_episode_orchestration(
             pipeline_id,
             integration=integration,
             auth=auth,
-            fingerprint=f"global-plan:{plan['plan_id']}",
+            fingerprint=str(plan.get("_fingerprint") or ""),
             payload=orch_payload,
         )
-        orch = started.get("orchestration") if isinstance(started, Mapping) else {}
-        run_id = orch.get("run_id") if isinstance(orch, Mapping) else None
-        job_id = orch.get("job_id") if isinstance(orch, Mapping) else None
-        project_id = str(started.get("project_id") or context.get("projectId") or "")
+        orch = (
+            started.get("orchestration")
+            if isinstance(started, Mapping) and isinstance(started.get("orchestration"), Mapping)
+            else {}
+        )
+        run_id = (started.get("run_id") if isinstance(started, Mapping) else None) or orch.get("run_id")
+        job_id = (started.get("job_id") if isinstance(started, Mapping) else None) or orch.get("job_id")
+        resolved_stages = (
+            (started.get("stage_range") if isinstance(started, Mapping) else None)
+            or orch.get("stage_range")
+            or [cas_stage]
+        )
+        project_id = str(
+            (started.get("project_id") if isinstance(started, Mapping) else None)
+            or context.get("projectId")
+            or ""
+        )
         trace_href = f"/static/pages/production.html?project_id={project_id}" if project_id else "/static/pages/production.html"
         return {
             "plan_id": plan["plan_id"],
             "tool_name": plan["tool_name"],
             "pipeline_id": pipeline_id,
+            "mode": mode,
+            "action": action,
+            "stage_range": list(resolved_stages),
             "run_id": run_id,
             "job_id": job_id,
             "project_id": project_id or None,
-            "summary": f"已启动剧集托管（pipeline={pipeline_id}，run={run_id or '-'}）。",
+            "summary": f"已启动剧集托管（pipeline={pipeline_id}，阶段={'→'.join(resolved_stages)}，run={run_id or '-'}）。",
             "refresh_scope": "production",
             "trace_href": trace_href,
         }

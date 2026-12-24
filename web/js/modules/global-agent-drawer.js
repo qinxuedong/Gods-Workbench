@@ -1166,11 +1166,18 @@
   function handlePlanExecutedRefresh(event) {
     const detail = event && typeof event === 'object' && event.detail ? event.detail : {};
     const scope = String(detail.refresh_scope || 'workbench');
+    const toolName = String(detail.tool_name || '');
+    const isAssetsScope = scope === 'assets' || toolName.startsWith('asset_');
+    const isProductionScope =
+      scope === 'production' || toolName.startsWith('episode_') || toolName.startsWith('i2v_');
+    const isSettingsScope = scope === 'settings' || toolName === 'settings_update_plan';
+
     // 1. 立即同步抽屉上下文胶囊（刷新版本号/选中态）
     try {
       if (state.open && typeof renderCapsules === 'function') renderCapsules();
     } catch (_) {}
-    // 2. 触发已注册的域刷新回调
+
+    // 2. 触发显式注册的域刷新回调
     for (const key of [scope, '*']) {
       const set = planRefreshHandlers.get(key);
       if (!set) continue;
@@ -1180,38 +1187,83 @@
         } catch (_) {}
       }
     }
-    // 3. 兼容宿主页面已暴露的控制器刷新钩子
-    const hostHooks = [
-      scope === 'assets' ? global.GWAssetLibrary?.refresh : null,
-      scope === 'assets' ? global.GWAssetRegistry?.refresh : null,
-      scope === 'production' ? global.GWEpisodePipeline?.refresh : null,
-      scope === 'settings' ? global.GWSettings?.refresh : null,
-      global.WorkbenchContext?.notifyPlanExecuted,
-    ];
-    for (const hook of hostHooks) {
-      if (typeof hook === 'function') {
+
+    const hostDoc = global.document;
+    const origin = global.location?.origin;
+    const validOrigin = origin && origin !== 'null' ? origin : '*';
+    const frames =
+      typeof hostDoc?.querySelectorAll === 'function' ? [...hostDoc.querySelectorAll('iframe')] : [];
+
+    // 3. 资产域真实刷新：向当前窗口与同源 iframe 派发 asset-manager.js 已监听的 `asset-refresh` 消息
+    if (isAssetsScope) {
+      try {
+        if (typeof global.postMessage === 'function') {
+          global.postMessage(
+            { type: 'asset-refresh', source: 'global-agent-drawer', detail },
+            validOrigin
+          );
+        }
+      } catch (_) {}
+      for (const frame of frames) {
         try {
-          hook(detail);
+          if (frame?.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
+            frame.contentWindow.postMessage(
+              { type: 'asset-refresh', source: 'global-agent-drawer', detail },
+              validOrigin
+            );
+          }
         } catch (_) {}
       }
     }
-    // 4. 通知同源嵌入 iframe（如资产库 iframe）同步刷新视图
-    try {
-      const origin = global.location?.origin;
-      if (origin && origin !== 'null' && typeof doc?.querySelectorAll === 'function') {
-        const frames = doc.querySelectorAll('iframe');
-        for (const frame of frames) {
-          try {
-            if (frame?.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
-              frame.contentWindow.postMessage(
-                { type: PLAN_EXECUTED_EVENT, detail },
-                origin
-              );
-            }
-          } catch (_) {}
+
+    // 4. 制片域真实刷新：调用 production-controller.js 导出的 WorkbenchProduction.reloadBus()
+    if (isProductionScope) {
+      try {
+        if (typeof global.WorkbenchProduction?.reloadBus === 'function') {
+          void global.WorkbenchProduction.reloadBus();
         }
+      } catch (_) {}
+      for (const frame of frames) {
+        try {
+          if (typeof frame?.contentWindow?.WorkbenchProduction?.reloadBus === 'function') {
+            void frame.contentWindow.WorkbenchProduction.reloadBus();
+          }
+        } catch (_) {}
       }
-    } catch (_) {}
+    }
+
+    // 5. 设置域真实刷新：复用 settings.js 已绑定的 [data-section] 点击重拉机制（刷新调用上限与输出预算）
+    if (isSettingsScope) {
+      const triggerSettingsReload = targetDoc => {
+        if (!targetDoc || typeof targetDoc.querySelector !== 'function') return false;
+        const btn =
+          targetDoc.querySelector('[data-section="general"].active') ||
+          targetDoc.querySelector('[data-section].active') ||
+          targetDoc.querySelector('[data-section="general"]');
+        if (btn && typeof btn.click === 'function') {
+          btn.click();
+          return true;
+        }
+        return false;
+      };
+      try {
+        triggerSettingsReload(hostDoc);
+      } catch (_) {}
+      for (const frame of frames) {
+        try {
+          if (frame?.contentDocument) triggerSettingsReload(frame.contentDocument);
+        } catch (_) {}
+      }
+    }
+
+    // 6. 同步向同源嵌入 iframe 广播计划完成事件
+    for (const frame of frames) {
+      try {
+        if (frame?.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
+          frame.contentWindow.postMessage({ type: PLAN_EXECUTED_EVENT, detail }, validOrigin);
+        }
+      } catch (_) {}
+    }
   }
 
   try {

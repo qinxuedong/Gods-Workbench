@@ -877,16 +877,19 @@ class AgentIntegration:
         plan_id: str,
         *,
         auth: AuthContext,
+        session_token: str = "",
         expected_version: int | None = None,
         retry: bool = False,
     ) -> dict[str, Any]:
         """校验主体归属并幂等确认执行计划卡。"""
         actor_id = str(auth.subject or auth.display_name or auth.role or "anonymous")
+        fingerprint = _token_fingerprint(session_token) if session_token else ""
         return await self.global_tool_service.confirm_plan(
             plan_id,
             owner_key=owner_key_for_context(auth),
             actor_id=actor_id,
             auth=auth,
+            fingerprint=fingerprint,
             expected_version=expected_version,
             retry=retry,
         )
