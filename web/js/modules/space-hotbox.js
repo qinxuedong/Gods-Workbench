@@ -658,13 +658,23 @@
         event.stopImmediatePropagation?.();
         return true;
       }
-      return false;
+      // 热盒打开期间作为键盘仲裁层消费所有非导航按键，防止穿透触发底层删除/菜单/保存等全局快捷键
+      event.preventDefault?.();
+      event.stopImmediatePropagation?.();
+      return true;
     }
 
     if (!isSpace) {
-      if (state === 'pressing' && event.key === 'Escape') {
-        close({ restore: false });
-        return true;
+      if (state === 'pressing') {
+        clearHoldTimer();
+        pendingShortPress = null;
+        pendingTriggerEl = null;
+        state = 'idle';
+        if (event.key === 'Escape') {
+          event.preventDefault?.();
+          event.stopImmediatePropagation?.();
+          return true;
+        }
       }
       return false;
     }

@@ -839,3 +839,94 @@ test('P1-4 & P2-2 回归：画布热盒读取 nodeRuntimeStates、脏态先保�
   assert.equal(saveCalls, 2);
   assert.equal(sandbox.global.location.href, '/static/pages/assets.html?highlight=asset_out_42');
 });
+
+test('R2 P1-1 回归：热盒 open 态消费所有非导航按键，严禁 Delete/Backspace/Tab/Ctrl+S 穿透触发底层画布动作', () => {
+  const { win, doc, flushTimers } = createHost();
+  win.GWContextProvider.register('storyboard', () => ({
+    page: '画布/分镜',
+    stage: 'canvas',
+    selectedNodeIds: ['node_1'],
+    selectedAssetIds: [],
+    activeTaskIds: [],
+    filters: {},
+  }), { view: 'canvas' });
+  win.GWSpaceHotbox.registerScene('canvas', {
+    isApplicable: () => true,
+    execute: () => true,
+  });
+
+  // 模拟画布在冒泡/捕获链后挂载的底层全局快捷键监听（Delete/Backspace/Tab/Ctrl+S）
+  const leakedKeys = [];
+  doc.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.propagationStopped) return;
+    leakedKeys.push(e.key);
+  });
+
+  // 长按 Space 打开热盒
+  doc.dispatchEvent(createEvent('keydown', { key: ' ', code: 'Space', target: doc.body }));
+  flushTimers();
+  assert.equal(win.GWSpaceHotbox.getState(), 'open');
+
+  for (const spec of [
+    { key: 'Delete', code: 'Delete' },
+    { key: 'Backspace', code: 'Backspace' },
+    { key: 'Tab', code: 'Tab' },
+    { key: 's', code: 'KeyS', ctrlKey: true },
+  ]) {
+    const ev = createEvent('keydown', { ...spec, target: doc.body });
+    doc.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, true, `热盒 open 态按 ${spec.key} 必须 preventDefault`);
+    assert.equal(ev.propagationStopped, true, `热盒 open 态按 ${spec.key} 必须 stopImmediatePropagation`);
+    assert.equal(win.GWSpaceHotbox.getState(), 'open', `按非导航键 ${spec.key} 不应破坏热盒状态`);
+  }
+  assert.deepEqual(leakedKeys, [], '热盒打开期间严禁任何非导航键穿透到底层画布快捷键');
+
+  // 确认画布 onKeyDown 防线二源码存在 GWSpaceHotbox open 态守卫
+  const canvasSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  assert.match(canvasSrc, /if\s*\(\s*global\.GWSpaceHotbox\?\.getState\?\.\(\)\s*===\s*'open'\s*\)\s*return;/);
+
+  win.GWSpaceHotbox.close();
+});
+
+test('R2 P2-1 回归：pressing 态按任意其他键立即回退 idle、清除定时器且不触发短按预览', () => {
+  const { win, doc, timers, flushTimers } = createHost({ pathname: '/static/pages/assets.html', search: '' });
+  const previewCalls = [];
+  win.addEventListener('gw:shortcut-preview', (ev) => previewCalls.push(ev.detail));
+
+  win.GWContextProvider.register('assets', () => ({
+    page: '资产库',
+    stage: 'assets',
+    selectedAssetIds: ['asset_001'],
+    selectedNodeIds: [],
+    activeTaskIds: [],
+    filters: {},
+  }));
+  win.GWSpaceHotbox.registerScene('asset', {
+    isApplicable: (snap) => snap.selectedAssetIds.length > 0,
+    execute: () => true,
+  });
+
+  const card = doc.createElement('div');
+  card.setAttribute('data-registry-card', 'asset_001');
+  doc.body.appendChild(card);
+  doc.activeElement = card;
+
+  // 按住 Space 进入 pressing
+  doc.dispatchEvent(createEvent('keydown', { key: ' ', code: 'Space', target: card }));
+  assert.equal(win.GWSpaceHotbox.getState(), 'pressing');
+  assert.equal(timers.size, 1);
+
+  // 按住 Space 期间按下其他键（如 'a'）：立即回退 idle、清除定时器、放行 'a'
+  const otherEv = createEvent('keydown', { key: 'a', code: 'KeyA', target: card });
+  doc.dispatchEvent(otherEv);
+  assert.equal(otherEv.defaultPrevented, false, '其他键应保留其正常按键行为');
+  assert.equal(win.GWSpaceHotbox.getState(), 'idle');
+  assert.equal(timers.size, 0, 'pressing 态遇其他键必须立即清除长按定时器');
+
+  // 即使后续时间推进且松开 Space，也不应打开热盒或触发短按预览
+  flushTimers();
+  assert.equal(win.GWSpaceHotbox.getState(), 'idle');
+  doc.dispatchEvent(createEvent('keyup', { key: ' ', code: 'Space', target: card }));
+  assert.equal(win.GWSpaceHotbox.getState(), 'idle');
+  assert.equal(previewCalls.length, 0, 'pressing 被其他键中断后松开 Space 不得触发短按预览');
+});

@@ -1628,6 +1628,7 @@
       if (!this.isCanvasActive()) return;
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (global.GWCanvasNodeMenu?.isOpen?.()) return;
+      if (global.GWSpaceHotbox?.getState?.() === 'open') return;
       if (isTextInputElement(document.activeElement)) return;
 
       // Tab 键打开节点创建宽弹窗

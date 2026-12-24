@@ -16007,7 +16007,8 @@ function readWorkbenchAssetContext() {
         // 资产库 iframe 独立运行时若未加载 shortcuts.js，由本桥接保证 Space 键同样进入热盒仲裁
         document.addEventListener('keydown', (event) => {
             if (window.WorkbenchShortcuts) return;
-            if (event.code === 'Space' || event.key === ' ' || window.GWSpaceHotbox?.getState?.() === 'open') {
+            const hotboxState = window.GWSpaceHotbox?.getState?.();
+            if (event.code === 'Space' || event.key === ' ' || hotboxState === 'open' || hotboxState === 'pressing') {
                 window.GWSpaceHotbox?.handleKeyDown?.(event, {
                     onShortPress: () => {
                         const ids = getSelectedAssetIds();

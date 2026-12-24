@@ -302,7 +302,8 @@
 
   function handleKeydown(event) {
     if (!event) return;
-    if (global.GWSpaceHotbox?.getState?.() === 'open') {
+    const hotboxState = global.GWSpaceHotbox?.getState?.();
+    if (hotboxState === 'open' || hotboxState === 'pressing') {
       if (global.GWSpaceHotbox.handleKeyDown(event)) return;
     }
     if (event.key === 'Tab' && trapTab(event)) return;
