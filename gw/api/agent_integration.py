@@ -70,6 +70,11 @@ from gw.core.errors import CleanroomException, ForbiddenException, UnauthorizedE
 from gw.core.runtime_paths import RuntimePaths, resolve_runtime_paths
 from gw.core.storage import next_sequence
 from gw.projects_hub import service as projects_service_module
+from gw.agent_runtime.adapters.global_scoped_tools import (
+    GlobalPlanStore,
+    GlobalScopedToolService,
+    register_default_global_tool_handlers,
+)
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 from gw.settings import chat as chat_runtime
 from gw.settings.execution_config import (
@@ -646,6 +651,9 @@ class AgentIntegration:
         self.worker = EpisodeAwareRuntimeWorker(self)
         self._initialize_host_tables()
         self._load_profiles()
+        self.global_plan_store = GlobalPlanStore(self.database)
+        self.global_tool_service = GlobalScopedToolService(self.global_plan_store)
+        register_default_global_tool_handlers(self.global_tool_service, integration=self)
 
     def active_run_count(self) -> int:
         """排队/运行中的 Agent 任务数；只读窗口内仍可查询。"""
@@ -804,6 +812,8 @@ class AgentIntegration:
             self.service.config_profiles[profile.config_snapshot_id.root] = profile
 
     async def start(self) -> None:
+        # 无论后台 worker 是否启用，启动时必对全局智能体计划卡做重启收敛与过期失效，绝不静默重放。
+        self.global_plan_store.reconcile_on_startup()
         if self.start_worker_enabled:
             # 先按 SQLite 真源对账 run/门禁/产物引用，再启动后台轮询。
             await self.reconcile_recovery()
@@ -825,7 +835,80 @@ class AgentIntegration:
         self._reconcile_episode_orchestrations(
             pause_inflight_episodes=pause_inflight_episodes
         )
+        self.global_plan_store.reconcile_on_startup()
         return recovered
+
+    def handle_global_agent_chat(
+        self,
+        *,
+        message: str,
+        context: Mapping[str, Any] | None,
+        session_id: str,
+        auth: AuthContext,
+        explicit_tool: str | None = None,
+        tool_arguments: Mapping[str, Any] | None = None,
+        direct_execute: bool = False,
+        ttl_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        """QIN-766 全局智能体分场景工具闭环入口：只读直出 Result Card，写入/付费出 Plan Card。"""
+        owner_key = owner_key_for_context(auth)
+        actor_id = str(auth.subject or auth.display_name or auth.role or "anonymous")
+        return self.global_tool_service.handle_chat(
+            message=message,
+            context=context,
+            session_id=session_id or "gw-global-default",
+            actor_id=actor_id,
+            owner_key=owner_key,
+            auth=auth,
+            explicit_tool=explicit_tool,
+            tool_arguments=tool_arguments,
+            direct_execute=direct_execute,
+            ttl_seconds=ttl_seconds,
+        )
+
+    def get_global_plan(self, plan_id: str, *, auth: AuthContext) -> dict[str, Any]:
+        """按主体归属冷读全局智能体确认计划卡与审计事件。"""
+        return self.global_plan_store.get_plan(
+            plan_id, owner_key=owner_key_for_context(auth)
+        )
+
+    async def confirm_global_plan(
+        self,
+        plan_id: str,
+        *,
+        auth: AuthContext,
+        session_token: str = "",
+        expected_version: int | None = None,
+        retry: bool = False,
+    ) -> dict[str, Any]:
+        """校验主体归属并幂等确认执行计划卡。"""
+        actor_id = str(auth.subject or auth.display_name or auth.role or "anonymous")
+        fingerprint = _token_fingerprint(session_token) if session_token else ""
+        return await self.global_tool_service.confirm_plan(
+            plan_id,
+            owner_key=owner_key_for_context(auth),
+            actor_id=actor_id,
+            auth=auth,
+            fingerprint=fingerprint,
+            expected_version=expected_version,
+            retry=retry,
+        )
+
+    def cancel_global_plan(
+        self,
+        plan_id: str,
+        *,
+        auth: AuthContext,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """校验主体归属并作废未执行计划卡。"""
+        actor_id = str(auth.subject or auth.display_name or auth.role or "anonymous")
+        return self.global_plan_store.cancel_plan(
+            plan_id,
+            owner_key=owner_key_for_context(auth),
+            actor_id=actor_id,
+            reason=reason,
+        )
 
     def read_episode_run_status_row(self, run_id: str) -> dict[str, Any] | None:
         """从 runtime.sqlite3 读取指定 run 的最新持久化状态（供 M2 终态对账）。"""
