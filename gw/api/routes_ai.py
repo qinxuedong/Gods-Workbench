@@ -21,12 +21,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
+import anyio
 from fastapi import APIRouter, Body, Header, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
@@ -1090,7 +1092,48 @@ def _stream_chat(payload: ChatRequest, *, agent: bool):
         finally:
             handle.close()
 
-    return StreamingResponse(
+    class _DisconnectStreamingResponse(StreamingResponse):
+        """监听 ASGI 断连与取消，主动关闭上游句柄并释放槽位。"""
+
+        async def __call__(self, scope, receive, send) -> None:
+            disconnected = False
+
+            async def stream_and_close() -> None:
+                nonlocal disconnected
+                try:
+                    await self.stream_response(send)
+                except asyncio.CancelledError:
+                    raise
+                except OSError:
+                    disconnected = True
+                except Exception:
+                    if not disconnected:
+                        raise
+                finally:
+                    handle.close()
+                    task_group.cancel_scope.cancel()
+
+            async def watch_disconnect() -> None:
+                nonlocal disconnected
+                try:
+                    while True:
+                        message = await receive()
+                        if message.get("type") == "http.disconnect":
+                            break
+                finally:
+                    # 断连或取消均先同步关闭上游句柄打断工作线程 recv，再取消任务组避免互相等待。
+                    disconnected = True
+                    handle.close()
+                    task_group.cancel_scope.cancel()
+
+            try:
+                async with anyio.create_task_group() as task_group:
+                    task_group.start_soon(stream_and_close)
+                    await watch_disconnect()
+            finally:
+                handle.close()
+
+    return _DisconnectStreamingResponse(
         event_stream(),
         media_type="text/event-stream; charset=utf-8",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

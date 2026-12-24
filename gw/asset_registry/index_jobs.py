@@ -56,6 +56,8 @@ MAX_ACTIVE = 16
 MAX_JOBS = 1000
 MAX_FILES = 250000
 MAX_ENTRIES = 500000
+# QIN-775：等待同一根快照键的 single-flight 构建结果上限；超时后自行构建。
+ROOT_SNAPSHOT_WAIT_SECONDS = 30.0
 _LIFECYCLE_LOG = logging.getLogger("gw.asset_registry.index_jobs")
 # 单文件完整 sha256 上限：超过该大小的文件改用采样哈希（QIN-564）。
 # 完整哈希大文件代价过高（试点库 102 个 >512MiB 文件占 48.4% 字节），
@@ -1074,6 +1076,14 @@ def _root_configuration_fingerprint(aliases):
 def _legacy_root_configuration_fingerprint(aliases):
     """读取升级前已入队任务使用的指纹格式。"""
     return _digest({key: str(value) for key, value in sorted(aliases.items())})
+
+
+def _normalize_root_snapshot(value):
+    """兼容历史三元组缓存值，统一成 (指纹, 旧指纹, 根别名, 阻断 ID) 四元组。"""
+    if len(value) == 4:
+        return value
+    fingerprint, legacy_fingerprint, canonical = value
+    return fingerprint, legacy_fingerprint, canonical, set()
 
 
 def _actor(auth):
@@ -2734,6 +2744,8 @@ class IndexJobs:
         self.condition = threading.Condition(self.lock)
         self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gw-index")
         self._root_snapshot_cache = {}
+        # QIN-775：根快照 single-flight 登记（键=根快照缓存键，值=完成事件）。
+        self._root_snapshot_inflight: dict[str, threading.Event] = {}
         self._runtime_path_configuration = _runtime_path_configuration()
         self._lifecycle_hooks_lock = threading.Lock()
         self._lifecycle_hooks: dict[str, dict[str, Any]] = {}
@@ -2742,6 +2754,9 @@ class IndexJobs:
         self._enrich_search_engine_key: str | None = None
         self._sqlite_seq_cache_lock = threading.Lock()
         self._sqlite_seq_cache: dict[str, tuple[Any, Any]] = {}
+        # QIN-775：扫描期并发写检测用的整库内容序列缓存（与根快照缓存键解耦）。
+        self._sqlite_change_seq_cache_lock = threading.Lock()
+        self._sqlite_change_seq_cache: dict[str, tuple[Any, Any]] = {}
         self._scan_check_verified_at: dict[tuple[str, int], float] = {}
         self._scan_seq_cache_lock = threading.Lock()
         self._scan_seq_cache: dict[str, Any] = {}
@@ -2887,50 +2902,124 @@ class IndexJobs:
                     state_files.append(None)
                 else:
                     state_files.append((info.st_mtime_ns, info.st_size))
-            # QIN-722 / QIN-723：SQLite 主存储激活后，根配置缓存签名须纳入
-            # change_seq；按主库与 WAL 文件 stat 签名缓存序号，避免扫描热路径
-            # 每文件多次开关只读 SQLite 连接。
+            # QIN-775：根快照缓存键改用「根配置版本」（roots_revision），不再纳入
+            # 整库 change_seq。enrich 每次 flush 都会推进 change_seq，若继续参与
+            # 缓存键，则每 8MiB chunk 的 checkpoint 都会判定缓存失效，进而在全局
+            # 锁内重建 24 万级只读快照，把哈希/视频 worker 全部串行化。
             from gw.asset_registry import store as registry_store
 
             db_path = self.root / registry_store.REGISTRY_DB_FILENAME
-            wal_path = Path(f"{db_path}-wal")
-            try:
-                db_info = db_path.stat()
-                db_stat = (db_info.st_mtime_ns, db_info.st_size)
-            except OSError:
-                db_stat = None
-            try:
-                wal_info = wal_path.stat()
-                wal_stat = (wal_info.st_mtime_ns, wal_info.st_size)
-            except OSError:
-                wal_stat = None
-            if db_stat is None:
-                sqlite_change_seq = None
-            else:
-                db_key = os.path.normcase(os.path.abspath(db_path))
-                stat_sig = (db_stat, wal_stat)
-                seq_lock = getattr(self, "_sqlite_seq_cache_lock", None)
-                seq_cache = getattr(self, "_sqlite_seq_cache", None)
-                cached = None
-                if seq_lock is not None and isinstance(seq_cache, dict):
-                    with seq_lock:
-                        cached = seq_cache.get(db_key)
-                if cached is not None and cached[0] == stat_sig:
-                    sqlite_change_seq = cached[1]
-                else:
-                    sqlite_change_seq = registry_store.read_change_seq(db_path)
-                    if seq_lock is not None and isinstance(seq_cache, dict):
-                        with seq_lock:
-                            seq_cache[db_key] = (stat_sig, sqlite_change_seq)
+            roots_revision = self._sqlite_roots_revision(registry_store, db_path)
             return _digest(
                 {
                     "allowed_roots": os.environ.get(storage.ALLOWED_ROOTS_ENV, ""),
                     "state_files": state_files,
-                    "registry_sqlite_change_seq": sqlite_change_seq,
+                    "registry_roots_revision": roots_revision,
                 }
             )
         except (CleanroomException, OSError, ValueError):
             return None
+
+    def _sqlite_roots_revision(self, registry_store, db_path):
+        """按主库/WAL 的 stat 签名缓存根配置版本，避免热路径反复开关 SQLite。"""
+        try:
+            db_info = db_path.stat()
+            db_stat = (db_info.st_mtime_ns, db_info.st_size)
+        except OSError:
+            return None
+        wal_path = Path(f"{db_path}-wal")
+        try:
+            wal_info = wal_path.stat()
+            wal_stat = (wal_info.st_mtime_ns, wal_info.st_size)
+        except OSError:
+            wal_stat = None
+        db_key = os.path.normcase(os.path.abspath(db_path))
+        stat_sig = (db_stat, wal_stat)
+        seq_lock = getattr(self, "_sqlite_seq_cache_lock", None)
+        seq_cache = getattr(self, "_sqlite_seq_cache", None)
+        if seq_lock is not None and isinstance(seq_cache, dict):
+            with seq_lock:
+                cached = seq_cache.get(db_key)
+            if cached is not None and cached[0] == stat_sig:
+                return cached[1]
+        revision = registry_store.read_roots_revision(db_path)
+        if seq_lock is not None and isinstance(seq_cache, dict):
+            with seq_lock:
+                seq_cache[db_key] = (stat_sig, revision)
+        return revision
+
+    def _current_change_seq(self):
+        """按主库/WAL 的 stat 签名缓存整库内容序列（QIN-775）。
+
+        根快照缓存键已改用 ``roots_revision``，但扫描期仍需感知「别人写过注册表」
+        （QIN-723 generation 回填契约）。此处只用于扫描期并发写判定，绝不参与根
+        快照缓存键，避免 enrich flush 推进序列导致快照反复失效。
+        """
+        from gw.asset_registry import store as registry_store
+
+        root = getattr(self, "root", None)
+        if root is None:
+            return None
+        db_path = Path(root) / registry_store.REGISTRY_DB_FILENAME
+        try:
+            db_info = db_path.stat()
+            db_stat = (db_info.st_mtime_ns, db_info.st_size)
+        except OSError:
+            return None
+        wal_path = Path(f"{db_path}-wal")
+        try:
+            wal_info = wal_path.stat()
+            wal_stat = (wal_info.st_mtime_ns, wal_info.st_size)
+        except OSError:
+            wal_stat = None
+        stat_sig = (db_stat, wal_stat)
+        db_key = os.path.normcase(os.path.abspath(db_path))
+        lock = getattr(self, "_sqlite_change_seq_cache_lock", None)
+        cache = getattr(self, "_sqlite_change_seq_cache", None)
+        if lock is not None and isinstance(cache, dict):
+            with lock:
+                cached = cache.get(db_key)
+            if cached is not None and cached[0] == stat_sig:
+                return cached[1]
+        seq = registry_store.read_change_seq(db_path)
+        if lock is not None and isinstance(cache, dict):
+            with lock:
+                cache[db_key] = (stat_sig, seq)
+        return seq
+
+    def _begin_root_snapshot(self, key):
+        """登记根快照构建的 single-flight，返回 ``(完成事件, 是否本线程构建)``。
+
+        QIN-775：只在登记时短暂持有 ``self.condition``，登记后立即释放，真正的
+        快照构建在锁外进行，避免持全局锁做整库级只读快照而阻塞 flush 与 worker。
+        """
+        if not key:
+            return None, True
+        event = threading.Event()
+        with self.condition:
+            existing = self._root_snapshot_inflight.get(key)
+            if existing is not None:
+                return existing, False
+            self._root_snapshot_inflight[key] = event
+        return event, True
+
+    def _end_root_snapshot(self, key, event, owner, snapshot):
+        """在 ``finally`` 内收尾：写缓存、清理 in_flight、notify_all 并唤醒等待者。
+
+        无论构建成功还是抛异常都会执行，避免异常路径下其他 worker 永久挂死。
+        """
+        if snapshot is not None and key:
+            with self.condition:
+                self._root_snapshot_cache[key] = _normalize_root_snapshot(snapshot)
+                if len(self._root_snapshot_cache) > MAX_ACTIVE:
+                    self._root_snapshot_cache.pop(next(iter(self._root_snapshot_cache)))
+        if not key or event is None:
+            return
+        with self.condition:
+            if owner:
+                self._root_snapshot_inflight.pop(key, None)
+            self.condition.notify_all()
+        event.set()
 
     def _check(self, job, *, refresh_roots: bool = False):
         if (
@@ -2953,7 +3042,8 @@ class IndexJobs:
         if refresh_roots and cache_key:
             self._root_snapshot_cache.pop(cache_key, None)
 
-        def _compute_snapshot():
+        def _build_root_snapshot():
+            """在全局锁外构建根快照（QIN-775），不触碰 ``self.condition``。"""
             data_root = getattr(self, "root", None) or repo._index_scan_runtime_data_root()
             purging_ids, _ = repo._purging_root_ids_and_keys(data_root=data_root)
             removed_ids = repo._removed_root_ids(data_root=data_root) if data_root is not None else set()
@@ -2961,16 +3051,29 @@ class IndexJobs:
             can, aliases = _roots()
             fp = _root_configuration_fingerprint(aliases)
             legacy_fp = _legacy_root_configuration_fingerprint(aliases)
-            if cache_key:
-                self._root_snapshot_cache[cache_key] = (
-                    fp,
-                    legacy_fp,
-                    can,
-                    blocked,
-                )
-                if len(self._root_snapshot_cache) > MAX_ACTIVE:
-                    self._root_snapshot_cache.pop(next(iter(self._root_snapshot_cache)))
             return fp, legacy_fp, can, blocked
+
+        def _compute_snapshot():
+            """single-flight 构建根快照：持锁登记后立即释放锁再构建。"""
+            key = cache_key or self._root_snapshot_key()
+            event, owner = self._begin_root_snapshot(key)
+            snapshot = None
+            try:
+                if not owner:
+                    event.wait(ROOT_SNAPSHOT_WAIT_SECONDS)
+                    cached_value = self._root_snapshot_cache.get(key) if key else None
+                    if cached_value is not None:
+                        return _normalize_root_snapshot(cached_value)
+                    # 构建方失败或超时：回退为自行构建，避免整条流水线卡死。
+                key_before = self._root_snapshot_key()
+                snapshot = _build_root_snapshot()
+                # QIN-775：构建前后比对「根快照键」本身；严禁比对 change_seq，
+                # enrich 每 1.5s 一次的 flush 会持续误判过期并触发无限重试。
+                if key_before != self._root_snapshot_key():
+                    snapshot = _build_root_snapshot()
+                return snapshot
+            finally:
+                self._end_root_snapshot(key, event, owner, snapshot)
 
         cached = self._root_snapshot_cache.get(cache_key) if cache_key else None
         if cached is None:
@@ -4227,8 +4330,17 @@ class IndexJobs:
             return self.detail(job_id, auth)
 
     def _checkpoint(self, job_id, attempt, *, scan_hot_path: bool = False):
-        with self.condition:
-            while True:
+        """任务检查点：`_check`（可能重建整库根快照）一律在全局锁外执行。
+
+        QIN-775：``_check`` 未命中根快照缓存时会做挂载探测与目录解析（整库级
+        只读快照代价），绝不能在 ``self.condition`` 内执行。锁内只保留廉价的
+        状态读取、attempt/终态校验与暂停等待，校验本身放到锁外。
+        """
+        while True:
+            run_check = False
+            verify_key = None
+            verify_since = None
+            with self.condition:
                 job = self.store.read()["jobs"][job_id]
                 if job["attempt"] != attempt or job["status"] in TERMINAL:
                     raise _Stopped()
@@ -4238,20 +4350,32 @@ class IndexJobs:
                         or _runtime_path_configuration() != self._runtime_path_configuration
                     ):
                         _error(409, "INDEX_PROCESS_INTERRUPTED", "任务执行环境已停止")
-                    key = (job_id, attempt)
-                    now = time.monotonic()
-                    last_verified = self._scan_check_verified_at.get(key)
+                    verify_key = (job_id, attempt)
+                    verify_since = time.monotonic()
+                    last_verified = self._scan_check_verified_at.get(verify_key)
                     if (
                         last_verified is None
-                        or now - last_verified >= SCAN_CHECK_CACHE_TTL_SECONDS
+                        or verify_since - last_verified >= SCAN_CHECK_CACHE_TTL_SECONDS
                     ):
-                        self._check(job)
-                        self._scan_check_verified_at[key] = now
+                        run_check = True
+                    else:
+                        verify_key = None
                 else:
-                    self._check(job)
-                if job["status"] != "paused":
-                    return job
-                self.condition.wait(0.2)
+                    run_check = True
+                paused = job["status"] == "paused"
+            if run_check:
+                # 锁外校验：构建根快照期间不得占用全局条件锁。
+                self._check(job)
+                if verify_key is not None:
+                    with self.condition:
+                        self._scan_check_verified_at[verify_key] = verify_since
+            if not paused:
+                return job
+            with self.condition:
+                latest = self.store.read()["jobs"].get(job_id) or {}
+                if latest.get("attempt") == attempt and latest.get("status") == "paused":
+                    self.condition.wait(0.2)
+                # 状态已变化则回到循环开头立即重新判定，不再空等一轮 0.2s。
 
     def _hot_checkpoint(self, job_id, attempt):
         """扫描热路径检查点：若测试覆写了实例级 _checkpoint，则只传 2 个位置参数。"""
@@ -4330,8 +4454,10 @@ class IndexJobs:
                 except Exception:
                     failed += 1
                 processed += 1
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     job.update(
                         phase="embedding",
                         scanned=processed,
@@ -4512,8 +4638,10 @@ class IndexJobs:
             if len(result["errors"]) < 100:
                 result["errors"].extend(item_result.get("errors") or [])
                 result["errors"] = result["errors"][:100]
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                current = self._checkpoint(job_id, attempt)
+                current = self.store.read()["jobs"][job_id]
                 current.update(
                     phase="generating_descriptions",
                     scanned=result["assets"],
@@ -4822,8 +4950,10 @@ class IndexJobs:
                 cursor=position + 1,
             )
             progress = self._content_label_result(total, cp)
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                current = self._checkpoint(job_id, attempt)
+                current = self.store.read()["jobs"][job_id]
                 current["_content_label_checkpoint"] = cp
                 current.update(
                     phase="tagging",
@@ -5513,8 +5643,10 @@ class IndexJobs:
             request = dict(job["_request"])
             if request.get("kind") == "video_descriptions":
                 result = self._run_video_descriptions(job_id, attempt, roots)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     failed = int(result.get("failed") or 0)
                     if failed:
                         self._mark_job_failed(
@@ -5537,8 +5669,10 @@ class IndexJobs:
                 return
             if request.get("kind") == "content_labels":
                 result = self._run_content_labels(job_id, attempt, roots)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     failed = int(result.get("failed") or 0)
                     scanned = int(result.get("assets") or 0)
                     if failed:
@@ -5564,8 +5698,10 @@ class IndexJobs:
                 return
             if request.get("kind") == "shot_vectors":
                 result = self._run_shot_vector_rebuild(job_id, attempt, roots)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     self._mark_job_succeeded(
                         job,
                         scanned=result["assets"],
@@ -5577,8 +5713,10 @@ class IndexJobs:
                 return
             if request.get("kind") == "asr_transcription":
                 result = self._run_asr_transcription(job_id, attempt, request)
+                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    job = self._checkpoint(job_id, attempt)
+                    job = self.store.read()["jobs"][job_id]
                     if result["failed"]:
                         self._mark_job_failed(
                             job,
@@ -5621,8 +5759,10 @@ class IndexJobs:
                     "video_concurrency": _enrich_video_concurrency(),
                     "hash_concurrency": _enrich_hash_concurrency(),
                 }
+            # QIN-775：检查点在锁外执行；锁内回读最新记录后推进 phase 并提交。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                job = self._checkpoint(job_id, attempt)
+                job = self.store.read()["jobs"][job_id]
                 job.update(phase="indexing", scanned=len(files))
                 self._save(job)
                 if job["error_count"]:
@@ -5738,8 +5878,10 @@ class IndexJobs:
                 self.condition.notify_all()
             if not enrich_tasks:
                 return
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                job = self._checkpoint(job_id, attempt)
+                job = self.store.read()["jobs"][job_id]
                 job.update(phase="enriching")
                 self._save(job)
                 self.condition.notify_all()
@@ -5762,8 +5904,10 @@ class IndexJobs:
                 result["auto_video_descriptions"] = self._enqueue_auto_video_descriptions(
                     job, files, enrich_tasks, pre_commit_existing
                 )
+            # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘终态。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                job = self._checkpoint(job_id, attempt)
+                job = self.store.read()["jobs"][job_id]
                 if interrupted:
                     job.update(
                         status="interrupted",
@@ -5786,6 +5930,9 @@ class IndexJobs:
         except _Stopped:
             return
         except Exception as exc:
+            # QIN-778：异常收敛为 interrupted/failed 前先落一条堆栈，避免状态里只有
+            # error_code 而无从诊断（例如子线程解码异常导致的中途失败）。
+            _LIFECYCLE_LOG.exception("索引任务执行异常：job=%s attempt=%s", job_id, attempt)
             with self.condition:
                 if storage.data_root().resolve() != self.root:
                     return
@@ -5850,8 +5997,9 @@ class IndexJobs:
 
     def _children(self, job_id, attempt, folder, root, *, hash_files=False, resolved_root=None):
         # 目录项枚举与元数据读取共享一次检查点，paused 后不继续读取新条目。
+        # QIN-775：检查点在锁外执行（可能触发整库根快照构建）。
+        self._checkpoint(job_id, attempt)
         with self.condition:
-            self._checkpoint(job_id, attempt)
             resolved_folder = folder.resolve()
             if resolved_root is None:
                 resolved_root = root.resolve()
@@ -5868,8 +6016,8 @@ class IndexJobs:
             iterator = os.scandir(folder)
         try:
             while True:
+                self._hot_checkpoint(job_id, attempt)
                 with self.condition:
-                    self._hot_checkpoint(job_id, attempt)
                     try:
                         child = next(iterator)
                     except StopIteration:
@@ -5906,8 +6054,8 @@ class IndexJobs:
         QIN-717：富化通道传入 ``heartbeat`` 时按 chunk 上报真实读盘进展，
         大文件哈希耗时超过看门狗阈值也不会被误判 stalled。
         """
+        self._checkpoint(job_id, attempt)
         with self.condition:
-            self._checkpoint(job_id, attempt)
             # 与 scandir 分支一致：映射盘上 resolve() 返回 UNC 而 absolute() 保留
             # 盘符，形态差本身不代表路径被篡改，故网络路径不按形态判失败。
             # 真实变更仍由下方打开句柄后的 inode/dev/size 比对失败关闭。
@@ -5928,8 +6076,9 @@ class IndexJobs:
         digest = hashlib.sha256()
         try:
             while True:
+                # QIN-775：检查点在锁外执行，避免整库根快照构建阻塞其他 worker。
+                self._checkpoint(job_id, attempt)
                 with self.condition:
-                    self._checkpoint(job_id, attempt)
                     chunk = handle.read(chunk_bytes)
                 if not chunk:
                     break
@@ -5958,8 +6107,8 @@ class IndexJobs:
         防篡改三件套与 _hash 一致：形态差 + 网络路径豁免（QIN-466 口径）、
         打开句柄后 ino/dev/size 比对、摘要后 size/mtime_ns 终检。
         """
+        self._checkpoint(job_id, attempt)
         with self.condition:
-            self._checkpoint(job_id, attempt)
             if (
                 path.resolve() != path.absolute()
                 and not storage._is_network_path(str(path))
@@ -5981,8 +6130,8 @@ class IndexJobs:
         try:
             for offset in (0, max(0, size - _HASH_SAMPLE_BYTES)):
                 handle.seek(offset)
-                with self.condition:
-                    self._checkpoint(job_id, attempt)
+                # QIN-775：检查点在锁外执行。
+                self._checkpoint(job_id, attempt)
                 sample = handle.read(_HASH_SAMPLE_BYTES)
                 if heartbeat is not None:
                     heartbeat.beat()
@@ -6004,8 +6153,9 @@ class IndexJobs:
         打开句柄后与读取结束后两次 fstat 校验，绝不写入源文件。
         """
         size = int(expected.st_size)
+        # QIN-775：检查点在锁外执行。
+        self._hot_checkpoint(job_id, attempt)
         with self.condition:
-            self._hot_checkpoint(job_id, attempt)
             if (
                 path.resolve() != path.absolute()
                 and not storage._is_network_path(str(path))
@@ -6081,6 +6231,13 @@ class IndexJobs:
             if getattr(self, "root", None) is not None
             else None
         )
+        # QIN-775：根快照键不再随整库内容变化，扫描期「别人写过注册表」改用内容
+        # 序列单独判定，保住 QIN-723 的 generation 回填契约。
+        baseline_change_seq = (
+            self._current_change_seq()
+            if getattr(self, "root", None) is not None
+            else None
+        )
         baseline: dict[tuple[str, str], dict[str, Any]] = {}
         if want_generation:
             try:
@@ -6126,8 +6283,9 @@ class IndexJobs:
                 else root.joinpath(*Path(prefix or ".").parts)
             )
             boundary = scan_root if scan_path is not None else root
+            # QIN-775：检查点在锁外执行（可能触发整库根快照构建）。
+            self._checkpoint(job_id, attempt)
             with self.condition:
-                self._checkpoint(job_id, attempt)
                 try:
                     scan_root_resolved = scan_root.resolve(strict=True)
                     root_resolved = root.resolve(strict=True) if scan_path is None else None
@@ -6317,6 +6475,11 @@ class IndexJobs:
                                         and self._root_snapshot_key()
                                         != baseline_root_key
                                     )
+                                    or (
+                                        baseline_change_seq is not None
+                                        and self._current_change_seq()
+                                        != baseline_change_seq
+                                    )
                                 ):
                                     backfill_needed = True
                         if want_generation:
@@ -6371,9 +6534,9 @@ class IndexJobs:
                         if allow_incremental_batches and (not unchanged_in_baseline or backfill_needed):
                             dirty_batch.append(item)
                             if len(dirty_batch) >= scan_batch_size:
-                                with self.condition:
-                                    live_job = self._checkpoint(job_id, attempt)
-                                    can_flush = int(live_job.get("error_count") or 0) == 0
+                                # QIN-775：检查点在锁外执行，flush 不再与整库快照构建争锁。
+                                live_job = self._checkpoint(job_id, attempt)
+                                can_flush = int(live_job.get("error_count") or 0) == 0
                                 if can_flush:
                                     batch_res = self._commit_scan_batch_incremental(
                                         live_job,
@@ -6392,6 +6555,8 @@ class IndexJobs:
                                         dirty_batch = []
                                         if baseline_root_key is not None:
                                             baseline_root_key = self._root_snapshot_key()
+                                        if baseline_change_seq is not None:
+                                            baseline_change_seq = self._current_change_seq()
                                         with suppress(OSError):
                                             with self.condition:
                                                 live_job = self.store.read()["jobs"].get(job_id)
@@ -6419,8 +6584,7 @@ class IndexJobs:
                                                         resume_scanned_floor, len(files)
                                                     )
                                                     self._save(live_job)
-                                        with self.condition:
-                                            self._checkpoint(job_id, attempt)
+                                        self._checkpoint(job_id, attempt)
                                     else:
                                         dirty_batch = []
                                         allow_incremental_batches = False
@@ -6455,8 +6619,10 @@ class IndexJobs:
                             # 替换会抛 PermissionError。这里跳过本个节流点、下一批继续，
                             # 绝不把状态盘抖动算成素材文件不可读而整单失败（INDEX_FILE_ERRORS）。
                             with suppress(OSError):
+                                # QIN-775：检查点在锁外执行并返回最新任务快照；锁内只
+                                # 更新扫描进度后落盘（保持既有 _checkpoint 桩契约）。
+                                job = self._hot_checkpoint(job_id, attempt)
                                 with self.condition:
-                                    job = self._hot_checkpoint(job_id, attempt)
                                     job["scanned"] = max(resume_scanned_floor, len(files))
                                     self._save_progress(job)
                             progress_saved_at = now
@@ -6466,8 +6632,9 @@ class IndexJobs:
                         ):
                             time.sleep(SCAN_THROTTLE_SECONDS)
                     except OSError:
+                        # QIN-775：检查点在锁外执行并返回最新任务快照；锁内累加错误计数。
+                        job = self._checkpoint(job_id, attempt)
                         with self.condition:
-                            job = self._checkpoint(job_id, attempt)
                             job["error_count"] += 1
                             self._save(job)
                             if job["error_count"] >= 100:

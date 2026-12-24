@@ -273,7 +273,12 @@ def test_index_job_reuses_resolved_roots_but_rechecks_authorization(tmp_path, mo
     scanner = object.__new__(index_jobs.IndexJobs)
     scanner.root = storage.data_root().resolve()
     scanner.closed = False
+    # QIN-775：根快照构建改为 single-flight（登记/收尾都走 condition）。
+    scanner.condition = threading.Condition(threading.RLock())
     scanner._root_snapshot_cache = {}
+    scanner._root_snapshot_inflight = {}
+    scanner._sqlite_seq_cache_lock = threading.Lock()
+    scanner._sqlite_seq_cache = {}
     scanner._runtime_path_configuration = index_jobs._runtime_path_configuration()
     roots_calls = []
     admission_calls = []

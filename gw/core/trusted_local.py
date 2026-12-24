@@ -113,16 +113,35 @@ def pending_ticket_path() -> Path:
 _RESTRICTED_AUTH_DIRS: set[Path] = set()
 
 
+def _decode_command_output(raw: bytes | str | None) -> str:
+    """解码 Windows 命令行工具的输出字节，任何字节序列都不抛解码异常。
+
+    ``whoami`` / ``icacls`` 等系统工具按控制台代码页输出（简体中文系统为 GBK）。
+    若进程开启 ``PYTHONUTF8=1``，``subprocess.run(..., text=True)`` 会按 UTF-8
+    严格解码并在读取线程 ``_readerthread`` 抛 ``UnicodeDecodeError``（QIN-778）。
+    这里统一捕获原始字节，按 UTF-8 → GB18030 → 替换字符 依次回退。
+    """
+    if not raw:
+        return ""
+    if isinstance(raw, str):
+        return raw
+    for encoding in ("utf-8", "gb18030"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 @lru_cache(maxsize=1)
 def _windows_current_sid() -> str:
     """返回当前登录账户的 SID（不依赖系统语言）。"""
     result = subprocess.run(
         ["whoami", "/user", "/fo", "csv", "/nh"],
         capture_output=True,
-        text=True,
         check=False,
     )
-    for line in (result.stdout or "").splitlines():
+    for line in _decode_command_output(result.stdout).splitlines():
         parts = [part.strip().strip('"') for part in line.split(",")]
         if len(parts) >= 2 and parts[1].upper().startswith("S-1-"):
             return parts[1]
@@ -148,7 +167,6 @@ def _restrict_windows_acl(path: Path, *, is_dir: bool = False) -> None:
             f"*{_WINDOWS_ADMINISTRATORS_SID}:{perm}",
         ],
         capture_output=True,
-        text=True,
         check=False,
     )
     if result.returncode != 0:
@@ -220,7 +238,6 @@ def _windows_dacl_sids(path: Path) -> tuple[set[str], bool]:
         result = subprocess.run(
             ["icacls", str(path), "/save", str(acl_file), "/c"],
             capture_output=True,
-            text=True,
             check=False,
         )
         if result.returncode != 0 or not acl_file.exists():
