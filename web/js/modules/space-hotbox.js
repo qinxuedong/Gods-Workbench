@@ -177,14 +177,14 @@
         padding: 4px 8px 6px;
         margin-bottom: 4px;
         border-bottom: 1px solid var(--gw-border-subtle, rgb(148 163 184 / 0.2));
-        font-size: 12px;
-        line-height: 18px;
+        font-size: var(--gw-type-body-sm);
+        line-height: var(--gw-leading-body-sm);
         font-weight: 500;
         color: var(--gold-primary, var(--gw-warning, rgb(212 181 108)));
       }
       .gw-shb-hint {
-        font-size: 11px;
-        line-height: 16px;
+        font-size: var(--gw-type-label-md);
+        line-height: var(--gw-leading-label-md);
         color: var(--text-muted, rgb(148 163 184));
         font-weight: 400;
       }
@@ -210,8 +210,8 @@
         border-radius: 7px;
         background: transparent;
         color: inherit;
-        font-size: 13px;
-        line-height: 20px;
+        font-size: var(--gw-type-label-lg);
+        line-height: var(--gw-leading-label-lg);
         text-align: left;
         cursor: pointer;
         transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
@@ -247,8 +247,8 @@
         color: rgb(185 28 28);
       }
       .gw-shb-badge {
-        font-size: 11px;
-        line-height: 16px;
+        font-size: var(--gw-type-label-md);
+        line-height: var(--gw-leading-label-md);
         opacity: 0.75;
         white-space: nowrap;
       }
