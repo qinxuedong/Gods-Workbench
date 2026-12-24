@@ -503,3 +503,160 @@ def test_qin_762_archive_fails_when_external_ref_missing(
         )
     assert exc.value.status_code == 404
     assert exc.value.code == "EXTERNAL_REFERENCE_MISSING"
+
+
+def test_qin_762_import_rejects_illegal_project_id_without_corrupting_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1 P1-1 回归：非法/非 ASCII/超长 project_id 导入必须 fail-closed 拒绝，绝不污染持久状态导致 503。"""
+    data_dir = tmp_path / "data"
+    projects_root = tmp_path / "projects"
+    allowed_root = tmp_path / "shared"
+    _client, service = _configure_isolated_env(monkeypatch, data_dir, projects_root, allowed_root)
+
+    illegal_ids = [
+        "prj-坏/../id",
+        "prj/slash",
+        "prj with space",
+        "p" * 129,
+        "-starts-with-dash",
+    ]
+    for idx, bad_id in enumerate(illegal_ids):
+        bad_dir = tmp_path / f"illegal_id_{idx}"
+        bad_dir.mkdir(parents=True, exist_ok=True)
+        (bad_dir / "project.manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "project_id": bad_id,
+                    "name": f"BadProj{idx}",
+                    "updated_at": "2026-12-24T00:00:00Z",
+                    "buckets": {b: b for b in storage.PROJECT_WORKSPACE_BUCKETS},
+                    "owned_assets": [],
+                    "shared_references": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(CleanroomException) as exc_info:
+            service.import_project_workspace(
+                str(bad_dir),
+                on_conflict="error",
+                owner_key=_valid_owner_key(),
+                import_assets_fn=asset_repo.import_project_manifest_assets,
+            )
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.code == "INVALID_PROJECT_MANIFEST"
+
+    # 校验持久项目域仍然完好，不出现 503 PROJECT_STATE_CORRUPT
+    assert service.list_projects(archived=None, deleted=None, viewer_role="admin") == []
+    reloaded = ProjectsService(seed_golden_fixture=False, persistent=True)
+    assert reloaded.list_projects(archived=None, deleted=None, viewer_role="admin") == []
+
+
+def test_qin_762_import_rejects_managed_data_root_and_active_project_dirs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1 P1-2 回归：严禁以受管 data_root() 内任意子目录（含默认 projects/ 活跃项目目录）作导入源。"""
+    data_dir = tmp_path / "data"
+    default_projects_root = data_dir / "projects"
+    allowed_root = tmp_path / "shared"
+    _client, service = _configure_isolated_env(
+        monkeypatch, data_dir, default_projects_root, allowed_root
+    )
+
+    fixture = _create_project_with_assets(
+        service,
+        owner_key=_valid_owner_key(),
+        name="ActiveSource",
+        allowed_root=allowed_root,
+    )
+    active_ws: Path = fixture["ws_dir"]
+    assert active_ws.is_dir()
+
+    # 1. 以默认 projects/ 下的活跃项目目录作为导入源（即使 on_conflict=new_id）也必须 403 拒绝
+    with pytest.raises(CleanroomException) as exc_active:
+        service.import_project_workspace(
+            str(active_ws),
+            on_conflict="new_id",
+            owner_key=_valid_owner_key(),
+            import_assets_fn=asset_repo.import_project_manifest_assets,
+        )
+    assert exc_active.value.status_code == 403
+    assert exc_active.value.code == "INVALID_IMPORT_SOURCE"
+
+    # 2. 以 data_root() 下其他状态子目录（即便放入合法 manifest）作导入源也必须 403 拒绝
+    other_state = data_dir / "some_other_state"
+    other_state.mkdir(parents=True, exist_ok=True)
+    (other_state / "project.manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "project_id": "prj-foreign-001",
+                "name": "ForeignState",
+                "updated_at": "2026-12-24T00:00:00Z",
+                "buckets": {b: b for b in storage.PROJECT_WORKSPACE_BUCKETS},
+                "owned_assets": [],
+                "shared_references": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(CleanroomException) as exc_state:
+        service.import_project_workspace(
+            str(other_state),
+            on_conflict="error",
+            owner_key=_valid_owner_key(),
+            import_assets_fn=asset_repo.import_project_manifest_assets,
+        )
+    assert exc_state.value.status_code == 403
+    assert exc_state.value.code == "INVALID_IMPORT_SOURCE"
+
+
+def test_qin_762_collected_reference_episode_code_stays_none_and_rollback_cleans_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1 P2-1/P2-2 回归：02_references/collected/ 同步清单不误写 episode_code='collected'，且同步失败时资产回滚。"""
+    fixture, _archive_data, extracted_dir = _archive_to_zip_and_extract(tmp_path, monkeypatch)
+    data_d = tmp_path / "env_d" / "data_root"
+    projects_d = tmp_path / "env_d" / "projects_root"
+    allowed_d = tmp_path / "env_d" / "shared_pool"
+    _client_d, service_d = _configure_isolated_env(monkeypatch, data_d, projects_d, allowed_d)
+
+    # 先验证清单同步异常时资产注册表与项目记录一起回滚
+    orig_sync = asset_repo.sync_project_manifest
+
+    def _boom_sync(*_args, **_kwargs):
+        raise CleanroomException(500, "SIMULATED_SYNC_FAILURE", "模拟清单同步失败")
+
+    monkeypatch.setattr(asset_repo, "sync_project_manifest", _boom_sync)
+    with pytest.raises(CleanroomException) as exc_boom:
+        service_d.import_project_workspace(
+            str(extracted_dir),
+            on_conflict="error",
+            owner_key=_valid_owner_key(),
+            import_assets_fn=asset_repo.import_project_manifest_assets,
+        )
+    assert exc_boom.value.code == "SIMULATED_SYNC_FAILURE"
+    assert service_d.list_projects(archived=None, deleted=None, viewer_role="admin") == []
+    assert asset_repo.readonly_registry_snapshot()["assets"] == {}
+
+    # 恢复正常同步并验证 02_references/collected/ 的 episode_code 为 None
+    monkeypatch.setattr(asset_repo, "sync_project_manifest", orig_sync)
+    res = service_d.import_project_workspace(
+        str(extracted_dir),
+        on_conflict="error",
+        owner_key=_valid_owner_key(),
+        import_assets_fn=asset_repo.import_project_manifest_assets,
+    )
+    imported_pid = res["project"].project_id
+    ws_dir = projects_d / res["project"].workspace_dir
+    synced_manifest = storage.read_project_manifest(ws_dir)
+    collected_items = [
+        item
+        for item in synced_manifest["owned_assets"]
+        if str(item.get("relative_path") or "").startswith("02_references/collected/")
+    ]
+    assert len(collected_items) == 1
+    assert collected_items[0]["episode_code"] is None
+    assert imported_pid == fixture["project"].project_id

@@ -6469,10 +6469,13 @@ def sync_project_manifest(
                     continue
                 bucket_name = normalized_rel.split("/")[0]
                 parts = normalized_rel.split("/")
-                episode_code = (
-                    str(meta.get("episode_code") or "").strip()
-                    or (parts[1] if len(parts) == 3 else None)
+                inferred_episode = (
+                    parts[1]
+                    if len(parts) == 3
+                    and not (bucket_name == "02_references" and parts[1] == "collected")
+                    else None
                 )
+                episode_code = str(meta.get("episode_code") or "").strip() or inferred_episode
                 owned_assets.append(
                     {
                         "asset_id": str(asset.get("asset_id") or aid),
@@ -6794,7 +6797,28 @@ def import_project_manifest_assets(
         }
 
     result = state().mutate(mutate)
-    sync_project_manifest(pid, project_name=pname, strict_missing_workspace=False)
+    try:
+        sync_project_manifest(pid, project_name=pname, strict_missing_workspace=False)
+    except Exception:
+        created_asset_ids = list(result.get("asset_ids") or [])
+        if created_asset_ids:
+            def _rollback_imported_assets(raw: Dict[str, Any]) -> None:
+                assets_map = raw.get("assets") or {}
+                seqs = raw.get("sequences") or {}
+                removed = False
+                for aid in created_asset_ids:
+                    if aid in assets_map:
+                        assets_map.pop(aid, None)
+                        removed = True
+                    seqs.pop(aid, None)
+                if removed:
+                    _bump(raw)
+
+            try:
+                state().mutate(_rollback_imported_assets)
+            except Exception:
+                pass
+        raise
     return result
 
 

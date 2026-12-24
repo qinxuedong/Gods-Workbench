@@ -228,3 +228,46 @@ test('QIN-762 离线导入弹窗：冲突策略传递、409 报错及导入成�
   assert.equal(elements.get('importWorkspaceStatus').dataset.statusKind, 'success');
   assert.match(elements.get('importWorkspaceStatus').textContent, /离线项目/);
 });
+
+function hexToRelativeLuminance(hex) {
+  const clean = hex.replace('#', '');
+  const rgb = [0, 2, 4].map(i => {
+    const c = parseInt(clean.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+
+function contrastRatio(hexA, hexB) {
+  const l1 = hexToRelativeLuminance(hexA);
+  const l2 = hexToRelativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+test('QIN-762 R1 亮/暗双主题弹窗文字对比度回归（>= 4.5:1，不继承亮色 body 深字）', () => {
+  const pageHtml = fs.readFileSync(htmlPath, 'utf8');
+  const archiveStart = pageHtml.indexOf('id="archivePackageModal"');
+  const importStart = pageHtml.indexOf('id="importWorkspaceModal"');
+  assert.ok(archiveStart > 0 && importStart > archiveStart);
+
+  const archiveBlock = pageHtml.slice(archiveStart, importStart);
+  const importBlock = pageHtml.slice(importStart, importStart + 2600);
+
+  // 两处 .hw-modal-dialog 必须显式声明 text-slate-200，防止 html[data-theme="light"] body 深色文字继承
+  assert.match(archiveBlock, /class="hw-modal-dialog[^"]*text-slate-200[^"]*"/);
+  assert.match(importBlock, /class="hw-modal-dialog[^"]*text-slate-200[^"]*"/);
+  // 输入框必须显式声明浅色正文与占位符色
+  assert.match(importBlock, /id="importWorkspaceDirInput"[^>]*text-slate-100/);
+  assert.match(importBlock, /id="importWorkspaceDirInput"[^>]*placeholder:text-slate-400/);
+
+  // 校验深色弹窗渐变底 (#171a23 / #0d0f14) 与显式浅色文字的 WCAG AA 对比度 (>= 4.5:1)
+  for (const bg of ['#171a23', '#0d0f14']) {
+    assert.ok(contrastRatio('#e2e8f0', bg) >= 4.5, `text-slate-200 on ${bg} 对比度不足`);
+    assert.ok(contrastRatio('#f1f5f9', bg) >= 4.5, `text-slate-100 on ${bg} 对比度不足`);
+    assert.ok(contrastRatio('#94a3b8', bg) >= 4.5, `text-slate-400 on ${bg} 对比度不足`);
+    assert.ok(contrastRatio('#6ee7b7', bg) >= 4.5, `text-emerald-300 on ${bg} 对比度不足`);
+    assert.ok(contrastRatio('#fda4af', bg) >= 4.5, `text-rose-300 on ${bg} 对比度不足`);
+  }
+});

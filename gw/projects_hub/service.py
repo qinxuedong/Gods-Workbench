@@ -1822,7 +1822,11 @@ class ProjectsService:
                     state, effective_projects_root
                 )
                 candidate_ws = effective_projects_root / frozen_workspace_dir
-                storage._assert_no_self_ref_or_overlap(resolved_source, candidate_ws)
+                storage._assert_no_self_ref_or_overlap(
+                    resolved_source,
+                    candidate_ws,
+                    existing_workspace_dirs=existing_workspace_dirs,
+                )
                 storage.assert_no_public_asset_root_overlap(candidate_ws)
                 storage.assert_no_project_workspace_conflict(
                     candidate_ws,
@@ -1906,6 +1910,10 @@ class ProjectsService:
                             imported_list.sort()
                         next_state["imported_project_ids"] = imported_list
                     next_state["revision"] += 1
+                    if root is not None:
+                        effective_reservations = next_reservations or reservations
+                        if effective_reservations is not None:
+                            _validate_projects_state(next_state, effective_reservations)
                     if root is not None and next_reservations is not None:
                         self._persist_reservations(root, next_reservations)
                     self._commit_state(root, next_state)

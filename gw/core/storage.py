@@ -2523,8 +2523,18 @@ def validate_project_manifest(payload: Mapping[str, Any]) -> dict[str, Any]:
             f"不支持的项目清单 schema_version：{schema_version}",
         )
     project_id = payload.get("project_id")
-    if not isinstance(project_id, str) or not project_id.strip():
-        raise CleanroomException(422, "INVALID_PROJECT_MANIFEST", "项目清单缺少合法 project_id")
+    if (
+        not isinstance(project_id, str)
+        or not project_id
+        or project_id != project_id.strip()
+        or ".." in project_id
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", project_id)
+    ):
+        raise CleanroomException(
+            422,
+            "INVALID_PROJECT_MANIFEST",
+            "项目清单 project_id 仅允许 1-128 位 ASCII 字母、数字及 ._-，且不得包含空白或路径穿越",
+        )
     name = payload.get("name")
     if not isinstance(name, str) or not name.strip():
         raise CleanroomException(422, "INVALID_PROJECT_MANIFEST", "项目清单缺少合法 name")
@@ -2869,31 +2879,39 @@ def _assert_not_symlink_or_reparse(
     return info
 
 
-def _assert_no_self_ref_or_overlap(source_dir: Path, target_dir: Path | None = None) -> None:
-    """拒绝从受管内部状态目录或与目标目录重叠的位置导入，防递归自拷贝（QIN-762 PM 补强）。"""
+def _assert_no_self_ref_or_overlap(
+    source_dir: Path,
+    target_dir: Path | None = None,
+    *,
+    existing_workspace_dirs: Iterable[Path] = (),
+) -> None:
+    """拒绝从受管数据根、受管项目根、既有项目工作区或与目标目录重叠的位置导入（QIN-762 PM 补强）。"""
     resolved_source = Path(source_dir).expanduser().resolve(strict=False)
     managed_root = data_root().expanduser().resolve(strict=False)
-    internal_dirs = (
-        managed_root,
-        managed_root / "data",
-        managed_root / "auth",
-        managed_root / "video",
-        managed_root / "archives",
-    )
-    for internal in internal_dirs:
-        if internal == managed_root:
-            if resolved_source == managed_root:
-                raise CleanroomException(
-                    403,
-                    "INVALID_IMPORT_SOURCE",
-                    "禁止直接导入受管数据根目录",
-                )
-            continue
-        if _paths_overlap_or_nest(resolved_source, internal):
+    if _paths_overlap_or_nest(resolved_source, managed_root):
+        raise CleanroomException(
+            403,
+            "INVALID_IMPORT_SOURCE",
+            "禁止从受管数据根目录及其内部目录（含 projects/archives/data 等）导入项目",
+        )
+    effective_projects_root: Path | None = None
+    with contextlib.suppress(CleanroomException):
+        effective_projects_root = get_effective_projects_root().expanduser().resolve(strict=False)
+    if effective_projects_root is not None and _paths_overlap_or_nest(
+        resolved_source, effective_projects_root
+    ):
+        raise CleanroomException(
+            403,
+            "INVALID_IMPORT_SOURCE",
+            "禁止从受管项目根目录及其下活跃项目工作区直接导入",
+        )
+    for ws_dir in existing_workspace_dirs:
+        resolved_existing = Path(ws_dir).expanduser().resolve(strict=False)
+        if _paths_overlap_or_nest(resolved_source, resolved_existing):
             raise CleanroomException(
                 403,
                 "INVALID_IMPORT_SOURCE",
-                "禁止从受管内部状态目录或归档目录导入项目",
+                "导入源目录不能与既有项目工作区重叠或互为父子目录",
             )
     if target_dir is not None:
         resolved_target = Path(target_dir).expanduser().resolve(strict=False)
