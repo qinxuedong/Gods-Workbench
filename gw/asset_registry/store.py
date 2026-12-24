@@ -50,6 +50,13 @@ REGISTRY_DB_FILENAME = "asset_registry.sqlite3"
 SCHEMA_VERSION = 1
 _BUSY_TIMEOUT_SECONDS = 5.0
 
+#: QIN-775：根配置版本键。只在根相关 section 变更时自增，供索引任务计算根快照
+#: 缓存键使用；与整库内容序列 ``change_seq`` 解耦，避免 enrich 每次 flush 都
+#: 击穿根快照缓存并在全局锁内重建全库只读快照。
+ROOTS_REVISION_KEY = "roots_revision"
+#: 根配置相关 section：任何一个被写入/删除都视为根配置变更。
+ROOT_SECTIONS = frozenset({"roots", "removed_roots", "purging_roots"})
+
 
 # ---------------------------------------------------------------------------
 # 序列化、路径与签名
@@ -364,6 +371,26 @@ def read_change_seq(db_path: Path) -> Optional[int]:
     return seq if isinstance(seq, int) else None
 
 
+def read_roots_revision(db_path: Path) -> Optional[int]:
+    """QIN-775：读取根配置版本；库未激活返回 None（回退旧 JSON 语义）。
+
+    库已激活但从未写过根配置时返回 ``0``——此时根配置确实没变，缓存键稳定
+    正是期望行为。
+    """
+    meta = _read_meta_rows(db_path)
+    if not meta or meta.get("schema_version") != SCHEMA_VERSION:
+        return None
+    revision = meta.get(ROOTS_REVISION_KEY)
+    return revision if isinstance(revision, int) else 0
+
+
+def read_roots_sections(
+    db_path: Path, names: Optional[Iterable[str]] = None
+) -> Dict[str, Any]:
+    """QIN-775：轻量只读根相关 section，不加载、不冻结任何资产行。"""
+    return read_sections(db_path, ROOT_SECTIONS if names is None else names)
+
+
 # ---------------------------------------------------------------------------
 # 事务内读写原语
 # ---------------------------------------------------------------------------
@@ -402,6 +429,15 @@ class RegistryTransaction:
         self.set_meta("change_seq", seq)
         return seq
 
+    def bump_roots_revision(self) -> int:
+        """QIN-775：根配置版本自增（只应由根相关 section 的写原语调用）。"""
+        revision = self.get_meta(ROOTS_REVISION_KEY, 0)
+        if not isinstance(revision, int):
+            revision = 0
+        revision += 1
+        self.set_meta(ROOTS_REVISION_KEY, revision)
+        return revision
+
     # sections ------------------------------------------------------------
     def get_section(self, name: str, default: Any = None) -> Any:
         row = self._conn.execute(
@@ -420,17 +456,25 @@ class RegistryTransaction:
     def set_section(self, name: str, value: Any) -> None:
         self.set_section_payload(name, _dumps(value))
 
-    def set_section_payload(self, name: str, payload: str) -> None:
+    def set_section_payload(
+        self, name: str, payload: str, *, bump_roots: bool = True
+    ) -> None:
         self._conn.execute(
             "INSERT INTO registry_sections(name, payload) VALUES(?, ?) "
             "ON CONFLICT(name) DO UPDATE SET payload=excluded.payload",
             (str(name), payload),
         )
+        # QIN-775：根相关 section 的写入自动推进根配置版本，业务入口无需记得调用，
+        # 从根上杜绝漏 bump 导致运行中任务感知不到根配置变化。
+        if bump_roots and str(name) in ROOT_SECTIONS:
+            self.bump_roots_revision()
 
-    def delete_section(self, name: str) -> None:
+    def delete_section(self, name: str, *, bump_roots: bool = True) -> None:
         self._conn.execute(
             "DELETE FROM registry_sections WHERE name=?", (str(name),)
         )
+        if bump_roots and str(name) in ROOT_SECTIONS:
+            self.bump_roots_revision()
 
     def iter_section_payloads(self) -> List[Tuple[str, str]]:
         return [
@@ -526,12 +570,17 @@ class RegistryTransaction:
         self._conn.execute("DELETE FROM registry_sections")
 
 
-def _write_full_payload_in_tx(tx: RegistryTransaction, payload: Dict[str, Any]) -> None:
+def _write_full_payload_in_tx(
+    tx: RegistryTransaction, payload: Dict[str, Any], *, bump_roots: bool = True
+) -> None:
     tx.clear_all()
     for name, value in payload.items():
         if name == "assets":
             continue
-        tx.set_section_payload(str(name), _dumps(value))
+        # 整库写回时逐 section 自动 bump 会重复自增，由调用方统一 bump 一次。
+        tx.set_section_payload(
+            str(name), _dumps(value), bump_roots=bump_roots
+        )
     assets = payload.get("assets")
     if isinstance(assets, dict):
         for asset_id, record in assets.items():
@@ -662,7 +711,9 @@ def replace_full(
                 previous_seq = 0
             _ensure_schema(conn)
             tx = RegistryTransaction(conn)
-            _write_full_payload_in_tx(tx, payload)
+            _write_full_payload_in_tx(tx, payload, bump_roots=False)
+            # QIN-775：整库替换会清空再重写全部 section，根的增删都算变更，统一 bump 一次。
+            tx.bump_roots_revision()
             next_seq = previous_seq + 1
             tx.set_meta("schema_version", SCHEMA_VERSION)
             tx.set_meta("change_seq", next_seq)

@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1075,
+  "authorization_basis": "GitHub Issue #1075 (QIN-761), 项目工作区全链路相对路径化与 project.manifest.json 自描述清单落盘, 2026-12-24",
+  "files": [
+    "gw/asset_registry/repository.py",
+    "gw/core/storage.py",
+    "gw/media/repository.py",
+    "gw/projects_hub/service.py",
+    "tests/contracts/projects/test_qin_761_relative_paths_manifest.py",
+    "tests/hygiene/fixtures/admissions/issue-1075.json"
+  ],
+  "notes": "落地项目专有资产 POSIX 相对路径持久化（path_root_type=project_workspace / workspace_relpath）、跨盘迁目录冷读零断链、project.manifest.json 原子落盘与脱敏/防穿越/并发/回滚及资产删除同步刷新契约测试。"
+}

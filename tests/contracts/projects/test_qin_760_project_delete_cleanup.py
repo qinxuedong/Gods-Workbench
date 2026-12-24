@@ -372,14 +372,12 @@ def test_legacy_project_without_physical_dir_is_idempotent(
     client = TestClient(create_app())
 
     proj = _create_and_archive(client, "无物理目录旧项目")
-    # 模拟旧项目物理目录尚未创建
+    # 模拟旧项目物理目录尚未创建（兼容 QIN-761 创建时写入的 project.manifest.json）
     proj_dir = projects_root / proj["workspace_dir"]
-    for bucket in storage.PROJECT_WORKSPACE_BUCKETS:
-        b = proj_dir / bucket
-        if b.exists():
-            b.rmdir()
     if proj_dir.exists():
-        proj_dir.rmdir()
+        import shutil
+
+        shutil.rmtree(proj_dir)
 
     res = client.post(
         f"/api/asset-registry/projects/{proj['project_id']}/trash",
@@ -480,7 +478,9 @@ def test_custom_workspace_rename_then_delete_project_media_cleans_records_and_br
     clip_file.write_bytes(b"custom-exclusive-clip-bytes")
 
     manifest = custom_dir / "project.manifest.json"
-    manifest.write_text('{"schema":"v1"}', encoding="utf-8")
+    if not manifest.exists():
+        manifest.write_text('{"schema":"v1"}', encoding="utf-8")
+    manifest_before = manifest.read_text(encoding="utf-8")
 
     pub_file = public_lib / "vault_lut.cube"
     pub_file.write_bytes(b"PUBLIC-LUT-SAFE")
@@ -557,7 +557,8 @@ def test_custom_workspace_rename_then_delete_project_media_cleans_records_and_br
 
     # 磁盘专有媒体已删，根目录 manifest 与公共库完好
     assert not clip_file.exists()
-    assert manifest.read_text(encoding="utf-8") == '{"schema":"v1"}'
+    assert manifest.exists()
+    assert manifest.read_text(encoding="utf-8") == manifest_before.replace('"旧名自定义"', '"新名自定义"') or "新名自定义" in manifest.read_text(encoding="utf-8")
     assert pub_file.read_bytes() == b"PUBLIC-LUT-SAFE"
 
     # 冷读资产注册表与素材库：无幽灵记录残留，桥接项已同步移除

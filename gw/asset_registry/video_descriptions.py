@@ -303,6 +303,7 @@ def process_asset(
                 timeout_seconds=60,
                 max_output_tokens=700,
                 endpoint="/api/asset-registry/video-descriptions/jobs",
+                pool="background",
             )
             updates[shot_index] = _parse_reply(response.get("reply"))
         except VideoDescriptionError as exc:
@@ -511,6 +512,7 @@ def process_image_asset(
             timeout_seconds=_IMAGE_LABEL_TIMEOUT_SECONDS,
             max_output_tokens=_IMAGE_LABEL_MAX_OUTPUT_TOKENS,
             endpoint="/api/asset-registry/content-labels/jobs",
+            pool="background",
         )
         parsed = _parse_image_label_reply(response.get("reply"))
     except VideoDescriptionError as exc:

@@ -1,0 +1,21 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1092,
+  "authorization_basis": "GitHub Issue #1092 (QIN-773), 剧集送审/改稿防重入与取消断流，及对话并发前后台分池与可配上限, 2026-12-23",
+  "files": [
+    "gw/api/routes_ai.py",
+    "gw/asset_registry/video_descriptions.py",
+    "gw/settings/chat.py",
+    "tests/contracts/settings/test_qin_773_chat_concurrency_pools.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-749-episode-script-reply.test.mjs",
+    "tests/frontend/qin-751-script-review-json.test.mjs",
+    "tests/frontend/qin-758-script-output-budget-streaming.test.mjs",
+    "tests/frontend/qin-773-episode-action-reentry-abort.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1092.json",
+    "web/js/modules/episode-pipeline.js"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-773：剧集流水线文本生成/送审/改稿按钮防重入锁、取消断流与非错误提示及迟到旧响应不落盘；对话并发拆分前台池（默认4）与后台池（默认2）及环境变量上限与503占用摘要；补充后端与前端专项测试及 node-files 登记。 2026-12-23 PM（仓库 owner）确认方案 A，扩权 gw/api/routes_ai.py 仅限 _stream_chat 断连收口最小改动（已同步 Issue #1092 可改文件）。 2026-12-24 仓库 Owner（秦先生）确认 R3 最小扩权（授权记录：https://github.com/qinxuedong/Gods-Workbench/issues/1092#issuecomment-8022303599）：files 新增 tests/frontend/qin-749-episode-script-reply.test.mjs、tests/frontend/qin-751-script-review-json.test.mjs、tests/frontend/qin-758-script-output-budget-streaming.test.mjs，仅限将 6 处阶段完成态严格相等断言期望值由 'succeeded' 更新为后端真实枚举 'completed'（不删断言、不 skip、不改桩）。"
+}
