@@ -2232,7 +2232,11 @@ def import_assets(items: List[Dict[str, Any]], source_kind: str, expected_versio
         revision = _bump(raw)
         return {"assets": created, "asset_ids": [a["asset_id"] for a in created],
                 "revision": revision, "data_status": DATA_STATUS_OK, "data_gaps": []}
-    return state().mutate(mutate)
+    result = state().mutate(mutate)
+    affected_pids = _collect_asset_project_ids(result.get("assets") or [])
+    if affected_pids:
+        _sync_project_manifests_best_effort(affected_pids)
+    return result
 
 
 def _apply_asset_update(
@@ -2824,12 +2828,21 @@ def rename_asset_file(
         item["name"] = new_name
         item["display_path"] = display_path
         item["canonical_relpath"] = storage.canonical_relpath(display_path)
+        if item.get("path_root_type") == storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE:
+            new_rel = storage.extract_project_workspace_relpath(display_path)
+            if new_rel:
+                item["workspace_relpath"] = new_rel
+                meta = item.get("metadata")
+                if isinstance(meta, dict):
+                    meta["workspace_relpath"] = new_rel
         item.pop("full_sha256_cache", None)
         item["version"] = int(item.get("version", 1)) + 1
         item["updated_at"] = storage.now_iso()
         revision = _bump(raw)
         return {"asset": dict(item), "revision": revision, "data_status": DATA_STATUS_OK}
-    return state().mutate(mutate)
+    result = state().mutate(mutate)
+    _sync_project_manifests_best_effort(_collect_asset_project_ids(result["asset"]))
+    return result
 
 
 def archive_assets(asset_ids: List[str], expected_version: Optional[int]) -> Dict[str, Any]:
@@ -2871,8 +2884,9 @@ def delete_asset(asset_id: str, expected_version: Optional[int], context=None) -
     """
     from gw.asset_library.service import default_asset_library_service
     snapshot = state().read()
-    _require(snapshot, asset_id)
+    existing_item = _require(snapshot, asset_id)
     _cas(snapshot, expected_version, required=True)
+    affected_pids = _collect_asset_project_ids([existing_item])
     library_item = default_asset_library_service.remove_item_snapshot(asset_id)
     try:
         def mutate(raw: Dict[str, Any]) -> Any:
@@ -2895,7 +2909,10 @@ def delete_asset(asset_id: str, expected_version: Optional[int], context=None) -
             return {"event_id": event_id, "asset_id": asset_id, "deleted": True, "recycle_entry_id": entry_id,
                     "recycled": {"entry_id": entry_id, "asset_id": asset_id, "removed_previews": 0},
                     "revision": revision, "data_status": DATA_STATUS_OK}
-        return state().mutate(mutate)
+        result = state().mutate(mutate)
+        if affected_pids:
+            _sync_project_manifests_best_effort(affected_pids)
+        return result
     except Exception:
         if library_item is not None:
             default_asset_library_service.insert_item_snapshot(library_item)
@@ -2953,7 +2970,11 @@ def restore_from_recycle(entry_id: str, context=None, expected_version: Optional
             revision = _bump(raw)
             return {"entry_id": entry_id, "restored": True, "kind": entry["kind"],
                     "revision": revision, "data_status": DATA_STATUS_OK}
-        return state().mutate(mutate)
+        result = state().mutate(mutate)
+        restored_pids = _collect_asset_project_ids([existing.get("payload") or {}])
+        if restored_pids:
+            _sync_project_manifests_best_effort(restored_pids)
+        return result
     except Exception:
         if inserted and isinstance(stashed, dict):
             default_asset_library_service.remove_item_snapshot(str(stashed.get("asset_id") or ""))
@@ -6305,6 +6326,198 @@ STORAGE_DOMAIN_PROJECT_OWNED = "project_owned"
 STORAGE_DOMAIN_SHARED_POOL = "shared_pool"
 
 
+def _collect_asset_project_ids(records: Iterable[Dict[str, Any]]) -> List[str]:
+    """收集资产记录关联的所有去重 project_id（QIN-761 清单同步用）。"""
+    pids: List[str] = []
+    seen: set[str] = set()
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        primary = str(record.get("project_id") or "").strip()
+        if primary and primary not in seen:
+            seen.add(primary)
+            pids.append(primary)
+        for pid in record.get("project_ids") or []:
+            clean = str(pid or "").strip()
+            if clean and clean not in seen:
+                seen.add(clean)
+                pids.append(clean)
+    return pids
+
+
+def _lookup_project_manifest_meta(project_id: str) -> Dict[str, Any]:
+    """从持久化 projects.json 读取项目元数据（名称/工作区绑定），不引入循环依赖。"""
+    pid = str(project_id or "").strip()
+    if not pid:
+        return {}
+    for projects_path in storage._projects_state_file_candidates():
+        try:
+            if not projects_path.is_file():
+                continue
+            raw_data = json.loads(projects_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw_data, dict):
+            continue
+        projects = raw_data.get("projects")
+        if not isinstance(projects, dict):
+            continue
+        record = projects.get(pid)
+        if isinstance(record, dict):
+            return dict(record)
+    return {}
+
+
+def _safe_shared_manifest_relpath(raw_rel: Any) -> Optional[str]:
+    """清洗公共资产只读引用的相对路径；若含绝对路径或越界段则置空，防止泄露宿主机路径。"""
+    text = str(raw_rel or "").strip().replace("\\", "/")
+    if not text:
+        return None
+    try:
+        return storage._validate_manifest_shared_relpath(text)
+    except CleanroomException:
+        return None
+
+
+def sync_project_manifest(
+    project_id: str,
+    *,
+    project_name: Optional[str] = None,
+    workspace_dir: Optional[str] = None,
+    workspace_mode: Optional[str] = None,
+    strict_missing_workspace: bool = False,
+) -> Optional[Path]:
+    """在同项目命名空间锁内同步重建并原子落盘 `project.manifest.json`（QIN-761）。"""
+    pid = str(project_id or "").strip()
+    if not pid:
+        return None
+    with storage.namespace_lock(f"project_manifest:{pid}"):
+        project_meta = _lookup_project_manifest_meta(pid)
+        resolved_name = (
+            str(project_name or "").strip()
+            or str(project_meta.get("name") or "").strip()
+            or pid
+        )
+        bound_dir = workspace_dir if workspace_dir is not None else (
+            str(project_meta.get("workspace_dir") or "").strip() or None
+        )
+        bound_mode = workspace_mode if workspace_mode is not None else (
+            str(project_meta.get("workspace_mode") or "").strip() or None
+        )
+        try:
+            workspace_root = storage.resolve_project_workspace_dir(
+                pid,
+                resolved_name,
+                bucket=None,
+                create=False,
+                workspace_dir=bound_dir,
+                workspace_mode=bound_mode,
+            )
+        except CleanroomException:
+            if strict_missing_workspace:
+                raise
+            return None
+        if not workspace_root.is_dir():
+            if strict_missing_workspace:
+                raise CleanroomException(
+                    503,
+                    "PROJECT_WORKSPACE_UNAVAILABLE",
+                    "项目工作区目录不存在，无法写入项目清单",
+                )
+            return None
+
+        raw = readonly_registry_snapshot()
+        owned_assets: List[Dict[str, Any]] = []
+        shared_references: List[Dict[str, Any]] = []
+        for aid, asset in (raw.get("assets") or {}).items():
+            if not isinstance(asset, dict):
+                continue
+            primary_pid = str(asset.get("project_id") or "").strip()
+            pid_list = [str(p or "").strip() for p in (asset.get("project_ids") or [])]
+            if primary_pid != pid and pid not in pid_list:
+                continue
+            meta = asset.get("metadata") if isinstance(asset.get("metadata"), dict) else {}
+            path_root_type = str(
+                asset.get("path_root_type") or meta.get("path_root_type") or ""
+            ).strip()
+            workspace_relpath = str(
+                asset.get("workspace_relpath") or meta.get("workspace_relpath") or ""
+            ).strip()
+            display = str(asset.get("display_path") or "").replace("\\", "/")
+            is_project_owned = (
+                path_root_type == storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE
+                or str(asset.get("storage_domain") or "") == STORAGE_DOMAIN_PROJECT_OWNED
+                or display.startswith(f"{storage.PROJECT_MEDIA_PREFIX}/")
+            )
+            if is_project_owned:
+                rel_candidate = workspace_relpath or display
+                try:
+                    normalized_rel = storage.extract_project_workspace_relpath(rel_candidate)
+                except CleanroomException:
+                    continue
+                bucket_name = normalized_rel.split("/")[0]
+                parts = normalized_rel.split("/")
+                episode_code = (
+                    str(meta.get("episode_code") or "").strip()
+                    or (parts[1] if len(parts) == 3 else None)
+                )
+                owned_assets.append(
+                    {
+                        "asset_id": str(asset.get("asset_id") or aid),
+                        "name": str(asset.get("name") or parts[-1]),
+                        "kind": str(asset.get("kind") or "unknown"),
+                        "bucket": bucket_name,
+                        "episode_code": episode_code,
+                        "path_root_type": storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE,
+                        "relative_path": normalized_rel,
+                        "size_bytes": asset.get("size_bytes"),
+                        "sha256": asset.get("sha256"),
+                        "updated_at": asset.get("updated_at") or asset.get("created_at"),
+                    }
+                )
+            else:
+                shared_references.append(
+                    {
+                        "asset_id": str(asset.get("asset_id") or aid),
+                        "name": str(asset.get("name") or aid),
+                        "kind": str(asset.get("kind") or "unknown"),
+                        "storage_domain": str(asset.get("storage_domain") or STORAGE_DOMAIN_SHARED_POOL),
+                        "root_id": str(asset.get("root_id") or "").strip() or None,
+                        "canonical_relpath": _safe_shared_manifest_relpath(asset.get("canonical_relpath")),
+                        "sha256": asset.get("sha256"),
+                        "hash_mode": asset.get("hash_mode"),
+                        "size_bytes": asset.get("size_bytes"),
+                        "read_only": True,
+                    }
+                )
+
+        owned_assets.sort(key=lambda item: (item["relative_path"], item["asset_id"]))
+        shared_references.sort(key=lambda item: item["asset_id"])
+        manifest_payload: Dict[str, Any] = {
+            "schema_version": storage.PROJECT_MANIFEST_SCHEMA_VERSION,
+            "project_id": pid,
+            "name": resolved_name,
+            "updated_at": storage.now_iso(),
+            "buckets": dict(storage.PROJECT_MANIFEST_BUCKETS),
+            "owned_assets": owned_assets,
+            "shared_references": shared_references,
+        }
+        return storage.write_project_manifest_atomic(
+            workspace_root,
+            manifest_payload,
+            project_id=pid,
+        )
+
+
+def _sync_project_manifests_best_effort(project_ids: Iterable[str]) -> None:
+    """对存在物理工作区的关联项目刷新 manifest；无物理目录的老项目/纯内存单测安全跳过。"""
+    for pid in project_ids:
+        clean = str(pid or "").strip()
+        if not clean:
+            continue
+        sync_project_manifest(clean, strict_missing_workspace=False)
+
+
 def register_project_media_asset(
     *,
     project_id: str,
@@ -6321,6 +6534,8 @@ def register_project_media_asset(
     """在项目分桶产物真实落盘之后登记资产，强制校验文件存在且归属当前项目。
 
     失败关闭：文件尚未落盘或路径越出当前项目目录时拒绝写入资产注册表，不留悬空记录。
+    QIN-761：同时持久化标准化 POSIX 相对路径 `workspace_relpath` 与
+    `path_root_type="project_workspace"`，并原子同步 `project.manifest.json`。
     """
     pid = str(project_id or "").strip()
     if not pid:
@@ -6328,20 +6543,48 @@ def register_project_media_asset(
     if bucket not in storage.PROJECT_WORKSPACE_BUCKETS:
         raise CleanroomException(400, "INVALID_PROJECT_BUCKET", f"非法的项目阶段子目录：{bucket}")
     normalized_display = str(display_path or "").replace("\\", "/")
-    resolved = storage.resolve_project_media_path(
-        normalized_display,
-        must_exist=True,
-        expected_project_id=pid,
-    )
+    workspace_relpath = storage.extract_project_workspace_relpath(normalized_display)
+    if workspace_relpath.split("/")[0] != bucket:
+        raise CleanroomException(
+            403,
+            "OUTPUT_PATH_NOT_ALLOWED",
+            "项目产物相对路径与声明的阶段子目录不一致",
+        )
+    if normalized_display.startswith(f"{storage.PROJECT_MEDIA_PREFIX}/"):
+        resolved = storage.resolve_project_media_path(
+            normalized_display,
+            must_exist=True,
+            expected_project_id=pid,
+        )
+        stored_display_path = normalized_display
+    else:
+        resolved = storage.resolve_project_workspace_relative_path(
+            pid,
+            workspace_relpath,
+            must_exist=True,
+        )
+        rel_parts = workspace_relpath.split("/")
+        inferred_ep = rel_parts[1] if len(rel_parts) == 3 else episode_code
+        project_meta = _lookup_project_manifest_meta(pid)
+        project_name = str(project_meta.get("name") or pid)
+        stored_display_path = storage.format_project_media_relative_path(
+            pid,
+            project_name,
+            bucket,
+            rel_parts[-1],
+            episode_code=inferred_ep,
+        )
     actual_size = int(size_bytes) if size_bytes is not None else int(resolved.stat().st_size)
     safe_ep = (
         storage.sanitize_episode_subdir(episode_code)
         if (episode_code and bucket in storage.EPISODE_SCOPED_BUCKETS)
-        else None
+        else (workspace_relpath.split("/")[1] if len(workspace_relpath.split("/")) == 3 else None)
     )
     meta = dict(metadata or {})
     meta["storage_domain"] = STORAGE_DOMAIN_PROJECT_OWNED
     meta["project_bucket"] = bucket
+    meta["path_root_type"] = storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE
+    meta["workspace_relpath"] = workspace_relpath
     if safe_ep:
         meta["episode_code"] = safe_ep
 
@@ -6353,7 +6596,9 @@ def register_project_media_asset(
             "metadata": meta,
             "project_id": pid,
             "project_ids": [pid],
-            "display_path": normalized_display,
+            "display_path": stored_display_path,
+            "path_root_type": storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE,
+            "workspace_relpath": workspace_relpath,
             "stored_name": None,
             "storage_domain": STORAGE_DOMAIN_PROJECT_OWNED,
         }
@@ -6369,7 +6614,9 @@ def register_project_media_asset(
         _bump(raw)
         return dict(record)
 
-    return state().mutate(mutate)
+    created_record = state().mutate(mutate)
+    sync_project_manifest(pid, strict_missing_workspace=False)
+    return created_record
 
 
 def _resolve_display(
@@ -6503,11 +6750,31 @@ def _media_file_in_state(raw: dict, asset_id: str, version_id: Optional[str] = N
             root_id = (version or {}).get("root_id") or root_id
             storage_root_id = (version or {}).get("storage_root_id") or storage_root_id
             canonical_relpath = (version or {}).get("canonical_relpath") or canonical_relpath
+    expected_project_id = str(asset_record.get("project_id") or "").strip() or None
+    if not version_id and expected_project_id:
+        meta_obj = asset_record.get("metadata") if isinstance(asset_record.get("metadata"), dict) else {}
+        path_root_type = str(
+            asset_record.get("path_root_type") or meta_obj.get("path_root_type") or ""
+        ).strip()
+        workspace_relpath = str(
+            asset_record.get("workspace_relpath") or meta_obj.get("workspace_relpath") or ""
+        ).strip()
+        if path_root_type == storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE and workspace_relpath:
+            try:
+                rel_resolved = storage.resolve_project_workspace_relative_path(
+                    expected_project_id,
+                    workspace_relpath,
+                    must_exist=True,
+                )
+            except CleanroomException:
+                return None
+            if rel_resolved.is_file():
+                return rel_resolved
+            return None
     if not display:
         # 上传素材（QIN-550）：display_path 为空时回退受管 registry_uploads 内的
         # stored_name 文件；失败关闭返回 None，不伪造可读性。
         return _stored_name_media_path(str(asset_record.get("stored_name") or ""))
-    expected_project_id = str(asset_record.get("project_id") or "").strip() or None
     try:
         path = _resolve_display(
             str(display),
@@ -7172,12 +7439,19 @@ def export_archive(asset_ids: List[str]) -> bytes:
 
 def remove_bridge_asset(asset_id: str, owner: str):
     """桥接清理只作用于已证明归属的记录，保留原始素材和其他主体。"""
+    affected_pids: List[str] = []
+
     def mutate(raw):
         record = raw.get("assets", {}).get(asset_id)
         if record and record.get("metadata", {}).get("workflow_owner") == owner:
+            affected_pids.extend(_collect_asset_project_ids([record]))
             del raw["assets"][asset_id]
             _bump(raw)
-    return state().mutate(mutate)
+
+    result = state().mutate(mutate)
+    if affected_pids:
+        _sync_project_manifests_best_effort(affected_pids)
+    return result
 
 
 def register_asset_record(
@@ -7361,6 +7635,7 @@ def purge_root_records(
         target_ids.update(str(item).strip() for item in alias_ids if str(item).strip())
 
     removed_ids: List[str] = []
+    removed_project_ids: List[str] = []
     to_delete_search: List[str] = []
 
     def mutate(raw: Dict[str, Any]) -> None:
@@ -7392,6 +7667,7 @@ def purge_root_records(
             sid = str(asset.get("storage_root_id") or "")
             if (rid and rid in target_ids) or (sid and sid in target_ids):
                 removed_ids.append(asset_id)
+                removed_project_ids.extend(_collect_asset_project_ids([asset]))
                 del raw["assets"][asset_id]
                 mutated = True
 
@@ -7455,6 +7731,8 @@ def purge_root_records(
         state().mutate(ack_search_deleted)
 
     invalidate_removed_roots_cache()
+    if removed_project_ids:
+        _sync_project_manifests_best_effort(list(dict.fromkeys(removed_project_ids)))
     return {
         "purged_root_id": root_id,
         "purged_asset_ids": removed_ids,

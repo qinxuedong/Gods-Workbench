@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -1064,6 +1065,19 @@ class ProjectsService:
                 self._seq += 1
                 self._gate_seq += len(gates)
 
+            created_manifest_path: Path | None = None
+            prior_manifest_bytes: bytes | None = None
+            manifest_file: Path | None = None
+
+            def _rollback_workspace_artifacts() -> None:
+                if created_manifest_path is not None:
+                    with suppress(OSError):
+                        created_manifest_path.unlink(missing_ok=True)
+                elif prior_manifest_bytes is not None and manifest_file is not None:
+                    with suppress(OSError):
+                        storage.write_file_atomic(manifest_file, prior_manifest_bytes)
+                storage.cleanup_created_workspace_dirs(created_dirs)
+
             if target_physical_dir is not None:
                 try:
                     storage.assert_no_public_asset_root_overlap(target_physical_dir)
@@ -1078,8 +1092,35 @@ class ProjectsService:
                         target_physical_dir,
                         created_dirs=created_dirs,
                     )
+                    manifest_file = target_physical_dir / storage.PROJECT_MANIFEST_FILENAME
+                    manifest_pre_exists = False
+                    with suppress(OSError):
+                        pre_info = os.lstat(manifest_file)
+                        manifest_pre_exists = True
+                        if (
+                            not stat.S_ISLNK(pre_info.st_mode)
+                            and not storage._is_reparse_point_info(pre_info)
+                            and stat.S_ISREG(pre_info.st_mode)
+                        ):
+                            prior_manifest_bytes = manifest_file.read_bytes()
+                    initial_manifest = {
+                        "schema_version": storage.PROJECT_MANIFEST_SCHEMA_VERSION,
+                        "project_id": project_id,
+                        "name": payload.name,
+                        "updated_at": _now_iso(),
+                        "buckets": dict(storage.PROJECT_MANIFEST_BUCKETS),
+                        "owned_assets": [],
+                        "shared_references": [],
+                    }
+                    storage.write_project_manifest_atomic(
+                        target_physical_dir,
+                        initial_manifest,
+                        project_id=project_id,
+                    )
+                    if not manifest_pre_exists:
+                        created_manifest_path = manifest_file
                 except CleanroomException as exc:
-                    storage.cleanup_created_workspace_dirs(created_dirs)
+                    _rollback_workspace_artifacts()
                     if exc.status_code == 400:
                         raise
                     raise CleanroomException(
@@ -1088,7 +1129,7 @@ class ProjectsService:
                         f"项目目录初始化失败，已中止创建：{exc.message}",
                     ) from exc
                 except OSError as exc:
-                    storage.cleanup_created_workspace_dirs(created_dirs)
+                    _rollback_workspace_artifacts()
                     raise CleanroomException(
                         503,
                         "PROJECT_WORKSPACE_INIT_FAILED",
@@ -1116,11 +1157,11 @@ class ProjectsService:
             try:
                 # 若 before_publish 已写入隔离区 owner 登记但后续 _commit_state 失败，
                 # 该 project_id 已从单调保留序列消耗且绝不复用，不会暴露到公开项目列表；
-                # 本次新建的所有物理空目录仍会由下方补偿逻辑精确回收。
+                # 本次新建的所有物理空目录与新建清单仍会由下方补偿逻辑精确回收。
                 if before_publish is not None:
                     before_publish(project_id)
             except Exception:
-                storage.cleanup_created_workspace_dirs(created_dirs)
+                _rollback_workspace_artifacts()
                 raise
 
             try:
@@ -1155,10 +1196,10 @@ class ProjectsService:
                 next_state["revision"] += 1
                 self._commit_state(root, next_state)
             except CleanroomException:
-                storage.cleanup_created_workspace_dirs(created_dirs)
+                _rollback_workspace_artifacts()
                 raise
             except Exception as exc:
-                storage.cleanup_created_workspace_dirs(created_dirs)
+                _rollback_workspace_artifacts()
                 raise CleanroomException(
                     503,
                     "PROJECT_WORKSPACE_INIT_FAILED",
@@ -1240,6 +1281,25 @@ class ProjectsService:
             next_state["projects"][project_id] = item.model_dump(mode="json")
             next_state["revision"] += 1
             self._commit_state(root, next_state)
+            if self._persistent and item.workspace_dir:
+                try:
+                    workspace_root = storage.resolve_project_workspace_dir(
+                        project_id,
+                        item.name,
+                        bucket=None,
+                        create=False,
+                        workspace_dir=item.workspace_dir,
+                        workspace_mode=item.workspace_mode,
+                    )
+                except CleanroomException:
+                    workspace_root = None
+                if workspace_root is not None and workspace_root.is_dir():
+                    storage.update_project_manifest_metadata(
+                        workspace_root,
+                        project_id=project_id,
+                        name=item.name,
+                        updated_at=item.updated_at,
+                    )
             return ProjectMutationResult(
                 project_id=project_id,
                 version=item.version,
