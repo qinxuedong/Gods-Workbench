@@ -5174,7 +5174,7 @@ async function loadAll(){
     // 必须保持到用户重试成功或新一轮引导接管（loadRegistryBootstrap 的 catch 已吞掉
     // 拒绝，await 恒常继续，这里必须显式区分成败，否则错误条会被同轮无条件抹掉）。
     const bootstrapOk = await registryBootstrap.then(() => true, () => false);
-    if(bootstrapOk && registryRequestId === registryRequestSeq){ registryBootstrapError = ''; window.__gwConsumeHighlightDeepLink?.(); }
+    if(bootstrapOk && registryRequestId === registryRequestSeq) registryBootstrapError = ''; if(bootstrapOk && registryRequestId === registryRequestSeq) window.__gwConsumeHighlightDeepLink?.();
 }
 function disconnectRegistryPreviewScheduling(keepScrollTopObserver = false){
     registryPreviewScheduleRevision += 1;
