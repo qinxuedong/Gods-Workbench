@@ -301,6 +301,15 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
       if (this.ownerDocument?._win) path.push(this.ownerDocument._win);
       ev._path = path;
 
+      // Capture phase on window (runs before document capture, matching W3C DOM event model)
+      const winCap = this.ownerDocument?._win?._captureListeners?.get(ev.type) || [];
+      for (const fn of [...winCap]) {
+        ev.currentTarget = this.ownerDocument._win;
+        fn.call(this.ownerDocument._win, ev);
+        if (ev._immediateStopped) break;
+      }
+      if (ev._stopped) return !ev.defaultPrevented;
+
       // Capture phase on document (mirrors real FloatingDismissal capture listeners)
       const docCap = this.ownerDocument?._captureListeners?.get(ev.type) || [];
       for (const fn of [...docCap]) {
@@ -537,9 +546,20 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
     clearTimeout,
     console,
     _listeners: new Map(),
-    addEventListener(type, fn) {
-      if (!this._listeners.has(type)) this._listeners.set(type, []);
-      this._listeners.get(type).push(fn);
+    _captureListeners: new Map(),
+    addEventListener(type, fn, opts) {
+      const capture = opts === true || Boolean(opts && opts.capture);
+      const map = capture ? this._captureListeners : this._listeners;
+      if (!map.has(type)) map.set(type, []);
+      map.get(type).push(fn);
+    },
+    removeEventListener(type, fn, opts) {
+      const capture = opts === true || Boolean(opts && opts.capture);
+      const map = capture ? this._captureListeners : this._listeners;
+      const list = map.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
     },
     dispatchEvent(ev) {
       const e = ev instanceof MiniEvent ? ev : new MiniEvent(ev.type || 'event', ev);
@@ -1156,5 +1176,37 @@ test('QA B1/B2/N1 回归：FloatingDismissal 全局捕获下替换弹窗确认/�
     assert.match(engine.statusBanner?.message || '', /当前有拓扑正在保存/);
     await new Promise((r) => setTimeout(r, 180));
     assert.equal(serverSlow.patchCalls.length, 1);
+  }
+
+  // (5) QA R1 回归：真实拖拽松手（mouseup）后浏览器紧随派发同次释放的外部 click（落点在拖拽节点/舞台），
+  //     确认弹窗必须保持打开、不被 FloatingDismissal 误关，随后点「确认替换并重连」可正常完成替换落盘
+  {
+    const server = createCanvasServerMock(makeInitialCanvas());
+    const { win, doc, MiniEvent, engine } = createDomHost(server.fetchImpl);
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+
+    const stageEl = doc.getElementById('canvasTopologyStage');
+    const nodeAEl = doc.querySelector('[data-node-id="node-img-a"]');
+    nodeAEl.dispatchEvent(new MiniEvent('mousedown', { button: 0, clientX: 460, clientY: 460 }));
+    win.dispatchEvent(new MiniEvent('mousemove', { button: 0, clientX: 460, clientY: 200 }));
+    win.dispatchEvent(new MiniEvent('mouseup', { button: 0, clientX: 460, clientY: 200 }));
+
+    // 模拟真实 Chromium 在 mouseup 后约 9ms 派发的同次拖拽释放 click（target 为 stageEl，位于弹窗外部）
+    const trailingClick = new MiniEvent('click', { bubbles: true, clientX: 460, clientY: 200 });
+    stageEl.dispatchEvent(trailingClick);
+    assert.equal(trailingClick.defaultPrevented, true, '拖拽释放产生的外部 click 应被窗口捕获守卫拦截');
+
+    const dlg = doc.querySelector('[data-gesture-dialog="replace-node"]');
+    assert.ok(dlg, '拖拽释放 click 后替换确认弹窗必须保持打开');
+    assert.ok(engine.gestures.replaceDialogState, 'replaceDialogState 必须保持存在');
+
+    // 随后真实点击「确认替换并重连」应完成原地替换、重连与 CAS 落盘
+    dlg.querySelector('[data-replace-action="confirm"]').click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(doc.querySelector('[data-gesture-dialog="replace-node"]'), null);
+    assert.equal(engine.nodes.some((n) => n.entity_id === 'node-img-b'), false);
+    const movedA = engine.nodes.find((n) => n.entity_id === 'node-img-a');
+    assert.deepEqual({ x: movedA.position.x, y: movedA.position.y }, { x: 420, y: 160 });
+    assert.equal(server.patchCalls.length, 1);
   }
 });

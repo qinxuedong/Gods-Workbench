@@ -988,8 +988,37 @@
         originPos,
         submitting: false,
         unregisterFloating: null,
+        releaseClickGuard: null,
+        releaseClickTimer: null,
       };
       this.replaceDialogState = dialogState;
+
+      const cleanupReleaseGuard = () => {
+        if (dialogState.releaseClickGuard) {
+          window.removeEventListener?.('click', dialogState.releaseClickGuard, true);
+          dialogState.releaseClickGuard = null;
+        }
+        if (dialogState.releaseClickTimer) {
+          clearTimeout(dialogState.releaseClickTimer);
+          dialogState.releaseClickTimer = null;
+        }
+      };
+
+      // 拖拽松手（mouseup）后浏览器会紧随派发同一次拖拽的原生 click（target 为拖拽节点/舞台，落在弹窗外部）。
+      // 在 window 捕获阶段（早于 document 捕获阶段的 FloatingDismissal.handleClick）拦截该次拖拽释放 click，
+      // 防止刚弹出的确认框被误判为外部点击瞬间关闭；用户主动点击遮罩或弹窗按钮时 target 在 backdrop 内，直接放行。
+      dialogState.releaseClickGuard = (e) => {
+        cleanupReleaseGuard();
+        if (this.replaceDialogState !== dialogState) return;
+        const target = e?.target;
+        const insideBackdrop = Boolean(target && (target === backdrop || backdrop.contains?.(target)));
+        if (!insideBackdrop) {
+          e.preventDefault?.();
+          e.stopImmediatePropagation?.();
+        }
+      };
+      window.addEventListener?.('click', dialogState.releaseClickGuard, true);
+      dialogState.releaseClickTimer = setTimeout(cleanupReleaseGuard, 250);
 
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop && !this.replaceDialogState?.submitting) {
@@ -1027,6 +1056,14 @@
     closeReplaceDialogDom() {
       const state = this.replaceDialogState;
       this.replaceDialogState = null;
+      if (state?.releaseClickGuard) {
+        window.removeEventListener?.('click', state.releaseClickGuard, true);
+        state.releaseClickGuard = null;
+      }
+      if (state?.releaseClickTimer) {
+        clearTimeout(state.releaseClickTimer);
+        state.releaseClickTimer = null;
+      }
       if (state?.unregisterFloating) {
         try {
           state.unregisterFloating();
