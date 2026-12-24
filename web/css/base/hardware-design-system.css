@@ -1520,6 +1520,16 @@ html[data-theme="light"] body aside :is(.tree-node-card, .asset-shell-nav-button
 html[data-theme="light"] body aside .asset-shell-twisty {
   color: var(--gw-text-muted) !important;
 }
+/* 资产库树展开箭头与叶行短线保留金色图形标记：亮底取实心琥珀金，覆盖侧栏文字色桥接（6 类权重压过 :is/:not 组合的 5 类 !important 文字色规则） */
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"],
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:hover,
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:focus-visible,
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"] > svg {
+  color: rgb(176, 122, 20) !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button:not(.has-tree-toggle)::before {
+  background: rgb(176, 122, 20) !important;
+}
 
 /* 卡片、内槽、凹槽面板 */
 html[data-theme="light"] body .champagne-card,
