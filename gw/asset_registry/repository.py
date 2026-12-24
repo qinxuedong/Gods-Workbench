@@ -936,6 +936,7 @@ def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
         allowed_state = storage._allowed_roots_state()
     except Exception:
         allowed_state = {}
+    registry_path: Optional[Path] = None
     try:
         registry_path, _ = _snapshot_paths()
         settings_state = _read_json_snapshot_no_lock(
@@ -943,8 +944,19 @@ def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
         )
     except Exception:
         settings_state = {}
+    reg_state: Dict[str, Any] = {}
     try:
-        reg_state = readonly_registry_snapshot()
+        # QIN-775：SQLite 激活时只读根相关 section，既不反序列化也不冻结全库资产；
+        # 旧 JSON 模式下才回退到整份只读快照。
+        if registry_path is not None:
+            db_path = registry_store.db_path_for_registry(registry_path)
+            if registry_store.read_change_seq(db_path) is not None:
+                sections = registry_store.read_roots_sections(db_path)
+                reg_state = {
+                    "purging_roots": sections.get("purging_roots") or {}
+                }
+            else:
+                reg_state = readonly_registry_snapshot()
     except Exception:
         reg_state = {}
     return _extract_removed_root_ids(allowed_state, settings_state, reg_state)
