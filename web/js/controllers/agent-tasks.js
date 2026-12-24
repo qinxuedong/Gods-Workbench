@@ -1560,7 +1560,7 @@
       clearChildren(listNode);
       const p = document.createElement('p');
       p.className = 'gw-type-body-sm';
-      p.style.color = 'var(--text-muted, rgb(148 163 184))';
+      if (p.style) p.style.color = 'var(--text-muted, rgb(148 163 184))';
       p.textContent = text;
       listNode.appendChild(p);
     };
@@ -1602,7 +1602,7 @@
 
         const meta = document.createElement('div');
         meta.className = 'gw-type-body-sm font-mono';
-        meta.style.color = 'var(--text-muted, rgb(148 163 184))';
+        if (meta.style) meta.style.color = 'var(--text-muted, rgb(148 163 184))';
         meta.textContent = `模式 ${orch.mode || 'stage_auto'} · 阶段 ${orch.current_stage || 'S1'} · 调用 ${callsText}`;
 
         const actions = document.createElement('div');
