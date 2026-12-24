@@ -652,3 +652,55 @@ test('AC1 + GW-DoD 异步与 CAS：409 冲突不丢编辑、dirty 态试跑先�
   await engine.loadAndRenderCanvas('cv-301', { id: 'cv-301', project_id: 'prj-demo' });
   assert.equal(engine.activeJobPolls.size, 0, '切换画布应立即取消旧画布轮询');
 });
+
+test('QIN-768 审核回归：storyboard.html 仅单次加载 gw-native-select 且端口放大器/SVG 连线执行 HTML 转义', async () => {
+  const html = readFileSync(path.join(ROOT, 'web/pages/storyboard.html'), 'utf-8');
+  const jsMatches = html.match(/<script[^>]+src="[^"]*gw-native-select\.js[^"]*"[^>]*>/g) || [];
+  const cssMatches = html.match(/<link[^>]+href="[^"]*gw-native-select\.css[^"]*"[^>]*>/g) || [];
+  assert.equal(jsMatches.length, 1, 'storyboard.html 必须仅引用 1 次 gw-native-select.js，避免双实例与双 MutationObserver');
+  assert.equal(cssMatches.length, 1, 'storyboard.html 必须仅引用 1 次 gw-native-select.css');
+  assert.ok(
+    html.indexOf('gw-native-select.js') < html.indexOf('canvas-node-cards.js'),
+    'gw-native-select.js 必须早于 canvas-node-cards.js 加载'
+  );
+
+  // 验证 showPortPicker 与 renderWires 的 HTML/属性转义
+  const host = createDomHost(async (url) => {
+    if (url.includes('/api/canvases/node-catalog')) return jsonResponse(CATALOG_FIXTURE);
+    if (url.includes('/api/asset-registry/assets')) return jsonResponse({ items: [] });
+    if (url.includes('/api/canvases/cv-xss')) {
+      return jsonResponse({
+        canvas: { id: 'cv-xss', project_id: 'prj-demo', title: '转义测试', version: 1 },
+        nodes: [],
+        connections: [],
+      });
+    }
+    return jsonResponse({}, 404);
+  });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-xss', { id: 'cv-xss', project_id: 'prj-demo' });
+
+  const maliciousNode = {
+    entity_id: 'n-"xss"',
+    title: '<img src=x onerror=alert(1)>',
+    position: { x: 10, y: 20 },
+    in_ports: [{ port_id: 'p<1>', name: '<b>输入</b>', data_type: 'TEXT"onmouseover=1' }],
+    out_ports: [{ port_id: 'o<1>', name: '输出', data_type: 'TEXT' }],
+  };
+  engine.showPortPicker('in', maliciousNode, maliciousNode.in_ports, 0, 100, 100, () => {});
+  assert.ok(engine.portPickerEl, '应生成多端口放大器');
+  assert.ok(!engine.portPickerEl.innerHTML.includes('<img src=x'), '端口放大器标题必须转义 HTML 标签');
+  assert.ok(engine.portPickerEl.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(!engine.portPickerEl.innerHTML.includes('<b>输入</b>'), '端口名必须转义 HTML 标签');
+
+  engine.nodes = [
+    maliciousNode,
+    { entity_id: 'n-2', title: '目标', position: { x: 320, y: 20 }, in_ports: [{ port_id: 'in', data_type: 'TEXT' }], out_ports: [] },
+  ];
+  engine.connections = [
+    { connection_id: 'c"bad"', from_node: 'n-"xss"', from_port: 'o<1>', to_node: 'n-2', to_port: 'in', data_type: 'TEXT' },
+  ];
+  engine.renderWires();
+  assert.ok(engine.wiresSvgEl.innerHTML.includes('data-wire-from="n-&quot;xss&quot;"'), 'SVG data-wire-from 必须转义双引号');
+  assert.ok(engine.wiresSvgEl.innerHTML.includes('data-connection-id="c&quot;bad&quot;"'), 'SVG data-connection-id 必须转义双引号');
+});

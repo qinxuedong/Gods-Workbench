@@ -53,6 +53,15 @@
   const MAX_ZOOM = 2.0;
   const TERMINAL_JOB_STATES = new Set(['completed', 'failed', 'cancelled']);
 
+  function escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function isTextInputElement(el) {
     if (!el || el.nodeType !== 1) return false;
     const tag = String(el.tagName || '').toUpperCase();
@@ -661,15 +670,15 @@
 
       const title = direction === 'out' ? `选择输出端口 · ${node.title || node.entity_id}` : `选择输入端口 · ${node.title || node.entity_id}`;
       picker.innerHTML = `
-        <div class="gw-canvas-port-picker-title">${title}</div>
+        <div class="gw-canvas-port-picker-title">${escapeHtml(title)}</div>
         <div class="gw-canvas-port-picker-list">
           ${ports.map((p, idx) => {
             const color = PORT_COLORS[String(p.data_type || 'DEFAULT').toUpperCase()] || PORT_COLORS.DEFAULT;
             return `
               <button type="button" class="gw-canvas-port-picker-btn${idx === highlightIdx ? ' is-highlighted' : ''}" data-pick-port-idx="${idx}">
                 <span class="gw-canvas-port-picker-dot" style="background:${color};"></span>
-                <span class="gw-canvas-port-picker-name">${p.name || p.port_id}</span>
-                <span class="gw-canvas-port-picker-type">${p.data_type || 'ANY'}</span>
+                <span class="gw-canvas-port-picker-name">${escapeHtml(p.name || p.port_id)}</span>
+                <span class="gw-canvas-port-picker-type">${escapeHtml(p.data_type || 'ANY')}</span>
               </button>
             `;
           }).join('')}
@@ -1369,7 +1378,7 @@
         }
 
         pathsHtml.push(`
-          <g class="wire-group${isConnectedToSelected ? ' is-highlighted' : ''}" data-wire-from="${fromNodeId}" data-wire-to="${toNodeId}" data-connection-id="${conn.connection_id || ''}">
+          <g class="wire-group${isConnectedToSelected ? ' is-highlighted' : ''}" data-wire-from="${escapeHtml(fromNodeId)}" data-wire-to="${escapeHtml(toNodeId)}" data-connection-id="${escapeHtml(conn.connection_id || '')}">
             <path class="canvas-topology-wire-base" d="${d}" stroke="${dotColor}" stroke-width="${strokeWidth}" stroke-opacity="${baseOpacity}" />
             ${flowSpindleHtml}
             <circle cx="${x1}" cy="${y1}" r="3" fill="${dotColor}" opacity="${baseOpacity}" />

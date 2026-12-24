@@ -4,14 +4,16 @@
   "authorization_basis": "GitHub Issue #1084 (QIN-768), 画布常用节点卡片组件库、Tab/右键节点创建菜单与核心编辑交互, 2026-12-24",
   "files": [
     "docs/guides/KEYBOARD-SHORTCUTS.md",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
     "tests/frontend/node-files.txt",
     "tests/frontend/qin-768-canvas-editor-and-node-cards.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-1084.json",
+    "tests/hygiene/fixtures/admissions/issue-556.json",
     "web/js/controllers/storyboard-controller.js",
     "web/js/modules/canvas-node-cards.js",
     "web/js/modules/canvas-node-menu.js",
     "web/js/modules/canvas-workspace.js",
     "web/pages/storyboard.html"
   ],
-  "notes": "落地 5 大类 15 种画布常用节点卡片组件库（canvas-node-cards.js）、Tab/右键宽弹窗创建菜单（canvas-node-menu.js，搜索+Top10+全展开）及画布编辑器核心交互（防遮挡间距、框选/中键平移/滚轮缩放、Shift+左/右键多端口放大连线、Delete删除、Ctrl+G/Shift+G分组解组、CAS expected_version 保存与 202 持久任务轮询）；按 PM 裁决样式写入 storyboard.html 且不改基础卫生账本。"
+  "notes": "落地 5 大类 15 种画布常用节点卡片组件库（canvas-node-cards.js）、Tab/右键宽弹窗创建菜单（canvas-node-menu.js，搜索+Top10+全展开）及画布编辑器核心交互（防遮挡间距、框选/中键平移/滚轮缩放、Shift+左/右键多端口放大连线、Delete删除、Ctrl+G/Shift+G分组解组、CAS expected_version 保存与 202 持久任务轮询）；按 PM 裁决样式写入 storyboard.html 且不改基础卫生账本；按先例 QIN-765/QIN-747/QIN-753/QIN-758 同步 issue-556 分片内 KEYBOARD-SHORTCUTS.md sha256 钉并在 test_phase8_frontend_backend_api_gap.py 登记新接入的 3 条画布/任务端点基线（已在 #1084 提请 PM 扩围授权留痕）。"
 }
