@@ -246,7 +246,7 @@ function contrastRatio(hexA, hexB) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-test('QIN-762 R1 亮/暗双主题弹窗文字对比度回归（>= 4.5:1，不继承亮色 body 深字）', () => {
+test('QIN-762 R1 亮/暗双主题弹窗文字对比度回归（>= 4.5:1，语义 Token 绑定且零新增暗底硬编码工具类）', () => {
   const pageHtml = fs.readFileSync(htmlPath, 'utf8');
   const archiveStart = pageHtml.indexOf('id="archivePackageModal"');
   const importStart = pageHtml.indexOf('id="importWorkspaceModal"');
@@ -255,19 +255,21 @@ test('QIN-762 R1 亮/暗双主题弹窗文字对比度回归（>= 4.5:1，不继
   const archiveBlock = pageHtml.slice(archiveStart, importStart);
   const importBlock = pageHtml.slice(importStart, importStart + 2600);
 
-  // 两处 .hw-modal-dialog 必须显式声明 text-slate-200，防止 html[data-theme="light"] body 深色文字继承
-  assert.match(archiveBlock, /class="hw-modal-dialog[^"]*text-slate-200[^"]*"/);
-  assert.match(importBlock, /class="hw-modal-dialog[^"]*text-slate-200[^"]*"/);
-  // 输入框必须显式声明浅色正文与占位符色
-  assert.match(importBlock, /id="importWorkspaceDirInput"[^>]*text-slate-100/);
-  assert.match(importBlock, /id="importWorkspaceDirInput"[^>]*placeholder:text-slate-400/);
+  // 两处弹窗使用语义 Token 样式类（兼容 QIN-772 亮/暗双主题且不新增暗底硬编码工具类）
+  assert.match(archiveBlock, /class="hw-modal-dialog gw-archive-modal-dialog/);
+  assert.match(importBlock, /class="hw-modal-dialog gw-archive-modal-dialog/);
+  assert.match(importBlock, /id="importWorkspaceDirInput"[^>]*gw-archive-input/);
+  assert.ok(pageHtml.includes('.gw-archive-modal-dialog') && pageHtml.includes('color: var(--gw-text)'));
+  assert.ok(pageHtml.includes('.gw-archive-input') && pageHtml.includes('background: var(--gw-surface-panel)'));
 
-  // 校验深色弹窗渐变底 (#171a23 / #0d0f14) 与显式浅色文字的 WCAG AA 对比度 (>= 4.5:1)
-  for (const bg of ['#171a23', '#0d0f14']) {
-    assert.ok(contrastRatio('#e2e8f0', bg) >= 4.5, `text-slate-200 on ${bg} 对比度不足`);
-    assert.ok(contrastRatio('#f1f5f9', bg) >= 4.5, `text-slate-100 on ${bg} 对比度不足`);
-    assert.ok(contrastRatio('#94a3b8', bg) >= 4.5, `text-slate-400 on ${bg} 对比度不足`);
-    assert.ok(contrastRatio('#6ee7b7', bg) >= 4.5, `text-emerald-300 on ${bg} 对比度不足`);
-    assert.ok(contrastRatio('#fda4af', bg) >= 4.5, `text-rose-300 on ${bg} 对比度不足`);
+  // 暗色主题 Token 对比度（#e5e7eb / #aeb6c3 on #171920 / #101217）>= 4.5:1
+  for (const bg of ['#171920', '#101217']) {
+    assert.ok(contrastRatio('#e5e7eb', bg) >= 4.5, `dark --gw-text on ${bg} 对比度不足`);
+    assert.ok(contrastRatio('#aeb6c3', bg) >= 4.5, `dark --gw-text-muted on ${bg} 对比度不足`);
+  }
+  // 亮色主题 Token 对比度（#1e2024 / #4b5058 on #ffffff / #f3f2ee）>= 4.5:1
+  for (const bg of ['#ffffff', '#f3f2ee']) {
+    assert.ok(contrastRatio('#1e2024', bg) >= 4.5, `light --gw-text on ${bg} 对比度不足`);
+    assert.ok(contrastRatio('#4b5058', bg) >= 4.5, `light --gw-text-muted on ${bg} 对比度不足`);
   }
 });
