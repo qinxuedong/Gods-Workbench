@@ -468,3 +468,186 @@ test('P1-2 & P2-2 回归：embedded iframe 剧集页真实跳转 + 日志跳转�
   assert.match(latestEventUrl, /job_id=run_774_embed/);
   assert.doesNotMatch(latestEventUrl, /event_id=/, '点击运行任务日志时必须清除残留 event_id');
 });
+
+test('R2 P1-1 回归：embedded=1 嵌入态加载主体权限并支持暂停/取消与写后刷新', async () => {
+  let currentStatus = 'running';
+  let currentVersion = 5;
+  const pausePayloads = [];
+
+  const harness = createHarness(
+    async (url, opts = {}) => {
+      if (url === '/api/agent/runs/run_774_embed_ctrl') {
+        return {
+          run: {
+            run_id: 'run_774_embed_ctrl',
+            project_id: 'prj_774_embed',
+            status: currentStatus,
+            current_stage: 'video',
+            version: currentVersion,
+          },
+        };
+      }
+      if (url === '/api/agent/runs/run_774_embed_ctrl/pause' && opts.method === 'POST') {
+        const payload = JSON.parse(opts.body);
+        pausePayloads.push(payload);
+        currentStatus = 'paused';
+        currentVersion = 6;
+        return { ok: true };
+      }
+      if (url.startsWith('/api/observability/tasks')) {
+        return {
+          data_status: 'ok',
+          items: [
+            {
+              job_id: 'run_774_embed_ctrl',
+              run_id: 'run_774_embed_ctrl',
+              source: 'agent_runtime',
+              job_type: 'agent_run',
+              stage: 'video',
+              status: currentStatus,
+              project_id: 'prj_774_embed',
+              cancellable: currentStatus === 'running' || currentStatus === 'paused',
+              version: currentVersion,
+            },
+          ],
+        };
+      }
+      if (url.startsWith('/api/asset-registry/status')) return { jobs: [] };
+      return { data_status: 'ok', items: [], events: [] };
+    },
+    { embedded: true, role: 'editor' },
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(
+    harness.requests.some((r) => r.url === '/api/asset-auth/status'),
+    'embedded 模式初始化必须拉取 /api/asset-auth/status 主体权限',
+  );
+  const rowsHtml = harness.elements.get('taskRows').innerHTML;
+  assert.match(rowsHtml, /data-quick-agent-action="pause"/, 'embedded 模式下编辑权限应显示暂停按钮');
+  assert.match(rowsHtml, /data-quick-agent-action="cancel"/, 'embedded 模式下编辑权限应显示取消按钮');
+
+  // 触发快捷暂停 -> 详情确认区 -> 确认执行 -> 写后刷新
+  await harness.clickTarget({ 'data-quick-agent-action': 'pause', 'data-run-id': 'run_774_embed_ctrl' });
+  assert.match(
+    harness.elements.get('taskDetailBody').innerHTML,
+    /data-run-task-action="pause"/,
+    'embedded 模式下详情弹窗必须渲染确认执行按钮',
+  );
+  const tasksCountBefore = harness.requests.filter((r) => r.url.startsWith('/api/observability/tasks')).length;
+  await harness.clickTarget({ 'data-run-task-action': 'pause' });
+  assert.equal(pausePayloads.length, 1);
+  assert.equal(pausePayloads[0].expected_version, 5);
+  assert.ok(pausePayloads[0].idempotency_key && pausePayloads[0].request_id);
+  const tasksCountAfter = harness.requests.filter((r) => r.url.startsWith('/api/observability/tasks')).length;
+  assert.ok(tasksCountAfter > tasksCountBefore, 'embedded 模式写操作成功后必须刷新任务列表');
+  assert.match(harness.elements.get('taskRows').innerHTML, /status-chip paused/);
+
+  // 只读权限（viewer）在 embedded 模式下不渲染写操作按钮
+  const viewerHarness = createHarness(
+    async (url) => {
+      if (url.startsWith('/api/observability/tasks')) {
+        return {
+          data_status: 'ok',
+          items: [
+            {
+              job_id: 'run_774_viewer',
+              run_id: 'run_774_viewer',
+              source: 'agent_runtime',
+              status: 'running',
+              project_id: 'prj_774_embed',
+              cancellable: true,
+              version: 1,
+            },
+          ],
+        };
+      }
+      return { data_status: 'ok', items: [], events: [] };
+    },
+    { embedded: true, role: 'viewer' },
+  );
+  await new Promise((r) => setTimeout(r, 30));
+  assert.doesNotMatch(viewerHarness.elements.get('taskRows').innerHTML, /data-quick-agent-action=/);
+});
+
+test('R2 P1-2 回归：409 REVISION_CONFLICT 提示状态变化并自动刷新列表与详情版本号', async () => {
+  let currentStatus = 'running';
+  let currentVersion = 7;
+  let firstCancelConflict = true;
+  const seenVersions = [];
+
+  const harness = createHarness(
+    async (url, opts = {}) => {
+      if (url === '/api/agent/runs/run_774_conflict') {
+        return {
+          run: {
+            run_id: 'run_774_conflict',
+            project_id: 'prj_774',
+            status: currentStatus,
+            current_stage: 'storyboard',
+            version: currentVersion,
+          },
+        };
+      }
+      if (url === '/api/agent/runs/run_774_conflict/cancel' && opts.method === 'POST') {
+        const payload = JSON.parse(opts.body);
+        seenVersions.push(payload.expected_version);
+        if (firstCancelConflict) {
+          firstCancelConflict = false;
+          // 模拟服务端并发已推进到 version=9
+          currentStatus = 'waiting_review';
+          currentVersion = 9;
+          const err = new Error('版本冲突');
+          err.status = 409;
+          err.code = 'REVISION_CONFLICT';
+          throw err;
+        }
+        assert.equal(payload.expected_version, 9, '冲突自动刷新后再次提交必须携带最新版本号');
+        currentStatus = 'cancelled';
+        currentVersion = 10;
+        return { ok: true };
+      }
+      if (url.startsWith('/api/observability/tasks')) {
+        return {
+          data_status: 'ok',
+          items: [
+            {
+              job_id: 'run_774_conflict',
+              run_id: 'run_774_conflict',
+              source: 'agent_runtime',
+              job_type: 'agent_run',
+              stage: 'storyboard',
+              status: currentStatus,
+              project_id: 'prj_774',
+              cancellable: currentStatus !== 'cancelled',
+              version: currentVersion,
+            },
+          ],
+        };
+      }
+      if (url.startsWith('/api/asset-registry/status')) return { jobs: [] };
+      return { data_status: 'ok', items: [], events: [] };
+    },
+    { embedded: true, role: 'editor' },
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  await harness.clickTarget({ 'data-quick-agent-action': 'cancel', 'data-run-id': 'run_774_conflict' });
+  const tasksBefore = harness.requests.filter((r) => r.url.startsWith('/api/observability/tasks')).length;
+  const detailBefore = harness.requests.filter((r) => r.url === '/api/agent/runs/run_774_conflict').length;
+
+  // 第一次取消命中 409 REVISION_CONFLICT
+  await harness.clickTarget({ 'data-run-task-action': 'cancel' });
+  assert.match(harness.elements.get('taskToast').textContent, /状态已变化/);
+  const tasksAfter = harness.requests.filter((r) => r.url.startsWith('/api/observability/tasks')).length;
+  const detailAfter = harness.requests.filter((r) => r.url === '/api/agent/runs/run_774_conflict').length;
+  assert.ok(tasksAfter > tasksBefore, '409 冲突后必须自动刷新任务列表');
+  assert.ok(detailAfter > detailBefore, '409 冲突后必须自动刷新当前详情以获取最新版本号');
+  assert.doesNotMatch(harness.elements.get('taskRows').innerHTML, /status-chip cancelled/);
+
+  // 刷新后再次确认并取消，应携带刷新后的 version=9 成功
+  await harness.clickTarget({ 'data-confirm-task-action': 'cancel' });
+  await harness.clickTarget({ 'data-run-task-action': 'cancel' });
+  assert.deepEqual(seenVersions, [7, 9]);
+  assert.match(harness.elements.get('taskRows').innerHTML, /status-chip cancelled/);
+});

@@ -1005,7 +1005,7 @@
       if (task.project_id) {
         quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-open-task-episode="${esc(task.project_id)}" data-run-id="${esc(runId)}">${locale() === 'en-US' ? 'Production' : '剧集页'}</button>`);
       }
-      if (!EMBEDDED && canEdit() && task.cancellable) {
+      if (canEdit() && task.cancellable) {
         const st = String(task.status || '').toLowerCase();
         if (st === 'running' || st === 'queued' || st === 'waiting_review') {
           quickButtons.push(`<button class="hw-btn hw-btn-sm" type="button" data-quick-agent-action="pause" data-run-id="${esc(runId)}">${locale() === 'en-US' ? 'Pause' : '暂停'}</button>`);
@@ -1197,7 +1197,6 @@
   }
 
   function renderActions() {
-    if (EMBEDDED) return '';
     const actions = state.detailActions || {}; const reasons = Object.entries(state.detailActionReasons || {}).filter(([action, reason]) => !actions[action] && String(reason || '').trim()).map(([, reason]) => `<p class="action-capability-note">${esc(String(reason))}</p>`).join('');
     if (!canEdit()) return '';
     const disabled = state.actionBusy ? ' disabled aria-disabled="true"' : '';
@@ -1434,7 +1433,6 @@
   }
 
   async function runTaskAction(action) {
-    if (EMBEDDED) return;
     const job = state.detail; if (!job || !state.detailActions?.[action] || state.actionBusy) return; state.actionBusy = action; renderDetail();
     try {
       const options = {method: 'POST', headers: {'Content-Type': 'application/json'}};
@@ -1468,11 +1466,29 @@
       }
     }
     catch (error) {
-      // 403/409 等失败时严禁本地伪造终态，如实提示并保持当前真实状态
-      const message = isPermissionError(error)
-        ? (error.message || tr('taskCenter.permissionDenied'))
-        : (error.message || tr('taskCenter.actionFailed'));
-      showToast(message, 'error');
+      // 403/409 等失败时严禁本地伪造终态，如实提示并保持当前真实状态；409 冲突自动刷新列表与详情
+      const isConflict = Number(error?.status) === 409
+        || String(error?.code || '').toUpperCase() === 'REVISION_CONFLICT'
+        || /REVISION_CONFLICT|\b409\b/.test(String(error?.message || ''));
+      if (isConflict) {
+        state.pendingAction = '';
+        const conflictMsg = locale() === 'en-US'
+          ? 'Task status has changed; refreshing latest state.'
+          : '任务状态已变化，正在刷新最新状态。';
+        showToast(conflictMsg, 'error');
+        await load().catch(() => {});
+        if (q('#taskDetail')?.open) {
+          const targetId = job.source === 'agent_runtime'
+            ? cleanId(job.run_id || job.job_id || job.id)
+            : cleanId(job.job_id || job.id);
+          if (targetId) await openTaskDetail(targetId).catch(() => {});
+        }
+      } else {
+        const message = isPermissionError(error)
+          ? (error.message || tr('taskCenter.permissionDenied'))
+          : (error.message || tr('taskCenter.actionFailed'));
+        showToast(message, 'error');
+      }
     }
     finally { state.actionBusy = ''; if (q('#taskDetail')?.open) renderDetail(); }
   }
@@ -2006,11 +2022,16 @@
       document.querySelectorAll('[data-view="overview"], [data-view="metrics"]').forEach(node => node.remove());
       document.querySelectorAll('[data-view-panel="overview"], [data-view-panel="metrics"]').forEach(node => node.remove());
       q('[data-start-index]')?.remove();
+      setView(state.view);
+      await load();
+      await loadPrincipal();
+      if (state.role) render();
     } else {
       await loadPrincipal();
-      q('[data-start-index]').hidden = !canEdit();
+      const startIndexBtn = q('[data-start-index]');
+      if (startIndexBtn) startIndexBtn.hidden = !canEdit();
+      setView(state.view);
+      await load();
     }
-    setView(state.view);
-    await load();
   })().catch(error => { state.loadError = taskCenterDegradationNotice(error); state.loading = false; render(); });
 })();
