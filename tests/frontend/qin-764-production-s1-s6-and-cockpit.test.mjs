@@ -1,0 +1,699 @@
+/**
+ * Copyright 2026 qinxuedong (Gods-Workbench Authors)
+ * SPDX-License-Identifier: FSL-1.1-Apache-2.0
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+
+function readText(relPath) {
+  return fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+}
+
+function createFakeElement(tag = 'div', id = '') {
+  const attrs = new Map();
+  const classes = new Set();
+  const listeners = new Map();
+  const el = {
+    tagName: tag.toUpperCase(),
+    id,
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    hidden: false,
+    disabled: false,
+    checked: false,
+    focused: false,
+    style: {},
+    dataset: {},
+    children: [],
+    parentElement: null,
+    classList: {
+      add(...names) { names.forEach(n => classes.add(n)); },
+      remove(...names) { names.forEach(n => classes.delete(n)); },
+      toggle(name, force) {
+        if (force === undefined) {
+          if (classes.has(name)) classes.delete(name);
+          else classes.add(name);
+        } else if (force) {
+          classes.add(name);
+        } else {
+          classes.delete(name);
+        }
+      },
+      contains(name) { return classes.has(name); }
+    },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+      if (k.startsWith('data-')) {
+        const camel = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        el.dataset[camel] = String(v);
+      }
+    },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    removeAttribute(k) { attrs.delete(k); },
+    hasAttribute(k) { return attrs.has(k); },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(ev) {
+      const set = listeners.get(ev.type);
+      if (set) {
+        for (const fn of [...set]) fn(ev);
+      }
+    },
+    focus() { el.focused = true; },
+    appendChild(child) {
+      child.parentElement = el;
+      el.children.push(child);
+      return child;
+    },
+    querySelector(selector) {
+      return el.querySelectorAll(selector)[0] || null;
+    },
+    querySelectorAll(selector) {
+      const results = [];
+      const attrMatch = selector.match(/^\[([^=\]]+)="([^"]+)"\]$/);
+      const visit = node => {
+        for (const child of node.children || []) {
+          if (attrMatch && child.getAttribute(attrMatch[1]) === attrMatch[2]) {
+            results.push(child);
+          }
+          visit(child);
+        }
+      };
+      visit(el);
+      return results;
+    }
+  };
+  return el;
+}
+
+function createProductionHarness({ search = '?project_id=proj-1&pipeline_id=pipe-1', fetchImpl }) {
+  const byId = new Map();
+  const docListeners = new Map();
+
+  const register = (tag, id, init = {}) => {
+    const el = createFakeElement(tag, id);
+    Object.assign(el, init);
+    byId.set(id, el);
+    return el;
+  };
+
+  // Core production & S1-S6 DOM
+  register('span', 'currentProjectDisplayTitle');
+  register('div', 'productionReviewPanel');
+  register('div', 'sceneCatalogList');
+  register('div', 'catalogEpisodePills');
+  register('span', 'catalogEpisodeTag');
+  register('div', 'shotTrackList');
+  register('span', 'timelinePlaybackStatus');
+  register('span', 'currentShotTitle');
+  register('textarea', 'shotPromptInput');
+
+  const rail = register('div', 'productionStageRail');
+  for (const code of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']) {
+    const btn = createFakeElement('button', `stageBtn_${code}`);
+    btn.setAttribute('data-production-stage', code);
+    const ver = createFakeElement('span');
+    ver.setAttribute('data-stage-ver', code);
+    const st = createFakeElement('span');
+    st.setAttribute('data-stage-status', code);
+    btn.appendChild(ver);
+    btn.appendChild(st);
+    rail.appendChild(btn);
+  }
+
+  register('h3', 'stageEditorTitle');
+  register('span', 'stageVersionBadge');
+  register('span', 'stageStatusBadge');
+  register('span', 'stageStaleBadge', { hidden: true });
+  register('input', 'stageEditSummary');
+  register('button', 'stageSaveBtn');
+  register('button', 'stageExportBtn');
+  register('span', 'stageSaveStatus');
+  register('textarea', 'stageContentEditor');
+  register('div', 'stagePendingDraftsPanel', { hidden: true });
+  register('div', 'stagePendingDraftsList');
+  register('div', 'stageS3AssetsPanel', { hidden: true });
+  register('div', 'stageS3AssetsList');
+  register('span', 'stageS3AssetCount');
+
+  register('span', 'orchStatusReadout');
+  register('button', 'orchCopilotBtn');
+  register('button', 'orchStageAutoBtn');
+  register('button', 'orchCrossStageToggleBtn');
+  register('button', 'orchCrossStageRunBtn');
+  register('button', 'orchPauseBtn');
+  register('button', 'orchResumeBtn');
+  register('button', 'orchCancelBtn');
+  register('div', 'orchCrossStagePanel', { hidden: true });
+  register('select', 'orchStartStage', { value: 'S1' });
+  register('select', 'orchEndStage', { value: 'S4' });
+  register('input', 'orchMaxModelCalls', { value: '12' });
+
+  const stopGates = ['S2', 'S4'].map(val => {
+    const cb = createFakeElement('input');
+    cb.value = val;
+    cb.checked = true;
+    return cb;
+  });
+
+  const conflictModal = register('div', 'stageConflictModal', { hidden: true });
+  register('div', 'stageConflictDialog');
+  register('button', 'stageConflictCloseBtn');
+  register('pre', 'conflictLocalDraft');
+  register('span', 'conflictServerVersion');
+  register('pre', 'conflictServerContent');
+  register('button', 'conflictKeepDraftBtn');
+  register('button', 'conflictAcceptServerBtn');
+  register('button', 'conflictForceResaveBtn');
+
+  const storage = new Map();
+  let currentHref = `http://localhost/production.html${search}`;
+  const activeFocus = { value: byId.get('stageSaveBtn') };
+
+  const document = {
+    readyState: 'complete',
+    get activeElement() { return activeFocus.value; },
+    getElementById: id => byId.get(id) || null,
+    querySelector: sel => {
+      if (sel === 'input[name="orchStopGate"]:checked') return stopGates[0] || null;
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === 'input[name="orchStopGate"]:checked') return stopGates.filter(c => c.checked);
+      return [];
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(ev) {
+      const set = docListeners.get(ev.type);
+      if (set) {
+        for (const fn of [...set]) fn(ev);
+      }
+    }
+  };
+
+  const registeredProviders = [];
+  const window = {
+    document,
+    location: {
+      get href() { return currentHref; },
+      get search() { return new URL(currentHref).search; },
+      origin: 'http://localhost'
+    },
+    history: {
+      replaceState(_s, _t, nextUrl) {
+        currentHref = new URL(String(nextUrl), 'http://localhost').toString();
+      }
+    },
+    localStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: k => storage.delete(k)
+    },
+    fetch: fetchImpl,
+    alert() {},
+    setTimeout,
+    clearTimeout,
+    URL,
+    URLSearchParams,
+    AbortController,
+    GWContextProvider: {
+      register(key, fn) { registeredProviders.push({ key, fn }); }
+    }
+  };
+
+  const context = vm.createContext({
+    window,
+    document,
+    localStorage: window.localStorage,
+    location: window.location,
+    fetch: fetchImpl,
+    URL,
+    URLSearchParams,
+    AbortController,
+    console,
+    setTimeout,
+    clearTimeout
+  });
+
+  vm.runInContext(readText('web/js/modules/episode-pipeline.js'), context, { filename: 'episode-pipeline.js' });
+  vm.runInContext(readText('web/js/controllers/production-controller.js'), context, { filename: 'production-controller.js' });
+
+  return {
+    window,
+    document,
+    byId,
+    conflictModal,
+    registeredProviders,
+    getHref: () => currentHref
+  };
+}
+
+function makeSamplePipeline(overrides = {}) {
+  return {
+    pipeline_id: 'pipe-1',
+    project_id: 'proj-1',
+    version: 3,
+    backbone_stages: [
+      {
+        stage_code: 'S1',
+        stage_key: 'planning_outline',
+        label: '策划大纲',
+        status: 'completed',
+        version: 2,
+        current_content: { text: '第一集策划大纲 v2' },
+        pending_drafts: [
+          { draft_id: 'draft-s1-1', source: 'copilot', content: { text: 'Copilot 优化大纲建议' } }
+        ],
+        stale: false
+      },
+      {
+        stage_code: 'S2',
+        stage_key: 'script_review',
+        label: '剧本审校',
+        status: 'draft',
+        version: 1,
+        current_content: { text: '第一集剧本初稿' },
+        pending_drafts: [],
+        stale: true,
+        stale_source_stage: 'S1',
+        stale_source_version: 2
+      },
+      {
+        stage_code: 'S3',
+        stage_key: 'asset_styling',
+        label: '资产定妆',
+        status: 'draft',
+        version: 1,
+        current_content: {
+          text: 'S3 定妆说明',
+          assets: [
+            { asset_id: 'char-01', name: '林疏（主角定妆）', kind: '角色', status: 'locked', version: 2 }
+          ]
+        },
+        pending_drafts: [],
+        stale: false
+      },
+      { stage_code: 'S4', stage_key: 'storyboard_design', label: '分镜设计', status: 'not_started', version: 1, current_content: {} },
+      { stage_code: 'S5', stage_key: 'preview_i2v', label: '样片与 I2V', status: 'not_started', version: 1, current_content: {} },
+      { stage_code: 'S6', stage_key: 'timeline_master', label: '时间线与母带', status: 'not_started', version: 1, current_content: {} }
+    ],
+    orchestration: {
+      status: 'idle',
+      mode: '',
+      current_stage: 'S1',
+      model_calls_used: 0,
+      max_model_calls: 12
+    },
+    production_context: { episodes: [] },
+    ...overrides
+  };
+}
+
+test('AC1/AC2/AC3 静态契约：production.html S1～S6、agents.html 指挥舱收敛与 workshop.html 兼容导流', () => {
+  const productionHtml = readText('web/pages/production.html');
+  for (const code of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']) {
+    assert.match(productionHtml, new RegExp(`data-production-stage="${code}"`), `production.html 缺少 ${code} 导轨按钮`);
+  }
+  assert.match(productionHtml, /id="stageConflictModal"[^>]*role="dialog"[^>]*aria-modal="true"/);
+  assert.match(productionHtml, /id="orchStartStage"[^>]*data-gw-select/);
+  assert.match(productionHtml, /id="orchEndStage"[^>]*data-gw-select/);
+  assert.match(productionHtml, /\/static\/js\/modules\/episode-pipeline\.js/);
+
+  const agentsHtml = readText('web/pages/agents.html');
+  assert.doesNotMatch(agentsHtml, /id="agentTaskForm"/, 'agents.html 应移除重复的 6 阶段创建表单 #agentTaskForm');
+  assert.match(agentsHtml, /id="agentsMain"[^>]*grid-cols-12/);
+  assert.match(agentsHtml, /id="agentSkillRoutingPanel"/);
+  assert.match(agentsHtml, /id="agentCockpitQueueHost"/);
+  assert.match(agentsHtml, /id="agentCockpitCostSummary"/);
+  assert.match(agentsHtml, /id="agentOpenProductionBtn"/);
+  assert.match(agentsHtml, /id="agentProviderSelect"[^>]*data-gw-select/);
+  assert.match(agentsHtml, /id="agentModelSelect"[^>]*data-gw-select/);
+
+  const workshopHtml = readText('web/pages/workshop.html');
+  assert.match(workshopHtml, /id="workshopCompatBanner"[^>]*data-gw-compat-banner="production"/);
+  assert.match(workshopHtml, /id="workshopGoProductionBtn"/);
+  assert.match(workshopHtml, /production\.html/);
+});
+
+test('AC1 真执行：冷启动 URL 恢复、S3 仅读后端真源、CAS 保存与防重入、409 冲突对比保留草稿', async () => {
+  const calls = [];
+  let stageSavePendingResolve = null;
+  let saveCallCount = 0;
+
+  const pipeline = makeSamplePipeline();
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+    if (url.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    }
+    if (url.startsWith('/api/episode-pipelines?')) {
+      return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    }
+    if (url.includes('/timeline-manifest')) {
+      return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/stages/S3' && options.method === 'PUT') {
+      saveCallCount += 1;
+      if (saveCallCount === 1) {
+        return await new Promise(resolve => {
+          stageSavePendingResolve = () => resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              stage: {
+                ...pipeline.backbone_stages[2],
+                version: 2,
+                current_content: { text: '手改后的 S3 定妆说明', assets: [] }
+              }
+            })
+          });
+        });
+      }
+      // 第二次保存模拟 409 VERSION_CONFLICT
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          detail: {
+            code: 'VERSION_CONFLICT',
+            message: 'expected_version mismatch',
+            current_version: 5,
+            current_stage: {
+              stage_code: 'S3',
+              version: 5,
+              status: 'draft',
+              current_content: { text: '服务端并行更新的 v5 内容' }
+            }
+          }
+        })
+      };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/stages/S1/drafts/draft-s1-1/adopt' && options.method === 'POST') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          stage: {
+            ...pipeline.backbone_stages[0],
+            version: 3,
+            current_content: { text: 'Copilot 优化大纲建议' },
+            pending_drafts: []
+          }
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({
+    search: '?project_id=proj-1&pipeline_id=pipe-1&stage=S3',
+    fetchImpl
+  });
+
+  // 等待 init() 的异步微任务落定
+  await new Promise(r => setTimeout(r, 20));
+
+  const api = harness.window.WorkbenchProduction;
+  assert.equal(api.getState().activeStageCode, 'S3', '冷启动 URL ?stage=S3 应恢复到 S3 阶段');
+  assert.equal(harness.byId.get('stageS3AssetsPanel').hidden, false, 'S3 阶段应展示后端定妆资产面板');
+  assert.match(harness.byId.get('stageS3AssetsList').innerHTML, /林疏（主角定妆）/);
+  assert.equal(harness.byId.get('stageContentEditor').value, 'S3 定妆说明');
+
+  // 触发保存并验证慢响应期间二次点击被防重入拦截
+  harness.byId.get('stageContentEditor').value = '手改后的 S3 定妆说明';
+  const p1 = api.saveCurrentStage();
+  const p2 = api.saveCurrentStage();
+  assert.equal(await p2, null, '保存进行中重复点击必须被防重入拦截');
+  assert.equal(saveCallCount, 1, '重复点击不应发出第二条 PUT 请求');
+  stageSavePendingResolve();
+  await p1;
+
+  assert.equal(api.getState().backboneStages.find(s => s.stage_code === 'S3').version, 2, '200 保存后版本号应同步为 v2');
+  // 后端返回 assets: [] 时不得回落 localStorage 假数据
+  assert.match(harness.byId.get('stageS3AssetsList').innerHTML, /暂无已登记定妆资产/);
+
+  // 模拟 409 VERSION_CONFLICT：保留本地草稿 + 弹出 GW-UI-FW-01 对比浮窗
+  harness.byId.get('stageContentEditor').value = '用户未丢失的本地草稿 v2-edit';
+  await api.saveCurrentStage();
+  assert.equal(harness.conflictModal.hidden, false, '409 冲突时应弹出 #stageConflictModal');
+  assert.equal(harness.byId.get('stageContentEditor').value, '用户未丢失的本地草稿 v2-edit', '409 冲突不得清空本地输入');
+  assert.equal(harness.byId.get('conflictLocalDraft').textContent, '用户未丢失的本地草稿 v2-edit');
+  assert.equal(harness.byId.get('conflictServerVersion').textContent, 'v5');
+  assert.equal(harness.byId.get('conflictServerContent').textContent, '服务端并行更新的 v5 内容');
+
+  // Escape 关闭浮窗并返还焦点
+  harness.document.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+  assert.equal(harness.conflictModal.hidden, true, 'Escape 应关闭冲突对比弹窗');
+
+  // 切回 S1 并显式采纳 Copilot 草稿
+  await api.selectStage('S1', { skipFetch: true });
+  assert.equal(harness.byId.get('stagePendingDraftsPanel').hidden, false);
+  await api.adoptStageDraft('draft-s1-1');
+  assert.equal(harness.byId.get('stageContentEditor').value, 'Copilot 优化大纲建议');
+  assert.equal(harness.byId.get('stagePendingDraftsPanel').hidden, true);
+});
+
+test('AC1 异步竞态与托管闭环：阶段切换乱序丢弃 + 跨阶段托管 → 暂停 → 手改保存 → CAS 续跑 → 终止', async () => {
+  const requests = [];
+  let resolveSlowS2 = null;
+  let pipeline = makeSamplePipeline();
+
+  const fetchImpl = async (url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : null;
+    requests.push({ url, method: options.method || 'GET', body });
+
+    if (url.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    }
+    if (url.startsWith('/api/episode-pipelines?')) {
+      return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    }
+    if (url.includes('/timeline-manifest')) {
+      return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1' && (options.method || 'GET') === 'GET') {
+      const getCount = requests.filter(r => r.url === '/api/episode-pipelines/pipe-1' && r.method === 'GET').length;
+      if (getCount === 1) {
+        // 慢响应（第一次切 S2）
+        return await new Promise((resolve, reject) => {
+          options.signal?.addEventListener?.('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+          resolveSlowS2 = () => resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ pipeline: makeSamplePipeline({ version: 1 }) })
+          });
+        });
+      }
+      // 快响应（第二次切 S4）
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pipeline: makeSamplePipeline({
+            backbone_stages: pipeline.backbone_stages.map(s => (
+              s.stage_code === 'S4' ? { ...s, version: 4, current_content: { text: 'S4 最新分镜稿' } } : s
+            ))
+          })
+        })
+      };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/orchestration/run') {
+      pipeline = {
+        ...pipeline,
+        orchestration: { status: 'running', mode: body.mode, current_stage: body.start_stage, max_model_calls: body.max_model_calls, model_calls_used: 1 }
+      };
+      return { ok: true, status: 202, json: async () => ({ orchestration: pipeline.orchestration, pipeline }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/orchestration/pause') {
+      pipeline = { ...pipeline, orchestration: { ...pipeline.orchestration, status: 'paused', current_stage: 'S2' } };
+      return { ok: true, status: 200, json: async () => ({ orchestration: pipeline.orchestration, pipeline }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/stages/S2' && options.method === 'PUT') {
+      pipeline = {
+        ...pipeline,
+        backbone_stages: pipeline.backbone_stages.map(s => (
+          s.stage_code === 'S2' ? { ...s, version: 2, current_content: body.content } : s
+        ))
+      };
+      return { ok: true, status: 200, json: async () => ({ stage: pipeline.backbone_stages[1], pipeline }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/orchestration/resume') {
+      pipeline = { ...pipeline, orchestration: { ...pipeline.orchestration, status: 'running', current_stage: body.target_stage } };
+      return { ok: true, status: 200, json: async () => ({ orchestration: pipeline.orchestration, pipeline }) };
+    }
+    if (url === '/api/episode-pipelines/pipe-1/orchestration/cancel') {
+      pipeline = { ...pipeline, orchestration: { ...pipeline.orchestration, status: 'cancelled' } };
+      return { ok: true, status: 200, json: async () => ({ orchestration: pipeline.orchestration, pipeline }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({ search: '?project_id=proj-1&pipeline_id=pipe-1', fetchImpl });
+  await new Promise(r => setTimeout(r, 20));
+
+  const api = harness.window.WorkbenchProduction;
+
+  // 1. 乱序竞态：先点 S2（慢），马上切 S4（快），慢 S2 晚到不得覆盖 S4
+  const pS2 = api.selectStage('S2');
+  const pS4 = api.selectStage('S4');
+  await pS4;
+  if (resolveSlowS2) resolveSlowS2();
+  await pS2;
+
+  assert.equal(api.getState().activeStageCode, 'S4', '晚到的 S2 响应不得覆盖当前 S4 阶段');
+  assert.equal(harness.byId.get('stageContentEditor').value, 'S4 最新分镜稿');
+
+  // 2. 跨阶段托管 -> 暂停 -> 切 S2 手改保存 -> 从当前版本继续（带 expected_version=2） -> 终止
+  await api.startOrchestration('cross_stage_auto');
+  const runReq = requests.find(r => r.url.endsWith('/orchestration/run'));
+  assert.deepEqual(runReq.body.stage_range, ['S1', 'S4']);
+  assert.deepEqual(runReq.body.stop_gates, ['S2', 'S4']);
+  assert.equal(runReq.body.max_model_calls, 12);
+  assert.equal(harness.byId.get('orchPauseBtn').disabled, false, '运行中应启用暂停按钮');
+
+  await api.pauseOrchestration();
+  assert.equal(harness.byId.get('orchResumeBtn').disabled, false, '暂停后应启用从当前版本继续按钮');
+
+  await api.selectStage('S2', { skipFetch: true });
+  harness.byId.get('stageContentEditor').value = '暂停期间人工修订的 S2 剧本';
+  await api.saveCurrentStage();
+
+  await api.resumeOrchestration();
+  const resumeReq = requests.find(r => r.url.endsWith('/orchestration/resume'));
+  assert.equal(resumeReq.body.target_stage, 'S2');
+  assert.equal(resumeReq.body.expected_version, 2, '续跑必须携带手改保存后的最新 expected_version');
+
+  await api.cancelOrchestration();
+  assert.equal(api.getState().orchestration.status, 'cancelled');
+});
+
+test('AC2 真执行：agents.html 5 角色路由配置无自动付费调用 + 全屏指挥舱队列监控与一键跳转', async () => {
+  const byId = new Map();
+  const reg = (tag, id, init = {}) => {
+    const el = createFakeElement(tag, id);
+    Object.assign(el, init);
+    byId.set(id, el);
+    return el;
+  };
+  reg('div', 'agentList');
+  reg('span', 'agentActiveRoleSummary');
+  reg('div', 'agentSkillTags');
+  reg('select', 'agentProviderSelect', { value: 'local' });
+  reg('select', 'agentModelSelect', { value: 'qwen-local' });
+  reg('a', 'agentOpenProductionBtn');
+  reg('div', 'agentCockpitQueueHost');
+  reg('span', 'agentCockpitCostSummary');
+  reg('div', 'agentCockpitQueueList');
+  reg('a', 'agentRunJumpProduction', { hidden: true });
+  reg('span', 'agentTaskStatus');
+  reg('div', 'agentTaskTimeline');
+
+  const fetchCalls = [];
+  const jsonResp = data => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify(data),
+    json: async () => data
+  });
+  const fetchImpl = async (url, options = {}) => {
+    fetchCalls.push({ url, method: options.method || 'GET' });
+    if (url === '/api/providers') {
+      return jsonResp({ providers: [{ id: 'local', name: 'Local', models: ['qwen-local'] }] });
+    }
+    if (url.startsWith('/api/episode-pipelines')) {
+      return jsonResp({
+        pipelines: [
+          {
+            pipeline_id: 'pipe-99',
+            project_id: 'proj-99',
+            title: '《神谕之地》EP01',
+            orchestration: { status: 'waiting_gate', current_stage: 'S2', run_id: 'run-99', model_calls_used: 3, max_model_calls: 10 },
+            cost_ledger: { total_calls: 3, total_tokens: 4200, estimated_cost_usd: 0.012 }
+          }
+        ]
+      });
+    }
+    return jsonResp({});
+  };
+
+  const document = {
+    readyState: 'complete',
+    body: { prepend() {}, appendChild() {} },
+    createElement: tag => createFakeElement(tag),
+    getElementById: id => byId.get(id) || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const storage = new Map([['workspace_project_id', 'proj-99']]);
+  const window = {
+    document,
+    location: { href: 'http://localhost/agents.html?project_id=proj-99', search: '?project_id=proj-99', origin: 'http://localhost' },
+    localStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v))
+    },
+    fetch: fetchImpl,
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    CustomEvent: class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+    URL,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout
+  };
+  const ctx = vm.createContext({
+    window,
+    document,
+    localStorage: window.localStorage,
+    location: window.location,
+    fetch: fetchImpl,
+    URL,
+    URLSearchParams,
+    console,
+    setTimeout,
+    clearTimeout
+  });
+
+  vm.runInContext(readText('web/js/controllers/agents-controller.js'), ctx, { filename: 'agents-controller.js' });
+  vm.runInContext(readText('web/js/controllers/agent-tasks.js'), ctx, { filename: 'agent-tasks.js' });
+  await new Promise(r => setTimeout(r, 30));
+
+  // 验证 5 角色与零自动付费调用
+  const clusterHtml = byId.get('agentList').innerHTML;
+  for (const roleName of ['编导', '审片', '资产管家', '分镜', '值班员']) {
+    assert.match(clusterHtml, new RegExp(roleName), `5 角色指挥舱应包含 ${roleName}`);
+  }
+  assert.equal(fetchCalls.some(c => c.method === 'POST'), false, '打开指挥舱时不得自动发起任何付费模型调用或 POST 任务');
+  assert.equal(byId.get('agentOpenProductionBtn').getAttribute('href'), 'production.html?project_id=proj-99');
+
+  // 验证后台编排队列渲染与一键跳转链接
+  const queueHtml = byId.get('agentCockpitQueueList').innerHTML;
+  assert.match(queueHtml, /pipe-99/);
+  assert.match(queueHtml, /production\.html\?project_id=proj-99&amp;pipeline_id=pipe-99/);
+});

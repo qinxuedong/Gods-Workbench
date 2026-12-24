@@ -430,6 +430,15 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/episode-pipelines/{p}/stages/{p}/cancel",
         "/api/episode-pipelines/{p}/stages/{p}/complete",
         "/api/episode-pipelines/{p}/stages/{p}/start",
+        # 2026-12-24 QIN-764（issue #1080，PM 预授权）：制片页 S1～S6 线性阶段保存/采纳/导出与托管编排端点。
+        "/api/episode-pipelines/{p}/stages/{p}",
+        "/api/episode-pipelines/{p}/stages/{p}/drafts/{p}/adopt",
+        "/api/episode-pipelines/{p}/stages/{p}/export",
+        "/api/episode-pipelines/{p}/orchestration/run",
+        "/api/episode-pipelines/{p}/orchestration/status",
+        "/api/episode-pipelines/{p}/orchestration/pause",
+        "/api/episode-pipelines/{p}/orchestration/resume",
+        "/api/episode-pipelines/{p}/orchestration/cancel",
         # 2026-09-25 Phase 11 B8：提示词条目能力统一失败关闭。
         "/api/prompt-libraries/items",
         "/api/prompt-libraries/items/delete",

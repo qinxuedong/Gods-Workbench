@@ -45,6 +45,69 @@
       #productionMain > div > .champagne-card { min-height: 460px; }
     }
     @media (max-width: 600px) { #shotTrackList { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    /* QIN-764: S1～S6 线性主干导轨、阶段编辑区与托管控制条（语义 Token 兼容 dark/light 与 724~1920 四宽） */
+    #productionStageRailDeck {
+      background: var(--gw-surface-card, rgb(18 21 28));
+      border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.25));
+      color: var(--text-main, rgb(226 232 240));
+    }
+    .gw-stage-rail-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .gw-stage-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: var(--gw-type-body-sm);
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--gw-control-bg, rgb(13 16 22));
+      border: 1px solid var(--gw-border-subtle, rgba(255, 255, 255, 0.14));
+      color: var(--text-main, rgb(226 232 240));
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .gw-stage-pill.active,
+    .gw-stage-pill[aria-current="true"] {
+      border-color: var(--gold-primary, rgb(223 195 132));
+      background: rgba(223, 195, 132, 0.18);
+      color: var(--text-main, rgb(248 250 252));
+      box-shadow: 0 0 0 1px var(--gold-primary, rgb(223 195 132));
+    }
+    .gw-stage-pill.gw-stage-running {
+      border-color: rgb(56 189 248);
+    }
+    .gw-stage-pill.gw-stage-gate-waiting {
+      border-color: rgb(245 158 11);
+    }
+    .gw-stage-pill.gw-stage-completed {
+      border-color: rgb(16 185 129);
+    }
+    .gw-stage-meta-tag {
+      font-family: var(--gw-font-mono);
+      font-size: var(--gw-type-body-sm);
+      padding: 1px 5px;
+      border-radius: 9999px;
+      background: rgba(223, 195, 132, 0.14);
+      color: var(--gold-primary, rgb(223 195 132));
+    }
+    #stageConflictModal {
+      background: rgba(8, 10, 14, 0.72);
+    }
+    #stageConflictDialog {
+      background: var(--gw-surface-overlay, rgb(20 23 31));
+      border: 1px solid var(--gold-primary, rgb(223 195 132));
+      color: var(--text-main, rgb(241 245 249));
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .gw-stage-pill { transition: none; }
+    }
   </style>
 </head>
 <body class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col select-none overflow-hidden px-5 gw-type-body-md">
@@ -208,6 +271,67 @@
     </div>
   </header>
 
+  <!-- QIN-764: 剧集 S1～S6 唯一线性主干导轨与托管控制条 -->
+  <section id="productionStageRailDeck" data-production-stage-rail="s1-s6" aria-label="剧集 S1 至 S6 线性主干导轨" class="shrink-0 my-1.5 px-3 py-2 rounded-xl space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div id="productionStageRail" class="gw-stage-rail-list" role="tablist" aria-label="剧集六阶段主干">
+        <button type="button" class="gw-stage-pill active" role="tab" data-production-stage="S1" aria-current="true" onclick="WorkbenchProduction.selectStage('S1')"><span>S1 策划大纲</span><span class="gw-stage-meta-tag" data-stage-ver="S1">v1</span><span class="gw-stage-meta-tag" data-stage-status="S1">未开始</span></button>
+        <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S2" aria-current="false" onclick="WorkbenchProduction.selectStage('S2')"><span>S2 剧本审校</span><span class="gw-stage-meta-tag" data-stage-ver="S2">v1</span><span class="gw-stage-meta-tag" data-stage-status="S2">未开始</span></button>
+        <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S3" aria-current="false" onclick="WorkbenchProduction.selectStage('S3')"><span>S3 资产定妆</span><span class="gw-stage-meta-tag" data-stage-ver="S3">v1</span><span class="gw-stage-meta-tag" data-stage-status="S3">未开始</span></button>
+        <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S4" aria-current="false" onclick="WorkbenchProduction.selectStage('S4')"><span>S4 分镜设计</span><span class="gw-stage-meta-tag" data-stage-ver="S4">v1</span><span class="gw-stage-meta-tag" data-stage-status="S4">未开始</span></button>
+        <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S5" aria-current="false" onclick="WorkbenchProduction.selectStage('S5')"><span>S5 样片与 I2V</span><span class="gw-stage-meta-tag" data-stage-ver="S5">v1</span><span class="gw-stage-meta-tag" data-stage-status="S5">未开始</span></button>
+        <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S6" aria-current="false" onclick="WorkbenchProduction.selectStage('S6')"><span>S6 时间线与母带</span><span class="gw-stage-meta-tag" data-stage-ver="S6">v1</span><span class="gw-stage-meta-tag" data-stage-status="S6">未开始</span></button>
+      </div>
+      <div id="stageOrchestrationBar" class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <button type="button" id="orchCopilotBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.startOrchestration('copilot')">Copilot 草稿</button>
+        <button type="button" id="orchStageAutoBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.startOrchestration('stage_auto')">单阶段托管</button>
+        <button type="button" id="orchCrossStageToggleBtn" class="hw-btn btn-size-sm" aria-expanded="false" onclick="WorkbenchProduction.toggleCrossStageConfig()">跨阶段托管</button>
+        <button type="button" id="orchPauseBtn" class="hw-btn btn-size-sm" disabled onclick="WorkbenchProduction.pauseOrchestration()">暂停托管</button>
+        <button type="button" id="orchResumeBtn" class="hw-btn hw-btn-gold btn-size-sm" disabled onclick="WorkbenchProduction.resumeOrchestration()">从当前版本继续</button>
+        <button type="button" id="orchCancelBtn" class="hw-btn btn-size-sm btn-abort-carmine" disabled onclick="WorkbenchProduction.cancelOrchestration()">终止托管</button>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2 gw-type-body-sm font-mono">
+      <span id="orchStatusReadout" role="status" aria-live="polite" style="color: var(--text-muted, rgb(148 163 184));">托管状态：空闲（可手改保存或发起单阶段/跨阶段托管）</span>
+      <span id="stageSaveStatus" role="status" aria-live="polite" style="color: var(--gold-primary, rgb(223 195 132));">当前阶段：S1 策划大纲 · v1</span>
+    </div>
+
+    <!-- 跨阶段托管配置条（默认折叠） -->
+    <div id="orchCrossStagePanel" hidden class="p-2 rounded-lg flex flex-wrap items-end gap-2 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(12 15 21)); border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.25));">
+      <label class="font-mono">起始阶段
+        <div class="gw-select-shell mt-1">
+          <select id="orchStartStage" data-gw-select class="gw-native-select-input" aria-label="跨阶段托管起始阶段">
+            <option value="S1">S1 策划大纲</option><option value="S2">S2 剧本审校</option><option value="S3">S3 资产定妆</option>
+            <option value="S4">S4 分镜设计</option><option value="S5">S5 样片与 I2V</option><option value="S6">S6 时间线与母带</option>
+          </select>
+        </div>
+      </label>
+      <label class="font-mono">结束阶段
+        <div class="gw-select-shell mt-1">
+          <select id="orchEndStage" data-gw-select class="gw-native-select-input" aria-label="跨阶段托管结束阶段">
+            <option value="S1">S1 策划大纲</option><option value="S2">S2 剧本审校</option><option value="S3">S3 资产定妆</option>
+            <option value="S4" selected>S4 分镜设计</option><option value="S5">S5 样片与 I2V</option><option value="S6">S6 时间线与母带</option>
+          </select>
+        </div>
+      </label>
+      <fieldset class="flex flex-wrap items-center gap-2 font-mono">
+        <legend class="sr-only">停靠门禁阶段</legend>
+        <span>停靠门禁：</span>
+        <label class="inline-flex items-center gap-1"><input type="checkbox" name="orchStopGate" value="S1">S1</label>
+        <label class="inline-flex items-center gap-1"><input type="checkbox" name="orchStopGate" value="S2" checked>S2</label>
+        <label class="inline-flex items-center gap-1"><input type="checkbox" name="orchStopGate" value="S3">S3</label>
+        <label class="inline-flex items-center gap-1"><input type="checkbox" name="orchStopGate" value="S4" checked>S4</label>
+        <label class="inline-flex items-center gap-1"><input type="checkbox" name="orchStopGate" value="S5">S5</label>
+        <label class="inline-flex items-center gap-1"><input type="checkbox" name="orchStopGate" value="S6">S6</label>
+      </fieldset>
+      <label class="font-mono">调用预算上限
+        <input id="orchMaxModelCalls" type="number" min="1" max="200" value="12" class="block w-24 mt-1 rounded px-2 py-1 font-mono" style="background: var(--gw-surface-card, rgb(20 24 32)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.16)); color: var(--text-main, rgb(241 245 249));" aria-label="模型调用预算上限">
+      </label>
+      <button type="button" id="orchCrossStageRunBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.startOrchestration('cross_stage_auto')">启动跨阶段托管</button>
+    </div>
+  </section>
+
   <div id="productionWorkspace" class="app-shell-workspace flex-1 flex overflow-hidden min-h-0">
     <!-- ----------------------------------------------------------------------- -->
     <!-- LEFT CONSOLE DOCK: 剧集工作流总线 (Episodic Workflow Bus)                  -->
@@ -348,7 +472,42 @@
     </aside>
 
     <!-- CENTER & RIGHT: 宽银幕视窗与调参推子台 -->
-    <main id="productionMain" class="flex-1 p-2.5 min-h-0 grid grid-cols-12 gap-2.5 overflow-hidden">
+    <main id="productionMain" class="flex-1 p-2.5 min-h-0 grid grid-cols-12 gap-2.5 overflow-y-auto">
+
+      <!-- QIN-764: 当前阶段手改编辑（CAS expected_version）与 S3 后端资产定妆面板 -->
+      <section id="productionStageBackbonePanel" data-production-stage-editor="true" class="col-span-12 champagne-card p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-white/5">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="stageEditorTitle" class="gw-type-section" style="color: var(--text-main, rgb(241 245 249));">S1 策划大纲 · 阶段内容编辑</h3>
+            <span id="stageVersionBadge" class="gw-stage-meta-tag">v1</span>
+            <span id="stageStatusBadge" class="gw-stage-meta-tag">未开始</span>
+            <span id="stageStaleBadge" hidden class="gw-stage-meta-tag">上游已更新·待复核</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input id="stageEditSummary" type="text" maxlength="160" placeholder="变更说明（可选）" class="rounded px-2 py-1 gw-type-body-sm font-mono" style="background: var(--gw-control-bg, rgb(12 15 21)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249));" aria-label="阶段保存变更说明">
+            <button type="button" id="stageSaveBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.saveCurrentStage()">保存阶段 (CAS)</button>
+            <button type="button" id="stageExportBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.exportCurrentStage()">分桶导出</button>
+          </div>
+        </div>
+
+        <!-- Copilot 候选草稿采纳区 -->
+        <div id="stagePendingDraftsPanel" hidden class="p-2 rounded-lg space-y-1.5 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gold-primary, rgb(223 195 132));">
+          <div class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">待显式采纳的 Copilot 候选草稿</div>
+          <div id="stagePendingDraftsList" class="space-y-1.5"></div>
+        </div>
+
+        <!-- S3 资产定妆面板（直接对接后端 S3 阶段内容真源，不回落 localStorage 假资产） -->
+        <div id="stageS3AssetsPanel" hidden class="p-2 rounded-lg space-y-1.5 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.25));">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">S3 资产定妆真源列表（项目/后端 S3 阶段）</span>
+            <span id="stageS3AssetCount" class="font-mono" style="color: var(--text-muted, rgb(148 163 184));">0 项</span>
+          </div>
+          <div id="stageS3AssetsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+        </div>
+
+        <label for="stageContentEditor" class="sr-only">当前阶段正文编辑区</label>
+        <textarea id="stageContentEditor" rows="4" placeholder="在此直接手动编辑当前阶段内容；保存时携带 expected_version 乐观并发校验，遇 409 冲突将保留草稿并弹窗对比。" class="w-full rounded-lg p-2 gw-type-body-md font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249)); user-select: text;"></textarea>
+      </section>
 
       <!-- COL 1: 4K 宽银幕主监视器与镜头轨 (Span 7) -->
       <div class="col-span-7 flex flex-col h-full min-h-0 space-y-2">
@@ -531,11 +690,38 @@
     </main>
   </div>
 
+  <!-- QIN-764: CAS 409 版本冲突对比浮窗（严格遵守 GW-UI-FW-01） -->
+  <div id="stageConflictModal" hidden role="dialog" aria-modal="true" aria-labelledby="stageConflictTitle" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div id="stageConflictDialog" class="w-full max-w-2xl rounded-xl p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+        <h3 id="stageConflictTitle" class="gw-type-title">检测到版本冲突 (409 VERSION_CONFLICT)</h3>
+        <button type="button" id="stageConflictCloseBtn" class="hw-btn btn-size-sm" aria-label="关闭冲突对比弹窗" onclick="WorkbenchProduction.closeConflictModal()">✕</button>
+      </div>
+      <p id="stageConflictMessage" class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">服务端阶段版本已更新，您的本地输入已完整保留，未静默覆盖。</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="space-y-1">
+          <div class="gw-type-body-sm font-mono font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">您的本地草稿（保留未丢失）</div>
+          <pre id="conflictLocalDraft" class="p-2 rounded-lg gw-type-body-sm font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14));"></pre>
+        </div>
+        <div class="space-y-1">
+          <div class="gw-type-body-sm font-mono font-semibold">服务端最新版本 (<span id="conflictServerVersion">v?</span>)</div>
+          <pre id="conflictServerContent" class="p-2 rounded-lg gw-type-body-sm font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14));"></pre>
+        </div>
+      </div>
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-white/10">
+        <button type="button" id="conflictKeepDraftBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.resolveConflict('keep_draft')">刷新版本号并保留本地草稿</button>
+        <button type="button" id="conflictAcceptServerBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.resolveConflict('accept_server')">以服务端为准重置</button>
+        <button type="button" id="conflictForceResaveBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.resolveConflict('force_resave')">基于最新版本覆盖提交</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
   <script src="/static/js/core/gw-native-select.js"></script>
   <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
   <script src="/static/js/core/hardware-telemetry.js?v=20261008-auth6"></script>
 <script src="/static/js/core/task-queue.js?v=20261008-auth6"></script>
+  <script src="/static/js/modules/episode-pipeline.js"></script>
   <script src="/static/js/controllers/production-controller.js"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 </body>

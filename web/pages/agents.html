@@ -53,6 +53,33 @@
       #agentTraceStream { min-height: 200px; max-height: 360px; flex: auto; }
       #agentsMain button { max-width: 100%; }
     }
+    /* QIN-764: 全屏指挥舱双主题语义卡片与队列样式（GW-UI-THM-01） */
+    .gw-cockpit-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      font-family: var(--gw-font-mono);
+      font-size: var(--gw-type-body-sm);
+      background: var(--gw-control-bg, rgb(18 21 28));
+      border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.28));
+      color: var(--text-main, rgb(226 232 240));
+    }
+    .gw-cockpit-queue-item {
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--gw-control-bg, rgb(14 17 24));
+      border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.22));
+      color: var(--text-main, rgb(226 232 240));
+      transition: border-color 0.15s ease;
+    }
+    .gw-cockpit-queue-item:hover,
+    .gw-cockpit-queue-item[aria-current="true"] {
+      border-color: var(--gold-primary, rgb(223 195 132));
+    }
   </style>
 </head>
 <body class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col justify-between select-none overflow-hidden px-5 gw-type-body-md">
@@ -82,7 +109,7 @@
         </div>
         <div class="flex items-center space-x-1.5 px-2 py-0.5 rounded-md bg-[#0a0c10] border border-cyan-500/30 text-cyan-300 font-mono gw-type-body-sm shadow-inner" data-gw-topbar-yield="narrow">
       <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-      <span>NEURAL-HUB · 4 AGENTS</span>
+      <span>COCKPIT · 5 ROLES</span>
     </div>
 
         <div class="trapezoid-uv-housing ml-1.5" title="CPU 负载监视表">
@@ -279,20 +306,29 @@
             <!-- 实时轨迹由 controller 驱动 -->
           </div>
 
-          <!-- 服务端配置选择与显式计费告知：页面加载只读取配置，不生成模型请求。 -->
-          <div class="grid grid-cols-2 gap-2 shrink-0">
-            <label class="gw-type-body-sm font-mono text-slate-400">服务端 Provider
-              <div class="gw-select-shell mt-1">
-                <select id="agentProviderSelect" data-gw-select data-gw-trigger="#agentPromptInput" class="gw-native-select-input" aria-label="服务端 Provider">
-                  <option value="">配置读取中…</option>
-                </select>
-              </div>
-            </label>
-            <label class="gw-type-body-sm font-mono text-slate-400">允许模型
-              <select id="agentModelSelect" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 gw-type-body-md text-slate-100" aria-label="服务端允许模型">
-                <option value="">等待服务端配置</option>
-              </select>
-            </label>
+          <!-- QIN-764 分区 ①: 多角色 Skill 与模型路由配置 -->
+          <div id="agentSkillRoutingPanel" data-agent-skill-routing="true" class="bay-inset p-2 rounded-xl space-y-2 shrink-0 mb-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="gw-type-body-sm font-mono font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">角色 Skill 路由配置</span>
+              <span id="agentActiveRoleSummary" class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">编导 · 剧集主干编排</span>
+            </div>
+            <div id="agentSkillTags" class="flex flex-wrap gap-1.5" aria-label="当前角色挂载技能"></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">服务端 Provider
+                <div class="gw-select-shell mt-1">
+                  <select id="agentProviderSelect" data-gw-select data-gw-trigger="#agentPromptInput" class="gw-native-select-input" aria-label="服务端 Provider">
+                    <option value="">配置读取中…</option>
+                  </select>
+                </div>
+              </label>
+              <label class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">允许模型
+                <div class="gw-select-shell mt-1">
+                  <select id="agentModelSelect" data-gw-select class="gw-native-select-input" aria-label="服务端允许模型">
+                    <option value="">等待服务端配置</option>
+                  </select>
+                </div>
+              </label>
+            </div>
           </div>
           <div class="flex items-center justify-between gap-2 shrink-0"><p id="agentBillingNotice" class="gw-type-body-md text-amber-200/80">点击发送会调用真实模型，可能产生费用；请求超时或失败后不会自动重试。</p><span class="flex items-center gap-1.5 shrink-0"><span data-gw-confirm-skip-status role="status" aria-live="polite" class="gw-type-body-sm text-cyan-300"></span><button type="button" class="hw-btn gw-type-body-md" data-gw-confirm-skip-recovery hidden style="display:none">恢复发送前确认</button></span></div>
 
@@ -307,61 +343,70 @@
         </div>
       </div>
 
-      <!-- COL 2: 智能体能力路由与知识库挂载 (Span 4) -->
+      <!-- COL 2: QIN-764 分区 ② 全工作台后台托管任务队列监控与历史只读查阅 (Span 4) -->
       <div class="col-span-4 flex flex-col h-full min-h-0 space-y-2">
         <div class="champagne-card p-2.5 flex-1 flex flex-col min-h-0 justify-between">
           <div class="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
-            <h3 class="text-slate-100 gw-type-section">剧本文字任务</h3>
-            <span class="gw-type-body-sm font-mono text-[#dfc384]">ROUTER MESH</span>
+            <h3 class="gw-type-section" style="color: var(--text-main, rgb(241 245 249));">全工作台后台托管队列</h3>
+            <span class="gw-type-body-sm font-mono" style="color: var(--gold-primary, rgb(223 195 132));">COCKPIT QUEUE</span>
           </div>
 
-          <div class="flex-1 min-h-0 overflow-y-auto space-y-2.5 py-2 gw-type-body-sm pr-1">
+          <div id="agentCockpitQueueHost" data-agent-cockpit-queue="true" class="flex-1 min-h-0 overflow-y-auto space-y-2.5 py-2 gw-type-body-sm pr-1">
             <div class="bay-inset p-2 rounded-xl">
-              <div class="gw-type-body-sm font-mono text-slate-400 mb-1">底层主模型挂载</div>
-              <div class="gw-type-body-sm font-bold text-slate-200" id="agentModelMount">等待服务端配置</div>
-              <div class="gw-type-body-sm font-mono text-[#dfc384]">实际模型以服务端 allowlist 与本次响应为准</div>
+              <div class="gw-type-body-sm font-mono mb-1" style="color: var(--text-muted, rgb(148 163 184));">底层主模型挂载与调用费用统计</div>
+              <div class="gw-type-body-sm font-bold" id="agentModelMount" style="color: var(--text-main, rgb(226 232 240));">等待服务端配置</div>
+              <div class="gw-type-body-sm font-mono mt-1" id="agentCockpitCostSummary" data-agent-cost-summary="true" style="color: var(--gold-primary, rgb(223 195 132));">费用台账：尚未加载运行任务</div>
+              <p id="agentTaskCallLimit" class="gw-type-body-sm mt-1" data-agent-call-limit style="color: var(--text-muted, rgb(148 163 184));">单任务模型调用上限：读取中…</p>
+              <a id="agentTaskGoSettings" href="/static/pages/settings.html?section=general" class="hw-btn hw-btn-sm hidden mt-1" data-agent-go-settings>前往设置页</a>
             </div>
 
-            <form id="agentTaskForm" class="bay-inset p-2 rounded-xl space-y-2">
-              <label class="block text-slate-400">所属项目
-                <select id="agentTaskProject" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" required aria-label="任务所属项目"><option value="">读取项目中…</option></select>
-              </label>
-              <label class="block text-slate-400">创作目标
-                <textarea id="agentTaskGoal" rows="3" maxlength="16000" required class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" placeholder="描述故事、人物、目标时长和交付要求"></textarea>
-              </label>
-              <label class="block text-slate-400">服务端任务配置档案
-                <select id="agentTaskConfigProfile" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" required aria-label="服务端任务配置档案"><option value="">读取服务端配置中…</option></select>
-              </label>
-              <p id="agentTaskCallLimit" class="gw-type-body-sm text-slate-300" data-agent-call-limit>单任务模型调用上限：读取中…</p>
-              <a id="agentTaskGoSettings" href="/static/pages/settings.html?section=general" class="hw-btn hw-btn-sm hidden" data-agent-go-settings>前往设置页</a>
-              <p class="gw-type-body-md text-amber-200/80">提交后会启动服务器配置的真实模型任务，可能计费。调配、创作、审核和返修阶段均可能调用模型；失败不自动重试，费用金额未知且无总额上限。</p>
-              <button id="agentTaskCreate" type="submit" class="hw-btn hw-btn-gold w-full">创建六阶段任务</button>
-            </form>
             <div class="bay-inset p-2 rounded-xl space-y-2">
-              <label class="block text-slate-400">已有任务编号<input id="agentTaskRunId" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" placeholder="输入编号可恢复查看"></label>
-              <button id="agentTaskLoad" type="button" class="hw-btn hw-btn-sm">读取任务</button>
-              <p id="agentTaskStatus" role="status" aria-live="polite" class="gw-type-body-md text-amber-200">等待任务接口</p>
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span class="font-semibold" style="color: var(--text-main, rgb(241 245 249));">剧集创作已收敛至唯一主舞台</span>
+                <a id="agentOpenProductionBtn" data-agent-open-production="true" href="production.html" class="hw-btn hw-btn-gold hw-btn-sm shrink-0">前往项目剧集 (production.html)</a>
+              </div>
+              <p class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">本指挥舱已移除重复的 6 阶段剧本新建表单，专注角色路由配置、后台托管监控、费用统计与历史运行只读查阅。</p>
+            </div>
+
+            <div class="bay-inset p-2 rounded-xl space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono font-semibold" style="color: var(--text-main, rgb(241 245 249));">托管任务队列 / 历史运行（只读查阅）</span>
+                <button id="agentCockpitQueueRefresh" type="button" class="hw-btn hw-btn-sm">刷新队列</button>
+              </div>
+              <div id="agentCockpitQueueList" class="space-y-1.5" aria-label="后台托管任务队列">
+                <p class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">输入任务编号或选择项目剧集关联运行进行只读查阅与托管控制。</p>
+              </div>
+            </div>
+
+            <div class="bay-inset p-2 rounded-xl space-y-2">
+              <label class="block" style="color: var(--text-muted, rgb(148 163 184));">按任务编号读取历史 / 运行中记录
+                <input id="agentTaskRunId" class="block w-full mt-1 rounded px-2 py-1" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.12)); color: var(--text-main, rgb(241 245 249));" placeholder="输入 run_id / job_id 恢复查看">
+              </label>
+              <div class="flex flex-wrap gap-1.5">
+                <button id="agentTaskLoad" type="button" class="hw-btn hw-btn-sm">读取任务</button>
+                <a id="agentRunJumpProduction" data-agent-run-jump-production="true" href="production.html" hidden class="hw-btn hw-btn-gold hw-btn-sm">跳转对应项目剧集</a>
+              </div>
+              <p id="agentTaskStatus" role="status" aria-live="polite" class="gw-type-body-md" style="color: var(--gold-primary, rgb(223 195 132));">等待任务接口</p>
               <div class="flex flex-wrap gap-1">
                 <button id="agentTaskPause" type="button" disabled class="hw-btn hw-btn-sm">暂停</button>
                 <button id="agentTaskResume" type="button" disabled class="hw-btn hw-btn-sm">恢复</button>
                 <button id="agentTaskCancel" type="button" disabled class="hw-btn hw-btn-sm btn-abort-carmine">终止</button>
                 <button id="agentTaskApplyConfiguration" type="button" disabled class="hw-btn hw-btn-sm">为暂停任务应用所选配置</button>
               </div>
-              <p class="gw-type-body-md text-slate-400">配置选项来自服务端 allowlist；只有暂停任务可应用新配置。</p>
-              <p class="gw-type-body-md text-amber-200/80">暂停或终止会阻止后续阶段；已发出的模型请求无法撤回，仍可能完成并计费。</p>
+              <p class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">暂停或终止会阻止后续阶段；已发出的模型请求无法撤回，仍可能完成并计费。</p>
               <div id="agentTaskReview" hidden class="space-y-2 border-t border-white/10 pt-2">
-                <p id="agentTaskReviewScore" class="text-[#eddab3]"></p>
-                <pre id="agentTaskCandidate" class="whitespace-pre-wrap break-words overflow-y-auto gw-type-body-sm text-slate-200" style="max-height:240px;user-select:text"></pre>
-                <label class="block text-slate-400">决定理由（必填）<textarea id="agentTaskReason" rows="2" maxlength="8000" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" placeholder="批准请简述核验结论；退回或特批需说明理由"></textarea></label>
+                <p id="agentTaskReviewScore" style="color: var(--gold-primary, rgb(223 195 132));"></p>
+                <pre id="agentTaskCandidate" class="whitespace-pre-wrap break-words overflow-y-auto gw-type-body-sm" style="max-height:240px;user-select:text;color: var(--text-main, rgb(226 232 240));"></pre>
+                <label class="block" style="color: var(--text-muted, rgb(148 163 184));">决定理由（必填）<textarea id="agentTaskReason" rows="2" maxlength="8000" class="block w-full mt-1 rounded px-2 py-1" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.12)); color: var(--text-main, rgb(241 245 249));" placeholder="批准请简述核验结论；退回或特批需说明理由"></textarea></label>
                 <div class="flex flex-wrap gap-1"><button id="agentTaskApprove" type="button" class="hw-btn hw-btn-sm">批准</button><button id="agentTaskReject" type="button" class="hw-btn hw-btn-sm">退回返修</button><button id="agentTaskOverride" type="button" class="hw-btn hw-btn-sm btn-override-carmine">低分特批</button></div>
               </div>
-              <div id="agentTaskClarification" hidden class="space-y-2 border-t border-white/10 pt-2"><p id="agentTaskQuestion" class="text-slate-200"></p><textarea id="agentTaskAnswer" rows="2" maxlength="8000" class="block w-full rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" aria-label="澄清答复"></textarea><button id="agentTaskAnswerSend" type="button" class="hw-btn hw-btn-sm">提交答复</button></div>
+              <div id="agentTaskClarification" hidden class="space-y-2 border-t border-white/10 pt-2"><p id="agentTaskQuestion" style="color: var(--text-main, rgb(226 232 240));"></p><textarea id="agentTaskAnswer" rows="2" maxlength="8000" class="block w-full rounded px-2 py-1" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.12)); color: var(--text-main, rgb(241 245 249));" aria-label="澄清答复"></textarea><button id="agentTaskAnswerSend" type="button" class="hw-btn hw-btn-sm">提交答复</button></div>
               <div id="agentTaskExports" class="space-y-1" aria-label="可导出成果"></div>
             </div>
           </div>
 
           <div class="pt-2 border-t border-white/5 shrink-0">
-            <span class="gw-type-body-sm text-slate-400">简报 → 大纲人物 → 完整剧本 → 分场 → 文字分镜 → 交付核验</span>
+            <span class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">角色路由配置 · 后台队列监控 · 实时思维链 · 调用费用台账</span>
           </div>
         </div>
       </div>

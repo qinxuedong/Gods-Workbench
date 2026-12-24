@@ -1,0 +1,21 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1080,
+  "authorization_basis": "GitHub Issue #1080 (QIN-764), production.html 升级为剧集 S1～S6 唯一线性主干，agents.html 收敛为全屏指挥舱, 2026-12-24",
+  "files": [
+    "web/js/modules/episode-pipeline.js",
+    "web/pages/production.html",
+    "web/js/controllers/production-controller.js",
+    "web/pages/agents.html",
+    "web/js/controllers/agents-controller.js",
+    "web/js/controllers/agent-tasks.js",
+    "web/pages/workshop.html",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/frontend/qin-764-production-s1-s6-and-cockpit.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1080.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "升级 production.html 为剧集 S1～S6 唯一线性主干（阶段导轨、CAS 并发保存与 409 对比浮窗、Copilot 草稿显式采纳、单阶段/跨阶段托管与暂停手改 CAS 续跑、S3 直连后端真源）；收敛 agents.html 为 5 角色路由配置与后台编排队列全屏指挥舱；workshop.html 增加兼容导流横幅；按 PM 预授权补登 Phase 8 API gap 基线与新增前端单测及卫生分片。"
+}

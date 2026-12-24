@@ -84,7 +84,18 @@ window.WorkbenchProduction = (function () {
       dataStatus: 'degraded',
       dataGaps: []
     },
-    reviewError: ''
+    reviewError: '',
+    backboneStages: [],
+    activeStageCode: 'S1',
+    stageDirty: false,
+    stageSaving: false,
+    stageRequestSeq: 0,
+    stageAbortController: null,
+    orchestration: { status: 'idle' },
+    orchBusy: false,
+    conflictState: null,
+    conflictReturnFocus: null,
+    conflictDismissUnreg: null
   };
 
   const esc = str => String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -180,6 +191,9 @@ window.WorkbenchProduction = (function () {
     state.pipelineId = '';
     state.pipelineVersion = 0;
     state.pipeline = null;
+    state.backboneStages = [];
+    state.orchestration = { status: 'idle' };
+    state.stageDirty = false;
     state.episodes = [];
     state.currentEpisode = null;
     state.activeEpisodeId = '';
@@ -252,6 +266,828 @@ window.WorkbenchProduction = (function () {
     if (reviewPanel) {
       reviewPanel.setAttribute('data-gw-degradation', 'not_integrated');
       reviewPanel.innerHTML = notIntegratedMarkup('镜头审阅数据未接入');
+    }
+    renderStageRail();
+    renderStageEditor();
+    renderOrchestrationBar();
+  }
+
+  // QIN-764: 剧集 S1～S6 唯一线性主干、CAS 并发保存、冲突对比浮窗与托管控制
+  const FALLBACK_STAGES = [
+    { code: 'S1', key: 'planning_outline', label: '策划大纲', shortLabel: 'S1 策划大纲' },
+    { code: 'S2', key: 'script_review', label: '剧本审校', shortLabel: 'S2 剧本审校' },
+    { code: 'S3', key: 'asset_styling', label: '资产定妆', shortLabel: 'S3 资产定妆' },
+    { code: 'S4', key: 'storyboard_design', label: '分镜设计', shortLabel: 'S4 分镜设计' },
+    { code: 'S5', key: 'preview_i2v', label: '样片与 I2V', shortLabel: 'S5 样片与 I2V' },
+    { code: 'S6', key: 'timeline_master', label: '时间线与母带', shortLabel: 'S6 时间线与母带' }
+  ];
+
+  function backboneHelper() {
+    if (typeof window !== 'undefined' && window.GWEpisodeBackbone) {
+      return window.GWEpisodeBackbone;
+    }
+    const normalizeStageCode = raw => {
+      const text = String(raw || '').trim().toUpperCase();
+      if (/^S[1-6]$/.test(text)) return text;
+      const byKey = FALLBACK_STAGES.find(s => s.key === String(raw || '').trim().toLowerCase());
+      return byKey ? byKey.code : 'S1';
+    };
+    const statusLabel = status => ({
+      not_started: '未开始',
+      draft: '草稿中',
+      running: '托管运行中',
+      waiting_gate: '待门禁确认',
+      paused: '已暂停',
+      completed: '已完成',
+      failed: '执行失败'
+    }[String(status || 'not_started').toLowerCase()] || String(status || '未开始'));
+    return {
+      STAGES: FALLBACK_STAGES,
+      normalizeStageCode,
+      normalizeStatus: raw => String(raw || 'not_started').trim().toLowerCase() || 'not_started',
+      statusLabel,
+      extractBackboneStages(pipeline) {
+        const list = Array.isArray(pipeline?.backbone_stages) ? pipeline.backbone_stages : [];
+        const byCode = new Map(list.map(item => [normalizeStageCode(item?.stage_code || item?.stage_key), item]));
+        return FALLBACK_STAGES.map(meta => {
+          const found = byCode.get(meta.code) || {};
+          return {
+            stage_code: meta.code,
+            stage_key: found.stage_key || meta.key,
+            label: found.label || meta.label,
+            shortLabel: meta.shortLabel,
+            status: String(found.status || 'not_started').toLowerCase(),
+            version: Number(found.version) || 1,
+            current_content: found.current_content && typeof found.current_content === 'object' ? { ...found.current_content } : {},
+            pending_drafts: Array.isArray(found.pending_drafts) ? [...found.pending_drafts] : [],
+            exports: Array.isArray(found.exports) ? [...found.exports] : [],
+            stale: Boolean(found.stale),
+            stale_reason: String(found.stale_reason || ''),
+            stale_source_stage: String(found.stale_source_stage || ''),
+            stale_source_version: found.stale_source_version ?? null,
+            updated_at: String(found.updated_at || '')
+          };
+        });
+      },
+      extractStageText(stage) {
+        const content = stage?.current_content;
+        if (typeof content === 'string') return content;
+        if (!content || typeof content !== 'object') return '';
+        if (typeof content.text === 'string') return content.text;
+        if (typeof content.body === 'string') return content.body;
+        if (typeof content.summary === 'string') return content.summary;
+        const keys = Object.keys(content);
+        return keys.length ? JSON.stringify(content, null, 2) : '';
+      },
+      extractS3Assets(stage) {
+        const content = stage?.current_content;
+        if (!content || typeof content !== 'object') return [];
+        const candidates = Array.isArray(content.assets)
+          ? content.assets
+          : (Array.isArray(content.characters) ? content.characters : []);
+        return candidates.filter(item => item && typeof item === 'object').map((item, idx) => ({
+          id: String(item.asset_id || item.id || `s3-asset-${idx + 1}`),
+          name: String(item.name || item.title || item.role || `资产 #${idx + 1}`),
+          kind: String(item.kind || item.category || item.type || '定妆资产'),
+          status: String(item.status || 'ready'),
+          version: item.version ?? 1
+        }));
+      }
+    };
+  }
+
+  function ensureBackboneStages() {
+    if (!Array.isArray(state.backboneStages) || state.backboneStages.length !== 6) {
+      state.backboneStages = backboneHelper().extractBackboneStages(state.pipeline || {});
+    }
+    return state.backboneStages;
+  }
+
+  function getActiveBackboneStage() {
+    const stages = ensureBackboneStages();
+    const code = backboneHelper().normalizeStageCode(state.activeStageCode);
+    return stages.find(s => s.stage_code === code) || stages[0];
+  }
+
+  function syncStageUrlParam(stageCode) {
+    try {
+      if (typeof window === 'undefined' || !window.location || !window.history?.replaceState) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set('stage', stageCode);
+      window.history.replaceState({}, '', url.toString());
+    } catch (_) { /* 单元测试或受限环境跳过地址栏同步 */ }
+  }
+
+  function renderStageRail() {
+    const rail = document.getElementById('productionStageRail');
+    if (!rail) return;
+    const helper = backboneHelper();
+    const stages = ensureBackboneStages();
+    const orch = state.orchestration || {};
+    const runningStage = orch.status === 'running' ? helper.normalizeStageCode(orch.current_stage) : '';
+    const waitingGateStage = orch.status === 'waiting_gate'
+      ? helper.normalizeStageCode(orch.waiting_gate_stage || orch.current_stage)
+      : '';
+
+    stages.forEach(stage => {
+      const btn = rail.querySelector?.(`[data-production-stage="${stage.stage_code}"]`);
+      if (!btn) return;
+      const isActive = stage.stage_code === state.activeStageCode;
+      const isRunning = stage.status === 'running' || runningStage === stage.stage_code;
+      const isGateWaiting = stage.status === 'waiting_gate' || waitingGateStage === stage.stage_code;
+      const isCompleted = stage.status === 'completed';
+
+      btn.classList?.toggle('active', isActive);
+      btn.classList?.toggle('gw-stage-running', isRunning);
+      btn.classList?.toggle('gw-stage-gate-waiting', isGateWaiting);
+      btn.classList?.toggle('gw-stage-completed', isCompleted);
+      btn.setAttribute('aria-current', isActive ? 'true' : 'false');
+      btn.setAttribute('data-stage-version', String(stage.version || 1));
+      btn.setAttribute('data-stage-state', isGateWaiting ? 'waiting_gate' : (isRunning ? 'running' : stage.status));
+      if (stage.stale) btn.setAttribute('data-stage-stale', 'true');
+      else btn.removeAttribute('data-stage-stale');
+
+      const verTag = btn.querySelector?.(`[data-stage-ver="${stage.stage_code}"]`);
+      if (verTag) verTag.textContent = `v${stage.version || 1}`;
+      const statusTag = btn.querySelector?.(`[data-stage-status="${stage.stage_code}"]`);
+      if (statusTag) {
+        let label = helper.statusLabel(isGateWaiting ? 'waiting_gate' : (isRunning ? 'running' : stage.status));
+        if (stage.stale) label += ' · 待复核';
+        statusTag.textContent = label;
+      }
+    });
+  }
+
+  function renderStageEditor({ preserveLocalDraft = false } = {}) {
+    const helper = backboneHelper();
+    const stage = getActiveBackboneStage();
+    if (!stage) return;
+
+    const titleEl = document.getElementById('stageEditorTitle');
+    if (titleEl) titleEl.textContent = `${stage.shortLabel || `${stage.stage_code} ${stage.label}`} · 阶段内容编辑`;
+    const verEl = document.getElementById('stageVersionBadge');
+    if (verEl) verEl.textContent = `v${stage.version || 1}`;
+    const statusEl = document.getElementById('stageStatusBadge');
+    if (statusEl) statusEl.textContent = helper.statusLabel(stage.status);
+    const staleEl = document.getElementById('stageStaleBadge');
+    if (staleEl) {
+      if (stage.stale) {
+        staleEl.hidden = false;
+        staleEl.textContent = stage.stale_source_stage
+          ? `上游 ${stage.stale_source_stage} 已更新·待复核`
+          : '上游已更新·待复核';
+      } else {
+        staleEl.hidden = true;
+      }
+    }
+
+    const saveStatusEl = document.getElementById('stageSaveStatus');
+    if (saveStatusEl && !state.stageSaving) {
+      saveStatusEl.textContent = state.pipelineId
+        ? `当前阶段：${stage.shortLabel || stage.stage_code} · v${stage.version || 1}${state.stageDirty ? '（有未保存草稿）' : ''}`
+        : '当前阶段：等待接入真实剧集流水线';
+    }
+
+    const editor = document.getElementById('stageContentEditor');
+    if (editor && !preserveLocalDraft) {
+      editor.value = helper.extractStageText(stage);
+      editor.setAttribute('data-stage-code', stage.stage_code);
+      editor.setAttribute('data-expected-version', String(stage.version || 1));
+    }
+
+    const saveBtn = document.getElementById('stageSaveBtn');
+    if (saveBtn) {
+      saveBtn.disabled = !state.pipelineId || state.stageSaving;
+      saveBtn.setAttribute('aria-busy', String(Boolean(state.stageSaving)));
+    }
+    const exportBtn = document.getElementById('stageExportBtn');
+    if (exportBtn) {
+      exportBtn.disabled = !state.pipelineId || state.stageSaving;
+    }
+
+    // 待显式采纳的 Copilot 候选草稿
+    const draftsPanel = document.getElementById('stagePendingDraftsPanel');
+    const draftsList = document.getElementById('stagePendingDraftsList');
+    const drafts = Array.isArray(stage.pending_drafts) ? stage.pending_drafts : [];
+    if (draftsPanel && draftsList) {
+      if (drafts.length > 0) {
+        draftsPanel.hidden = false;
+        draftsList.innerHTML = drafts.map(draft => {
+          const draftId = String(draft.draft_id || draft.id || '').trim();
+          const preview = typeof draft.content === 'string'
+            ? draft.content
+            : (draft.content?.text || draft.summary || JSON.stringify(draft.content || {}));
+          return `
+            <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded border border-white/10" data-stage-draft-id="${esc(draftId)}">
+              <div class="min-w-0 flex-1">
+                <div class="font-mono gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">${esc(draftId)} · ${esc(draft.source || 'copilot')}</div>
+                <div class="truncate">${esc(String(preview).slice(0, 140))}</div>
+              </div>
+              <button type="button" class="hw-btn hw-btn-gold btn-size-sm shrink-0" onclick="WorkbenchProduction.adoptStageDraft('${esc(draftId)}')">采纳草稿</button>
+            </div>
+          `;
+        }).join('');
+      } else {
+        draftsPanel.hidden = true;
+        draftsList.innerHTML = '';
+      }
+    }
+
+    // S3 资产定妆真源面板（直接读取后端 S3.current_content，绝不回落 localStorage 假数据）
+    const s3Panel = document.getElementById('stageS3AssetsPanel');
+    const s3List = document.getElementById('stageS3AssetsList');
+    const s3Count = document.getElementById('stageS3AssetCount');
+    if (s3Panel && s3List) {
+      if (stage.stage_code === 'S3') {
+        s3Panel.hidden = false;
+        const assets = helper.extractS3Assets(stage);
+        if (s3Count) s3Count.textContent = `${assets.length} 项`;
+        s3List.innerHTML = assets.length
+          ? assets.map(item => `
+              <div class="p-2 rounded border border-white/10" data-s3-asset-id="${esc(item.id)}">
+                <div class="font-semibold truncate">${esc(item.name)}</div>
+                <div class="font-mono gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">${esc(item.kind)} · v${esc(item.version)} · ${esc(item.status)}</div>
+              </div>
+            `).join('')
+          : '<div class="col-span-full font-mono gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));" data-s3-empty="true">当前后端 S3 阶段暂无已登记定妆资产（未使用本地示例回落）</div>';
+      } else {
+        s3Panel.hidden = true;
+      }
+    }
+  }
+
+  function renderOrchestrationBar() {
+    const orch = state.orchestration || { status: 'idle' };
+    const status = String(orch.status || 'idle').toLowerCase();
+    const hasPipeline = Boolean(state.pipelineId);
+    const isRunning = status === 'running' || status === 'queued';
+    const isPausedOrGate = status === 'paused' || status === 'waiting_gate';
+
+    const readout = document.getElementById('orchStatusReadout');
+    if (readout) {
+      const labelMap = {
+        idle: '空闲（可手改保存或发起单阶段/跨阶段托管）',
+        queued: '排队中',
+        running: '托管运行中',
+        waiting_gate: '停靠门禁等待确认（可手改后从当前版本继续）',
+        paused: '已暂停（可手改保存后从当前版本继续）',
+        completed: '本轮托管已完成',
+        cancelled: '已终止',
+        failed: '托管异常中止'
+      };
+      const stageHint = orch.waiting_gate_stage || orch.current_stage ? ` · 阶段 ${orch.waiting_gate_stage || orch.current_stage}` : '';
+      const budgetHint = orch.max_model_calls
+        ? ` · 调用 ${Number(orch.model_calls_used || 0)}/${Number(orch.max_model_calls)}`
+        : '';
+      const errHint = orch.error ? ` · ${orch.error}` : '';
+      readout.textContent = `托管状态：${labelMap[status] || status}${stageHint}${budgetHint}${errHint}`;
+      readout.setAttribute('data-orchestration-status', status);
+    }
+
+    const setDisabled = (id, disabled) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.disabled = Boolean(disabled);
+      el.setAttribute('aria-busy', String(Boolean(state.orchBusy)));
+    };
+
+    const startBlocked = !hasPipeline || state.orchBusy || isRunning;
+    setDisabled('orchCopilotBtn', startBlocked);
+    setDisabled('orchStageAutoBtn', startBlocked);
+    setDisabled('orchCrossStageToggleBtn', !hasPipeline || state.orchBusy);
+    setDisabled('orchCrossStageRunBtn', startBlocked);
+    setDisabled('orchPauseBtn', !hasPipeline || state.orchBusy || !isRunning);
+    setDisabled('orchResumeBtn', !hasPipeline || state.orchBusy || !isPausedOrGate);
+    setDisabled('orchCancelBtn', !hasPipeline || state.orchBusy || !(isRunning || isPausedOrGate));
+  }
+
+  function hydrateBackboneFromPipeline(pipeline, { preserveLocalDraft = false } = {}) {
+    const helper = backboneHelper();
+    state.backboneStages = helper.extractBackboneStages(pipeline || {});
+    state.orchestration = pipeline?.orchestration && typeof pipeline.orchestration === 'object'
+      ? { ...pipeline.orchestration }
+      : { status: 'idle' };
+    renderStageRail();
+    renderStageEditor({ preserveLocalDraft });
+    renderOrchestrationBar();
+  }
+
+  function applyUpdatedStage(updatedStage, pipelinePayload = null) {
+    if (pipelinePayload && Array.isArray(pipelinePayload.backbone_stages)) {
+      hydrateBackboneFromPipeline(pipelinePayload, { preserveLocalDraft: false });
+      return;
+    }
+    if (!updatedStage || typeof updatedStage !== 'object') return;
+    const helper = backboneHelper();
+    const code = helper.normalizeStageCode(updatedStage.stage_code || updatedStage.stage_key || state.activeStageCode);
+    const stages = ensureBackboneStages();
+    const idx = stages.findIndex(s => s.stage_code === code);
+    if (idx >= 0) {
+      stages[idx] = {
+        ...stages[idx],
+        ...updatedStage,
+        stage_code: code,
+        version: Number(updatedStage.version) || stages[idx].version,
+        current_content: updatedStage.current_content && typeof updatedStage.current_content === 'object'
+          ? { ...updatedStage.current_content }
+          : stages[idx].current_content,
+        pending_drafts: Array.isArray(updatedStage.pending_drafts)
+          ? [...updatedStage.pending_drafts]
+          : stages[idx].pending_drafts
+      };
+    }
+    renderStageRail();
+    renderStageEditor({ preserveLocalDraft: false });
+    renderOrchestrationBar();
+  }
+
+  async function selectStage(stageCode, { skipFetch = false } = {}) {
+    const helper = backboneHelper();
+    const normalized = helper.normalizeStageCode(stageCode);
+    const seq = ++state.stageRequestSeq;
+
+    if (state.stageAbortController && typeof state.stageAbortController.abort === 'function') {
+      try { state.stageAbortController.abort(); } catch (_) {}
+    }
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    state.stageAbortController = controller;
+
+    state.activeStageCode = normalized;
+    state.stageDirty = false;
+    syncStageUrlParam(normalized);
+    renderStageRail();
+    renderStageEditor({ preserveLocalDraft: false });
+
+    if (skipFetch || !state.pipelineId) {
+      return getActiveBackboneStage();
+    }
+
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}`,
+        controller ? { signal: controller.signal } : {}
+      );
+      if (seq !== state.stageRequestSeq || controller?.signal?.aborted) {
+        return null;
+      }
+      const pipeline = payload?.pipeline || payload;
+      if (pipeline && typeof pipeline === 'object') {
+        state.pipeline = pipeline;
+        hydrateBackboneFromPipeline(pipeline, { preserveLocalDraft: false });
+      }
+      return getActiveBackboneStage();
+    } catch (error) {
+      if (error?.name === 'AbortError' || seq !== state.stageRequestSeq) {
+        return null;
+      }
+      return getActiveBackboneStage();
+    }
+  }
+
+  function closeConflictModal() {
+    const modal = document.getElementById('stageConflictModal');
+    if (modal) modal.hidden = true;
+    if (typeof state.conflictDismissUnreg === 'function') {
+      try { state.conflictDismissUnreg(); } catch (_) {}
+      state.conflictDismissUnreg = null;
+    }
+    if (state.conflictReturnFocus && typeof state.conflictReturnFocus.focus === 'function') {
+      try { state.conflictReturnFocus.focus(); } catch (_) {}
+    }
+    state.conflictReturnFocus = null;
+  }
+
+  function openConflictModal({ stageCode, localDraft, serverVersion, serverContent, serverStage }) {
+    state.conflictState = {
+      stageCode,
+      localDraft: String(localDraft ?? ''),
+      serverVersion: Number(serverVersion) || 1,
+      serverContent: String(serverContent ?? ''),
+      serverStage: serverStage || null
+    };
+    state.conflictReturnFocus = document.activeElement || null;
+
+    const modal = document.getElementById('stageConflictModal');
+    const localEl = document.getElementById('conflictLocalDraft');
+    const verEl = document.getElementById('conflictServerVersion');
+    const serverEl = document.getElementById('conflictServerContent');
+    if (localEl) localEl.textContent = state.conflictState.localDraft;
+    if (verEl) verEl.textContent = `v${state.conflictState.serverVersion}`;
+    if (serverEl) serverEl.textContent = state.conflictState.serverContent;
+    if (modal) modal.hidden = false;
+
+    const closeBtn = document.getElementById('conflictKeepDraftBtn') || document.getElementById('stageConflictCloseBtn');
+    if (closeBtn && typeof closeBtn.focus === 'function') {
+      try { closeBtn.focus(); } catch (_) {}
+    }
+
+    if (typeof state.conflictDismissUnreg === 'function') {
+      try { state.conflictDismissUnreg(); } catch (_) {}
+    }
+    const onKeyDown = ev => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault?.();
+        closeConflictModal();
+      }
+    };
+    const onBackdropClick = ev => {
+      if (ev.target === modal) closeConflictModal();
+    };
+    document.addEventListener?.('keydown', onKeyDown);
+    modal?.addEventListener?.('click', onBackdropClick);
+    const gwUnreg = typeof window !== 'undefined' && window.GWFloatingDismissal?.register
+      ? window.GWFloatingDismissal.register({
+          element: document.getElementById('stageConflictDialog') || modal,
+          onDismiss: closeConflictModal
+        })
+      : null;
+    state.conflictDismissUnreg = () => {
+      document.removeEventListener?.('keydown', onKeyDown);
+      modal?.removeEventListener?.('click', onBackdropClick);
+      if (typeof gwUnreg === 'function') gwUnreg();
+    };
+  }
+
+  async function handleStageVersionConflict(stageCode, localDraft, error) {
+    const helper = backboneHelper();
+    state.stageDirty = true;
+    let serverStage = error?.payload?.detail?.current_stage || error?.payload?.stage || null;
+    let serverVersion = Number(error?.payload?.detail?.current_version || error?.payload?.detail?.actual_version || serverStage?.version || 0);
+    if ((!serverStage || !serverVersion) && state.pipelineId) {
+      try {
+        const latest = await requestJson(`/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}`);
+        const latestPipeline = latest?.pipeline || latest;
+        if (latestPipeline) {
+          const latestStages = helper.extractBackboneStages(latestPipeline);
+          serverStage = latestStages.find(s => s.stage_code === stageCode) || serverStage;
+          serverVersion = Number(serverStage?.version || serverVersion || 1);
+        }
+      } catch (_) {}
+    }
+    const serverContent = serverStage ? helper.extractStageText(serverStage) : '';
+    const statusEl = document.getElementById('stageSaveStatus');
+    if (statusEl) {
+      statusEl.textContent = `版本冲突 (409)：服务端已更新至 v${serverVersion || '?'}，本地草稿已保留`;
+    }
+    // 保留本地输入不丢失
+    renderStageEditor({ preserveLocalDraft: true });
+    openConflictModal({
+      stageCode,
+      localDraft,
+      serverVersion: serverVersion || (Number(getActiveBackboneStage()?.version || 1) + 1),
+      serverContent,
+      serverStage
+    });
+  }
+
+  async function resolveConflict(action) {
+    const conflict = state.conflictState;
+    if (!conflict) {
+      closeConflictModal();
+      return null;
+    }
+    const { stageCode, localDraft, serverVersion, serverStage } = conflict;
+    const stages = ensureBackboneStages();
+    const idx = stages.findIndex(s => s.stage_code === stageCode);
+
+    if (action === 'accept_server') {
+      if (idx >= 0 && serverStage) {
+        stages[idx] = { ...stages[idx], ...serverStage, stage_code: stageCode, version: serverVersion };
+      } else if (idx >= 0) {
+        stages[idx] = { ...stages[idx], version: serverVersion, current_content: { text: conflict.serverContent } };
+      }
+      state.stageDirty = false;
+      state.conflictState = null;
+      closeConflictModal();
+      renderStageRail();
+      renderStageEditor({ preserveLocalDraft: false });
+      return stages[idx] || null;
+    }
+
+    if (idx >= 0) {
+      stages[idx] = { ...stages[idx], version: serverVersion };
+    }
+    state.conflictState = null;
+    closeConflictModal();
+    renderStageRail();
+
+    if (action === 'force_resave') {
+      return await saveCurrentStage({ text: localDraft, expectedVersion: serverVersion });
+    }
+
+    // keep_draft: 刷新本地版本号并保留编辑器草稿，待用户继续编辑或再次点击保存
+    renderStageEditor({ preserveLocalDraft: true });
+    const statusEl = document.getElementById('stageSaveStatus');
+    if (statusEl) statusEl.textContent = `已同步至最新版本 v${serverVersion}，本地草稿已保留`;
+    return stages[idx] || null;
+  }
+
+  async function saveCurrentStage(options = {}) {
+    if (state.stageSaving || !state.pipelineId) return null;
+    const stage = getActiveBackboneStage();
+    if (!stage) return null;
+    const stageCode = stage.stage_code;
+    const editor = document.getElementById('stageContentEditor');
+    const summaryInput = document.getElementById('stageEditSummary');
+    const text = options.text !== undefined ? String(options.text) : String(editor?.value ?? '');
+    const summary = options.summary !== undefined ? String(options.summary) : String(summaryInput?.value ?? '').trim();
+    const expectedVersion = Number.isFinite(Number(options.expectedVersion))
+      ? Number(options.expectedVersion)
+      : (Number(stage.version) || 1);
+
+    state.stageSaving = true;
+    const statusEl = document.getElementById('stageSaveStatus');
+    if (statusEl) statusEl.textContent = `正在保存 ${stageCode} (v${expectedVersion})…`;
+    renderStageEditor({ preserveLocalDraft: true });
+
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/stages/${encodeURIComponent(stageCode)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            content: { ...(stage.current_content || {}), text },
+            expected_version: expectedVersion,
+            summary: summary || `手动更新 ${stageCode}`
+          })
+        }
+      );
+      state.stageDirty = false;
+      if (summaryInput) summaryInput.value = '';
+      applyUpdatedStage(payload?.stage || { ...stage, version: expectedVersion + 1, current_content: { ...(stage.current_content || {}), text } }, payload?.pipeline || null);
+      if (statusEl) {
+        const updated = getActiveBackboneStage();
+        statusEl.textContent = `已保存 ${stageCode} · v${updated?.version || expectedVersion + 1}`;
+      }
+      return payload?.stage || getActiveBackboneStage();
+    } catch (error) {
+      if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
+        await handleStageVersionConflict(stageCode, text, error);
+        return null;
+      }
+      if (statusEl) statusEl.textContent = `保存失败：${error?.code || error?.message || 'REQUEST_FAILED'}`;
+      return null;
+    } finally {
+      state.stageSaving = false;
+      renderStageEditor({ preserveLocalDraft: state.stageDirty });
+    }
+  }
+
+  async function adoptStageDraft(draftId) {
+    if (state.stageSaving || !state.pipelineId || !draftId) return null;
+    const stage = getActiveBackboneStage();
+    if (!stage) return null;
+    const stageCode = stage.stage_code;
+    state.stageSaving = true;
+    renderStageEditor({ preserveLocalDraft: true });
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/stages/${encodeURIComponent(stageCode)}/drafts/${encodeURIComponent(draftId)}/adopt`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ expected_version: Number(stage.version) || 1 })
+        }
+      );
+      state.stageDirty = false;
+      applyUpdatedStage(payload?.stage, payload?.pipeline || null);
+      const statusEl = document.getElementById('stageSaveStatus');
+      if (statusEl) statusEl.textContent = `已采纳草稿 ${draftId} · ${stageCode} v${getActiveBackboneStage()?.version || ''}`;
+      return payload?.stage || getActiveBackboneStage();
+    } catch (error) {
+      if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
+        const editor = document.getElementById('stageContentEditor');
+        await handleStageVersionConflict(stageCode, editor?.value ?? '', error);
+        return null;
+      }
+      const statusEl = document.getElementById('stageSaveStatus');
+      if (statusEl) statusEl.textContent = `采纳草稿失败：${error?.code || error?.message || 'ADOPT_FAILED'}`;
+      return null;
+    } finally {
+      state.stageSaving = false;
+      renderStageEditor({ preserveLocalDraft: state.stageDirty });
+    }
+  }
+
+  async function exportCurrentStage(format = 'markdown') {
+    if (state.stageSaving || !state.pipelineId) return null;
+    const stage = getActiveBackboneStage();
+    if (!stage) return null;
+    state.stageSaving = true;
+    renderStageEditor({ preserveLocalDraft: true });
+    const statusEl = document.getElementById('stageSaveStatus');
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/stages/${encodeURIComponent(stage.stage_code)}/export`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ format })
+        }
+      );
+      if (statusEl) {
+        const bucket = payload?.export?.bucket || payload?.bucket || '默认分桶';
+        statusEl.textContent = `已导出 ${stage.stage_code} 至 ${bucket}`;
+      }
+      return payload;
+    } catch (error) {
+      if (statusEl) statusEl.textContent = `导出失败：${error?.code || error?.message || 'EXPORT_FAILED'}`;
+      return null;
+    } finally {
+      state.stageSaving = false;
+      renderStageEditor({ preserveLocalDraft: state.stageDirty });
+    }
+  }
+
+  function toggleCrossStageConfig(forceOpen) {
+    const panel = document.getElementById('orchCrossStagePanel');
+    const btn = document.getElementById('orchCrossStageToggleBtn');
+    if (!panel) return false;
+    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : Boolean(panel.hidden);
+    panel.hidden = !nextOpen;
+    if (btn) btn.setAttribute('aria-expanded', String(nextOpen));
+    return nextOpen;
+  }
+
+  async function startOrchestration(mode = 'stage_auto', overrides = {}) {
+    if (state.orchBusy || !state.pipelineId) return null;
+    const helper = backboneHelper();
+    const normalizedMode = ['copilot', 'stage_auto', 'cross_stage_auto'].includes(mode) ? mode : 'stage_auto';
+    let body = {
+      mode: normalizedMode,
+      action: overrides.action || 'generate'
+    };
+
+    if (normalizedMode === 'cross_stage_auto') {
+      const startStage = helper.normalizeStageCode(
+        overrides.start_stage || document.getElementById('orchStartStage')?.value || state.activeStageCode
+      );
+      const endStage = helper.normalizeStageCode(
+        overrides.end_stage || document.getElementById('orchEndStage')?.value || 'S4'
+      );
+      const checkedGates = Array.isArray(overrides.stop_gates)
+        ? overrides.stop_gates.map(helper.normalizeStageCode)
+        : Array.from(document.querySelectorAll?.('input[name="orchStopGate"]:checked') || [])
+            .map(el => helper.normalizeStageCode(el.value));
+      const maxCallsRaw = overrides.max_model_calls ?? document.getElementById('orchMaxModelCalls')?.value ?? 12;
+      const maxCalls = Math.max(1, Number(maxCallsRaw) || 12);
+      body = {
+        ...body,
+        start_stage: startStage,
+        end_stage: endStage,
+        stage_range: [startStage, endStage],
+        stop_gates: checkedGates,
+        max_model_calls: maxCalls
+      };
+    } else {
+      body = {
+        ...body,
+        start_stage: state.activeStageCode,
+        end_stage: state.activeStageCode,
+        stage_range: [state.activeStageCode, state.activeStageCode]
+      };
+    }
+
+    state.orchBusy = true;
+    renderOrchestrationBar();
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/orchestration/run`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body)
+        }
+      );
+      if (payload?.pipeline) {
+        state.pipeline = payload.pipeline;
+        hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
+      } else if (payload?.orchestration) {
+        state.orchestration = { ...payload.orchestration };
+        renderStageRail();
+        renderOrchestrationBar();
+      }
+      return payload;
+    } catch (error) {
+      const readout = document.getElementById('orchStatusReadout');
+      if (readout) readout.textContent = `托管启动失败：${error?.code || error?.message || 'ORCHESTRATION_FAILED'}`;
+      return null;
+    } finally {
+      state.orchBusy = false;
+      renderOrchestrationBar();
+    }
+  }
+
+  async function pollOrchestrationStatus() {
+    if (!state.pipelineId) return null;
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/orchestration/status`
+      );
+      if (payload?.pipeline) {
+        state.pipeline = payload.pipeline;
+        hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
+      } else if (payload?.orchestration) {
+        state.orchestration = { ...payload.orchestration };
+        renderStageRail();
+        renderOrchestrationBar();
+      }
+      return payload;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function pauseOrchestration(reason = 'manual_pause') {
+    if (state.orchBusy || !state.pipelineId) return null;
+    state.orchBusy = true;
+    renderOrchestrationBar();
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/orchestration/pause`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ reason })
+        }
+      );
+      if (payload?.orchestration) state.orchestration = { ...payload.orchestration };
+      if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
+      else {
+        renderStageRail();
+        renderOrchestrationBar();
+      }
+      return payload;
+    } finally {
+      state.orchBusy = false;
+      renderOrchestrationBar();
+    }
+  }
+
+  async function resumeOrchestration(options = {}) {
+    if (state.orchBusy || !state.pipelineId) return null;
+    const helper = backboneHelper();
+    const targetStage = helper.normalizeStageCode(options.target_stage || state.activeStageCode);
+    const stage = ensureBackboneStages().find(s => s.stage_code === targetStage) || getActiveBackboneStage();
+    const expectedVersion = Number.isFinite(Number(options.expected_version))
+      ? Number(options.expected_version)
+      : (Number(stage?.version) || 1);
+
+    state.orchBusy = true;
+    renderOrchestrationBar();
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/orchestration/resume`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            expected_version: expectedVersion,
+            target_stage: targetStage
+          })
+        }
+      );
+      if (payload?.pipeline) {
+        state.pipeline = payload.pipeline;
+        hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: false });
+      } else if (payload?.orchestration) {
+        state.orchestration = { ...payload.orchestration };
+        renderStageRail();
+        renderOrchestrationBar();
+      }
+      return payload;
+    } catch (error) {
+      if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
+        const editor = document.getElementById('stageContentEditor');
+        await handleStageVersionConflict(targetStage, editor?.value ?? '', error);
+        return null;
+      }
+      const readout = document.getElementById('orchStatusReadout');
+      if (readout) readout.textContent = `续跑失败：${error?.code || error?.message || 'RESUME_FAILED'}`;
+      return null;
+    } finally {
+      state.orchBusy = false;
+      renderOrchestrationBar();
+    }
+  }
+
+  async function cancelOrchestration(reason = 'user_cancelled') {
+    if (state.orchBusy || !state.pipelineId) return null;
+    state.orchBusy = true;
+    renderOrchestrationBar();
+    try {
+      const payload = await requestJson(
+        `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}/orchestration/cancel`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ reason })
+        }
+      );
+      if (payload?.orchestration) state.orchestration = { ...payload.orchestration };
+      if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: state.stageDirty });
+      else {
+        renderStageRail();
+        renderOrchestrationBar();
+      }
+      return payload;
+    } finally {
+      state.orchBusy = false;
+      renderOrchestrationBar();
     }
   }
 
@@ -1032,6 +1868,7 @@ window.WorkbenchProduction = (function () {
     renderSceneCatalog();
     renderContextBus();
     renderShots();
+    hydrateBackboneFromPipeline(pipeline, { preserveLocalDraft: false });
     return { episodes, shots };
   }
 
@@ -1320,6 +2157,11 @@ window.WorkbenchProduction = (function () {
   // allowFallback：项目读取失败时只回退一次，避免在坏数据上递归打转。
   async function initRouting(projectIdOverride = '', allowFallback = true) {
     const params = new URLSearchParams(window.location.search);
+    const urlStage = params.get('stage');
+    if (urlStage) {
+      state.activeStageCode = backboneHelper().normalizeStageCode(urlStage);
+    }
+    const urlPipelineId = String(params.get('pipeline_id') || '').trim();
     const pId = String(projectIdOverride || params.get('project_id') || localStorage.getItem('workspace_project_id') || '').trim();
     state.projectId = pId;
 
@@ -1359,7 +2201,15 @@ window.WorkbenchProduction = (function () {
       updateNavLinks(state.projectId);
       const pipelinePayload = await requestJson(`/api/episode-pipelines?project_id=${encodeURIComponent(state.projectId)}`);
       const pipelines = Array.isArray(pipelinePayload?.pipelines) ? pipelinePayload.pipelines : [];
-      const pipeline = pipelines.find(item => String(item.project_id || '') === String(state.projectId)) || pipelines[0];
+      let pipeline = (urlPipelineId && pipelines.find(item => String(item.pipeline_id || item.id || '') === urlPipelineId))
+        || pipelines.find(item => String(item.project_id || '') === String(state.projectId))
+        || pipelines[0];
+      if (!pipeline && urlPipelineId) {
+        try {
+          const direct = await requestJson(`/api/episode-pipelines/${encodeURIComponent(urlPipelineId)}`);
+          pipeline = direct?.pipeline || direct || null;
+        } catch (_) { pipeline = null; }
+      }
       if (!pipeline) {
         // 兼容仍只提供项目详情的旧页面适配器：再次读取项目资源，确保诊断面仍指向项目端点。
         // 不创建本地场次或镜头，页面继续保持明确未接入态。
@@ -1893,9 +2743,18 @@ window.WorkbenchProduction = (function () {
   }
 
   async function init() {
+    const editor = document.getElementById('stageContentEditor');
+    if (editor && typeof editor.addEventListener === 'function') {
+      editor.addEventListener('input', () => {
+        state.stageDirty = true;
+      });
+    }
     await initRouting();
     renderSceneCatalog();
     renderShots();
+    renderStageRail();
+    renderStageEditor({ preserveLocalDraft: state.stageDirty });
+    renderOrchestrationBar();
     setFocal(state.currentShot.focal);
     window.lucide?.createIcons();
   }
@@ -1915,7 +2774,7 @@ window.WorkbenchProduction = (function () {
         page: '制片页',
         projectId: state.projectId || params.get('project_id') || params.get('project') || null,
         episodeId: state.activeEpisodeId || params.get('episode_id') || params.get('episode') || null,
-        stage: stageNode?.getAttribute?.('data-production-stage') || state.currentShot?.stage || params.get('stage') || null,
+        stage: state.activeStageCode || stageNode?.getAttribute?.('data-production-stage') || state.currentShot?.stage || params.get('stage') || null,
         selectedAssetIds: [],
         selectedNodeIds: [],
         activeTaskIds: [],
@@ -1960,7 +2819,28 @@ window.WorkbenchProduction = (function () {
     submitReviewDecision,
     renderReviewPanel,
     renderNotIntegratedState,
-    getState: () => ({ ...state, timelineClips: [...state.timelineClips] }),
+    selectStage,
+    saveCurrentStage,
+    adoptStageDraft,
+    exportCurrentStage,
+    toggleCrossStageConfig,
+    startOrchestration,
+    pollOrchestrationStatus,
+    pauseOrchestration,
+    resumeOrchestration,
+    cancelOrchestration,
+    openConflictModal,
+    closeConflictModal,
+    resolveConflict,
+    renderStageRail,
+    renderStageEditor,
+    renderOrchestrationBar,
+    getState: () => ({
+      ...state,
+      timelineClips: [...state.timelineClips],
+      backboneStages: [...state.backboneStages],
+      orchestration: { ...(state.orchestration || {}) }
+    }),
     rebind: reloadBus
   };
 })();

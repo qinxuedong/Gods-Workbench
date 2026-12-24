@@ -25,10 +25,11 @@ window.WorkbenchAgents = (function () {
   // 模型调用只由用户明确提交测试意图触发，并提示可能计费且不自动重试。
   const state = {
     agents: [
-      { id: 'aura-01', name: 'AURA·核心调度脑', role: '系统编排与逻辑拆解', status: 'not_integrated', model: '等待服务端配置', active: true },
-      { id: 'flux-02', name: 'FLUX-PRO 电影原画师', role: '4K ACEScg 视觉生成', status: 'not_integrated', model: 'FLUX.1-DEV + LoRA', active: false },
-      { id: 'script-03', name: 'SCRIPT-ARCH 剧本架构师', role: '文学分镜与冲突提炼', status: 'not_integrated', model: 'DeepSeek-R1 / V3', active: false, route: '/static/pages/workshop.html?step=script&agent=script-03' },
-      { id: 'vox-04', name: 'VOX-SYNCLIP 配音合成师', role: '音效唇形与声音克隆', status: 'not_integrated', model: 'Wav2Lip + GPT-SoVITS', active: false }
+      { id: 'aura-01', name: '编导 · AURA 调度中枢', role: '剧集主干策划、节奏编排与跨阶段托管', roleKey: 'director', skills: ['episode-planning', 'script-outline', 'cross-stage-orchestrator'], status: 'not_integrated', model: '等待服务端配置', active: true, route: '/static/pages/production.html?stage=S1' },
+      { id: 'reviewer-02', name: '审片 · 质量门禁官', role: '剧本/分镜一致性审核、退回返修与门禁裁决', roleKey: 'reviewer', skills: ['script-review', 'storyboard-audit', 'gate-keeper'], status: 'not_integrated', model: '等待服务端配置', active: false, route: '/static/pages/production.html?stage=S2' },
+      { id: 'asset-03', name: '资产管家 · 设定母库', role: '角色/场景/道具跨集复用与 S3 定妆资产治理', roleKey: 'asset_steward', skills: ['asset-lookdev', 'ip-registry', 'consistency-guard'], status: 'not_integrated', model: '等待服务端配置', active: false, route: '/static/pages/production.html?stage=S3' },
+      { id: 'script-03', name: '分镜 · 视觉镜头规划师', role: '镜头语法拆解、S4 分镜设计与 S5 样片提示词', roleKey: 'storyboard', skills: ['shot-breakdown', 'cinematography-meta', 'i2v-prompting'], status: 'not_integrated', model: '等待服务端配置', active: false, route: '/static/pages/workshop.html' },
+      { id: 'duty-05', name: '值班员 · 托管巡检官', role: '全工作台后台任务队列监控、预算守卫与中断恢复', roleKey: 'duty_officer', skills: ['queue-monitor', 'budget-guard', 'checkpoint-recovery'], status: 'not_integrated', model: '等待服务端配置', active: false, route: '/static/pages/production.html?stage=S6' }
     ],
     traces: [],
     traceUnsubscribe: null,
@@ -140,6 +141,10 @@ window.WorkbenchAgents = (function () {
     // 显式选择项目时同步地址栏；无项目态会清除失效参数。
     syncAddressBarProject(state.projectId);
     renderProjectContext();
+    const openProdBtn = document.getElementById('agentOpenProductionBtn');
+    if (openProdBtn) {
+      openProdBtn.setAttribute('href', state.projectId ? `production.html?project_id=${encodeURIComponent(state.projectId)}` : 'production.html');
+    }
     renderAgents();
   }
 
@@ -244,6 +249,19 @@ window.WorkbenchAgents = (function () {
     renderTraces();
   }
 
+  function renderSkillRouting(agent) {
+    const active = agent || state.agents.find(a => a.active) || state.agents[0];
+    const summaryEl = document.getElementById('agentActiveRoleSummary');
+    if (summaryEl && active) {
+      summaryEl.textContent = `${active.name} · ${active.role}`;
+    }
+    const tagsEl = document.getElementById('agentSkillTags');
+    if (tagsEl && active) {
+      const skills = Array.isArray(active.skills) ? active.skills : [];
+      tagsEl.innerHTML = skills.map(skill => `<span class="gw-cockpit-chip" data-agent-skill="${esc(skill)}">#${esc(skill)}</span>`).join('');
+    }
+  }
+
   function selectAgent(id) {
     const restoreFocus = document.getElementById('agentList')?.contains(document.activeElement);
     state.agents.forEach(a => a.active = (a.id === id));
@@ -253,15 +271,10 @@ window.WorkbenchAgents = (function () {
       if (selected) { selected.tabIndex = 0; selected.focus(); }
     }
     const found = state.agents.find(a => a.id === id);
+    renderSkillRouting(found);
     const titleEl = document.getElementById('currentAgentTitle');
     if (titleEl && found) {
-      titleEl.textContent = found.id === 'script-03'
-        ? `${found.name} (六阶段文学创作与版本产物)`
-        : `${found.name} (思维链路实时透视)`;
-    }
-    if (id === 'script-03') {
-      const goalArea = document.getElementById('agentTaskGoal');
-      if (goalArea && typeof goalArea.focus === 'function') goalArea.focus();
+      titleEl.textContent = `${found.name} (思维链路与技能路由)`;
     }
     if (found?.route) {
       const route = resolveAgentRoute(found.route);
@@ -576,6 +589,7 @@ window.WorkbenchAgents = (function () {
     validateProjectContext(requestedProjectId);
     applyAgentProviderStatus();
     renderAgents();
+    renderSkillRouting();
     bindChatSelection();
     loadChatConfiguration();
     loadAgentTextConfiguration();
