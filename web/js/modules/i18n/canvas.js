@@ -119,7 +119,7 @@
         "canvas.llmNode": { zh: "LLM 节点", en: "LLM Node" },
         "canvas.modelscopeGenerate": { zh: "Modelscope生成", en: "Modelscope Generate" },
         "canvas.videoGenerateNode": { zh: "视频生成", en: "Video Generate" },
-        "canvas.hint": { zh: "拖拽画布移动，Ctrl 框选多选，拖动选中节点可一起移动。上传/提示词节点右下端口拖线到生成节点。", en: "Drag the canvas to pan. Ctrl-select multiple nodes. Drag selected nodes together. Connect upload/prompt ports to generation nodes." },
+        "canvas.hint": { zh: "拖端口圆点连线（单口再次连线自动替换；框选多图后 Shift+拖线批量接入）；多图端口点数字可拖动调序；Shift+长按左/右键整卡拖线，单输出卡片自动接对应输入口；单击连线可选中并删除；Tab 或右键画布空白新建节点；Space 抓手平移、F 聚焦选中卡片、中键平移、滚轮缩放。", en: "Drag port dots to connect (connecting again to a single-slot input replaces the old wire; box-select multiple images then Shift-drag to batch-connect). Click the count on multi-image ports to drag-reorder. Shift+long-press to drag from a card; single-output cards connect to the matching input directly. Click a wire to select and delete it. Press Tab or right-click empty canvas to create nodes. Hold Space to pan, press F to focus the selected card, middle-drag to pan, wheel to zoom." },
         "canvas.cropImage": { zh: "裁剪图片", en: "Crop Image" },
         "canvas.cropHint": { zh: "拖动裁剪框移动，拖右下角调整大小", en: "Drag the crop box to move it. Drag the corner to resize." },
         "canvas.editImage": { zh: "编辑图片", en: "Edit Image" },
