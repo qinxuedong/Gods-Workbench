@@ -1,0 +1,281 @@
+/**
+ * Gods' Workbench - 公共文本表面与缩放样式 (GWTextSurface)
+ * 设计标准：GW-UI-TXT-01（以资产库 QIN-688 正文控制台为唯一视觉与交互基准）
+ * 规范文档：docs/design/DESIGN-SYSTEM-GUIDE.md
+ * 工单：QIN-779 / GitHub #1108
+ * 说明：
+ * 1. 颜色一律消费语义 Token 或 rgb() 通道，严禁新增未通过 var() 消费的裸 hex；
+ * 2. 字号与行高严格通过 --gw-text-zoom（0.75~2.00）驱动 calc(...) 同步缩放，严禁裸写 style.fontSize；
+ * 3. 同屏只读预览区与可编辑输入区保持同源底色、文字色、边框与圆角，兼容 dark / light 双主题与 prefers-reduced-motion。
+ */
+
+:root {
+  --gw-text-surface-bg: var(--gw-surface-bg, var(--chassis-bg, rgb(9 10 13)));
+  --gw-text-surface-panel: var(--gw-surface-panel, var(--panel-dark, rgb(16 18 23)));
+  --gw-text-surface-fg: var(--gw-text, rgb(229 231 235));
+  --gw-text-surface-muted: var(--gw-text-muted, rgb(174 182 195));
+  --gw-text-surface-border: var(--gw-border, rgb(52 56 65));
+  --gw-text-surface-focus: var(--gold-medium, var(--gold-primary, rgb(201 173 110)));
+  --gw-text-surface-focus-ring: rgb(226 196 120 / 0.22);
+  --gw-text-surface-selection: rgb(226 196 120 / 0.38);
+  --gw-text-surface-scrollbar: rgb(148 163 184 / 0.28);
+  --gw-text-surface-scrollbar-hover: rgb(201 173 110 / 0.48);
+  --gw-text-surface-pill-bg: rgb(16 18 23 / 0.94);
+  --gw-text-surface-pill-shadow: 0 10px 24px rgb(0 0 0 / 0.45);
+  --gw-text-zoom: 1;
+}
+
+html[data-theme="light"],
+html.theme-light,
+body[data-theme="light"],
+body.theme-light {
+  --gw-text-surface-bg: var(--gw-surface-bg, rgb(241 242 244));
+  --gw-text-surface-panel: var(--gw-surface-panel, rgb(232 234 238));
+  --gw-text-surface-fg: var(--gw-text, rgb(37 40 46));
+  --gw-text-surface-muted: var(--gw-text-muted, rgb(86 92 102));
+  --gw-text-surface-border: var(--gw-border, rgb(198 196 188));
+  --gw-text-surface-focus: var(--gold-primary, rgb(117 85 28));
+  --gw-text-surface-focus-ring: rgb(117 85 28 / 0.22);
+  --gw-text-surface-selection: rgb(226 196 120 / 0.38);
+  --gw-text-surface-scrollbar: rgb(86 92 102 / 0.28);
+  --gw-text-surface-scrollbar-hover: rgb(117 85 28 / 0.48);
+  --gw-text-surface-pill-bg: rgb(252 251 248 / 0.96);
+  --gw-text-surface-pill-shadow: 0 8px 20px rgb(45 42 34 / 0.16);
+}
+
+/* 1. 外壳容器（可选带头部/工具栏的文档预览与正文编辑框） */
+.gw-text-surface-shell {
+  min-width: 0;
+  border: 1px solid var(--gw-text-surface-border);
+  border-radius: 8px;
+  background: var(--gw-text-surface-bg);
+  color: var(--gw-text-surface-fg);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.gw-text-surface-head {
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--gw-text-surface-border);
+  background: var(--gw-text-surface-panel);
+  color: var(--gw-text-surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--gw-type-label-md, 12px);
+  line-height: 1.3;
+  box-sizing: border-box;
+}
+
+.gw-text-surface-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--gw-text-surface-border);
+  border-radius: 4px;
+  background: var(--gw-text-surface-bg);
+  color: var(--gw-text-surface-muted);
+  font-family: var(--gw-font-mono, monospace);
+  font-size: var(--gw-type-button-xs, 11px);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.gw-text-surface-badge--editable {
+  border-color: var(--gw-text-surface-focus);
+  color: var(--gw-text-surface-focus);
+}
+
+/* 2. 核心文本表面（多行 textarea 与长文/代码/JSON/日志/Prompt 预览区） */
+.gw-text-surface,
+[data-gw-text-surface],
+textarea.gw-text-surface {
+  --gw-text-base-size: var(--gw-type-body-sm, 14px);
+  --gw-text-base-leading: 22px;
+  box-sizing: border-box;
+  background: var(--gw-text-surface-bg);
+  color: var(--gw-text-surface-fg);
+  border: 1px solid var(--gw-text-surface-border);
+  border-radius: 6px;
+  caret-color: var(--gw-text-surface-focus);
+  font-size: calc(var(--gw-text-base-size) * var(--gw-text-zoom, 1));
+  line-height: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  tab-size: 2;
+  scrollbar-color: var(--gw-text-surface-scrollbar) transparent;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+/* 独立外框内的正文体去重外边框 */
+.gw-text-surface-shell > .gw-text-surface,
+.gw-text-surface-shell > [data-gw-text-surface] {
+  border: 0;
+  border-radius: 0;
+}
+
+/* 通用被 GWTextSurface 增强的原生多行文本框（不抢占资产库正文台 [data-detail-text-stage]） */
+textarea[data-gw-text-surface-enhanced="true"] {
+  --gw-text-base-size: var(--gw-type-body-sm, 14px);
+  --gw-text-base-leading: 22px;
+  font-size: calc(var(--gw-text-base-size) * var(--gw-text-zoom, 1));
+  line-height: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
+}
+
+.gw-text-surface--mono,
+pre.gw-text-surface,
+pre[data-gw-text-surface],
+code.gw-text-surface {
+  font-family: var(--gw-font-mono, monospace);
+}
+
+.gw-text-surface[data-gw-text-wrap="off"],
+[data-gw-text-surface][data-gw-text-wrap="off"] {
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow-x: auto;
+}
+
+/* 只读监视/预览区与可编辑输入区完全同源，不再使用异色底板打架 */
+.gw-text-surface--readonly,
+.gw-text-surface[readonly],
+[data-gw-text-surface][readonly] {
+  background: var(--gw-text-surface-bg);
+  color: var(--gw-text-surface-fg);
+  border-color: var(--gw-text-surface-border);
+}
+
+.gw-text-surface::placeholder,
+[data-gw-text-surface]::placeholder,
+textarea[data-gw-text-surface-enhanced="true"]::placeholder {
+  color: var(--gw-text-surface-muted);
+  opacity: 1;
+}
+
+.gw-text-surface::selection,
+[data-gw-text-surface]::selection,
+.gw-text-surface *::selection,
+[data-gw-text-surface] *::selection,
+textarea[data-gw-text-surface-enhanced="true"]::selection {
+  background: var(--gw-text-surface-selection);
+}
+
+.gw-text-surface:focus,
+.gw-text-surface:focus-visible,
+[data-gw-text-surface]:focus,
+[data-gw-text-surface]:focus-visible {
+  outline: none;
+  border-color: var(--gw-text-surface-focus);
+  box-shadow: 0 0 0 2px var(--gw-text-surface-focus-ring);
+}
+
+.gw-text-surface:disabled,
+[data-gw-text-surface]:disabled,
+.gw-text-surface[aria-disabled="true"],
+[data-gw-text-surface][aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.gw-text-surface::-webkit-scrollbar,
+[data-gw-text-surface]::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.gw-text-surface::-webkit-scrollbar-track,
+[data-gw-text-surface]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gw-text-surface::-webkit-scrollbar-thumb,
+[data-gw-text-surface]::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--gw-text-surface-scrollbar);
+}
+
+.gw-text-surface::-webkit-scrollbar-thumb:hover,
+[data-gw-text-surface]::-webkit-scrollbar-thumb:hover {
+  background: var(--gw-text-surface-scrollbar-hover);
+}
+
+/* 3. Shift + 滚轮字号缩放提示胶囊（双击或点重置按钮归位 100%） */
+.gw-text-surface-zoom-pill {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 12000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--gw-text-surface-border);
+  border-radius: 999px;
+  background: var(--gw-text-surface-pill-bg);
+  color: var(--gw-text-surface-fg);
+  box-shadow: var(--gw-text-surface-pill-shadow);
+  font-family: var(--gw-font-mono, monospace);
+  font-size: var(--gw-type-button-xs, 11px);
+  line-height: 1.2;
+  user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.16s ease, transform 0.16s ease, border-color 0.16s ease;
+}
+
+.gw-text-surface-zoom-pill.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.gw-text-surface-zoom-pill.is-clamped {
+  border-color: var(--gw-text-surface-focus);
+}
+
+.gw-text-surface-zoom-pill__value {
+  color: var(--gw-text-surface-focus);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gw-text-surface-zoom-pill__hint {
+  color: var(--gw-text-surface-muted);
+}
+
+.gw-text-surface-zoom-pill__reset {
+  padding: 2px 6px;
+  border: 1px solid var(--gw-text-surface-border);
+  border-radius: 4px;
+  background: var(--gw-text-surface-panel);
+  color: var(--gw-text-surface-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gw-text-surface-zoom-pill__reset:hover {
+  border-color: var(--gw-text-surface-focus);
+  color: var(--gw-text-surface-focus);
+}
+
+.gw-text-surface-zoom-pill__reset:focus-visible {
+  outline: 2px solid var(--gw-text-surface-focus);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gw-text-surface,
+  [data-gw-text-surface],
+  textarea.gw-text-surface,
+  .gw-text-surface-zoom-pill {
+    transition: none;
+    transform: none;
+  }
+}
