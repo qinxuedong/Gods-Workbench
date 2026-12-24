@@ -282,6 +282,15 @@
     return true;
   }
 
+  function isCardSelectionInput(target, item) {
+    if (!target || !item) return false;
+    const tag = String(target.tagName || '').toUpperCase();
+    if (tag !== 'INPUT') return false;
+    const type = String(target.getAttribute?.('type') ?? target.type ?? '').trim().toLowerCase();
+    if (type !== 'checkbox' && type !== 'radio') return false;
+    return Boolean(item.contains?.(target));
+  }
+
   function interactiveTarget(target, item) {
     if (!target || !item) return false;
     if (isEditable(target)) return true;
@@ -312,7 +321,7 @@
 
     const item = itemFromTarget(event.target) || itemFromTarget(document.activeElement);
     if (event.key === ' ' || event.code === 'Space') {
-      if (item && interactiveTarget(event.target, item)) return;
+      if (item && interactiveTarget(event.target, item) && !isCardSelectionInput(event.target, item)) return;
       if (global.GWSpaceHotbox?.handleKeyDown) {
         const handled = global.GWSpaceHotbox.handleKeyDown(event, {
           onShortPress: () => {

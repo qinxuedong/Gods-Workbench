@@ -98,6 +98,7 @@ class MiniElement {
     }
   }
   getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; }
+  hasAttribute(k) { return this.attributes.has(k); }
   removeAttribute(k) { this.attributes.delete(k); }
   appendChild(child) {
     child.parentElement = this;
@@ -262,6 +263,8 @@ function createHost({ pathname = '/static/pages/storyboard.html', search = '?vie
     innerWidth,
     innerHeight,
     CustomEvent: CustomEventPolyfill,
+    Element: MiniElement,
+    requestAnimationFrame: (fn) => fn(),
     getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
     setTimeout(fn, ms) {
       const id = nextTimerId++;
@@ -456,7 +459,7 @@ test('AC2：画布与素材库双场景独立菜单执行、Esc/blur/外部点�
 
   doc.dispatchEvent(createEvent('keydown', { key: ' ', code: 'Space', target: doc.body }));
   flushTimers();
-  const outsideEv = createEvent('pointerdown', { target: doc.body });
+  const outsideEv = createEvent('click', { target: doc.body });
   doc.dispatchEvent(outsideEv);
   assert.equal(outsideEv.defaultPrevented, true);
   assert.equal(outsideEv.propagationStopped, true);
@@ -744,6 +747,7 @@ test('P1-2 & P1-3 回归：素材库热盒真实批量打标接线、多选非�
   assert.deepEqual(recycleCalls, [{ domain: 'recycle', fn: 'openRegistryRecycleDialog', args: ['asset_B'] }]);
 
   // 只读素材不触发回收站弹窗
+  sandbox.registrySelectedIds = new Set(['asset_RO']);
   sandbox.selectedRegistryAssetId = 'asset_RO';
   const roDesc = registeredProvider.describeAction('locate_or_trash', { selectedAssetIds: ['asset_RO'] });
   assert.equal(roDesc.danger, false);
@@ -929,4 +933,180 @@ test('R2 P2-1 回归：pressing 态按任意其他键立即回退 idle、清除�
   doc.dispatchEvent(createEvent('keyup', { key: ' ', code: 'Space', target: card }));
   assert.equal(win.GWSpaceHotbox.getState(), 'idle');
   assert.equal(previewCalls.length, 0, 'pressing 被其他键中断后松开 Space 不得触发短按预览');
+});
+
+test('QA 阻断 1 回归：FloatingDismissal.register 正确传参 (el, options) 并由 close 回调统一管理外点关闭', () => {
+  const { win, doc, flushTimers } = createHost();
+  const regCalls = [];
+  let unregistered = 0;
+  win.FloatingDismissal = {
+    register: (el, opts) => {
+      regCalls.push({ el, opts });
+      return () => { unregistered += 1; };
+    },
+    hasOpen: () => false,
+  };
+  win.GWContextProvider.register('storyboard', () => ({
+    page: '画布/分镜',
+    stage: 'canvas',
+    selectedNodeIds: ['node_1'],
+    selectedAssetIds: [],
+    activeTaskIds: [],
+    filters: {},
+  }), { view: 'canvas' });
+  win.GWSpaceHotbox.registerScene('canvas', { isApplicable: () => true, execute: () => true });
+
+  doc.dispatchEvent(createEvent('keydown', { key: ' ', code: 'Space', target: doc.body }));
+  flushTimers();
+  assert.equal(win.GWSpaceHotbox.getState(), 'open');
+  assert.equal(regCalls.length, 1);
+  assert.equal(regCalls[0].el, win.GWSpaceHotbox.getMenuElement(), '第一参数必须是菜单 DOM 元素');
+  assert.equal(regCalls[0].opts.kind, 'popover');
+  assert.equal(regCalls[0].opts.dismiss, 'outside');
+  assert.equal(typeof regCalls[0].opts.close, 'function', '关闭回调键名必须为 close');
+
+  // 确认不再使用 pointerdown 提前关菜单
+  const pdEv = createEvent('pointerdown', { target: doc.body });
+  doc.dispatchEvent(pdEv);
+  assert.equal(win.GWSpaceHotbox.getState(), 'open', 'pointerdown 阶段不得提前移除菜单以免 click 穿透');
+
+  // 模拟 FloatingDismissal 在 click 捕获阶段调用 close
+  regCalls[0].opts.close();
+  assert.equal(win.GWSpaceHotbox.getState(), 'idle');
+});
+
+test('QA 阻断 2 回归：素材卡片内 input[type=checkbox] 长按 Space 正常呼出热盒且不误取消勾选，普通表单 checkbox 仍放行', () => {
+  const { win, doc, timers, flushTimers } = createHost({ pathname: '/static/pages/assets.html', search: '' });
+  win.GWContextProvider.register('assets', () => ({
+    page: '资产库',
+    stage: 'assets',
+    selectedAssetIds: ['ast_0001', 'ast_0005'],
+    selectedNodeIds: [],
+    activeTaskIds: [],
+    filters: {},
+  }));
+  win.GWSpaceHotbox.registerScene('asset', {
+    isApplicable: (snap) => snap.selectedAssetIds.length > 0,
+    execute: () => true,
+  });
+
+  const card = doc.createElement('article');
+  card.setAttribute('data-registry-card', 'ast_0001');
+  const cardCheckbox = doc.createElement('input');
+  cardCheckbox.setAttribute('type', 'checkbox');
+  cardCheckbox.setAttribute('data-registry-check', 'ast_0001');
+  cardCheckbox.checked = true;
+  card.appendChild(cardCheckbox);
+  doc.body.appendChild(card);
+
+  const plainCheckbox = doc.createElement('input');
+  plainCheckbox.setAttribute('type', 'checkbox');
+  doc.body.appendChild(plainCheckbox);
+
+  const textInput = doc.createElement('input');
+  textInput.setAttribute('type', 'text');
+  card.appendChild(textInput);
+
+  // 普通表单 checkbox 与卡片内文本输入框仍放行原生 Space
+  for (const el of [plainCheckbox, textInput]) {
+    doc.activeElement = el;
+    const ev = createEvent('keydown', { key: ' ', code: 'Space', target: el });
+    doc.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, false);
+    assert.equal(win.GWSpaceHotbox.getState(), 'idle');
+    assert.equal(timers.size, 0);
+  }
+
+  // 卡片内复选框：长按 Space 正常呼出热盒，且 Space 已被 preventDefault 不会取消勾选
+  doc.activeElement = cardCheckbox;
+  const cbEv = createEvent('keydown', { key: ' ', code: 'Space', target: cardCheckbox });
+  doc.dispatchEvent(cbEv);
+  assert.equal(cbEv.defaultPrevented, true);
+  assert.equal(win.GWSpaceHotbox.getState(), 'pressing');
+  flushTimers();
+  assert.equal(win.GWSpaceHotbox.getState(), 'open');
+  assert.equal(cardCheckbox.checked, true);
+  win.GWSpaceHotbox.close();
+});
+
+test('QA 阻断 3/4/5 回归：iframe 回退父页 highlight 深链、batch_tag 不污染勾选集、send_to_canvas 打开画布面板并拉取目标列表', () => {
+  const assetSrc = readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+  const start = assetSrc.indexOf('(function registerAssetSpaceHotbox()');
+  const end = assetSrc.lastIndexOf('})();');
+  const iifeCode = assetSrc.slice(start, end);
+
+  let registeredProvider = null;
+  const openedGlobalAssets = [];
+  const gwCalls = [];
+  let renderCalls = 0;
+  let canvasSelectFocused = false;
+  const bulkTagBtn = { disabled: false, classList: { contains: () => false }, click: () => {} };
+
+  const parentWin = {
+    location: { href: 'http://localhost:8000/static/pages/assets.html?highlight=ast_PARENT_7' },
+  };
+  const sandbox = {
+    window: {
+      location: { search: '?embedded=1&vault=1' },
+      parent: parentWin,
+      GWSpaceHotbox: {
+        __gwInitialized: true,
+        registerScene: (_scene, provider) => { registeredProvider = provider; },
+      },
+      dispatchEvent: () => {},
+    },
+    document: {
+      head: null,
+      activeElement: null,
+      querySelector: (sel) => (sel === '[data-registry-bulk-panel="tags"]' ? bulkTagBtn : null),
+      querySelectorAll: (sel) => {
+        if (sel.includes('.active')) return [{ dataset: { registryCard: 'ast_ACTIVE_ONLY' } }];
+        return [];
+      },
+      getElementById: (id) => {
+        if (id === 'registryCanvasTarget') return { disabled: false, focus: () => { canvasSelectFocused = true; } };
+        if (id === 'registryBulkTagInput') return { focus: () => {} };
+        return null;
+      },
+      addEventListener: () => {},
+    },
+    URL,
+    URLSearchParams,
+    Set,
+    Array,
+    String,
+    Boolean,
+    registrySelectedIds: new Set(['ast_B', 'ast_C']),
+    selectedRegistryAssetId: 'ast_ACTIVE_ONLY',
+    registryManageMode: false,
+    registryBulkPanel: '',
+    registryCanvasTargets: [],
+    registryAssets: [],
+    canAddRegistryAssetToCanvas: () => true,
+    render: () => { renderCalls += 1; },
+    gwCall: (domain, fn, ...args) => gwCalls.push({ domain, fn, args }),
+    openRegistryAssetFromGlobalSearch: (id) => openedGlobalAssets.push(id),
+    setStatus: () => {},
+    publishAssetContext: () => {},
+    postToParent: () => {},
+    GLOBAL_AGENT_KEY_MESSAGE: 'gw:agent-key',
+  };
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(iifeCode, ctx);
+
+  // 阻断 3：iframe 自身无 highlight 时回退读取同源父页 URL 参数
+  assert.equal(sandbox.window.__gwConsumeHighlightDeepLink(), true);
+  assert.deepEqual(openedGlobalAssets, ['ast_PARENT_7']);
+
+  // 阻断 4：已有勾选集 [B, C] + 单选高亮 A 时执行 batch_tag，绝不把 A 混入勾选集
+  assert.equal(registeredProvider.execute('batch_tag', { selectedAssetIds: ['ast_ACTIVE_ONLY', 'ast_B', 'ast_C'] }), true);
+  assert.deepEqual([...sandbox.registrySelectedIds], ['ast_B', 'ast_C']);
+
+  // 阻断 5：send_to_canvas 打开画布面板并主动加载目标画布列表
+  assert.equal(registeredProvider.execute('send_to_canvas', {}), true);
+  assert.equal(sandbox.registryManageMode, true);
+  assert.equal(sandbox.registryBulkPanel, 'canvas');
+  assert.ok(renderCalls >= 1);
+  assert.equal(canvasSelectFocused, true);
+  assert.deepEqual(gwCalls, [{ domain: 'canvas', fn: 'loadRegistryCanvasTargets', args: [] }]);
 });

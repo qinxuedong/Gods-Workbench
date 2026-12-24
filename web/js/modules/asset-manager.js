@@ -15836,12 +15836,22 @@ function readWorkbenchAssetContext() {
         }
 
         const getSelectedAssetIds = (snapshot) => {
+            // 批量作用集严格以勾选集 registrySelectedIds 为准，禁止混入单选高亮 .active
+            if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.size > 0) {
+                return [...registrySelectedIds].map(String).filter(Boolean);
+            }
             const fromSnap = Array.isArray(snapshot?.selectedAssetIds) ? snapshot.selectedAssetIds.filter(Boolean) : [];
             if (fromSnap.length) return fromSnap.map(String);
             const checked = Array.from(document.querySelectorAll(
-                '[data-registry-card][aria-current="true"], [data-registry-card].selected, [data-registry-card].active, [data-asset-card][aria-current="true"], [data-asset-card].selected'
+                '[data-registry-card][aria-current="true"], [data-registry-card].selected, [data-asset-card][aria-current="true"], [data-asset-card].selected'
             )).map(el => el.dataset?.registryCard || el.dataset?.assetCard || '').filter(Boolean);
             if (checked.length) return [...new Set(checked)];
+            if (typeof selectedRegistryAssetId === 'string' && selectedRegistryAssetId) {
+                return [selectedRegistryAssetId];
+            }
+            const activeCard = document.querySelector('[data-registry-card].active, [data-asset-card].active');
+            const activeId = activeCard?.dataset?.registryCard || activeCard?.dataset?.assetCard || '';
+            if (activeId) return [activeId];
             const focused = document.activeElement?.closest?.('[data-registry-card], [data-asset-card]');
             const fid = focused?.dataset?.registryCard || focused?.dataset?.assetCard || '';
             return fid ? [fid] : [];
@@ -15850,7 +15860,13 @@ function readWorkbenchAssetContext() {
         window.__gwConsumeHighlightDeepLink = function consumeHighlightDeepLink() {
             if (window.__gwAssetHighlightConsumed) return false;
             const params = new URLSearchParams(window.location.search || '');
-            const deepLinkAssetId = String(params.get('highlight') || params.get('asset_id') || '').trim();
+            let deepLinkAssetId = String(params.get('highlight') || params.get('asset_id') || '').trim();
+            if (!deepLinkAssetId && window.parent && window.parent !== window) {
+                try {
+                    const parentParams = new URL(window.parent.location.href).searchParams;
+                    deepLinkAssetId = String(parentParams.get('highlight') || parentParams.get('asset_id') || '').trim();
+                } catch (_) {}
+            }
             if (!deepLinkAssetId) return false;
             window.__gwAssetHighlightConsumed = true;
             if (typeof openRegistryAssetFromGlobalSearch === 'function') {
@@ -15917,8 +15933,9 @@ function readWorkbenchAssetContext() {
                     return true;
                 }
                 if (actionId === 'batch_tag') {
-                    if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.add) {
-                        ids.forEach((id) => registrySelectedIds.add(id));
+                    // 仅当勾选集为空时才将当前单选卡加入勾选集以打开批量栏；绝不污染用户已有的勾选集
+                    if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.size === 0 && firstId) {
+                        registrySelectedIds.add(firstId);
                     }
                     const bulkTagBtn = document.querySelector('[data-registry-bulk-panel="tags"]');
                     if (bulkTagBtn && !bulkTagBtn.disabled) {
@@ -15940,13 +15957,34 @@ function readWorkbenchAssetContext() {
                     return false;
                 }
                 if (actionId === 'send_to_canvas') {
-                    const addBtn = document.querySelector('[data-registry-add-to-canvas]:not([disabled])');
-                    if (addBtn?.click) { addBtn.click(); return true; }
-                    if (typeof gwCall === 'function') {
-                        gwCall('canvas', 'attachSelectedRegistryAssetsToCanvas', false);
+                    if (typeof canAddRegistryAssetToCanvas === 'function' && !canAddRegistryAssetToCanvas()) {
+                        if (typeof setStatus === 'function') setStatus('当前账户没有将素材加入画布的权限');
+                        return false;
+                    }
+                    // 对齐原生 TouchBar「加入画布」流程：打开画布批量面板并拉取目标画布列表，避免无选择入口静默空转
+                    if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.size === 0 && firstId) {
+                        registrySelectedIds.add(firstId);
+                    }
+                    if (typeof registryManageMode !== 'undefined') registryManageMode = true;
+                    if (typeof registryBulkPanel !== 'undefined' && typeof render === 'function') {
+                        registryBulkPanel = 'canvas';
+                        render();
+                        if (typeof registryCanvasTargets !== 'undefined' && Array.isArray(registryCanvasTargets) && !registryCanvasTargets.length && typeof gwCall === 'function') {
+                            void gwCall('canvas', 'loadRegistryCanvasTargets');
+                        }
+                        const selectEl = document.getElementById('registryCanvasTarget');
+                        const titleEl = document.getElementById('registryNewCanvasTitle');
+                        (selectEl && !selectEl.disabled ? selectEl : titleEl)?.focus?.();
                         return true;
                     }
-                    if (typeof setStatus === 'function') setStatus('当前无法将选中素材加入画布。');
+                    const bulkCanvasBtn = document.querySelector('[data-registry-bulk-panel="canvas"]');
+                    if (bulkCanvasBtn && !bulkCanvasBtn.disabled) {
+                        if (!bulkCanvasBtn.classList?.contains('is-active')) {
+                            bulkCanvasBtn.click();
+                        }
+                        return true;
+                    }
+                    if (typeof setStatus === 'function') setStatus('当前无法打开画布选择面板。');
                     return false;
                 }
                 if (actionId === 'send_to_agent') {

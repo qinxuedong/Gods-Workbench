@@ -259,10 +259,16 @@
     document.head.appendChild(style);
   }
 
+  const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number']);
+
   function isEditableElement(target) {
     if (!target) return false;
     const tag = String(target.tagName || '').toUpperCase();
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'INPUT') {
+      const type = String(target.getAttribute?.('type') ?? target.type ?? '').trim().toLowerCase();
+      return TEXT_INPUT_TYPES.has(type);
+    }
     if (target.isContentEditable) return true;
     if (typeof target.closest === 'function') {
       if (target.closest('[contenteditable="true"], [contenteditable=""], [role="textbox"], [role="combobox"], .gw-select-menu')) {
@@ -270,6 +276,15 @@
       }
     }
     return false;
+  }
+
+  function isCardSelectionControl(control) {
+    if (!control) return false;
+    const tag = String(control.tagName || '').toUpperCase();
+    if (tag !== 'INPUT') return false;
+    const type = String(control.getAttribute?.('type') ?? control.type ?? '').trim().toLowerCase();
+    if (type !== 'checkbox' && type !== 'radio') return false;
+    return Boolean(control.closest?.('[data-registry-card], [data-asset-card], [data-node-id], [data-canvas-node]'));
   }
 
   function isInteractiveControl(target) {
@@ -283,6 +298,8 @@
       return ['button', 'link', 'menuitem', 'tab', 'checkbox', 'switch'].includes(role);
     }
     if (control.id === MENU_ID || control.closest?.(`#${MENU_ID}`)) return false;
+    // 素材卡片或画布节点内的复选框/单选框允许进入热盒长按仲裁（避免勾选后按 Space 误取消勾选）
+    if (isCardSelectionControl(control)) return false;
     // 若焦点本身就是素材卡片或画布节点容器（而非其内部按钮/链接），允许进入热盒仲裁
     if (typeof control.matches === 'function' && control.matches('[data-registry-card], [data-asset-card], [data-node-id], [data-canvas-node]')) {
       return false;
@@ -539,7 +556,10 @@
     if (dismissalHandle) {
       const handle = dismissalHandle;
       dismissalHandle = null;
-      try { handle.unregister?.(); } catch (_) {}
+      try {
+        if (typeof handle === 'function') handle();
+        else handle.unregister?.();
+      } catch (_) {}
     }
     if (menuEl) {
       menuEl.hidden = true;
@@ -608,11 +628,11 @@
 
     if (global.FloatingDismissal?.register) {
       try {
-        dismissalHandle = global.FloatingDismissal.register({
-          element: el,
+        dismissalHandle = global.FloatingDismissal.register(el, {
           kind: 'popover',
+          content: 'self',
           dismiss: 'outside',
-          onClose: () => {
+          close: () => {
             dismissalHandle = null;
             close({ restore: true });
           },
@@ -755,10 +775,10 @@
     }
   }
 
-  function handleOutsidePointerDown(event) {
-    if (state !== 'open' || !menuEl) return;
+  function handleOutsideClick(event) {
+    if (state !== 'open' || !menuEl || dismissalHandle) return;
     if (event.target && menuEl.contains(event.target)) return;
-    // 无动作穿透：阻断本次点击传递到底层按钮
+    // 仅在无 FloatingDismissal 的轻量宿主中兜底：在 click 捕获阶段关闭并吞掉本次点击
     event.preventDefault?.();
     event.stopPropagation?.();
     event.stopImmediatePropagation?.();
@@ -842,7 +862,7 @@
     bound = true;
     document.addEventListener('keyup', handleKeyUp, true);
     document.addEventListener('pointermove', handlePointerMove, { passive: true, capture: true });
-    document.addEventListener('pointerdown', handleOutsidePointerDown, true);
+    document.addEventListener('click', handleOutsideClick, true);
     global.addEventListener?.('blur', handleWindowBlur);
     global.addEventListener?.('gw:space-hotbox-settings-updated', handleSettingsUpdatedEvent);
     global.addEventListener?.('storage', handleStorageSync);
@@ -856,7 +876,7 @@
     close({ restore: false });
     document.removeEventListener?.('keyup', handleKeyUp, true);
     document.removeEventListener?.('pointermove', handlePointerMove, true);
-    document.removeEventListener?.('pointerdown', handleOutsidePointerDown, true);
+    document.removeEventListener?.('click', handleOutsideClick, true);
     global.removeEventListener?.('blur', handleWindowBlur);
     global.removeEventListener?.('gw:space-hotbox-settings-updated', handleSettingsUpdatedEvent);
     global.removeEventListener?.('storage', handleStorageSync);
