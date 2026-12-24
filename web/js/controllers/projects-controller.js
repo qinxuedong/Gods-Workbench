@@ -2431,12 +2431,16 @@ window.WorkbenchProjects = (function () {
     const el = document.getElementById(elId);
     if (!el) return;
     el.textContent = message || '';
+    el.classList.add('gw-archive-status');
     el.classList.toggle('hidden', !message);
     el.dataset.statusKind = kind;
-    el.style.color = kind === 'error' ? '#fca5a5' : (kind === 'success' ? '#6ee7b7' : '#e2e8f0');
-    el.style.borderColor = kind === 'error' ? 'rgba(248,113,113,0.4)' : (kind === 'success' ? 'rgba(52,211,153,0.4)' : 'rgba(223,195,132,0.3)');
-    el.style.borderWidth = message ? '1px' : '0';
-    el.style.borderStyle = 'solid';
+    if (el.style) {
+      el.style.color = '';
+      el.style.backgroundColor = '';
+      el.style.borderColor = '';
+      el.style.borderWidth = '';
+      el.style.borderStyle = '';
+    }
   }
 
   function openArchivePackageModal(projectId, projectName) {

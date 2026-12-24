@@ -1136,7 +1136,7 @@
             <span class="gw-type-body-xs gw-archive-muted">按只读副本收集至包内 02_references/collected/，不会修改原公共库文件。</span>
           </span>
         </label>
-        <div id="archivePackageStatus" class="gw-type-body-sm rounded px-3 py-2 hidden" role="status" aria-live="polite"></div>
+        <div id="archivePackageStatus" class="gw-type-body-sm gw-archive-status rounded px-3 py-2 hidden" role="status" aria-live="polite"></div>
         <div class="flex items-center justify-end space-x-2 pt-2 gw-archive-divider-t">
           <button type="button" class="hw-btn" onclick="WorkbenchProjects.closeArchivePackageModal()">取消</button>
           <button type="submit" id="archivePackageSubmitBtn" class="hw-btn hw-btn-gold">开始打包</button>
@@ -1171,7 +1171,7 @@
             <span class="gw-type-body-sm">生成新项目 ID 导入（保留独立副本）</span>
           </label>
         </fieldset>
-        <div id="importWorkspaceStatus" class="gw-type-body-sm rounded px-3 py-2 hidden" role="status" aria-live="polite"></div>
+        <div id="importWorkspaceStatus" class="gw-type-body-sm gw-archive-status rounded px-3 py-2 hidden" role="status" aria-live="polite"></div>
         <div class="flex items-center justify-end space-x-2 pt-2 gw-archive-divider-t">
           <button type="button" class="hw-btn" onclick="WorkbenchProjects.closeImportWorkspaceModal()">取消</button>
           <button type="submit" id="importWorkspaceSubmitBtn" class="hw-btn hw-btn-gold">开始导入</button>
@@ -1205,6 +1205,40 @@
       color: var(--gw-text);
     }
     .gw-archive-input::placeholder { color: var(--gw-text-muted); }
+    .gw-archive-status {
+      border-width: 1px;
+      border-style: solid;
+    }
+    .gw-archive-status[data-status-kind="info"] {
+      color: var(--gw-text);
+      background: rgba(148, 163, 184, 0.14);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+    .gw-archive-status[data-status-kind="success"] {
+      color: rgb(110, 231, 183);
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.38);
+    }
+    .gw-archive-status[data-status-kind="error"] {
+      color: rgb(252, 165, 165);
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="info"] {
+      color: rgb(30, 41, 59);
+      background: rgb(241, 245, 249);
+      border-color: rgb(203, 213, 225);
+    }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="success"] {
+      color: rgb(6, 95, 70);
+      background: rgb(236, 253, 245);
+      border-color: rgb(167, 243, 208);
+    }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="error"] {
+      color: rgb(153, 27, 27);
+      background: rgb(254, 242, 242);
+      border-color: rgb(254, 202, 202);
+    }
     .gw-cleanup-option {
       display: flex;
       align-items: flex-start;

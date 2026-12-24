@@ -660,3 +660,56 @@ def test_qin_762_collected_reference_episode_code_stays_none_and_rollback_cleans
     assert len(collected_items) == 1
     assert collected_items[0]["episode_code"] is None
     assert imported_pid == fixture["project"].project_id
+
+
+def test_qin_762_chinese_project_name_archive_and_import_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA D1 回归：含中文项目名执行一键归档打包返回 200，zip 文件名纯 ASCII 安全，包内保留中文名且可离线导入恢复。"""
+    data_a = tmp_path / "cn_env_a" / "data"
+    projects_a = tmp_path / "cn_env_a" / "projects"
+    allowed_a = tmp_path / "cn_env_a" / "shared"
+    client_a, service_a = _configure_isolated_env(monkeypatch, data_a, projects_a, allowed_a)
+
+    cn_name = "UI收集源项目-玄胤测试-109819"
+    fixture = _create_project_with_assets(
+        service_a,
+        owner_key=_valid_owner_key(),
+        name=cn_name,
+        allowed_root=allowed_a,
+    )
+    pid = fixture["project"].project_id
+
+    resp = client_a.post(
+        f"/api/projects/{pid}/archive",
+        json={"include_external_references": True},
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 200, resp.text
+    archive_data = resp.json()
+    assert archive_data["project_name"] == cn_name
+    assert archive_data["archive_filename"].isascii()
+    assert archive_data["archive_filename"].endswith(".zip")
+    assert archive_data["collected_count"] == 1
+
+    zip_path = data_a / archive_data["archive_relpath"]
+    assert zip_path.is_file()
+    extracted_dir = tmp_path / "cn_extracted"
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zf.extractall(extracted_dir)
+        manifest_in_zip = json.loads(zf.read("project.manifest.json").decode("utf-8"))
+        assert manifest_in_zip["name"] == cn_name
+
+    # 切空数据根导入并验证中文项目名与资产字节完好恢复
+    data_b = tmp_path / "cn_env_b" / "data"
+    projects_b = tmp_path / "cn_env_b" / "projects"
+    allowed_b = tmp_path / "cn_env_b" / "shared"
+    client_b, _service_b = _configure_isolated_env(monkeypatch, data_b, projects_b, allowed_b)
+    imp_resp = client_b.post(
+        "/api/projects/import-workspace",
+        json={"source_dir": str(extracted_dir), "on_conflict": "error"},
+        headers=_auth_headers(),
+    )
+    assert imp_resp.status_code == 201, imp_resp.text
+    assert imp_resp.json()["project"]["name"] == cn_name
+    assert imp_resp.json()["imported_asset_count"] >= 3

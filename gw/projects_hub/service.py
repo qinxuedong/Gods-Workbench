@@ -1737,7 +1737,10 @@ class ProjectsService:
                 ]
             archive_manifest["updated_at"] = _now_iso()
 
-        project_slug = storage.sanitize_project_dir_name(project.name, project.project_id)
+        raw_ascii_prefix = re.sub(r"[^A-Za-z0-9._-]+", "_", project.project_id).strip("._-")
+        if not raw_ascii_prefix:
+            raw_ascii_prefix = f"prj_{hashlib.sha256(project.project_id.encode('utf-8')).hexdigest()[:8]}"
+        project_slug = raw_ascii_prefix[:64]
         timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
         archive_filename = f"{project_slug}_archive_{timestamp}.zip"
         result = storage.archive_project_workspace_to_zip(

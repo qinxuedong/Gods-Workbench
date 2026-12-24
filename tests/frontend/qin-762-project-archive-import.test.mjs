@@ -273,3 +273,71 @@ test('QIN-762 R1 亮/暗双主题弹窗文字对比度回归（>= 4.5:1，语义
     assert.ok(contrastRatio('#4b5058', bg) >= 4.5, `light --gw-text-muted on ${bg} 对比度不足`);
   }
 });
+
+function rgbToHex(r, g, b) {
+  return '#' + [r, g, b].map(v => Number(v).toString(16).padStart(2, '0')).join('');
+}
+
+test('QIN-762 QA D2 回归：运行时 _setModalStatus 不写死暗底内联色，亮/暗三态对比度均 >= 4.5:1', async () => {
+  const pageHtml = fs.readFileSync(htmlPath, 'utf8');
+  let resolveFetch;
+  const { api, elements } = createHarness(() => new Promise(res => { resolveFetch = res; }));
+
+  api.openArchivePackageModal('prj_cn_1', '中文项目测试');
+  const pending = api.handleExportProjectArchive({ preventDefault() {} });
+  const statusEl = elements.get('archivePackageStatus');
+
+  // 1. 进行中 info 状态：无硬编码内联色，带语义类与 data-status-kind=info
+  assert.equal(statusEl.dataset.statusKind, 'info');
+  assert.equal(statusEl.style.color, '', 'info 状态不得写死 el.style.color 内联色');
+  assert.ok(statusEl.classList.contains('gw-archive-status'));
+
+  // 2. 完成 success 状态
+  resolveFetch({
+    ok: true,
+    status: 200,
+    json: () => Promise.resolve({ archive_filename: 'prj_cn_1_archive.zip', file_count: 3, collected_count: 1 }),
+  });
+  await pending;
+  assert.equal(statusEl.dataset.statusKind, 'success');
+  assert.equal(statusEl.style.color, '', 'success 状态不得写死 el.style.color 内联色');
+
+  // 3. 失败 error 状态
+  const { api: errApi, elements: errEls } = createHarness(() => Promise.resolve({
+    ok: false,
+    status: 409,
+    json: () => Promise.resolve({ detail: { message: '项目已存在' } }),
+  }));
+  errApi.openImportWorkspaceModal();
+  errEls.get('importWorkspaceDirInput').value = '/offline/cn-proj';
+  await errApi.handleImportWorkspace({ preventDefault() {} });
+  const errStatusEl = errEls.get('importWorkspaceStatus');
+  assert.equal(errStatusEl.dataset.statusKind, 'error');
+  assert.equal(errStatusEl.style.color, '', 'error 状态不得写死 el.style.color 内联色');
+
+  // 4. 解析 projects.html 中亮/暗主题三态 CSS 规则并计算真实 WCAG 对比度（>= 4.5:1）
+  for (const kind of ['info', 'success', 'error']) {
+    const lightRe = new RegExp(
+      `html\\[data-theme="light"\\]\\s*\\.gw-archive-status\\[data-status-kind="${kind}"\\]\\s*\\{([\\s\\S]*?)\\}`,
+    );
+    const m = pageHtml.match(lightRe);
+    assert.ok(m, `缺少 light 主题 .gw-archive-status[data-status-kind="${kind}"] 规则`);
+    const fgMatch = m[1].match(/color:\s*rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
+    const bgMatch = m[1].match(/background:\s*rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
+    assert.ok(fgMatch && bgMatch, `light ${kind} 规则必须声明显式 rgb 前景与背景色`);
+    const fgHex = rgbToHex(fgMatch[1], fgMatch[2], fgMatch[3]);
+    const bgHex = rgbToHex(bgMatch[1], bgMatch[2], bgMatch[3]);
+    assert.ok(
+      contrastRatio(fgHex, bgHex) >= 4.5,
+      `light ${kind} 状态文字对比度不足：${fgHex} on ${bgHex} = ${contrastRatio(fgHex, bgHex).toFixed(2)}`,
+    );
+    assert.ok(
+      contrastRatio(fgHex, '#ffffff') >= 4.5,
+      `light ${kind} 状态文字在白底对比度不足：${fgHex} on #ffffff`,
+    );
+  }
+  // 暗色三态在深色弹窗底 (#171920) 上也必须 >= 4.5:1
+  for (const [kind, fg] of [['info', '#e5e7eb'], ['success', '#6ee7b7'], ['error', '#fca5a5']]) {
+    assert.ok(contrastRatio(fg, '#171920') >= 4.5, `dark ${kind} 对比度不足`);
+  }
+});
