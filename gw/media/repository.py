@@ -330,6 +330,15 @@ def _resolve_input(payload: dict[str, Any]) -> Path:
     raw_path = str((payload or {}).get("path") or "").strip()
     if not raw_path:
         raise CleanroomException(400, "INVALID_REQUEST", "缺少 asset_id 或 path")
+    if str((payload or {}).get("path_root_type") or "").strip() == storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE:
+        pid = str((payload or {}).get("project_id") or "").strip()
+        if not pid:
+            raise CleanroomException(400, "INVALID_REQUEST", "project_workspace 相对路径解析缺少 project_id")
+        return storage.resolve_project_workspace_relative_path(
+            pid,
+            raw_path,
+            must_exist=True,
+        )
     path = storage.resolve_request_path(
         raw_path, root_id=str((payload or {}).get("root_id") or "").strip() or None
     )
@@ -3059,8 +3068,30 @@ def download_path(payload: dict[str, Any]) -> dict[str, Any]:
             record = None
         if isinstance(record, dict):
             display = str(record.get("display_path") or "").replace("\\", "/")
+            meta_obj = record.get("metadata") if isinstance(record.get("metadata"), dict) else {}
+            path_root_type = str(
+                record.get("path_root_type") or meta_obj.get("path_root_type") or ""
+            ).strip()
+            workspace_relpath = str(
+                record.get("workspace_relpath") or meta_obj.get("workspace_relpath") or ""
+            ).strip()
+            expected_pid = str(record.get("project_id") or "").strip() or None
+            if (
+                path_root_type == storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE
+                and workspace_relpath
+                and expected_pid
+            ):
+                candidate = storage.resolve_project_workspace_relative_path(
+                    expected_pid,
+                    workspace_relpath,
+                    must_exist=True,
+                )
+                return {
+                    "path": candidate,
+                    "relative_path": display or workspace_relpath,
+                    "filename": str((payload or {}).get("name") or candidate.name),
+                }
             if display.startswith(f"{storage.PROJECT_MEDIA_PREFIX}/"):
-                expected_pid = str(record.get("project_id") or "").strip() or None
                 candidate = storage.resolve_project_media_path(
                     display,
                     must_exist=True,

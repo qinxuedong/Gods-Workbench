@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1079,
+  "authorization_basis": "GitHub Issue #1079 (QIN-763), 剧集 S1～S6 后端单一真源与阶段托管桥接（暂停手改与 CAS 续跑）, 2026-12-23",
+  "files": [
+    "gw/agent_episode/lifecycle.py",
+    "gw/agent_episode/models.py",
+    "gw/agent_episode/runtime_bridge.py",
+    "gw/api/agent_integration.py",
+    "gw/api/routes_episode_pipeline_b7.py",
+    "gw/episode_pipeline/repository.py",
+    "gw/episode_pipeline/service.py",
+    "tests/contracts/agent/test_qin_763_episode_s1_s6_backbone.py",
+    "tests/hygiene/fixtures/admissions/issue-1079.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "实现剧集 S1～S6 后端单一真源、旧 4 阶段无损兼容、agent_episode 写回与 CAS 不可变版本历史、三档托管与暂停手改 CAS 续跑、生成/送审/按意见修改收敛经 agent_runtime 落盘 runtime.sqlite3、QIN-754 分桶纯 ASCII 原子落盘及对应契约测试与卫生分片登记。"
+}

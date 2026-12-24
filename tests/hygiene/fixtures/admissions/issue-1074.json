@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1074,
+  "authorization_basis": "GitHub Issue #1074 (QIN-760), 删除项目提供「仅移记录 / 连同本项目生成媒体清理」两档安全选项（严禁触碰公共资产库）, 2026-12-24",
+  "files": [
+    "gw/api/routes_projects.py",
+    "gw/asset_registry/repository.py",
+    "gw/core/storage.py",
+    "gw/projects_hub/models.py",
+    "gw/projects_hub/service.py",
+    "tests/contracts/projects/test_qin_760_project_delete_cleanup.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-760-project-delete-cleanup.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1074.json",
+    "web/js/controllers/projects-controller.js",
+    "web/pages/projects.html"
+  ],
+  "notes": "新增删除项目两档安全选项（keep_files 默认保留磁盘文件 / delete_project_media 仅清 5 桶专有媒体）、逐级符号链接/重解析点预检与公共资产库零触碰围栏、资产注册表专有媒体同步清理、前端黑金硬件两档确认弹窗与对应契约/前端测试。"
+}

@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -31,8 +32,11 @@ from typing import Any
 from gw.core import storage
 from gw.core.errors import CleanroomException, VersionConflictException
 from gw.projects_hub.models import (
+    MediaCleanupMode,
     ProjectCreateRequest,
     ProjectItem,
+    ProjectMediaCleanupFailureItem,
+    ProjectMediaCleanupSummary,
     ProjectMutationResult,
     ProjectType,
     ProjectUpdateRequest,
@@ -1064,6 +1068,19 @@ class ProjectsService:
                 self._seq += 1
                 self._gate_seq += len(gates)
 
+            created_manifest_path: Path | None = None
+            prior_manifest_bytes: bytes | None = None
+            manifest_file: Path | None = None
+
+            def _rollback_workspace_artifacts() -> None:
+                if created_manifest_path is not None:
+                    with suppress(OSError):
+                        created_manifest_path.unlink(missing_ok=True)
+                elif prior_manifest_bytes is not None and manifest_file is not None:
+                    with suppress(OSError):
+                        storage.write_file_atomic(manifest_file, prior_manifest_bytes)
+                storage.cleanup_created_workspace_dirs(created_dirs)
+
             if target_physical_dir is not None:
                 try:
                     storage.assert_no_public_asset_root_overlap(target_physical_dir)
@@ -1078,8 +1095,38 @@ class ProjectsService:
                         target_physical_dir,
                         created_dirs=created_dirs,
                     )
+                    manifest_file = target_physical_dir / storage.PROJECT_MANIFEST_FILENAME
+                    manifest_pre_exists = False
+                    try:
+                        pre_info = os.lstat(manifest_file)
+                    except FileNotFoundError:
+                        pre_info = None
+                    if pre_info is not None:
+                        manifest_pre_exists = True
+                        if (
+                            not stat.S_ISLNK(pre_info.st_mode)
+                            and not storage._is_reparse_point_info(pre_info)
+                            and stat.S_ISREG(pre_info.st_mode)
+                        ):
+                            prior_manifest_bytes = manifest_file.read_bytes()
+                    initial_manifest = {
+                        "schema_version": storage.PROJECT_MANIFEST_SCHEMA_VERSION,
+                        "project_id": project_id,
+                        "name": payload.name,
+                        "updated_at": _now_iso(),
+                        "buckets": dict(storage.PROJECT_MANIFEST_BUCKETS),
+                        "owned_assets": [],
+                        "shared_references": [],
+                    }
+                    storage.write_project_manifest_atomic(
+                        target_physical_dir,
+                        initial_manifest,
+                        project_id=project_id,
+                    )
+                    if not manifest_pre_exists:
+                        created_manifest_path = manifest_file
                 except CleanroomException as exc:
-                    storage.cleanup_created_workspace_dirs(created_dirs)
+                    _rollback_workspace_artifacts()
                     if exc.status_code == 400:
                         raise
                     raise CleanroomException(
@@ -1088,7 +1135,7 @@ class ProjectsService:
                         f"项目目录初始化失败，已中止创建：{exc.message}",
                     ) from exc
                 except OSError as exc:
-                    storage.cleanup_created_workspace_dirs(created_dirs)
+                    _rollback_workspace_artifacts()
                     raise CleanroomException(
                         503,
                         "PROJECT_WORKSPACE_INIT_FAILED",
@@ -1116,11 +1163,11 @@ class ProjectsService:
             try:
                 # 若 before_publish 已写入隔离区 owner 登记但后续 _commit_state 失败，
                 # 该 project_id 已从单调保留序列消耗且绝不复用，不会暴露到公开项目列表；
-                # 本次新建的所有物理空目录仍会由下方补偿逻辑精确回收。
+                # 本次新建的所有物理空目录与新建清单仍会由下方补偿逻辑精确回收。
                 if before_publish is not None:
                     before_publish(project_id)
             except Exception:
-                storage.cleanup_created_workspace_dirs(created_dirs)
+                _rollback_workspace_artifacts()
                 raise
 
             try:
@@ -1155,10 +1202,10 @@ class ProjectsService:
                 next_state["revision"] += 1
                 self._commit_state(root, next_state)
             except CleanroomException:
-                storage.cleanup_created_workspace_dirs(created_dirs)
+                _rollback_workspace_artifacts()
                 raise
             except Exception as exc:
-                storage.cleanup_created_workspace_dirs(created_dirs)
+                _rollback_workspace_artifacts()
                 raise CleanroomException(
                     503,
                     "PROJECT_WORKSPACE_INIT_FAILED",
@@ -1240,6 +1287,29 @@ class ProjectsService:
             next_state["projects"][project_id] = item.model_dump(mode="json")
             next_state["revision"] += 1
             self._commit_state(root, next_state)
+            if self._persistent and item.workspace_dir:
+                try:
+                    workspace_root = storage.resolve_project_workspace_dir(
+                        project_id,
+                        item.name,
+                        bucket=None,
+                        create=False,
+                        workspace_dir=item.workspace_dir,
+                        workspace_mode=item.workspace_mode,
+                    )
+                except CleanroomException:
+                    workspace_root = None
+                if workspace_root is not None and workspace_root.is_dir():
+                    try:
+                        storage.update_project_manifest_metadata(
+                            workspace_root,
+                            project_id=project_id,
+                            name=item.name,
+                            updated_at=item.updated_at,
+                        )
+                    except Exception:
+                        self._commit_state(root, state)
+                        raise
             return ProjectMutationResult(
                 project_id=project_id,
                 version=item.version,
@@ -1314,10 +1384,153 @@ class ProjectsService:
         return self._lifecycle(project_id, expected_version, "unarchive")
 
     def move_to_trash(
-        self, project_id: str, expected_version: int
+        self,
+        project_id: str,
+        expected_version: int,
+        *,
+        media_cleanup: MediaCleanupMode = "keep_files",
+        media_record_cleanup_fn: Any = None,
     ) -> ProjectMutationResult:
-        """移入回收站（CAS 校验）。"""
-        return self._lifecycle(project_id, expected_version, "trash")
+        """移入回收站（CAS 校验），支持两档安全媒体清理策略（QIN-760）。"""
+        if media_cleanup not in {"keep_files", "delete_project_media"}:
+            raise CleanroomException(400, "INVALID_REQUEST", "非法的 media_cleanup 清理策略")
+
+        with self._operation() as (root, state, __):
+            raw = state["projects"].get(project_id)
+            if raw is None:
+                raise CleanroomException(
+                    404, "PROJECT_NOT_FOUND", f"项目 {project_id} 不存在"
+                )
+            item = ProjectItem.model_validate(raw)
+            if item.version != expected_version:
+                raise VersionConflictException(
+                    expected_version=expected_version, current_version=item.version
+                )
+            if item.deleted_at is not None or item.archived_at is None:
+                raise CleanroomException(
+                    409, "LIFECYCLE_CONFLICT", "只有已归档项目可以进入回收站"
+                )
+
+            effective_projects_root: Path | None = None
+            if self._persistent or item.workspace_dir:
+                with suppress(CleanroomException):
+                    effective_projects_root = storage.get_effective_projects_root()
+
+            other_project_dirs: list[Path] = []
+            for other_id, raw_proj in (state.get("projects") or {}).items():
+                if other_id == project_id or not isinstance(raw_proj, dict):
+                    continue
+                p_mode = raw_proj.get("workspace_mode")
+                p_dir = str(raw_proj.get("workspace_dir") or "").strip()
+                if p_mode == "custom" and p_dir:
+                    other_project_dirs.append(Path(p_dir))
+                elif p_dir and effective_projects_root is not None:
+                    other_project_dirs.append(effective_projects_root / p_dir)
+                elif effective_projects_root is not None and raw_proj.get("project_id"):
+                    legacy_seg = storage.sanitize_project_dir_name(
+                        str(raw_proj.get("name") or ""), str(raw_proj["project_id"])
+                    )
+                    other_project_dirs.append(effective_projects_root / legacy_seg)
+
+            if media_cleanup == "keep_files":
+                skipped_refs = 0
+                if self._persistent and callable(media_record_cleanup_fn):
+                    try:
+                        reg_info = media_record_cleanup_fn(
+                            project_id,
+                            cleaned_relpaths=(),
+                            cleanup_mode="keep_files",
+                        )
+                        skipped_refs = int(reg_info.get("skipped_external_refs", 0))
+                    except Exception:
+                        skipped_refs = 0
+                summary = ProjectMediaCleanupSummary(
+                    mode="keep_files",
+                    deleted_files=0,
+                    freed_bytes=0,
+                    skipped_external_refs=skipped_refs,
+                    failed_files=[],
+                    partial_failure=False,
+                )
+            else:
+                if self._persistent or item.workspace_dir:
+                    disk_result = storage.cleanup_project_workspace_media(
+                        project_id,
+                        item.name,
+                        workspace_dir=item.workspace_dir,
+                        workspace_mode=item.workspace_mode,
+                        other_project_dirs=other_project_dirs,
+                    )
+                else:
+                    disk_result = {
+                        "project_root": None,
+                        "deleted_files": 0,
+                        "freed_bytes": 0,
+                        "cleaned_relpaths": [],
+                        "cleaned_project_relpaths": [],
+                        "failed_files": [],
+                    }
+
+                skipped_refs = 0
+                if self._persistent and callable(media_record_cleanup_fn):
+                    resolved_dir_name = (
+                        Path(disk_result["project_root"]).name
+                        if disk_result.get("project_root")
+                        else None
+                    )
+                    reg_info = media_record_cleanup_fn(
+                        project_id,
+                        cleaned_relpaths=disk_result["cleaned_relpaths"],
+                        cleaned_project_relpaths=disk_result.get("cleaned_project_relpaths", ()),
+                        workspace_dir_name=resolved_dir_name,
+                        cleanup_mode="delete_project_media",
+                    )
+                    skipped_refs = int(reg_info.get("skipped_external_refs", 0))
+
+                failed_items = [
+                    ProjectMediaCleanupFailureItem(
+                        path=str(f.get("path") or ""),
+                        reason=str(f.get("reason") or "删除失败"),
+                    )
+                    for f in disk_result["failed_files"]
+                ]
+                summary = ProjectMediaCleanupSummary(
+                    mode="delete_project_media",
+                    deleted_files=int(disk_result["deleted_files"]),
+                    freed_bytes=int(disk_result["freed_bytes"]),
+                    skipped_external_refs=skipped_refs,
+                    failed_files=failed_items,
+                    partial_failure=bool(failed_items),
+                )
+                if summary.partial_failure:
+                    failed_preview = ", ".join(f.path for f in failed_items[:3])
+                    raise CleanroomException(
+                        500,
+                        "PROJECT_MEDIA_CLEANUP_PARTIAL_FAILURE",
+                        (
+                            f"项目专有媒体部分清理失败：已清理 {summary.deleted_files} 个文件"
+                            f"（释放 {summary.freed_bytes} 字节），保护 {summary.skipped_external_refs} 项外部引用，"
+                            f"{len(failed_items)} 个文件清理失败（{failed_preview}）"
+                        ),
+                        extra={"cleanup_summary": summary.model_dump(mode="json")},
+                    )
+
+            item.deleted_at = _now_iso()
+            item.version += 1
+            item.updated_at = _now_iso()
+            next_state = copy.deepcopy(state)
+            next_state["projects"][project_id] = item.model_dump(mode="json")
+            next_state["revision"] += 1
+            self._commit_state(root, next_state)
+            return ProjectMutationResult(
+                project_id=project_id,
+                version=item.version,
+                archived_at=item.archived_at,
+                deleted_at=item.deleted_at,
+                workspace_mode=item.workspace_mode,
+                workspace_dir=item.workspace_dir,
+                media_cleanup=summary,
+            )
 
     def restore_from_trash(
         self, project_id: str, expected_version: int

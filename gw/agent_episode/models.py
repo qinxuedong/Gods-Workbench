@@ -248,6 +248,56 @@ STAGE_ORDER: tuple[StageId, ...] = (
     StageId.delivery_check,
 )
 
+EpisodeBackboneStage = Literal["S1", "S2", "S3", "S4", "S5", "S6"]
+OrchestrationMode = Literal["copilot", "stage_auto", "cross_stage_auto"]
+EpisodeAction = Literal["generate", "review", "revise"]
+
+EPISODE_BACKBONE_STAGES: tuple[EpisodeBackboneStage, ...] = (
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+)
+
+# 将 agent_episode 6 阶段纯文本产物映射到剧集 S1～S6 单一真源主干。
+AGENT_STAGE_TO_BACKBONE: dict[StageId, EpisodeBackboneStage] = {
+    StageId.brief: "S1",
+    StageId.outline_characters: "S1",
+    StageId.full_script: "S2",
+    StageId.scene_script: "S2",
+    StageId.storyboard_text: "S4",
+    StageId.delivery_check: "S4",
+}
+
+BACKBONE_TO_AGENT_STAGES: dict[EpisodeBackboneStage, tuple[StageId, ...]] = {
+    "S1": (StageId.brief, StageId.outline_characters),
+    "S2": (StageId.full_script, StageId.scene_script),
+    "S3": (),
+    "S4": (StageId.storyboard_text, StageId.delivery_check),
+    "S5": (),
+    "S6": (),
+}
+
+
+class EpisodeStageWritebackPayload(EpisodeModel):
+    """agent_episode 产物回写到剧集 S1～S6 单一真源的结构化载荷。"""
+
+    pipeline_id: OpaqueId
+    stage_code: EpisodeBackboneStage
+    agent_stage: StageId
+    run_id: OpaqueId
+    mode: OrchestrationMode
+    orchestration_epoch: int = Field(ge=0)
+    expected_stage_version: int | None = Field(default=None, ge=1)
+    artifact_id: OpaqueId | None = None
+    version_id: OpaqueId | None = None
+    content: dict[str, Any] = Field(default_factory=dict)
+    summary: str = ""
+    diff_summary: str = ""
+    review_status: str | None = None
+
 # The final two stages intentionally read the complete, approved script version;
 # storyboard also receives its textual scene breakdown. This is a data boundary,
 # not an execution graph owned by this package.
@@ -267,21 +317,28 @@ STAGE_INPUTS: dict[StageId, tuple[StageId, ...]] = {
 }
 
 __all__ = [
+    "AGENT_STAGE_TO_BACKBONE",
+    "BACKBONE_TO_AGENT_STAGES",
     "BriefContent",
     "CharacterRelationship",
     "CharacterSheet",
     "DeliveryArtifactRef",
     "DeliveryCheckContent",
     "DurationRequest",
+    "EPISODE_BACKBONE_STAGES",
+    "EpisodeAction",
+    "EpisodeBackboneStage",
     "EpisodeInputArtifact",
     "EpisodeProgramValidation",
     "EpisodeScoreResult",
     "EpisodeStageRequest",
     "EpisodeStageResult",
+    "EpisodeStageWritebackPayload",
     "FullScriptContent",
     "FullScriptScene",
     "HumanRevisionFeedback",
     "IndependentReviewOutput",
+    "OrchestrationMode",
     "OutlineCharactersContent",
     "OutlineSection",
     "ReviewFinding",

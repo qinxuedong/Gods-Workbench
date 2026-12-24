@@ -32,6 +32,7 @@ from fastapi import APIRouter, Header, Request, status
 from gw.core.auth import require_authenticated, require_edit_access
 from gw.core.errors import CleanroomException
 from gw.episode_pipeline import repository as repo
+from gw.episode_pipeline import service as episode_service
 from gw.god_workflow import routes as workflow_routes
 
 router = APIRouter(tags=["episode-pipeline-b7"])
@@ -332,3 +333,216 @@ async def get_single_shot(
             )
         raise
     return repo.bind_single_shot(pipeline_id, shot_id, execution)
+
+
+# ---------------------------------------------------------------------------
+# QIN-763: 剧集 S1～S6 单一真源、草稿采纳、分桶导出与托管编排路由
+# ---------------------------------------------------------------------------
+
+
+async def _episode_agent_identity(
+    request: Request,
+    authorization: str | None,
+    x_user_role: str,
+    *,
+    write: bool = True,
+):
+    auth = _write(authorization, x_user_role) if write else _read(authorization, x_user_role)
+    integration = getattr(request.app.state, "agent_integration", None)
+    if integration is None:
+        raise CleanroomException(503, "AGENT_NOT_INTEGRATED", "智能体运行服务尚未就绪")
+    _, fingerprint = await integration.authenticate_request(auth)
+    return integration, auth, fingerprint
+
+
+@router.put(
+    "/api/episode-pipelines/{pipeline_id}/stages/{stage_code}",
+    status_code=status.HTTP_200_OK,
+)
+async def update_backbone_stage_content(
+    pipeline_id: str,
+    stage_code: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """手改剧集 S1～S6 阶段内容（强制 expected_version CAS 并标记下游 stale）。"""
+    context = _write(authorization, x_user_role)
+    payload = await _json(request)
+    return episode_service.update_stage_content(
+        pipeline_id,
+        stage_code,
+        content=payload.get("content") if isinstance(payload.get("content"), dict) else payload.get("content"),
+        expected_version=payload.get("expected_version"),
+        summary=str(payload.get("summary") or ""),
+        status=payload.get("status"),
+        auth=context,
+    )
+
+
+@router.post(
+    "/api/episode-pipelines/{pipeline_id}/stages/{stage_code}/drafts/{draft_id}/adopt",
+    status_code=status.HTTP_200_OK,
+)
+async def adopt_backbone_stage_draft(
+    pipeline_id: str,
+    stage_code: str,
+    draft_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """显式采纳 Copilot 候选草稿并按 expected_version CAS 生成新版本。"""
+    context = _write(authorization, x_user_role)
+    payload = await _json(request)
+    return episode_service.adopt_stage_draft(
+        pipeline_id,
+        stage_code,
+        draft_id,
+        expected_version=payload.get("expected_version"),
+        auth=context,
+    )
+
+
+@router.post(
+    "/api/episode-pipelines/{pipeline_id}/stages/{stage_code}/export",
+    status_code=status.HTTP_201_CREATED,
+)
+async def export_backbone_stage_artifact(
+    pipeline_id: str,
+    stage_code: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """调用 QIN-754 分桶解析器将阶段产物以 100% 纯 ASCII 文件名原子落盘。"""
+    context = _write(authorization, x_user_role)
+    payload = await _json(request)
+    return episode_service.export_stage_artifact(
+        pipeline_id,
+        stage_code,
+        project_name=payload.get("project_name"),
+        export_format=str(payload.get("format") or "markdown"),
+        bucket_override=payload.get("bucket"),
+        filename_stem=payload.get("filename_stem"),
+        auth=context,
+    )
+
+
+@router.post(
+    "/api/episode-pipelines/{pipeline_id}/orchestration/run",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def start_episode_orchestration_route(
+    pipeline_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """发起三档托管或剧集「生成/送审/按意见修改」，收敛经 agent_runtime 落盘。"""
+    integration, auth, fingerprint = await _episode_agent_identity(
+        request, authorization, x_user_role, write=True
+    )
+    payload = await _json(request)
+    return await episode_service.start_episode_orchestration(
+        pipeline_id,
+        integration=integration,
+        auth=auth,
+        fingerprint=fingerprint,
+        payload=payload,
+    )
+
+
+@router.get(
+    "/api/episode-pipelines/{pipeline_id}/orchestration/status",
+    status_code=status.HTTP_200_OK,
+)
+async def get_episode_orchestration_status_route(
+    pipeline_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """查询剧集托管运行状态与 agent_runtime 事件游标。"""
+    integration, auth, fingerprint = await _episode_agent_identity(
+        request, authorization, x_user_role, write=False
+    )
+    return await episode_service.get_episode_orchestration_status(
+        pipeline_id,
+        integration=integration,
+        auth=auth,
+        fingerprint=fingerprint,
+    )
+
+
+@router.post(
+    "/api/episode-pipelines/{pipeline_id}/orchestration/pause",
+    status_code=status.HTTP_200_OK,
+)
+async def pause_episode_orchestration_route(
+    pipeline_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """暂停活跃剧集托管并递增围栏代际，开放人工手改。"""
+    integration, auth, fingerprint = await _episode_agent_identity(
+        request, authorization, x_user_role, write=True
+    )
+    payload = await _json(request)
+    return await episode_service.pause_episode_orchestration(
+        pipeline_id,
+        integration=integration,
+        auth=auth,
+        fingerprint=fingerprint,
+        reason=str(payload.get("reason") or ""),
+    )
+
+
+@router.post(
+    "/api/episode-pipelines/{pipeline_id}/orchestration/resume",
+    status_code=status.HTTP_200_OK,
+)
+async def resume_episode_orchestration_route(
+    pipeline_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """校验最新 expected_version 后恢复托管并将手改快照注入下游。"""
+    integration, auth, fingerprint = await _episode_agent_identity(
+        request, authorization, x_user_role, write=True
+    )
+    payload = await _json(request)
+    return await episode_service.resume_episode_orchestration(
+        pipeline_id,
+        integration=integration,
+        auth=auth,
+        fingerprint=fingerprint,
+        expected_version=payload.get("expected_version"),
+        target_stage=payload.get("target_stage"),
+    )
+
+
+@router.post(
+    "/api/episode-pipelines/{pipeline_id}/orchestration/cancel",
+    status_code=status.HTTP_200_OK,
+)
+async def cancel_episode_orchestration_route(
+    pipeline_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """取消活跃剧集托管并阻断迟到回写。"""
+    integration, auth, fingerprint = await _episode_agent_identity(
+        request, authorization, x_user_role, write=True
+    )
+    payload = await _json(request)
+    return await episode_service.cancel_episode_orchestration(
+        pipeline_id,
+        integration=integration,
+        auth=auth,
+        fingerprint=fingerprint,
+        reason=str(payload.get("reason") or ""),
+    )
