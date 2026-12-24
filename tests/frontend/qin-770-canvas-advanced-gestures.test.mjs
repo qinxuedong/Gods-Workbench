@@ -863,3 +863,97 @@ test('风险项：Ctrl 松开 / Esc 撤销轨迹不改拓扑；慢保存（300ms
   assert.equal(host409.engine.statusBanner?.kind, 'conflict');
   assert.match(host409.engine.statusBanner?.message || '', /已回滚本地拓扑/);
 });
+
+test('P1-2 回归：斜切删除 / 划断连线 / 替换确认保存在途（300ms 延迟）切换画布，旧画布回滚不得覆盖新画布拓扑', async () => {
+  const newCanvasPayload = {
+    id: 'cv-new-target',
+    canvas_id: 'cv-new-target',
+    project_id: 'proj-demo',
+    version: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
+        entity_id: 'new-node',
+        kind: 'text_prompt',
+        title: '新画布唯一节点',
+        position: { x: 100, y: 100 },
+        params: { text: 'new canvas' },
+      },
+    ],
+    connections: [],
+  };
+
+  function createSwitchableFetch(delayMs) {
+    const oldServer = createCanvasServerMock(makeInitialCanvas(), { delayMs });
+    return async function fetchImpl(url, init = {}) {
+      const u = String(url);
+      if (u.includes('/api/canvases/cv-new-target')) {
+        return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(newCanvasPayload)) };
+      }
+      return oldServer.fetchImpl(url, init);
+    };
+  }
+
+  // (1) 斜切删除保存在途切画布
+  {
+    const { win, doc, MiniEvent, engine } = createDomHost(createSwitchableFetch(300));
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+
+    const stageEl = doc.getElementById('canvasTopologyStage');
+    stageEl.dispatchEvent(new MiniEvent('mousedown', { button: 0, ctrlKey: true, clientX: 60, clientY: 80 }));
+    win.dispatchEvent(new MiniEvent('mousemove', { button: 0, ctrlKey: true, clientX: 340, clientY: 290 }));
+    win.dispatchEvent(new MiniEvent('mouseup', { button: 0, ctrlKey: true, clientX: 340, clientY: 290 }));
+
+    // 旧画布 PATCH 仍在 300ms 在途时立即切换到新画布
+    await engine.loadAndRenderCanvas('cv-new-target', { project_id: 'proj-demo' });
+    assert.deepEqual(engine.nodes.map((n) => n.entity_id), ['new-node']);
+
+    // 等待旧画布延迟请求落回，验证新画布拓扑与提示条未被旧快照污染
+    await new Promise((r) => setTimeout(r, 360));
+    assert.equal(engine.currentCanvasId, 'cv-new-target');
+    assert.deepEqual(engine.nodes.map((n) => n.entity_id), ['new-node']);
+    assert.equal(engine.connections.length, 0);
+    assert.equal(engine.statusBanner, null);
+  }
+
+  // (2) Ctrl+右键划断连线保存在途切画布
+  {
+    const { win, doc, MiniEvent, engine } = createDomHost(createSwitchableFetch(300));
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+
+    const stageEl = doc.getElementById('canvasTopologyStage');
+    stageEl.dispatchEvent(new MiniEvent('mousedown', { button: 2, ctrlKey: true, clientX: 375, clientY: 110 }));
+    win.dispatchEvent(new MiniEvent('mousemove', { button: 2, ctrlKey: true, clientX: 375, clientY: 360 }));
+    win.dispatchEvent(new MiniEvent('mouseup', { button: 2, ctrlKey: true, clientX: 375, clientY: 360 }));
+
+    await engine.loadAndRenderCanvas('cv-new-target', { project_id: 'proj-demo' });
+    await new Promise((r) => setTimeout(r, 360));
+    assert.equal(engine.currentCanvasId, 'cv-new-target');
+    assert.deepEqual(engine.nodes.map((n) => n.entity_id), ['new-node']);
+    assert.equal(engine.connections.length, 0);
+  }
+
+  // (3) 替换确认保存在途切画布
+  {
+    const { win, doc, MiniEvent, engine } = createDomHost(createSwitchableFetch(300));
+    await engine.loadAndRenderCanvas('cv-qin770', { project_id: 'proj-demo' });
+
+    const nodeAEl = doc.querySelector('[data-node-id="node-img-a"]');
+    nodeAEl.dispatchEvent(new MiniEvent('mousedown', { button: 0, clientX: 460, clientY: 460 }));
+    win.dispatchEvent(new MiniEvent('mousemove', { button: 0, clientX: 460, clientY: 200 }));
+    win.dispatchEvent(new MiniEvent('mouseup', { button: 0, clientX: 460, clientY: 200 }));
+
+    const dialog = doc.querySelector('[data-gesture-dialog="replace-node"]');
+    assert.ok(dialog);
+    dialog.querySelector('[data-replace-action="confirm"]').click();
+
+    // 提交在途切换画布：旧确认弹窗应同步关闭，且 300ms 后旧回包不得覆盖新画布
+    await engine.loadAndRenderCanvas('cv-new-target', { project_id: 'proj-demo' });
+    assert.equal(doc.querySelector('[data-gesture-dialog="replace-node"]'), null);
+    await new Promise((r) => setTimeout(r, 360));
+    assert.equal(engine.currentCanvasId, 'cv-new-target');
+    assert.deepEqual(engine.nodes.map((n) => n.entity_id), ['new-node']);
+    assert.equal(engine.connections.length, 0);
+    assert.equal(engine.statusBanner, null);
+  }
+});

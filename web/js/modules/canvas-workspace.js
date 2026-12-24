@@ -947,6 +947,7 @@
       if (this.saveInFlight) return { ok: false, error: '正在保存中' };
 
       const targetCanvasId = this.currentCanvasId;
+      const targetLoadSeq = this.canvasLoadSeq;
       const projectId = String(this.currentCanvasMeta?.project_id || '').trim();
       const payload = this.buildSavePayload();
 
@@ -964,7 +965,7 @@
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
-        if (this.currentCanvasId !== targetCanvasId) {
+        if (this.currentCanvasId !== targetCanvasId || this.canvasLoadSeq !== targetLoadSeq) {
           return { ok: false, cancelled: true };
         }
 
@@ -989,14 +990,16 @@
         this.updateVersionBadge();
         return { ok: true, version: newVersion };
       } catch (err) {
-        if (this.currentCanvasId !== targetCanvasId) return { ok: false, cancelled: true };
+        if (this.currentCanvasId !== targetCanvasId || this.canvasLoadSeq !== targetLoadSeq) {
+          return { ok: false, cancelled: true };
+        }
         const msg = err?.message || '保存拓扑网络异常';
         this.setSaveStatus('error');
         this.showBanner('error', `${msg}（当前画布编辑已保留）`);
         return { ok: false, message: msg };
       } finally {
         this.saveInFlight = false;
-        if (this.saveStatus === 'saving') {
+        if (this.currentCanvasId === targetCanvasId && this.canvasLoadSeq === targetLoadSeq && this.saveStatus === 'saving') {
           this.setSaveStatus(this.isDirty ? 'dirty' : 'clean');
         }
       }

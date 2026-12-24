@@ -476,6 +476,7 @@
       this.suppressNextContextMenu = false;
       this.replaceHoverTarget = null;
       this.replaceDialogState = null;
+      this.gestureEpoch = 0;
       this._boundKeyUp = (e) => this.handleKeyUp(e);
       this._boundBlur = () => this.cancelSlash();
 
@@ -510,6 +511,23 @@
       }
       this.trailSvgEl = existing;
       return existing;
+    }
+
+    createCommitToken() {
+      return {
+        canvasId: this.engine.currentCanvasId,
+        canvasLoadSeq: this.engine.canvasLoadSeq,
+        epoch: this.gestureEpoch,
+      };
+    }
+
+    isCommitTokenActive(token) {
+      return Boolean(
+        token
+        && token.canvasId === this.engine.currentCanvasId
+        && token.canvasLoadSeq === this.engine.canvasLoadSeq
+        && token.epoch === this.gestureEpoch
+      );
     }
 
     snapshotTopology() {
@@ -760,7 +778,11 @@
       this.engine.render();
 
       if (!this.engine.currentCanvasId) return { ok: true, localOnly: true };
+      const token = this.createCommitToken();
       const saveRes = await this.engine.saveTopology();
+      if (saveRes?.cancelled || !this.isCommitTokenActive(token)) {
+        return { ok: false, cancelled: true, stale: true };
+      }
       if (!saveRes?.ok) {
         this.restoreTopologySnapshot(snapshot);
         const kind = saveRes?.status === 409 ? 'conflict' : 'error';
@@ -788,7 +810,11 @@
       this.engine.renderWires();
 
       if (!this.engine.currentCanvasId) return { ok: true, localOnly: true };
+      const token = this.createCommitToken();
       const saveRes = await this.engine.saveTopology();
+      if (saveRes?.cancelled || !this.isCommitTokenActive(token)) {
+        return { ok: false, cancelled: true, stale: true };
+      }
       if (!saveRes?.ok) {
         this.restoreTopologySnapshot(snapshot);
         const kind = saveRes?.status === 409 ? 'conflict' : 'error';
@@ -1074,8 +1100,14 @@
         return { ok: true, localOnly: true };
       }
 
+      const token = this.createCommitToken();
       const saveRes = await this.engine.saveTopology();
-      this.closeReplaceDialogDom();
+      if (this.replaceDialogState === state) {
+        this.closeReplaceDialogDom();
+      }
+      if (saveRes?.cancelled || !this.isCommitTokenActive(token)) {
+        return { ok: false, cancelled: true, stale: true };
+      }
       if (!saveRes?.ok) {
         this.restoreTopologySnapshot(snapshot);
         const kind = saveRes?.status === 409 ? 'conflict' : 'error';
@@ -1095,10 +1127,15 @@
     }
 
     cancelAll() {
+      this.gestureEpoch += 1;
       this.cancelSlash();
       this.clearReplaceHoverTarget();
-      if (this.replaceDialogState && !this.replaceDialogState.submitting) {
-        this.cancelReplaceDialog();
+      if (this.replaceDialogState) {
+        if (!this.replaceDialogState.submitting) {
+          this.cancelReplaceDialog();
+        } else {
+          this.closeReplaceDialogDom();
+        }
       }
       this.suppressNextContextMenu = false;
     }
