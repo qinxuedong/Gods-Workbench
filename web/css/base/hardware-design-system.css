@@ -1405,6 +1405,1893 @@ table tbody td {
 
 :is(.gw-shell,.gw-signal) :is([role="alert"], .directory-error, .error-message) { min-width:0; overflow-wrap:anywhere; white-space:normal; }
 
+/* QIN-772 GW-UI-THM-01 start */
+/* ==========================================================================
+   GW-UI-THM-01（QIN-772）全站浅色主题兼容层
+   仅匹配 html[data-theme="light"]；暗色默认路径零新增命中。
+   说明：原生媒体预览画布、推子灯条/状态灯点、顶栏棱彩微球、用户画布内容与全屏 Coverflow 保留原色。
+   ========================================================================== */
+
+/* 页面底盘与外壳 */
+html[data-theme="light"],
+html[data-theme="light"] body,
+html[data-theme="light"] body.gw-shell,
+html[data-theme="light"] body.gw-signal {
+  background-color: var(--chassis-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .main-canvas-bg {
+  background-color: var(--gw-surface-card) !important;
+  background-image: none !important;
+}
+
+/* 顶栏主控台：浅铝阳极面板 + 内凹浅槽 + 深色刻字 */
+html[data-theme="light"] body .topbar-master-deck {
+  background: linear-gradient(180deg, rgb(247, 246, 242) 0%, rgb(234, 232, 226) 100%) !important;
+  background-color: var(--gw-surface-panel) !important;
+  border-color: var(--gw-line-strong) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .1), inset 0 1px 0 rgb(255 255 255 / .9) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck > div[class~="absolute"][class~="inset-0"][class*="bg-gradient-to-b"],
+html[data-theme="light"] body .topbar-master-deck .oled-ambient-pixel {
+  background-image: none !important;
+  background-color: transparent !important;
+  opacity: 0 !important;
+}
+html[data-theme="light"] body .topbar-master-deck .recessed-deck-slot,
+html[data-theme="light"] body .topbar-master-deck .recessed-bevel,
+html[data-theme="light"] body .topbar-master-deck .bay-inset,
+html[data-theme="light"] body .topbar-master-deck .hw-bay-inset {
+  background: var(--gw-inset-surface) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .12), 0 1px 0 rgb(255 255 255 / .8) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .uv-top-module,
+html[data-theme="light"] body .topbar-master-deck .uv-trapezoid-mount,
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing {
+  background-color: var(--gw-inset-surface) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="0b0d13"] {
+  fill: rgb(229, 227, 220) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="dfc384"],
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="eddab3"],
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="fae2c8"] {
+  fill: rgb(117, 85, 28) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .uv-hub-percent {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .uv-bottom-hub {
+  background: linear-gradient(180deg, rgb(248, 247, 243) 0%, rgb(230, 228, 221) 100%) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .12) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .clock-main,
+html[data-theme="light"] body .topbar-master-deck .pill-capsule-value,
+html[data-theme="light"] body .topbar-master-deck time {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .chassis-label {
+  color: var(--gw-text-muted) !important;
+}
+
+/* 左侧总线与侧栏树卡（压过公共层高特异度卡片规则与页面 ID 规则） */
+html[data-theme="light"] body .gw-side-bus-unified,
+html[data-theme="light"] body aside.gw-page-side,
+html[data-theme="light"] body aside .gw-side-bus-unified,
+html[data-theme="light"] body .left-bus-sidebar,
+html[data-theme="light"] body aside.gw-side-bus-unified {
+  background: linear-gradient(180deg, rgb(243, 242, 238) 0%, rgb(233, 231, 224) 100%) !important;
+  background-color: var(--gw-surface-panel) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]),
+html[data-theme="light"] body aside :is(.tree-node-card, [data-section], [data-asset-category]),
+html[data-theme="light"] body #assetVaultSidebar #assetCategories :is(.tree-node-card, [data-section], [data-asset-category]),
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .05), inset 0 1px 0 rgb(255 255 255 / .85) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]):is(:hover, .active, .is-active, [data-active="true"], [aria-pressed="true"]),
+html[data-theme="light"] body aside :is(.tree-node-card, [data-section], [data-asset-category]):is(:hover, .active, .is-active, [data-active="true"], [aria-pressed="true"]),
+html[data-theme="light"] body #assetVaultSidebar #assetCategories :is(.tree-node-card, [data-section], [data-asset-category]):is(:hover, .active, .is-active, [data-active="true"], [aria-pressed="true"]),
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button:is(:hover, .active, .is-active) {
+  background: rgb(241, 232, 210) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .tree-node-card :is(span, strong, small),
+html[data-theme="light"] body aside .tree-node-card :is(span, strong, small),
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button .asset-shell-nav-label {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body aside :is(.tree-node-card, .asset-shell-nav-button) :is(.text-slate-400, .asset-shell-nav-count, small),
+html[data-theme="light"] body aside .asset-shell-twisty {
+  color: var(--gw-text-muted) !important;
+}
+/* 资产库树展开箭头与叶行短线保留金色图形标记：亮底取实心琥珀金，覆盖侧栏文字色桥接（6 类权重压过 :is/:not 组合的 5 类 !important 文字色规则） */
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"],
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:hover,
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:focus-visible,
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"] > svg {
+  color: rgb(176, 122, 20) !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button:not(.has-tree-toggle)::before {
+  background: rgb(176, 122, 20) !important;
+}
+
+/* 卡片、内槽、凹槽面板 */
+html[data-theme="light"] body .champagne-card,
+html[data-theme="light"] body .panel,
+html[data-theme="light"] body .panel-frame,
+html[data-theme="light"] body .chassis-panel,
+html[data-theme="light"] body .hardware-card,
+html[data-theme="light"] body .panel-card {
+  background: linear-gradient(165deg, var(--card-start) 0%, var(--card-end) 100%) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 6px 16px rgb(45 42 34 / .08), inset 0 1px 0 rgb(255 255 255 / .85) !important;
+}
+html[data-theme="light"] body .bay-inset,
+html[data-theme="light"] body .hw-bay-inset,
+html[data-theme="light"] body .card-inset,
+html[data-theme="light"] body .inset-well,
+html[data-theme="light"] body .gw-inset {
+  background: var(--gw-inset-surface) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .1), 0 1px 0 rgb(255 255 255 / .8) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .bay-inset :is(h1, h2, h3, h4, strong, th),
+html[data-theme="light"] body .champagne-card :is(h1, h2, h3, h4, strong) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .bay-inset :is(p, span, small, label, .text-slate-400),
+html[data-theme="light"] body .champagne-card .gw-muted {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-signal.gw-legacy-signal .champagne-card,
+html[data-theme="light"] body.gw-legacy-signal .champagne-card {
+  background: var(--gw-surface-card) !important;
+}
+
+/* 输入凹槽（原生 select 保留系统箭头背景图） */
+html[data-theme="light"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
+html[data-theme="light"] body textarea {
+  background-color: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .1) !important;
+}
+html[data-theme="light"] body select {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .1) !important;
+}
+html[data-theme="light"] body select option {
+  background-color: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+html[data-theme="light"] body textarea:focus-visible,
+html[data-theme="light"] body select:focus-visible {
+  outline: 2px solid var(--gw-focus-color) !important;
+  outline-offset: 1px !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body ::placeholder {
+  color: var(--gw-text-muted) !important;
+  opacity: 1 !important;
+}
+html[data-theme="light"] body input:disabled,
+html[data-theme="light"] body textarea:disabled,
+html[data-theme="light"] body select:disabled {
+  background-color: rgb(222, 221, 216) !important;
+  color: rgb(82, 87, 95) !important;
+  border-color: rgb(188, 190, 186) !important;
+}
+
+/* 表格与列表 */
+html[data-theme="light"] body table {
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body thead th {
+  background-color: var(--gw-surface-panel) !important;
+  color: var(--gw-text-muted) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body tbody td {
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body tbody tr:nth-child(even) {
+  background-color: rgb(30 32 36 / .03);
+}
+html[data-theme="light"] body tbody tr:hover {
+  background-color: rgb(241, 232, 210 / .7) !important;
+}
+
+/* 弹窗、抽屉、菜单、右键菜单 */
+html[data-theme="light"] body .hw-modal-dialog,
+html[data-theme="light"] body .hw-drawer-panel,
+html[data-theme="light"] body [role="dialog"]:not(.gw-coverflow-overlay):not(.gw-coverflow--fullscreen),
+html[data-theme="light"] body .modal-panel,
+html[data-theme="light"] body .dialog-panel,
+html[data-theme="light"] body .menu-panel,
+html[data-theme="light"] body [role="menu"] {
+  background-color: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .hw-modal-dialog :is(h1, h2, h3, h4, .modal-title, strong),
+html[data-theme="light"] body .hw-drawer-panel :is(h1, h2, h3, h4, strong) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [role="option"],
+html[data-theme="light"] body [role="menuitem"] {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [role="option"][aria-selected="true"],
+html[data-theme="light"] body [role="option"]:hover,
+html[data-theme="light"] body [role="menuitem"]:hover {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gw-text) !important;
+}
+
+/* 模态遮罩：浅铝主题下保留半透明压暗遮罩（模态遮罩豁免） */
+html[data-theme="light"] body .hw-modal-backdrop,
+html[data-theme="light"] body .hw-drawer-backdrop,
+html[data-theme="light"] body [class~="fixed"][class~="inset-0"][class~="bg-black"],
+html[data-theme="light"] body [class~="fixed"][class~="inset-0"][class*="bg-black/"] {
+  background-color: rgb(30 32 36 / .32) !important;
+  background-image: none !important;
+}
+
+/* 真实项目日历弹窗（hardware-telemetry.js 动态创建 .gw-project-calendar-*） */
+html[data-theme="light"] body .gw-project-calendar-dialog,
+html[data-theme="light"] body #gwProjectCalendarDialog {
+  background-color: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-project-calendar-shell {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-project-calendar-head {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-project-calendar-kicker,
+html[data-theme="light"] body .gw-calendar-axis,
+html[data-theme="light"] body .gw-calendar-unscheduled h3 {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-project-calendar-head h2,
+html[data-theme="light"] body .gw-calendar-row > strong {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-project-calendar-head p,
+html[data-theme="light"] body .gw-calendar-axis > div,
+html[data-theme="light"] body .gw-calendar-loading,
+html[data-theme="light"] body .gw-calendar-empty,
+html[data-theme="light"] body .gw-calendar-unscheduled button small,
+html[data-theme="light"] body .gw-project-calendar-foot {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-calendar-empty strong {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-project-calendar-close,
+html[data-theme="light"] body .gw-calendar-empty button,
+html[data-theme="light"] body .gw-calendar-unscheduled button {
+  background: var(--gw-surface-overlay) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-calendar-grid {
+  border-top-color: var(--gw-border) !important;
+  background: repeating-linear-gradient(90deg, rgb(45 42 34 / .06) 0, rgb(45 42 34 / .06) 1px, transparent 1px, transparent 12.5%) !important;
+}
+html[data-theme="light"] body .gw-calendar-bar-ivory {
+  background: rgb(255, 255, 255) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-calendar-bar-obsidian {
+  background: rgb(241, 232, 210) !important;
+  border-color: var(--gold-primary) !important;
+  color: rgb(96, 70, 22) !important;
+}
+html[data-theme="light"] body .gw-calendar-bar-emerald {
+  background: rgb(231, 245, 237) !important;
+  border-color: var(--gw-success) !important;
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body .gw-calendar-bar-gold {
+  background: linear-gradient(180deg, rgb(238, 222, 182) 0%, rgb(212, 181, 108) 100%) !important;
+  border-color: rgb(158, 122, 52) !important;
+  color: rgb(23, 17, 7) !important;
+}
+html[data-theme="light"] body .gw-calendar-now {
+  background: var(--gw-error) !important;
+}
+html[data-theme="light"] body .gw-calendar-now b {
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body .gw-calendar-unscheduled {
+  border-top-color: var(--gw-border) !important;
+}
+
+/* 空态、加载态、错误与警告横幅、Toast */
+html[data-theme="light"] body .gw-empty,
+html[data-theme="light"] body .empty-state,
+html[data-theme="light"] body .loading-state {
+  background-color: var(--gw-inset-surface) !important;
+  color: var(--gw-text-muted) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body :is([role="alert"], .directory-error, .error-message, .error-banner, .alert-error) {
+  background-color: var(--gw-error-bg) !important;
+  color: var(--gw-error) !important;
+  border-color: var(--gw-error-border) !important;
+}
+html[data-theme="light"] body :is(.alert-warning, .warning-banner) {
+  background-color: var(--gw-warning-bg) !important;
+  color: var(--gw-warning) !important;
+  border-color: var(--gw-warning-border) !important;
+}
+html[data-theme="light"] body :is(.alert-success, .success-banner) {
+  background-color: var(--gw-success-bg) !important;
+  color: var(--gw-success) !important;
+  border-color: var(--gw-success-border) !important;
+}
+html[data-theme="light"] body .topbar-toast-active,
+html[data-theme="light"] body .toast-banner,
+html[data-theme="light"] body .toast-message {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+  box-shadow: 0 8px 24px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] body .topbar-toast-active.toast-error,
+html[data-theme="light"] body .toast-banner.is-error {
+  border-color: var(--gw-error) !important;
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body .topbar-toast-btn {
+  background: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .topbar-toast-btn:hover {
+  background: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+}
+
+/* 设置页局部 Token（压过 .gw-settings-page 自身定义） */
+html[data-theme="light"] body .gw-settings-page {
+  --gw-settings-card-background: rgb(252, 251, 248) !important;
+  --gw-settings-card-border: rgb(198, 196, 188) !important;
+  --gw-settings-field-background: rgb(255, 255, 255) !important;
+  --gw-settings-field-text: rgb(30, 32, 36) !important;
+  --gw-settings-field-border: rgb(198, 196, 188) !important;
+}
+
+/* 工具类映射：暗色任意值背景与常见暗色 Tailwind 背景 */
+html[data-theme="light"] body [class~="bg-[\23 040508]"],
+html[data-theme="light"] body [class~="bg-[\23 050608]"],
+html[data-theme="light"] body [class~="bg-[\23 050609]"],
+html[data-theme="light"] body [class~="bg-[\23 060709]"],
+html[data-theme="light"] body [class~="bg-[\23 06080c]"],
+html[data-theme="light"] body [class~="bg-[\23 07080c]"],
+html[data-theme="light"] body [class~="bg-[\23 07090e]"],
+html[data-theme="light"] body [class~="bg-[\23 090a0d]"],
+html[data-theme="light"] body [class~="bg-[\23 090a0e]"],
+html[data-theme="light"] body [class~="bg-[\23 090b0e]"],
+html[data-theme="light"] body [class~="bg-[\23 0a0d14]"],
+html[data-theme="light"] body [class~="bg-[\23 0b0d11]"],
+html[data-theme="light"] body [class~="bg-[\23 0b0d12]"],
+html[data-theme="light"] body [class~="bg-[\23 0b0d13]"],
+html[data-theme="light"] body [class~="bg-[\23 0c0d12]"],
+html[data-theme="light"] body [class~="bg-[\23 0c0e14]"],
+html[data-theme="light"] body [class~="bg-[\23 0d0f14]"],
+html[data-theme="light"] body [class~="bg-[\23 0d1017]"],
+html[data-theme="light"] body [class~="bg-[\23 0e1017]"],
+html[data-theme="light"] body [class~="bg-[\23 0e1117]"],
+html[data-theme="light"] body [class~="bg-[\23 0e1118]"],
+html[data-theme="light"] body [class~="bg-[\23 101217]"],
+html[data-theme="light"] body [class~="bg-[\23 101218]"],
+html[data-theme="light"] body [class~="bg-[\23 10131b]"],
+html[data-theme="light"] body [class~="bg-[\23 11131a]"],
+html[data-theme="light"] body [class~="bg-[\23 121419]"],
+html[data-theme="light"] body [class~="bg-[\23 12141a]"],
+html[data-theme="light"] body [class~="bg-[\23 12141c]"],
+html[data-theme="light"] body [class~="bg-[\23 12151e]"],
+html[data-theme="light"] body [class~="bg-[\23 121620]"],
+html[data-theme="light"] body [class~="bg-[\23 13161f]"],
+html[data-theme="light"] body [class~="bg-[\23 14161f]"],
+html[data-theme="light"] body [class~="bg-[\23 141720]"],
+html[data-theme="light"] body [class~="bg-[\23 141721]"],
+html[data-theme="light"] body [class~="bg-[\23 141822]"],
+html[data-theme="light"] body [class~="bg-[\23 151822]"],
+html[data-theme="light"] body [class~="bg-[\23 161822]"],
+html[data-theme="light"] body [class~="bg-[\23 161923]"],
+html[data-theme="light"] body [class~="bg-[\23 161a24]"],
+html[data-theme="light"] body [class~="bg-[\23 171a22]"],
+html[data-theme="light"] body [class~="bg-[\23 171a23]"],
+html[data-theme="light"] body [class~="bg-[\23 181a22]"],
+html[data-theme="light"] body [class~="bg-[\23 181c26]"],
+html[data-theme="light"] body [class~="bg-[\23 1b1e2a]"],
+html[data-theme="light"] body [class~="bg-[\23 1e222e]"],
+html[data-theme="light"] body [class~="bg-[\23 1e2230]"],
+html[data-theme="light"] body [class~="bg-[\23 20232f]"],
+html[data-theme="light"] body [class~="bg-[\23 252933]"],
+html[data-theme="light"] body [class~="bg-[\23 625c50]"]
+{
+  background-color: var(--gw-surface-card) !important;
+  background-image: none !important;
+}
+
+html[data-theme="light"] body [class~="bg-[\23 06070a]"],
+html[data-theme="light"] body [class~="bg-[\23 07080b]"],
+html[data-theme="light"] body [class~="bg-[\23 08090d]"],
+html[data-theme="light"] body [class~="bg-[\23 080a0d]"],
+html[data-theme="light"] body [class~="bg-[\23 080a0e]"],
+html[data-theme="light"] body [class~="bg-[\23 090b0f]"],
+html[data-theme="light"] body [class~="bg-[\23 090b10]"],
+html[data-theme="light"] body [class~="bg-[\23 0a0b0f]"],
+html[data-theme="light"] body [class~="bg-[\23 0a0c10]"],
+html[data-theme="light"] body [class~="bg-[\23 0b0c10]"],
+html[data-theme="light"] body [class~="bg-[\23 0c0e13]"]
+{
+  background-color: var(--gw-control-bg) !important;
+  background-image: none !important;
+}
+
+html[data-theme="light"] body [class~="bg-black"]
+{
+  background-color: var(--gw-surface-card) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body [class~="bg-black/20"],
+html[data-theme="light"] body [class~="bg-black/30"],
+html[data-theme="light"] body [class~="bg-black/40"],
+html[data-theme="light"] body [class~="bg-black/50"],
+html[data-theme="light"] body [class~="bg-black/60"],
+html[data-theme="light"] body [class~="bg-black/[0.4]"]
+{
+  background-color: rgb(252 251 248 / .94) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body [class~="bg-slate-900"],
+html[data-theme="light"] body [class~="bg-slate-800"],
+html[data-theme="light"] body [class~="bg-zinc-900"],
+html[data-theme="light"] body [class~="bg-zinc-800"],
+html[data-theme="light"] body [class~="bg-neutral-900"],
+html[data-theme="light"] body [class~="bg-gray-900"]
+{
+  background-color: var(--gw-surface-card) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body [class~="bg-white/5"],
+html[data-theme="light"] body [class~="bg-white/10"],
+html[data-theme="light"] body [class~="bg-white/15"],
+html[data-theme="light"] body [class~="bg-white/[0.03]"],
+html[data-theme="light"] body [class~="bg-white/[0.04]"],
+html[data-theme="light"] body [class~="bg-white/[0.06]"]
+{
+  background-color: var(--gw-inset-surface) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body [class~="bg-white"] {
+  background-color: var(--gw-surface-overlay) !important;
+}
+
+/* 工具类映射：灰白文字 */
+html[data-theme="light"] body [class~="text-white"],
+html[data-theme="light"] body [class~="text-slate-100"],
+html[data-theme="light"] body [class~="text-slate-200"],
+html[data-theme="light"] body [class~="text-slate-300"],
+html[data-theme="light"] body [class~="text-neutral-100"],
+html[data-theme="light"] body [class~="text-neutral-200"],
+html[data-theme="light"] body [class~="text-neutral-300"],
+html[data-theme="light"] body [class~="text-gray-100"],
+html[data-theme="light"] body [class~="text-gray-200"]
+{
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [class~="text-slate-400"],
+html[data-theme="light"] body [class~="text-slate-500"],
+html[data-theme="light"] body [class~="text-neutral-400"],
+html[data-theme="light"] body [class~="text-neutral-500"],
+html[data-theme="light"] body [class~="text-gray-400"],
+html[data-theme="light"] body [class~="text-gray-500"]
+{
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body [class~="text-amber-200"],
+html[data-theme="light"] body [class~="text-amber-300"],
+html[data-theme="light"] body [class~="text-amber-400"],
+html[data-theme="light"] body [class~="text-yellow-300"]
+{
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body [class~="text-cyan-200"],
+html[data-theme="light"] body [class~="text-cyan-300"],
+html[data-theme="light"] body [class~="text-cyan-400"],
+html[data-theme="light"] body [class~="text-sky-300"],
+html[data-theme="light"] body [class~="text-sky-400"]
+{
+  color: var(--gw-info) !important;
+}
+html[data-theme="light"] body [class~="text-emerald-200"],
+html[data-theme="light"] body [class~="text-emerald-300"],
+html[data-theme="light"] body [class~="text-emerald-400"]
+{
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body [class~="text-rose-300"],
+html[data-theme="light"] body [class~="text-rose-400"],
+html[data-theme="light"] body [class~="text-red-300"],
+html[data-theme="light"] body [class~="text-red-400"]
+{
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body [class~="text-purple-300"],
+html[data-theme="light"] body [class~="text-purple-400"],
+html[data-theme="light"] body [class~="text-violet-300"]
+{
+  color: rgb(109, 40, 217) !important;
+}
+
+/* 工具类映射：亮色任意值文字 text-[#...] */
+html[data-theme="light"] body [class~="text-[\23 d7c59f]"],
+html[data-theme="light"] body [class~="text-[\23 dfc384]"],
+html[data-theme="light"] body [class~="text-[\23 eddab3]"],
+html[data-theme="light"] body [class~="text-[\23 fae2c8]"],
+html[data-theme="light"] body [class~="text-[\23 ffb689]"]
+{
+  color: var(--gold-primary) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 c084fc]"]
+{
+  color: rgb(106, 78, 140) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 38bdf8]"]
+{
+  color: rgb(38, 98, 127) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 c3e7ff]"]
+{
+  color: rgb(79, 92, 103) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 cfd3e2]"]
+{
+  color: rgb(88, 91, 100) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 a4a8b8]"]
+{
+  color: rgb(88, 91, 102) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 a0a5b8]"]
+{
+  color: rgb(88, 91, 103) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 e1e4ed]"]
+{
+  color: rgb(88, 91, 98) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 d4d8e5]"]
+{
+  color: rgb(88, 91, 99) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 e3e2e6]"]
+{
+  color: rgb(89, 90, 95) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 c2c6d4]"]
+{
+  color: rgb(89, 91, 100) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 9a9da8]"]
+{
+  color: rgb(89, 92, 100) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 f5efe5]"]
+{
+  color: rgb(90, 90, 91) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 f0eae1]"]
+{
+  color: rgb(91, 90, 92) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 f2ede4]"]
+{
+  color: rgb(92, 91, 93) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 f4eee4]"]
+{
+  color: rgb(92, 92, 93) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 f5ebd7]"]
+{
+  color: rgb(93, 91, 89) !important;
+}
+
+html[data-theme="light"] body [class~="text-[\23 9e9686]"]
+{
+  color: rgb(94, 90, 85) !important;
+}
+
+/* 工具类映射：浅透明白边与暗灰边 */
+html[data-theme="light"] body [class~="border-white/5"],
+html[data-theme="light"] body [class~="border-white/10"],
+html[data-theme="light"] body [class~="border-white/15"],
+html[data-theme="light"] body [class~="border-white/20"],
+html[data-theme="light"] body [class~="border-white/25"],
+html[data-theme="light"] body [class~="border-slate-700"],
+html[data-theme="light"] body [class~="border-slate-800"],
+html[data-theme="light"] body [class~="border-zinc-700"],
+html[data-theme="light"] body [class~="border-zinc-800"],
+html[data-theme="light"] body [class~="border-neutral-700"]
+{
+  border-color: var(--gw-border) !important;
+}
+
+/* 侧栏总线金条在浅底上改古铜，防止浅金线条消失在白底上 */
+html[data-theme="light"] body aside [class~="bg-[ dfc384]"] {
+  background-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .tree-node-card :is(h3, h4),
+html[data-theme="light"] body .asset-shell-section-title {
+  color: var(--gw-text) !important;
+}
+
+/* 内联浅色文字兜底（动态注入的硬编码白字同样收敛） */
+html[data-theme="light"] body [style*="color:"][style*="ffffff"] {
+  color: var(--gw-text) !important;
+}
+
+/* 树卡内层文字：压过 .topbar-master-deck ~ * .tree-node-card.active * 的浅金强制继承 */
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card :is(span, div, strong, small, p, h3, h4, i),
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card.active :is(span, div, strong, small, p, h3, h4, i) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card [id$="Count"],
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card [id$="Badge"],
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card .count-badge {
+  color: var(--gold-primary) !important;
+}
+
+/* 侧栏通用分组标题 */
+html[data-theme="light"] body .gw-side-bus-group-heading,
+html[data-theme="light"] body .asset-shell-nav-group-heading {
+  color: var(--gold-primary) !important;
+}
+
+/* 带透明度修饰的亮色工具类文字 */
+html[data-theme="light"] body [class~="text-cyan-400/80"],
+html[data-theme="light"] body [class~="text-cyan-300/80"],
+html[data-theme="light"] body [class~="text-sky-400/80"]
+{
+  color: var(--gw-info) !important;
+}
+html[data-theme="light"] body [class~="text-amber-200/80"],
+html[data-theme="light"] body [class~="text-amber-300/80"],
+html[data-theme="light"] body [class~="text-amber-200/90"]
+{
+  color: var(--gw-warning) !important;
+}
+
+/* 半透明黑遮罩工具类（非模态遮罩时统一浅毛玻璃，模态遮罩由上方 fixed inset-0 规则接管） */
+html[data-theme="light"] body [class~="bg-black/70"],
+html[data-theme="light"] body [class~="bg-black/80"],
+html[data-theme="light"] body [class~="bg-black/90"]
+{
+  background-color: rgb(252 251 248 / .9) !important;
+  background-image: none !important;
+}
+
+/* 金属旋钮与推子槽：浅铝拉丝旋钮帽 + 古铜指针（几何尺寸不变） */
+html[data-theme="light"] body .hw-master-dial-housing,
+html[data-theme="light"] body .hw-knob-cylinder,
+html[data-theme="light"] body .hw-mini-knob,
+html[data-theme="light"] body .hw-knob-center-inset {
+  background: linear-gradient(145deg, rgb(252, 251, 248) 0%, rgb(216, 214, 206) 100%) !important;
+  border-color: rgb(150, 146, 138) !important;
+  box-shadow: 0 2px 4px rgb(45 42 34 / .16), inset 0 1px 1px rgb(255 255 255 / .9) !important;
+}
+html[data-theme="light"] body .hw-knob-indicator,
+html[data-theme="light"] body .knob-pointer,
+html[data-theme="light"] body .hw-master-dial-housing .pointer {
+  background-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .hw-fader-track-horizontal {
+  background: var(--gw-control-bg) !important;
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .25) !important;
+}
+html[data-theme="light"] body .card-connector-pin {
+  background: var(--gold-primary) !important;
+  border-color: var(--gold-primary) !important;
+}
+
+/* 回收站计数等小灰徽章 */
+html[data-theme="light"] body .ws-trash-badge {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+
+html[data-theme="light"] body .hw-knob-center-inset {
+  color: var(--gw-text) !important;
+}
+
+/* QIN-772 pass4：Toast/报错横幅、阴影内环、暗边框与焦点环浅色收敛 */
+html[data-theme="light"] body .production-toast,
+html[data-theme="light"] body .ws-status {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 6px 20px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] body .production-toast.error,
+html[data-theme="light"] body .ws-status.error {
+  background: var(--gw-error-bg) !important;
+  color: var(--gw-error) !important;
+  border-color: var(--gw-error-border) !important;
+}
+html[data-theme="light"] body .observability-notice,
+html[data-theme="light"] body #observabilityNotice {
+  background: var(--gw-warning-bg) !important;
+  color: var(--gw-warning) !important;
+  border-color: var(--gw-warning-border) !important;
+}
+html[data-theme="light"] body #accountModalDialog {
+  box-shadow: 0 16px 40px rgb(45 42 34 / .18) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .hw-avatar-keycap-status {
+  border-color: var(--gw-surface-card) !important;
+}
+html[data-theme="light"] body #sceneCatalogDeck,
+html[data-theme="light"] body .icon-box,
+html[data-theme="light"] body .sidebar-bottom-dock,
+html[data-theme="light"] body .canvas-toolbar,
+html[data-theme="light"] body .actuator-pane,
+html[data-theme="light"] body #capsuleRunway,
+html[data-theme="light"] body #workflowTreeList {
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .icon-box {
+  background: var(--gw-control-bg) !important;
+}
+html[data-theme="light"] body .actuator-pane,
+html[data-theme="light"] body #capsuleRunway,
+html[data-theme="light"] body #workflowTreeList {
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body #centerActuatorRack,
+html[data-theme="light"] body #envDiffDrawer,
+html[data-theme="light"] body .right-canvas-bay {
+  box-shadow: var(--gw-shadow-panel) !important;
+  border-color: var(--gw-border) !important;
+}
+/* 通用 ARIA 菜单与浮层在浅色下使用纸感浮层底与深字 */
+html[data-theme="light"] body [role="menu"]:not(.topbar-master-deck [role="menu"]),
+html[data-theme="light"] body .gw-dropdown-popover,
+html[data-theme="light"] body .gw-select-dropdown {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 8px 24px rgb(45 42 34 / .14) !important;
+}
+/* 高对比古铜焦点环（普通逗号选择器） */
+html[data-theme="light"] body .hw-btn:focus-visible,
+html[data-theme="light"] body .hw-segmented-btn:focus-visible,
+html[data-theme="light"] body .btn-segmented-item:focus-visible,
+html[data-theme="light"] body .tree-node-card:focus-visible,
+html[data-theme="light"] body .pill-capsule-inactive:focus-visible,
+html[data-theme="light"] body .gw-side-bus-title:focus-visible {
+  outline: 2px solid var(--gw-focus-color) !important;
+  outline-offset: 2px !important;
+}
+
+/* QIN-772-PASS5-HDS */
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now {
+  background: transparent !important;
+  box-shadow: none !important;
+  width: 0 !important;
+  border-left: 1px solid var(--gw-error) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now b {
+  color: var(--gw-error) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-grid {
+  background-color: transparent !important;
+  background-image: repeating-linear-gradient(90deg, rgb(216, 214, 207) 0, rgb(216, 214, 207) 1px, transparent 1px, transparent 12.5%) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis > div, .gw-calendar-axis span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-loading, .gw-calendar-empty {
+  color: var(--gw-text-muted) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-empty strong {
+  color: var(--gw-gold-strong, #75551c) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-kicker {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog h2 {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-head p {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-foot {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-shell, .gw-project-calendar-body {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row {
+  background: transparent !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row > strong {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-ivory {
+  background: linear-gradient(180deg, rgb(255, 255, 255) 0%, rgb(238, 237, 232) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--line-2) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-obsidian {
+  background: linear-gradient(180deg, rgb(243, 242, 238) 0%, rgb(229, 227, 220) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--line-2) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-emerald {
+  background: var(--gw-success-bg) !important;
+  color: var(--gw-success) !important;
+  border-color: var(--gw-success-border) !important;
+  box-shadow: 0 2px 6px rgb(31 107 67 / .12) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-gold {
+  background: linear-gradient(180deg, var(--gw-keycap-flake, #f5d486) 0%, var(--gw-keycap-flare) 20%, var(--gw-keycap-gold) 100%) !important;
+  color: var(--gw-engraved-text) !important;
+  border-color: var(--gw-keycap-edge) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled {
+  background: transparent !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled h3 {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button {
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button small {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .proj-card-hardware,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware,
+html[data-theme="light"] body .project-hardware-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card,
+html[data-theme="light"] body .project-card-item,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item,
+html[data-theme="light"] body .champagne-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .champagne-card {
+  background: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(246, 245, 241) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .07) !important;
+}
+html[data-theme="light"] body .proj-card-hardware.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware.active,
+html[data-theme="light"] body .project-hardware-card.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card.active,
+html[data-theme="light"] body .project-hardware-card.selected,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card.selected,
+html[data-theme="light"] body .project-card-item.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item.active,
+html[data-theme="light"] body .tree-node-card.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card.active {
+  background: linear-gradient(180deg, rgb(248, 243, 228) 0%, rgb(241, 232, 210) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+  box-shadow: 0 3px 10px rgb(45 42 34 / .10), inset 3px 0 0 var(--gold-primary) !important;
+}
+html[data-theme="light"] body .tree-node-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card {
+  background: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body aside [data-section].active,
+html[data-theme="light"] body nav [data-section].active,
+html[data-theme="light"] body .settings-sidebar [data-section].active,
+html[data-theme="light"] body .gw-sidebar [data-section].active {
+  background: var(--gold-deep) !important;
+  color: var(--gold-primary) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body [class*="bg-[\23 040508"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 040508"],
+html[data-theme="light"] body [class*="bg-[\23 050608"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 050608"],
+html[data-theme="light"] body [class*="bg-[\23 050609"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 050609"],
+html[data-theme="light"] body [class*="bg-[\23 060709"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 060709"],
+html[data-theme="light"] body [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 06070a"],
+html[data-theme="light"] body [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 06080c"],
+html[data-theme="light"] body [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 07080b"],
+html[data-theme="light"] body [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 07080c"],
+html[data-theme="light"] body [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 07090e"],
+html[data-theme="light"] body [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 08090d"],
+html[data-theme="light"] body [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090b0e"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 040508"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 040508"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 050608"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 050608"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 050609"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 050609"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 060709"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 060709"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 040508"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 040508"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 050608"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 050608"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 050609"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 050609"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 060709"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 060709"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090b0e"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090b10"],
+html[data-theme="light"] body [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0e1118"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0e1118"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [class*="bg-[\23 101217"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 101217"],
+html[data-theme="light"] body [class*="bg-[\23 101218"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 101218"],
+html[data-theme="light"] body [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 10131b"],
+html[data-theme="light"] body [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 11131a"],
+html[data-theme="light"] body [class*="bg-[\23 121419"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 121419"],
+html[data-theme="light"] body [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 12141a"],
+html[data-theme="light"] body [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 12141c"],
+html[data-theme="light"] body [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 12151e"],
+html[data-theme="light"] body [class*="bg-[\23 121620"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 121620"],
+html[data-theme="light"] body [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 13161f"],
+html[data-theme="light"] body [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 14161f"],
+html[data-theme="light"] body [class*="bg-[\23 141720"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 141720"],
+html[data-theme="light"] body [class*="bg-[\23 141721"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 141721"],
+html[data-theme="light"] body [class*="bg-[\23 141822"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 141822"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 101217"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 101217"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 101218"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 101218"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 121419"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 121419"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 121620"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 121620"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 141720"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 141720"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 141721"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 141721"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 141822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 141822"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 101217"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 101217"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 101218"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 101218"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 121419"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 121419"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 121620"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 121620"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 141720"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 141720"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 141721"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 141721"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 141822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 141822"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [class*="bg-[\23 151822"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 151822"],
+html[data-theme="light"] body [class*="bg-[\23 161822"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 161822"],
+html[data-theme="light"] body [class*="bg-[\23 161923"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 161923"],
+html[data-theme="light"] body [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 161a24"],
+html[data-theme="light"] body [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 171a22"],
+html[data-theme="light"] body [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 171a23"],
+html[data-theme="light"] body [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 181a22"],
+html[data-theme="light"] body [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 181c26"],
+html[data-theme="light"] body [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 20232f"],
+html[data-theme="light"] body [class*="bg-[\23 252933"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 252933"],
+html[data-theme="light"] body [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 625c50"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 151822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 151822"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 161822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 161822"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 161923"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 161923"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 252933"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 252933"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 151822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 151822"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 161822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 161822"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 161923"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 161923"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 252933"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 252933"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 625c50"] {
+  background: var(--gw-inset-surface) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [class~="bg-black/75"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="bg-black/75"],
+html[data-theme="light"] body [class~="bg-black/85"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="bg-black/85"],
+html[data-theme="light"] body [class~="bg-black/95"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="bg-black/95"] {
+  background: rgba(252, 251, 248, .94) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .hw-mini-knob-inner {
+  background: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(222, 221, 216) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--line-2) !important;
+  box-shadow: 0 1px 2px rgb(45 42 34 / .18), inset 0 1px 0 rgb(255 255 255 / .8) !important;
+}
+html[data-theme="light"] body .proj-card-thumb-placeholder,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-thumb-placeholder,
+html[data-theme="light"] body .proj-card-thumb-empty,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-thumb-empty {
+  background: var(--gw-inset-surface) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .project-card-item .gw-card-footer, .proj-card-hardware .gw-card-footer,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item .gw-card-footer, .proj-card-hardware .gw-card-footer {
+  background: transparent !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .project-card-item .gw-card-footer span, .project-card-item .gw-card-footer a,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item .gw-card-footer span, .project-card-item .gw-card-footer a {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .project-card-item [data-gw-degradation],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [data-gw-degradation],
+html[data-theme="light"] body [data-gw-degradation="not_integrated"] {
+  background: var(--gw-warning-bg) !important;
+  color: var(--gw-warning) !important;
+  border-color: var(--gw-warning-border) !important;
+}
+html[data-theme="light"] body [class~="text-emerald-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-emerald-200"],
+html[data-theme="light"] body [class~="text-emerald-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-emerald-300"],
+html[data-theme="light"] body [class~="text-emerald-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-emerald-400"] {
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body [class~="text-cyan-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-cyan-200"],
+html[data-theme="light"] body [class~="text-cyan-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-cyan-300"],
+html[data-theme="light"] body [class~="text-cyan-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-cyan-400"],
+html[data-theme="light"] body [class~="text-sky-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-sky-300"] {
+  color: var(--gw-info) !important;
+}
+html[data-theme="light"] body [class~="text-amber-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-amber-200"],
+html[data-theme="light"] body [class~="text-amber-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-amber-300"],
+html[data-theme="light"] body [class~="text-amber-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-amber-400"] {
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body [class~="text-slate-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-100"],
+html[data-theme="light"] body [class~="text-slate-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-200"],
+html[data-theme="light"] body [class~="text-slate-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-300"],
+html[data-theme="light"] body [class~="text-gray-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-gray-100"],
+html[data-theme="light"] body [class~="text-gray-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-gray-200"] {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body [class~="text-slate-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-400"],
+html[data-theme="light"] body [class~="text-slate-500"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-500"] {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .project-card-item [class~="text-emerald-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-emerald-200"],
+html[data-theme="light"] body .project-card-item [class~="text-emerald-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-emerald-300"],
+html[data-theme="light"] body .project-card-item [class~="text-emerald-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-emerald-400"] {
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body .project-card-item [class~="text-cyan-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-cyan-200"],
+html[data-theme="light"] body .project-card-item [class~="text-cyan-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-cyan-300"],
+html[data-theme="light"] body .project-card-item [class~="text-cyan-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-cyan-400"],
+html[data-theme="light"] body .project-card-item [class~="text-sky-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-sky-300"] {
+  color: var(--gw-info) !important;
+}
+html[data-theme="light"] body .project-card-item [class~="text-amber-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-200"],
+html[data-theme="light"] body .project-card-item [class~="text-amber-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-300"],
+html[data-theme="light"] body .project-card-item [class~="text-amber-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-400"] {
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body .project-card-item [class~="text-slate-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-100"],
+html[data-theme="light"] body .project-card-item [class~="text-slate-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-200"],
+html[data-theme="light"] body .project-card-item [class~="text-slate-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-300"],
+html[data-theme="light"] body .project-card-item [class~="text-gray-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-gray-100"],
+html[data-theme="light"] body .project-card-item [class~="text-gray-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-gray-200"] {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .project-card-item [class~="text-slate-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-400"],
+html[data-theme="light"] body .project-card-item [class~="text-slate-500"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-500"] {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .proj-card-hardware [class~="text-emerald-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-emerald-200"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-emerald-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-emerald-300"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-emerald-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-emerald-400"] {
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body .proj-card-hardware [class~="text-cyan-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-cyan-200"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-cyan-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-cyan-300"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-cyan-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-cyan-400"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-sky-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-sky-300"] {
+  color: var(--gw-info) !important;
+}
+html[data-theme="light"] body .proj-card-hardware [class~="text-amber-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-amber-200"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-amber-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-amber-300"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-amber-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-amber-400"] {
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body .proj-card-hardware [class~="text-slate-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-slate-100"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-slate-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-slate-200"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-slate-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-slate-300"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-gray-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-gray-100"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-gray-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-gray-200"] {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .proj-card-hardware [class~="text-slate-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-slate-400"],
+html[data-theme="light"] body .proj-card-hardware [class~="text-slate-500"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class~="text-slate-500"] {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .project-hardware-card [class~="text-emerald-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-emerald-200"],
+html[data-theme="light"] body .project-hardware-card [class~="text-emerald-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-emerald-300"],
+html[data-theme="light"] body .project-hardware-card [class~="text-emerald-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-emerald-400"] {
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body .project-hardware-card [class~="text-cyan-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-cyan-200"],
+html[data-theme="light"] body .project-hardware-card [class~="text-cyan-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-cyan-300"],
+html[data-theme="light"] body .project-hardware-card [class~="text-cyan-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-cyan-400"],
+html[data-theme="light"] body .project-hardware-card [class~="text-sky-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-sky-300"] {
+  color: var(--gw-info) !important;
+}
+html[data-theme="light"] body .project-hardware-card [class~="text-amber-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-amber-200"],
+html[data-theme="light"] body .project-hardware-card [class~="text-amber-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-amber-300"],
+html[data-theme="light"] body .project-hardware-card [class~="text-amber-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-amber-400"] {
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body .project-hardware-card [class~="text-slate-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-slate-100"],
+html[data-theme="light"] body .project-hardware-card [class~="text-slate-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-slate-200"],
+html[data-theme="light"] body .project-hardware-card [class~="text-slate-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-slate-300"],
+html[data-theme="light"] body .project-hardware-card [class~="text-gray-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-gray-100"],
+html[data-theme="light"] body .project-hardware-card [class~="text-gray-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-gray-200"] {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .project-hardware-card [class~="text-slate-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-slate-400"],
+html[data-theme="light"] body .project-hardware-card [class~="text-slate-500"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card [class~="text-slate-500"] {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .project-card-item [class*="text-[\23 "],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="text-[\23 "],
+html[data-theme="light"] body .proj-card-hardware [class*="text-[\23 "],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="text-[\23 "] {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .project-card-item [class~="text-amber-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-300"],
+html[data-theme="light"] body .project-card-item [class~="text-amber-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-200"] {
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .hw-btn:disabled, .topbar-master-deck .hw-btn[aria-disabled="true"] {
+  background: var(--gw-button-disabled-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-text) !important;
+  border-color: var(--gw-button-disabled-border) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .topbar-master-deck .hw-btn:disabled span, .topbar-master-deck .hw-btn:disabled i {
+  color: var(--gw-button-disabled-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .hw-btn-gold:disabled, .topbar-master-deck .hw-btn-gold[aria-disabled="true"] {
+  background: var(--gw-button-disabled-gold-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-gold-text) !important;
+  border-color: var(--gw-button-disabled-gold-border) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .topbar-master-deck .hw-btn-gold:disabled span, .topbar-master-deck .hw-btn-gold:disabled i {
+  color: var(--gw-button-disabled-gold-text) !important;
+}
+html[data-theme="light"] body .toast-banner,
+html[data-theme="light"] body #toastBanner {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--line-2) !important;
+}
+html[data-theme="light"] body #toastBanner.error,
+html[data-theme="light"] body .toast-banner.error {
+  background: var(--gw-error-bg) !important;
+  color: var(--gw-error) !important;
+  border-color: var(--gw-error-border) !important;
+}
+html[data-theme="light"] body .asset-organize-menu {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+  box-shadow: 0 8px 24px rgb(30 32 36 / .14) !important;
+}
+html[data-theme="light"] body .asset-organize-menu-title, .asset-organize-menu-title span {
+  color: var(--gold-primary) !important;
+  background: transparent !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-organize-menu-title svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .asset-organize-menu button, .asset-organize-menu > button {
+  color: var(--gw-text) !important;
+  background: transparent !important;
+  background-image: none !important;
+  border-left-color: transparent !important;
+}
+html[data-theme="light"] body .asset-organize-menu button svg, .asset-organize-menu > button > svg {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .asset-organize-menu button:hover:not(:disabled), .asset-organize-menu > button:hover:not(:disabled) {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  border-left-color: var(--gold-primary) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-organize-menu button.is-danger, .asset-organize-menu button.is-danger > svg {
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body .asset-organize-menu button.is-danger:hover:not(:disabled) {
+  background: var(--gw-error-bg) !important;
+  background-image: none !important;
+  border-left-color: var(--gw-error) !important;
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body .asset-organize-menu button:disabled, .asset-organize-menu > button:disabled, .asset-organize-menu button:disabled svg {
+  color: var(--gw-button-disabled-text) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body .asset-organize-dialog {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-organize-dialog header, .asset-organize-dialog footer {
+  border-color: var(--gw-border) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body .asset-organize-dialog header strong {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-organize-dialog-close {
+  color: var(--gw-text-muted) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body .asset-organize-dialog-close:hover {
+  background: var(--gold-deep) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-organize-dialog-input {
+  background: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-organize-dialog-input:focus {
+  border-color: var(--gold-primary) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .asset-organize-dialog-hint {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .asset-organize-dialog-error {
+  color: var(--gw-error) !important;
+}
+html[data-theme="light"] body .asset-organize-toast {
+  background: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-detail-media-context-menu section > header small, .asset-detail-media-context-menu section > header span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .registry-structure-context-title, .registry-structure-context-title span {
+  color: var(--gw-text) !important;
+  background: transparent !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .registry-structure-context-title b {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body select[data-move-project] {
+  background-color: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .gw-shell-fader,
+html[data-theme="light"] body .topbar-master-deck .gw-shell-fader > span,
+html[data-theme="light"] body .topbar-master-deck .gw-shell-fader span,
+html[data-theme="light"] body .topbar-master-deck .gw-shell-fader small,
+html[data-theme="light"] body .topbar-master-deck .gw-shell-fader label {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .topbar-master-deck .gw-shell-fader-track, .hw-fader-track-horizontal.gw-shell-fader-track {
+  background: var(--gw-inset-surface) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .hw-fader-thumb-3d {
+  background: var(--gw-surface-card) !important;
+  background-image: linear-gradient(180deg, var(--gw-surface-card) 0%, var(--gw-control-bg) 100%) !important;
+  border-color: var(--gw-border-strong) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 2px 4px rgb(45 42 34 / .22) !important;
+}
+html[data-theme="light"] body .hw-fader-thumb-3d::after {
+  background: var(--gold-primary) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body.gw-signal.gw-legacy-signal:not(.gw-page--home):not([data-theme="dark"]):not(.theme-dark):not(:where(.gw-shell)) {
+  color-scheme: light !important;
+  --sf-bg: rgb(234, 232, 226) !important;
+  --sf-sidebar: var(--gw-surface-card) !important;
+  --sf-surface: var(--gw-surface-card) !important;
+  --sf-content: var(--gw-surface-card) !important;
+  --sf-raised: var(--gw-control-bg) !important;
+  --sf-line: var(--gw-border) !important;
+  --sf-line-strong: var(--gw-border-strong) !important;
+  --sf-text: var(--gw-text) !important;
+  --sf-muted: var(--gw-text-muted) !important;
+  --sf-faint: var(--gw-text-muted) !important;
+  --page: var(--sf-bg) !important;
+  --bg: var(--sf-bg) !important;
+  --panel: var(--sf-surface) !important;
+  --panel-bg: var(--sf-surface) !important;
+  --panel-solid: var(--sf-surface) !important;
+  --card: var(--sf-content) !important;
+  --card-solid: var(--sf-content) !important;
+  --soft: var(--sf-raised) !important;
+  --soft-2: var(--sf-raised) !important;
+  --line: var(--sf-line) !important;
+  --line-2: var(--sf-line-strong) !important;
+  --text: var(--sf-text) !important;
+  --muted: var(--sf-muted) !important;
+  --faint: var(--sf-faint) !important;
+  --border: var(--sf-line) !important;
+  background: var(--sf-bg) !important;
+  background-image: none !important;
+  color: var(--sf-text) !important;
+}
+html[data-theme="light"] body .asset-organize-toast {
+  background: var(--gw-surface-card) !important;
+  background-color: var(--gw-surface-card) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border-strong) !important;
+  box-shadow: var(--gw-shadow-card) !important;
+}
+html[data-theme="light"] body .asset-organize-toast > span, .asset-organize-toast > i, .asset-organize-toast > svg {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-organize-toast button.asset-organize-toast-undo {
+  background: var(--gold-deep) !important;
+  background-color: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  border-color: var(--gw-border-strong) !important;
+}
+html[data-theme="light"] body .asset-organize-toast button.asset-organize-toast-undo span, .asset-organize-toast button.asset-organize-toast-undo svg, .asset-organize-toast button.asset-organize-toast-undo i {
+  color: inherit !important;
+}
+html[data-theme="light"] body .asset-organize-toast button.asset-organize-toast-undo:hover, .asset-organize-toast button.asset-organize-toast-undo:focus-visible, .asset-organize-toast button.asset-organize-toast-undo:active {
+  background: var(--gw-control-bg) !important;
+  background-color: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-text-muted) !important;
+}
+
+/* QIN-772-PASS5-GW-SELECT-BRIDGE */
+html[data-theme="light"] body .workflow-workbench {
+  --text-main: var(--gw-text) !important;
+  --text-muted: var(--gw-text-muted) !important;
+  --text-dim: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger,
+html[data-theme="light"] body button.gw-select-trigger:hover:not(:disabled),
+html[data-theme="light"] body button.gw-select-trigger[aria-expanded="true"],
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger,
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger:hover:not(:disabled),
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger[aria-expanded="true"] {
+  background-color: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border-strong) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body button.gw-select-trigger .gw-select-trigger-text,
+html[data-theme="light"] body button.gw-select-trigger:hover:not(:disabled) .gw-select-trigger-text {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger .gw-select-trigger-arrow {
+  stroke: var(--gw-text-muted) !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger[aria-expanded="true"] .gw-select-trigger-arrow {
+  stroke: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .select-shell:not([data-gw-select-shell="true"])::after, body .gw-select-shell:not([data-gw-select-shell="true"])::after {
+  background-color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body button.gw-select-trigger:focus-visible,
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger:focus-visible {
+  border-color: var(--gold-primary) !important;
+  outline: 2px solid var(--gw-focus-color) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body button.gw-select-trigger:disabled,
+html[data-theme="light"] body .gw-select-shell > .gw-select-trigger:disabled {
+  background-color: var(--gw-button-disabled-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-text) !important;
+  border-color: var(--gw-button-disabled-border) !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body button.gw-select-trigger:disabled .gw-select-trigger-text, body button.gw-select-trigger:disabled .gw-select-trigger-arrow {
+  color: var(--gw-button-disabled-text) !important;
+  stroke: var(--gw-button-disabled-text) !important;
+}
+html[data-theme="light"] body .gw-select-menu {
+  background: var(--gw-surface-overlay) !important;
+  background-color: var(--gw-surface-overlay) !important;
+  background-image: none !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border-strong) !important;
+  box-shadow: 0 12px 28px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option {
+  color: var(--gw-text) !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option:hover:not(:disabled),
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-highlighted:not(:disabled),
+html[data-theme="light"] body .gw-select-menu .gw-select-option:focus-visible:not(:disabled) {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-selected,
+html[data-theme="light"] body .gw-select-menu .gw-select-option[aria-selected="true"],
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-selected:hover:not(:disabled),
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-selected.is-highlighted {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-option:disabled,
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-disabled,
+html[data-theme="light"] body .gw-select-menu .gw-select-option[aria-disabled="true"],
+html[data-theme="light"] body .gw-select-menu .gw-select-option.is-disabled:hover,
+html[data-theme="light"] body .gw-select-menu .gw-select-option:disabled:hover {
+  color: var(--gw-text-muted) !important;
+  background-color: transparent !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+}
+html[data-theme="light"] body .gw-select-menu .gw-select-group-label {
+  color: rgb(55, 65, 81) !important;
+  background: transparent !important;
+}
+
+/* QIN-772-PASS5B-ACTIVE-AND-GOLDBTN */
+html[data-theme="light"] body .topbar-master-deck ~ * [data-section].active :is(span, strong, small, p, a, label),
+html[data-theme="light"] body .topbar-master-deck ~ * [data-section].active > *,
+html[data-theme="light"] body aside [data-section].active :is(span, strong, small, p, a, label),
+html[data-theme="light"] body nav [data-section].active :is(span, strong, small, p, a, label),
+html[data-theme="light"] body .topbar-master-deck ~ * [data-section]:hover :is(span, strong, small, p, a, label) {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .hw-btn-gold:not(:disabled):not([aria-disabled="true"]) :is(span, strong, small, b),
+html[data-theme="light"] body .primary-ignite:not(:disabled):not([aria-disabled="true"]) :is(span, strong, small, b),
+html[data-theme="light"] body .project-card-item .gw-card-footer .hw-btn-gold:not(:disabled):not([aria-disabled="true"]) :is(span, strong, small, b) {
+  color: var(--gw-engraved-text) !important;
+}
+
+/* QIN-772-PASS5B-OMNIBAR-SCRIM */
+html[data-theme="light"] body #gwOmnibar.gw-omnibar-backdrop,
+html[data-theme="light"] body .gw-omnibar-backdrop#gwOmnibar {
+  background: rgb(30 32 36 / .34) !important;
+  background-image: none !important;
+}
+
+/* QIN-772 GW-UI-THM-01 end */
+
 /* ==========================================================================
    QIN-645 内嵌/分享页公共层
    承接已下线的 web/css/base/signal-flow.css 中被 task-center、episode-pipeline、

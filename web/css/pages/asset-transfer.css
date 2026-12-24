@@ -282,3 +282,36 @@
 @media (prefers-reduced-motion: reduce) {
     .asset-transfer-dialog *, .asset-transfer-overlay * { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）资产传输弹窗浅色覆盖 */
+html[data-theme="light"] body .asset-transfer-overlay {
+  background-color: rgb(30 32 36 / .32) !important;
+}
+html[data-theme="light"] body .asset-transfer-dialog {
+  --panel: rgb(252, 251, 248);
+  --card: rgb(252, 251, 248);
+  --soft: rgb(234, 232, 226);
+  --text: rgb(30, 32, 36);
+  --muted: rgb(75, 80, 88);
+  --line: rgb(198, 196, 188);
+  --line-2: rgb(158, 154, 144);
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+  box-shadow: 0 24px 64px rgb(45 42 34 / .24) !important;
+}
+html[data-theme="light"] body .asset-transfer-dialog :is(h2, h3, strong, .asset-transfer-summary strong, .asset-transfer-file-name, .asset-transfer-stage) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-transfer-choice select,
+html[data-theme="light"] body .asset-transfer-rename input {
+  background-color: rgb(255, 255, 255) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .asset-transfer-primary {
+  background: linear-gradient(180deg, var(--gw-keycap-gold) 0%, var(--gw-keycap-edge) 100%) !important;
+  color: var(--gw-engraved-text) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

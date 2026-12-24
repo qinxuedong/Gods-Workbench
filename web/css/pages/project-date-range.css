@@ -34,3 +34,59 @@
   border-color: rgba(223,195,132,.3);
   box-shadow: inset 0 2px 5px rgba(0,0,0,.9),0 1px 2px rgba(0,0,0,.5);
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）排期日期范围弹层与顶栏日期键浅色覆盖 */
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:active:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--gw-surface-panel) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .project-date-range-trigger i {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .project-date-range-popover {
+  background: var(--gw-surface-overlay) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 12px 32px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] body .project-date-range-head strong {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .project-date-range-weekdays,
+html[data-theme="light"] body .project-date-range-hint {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .project-date-range-popover button:not(.hw-btn-gold):not(.project-date-range-day-selected) {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .project-date-range-popover button.project-date-range-day-selected,
+html[data-theme="light"] body .project-date-range-popover button[aria-pressed="true"] {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+}
+
+/* QIN-772-PASS5-DATE-DISABLED */
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control[aria-disabled="true"] {
+  background: var(--gw-button-disabled-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-text) !important;
+  border-color: var(--gw-button-disabled-border) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled span,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled small,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled i,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled b {
+  color: var(--gw-button-disabled-text) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */
