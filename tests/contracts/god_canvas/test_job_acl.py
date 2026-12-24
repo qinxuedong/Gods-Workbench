@@ -119,7 +119,11 @@ def test_owner_cross_account_and_unowned_seed(cookie_env):
     assert accepted.status_code == 202, accepted.text
     job_id = accepted.json()["job_id"]
     own = client.get(f"/api/jobs/{job_id}")
-    assert own.status_code == 200 and own.json()["prototype"] is True
+    assert (
+        own.status_code == 200
+        and own.json().get("prototype") is not True
+        and own.json()["execution_enabled"] is True
+    )
     assert owner_cookie not in own.text and "owner_key" not in own.text
     assert client.post("/api/asset-auth/logout").status_code == 204
     assert (

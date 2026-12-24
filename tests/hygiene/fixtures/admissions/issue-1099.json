@@ -1,0 +1,14 @@
+{
+  "files": [
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-776-episode-prompt-library.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1099.json",
+    "web/js/modules/episode-pipeline.js"
+  ],
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "notes": "打通剧集提示词库真实契约（library_id + /api/prompt-libraries/items 合并、多级库回退与多键条目匹配），为 11 个剧集提示词补充内置默认模板兜底，并明确分镜大纲 index 从 0 开始连续整数契约。",
+  "admitted_files": [],
+  "issue": 1099,
+  "accepted_test_files": [],
+  "authorization_basis": "GitHub Issue #1099 (QIN-776), 剧集提示词库打通 system_prompt 注入与内置默认模板兜底, 2026-12-23"
+}

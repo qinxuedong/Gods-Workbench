@@ -58,6 +58,36 @@ class TaskStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+class CanvasNodeExecutionRecord(BaseModel):
+    """单个画布节点在一次任务中的持久执行记录。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    entity_id: str
+    kind: str
+    topo_order: int = 0
+    state: str = "pending"
+    output: dict[str, Any] | None = None
+    output_asset_ids: list[str] = Field(default_factory=list)
+    error_code: str | None = None
+    error_message: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class SmartCanvasGateResumeRequest(BaseModel):
+    """Gate 门禁审批恢复请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: dict[str, Any] = Field(
+        ..., description="符合 gate_node 契约的决策载荷（decision_type/result）"
+    )
+    node_id: str | None = Field(
+        None, description="可选目标 gate 节点 entity_id；省略时自动定位当前 waiting_review 节点"
+    )
+
+
 class SmartCanvasTaskResponse(BaseModel):
     """智能画布任务返回结构（对齐 202 Accepted 契约）。
 
@@ -73,3 +103,19 @@ class SmartCanvasTaskResponse(BaseModel):
     )
     result: dict[str, Any] | None = Field(None, description="任务完成结果")
     error: str | None = Field(None, description="任务失败原因")
+    canvas_id: str | None = Field(None, description="所属画布 ID")
+    project_id: str | None = Field(None, description="所属项目 ID")
+    run_mode: str | None = Field(None, description="执行模式 single / cascade")
+    durability: str | None = Field(None, description="持久化后端 sqlite / memory")
+    execution_enabled: bool | None = Field(None, description="真实执行器是否启用")
+    node_states: dict[str, dict[str, Any]] | None = Field(
+        None, description="各节点执行状态与产出引用"
+    )
+    output_asset_ids: list[str] | None = Field(
+        None, description="本任务落盘并登记的资产 ID 集合"
+    )
+    error_code: str | None = Field(None, description="结构化错误码")
+    interrupted_at: str | None = Field(None, description="重启中断恢复时间戳")
+    created_at: str | None = Field(None, description="任务创建时间")
+    updated_at: str | None = Field(None, description="任务最后更新时间")
+    finished_at: str | None = Field(None, description="任务终态完成时间")

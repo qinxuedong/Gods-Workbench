@@ -255,6 +255,38 @@ def evaluate_gate_node(
     )
 
 
+def resolve_gate_active_subgraph(
+    node: Any,
+    decision: Mapping[str, Any],
+    connections: Sequence[Any],
+    *,
+    nodes: Sequence[Any] | None = None,
+) -> tuple[GateEvaluation, set[str]]:
+    """求值 Gate 节点并返回（求值结果, 未命中分支可跳过节点集合）。"""
+
+    evaluation = evaluate_gate_node(node, decision, connections, nodes=nodes)
+    gate_id = str(_mapping(node)["entity_id"])
+    triggered_set = set(evaluation.triggered_node_ids)
+
+    # 收集从同一 Gate 其他出口可达、且不在命中分支中的下游节点作为 skipped 集合。
+    all_downstream: set[str] = set()
+    queue: list[str] = [gate_id]
+    seen: set[str] = {gate_id}
+    while queue:
+        src = queue.pop(0)
+        for conn in connections:
+            if _connection_value(conn, "from_node") != src:
+                continue
+            target_id = str(_connection_value(conn, "to_node"))
+            if target_id not in seen:
+                seen.add(target_id)
+                all_downstream.add(target_id)
+                queue.append(target_id)
+
+    skipped = all_downstream - triggered_set
+    return evaluation, skipped
+
+
 __all__ = [
     "GATE_IN_PORT_ID",
     "GATE_NODE_KIND",
@@ -265,4 +297,5 @@ __all__ = [
     "gate_out_ports",
     "gate_ports",
     "normalize_gate_condition",
+    "resolve_gate_active_subgraph",
 ]
