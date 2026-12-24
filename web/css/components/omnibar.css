@@ -346,3 +346,196 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）：全站 Omnibar 亮色面板 */
+html[data-theme="light"] body .gw-omnibar-backdrop {
+  background-color: rgb(30 32 36 / .32) !important;
+}
+html[data-theme="light"] body .gw-omnibar-panel {
+  background-color: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+  box-shadow: 0 24px 64px rgb(45 42 34 / .24), 0 0 0 1px rgb(255 255 255 / .7) !important;
+}
+html[data-theme="light"] body .gw-omnibar-header {
+  background-color: var(--gw-surface-panel) !important;
+  color: var(--gw-text-muted) !important;
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-mode {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gold-primary) !important;
+  border-color: rgb(194, 164, 110) !important;
+}
+html[data-theme="light"] body .gw-omnibar-input-row {
+  background-color: var(--gw-surface-overlay) !important;
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-input {
+  background-color: transparent !important;
+  color: var(--gw-text) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .gw-omnibar-results {
+  background-color: var(--gw-surface-overlay) !important;
+}
+html[data-theme="light"] body .gw-omnibar-result {
+  background-color: transparent !important;
+  color: var(--gw-text) !important;
+  border-color: transparent !important;
+}
+html[data-theme="light"] body .gw-omnibar-result[aria-selected="true"],
+html[data-theme="light"] body .gw-omnibar-result:hover {
+  background-color: rgb(241, 232, 210) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-omnibar-result-meta,
+html[data-theme="light"] body .gw-omnibar-result-kind,
+html[data-theme="light"] body .gw-omnibar-hint,
+html[data-theme="light"] body .gw-omnibar-empty {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-omnibar-key {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-footer {
+  background-color: var(--gw-surface-panel) !important;
+  color: var(--gw-text-muted) !important;
+  border-top-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-error {
+  background-color: var(--gw-error-bg) !important;
+  color: var(--gw-error) !important;
+  border-color: var(--gw-error-border) !important;
+}
+
+/* QIN-772-PASS5-OMNIBAR */
+html[data-theme="light"] body .gw-omnibar-backdrop {
+  background: rgb(30 32 36 / .34) !important;
+}
+html[data-theme="light"] body .gw-omnibar-panel {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--line-2) !important;
+  box-shadow: 0 20px 48px rgb(20 24 32 / .18) !important;
+}
+html[data-theme="light"] body .gw-omnibar-header, .gw-omnibar-modes, .gw-omnibar-results-region, .gw-omnibar-results, .gw-omnibar-footer {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-input-row {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-input-row:focus-within {
+  outline: 2px solid var(--gw-focus-color) !important;
+  outline-offset: -2px !important;
+}
+html[data-theme="light"] body .gw-omnibar-panel .gw-omnibar-input, .gw-omnibar-panel .gw-omnibar-input:hover, .gw-omnibar-panel .gw-omnibar-input:focus, .gw-omnibar-panel .gw-omnibar-input:focus-visible {
+  color: var(--gw-text) !important;
+  background: transparent !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  caret-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-omnibar-panel .gw-omnibar-input::placeholder {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-omnibar-title {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-omnibar-status {
+  color: var(--gold-primary) !important;
+  background: var(--gw-warning-bg) !important;
+  border-color: var(--gw-warning-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-mark {
+  color: var(--gw-engraved-text) !important;
+  background: linear-gradient(145deg, var(--gw-keycap-flare) 0%, var(--gw-keycap-gold) 100%) !important;
+  border-color: var(--gw-keycap-edge) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .16) !important;
+}
+html[data-theme="light"] body .gw-omnibar-close {
+  color: var(--gw-text-muted) !important;
+  background: var(--gw-surface-panel) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-close:hover {
+  color: var(--gw-text) !important;
+  background: var(--gw-keycap-gold) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-omnibar-mode {
+  color: var(--gw-text-muted) !important;
+  background: var(--gw-surface-panel) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-mode:hover {
+  color: var(--gold-primary) !important;
+  background: var(--gw-surface-overlay) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-omnibar-mode.is-active, .gw-omnibar-mode[aria-pressed="true"] {
+  color: var(--gw-gold-primary, #8f6312) !important;
+  color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-omnibar-result {
+  color: var(--gw-text) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body .gw-omnibar-result:hover, .gw-omnibar-result[aria-selected="true"] {
+  color: var(--gw-text) !important;
+  background: var(--gold-deep) !important;
+  border-color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .gw-omnibar-result-title {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-omnibar-result-description {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-omnibar-result[aria-selected="true"] .gw-omnibar-result-description, .gw-omnibar-result:hover .gw-omnibar-result-description {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-omnibar-empty {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-omnibar-error {
+  color: var(--gw-error) !important;
+  background: var(--gw-error-bg) !important;
+  border-color: var(--gw-error-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-footer, .gw-omnibar-hint {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-omnibar-key {
+  color: var(--gw-text) !important;
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .gw-omnibar-panel :focus-visible:not(.gw-omnibar-input) {
+  outline: 2px solid var(--gw-focus-color) !important;
+}
+html[data-theme="light"] body .gw-omnibar-search-icon {
+  color: var(--gold-primary) !important;
+}
+
+/* QIN-772-PASS5B-OMNIBAR-SCRIM-2 */
+html[data-theme="light"] body #gwOmnibar.gw-omnibar-backdrop,
+html[data-theme="light"] body .gw-omnibar-backdrop#gwOmnibar {
+  background: rgb(30 32 36 / .34) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body .gw-omnibar-panel {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+}
+
+/* QIN-772 GW-UI-THM-01 end */

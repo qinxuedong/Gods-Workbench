@@ -442,3 +442,156 @@ html[data-canvas-list-layout="overview"] .ws-card.canvas-overview-card { transit
 /* 全站统一按钮基准 (以 workshop 页两按钮为准) *//* 画布总览密度为稠密选择组，卡片继续保留自适应高度。 */
 html[data-canvas-list-layout="overview"] .canvas-overview-density .btn-segmented-item { height:26px; min-height:26px; }
 html[data-canvas-list-layout="overview"] .canvas-overview-group-head h2 { font-size:var(--gw-type-headline-sm); line-height:var(--gw-leading-headline-sm); font-weight:var(--gw-weight-medium); }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）画布总览（嵌入页 canvas-list.html）浅色覆盖 */
+html[data-canvas-list-layout="overview"][data-theme="light"],
+html[data-canvas-list-layout="overview"][data-theme="light"] body.canvas-overview-page {
+  --page: rgb(234, 232, 226) !important;
+  --panel: rgb(243, 242, 238) !important;
+  --panel-solid: rgb(243, 242, 238) !important;
+  --card-solid: rgb(252, 251, 248) !important;
+  --soft: rgb(234, 232, 226) !important;
+  --soft-2: rgb(229, 227, 220) !important;
+  --line: rgb(198, 196, 188) !important;
+  --line-2: rgb(158, 154, 144) !important;
+  --text: rgb(30, 32, 36) !important;
+  --muted: rgb(75, 80, 88) !important;
+  --strong: rgb(117, 85, 28) !important;
+  --strong-text: rgb(23, 17, 7) !important;
+  --accent: rgb(117, 85, 28) !important;
+  --accent-soft: rgb(117 85 28 / .12) !important;
+  --accent-line: rgb(117 85 28 / .35) !important;
+  --stitch-gold-flare: rgb(238, 222, 182) !important;
+  --stitch-gold-light: rgb(117, 85, 28) !important;
+  --stitch-gold: rgb(117, 85, 28) !important;
+  background-color: rgb(234, 232, 226) !important;
+  color: rgb(30, 32, 36) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] body.canvas-overview-page {
+  background-color: rgb(234, 232, 226) !important;
+}
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-toolbar,
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-group,
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-footer {
+  background: var(--gw-surface-card) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body.canvas-overview-page .bay-inset,
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-group-header,
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-density {
+  background: var(--gw-inset-surface) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-card-meta,
+html[data-theme="light"] body.canvas-overview-page .ws-card-pop {
+  background: var(--gw-surface-overlay) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-sort {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-sort option {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-group[data-group="project"],
+html[data-theme="light"] body.canvas-overview-page .canvas-overview-group[data-group="reference"] {
+  background: var(--gw-surface-card) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body.canvas-overview-page :is(.canvas-overview-footer-separator, .canvas-overview-footer-mark) {
+  color: var(--gw-text-muted) !important;
+}
+
+html[data-canvas-list-layout="overview"][data-theme="light"] body.canvas-overview-page :is(h1, h2, h3, h4, strong, label),
+html[data-canvas-list-layout="overview"][data-theme="light"] body.canvas-overview-page .canvas-overview-group-title,
+html[data-canvas-list-layout="overview"][data-theme="light"] body.canvas-overview-page .canvas-overview-title {
+  color: var(--gw-text) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-count-chip {
+  background: var(--gold-deep) !important;
+  border-color: rgb(185, 154, 96) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-count-chip.smart {
+  background: rgb(227, 243, 244) !important;
+  border-color: rgb(98, 168, 173) !important;
+  color: var(--gw-info) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-count-chip.project {
+  background: rgb(229, 233, 246) !important;
+  border-color: rgb(128, 141, 190) !important;
+  color: rgb(47, 62, 128) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-count-chip.reference {
+  background: rgb(250, 241, 220) !important;
+  border-color: rgb(190, 152, 72) !important;
+  color: var(--gw-warning) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .ws-filter-btn {
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  color: var(--gw-text-muted) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .ws-filter-btn.active {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  color: var(--gold-primary) !important;
+  border-color: rgb(185, 154, 96) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] body .ws-trash-badge,
+html[data-canvas-list-layout="overview"][data-theme="light"] #trashBadge {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-source,
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-source > span {
+  color: var(--gw-success) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-footer-stat.project {
+  color: rgb(47, 62, 128) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-footer-stat.reference {
+  color: var(--gw-warning) !important;
+}
+
+html[data-canvas-list-layout="overview"][data-theme="light"] body .ws-status {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gold-primary) !important;
+  box-shadow: 0 4px 14px rgb(45 42 34 / .14) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] body .ws-status.error {
+  background: var(--gw-error-bg) !important;
+  color: var(--gw-error) !important;
+  border-color: var(--gw-error-border) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-toolbar {
+  box-shadow: 0 2px 8px rgb(45 42 34 / .08) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-group {
+  box-shadow: var(--gw-shadow-panel) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] .canvas-overview-group-header {
+  box-shadow: inset 0 -1px 0 var(--gw-border) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] #canvasOverviewFooter {
+  box-shadow: 0 -1px 0 var(--gw-border) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-canvas-list-layout="overview"][data-theme="light"] #canvasFilterGroup {
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .12) !important;
+  border-color: var(--gw-border) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

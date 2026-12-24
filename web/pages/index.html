@@ -1543,5 +1543,46 @@
     }
   </script>
 <script src="/static/js/core/gw-native-select.js"></script>
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] .prompt-source-row { background: var(--gw-surface-card) !important; border-color: var(--gw-border) !important; color: var(--gw-text) !important; }
+html[data-theme="light"] .prompt-source-actions summary { background: var(--gw-surface-panel) !important; border-color: var(--gold-primary) !important; color: var(--gold-primary) !important; }
+html[data-theme="light"] .prompt-source-details { background: var(--gw-surface-overlay) !important; border-color: var(--gw-border) !important; color: var(--gw-text) !important; box-shadow: 0 12px 28px rgb(45 42 34 / .18) !important; }
+html[data-theme="light"] .proj-card-hardware,
+html[data-theme="light"] .proj-list-hardware { background: var(--gw-surface-card) !important; border-color: var(--gw-border) !important; color: var(--gw-text) !important; box-shadow: 0 2px 6px rgb(45 42 34 / .06) !important; }
+html[data-theme="light"] .proj-card-hardware:hover,
+html[data-theme="light"] .proj-list-hardware:hover { background: rgb(241, 232, 210) !important; border-color: var(--gold-primary) !important; box-shadow: 0 4px 12px rgb(45 42 34 / .1) !important; }
+html[data-theme="light"] .proj-card-thumb { background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important; box-shadow: inset 0 1px 2px rgb(45 42 34 / .12) !important; }
+
+/* QIN-772-PASS5-STATUS-CHIP */
+html[data-theme="light"] body .proj-status-chip.planning, html[data-theme="light"] body .proj-status-chip.planning > span:not(.rounded-full) {
+  color: var(--gw-text-muted) !important; background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .proj-status-chip.in_progress, html[data-theme="light"] body .proj-status-chip.in_progress > span:not(.rounded-full) {
+  color: var(--gw-info) !important; background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .proj-status-chip.completed, html[data-theme="light"] body .proj-status-chip.completed > span:not(.rounded-full) {
+  color: var(--gw-success) !important; background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important;
+}
+
+/* QIN-772-PASS5-MASTER-DATE-DISABLED */
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control[aria-disabled="true"] {
+  background: var(--gw-button-disabled-bg) !important;
+  background-color: var(--gw-button-disabled-bg) !important;
+  background-image: none !important;
+  color: var(--gw-button-disabled-text) !important;
+  border-color: var(--gw-button-disabled-border) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled span,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled small,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled i,
+html[data-theme="light"] body .topbar-master-deck #masterDeckDate.home-topbar-date-control:disabled b {
+  color: var(--gw-button-disabled-text) !important;
+}
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
+
 </body>
 </html>
