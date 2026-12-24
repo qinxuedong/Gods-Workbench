@@ -102,7 +102,7 @@
     ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-card{border-color:#8b5a0d;background:#fff8eb;color:#2d302d;}',
     '.gw-gad-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}',
     '.gw-gad-card-title{font-weight:700;color:var(--sf-text,#eef5f7);}',
-    '.gw-gad-plan-badge{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;border:1px solid currentColor;}',
+    '.gw-gad-plan-badge{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:var(--gw-type-body-sm);font-weight:700;white-space:nowrap;border:1px solid currentColor;}',
     '.gw-gad-plan-badge[data-plan-status="pending"]{color:var(--sf-amber,#f2c66d);}',
     '.gw-gad-plan-badge[data-plan-status="executing"]{color:var(--sf-cyan,#69d6ff);}',
     '.gw-gad-plan-badge[data-plan-status="executed"]{color:#5fd39f;}',
