@@ -1,6 +1,6 @@
 # 键盘快捷键使用说明
 
-> **核对日期：2026-12-23**。本文按当前 Web 工作台代码整理，说明键位、页面范围和输入状态限制。桌面容器没有额外的应用级快捷键绑定；浏览器、操作系统和输入法自己的按键不在本文范围内。
+> **核对日期：2026-12-24**。本文按当前 Web 工作台代码整理，说明键位、页面范围和输入状态限制。桌面容器没有额外的应用级快捷键绑定；浏览器、操作系统和输入法自己的按键不在本文范围内。
 >
 > **长期维护：**新增、修改或移除快捷键时，同步更新本文；每季度复核一次。下次计划复核：2027-02-02。跟踪票：[QIN-521 / #556](https://github.com/qinxuedong/Gods-Workbench/issues/556)。
 
@@ -76,6 +76,24 @@
 | `Space` | 选中该画布 | 焦点位于画布卡片。 |
 | `·` / `` ` `` / `Backquote` | 打开当前选中的画布 | 画布列表没有打开输入、菜单、删除确认、回收站或归档面板。 |
 | `Esc` | 关闭画布菜单/新建卡片/删除确认；打开回收站或归档时返回画布列表 | 画布列表页面。 |
+
+### 智能画布工作台（`storyboard.html?view=canvas`）
+
+打开具体画布进入拓扑编辑器且焦点不在输入框、文本区域、下拉框或中文输入法组字期间时：
+
+| 按键 / 手势 | 作用 | 条件与说明 |
+| --- | --- | --- |
+| `Tab` | 打开节点创建宽弹窗（搜索 + Top 10 + 5 大类全展开） | 若已有选中节点，新节点自动创建在其右侧等距安全位并自动连线首个兼容端口。 |
+| `鼠标右键`（画布空白处） | 打开节点创建宽弹窗 | 与 `Tab` 共用同一弹窗；弹窗内 `Enter` 创建首项、`Esc` 或点击外部关闭并返还焦点。 |
+| `鼠标左键`（点选 / 空白拖曳框选 / 拖动卡片） | 单选、`Shift+点选` 加选、框选多选与移动节点 | 松手自动执行防遮挡最小间距推开，不允许节点堆叠遮挡。 |
+| `鼠标中键`（长按拖动） | 抓手平移画布 | 在画布舞台任意位置生效。 |
+| `鼠标滚轮` | 以指针为中心缩放画布（25% ~ 200%） | 焦点位于卡片内多行文本或菜单滚动区时不抢占滚动。 |
+| `Shift + 长按鼠标左键` | 从悬停/选中卡片输出端拖线到目标卡片第 1 输入端口 | 源或目标卡片存在多个端口时，触发瞬间自动弹出放大版端口选择器精准选口。 |
+| `Shift + 长按鼠标右键` | 从悬停/选中卡片输出端拖线到目标卡片第 2 输入端口 | 同上；多端口时弹出放大版端口选择器并默认高亮第 2 输入口。 |
+| `Delete` / `Backspace` | 删除当前选中的节点及关联连线 | 不在文本输入状态时生效。 |
+| `Ctrl/⌘+G` | 将多选（≥2）节点打组为场次泳道（`scene_swimlane`） | 自动计算包裹框并记录成员节点。 |
+| `Shift+G` | 解组当前选中的泳道或成员所属泳道 | 移除泳道容器并保留成员节点。 |
+| `Ctrl/⌘+S` | 保存画布拓扑（携带 CAS `expected_version`） | 遇 409 版本冲突明确提示，不静默覆盖本地编辑。 |
 
 ## 4. 资产库与图片浏览
 
@@ -245,6 +263,7 @@
 - [全局智能体抽屉](../../web/js/modules/global-agent-drawer.js)、[统一场景上下文总线](../../web/js/core/context-provider.js) 与 [浮层焦点与关闭](../../web/js/core/floating-dismissal.js)
 - [工作台导航](../../web/js/core/workbench-shell.js)
 - [首页项目](../../web/js/controllers/home-controller.js)、[项目中心](../../web/js/controllers/projects-controller.js)、[画布列表](../../web/js/modules/canvas-list.js)
+- [智能画布编辑器](../../web/js/modules/canvas-workspace.js)、[画布节点卡片](../../web/js/modules/canvas-node-cards.js) 与 [节点创建菜单](../../web/js/modules/canvas-node-menu.js)
 - [资产库与详情](../../web/js/modules/asset-manager.js)、[预览与九宫格](../../web/js/modules/asset-manager/preview.js) 与 [Coverflow](../../web/js/modules/asset-manager/coverflow.js)
 - [制片工作流](../../web/js/modules/episode-pipeline.js)、[任务中心](../../web/js/modules/task-center.js)、[治理页面](../../web/js/modules/governance.js)
 - [分享批注](../../web/js/modules/asset-share.js)
