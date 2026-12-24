@@ -642,6 +642,13 @@ html[data-theme="light"] body .primary-ignite[aria-disabled="true"] {
   box-shadow: none !important;
   opacity: 1 !important;
 }
+/* 金键状态切换过渡只保留阴影/位移：background-image 不支持插值会瞬切，若 color/background-color 插值，
+   禁用↔启用切换会叠加出「禁用棕字 + 金色渐变底」的 <4.5:1 过渡帧（亮色禁用 6.37:1、启用 7.93:1 均达标）。 */
+html[data-theme="light"] body .hw-btn-gold,
+html[data-theme="light"] body .primary-ignite {
+  transition-property: box-shadow, transform !important;
+  transition-duration: .12s !important;
+}
 html[data-theme="light"] body .hw-btn-danger:disabled,
 html[data-theme="light"] body .hw-btn-danger[aria-disabled="true"],
 html[data-theme="light"] body .btn-hw-danger:disabled,

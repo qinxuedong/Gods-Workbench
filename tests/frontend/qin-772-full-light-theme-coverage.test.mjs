@@ -58,6 +58,9 @@ test('QIN-772 AC1/AC2 静态门禁: 5 个共享/组件 CSS 与 13 个页面 CSS 
   for (const v of ['--gw-strong-ink', '--gw-bright-ink-soft']) {
     assert.ok(tokensCss.includes(v + ':'), `hardware-tokens.css 必须定义内联白字收敛变量 ${v}`);
   }
+  const buttonsCss = readRepo('web/css/base/hardware-buttons.css');
+  const btnBlock = extractBlock(buttonsCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  assert.match(btnBlock, /html\[data-theme=["']light["']\] body \.hw-btn-gold[\s\S]*?transition-property:\s*box-shadow,\s*transform\s*!important/, '亮色金键必须关闭 color/background 过渡插值，杜绝禁用↔启用切换低对比过渡帧');
 });
 
 test('QIN-772 AC2 防退化棘轮: 11 个 HTML 硬编码暗底亮字工具类计数只降不升', () => {
@@ -427,10 +430,38 @@ def check_light_audit(a, tag, failures, body_allowed_null=False, exempt_caps=Non
             failures.append({"tag": tag + "/exemption_overuse", "detail": {"exD": a.get("exemptDark"), "exT": a.get("exemptText")}})
 
 
+async def settle_before_audit(target):
+    """审计采样前确定性稳定等待：运行中的 CSS 过渡全部结束，且控件 disabled/aria 状态连续 4 个 rAF 不变，再过多一个双 rAF。
+    仅统计 CSSTransition（'transitionProperty' in a），不受页面常驻 CSSAnimation（如 loading 旋转）阻塞；
+    超时也不跳过审计、不放宽 4.5 阈值，仍进入原审计判定。"""
+    try:
+        await target.wait_for_function("""() => {
+          const anims = (typeof document.getAnimations === 'function') ? document.getAnimations() : [];
+          const runningTransitions = anims.filter((a) => ('transitionProperty' in a) && a.playState === 'running');
+          if (runningTransitions.length > 0) return false;
+          const sig = Array.from(document.querySelectorAll('button, [role="button"], .hw-btn, input, select'))
+            .map((el) => (el.disabled ? '1' : '0') + ':' + (el.getAttribute('aria-disabled') || '') + ':' + (el.getAttribute('aria-busy') || '')).join('|');
+          if (window.__qin772PrevCtrlSig !== sig) {
+            window.__qin772PrevCtrlSig = sig;
+            window.__qin772StableRaf = 1;
+            return false;
+          }
+          window.__qin772StableRaf = (window.__qin772StableRaf || 1) + 1;
+          return window.__qin772StableRaf >= 4;
+        }""", arg=None, timeout=12000)
+    except Exception:
+        pass
+    try:
+        await target.evaluate("() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))")
+    except Exception:
+        pass
+
+
 async def eval_safe(target, arg=None, audit_js=""):
     last = None
     for _ in range(3):
         try:
+            await settle_before_audit(target)
             return await target.evaluate(audit_js, arg) if arg is not None else await target.evaluate(audit_js)
         except Exception as exc:
             last = str(exc)[:200]
@@ -1609,10 +1640,38 @@ def check_light_audit(a, tag, failures, body_allowed_null=False, exempt_caps=Non
             failures.append({"tag": tag + "/exemption_overuse", "detail": {"exD": a.get("exemptDark"), "exT": a.get("exemptText")}})
 
 
+async def settle_before_audit(target):
+    """审计采样前确定性稳定等待：运行中的 CSS 过渡全部结束，且控件 disabled/aria 状态连续 4 个 rAF 不变，再过多一个双 rAF。
+    仅统计 CSSTransition（'transitionProperty' in a），不受页面常驻 CSSAnimation（如 loading 旋转）阻塞；
+    超时也不跳过审计、不放宽 4.5 阈值，仍进入原审计判定。"""
+    try:
+        await target.wait_for_function("""() => {
+          const anims = (typeof document.getAnimations === 'function') ? document.getAnimations() : [];
+          const runningTransitions = anims.filter((a) => ('transitionProperty' in a) && a.playState === 'running');
+          if (runningTransitions.length > 0) return false;
+          const sig = Array.from(document.querySelectorAll('button, [role="button"], .hw-btn, input, select'))
+            .map((el) => (el.disabled ? '1' : '0') + ':' + (el.getAttribute('aria-disabled') || '') + ':' + (el.getAttribute('aria-busy') || '')).join('|');
+          if (window.__qin772PrevCtrlSig !== sig) {
+            window.__qin772PrevCtrlSig = sig;
+            window.__qin772StableRaf = 1;
+            return false;
+          }
+          window.__qin772StableRaf = (window.__qin772StableRaf || 1) + 1;
+          return window.__qin772StableRaf >= 4;
+        }""", arg=None, timeout=12000)
+    except Exception:
+        pass
+    try:
+        await target.evaluate("() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))")
+    except Exception:
+        pass
+
+
 async def eval_safe(target, arg=None, audit_js=""):
     last = None
     for _ in range(3):
         try:
+            await settle_before_audit(target)
             return await target.evaluate(audit_js, arg) if arg is not None else await target.evaluate(audit_js)
         except Exception as exc:
             last = str(exc)[:200]
