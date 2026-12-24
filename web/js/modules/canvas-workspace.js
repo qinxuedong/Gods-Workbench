@@ -222,6 +222,7 @@
         e.stopPropagation();
         this.toggleHelpPanel();
       });
+      // 返修：节点卡片与连线会 stopPropagation 阻断冒泡，外部点击关闭必须在捕获阶段执行
       document.addEventListener('mousedown', (e) => {
         if (this.portOrderPopoverEl && !this.portOrderPopoverEl.contains?.(e.target) && !e.target?.closest?.('[data-port-order-trigger]')) {
           this.closePortOrderPopover();
@@ -229,7 +230,7 @@
         if (!this.helpPanelEl || this.helpPanelEl.hidden) return;
         if (this.helpPanelEl.contains?.(e.target) || this.helpBtnEl?.contains?.(e.target)) return;
         this.toggleHelpPanel(false);
-      });
+      }, true);
 
       document.getElementById('btnExportCanvasGodmap')?.addEventListener('click', () => this.exportCurrentCanvas());
       document.getElementById('btnOpenCanvasNodeMenu')?.addEventListener('click', (e) => {
@@ -707,12 +708,13 @@
           : 1;
       }
       const nodePort = (Array.isArray(node.in_ports) ? node.in_ports : []).find((p) => String(p.port_id) === pid);
-      if (nodePort) {
-        return Object.prototype.hasOwnProperty.call(nodePort, 'max_connections')
-          ? normalizeMaxConnections(nodePort.max_connections)
-          : 1;
+      // 返修：仅官方目录端口缺省容量 1；未知节点/历史自定义端口只有显式合法 max_connections 才限制，否则不限（与后端兼容策略一致）
+      if (nodePort && Object.prototype.hasOwnProperty.call(nodePort, 'max_connections')) {
+        const raw = nodePort.max_connections;
+        if (raw === null) return null;
+        const num = Number(raw);
+        if (Number.isFinite(num) && num >= 1) return Math.floor(num);
       }
-      // 未知节点的历史自定义端口保持兼容，不做容量限制
       return null;
     }
 
@@ -776,7 +778,8 @@
       const assetLabel = String(asset?.title || fileName || assetId || '').trim();
       const baseLabel = title;
       const isGenericAssetTitle = ['图像素材', '视频素材', '音频素材'].includes(title);
-      const detail = assetLabel && assetLabel !== title && (isGenericAssetTitle || Boolean(assetId))
+      // 返修：只给默认通用素材标题拼接素材名，自定义唯一标题保持原样
+      const detail = assetLabel && assetLabel !== title && isGenericAssetTitle
         ? assetLabel
         : '';
       return {
@@ -1195,7 +1198,11 @@
       const ws = this.wiringState;
       if (!ws || ws.mode !== 'port' || !ws.sourceNode || !ws.sourcePort) return;
       const srcNodeEl = this.nodesLayerEl.querySelector(`[data-node-id="${escapeSelector(ws.sourceNode.entity_id)}"]`);
-      const srcPortEl = srcNodeEl?.querySelector?.(`.port-item[data-port-type="${ws.sourceDirection}"]`);
+      const srcPortId = String(ws.sourcePort?.port_id || '');
+      // 返修：按实际拖线 port_id 精确定位源端口行，多输出节点不能只取同方向首个端口
+      const srcPortEl = srcNodeEl?.querySelector?.(
+        `.port-item[data-port-type="${ws.sourceDirection}"][data-port-id="${escapeSelector(srcPortId)}"]`
+      );
       srcPortEl?.classList?.add('is-port-wiring-source');
       const wantDirection = ws.sourceDirection === 'out' ? 'in' : 'out';
       this.nodesLayerEl.querySelectorAll(`[data-port-type="${wantDirection}"]`).forEach((portEl) => {

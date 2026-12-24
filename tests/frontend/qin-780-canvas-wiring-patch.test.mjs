@@ -183,15 +183,29 @@ function createDomHost(fetchImpl) {
       }
       return child;
     }
-    addEventListener(type, fn) {
+    addEventListener(type, fn, options) {
+      const capture = options === true || options?.capture === true;
+      if (capture) {
+        if (!this.captureListeners) this.captureListeners = new Map();
+        if (!this.captureListeners.has(type)) this.captureListeners.set(type, []);
+        this.captureListeners.get(type).push(fn);
+        return;
+      }
       if (!this.listeners.has(type)) this.listeners.set(type, []);
       this.listeners.get(type).push(fn);
     }
     dispatchEvent(event) {
       const ev = event instanceof MiniEvent ? event : new MiniEvent(event.type || 'event', event);
       ev.target = ev.target || this;
+      // 浏览器捕获阶段：document 捕获监听先于目标/冒泡执行（返修：外部点击关闭顺序弹层）
+      const docCapture = this.ownerDocument?._captureListeners?.get(ev.type) || [];
+      for (const fn of [...docCapture]) {
+        if (ev._stopped) break;
+        ev.currentTarget = this.ownerDocument;
+        fn.call(this.ownerDocument, ev);
+      }
       let cur = this;
-      while (cur) {
+      while (cur && !ev._stopped) {
         ev.currentTarget = cur;
         const fns = cur.listeners.get(ev.type) || [];
         for (const fn of [...fns]) fn.call(cur, ev);
@@ -337,12 +351,24 @@ function createDomHost(fetchImpl) {
     documentElement: null,
     body: null,
     _win: null,
+    _listeners: new Map(),
+    _captureListeners: new Map(),
     createElement(tag) { return new MiniElement(tag, document); },
     getElementById(id) { return document.body.querySelector(`#${id}`); },
     querySelector(sel) { return document.body.querySelector(sel); },
     querySelectorAll(sel) { return document.body.querySelectorAll(sel); },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn, options) {
+      const capture = options === true || options?.capture === true;
+      const map = capture ? this._captureListeners : this._listeners;
+      if (!map.has(type)) map.set(type, []);
+      map.get(type).push(fn);
+    },
+    removeEventListener(type, fn, options) {
+      const capture = options === true || options?.capture === true;
+      const map = capture ? this._captureListeners : this._listeners;
+      if (!map.has(type)) return;
+      map.set(type, map.get(type).filter((item) => item !== fn));
+    },
   };
   document.documentElement = new MiniElement('html', document);
   document.body = new MiniElement('body', document);
@@ -1235,7 +1261,7 @@ test('AC11：顺序列表同名来源可区分、拖动具备浮起幽灵与让�
       assetNode('nd-image-asset-my1dbxhb-aaa1', '图像素材'),
       assetNode('nd-image-asset-my1dbxhb-bbb2', '图像素材'),
       assetNode('nd-image-asset-my1dbxhb-ccc3', '图像素材', { params: { asset_id: 'asset-sunset' }, refs: { asset_id: 'asset-sunset' } }),
-      assetNode('nd-image-asset-my1dbxhb-ddd4', '主角参考'),
+      assetNode('nd-image-asset-my1dbxhb-ddd4', '主角参考', { params: { asset_id: 'asset-sunset' }, refs: { asset_id: 'asset-sunset' } }),
       {
         entity_id: 'nd-gen',
         kind: 'image_generate',
@@ -1263,7 +1289,8 @@ test('AC11：顺序列表同名来源可区分、拖动具备浮起幽灵与让�
   assert.ok(labels.includes('图像素材（日落.png）'), '已选素材应显示素材名');
   assert.ok(labels.some((label) => /^图像素材 #aaa1$/.test(label)), '无素材的同名节点应追加稳定短 ID');
   assert.ok(labels.some((label) => /^图像素材 #bbb2$/.test(label)));
-  assert.ok(labels.includes('主角参考'), '已区分的自定义标题不强行追加短 ID');
+  assert.ok(labels.includes('主角参考'), '已区分的自定义唯一标题即使关联素材也保持原样');
+  assert.ok(!labels.includes('主角参考（日落.png）'), '自定义唯一标题不应被拼上素材名');
 
   // 拖动开始时切换排序中状态，结束清理（幽灵节点在无 cloneNode 的轻量 DOM 中自动跳过）
   engine.openPortOrderPopover(engine.nodes.find((n) => n.entity_id === 'nd-gen'), 'reference_image', null);
@@ -1295,4 +1322,124 @@ test('AC11：顺序列表同名来源可区分、拖动具备浮起幽灵与让�
   assert.match(storyboard, /html\[data-theme="light"\] \.gw-canvas-node-menu-panel \.gw-canvas-node-menu-section\[data-section\]:hover :is\(span, strong, small, p, a, label\) \{ color: inherit !important; \}/);
   assert.match(storyboard, /\.gw-canvas-node-menu-panel \.gw-canvas-node-menu-section \.gw-canvas-node-menu-item:hover \.gw-canvas-node-menu-item-main,\s*html\[data-theme="light"\] \.gw-canvas-node-menu-panel \.gw-canvas-node-menu-section \.gw-canvas-node-menu-item:focus-visible \.gw-canvas-node-menu-item-main \{ color: rgb\(117 85 28\) !important; \}/);
   assert.doesNotMatch(storyboard, /\.gw-canvas-node-menu-section:hover \{ border-color: rgb\(186 183 174\)/);
+});
+
+test('AC12：首审返修——未知自定义节点未声明容量时历史多条入线完整保留且不置脏', async () => {
+  const legacyTopology = {
+    canvas_id: 'cv-780',
+    project_id: 'prj-demo',
+    version: 3,
+    nodes: [
+      { entity_id: 'legacy-a', kind: 'process', title: '旧节点A', position: { x: 40, y: 40 }, out_ports: [{ port_id: 'out', name: '输出', data_type: 'TEXT' }] },
+      { entity_id: 'legacy-b', kind: 'process', title: '旧节点B', position: { x: 40, y: 220 }, out_ports: [{ port_id: 'out', name: '输出', data_type: 'TEXT' }] },
+      { entity_id: 'legacy-c', kind: 'process', title: '旧节点C', position: { x: 380, y: 120 }, in_ports: [{ port_id: 'in', name: '输入', data_type: 'TEXT' }], out_ports: [] },
+    ],
+    connections: [
+      { connection_id: 'legacy-c1', from: 'legacy-a', to: 'legacy-c', from_port: 'out', to_port: 'in', data_type: 'TEXT' },
+      { connection_id: 'legacy-c2', from: 'legacy-b', to: 'legacy-c', from_port: 'out', to_port: 'in', data_type: 'TEXT' },
+    ],
+  };
+  const host = createCanvasHost({ topology: legacyTopology });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+
+  const legacyNode = engine.nodes.find((n) => n.entity_id === 'legacy-c');
+  assert.equal(engine.getInputPortCapacity(legacyNode, 'in'), null, '未知节点未声明 max_connections 的端口应视为不限，与后端兼容策略一致');
+  assert.deepEqual(engine.connections.map((c) => c.connection_id), ['legacy-c1', 'legacy-c2'], '加载旧画布不得裁剪历史入线');
+  assert.equal(engine.isDirty, false, '仅加载未知节点旧画布不应被容量收敛置脏');
+  const notice = host.document.querySelector('[data-canvas-notice]');
+  assert.equal(notice?.hidden ?? true, true, '不应出现自动移除连线提示');
+  assert.deepEqual(engine.buildSavePayload().connections.map((c) => c.connection_id), ['legacy-c1', 'legacy-c2'], '保存载荷必须保留 2 条历史入线');
+
+  // 显式合法 max_connections 仍按其限制；非法值不误判为容量 1
+  assert.equal(engine.getInputPortCapacity({ entity_id: 'legacy-limit', kind: 'process', in_ports: [{ port_id: 'in', data_type: 'TEXT', max_connections: 2 }] }, 'in'), 2);
+  assert.equal(engine.getInputPortCapacity({ entity_id: 'legacy-bad', kind: 'process', in_ports: [{ port_id: 'in', data_type: 'TEXT', max_connections: 0 }] }, 'in'), null);
+});
+
+test('AC13：首审返修——顺序弹层点击其他节点/连线关闭、自定义标题不拼素材名、多输出源端口高亮实际端口', async () => {
+  const assetNode = (id, title, y, extra = {}) => ({
+    entity_id: id,
+    kind: 'image_asset',
+    title,
+    position: { x: 100, y },
+    params: Object.assign({ asset_id: null, display_path: null }, extra.params || {}),
+    refs: Object.assign({ asset_id: null, job_id: null }, extra.refs || {}),
+    in_ports: [],
+    out_ports: [{ port_id: 'image', name: '图像输出', data_type: 'IMAGE' }],
+  });
+  const topology = {
+    canvas_id: 'cv-780',
+    project_id: 'prj-demo',
+    version: 2,
+    nodes: [
+      { entity_id: 'nd-prompt', kind: 'text_prompt', title: '提示词', position: { x: 100, y: 20 } },
+      assetNode('nd-img-a', '图A', 260),
+      assetNode('nd-img-b', '图B', 400),
+      assetNode('nd-img-custom', '主角参考', 540, { params: { asset_id: 'asset-sunset' }, refs: { asset_id: 'asset-sunset' } }),
+      {
+        entity_id: 'nd-imagegen',
+        kind: 'image_generate',
+        title: '生图',
+        position: { x: 680, y: 260 },
+        in_ports: [{ port_id: 'prompt', name: '提示词', data_type: 'TEXT' }, { port_id: 'reference_image', name: '参考图', data_type: 'IMAGE' }],
+        out_ports: [{ port_id: 'image', name: '生成图像', data_type: 'IMAGE' }],
+      },
+      {
+        entity_id: 'nd-workflow',
+        kind: 'workflow_tool',
+        title: '工作流',
+        position: { x: 680, y: 20 },
+        in_ports: [{ port_id: 'prompt', name: '文本参数', data_type: 'TEXT' }],
+        out_ports: [
+          { port_id: 'image', name: '图像输出', data_type: 'IMAGE' },
+          { port_id: 'video', name: '视频输出', data_type: 'VIDEO' },
+          { port_id: 'text', name: '元数据输出', data_type: 'TEXT' },
+        ],
+      },
+    ],
+    connections: [
+      { connection_id: 'conn-a', from: 'nd-img-a', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+      { connection_id: 'conn-b', from: 'nd-img-b', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+      { connection_id: 'conn-custom', from: 'nd-img-custom', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+    ],
+  };
+  const host = createCanvasHost({ topology });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  engine.projectAssets = [{ asset_id: 'asset-sunset', title: '日落.png', media_type: 'image' }];
+  host.document.activeElement = host.document.body;
+  const nodeEl = (id) => host.document.querySelector(`[data-node-id="${id}"]`);
+  const portEl = (nodeId, type, portId) => nodeEl(nodeId).querySelector(`.port-item[data-port-type="${type}"][data-port-id="${portId}"]`);
+
+  // 1) 自定义唯一标题关联素材后仍保持原样，不拼素材名
+  const customEntry = engine.getInputPortConnections('nd-imagegen', 'reference_image').find((e) => e.sourceId === 'nd-img-custom');
+  assert.equal(customEntry.sourceTitle, '主角参考');
+  assert.equal(customEntry.sourceDetail, '');
+
+  // 2) 点击其他节点卡片（stopPropagation）时顺序弹层仍应在捕获阶段关闭
+  engine.openPortOrderPopover(engine.nodes.find((n) => n.entity_id === 'nd-imagegen'), 'reference_image', null);
+  assert.ok(engine.portOrderPopoverEl, '顺序弹层应已打开');
+  nodeEl('nd-prompt').dispatchEvent(new host.MiniEvent('mousedown', { bubbles: true, button: 0, clientX: 120, clientY: 40 }));
+  assert.equal(engine.portOrderPopoverEl, null, '点击其他节点卡片应关闭顺序弹层');
+  assert.equal(host.document.querySelector('.gw-canvas-port-order-popover'), null);
+  host.window.dispatchEvent(new host.MiniEvent('mouseup', { button: 0, clientX: 120, clientY: 40 }));
+
+  // 3) 点击连线（mousedown 自身 stopPropagation）时顺序弹层同样关闭
+  engine.openPortOrderPopover(engine.nodes.find((n) => n.entity_id === 'nd-imagegen'), 'reference_image', null);
+  assert.ok(engine.portOrderPopoverEl, '顺序弹层应再次打开');
+  const hitPath = host.document.querySelector('.wire-group .canvas-topology-wire-hit');
+  assert.ok(hitPath, '画布应存在连线命中路径');
+  hitPath.dispatchEvent(new host.MiniEvent('mousedown', { bubbles: true, button: 0, clientX: 700, clientY: 320 }));
+  assert.equal(engine.portOrderPopoverEl, null, '点击连线应关闭顺序弹层');
+
+  // 4) 多输出节点从第二个输出端口拖线时，源高亮必须落在实际 port_id 对应行
+  const videoPort = portEl('nd-workflow', 'out', 'video');
+  videoPort.dispatchEvent(new host.MiniEvent('mousedown', { bubbles: true, button: 0, clientX: 760, clientY: 105 }));
+  assert.equal(engine.wiringState?.sourcePort?.port_id, 'video');
+  const highlighted = host.document.querySelectorAll('.port-item.is-port-wiring-source');
+  assert.equal(highlighted.length, 1, '仅实际源端口行应高亮');
+  assert.equal(highlighted[0].dataset.portId, 'video', '源高亮应精确匹配 dragging 的 port_id 而不是同方向第一行');
+  assert.equal(portEl('nd-workflow', 'out', 'image').classList.contains('is-port-wiring-source'), false);
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+  assert.equal(engine.wiringState, null, 'Esc 应取消拖线并清理高亮');
 });
