@@ -105,6 +105,21 @@ _INTERRUPT_ERROR_CODES = frozenset(
 )
 
 
+def _retry_failure_usage(job: dict) -> tuple[int, int]:
+    """QIN-781：retry 失败额度的唯一取数口径，返回 ``(used, limit)``。
+
+    ``consecutive_failures`` 缺失（旧任务）时回退到旧的 ``attempt`` 口径
+    （``attempt < max_attempts`` 才可重试），与 ``evaluate_retry_quota`` 同源，
+    供 ``attempts_remaining`` 等读数复用，避免口径分裂。
+    """
+    limit = int(job.get("max_attempts") or DEFAULT_MAX_RETRY_FAILURES)
+    if "consecutive_failures" in job and job.get("consecutive_failures") is not None:
+        used = max(0, int(job.get("consecutive_failures") or 0))
+    else:
+        used = max(1, int(job.get("attempt") or 1))
+    return used, limit
+
+
 def evaluate_retry_quota(
     job: dict, *, exhausted_code: str = "INDEX_RETRY_EXHAUSTED"
 ) -> tuple[bool, str | None, str | None]:
@@ -120,12 +135,7 @@ def evaluate_retry_quota(
         return True, None, None
     if error_code.endswith(("_INTERRUPTED", "_CANCELLED")):
         return True, None, None
-    limit = int(job.get("max_attempts") or DEFAULT_MAX_RETRY_FAILURES)
-    if "consecutive_failures" in job and job.get("consecutive_failures") is not None:
-        used = int(job.get("consecutive_failures") or 0)
-    else:
-        # 兼容未记录该字段的旧任务：回退到旧的 attempt 口径（attempt < max_attempts 才可重试）。
-        used = max(1, int(job.get("attempt") or 1))
+    used, limit = _retry_failure_usage(job)
     if used >= limit:
         reason_code = str(job.get("last_failure_code") or error_code or "UNKNOWN")
         return (
@@ -352,19 +362,67 @@ def _enrich_add_done(summary: dict, units: int = 1) -> None:
     _enrich_sync_pending(summary)
 
 
-def _enrich_record_reused(summary: dict, carry: int, *, skipped: bool = True) -> int:
-    """记一次复用命中：落在上一趟水位内的先抵扣水位，不重复累加 done。
+def _enrich_note_failure(summary: dict) -> bool:
+    """记一次失败单位，并保持 ``done + failed <= total``。
 
-    ``carry`` 是上一趟水位里尚未被本趟复用命中的单位数；返回扣减后的余量。
+    QIN-781 R1（B3）：同一单元跨趟重复失败不再重复累加——只有尚未占满
+    ``total`` 的名额时才 +1，避免 ``failed`` 被撑破 ``total``。
+    """
+    total = int(summary.get("total") or 0)
+    done = max(0, int(summary.get("done") or 0))
+    failed = max(0, int(summary.get("failed") or 0))
+    if total and done + failed >= total:
+        _enrich_sync_pending(summary)
+        return False
+    summary["failed"] = failed + 1
+    _enrich_sync_pending(summary)
+    return True
+
+
+def _enrich_release_failed(summary: dict, carry: dict) -> bool:
+    """QIN-781 R1（B3）：回收上一趟失败名额；返回是否回收成功。"""
+    if int(carry.get("failed") or 0) <= 0:
+        return False
+    carry["failed"] = int(carry["failed"]) - 1
+    summary["failed"] = max(0, int(summary.get("failed") or 0) - 1)
+    _enrich_sync_pending(summary)
+    return True
+
+
+def _enrich_record_reused(summary: dict, carry: dict, *, skipped: bool = True) -> None:
+    """记一次复用命中：先抵扣上一趟水位，不重复累加 ``done``。
+
+    ``carry`` 保存上一趟水位里尚未被本趟消费的额度：
+    ``{"done": 已完成额度, "failed": 失败名额}``。复用命中仍落在已完成
+    额度内时只扣额度；额度耗尽后若上一趟失败单元被复用成功（跨根内容
+    复用），先回收其失败名额再计入 ``done``；否则直接累加 ``done``。
     ``skipped`` 区分「版本未变跳过」与「跨根内容复用」（后者不计入 skipped）。
     """
     if skipped:
         summary["skipped"] = int(summary.get("skipped") or 0) + 1
     summary["reused"] = int(summary.get("reused") or 0) + 1
-    if carry > 0:
-        return carry - 1
+    if int(carry.get("done") or 0) > 0:
+        carry["done"] = int(carry["done"]) - 1
+        _enrich_sync_pending(summary)
+        return
+    _enrich_release_failed(summary, carry)
     _enrich_add_done(summary, 1)
-    return 0
+
+
+def _enrich_record_computed(summary: dict, carry: dict) -> None:
+    """QIN-781 R1（B3）：记一次本轮真实计算成功。
+
+    - 若仍有上一趟未消费的已完成额度，说明该单元本轮被重新计算，本次成功
+      替换旧额度（``done`` 不重复累加，但仍保持不倒退）；
+    - 否则先回收上一趟失败名额（重试成功的原失败单元），再计入 ``done``。
+    """
+    summary["computed"] = int(summary.get("computed") or 0) + 1
+    if int(carry.get("done") or 0) > 0:
+        carry["done"] = int(carry["done"]) - 1
+        _enrich_sync_pending(summary)
+        return
+    _enrich_release_failed(summary, carry)
+    _enrich_add_done(summary, 1)
 
 
 def _enrich_touch_watermark(
@@ -455,6 +513,22 @@ def _log_enrich_interrupt(job_id: str, detail: object) -> None:
         detail.get("last_progress_at"),
         detail.get("heartbeat_age_seconds"),
         detail.get("done_at_exit"),
+    )
+
+
+def _log_enrich_persist_failure(
+    stage: str, job_id: object, attempt: object, exc: BaseException
+) -> None:
+    """QIN-781 R1（B4）：进度/水位/中断现场落盘失败只记一行日志，不阻断 enrich。
+
+    只输出阶段、job、attempt 与异常类型；不输出异常正文（可能含本地路径）。
+    """
+    _LIFECYCLE_LOG.warning(
+        "索引富化%s落盘失败（不阻断富化）：job=%s attempt=%s error_type=%s",
+        stage,
+        job_id,
+        attempt,
+        type(exc).__name__,
     )
 
 
@@ -1713,7 +1787,8 @@ def _record_scene_detection_failure(summary, metadata):
     video_meta = (metadata or {}).get("video_metadata") or {}
     if video_meta.get("scene_detection_status") != "unavailable":
         return False
-    summary["failed"] = summary.get("failed", 0) + 1
+    # QIN-781 R1（B3）：失败计数受 total 名额约束，与 enrich 主循环同一口径。
+    _enrich_note_failure(summary)
     summary["warning"] = True
     # 进度与收据使用浅拷贝；新分布避免修改已发布的进度快照。
     reasons = dict(summary.get("scene_detection_failure_reasons", {}))
@@ -3065,21 +3140,17 @@ class IndexJobs:
                         enrich["interrupt_reason"] = "process_exit"
                         # QIN-781：进程退出同样留现场；心跳已随进程消失，按最后
                         # 进展时间距离散时刻折算停滞秒数。
-                        previous_detail = enrich.get("interrupt_detail")
-                        if not isinstance(previous_detail, dict) or int(
-                            previous_detail.get("attempt") or 0
-                        ) != int(job.get("attempt") or 0):
-                            detail = _enrich_interrupt_detail(
-                                enrich,
-                                reason="process_exit",
-                                attempt=int(job.get("attempt") or 0),
-                                heartbeat_age_seconds=_enrich_age_seconds_since(
-                                    enrich.get("last_progress_at")
-                                    or job.get("updated_at")
-                                ),
-                            )
-                        else:
-                            detail = previous_detail
+                        # QIN-781 R1（S2）：恢复时以 process_exit 重算现场，避免此前
+                        # 同 attempt 的 exception 现场与 interrupt_reason 口径矛盾。
+                        detail = _enrich_interrupt_detail(
+                            enrich,
+                            reason="process_exit",
+                            attempt=int(job.get("attempt") or 0),
+                            heartbeat_age_seconds=_enrich_age_seconds_since(
+                                enrich.get("last_progress_at")
+                                or job.get("updated_at")
+                            ),
+                        )
                         enrich["interrupt_detail"] = detail
                         receipt["enrich"] = enrich
                         job.update(
@@ -3473,6 +3544,11 @@ class IndexJobs:
                 result=receipt,
                 error_code=None,
             )
+            # QIN-781 R1（B4）：进度落盘失败时 job.enrich 可能停在初始摘要；
+            # 终态收据已带最终 enrich 摘要，投影成功时一并回填，避免冷读不一致。
+            projected_enrich = receipt.get("enrich") if isinstance(receipt, dict) else None
+            if isinstance(projected_enrich, dict):
+                job["enrich"] = dict(projected_enrich)
             job["version"] += 1
             # 状态盘仍故障时按已持久化收据投影成功；动作判断使用同一投影。
             with suppress(OSError):
@@ -3625,13 +3701,13 @@ class IndexJobs:
                     else:
                         action_reasons[a] = "当前状态或权限不允许此操作"
             view = self.public(job)
-            limit = int(job.get("max_attempts") or DEFAULT_MAX_RETRY_FAILURES)
-            used = int(job.get("consecutive_failures") or 0)
+            used, limit = _retry_failure_usage(job)
             return {
                 "job": view,
                 "actions": actions,
                 "action_reasons": action_reasons,
                 # QIN-781：attempt 含中断续跑，不等于失败额度；用独立字段给前端/巡检。
+                # attempts_remaining 与 evaluate_retry_quota 同源（旧任务回退 attempt 口径）。
                 "retry_eligible": bool(retry_ok),
                 "attempts_remaining": max(0, limit - used),
                 "data_status": view["data_status"],
@@ -5396,19 +5472,54 @@ class IndexJobs:
                 pending.task_done()
 
     def _save_enrich_progress(self, job, summary):
-        """job 顶层 enrich 进度（progress 三键保持不动）。"""
+        """job 顶层 enrich 进度（progress 三键保持不动）。
+
+        QIN-781：水位随每次进度落盘刷新（复用 ``_save_progress`` 的
+        ``durable=False`` 原子替换口径）。QIN-781 R1（B4）：水位/进度落盘失败
+        只记一行不含本地路径的日志并继续 enrich，绝不阻断富化。
+        """
         # QIN-781：每次落盘前刷新跨趟水位，retry 后新一趟可从这里续上。
         _enrich_touch_watermark(summary, int(job.get("attempt") or 0))
-        with self.condition:
-            current = self.store.read()["jobs"].get(job["job_id"])
-            if (
-                current is None
-                or current["attempt"] != job["attempt"]
-                or current["status"] in TERMINAL
-            ):
-                return
-            current["enrich"] = dict(summary)
-            self._save_progress(current)
+        job_id = job.get("job_id")
+        attempt = job.get("attempt")
+        try:
+            with self.condition:
+                current = self.store.read()["jobs"].get(job_id)
+                if (
+                    current is None
+                    or current["attempt"] != attempt
+                    or current["status"] in TERMINAL
+                ):
+                    return False
+                current["enrich"] = dict(summary)
+                self._save_progress(current)
+            return True
+        except Exception as exc:  # QIN-781 R1（B4）：落盘失败不阻断富化
+            _log_enrich_persist_failure("进度", job_id, attempt, exc)
+            return False
+
+    def _persist_enrich_interrupt(self, job, summary):
+        """QIN-781 R1（B1）：把中断现场落盘进 ``job.enrich`` 并输出生命周期日志。
+
+        取消（``cancelled``）已是终态，普通进度落盘会被 ``_save_enrich_progress``
+        拦下；这里允许「同 attempt 的 cancelled」写入，保证取消路径同样保留
+        ``enrich.interrupt_detail`` 与水位。落盘失败只记日志，不抛错。
+        """
+        job_id = job.get("job_id")
+        attempt = job.get("attempt")
+        detail = summary.get("interrupt_detail")
+        try:
+            with self.condition:
+                current = self.store.read()["jobs"].get(job_id)
+                if current is not None and current["attempt"] == attempt:
+                    status = str(current.get("status") or "")
+                    if status not in TERMINAL or status == "cancelled":
+                        current["enrich"] = dict(summary)
+                        self._save_progress(current)
+        except Exception as exc:
+            _log_enrich_persist_failure("中断现场", job_id, attempt, exc)
+        _log_enrich_interrupt(str(job_id or ""), detail)
+        return detail
 
     def _flush_enrich_batch(self, job, files, tasks, ready, results, summary):
         """把已补齐的条目合并进已存在资产；复用 _commit 的字段合并与检索索引。"""
@@ -5573,6 +5684,7 @@ class IndexJobs:
                 "mode": "fresh",
                 "from_attempt": None,
                 "carried_done": 0,
+                "carried_failed": 0,
                 "reason": "first_pass",
             },
         }
@@ -5589,6 +5701,7 @@ class IndexJobs:
                     "mode": "reset",
                     "from_attempt": from_attempt,
                     "carried_done": 0,
+                    "carried_failed": 0,
                     "reason": "roots_changed",
                 }
             elif watermark["total"] and watermark["total"] != total_units:
@@ -5596,6 +5709,7 @@ class IndexJobs:
                     "mode": "reset",
                     "from_attempt": from_attempt,
                     "carried_done": 0,
+                    "carried_failed": 0,
                     "reason": "total_changed",
                 }
             else:
@@ -5614,6 +5728,8 @@ class IndexJobs:
                     "mode": "resumed",
                     "from_attempt": from_attempt,
                     "carried_done": carried_done,
+                    # QIN-781 R1（B3）：上一趟失败名额带入本趟，成功/复用时回收。
+                    "carried_failed": carried_failed,
                     "reason": "retry_resume",
                 }
         _enrich_touch_watermark(summary, attempt)
@@ -5647,10 +5763,16 @@ class IndexJobs:
         ready = set()
         received = 0
         total = int(summary["total"])
-        # QIN-781：上一趟水位里尚未被本趟复用命中的单位数；这些单位已完成，
-        # 复用时只抵扣水位、不重复累加 done。
-        resume_info = summary.get("resume") if isinstance(summary.get("resume"), dict) else {}
-        carried_units = max(0, int(resume_info.get("carried_done") or 0))
+        # QIN-781：上一趟水位里尚未被本趟消费的额度：
+        #   done   = 已完成单位数（复用或重算成功时抵扣，不重复累加 done）
+        #   failed = 失败名额（重试成功的原失败单元回收该名额并计入 done）
+        resume_info = (
+            summary.get("resume") if isinstance(summary.get("resume"), dict) else {}
+        )
+        carry = {
+            "done": max(0, int(resume_info.get("carried_done") or 0)),
+            "failed": max(0, int(resume_info.get("carried_failed") or 0)),
+        }
 
         reuse_index = self._build_reuse_index(files, tasks)
         reuse_stats = _empty_reuse_stats(
@@ -5719,9 +5841,7 @@ class IndexJobs:
                             item[field] = current[field]
                     needed[index] -= 1
                     received += 1
-                    carried_units = _enrich_record_reused(
-                        summary, carried_units, skipped=True
-                    )
+                    _enrich_record_reused(summary, carry, skipped=True)
                 elif reuse_match and reuse_match.get("full_sha256"):
                     digest = str(reuse_match["full_sha256"])
                     item["sha256"] = digest
@@ -5738,9 +5858,7 @@ class IndexJobs:
                         item.pop("full_sha256_cache", None)
                     needed[index] -= 1
                     received += 1
-                    carried_units = _enrich_record_reused(
-                        summary, carried_units, skipped=False
-                    )
+                    _enrich_record_reused(summary, carry, skipped=False)
                     reuse_applied[index] = True
                     reuse_stats["hash_reused"] += 1
                 else:
@@ -5756,9 +5874,7 @@ class IndexJobs:
                         item["duration"] = current["duration"]
                     needed[index] -= 1
                     received += 1
-                    carried_units = _enrich_record_reused(
-                        summary, carried_units, skipped=True
-                    )
+                    _enrich_record_reused(summary, carry, skipped=True)
                 elif reuse_match and reuse_match.get("video"):
                     video_payload = reuse_match["video"]
                     metadata = dict(item.get("metadata") or {})
@@ -5775,9 +5891,7 @@ class IndexJobs:
                     item.update(video_detail_fields(metadata))
                     needed[index] -= 1
                     received += 1
-                    carried_units = _enrich_record_reused(
-                        summary, carried_units, skipped=False
-                    )
+                    _enrich_record_reused(summary, carry, skipped=False)
                     reuse_applied[index] = True
                     reuse_stats["video_reused"] += 1
                 else:
@@ -5849,6 +5963,9 @@ class IndexJobs:
         heartbeat.beat()
         last_progress_save = last_flush
         abort_reason = None
+        # QIN-781 R1（B2）：停滞在检测当刻采样心跳差，禁止停池后被收尾 worker
+        # 的 heartbeat.beat() 覆盖为 0.0。
+        abort_heartbeat_age = None
         try:
             while received < total and not stop.is_set():
                 try:
@@ -5875,6 +5992,7 @@ class IndexJobs:
                     if now - heartbeat.last() > ENRICH_STALL_SECONDS:
                         stop.set()
                         abort_reason = "stalled"
+                        abort_heartbeat_age = heartbeat.age()
                         break
                     if ready and now - last_flush >= ENRICH_BATCH_INTERVAL_SECONDS:
                         self._flush_enrich_batch(
@@ -5885,8 +6003,8 @@ class IndexJobs:
                 received += 1
                 heartbeat.beat()
                 if error is not None:
-                    summary["failed"] = int(summary.get("failed") or 0) + 1
-                    _enrich_sync_pending(summary)
+                    # QIN-781 R1（B3）：失败名额受 total 约束，不重复累加。
+                    _enrich_note_failure(summary)
                 else:
                     results[index][kind] = value
                     scene_failed = kind == "video" and _record_scene_detection_failure(
@@ -5894,9 +6012,8 @@ class IndexJobs:
                     )
                     if not scene_failed:
                         # QIN-781：computed 只记本趟真正跑完 worker 的单位；
-                        # done 走统一口径（受水位抵扣后的上限钳制）。
-                        summary["computed"] = int(summary.get("computed") or 0) + 1
-                        _enrich_add_done(summary, 1)
+                        # QIN-781 R1（B3）：回收上一趟失败名额/抵扣已完成额度。
+                        _enrich_record_computed(summary, carry)
                     else:
                         _enrich_sync_pending(summary)
                 needed[index] -= 1
@@ -5924,8 +6041,8 @@ class IndexJobs:
                 attempt=attempt,
                 heartbeat_age_seconds=heartbeat.age(),
             )
-            with suppress(Exception):
-                self._save_enrich_progress(job, summary)
+            # QIN-781 R1（B4）：_save_enrich_progress 内部已隔离落盘异常，不阻断。
+            self._save_enrich_progress(job, summary)
             raise
         finally:
             stop.set()
@@ -5950,8 +6067,14 @@ class IndexJobs:
                 summary,
                 reason=_enrich_interrupt_reason_label(reason or "stalled"),
                 attempt=attempt,
-                heartbeat_age_seconds=heartbeat.age(),
+                heartbeat_age_seconds=(
+                    abort_heartbeat_age
+                    if abort_heartbeat_age is not None
+                    else heartbeat.age()
+                ),
             )
+            # QIN-781 R1（B1）：中断现场落盘进 job.enrich（含 cancelled）并输出日志。
+            self._persist_enrich_interrupt(job, summary)
             # QIN-717：看门狗停池时任务仍在 running，但富化未完成绝不能写
             # 终态收据——否则 _committed_truth 会把它投影回 succeeded 并锁死
             # retry。保留 snapshot_result 的 enrich_pending，由 _run 标 interrupted。
@@ -5969,6 +6092,8 @@ class IndexJobs:
                 attempt=attempt,
                 heartbeat_age_seconds=heartbeat.age(),
             )
+            # QIN-781 R1（B1）：收齐后的取消/接管同样落盘现场并输出日志。
+            self._persist_enrich_interrupt(job, summary)
             return self._pending_enrich_result(
                 snapshot_result, summary, files=files, job=job
             )
@@ -6263,7 +6388,10 @@ class IndexJobs:
                 enrich_summary.get("interrupted") is True
                 or enrich_pending_count > 0
             )
-            if interrupted and not isinstance(summary.get("interrupt_detail"), dict):
+            # QIN-781 R1（B1）：正常中断路径已由 _persist_enrich_interrupt 落盘并记
+            # 日志；仅当现场缺失在此兜底补齐时才补记一行，避免重复日志。
+            interrupt_logged = isinstance(summary.get("interrupt_detail"), dict)
+            if interrupted and not interrupt_logged:
                 # QIN-781：中断现场必须齐备；缺失时按已知原因补齐再落盘。
                 _enrich_stamp_interrupt(
                     summary,
@@ -6299,7 +6427,7 @@ class IndexJobs:
                 job["version"] += 1
                 self._save(job)
                 self.condition.notify_all()
-            if interrupted:
+            if interrupted and not interrupt_logged:
                 _log_enrich_interrupt(job_id, summary.get("interrupt_detail"))
         except _Stopped:
             return
@@ -6325,9 +6453,17 @@ class IndexJobs:
                     receipt.pop("enrich_pending", None)
                     job_enrich = job.get("enrich") if isinstance(job.get("enrich"), dict) else {}
                     run_summary = locals().get("summary")
-                    # 优先用收据快照，其次本趟内存摘要（可能已带异常现场），最后才回退旧值。
+                    # QIN-781 R1（S3）：_enrich 异常分支已把本趟部分进展现场落盘到
+                    # job.enrich（同 attempt 的 interrupt_detail）时以它为准，避免
+                    # 被快照收据里的初始 enrich 覆盖；其余情况保持原优先级。
+                    job_enrich_current = (
+                        isinstance(job_enrich.get("interrupt_detail"), dict)
+                        and int(job_enrich["interrupt_detail"].get("attempt") or 0)
+                        == int(attempt or 0)
+                    )
                     enrich = dict(
-                        receipt.get("enrich")
+                        (job_enrich if job_enrich_current else None)
+                        or receipt.get("enrich")
                         or (run_summary if isinstance(run_summary, dict) else None)
                         or job_enrich
                         or {}

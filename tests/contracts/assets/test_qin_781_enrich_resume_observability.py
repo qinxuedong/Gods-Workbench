@@ -27,6 +27,7 @@
 """
 
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -93,22 +94,48 @@ def test_ac1_ac2_reused_units_deduct_carry_before_counting_done():
     summary = {
         "total": 10,
         "done": 3,
-        "failed": 0,
+        "failed": 1,
         "skipped": 0,
         "reused": 0,
         "computed": 0,
-        "pending": 7,
+        "pending": 6,
     }
-    carry = 2
+    carry = {"done": 2, "failed": 1}
     # 两次复用命中落在上一趟水位内：只抵扣 carry，不重复累加 done。
-    carry = jobs._enrich_record_reused(summary, carry, skipped=True)
-    assert (summary["done"], summary["reused"], summary["skipped"], carry) == (3, 1, 1, 1)
-    carry = jobs._enrich_record_reused(summary, carry, skipped=True)
-    assert (summary["done"], summary["reused"], summary["skipped"], carry) == (3, 2, 2, 0)
-    # 第三次复用超出水位：按新增完成累加 done。
-    carry = jobs._enrich_record_reused(summary, carry, skipped=False)
-    assert (summary["done"], summary["reused"], summary["skipped"], carry) == (4, 3, 2, 0)
+    jobs._enrich_record_reused(summary, carry, skipped=True)
+    assert (summary["done"], summary["reused"], summary["skipped"]) == (3, 1, 1)
+    assert carry == {"done": 1, "failed": 1}
+    jobs._enrich_record_reused(summary, carry, skipped=True)
+    assert (summary["done"], summary["reused"], summary["skipped"]) == (3, 2, 2)
+    assert carry == {"done": 0, "failed": 1}
+    # 第三次复用先回收上一趟失败名额，再计入新增完成（done 不重复抵扣）。
+    jobs._enrich_record_reused(summary, carry, skipped=False)
+    assert (
+        summary["done"],
+        summary["failed"],
+        summary["reused"],
+        summary["skipped"],
+    ) == (4, 0, 3, 2)
     assert summary["pending"] == 6
+    assert carry == {"done": 0, "failed": 0}
+    assert summary["done"] + summary["failed"] + summary["pending"] == 10
+
+
+def test_ac1_r1_failed_quota_is_bounded_and_reclaimed_by_retry_success():
+    # R1（B3）：同一单元连续失败不会把 failed 顶破 total。
+    summary = {"total": 2, "done": 0, "failed": 0, "skipped": 0, "pending": 2}
+    for _ in range(4):
+        jobs._enrich_note_failure(summary)
+    assert (summary["failed"], summary["pending"]) == (2, 0)
+    assert summary["done"] + summary["failed"] + summary["pending"] == 2
+    # 重试全部成功：逐次回收上一趟失败名额并计入 done。
+    carry = {"done": 0, "failed": 2}
+    jobs._enrich_record_computed(summary, carry)
+    jobs._enrich_record_computed(summary, carry)
+    assert (summary["done"], summary["failed"], summary["pending"]) == (2, 0, 0)
+    assert summary["computed"] == 2
+    assert carry == {"done": 0, "failed": 0}
+    assert summary["done"] + summary["failed"] + summary["pending"] == 2
 
 
 def test_ac1_build_summary_resumes_watermark_and_resets_when_scope_changes(index_runtime):
@@ -147,6 +174,7 @@ def test_ac1_build_summary_resumes_watermark_and_resets_when_scope_changes(index
         assert resumed["resume"]["mode"] == "resumed"
         assert resumed["resume"]["from_attempt"] == 1
         assert resumed["resume"]["carried_done"] == 5
+        assert resumed["resume"]["carried_failed"] == 1
         assert resumed["resume"]["reason"] == "retry_resume"
         assert (resumed["done"], resumed["failed"], resumed["pending"]) == (5, 1, 4)
         assert resumed["attempt"] == 2
@@ -237,7 +265,13 @@ def test_ac1_ac2_ac3_stalled_then_retry_keeps_watermark_and_records_split(
         assert interrupt["done_at_exit"] == enrich["done"]
         assert interrupt["last_progress_at"]
         assert isinstance(interrupt["heartbeat_age_seconds"], float)
-        assert interrupt["heartbeat_age_seconds"] >= 0
+        # R1（B2）：停滞秒数必须是检测当刻的值，不能被收尾 worker 的
+        # heartbeat.beat() 覆盖为 0；与注入的阻塞时长（1.2s）一致。
+        assert (
+            jobs.ENRICH_STALL_SECONDS
+            <= interrupt["heartbeat_age_seconds"]
+            <= 1.2
+        ), interrupt
         assert logged and logged[-1]["reason"] == "stalled", logged
         assert "fast.bin" not in str(logged[-1])
         # AC4：detail 暴露重试资格与剩余额度。
@@ -353,6 +387,17 @@ def test_ac3_recover_process_exit_records_interrupt_detail(index_runtime):
             "pending": 2,
             "attempt": 2,
             "last_progress_at": "2026-12-15T00:10:00Z",
+            # R1（S2）：同 attempt 先前留下的是 exception 现场，恢复时应以
+            # process_exit 重算，保证 interrupt_reason 与 detail.reason 一致。
+            "interrupt_detail": {
+                "reason": "exception",
+                "raw_reason": "exception",
+                "phase": "enriching",
+                "attempt": 2,
+                "last_progress_at": "2026-12-15T00:10:00Z",
+                "heartbeat_age_seconds": 0.0,
+                "done_at_exit": 1,
+            },
             "watermark": {
                 "done": 1,
                 "failed": 0,
@@ -383,6 +428,7 @@ def test_ac3_recover_process_exit_records_interrupt_detail(index_runtime):
         interrupt = enrich["interrupt_detail"]
         assert interrupt["reason"] == "process_exit", interrupt
         assert interrupt["raw_reason"] == "process_exit"
+        assert enrich["interrupt_reason"] == interrupt["reason"]
         assert interrupt["phase"] == "enriching"
         assert interrupt["attempt"] == 2
         assert interrupt["done_at_exit"] == 1
@@ -396,6 +442,254 @@ def test_ac3_recover_process_exit_records_interrupt_detail(index_runtime):
         assert restored["enrich"]["interrupt_detail"]["reason"] == "process_exit"
     finally:
         svc.shutdown()
+
+
+def test_ac3_r1_cancelled_persists_interrupt_detail_and_logs(index_runtime, monkeypatch):
+    """R1（B1）：取消（cancelled）路径也必须落盘中断现场并输出生命周期日志。"""
+    _make_files(index_runtime, ["cancel-a.bin", "cancel-b.bin"])
+    entered = threading.Event()
+    gate = threading.Event()
+    original = jobs.IndexJobs._enrich_hash_value
+
+    def blocked(self, task, job_id, attempt):
+        entered.set()
+        assert gate.wait(10), "测试闸门未放行"
+        return original(self, task, job_id, attempt)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_enrich_hash_value", blocked)
+    logged = []
+    original_log = jobs._log_enrich_interrupt
+
+    def spy_log(job_id, detail):
+        logged.append(detail)
+        original_log(job_id, detail)
+
+    monkeypatch.setattr(jobs, "_log_enrich_interrupt", spy_log)
+    try:
+        with TestClient(create_app()) as client:
+            created = _submit(client, "qin-781-cancel", hash_files=True)
+            assert created.status_code == 202, created.text
+            job_id = created.json()["job_id"]
+            assert entered.wait(10), "富化未进入 worker"
+            running = _read_detail(client, job_id)["job"]
+            cancelled = client.post(
+                f"{BASE}/workspace-jobs/{job_id}/cancel",
+                headers=AUTH,
+                json={"expected_version": running["version"]},
+            )
+            assert cancelled.status_code == 200, cancelled.text
+            gate.set()
+            deadline = time.monotonic() + 15
+            job = None
+            while time.monotonic() < deadline:
+                job = _read_detail(client, job_id)["job"]
+                enrich = job.get("enrich") or {}
+                if isinstance(enrich.get("interrupt_detail"), dict):
+                    break
+                time.sleep(0.02)
+            else:
+                pytest.fail("取消后 enrich.interrupt_detail 未落盘")
+            # 跨过收尾窗口再读，确认现场稳定留在 cancelled 任务上。
+            time.sleep(0.3)
+            final = _read_detail(client, job_id)["job"]
+            assert final["status"] == "cancelled", final
+            assert isinstance((final.get("enrich") or {}).get("interrupt_detail"), dict)
+            job = final
+    finally:
+        gate.set()
+
+    enrich = job["enrich"]
+    assert enrich["interrupt_reason"] == "cancelled", enrich
+    interrupt = enrich["interrupt_detail"]
+    assert interrupt["reason"] == "cancelled", interrupt
+    assert interrupt["raw_reason"] == "cancelled"
+    assert interrupt["phase"] == "enriching"
+    assert interrupt["attempt"] == 1
+    assert interrupt["done_at_exit"] == enrich["done"]
+    assert interrupt["last_progress_at"]
+    assert isinstance(interrupt["heartbeat_age_seconds"], float)
+    assert interrupt["heartbeat_age_seconds"] >= 0
+    assert enrich["watermark"]["attempt"] == 1
+    assert logged and logged[-1]["reason"] == "cancelled", logged
+
+
+def test_ac1_ac2_ac3_r1_failed_then_stalled_retry_success_reclaims_failed(
+    index_runtime, monkeypatch
+):
+    """R1（B3）：上一趟失败+停滞，retry 全部成功后 failed 回收、done 补齐。"""
+    monkeypatch.setattr(jobs, "ENRICH_STALL_SECONDS", 0.5)
+    _make_files(index_runtime, ["fail.bin", "slow.bin"])
+    state = {"fail": True, "slow": True}
+    original = jobs.IndexJobs._enrich_hash_value
+
+    def gated(self, task, job_id, attempt):
+        name = Path(task["path"]).name
+        if state["fail"] and name == "fail.bin":
+            raise RuntimeError("qin-781 enrich item failure")
+        if state["slow"] and name == "slow.bin":
+            # 阻塞超过看门狗阈值：第 1 趟以 failed=1 + stalled 收场。
+            time.sleep(1.2)
+        return original(self, task, job_id, attempt)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_enrich_hash_value", gated)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin-781-failed-stalled", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        detail = _wait_detail(client, job_id)
+        job = detail["job"]
+        assert job["status"] == "interrupted", job
+        enrich = job["enrich"]
+        assert (
+            enrich["total"],
+            enrich["done"],
+            enrich["failed"],
+            enrich["pending"],
+            enrich["computed"],
+            enrich["reused"],
+        ) == (2, 0, 1, 1, 0, 0), enrich
+        assert enrich["done"] + enrich["failed"] + enrich["pending"] == 2
+        assert enrich["interrupt_detail"]["reason"] == "stalled"
+        assert enrich["interrupt_detail"]["done_at_exit"] == 0
+        # 停滞检测当刻的秒数（1.2s 阻塞，检测阈值 0.5s），不少于阈值。
+        assert (
+            jobs.ENRICH_STALL_SECONDS
+            <= enrich["interrupt_detail"]["heartbeat_age_seconds"]
+            <= 1.2
+        ), enrich["interrupt_detail"]
+
+        state["fail"] = False
+        state["slow"] = False
+        retried = client.post(
+            f"{BASE}/workspace-jobs/{job_id}/retry",
+            headers=AUTH,
+            json={"expected_version": job["version"]},
+        )
+        assert retried.status_code == 200, retried.text
+        resumed_detail = _wait_detail(client, job_id)
+        resumed = resumed_detail["job"]
+
+    assert resumed["status"] == "succeeded", resumed
+    enrich = resumed["enrich"]
+    assert enrich["resume"]["mode"] == "resumed", enrich["resume"]
+    assert enrich["resume"]["from_attempt"] == 1
+    assert enrich["resume"]["carried_done"] == 0
+    assert enrich["resume"]["carried_failed"] == 1
+    assert (
+        enrich["total"],
+        enrich["done"],
+        enrich["failed"],
+        enrich["pending"],
+        enrich["computed"],
+        enrich["reused"],
+        enrich["skipped"],
+    ) == (2, 2, 0, 0, 2, 0, 0), enrich
+    assert enrich["done"] + enrich["failed"] + enrich["pending"] == 2
+    assert enrich["watermark"]["done"] == 2
+    assert enrich["watermark"]["failed"] == 0
+    assert enrich["watermark"]["attempt"] == 2
+    assert enrich.get("interrupt_detail") is None
+
+
+def test_ac3_r1_internal_enrich_exception_persists_partial_progress(
+    index_runtime, monkeypatch
+):
+    """R1（S3）：_enrich 内部异常（已有部分进展）也要落盘现场与部分水位。"""
+    _make_files(index_runtime, ["part-a.bin", "part-b.bin"])
+    calls = {"n": 0}
+    original_add_done = jobs._enrich_add_done
+
+    def boom_add_done(summary, units=1):
+        original_add_done(summary, units)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("qin-781 partial progress boom")
+
+    monkeypatch.setattr(jobs, "_enrich_add_done", boom_add_done)
+    logged = []
+    original_log = jobs._log_enrich_interrupt
+    monkeypatch.setattr(
+        jobs,
+        "_log_enrich_interrupt",
+        lambda job_id, detail: (logged.append(detail), original_log(job_id, detail)),
+    )
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin-781-partial-exception", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        detail = _wait_detail(client, job_id)
+
+    job = detail["job"]
+    assert job["status"] == "interrupted", job
+    assert job["error_code"] == "INDEX_ENRICH_INTERRUPTED"
+    enrich = job["enrich"]
+    assert (enrich["done"], enrich["computed"], enrich["pending"]) == (1, 1, 1), enrich
+    assert enrich["done"] + enrich["failed"] + enrich["pending"] == 2
+    assert enrich["watermark"]["done"] == 1
+    assert enrich["watermark"]["attempt"] == 1
+    interrupt = enrich["interrupt_detail"]
+    assert interrupt["reason"] == "exception", interrupt
+    assert interrupt["phase"] == "enriching"
+    assert interrupt["attempt"] == 1
+    assert interrupt["done_at_exit"] == 1
+    assert logged and logged[-1]["reason"] == "exception", logged
+    assert job["result"]["enrich"]["interrupt_detail"]["reason"] == "exception"
+
+
+def test_ac3_r1_progress_persist_failure_does_not_block_enrichment(
+    index_runtime, monkeypatch
+):
+    """R1（B4）：水位/进度落盘失败只记不含本地路径的日志，富化继续跑完。"""
+    _make_files(index_runtime, ["persist-a.bin", "persist-b.bin"])
+    secret_path = r"D:\qin781-secret\b2-progress.json"
+
+    def disk_broken(self, job):
+        raise OSError(f"[Errno 28] No space left on device: {secret_path}")
+
+    monkeypatch.setattr(jobs.IndexJobs, "_save_progress", disk_broken)
+    records = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
+
+    handler = _Capture()
+    jobs._LIFECYCLE_LOG.addHandler(handler)
+    try:
+        with TestClient(create_app()) as client:
+            created = _submit(client, "qin-781-persist-failure", hash_files=True)
+            assert created.status_code == 202, created.text
+            job_id = created.json()["job_id"]
+            _wait_detail(client, job_id)
+            # 终态收据投影与 job 落盘存在短暂窗口（本用例进度落盘被注入失败，
+            # job.enrich 只在收尾时一次性写入），回读到最终 job.enrich 再断言。
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                detail = _read_detail(client, job_id)
+                job = detail["job"]
+                if job["status"] == "succeeded" and job["enrich"].get("done") == 2:
+                    break
+                time.sleep(0.02)
+    finally:
+        jobs._LIFECYCLE_LOG.removeHandler(handler)
+
+    job = detail["job"]
+    assert job["status"] == "succeeded", job
+    enrich = job["enrich"]
+    assert (
+        enrich["total"],
+        enrich["done"],
+        enrich["failed"],
+        enrich["pending"],
+        enrich["computed"],
+    ) == (2, 2, 0, 0, 2), enrich
+    assert any("落盘失败" in message and "进度" in message for message in records), records
+    blob = "\n".join(records)
+    assert "OSError" in blob
+    assert "D:\\" not in blob and "qin781-secret" not in blob, records
+    assert str(index_runtime) not in blob, records
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +742,11 @@ def test_ac4_evaluate_retry_quota_shared_semantics():
     assert jobs.evaluate_retry_quota(legacy_block)[0] is False
     legacy_allow = {"status": "failed", "attempt": 4, "max_attempts": 5}
     assert jobs.evaluate_retry_quota(legacy_allow)[0] is True
+    # R1（S1）：attempts_remaining 取数与 retry_eligible 同源，旧任务不再分裂。
+    assert jobs._retry_failure_usage(legacy_block) == (5, 5)
+    assert jobs._retry_failure_usage(legacy_allow) == (4, 5)
+    assert jobs._retry_failure_usage(failed_low) == (4, 5)
+    assert jobs._retry_failure_usage(interrupted) == (0, 5)
 
 
 def test_ac4_index_retry_eligibility_and_dedup_share_quota(index_runtime):
