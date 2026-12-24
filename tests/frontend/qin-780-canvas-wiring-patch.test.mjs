@@ -1215,3 +1215,84 @@ test('AC10：卡片可向负坐标自由拖动、顺序拖动具备指针捕获�
   const embeds = readFileSync(path.join(ROOT, 'web/embeds/canvas-list.html'), 'utf8');
   assert.match(embeds, /canvas-overview\.css\?v=20261224-qin780-light/);
 });
+
+test('AC11：顺序列表同名来源可区分、拖动具备浮起幽灵与让位动画、节点菜单仅高亮单个悬停卡片', async () => {
+  const assetNode = (id, title, extra = {}) => ({
+    entity_id: id,
+    kind: 'image_asset',
+    title,
+    position: { x: 40, y: 40 },
+    params: Object.assign({ asset_id: null, display_path: null }, extra.params || {}),
+    refs: Object.assign({ asset_id: null, job_id: null }, extra.refs || {}),
+    in_ports: [],
+    out_ports: [{ port_id: 'image', name: '图像输出', data_type: 'IMAGE' }],
+  });
+  const topology = {
+    canvas_id: 'cv-780-labels',
+    project_id: 'prj-demo',
+    version: 1,
+    nodes: [
+      assetNode('nd-image-asset-my1dbxhb-aaa1', '图像素材'),
+      assetNode('nd-image-asset-my1dbxhb-bbb2', '图像素材'),
+      assetNode('nd-image-asset-my1dbxhb-ccc3', '图像素材', { params: { asset_id: 'asset-sunset' }, refs: { asset_id: 'asset-sunset' } }),
+      assetNode('nd-image-asset-my1dbxhb-ddd4', '主角参考'),
+      {
+        entity_id: 'nd-gen',
+        kind: 'image_generate',
+        title: 'AI 图像生成',
+        position: { x: 640, y: 40 },
+        in_ports: [{ port_id: 'prompt', name: '提示词', data_type: 'TEXT' }, { port_id: 'reference_image', name: '参考图', data_type: 'IMAGE' }],
+        out_ports: [{ port_id: 'image', name: '生成图像', data_type: 'IMAGE' }],
+      },
+    ],
+    connections: [
+      { id: 'c1', from_node: 'nd-image-asset-my1dbxhb-aaa1', from_port: 'image', to_node: 'nd-gen', to_port: 'reference_image', data_type: 'IMAGE' },
+      { id: 'c2', from_node: 'nd-image-asset-my1dbxhb-bbb2', from_port: 'image', to_node: 'nd-gen', to_port: 'reference_image', data_type: 'IMAGE' },
+      { id: 'c3', from_node: 'nd-image-asset-my1dbxhb-ccc3', from_port: 'image', to_node: 'nd-gen', to_port: 'reference_image', data_type: 'IMAGE' },
+      { id: 'c4', from_node: 'nd-image-asset-my1dbxhb-ddd4', from_port: 'image', to_node: 'nd-gen', to_port: 'reference_image', data_type: 'IMAGE' },
+    ],
+  };
+  const host = createCanvasHost({ topology });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780-labels', { id: 'cv-780-labels', project_id: 'prj-demo' });
+  engine.projectAssets = [{ asset_id: 'asset-sunset', title: '日落.png', media_type: 'image' }];
+
+  const entries = engine.getInputPortConnections('nd-gen', 'reference_image');
+  const labels = entries.map((item) => item.sourceTitle);
+  assert.equal(new Set(labels).size, labels.length, '同名来源必须可区分');
+  assert.ok(labels.includes('图像素材（日落.png）'), '已选素材应显示素材名');
+  assert.ok(labels.some((label) => /^图像素材 #aaa1$/.test(label)), '无素材的同名节点应追加稳定短 ID');
+  assert.ok(labels.some((label) => /^图像素材 #bbb2$/.test(label)));
+  assert.ok(labels.includes('主角参考'), '已区分的自定义标题不强行追加短 ID');
+
+  // 拖动开始时切换排序中状态，结束清理（幽灵节点在无 cloneNode 的轻量 DOM 中自动跳过）
+  engine.openPortOrderPopover(engine.nodes.find((n) => n.entity_id === 'nd-gen'), 'reference_image', null);
+  const popover = host.document.querySelector('.gw-canvas-port-order-popover');
+  assert.ok(popover, '应打开顺序弹层');
+  const popupText = popover.querySelectorAll('.gw-canvas-port-order-source')
+    .map((el) => el._textContent || el.textContent || '')
+    .join(' | ');
+  assert.ok(popupText.includes('图像素材 #aaa1') && popupText.includes('图像素材 #bbb2') && popupText.includes('日落.png'), `弹层来源文案应可区分：${popupText}`);
+  const firstRow = popover.querySelectorAll('.gw-canvas-port-order-item')[0];
+  firstRow.getBoundingClientRect = () => ({ left: 100, top: 100, width: 240, height: 36, right: 340, bottom: 136 });
+  engine.startPortOrderDrag({ button: 0, preventDefault() {}, stopPropagation() {} }, firstRow);
+  assert.equal(popover.classList.contains('is-sorting'), true, '拖动中弹层应进入排序态');
+  assert.equal(firstRow.classList.contains('is-dragging'), true, '被拖行应标记占位态');
+  engine.finishPortOrderDrag();
+  assert.equal(popover.classList.contains('is-sorting'), false, '松手后应退出排序态');
+  assert.equal(firstRow.classList.contains('is-dragging'), false, '松手后应清理占位态');
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+
+  const workspaceSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  assert.match(workspaceSrc, /createPortOrderGhost\(drag, e\)/);
+  assert.match(workspaceSrc, /gw-canvas-port-order-ghost/);
+  assert.match(workspaceSrc, /animatePortOrderShift\(nextRows, beforeTops, dragged\)/);
+
+  const storyboard = readFileSync(path.join(ROOT, 'web/pages/storyboard.html'), 'utf8');
+  assert.match(storyboard, /\.gw-canvas-port-order-ghost \{[\s\S]*?transition: transform 0\.14s/);
+  assert.match(storyboard, /\.gw-canvas-port-order-ghost\.is-lifted \{ transform: rotate\(-1\.2deg\) scale\(1\.03\)/);
+  assert.match(storyboard, /\.gw-canvas-port-order-item \{[\s\S]*?transition: transform 0\.18s/);
+  assert.match(storyboard, /html\[data-theme="light"\] \.gw-canvas-node-menu-panel \.gw-canvas-node-menu-section\[data-section\]:hover :is\(span, strong, small, p, a, label\) \{ color: inherit !important; \}/);
+  assert.match(storyboard, /\.gw-canvas-node-menu-panel \.gw-canvas-node-menu-section \.gw-canvas-node-menu-item:hover \.gw-canvas-node-menu-item-main,\s*html\[data-theme="light"\] \.gw-canvas-node-menu-panel \.gw-canvas-node-menu-section \.gw-canvas-node-menu-item:focus-visible \.gw-canvas-node-menu-item-main \{ color: rgb\(117 85 28\) !important; \}/);
+  assert.doesNotMatch(storyboard, /\.gw-canvas-node-menu-section:hover \{ border-color: rgb\(186 183 174\)/);
+});

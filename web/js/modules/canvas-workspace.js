@@ -724,7 +724,7 @@
     }
 
     getInputPortConnections(nodeId, portId) {
-      return this.connections
+      const entries = this.connections
         .filter((c) => (
           String(c.to_node || c.to || '') === String(nodeId)
           && String(c.to_port || '') === String(portId || '')
@@ -732,15 +732,59 @@
         .map((conn, idx) => {
           const sourceId = conn.from_node || conn.from;
           const source = this.nodes.find((n) => n.entity_id === sourceId);
+          const sourceInfo = this.resolvePortSourceLabel(source, sourceId);
           return {
             conn,
             key: this.connectionKey(conn),
             order: idx + 1,
-            sourceTitle: source?.title || sourceId || '未知来源',
+            sourceId,
+            sourceTitle: sourceInfo.label,
+            sourceBaseLabel: sourceInfo.baseLabel,
+            sourceDetail: sourceInfo.detail,
+            sourceShortId: sourceInfo.shortId,
             sourcePortLabel: (Array.isArray(source?.out_ports) ? source.out_ports : [])
               .find((p) => String(p.port_id) === String(conn.from_port || ''))?.name || conn.from_port || '',
           };
         });
+      // 同名来源（如多张默认「图像素材」）追加稳定短 ID，保证顺序列表可区分具体节点
+      const counts = new Map();
+      entries.forEach((entry) => counts.set(entry.sourceTitle, (counts.get(entry.sourceTitle) || 0) + 1));
+      entries.forEach((entry) => {
+        if ((counts.get(entry.sourceTitle) || 0) > 1) {
+          entry.sourceTitle = `${entry.sourceTitle} #${entry.sourceShortId}`;
+        }
+      });
+      return entries;
+    }
+
+    getShortNodeId(sourceId) {
+      const raw = String(sourceId || '').trim();
+      if (!raw) return '';
+      const tail = raw.split(/[-_:]/).filter(Boolean).pop() || raw;
+      return tail.length >= 2 ? tail : raw;
+    }
+
+    resolvePortSourceLabel(source, sourceId) {
+      const title = String(source?.title || sourceId || '未知来源');
+      const params = source?.params && typeof source.params === 'object' ? source.params : {};
+      const assetId = String(params.asset_id || source?.refs?.asset_id || '').trim();
+      const asset = assetId
+        ? (Array.isArray(this.projectAssets) ? this.projectAssets : []).find((item) => String(item?.asset_id || '') === assetId)
+        : null;
+      const rawPath = asset?.display_path || asset?.filename || params.display_path || '';
+      const fileName = String(rawPath).split(/[\\/]/).filter(Boolean).pop() || '';
+      const assetLabel = String(asset?.title || fileName || assetId || '').trim();
+      const baseLabel = title;
+      const isGenericAssetTitle = ['图像素材', '视频素材', '音频素材'].includes(title);
+      const detail = assetLabel && assetLabel !== title && (isGenericAssetTitle || Boolean(assetId))
+        ? assetLabel
+        : '';
+      return {
+        baseLabel,
+        detail,
+        label: detail ? `${baseLabel}（${detail}）` : baseLabel,
+        shortId: this.getShortNodeId(sourceId),
+      };
     }
 
     getInputPortCounts(node) {
@@ -1483,7 +1527,18 @@
       }
       if (this.portOrderDrag) {
         this.unbindPortOrderDragListeners(this.portOrderDrag);
+        const ghost = this.portOrderDrag.ghost;
+        if (ghost?.parentNode) {
+          try { ghost.parentNode.removeChild?.(ghost); } catch (_) { /* 已移除忽略 */ }
+        }
         this.portOrderDrag = null;
+      }
+      if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+        document.querySelectorAll('.gw-canvas-port-order-ghost').forEach((ghostEl) => {
+          if (ghostEl?.parentNode) {
+            try { ghostEl.parentNode.removeChild?.(ghostEl); } catch (_) { /* 已移除忽略 */ }
+          }
+        });
       }
       if (this.portOrderPopoverEl?.parentNode) {
         this.portOrderPopoverEl.parentNode.removeChild(this.portOrderPopoverEl);
@@ -1520,6 +1575,66 @@
       if (drag) drag.boundListeners = [];
     }
 
+    prefersReducedMotion() {
+      try {
+        return Boolean(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    createPortOrderGhost(drag, e) {
+      const row = drag?.row;
+      if (!row || typeof row.getBoundingClientRect !== 'function' || typeof row.cloneNode !== 'function') return;
+      let rect;
+      try { rect = row.getBoundingClientRect(); } catch (_) { return; }
+      if (!rect || !(rect.width > 0) || !(rect.height > 0)) return;
+      const doc = row.ownerDocument || (typeof document !== 'undefined' ? document : null);
+      if (!doc?.body || typeof doc.body.appendChild !== 'function') return;
+      let ghost;
+      try { ghost = row.cloneNode(true); } catch (_) { return; }
+      if (!ghost) return;
+      ghost.className = 'gw-canvas-port-order-ghost';
+      ghost.removeAttribute?.('data-order-key');
+      ghost.removeAttribute?.('data-order-index');
+      try {
+        ghost.style.position = 'fixed';
+        ghost.style.left = `${Math.round(rect.left)}px`;
+        ghost.style.top = `${Math.round(rect.top)}px`;
+        ghost.style.width = `${Math.round(rect.width)}px`;
+        ghost.style.height = `${Math.round(rect.height)}px`;
+        ghost.style.margin = '0';
+        ghost.style.zIndex = '990';
+      } catch (_) { /* 无内联样式宿主忽略 */ }
+      try { doc.body.appendChild(ghost); } catch (_) { return; }
+      drag.ghost = ghost;
+      const pointerY = Number(e?.clientY);
+      drag.ghostOffsetY = Number.isFinite(pointerY) ? pointerY - rect.top : rect.height / 2;
+      const lift = () => ghost.classList?.add?.('is-lifted');
+      const raf = (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function')
+        ? window.requestAnimationFrame.bind(window)
+        : null;
+      if (this.prefersReducedMotion() || !raf) lift();
+      else raf(lift);
+    }
+
+    animatePortOrderShift(rows, beforeTops, dragged) {
+      if (this.prefersReducedMotion()) return;
+      rows.forEach((row) => {
+        if (row === dragged) return;
+        const beforeTop = beforeTops.get(row);
+        const afterTop = row.offsetTop;
+        if (!Number.isFinite(beforeTop) || !Number.isFinite(afterTop) || beforeTop === afterTop) return;
+        const delta = beforeTop - afterTop;
+        row.style.transition = 'none';
+        row.style.transform = `translateY(${delta}px)`;
+        // 强制回流后恢复 CSS 过渡，让兄弟行平滑滑到新槽位
+        void row.offsetHeight;
+        row.style.transition = '';
+        row.style.transform = '';
+      });
+    }
+
     startPortOrderDrag(e, row) {
       if (!e || (e.button != null && e.button !== 0) || !row) return;
       if (this.portOrderDrag) return;
@@ -1533,6 +1648,8 @@
         moveHandler: null,
         upHandler: null,
         boundListeners: [],
+        ghost: null,
+        ghostOffsetY: 0,
       };
       if (drag.pointerId != null && typeof row.setPointerCapture === 'function') {
         try { row.setPointerCapture(drag.pointerId); } catch (_) { /* 指针已释放时忽略 */ }
@@ -1541,6 +1658,8 @@
       drag.upHandler = () => this.finishPortOrderDrag();
       row.classList?.add?.('is-dragging');
       this.portOrderDrag = drag;
+      this.portOrderPopoverEl?.classList?.add?.('is-sorting');
+      this.createPortOrderGhost(drag, e);
       this.bindPortOrderDragListeners(drag);
     }
 
@@ -1551,6 +1670,10 @@
       const clientY = Number(e?.clientY);
       if (!Number.isFinite(clientY)) return;
       e?.preventDefault?.();
+      if (drag.ghost) {
+        const offsetY = Number.isFinite(drag.ghostOffsetY) ? drag.ghostOffsetY : 0;
+        drag.ghost.style.top = `${Math.round(clientY - offsetY)}px`;
+      }
       const list = popover.querySelector('.gw-canvas-port-order-list');
       if (!list) return;
       const rows = Array.from(list.querySelectorAll('.gw-canvas-port-order-item'));
@@ -1558,6 +1681,10 @@
       const dragged = drag.row;
       const currentIndex = rows.indexOf(dragged);
       if (currentIndex < 0) return;
+      const beforeTops = new Map();
+      rows.forEach((row) => {
+        if (Number.isFinite(row.offsetTop)) beforeTops.set(row, row.offsetTop);
+      });
       let insertBeforeRow = null;
       for (const row of rows) {
         if (row === dragged) continue;
@@ -1574,11 +1701,17 @@
       if (insertBeforeRow) list.insertBefore(dragged, insertBeforeRow);
       else list.appendChild(dragged);
       const nextRows = Array.from(list.querySelectorAll('.gw-canvas-port-order-item'));
+      this.animatePortOrderShift(nextRows, beforeTops, dragged);
       nextRows.forEach((row, idx) => {
         row.dataset.orderIndex = String(idx + 1);
         const indexEl = row.querySelector('.gw-canvas-port-order-index');
         if (indexEl) indexEl.textContent = String(idx + 1);
       });
+      if (drag.ghost) {
+        const draggedOrder = nextRows.indexOf(dragged) + 1;
+        const ghostIndex = drag.ghost.querySelector?.('.gw-canvas-port-order-index');
+        if (ghostIndex && draggedOrder > 0) ghostIndex.textContent = String(draggedOrder);
+      }
       const orderedKeys = nextRows.map((row) => row.dataset?.orderKey || '').filter(Boolean);
       const changed = this.applyInputPortConnectionOrder(
         this.portOrderState?.nodeId,
@@ -1599,7 +1732,29 @@
       if (drag.pointerId != null && typeof drag.row?.releasePointerCapture === 'function') {
         try { drag.row.releasePointerCapture(drag.pointerId); } catch (_) { /* 捕获已结束时忽略 */ }
       }
+      this.portOrderPopoverEl?.classList?.remove?.('is-sorting');
       drag.row?.classList?.remove?.('is-dragging');
+      const ghost = drag.ghost;
+      if (ghost) {
+        let targetRect = null;
+        try { targetRect = drag.row?.getBoundingClientRect?.(); } catch (_) { targetRect = null; }
+        const removeGhost = () => {
+          if (!ghost.parentNode) return;
+          try { ghost.parentNode.removeChild?.(ghost); } catch (_) { /* 已移除忽略 */ }
+        };
+        if (targetRect && targetRect.width > 0 && !this.prefersReducedMotion() && typeof setTimeout === 'function') {
+          try {
+            ghost.style.left = `${Math.round(targetRect.left)}px`;
+            ghost.style.top = `${Math.round(targetRect.top)}px`;
+            ghost.style.width = `${Math.round(targetRect.width)}px`;
+            ghost.style.height = `${Math.round(targetRect.height)}px`;
+            ghost.classList?.remove?.('is-lifted');
+          } catch (_) { /* 无样式宿主忽略 */ }
+          setTimeout(removeGhost, 140);
+        } else {
+          removeGhost();
+        }
+      }
       const changed = Boolean(drag.changed);
       this.portOrderDrag = null;
       if (changed) {
