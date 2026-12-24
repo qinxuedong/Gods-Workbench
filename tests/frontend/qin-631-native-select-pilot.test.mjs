@@ -24,24 +24,6 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
  */
 export const FROZEN_BASELINE_SELECTS = [
   {
-    "file": "web/pages/agents.html",
-    "line": 292,
-    "col": 15,
-    "pattern": "agentModelSelect"
-  },
-  {
-    "file": "web/pages/agents.html",
-    "line": 327,
-    "col": 17,
-    "pattern": "agentTaskProject"
-  },
-  {
-    "file": "web/pages/agents.html",
-    "line": 333,
-    "col": 17,
-    "pattern": "agentTaskConfigProfile"
-  },
-  {
     "file": "web/pages/collab.html",
     "line": 306,
     "col": 15,
@@ -1138,9 +1120,9 @@ describe('QIN-631 原生公共下拉组件最小试点契约测试', () => {
     assert.equal(secondKeydownAttached, false, '重复 enhance 时必须由幂等标记守护，不得二次重复绑定');
   });
 
-  test('AC5 & AC6: 逐项精确白名单门禁与精准行号匹配（当前仓库 60 处历史存量节点实例）', () => {
+  test('AC5 & AC6: 逐项精确白名单门禁与精准行号匹配（当前仓库 57 处历史存量节点实例）', () => {
     const unenhancedMatches = collectUnenhancedSelects(REPO_ROOT);
-    assert.equal(unenhancedMatches.length, 60, '当前全仓库未经改造的原生 select 节点实例必须严格保持 60 处存量（含同行多节点）');
+    assert.equal(unenhancedMatches.length, 57, '当前全仓库未经改造的原生 select 节点实例必须严格保持 57 处存量（含同行多节点）');
 
     // 逐项精确比对（文件、精确行号与 pattern 全部一致）
     assert.doesNotThrow(
@@ -1150,11 +1132,11 @@ describe('QIN-631 原生公共下拉组件最小试点契约测试', () => {
   });
 
   test('AC5 & 必改1反证: “同一行追加未授权裸 select”必须被真实扫描器拦截（阻断1反证闭环）', () => {
-    // 构造模拟内容：在第 292 行合法基线后追加同一行的未授权裸 select
-    const padding = '\n'.repeat(291);
-    const hackedSameLineContent = `${padding}<select id="agentModelSelect" class="block w-full mt-1"></select><select id="sneakySameLineSelect" class="bg-black/50"></select>`;
+    // 构造模拟内容：在第 306 行合法基线后追加同一行的未授权裸 select
+    const padding = '\n'.repeat(305);
+    const hackedSameLineContent = `${padding}<select id="collabTeamSelect" class="block w-full mt-1"></select><select id="sneakySameLineSelect" class="bg-black/50"></select>`;
 
-    const instances = extractSelectInstancesFromContent(hackedSameLineContent, 'web/pages/agents.html');
+    const instances = extractSelectInstancesFromContent(hackedSameLineContent, 'web/pages/collab.html');
     assert.equal(instances.length, 2, '真实扫描器必须正确提取同一行内的全部 2 个 select 实例，绝不按行折叠');
 
     assert.throws(
@@ -1166,7 +1148,7 @@ describe('QIN-631 原生公共下拉组件最小试点契约测试', () => {
 
   test('AC6 & 必改2反证: 旧基线行号被篡改（如改成 99999）或移位必被拦截（精确行号门禁反证）', () => {
     const unenhancedMatches = collectUnenhancedSelects(REPO_ROOT);
-    assert.equal(unenhancedMatches.length, 60);
+    assert.equal(unenhancedMatches.length, 57);
 
     // 构造篡改基线：将第 1 个条目的行号篡改为 99999
     const tamperedBaseline = FROZEN_BASELINE_SELECTS.map((b, idx) => idx === 0 ? { ...b, line: 99999 } : b);
@@ -1194,7 +1176,7 @@ describe('QIN-631 原生公共下拉组件最小试点契约测试', () => {
       text: '<select id="bypassSneakySelect" class="bg-black"></select>'
     });
 
-    assert.equal(hackedMatches.length, 60, '样本总数与冻结基线数完全相同 (60)');
+    assert.equal(hackedMatches.length, 57, '样本总数与冻结基线数完全相同 (57)');
 
     assert.throws(
       () => validateSelectCompliance(hackedMatches, FROZEN_BASELINE_SELECTS),

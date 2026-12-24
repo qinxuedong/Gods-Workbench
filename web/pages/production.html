@@ -693,7 +693,7 @@
   <!-- QIN-764: CAS 409 版本冲突对比浮窗（严格遵守 GW-UI-FW-01） -->
   <div id="stageConflictModal" hidden role="dialog" aria-modal="true" aria-labelledby="stageConflictTitle" class="fixed inset-0 z-50 flex items-center justify-center p-4">
     <div id="stageConflictDialog" class="w-full max-w-2xl rounded-xl p-4 space-y-3 shadow-2xl">
-      <div class="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--gw-border-subtle, rgba(255,255,255,0.14));">
         <h3 id="stageConflictTitle" class="gw-type-title">检测到版本冲突 (409 VERSION_CONFLICT)</h3>
         <button type="button" id="stageConflictCloseBtn" class="hw-btn btn-size-sm" aria-label="关闭冲突对比弹窗" onclick="WorkbenchProduction.closeConflictModal()">✕</button>
       </div>
@@ -708,7 +708,7 @@
           <pre id="conflictServerContent" class="p-2 rounded-lg gw-type-body-sm font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14));"></pre>
         </div>
       </div>
-      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-white/10">
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t" style="border-color: var(--gw-border-subtle, rgba(255,255,255,0.14));">
         <button type="button" id="conflictKeepDraftBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.resolveConflict('keep_draft')">刷新版本号并保留本地草稿</button>
         <button type="button" id="conflictAcceptServerBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.resolveConflict('accept_server')">以服务端为准重置</button>
         <button type="button" id="conflictForceResaveBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.resolveConflict('force_resave')">基于最新版本覆盖提交</button>

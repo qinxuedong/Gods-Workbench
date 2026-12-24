@@ -1541,20 +1541,39 @@
     }
   }
 
+  function clearChildren(node) {
+    if (!node) return;
+    if (typeof node.replaceChildren === 'function') {
+      node.replaceChildren();
+    } else {
+      node.textContent = '';
+      if (Array.isArray(node.children)) node.children.length = 0;
+    }
+  }
+
   async function refreshCockpitQueue() {
     const listNode = byId('agentCockpitQueueList');
     if (!listNode) return;
     const projectId = String(requestedProjectId() || window.WorkbenchAgents?.getProjectId?.() || '').trim();
     const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    const renderEmpty = text => {
+      clearChildren(listNode);
+      const p = document.createElement('p');
+      p.className = 'gw-type-body-sm';
+      p.style.color = 'var(--text-muted, rgb(148 163 184))';
+      p.textContent = text;
+      listNode.appendChild(p);
+    };
     try {
       const payload = await request(`/api/episode-pipelines${query}`);
       const pipelines = Array.isArray(payload?.pipelines) ? payload.pipelines : [];
       const rows = pipelines.filter(item => item?.orchestration && (item.orchestration.run_id || item.orchestration.status !== 'idle'));
       if (!rows.length) {
-        listNode.innerHTML = '<p class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">当前无活跃或历史剧集托管运行；可输入 run_id 只读查阅，或前往剧集主舞台发起托管。</p>';
+        renderEmpty('当前无活跃或历史剧集托管运行；可输入 run_id 只读查阅，或前往剧集主舞台发起托管。');
         return;
       }
-      listNode.innerHTML = rows.map(item => {
+      clearChildren(listNode);
+      rows.forEach(item => {
         const orch = item.orchestration || {};
         const runId = String(orch.run_id || '').trim();
         const pid = String(item.project_id || '').trim();
@@ -1564,30 +1583,57 @@
         if (pipeId) qp.set('pipeline_id', pipeId);
         const jumpHref = `production.html?${qp.toString()}`;
         const callsText = `${Number(orch.model_calls_used || 0)}${orch.max_model_calls ? `/${orch.max_model_calls}` : ''} 次`;
-        return `
-          <div class="gw-cockpit-queue-item space-y-1" data-cockpit-run-id="${escapeHtml(runId)}" data-cockpit-pipeline-id="${escapeHtml(pipeId)}">
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold truncate">${escapeHtml(item.title || pipeId)}</span>
-              <span class="gw-cockpit-chip">${escapeHtml(orch.status || 'idle')}</span>
-            </div>
-            <div class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">
-              模式 ${escapeHtml(orch.mode || 'stage_auto')} · 阶段 ${escapeHtml(orch.current_stage || 'S1')} · 调用 ${escapeHtml(callsText)}
-            </div>
-            <div class="flex flex-wrap gap-1.5 pt-0.5">
-              ${runId ? `<button type="button" class="hw-btn hw-btn-sm" data-cockpit-load-run="${escapeHtml(runId)}">只读查阅</button>` : ''}
-              <a href="${escapeHtml(jumpHref)}" class="hw-btn hw-btn-gold hw-btn-sm" data-cockpit-jump-production="true">跳转项目剧集</a>
-            </div>
-          </div>`;
-      }).join('');
-      listNode.querySelectorAll('[data-cockpit-load-run]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const input = byId('agentTaskRunId');
-          if (input) input.value = btn.getAttribute('data-cockpit-load-run') || '';
-          void loadRun();
-        });
+
+        const card = document.createElement('div');
+        card.className = 'gw-cockpit-queue-item space-y-1';
+        card.setAttribute('data-cockpit-run-id', runId);
+        card.setAttribute('data-cockpit-pipeline-id', pipeId);
+
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between gap-2';
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'font-semibold truncate';
+        titleSpan.textContent = String(item.title || pipeId);
+        const statusSpan = document.createElement('span');
+        statusSpan.className = 'gw-cockpit-chip';
+        statusSpan.textContent = String(orch.status || 'idle');
+        header.appendChild(titleSpan);
+        header.appendChild(statusSpan);
+
+        const meta = document.createElement('div');
+        meta.className = 'gw-type-body-sm font-mono';
+        meta.style.color = 'var(--text-muted, rgb(148 163 184))';
+        meta.textContent = `模式 ${orch.mode || 'stage_auto'} · 阶段 ${orch.current_stage || 'S1'} · 调用 ${callsText}`;
+
+        const actions = document.createElement('div');
+        actions.className = 'flex flex-wrap gap-1.5 pt-0.5';
+        if (runId) {
+          const loadBtn = document.createElement('button');
+          loadBtn.type = 'button';
+          loadBtn.className = 'hw-btn hw-btn-sm';
+          loadBtn.setAttribute('data-cockpit-load-run', runId);
+          loadBtn.textContent = '只读查阅';
+          loadBtn.addEventListener('click', () => {
+            const input = byId('agentTaskRunId');
+            if (input) input.value = runId;
+            void loadRun();
+          });
+          actions.appendChild(loadBtn);
+        }
+        const jumpLink = document.createElement('a');
+        jumpLink.setAttribute('href', jumpHref);
+        jumpLink.className = 'hw-btn hw-btn-gold hw-btn-sm';
+        jumpLink.setAttribute('data-cockpit-jump-production', 'true');
+        jumpLink.textContent = '跳转项目剧集';
+        actions.appendChild(jumpLink);
+
+        card.appendChild(header);
+        card.appendChild(meta);
+        card.appendChild(actions);
+        listNode.appendChild(card);
       });
     } catch (_) {
-      listNode.innerHTML = '<p class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">托管队列暂不可读，可直接输入任务编号读取历史运行。</p>';
+      renderEmpty('托管队列暂不可读，可直接输入任务编号读取历史运行。');
     }
   }
 

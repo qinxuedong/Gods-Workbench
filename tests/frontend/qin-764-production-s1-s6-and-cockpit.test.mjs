@@ -692,8 +692,11 @@ test('AC2 真执行：agents.html 5 角色路由配置无自动付费调用 + �
   assert.equal(fetchCalls.some(c => c.method === 'POST'), false, '打开指挥舱时不得自动发起任何付费模型调用或 POST 任务');
   assert.equal(byId.get('agentOpenProductionBtn').getAttribute('href'), 'production.html?project_id=proj-99');
 
-  // 验证后台编排队列渲染与一键跳转链接
-  const queueHtml = byId.get('agentCockpitQueueList').innerHTML;
-  assert.match(queueHtml, /pipe-99/);
-  assert.match(queueHtml, /production\.html\?project_id=proj-99&amp;pipeline_id=pipe-99/);
+  // 验证后台编排队列渲染与一键跳转链接（纯 DOM 构造，不使用 innerHTML）
+  const queueList = byId.get('agentCockpitQueueList');
+  assert.equal(queueList.children.length, 1, '队列应渲染 1 条活跃编排记录');
+  assert.equal(queueList.children[0].getAttribute('data-cockpit-pipeline-id'), 'pipe-99');
+  const jumpLink = queueList.querySelector('[data-cockpit-jump-production="true"]');
+  assert.ok(jumpLink, '应渲染一键跳转剧集主舞台链接');
+  assert.equal(jumpLink.getAttribute('href'), 'production.html?project_id=proj-99&pipeline_id=pipe-99');
 });
