@@ -13,11 +13,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""QIN-766 (#1082) 全局智能体分场景工具闭环与写入/付费确认计划卡契约测试。"""
+"""QIN-766 (#1082) 全局智能体分场景工具闭环与写入/付费 Plan Card 真实服务契约测试。
+
+全量端到端测试均直接调用生产注册的真实读写处理器（不注入假 executor/handler 掩盖生产缺失）：
+1. AC1 + P1-2：按页面场景自动切换身份与工具白名单，只读工具真实查询资产库/剧集流水线/运行期数据库/系统设置，
+   对不存在/无数据返回真实 404 或空态，越界工具调用严格返回 403 TOOL_OUT_OF_SCOPE；
+2. AC2 + P1-1：写入/批量/付费操作严禁直接执行（含 direct_execute=true 拦截），生成 pending 计划卡；
+   确认后真实落盘（资产打标/归档、剧集 CAS 改稿、系统设置 CAS 落盘、I2V 门禁校验），重放幂等且写审计；
+3. 安全与风险项：跨主体 403 归属隔离、取消后拒绝确认（409）、真实 CAS 409 版本冲突标 failed 且支持安全重试、
+   并发确认仅执行一次、`executing` 异常重启自愈为 failed（PLAN_INTERRUPTED_ON_RESTART）且绝不静默重放。
+"""
 
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -27,12 +37,12 @@ from fastapi.testclient import TestClient
 
 from gw.agent_runtime.adapters.global_scoped_tools import (
     GlobalPlanStore,
-    enforce_read_only_direct_execution,
+    GlobalScopedToolService,
 )
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 from gw.api.agent_integration import build_agent_integration
 from gw.api.app import create_app
-from gw.core.errors import CleanroomException, VersionConflictException
+from gw.core.errors import CleanroomException
 
 
 def _build_isolated_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -92,49 +102,136 @@ def _headers(tokens: dict[str, str], actor: str = "editor-a") -> dict[str, str]:
     }
 
 
-def test_ac1_scene_scoping_and_read_only_result_cards(
+def _create_real_project(client: TestClient, tokens: dict[str, str], title: str = "QIN766测试剧") -> str:
+    resp = client.post(
+        "/api/asset-registry/projects",
+        headers=_headers(tokens, "editor-a"),
+        json={"name": title, "project_type": "series"},
+    )
+    assert resp.status_code in (200, 201), resp.text
+    body = resp.json()
+    proj = body.get("project") or {}
+    pid = str(body.get("project_id") or proj.get("project_id") or proj.get("id") or body.get("id") or "")
+    assert pid and pid != "None", f"unexpected project response: {body}"
+    return pid
+
+
+def test_ac1_real_read_handlers_and_tool_scoping(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC1 + AC2：按页面场景自动切换身份与工具白名单，只读直出 Result Card，越界工具被拦截。"""
-    app, _, tokens = _build_isolated_app(tmp_path, monkeypatch)
+    """AC1 + P1-2：分场景自动切换身份与工具白名单，只读工具真实查库且空态/404 诚实返回，越界工具被 403 拦截。"""
+    app, db, tokens = _build_isolated_app(tmp_path, monkeypatch)
+
     with TestClient(app) as client:
-        # 1. 资产页 -> 资产管家（只读搜素材直出 Result Card）
+        from gw.asset_registry import repository as asset_repo
+        from gw.episode_pipeline import repository as ep_repo
+
+        # 1) 真实登记一条资产
+        asset_repo.register_asset_record(
+            "ast-real-01",
+            "夜雨长街参考图",
+            "image",
+            metadata={"source": "test"},
+        )
+
+        # 资产页只读检索：命中真实资产记录
         r_assets = client.post(
             "/api/chat/agent",
-            headers=_headers(tokens),
+            headers=_headers(tokens, "editor-a"),
             json={
-                "message": "帮我搜索角色立绘素材",
+                "message": "帮我搜一下夜雨长街参考素材",
                 "stream": False,
-                "session_id": "sess-qin-766-assets",
-                "context": {
-                    "page": "资产库",
-                    "projectId": "proj-1",
-                    "selectedAssetIds": ["ast-001", "ast-002"],
-                },
+                "context": {"page": "资产库", "selectedAssetIds": ["ast-real-01"]},
+                "tool_arguments": {"query": "夜雨长街"},
             },
         )
         assert r_assets.status_code == 200
         body_assets = r_assets.json()
         assert body_assets["persona"]["id"] == "asset_steward"
-        assert "asset_search" in body_assets["scoped_tools"]
-        assert "episode_patch_dialogue_plan" not in body_assets["mounted_tools"]
-        assert "task_status_inspect" in body_assets["always_on_tools"]
         assert body_assets["mode"] == "read_only"
+        assert body_assets["selected_tool"] == "asset_search"
         assert body_assets["plan_card"] is None
-        assert len(body_assets["result_cards"]) == 1
-        assert body_assets["result_cards"][0]["actions"]
+        assert "asset_search" in body_assets["scoped_tools"]
+        assert "task_status_inspect" in body_assets["always_on_tools"]
+        assert body_assets["result_cards"][0]["found"] is True
+        assert any(
+            item["id"] == "ast-real-01" and "夜雨长街" in item["label"]
+            for item in body_assets["result_cards"][0]["items"]
+        )
 
-        # 2. 制片页 -> 编导/分镜副驾驶（只读审剧本直出 Result Card）
+        # 资产页检索不存在关键词：必须返回真实空态 found=False
+        r_assets_empty = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "搜一下不存在的素材",
+                "stream": False,
+                "context": {"page": "资产库"},
+                "explicit_tool": "asset_search",
+                "tool_arguments": {"query": "绝无此素材XYZ999"},
+            },
+        )
+        assert r_assets_empty.status_code == 200
+        assert r_assets_empty.json()["result_cards"][0]["found"] is False
+        assert r_assets_empty.json()["result_cards"][0]["items"] == []
+
+        # 资产元数据查看：真实存在的素材返回真实元数据；不存在的素材必须返回 404
+        r_meta_ok = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "查看素材元数据",
+                "stream": False,
+                "context": {"page": "资产库", "selectedAssetIds": ["ast-real-01"]},
+                "explicit_tool": "asset_inspect_metadata",
+            },
+        )
+        assert r_meta_ok.status_code == 200
+        assert r_meta_ok.json()["result_cards"][0]["metadata"]["name"] == "夜雨长街参考图"
+
+        r_meta_404 = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "查看不存在素材元数据",
+                "stream": False,
+                "context": {"page": "资产库"},
+                "explicit_tool": "asset_inspect_metadata",
+                "tool_arguments": {"asset_id": "ast-missing-404"},
+            },
+        )
+        assert r_meta_404.status_code == 404
+
+        # 资产页越界请求制片/剧集工具 -> 403 TOOL_OUT_OF_SCOPE
+        r_oos = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "帮我执行这个操作",
+                "stream": False,
+                "context": {"page": "资产库"},
+                "explicit_tool": "episode_start_orchestration_plan",
+            },
+        )
+        assert r_oos.status_code == 403
+        assert r_oos.json()["detail"]["code"] == "TOOL_OUT_OF_SCOPE"
+
+        # 2) 创建真实项目与剧集流水线 -> 制片页只读审阅读到真实流水线版本与内容
+        project_id = _create_real_project(client, tokens)
+        created_ep = ep_repo.create_pipeline(
+            {"project_id": project_id, "title": "第一集·雨夜", "episode_code": "EP01"}
+        )
+        pipeline_id = str(created_ep.get("pipeline_id") or (created_ep.get("pipeline") or {}).get("pipeline_id"))
+
         r_prod = client.post(
             "/api/chat/agent",
-            headers=_headers(tokens),
+            headers=_headers(tokens, "editor-a"),
             json={
-                "message": "帮我审剧本并检查节奏问题",
+                "message": "帮我审阅当前剧本节奏并给建议",
                 "stream": False,
-                "session_id": "sess-qin-766-prod",
                 "context": {
                     "page": "制片中心",
-                    "projectId": "proj-1",
+                    "projectId": project_id,
                     "episodeId": "EP01",
                     "stage": "S2",
                 },
@@ -143,158 +240,256 @@ def test_ac1_scene_scoping_and_read_only_result_cards(
         assert r_prod.status_code == 200
         body_prod = r_prod.json()
         assert body_prod["persona"]["id"] in {"director", "screenwriter"}
-        assert "episode_review_script" in body_prod["scoped_tools"]
-        assert "asset_batch_tag_plan" not in body_prod["mounted_tools"]
         assert body_prod["mode"] == "read_only"
-        assert len(body_prod["result_cards"]) == 1
+        assert body_prod["result_cards"][0]["found"] is True
+        assert body_prod["result_cards"][0]["pipeline_id"] == pipeline_id
+        assert body_prod["result_cards"][0]["stage_code"] == "S2"
 
-        # 3. 任意页常驻：任务值班员与向导
+        # 不存在的项目查询剧集审阅 -> 真实空态 found=False
+        r_prod_empty = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "审阅剧本",
+                "stream": False,
+                "context": {"page": "制片中心", "projectId": "proj-nonexistent"},
+                "explicit_tool": "episode_review_script",
+            },
+        )
+        assert r_prod_empty.status_code == 200
+        assert r_prod_empty.json()["result_cards"][0]["found"] is False
+
+        # 3) 在 runtime.sqlite3 写入真实失败 run 与报错 event -> 任意页常驻 task_status_inspect 检出真实错误原因
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO runs (run_id, project_id, version, run_json, state_json) VALUES (?, ?, ?, ?, ?)",
+                (
+                    "run-real-fail-01",
+                    project_id,
+                    1,
+                    json.dumps({"run_id": "run-real-fail-01", "status": "failed"}),
+                    "{}",
+                ),
+            )
+            conn.execute(
+                "INSERT INTO events (run_id, event_seq, event_id, event_json) VALUES (?, ?, ?, ?)",
+                (
+                    "run-real-fail-01",
+                    1,
+                    "ev-fail-01",
+                    json.dumps(
+                        {
+                            "event_type": "run.failed",
+                            "payload": {
+                                "error_message": "模型额度不足，路径 C:\\secret\\key.txt 已拦截"
+                            },
+                        }
+                    ),
+                ),
+            )
+
+        r_task = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "查询后台任务进度并解释报错原因",
+                "stream": False,
+                "context": {"page": "项目中心", "projectId": project_id},
+            },
+        )
+        assert r_task.status_code == 200
+        task_card = r_task.json()["result_cards"][0]
+        assert task_card["found"] is True
+        assert task_card["failed_count"] >= 1
+        matched_run = next(i for i in task_card["items"] if i["id"] == "run-real-fail-01")
+        assert matched_run["status"] == "failed"
+        assert "模型额度不足" in (matched_run["error_reason"] or "")
+        assert "C:\\secret" not in (matched_run["error_reason"] or "")
+
+        # 4) 全局帮助与设置只读查询返回真实设置快照
         r_help = client.post(
             "/api/chat/agent",
-            headers=_headers(tokens),
+            headers=_headers(tokens, "editor-a"),
             json={
-                "message": "后台任务进度和报错原因怎么看？",
+                "message": "工作台设置在哪里",
                 "stream": False,
-                "session_id": "sess-qin-766-task",
-                "context": {"page": "首页", "activeTaskIds": ["job-101"]},
+                "context": {"page": "项目中心"},
+                "explicit_tool": "workbench_help_and_settings",
             },
         )
         assert r_help.status_code == 200
-        assert r_help.json()["selected_tool"] == "task_status_inspect"
-        assert r_help.json()["result_cards"][0]["actions"][0]["href"] == "/static/pages/collab.html"
-
-        # 4. Tool Scoping 越界显式调用被拒绝（在资产页强行请求剧集改写工具）
-        r_oob = client.post(
-            "/api/chat/agent",
-            headers=_headers(tokens),
-            json={
-                "message": "强行改剧本",
-                "stream": False,
-                "context": {"page": "资产库"},
-                "tool_name": "episode_patch_dialogue_plan",
-            },
-        )
-        assert r_oob.status_code == 403
-        assert r_oob.json()["detail"]["code"] == "TOOL_OUT_OF_SCOPE"
+        help_card = r_help.json()["result_cards"][0]
+        assert "agent_execution" in help_card["settings_snapshot"]
+        assert "chat_generation" in help_card["settings_snapshot"]
 
 
-def test_ac2_write_requires_plan_card_and_idempotent_confirm_with_audit(
+def test_ac2_real_write_executors_and_idempotent_confirm_with_audit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC2：写入/批量/付费严禁直接落盘，确认后仅执行一次并落盘审计，重放幂等。"""
+    """AC2 + P1-1：不注入任何假 executor，验证资产打标/归档与系统设置确认后真实落盘、重放幂等与审计留痕。"""
     app, _, tokens = _build_isolated_app(tmp_path, monkeypatch)
-    executed_calls: list[dict[str, Any]] = []
 
     with TestClient(app) as client:
-        integration = app.state.agent_integration
+        from gw.asset_registry import repository as asset_repo
+        from gw.settings.service import AgentExecutionSettingsService
 
-        def _fake_batch_tag(plan: dict[str, Any]) -> dict[str, Any]:
-            executed_calls.append(plan)
-            return {
-                "summary": f"已为 {plan['affected_count']} 项素材写入标签",
-                "trace_href": "/static/pages/assets.html?batch=done",
-                "refresh_scope": "assets",
-                "affected_ids": ["ast-001", "ast-002"],
-            }
+        # 登记两条真实资产
+        asset_repo.register_asset_record("ast-tag-1", "角色立绘A", "image")
+        asset_repo.register_asset_record("ast-tag-2", "场景原画B", "image")
 
-        integration.global_tool_service.register_write_executor(
-            "asset_batch_tag_plan", _fake_batch_tag
-        )
-
-        # 未确认直接执行必须被硬门禁拦截
+        # 1) 显式绕过计划卡 direct_execute=true 必须被 403 PLAN_CONFIRMATION_REQUIRED 拦下，真实资产无任何标签写入
         r_direct = client.post(
             "/api/chat/agent",
-            headers=_headers(tokens),
+            headers=_headers(tokens, "editor-a"),
             json={
-                "message": "帮我给已选素材批量打标",
+                "message": "给已选素材批量打标签",
                 "stream": False,
-                "context": {"page": "资产库", "selectedAssetIds": ["ast-001", "ast-002"]},
                 "direct_execute": True,
+                "context": {"page": "资产库", "selectedAssetIds": ["ast-tag-1", "ast-tag-2"]},
+                "tool_arguments": {"tags": ["未确认标签"]},
             },
         )
         assert r_direct.status_code == 403
         assert r_direct.json()["detail"]["code"] == "PLAN_CONFIRMATION_REQUIRED"
-        assert len(executed_calls) == 0
+        assert asset_repo.get_asset("ast-tag-1").get("tags") == []
 
-        # 正常请求返回 pending Plan Card，绝不直接落盘
+        # 2) 正常发起批量打标 -> 生成 pending 计划卡，此时真实资产库仍零写入
         r_plan = client.post(
             "/api/chat/agent",
-            headers=_headers(tokens),
+            headers=_headers(tokens, "editor-a"),
             json={
-                "message": "帮我给已选素材批量打标",
+                "message": "给当前已选素材批量打标签",
                 "stream": False,
-                "session_id": "sess-plan-1",
-                "context": {"page": "资产库", "selectedAssetIds": ["ast-001", "ast-002"]},
+                "context": {"page": "资产库", "selectedAssetIds": ["ast-tag-1", "ast-tag-2"]},
+                "tool_arguments": {"tags": ["主角", "夜戏"]},
             },
         )
         assert r_plan.status_code == 200
-        data = r_plan.json()
-        assert data["mode"] == "plan_confirmation_required"
-        plan = data["plan_card"]
-        assert plan["status"] == "pending"
-        assert plan["plan_id"].startswith("plan-")
-        assert plan["affected_count"] == 2
-        assert plan["estimated_model_calls"] == 0
-        assert len(executed_calls) == 0
-
+        plan = r_plan.json()["plan_card"]
         plan_id = plan["plan_id"]
+        assert plan["status"] == "pending"
+        assert plan["affected_count"] == 2
+        assert asset_repo.get_asset("ast-tag-1").get("tags") == []
 
-        # 首次确认执行
-        r_confirm = client.post(
+        # 3) 点击「确认执行」-> 真实调用 asset_repo.add_tags 落盘
+        r_confirm_1 = client.post(
             f"/api/agent/global/plans/{plan_id}/confirm",
-            headers=_headers(tokens),
+            headers=_headers(tokens, "editor-a"),
             json={},
         )
-        assert r_confirm.status_code == 200
-        confirmed = r_confirm.json()
-        assert confirmed["status"] == "executed"
-        assert confirmed["idempotent_replay"] is False
-        assert confirmed["receipt"]["refresh_scope"] == "assets"
-        assert len(executed_calls) == 1
+        assert r_confirm_1.status_code == 200
+        c1 = r_confirm_1.json()
+        assert c1["status"] == "executed"
+        assert c1["idempotent_replay"] is False
+        assert c1["receipt"]["refresh_scope"] == "assets"
 
-        # 重复确认返回幂等回执，不二次触发底层写入
-        r_replay = client.post(
+        # 复查真实资产库：两条资产均已真正写入「主角」「夜戏」标签
+        raw_reg = asset_repo.state().read()
+        tag_id_to_name = {tid: t["name"] for tid, t in raw_reg.get("tags", {}).items()}
+        for aid in ("ast-tag-1", "ast-tag-2"):
+            rec = asset_repo.get_asset(aid)
+            tag_names = {
+                t["name"] if isinstance(t, dict) else tag_id_to_name.get(str(t), str(t))
+                for t in rec.get("tags", [])
+            }
+            assert {"主角", "夜戏"}.issubset(tag_names)
+
+        # 4) 重复点击确认 -> 幂等返回原回执并记录 duplicate_confirm_blocked 审计
+        r_confirm_2 = client.post(
             f"/api/agent/global/plans/{plan_id}/confirm",
-            headers=_headers(tokens),
+            headers=_headers(tokens, "editor-a"),
             json={},
         )
-        assert r_replay.status_code == 200
-        replayed = r_replay.json()
-        assert replayed["status"] == "executed"
-        assert replayed["idempotent_replay"] is True
-        assert len(executed_calls) == 1
-
-        event_types = [e["event_type"] for e in replayed["audit_events"]]
+        assert r_confirm_2.status_code == 200
+        assert r_confirm_2.json()["idempotent_replay"] is True
+        event_types = [ev["event_type"] for ev in r_confirm_2.json()["audit_events"]]
         assert "created" in event_types
         assert "confirm_started" in event_types
         assert "executed" in event_types
         assert "duplicate_confirm_blocked" in event_types
 
+        # 5) 批量归档真实落盘
+        r_org_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "归档已选素材",
+                "stream": False,
+                "context": {"page": "资产库", "selectedAssetIds": ["ast-tag-2"]},
+                "explicit_tool": "asset_batch_organize_plan",
+                "tool_arguments": {"operation": "archive"},
+            },
+        )
+        assert r_org_plan.status_code == 200
+        org_plan_id = r_org_plan.json()["plan_card"]["plan_id"]
+        assert asset_repo.get_asset("ast-tag-2")["archived"] is False
 
-def test_cancel_ownership_409_conflict_and_safe_retry(
+        r_org_confirm = client.post(
+            f"/api/agent/global/plans/{org_plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_org_confirm.status_code == 200
+        assert asset_repo.get_asset("ast-tag-2")["archived"] is True
+
+        # 6) 系统设置修改真实 CAS 落盘
+        set_svc = AgentExecutionSettingsService()
+        before_cfg = set_svc.get_snapshot()
+        before_ver = int(before_cfg["revision"])
+        r_set_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "把智能体调用上限调整到 42",
+                "stream": False,
+                "context": {"page": "设置", "expectedVersion": before_ver},
+                "explicit_tool": "settings_update_plan",
+                "tool_arguments": {"max_model_calls_per_run": 42},
+            },
+        )
+        assert r_set_plan.status_code == 200
+        set_plan_id = r_set_plan.json()["plan_card"]["plan_id"]
+        r_set_confirm = client.post(
+            f"/api/agent/global/plans/{set_plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_set_confirm.status_code == 200
+        after_cfg = set_svc.get_snapshot()
+        assert after_cfg["max_model_calls_per_run"] == 42
+        assert after_cfg["revision"] == before_ver + 1
+
+
+def test_real_episode_cas_409_safe_retry_ownership_cancel_and_i2v_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """验证取消作废、跨主体 403 越权防护、409 版本冲突不误标成功及安全重试。"""
+    """不注入假 executor：验证真实剧集 CAS 409 冲突与安全重试、跨主体 403、取消作废及 I2V 门禁 fail-closed。"""
     app, _, tokens = _build_isolated_app(tmp_path, monkeypatch)
-    attempts = {"count": 0}
 
     with TestClient(app) as client:
-        integration = app.state.agent_integration
+        from gw.episode_pipeline import repository as ep_repo
+        from gw.episode_pipeline import service as ep_svc
 
-        def _cas_dialogue_writer(plan: dict[str, Any]) -> dict[str, Any]:
-            attempts["count"] += 1
-            ver = plan.get("target_version")
-            if ver != 3:
-                raise VersionConflictException(
-                    int(ver or 0), 3, "目标剧集版本已更新，请基于 v3 重试"
-                )
-            return {"summary": "已按 v3 写入正式台词", "trace_href": "/static/pages/production.html"}
-
-        integration.global_tool_service.register_write_executor(
-            "episode_patch_dialogue_plan", _cas_dialogue_writer
+        project_id = _create_real_project(client, tokens, title="CAS真实测试剧")
+        created = ep_repo.create_pipeline(
+            {"project_id": project_id, "title": "第二集·对峙", "episode_code": "EP02"}
         )
+        pipeline_id = str(created.get("pipeline_id") or (created.get("pipeline") or {}).get("pipeline_id"))
+        initial_stage = ep_repo.get_backbone_stage(pipeline_id, "S2")["stage"]
+        v0 = int(initial_stage["version"])
 
-        # 创建计划卡（owner = editor-a，带旧版本 v2）
+        # 先外部推进一次正式版本（v0 -> v1），使计划卡携带的 v0 成为陈旧版本
+        bumped = ep_svc.update_stage_content(
+            pipeline_id,
+            "S2",
+            content={"dialogue": "外部已保存的新版台词"},
+            expected_version=v0,
+            summary="外部并发编辑",
+        )
+        latest_ver = int(bumped["stage"]["version"])
+        assert latest_ver == v0 + 1
+
+        # 创建改台词计划卡（携带旧版本 v0）
         r1 = client.post(
             "/api/chat/agent",
             headers=_headers(tokens, "editor-a"),
@@ -303,10 +498,14 @@ def test_cancel_ownership_409_conflict_and_safe_retry(
                 "stream": False,
                 "context": {
                     "page": "制片中心",
-                    "projectId": "proj-1",
+                    "projectId": project_id,
                     "episodeId": "EP02",
                     "stage": "S2",
-                    "expectedVersion": 2,
+                    "expectedVersion": v0,
+                },
+                "tool_arguments": {
+                    "pipeline_id": pipeline_id,
+                    "dialogue": "计划卡确认后的终版台词",
                 },
             },
         )
@@ -337,13 +536,13 @@ def test_cancel_ownership_409_conflict_and_safe_retry(
             == 403
         )
 
-        # 确认触发 409 VERSION_CONFLICT -> 必须标为 failed，不得误标为 executed
+        # 确认触发真实 ep_svc.update_stage_content 的 409 VERSION_CONFLICT -> 必须标为 failed，不得误标 executed
         r_conflict = client.post(
             f"/api/agent/global/plans/{plan_id}/confirm",
             headers=_headers(tokens, "editor-a"),
             json={},
         )
-        assert r_conflict.status_code == 409
+        assert r_conflict.status_code == 409, r_conflict.text
         assert r_conflict.json()["detail"]["code"] == "VERSION_CONFLICT"
 
         r_read_failed = client.get(
@@ -352,36 +551,77 @@ def test_cancel_ownership_409_conflict_and_safe_retry(
         assert r_read_failed.status_code == 200
         assert r_read_failed.json()["status"] == "failed"
 
-        # 携带最新 expected_version=3 安全重试成功
+        # 携带最新 expected_version 安全重试 -> 成功落盘到真实剧集 S2
         r_retry = client.post(
             f"/api/agent/global/plans/{plan_id}/confirm",
             headers=_headers(tokens, "editor-a"),
-            json={"retry": True, "expected_version": 3},
+            json={"retry": True, "expected_version": latest_ver},
         )
         assert r_retry.status_code == 200
         assert r_retry.json()["status"] == "executed"
-        assert attempts["count"] == 2
+        persisted_stage = ep_repo.get_backbone_stage(pipeline_id, "S2")["stage"]
+        assert persisted_stage["version"] == latest_ver + 1
+        assert persisted_stage["current_content"]["dialogue"] == "计划卡确认后的终版台词"
 
-        # 另建一张计划卡测试取消作废
-        r2 = client.post(
+        # I2V 付费计划卡：未配置视频 Provider 时经真实 pipeline_tools 门禁与 video_tasks 校验 fail-closed（绝不返回伪造成功回执）
+        r_i2v_plan = client.post(
             "/api/chat/agent",
             headers=_headers(tokens, "editor-a"),
             json={
-                "message": "帮我发起跨阶段托管",
+                "message": "提交图生视频渲染",
                 "stream": False,
-                "context": {"page": "制片中心", "projectId": "proj-1", "episodeId": "EP02"},
+                "context": {
+                    "page": "制片中心",
+                    "projectId": project_id,
+                    "episodeId": "EP02",
+                },
+                "explicit_tool": "i2v_submit_plan",
+                "tool_arguments": {
+                    "provider_id": "unconfigured-video-provider",
+                    "model": "seedance-1",
+                    "prompt": "雨夜长镜头推进",
+                    "duration": 5,
+                    "aspect_ratio": "16:9",
+                    "production_context": {
+                        "project_id": project_id,
+                        "canvas_id": "canvas-1",
+                        "entity_id": "shot-1",
+                    },
+                },
             },
         )
-        cancel_plan_id = r2.json()["plan_card"]["plan_id"]
+        assert r_i2v_plan.status_code == 200
+        i2v_plan_id = r_i2v_plan.json()["plan_card"]["plan_id"]
+        r_i2v_confirm = client.post(
+            f"/api/agent/global/plans/{i2v_plan_id}/confirm",
+            headers=_headers(tokens, "editor-a"),
+            json={},
+        )
+        assert r_i2v_confirm.status_code >= 400
+        r_i2v_state = client.get(
+            f"/api/agent/global/plans/{i2v_plan_id}", headers=_headers(tokens, "editor-a")
+        )
+        assert r_i2v_state.json()["status"] == "failed"
+
+        # 取消作废后再次确认必须返回 409 PLAN_CANCELLED
+        r_cancel_plan = client.post(
+            "/api/chat/agent",
+            headers=_headers(tokens, "editor-a"),
+            json={
+                "message": "批量整理已选素材",
+                "stream": False,
+                "context": {"page": "资产库", "selectedAssetIds": ["ast-9"]},
+            },
+        )
+        cancel_plan_id = r_cancel_plan.json()["plan_card"]["plan_id"]
         r_cancel = client.post(
             f"/api/agent/global/plans/{cancel_plan_id}/cancel",
             headers=_headers(tokens, "editor-a"),
-            json={"reason": "暂不执行"},
+            json={"reason": "用户主动取消"},
         )
         assert r_cancel.status_code == 200
         assert r_cancel.json()["status"] == "cancelled"
 
-        # 取消后再次确认必须被拒绝（409 PLAN_CANCELLED）
         r_after_cancel = client.post(
             f"/api/agent/global/plans/{cancel_plan_id}/confirm",
             headers=_headers(tokens, "editor-a"),
@@ -391,132 +631,158 @@ def test_cancel_ownership_409_conflict_and_safe_retry(
         assert r_after_cancel.json()["detail"]["code"] == "PLAN_CANCELLED"
 
 
-def test_concurrency_single_execution_and_restart_recovery(tmp_path: Path) -> None:
-    """验证并发确认仅执行一次、重启后 executing 自愈收敛为 failed、过期 pending 自动失效。"""
+def test_concurrency_single_execution_unregistered_fail_closed_and_restart_recovery(
+    tmp_path: Path,
+) -> None:
+    """并发确认仅执行一次、未注册执行器 fail-closed、过期拒绝、以及 executing 异常重启自愈（PM 安全补强 2）。"""
     db = SQLiteDatabase(Path("agent/runtime.sqlite3"), trusted_root=tmp_path)
-    base_time = datetime(2026, 12, 24, 9, 0, 0, tzinfo=timezone.utc)
-    now_ref = {"t": base_time}
-    store = GlobalPlanStore(db, default_ttl_seconds=60, clock=lambda: now_ref["t"])
+    now_box = {"now": datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)}
 
-    # 1. 并发确认仅执行一次
-    plan = store.create_plan(
-        session_id="s-conc",
-        actor_id="actor-1",
-        owner_key="owner-1",
-        persona_id="director",
-        tool_name="i2v_submit_plan",
-        action_kind="paid",
-        summary="并发测试 I2V 付费任务",
-        target_summary={"scope": "episode"},
-        affected_count=1,
-        target_version=1,
-        estimated_model_calls=1,
-        payload={"trace_href": "/static/pages/production.html"},
-    )
-    run_counter = {"n": 0}
-    gate = asyncio.Event()
+    store = GlobalPlanStore(db, clock=lambda: now_box["now"])
+    bare_service = GlobalScopedToolService(store)
 
-    async def _slow_exec(_p: dict[str, Any]) -> dict[str, Any]:
-        run_counter["n"] += 1
-        await gate.wait()
-        return {"summary": "done"}
-
-    async def _run_concurrent() -> tuple[Any, Any]:
-        t1 = asyncio.create_task(
-            store.confirm_and_execute_plan(
-                plan["plan_id"],
-                owner_key="owner-1",
-                actor_id="actor-1",
-                executor=_slow_exec,
-            )
+    # 1) 未注册真实执行器/读处理器时必须 fail-closed（501），绝不返回占位成功回执
+    with pytest.raises(CleanroomException) as read_exc:
+        bare_service.handle_chat(
+            message="搜素材",
+            context={"page": "资产库"},
+            session_id="sess-bare",
+            actor_id="editor-a",
+            owner_key="owner-a",
+            explicit_tool="asset_search",
         )
-        await asyncio.sleep(0.02)
-        t2 = asyncio.create_task(
-            store.confirm_and_execute_plan(
-                plan["plan_id"],
-                owner_key="owner-1",
-                actor_id="actor-1",
-                executor=_slow_exec,
-            )
-        )
-        await asyncio.sleep(0.02)
-        gate.set()
-        return await asyncio.gather(t1, t2, return_exceptions=True)
+    assert read_exc.value.status_code == 501
+    assert read_exc.value.code == "READ_HANDLER_NOT_CONFIGURED"
 
-    res1, res2 = asyncio.run(_run_concurrent())
-    assert run_counter["n"] == 1
-    assert isinstance(res1, dict) and res1["status"] == "executed"
-    assert isinstance(res2, CleanroomException) and res2.status_code == 409
-    assert res2.code == "PLAN_ALREADY_EXECUTING"
-
-    # 2. PM 安全补强 2：模拟服务在 executing 期间异常重启 + 过期未确认计划
-    stale_exec_plan = store.create_plan(
-        session_id="s-crash",
-        actor_id="actor-1",
-        owner_key="owner-1",
-        persona_id="director",
-        tool_name="episode_start_orchestration_plan",
-        action_kind="paid",
-        summary="崩溃遗留 executing 测试",
-        target_summary={"scope": "episode"},
-        affected_count=1,
-        target_version=1,
-        estimated_model_calls=3,
-        payload={},
-    )
-    expired_plan = store.create_plan(
-        session_id="s-exp",
-        actor_id="actor-1",
-        owner_key="owner-1",
+    bare_plan = store.create_plan(
+        session_id="sess-bare",
+        actor_id="editor-a",
+        owner_key="owner-a",
         persona_id="asset_steward",
         tool_name="asset_batch_tag_plan",
         action_kind="batch",
-        summary="过期未确认测试",
+        summary="未注册执行器测试",
         target_summary={"scope": "assets"},
-        affected_count=3,
-        target_version=None,
+        affected_count=1,
+        target_version=1,
         estimated_model_calls=0,
         payload={},
-        ttl_seconds=30,
+    )
+    with pytest.raises(CleanroomException) as exec_exc:
+        asyncio.run(
+            bare_service.confirm_plan(
+                bare_plan["plan_id"], owner_key="owner-a", actor_id="editor-a"
+            )
+        )
+    assert exec_exc.value.status_code == 501
+    assert exec_exc.value.code == "PLAN_EXECUTOR_NOT_CONFIGURED"
+
+    # 2) 并发确认仅执行一次（第二路获 409 PLAN_ALREADY_EXECUTING）
+    plan_concurrent = store.create_plan(
+        session_id="sess-1",
+        actor_id="editor-a",
+        owner_key="owner-a",
+        persona_id="asset_steward",
+        tool_name="asset_batch_tag_plan",
+        action_kind="batch",
+        summary="并发确认防重测试",
+        target_summary={"scope": "assets", "asset_ids": ["a1"]},
+        affected_count=1,
+        target_version=1,
+        estimated_model_calls=0,
+        payload={},
+    )
+
+    exec_count = {"n": 0}
+
+    async def _slow_executor(_plan: dict[str, Any]) -> dict[str, Any]:
+        exec_count["n"] += 1
+        await asyncio.sleep(0.08)
+        return {"summary": "并发执行完成"}
+
+    async def _run_race():
+        t1 = asyncio.create_task(
+            store.confirm_and_execute_plan(
+                plan_concurrent["plan_id"],
+                owner_key="owner-a",
+                actor_id="editor-a",
+                executor=_slow_executor,
+            )
+        )
+        await asyncio.sleep(0.01)
+        t2 = asyncio.create_task(
+            store.confirm_and_execute_plan(
+                plan_concurrent["plan_id"],
+                owner_key="owner-a",
+                actor_id="editor-a",
+                executor=_slow_executor,
+            )
+        )
+        return await asyncio.gather(t1, t2, return_exceptions=True)
+
+    r1, r2 = asyncio.run(_run_race())
+    assert exec_count["n"] == 1
+    assert isinstance(r1, dict) and r1["status"] == "executed"
+    assert isinstance(r2, CleanroomException) and r2.status_code == 409
+    assert r2.code == "PLAN_ALREADY_EXECUTING"
+
+    # 3) 超时过期计划卡拒绝确认（409 PLAN_EXPIRED）
+    plan_exp = store.create_plan(
+        session_id="sess-2",
+        actor_id="editor-a",
+        owner_key="owner-a",
+        persona_id="director",
+        tool_name="i2v_submit_plan",
+        action_kind="paid",
+        summary="超时过期计划测试",
+        target_summary={"scope": "production"},
+        affected_count=1,
+        target_version=1,
+        estimated_model_calls=1,
+        payload={},
+        ttl_seconds=60,
+    )
+    now_box["now"] = now_box["now"] + timedelta(seconds=120)
+    with pytest.raises(CleanroomException) as exc_exp:
+        asyncio.run(
+            store.confirm_and_execute_plan(
+                plan_exp["plan_id"],
+                owner_key="owner-a",
+                actor_id="editor-a",
+                executor=_slow_executor,
+            )
+        )
+    assert exc_exp.value.status_code == 409
+    assert exc_exp.value.code == "PLAN_EXPIRED"
+
+    # 4) PM 安全补强 2：executing 异常重启自愈（不静默重放、不永久卡死）
+    plan_stuck = store.create_plan(
+        session_id="sess-3",
+        actor_id="editor-a",
+        owner_key="owner-a",
+        persona_id="director",
+        tool_name="episode_patch_dialogue_plan",
+        action_kind="write",
+        summary="模拟进程崩溃残留 executing",
+        target_summary={"scope": "production"},
+        affected_count=1,
+        target_version=2,
+        estimated_model_calls=1,
+        payload={},
     )
     with db.connect() as conn:
         conn.execute(
             "UPDATE global_agent_plans SET status = 'executing' WHERE plan_id = ?",
-            (stale_exec_plan["plan_id"],),
+            (plan_stuck["plan_id"],),
         )
-        conn.commit()
 
-    # 模拟重启：新建 store 实例（_inflight_plans 为空）且时间推进 120 秒
-    now_ref["t"] = base_time + timedelta(seconds=120)
-    restarted_store = GlobalPlanStore(db, clock=lambda: now_ref["t"])
-    summary = restarted_store.reconcile_on_startup()
-    assert summary["healed_executing"] == 1
-    assert summary["expired_pending"] == 1
+    store_restarted = GlobalPlanStore(db, clock=lambda: now_box["now"])
+    reconciled = store_restarted.reconcile_on_startup()
+    assert reconciled["healed_executing"] == 1
 
-    healed = restarted_store.get_plan(stale_exec_plan["plan_id"], owner_key="owner-1")
-    assert healed["status"] == "failed"
-    assert healed["error_code"] == "PLAN_INTERRUPTED_ON_RESTART"
+    recovered = store_restarted.get_plan(plan_stuck["plan_id"], owner_key="owner-a")
+    assert recovered["status"] == "failed"
+    assert recovered["error_code"] == "PLAN_INTERRUPTED_ON_RESTART"
     assert any(
-        e["event_type"] == "interrupted_on_restart" for e in healed["audit_events"]
+        ev["event_type"] == "interrupted_on_restart" for ev in recovered["audit_events"]
     )
-
-    exp = restarted_store.get_plan(expired_plan["plan_id"], owner_key="owner-1")
-    assert exp["status"] == "expired"
-    assert exp["error_code"] == "PLAN_EXPIRED"
-    with pytest.raises(CleanroomException) as exc_info:
-        asyncio.run(
-            restarted_store.confirm_and_execute_plan(
-                expired_plan["plan_id"],
-                owner_key="owner-1",
-                actor_id="actor-1",
-                executor=lambda _p: {"summary": "should-not-run"},
-            )
-        )
-    assert exc_info.value.code == "PLAN_EXPIRED"
-
-    # 硬门禁辅助函数同样直接拦截写入工具
-    with pytest.raises(CleanroomException) as direct_exc:
-        enforce_read_only_direct_execution(
-            "i2v_submit_plan", plan_store=restarted_store, actor_id="actor-1"
-        )
-    assert direct_exc.value.code == "PLAN_CONFIRMATION_REQUIRED"

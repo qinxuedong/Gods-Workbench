@@ -984,6 +984,7 @@ class GlobalScopedToolService:
         session_id: str,
         actor_id: str,
         owner_key: str,
+        auth: Any | None = None,
         explicit_tool: str | None = None,
         tool_arguments: Mapping[str, Any] | None = None,
         direct_execute: bool = False,
@@ -1013,7 +1014,15 @@ class GlobalScopedToolService:
             )
 
         if not tool_spec.requires_plan_card:
-            result_card = self._execute_read_tool(tool_spec, message, norm_ctx, args)
+            result_card = self._execute_read_tool(
+                tool_spec,
+                message,
+                norm_ctx,
+                args,
+                owner_key=owner_key,
+                actor_id=actor_id,
+                auth=auth,
+            )
             return {
                 "reply": result_card["summary"],
                 "persona": {
@@ -1065,14 +1074,20 @@ class GlobalScopedToolService:
         *,
         owner_key: str,
         actor_id: str,
+        auth: Any | None = None,
         expected_version: int | None = None,
         retry: bool = False,
     ) -> dict[str, Any]:
+        async def _executor(plan: dict[str, Any]) -> Mapping[str, Any]:
+            enriched = dict(plan)
+            enriched["_auth"] = auth
+            return await self._dispatch_confirmed_plan(enriched)
+
         return await self.plan_store.confirm_and_execute_plan(
             plan_id,
             owner_key=owner_key,
             actor_id=actor_id,
-            executor=self._dispatch_confirmed_plan,
+            executor=_executor,
             expected_version=expected_version,
             retry=retry,
         )
@@ -1083,153 +1098,34 @@ class GlobalScopedToolService:
         message: str,
         context: Mapping[str, Any],
         args: Mapping[str, Any],
+        *,
+        owner_key: str = "",
+        actor_id: str = "",
+        auth: Any | None = None,
     ) -> dict[str, Any]:
-        custom = self._read_handlers.get(spec.name)
-        if custom is not None:
-            raw = dict(custom(message, {**context, **args}))
-            raw.setdefault("card_id", f"rc-{uuid.uuid4().hex[:12]}")
-            raw.setdefault("tool_name", spec.name)
-            raw.setdefault("kind", spec.category)
-            raw.setdefault("title", spec.title)
-            raw.setdefault("summary", f"{spec.title}已完成。")
-            raw.setdefault("items", [])
-            raw.setdefault("actions", [])
-            return raw
-
-        project_id = str(context.get("projectId") or args.get("project_id") or "").strip()
-        episode_id = str(context.get("episodeId") or args.get("episode_id") or "").strip()
-        selected_assets = list(context.get("selectedAssetIds") or args.get("asset_ids") or [])
-        active_tasks = list(context.get("activeTaskIds") or args.get("task_ids") or [])
-
-        if spec.name == "asset_search":
-            return {
-                "card_id": f"rc-{uuid.uuid4().hex[:12]}",
-                "tool_name": spec.name,
-                "kind": "asset_steward",
-                "title": "素材检索结果",
-                "summary": f"已按当前资产库上下文检索「{message[:48]}」，可直接跳转定位或一键预览。",
-                "items": [
-                    {
-                        "id": aid,
-                        "label": f"已选素材 {aid}",
-                        "meta": "资产库受控记录",
-                        "preview_url": f"/static/pages/assets.html?asset_id={aid}",
-                    }
-                    for aid in selected_assets[:10]
-                ],
-                "actions": [
-                    {
-                        "label": "打开资产库筛选结果",
-                        "href": "/static/pages/assets.html",
-                        "action_type": "navigate",
-                    },
-                    {
-                        "label": "一键预览首项",
-                        "href": f"/static/pages/assets.html?asset_id={selected_assets[0]}"
-                        if selected_assets
-                        else "/static/pages/assets.html",
-                        "action_type": "preview",
-                    },
-                ],
-            }
-
-        if spec.name == "asset_inspect_metadata":
-            return {
-                "card_id": f"rc-{uuid.uuid4().hex[:12]}",
-                "tool_name": spec.name,
-                "kind": "asset_steward",
-                "title": "素材元数据摘要",
-                "summary": f"已读取 {len(selected_assets)} 项已选素材的只读元数据摘要（未修改任何文件）。",
-                "items": [
-                    {"id": aid, "label": str(aid), "meta": "只读元数据已就绪"}
-                    for aid in selected_assets[:10]
-                ],
-                "actions": [
-                    {
-                        "label": "在资产库查看详情",
-                        "href": "/static/pages/assets.html",
-                        "action_type": "navigate",
-                    }
-                ],
-            }
-
-        if spec.name in {"episode_review_script", "episode_suggest_plan"}:
-            target_href = "/static/pages/production.html"
-            if project_id:
-                target_href += f"?project_id={project_id}"
-                if episode_id:
-                    target_href += f"&episode_id={episode_id}"
-            return {
-                "card_id": f"rc-{uuid.uuid4().hex[:12]}",
-                "tool_name": spec.name,
-                "kind": "episode_copilot",
-                "title": "剧本审阅建议" if spec.name == "episode_review_script" else "编导/分镜方案建议",
-                "summary": f"已基于当前剧集上下文（{project_id or '当前项目'}/{episode_id or '当前分集'}）生成只读建议，未改动正式版本。",
-                "items": [
-                    {
-                        "id": "suggestion-1",
-                        "label": "建议先核对当前阶段（S1～S6）冲突节奏与角色动机，再按批注生成改稿计划卡。",
-                        "meta": f"阶段：{context.get('stage') or '当前阶段'}",
-                    }
-                ],
-                "actions": [
-                    {"label": "前往制片页查看", "href": target_href, "action_type": "navigate"}
-                ],
-            }
-
-        if spec.name == "task_status_inspect":
-            return {
-                "card_id": f"rc-{uuid.uuid4().hex[:12]}",
-                "tool_name": spec.name,
-                "kind": "task_duty",
-                "title": "后台任务值班报告",
-                "summary": (
-                    f"已巡检 {len(active_tasks)} 项关联后台任务状态，若出现失败可点击直达任务中心排查日志。"
-                    if active_tasks
-                    else "当前无进行中的报错任务，可前往任务中心查看历史运行回执。"
-                ),
-                "items": [
-                    {"id": str(tid), "label": f"任务 {tid}", "meta": "状态：已登记值班追踪"}
-                    for tid in active_tasks[:10]
-                ],
-                "actions": [
-                    {
-                        "label": "前往任务中心",
-                        "href": "/static/pages/collab.html",
-                        "action_type": "navigate",
-                    }
-                ],
-            }
-
-        # workbench_help_and_settings
-        return {
-            "card_id": f"rc-{uuid.uuid4().hex[:12]}",
-            "tool_name": spec.name,
-            "kind": "workbench_guide",
-            "title": "工作台向导与当前设置入口",
-            "summary": "已检索本地工作台帮助文档与核心设置入口，点击下方按钮可直达对应页面。",
-            "items": [
-                {
-                    "id": f"help-{idx}",
-                    "label": entry["title"],
-                    "meta": entry["summary"],
-                    "href": entry["href"],
-                }
-                for idx, entry in enumerate(_HELP_ENTRIES, start=1)
-            ],
-            "actions": [
-                {
-                    "label": "打开系统设置",
-                    "href": "/static/pages/settings.html#section=general",
-                    "action_type": "navigate",
-                },
-                {
-                    "label": "打开智能体中心",
-                    "href": "/static/pages/agents.html",
-                    "action_type": "navigate",
-                },
-            ],
+        handler = self._read_handlers.get(spec.name)
+        if handler is None:
+            raise CleanroomException(
+                501,
+                "READ_HANDLER_NOT_CONFIGURED",
+                f"只读工具 {spec.name} 未注册真实读处理器，已按 fail-closed 拒绝返回占位结果",
+            )
+        call_ctx = {
+            **context,
+            **args,
+            "_owner_key": owner_key,
+            "_actor_id": actor_id,
+            "_auth": auth,
         }
+        raw = dict(handler(message, call_ctx))
+        raw.setdefault("card_id", f"rc-{uuid.uuid4().hex[:12]}")
+        raw.setdefault("tool_name", spec.name)
+        raw.setdefault("kind", spec.category)
+        raw.setdefault("title", spec.title)
+        raw.setdefault("summary", f"{spec.title}已完成。")
+        raw.setdefault("items", [])
+        raw.setdefault("actions", [])
+        return raw
 
     def _create_plan_card(
         self,
@@ -1317,27 +1213,820 @@ class GlobalScopedToolService:
 
     async def _dispatch_confirmed_plan(self, plan: dict[str, Any]) -> Mapping[str, Any]:
         tool_name = str(plan["tool_name"])
-        custom = self._write_executors.get(tool_name)
-        if custom is not None:
-            res = custom(plan)
-            return await res if inspect.isawaitable(res) else res
+        executor = self._write_executors.get(tool_name)
+        if executor is None:
+            raise CleanroomException(
+                501,
+                "PLAN_EXECUTOR_NOT_CONFIGURED",
+                f"工具 {tool_name} 未注册真实执行器，已按 fail-closed 拒绝返回占位回执",
+            )
+        res = executor(plan)
+        return await res if inspect.isawaitable(res) else res
 
+
+def _resolve_pipeline_id(
+    *,
+    args: Mapping[str, Any],
+    context: Mapping[str, Any],
+) -> str | None:
+    """从显式参数或当前项目/分集上下文解析真实 episode_pipeline ID。"""
+    from gw.episode_pipeline import repository as ep_repo
+
+    explicit = str(args.get("pipeline_id") or context.get("pipelineId") or "").strip()
+    if explicit:
+        return explicit
+
+    project_id = str(args.get("project_id") or context.get("projectId") or "").strip() or None
+    episode_id = str(args.get("episode_id") or context.get("episodeId") or "").strip()
+    listed = ep_repo.list_pipelines(project_id)
+    items = (
+        listed.get("pipelines") or listed.get("items")
+        if isinstance(listed, Mapping)
+        else []
+    )
+    if not isinstance(items, list) or not items:
+        return None
+    if episode_id:
+        ep_lower = episode_id.casefold()
+        for item in items:
+            if not isinstance(item, Mapping):
+                continue
+            cand_ids = (
+                str(item.get("pipeline_id") or ""),
+                str(item.get("episode_id") or ""),
+                str(item.get("episode_code") or ""),
+                str(item.get("title") or ""),
+            )
+            if any(c.casefold() == ep_lower for c in cand_ids if c):
+                return str(item.get("pipeline_id") or "")
+    first = items[0]
+    return str(first.get("pipeline_id") or "") if isinstance(first, Mapping) else None
+
+
+def _resolve_asset_ids(
+    args: Mapping[str, Any],
+    context: Mapping[str, Any],
+    target_summary: Mapping[str, Any] | None = None,
+) -> list[str]:
+    raw = (
+        args.get("asset_ids")
+        or (target_summary.get("asset_ids") if isinstance(target_summary, Mapping) else None)
+        or context.get("selectedAssetIds")
+        or []
+    )
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in raw:
+        s = str(item or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def register_default_global_tool_handlers(
+    service: GlobalScopedToolService,
+    *,
+    integration: Any,
+) -> None:
+    """为全局智能体注册全部真实只读查询与确认写入/付费执行器（零占位回执）。"""
+    from gw.agent_episode.gates import GateKind, GateState, require_gate_for_tool
+    from gw.agent_runtime.adapters.pipeline_tools import sanitize_tool_result
+    from gw.agent_runtime.models import ToolCostState
+    from gw.asset_registry import repository as asset_repo
+    from gw.core import asset_visibility
+    from gw.episode_pipeline import repository as ep_repo
+    from gw.episode_pipeline import service as ep_svc
+    from gw.settings.service import (
+        AgentExecutionSettingsService,
+        ChatGenerationSettingsService,
+        strip_credential_fields,
+    )
+    from gw.video_tasks.service import get_video_service
+
+    # ── 只读处理器（全部查询真实数据源） ──────────────────────────────────────
+
+    def _read_asset_search(message: str, ctx: Mapping[str, Any]) -> dict[str, Any]:
+        query = str(ctx.get("query") or "").strip() or None
+        kind = str(ctx.get("kind") or "").strip() or None
+        project_id = str(ctx.get("project_id") or ctx.get("projectId") or "").strip() or None
+        limit = int(ctx.get("limit") or 10)
+        limit = max(1, min(limit, 50))
+        res = asset_repo.list_assets(
+            limit=limit,
+            offset=0,
+            query=query,
+            kind=kind,
+            archived=False,
+            project_id=project_id,
+        )
+        raw_items = list(res.get("items") or []) if isinstance(res, Mapping) else []
+        visible_items = [
+            item
+            for item in raw_items
+            if isinstance(item, Mapping) and asset_visibility.asset_visible(dict(item))
+        ]
+        cards_items = []
+        for item in visible_items[:limit]:
+            aid = str(item.get("asset_id") or item.get("id") or "")
+            name = sanitize_text(str(item.get("name") or aid))
+            tag_names = [
+                str(t.get("name") if isinstance(t, Mapping) else t)
+                for t in (item.get("tags") or [])
+                if t
+            ]
+            meta_parts = [f"类型：{item.get('kind') or 'unknown'}"]
+            if item.get("version") is not None:
+                meta_parts.append(f"v{item.get('version')}")
+            if tag_names:
+                meta_parts.append(f"标签：{', '.join(tag_names[:5])}")
+            cards_items.append(
+                {
+                    "id": aid,
+                    "label": name,
+                    "meta": " · ".join(meta_parts),
+                    "preview_url": f"/static/pages/assets.html?asset_id={aid}",
+                    "kind": item.get("kind"),
+                    "tags": tag_names,
+                }
+            )
+        found = len(cards_items) > 0
+        actions = [
+            {
+                "label": "打开资产库",
+                "href": "/static/pages/assets.html",
+                "action_type": "navigate",
+            }
+        ]
+        if found:
+            first_id = cards_items[0]["id"]
+            actions.append(
+                {
+                    "label": "预览首个素材",
+                    "href": f"/static/pages/assets.html?asset_id={first_id}",
+                    "action_type": "preview",
+                }
+            )
+        return {
+            "found": found,
+            "total": len(visible_items),
+            "title": "素材检索结果",
+            "summary": (
+                f"在资产库中检出 {len(visible_items)} 条真实素材记录（已展示前 {len(cards_items)} 条）。"
+                if found
+                else "未在资产库检索到匹配素材（请检查关键词或项目范围）。"
+            ),
+            "items": cards_items,
+            "actions": actions,
+        }
+
+    def _read_asset_inspect_metadata(message: str, ctx: Mapping[str, Any]) -> dict[str, Any]:
+        explicit_id = str(ctx.get("asset_id") or "").strip()
+        asset_ids = [explicit_id] if explicit_id else _resolve_asset_ids(ctx, ctx)
+        if not asset_ids:
+            raise CleanroomException(
+                400, "ASSET_ID_REQUIRED", "请先选择或提供要查询元数据的素材 ID"
+            )
+        aid = asset_ids[0]
+        record = asset_repo.get_asset(aid)
+        if not asset_visibility.asset_visible(record):
+            raise CleanroomException(403, "ASSET_FORBIDDEN", "当前主体无权查看该素材元数据")
+        sanitized = sanitize_tool_result(record)
+        name = sanitize_text(str(sanitized.get("name") or aid))
+        tags = [
+            str(t.get("name") if isinstance(t, Mapping) else t)
+            for t in (sanitized.get("tags") or [])
+            if t
+        ]
+        meta_parts = [
+            f"类型：{sanitized.get('kind') or 'unknown'}",
+            f"版本：v{sanitized.get('version', 1)}",
+            f"归档：{'是' if sanitized.get('archived') else '否'}",
+        ]
+        if tags:
+            meta_parts.append(f"标签：{', '.join(tags)}")
+        return {
+            "found": True,
+            "title": "素材元数据摘要",
+            "summary": f"已读取素材「{name}」（{aid}）的真实元数据（v{sanitized.get('version', 1)}）。",
+            "metadata": sanitized,
+            "items": [
+                {
+                    "id": aid,
+                    "label": name,
+                    "meta": " · ".join(meta_parts),
+                    "preview_url": f"/static/pages/assets.html?asset_id={aid}",
+                }
+            ],
+            "actions": [
+                {
+                    "label": "在资产库查看详情",
+                    "href": f"/static/pages/assets.html?asset_id={aid}",
+                    "action_type": "navigate",
+                },
+                {
+                    "label": "预览素材",
+                    "href": f"/static/pages/assets.html?asset_id={aid}",
+                    "action_type": "preview",
+                },
+            ],
+        }
+
+    def _read_episode_stage(
+        tool_name: str, message: str, ctx: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        project_id = str(ctx.get("project_id") or ctx.get("projectId") or "").strip()
+        episode_id = str(ctx.get("episode_id") or ctx.get("episodeId") or "").strip()
+        pipeline_id = _resolve_pipeline_id(args=ctx, context=ctx)
+        target_href = "/static/pages/production.html"
+        if project_id:
+            target_href += f"?project_id={project_id}"
+            if episode_id:
+                target_href += f"&episode_id={episode_id}"
+        if not pipeline_id:
+            return {
+                "found": False,
+                "title": "剧本审阅结果" if tool_name == "episode_review_script" else "编导/分镜方案建议",
+                "summary": "未找到当前项目/分集对应的剧集流水线记录，请先在制片中心创建或选择分集。",
+                "items": [],
+                "actions": [
+                    {"label": "前往制片中心", "href": target_href, "action_type": "navigate"}
+                ],
+            }
+        detail = ep_repo.get_pipeline(pipeline_id)
+        pipeline = detail.get("pipeline") if isinstance(detail, Mapping) and isinstance(detail.get("pipeline"), Mapping) else detail
+        raw_stage = str(ctx.get("stage") or "S2").strip() or "S2"
+        stage_code = ep_repo.normalize_stage_code(raw_stage)
+        stage_resp = ep_repo.get_backbone_stage(pipeline_id, stage_code)
+        stage_data = stage_resp.get("stage") if isinstance(stage_resp, Mapping) and isinstance(stage_resp.get("stage"), Mapping) else stage_resp
+        content = (
+            stage_data.get("current_content") or stage_data.get("content")
+            if isinstance(stage_data, Mapping)
+            else {}
+        )
+        content_dict = dict(content) if isinstance(content, Mapping) else {}
+        stage_status = str(stage_data.get("status") or "pending")
+        version = int(stage_data.get("version") or pipeline.get("version") or 1)
+        drafts = list(stage_data.get("pending_drafts") or stage_data.get("drafts") or [])
+        preview_text = sanitize_text(
+            json.dumps(content_dict, ensure_ascii=False)[:180]
+            if content_dict
+            else "当前阶段尚无已落盘正文内容"
+        )
+        items = [
+            {
+                "id": f"{pipeline_id}:{stage_code}",
+                "label": f"{pipeline.get('title') or pipeline_id} · {stage_code}（{stage_status} / v{version}）",
+                "meta": preview_text,
+            }
+        ]
+        if drafts:
+            items.append(
+                {
+                    "id": f"{pipeline_id}:{stage_code}:drafts",
+                    "label": f"待审草稿：{len(drafts)} 份",
+                    "meta": f"最新草稿 ID：{drafts[-1].get('draft_id', '-')}",
+                }
+            )
+        return {
+            "found": True,
+            "pipeline_id": pipeline_id,
+            "stage_code": stage_code,
+            "version": version,
+            "stage_status": stage_status,
+            "content": sanitize_tool_result(content_dict),
+            "title": "剧本审阅结果" if tool_name == "episode_review_script" else "编导/分镜方案建议",
+            "summary": (
+                f"已读取剧集流水线 {pipeline_id} 的 {stage_code} 阶段真源（状态：{stage_status}，当前版本 v{version}，草稿 {len(drafts)} 份），未改动正式版本。"
+            ),
+            "items": items,
+            "actions": [
+                {"label": "前往制片页查看", "href": target_href, "action_type": "navigate"}
+            ],
+        }
+
+    def _read_task_status_inspect(message: str, ctx: Mapping[str, Any]) -> dict[str, Any]:
+        owner_key = str(ctx.get("_owner_key") or "")
+        project_id = str(ctx.get("project_id") or ctx.get("projectId") or "").strip()
+        wanted_ids = {
+            str(tid).strip()
+            for tid in (ctx.get("activeTaskIds") or ctx.get("task_ids") or [])
+            if str(tid).strip()
+        }
+        explicit_run = str(ctx.get("run_id") or ctx.get("task_id") or "").strip()
+        if explicit_run:
+            wanted_ids.add(explicit_run)
+
+        items: list[dict[str, Any]] = []
+        failed_count = 0
+
+        # 1. 查询 runtime.sqlite3 中真实的 runs 与最新报错 events
+        with integration.database.connect() as conn:
+            if project_id:
+                run_rows = conn.execute(
+                    "SELECT run_id, project_id, version, run_json FROM runs WHERE project_id = ? "
+                    "ORDER BY rowid DESC LIMIT 20",
+                    (project_id,),
+                ).fetchall()
+            else:
+                run_rows = conn.execute(
+                    "SELECT run_id, project_id, version, run_json FROM runs ORDER BY rowid DESC LIMIT 20"
+                ).fetchall()
+
+            for r in run_rows:
+                rid = str(r["run_id"])
+                if wanted_ids and rid not in wanted_ids:
+                    continue
+                try:
+                    run_obj = json.loads(r["run_json"])
+                except Exception:
+                    run_obj = {}
+                run_status = str(run_obj.get("status") or "unknown")
+                err_reason = ""
+                ev_rows = conn.execute(
+                    "SELECT event_json FROM events WHERE run_id = ? ORDER BY event_seq DESC LIMIT 10",
+                    (rid,),
+                ).fetchall()
+                for ev in ev_rows:
+                    try:
+                        ev_obj = json.loads(ev["event_json"])
+                    except Exception:
+                        continue
+                    payload = ev_obj.get("payload") if isinstance(ev_obj, Mapping) else None
+                    if isinstance(payload, Mapping) and (
+                        payload.get("error") or payload.get("error_message") or payload.get("reason")
+                    ):
+                        err_reason = sanitize_text(
+                            str(
+                                payload.get("error_message")
+                                or payload.get("error")
+                                or payload.get("reason")
+                            )
+                        )
+                        break
+                if run_status in {"failed", "error", "aborted"} or err_reason:
+                    failed_count += 1
+                meta = f"状态：{run_status} · 项目：{r['project_id']} · v{r['version']}"
+                if err_reason:
+                    meta += f" · 原因：{err_reason}"
+                items.append(
+                    {
+                        "id": rid,
+                        "label": f"运行任务 {rid}",
+                        "status": run_status,
+                        "error_reason": err_reason or None,
+                        "meta": meta,
+                    }
+                )
+
+            # 2. 查询当前主体归属的近期 Plan Card 执行/失败记录
+            plan_rows = conn.execute(
+                "SELECT plan_id, tool_name, status, error_code, error_message, updated_at "
+                "FROM global_agent_plans WHERE owner_key = ? ORDER BY updated_at DESC LIMIT 10",
+                (owner_key,),
+            ).fetchall()
+            for pr in plan_rows:
+                pid = str(pr["plan_id"])
+                if wanted_ids and pid not in wanted_ids:
+                    continue
+                p_status = str(pr["status"] or "")
+                err_msg = sanitize_text(str(pr["error_message"] or ""))
+                if p_status == "failed":
+                    failed_count += 1
+                meta = f"工具：{pr['tool_name']} · 状态：{p_status}"
+                if pr["error_code"] or err_msg:
+                    meta += f" · 原因：{pr['error_code'] or ''} {err_msg}".strip()
+                items.append(
+                    {
+                        "id": pid,
+                        "label": f"计划卡 {pid}",
+                        "status": p_status,
+                        "error_reason": err_msg or None,
+                        "meta": meta,
+                    }
+                )
+
+        found = len(items) > 0
+        summary = (
+            f"已从运行期数据库检出 {len(items)} 条真实任务/计划记录（其中异常或失败 {failed_count} 条）。"
+            if found
+            else "当前没有查到关联的后台运行任务或报错记录。"
+        )
+        return {
+            "found": found,
+            "total": len(items),
+            "failed_count": failed_count,
+            "title": "后台任务值班报告",
+            "summary": summary,
+            "items": items[:15],
+            "actions": [
+                {
+                    "label": "前往任务中心",
+                    "href": "/static/pages/collab.html",
+                    "action_type": "navigate",
+                }
+            ],
+        }
+
+    def _read_workbench_help_and_settings(message: str, ctx: Mapping[str, Any]) -> dict[str, Any]:
+        agent_cfg = strip_credential_fields(AgentExecutionSettingsService().get_snapshot())
+        chat_cfg = strip_credential_fields(ChatGenerationSettingsService().get_snapshot())
+        agent_ver = agent_cfg.get("revision", agent_cfg.get("version", 1))
+        chat_ver = chat_cfg.get("revision", chat_cfg.get("version", 1))
+        agent_source = (
+            agent_cfg.get("effective", {}).get("source")
+            if isinstance(agent_cfg.get("effective"), Mapping)
+            else agent_cfg.get("effective_source")
+        ) or "default"
+        chat_source = chat_cfg.get("source") or chat_cfg.get("effective_source") or "default"
+        items = [
+            {
+                "id": "settings-agent-execution",
+                "label": f"当前智能体调用上限：{agent_cfg.get('max_model_calls_per_run')} 次/轮（v{agent_ver}）",
+                "meta": f"生效来源：{agent_source}",
+                "href": "/static/pages/settings.html#section=general",
+            },
+            {
+                "id": "settings-chat-generation",
+                "label": f"当前剧集输出预算：{chat_cfg.get('max_output_tokens')} tokens（v{chat_ver}）",
+                "meta": f"生效来源：{chat_source}",
+                "href": "/static/pages/settings.html#section=general",
+            },
+            *[
+                {
+                    "id": f"help-{idx}",
+                    "label": entry["title"],
+                    "meta": entry["summary"],
+                    "href": entry["href"],
+                }
+                for idx, entry in enumerate(_HELP_ENTRIES, start=1)
+            ],
+        ]
+        return {
+            "found": True,
+            "title": "工作台向导与当前设置快照",
+            "summary": (
+                f"已读取当前真实设置快照（调用上限 {agent_cfg.get('max_model_calls_per_run')} 次/轮，"
+                f"输出预算 {chat_cfg.get('max_output_tokens')} tokens）与本地帮助入口。"
+            ),
+            "settings_snapshot": {
+                "agent_execution": agent_cfg,
+                "chat_generation": chat_cfg,
+            },
+            "items": items,
+            "actions": [
+                {
+                    "label": "打开系统设置",
+                    "href": "/static/pages/settings.html#section=general",
+                    "action_type": "navigate",
+                },
+                {
+                    "label": "打开智能体中心",
+                    "href": "/static/pages/agents.html",
+                    "action_type": "navigate",
+                },
+            ],
+        }
+
+    # ── 写入/批量/付费真实执行器（确认后调用真实服务） ─────────────────────────
+
+    def _exec_asset_batch_tag(plan: dict[str, Any]) -> dict[str, Any]:
         payload = plan.get("payload") or {}
+        args = payload.get("arguments") or {}
+        context = payload.get("context") or {}
         target = plan.get("target_summary") or {}
-        trace_href = str(payload.get("trace_href") or "/static/pages/agents.html")
+        asset_ids = _resolve_asset_ids(args, context, target)
+        if not asset_ids:
+            raise CleanroomException(400, "ASSET_IDS_REQUIRED", "批量打标必须指定至少一个素材 ID")
+        raw_tags = args.get("tags") or args.get("names") or []
+        if isinstance(raw_tags, str):
+            raw_tags = [t.strip() for t in re.split(r"[,，\s]+", raw_tags) if t.strip()]
+        tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+        if not tags:
+            raise CleanroomException(400, "ASSET_TAGS_REQUIRED", "批量打标必须指定至少一个标签名")
+        # 先逐项确认素材存在且当前主体可见，避免对不存在 ID 静默成功
+        for aid in asset_ids:
+            rec = asset_repo.get_asset(aid)
+            if not asset_visibility.asset_visible(rec):
+                raise CleanroomException(403, "ASSET_FORBIDDEN", f"无权修改素材 {aid}")
+        expected_version = plan.get("target_version")
+        result = asset_repo.add_tags(asset_ids, tags, expected_version)
         return {
             "plan_id": plan["plan_id"],
-            "tool_name": tool_name,
-            "action_kind": plan["action_kind"],
-            "affected_count": plan["affected_count"],
-            "target_version": plan["target_version"],
-            "summary": f"已确认执行：{plan['summary']}",
-            "trace_href": trace_href,
-            "refresh_scope": target.get("scope") or "workbench",
-            "affected_ids": list(target.get("asset_ids") or []),
-            "project_id": target.get("project_id"),
-            "episode_id": target.get("episode_id"),
+            "tool_name": plan["tool_name"],
+            "affected_count": len(asset_ids),
+            "affected_ids": asset_ids,
+            "tags": tags,
+            "version": result.get("version") if isinstance(result, Mapping) else None,
+            "summary": f"已为 {len(asset_ids)} 项素材写入标签（{', '.join(tags)}）并落盘。",
+            "refresh_scope": "assets",
+            "trace_href": "/static/pages/assets.html",
         }
+
+    def _exec_asset_batch_organize(plan: dict[str, Any]) -> dict[str, Any]:
+        payload = plan.get("payload") or {}
+        args = payload.get("arguments") or {}
+        context = payload.get("context") or {}
+        target = plan.get("target_summary") or {}
+        auth = plan.get("_auth")
+        asset_ids = _resolve_asset_ids(args, context, target)
+        if not asset_ids:
+            raise CleanroomException(400, "ASSET_IDS_REQUIRED", "批量整理必须指定至少一个素材 ID")
+        for aid in asset_ids:
+            rec = asset_repo.get_asset(aid)
+            if not asset_visibility.asset_visible(rec):
+                raise CleanroomException(403, "ASSET_FORBIDDEN", f"无权整理素材 {aid}")
+        operation = str(args.get("operation") or args.get("action") or "archive").strip().lower()
+        expected_version = plan.get("target_version")
+        if operation == "delete":
+            results = [
+                asset_repo.delete_asset(aid, expected_version, context=auth)
+                for aid in asset_ids
+            ]
+            op_label = "移入回收站"
+            new_ver = results[-1].get("version") if results and isinstance(results[-1], Mapping) else None
+        elif operation == "move_to_project":
+            target_project = str(args.get("target_project_id") or "").strip()
+            if not target_project:
+                raise CleanroomException(400, "TARGET_PROJECT_REQUIRED", "移动素材必须指定 target_project_id")
+            if expected_version is None:
+                raise CleanroomException(400, "EXPECTED_VERSION_REQUIRED", "移动素材必须提供 expected_version")
+            role = str(getattr(auth, "role", "editor") or "editor")
+            results = [
+                asset_repo.move_asset_to_project(
+                    aid,
+                    target_project,
+                    int(expected_version),
+                    str(plan.get("owner_key") or ""),
+                    role=role,
+                )
+                for aid in asset_ids
+            ]
+            op_label = f"移动至项目 {target_project}"
+            new_ver = results[-1].get("version") if results and isinstance(results[-1], Mapping) else None
+        else:
+            res = asset_repo.archive_assets(asset_ids, expected_version)
+            op_label = "批量归档"
+            new_ver = res.get("version") if isinstance(res, Mapping) else None
+        return {
+            "plan_id": plan["plan_id"],
+            "tool_name": plan["tool_name"],
+            "operation": operation,
+            "affected_count": len(asset_ids),
+            "affected_ids": asset_ids,
+            "version": new_ver,
+            "summary": f"已完成 {len(asset_ids)} 项素材的{op_label}并落盘。",
+            "refresh_scope": "assets",
+            "trace_href": "/static/pages/assets.html",
+        }
+
+    def _exec_episode_patch_dialogue(plan: dict[str, Any]) -> dict[str, Any]:
+        payload = plan.get("payload") or {}
+        args = payload.get("arguments") or {}
+        context = payload.get("context") or {}
+        auth = plan.get("_auth")
+        pipeline_id = _resolve_pipeline_id(args=args, context=context)
+        if not pipeline_id:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "未找到目标剧集流水线")
+        expected_version = plan.get("target_version")
+        if expected_version is None:
+            raise CleanroomException(
+                400, "EXPECTED_VERSION_REQUIRED", "修改剧集正式内容必须提供 expected_version"
+            )
+        stage_code = ep_repo.normalize_stage_code(
+            str(args.get("stage") or context.get("stage") or "S2")
+        )
+        raw_content = args.get("content")
+        if isinstance(raw_content, Mapping):
+            content_dict = dict(raw_content)
+        else:
+            existing_resp = ep_repo.get_backbone_stage(pipeline_id, stage_code)
+            existing_stage = (
+                existing_resp.get("stage")
+                if isinstance(existing_resp, Mapping) and isinstance(existing_resp.get("stage"), Mapping)
+                else existing_resp
+            )
+            raw_existing = (
+                existing_stage.get("current_content") or existing_stage.get("content")
+                if isinstance(existing_stage, Mapping)
+                else None
+            )
+            existing_content = (
+                dict(raw_existing) if isinstance(raw_existing, Mapping) else {}
+            )
+            if isinstance(args.get("patch"), Mapping):
+                existing_content.update(args["patch"])
+            elif args.get("dialogue") is not None:
+                existing_content["dialogue"] = str(args["dialogue"])
+            else:
+                existing_content["revision_note"] = str(payload.get("message") or "").strip()
+            content_dict = existing_content
+        updated = ep_svc.update_stage_content(
+            pipeline_id,
+            stage_code,
+            content=content_dict,
+            expected_version=int(expected_version),
+            summary=str(args.get("summary") or plan.get("summary") or "全局智能体计划卡确认改稿"),
+            auth=auth,
+        )
+        updated_stage = updated.get("stage") if isinstance(updated, Mapping) and isinstance(updated.get("stage"), Mapping) else {}
+        new_version = updated_stage.get("version") if isinstance(updated_stage, Mapping) else updated.get("version")
+        project_id = str(context.get("projectId") or "")
+        trace_href = f"/static/pages/production.html?project_id={project_id}" if project_id else "/static/pages/production.html"
+        return {
+            "plan_id": plan["plan_id"],
+            "tool_name": plan["tool_name"],
+            "pipeline_id": pipeline_id,
+            "stage_code": stage_code,
+            "version": new_version,
+            "project_id": project_id or None,
+            "episode_id": context.get("episodeId"),
+            "summary": f"已按 CAS 校验写入剧集 {pipeline_id}（{stage_code}），最新正式版本 v{new_version}。",
+            "refresh_scope": "production",
+            "trace_href": trace_href,
+        }
+
+    async def _exec_episode_start_orchestration(plan: dict[str, Any]) -> dict[str, Any]:
+        payload = plan.get("payload") or {}
+        args = payload.get("arguments") or {}
+        context = payload.get("context") or {}
+        auth = plan.get("_auth")
+        pipeline_id = _resolve_pipeline_id(args=args, context=context)
+        if not pipeline_id:
+            raise CleanroomException(404, "PIPELINE_NOT_FOUND", "未找到目标剧集流水线")
+        orch_payload: dict[str, Any] = {
+            "mode": str(args.get("mode") or "stage_auto"),
+            "action": str(args.get("action") or "generate"),
+        }
+        if args.get("stage_range") is not None:
+            orch_payload["stage_range"] = list(args["stage_range"])
+        elif args.get("stage") or context.get("stage"):
+            orch_payload["stage"] = str(args.get("stage") or context.get("stage"))
+        if args.get("stop_gates") is not None:
+            orch_payload["stop_gates"] = list(args["stop_gates"])
+        if args.get("max_model_calls") is not None:
+            orch_payload["max_model_calls"] = int(args["max_model_calls"])
+        if plan.get("target_version") is not None:
+            orch_payload["expected_version"] = int(plan["target_version"])
+        started = await ep_svc.start_episode_orchestration(
+            pipeline_id,
+            integration=integration,
+            auth=auth,
+            fingerprint=f"global-plan:{plan['plan_id']}",
+            payload=orch_payload,
+        )
+        orch = started.get("orchestration") if isinstance(started, Mapping) else {}
+        run_id = orch.get("run_id") if isinstance(orch, Mapping) else None
+        job_id = orch.get("job_id") if isinstance(orch, Mapping) else None
+        project_id = str(started.get("project_id") or context.get("projectId") or "")
+        trace_href = f"/static/pages/production.html?project_id={project_id}" if project_id else "/static/pages/production.html"
+        return {
+            "plan_id": plan["plan_id"],
+            "tool_name": plan["tool_name"],
+            "pipeline_id": pipeline_id,
+            "run_id": run_id,
+            "job_id": job_id,
+            "project_id": project_id or None,
+            "summary": f"已启动剧集托管（pipeline={pipeline_id}，run={run_id or '-'}）。",
+            "refresh_scope": "production",
+            "trace_href": trace_href,
+        }
+
+    def _exec_i2v_submit(plan: dict[str, Any]) -> dict[str, Any]:
+        payload = plan.get("payload") or {}
+        args = payload.get("arguments") or {}
+        context = payload.get("context") or {}
+        auth = plan.get("_auth")
+
+        # 复用 pipeline_tools.py 统一付费门禁：仅当计划卡处于已确认执行态时放行
+        class _I2VGateReg:
+            tool_name = "i2v_generate"
+            gate_kind = GateKind.i2v_submit
+            cost_state = ToolCostState.metered
+
+        gate_state = GateState.approved if plan.get("status") == "executing" else None
+        require_gate_for_tool(
+            _I2VGateReg(),  # type: ignore[arg-type]
+            gate_state,
+            request_id=str(plan["plan_id"]),
+        )
+
+        prod_ctx = args.get("production_context")
+        if not isinstance(prod_ctx, Mapping):
+            prod_ctx = {
+                "project_id": str(args.get("project_id") or context.get("projectId") or "").strip(),
+                "canvas_id": str(args.get("canvas_id") or "default").strip(),
+                "entity_id": str(args.get("entity_id") or context.get("episodeId") or "").strip(),
+            }
+        if not prod_ctx.get("project_id") or not prod_ctx.get("entity_id"):
+            raise CleanroomException(
+                400,
+                "I2V_PRODUCTION_CONTEXT_REQUIRED",
+                "提交图生视频必须提供完整的 production_context（project_id / canvas_id / entity_id）",
+            )
+        provider_id = str(args.get("provider_id") or "").strip()
+        model_name = str(args.get("model") or "").strip()
+        prompt_text = str(args.get("prompt") or payload.get("message") or "").strip()
+        if not provider_id or not model_name or not prompt_text:
+            raise CleanroomException(
+                400,
+                "I2V_PARAMETERS_REQUIRED",
+                "提交图生视频必须指定 provider_id、model 与 prompt",
+            )
+        video_payload = {
+            "provider_id": provider_id,
+            "model": model_name,
+            "prompt": prompt_text,
+            "duration": float(args.get("duration") or 5),
+            "aspect_ratio": str(args.get("aspect_ratio") or "16:9"),
+            "production_context": dict(prod_ctx),
+        }
+        idem_key = f"global-plan:{plan['plan_id']}"
+        created = get_video_service().create_generation(
+            video_payload, key_value=idem_key, context=auth
+        )
+        sanitized = sanitize_tool_result(created)
+        job_id = sanitized.get("job_id") or sanitized.get("id")
+        return {
+            "plan_id": plan["plan_id"],
+            "tool_name": plan["tool_name"],
+            "job_id": job_id,
+            "idempotency_key": idem_key,
+            "project_id": prod_ctx.get("project_id"),
+            "summary": f"已通过 I2V 门禁并按幂等键提交视频生成任务（job={job_id or '-'}）。",
+            "refresh_scope": "production",
+            "trace_href": "/static/pages/collab.html",
+        }
+
+    def _exec_settings_update(plan: dict[str, Any]) -> dict[str, Any]:
+        payload = plan.get("payload") or {}
+        args = payload.get("arguments") or {}
+        expected_version = plan.get("target_version")
+        if expected_version is None:
+            raise CleanroomException(
+                400, "EXPECTED_VERSION_REQUIRED", "修改系统设置必须携带 expected_version"
+            )
+        if "max_model_calls_per_run" in args:
+            updated = AgentExecutionSettingsService().update(
+                {
+                    "max_model_calls_per_run": args["max_model_calls_per_run"],
+                    "expected_version": int(expected_version),
+                }
+            )
+            field_desc = f"智能体调用上限 -> {updated.get('max_model_calls_per_run')}"
+        elif "max_output_tokens" in args:
+            updated = ChatGenerationSettingsService().update(
+                {
+                    "max_output_tokens": args["max_output_tokens"],
+                    "expected_version": int(expected_version),
+                }
+            )
+            field_desc = f"剧集输出预算 -> {updated.get('max_output_tokens')}"
+        else:
+            raise CleanroomException(
+                400,
+                "SETTINGS_UPDATE_FIELD_REQUIRED",
+                "请指定受控设置项（max_model_calls_per_run 或 max_output_tokens）",
+            )
+        sanitized = strip_credential_fields(updated)
+        new_ver = sanitized.get("revision", sanitized.get("version"))
+        return {
+            "plan_id": plan["plan_id"],
+            "tool_name": plan["tool_name"],
+            "version": new_ver,
+            "snapshot": sanitized,
+            "summary": f"已通过版本校验并落盘设置变更（{field_desc}，v{new_ver}）。",
+            "refresh_scope": "settings",
+            "trace_href": "/static/pages/settings.html#section=general",
+        }
+
+    # 注册 6 个只读处理器
+    service.register_read_handler("asset_search", _read_asset_search)
+    service.register_read_handler("asset_inspect_metadata", _read_asset_inspect_metadata)
+    service.register_read_handler(
+        "episode_review_script",
+        lambda m, c: _read_episode_stage("episode_review_script", m, c),
+    )
+    service.register_read_handler(
+        "episode_suggest_plan",
+        lambda m, c: _read_episode_stage("episode_suggest_plan", m, c),
+    )
+    service.register_read_handler("task_status_inspect", _read_task_status_inspect)
+    service.register_read_handler("workbench_help_and_settings", _read_workbench_help_and_settings)
+
+    # 注册 6 个写入/批量/付费真实执行器
+    service.register_write_executor("asset_batch_tag_plan", _exec_asset_batch_tag)
+    service.register_write_executor("asset_batch_organize_plan", _exec_asset_batch_organize)
+    service.register_write_executor("episode_patch_dialogue_plan", _exec_episode_patch_dialogue)
+    service.register_write_executor(
+        "episode_start_orchestration_plan", _exec_episode_start_orchestration
+    )
+    service.register_write_executor("i2v_submit_plan", _exec_i2v_submit)
+    service.register_write_executor("settings_update_plan", _exec_settings_update)
 
 
 __all__ = [
@@ -1347,6 +2036,7 @@ __all__ = [
     "GlobalScopedToolService",
     "GlobalToolSpec",
     "enforce_read_only_direct_execution",
+    "register_default_global_tool_handlers",
     "sanitize_text",
     "select_global_tool",
 ]

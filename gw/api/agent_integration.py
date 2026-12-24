@@ -73,6 +73,7 @@ from gw.projects_hub import service as projects_service_module
 from gw.agent_runtime.adapters.global_scoped_tools import (
     GlobalPlanStore,
     GlobalScopedToolService,
+    register_default_global_tool_handlers,
 )
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 from gw.settings import chat as chat_runtime
@@ -652,6 +653,7 @@ class AgentIntegration:
         self._load_profiles()
         self.global_plan_store = GlobalPlanStore(self.database)
         self.global_tool_service = GlobalScopedToolService(self.global_plan_store)
+        register_default_global_tool_handlers(self.global_tool_service, integration=self)
 
     def active_run_count(self) -> int:
         """排队/运行中的 Agent 任务数；只读窗口内仍可查询。"""
@@ -857,6 +859,7 @@ class AgentIntegration:
             session_id=session_id or "gw-global-default",
             actor_id=actor_id,
             owner_key=owner_key,
+            auth=auth,
             explicit_tool=explicit_tool,
             tool_arguments=tool_arguments,
             direct_execute=direct_execute,
@@ -883,6 +886,7 @@ class AgentIntegration:
             plan_id,
             owner_key=owner_key_for_context(auth),
             actor_id=actor_id,
+            auth=auth,
             expected_version=expected_version,
             retry=retry,
         )

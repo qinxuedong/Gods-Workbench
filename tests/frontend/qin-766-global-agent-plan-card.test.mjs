@@ -221,10 +221,19 @@ function createHost(fetchHandler) {
         filters: { tab: 'registry' },
       }),
     },
-    addEventListener() {},
-    removeEventListener() {},
+    _listeners: new Map(),
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      this._listeners.get(type)?.delete(fn);
+    },
     dispatchEvent(ev) {
       dispatchedEvents.push(ev);
+      for (const fn of [...(this._listeners.get(ev.type) || [])]) {
+        fn(ev);
+      }
       return true;
     },
     fetch: async (url, init = {}) => {
@@ -444,8 +453,16 @@ test('QIN-766 风险项: 取消作废、409 冲突报错与安全重试、暗/�
   host.win.GlobalAgentDrawer.open();
   const styleText = host.doc.querySelector('style[data-gw-global-agent-drawer]')?.textContent || '';
   assert.ok(styleText.includes('.gw-gad-plan-card'), '应包含计划卡样式');
-  assert.ok(styleText.includes('data-theme="light"'), '应包含 light 主题对比度样式');
+  const cardStyleLine = styleText.split('\n').find(l => l.startsWith('.gw-gad-result-card,.gw-gad-plan-card')) || '';
+  assert.ok(cardStyleLine.includes('var(--gw-surface-panel'), '卡片应绑定 --gw-surface-panel 语义 Token');
+  assert.ok(!cardStyleLine.includes('--sf-raised'), '卡片不得残留冷蓝灰 --sf-raised 旧底色');
+  assert.ok(styleText.includes('data-theme="light"') && styleText.includes('.gw-gad-result-card'), '应包含结果卡与计划卡 light 主题对比度样式');
   assert.ok(styleText.includes('flex-wrap:nowrap'), '操作按钮行不得折行截断');
+
+  const refreshed = [];
+  const off = host.win.GlobalAgentDrawer.registerPlanRefreshHandler('workbench', detail => {
+    refreshed.push(detail);
+  });
 
   host.doc.querySelector('.gw-gad-input').value = '改台词';
   await host.win.GlobalAgentDrawer.sendMessage();
@@ -458,7 +475,10 @@ test('QIN-766 风险项: 取消作废、409 冲突报错与安全重试、暗/�
   const retryBtn = failedCard.querySelector('.gw-gad-plan-retry');
   assert.ok(retryBtn && !retryBtn.disabled, '失败后应提供安全重试按钮');
 
-  // 点击安全重试成功
+  // 点击安全重试成功，且内置监听器触发宿主刷新回调
   assert.equal(await host.win.GlobalAgentDrawer.confirmPlan('plan-cas-002', { retry: true }), true);
   assert.equal(host.doc.querySelector('.gw-gad-plan-card').getAttribute('data-plan-status'), 'executed');
+  assert.equal(refreshed.length, 1, '计划确认执行完成后应经内置监听触发宿主视图刷新回调');
+  assert.equal(refreshed[0].plan_id, 'plan-cas-002');
+  off();
 });

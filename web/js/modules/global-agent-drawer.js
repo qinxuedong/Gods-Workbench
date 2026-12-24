@@ -97,11 +97,13 @@
     '.gw-gad-status{flex:0 0 auto;font-size:var(--gw-type-body-sm);line-height:18px;color:var(--sf-muted,#a7b5be);}',
     '.gw-gad-status[hidden]{display:none !important;}',
     '.gw-gad-cards{display:flex;flex-direction:column;gap:8px;margin-top:8px;}',
-    '.gw-gad-result-card,.gw-gad-plan-card{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:var(--sf-radius-control,6px);border:1px solid var(--sf-line-strong,rgba(173,205,220,.32));background:var(--sf-raised,#182532);color:var(--sf-text,#eef5f7);font-size:var(--gw-type-body-sm);line-height:18px;}',
-    '.gw-gad-plan-card{border-color:var(--sf-amber,#f2c66d);background:linear-gradient(180deg,rgba(242,198,109,.12),rgba(24,37,50,.96));}',
-    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-card{border-color:#8b5a0d;background:#fff8eb;color:#2d302d;}',
+    '.gw-gad-result-card,.gw-gad-plan-card{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:var(--sf-radius-control,6px);border:1px solid var(--gw-border,var(--sf-line-strong,rgba(173,205,220,.32)));background:var(--gw-surface-panel,var(--gw-surface-bg,#14171c));color:var(--gw-text,var(--sf-text,#eef5f7));font-size:var(--gw-type-body-sm);line-height:18px;}',
+    '.gw-gad-plan-card{border-color:var(--sf-amber,#f2c66d);background:var(--gw-surface-panel,var(--gw-surface-bg,#171a20));}',
+    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-result-card{border-color:var(--gw-border,#d2cbc0);background:var(--gw-surface-panel,#f8f5ef);color:var(--gw-text,#2d302d);}',
+    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-card{border-color:#8b5a0d;background:#fff8eb;color:var(--gw-text,#2d302d);}',
     '.gw-gad-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}',
-    '.gw-gad-card-title{font-weight:700;color:var(--sf-text,#eef5f7);}',
+    '.gw-gad-card-title{font-weight:700;color:var(--gw-text,var(--sf-text,#eef5f7));}',
+    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-card-title{color:var(--gw-text,#2d302d);}',
     '.gw-gad-plan-badge{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:var(--gw-type-body-sm);font-weight:700;white-space:nowrap;border:1px solid currentColor;}',
     '.gw-gad-plan-badge[data-plan-status="pending"]{color:var(--sf-amber,#f2c66d);}',
     '.gw-gad-plan-badge[data-plan-status="executing"]{color:var(--sf-cyan,#69d6ff);}',
@@ -114,7 +116,8 @@
     '.gw-gad-card-items{display:flex;flex-direction:column;gap:4px;margin:2px 0;padding:0;list-style:none;}',
     '.gw-gad-card-item{display:flex;flex-direction:column;gap:2px;padding:4px 6px;border-radius:4px;background:rgba(127,140,150,.10);}',
     '.gw-gad-card-actions,.gw-gad-plan-actions{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin-top:4px;overflow-x:auto;}',
-    '.gw-gad-card-btn,.gw-gad-plan-confirm,.gw-gad-plan-cancel,.gw-gad-plan-retry{flex:0 0 auto;white-space:nowrap;min-height:30px;padding:0 10px;border-radius:var(--sf-radius-control,6px);border:1px solid var(--sf-line-strong,rgba(173,205,220,.32));background:var(--sf-surface,#121c26);color:var(--sf-text,#eef5f7);font:inherit;font-size:var(--gw-type-body-sm);font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;}',
+    '.gw-gad-card-btn,.gw-gad-plan-confirm,.gw-gad-plan-cancel,.gw-gad-plan-retry{flex:0 0 auto;white-space:nowrap;min-height:30px;padding:0 10px;border-radius:var(--sf-radius-control,6px);border:1px solid var(--gw-border,var(--sf-line-strong,rgba(173,205,220,.32)));background:var(--gw-surface-bg,var(--sf-surface,#121c26));color:var(--gw-text,var(--sf-text,#eef5f7));font:inherit;font-size:var(--gw-type-body-sm);font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;}',
+    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-card-btn,:where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-cancel,:where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-retry{border-color:var(--gw-border,#d2cbc0);background:var(--gw-surface-bg,#ffffff);color:var(--gw-text,#2d302d);}',
     '.gw-gad-plan-confirm{border-color:var(--sf-primary-fill,var(--sf-amber,#f2c66d));background:var(--sf-primary-fill,var(--sf-amber,#f2c66d));color:var(--sf-on-accent,#071018);}',
     '.gw-gad-plan-confirm:disabled,.gw-gad-plan-cancel:disabled,.gw-gad-plan-retry:disabled{opacity:.55;cursor:not-allowed;}',
     '.gw-gad-plan-error{padding:6px 8px;border-radius:4px;border:1px solid var(--sf-coral,#ff7f78);background:rgba(255,127,120,.12);color:var(--sf-coral,#ff7f78);}',
@@ -1147,12 +1150,81 @@
     return href;
   }
 
+  const planRefreshHandlers = new Map();
+
+  function registerPlanRefreshHandler(scope, fn) {
+    const key = String(scope || '*').trim() || '*';
+    if (typeof fn !== 'function') return () => {};
+    if (!planRefreshHandlers.has(key)) planRefreshHandlers.set(key, new Set());
+    const set = planRefreshHandlers.get(key);
+    set.add(fn);
+    return () => {
+      set.delete(fn);
+    };
+  }
+
+  function handlePlanExecutedRefresh(event) {
+    const detail = event && typeof event === 'object' && event.detail ? event.detail : {};
+    const scope = String(detail.refresh_scope || 'workbench');
+    // 1. 立即同步抽屉上下文胶囊（刷新版本号/选中态）
+    try {
+      if (state.open && typeof renderCapsules === 'function') renderCapsules();
+    } catch (_) {}
+    // 2. 触发已注册的域刷新回调
+    for (const key of [scope, '*']) {
+      const set = planRefreshHandlers.get(key);
+      if (!set) continue;
+      for (const fn of [...set]) {
+        try {
+          fn(detail);
+        } catch (_) {}
+      }
+    }
+    // 3. 兼容宿主页面已暴露的控制器刷新钩子
+    const hostHooks = [
+      scope === 'assets' ? global.GWAssetLibrary?.refresh : null,
+      scope === 'assets' ? global.GWAssetRegistry?.refresh : null,
+      scope === 'production' ? global.GWEpisodePipeline?.refresh : null,
+      scope === 'settings' ? global.GWSettings?.refresh : null,
+      global.WorkbenchContext?.notifyPlanExecuted,
+    ];
+    for (const hook of hostHooks) {
+      if (typeof hook === 'function') {
+        try {
+          hook(detail);
+        } catch (_) {}
+      }
+    }
+    // 4. 通知同源嵌入 iframe（如资产库 iframe）同步刷新视图
+    try {
+      const origin = global.location?.origin;
+      if (origin && origin !== 'null' && typeof doc?.querySelectorAll === 'function') {
+        const frames = doc.querySelectorAll('iframe');
+        for (const frame of frames) {
+          try {
+            if (frame?.contentWindow && typeof frame.contentWindow.postMessage === 'function') {
+              frame.contentWindow.postMessage(
+                { type: PLAN_EXECUTED_EVENT, detail },
+                origin
+              );
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  try {
+    global.addEventListener?.(PLAN_EXECUTED_EVENT, handlePlanExecutedRefresh);
+  } catch (_) {}
+
   const api = Object.freeze({
     STORAGE_KEYS,
     CHAT_ENDPOINT,
     AGENTS_PAGE_URL,
     PLAN_EXECUTED_EVENT,
     RESULT_PREVIEW_EVENT,
+    registerPlanRefreshHandler,
     open,
     close,
     toggle,
@@ -1190,6 +1262,7 @@
       state.turns = [];
       state.removedKeys = new Set();
       state.inflightPlans = new Set();
+      planRefreshHandlers.clear();
       state.draft = '';
       state.sessionId = '';
       state.lastTrigger = null;

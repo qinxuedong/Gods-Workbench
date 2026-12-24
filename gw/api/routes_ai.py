@@ -1189,7 +1189,15 @@ def chat_agent(
             context=scoped_context if isinstance(scoped_context, Mapping) else {},
             session_id=str(extra.get("session_id") or "gw-global-default"),
             auth=auth,
-            explicit_tool=extra.get("tool_name") if isinstance(extra.get("tool_name"), str) else None,
+            explicit_tool=(
+                extra.get("tool_name")
+                if isinstance(extra.get("tool_name"), str)
+                else (
+                    extra.get("explicit_tool")
+                    if isinstance(extra.get("explicit_tool"), str)
+                    else None
+                )
+            ),
             tool_arguments=extra.get("tool_arguments") if isinstance(extra.get("tool_arguments"), Mapping) else None,
             direct_execute=bool(extra.get("direct_execute", False)),
             ttl_seconds=extra.get("ttl_seconds") if isinstance(extra.get("ttl_seconds"), int) else None,
