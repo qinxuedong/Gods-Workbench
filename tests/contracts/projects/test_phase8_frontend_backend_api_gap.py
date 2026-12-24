@@ -284,6 +284,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/jimeng/status",
         "/api/projects",
         "/api/projects/{p}",
+        "/api/projects/{p}/archive",
+        "/api/projects/import-workspace",
         # 2026-09-25 Phase 11 B3：素材注册表 52 条路径；未准入副作用保持显式 503。
         "/api/asset-registry",
         "/api/asset-registry/assets",
