@@ -22,6 +22,12 @@
   --gw-text-surface-scrollbar-hover: rgb(201 173 110 / 0.48);
   --gw-text-surface-pill-bg: rgb(16 18 23 / 0.94);
   --gw-text-surface-pill-shadow: 0 10px 24px rgb(0 0 0 / 0.45);
+  --gw-text-base-body: var(--gw-type-body, 14px);
+  --gw-text-base-body-md: var(--gw-type-body-md, 14px);
+  --gw-text-base-body-sm: var(--gw-type-body-sm, 12px);
+  --gw-text-base-label-md: var(--gw-type-label-md, 12px);
+  --gw-text-base-leading: 22px;
+  --gw-text-base-leading-sm: 19px;
   --gw-text-zoom: 1;
 }
 
@@ -94,15 +100,19 @@ body.theme-light {
 .gw-text-surface,
 [data-gw-text-surface],
 textarea.gw-text-surface {
-  --gw-text-base-size: var(--gw-type-body-sm, 14px);
-  --gw-text-base-leading: 22px;
+  --gw-type-body: calc(var(--gw-text-base-body) * var(--gw-text-zoom, 1));
+  --gw-type-body-md: calc(var(--gw-text-base-body-md) * var(--gw-text-zoom, 1));
+  --gw-type-body-sm: calc(var(--gw-text-base-body-sm) * var(--gw-text-zoom, 1));
+  --gw-type-label-md: calc(var(--gw-text-base-label-md) * var(--gw-text-zoom, 1));
+  --gw-leading-body-md: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
+  --gw-leading-body-sm: calc(var(--gw-text-base-leading-sm) * var(--gw-text-zoom, 1));
   box-sizing: border-box;
   background: var(--gw-text-surface-bg);
   color: var(--gw-text-surface-fg);
   border: 1px solid var(--gw-text-surface-border);
   border-radius: 6px;
   caret-color: var(--gw-text-surface-focus);
-  font-size: calc(var(--gw-text-base-size) * var(--gw-text-zoom, 1));
+  font-size: var(--gw-type-body-md);
   line-height: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -121,9 +131,13 @@ textarea.gw-text-surface {
 
 /* 通用被 GWTextSurface 增强的原生多行文本框（不抢占资产库正文台 [data-detail-text-stage]） */
 textarea[data-gw-text-surface-enhanced="true"] {
-  --gw-text-base-size: var(--gw-type-body-sm, 14px);
-  --gw-text-base-leading: 22px;
-  font-size: calc(var(--gw-text-base-size) * var(--gw-text-zoom, 1));
+  --gw-type-body: calc(var(--gw-text-base-body) * var(--gw-text-zoom, 1));
+  --gw-type-body-md: calc(var(--gw-text-base-body-md) * var(--gw-text-zoom, 1));
+  --gw-type-body-sm: calc(var(--gw-text-base-body-sm) * var(--gw-text-zoom, 1));
+  --gw-type-label-md: calc(var(--gw-text-base-label-md) * var(--gw-text-zoom, 1));
+  --gw-leading-body-md: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
+  --gw-leading-body-sm: calc(var(--gw-text-base-leading-sm) * var(--gw-text-zoom, 1));
+  font-size: var(--gw-type-body-md);
   line-height: calc(var(--gw-text-base-leading) * var(--gw-text-zoom, 1));
 }
 

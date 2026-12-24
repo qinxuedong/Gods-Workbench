@@ -35,12 +35,19 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .api-settings-page select,
 .api-settings-page textarea { font:inherit; }
 .api-settings-page input:not([type="hidden"]):not([type="checkbox"]),
-.api-settings-page select,
-.api-settings-page textarea {
+.api-settings-page select {
   width:100%; min-width:0; min-height:40px; padding:8px 12px;
   background:var(--gw-control-bg); color:var(--text);
   border:1px solid var(--line); border-radius:var(--radius);
   font-size:var(--gw-type-body); line-height:var(--gw-leading-body-md);
+}
+.api-settings-page textarea {
+  width:100%; min-width:0; min-height:40px; padding:8px 12px;
+  background:var(--gw-surface-bg); color:var(--gw-text);
+  border:1px solid var(--gw-border); border-radius:var(--radius);
+  --gw-type-body-sm:calc(var(--gw-text-base-body-sm, 14px) * var(--gw-text-zoom, 1));
+  font-size:var(--gw-type-body-sm);
+  line-height:calc(var(--gw-text-base-leading, 22px) * var(--gw-text-zoom, 1));
 }
 .api-settings-page input::placeholder,
 .api-settings-page textarea::placeholder {

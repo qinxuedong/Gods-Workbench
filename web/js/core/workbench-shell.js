@@ -1467,6 +1467,7 @@
       });
     }
     syncNavPills(location.href);
+    window.GWTextSurface?.enhanceAll?.(document);
   }
   function shellWorkspace() { return activeRouteWorkspace || targetWorkspace(document); }
   function targetWorkspace(doc) {
@@ -1586,6 +1587,7 @@
       const projectName = localStorage.getItem('workspace_project_name');
       if (title && projectName) title.textContent = `${projectName} · 影视工坊流水线`;
     }
+    window.GWTextSurface?.enhanceAll?.(document);
   }
 
   function showAssetSessionValidationPending(workspace, retryHref) {

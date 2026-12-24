@@ -185,19 +185,21 @@ html body.gw-signal.gw-page--episode-pipeline .episode-header { min-height: var(
   background-image: none !important;
   box-shadow: none !important;
   backdrop-filter: none !important; }
+/* QIN-779 GW-UI-TXT-01：剧集页文本控件与监视区统一使用中性曜石/语义底色，禁止冷蓝灰与锁死 textarea 字号 */
 html body.gw-signal.gw-page--episode-pipeline .episode-page :is(select, input, textarea) { min-height: 36px !important;
-  border: 1px solid var(--sf-line-strong) !important;
+  border: 1px solid var(--gw-border) !important;
   border-radius: var(--sf-radius-control) !important;
-  background: var(--sf-raised) !important;
-  background-color: var(--sf-raised) !important;
+  background: var(--gw-surface-bg) !important;
+  background-color: var(--gw-surface-bg) !important;
   background-image: none !important;
-  color: var(--sf-text) !important;
+  color: var(--gw-text) !important;
   font-family: var(--gw-font-body) !important;
-  font-size: var(--sf-fs-body) !important;
   font-weight: var(--sf-fw-regular) !important; }
-html body.gw-signal.gw-page--episode-pipeline .episode-page :is(input, textarea)::placeholder { color: var(--sf-faint) !important; opacity: 1 !important; }
-html body.gw-signal.gw-page--episode-pipeline .episode-page :is(select, input, textarea):focus-visible { border-color: var(--sf-cyan) !important;
-  outline: 2px solid var(--gw-focus-color,var(--sf-cyan)) !important;
+html body.gw-signal.gw-page--episode-pipeline .episode-page :is(select, input) {
+  font-size: var(--sf-fs-body) !important; }
+html body.gw-signal.gw-page--episode-pipeline .episode-page :is(input, textarea)::placeholder { color: var(--gw-text-muted) !important; opacity: 1 !important; }
+html body.gw-signal.gw-page--episode-pipeline .episode-page :is(select, input, textarea):focus-visible { border-color: var(--gold-medium, var(--gold-primary)) !important;
+  outline: 2px solid var(--gw-focus-color, var(--gold-medium, var(--gold-primary))) !important;
   outline-offset: 2px !important; }
 html body.gw-signal.gw-page--episode-pipeline :is(
   .panel, .pipeline-shell, .episode-create, .episode-loading, .episode-empty,
@@ -465,7 +467,7 @@ html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step str
 html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step small { white-space:nowrap; }
 .episode-page select { width: 100%; border: 1px solid rgba(255, 255, 255, 0.1) !important; border-radius: 6px !important; background: #08090d !important; color: var(--episode-ink) !important; padding: 9px 11px; font: inherit; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8) !important; }
 .episode-page input { width: 100%; border: 1px solid rgba(255, 255, 255, 0.1) !important; border-radius: 6px !important; background: #08090d !important; color: var(--episode-ink) !important; padding: 9px 11px; font: inherit; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8) !important; }
-.episode-page textarea { width: 100%; border: 1px solid rgba(255, 255, 255, 0.1) !important; border-radius: 6px !important; background: #08090d !important; color: var(--episode-ink) !important; padding: 9px 11px; font: inherit; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8) !important; }
+.episode-page textarea { width: 100%; border: 1px solid var(--gw-border) !important; border-radius: 6px !important; background: var(--gw-surface-bg) !important; color: var(--gw-text) !important; padding: 9px 11px; box-shadow: none !important; }
 .episode-page textarea { resize: vertical; }
 .episode-page select { height: 40px; }
 .episode-page input::placeholder { color: #6b7280; }

@@ -110,6 +110,28 @@
 4. **业务与值同步契约**：点击自绘选项更新底层 `select.value` 并触发原生 `input`/`change`（业务监听一次收到新值）；外部 `page.select_option()`、直接写入 `select.value`（value setter 拦截同步）、异步替换 `innerHTML`/`options` 及修改 `disabled` 均实时同步到触发器文案、选中态与菜单项。已挂载选项的 `registry-select-menu` 胶囊沿用既有语义。
 5. **CI 与验收要求**：改动下拉样式或控制器后必须通过 `tests/frontend/qin-631-native-select-pilot.test.mjs`（Token、浅底深字、60 处源码基线与防裸 hex 棘轮）及本标准对应窄测（真实浏览器断言弹层计算样式、无系统蓝高亮、模态内不误关与 `select_option` 兼容）。设计评审与 Code Review 发现新的未包装自绘私有下拉、系统原生蓝底弹层或旧主题硬编码色，一律打回。
 
+### 4.2 文本输入与文档预览统一标准（`GW-UI-TXT-01`，强制）
+
+> **视觉真源**：素材库文本资产详情预览与正文编辑控制台（`.asset-detail-console-editor-shell` / `.asset-detail-console-textarea` / `.asset-detail-console-document`，`QIN-688` 已验收基线）。
+> **实现载体**：`web/css/components/gw-text-surface.css` 与 `web/js/core/gw-text-surface.js`（`window.GWTextSurface`）。
+> **适用强制级别**：全站 10 个核心产品页、内嵌页（`web/embeds/episode-pipeline.html`）、弹窗/抽屉内的多行 `<textarea>`、可编辑文档区（`contenteditable`）与长文本/Markdown/JSON/Prompt/Log/结果预览块（`.gw-text-surface` / `[data-gw-text-surface]`），后续新增或改造**一律按本标准执行**，严禁回退到历史冷蓝灰（`#182532` / `#18232d` 或 `--sf-raised !important`）或暗色硬编码底色。
+
+1. **表面色板与双主题语义 Token（零裸 hex）**：
+   - 统一消费语义变量：编辑与文档承载底 `var(--gw-surface-bg)`、外框容器 `var(--gw-surface-panel)`、正文 `var(--gw-text)`、辅助/占位符 `var(--gw-text-muted)`、边框 `1px solid var(--gw-border)`、聚焦态 `border-color: var(--gold-medium)` 与香槟金焦点环 `rgb(226 196 120 / 0.16)`、选区高亮 `rgb(226 196 120 / 0.38)`。
+   - **深色主题（`dark`）**保持中性纯灰黑金控制台层次；**浅色主题（`light`）**沿用 `GW-UI-THM-01` 暖白/浅拉丝铝纸面底色与深字色（正文与占位符对比度 WCAG AA ≥ 4.5:1），聚焦环自动切换古铜金 `rgb(117 85 28 / 0.22)`。
+   - `hardware-design-system.css` 与 `episode-pipeline.css` 中的表单文本控件直连 `var(--gw-surface-bg)` / `var(--gw-text)` / `var(--gw-border)`，禁止再通过 `--sf-raised !important` 强盖为冷蓝灰，也不得在 `textarea` 上锁死 `font-size: ... !important`。
+2. **Shift + 滚轮字体缩放契约（`--gw-text-zoom`）**：
+   - 仅通过元素级 CSS 自定义属性 `--gw-text-zoom`（默认 `1`，合法范围 `0.75`–`2.00`，步进 `0.05`，即 `75%`–`200%`）联动 `calc(var(--gw-text-base-size, var(--gw-type-body)) * var(--gw-text-zoom, 1))` 与行高 `calc(var(--gw-text-base-lh, 1.72) * 1em)`；**严禁**裸写 `element.style.fontSize`，以防破坏字阶规范与 `zoom` 禁令。
+   - 缩放倍率自动持久化到 `localStorage`（按显式 `data-gw-zoom-key` 或页面级兜底键保存），在隐私模式或存储受限抛错时静默降级到内存映射，不抛未捕获异常；缩放时于目标右上角展示瞬态百分比胶囊，支持双击或点击胶囊按钮一键重置 `100%`；`prefers-reduced-motion` 下关闭过渡动画。
+   - 素材库正文控制台（`asset-manager/preview.js`）复用 `GWTextSurface.readStoredZoom` / `writeStoredZoom` 同步 `Shift+滚轮` 缩放持久化，保持工具栏 `- / % / +` 与滚轮状态一致。
+3. **作用域隔离与避让边界（防双触发）**：
+   - 仅当指针位于合法文本输入或文档预览区内部且按下 `Shift` 键（排除 `Ctrl` / `Meta` 浏览器整页缩放）时响应缩放；命中后在 `capture` 阶段同时调用 `event.preventDefault()` 与 `event.stopPropagation()`，防止分镜画布（`storyboard.html`）卡片内 `<textarea>` 缩放时同时触发外层画布缩放。
+   - 显式避让已有专属文字缩放控制器的容器（`[data-detail-text-stage]`、`.asset-detail-console-editor-shell`、`[data-gw-text-zoom-owner="custom"]`、`[data-gw-text-zoom="off"]`），杜绝资产库正文控制台一次滚轮双步进。
+   - 不抢占资产库网格卡片缩放（`[data-registry-zoom-area]`）、底部概览条、纯图片/视频媒体视口，以及未按 `Shift` 时的正常纵向滚动与已有横向滚动容器。
+4. **宿主挂载与 CI 门禁**：
+   - 所有产品页与 `web/embeds/episode-pipeline.html` 引入 `/static/css/components/gw-text-surface.css` 与 `/static/js/core/gw-text-surface.js`，`workbench-shell.js` 在初始化与路由切换时自动执行 `GWTextSurface.enhanceAll(document)`，组件内置 `MutationObserver` 自动覆盖动态注入的多行文本框与文档预览块。
+   - 改动文本表面样式或缩放控制器后，必须通过 `tests/frontend/qin-779-text-surface-standard.test.mjs`、`tests/frontend/qin-492-workspace-pages-theme.test.mjs`、`tests/frontend/qin-772-full-light-theme-coverage.test.mjs` 及真实浏览器双主题、四宽与 `Shift+滚轮` 持久化验证。
+
 ## 5. 无障碍与响应式门禁
 
 - 所有可操作元素可用键盘访问，并有可见焦点；图标按钮必须有 `aria-label` 或等效可访问名称。

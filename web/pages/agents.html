@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478">
   <link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+  <link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
   <style>
     .aura-trace-row { cursor: pointer; border: 1px solid transparent; border-radius: 8px; padding: 4px 6px; transition: border-color .16s ease, background-color .16s ease; }
     .aura-trace-row:hover, .aura-trace-row:focus-visible, .aura-trace-row.is-expanded { border-color: rgba(223,195,132,.28); background: rgba(255,255,255,.035); outline: none; }
@@ -327,7 +328,7 @@
                 <select id="agentTaskProject" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" required aria-label="任务所属项目"><option value="">读取项目中…</option></select>
               </label>
               <label class="block text-slate-400">创作目标
-                <textarea id="agentTaskGoal" rows="3" maxlength="16000" required class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" placeholder="描述故事、人物、目标时长和交付要求"></textarea>
+                <textarea id="agentTaskGoal" rows="3" maxlength="16000" required class="gw-text-surface block w-full mt-1 px-2 py-1" data-gw-text-surface placeholder="描述故事、人物、目标时长和交付要求"></textarea>
               </label>
               <label class="block text-slate-400">服务端任务配置档案
                 <select id="agentTaskConfigProfile" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" required aria-label="服务端任务配置档案"><option value="">读取服务端配置中…</option></select>
@@ -351,11 +352,11 @@
               <p class="gw-type-body-md text-amber-200/80">暂停或终止会阻止后续阶段；已发出的模型请求无法撤回，仍可能完成并计费。</p>
               <div id="agentTaskReview" hidden class="space-y-2 border-t border-white/10 pt-2">
                 <p id="agentTaskReviewScore" class="text-[#eddab3]"></p>
-                <pre id="agentTaskCandidate" class="whitespace-pre-wrap break-words overflow-y-auto gw-type-body-sm text-slate-200" style="max-height:240px;user-select:text"></pre>
-                <label class="block text-slate-400">决定理由（必填）<textarea id="agentTaskReason" rows="2" maxlength="8000" class="block w-full mt-1 rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" placeholder="批准请简述核验结论；退回或特批需说明理由"></textarea></label>
+                <pre id="agentTaskCandidate" class="gw-text-surface gw-text-surface--readonly gw-text-surface--mono overflow-y-auto p-2" data-gw-text-surface style="max-height:240px;user-select:text"></pre>
+                <label class="block text-slate-400">决定理由（必填）<textarea id="agentTaskReason" rows="2" maxlength="8000" class="gw-text-surface block w-full mt-1 px-2 py-1" data-gw-text-surface placeholder="批准请简述核验结论；退回或特批需说明理由"></textarea></label>
                 <div class="flex flex-wrap gap-1"><button id="agentTaskApprove" type="button" class="hw-btn hw-btn-sm">批准</button><button id="agentTaskReject" type="button" class="hw-btn hw-btn-sm">退回返修</button><button id="agentTaskOverride" type="button" class="hw-btn hw-btn-sm btn-override-carmine">低分特批</button></div>
               </div>
-              <div id="agentTaskClarification" hidden class="space-y-2 border-t border-white/10 pt-2"><p id="agentTaskQuestion" class="text-slate-200"></p><textarea id="agentTaskAnswer" rows="2" maxlength="8000" class="block w-full rounded bg-black/50 border border-white/10 px-2 py-1 text-slate-100" aria-label="澄清答复"></textarea><button id="agentTaskAnswerSend" type="button" class="hw-btn hw-btn-sm">提交答复</button></div>
+              <div id="agentTaskClarification" hidden class="space-y-2 border-t border-white/10 pt-2"><p id="agentTaskQuestion" class="text-slate-200"></p><textarea id="agentTaskAnswer" rows="2" maxlength="8000" class="gw-text-surface block w-full px-2 py-1" data-gw-text-surface aria-label="澄清答复"></textarea><button id="agentTaskAnswerSend" type="button" class="hw-btn hw-btn-sm">提交答复</button></div>
               <div id="agentTaskExports" class="space-y-1" aria-label="可导出成果"></div>
             </div>
           </div>
@@ -374,6 +375,7 @@
   <script src="/static/js/core/hardware-telemetry.js?v=20261008-auth6"></script>
   <script src="/static/js/core/aura-trace.js?v=20260916"></script>
   <script src="/static/js/core/gw-native-select.js"></script>
+  <script src="/static/js/core/gw-text-surface.js"></script>
   <script src="/static/js/core/chat-confirm-modal.js"></script>
   <script src="/static/js/controllers/agents-controller.js"></script>
   <script src="/static/js/controllers/agent-tasks.js"></script>

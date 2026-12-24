@@ -3484,26 +3484,28 @@ body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) label { font-size
 body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--gw-focus-color, var(--sf-cyan)); outline-offset: 2px; }
 body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(button:disabled, input:disabled, select:disabled, textarea:disabled) { cursor: not-allowed; opacity: .55; }
 
-/* 非首页路由的控件底座：边框、底色与焦点环统一走语义变量。 */
-body.gw-signal:where(.gw-legacy-signal):not(.gw-page--home):not(:where(.gw-shell)) :is(input, select, textarea) { border-color: var(--sf-line-strong) !important; border-radius: var(--sf-radius-control) !important; background: var(--sf-raised) !important; color: var(--sf-text) !important; }
-body.gw-signal:where(.gw-legacy-signal):not(.gw-page--home):not(:where(.gw-shell)) :is(input, select, textarea)::placeholder { color: var(--sf-muted) !important; opacity: 1; }
-body.gw-signal:where(.gw-legacy-signal):not(.gw-page--home):not(:where(.gw-shell)) :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--gw-focus-color, var(--sf-cyan)) !important; outline-offset: 2px; }
+/* 非首页路由的控件底座：边框、底色与焦点环统一走语义变量（QIN-779 GW-UI-TXT-01：解除冷蓝灰 --sf-raised 强刷）。 */
+body.gw-signal:where(.gw-legacy-signal):not(.gw-page--home):not(:where(.gw-shell)) :is(input, select, textarea) { border-color: var(--gw-border) !important; border-radius: var(--sf-radius-control) !important; background: var(--gw-surface-bg) !important; color: var(--gw-text) !important; }
+body.gw-signal:where(.gw-legacy-signal):not(.gw-page--home):not(:where(.gw-shell)) :is(input, select, textarea)::placeholder { color: var(--gw-text-muted) !important; opacity: 1; }
+body.gw-signal:where(.gw-legacy-signal):not(.gw-page--home):not(:where(.gw-shell)) :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--gw-focus-color, var(--gold-medium, var(--gold-primary))) !important; outline-offset: 2px; }
 
 body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, textarea, input:not([type="color"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"])) {
   min-height: 40px;
-  border: 1px solid var(--sf-line-strong) !important;
+  border: 1px solid var(--gw-border) !important;
   border-radius: var(--sf-radius-control) !important;
-  background: var(--sf-raised) !important;
-  color: var(--sf-text) !important;
-  caret-color: var(--sf-cyan);
-  font-size: var(--sf-fs-body);
+  background: var(--gw-surface-bg) !important;
+  color: var(--gw-text) !important;
+  caret-color: var(--gold-medium, var(--gold-primary));
   font-weight: var(--sf-fw-regular);
 }
-body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(input, select, textarea)::placeholder { color: var(--sf-muted) !important; opacity: 1; }
+body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, input:not([type="color"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"])) {
+  font-size: var(--sf-fs-body);
+}
+body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(input, select, textarea)::placeholder { color: var(--gw-text-muted) !important; opacity: 1; }
 body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(input, select, textarea):focus-visible {
-  outline: 2px solid var(--gw-focus-color, var(--sf-cyan)) !important;
+  outline: 2px solid var(--gw-focus-color, var(--gold-medium, var(--gold-primary))) !important;
   outline-offset: 2px;
-  border-color: var(--sf-cyan) !important;
+  border-color: var(--gold-medium, var(--gold-primary)) !important;
 }
 body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) textarea { min-height: 86px; }
 

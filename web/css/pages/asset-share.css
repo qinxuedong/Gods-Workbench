@@ -16,7 +16,7 @@ to {transform:rotate(360deg)}}
 .share-access-card p {margin:0;color:var(--muted);font-size: var(--gw-type-body-sm);line-height:1.6}
 .share-access-card input {width:100%;border:1px solid var(--line);border-radius:10px;background:#0f141e;color:var(--text);padding:11px 12px;outline:none}
 .share-comment-form input {width:100%;border:1px solid var(--line);border-radius:10px;background:#0f141e;color:var(--text);padding:11px 12px;outline:none}
-.share-comment-form textarea {width:100%;border:1px solid var(--line);border-radius:10px;background:#0f141e;color:var(--text);padding:11px 12px;outline:none}
+.share-comment-form textarea {width:100%;border:1px solid var(--gw-border);border-radius:6px;background:var(--gw-surface-bg);color:var(--gw-text);padding:11px 12px;outline:none}
 .share-access-card input:focus {border-color:var(--brand)}
 .share-comment-form textarea:focus {border-color:var(--brand)}
 .share-primary { display:inline-flex; align-items:center; justify-content:center; gap:7px; cursor:pointer; }

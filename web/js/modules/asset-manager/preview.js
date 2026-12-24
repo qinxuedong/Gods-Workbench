@@ -2548,7 +2548,7 @@ function showDetailPreview(source, id, options={}){
     setDetailViewerState({
         open:true, source, id:item.id, index, items, text:'', textLoading:detailViewerType(source,item)==='text', textError:'', textEditing:false,
         textDraft:'', textTruncated:false, textLoaded:false, textExpectedVersion:null, textEncoding:'', textReadOnly:false,
-        textSaving:false, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1, textWrapEnabled:false,
+        textSaving:false, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:(window.GWTextSurface?.readStoredZoom?.('gw:asset-detail-text:zoom:v1') ?? 1), textWrapEnabled:false,
         textInspectorOpen:false, textBom:false, textStatsTimer:null,
         textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
         textVersionEditing:false, textVersionError:'', modelInfo:null, modelInfoLoading:detailViewerType(source, item) === 'model', modelInfoError:'',
@@ -2637,7 +2637,7 @@ function navigateDetailPreview(delta){
         textLoading:detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'text',
         textError:'', textSaveError:'', textEditing:false, textTruncated:false, textLoaded:false,
         textExpectedVersion:null, textEncoding:'', textReadOnly:false, textSaving:false,
-        textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1,
+        textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:(window.GWTextSurface?.readStoredZoom?.('gw:asset-detail-text:zoom:v1') ?? 1),
         textWrapEnabled:false, textInspectorOpen:false, textBom:false, textStatsTimer:null,
         textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
         textVersionEditing:false, textVersionError:'',
@@ -3884,6 +3884,7 @@ function setDetailTextZoom(value){
     if(!state?.open) return;
     state.textZoom = Math.max(.75, Math.min(2, Math.round(Number(value || 1) * 20) / 20));
     const zoom = state.textZoom;
+    window.GWTextSurface?.writeStoredZoom?.('gw:asset-detail-text:zoom:v1', zoom);
     const stage = document.querySelector('[data-detail-text-stage]');
     const grid = document.querySelector('[data-detail-text-grid]');
     const textArea = detailTextTextarea();

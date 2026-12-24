@@ -652,13 +652,15 @@ body.gw-page--task-center .task-detail-tech[open] > summary {
 body.gw-page--task-center .task-detail-tech pre {
   margin: 0;
   padding: 10px;
-  border-radius: var(--sf-radius-control, 6px);
-  background: var(--sf-surface);
-  border: 1px solid var(--sf-line);
+  border-radius: 6px;
+  background: var(--gw-surface-bg);
+  border: 1px solid var(--gw-border);
   font-family: var(--gw-font-mono);
-  font-size: var(--gw-type-label-md, 12px);
+  --gw-type-label-md: calc(var(--gw-text-base-label-md, 12px) * var(--gw-text-zoom, 1));
+  font-size: var(--gw-type-label-md);
+  line-height: calc(var(--gw-text-base-leading-sm, 19px) * var(--gw-text-zoom, 1));
   overflow-x: auto;
-  color: var(--sf-muted);
+  color: var(--gw-text);
 }
 body.gw-page--task-center .observability-notice {
   border-radius: var(--sf-radius-control, 6px);

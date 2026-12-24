@@ -593,4 +593,74 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
     taT.dispatchEvent(envThrottled.makeWheelEvent({ shiftKey: true, deltaY: -120 }));
     assert.equal(taT.style.getPropertyValue('--gw-text-zoom'), '1.1');
   });
+
+  test('全站 10 核心页 + episode-pipeline embed 均引入 gw-text-surface 样式与脚本', () => {
+    const pages = [
+      'web/pages/index.html',
+      'web/pages/projects.html',
+      'web/pages/production.html',
+      'web/pages/agents.html',
+      'web/pages/storyboard.html',
+      'web/pages/assets.html',
+      'web/pages/collab.html',
+      'web/pages/workflow.html',
+      'web/pages/settings.html',
+      'web/asset-share.html',
+      'web/embeds/episode-pipeline.html',
+    ];
+    for (const rel of pages) {
+      const html = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      assert.match(html, /gw-text-surface\.css/, `${rel} 必须引入 gw-text-surface.css`);
+      assert.match(html, /gw-text-surface\.js/, `${rel} 必须引入 gw-text-surface.js`);
+    }
+  });
+
+  test('旧底座与分集流水线 CSS 彻底移除冷蓝灰强制覆盖与 textarea 字号锁死', () => {
+    const hds = fs.readFileSync(
+      path.join(REPO_ROOT, 'web/css/base/hardware-design-system.css'),
+      'utf8',
+    );
+    const ep = fs.readFileSync(
+      path.join(REPO_ROOT, 'web/css/pages/episode-pipeline.css'),
+      'utf8',
+    );
+    // hardware-design-system.css 表单文本控件不得再绑定 --sf-raised !important
+    assert.doesNotMatch(
+      hds,
+      /input\[type="text"\][\s\S]{0,260}background:\s*var\(--sf-raised\)\s*!important/,
+      'hardware-design-system.css 文本输入规则不得再强盖为 --sf-raised',
+    );
+    // episode-pipeline.css 不得再出现冷蓝灰 --sf-raised 或锁死 textarea font-size !important
+    assert.doesNotMatch(
+      ep,
+      /\.ep-field\s+textarea[\s\S]{0,260}background:\s*var\(--sf-raised\)/,
+      'episode-pipeline.css .ep-field textarea 不得再使用 --sf-raised',
+    );
+    assert.doesNotMatch(
+      ep,
+      /\.ep-field\s+textarea[\s\S]{0,260}font-size:\s*var\(--sf-fs-body\)\s*!important/,
+      'episode-pipeline.css .ep-field textarea 不得用 !important 锁死字号',
+    );
+    assert.doesNotMatch(ep, /#182532|#18232d/i, 'episode-pipeline.css 不得残留历史冷蓝灰 hex');
+  });
+
+  test('shell 路由挂载、素材库正文台持久化与设计指南 GW-UI-TXT-01 均已接线', () => {
+    const shellJs = fs.readFileSync(
+      path.join(REPO_ROOT, 'web/js/core/workbench-shell.js'),
+      'utf8',
+    );
+    const previewJs = fs.readFileSync(
+      path.join(REPO_ROOT, 'web/js/modules/asset-manager/preview.js'),
+      'utf8',
+    );
+    const guide = fs.readFileSync(
+      path.join(REPO_ROOT, 'docs/design/DESIGN-SYSTEM-GUIDE.md'),
+      'utf8',
+    );
+    assert.match(shellJs, /GWTextSurface\?\.enhanceAll/, 'workbench-shell.js 必须接入 GWTextSurface.enhanceAll');
+    assert.match(previewJs, /readStoredZoom/, 'asset-manager/preview.js 必须读取持久化缩放值');
+    assert.match(previewJs, /writeStoredZoom/, 'asset-manager/preview.js 必须回写持久化缩放值');
+    assert.match(guide, /###\s+4\.2\s+文本输入与文档预览统一标准/, '设计指南必须包含 §4.2 章节');
+    assert.match(guide, /GW-UI-TXT-01/, '设计指南必须包含 GW-UI-TXT-01 编号');
+  });
 });

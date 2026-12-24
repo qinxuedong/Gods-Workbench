@@ -23,7 +23,7 @@
   <script src="/static/vendor/js/lucide.js?v=1.16.0"></script>
   <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
   <link rel="stylesheet" href="/static/css/pages/workflow-workbench.css?v=20261009-parse-cf7&ui=20261011-final">
-  <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+  <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478"><link rel="stylesheet" href="/static/css/components/gw-native-select.css"><link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
 </head>
 <body data-gw-page="workflow" class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col justify-between select-none overflow-hidden px-5 gw-type-body-md">
   <!-- The shared top bar is supplied by the page shell/router. -->
@@ -687,7 +687,7 @@
         <div style="color:var(--gw-strong-ink, rgb(255, 255, 255));line-height:1.45;" class="gw-type-body-md">
           当外部画布通过 <code style="color:var(--primary);">GET /api/god_workflow/canvas-contract/{workflow_id}</code> 加载该工作流时，系统<b>仅返回下方『工作流提取列表』中的被提升参数</b>，完全屏蔽内部冗杂的节点拓扑与未提升属性：
         </div>
-        <pre id="contractJsonPreview" class="contract-json-box">正在加载契约数据...</pre>
+        <pre id="contractJsonPreview" class="contract-json-box gw-text-surface gw-text-surface--readonly gw-text-surface--mono" data-gw-text-surface>正在加载契约数据...</pre>
       </div>
       <div class="modal-footer">
         <button id="btnCopyContractJson" class="hw-btn hw-btn-gold" type="button">📋 复制契约 JSON</button>
@@ -781,5 +781,6 @@
   <script src="/static/js/controllers/workflow-controller.js?v=ui-b5-20261012"></script>
   <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 <script src="/static/js/core/gw-native-select.js"></script>
+<script src="/static/js/core/gw-text-surface.js"></script>
 </body>
 </html>
