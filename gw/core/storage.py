@@ -2098,6 +2098,7 @@ def cleanup_project_workspace_media(
             "deleted_files": 0,
             "freed_bytes": 0,
             "cleaned_relpaths": [],
+            "cleaned_project_relpaths": [],
             "failed_files": [],
         }
 
@@ -2212,6 +2213,7 @@ def cleanup_project_workspace_media(
     deleted_files = 0
     freed_bytes = 0
     cleaned_relpaths: list[str] = []
+    cleaned_project_relpaths: list[str] = []
     failed_files: list[dict[str, str]] = []
 
     for file_path, rel_in_project, logical_relpath, file_size in files_to_delete:
@@ -2237,6 +2239,7 @@ def cleanup_project_workspace_media(
             deleted_files += 1
             freed_bytes += file_size
             cleaned_relpaths.append(logical_relpath)
+            cleaned_project_relpaths.append(rel_in_project)
 
     for subdir in subdirs_to_prune:
         with contextlib.suppress(OSError):
@@ -2247,6 +2250,7 @@ def cleanup_project_workspace_media(
         "deleted_files": deleted_files,
         "freed_bytes": freed_bytes,
         "cleaned_relpaths": cleaned_relpaths,
+        "cleaned_project_relpaths": cleaned_project_relpaths,
         "failed_files": failed_files,
     }
 

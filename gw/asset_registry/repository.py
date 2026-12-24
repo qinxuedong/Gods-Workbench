@@ -7080,14 +7080,19 @@ def cleanup_project_media_records(
     project_id: str,
     *,
     cleaned_relpaths: Iterable[str] = (),
+    cleaned_project_relpaths: Iterable[str] = (),
+    workspace_dir_name: Optional[str] = None,
     cleanup_mode: str = "keep_files",
     context: Any = None,
 ) -> Dict[str, int]:
     """统计并按需清理仅归属该项目的已删除专有媒体资产记录，公共资产库零触碰。
 
-    - ``cleanup_mode == "keep_files"``：仅只读统计项目关联的外部/公共引用数，不改写任何记录；
+    - ``cleanup_mode == "keep_files"``：仅只读统计项目关联的外部/公共/跨项目共享引用数，不改写任何记录；
     - ``cleanup_mode == "delete_project_media"``：仅移除唯一归属本项目、非内置、无外部源根、
-      且逻辑路径命中 ``cleaned_relpaths`` 的专有媒体资产记录（同步移除素材库同 ID 桥接项）；
+      且本次确实删除其物理文件的专有媒体资产记录（同步移除素材库同 ID 桥接项）；
+      兼容 ``custom`` 工作区项目改名场景：除精确匹配 ``cleaned_relpaths`` 外，还按
+      ``project_id`` 稳定短哈希后缀（``__<short_id>``）或绑定目录名校验桶内相对路径
+      ``cleaned_project_relpaths``，绝不误匹配兄弟项目或其他锚点。
       所有公共资产库资产、外部挂载目录资产及多项目共享资产均严格保留并计入 ``skipped_external_refs``。
     """
     from gw.asset_library.service import default_asset_library_service
@@ -7098,28 +7103,65 @@ def cleanup_project_media_records(
         for p in cleaned_relpaths
         if isinstance(p, str) and p.strip()
     }
+    cleaned_proj_norm = {
+        str(p).replace("\\", "/").strip("/")
+        for p in cleaned_project_relpaths
+        if isinstance(p, str) and p.strip()
+    }
     prefix = f"{storage.PROJECT_MEDIA_PREFIX}/"
+    managed_bucket_prefixes = tuple(f"{b}/" for b in storage.PROJECT_WORKSPACE_BUCKETS)
+    short_id_suffix = f"__{hashlib.sha256(str(project_id).encode('utf-8')).hexdigest()[:10]}"
+    bound_dir_name = str(workspace_dir_name or "").strip()
 
-    def _classify_asset(asset: Dict[str, Any]) -> tuple[bool, bool]:
-        """返回 (is_member, is_project_exclusive_cleaned)。"""
+    def _is_owned_project_anchor(anchor: str) -> bool:
+        if not anchor:
+            return False
+        if anchor.endswith(short_id_suffix):
+            return True
+        return bool(bound_dir_name and anchor == bound_dir_name)
+
+    def _classify_asset(asset: Dict[str, Any]) -> tuple[bool, bool, bool]:
+        """返回 (is_member, is_project_exclusive_cleaned, is_external_or_shared)。"""
         pids = {str(pid) for pid in (asset.get("project_ids") or []) if pid}
         if asset.get("project_id"):
             pids.add(str(asset["project_id"]))
         if project_id not in pids:
-            return False, False
+            return False, False, False
         other_projects = pids - {project_id}
         if other_projects or _is_builtin_record(asset):
-            return True, False
+            return True, False, True
         source_root_id = str(asset.get("source_root_id") or "").strip()
         if source_root_id:
-            return True, False
+            return True, False, True
         candidates = {
             str(asset.get(field) or "").replace("\\", "/").strip("/")
             for field in ("canonical_relpath", "relative_path", "display_path", "storage_relpath")
             if asset.get(field)
         }
-        matched = any(c.startswith(prefix) and c in cleaned_norm for c in candidates)
-        return True, matched
+        is_owned_project_media = False
+        matched = False
+        for c in candidates:
+            if c.startswith(prefix):
+                if c in cleaned_norm:
+                    is_owned_project_media = True
+                    matched = True
+                    break
+                rest = c[len(prefix):]
+                parts = rest.split("/", 1)
+                if len(parts) == 2:
+                    anchor, bucket_rel = parts
+                    if _is_owned_project_anchor(anchor) and bucket_rel.startswith(managed_bucket_prefixes):
+                        is_owned_project_media = True
+                        if bucket_rel in cleaned_proj_norm:
+                            matched = True
+                            break
+            elif c.startswith(managed_bucket_prefixes):
+                is_owned_project_media = True
+                if c in cleaned_proj_norm:
+                    matched = True
+                    break
+        is_external_or_shared = not is_owned_project_media
+        return True, matched, is_external_or_shared
 
     snapshot = state().read()
     removed_ids = _removed_root_ids()
@@ -7129,12 +7171,12 @@ def cleanup_project_media_records(
     for asset_id, asset in (snapshot.get("assets") or {}).items():
         if not asset_visible(asset) or _is_removed_asset(asset, removed_ids):
             continue
-        is_member, is_exclusive_cleaned = _classify_asset(asset)
+        is_member, is_exclusive_cleaned, is_external_or_shared = _classify_asset(asset)
         if not is_member:
             continue
         if cleanup_mode == "delete_project_media" and is_exclusive_cleaned:
             to_remove_ids.append(str(asset_id))
-        else:
+        elif is_external_or_shared:
             skipped_external_refs += 1
 
     if cleanup_mode != "delete_project_media" or not to_remove_ids:

@@ -444,3 +444,243 @@ def test_concurrent_duplicate_delete_and_auth_validation(
         codes = sorted(pool.map(lambda _: _call_delete(), range(2)))
     assert codes == [200, 409]
     assert pub_file.read_bytes() == b"SAFE"
+
+
+def test_custom_workspace_rename_then_delete_project_media_cleans_records_and_bridge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """P1-1 回归：custom 工作区项目改名后执行 delete_project_media，彻底清除磁盘、资产记录与素材库桥接项。"""
+    from gw.asset_library.service import default_asset_library_service
+
+    _, _, public_lib = _configure_isolated_env(monkeypatch, tmp_path)
+    client = TestClient(create_app())
+
+    custom_dir = tmp_path / "custom_project_vault"
+    custom_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. 创建 custom 工作区项目（初始名称：旧名自定义）
+    created = client.post(
+        "/api/asset-registry/projects",
+        headers=ADMIN_HEADERS,
+        json={
+            "name": "旧名自定义",
+            "project_type": "film",
+            "workspace_mode": "custom",
+            "workspace_dir": str(custom_dir),
+        },
+    )
+    assert created.status_code == 201, created.text
+    proj = created.json()["project"]
+    project_id = proj["project_id"]
+    old_anchor = storage.sanitize_project_dir_name("旧名自定义", project_id)
+
+    # 2. 在 5 桶写入专有媒体并登记改名前锚点的资产记录与素材库同 ID 桥接项
+    clip_file = custom_dir / "04_clips" / "clip_v001.mp4"
+    clip_file.parent.mkdir(parents=True, exist_ok=True)
+    clip_file.write_bytes(b"custom-exclusive-clip-bytes")
+
+    manifest = custom_dir / "project.manifest.json"
+    manifest.write_text('{"schema":"v1"}', encoding="utf-8")
+
+    pub_file = public_lib / "vault_lut.cube"
+    pub_file.write_bytes(b"PUBLIC-LUT-SAFE")
+
+    _seed_asset_record(
+        asset_id="ast_custom_renamed_01",
+        project_ids=[project_id],
+        canonical_relpath=f"projects_root/{old_anchor}/04_clips/clip_v001.mp4",
+    )
+
+    # 在素材库写入同 ID 桥接项
+    from gw.asset_library.models import AssetLibraryCreateRequest, CategoryCreateRequest
+
+    snap = default_asset_library_service.get_snapshot()
+    if snap.libraries:
+        first_lib = snap.libraries[0]
+    else:
+        first_lib, _ = default_asset_library_service.create_library(
+            AssetLibraryCreateRequest(name="测试项目库", expected_version=snap.version)
+        )
+    if first_lib.categories:
+        first_cat = first_lib.categories[0]
+    else:
+        first_cat, _ = default_asset_library_service.create_category(
+            CategoryCreateRequest(
+                library_id=first_lib.library_id,
+                name="视频片段",
+                type="video",
+                expected_version=first_lib.version,
+            )
+        )
+    inserted = default_asset_library_service.insert_item_snapshot(
+        {
+            "asset_id": "ast_custom_renamed_01",
+            "library_id": first_lib.library_id,
+            "category_id": first_cat.category_id,
+            "name": "clip_v001.mp4",
+            "kind": "video",
+        }
+    )
+    assert inserted is True
+
+    # 3. 改名（旧名自定义 -> 新名自定义）
+    renamed = client.patch(
+        f"/api/asset-registry/projects/{project_id}",
+        headers=ADMIN_HEADERS,
+        json={"name": "新名自定义", "expected_version": proj["version"]},
+    )
+    assert renamed.status_code == 200, renamed.text
+    renamed_ver = renamed.json()["project"]["version"]
+
+    # 4. 归档后执行 delete_project_media
+    archived = client.request(
+        "DELETE",
+        f"/api/asset-registry/projects/{project_id}",
+        headers=ADMIN_HEADERS,
+        json={"expected_version": renamed_ver},
+    )
+    assert archived.status_code == 200, archived.text
+    arch_ver = archived.json()["project"]["version"]
+
+    trashed = client.post(
+        f"/api/asset-registry/projects/{project_id}/trash",
+        headers=ADMIN_HEADERS,
+        json={"expected_version": arch_ver, "media_cleanup": "delete_project_media"},
+    )
+    assert trashed.status_code == 200, trashed.text
+    summary = trashed.json()["project"]["media_cleanup"]
+    assert summary["mode"] == "delete_project_media"
+    assert summary["deleted_files"] == 1
+    assert summary["freed_bytes"] == len(b"custom-exclusive-clip-bytes")
+    assert summary["skipped_external_refs"] == 0
+    assert summary["partial_failure"] is False
+
+    # 磁盘专有媒体已删，根目录 manifest 与公共库完好
+    assert not clip_file.exists()
+    assert manifest.read_text(encoding="utf-8") == '{"schema":"v1"}'
+    assert pub_file.read_bytes() == b"PUBLIC-LUT-SAFE"
+
+    # 冷读资产注册表与素材库：无幽灵记录残留，桥接项已同步移除
+    cold_assets = asset_repo.state().read()["assets"]
+    assert "ast_custom_renamed_01" not in cold_assets
+    assert default_asset_library_service.remove_item_snapshot("ast_custom_renamed_01") is None
+
+
+def test_custom_workspace_rename_partial_failure_and_external_shared_refs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """P1-1 扩展：custom 项目改名后存在部分删除失败、公共库引用、跨项目共享引用时的记录保留与重试。"""
+    _, _, public_lib = _configure_isolated_env(monkeypatch, tmp_path)
+    client = TestClient(create_app())
+
+    custom_dir = tmp_path / "custom_partial_vault"
+    custom_dir.mkdir(parents=True, exist_ok=True)
+    sibling = _create_and_archive(client, "兄弟项目S")
+
+    created = client.post(
+        "/api/asset-registry/projects",
+        headers=ADMIN_HEADERS,
+        json={
+            "name": "改名前工程",
+            "project_type": "film",
+            "workspace_mode": "custom",
+            "workspace_dir": str(custom_dir),
+        },
+    )
+    assert created.status_code == 201, created.text
+    proj = created.json()["project"]
+    project_id = proj["project_id"]
+    old_anchor = storage.sanitize_project_dir_name("改名前工程", project_id)
+
+    ok_clip = custom_dir / "04_clips" / "ok_clip.mp4"
+    locked_export = custom_dir / "05_exports" / "locked_master.mov"
+    ok_clip.write_bytes(b"ok-bytes-111")
+    locked_export.write_bytes(b"locked-bytes-222")
+
+    pub_file = public_lib / "shared_bg.png"
+    pub_file.write_bytes(b"PUBLIC-BG")
+
+    _seed_asset_record(
+        asset_id="ast_custom_ok",
+        project_ids=[project_id],
+        canonical_relpath=f"projects_root/{old_anchor}/04_clips/ok_clip.mp4",
+    )
+    _seed_asset_record(
+        asset_id="ast_custom_locked",
+        project_ids=[project_id],
+        canonical_relpath=f"projects_root/{old_anchor}/05_exports/locked_master.mov",
+    )
+    _seed_asset_record(
+        asset_id="ast_custom_public",
+        project_ids=[project_id],
+        canonical_relpath="shared_bg.png",
+        source_root_id="root_public_01",
+    )
+    _seed_asset_record(
+        asset_id="ast_custom_shared",
+        project_ids=[project_id, sibling["project_id"]],
+        canonical_relpath=f"projects_root/{sibling['workspace_dir']}/04_clips/sib.mp4",
+    )
+
+    # 改名后归档
+    renamed = client.patch(
+        f"/api/asset-registry/projects/{project_id}",
+        headers=ADMIN_HEADERS,
+        json={"name": "改名后工程", "expected_version": proj["version"]},
+    )
+    assert renamed.status_code == 200, renamed.text
+    archived = client.request(
+        "DELETE",
+        f"/api/asset-registry/projects/{project_id}",
+        headers=ADMIN_HEADERS,
+        json={"expected_version": renamed.json()["project"]["version"]},
+    )
+    assert archived.status_code == 200, archived.text
+    arch_ver = archived.json()["project"]["version"]
+
+    # 模拟 locked_master.mov 删除失败
+    real_unlink = os.unlink
+
+    def _flaky_unlink(path: os.PathLike | str) -> None:
+        if Path(path).name == "locked_master.mov":
+            raise PermissionError(13, "文件被占用", str(path))
+        real_unlink(path)
+
+    monkeypatch.setattr(os, "unlink", _flaky_unlink)
+    fail_res = client.post(
+        f"/api/asset-registry/projects/{project_id}/trash",
+        headers=ADMIN_HEADERS,
+        json={"expected_version": arch_ver, "media_cleanup": "delete_project_media"},
+    )
+    assert fail_res.status_code == 500, fail_res.text
+    detail = fail_res.json()["detail"]
+    assert detail["code"] == "PROJECT_MEDIA_CLEANUP_PARTIAL_FAILURE"
+    assert "locked_master.mov" in detail["message"]
+    assert "保护 2 项外部引用" in detail["message"]
+
+    # 已删文件对应记录已清除，失败文件记录、公共引用、共享引用均保留
+    mid_assets = asset_repo.state().read()["assets"]
+    assert "ast_custom_ok" not in mid_assets
+    assert "ast_custom_locked" in mid_assets
+    assert "ast_custom_public" in mid_assets
+    assert "ast_custom_shared" in mid_assets
+    assert pub_file.read_bytes() == b"PUBLIC-BG"
+
+    # 解除占用后直接重试：剩余专有记录清除，公共与共享引用仍完好
+    monkeypatch.setattr(os, "unlink", real_unlink)
+    retry_res = client.post(
+        f"/api/asset-registry/projects/{project_id}/trash",
+        headers=ADMIN_HEADERS,
+        json={"expected_version": arch_ver, "media_cleanup": "delete_project_media"},
+    )
+    assert retry_res.status_code == 200, retry_res.text
+    summary = retry_res.json()["project"]["media_cleanup"]
+    assert summary["deleted_files"] == 1
+    assert summary["skipped_external_refs"] == 2
+    assert summary["partial_failure"] is False
+
+    final_assets = asset_repo.state().read()["assets"]
+    assert "ast_custom_locked" not in final_assets
+    assert "ast_custom_public" in final_assets
+    assert "ast_custom_shared" in final_assets
+    assert pub_file.read_bytes() == b"PUBLIC-BG"

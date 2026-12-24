@@ -1396,17 +1396,26 @@ class ProjectsService:
                     )
                 else:
                     disk_result = {
+                        "project_root": None,
                         "deleted_files": 0,
                         "freed_bytes": 0,
                         "cleaned_relpaths": [],
+                        "cleaned_project_relpaths": [],
                         "failed_files": [],
                     }
 
                 skipped_refs = 0
                 if self._persistent and callable(media_record_cleanup_fn):
+                    resolved_dir_name = (
+                        Path(disk_result["project_root"]).name
+                        if disk_result.get("project_root")
+                        else None
+                    )
                     reg_info = media_record_cleanup_fn(
                         project_id,
                         cleaned_relpaths=disk_result["cleaned_relpaths"],
+                        cleaned_project_relpaths=disk_result.get("cleaned_project_relpaths", ()),
+                        workspace_dir_name=resolved_dir_name,
                         cleanup_mode="delete_project_media",
                     )
                     skipped_refs = int(reg_info.get("skipped_external_refs", 0))
