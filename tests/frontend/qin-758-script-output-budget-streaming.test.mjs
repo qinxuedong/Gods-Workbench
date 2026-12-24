@@ -358,7 +358,7 @@ test('QIN-758: 剧集流水线按设置档位 16384 发送 stream:true 并消费
   startScript(h);
   await flush(30);
 
-  assert.equal(h.getStageStatus(), 'succeeded');
+  assert.equal(h.getStageStatus(), 'completed');
   assert.equal(h.getStageOutputText(), generated);
   assert.equal(h.fetchCalls.length, 1);
   const call = h.fetchCalls[0];
@@ -395,7 +395,7 @@ test('QIN-758: 设置读取失败时只读回落默认档位 8192，不阻塞剧
   startScript(h);
   await flush(30);
 
-  assert.equal(h.getStageStatus(), 'succeeded');
+  assert.equal(h.getStageStatus(), 'completed');
   assert.equal(h.getStageOutputText(), '默认档正文');
   assert.equal(h.fetchCalls[0].body.max_output_tokens, 8192);
   assert.equal(h.fetchCalls[0].body.stream, true);
@@ -425,7 +425,7 @@ test('QIN-758: 服务端返回非流式 JSON（Content-Type: application/json）
   startScript(h);
   await flush(30);
 
-  assert.equal(h.getStageStatus(), 'succeeded');
+  assert.equal(h.getStageStatus(), 'completed');
   assert.equal(h.getStageOutputText(), '非流式兜底正文');
   assert.equal(h.fetchCalls[0].body.max_output_tokens, 32768);
   assert.equal(h.fetchCalls[0].body.stream, true);

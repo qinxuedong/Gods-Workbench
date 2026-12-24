@@ -265,7 +265,7 @@ test('QIN-749: 点击生成剧本正确发送 provider_id 并解析 /api/chat �
   h.document.dispatchClick(btn);
   await flush(16);
 
-  assert.equal(h.getStageStatus(), 'succeeded');
+  assert.equal(h.getStageStatus(), 'completed');
   assert.equal(h.getStageOutputText(), generatedScript);
   assert.match(h.toastEl.textContent, /剧本已生成并自动保存/);
   assert.doesNotMatch(h.toastEl.textContent, /模型返回空结果/);
@@ -323,7 +323,7 @@ test('QIN-749: 兼容旧格式 message.content 且 /api/chat/agent 同样携带 
     dataset: { stageStart: 'script', pipelineId: 'ep-qin-749' },
   }));
   await flush(16);
-  assert.equal(h.getStageStatus(), 'succeeded');
+  assert.equal(h.getStageStatus(), 'completed');
   assert.equal(h.getStageOutputText(), legacyScript);
 
   h.document.dispatchClick(makeNode('button', {
