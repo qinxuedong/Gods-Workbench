@@ -142,6 +142,9 @@
 
     /* QIN-780：端口圆点直接拖线、连线点击选中/删除、一次性提示与操作提示 */
     .canvas-workspace-node .port-item { cursor: crosshair; min-height: 20px; padding: 1px 4px; margin: -1px -4px; border-radius: 5px; transition: background 0.12s ease, box-shadow 0.12s ease; }
+    /* QIN-780：端口行外移到卡片边缘，使圆点中心贴齐边框，SVG 连线端点可直接落在圆点上 */
+    .canvas-workspace-node .ports-col-in .port-item { transform: translateX(-15px); }
+    .canvas-workspace-node .ports-col-out .port-item { transform: translateX(15px); }
     .canvas-workspace-node .port-item .port-dot { width: 9px; height: 9px; }
     .canvas-workspace-node .port-item.is-port-drop-candidate { background: rgb(16 185 129 / 0.12); box-shadow: 0 0 0 1px rgb(16 185 129 / 0.38); }
     .canvas-workspace-node .port-item.is-port-drop-candidate .port-dot { transform: scale(1.3); box-shadow: 0 0 8px currentColor; }
@@ -154,7 +157,7 @@
     #canvasTopologyNodesLayer { pointer-events: none; }
     #canvasTopologyNodesLayer .canvas-workspace-node { pointer-events: auto; }
     .wire-group .canvas-topology-wire-base { pointer-events: none; }
-    .wire-group:hover .canvas-topology-wire-base { stroke-width: 2.6; }
+    .wire-group:hover .canvas-topology-wire-base { stroke-width: 2.4; stroke-opacity: 0.95; }
     .wire-group.is-selected .canvas-topology-wire-base { stroke-width: 3.2; stroke-opacity: 1; }
     .canvas-topology-wire-cap { pointer-events: none; }
     .gw-canvas-wire-delete { pointer-events: all; cursor: pointer; }
@@ -1021,9 +1024,9 @@
   <script src="/static/js/modules/contact-sheet.js?v=20261020-c14-t3"></script>
   <script src="/static/js/controllers/storyboard-controller.js"></script>
   <script src="/static/js/modules/canvas-gate-node.js?v=20261022-c17-t3"></script>
-  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin780"></script>
+  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin780b"></script>
   <script src="/static/js/modules/canvas-node-menu.js?v=20261224-qin768"></script>
-  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780"></script>
+  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780b"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 <!-- QIN-772 INLINE LIGHT START -->
 <style id="gwQin772InlineLight">

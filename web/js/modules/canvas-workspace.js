@@ -695,6 +695,28 @@
     // QIN-780：端口圆点直接拖线（输出→输入、输入→输出双向），保留 Shift 拖线
     // ------------------------------------------------------------------
     getPortWorldPoint(node, direction, portId) {
+      // QIN-780 修正：优先取真实端口圆点（.port-dot）中心换算到世界坐标，
+      // 保证连线端点吸附到蓝色/绿色圆点本身，而不是卡片边框或估算行高。
+      const nodeEl = this.nodesLayerEl?.querySelector?.(`[data-node-id="${escapeSelector(node.entity_id)}"]`);
+      if (nodeEl) {
+        const items = Array.from(nodeEl.querySelectorAll?.(`.port-item[data-port-type="${direction}"]`) || []);
+        const ports = Array.isArray(direction === 'in' ? node.in_ports : node.out_ports)
+          ? (direction === 'in' ? node.in_ports : node.out_ports)
+          : [];
+        const idx = Math.max(0, ports.findIndex((p) => String(p.port_id) === String(portId)));
+        const portEl = items.find((el) => String(el.dataset?.portId) === String(portId)) || items[idx] || null;
+        const dotEl = portEl?.querySelector?.('.port-dot') || portEl;
+        const dotRect = dotEl?.getBoundingClientRect?.();
+        const stageRect = this.stageEl?.getBoundingClientRect?.();
+        // 仅接受真实尺寸的圆点（9px 左右）；迷你 DOM/未布局环境回退静态估算
+        if (dotRect && stageRect && dotRect.width > 0 && dotRect.height > 0 && dotRect.width <= 40 && dotRect.height <= 40) {
+          const zoom = Number(this.zoom) || 1;
+          return {
+            x: (dotRect.left + dotRect.width / 2 - stageRect.left - (Number(this.panX) || 0)) / zoom,
+            y: (dotRect.top + dotRect.height / 2 - stageRect.top - (Number(this.panY) || 0)) / zoom,
+          };
+        }
+      }
       const box = this.getNodeBox(node);
       const ports = Array.isArray(direction === 'in' ? node.in_ports : node.out_ports)
         ? (direction === 'in' ? node.in_ports : node.out_ports)
@@ -1662,17 +1684,19 @@
         const toNode = this.nodes.find((n) => n.entity_id === toNodeId);
         if (!fromNode || !toNode) return;
 
-        const fromBox = this.getNodeBox(fromNode);
-        const toBox = this.getNodeBox(toNode);
+        // 真实端口各自测算，端点直接落在端口圆点中心（含卡片边框内偏移与真实行高）
         const fromPorts = Array.isArray(fromNode.out_ports) ? fromNode.out_ports : [];
         const toPorts = Array.isArray(toNode.in_ports) ? toNode.in_ports : [];
         const outIdx = Math.max(0, fromPorts.findIndex((p) => p.port_id === conn.from_port));
         const inIdx = Math.max(0, toPorts.findIndex((p) => p.port_id === conn.to_port));
-
-        const x1 = fromBox.x + fromBox.width;
-        const y1 = fromBox.y + 44 + outIdx * 22;
-        const x2 = toBox.x;
-        const y2 = toBox.y + 44 + inIdx * 22;
+        const fromPortId = conn.from_port || fromPorts[outIdx]?.port_id;
+        const toPortId = conn.to_port || toPorts[inIdx]?.port_id;
+        const fromPt = this.getPortWorldPoint(fromNode, 'out', fromPortId);
+        const toPt = this.getPortWorldPoint(toNode, 'in', toPortId);
+        const x1 = fromPt.x;
+        const y1 = fromPt.y;
+        const x2 = toPt.x;
+        const y2 = toPt.y;
 
         const dx = Math.max(55, Math.abs(x2 - x1) * 0.45);
         const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
@@ -1682,10 +1706,11 @@
         const isConnSelected = Boolean(selectedConn) && connKey === selectedConn;
 
         const isConnectedToSelected = selectedSet.size > 0 && (selectedSet.has(fromNodeId) || selectedSet.has(toNodeId));
-        let baseOpacity = selectedSet.size ? (isConnectedToSelected ? '0.95' : '0.26') : '0.78';
-        let strokeWidth = isConnectedToSelected ? 2.2 : 1.6;
+        // QIN-780 高亮修正：默认未选中连线保持明显透明度；选中连线不透明加粗并带流光，其余进一步弱化
+        let baseOpacity = selectedSet.size ? (isConnectedToSelected ? '0.95' : '0.16') : '0.38';
+        let strokeWidth = isConnectedToSelected ? 2.4 : 1.8;
         if (selectedConn) {
-          baseOpacity = isConnSelected ? '1' : '0.24';
+          baseOpacity = isConnSelected ? '1' : '0.14';
           strokeWidth = isConnSelected ? 3.2 : 1.4;
         }
 

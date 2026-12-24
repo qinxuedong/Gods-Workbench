@@ -532,6 +532,16 @@ test('AC2：端口圆点直拖连线（输出→输入、输入→输出反向�
   const nodeEl = (id) => host.document.querySelector(`[data-node-id="${id}"]`);
   const portEl = (nodeId, type, portId) => nodeEl(nodeId).querySelector(`.port-item[data-port-type="${type}"][data-port-id="${portId}"]`);
   const fire = (el, type, init = {}) => el.dispatchEvent(new host.MiniEvent(type, { bubbles: true, ...init }));
+  // 真实端口圆点几何：stage 在 (0,0)，圆点 9×9，中心为世界坐标；连线端点必须落在圆点中心而非卡片边框
+  host.document.getElementById('canvasTopologyStage').getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 });
+  const pinDot = (nodeId, type, portId, cx, cy) => {
+    const dot = portEl(nodeId, type, portId).querySelector('.port-dot');
+    dot.getBoundingClientRect = () => ({ left: cx - 4.5, top: cy - 4.5, right: cx + 4.5, bottom: cy + 4.5, width: 9, height: 9 });
+  };
+  pinDot('nd-prompt', 'out', 'text', 380.5, 209);
+  pinDot('nd-imagegen', 'in', 'prompt', 655.5, 209);
+  pinDot('nd-imagegen', 'in', 'reference_image', 655.5, 235);
+  pinDot('nd-imageasset', 'out', 'image', 380.5, 489);
 
   // 1) 正向：按住输出端口圆点拖到输入端口松手
   fire(portEl('nd-prompt', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 170 });
@@ -558,6 +568,9 @@ test('AC2：端口圆点直拖连线（输出→输入、输入→输出反向�
   assert.equal(engine.connections[0].to_node, 'nd-imagegen');
   assert.equal(engine.connections[0].to_port, 'prompt');
   assert.equal(engine.isDirty, true, '连线后应置 dirty');
+  const wireNums = host.document.querySelector('.wire-group .canvas-topology-wire-hit').getAttribute('d').match(/-?\d+(?:\.\d+)?/g).map(Number);
+  assert.ok(Math.abs(wireNums[0] - 380.5) < 0.2 && Math.abs(wireNums[1] - 209) < 0.2, '连线起点必须落在输出端口圆点中心，而不是卡片边框');
+  assert.ok(Math.abs(wireNums[wireNums.length - 2] - 655.5) < 0.2 && Math.abs(wireNums[wireNums.length - 1] - 209) < 0.2, '连线终点必须落在输入端口圆点中心，而不是卡片边框');
   assert.equal(host.document.querySelector('.gw-canvas-wire-preview'), null, '落线后不得残留预览');
   assert.equal(host.document.querySelectorAll('.port-item.is-port-wiring-source').length, 0, '落线后应清理端口高亮');
 
@@ -624,6 +637,11 @@ test('AC3：点击连线选中并显示删除按钮，点击 × 或 Delete 删�
   const wireGroups = () => host.document.querySelectorAll('.wire-group');
   const firstHit = () => wireGroups()[0].querySelector('.canvas-topology-wire-hit');
   assert.equal(wireGroups().length, 2);
+  // 未选中任何连线：所有连线保持明显透明度，不应呈现高亮态
+  wireGroups().forEach((g) => {
+    assert.equal(g.querySelector('.canvas-topology-wire-base').getAttribute('stroke-opacity'), '0.38', '默认未选中连线应带透明度');
+    assert.equal(g.classList.contains('is-selected'), false);
+  });
   const hitPath = firstHit();
   assert.ok(hitPath, '每条连线应带透明命中路径');
   assert.equal(hitPath.getAttribute('stroke-width'), '14');
@@ -640,9 +658,13 @@ test('AC3：点击连线选中并显示删除按钮，点击 × 或 Delete 删�
   const selectedGroup = host.document.querySelector('.wire-group.is-selected');
   assert.ok(selectedGroup, '选中的连线应加 is-selected 高亮');
   assert.equal(selectedGroup.getAttribute('data-connection-id'), 'conn-1');
+  const selectedBase = selectedGroup.querySelector('.canvas-topology-wire-base');
+  assert.equal(selectedBase.getAttribute('stroke-opacity'), '1', '选中的连线应完全不透明（高亮）');
+  assert.equal(selectedBase.getAttribute('stroke-width'), '3.2', '选中的连线应加粗高亮');
+  assert.ok(selectedGroup.querySelectorAll('.canvas-topology-wire-flow').length > 0, '选中的连线应带流动高亮');
   const otherGroup = wireGroups().find((g) => g.getAttribute('data-connection-id') === 'conn-2');
   assert.ok(otherGroup);
-  assert.equal(otherGroup.querySelector('.canvas-topology-wire-base').getAttribute('stroke-opacity'), '0.24', '未选中的连线应弱化');
+  assert.equal(otherGroup.querySelector('.canvas-topology-wire-base').getAttribute('stroke-opacity'), '0.14', '未选中的连线应进一步弱化');
   const deleteBtn = host.document.querySelector('[data-wire-delete-id]');
   assert.ok(deleteBtn, '选中连线后应显示中点删除按钮');
   assert.equal(deleteBtn.getAttribute('data-wire-delete-id'), 'conn-1');
