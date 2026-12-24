@@ -48,7 +48,7 @@
   ];
 
   const DEFAULT_NODE_WIDTH = 248;
-  const DEFAULT_NODE_HEIGHT = 176;
+  const DEFAULT_NODE_HEIGHT = 180;
   const MIN_ZOOM = 0.25;
   const MAX_ZOOM = 2.0;
   const TERMINAL_JOB_STATES = new Set(['completed', 'failed', 'cancelled']);
@@ -548,8 +548,8 @@
     resolveNonOverlappingPosition(targetNode, preferredPos, excludeIds = new Set()) {
       const gap = Math.max(8, Number(this.minNodeGap) || 24);
       const box = this.getNodeBox(targetNode, preferredPos);
-      let x = Math.max(16, Math.round(box.x));
-      let y = Math.max(16, Math.round(box.y));
+      let x = Math.round(box.x);
+      let y = Math.round(box.y);
 
       const obstacles = this.nodes
         .filter((n) => n.entity_id !== targetNode.entity_id && n.kind !== 'scene_swimlane' && !excludeIds.has(n.entity_id))
@@ -571,9 +571,9 @@
               x = Math.round(obs.x + obs.width + gap);
             } else if (minPush === pushDown) {
               y = Math.round(obs.y + obs.height + gap);
-            } else if (minPush === pushLeft && obs.x - box.width - gap >= 16) {
+            } else if (minPush === pushLeft) {
               x = Math.round(obs.x - box.width - gap);
-            } else if (minPush === pushUp && obs.y - box.height - gap >= 16) {
+            } else if (minPush === pushUp) {
               y = Math.round(obs.y - box.height - gap);
             } else {
               x = Math.round(obs.x + obs.width + gap);
@@ -584,7 +584,7 @@
         if (!collided) break;
       }
 
-      return { x: Math.max(16, x), y: Math.max(16, y) };
+      return { x, y };
     }
 
     // ------------------------------------------------------------------
@@ -1410,6 +1410,8 @@
       // 由画布自行处理外部点击/拖拽与 Esc，避免全局 FloatingDismissal 的 pointerdown 捕获拦截列表项 mousedown 拖拽
       popover.setAttribute('data-floating-dismiss', 'none');
       popover.setAttribute('data-floating-escape', 'none');
+      popover.setAttribute('data-floating-kind', 'popover');
+      popover.setAttribute('data-floating-content', 'self');
       popover.addEventListener('mousedown', (e) => e.stopPropagation());
       popover.addEventListener('dragstart', (e) => e.preventDefault());
       // 捕获阶段优先开始拖动，避免弹层内子元素或全局处理器截断列表项事件
@@ -1495,7 +1497,7 @@
       const moveTypes = ['mousemove', 'pointermove'];
       const upTypes = ['mouseup', 'pointerup', 'pointercancel'];
       drag.boundListeners = [];
-      targets.forEach((target) => {
+      const bind = (target) => {
         if (!target?.addEventListener) return;
         moveTypes.forEach((type) => {
           target.addEventListener(type, drag.moveHandler, true);
@@ -1505,7 +1507,10 @@
           target.addEventListener(type, drag.upHandler, true);
           drag.boundListeners.push({ target, type, handler: drag.upHandler });
         });
-      });
+      };
+      targets.forEach(bind);
+      // 指针捕获后事件会直接派发到被拖行，补充行级监听以兼容屏蔽冒泡的宿主环境
+      bind(drag.row);
     }
 
     unbindPortOrderDragListeners(drag) {
@@ -1524,10 +1529,14 @@
         row,
         key: row.dataset?.orderKey || '',
         changed: false,
+        pointerId: e.pointerId ?? null,
         moveHandler: null,
         upHandler: null,
         boundListeners: [],
       };
+      if (drag.pointerId != null && typeof row.setPointerCapture === 'function') {
+        try { row.setPointerCapture(drag.pointerId); } catch (_) { /* 指针已释放时忽略 */ }
+      }
       drag.moveHandler = (ev) => this.handlePortOrderDragMove(ev);
       drag.upHandler = () => this.finishPortOrderDrag();
       row.classList?.add?.('is-dragging');
@@ -1587,6 +1596,9 @@
       const drag = this.portOrderDrag;
       if (!drag) return;
       this.unbindPortOrderDragListeners(drag);
+      if (drag.pointerId != null && typeof drag.row?.releasePointerCapture === 'function') {
+        try { drag.row.releasePointerCapture(drag.pointerId); } catch (_) { /* 捕获已结束时忽略 */ }
+      }
       drag.row?.classList?.remove?.('is-dragging');
       const changed = Boolean(drag.changed);
       this.portOrderDrag = null;
@@ -1712,7 +1724,7 @@
       const padX = 24;
       const padTop = 52;
       const padBottom = 24;
-      groupNode.position = { x: Math.max(8, Math.round(minX - padX)), y: Math.max(8, Math.round(minY - padTop)) };
+      groupNode.position = { x: Math.round(minX - padX), y: Math.round(minY - padTop) };
       groupNode.bounds = {
         width: Math.max(280, Math.round((maxX - minX) + padX * 2)),
         height: Math.max(200, Math.round((maxY - minY) + padTop + padBottom)),
@@ -2549,8 +2561,8 @@
       this.dragOrigins.forEach((origin, id) => {
         const node = this.nodes.find((n) => n.entity_id === id);
         if (!node) return;
-        const newX = Math.max(10, Math.round(origin.x + dx));
-        const newY = Math.max(10, Math.round(origin.y + dy));
+        const newX = Math.round(origin.x + dx);
+        const newY = Math.round(origin.y + dy);
         node.position = { x: newX, y: newY };
         const el = this.nodesLayerEl?.querySelector?.(`[data-node-id="${escapeSelector(id)}"]`);
         if (el) {

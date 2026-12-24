@@ -1162,3 +1162,56 @@ test('AC9：单输出 Shift 拖线直连对应输入、框选多图批量接入�
   host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
   assert.equal(host.document.querySelector('.gw-canvas-port-order-popover'), null);
 });
+
+test('AC10：卡片可向负坐标自由拖动、顺序拖动具备指针捕获加固、亮色节点菜单分区与画布总览卡片补齐', async () => {
+  const topology = {
+    canvas_id: 'cv-780-neg',
+    project_id: 'prj-demo',
+    version: 1,
+    nodes: [
+      { entity_id: 'nd-drag', kind: 'text_prompt', title: '可拖动卡片', position: { x: 40, y: 40 } },
+      { entity_id: 'nd-obstacle', kind: 'image_asset', title: '障碍卡片', position: { x: 120, y: 40 } },
+    ],
+    connections: [],
+  };
+  const host = createCanvasHost({ topology });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780-neg', { id: 'cv-780-neg', project_id: 'prj-demo' });
+  engine.zoom = 1; engine.panX = 0; engine.panY = 0;
+  const node = engine.nodes.find((n) => n.entity_id === 'nd-drag');
+  // 1) 拖动到左上方负坐标：不再被 Math.max(10/16) 夹回正坐标
+  engine.startDragNodes(node, { clientX: 100, clientY: 100 });
+  engine.onMouseMove({ clientX: 10, clientY: 5 });
+  assert.deepEqual({ x: node.position.x, y: node.position.y }, { x: -50, y: -55 }, '卡片应允许拖到负坐标（左上方向无边界）');
+  engine.isDraggingNode = false;
+  engine.activeDragNode = null;
+
+  // 2) 防遮挡推挤也允许推到障碍物左侧/上方的负坐标区域
+  const resolved = engine.resolveNonOverlappingPosition(node, { x: -10, y: -10 });
+  assert.ok(resolved.x < 16 || resolved.y < 16, '防遮挡算法不应把负坐标夹回 16 以上');
+  const leftPush = engine.resolveNonOverlappingPosition(node, { x: 30, y: 40 }, new Set(['nd-obstacle']));
+  assert.equal(leftPush.x, 30, '排除障碍物后应保持负/左侧坐标不强制右移');
+  // 泳道包围盒同步允许负坐标
+  const lane = { entity_id: 'lane-1', kind: 'scene_swimlane', title: '泳道', position: { x: 0, y: 0 }, params: { member_ids: ['nd-drag'] } };
+  engine.nodes.push(lane);
+  engine.recomputeSwimlaneBounds(lane);
+  assert.ok(lane.position.x < 8 && lane.position.y < 8, '泳道包围盒左上角应允许负坐标');
+
+  // 3) 顺序列表拖动加固：popover 标记 popover/self，且 startPortOrderDrag 支持指针捕获与行级监听
+  const workspaceSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  assert.match(workspaceSrc, /data-floating-content', 'self'/);
+  assert.match(workspaceSrc, /data-floating-kind', 'popover'/);
+  assert.match(workspaceSrc, /setPointerCapture\(drag\.pointerId\)/);
+  assert.match(workspaceSrc, /bind\(drag\.row\)/);
+
+  // 4) 亮色节点菜单分区覆盖全局 [data-section] 暗色渐变；画布总览卡片/标题/徽标/胶囊有浅色覆盖
+  const storyboard = readFileSync(path.join(ROOT, 'web/pages/storyboard.html'), 'utf8');
+  assert.match(storyboard, /html\[data-theme="light"\] \.gw-canvas-node-menu-section[\s\S]*?background: rgb\(246 245 241\) !important;/);
+  assert.match(storyboard, /html\[data-theme="light"\] \.gw-canvas-node-menu-cat-group \{ background: rgb\(246 245 241\); border-color: rgb\(198 196 188\); color: rgb\(30 32 36\); \}/);
+  const overviewCss = readFileSync(path.join(ROOT, 'web/css/pages/canvas-overview.css'), 'utf8');
+  assert.match(overviewCss, /QIN-780 画布总览卡片浅色补齐/);
+  assert.match(overviewCss, /\[data-theme="light"\] \.ws-card\.canvas-overview-card \{\s*background: linear-gradient\(170deg, rgb\(255 255 255\)/);
+  assert.match(overviewCss, /\[data-theme="light"\] \.ws-card\.canvas-overview-card \.ws-card-title \{ color: rgb\(30 32 36\) !important; \}/);
+  const embeds = readFileSync(path.join(ROOT, 'web/embeds/canvas-list.html'), 'utf8');
+  assert.match(embeds, /canvas-overview\.css\?v=20261224-qin780-light/);
+});
