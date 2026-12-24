@@ -23,6 +23,29 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ProjectWorkspaceMode = Literal["default", "custom"]
+MediaCleanupMode = Literal["keep_files", "delete_project_media"]
+
+
+class ProjectMediaCleanupFailureItem(BaseModel):
+    """项目媒体清理失败条目（脱敏相对路径）。"""
+
+    path: str = Field(..., description="清理失败的受管相对路径")
+    reason: str = Field(..., description="失败原因")
+
+
+class ProjectMediaCleanupSummary(BaseModel):
+    """删除项目时的专有媒体清理汇总。"""
+
+    mode: MediaCleanupMode = Field(..., description="实际执行的媒体清理策略")
+    deleted_files: int = Field(0, ge=0, description="已清理的本项目专有媒体文件数")
+    freed_bytes: int = Field(0, ge=0, description="释放字节数")
+    skipped_external_refs: int = Field(
+        0, ge=0, description="跳过并受保护的全局公共资产/外部引用数"
+    )
+    failed_files: list[ProjectMediaCleanupFailureItem] = Field(
+        default_factory=list, description="部分清理失败明细"
+    )
+    partial_failure: bool = Field(False, description="是否存在部分清理失败")
 
 
 class ProjectType(str, Enum):
@@ -136,6 +159,7 @@ class ProjectMutationResult(BaseModel):
     deleted_at: str | None = None
     workspace_mode: ProjectWorkspaceMode | None = None
     workspace_dir: str | None = None
+    media_cleanup: ProjectMediaCleanupSummary | None = None
 
 
 class ProjectMutationResponse(BaseModel):
@@ -181,3 +205,12 @@ class CasVersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_version: int = Field(..., description="CAS 期望版本号")
+
+
+class ProjectTrashRequest(CasVersionRequest):
+    """删除项目（移入回收站）请求体，支持显式两档媒体清理策略。"""
+
+    media_cleanup: MediaCleanupMode = Field(
+        "keep_files",
+        description="媒体清理策略：默认 keep_files（保留磁盘文件），显式 delete_project_media 才清理本项目 5 桶内专有媒体",
+    )

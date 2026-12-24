@@ -31,6 +31,7 @@ from gw.projects_hub.models import (
     ProjectDetailResponse,
     ProjectListResponse,
     ProjectMutationResponse,
+    ProjectTrashRequest,
     ProjectUpdateRequest,
 )
 from gw.projects_hub.service import (
@@ -201,16 +202,21 @@ def unarchive_project(
 )
 def move_project_to_trash(
     project_id: str,
-    payload: CasVersionRequest,
+    payload: ProjectTrashRequest,
     authorization: str | None = Header(None),
     x_user_role: str = Header(
         "editor", alias="X-User-Role", description="用户角色权限"
     ),
 ):
-    """仅允许已归档项目移入回收站。"""
+    """仅允许已归档项目移入回收站；默认仅移记录保留磁盘文件，显式指定才清理本项目 5 桶专有媒体。"""
     require_governance_access(authorization, x_user_role)
+    from gw.asset_registry import repository as asset_repo
+
     result = default_projects_service.move_to_trash(
-        project_id, payload.expected_version
+        project_id,
+        payload.expected_version,
+        media_cleanup=payload.media_cleanup,
+        media_record_cleanup_fn=asset_repo.cleanup_project_media_records,
     )
     return ProjectMutationResponse(project=result)
 
