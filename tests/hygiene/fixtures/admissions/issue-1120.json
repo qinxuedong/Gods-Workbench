@@ -1,0 +1,24 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1120,
+  "authorization_basis": "GitHub Issue #1120 (QIN-782), 2026-12-24",
+  "files": [
+    "gw/media/repository.py",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/settings.js",
+    "tests/contracts/media/test_thumbnail_settings.py",
+    "tests/contracts/media/test_qin_782_thumbnail_default_webp.py",
+    "tests/frontend/jxl-thumbnail-settings.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1120.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [
+    {
+      "path": "tests/contracts/media/test_qin_782_thumbnail_default_webp.py",
+      "classification": "curated_test_coverage",
+      "authorization_basis": "GitHub Issue #1120 (QIN-782), 2026-12-24",
+      "admission": "accepted"
+    }
+  ],
+  "notes": "QIN-782: 缩略图格式默认项改为 WebP（前后端默认常量/兜底与默认推荐文案），既有显式 JXL 设置不改写；只写本票分片，基础账本保持不变。"
+}

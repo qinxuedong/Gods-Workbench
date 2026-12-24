@@ -504,7 +504,7 @@ function renderAssetThumbnailCacheDirectoryBody(){
  * 历史死代码已移除，保留此注释以维持下文既有控件行号基线对齐。
  */
 function renderThumbnailFormatOptions(){
-    const format = thumbnailGeneratorState.format === 'webp' ? 'webp' : 'jxl';
+    const format = thumbnailGeneratorState.format === 'jxl' ? 'jxl' : 'webp';
     const disabled = thumbnailGeneratorState.loading || thumbnailGeneratorState.savingFormat;
     return `<fieldset class="thumbnail-format-options" aria-label="缩略图格式">
         <legend>缩略图格式</legend>
@@ -512,14 +512,14 @@ function renderThumbnailFormatOptions(){
             <input type="radio" name="thumbnailFormat" value="jxl" data-thumbnail-format ${format === 'jxl' ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
             <span>
                 <strong>JXL</strong>
-                <small>默认推荐 · 体积更小</small>
+                <small>体积更小 · 需浏览器支持 JXL</small>
             </span>
         </label>
         <label class="thumbnail-format-option ${format === 'webp' ? 'is-active' : ''}">
             <input type="radio" name="thumbnailFormat" value="webp" data-thumbnail-format ${format === 'webp' ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
             <span>
                 <strong>WebP</strong>
-                <small>兼容过渡 · 适用于旧版 WebView</small>
+                <small>默认推荐 · 兼容性更广</small>
             </span>
         </label>
     </fieldset>`;
@@ -1201,7 +1201,7 @@ function applyThumbnailSettingsSnapshot(data={}, extra={}){
     const directory = String(data.directory || '');
     // 格式 / 版本号由 QIN-513 引入，切换缓存目录的响应也带这两项；缺省时保留现值，
     // 不能把 revision 归 1，否则后续 CAS 保存会误判版本冲突。
-    const format = data.format === 'webp' ? 'webp' : (data.format === 'jxl' ? 'jxl' : (thumbnailGeneratorState.format || 'jxl'));
+    const format = data.format === 'webp' ? 'webp' : (data.format === 'jxl' ? 'jxl' : (thumbnailGeneratorState.format === 'jxl' ? 'jxl' : 'webp'));
     const revision = Number.isFinite(Number(data.revision)) ? Number(data.revision) : Number(thumbnailGeneratorState.revision || 1);
     setThumbnailGeneratorState({
         ...thumbnailGeneratorState,

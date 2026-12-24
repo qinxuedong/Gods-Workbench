@@ -618,7 +618,7 @@ let registryMasonryObserver = null; let registryDockSpaceObserver = null;
 let registryMasonryScheduleRevision = 0;
 // 九宫格单图缓存：接口返回后端合成的 3×3 单图路径，面板只渲染这一张。
 const videoStoryboardImageCache = new Map();
-let thumbnailGeneratorState = {open:false, loading:false, generating:false, deleting:false, deletingStoryboards:false, generatingStoryboards:false, submittingBackground:false, savingFormat:false, backgroundTaskId:'', mode:'source', directory:'', savedMode:'source', savedDirectory:'', cacheFolder:'god-cache', format:'jxl', revision:1, transcodeVideos:true, cacheStats:null, error:'', cacheBlocked:null, grantingRoot:false};
+let thumbnailGeneratorState = {open:false, loading:false, generating:false, deleting:false, deletingStoryboards:false, generatingStoryboards:false, submittingBackground:false, savingFormat:false, backgroundTaskId:'', mode:'source', directory:'', savedMode:'source', savedDirectory:'', cacheFolder:'god-cache', format:'webp', revision:1, transcodeVideos:true, cacheStats:null, error:'', cacheBlocked:null, grantingRoot:false};
 // 【QIN-519 / QIN-525】全库预览缓存：需创作者显式确认后才启动；默认惰性读时写缓存不变。
 // confirming 为「全部缓存 / 重建缓存」两段式确认，deleteOpen 为分类删除面板。
 let assetPreviewAllState = {confirming:false, confirmMode:'fill', submitting:false, controlling:false, job:null, pollingJobId:'', error:'', notice:'', deleting:false, deleteOpen:false, deleteCategories:{image:true, video:true, storyboard:true, other:true}, deleteResult:null};
@@ -12964,8 +12964,8 @@ root.addEventListener('change', event => {
 });
 document.addEventListener('change', event => {
     if(event.target?.matches?.('[data-thumbnail-format]')){
-        const nextFormat = event.target.value === 'webp' ? 'webp' : 'jxl';
-        const previousFormat = thumbnailGeneratorState.format === 'webp' ? 'webp' : 'jxl';
+        const nextFormat = event.target.value === 'jxl' ? 'jxl' : 'webp';
+        const previousFormat = thumbnailGeneratorState.format === 'jxl' ? 'jxl' : 'webp';
         if(nextFormat === previousFormat || thumbnailGeneratorState.savingFormat) return;
         thumbnailGeneratorState = {...thumbnailGeneratorState, format:nextFormat, savingFormat:true, error:''};
         if(storageSettingsState.open) gwCall('settings', 'renderStorageSettingsModal');
