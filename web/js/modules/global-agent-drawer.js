@@ -40,6 +40,21 @@
   const DRAWER_ID = 'gw-global-agent-drawer';
   const CHAT_ENDPOINT = '/api/chat/agent';
   const AGENTS_PAGE_URL = '/static/pages/agents.html';
+  const PLAN_EXECUTED_EVENT = 'gw:agent-plan-executed';
+  const RESULT_PREVIEW_EVENT = 'gw:agent-result-preview';
+  const PLAN_STATUS_LABELS = Object.freeze({
+    pending: '待确认',
+    executing: '执行中',
+    executed: '已执行',
+    cancelled: '已取消',
+    expired: '已过期',
+    failed: '执行失败',
+  });
+  const ACTION_KIND_LABELS = Object.freeze({
+    write: '写入操作',
+    batch: '批量修改',
+    paid: '付费调用',
+  });
 
   const DRAWER_CSS = [
     '.gw-gad-root{position:fixed;top:64px;right:16px;bottom:16px;left:0;z-index:1200;display:flex;justify-content:flex-end;align-items:stretch;pointer-events:none;}',
@@ -81,6 +96,30 @@
     '.gw-gad-send:disabled{opacity:.55;cursor:not-allowed;}',
     '.gw-gad-status{flex:0 0 auto;font-size:var(--gw-type-body-sm);line-height:18px;color:var(--sf-muted,#a7b5be);}',
     '.gw-gad-status[hidden]{display:none !important;}',
+    '.gw-gad-cards{display:flex;flex-direction:column;gap:8px;margin-top:8px;}',
+    '.gw-gad-result-card,.gw-gad-plan-card{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:var(--sf-radius-control,6px);border:1px solid var(--sf-line-strong,rgba(173,205,220,.32));background:var(--sf-raised,#182532);color:var(--sf-text,#eef5f7);font-size:var(--gw-type-body-sm);line-height:18px;}',
+    '.gw-gad-plan-card{border-color:var(--sf-amber,#f2c66d);background:linear-gradient(180deg,rgba(242,198,109,.12),rgba(24,37,50,.96));}',
+    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-card{border-color:#8b5a0d;background:#fff8eb;color:#2d302d;}',
+    '.gw-gad-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}',
+    '.gw-gad-card-title{font-weight:700;color:var(--sf-text,#eef5f7);}',
+    '.gw-gad-plan-badge{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;border:1px solid currentColor;}',
+    '.gw-gad-plan-badge[data-plan-status="pending"]{color:var(--sf-amber,#f2c66d);}',
+    '.gw-gad-plan-badge[data-plan-status="executing"]{color:var(--sf-cyan,#69d6ff);}',
+    '.gw-gad-plan-badge[data-plan-status="executed"]{color:#5fd39f;}',
+    '.gw-gad-plan-badge[data-plan-status="cancelled"],.gw-gad-plan-badge[data-plan-status="expired"]{color:var(--sf-muted,#a7b5be);}',
+    '.gw-gad-plan-badge[data-plan-status="failed"]{color:var(--sf-coral,#ff7f78);}',
+    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-badge[data-plan-status="executed"]{color:#166534;}',
+    ':where(html[data-theme="light"],html.theme-light,body[data-theme="light"],body.theme-light) .gw-gad-plan-badge[data-plan-status="executing"]{color:#0b5d69;}',
+    '.gw-gad-plan-meta{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--sf-muted,#a7b5be);}',
+    '.gw-gad-card-items{display:flex;flex-direction:column;gap:4px;margin:2px 0;padding:0;list-style:none;}',
+    '.gw-gad-card-item{display:flex;flex-direction:column;gap:2px;padding:4px 6px;border-radius:4px;background:rgba(127,140,150,.10);}',
+    '.gw-gad-card-actions,.gw-gad-plan-actions{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin-top:4px;overflow-x:auto;}',
+    '.gw-gad-card-btn,.gw-gad-plan-confirm,.gw-gad-plan-cancel,.gw-gad-plan-retry{flex:0 0 auto;white-space:nowrap;min-height:30px;padding:0 10px;border-radius:var(--sf-radius-control,6px);border:1px solid var(--sf-line-strong,rgba(173,205,220,.32));background:var(--sf-surface,#121c26);color:var(--sf-text,#eef5f7);font:inherit;font-size:var(--gw-type-body-sm);font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;}',
+    '.gw-gad-plan-confirm{border-color:var(--sf-primary-fill,var(--sf-amber,#f2c66d));background:var(--sf-primary-fill,var(--sf-amber,#f2c66d));color:var(--sf-on-accent,#071018);}',
+    '.gw-gad-plan-confirm:disabled,.gw-gad-plan-cancel:disabled,.gw-gad-plan-retry:disabled{opacity:.55;cursor:not-allowed;}',
+    '.gw-gad-plan-error{padding:6px 8px;border-radius:4px;border:1px solid var(--sf-coral,#ff7f78);background:rgba(255,127,120,.12);color:var(--sf-coral,#ff7f78);}',
+    '.gw-gad-plan-receipt{padding:6px 8px;border-radius:4px;border:1px solid rgba(95,211,159,.45);background:rgba(95,211,159,.10);display:flex;flex-direction:column;gap:4px;}',
+    '.gw-gad-plan-trace{color:var(--sf-amber,#f2c66d);text-decoration:underline;font-weight:600;width:fit-content;}',
     '@media (max-width:760px){.gw-gad-root{top:8px;right:8px;bottom:8px;}.gw-gad-panel{width:calc(100vw - 16px);}}',
     '@media (prefers-reduced-motion:reduce){.gw-gad-panel{transition:none;}}',
   ].join('\n');
@@ -96,6 +135,7 @@
     sessionId: '',
     lastTrigger: null,
     abortController: null,
+    inflightPlans: new Set(),
     root: null,
     els: {},
     globalBound: false,
@@ -514,6 +554,316 @@
     });
   }
 
+  function safeNavigate(href) {
+    if (!href) return;
+    try {
+      global.location.assign(href);
+    } catch (_) {
+      try {
+        global.location.href = href;
+      } catch (__) {}
+    }
+  }
+
+  function dispatchHostEvent(name, detail) {
+    try {
+      const EventCtor = typeof global.CustomEvent === 'function' ? global.CustomEvent : null;
+      if (EventCtor && typeof global.dispatchEvent === 'function') {
+        global.dispatchEvent(new EventCtor(name, { detail }));
+      }
+    } catch (_) {}
+  }
+
+  function findPlanCard(planId) {
+    for (let i = state.turns.length - 1; i >= 0; i -= 1) {
+      const card = state.turns[i]?.planCard;
+      if (card && card.plan_id === planId) return card;
+    }
+    return null;
+  }
+
+  async function refreshPlanStatus(planId) {
+    const card = findPlanCard(planId);
+    if (!card) return null;
+    try {
+      const response = await global.fetch(`/api/agent/global/plans/${encodeURIComponent(planId)}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+      });
+      if (!response.ok) return null;
+      const parsed = await response.json();
+      if (parsed && typeof parsed === 'object') {
+        Object.assign(card, parsed);
+        renderMessages();
+        return card;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function confirmPlan(planId, options = {}) {
+    const card = findPlanCard(planId);
+    if (!card) return false;
+    if (state.inflightPlans.has(planId)) return false;
+    const retry = Boolean(options.retry);
+    if (card.status !== 'pending' && !(retry && card.status === 'failed')) {
+      return false;
+    }
+
+    state.inflightPlans.add(planId);
+    card.status = 'executing';
+    card.error_message = '';
+    card.error_code = '';
+    renderMessages();
+
+    const body = {};
+    if (retry) body.retry = true;
+    if (Number.isInteger(options.expectedVersion)) body.expected_version = options.expectedVersion;
+
+    try {
+      const response = await global.fetch(`/api/agent/global/plans/${encodeURIComponent(planId)}/confirm`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      let parsed = null;
+      try {
+        parsed = await response.json();
+      } catch (_) {
+        parsed = null;
+      }
+      if (!response.ok) {
+        const detail = parsed && typeof parsed === 'object' ? parsed.detail : null;
+        const code = detail && typeof detail === 'object' ? String(detail.code || '') : '';
+        const msg = (detail && typeof detail === 'object' && detail.message)
+          || (typeof detail === 'string' ? detail : '')
+          || `计划确认执行失败（HTTP ${response.status}）`;
+        if (code === 'PLAN_CANCELLED') card.status = 'cancelled';
+        else if (code === 'PLAN_EXPIRED') card.status = 'expired';
+        else card.status = 'failed';
+        card.error_code = code || `HTTP_${response.status}`;
+        card.error_message = msg;
+        renderMessages();
+        return false;
+      }
+      Object.assign(card, parsed || {});
+      card.status = String(parsed?.status || 'executed');
+      card.error_code = '';
+      card.error_message = '';
+      renderMessages();
+      dispatchHostEvent(PLAN_EXECUTED_EVENT, {
+        plan_id: card.plan_id,
+        tool_name: card.tool_name,
+        action_kind: card.action_kind,
+        receipt: card.receipt || null,
+        refresh_scope: card.receipt?.refresh_scope || card.target_summary?.scope || 'workbench',
+        affected_ids: card.receipt?.affected_ids || card.target_summary?.asset_ids || [],
+        project_id: card.receipt?.project_id || card.target_summary?.project_id || null,
+        episode_id: card.receipt?.episode_id || card.target_summary?.episode_id || null,
+      });
+      return true;
+    } catch (error) {
+      card.status = 'failed';
+      card.error_code = 'NETWORK_ERROR';
+      card.error_message = `确认执行失败：${error?.message || '网络异常或服务不可用'}`;
+      renderMessages();
+      return false;
+    } finally {
+      state.inflightPlans.delete(planId);
+      renderMessages();
+    }
+  }
+
+  async function cancelPlan(planId, options = {}) {
+    const card = findPlanCard(planId);
+    if (!card) return false;
+    if (state.inflightPlans.has(planId)) return false;
+    if (card.status !== 'pending' && card.status !== 'failed') return false;
+
+    state.inflightPlans.add(planId);
+    renderMessages();
+    try {
+      const response = await global.fetch(`/api/agent/global/plans/${encodeURIComponent(planId)}/cancel`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: String(options.reason || '用户点击取消') }),
+      });
+      let parsed = null;
+      try {
+        parsed = await response.json();
+      } catch (_) {
+        parsed = null;
+      }
+      if (!response.ok) {
+        const detail = parsed && typeof parsed === 'object' ? parsed.detail : null;
+        card.error_code = (detail && typeof detail === 'object' && detail.code) || `HTTP_${response.status}`;
+        card.error_message = (detail && typeof detail === 'object' && detail.message)
+          || `取消计划失败（HTTP ${response.status}）`;
+        renderMessages();
+        return false;
+      }
+      Object.assign(card, parsed || {});
+      card.status = 'cancelled';
+      card.error_code = '';
+      card.error_message = '';
+      renderMessages();
+      return true;
+    } catch (error) {
+      card.error_code = 'NETWORK_ERROR';
+      card.error_message = `取消计划失败：${error?.message || '网络异常'}`;
+      renderMessages();
+      return false;
+    } finally {
+      state.inflightPlans.delete(planId);
+      renderMessages();
+    }
+  }
+
+  function renderResultCard(card) {
+    const wrap = createEl('section', {
+      className: 'gw-gad-result-card',
+      attrs: { 'data-result-card-id': String(card.card_id || ''), 'data-tool-name': String(card.tool_name || '') },
+    });
+    const head = createEl('div', { className: 'gw-gad-card-head' });
+    head.appendChild(createEl('span', { className: 'gw-gad-card-title', text: card.title || '只读结果卡' }));
+    wrap.appendChild(head);
+    if (card.summary) {
+      wrap.appendChild(createEl('div', { className: 'gw-gad-card-summary', text: card.summary }));
+    }
+    if (Array.isArray(card.items) && card.items.length) {
+      const list = createEl('ul', { className: 'gw-gad-card-items' });
+      card.items.forEach(item => {
+        const li = createEl('li', { className: 'gw-gad-card-item' });
+        li.appendChild(createEl('span', { text: item?.label || item?.id || '' }));
+        if (item?.meta) li.appendChild(createEl('small', { text: item.meta }));
+        list.appendChild(li);
+      });
+      wrap.appendChild(list);
+    }
+    if (Array.isArray(card.actions) && card.actions.length) {
+      const actions = createEl('div', { className: 'gw-gad-card-actions' });
+      card.actions.forEach(action => {
+        const btn = createEl('button', {
+          className: 'gw-gad-card-btn',
+          text: action?.label || '查看',
+          attrs: {
+            type: 'button',
+            'data-action-type': String(action?.action_type || 'navigate'),
+            'data-action-href': String(action?.href || ''),
+          },
+        });
+        btn.addEventListener('click', () => {
+          if (action?.action_type === 'preview') {
+            dispatchHostEvent(RESULT_PREVIEW_EVENT, action);
+          } else if (action?.href) {
+            safeNavigate(action.href);
+          }
+        });
+        actions.appendChild(btn);
+      });
+      wrap.appendChild(actions);
+    }
+    return wrap;
+  }
+
+  function renderPlanCard(card) {
+    const statusKey = String(card.status || 'pending');
+    const busy = state.inflightPlans.has(card.plan_id) || statusKey === 'executing';
+    const wrap = createEl('section', {
+      className: 'gw-gad-plan-card',
+      attrs: {
+        'data-plan-id': String(card.plan_id || ''),
+        'data-plan-status': statusKey,
+        'data-action-kind': String(card.action_kind || 'write'),
+      },
+    });
+    const head = createEl('div', { className: 'gw-gad-card-head' });
+    const kindText = ACTION_KIND_LABELS[card.action_kind] || '受控写入';
+    head.appendChild(createEl('span', { className: 'gw-gad-card-title', text: `确认计划卡 · ${kindText}` }));
+    head.appendChild(createEl('span', {
+      className: 'gw-gad-plan-badge',
+      text: PLAN_STATUS_LABELS[statusKey] || statusKey,
+      attrs: { 'data-plan-status': statusKey },
+    }));
+    wrap.appendChild(head);
+    wrap.appendChild(createEl('div', { className: 'gw-gad-plan-summary', text: card.summary || '' }));
+
+    const meta = createEl('div', { className: 'gw-gad-plan-meta' });
+    meta.appendChild(createEl('span', { text: `计划编号：${card.plan_id}` }));
+    meta.appendChild(createEl('span', { text: `受影响对象：${Number(card.affected_count || 0)} 项` }));
+    if (card.target_version !== null && card.target_version !== undefined) {
+      meta.appendChild(createEl('span', { text: `目标版本：v${card.target_version}` }));
+    }
+    meta.appendChild(createEl('span', { text: `预估模型调用：${Number(card.estimated_model_calls || 0)} 次` }));
+    wrap.appendChild(meta);
+
+    if (card.error_message) {
+      wrap.appendChild(createEl('div', {
+        className: 'gw-gad-plan-error',
+        text: card.error_code ? `${card.error_message}（${card.error_code}）` : card.error_message,
+        attrs: { role: 'alert' },
+      }));
+    }
+
+    if (statusKey === 'executed' && card.receipt) {
+      const receiptBox = createEl('div', { className: 'gw-gad-plan-receipt' });
+      receiptBox.appendChild(createEl('span', {
+        text: card.receipt.summary || `计划 ${card.plan_id} 已执行完成`,
+      }));
+      const traceHref = card.receipt.trace_href || card.payload?.trace_href;
+      if (traceHref) {
+        const traceLink = createEl('a', {
+          className: 'gw-gad-plan-trace',
+          text: '查看执行结果与回溯链接',
+          attrs: { href: String(traceHref) },
+        });
+        receiptBox.appendChild(traceLink);
+      }
+      wrap.appendChild(receiptBox);
+    }
+
+    const actions = createEl('div', { className: 'gw-gad-plan-actions' });
+    const confirmBtn = createEl('button', {
+      className: 'gw-gad-plan-confirm',
+      text: statusKey === 'executing' ? '执行中…' : '确认执行',
+      attrs: { type: 'button', 'data-plan-action': 'confirm' },
+    });
+    confirmBtn.disabled = busy || statusKey !== 'pending';
+    confirmBtn.addEventListener('click', () => {
+      confirmPlan(card.plan_id);
+    });
+    actions.appendChild(confirmBtn);
+
+    const cancelBtn = createEl('button', {
+      className: 'gw-gad-plan-cancel',
+      text: '取消',
+      attrs: { type: 'button', 'data-plan-action': 'cancel' },
+    });
+    cancelBtn.disabled = busy || (statusKey !== 'pending' && statusKey !== 'failed');
+    cancelBtn.addEventListener('click', () => {
+      cancelPlan(card.plan_id);
+    });
+    actions.appendChild(cancelBtn);
+
+    if (statusKey === 'failed') {
+      const retryBtn = createEl('button', {
+        className: 'gw-gad-plan-retry',
+        text: '安全重试',
+        attrs: { type: 'button', 'data-plan-action': 'retry' },
+      });
+      retryBtn.disabled = busy;
+      retryBtn.addEventListener('click', () => {
+        confirmPlan(card.plan_id, { retry: true });
+      });
+      actions.appendChild(retryBtn);
+    }
+
+    wrap.appendChild(actions);
+    return wrap;
+  }
+
   function renderMessages() {
     const host = state.els.messages;
     if (!host) return;
@@ -526,6 +876,18 @@
       });
       const text = turn.text || (turn.status === 'pending' ? '正在思考…' : '');
       node.appendChild(createEl('div', { className: 'gw-gad-msg-body', text }));
+      const hasResultCards = Array.isArray(turn.resultCards) && turn.resultCards.length > 0;
+      const hasPlanCard = Boolean(turn.planCard && typeof turn.planCard === 'object');
+      if (hasResultCards || hasPlanCard) {
+        const cardsWrap = createEl('div', { className: 'gw-gad-cards' });
+        if (hasResultCards) {
+          turn.resultCards.forEach(card => cardsWrap.appendChild(renderResultCard(card)));
+        }
+        if (hasPlanCard) {
+          cardsWrap.appendChild(renderPlanCard(turn.planCard));
+        }
+        node.appendChild(cardsWrap);
+      }
       host.appendChild(node);
     });
     try {
@@ -700,7 +1062,12 @@
 
     const controller = typeof global.AbortController === 'function' ? new global.AbortController() : null;
     state.abortController = controller;
-    const requestBody = { message: text, stream: false };
+    const requestBody = {
+      message: text,
+      stream: false,
+      session_id: ensureSessionId(),
+      context: payload,
+    };
     if (systemPrompt) requestBody.system_prompt = systemPrompt;
 
     try {
@@ -736,6 +1103,11 @@
       const reply = parsed && typeof parsed.reply === 'string' ? parsed.reply : '';
       assistantTurn.status = 'done';
       assistantTurn.text = reply || '（智能体未返回文本）';
+      assistantTurn.persona = parsed && typeof parsed.persona === 'object' ? parsed.persona : null;
+      assistantTurn.resultCards = Array.isArray(parsed?.result_cards) ? parsed.result_cards : [];
+      assistantTurn.planCard = parsed && parsed.plan_card && typeof parsed.plan_card === 'object'
+        ? { ...parsed.plan_card }
+        : null;
       state.removedKeys.clear();
       renderCapsules();
       renderMessages();
@@ -779,11 +1151,16 @@
     STORAGE_KEYS,
     CHAT_ENDPOINT,
     AGENTS_PAGE_URL,
+    PLAN_EXECUTED_EVENT,
+    RESULT_PREVIEW_EVENT,
     open,
     close,
     toggle,
     isOpen: () => Boolean(state.open),
     sendMessage,
+    refreshPlanStatus,
+    confirmPlan,
+    cancelPlan,
     expandToFullPage,
     getSnapshotSafe,
     buildCapsules,
@@ -792,8 +1169,13 @@
       sending: state.sending,
       sessionId: state.sessionId,
       draft: state.draft,
-      turns: state.turns.map(turn => ({ ...turn })),
+      turns: state.turns.map(turn => ({
+        ...turn,
+        resultCards: Array.isArray(turn.resultCards) ? turn.resultCards.map(c => ({ ...c })) : [],
+        planCard: turn.planCard ? { ...turn.planCard } : null,
+      })),
       removedKeys: [...state.removedKeys],
+      inflightPlans: [...state.inflightPlans],
     }),
     resetForTests() {
       if (state.abortController) {
@@ -807,6 +1189,7 @@
       state.turnSeq = 0;
       state.turns = [];
       state.removedKeys = new Set();
+      state.inflightPlans = new Set();
       state.draft = '';
       state.sessionId = '';
       state.lastTrigger = null;

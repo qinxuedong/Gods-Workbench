@@ -1168,12 +1168,104 @@ def chat(
 )
 def chat_agent(
     payload: ChatRequest,
+    request: Request,
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """只按服务端运行配置路由；一次用户动作最多产生一次真实请求。"""
-    require_edit_access(authorization, x_user_role)
+    """只按服务端运行配置路由；携带全局场景上下文时分流至分场景工具闭环。"""
+    auth = require_edit_access(authorization, x_user_role)
+    extra = payload.model_extra or {}
+    scoped_context = extra.get("context")
+    enable_tools = bool(extra.get("enable_tools", False))
+    integration = getattr(request.app.state, "agent_integration", None)
+    if (
+        not payload.stream
+        and integration is not None
+        and hasattr(integration, "handle_global_agent_chat")
+        and (isinstance(scoped_context, Mapping) or enable_tools)
+    ):
+        return integration.handle_global_agent_chat(
+            message=payload.message,
+            context=scoped_context if isinstance(scoped_context, Mapping) else {},
+            session_id=str(extra.get("session_id") or "gw-global-default"),
+            auth=auth,
+            explicit_tool=extra.get("tool_name") if isinstance(extra.get("tool_name"), str) else None,
+            tool_arguments=extra.get("tool_arguments") if isinstance(extra.get("tool_arguments"), Mapping) else None,
+            direct_execute=bool(extra.get("direct_execute", False)),
+            ttl_seconds=extra.get("ttl_seconds") if isinstance(extra.get("ttl_seconds"), int) else None,
+        )
     return _chat_response(payload, agent=True)
+
+
+def _require_global_agent_integration(request: Request) -> Any:
+    integration = getattr(request.app.state, "agent_integration", None)
+    if integration is None or not hasattr(integration, "get_global_plan"):
+        raise CleanroomException(
+            503, "AGENT_RUNTIME_UNAVAILABLE", "全局智能体运行期尚未就绪"
+        )
+    return integration
+
+
+@router.get(
+    "/api/agent/global/plans/{plan_id}",
+    summary="冷读全局智能体确认计划卡状态与审计回执",
+    status_code=status.HTTP_200_OK,
+)
+def get_global_agent_plan(
+    plan_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    auth = require_authenticated(authorization, x_user_role)
+    return _require_global_agent_integration(request).get_global_plan(plan_id, auth=auth)
+
+
+@router.post(
+    "/api/agent/global/plans/{plan_id}/confirm",
+    summary="确认并幂等执行全局智能体计划卡",
+    status_code=status.HTTP_200_OK,
+)
+async def confirm_global_agent_plan(
+    plan_id: str,
+    request: Request,
+    body: dict[str, Any] | None = Body(default=None),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    auth = require_edit_access(authorization, x_user_role)
+    payload = body if isinstance(body, dict) else {}
+    raw_ver = payload.get("expected_version")
+    expected_version = (
+        int(raw_ver) if isinstance(raw_ver, int) and not isinstance(raw_ver, bool) else None
+    )
+    retry = bool(payload.get("retry", False))
+    return await _require_global_agent_integration(request).confirm_global_plan(
+        plan_id,
+        auth=auth,
+        expected_version=expected_version,
+        retry=retry,
+    )
+
+
+@router.post(
+    "/api/agent/global/plans/{plan_id}/cancel",
+    summary="取消并作废全局智能体确认计划卡",
+    status_code=status.HTTP_200_OK,
+)
+def cancel_global_agent_plan(
+    plan_id: str,
+    request: Request,
+    body: dict[str, Any] | None = Body(default=None),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    auth = require_edit_access(authorization, x_user_role)
+    payload = body if isinstance(body, dict) else {}
+    reason = str(payload.get("reason") or "")
+    return _require_global_agent_integration(request).cancel_global_plan(
+        plan_id, auth=auth, reason=reason
+    )
 
 
 @router.get("/api/cli/setup", summary="读取 CLI 引导配置")
