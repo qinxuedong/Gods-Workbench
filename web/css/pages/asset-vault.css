@@ -2384,6 +2384,13 @@ html[data-theme="light"] .asset-detail-media-node.is-video .asset-detail-video-p
   background: var(--gw-control-bg) !important;
   border-color: var(--gw-border) !important;
 }
+html[data-theme="light"] .asset-detail-media-node.is-selected .asset-detail-video-player-window,
+html[data-theme="light"] .asset-detail-media-node.is-selected-via-group .asset-detail-video-player-window,
+html[data-theme="light"] .asset-detail-media-node.is-video-player-expanded.is-selected .asset-detail-video-player-window,
+html[data-theme="light"] .asset-detail-media-node.is-video-player-expanded.is-selected-via-group .asset-detail-video-player-window {
+  border-color: rgb(223 195 132) !important;
+  box-shadow: 0 0 10px rgb(223 195 132 / .28) !important;
+}
 html[data-theme="light"] .asset-detail-media-node-clip .asset-detail-video-center-play-socket {
   background: radial-gradient(circle at 50% 50%, var(--gw-control-bg) 0%, var(--gw-surface-panel) 100%) !important;
   border-color: var(--gw-border) !important;
