@@ -1,0 +1,734 @@
+/**  * Copyright 2026 qinxuedong (Gods-Workbench Authors)  * SPDX-License-Identifier: FSL-1.1-Apache-2.0  *  * Licensed under the Functional Source License, Version 1.1, Apache 2.0  * Future License (the "License"); you may not use this file except in  * compliance with the License. You may obtain a copy of the License at  *     https://fsl.software/  *  * Unless required by applicable law or agreed to in writing, software  * distributed under the License is distributed on an "AS IS" BASIS,  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  * See the License for the specific language governing permissions and  * limitations under the License.  */  /**
+ * QIN-780 画布交互补丁测试：Tab 节点菜单根因回归、端口圆点直拖连线、点击连线选中/删除、界面提示一致。
+ * 复用 QIN-768 的迷你 DOM 宿主，补充 :not() 选择器、contains 与 getComputedStyle 以加载真实 shortcuts.js。
+ */ import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+const CATALOG_FIXTURE = {
+  version: 'gw.canvas-node-catalog/v1',
+  total: 15,
+  categories: [
+    { category: 'input_asset', label: '输入与素材', kinds: ['text_prompt', 'image_asset', 'video_asset', 'audio_asset'] },
+    { category: 'script_camera', label: '编剧与镜头', kinds: ['llm_generate', 'shot_frame', 'camera_radar'] },
+    { category: 'ai_generate', label: 'AI 多模态生成', kinds: ['image_generate', 'video_i2v', 'audio_tts', 'workflow_tool'] },
+    { category: 'review_control', label: '审批与控流', kinds: ['gate', 'contact_sheet'] },
+    { category: 'group_export', label: '编组与落盘', kinds: ['scene_swimlane', 'project_export'] },
+  ],
+  nodes: [
+    { kind: 'text_prompt', category: 'input_asset', category_label: '输入与素材', label_zh: '文本提示词', icon_key: 'text-prompt', description: '提示词', inputs: [], outputs: [{ port_id: 'text', label: '文本输出', data_type: 'TEXT' }], params_schema: { required: ['text'] }, default_params: { text: '', negative_prompt: '' } },
+    { kind: 'image_asset', category: 'input_asset', category_label: '输入与素材', label_zh: '图像素材', icon_key: 'image-asset', description: '参考图', inputs: [], outputs: [{ port_id: 'image', label: '图像输出', data_type: 'IMAGE' }], params_schema: {}, default_params: { asset_id: null, display_path: null } },
+    { kind: 'video_asset', category: 'input_asset', category_label: '输入与素材', label_zh: '视频素材', icon_key: 'video-asset', description: '参考视频', inputs: [], outputs: [{ port_id: 'video', label: '视频输出', data_type: 'VIDEO' }], params_schema: {}, default_params: { asset_id: null, display_path: null } },
+    { kind: 'audio_asset', category: 'input_asset', category_label: '输入与素材', label_zh: '音频素材', icon_key: 'audio-asset', description: '参考音频', inputs: [], outputs: [{ port_id: 'audio', label: '音频输出', data_type: 'AUDIO' }], params_schema: {}, default_params: { asset_id: null, display_path: null } },
+    { kind: 'llm_generate', category: 'script_camera', category_label: '编剧与镜头', label_zh: '大模型编剧', icon_key: 'llm-generate', description: 'LLM', inputs: [{ port_id: 'prompt', label: '文本输入', data_type: 'TEXT' }, { port_id: 'reference_image', label: '参考图', data_type: 'IMAGE' }], outputs: [{ port_id: 'text', label: '生成文本', data_type: 'TEXT' }], params_schema: {}, default_params: { system_prompt: '', prompt: '', model: '', temperature: 0.7, max_tokens: 1024 } },
+    { kind: 'shot_frame', category: 'script_camera', category_label: '编剧与镜头', label_zh: '分镜镜头卡', icon_key: 'shot-frame', description: '分镜', inputs: [{ port_id: 'script', label: '分镜文本', data_type: 'TEXT' }, { port_id: 'keyframe', label: '参考关键帧', data_type: 'IMAGE' }, { port_id: 'camera', label: '机位参数', data_type: 'TEXT' }], outputs: [{ port_id: 'shot_spec', label: '镜头规格', data_type: 'TEXT' }, { port_id: 'keyframe', label: '关键帧', data_type: 'IMAGE' }], params_schema: {}, default_params: { shot_code: 'SC01_SH001', shot_size: 'medium', duration_sec: 3.0, aspect_ratio: '16:9' } },
+    { kind: 'camera_radar', category: 'script_camera', category_label: '编剧与镜头', label_zh: '机位雷达', icon_key: 'camera-radar', description: '机位', inputs: [{ port_id: 'context', label: '镜头上下文', data_type: 'TEXT' }], outputs: [{ port_id: 'camera_prompt', label: '机位描述', data_type: 'TEXT' }], params_schema: {}, default_params: { focal_length_mm: 35, movement: 'static', azimuth_deg: 0, elevation_deg: 0 } },
+    { kind: 'image_generate', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: 'AI 图像生成', icon_key: 'image-generate', description: '生图', inputs: [{ port_id: 'prompt', label: '提示词', data_type: 'TEXT' }, { port_id: 'reference_image', label: '参考图', data_type: 'IMAGE' }], outputs: [{ port_id: 'image', label: '生成图像', data_type: 'IMAGE' }], params_schema: {}, default_params: { provider_id: '', model: '', prompt: '', aspect_ratio: '16:9', resolution_type: '2k', bucket: '02_references' } },
+    { kind: 'video_i2v', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: 'AI 图生视频', icon_key: 'video-i2v', description: '图生视频', inputs: [{ port_id: 'image', label: '首帧图像', data_type: 'IMAGE' }, { port_id: 'prompt', label: '运镜提示词', data_type: 'TEXT' }], outputs: [{ port_id: 'video', label: '生成视频', data_type: 'VIDEO' }], params_schema: {}, default_params: { provider_id: '', model: '', prompt: '', duration_sec: 5, aspect_ratio: '16:9', bucket: '04_clips' } },
+    { kind: 'audio_tts', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: '语音合成 / 样片音轨', icon_key: 'audio-tts', description: '语音合成', inputs: [{ port_id: 'text', label: '台词文本', data_type: 'TEXT' }], outputs: [{ port_id: 'audio', label: '合成音频', data_type: 'AUDIO' }], params_schema: {}, default_params: { text: '', voice: 'default', speed: 1.0, bucket: '03_animatic' } },
+    { kind: 'workflow_tool', category: 'ai_generate', category_label: 'AI 多模态生成', label_zh: '工作流工具节点', icon_key: 'workflow-tool', description: '外部工作流', inputs: [{ port_id: 'prompt', label: '文本参数', data_type: 'TEXT' }, { port_id: 'image', label: '图像输入', data_type: 'IMAGE' }, { port_id: 'video', label: '视频输入', data_type: 'VIDEO' }, { port_id: 'latent', label: '潜空间输入', data_type: 'LATENT' }], outputs: [{ port_id: 'image', label: '图像输出', data_type: 'IMAGE' }, { port_id: 'video', label: '视频输出', data_type: 'VIDEO' }, { port_id: 'text', label: '元数据输出', data_type: 'TEXT' }], params_schema: { required: ['workflow_id'] }, default_params: { workflow_id: '', platform: 'local_workflow', prompt_graph: {}, parameters: {}, bucket: '02_references' } },
+    { kind: 'gate', category: 'review_control', category_label: '审批与控流', label_zh: '门禁审批节点', icon_key: 'gate', description: '审批门禁', inputs: [{ port_id: 'in', label: '条件输入', data_type: 'CONDITION' }], outputs: [{ port_id: 'true', label: '通过分支', data_type: 'CONDITION' }, { port_id: 'false', label: '驳回分支', data_type: 'CONDITION' }], params_schema: {}, default_params: { decision_type: 'boolean', require_human_review: true, options: [], threshold: 70.0 } },
+    { kind: 'contact_sheet', category: 'review_control', category_label: '审批与控流', label_zh: '分镜联系表', icon_key: 'contact-sheet', description: '印样', inputs: [{ port_id: 'images', label: '图像输入', data_type: 'IMAGE' }], outputs: [{ port_id: 'sheet', label: '联系表图像', data_type: 'IMAGE' }, { port_id: 'manifest', label: '审阅清单', data_type: 'TEXT' }], params_schema: {}, default_params: { columns: 3, title: 'contact_sheet', bucket: '02_references' } },
+    { kind: 'scene_swimlane', category: 'group_export', category_label: '编组与落盘', label_zh: '场次泳道编组', icon_key: 'scene-swimlane', description: '泳道', inputs: [{ port_id: 'in', label: '编组输入', data_type: 'TEXT' }], outputs: [{ port_id: 'out', label: '编组输出', data_type: 'TEXT' }], params_schema: {}, default_params: { scene_code: 'SC01', label: '场次 01', member_ids: [] } },
+    { kind: 'project_export', category: 'group_export', category_label: '编组与落盘', label_zh: '项目落盘导出', icon_key: 'project-export', description: '导出', inputs: [{ port_id: 'video', label: '视频输入', data_type: 'VIDEO' }, { port_id: 'image', label: '图像输入', data_type: 'IMAGE' }, { port_id: 'audio', label: '音频输入', data_type: 'AUDIO' }, { port_id: 'text', label: '清单输入', data_type: 'TEXT' }], outputs: [{ port_id: 'export_manifest', label: '导出回执', data_type: 'TEXT' }], params_schema: {}, default_params: { bucket: '05_exports', export_name: 'canvas_export', episode_code: null } },
+  ],
+};
+
+// 轻量真实 DOM 宿主：支持属性、dataset、classList、HTML 片段解析、事件冒泡、querySelector/All、焦点
+function createDomHost(fetchImpl) {
+  const storageMap = new Map();
+  const localStorage = {
+    getItem: (k) => (storageMap.has(String(k)) ? storageMap.get(String(k)) : null),
+    setItem: (k, v) => { storageMap.set(String(k), String(v)); },
+    removeItem: (k) => { storageMap.delete(String(k)); },
+    clear: () => { storageMap.clear(); },
+  };
+
+  class MiniEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      this.bubbles = init.bubbles !== false;
+      this.cancelable = init.cancelable !== false;
+      this.defaultPrevented = false;
+      this._stopped = false;
+      this.target = null;
+      this.currentTarget = null;
+      Object.assign(this, init);
+    }
+    preventDefault() { this.defaultPrevented = true; }
+    stopPropagation() { this._stopped = true; }
+  }
+
+  function attrToDatasetKey(attr) {
+    return attr.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+  }
+
+  function datasetKeyToAttr(key) {
+    return `data-${key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+  }
+
+  class MiniElement {
+    constructor(tagName, ownerDocument) {
+      this.nodeType = 1;
+      this.tagName = String(tagName || 'div').toUpperCase();
+      this.ownerDocument = ownerDocument;
+      this.parentNode = null;
+      this.children = [];
+      this.attributes = new Map();
+      this.style = {};
+      this.listeners = new Map();
+      this.hidden = false;
+      this.disabled = false;
+      this.value = '';
+      this.checked = false;
+      this.type = '';
+      this.id = '';
+      this._textContent = '';
+      this._innerHTML = '';
+      this.offsetWidth = 256;
+      this.offsetHeight = 180;
+      const self = this;
+      this.classList = {
+        _set() { return new Set(String(self.attributes.get('class') || '').split(/\s+/).filter(Boolean)); },
+        _save(s) { self.attributes.set('class', Array.from(s).join(' ')); },
+        add(...cls) { const s = this._set(); cls.forEach((c) => c && s.add(c)); this._save(s); },
+        remove(...cls) { const s = this._set(); cls.forEach((c) => s.delete(c)); this._save(s); },
+        toggle(c, force) {
+          const s = this._set();
+          const has = s.has(c);
+          const next = force === undefined ? !has : Boolean(force);
+          if (next) s.add(c); else s.delete(c);
+          this._save(s);
+          return next;
+        },
+        contains(c) { return this._set().has(c); },
+      };
+      this.dataset = new Proxy({}, {
+        get(_, prop) {
+          return self.attributes.get(datasetKeyToAttr(String(prop)));
+        },
+        set(_, prop, val) {
+          self.attributes.set(datasetKeyToAttr(String(prop)), String(val));
+          return true;
+        },
+      });
+    }
+    get className() { return this.attributes.get('class') || ''; }
+    set className(val) { this.attributes.set('class', String(val || '')); }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === this.ownerDocument.body || cur === this.ownerDocument.documentElement) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    get textContent() {
+      if (this.children.length) {
+        return this.children.map((c) => c.textContent).join('') || this._textContent;
+      }
+      return this._textContent;
+    }
+    set textContent(v) {
+      this.children = [];
+      this._textContent = String(v ?? '');
+      this._innerHTML = this._textContent;
+    }
+    get innerHTML() { return this._innerHTML; }
+    set innerHTML(html) {
+      this._innerHTML = String(html ?? '');
+      this.children = [];
+      parseHtmlInto(this, this._innerHTML, this.ownerDocument);
+    }
+    setAttribute(name, value) {
+      const k = String(name).toLowerCase();
+      const v = String(value ?? '');
+      this.attributes.set(k, v);
+      if (k === 'id') this.id = v;
+      if (k === 'value') this.value = v;
+      if (k === 'type') this.type = v;
+      if (k === 'disabled') this.disabled = true;
+      if (k === 'checked') this.checked = true;
+      if (k === 'hidden') this.hidden = true;
+    }
+    getAttribute(name) {
+      const k = String(name).toLowerCase();
+      return this.attributes.has(k) ? this.attributes.get(k) : null;
+    }
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+      }
+      return child;
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatchEvent(event) {
+      const ev = event instanceof MiniEvent ? event : new MiniEvent(event.type || 'event', event);
+      ev.target = ev.target || this;
+      let cur = this;
+      while (cur) {
+        ev.currentTarget = cur;
+        const fns = cur.listeners.get(ev.type) || [];
+        for (const fn of [...fns]) fn.call(cur, ev);
+        if (ev._stopped || !ev.bubbles) break;
+        cur = cur.parentNode;
+      }
+      if (!ev._stopped && ev.bubbles && this.ownerDocument._win) {
+        const wFns = this.ownerDocument._win._listeners.get(ev.type) || [];
+        ev.currentTarget = this.ownerDocument._win;
+        for (const fn of [...wFns]) fn.call(this.ownerDocument._win, ev);
+      }
+      return !ev.defaultPrevented;
+    }
+    focus() { this.ownerDocument.activeElement = this; }
+    click() { this.dispatchEvent(new MiniEvent('click', { bubbles: true })); }
+    getBoundingClientRect() {
+      const left = Number.parseFloat(this.style.left) || 0;
+      const top = Number.parseFloat(this.style.top) || 0;
+      return { left, top, width: this.offsetWidth, height: this.offsetHeight, right: left + this.offsetWidth, bottom: top + this.offsetHeight };
+    }
+    matches(selector) {
+      return selector.split(',').some((part) => matchSingleSelector(this, part.trim()));
+    }
+    closest(selector) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches(selector)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = (el) => {
+        for (const ch of el.children) {
+          if (ch.matches(selector)) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    }
+  }
+
+  function matchSingleSelector(el, sel) {
+    if (!sel) return false;
+    // 简化支持：tag, #id, .class, [attr], [attr="val"] 以及空格后代组合
+    const parts = sel.split(/\s+/).filter(Boolean);
+    const leaf = parts[parts.length - 1];
+    if (!matchAtom(el, leaf)) return false;
+    if (parts.length === 1) return true;
+    let anc = el.parentNode;
+    let idx = parts.length - 2;
+    while (anc && idx >= 0) {
+      if (matchAtom(anc, parts[idx])) idx -= 1;
+      anc = anc.parentNode;
+    }
+    return idx < 0;
+  }
+
+  function matchAtom(el, atom) {
+    let rem = atom;
+    const tagMatch = rem.match(/^([a-zA-Z0-9_-]+)/);
+    if (tagMatch) {
+      if (el.tagName !== tagMatch[1].toUpperCase()) return false;
+      rem = rem.slice(tagMatch[1].length);
+    }
+    const idMatches = [...rem.matchAll(/#([a-zA-Z0-9_-]+)/g)];
+    for (const m of idMatches) {
+      if (el.id !== m[1]) return false;
+    }
+    const clsMatches = [...rem.matchAll(/\.([a-zA-Z0-9_-]+)/g)];
+    for (const m of clsMatches) {
+      if (!el.classList.contains(m[1])) return false;
+    }
+    const notMatches = [...rem.matchAll(/:not\(([^)]+)\)/g)];
+    for (const m of notMatches) {
+      if (matchAtom(el, m[1])) return false;
+      rem = rem.replace(m[0], '');
+    }
+    const attrMatches = [...rem.matchAll(/\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g)];
+    for (const m of attrMatches) {
+      const key = m[1].toLowerCase();
+      const expected = m[2] ?? m[3] ?? m[4];
+      const actual = el.getAttribute(key);
+      if (actual === null) return false;
+      if (expected !== undefined && actual !== expected) return false;
+    }
+    return true;
+  }
+
+  const VOID_TAGS = new Set(['input', 'img', 'br', 'hr', 'meta', 'link', 'circle', 'line', 'path']);
+
+  function parseHtmlInto(root, html, doc) {
+    const stack = [root];
+    const tokenRe = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9_-]+)\s*>|<([a-zA-Z0-9_-]+)([^>]*?)(\/?)>|([^<]+)/g;
+    let m;
+    while ((m = tokenRe.exec(html)) !== null) {
+      const parent = stack[stack.length - 1];
+      if (m[1]) {
+        const closeTag = m[1].toUpperCase();
+        for (let i = stack.length - 1; i > 0; i -= 1) {
+          if (stack[i].tagName === closeTag) {
+            stack.length = i;
+            break;
+          }
+        }
+      } else if (m[2]) {
+        const tag = m[2].toLowerCase();
+        const el = new MiniElement(tag, doc);
+        const attrStr = m[3] || '';
+        const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+        let am;
+        while ((am = attrRe.exec(attrStr)) !== null) {
+          const val = am[2] ?? am[3] ?? am[4] ?? '';
+          el.setAttribute(am[1], val);
+        }
+        parent.appendChild(el);
+        if (!m[4] && !VOID_TAGS.has(tag)) stack.push(el);
+      } else if (m[5]) {
+        const txt = m[5];
+        if (txt.trim()) {
+          parent._textContent = (parent._textContent || '') + txt;
+        }
+      }
+    }
+  }
+
+  const document = {
+    readyState: 'complete',
+    activeElement: null,
+    documentElement: null,
+    body: null,
+    _win: null,
+    createElement(tag) { return new MiniElement(tag, document); },
+    getElementById(id) { return document.body.querySelector(`#${id}`); },
+    querySelector(sel) { return document.body.querySelector(sel); },
+    querySelectorAll(sel) { return document.body.querySelectorAll(sel); },
+    addEventListener() {},
+  };
+  document.documentElement = new MiniElement('html', document);
+  document.body = new MiniElement('body', document);
+  document.documentElement.appendChild(document.body);
+
+  // 搭建 storyboard.html?view=canvas 画布工作台真实 DOM 结构
+  document.body.innerHTML = `
+    <div id="canvasWorkspaceStage" class="canvas-workspace-stage">
+      <h2 id="workspaceCanvasTitle">测试画布</h2>
+      <span id="workspaceCanvasIdTag">cv-test</span>
+      <span id="workspaceCanvasVersion">v1</span>
+      <span id="workspaceCanvasSaveState" data-save-status="clean">已同步</span>
+      <span id="workspaceCanvasZoomLabel">100%</span>
+      <button id="btnOpenCanvasNodeMenu" type="button">添加节点</button>
+      <button id="btnSaveCanvasTopology" type="button">保存拓扑</button>
+      <button id="btnCanvasZoomReset" type="button">100%</button>
+      <button id="btnCanvasWorkspaceHelp" type="button" aria-expanded="false" aria-controls="canvasWorkspaceHelpPanel">操作提示</button>
+      <button id="btnExportCanvasGodmap" type="button">导出</button>
+      <input id="probeInput" type="text" />
+      <div id="canvasWorkspaceBanner" hidden></div>
+      <div id="canvasTopologyContainer">
+        <div id="canvasTopologyStage">
+          <div id="canvasTopologyViewport">
+            <svg id="canvasTopologyWiresSvg"></svg>
+            <div id="canvasTopologyNodesLayer"></div>
+          </div>
+          <div id="canvasMarqueeRect" hidden></div>
+        </div>
+        <div id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线 · Shift+长按左/右键拖线 · 点击连线选中/删除 · Tab 或右键空白新建节点</div>
+        <div id="canvasWorkspaceHelpPanel" hidden>
+          <div class="gw-canvas-help-title">画布工作台操作提示</div>
+          <ul class="gw-canvas-help-list"><li>拖端口圆点连线：输出端口拖到输入端口，或输入端口反向拖到输出端口</li><li>点击连线可选中，再点中点 × 删除，或按 Delete 删除；Esc 取消</li><li>Shift + 长按左键/右键：从卡片整卡拖线</li><li>Tab 或右键画布空白：新建节点</li><li>Ctrl+G 打组 / Shift+G 解组</li><li>Delete 删除选中项 · Ctrl+S 保存 · 中键平移 · 滚轮缩放</li></ul>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const winListeners = new Map();
+  const windowObj = {
+    document,
+    localStorage,
+    location: { origin: 'http://127.0.0.1:2077', search: '?view=canvas&project_id=prj-demo' },
+    URL,
+    URLSearchParams,
+    AbortController,
+    CSS: { escape: (s) => String(s) },
+    getComputedStyle: (el) => ({ display: el?.style?.display || 'block', visibility: el?.style?.visibility || 'visible' }),
+    Element: MiniElement,
+    CustomEvent: class CustomEvent extends MiniEvent {
+      constructor(type, init = {}) { super(type, init); this.detail = init.detail; }
+    },
+    _listeners: winListeners,
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    dispatchEvent(ev) {
+      const fns = winListeners.get(ev.type) || [];
+      for (const fn of [...fns]) fn.call(windowObj, ev);
+    },
+    fetch: fetchImpl,
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  windowObj.window = windowObj;
+  windowObj.globalThis = windowObj;
+  document._win = windowObj;
+
+  const ctx = vm.createContext(windowObj);
+  const scripts = [
+    'web/js/modules/canvas-gate-node.js',
+    'web/js/modules/canvas-node-cards.js',
+    'web/js/modules/canvas-node-menu.js',
+    'web/js/modules/canvas-workspace.js',
+  ];
+  for (const rel of scripts) {
+    const code = readFileSync(path.join(ROOT, rel), 'utf-8');
+    vm.runInContext(code, ctx, { filename: rel });
+  }
+
+  return { window: windowObj, document, MiniEvent, localStorage, ctx };
+}
+
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async json() { return JSON.parse(JSON.stringify(body)); },
+  };
+}
+ const TOPOLOGY_BASE = {
+  canvas_id: 'cv-780',
+  project_id: 'prj-demo',
+  version: 2,
+  nodes: [
+    { entity_id: 'nd-prompt', kind: 'text_prompt', position: { x: 100, y: 120 } },
+    { entity_id: 'nd-imagegen', kind: 'image_generate', position: { x: 620, y: 120 } },
+    { entity_id: 'nd-imageasset', kind: 'image_asset', position: { x: 100, y: 420 } },
+  ],
+  connections: [
+    { connection_id: 'conn-1', from: 'nd-prompt', to: 'nd-imagegen', from_port: 'text', to_port: 'prompt', data_type: 'TEXT' },
+    { connection_id: 'conn-2', from: 'nd-imageasset', to: 'nd-imagegen', from_port: 'image', to_port: 'reference_image', data_type: 'IMAGE' },
+  ],
+};
+
+function createCanvasHost(options = {}) {
+  const patches = [];
+  const topology = options.topology || TOPOLOGY_BASE;
+  const host = createDomHost(async (url, init = {}) => {
+    const u = String(url);
+    const method = String(init.method || 'GET').toUpperCase();
+    if (u.endsWith('/api/canvases/node-catalog')) return jsonResponse(CATALOG_FIXTURE);
+    if (u.includes('/api/asset-registry/assets')) return jsonResponse({ assets: [] });
+    if (u.includes('/api/canvases/cv-780')) {
+      if (method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        patches.push(body);
+        return jsonResponse({ canvas: { canvas_id: 'cv-780', version: (Number(body.expected_version) || 1) + 1 } });
+      }
+      return jsonResponse(JSON.parse(JSON.stringify(topology)));
+    }
+    return jsonResponse({}, 404);
+  });
+  host.patches = patches;
+  return host;
+}
+
+test('AC1：Tab 打开节点菜单与输入框让位；已关闭的隐藏弹窗不再被 shortcuts 当作打开焦点域吞掉 Tab', async () => {
+  const host = createCanvasHost({ topology: { ...TOPOLOGY_BASE, connections: [] } });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Tab' }));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(host.window.GWCanvasNodeMenu.isOpen(), true, '焦点在 body 时按 Tab 应打开节点创建菜单');
+
+  const backdrop = host.document.getElementById('gwCanvasNodeMenuBackdrop');
+  assert.ok(backdrop, 'Tab 打开菜单后应生成菜单背景层');
+  host.window.GWCanvasNodeMenu.close();
+  assert.equal(host.window.GWCanvasNodeMenu.isOpen(), false);
+  // Mini DOM 的 hidden 为普通属性，补写 hidden 特性以对齐真实浏览器中 hidden 属性与特性同步的状态
+  if (backdrop.hidden) backdrop.setAttribute('hidden', '');
+
+  const probeInput = host.document.getElementById('probeInput');
+  host.document.activeElement = probeInput;
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Tab' }));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(host.window.GWCanvasNodeMenu.isOpen(), false, '焦点在输入框时 Tab 应让位给原生输入控件');
+  host.document.activeElement = host.document.body;
+
+  // 加载真实 shortcuts.js，验证 Tab 根因：隐藏外层背景的 role=dialog 面板不再被当作打开表面
+  const shortcutsCode = readFileSync(path.join(ROOT, 'web/js/modules/shortcuts.js'), 'utf-8');
+  vm.runInContext(shortcutsCode, host.ctx, { filename: 'web/js/modules/shortcuts.js' });
+  const shortcuts = host.window.WorkbenchShortcuts;
+  assert.ok(shortcuts && typeof shortcuts.handleKeydown === 'function');
+
+  const makeTabEvent = () => {
+    const ev = {
+      key: 'Tab', target: host.document.body, defaultPrevented: false, stopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopImmediatePropagation() { this.stopped = true; },
+    };
+    return ev;
+  };
+
+  // 菜单已关闭（背景 hidden + hidden 特性），面板仍在 DOM 中：Tab 不应被 shortcuts 拦截
+  const closedEv = makeTabEvent();
+  assert.equal(shortcuts.trapTab(closedEv), false, '隐藏弹窗面板不应被识别为打开焦点域');
+  shortcuts.handleKeydown(closedEv);
+  assert.equal(closedEv.defaultPrevented, false, '关闭菜单后 Tab 不应被 shortcuts preventDefault');
+  assert.equal(closedEv.stopped, false, '关闭菜单后 Tab 不应被 shortcuts stopImmediatePropagation');
+
+  // 菜单打开时：面板可见，Tab 仍应被限制在弹窗内（防止过度放宽）
+  host.document.activeElement = host.document.body;
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Tab' }));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(host.window.GWCanvasNodeMenu.isOpen(), true);
+  backdrop.hidden = false;
+  backdrop.attributes.delete('hidden');
+  const openEv = makeTabEvent();
+  assert.equal(shortcuts.trapTab(openEv), true, '可见的节点创建弹窗仍应困住 Tab 焦点');
+  assert.equal(openEv.defaultPrevented, true);
+  assert.equal(openEv.stopped, true);
+  const trapPanel = backdrop.querySelector('.gw-canvas-node-menu-panel');
+  assert.ok(trapPanel.contains(host.document.activeElement), 'Tab 应将焦点留在弹窗内部可聚焦控件上');
+  assert.notEqual(host.document.activeElement, host.document.body, 'Tab 不应把焦点放回弹窗外的主体');
+});
+
+test('AC2：端口圆点直拖连线（输出→输入、输入→输出反向、类型不兼容提示、Esc/落空取消、落盘与 Shift 拖线回归）', async () => {
+  const host = createCanvasHost({ topology: { ...TOPOLOGY_BASE, connections: [] } });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+
+  const nodeEl = (id) => host.document.querySelector(`[data-node-id="${id}"]`);
+  const portEl = (nodeId, type, portId) => nodeEl(nodeId).querySelector(`.port-item[data-port-type="${type}"][data-port-id="${portId}"]`);
+  const fire = (el, type, init = {}) => el.dispatchEvent(new host.MiniEvent(type, { bubbles: true, ...init }));
+
+  // 1) 正向：按住输出端口圆点拖到输入端口松手
+  fire(portEl('nd-prompt', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 170 });
+  assert.equal(engine.wiringState?.mode, 'port');
+  assert.equal(engine.isDraggingNode, false, '端口按下不得触发节点拖拽');
+  assert.equal(engine.isMarquee, false, '端口按下不得触发画布框选');
+  assert.ok(host.document.querySelector('.gw-canvas-wire-preview'), '拖端口时应出现连线预览虚线');
+  assert.equal(portEl('nd-imagegen', 'in', 'prompt').classList.contains('is-port-drop-candidate'), true, '兼容输入端口应高亮为可落点');
+  assert.equal(portEl('nd-imagegen', 'in', 'reference_image').classList.contains('is-port-drop-candidate'), false, '类型不兼容端口不应高亮');
+  assert.equal(portEl('nd-prompt', 'out', 'text').classList.contains('is-port-wiring-source'), true, '源端口应有拖线标记');
+  // 真机回归：拖动手柄进入多输入目标卡片时，不得再触发 Shift 模式的多端口放大选择器拦截落点
+  fire(nodeEl('nd-imagegen'), 'mouseenter');
+  assert.equal(host.document.querySelector('[data-port-picker="in"]'), null, '端口拖线不得弹出多端口放大选择器');
+  assert.equal(engine.wiringState?.mode, 'port', '进入目标卡片后仍保持端口拖线模式');
+
+  const targetPort = portEl('nd-imagegen', 'in', 'prompt');
+  fire(targetPort, 'mousemove', { clientX: 620, clientY: 170 });
+  assert.equal(targetPort.classList.contains('is-port-drop-target'), true, '悬停兼容端口应高亮为可落点');
+  fire(targetPort, 'mouseup', { button: 0, clientX: 620, clientY: 170 });
+  assert.equal(engine.wiringState, null, '松手后应清空拖线状态');
+  assert.equal(engine.connections.length, 1, '输出端口拖到输入端口应创建连线');
+  assert.equal(engine.connections[0].from_node, 'nd-prompt');
+  assert.equal(engine.connections[0].from_port, 'text');
+  assert.equal(engine.connections[0].to_node, 'nd-imagegen');
+  assert.equal(engine.connections[0].to_port, 'prompt');
+  assert.equal(engine.isDirty, true, '连线后应置 dirty');
+  assert.equal(host.document.querySelector('.gw-canvas-wire-preview'), null, '落线后不得残留预览');
+  assert.equal(host.document.querySelectorAll('.port-item.is-port-wiring-source').length, 0, '落线后应清理端口高亮');
+
+  // 2) 反向：按住输入端口圆点拖到输出端口松手
+  fire(portEl('nd-imagegen', 'in', 'reference_image'), 'mousedown', { button: 0, clientX: 620, clientY: 192 });
+  assert.equal(engine.wiringState?.mode, 'port');
+  assert.equal(engine.wiringState.sourceDirection, 'in');
+  const outPort = portEl('nd-imageasset', 'out', 'image');
+  assert.equal(outPort.classList.contains('is-port-drop-candidate'), true, '反向拖线时兼容输出端口应高亮');
+  fire(outPort, 'mouseup', { button: 0, clientX: 356, clientY: 464 });
+  assert.equal(engine.connections.length, 2, '输入端口反向拖到输出端口应创建连线');
+  assert.equal(engine.connections[1].from_node, 'nd-imageasset');
+  assert.equal(engine.connections[1].from_port, 'image');
+  assert.equal(engine.connections[1].to_node, 'nd-imagegen');
+  assert.equal(engine.connections[1].to_port, 'reference_image');
+
+  // 3) 类型不兼容：TEXT 输出口拖到 IMAGE 输入口，不建线并给出可见提示
+  fire(portEl('nd-prompt', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 170 });
+  const incompatible = portEl('nd-imagegen', 'in', 'reference_image');
+  fire(incompatible, 'mousemove', { clientX: 620, clientY: 192 });
+  assert.equal(incompatible.classList.contains('is-port-drop-incompatible'), true, '不兼容目标端口应标记为不可落');
+  fire(incompatible, 'mouseup', { button: 0, clientX: 620, clientY: 192 });
+  assert.equal(engine.connections.length, 2, '类型不兼容不得建线');
+  const notice = host.document.querySelector('[data-canvas-notice]');
+  assert.ok(notice, '类型不兼容应有一次性可见提示');
+  assert.equal(notice.hidden, false);
+  assert.match(notice.textContent, /端口类型不兼容/);
+
+  // 4) Esc 取消拖线
+  fire(portEl('nd-prompt', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 170 });
+  assert.ok(engine.wiringState);
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+  assert.equal(engine.wiringState, null, 'Esc 应取消端口拖线');
+  assert.equal(host.document.querySelector('.gw-canvas-wire-preview'), null, 'Esc 取消后不得残留预览');
+  assert.equal(engine.connections.length, 2);
+
+  // 5) 落空取消
+  fire(portEl('nd-prompt', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 170 });
+  host.document.getElementById('canvasTopologyStage').dispatchEvent(new host.MiniEvent('mouseup', { button: 0, clientX: 900, clientY: 700 }));
+  assert.equal(engine.wiringState, null, '落空松手应取消拖线');
+  assert.equal(engine.connections.length, 2, '落空不得建线');
+
+  // 6) 保存拓扑落盘载荷包含新连线（CAS expected_version 来自服务端 v2）
+  const saveRes = await engine.saveTopology();
+  assert.equal(saveRes.ok, true);
+  assert.equal(host.patches.length, 1);
+  assert.equal(host.patches[0].expected_version, 2);
+  assert.equal(host.patches[0].connections.length, 2);
+  assert.equal(engine.saveStatus, 'clean');
+
+  // 7) 既有 Shift 整卡拖线入口保持可用
+  fire(nodeEl('nd-prompt'), 'mousedown', { button: 0, shiftKey: true, clientX: 200, clientY: 170 });
+  assert.equal(engine.wiringState?.mode, 'shift', 'Shift+左键仍应进入整卡拖线模式');
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+  assert.equal(engine.wiringState, null);
+});
+
+test('AC3：点击连线选中并显示删除按钮，点击 × 或 Delete 删除，点击空白/Esc 取消，删线后保存无残留', async () => {
+  const host = createCanvasHost();
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+
+  const wireGroups = () => host.document.querySelectorAll('.wire-group');
+  const firstHit = () => wireGroups()[0].querySelector('.canvas-topology-wire-hit');
+  assert.equal(wireGroups().length, 2);
+  const hitPath = firstHit();
+  assert.ok(hitPath, '每条连线应带透明命中路径');
+  assert.equal(hitPath.getAttribute('stroke-width'), '14');
+  assert.equal(hitPath.getAttribute('pointer-events'), 'stroke');
+
+  // 点击连线 mousedown 不得穿透到画布空白框选
+  hitPath.dispatchEvent(new host.MiniEvent('mousedown', { bubbles: true, button: 0, clientX: 400, clientY: 170 }));
+  assert.equal(engine.isMarquee, false, '点击连线不得触发画布空白框选');
+  assert.equal(engine.selectedConnectionId, null, 'mousedown 阶段尚未选中连线');
+
+  // click 选中第一条连线
+  hitPath.dispatchEvent(new host.MiniEvent('click', { bubbles: true }));
+  assert.equal(engine.selectedConnectionId, 'conn-1');
+  const selectedGroup = host.document.querySelector('.wire-group.is-selected');
+  assert.ok(selectedGroup, '选中的连线应加 is-selected 高亮');
+  assert.equal(selectedGroup.getAttribute('data-connection-id'), 'conn-1');
+  const otherGroup = wireGroups().find((g) => g.getAttribute('data-connection-id') === 'conn-2');
+  assert.ok(otherGroup);
+  assert.equal(otherGroup.querySelector('.canvas-topology-wire-base').getAttribute('stroke-opacity'), '0.24', '未选中的连线应弱化');
+  const deleteBtn = host.document.querySelector('[data-wire-delete-id]');
+  assert.ok(deleteBtn, '选中连线后应显示中点删除按钮');
+  assert.equal(deleteBtn.getAttribute('data-wire-delete-id'), 'conn-1');
+
+  // 点击 × 删除第一条连线
+  deleteBtn.dispatchEvent(new host.MiniEvent('click', { bubbles: true }));
+  assert.equal(engine.connections.length, 1, '点击删除按钮应删除对应连线');
+  assert.equal(engine.connections[0].connection_id, 'conn-2');
+  assert.equal(engine.selectedConnectionId, null);
+  assert.equal(host.document.querySelector('.gw-canvas-wire-delete'), null);
+  assert.equal(engine.isDirty, true);
+  assert.equal(wireGroups().length, 1, '删除后重绘不得残留孤立连线节点');
+
+  // 点击剩余连线后按 Delete 删除
+  wireGroups()[0].querySelector('.canvas-topology-wire-hit').dispatchEvent(new host.MiniEvent('click', { bubbles: true }));
+  assert.equal(engine.selectedConnectionId, 'conn-2');
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Delete' }));
+  assert.equal(engine.connections.length, 0, '选中连线后按 Delete 应删除连线');
+  assert.equal(wireGroups().length, 0);
+  assert.equal(host.document.querySelector('.canvas-topology-wire-hit'), null, '删除后不得残留孤立 SVG 路径');
+
+  // 保存载荷确认连线已删除
+  const saveRes = await engine.saveTopology();
+  assert.equal(saveRes.ok, true);
+  assert.equal(host.patches.length, 1);
+  assert.equal(host.patches[0].connections.length, 0);
+
+  // Esc 取消连线选中 & 点击空白清除选中
+  const created = engine.addConnection('nd-prompt', 'text', 'nd-imagegen', 'prompt', 'TEXT');
+  assert.ok(created);
+  host.document.querySelector('.wire-group .canvas-topology-wire-hit').dispatchEvent(new host.MiniEvent('click', { bubbles: true }));
+  assert.ok(engine.selectedConnectionId);
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+  assert.equal(engine.selectedConnectionId, null, 'Esc 应取消连线选中');
+  assert.equal(host.document.querySelector('.wire-group.is-selected'), null);
+
+  host.document.querySelector('.wire-group .canvas-topology-wire-hit').dispatchEvent(new host.MiniEvent('click', { bubbles: true }));
+  assert.ok(engine.selectedConnectionId);
+  host.document.getElementById('canvasTopologyStage').dispatchEvent(new host.MiniEvent('mousedown', { bubbles: true, button: 0, clientX: 900, clientY: 700 }));
+  assert.equal(engine.selectedConnectionId, null, '点击画布空白应取消连线选中');
+  host.document.getElementById('canvasTopologyStage').dispatchEvent(new host.MiniEvent('mouseup', { bubbles: true, button: 0 }));
+  assert.equal(engine.connections.length, 1, '取消选中不应改动连线');
+});
+
+test('AC4：界面操作提示与快捷键文档/i18n 文案与实际操作一致', async () => {
+  const host = createCanvasHost({ topology: { ...TOPOLOGY_BASE, connections: [] } });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+
+  const inlineHint = host.document.getElementById('canvasWorkspaceInlineHint');
+  assert.ok(inlineHint, '画布舞台应有常驻操作提示');
+  assert.match(inlineHint.textContent, /拖端口圆点连线/);
+  assert.match(inlineHint.textContent, /点击连线/);
+  assert.equal(inlineHint.textContent.includes('右下端口拖线'), false);
+
+  const helpBtn = host.document.getElementById('btnCanvasWorkspaceHelp');
+  const helpPanel = host.document.getElementById('canvasWorkspaceHelpPanel');
+  assert.ok(helpBtn && helpPanel);
+  assert.equal(helpPanel.hidden, true, '操作提示面板默认收起');
+  assert.equal(helpBtn.getAttribute('aria-expanded'), 'false');
+  helpBtn.click();
+  assert.equal(helpPanel.hidden, false, '点击「操作提示」应展开面板');
+  assert.equal(helpBtn.getAttribute('aria-expanded'), 'true');
+  const helpText = helpPanel.textContent;
+  for (const needle of ['拖端口圆点', 'Shift', '点击连线', 'Tab', '中键', '滚轮', 'Delete', 'Ctrl+G', 'Shift+G', 'Ctrl+S']) {
+    assert.ok(helpText.includes(needle), `操作提示面板应包含：${needle}`);
+  }
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+  assert.equal(helpPanel.hidden, true, 'Esc 应收起操作提示面板');
+  assert.equal(helpBtn.getAttribute('aria-expanded'), 'false');
+
+  const html = readFileSync(path.join(ROOT, 'web/pages/storyboard.html'), 'utf-8');
+  assert.ok(html.includes('id="btnCanvasWorkspaceHelp"'));
+  assert.ok(html.includes('id="canvasWorkspaceInlineHint"'));
+  assert.ok(html.includes('id="canvasWorkspaceHelpPanel"'));
+  assert.equal(html.includes('右下端口拖线'), false, '界面不得再出现与实现不符的旧提示文案');
+
+  const guide = readFileSync(path.join(ROOT, 'docs/guides/KEYBOARD-SHORTCUTS.md'), 'utf-8');
+  assert.match(guide, /端口圆点\/端口行拖动/);
+  assert.match(guide, /单击连线/);
+
+  let dict = null;
+  const fakeWindow = { StudioI18n: { register(d) { dict = d; } } };
+  vm.runInNewContext(readFileSync(path.join(ROOT, 'web/js/modules/i18n/canvas.js'), 'utf-8'), { window: fakeWindow });
+  assert.ok(dict && dict['canvas.hint']);
+  assert.match(dict['canvas.hint'].zh, /拖端口圆点连线/);
+  assert.equal(dict['canvas.hint'].zh.includes('右下端口拖线'), false);
+});

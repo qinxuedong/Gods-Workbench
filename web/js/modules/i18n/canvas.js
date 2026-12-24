@@ -119,7 +119,7 @@
         "canvas.llmNode": { zh: "LLM 节点", en: "LLM Node" },
         "canvas.modelscopeGenerate": { zh: "Modelscope生成", en: "Modelscope Generate" },
         "canvas.videoGenerateNode": { zh: "视频生成", en: "Video Generate" },
-        "canvas.hint": { zh: "拖拽画布移动，Ctrl 框选多选，拖动选中节点可一起移动。上传/提示词节点右下端口拖线到生成节点。", en: "Drag the canvas to pan. Ctrl-select multiple nodes. Drag selected nodes together. Connect upload/prompt ports to generation nodes." },
+        "canvas.hint": { zh: "拖端口圆点连线（或 Shift+长按左/右键整卡拖线），单击连线可选中并删除；Tab 或右键画布空白新建节点；中键平移、滚轮缩放。", en: "Drag port dots to connect (or Shift+drag a card). Click a wire to select and delete it. Press Tab or right-click empty canvas to create nodes. Middle-drag to pan, wheel to zoom." },
         "canvas.cropImage": { zh: "裁剪图片", en: "Crop Image" },
         "canvas.cropHint": { zh: "拖动裁剪框移动，拖右下角调整大小", en: "Drag the crop box to move it. Drag the corner to resize." },
         "canvas.editImage": { zh: "编辑图片", en: "Edit Image" },

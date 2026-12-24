@@ -116,9 +116,16 @@
       this.isMarquee = false;
       this.marqueeStart = { x: 0, y: 0 };
 
-      // Shift+左/右键多端口放大连线状态
+      // Shift+左/右键多端口放大连线状态与端口圆点直拖状态
       this.wiringState = null;
       this.portPickerEl = null;
+
+      // 连线选中/删除状态与一次性提示（QIN-780）
+      this.selectedConnectionId = null;
+      this.wireNoticeEl = null;
+      this.wireNoticeTimer = null;
+      this.helpPanelEl = null;
+      this.helpBtnEl = null;
 
       // 保存与异步并发控制
       this.isDirty = false;
@@ -161,6 +168,8 @@
       this.saveBtnEl = document.getElementById('btnSaveCanvasTopology');
       this.saveStateEl = document.getElementById('workspaceCanvasSaveState');
       this.zoomLabelEl = document.getElementById('workspaceCanvasZoomLabel');
+      this.helpPanelEl = document.getElementById('canvasWorkspaceHelpPanel');
+      this.helpBtnEl = document.getElementById('btnCanvasWorkspaceHelp');
 
       if (!this.stageEl || !this.nodesLayerEl || !this.wiresSvgEl) return;
       this.initialized = true;
@@ -176,6 +185,21 @@
       window.addEventListener('mousemove', (e) => this.onMouseMove(e));
       window.addEventListener('mouseup', (e) => this.onMouseUp(e));
       window.addEventListener('keydown', (e) => this.onKeyDown(e));
+
+      // QIN-780：连线点击命中（选中/删除），mousedown 阻断防止穿透到空白框选
+      this.wiresSvgEl.addEventListener('mousedown', (e) => this.onWiresMouseDown(e));
+      this.wiresSvgEl.addEventListener('click', (e) => this.onWiresClick(e));
+
+      // QIN-780：操作提示浮层展开/收起与点击外部关闭
+      this.helpBtnEl?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleHelpPanel();
+      });
+      document.addEventListener('mousedown', (e) => {
+        if (!this.helpPanelEl || this.helpPanelEl.hidden) return;
+        if (this.helpPanelEl.contains?.(e.target) || this.helpBtnEl?.contains?.(e.target)) return;
+        this.toggleHelpPanel(false);
+      });
 
       document.getElementById('btnExportCanvasGodmap')?.addEventListener('click', () => this.exportCurrentCanvas());
       document.getElementById('btnOpenCanvasNodeMenu')?.addEventListener('click', (e) => {
@@ -217,6 +241,7 @@
       this.runningNodeLocks.clear();
       this.closePortPicker();
       this.wiringState = null;
+      this.cleanupWiringDom();
     }
 
     async ensureCatalogLoaded(force = false) {
@@ -284,6 +309,7 @@
       this.currentCanvasMeta = { ...meta, ...(projectId ? { project_id: projectId, project: projectId } : {}) };
       this.selectedNodeId = null;
       this.selectedNodeIds.clear();
+      this.selectedConnectionId = null;
       this.nodeRuntimeStates.clear();
       this.isDirty = false;
       this.setSaveStatus('clean');
@@ -601,11 +627,15 @@
       const targetSlot = e.button === 2 ? 1 : 0; // 左键→第1输入口，右键→第2输入口
       const worldPt = this.clientToWorld(e.clientX, e.clientY);
 
+      this.cleanupWiringDom();
       this.wiringState = {
+        mode: 'shift',
         sourceNode,
         sourcePort: outPorts[0],
+        sourceDirection: 'out',
         targetSlot,
         targetNode: null,
+        hoverPort: null,
         pointerWorld: worldPt,
         phase: outPorts.length > 1 ? 'pick_out' : 'dragging',
       };
@@ -623,7 +653,8 @@
     }
 
     handleWiringHoverTarget(targetNode, clientX, clientY) {
-      if (!this.wiringState || !targetNode) return;
+      // QIN-780：多端口放大选择器只属于 Shift 整卡拖线；端口圆点直拖已精确到具体端口，不得再弹出选择器拦住落点
+      if (!this.wiringState || this.wiringState.mode !== 'shift' || !targetNode) return;
       if (targetNode.entity_id === this.wiringState.sourceNode.entity_id) return;
       if (targetNode.kind === 'scene_swimlane') return;
       if (this.wiringState.targetNode?.entity_id === targetNode.entity_id) return;
@@ -656,7 +687,279 @@
       }
       this.wiringState = null;
       this.closePortPicker();
+      this.cleanupWiringDom();
       this.renderWires();
+    }
+
+    // ------------------------------------------------------------------
+    // QIN-780：端口圆点直接拖线（输出→输入、输入→输出双向），保留 Shift 拖线
+    // ------------------------------------------------------------------
+    getPortWorldPoint(node, direction, portId) {
+      const box = this.getNodeBox(node);
+      const ports = Array.isArray(direction === 'in' ? node.in_ports : node.out_ports)
+        ? (direction === 'in' ? node.in_ports : node.out_ports)
+        : [];
+      const idx = Math.max(0, ports.findIndex((p) => String(p.port_id) === String(portId)));
+      return {
+        x: direction === 'in' ? box.x : box.x + box.width,
+        y: box.y + 44 + idx * 22,
+      };
+    }
+
+    startPortWiring(sourceNode, portEl, e) {
+      if (!this.isCanvasActive() || !sourceNode || !portEl) return false;
+      const direction = portEl.dataset?.portType === 'in' ? 'in' : 'out';
+      const ports = Array.isArray(direction === 'in' ? sourceNode.in_ports : sourceNode.out_ports)
+        ? (direction === 'in' ? sourceNode.in_ports : sourceNode.out_ports)
+        : [];
+      const portId = portEl.dataset?.portId || '';
+      const sourcePort = ports.find((p) => String(p.port_id) === String(portId))
+        || ports[Number(portEl.dataset?.portIndex) || 0]
+        || null;
+      if (!sourcePort) return false;
+
+      this.closePortPicker();
+      this.cleanupWiringDom();
+      this.selectedConnectionId = null;
+      this.wiringState = {
+        mode: 'port',
+        sourceNode,
+        sourcePort,
+        sourceDirection: direction,
+        targetSlot: 0,
+        targetNode: null,
+        hoverPort: null,
+        pointerWorld: this.clientToWorld(e.clientX, e.clientY),
+        phase: 'dragging',
+      };
+      this.refreshPortWiringHighlights();
+      this.renderWires();
+      return true;
+    }
+
+    resolvePortDrop(portEl) {
+      if (!portEl || typeof portEl.closest !== 'function') return null;
+      const nodeEl = portEl.closest('.canvas-workspace-node');
+      const nodeId = nodeEl?.dataset?.nodeId;
+      const node = nodeId ? this.nodes.find((n) => n.entity_id === nodeId) : null;
+      if (!node) return null;
+      const direction = portEl.dataset?.portType === 'in' ? 'in' : 'out';
+      const ports = Array.isArray(direction === 'in' ? node.in_ports : node.out_ports)
+        ? (direction === 'in' ? node.in_ports : node.out_ports)
+        : [];
+      const portId = portEl.dataset?.portId || '';
+      const port = ports.find((p) => String(p.port_id) === String(portId)) || null;
+      return { node, direction, port };
+    }
+
+    canConnectPorts(sourceNode, sourcePort, sourceDirection, targetNode, targetPort, targetDirection) {
+      if (!sourceNode || !sourcePort || !targetNode || !targetPort) return { ok: false, reason: 'empty' };
+      if (targetNode.entity_id === sourceNode.entity_id) return { ok: false, reason: 'self' };
+      if (targetDirection === sourceDirection) return { ok: false, reason: 'direction' };
+      const outNode = sourceDirection === 'out' ? sourceNode : targetNode;
+      const outPort = sourceDirection === 'out' ? sourcePort : targetPort;
+      const inNode = sourceDirection === 'out' ? targetNode : sourceNode;
+      const inPort = sourceDirection === 'out' ? targetPort : sourcePort;
+      if (!portsCompatible(outPort?.data_type, inPort?.data_type)) return { ok: false, reason: 'type' };
+      return {
+        ok: true,
+        outNodeId: outNode.entity_id,
+        outPortId: outPort.port_id,
+        inNodeId: inNode.entity_id,
+        inPortId: inPort.port_id,
+        dataType: outPort.data_type || inPort.data_type,
+      };
+    }
+
+    refreshPortWiringHighlights() {
+      if (!this.nodesLayerEl) return;
+      this.nodesLayerEl.querySelectorAll('.port-item').forEach((el) => {
+        el.classList.remove('is-port-wiring-source', 'is-port-drop-candidate', 'is-port-drop-target', 'is-port-drop-incompatible');
+      });
+      const ws = this.wiringState;
+      if (!ws || ws.mode !== 'port' || !ws.sourceNode || !ws.sourcePort) return;
+      const srcNodeEl = this.nodesLayerEl.querySelector(`[data-node-id="${escapeSelector(ws.sourceNode.entity_id)}"]`);
+      const srcPortEl = srcNodeEl?.querySelector?.(`.port-item[data-port-type="${ws.sourceDirection}"]`);
+      srcPortEl?.classList?.add('is-port-wiring-source');
+      const wantDirection = ws.sourceDirection === 'out' ? 'in' : 'out';
+      this.nodesLayerEl.querySelectorAll(`[data-port-type="${wantDirection}"]`).forEach((portEl) => {
+        const info = this.resolvePortDrop(portEl);
+        if (!info || !info.port) return;
+        const check = this.canConnectPorts(ws.sourceNode, ws.sourcePort, ws.sourceDirection, info.node, info.port, info.direction);
+        if (check.ok) portEl.classList.add('is-port-drop-candidate');
+      });
+    }
+
+    updatePortWiringHover(e) {
+      const ws = this.wiringState;
+      if (!ws || ws.mode !== 'port' || !this.nodesLayerEl) return;
+      this.nodesLayerEl.querySelectorAll('.port-item.is-port-drop-target, .port-item.is-port-drop-incompatible').forEach((el) => {
+        el.classList.remove('is-port-drop-target', 'is-port-drop-incompatible');
+      });
+      ws.hoverPort = null;
+      const portEl = e?.target?.closest?.('.port-item');
+      if (!portEl) return;
+      const info = this.resolvePortDrop(portEl);
+      if (!info || !info.port) return;
+      const check = this.canConnectPorts(ws.sourceNode, ws.sourcePort, ws.sourceDirection, info.node, info.port, info.direction);
+      if (check.ok) {
+        portEl.classList.add('is-port-drop-target');
+        ws.hoverPort = {
+          nodeId: info.node.entity_id,
+          direction: info.direction,
+          portId: info.port.port_id,
+          compatible: true,
+        };
+      } else {
+        portEl.classList.add('is-port-drop-incompatible');
+      }
+    }
+
+    cleanupWiringDom() {
+      this.nodesLayerEl?.querySelectorAll?.('.port-item').forEach((el) => {
+        el.classList.remove('is-port-wiring-source', 'is-port-drop-candidate', 'is-port-drop-target', 'is-port-drop-incompatible');
+      });
+    }
+
+    cancelWiring() {
+      if (!this.wiringState) return false;
+      this.wiringState = null;
+      this.closePortPicker();
+      this.cleanupWiringDom();
+      this.renderWires();
+      return true;
+    }
+
+    resolveDropCandidate(e) {
+      const ws = this.wiringState;
+      if (!ws || ws.mode !== 'port') return null;
+      const portEl = e?.target?.closest?.('.port-item') || null;
+      if (portEl) {
+        const info = this.resolvePortDrop(portEl);
+        if (info && info.port) return info;
+      }
+      // 落在目标卡片空白处时按方向找首个类型兼容端口兜底
+      const nodeEl = e?.target?.closest?.('.canvas-workspace-node') || null;
+      const nodeId = nodeEl?.dataset?.nodeId;
+      const targetNode = nodeId ? this.nodes.find((n) => n.entity_id === nodeId) : null;
+      if (!targetNode || targetNode.entity_id === ws.sourceNode.entity_id) return null;
+      const wantDirection = ws.sourceDirection === 'out' ? 'in' : 'out';
+      const ports = Array.isArray(wantDirection === 'in' ? targetNode.in_ports : targetNode.out_ports)
+        ? (wantDirection === 'in' ? targetNode.in_ports : targetNode.out_ports)
+        : [];
+      const compatible = ports.find((cand) => {
+        const check = this.canConnectPorts(ws.sourceNode, ws.sourcePort, ws.sourceDirection, targetNode, cand, wantDirection);
+        return check.ok;
+      });
+      if (!compatible) return null;
+      return { node: targetNode, direction: wantDirection, port: compatible };
+    }
+
+    finishPortWiring(targetNode, targetPort, targetDirection) {
+      const ws = this.wiringState;
+      if (!ws || ws.mode !== 'port') return false;
+      this.wiringState = null;
+      this.cleanupWiringDom();
+      if (!targetNode || !targetPort || !targetDirection) {
+        this.renderWires();
+        return false;
+      }
+      const check = this.canConnectPorts(ws.sourceNode, ws.sourcePort, ws.sourceDirection, targetNode, targetPort, targetDirection);
+      if (!check.ok) {
+        if (check.reason === 'type') this.showTransientNotice('端口类型不兼容，无法连线');
+        else if (check.reason === 'self') this.showTransientNotice('不能连接同一节点');
+        this.renderWires();
+        return false;
+      }
+      const conn = this.addConnection(check.outNodeId, check.outPortId, check.inNodeId, check.inPortId, check.dataType);
+      if (!conn) this.showTransientNotice('已存在相同连线');
+      this.renderWires();
+      return Boolean(conn);
+    }
+
+    // ------------------------------------------------------------------
+    // QIN-780：连线命中、选中与点击/按键删除
+    // ------------------------------------------------------------------
+    connectionKey(conn) {
+      if (!conn) return '';
+      if (conn.connection_id) return String(conn.connection_id);
+      return `${conn.from_node || conn.from || ''}->${conn.to_node || conn.to || ''}:${conn.from_port || ''}->${conn.to_port || ''}`;
+    }
+
+    onWiresMouseDown(e) {
+      if (!this.isCanvasActive()) return;
+      if (e.target?.closest?.('.wire-group')) {
+        e.stopPropagation?.();
+      }
+    }
+
+    onWiresClick(e) {
+      if (!this.isCanvasActive()) return;
+      const deleteEl = e.target?.closest?.('[data-wire-delete-id]');
+      if (deleteEl) {
+        e.stopPropagation?.();
+        this.deleteConnectionByKey(deleteEl.dataset?.wireDeleteId || '');
+        return;
+      }
+      const group = e.target?.closest?.('.wire-group');
+      if (group) {
+        e.stopPropagation?.();
+        this.selectConnection(group.dataset?.connectionId || '');
+      }
+    }
+
+    selectConnection(connKey) {
+      if (!connKey) return;
+      const next = this.selectedConnectionId === connKey ? null : connKey;
+      this.selectedConnectionId = next;
+      if (next) {
+        this.selectedNodeIds.clear();
+        this.selectedNodeId = null;
+        this.syncNodeSelectionClasses();
+      }
+      this.renderWires();
+    }
+
+    deleteConnectionByKey(connKey) {
+      if (!connKey) return false;
+      const before = this.connections.length;
+      this.connections = this.connections.filter((c) => this.connectionKey(c) !== connKey);
+      if (this.connections.length === before) return false;
+      if (this.selectedConnectionId === connKey) this.selectedConnectionId = null;
+      this.markDirty();
+      this.renderWires();
+      return true;
+    }
+
+    syncNodeSelectionClasses() {
+      this.nodesLayerEl?.querySelectorAll?.('.canvas-workspace-node').forEach((el) => {
+        el.classList.toggle('selected', this.selectedNodeIds.has(el.dataset.nodeId));
+      });
+    }
+
+    showTransientNotice(text) {
+      if (!this.stageEl) return;
+      if (!this.wireNoticeEl || !this.wireNoticeEl.isConnected) {
+        this.wireNoticeEl = document.createElement('div');
+        this.wireNoticeEl.className = 'gw-canvas-notice';
+        this.wireNoticeEl.setAttribute('role', 'status');
+        this.wireNoticeEl.dataset.canvasNotice = 'true';
+        this.wireNoticeEl.hidden = true;
+        this.stageEl.appendChild(this.wireNoticeEl);
+      }
+      this.wireNoticeEl.textContent = String(text || '');
+      this.wireNoticeEl.hidden = false;
+      if (this.wireNoticeTimer) clearTimeout(this.wireNoticeTimer);
+      this.wireNoticeTimer = setTimeout(() => {
+        if (this.wireNoticeEl) this.wireNoticeEl.hidden = true;
+      }, 2200);
+    }
+
+    toggleHelpPanel(force) {
+      if (!this.helpPanelEl) return;
+      const next = force === undefined ? Boolean(this.helpPanelEl.hidden) : Boolean(force);
+      this.helpPanelEl.hidden = !next;
+      this.helpBtnEl?.setAttribute?.('aria-expanded', String(next));
     }
 
     showPortPicker(direction, node, ports, highlightIdx, clientX, clientY, onPick) {
@@ -726,6 +1029,7 @@
       });
       this.selectedNodeId = null;
       this.selectedNodeIds.clear();
+      this.selectedConnectionId = null;
       this.recomputeAllSwimlaneBounds();
       this.markDirty();
       this.render();
@@ -1295,7 +1599,7 @@
 
         nodeEl.addEventListener('mouseenter', () => {
           this.hoveredNodeId = node.entity_id;
-          if (this.wiringState && this.wiringState.phase === 'dragging') {
+          if (this.wiringState && this.wiringState.mode === 'shift' && this.wiringState.phase === 'dragging') {
             const rect = nodeEl.getBoundingClientRect();
             this.handleWiringHoverTarget(node, rect.left + 16, rect.top + 24);
           }
@@ -1325,10 +1629,20 @@
         });
 
         nodeEl.addEventListener('contextmenu', (e) => {
-          if (e.shiftKey || this.wiringState) {
+          if (e.shiftKey || this.wiringState || e.target?.closest?.('.port-item')) {
             e.preventDefault();
             e.stopPropagation();
           }
+        });
+
+        // QIN-780：左键按住端口圆点/端口行直接拖线（阻断节点拖拽与画布框选）
+        nodeEl.querySelectorAll('.port-item').forEach((portEl) => {
+          portEl.addEventListener('mousedown', (e) => {
+            if (e.button !== 0 || e.shiftKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.startPortWiring(node, portEl, e);
+          });
         });
 
         this.nodesLayerEl.appendChild(nodeEl);
@@ -1339,6 +1653,7 @@
       if (!this.wiresSvgEl) return;
       const pathsHtml = [];
       const selectedSet = this.selectedNodeIds;
+      const selectedConn = this.selectedConnectionId;
 
       this.connections.forEach((conn) => {
         const fromNodeId = conn.from_node || conn.from;
@@ -1363,13 +1678,19 @@
         const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
         const dType = String(conn.data_type || 'DEFAULT').toUpperCase();
         const dotColor = PORT_COLORS[dType] || PORT_COLORS.DEFAULT;
+        const connKey = this.connectionKey(conn);
+        const isConnSelected = Boolean(selectedConn) && connKey === selectedConn;
 
         const isConnectedToSelected = selectedSet.size > 0 && (selectedSet.has(fromNodeId) || selectedSet.has(toNodeId));
-        const baseOpacity = selectedSet.size ? (isConnectedToSelected ? '0.95' : '0.26') : '0.78';
-        const strokeWidth = isConnectedToSelected ? 2.2 : 1.6;
+        let baseOpacity = selectedSet.size ? (isConnectedToSelected ? '0.95' : '0.26') : '0.78';
+        let strokeWidth = isConnectedToSelected ? 2.2 : 1.6;
+        if (selectedConn) {
+          baseOpacity = isConnSelected ? '1' : '0.24';
+          strokeWidth = isConnSelected ? 3.2 : 1.4;
+        }
 
         let flowSpindleHtml = '';
-        if (isConnectedToSelected) {
+        if (isConnectedToSelected || isConnSelected) {
           const maxLen = 44;
           flowSpindleHtml = SPINDLE_STEPS.map((st) => {
             const shift = (maxLen - st.len) / 2;
@@ -1377,29 +1698,48 @@
           }).join('');
         }
 
+        const midX = Math.round(((x1 + x2) / 2) * 10) / 10;
+        const midY = Math.round(((y1 + y2) / 2) * 10) / 10;
+        const deleteHtml = isConnSelected
+          ? `<g class="gw-canvas-wire-delete" data-wire-delete-id="${escapeHtml(connKey)}" transform="translate(${midX}, ${midY})" role="button" aria-label="删除连线" pointer-events="all">
+              <circle class="gw-canvas-wire-delete-halo" r="12" />
+              <path class="gw-canvas-wire-delete-x" d="M -4 -4 L 4 4 M 4 -4 L -4 4" />
+            </g>`
+          : '';
+
         pathsHtml.push(`
-          <g class="wire-group${isConnectedToSelected ? ' is-highlighted' : ''}" data-wire-from="${escapeHtml(fromNodeId)}" data-wire-to="${escapeHtml(toNodeId)}" data-connection-id="${escapeHtml(conn.connection_id || '')}">
+          <g class="wire-group${isConnectedToSelected ? ' is-highlighted' : ''}${isConnSelected ? ' is-selected' : ''}" data-wire-from="${escapeHtml(fromNodeId)}" data-wire-to="${escapeHtml(toNodeId)}" data-connection-id="${escapeHtml(connKey)}">
+            <path class="canvas-topology-wire-hit" d="${d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke" />
             <path class="canvas-topology-wire-base" d="${d}" stroke="${dotColor}" stroke-width="${strokeWidth}" stroke-opacity="${baseOpacity}" />
             ${flowSpindleHtml}
-            <circle cx="${x1}" cy="${y1}" r="3" fill="${dotColor}" opacity="${baseOpacity}" />
-            <circle cx="${x2}" cy="${y2}" r="3" fill="${dotColor}" opacity="${baseOpacity}" />
+            <circle class="canvas-topology-wire-cap" cx="${x1}" cy="${y1}" r="3" fill="${dotColor}" opacity="${baseOpacity}" />
+            <circle class="canvas-topology-wire-cap" cx="${x2}" cy="${y2}" r="3" fill="${dotColor}" opacity="${baseOpacity}" />
+            ${deleteHtml}
           </g>
         `);
       });
 
-      // 临时拖线预览虚线
+      // 临时拖线预览虚线（Shift 整卡拖线 / 端口圆点直拖共用；端口直拖悬停兼容端口时吸附）
       if (this.wiringState) {
-        const srcBox = this.getNodeBox(this.wiringState.sourceNode);
-        const outPorts = Array.isArray(this.wiringState.sourceNode.out_ports) ? this.wiringState.sourceNode.out_ports : [];
-        const outIdx = Math.max(0, outPorts.findIndex((p) => p.port_id === this.wiringState.sourcePort?.port_id));
-        const x1 = srcBox.x + srcBox.width;
-        const y1 = srcBox.y + 44 + outIdx * 22;
-        const x2 = this.wiringState.pointerWorld.x;
-        const y2 = this.wiringState.pointerWorld.y;
-        const dx = Math.max(45, Math.abs(x2 - x1) * 0.45);
-        const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-        const color = PORT_COLORS[String(this.wiringState.sourcePort?.data_type || 'ANY').toUpperCase()] || PORT_COLORS.ANY;
-        pathsHtml.push(`<path class="gw-canvas-wire-preview" d="${d}" stroke="${color}" stroke-width="2.2" stroke-dasharray="6 4" fill="none" />`);
+        const ws = this.wiringState;
+        const isPortMode = ws.mode === 'port';
+        const sourcePt = isPortMode
+          ? this.getPortWorldPoint(ws.sourceNode, ws.sourceDirection, ws.sourcePort?.port_id)
+          : this.getPortWorldPoint(ws.sourceNode, 'out', ws.sourcePort?.port_id);
+        let targetPt = ws.pointerWorld || { x: 0, y: 0 };
+        if (isPortMode && ws.hoverPort?.compatible) {
+          const hoverNode = this.nodes.find((n) => n.entity_id === ws.hoverPort.nodeId);
+          if (hoverNode) targetPt = this.getPortWorldPoint(hoverNode, ws.hoverPort.direction, ws.hoverPort.portId);
+        }
+        const fromIn = isPortMode && ws.sourceDirection === 'in';
+        const px1 = fromIn ? targetPt.x : sourcePt.x;
+        const py1 = fromIn ? targetPt.y : sourcePt.y;
+        const px2 = fromIn ? sourcePt.x : targetPt.x;
+        const py2 = fromIn ? sourcePt.y : targetPt.y;
+        const pdx = Math.max(45, Math.abs(px2 - px1) * 0.45);
+        const pd = `M ${px1} ${py1} C ${px1 + pdx} ${py1}, ${px2 - pdx} ${py2}, ${px2} ${py2}`;
+        const color = PORT_COLORS[String(ws.sourcePort?.data_type || 'ANY').toUpperCase()] || PORT_COLORS.ANY;
+        pathsHtml.push(`<path class="gw-canvas-wire-preview" d="${pd}" stroke="${color}" stroke-width="2.2" stroke-dasharray="6 4" fill="none" />`);
       }
 
       this.wiresSvgEl.innerHTML = pathsHtml.join('');
@@ -1412,6 +1752,7 @@
       if (!nodeId) {
         this.selectedNodeId = null;
         this.selectedNodeIds.clear();
+        this.selectedConnectionId = null;
       } else {
         this.selectSingleNode(nodeId);
         return;
@@ -1423,6 +1764,7 @@
       this.selectedNodeIds.clear();
       if (nodeId) this.selectedNodeIds.add(nodeId);
       this.selectedNodeId = nodeId || null;
+      this.selectedConnectionId = null;
       this.syncSelectionDom();
     }
 
@@ -1433,13 +1775,12 @@
         this.selectedNodeIds.add(nodeId);
       }
       this.selectedNodeId = Array.from(this.selectedNodeIds)[this.selectedNodeIds.size - 1] || null;
+      this.selectedConnectionId = null;
       this.syncSelectionDom();
     }
 
     syncSelectionDom() {
-      this.nodesLayerEl?.querySelectorAll('.canvas-workspace-node').forEach((el) => {
-        el.classList.toggle('selected', this.selectedNodeIds.has(el.dataset.nodeId));
-      });
+      this.syncNodeSelectionClasses();
       this.renderWires();
     }
 
@@ -1528,6 +1869,7 @@
 
       if (this.wiringState) {
         this.wiringState.pointerWorld = this.clientToWorld(e.clientX, e.clientY);
+        if (this.wiringState.mode === 'port') this.updatePortWiringHover(e);
         this.renderWires();
         return;
       }
@@ -1594,6 +1936,12 @@
       }
 
       if (this.wiringState) {
+        // QIN-780：端口圆点直拖落线（命中具体端口优先，落在卡片空白处按兼容端口兜底）
+        if (this.wiringState.mode === 'port') {
+          const info = this.resolveDropCandidate(e);
+          this.finishPortWiring(info?.node || null, info?.port || null, info?.direction || null);
+          return;
+        }
         // 若正在展示多端口放大器，等待用户点击/松手在放大器按钮上；否则直接按悬停目标落线
         if (!this.portPickerEl) {
           const targetEl = e?.target?.closest?.('.canvas-workspace-node');
@@ -1630,6 +1978,27 @@
       if (global.GWCanvasNodeMenu?.isOpen?.()) return;
       if (isTextInputElement(document.activeElement)) return;
 
+      // Esc：取消端口/Shift 拖线、取消连线选中或收起操作提示
+      if (e.key === 'Escape') {
+        if (this.wiringState) {
+          e.preventDefault();
+          this.cancelWiring();
+          return;
+        }
+        if (this.selectedConnectionId) {
+          e.preventDefault();
+          this.selectedConnectionId = null;
+          this.renderWires();
+          return;
+        }
+        if (this.helpPanelEl && !this.helpPanelEl.hidden) {
+          e.preventDefault();
+          this.toggleHelpPanel(false);
+          return;
+        }
+        return;
+      }
+
       // Tab 键打开节点创建宽弹窗
       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
@@ -1658,9 +2027,12 @@
         return;
       }
 
-      // Delete / Backspace 删除选中节点及关联连线
+      // Delete / Backspace 删除选中的连线（优先）或选中节点及关联连线
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (this.selectedNodeIds.size > 0) {
+        if (this.selectedConnectionId) {
+          e.preventDefault();
+          this.deleteConnectionByKey(this.selectedConnectionId);
+        } else if (this.selectedNodeIds.size > 0) {
           e.preventDefault();
           this.deleteSelectedNodes();
         }

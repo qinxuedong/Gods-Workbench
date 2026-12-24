@@ -140,6 +140,50 @@
     .gw-canvas-port-picker-name { flex: 1 1 auto; }
     .gw-canvas-port-picker-type { font-family: var(--gw-font-mono); font-size: var(--gw-type-label-md); color: var(--text-dim, rgb(148 163 184)); }
 
+    /* QIN-780：端口圆点直接拖线、连线点击选中/删除、一次性提示与操作提示 */
+    .canvas-workspace-node .port-item { cursor: crosshair; min-height: 20px; padding: 1px 4px; margin: -1px -4px; border-radius: 5px; transition: background 0.12s ease, box-shadow 0.12s ease; }
+    .canvas-workspace-node .port-item .port-dot { width: 9px; height: 9px; }
+    .canvas-workspace-node .port-item.is-port-drop-candidate { background: rgb(16 185 129 / 0.12); box-shadow: 0 0 0 1px rgb(16 185 129 / 0.38); }
+    .canvas-workspace-node .port-item.is-port-drop-candidate .port-dot { transform: scale(1.3); box-shadow: 0 0 8px currentColor; }
+    .canvas-workspace-node .port-item.is-port-drop-target { background: rgb(16 185 129 / 0.26); box-shadow: 0 0 0 1.5px rgb(16 185 129 / 0.95); }
+    .canvas-workspace-node .port-item.is-port-drop-target .port-dot { transform: scale(1.45); box-shadow: 0 0 10px currentColor; }
+    .canvas-workspace-node .port-item.is-port-drop-incompatible { background: rgb(244 63 94 / 0.16); box-shadow: 0 0 0 1px rgb(244 63 94 / 0.75); cursor: not-allowed; }
+    .canvas-workspace-node .port-item.is-port-wiring-source { background: rgb(56 189 248 / 0.18); box-shadow: 0 0 0 1px rgb(56 189 248 / 0.75); }
+    .canvas-topology-wire-hit { pointer-events: stroke; cursor: pointer; }
+    /* 节点层覆盖整个视口但空白处必须穿透到下层 SVG 命中路径，否则真实鼠标永远点不到连线；卡片自身恢复命中 */
+    #canvasTopologyNodesLayer { pointer-events: none; }
+    #canvasTopologyNodesLayer .canvas-workspace-node { pointer-events: auto; }
+    .wire-group .canvas-topology-wire-base { pointer-events: none; }
+    .wire-group:hover .canvas-topology-wire-base { stroke-width: 2.6; }
+    .wire-group.is-selected .canvas-topology-wire-base { stroke-width: 3.2; stroke-opacity: 1; }
+    .canvas-topology-wire-cap { pointer-events: none; }
+    .gw-canvas-wire-delete { pointer-events: all; cursor: pointer; }
+    .gw-canvas-wire-delete-halo { fill: rgb(17 20 29); stroke: rgb(244 63 94); stroke-width: 1.5; }
+    .gw-canvas-wire-delete-x { fill: none; stroke: rgb(253 164 175); stroke-width: 1.8; stroke-linecap: round; }
+    .gw-canvas-wire-delete:hover .gw-canvas-wire-delete-halo { fill: rgb(244 63 94); }
+    .gw-canvas-wire-delete:hover .gw-canvas-wire-delete-x { stroke: rgb(255 255 255); }
+    .gw-canvas-notice { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 60; padding: 6px 12px; border-radius: 8px; border: 1px solid rgb(223 195 132 / 0.55); background: var(--gw-surface-overlay, rgb(17 20 29)); color: var(--text-main, rgb(248 250 252)); font-size: var(--gw-type-body-sm); box-shadow: 0 10px 26px rgb(0 0 0 / 0.5); pointer-events: none; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
+    .gw-canvas-notice[hidden] { display: none !important; }
+    .gw-canvas-inline-hint { position: absolute; left: 10px; bottom: 10px; z-index: 30; max-width: calc(100% - 20px); padding: 4px 10px; border-radius: 7px; border: 1px solid rgb(148 163 184 / 0.22); background: rgb(10 12 18 / 0.72); color: var(--text-dim, rgb(148 163 184)); font-family: var(--gw-font-mono); font-size: var(--gw-type-label-md); line-height: 1.5; pointer-events: none; }
+    .gw-canvas-help-panel { position: absolute; right: 10px; top: 10px; z-index: 55; width: min(430px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto; padding: 10px 12px; border-radius: 10px; border: 1px solid rgb(223 195 132 / 0.5); background: var(--gw-surface-overlay, rgb(16 19 27)); color: var(--text-main, rgb(241 245 249)); box-shadow: 0 16px 40px rgb(0 0 0 / 0.55); font-size: var(--gw-type-body-sm); }
+    .gw-canvas-help-panel[hidden] { display: none !important; }
+    .gw-canvas-help-title { font-weight: 700; color: var(--gw-warning, rgb(223 195 132)); margin-bottom: 6px; }
+    .gw-canvas-help-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; line-height: 1.55; }
+    .gw-canvas-help-list code { font-family: var(--gw-font-mono); font-size: var(--gw-type-label-md); color: var(--gw-warning, rgb(223 195 132)); }
+    html[data-theme="light"] .canvas-workspace-node .port-item.is-port-drop-candidate { background: rgb(6 120 90 / 0.12); box-shadow: 0 0 0 1px rgb(6 120 90 / 0.45); }
+    html[data-theme="light"] .canvas-workspace-node .port-item.is-port-drop-target { background: rgb(6 120 90 / 0.2); box-shadow: 0 0 0 1.5px rgb(6 120 90); }
+    html[data-theme="light"] .canvas-workspace-node .port-item.is-port-drop-incompatible { background: rgb(190 24 60 / 0.12); box-shadow: 0 0 0 1px rgb(190 24 60 / 0.7); }
+    html[data-theme="light"] .canvas-workspace-node .port-item.is-port-wiring-source { background: rgb(2 132 199 / 0.14); box-shadow: 0 0 0 1px rgb(2 132 199 / 0.7); }
+    html[data-theme="light"] .gw-canvas-wire-delete-halo { fill: rgb(255 255 255); stroke: rgb(190 24 60); }
+    html[data-theme="light"] .gw-canvas-wire-delete-x { stroke: rgb(190 24 60); }
+    html[data-theme="light"] .gw-canvas-wire-delete:hover .gw-canvas-wire-delete-halo { fill: rgb(244 63 94); }
+    html[data-theme="light"] .gw-canvas-wire-delete:hover .gw-canvas-wire-delete-x { stroke: rgb(255 255 255); }
+    html[data-theme="light"] .gw-canvas-notice { background: rgb(255 255 255); color: rgb(30 32 36); border-color: rgb(186 183 174); box-shadow: 0 10px 26px rgb(45 42 34 / 0.18); }
+    html[data-theme="light"] .gw-canvas-inline-hint { background: rgb(252 251 248 / 0.92); color: rgb(75 80 88); border-color: rgb(186 183 174); }
+    html[data-theme="light"] .gw-canvas-help-panel { background: rgb(255 255 255); border-color: rgb(198 196 188); color: rgb(30 32 36); box-shadow: 0 14px 36px rgb(45 42 34 / 0.18); }
+    html[data-theme="light"] .gw-canvas-help-title,
+    html[data-theme="light"] .gw-canvas-help-list code { color: rgb(117 85 28); }
+
     /* GW-UI-THM-01 亮色主题适配（暖白铝工业硬件，WCAG AA >= 4.5:1） */
     html[data-theme="light"] #canvasTopologyContainer { background: var(--chassis-bg, rgb(234 232 226)) !important; border-color: rgb(198 196 188) !important; }
     html[data-theme="light"] .canvas-workspace-stage .infinite-grid-bg { background-color: var(--chassis-bg, rgb(234 232 226)); background-image: linear-gradient(to right, rgb(45 42 34 / 0.08) 1px, transparent 1px), linear-gradient(to bottom, rgb(45 42 34 / 0.08) 1px, transparent 1px); }
@@ -510,6 +554,10 @@
             <span class="text-slate-400" id="workspaceProjectBadge">项目: default</span>
             <span class="gw-canvas-save-pill" id="workspaceCanvasSaveState" data-save-status="clean">已同步</span>
             <div class="h-3.5 w-px bg-white/10"></div>
+            <button type="button" class="hw-btn hw-btn-sm text-slate-300 hover:text-white flex items-center space-x-1" id="btnCanvasWorkspaceHelp" title="查看画布操作提示" aria-expanded="false" aria-controls="canvasWorkspaceHelpPanel">
+              <i data-lucide="keyboard" class="w-3.5 h-3.5 text-[#dfc384]"></i>
+              <span>操作提示</span>
+            </button>
             <button type="button" class="hw-btn hw-btn-sm text-slate-300 hover:text-white flex items-center space-x-1" id="btnOpenCanvasNodeMenu" title="Tab 或画布空白右键打开节点创建菜单">
               <i data-lucide="plus" class="w-3.5 h-3.5 text-[#dfc384]"></i>
               <span>添加节点</span>
@@ -542,6 +590,19 @@
             </div>
             <!-- 框选矩形层 -->
             <div class="gw-canvas-marquee" id="canvasMarqueeRect" hidden></div>
+          </div>
+          <!-- QIN-780：常驻操作提示与可展开操作提示面板 -->
+          <div class="gw-canvas-inline-hint" id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线 · Shift+长按左/右键拖线 · 点击连线选中/删除 · Tab 或右键空白新建节点</div>
+          <div class="gw-canvas-help-panel" id="canvasWorkspaceHelpPanel" role="region" aria-label="画布操作提示" hidden>
+            <div class="gw-canvas-help-title">画布工作台操作提示</div>
+            <ul class="gw-canvas-help-list">
+              <li><strong>连线：</strong>按住端口圆点（端口行）直接拖到目标端口松手；也可 <code>Shift + 长按左键/右键</code> 在卡片上拖到目标卡片（多端口弹出选择器，左键第 1 口 / 右键第 2 口）。</li>
+              <li><strong>删线：</strong>单击连线选中，再点击连线中点的 <code>×</code> 或按 <code>Delete</code> / <code>Backspace</code>；点击空白或 <code>Esc</code> 取消选中。</li>
+              <li><strong>新建节点：</strong><code>Tab</code> 或右键画布空白打开节点创建弹窗；先选中节点再新建会自动连线首个兼容端口。</li>
+              <li><strong>选择与移动：</strong>左键点选、<code>Shift+点选</code> 加选、空白拖拽框选；拖动卡片移动，松手自动拉开防遮挡。</li>
+              <li><strong>视图：</strong>中键长按拖动平移，滚轮以指针为中心缩放（25%～200%），顶栏缩放标签可重置视图。</li>
+              <li><strong>编辑：</strong><code>Delete</code> 删除选中节点及其连线；<code>Ctrl+G</code> 打组、<code>Shift+G</code> 解组；<code>Ctrl+S</code> 保存拓扑。</li>
+            </ul>
           </div>
         </div>
       </div>
@@ -960,9 +1021,9 @@
   <script src="/static/js/modules/contact-sheet.js?v=20261020-c14-t3"></script>
   <script src="/static/js/controllers/storyboard-controller.js"></script>
   <script src="/static/js/modules/canvas-gate-node.js?v=20261022-c17-t3"></script>
-  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin768"></script>
+  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin780"></script>
   <script src="/static/js/modules/canvas-node-menu.js?v=20261224-qin768"></script>
-  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin768"></script>
+  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 <!-- QIN-772 INLINE LIGHT START -->
 <style id="gwQin772InlineLight">

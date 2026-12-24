@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1116,
+  "authorization_basis": "GitHub Issue #1116 (QIN-780), 画布交互补丁：修复 Tab 节点菜单失效、端口圆点直拖连线与点击删线、操作提示与实际一致, 2026-12-24",
+  "files": [
+    "docs/guides/KEYBOARD-SHORTCUTS.md",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-780-canvas-wiring-patch.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1116.json",
+    "tests/hygiene/fixtures/admissions/issue-556.json",
+    "web/js/modules/canvas-node-cards.js",
+    "web/js/modules/canvas-workspace.js",
+    "web/js/modules/i18n/canvas.js",
+    "web/js/modules/shortcuts.js",
+    "web/pages/storyboard.html"
+  ],
+  "notes": "修复 shortcuts.js 的 isVisible 未检查祖先 hidden/inert/aria-hidden 导致常驻 DOM 的已关闭节点菜单面板被 trapTab 吞掉 Tab 的根因（#1116 评论已记录并经 PM 扩围允许改 shortcuts.js）；画布编辑器新增端口圆点直拖连线（含反向与不兼容提示）、点击连线选中/中点 × 删除与 Delete 删线，保留 Shift 整卡拖线；storyboard.html 增加常驻舞台提示与操作提示面板，同步 i18n canvas.hint 与 KEYBOARD-SHORTCUTS.md；按先例同步 issue-556 分片内 KEYBOARD-SHORTCUTS.md 规范化 sha256 钉；未改 canvas-node-menu.js 菜单结构；不涉及基础卫生账本。"
+}

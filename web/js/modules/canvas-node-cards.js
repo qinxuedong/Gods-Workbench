@@ -558,16 +558,16 @@
       const label = p.name || p.label || portId;
       if (direction === 'in') {
         return `
-          <div class="port-item" data-port-index="${idx}" data-port-id="${escapeHtml(portId)}" data-port-type="in" data-data-type="${escapeHtml(p.data_type || 'DEFAULT')}">
-            <span class="port-dot" style="background:${color};" title="${escapeHtml(p.data_type || 'DEFAULT')}"></span>
+          <div class="port-item" data-port-index="${idx}" data-port-id="${escapeHtml(portId)}" data-port-type="in" data-data-type="${escapeHtml(p.data_type || 'DEFAULT')}" title="按住拖到输出端口连线（${escapeHtml(p.data_type || 'DEFAULT')}）">
+            <span class="port-dot" style="background:${color};" aria-hidden="true"></span>
             <span class="port-label">${escapeHtml(label)}</span>
           </div>
         `;
       }
       return `
-        <div class="port-item" data-port-index="${idx}" data-port-id="${escapeHtml(portId)}" data-port-type="out" data-data-type="${escapeHtml(p.data_type || 'DEFAULT')}">
+        <div class="port-item" data-port-index="${idx}" data-port-id="${escapeHtml(portId)}" data-port-type="out" data-data-type="${escapeHtml(p.data_type || 'DEFAULT')}" title="按住拖到输入端口连线（${escapeHtml(p.data_type || 'DEFAULT')}）">
           <span class="port-label">${escapeHtml(label)}</span>
-          <span class="port-dot" style="background:${color};" title="${escapeHtml(p.data_type || 'DEFAULT')}"></span>
+          <span class="port-dot" style="background:${color};" aria-hidden="true"></span>
         </div>
       `;
     }).join('');
