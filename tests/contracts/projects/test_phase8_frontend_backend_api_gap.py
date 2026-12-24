@@ -160,8 +160,11 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/asset-registry/projects/{p}/trash",
         "/api/asset-registry/projects/{p}/trash/restore",
         "/api/canvases",
+        # 2026-12-24 QIN-768（issue #1084）：智能画布节点目录与单跑/级联任务端点已接入前端画布工作区。
+        "/api/canvases/node-catalog",
         "/api/canvases/{p}",
         "/api/canvases/{p}/restore",
+        "/api/canvases/{p}/tasks",
         # 2026-12-15 QIN-707（issue #941）：本地字体库只读端点（字体工作区消费家族目录）。
         "/api/fonts/library",
         # 2026-12-15 QIN-708（issue #942）：在线字库目录、预览、安装与设置端点。
@@ -172,6 +175,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/fonts/settings",
         # 2026-10-08：Agent task recovery uses the authorized Workbench job lookup.
         "/api/jobs/{p}",
+        # 2026-12-24 QIN-768（issue #1084）：智能画布审批门节点通过/驳回接入 /api/jobs/{p}/resume。
+        "/api/jobs/{p}/resume",
         "/api/observability",
         "/api/observability/overview",
         "/api/observability/series",
@@ -474,7 +479,7 @@ KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL = frozenset(
         "GET /api/video-tasks/{p}/content",
         "POST /api/canvases/{p}/workflow/import",
         "POST /api/canvases/{p}/workflow/export",
-        "POST /api/canvases/{p}/tasks",
+        # 2026-12-24 QIN-768（issue #1084）：画布节点卡片单跑/级联已接入 POST /api/canvases/{p}/tasks，移出未调用清单。
         # 2026-09-26 Phase 12 A4：probe-async 返回 poll_hint，但前端当前只读一次性响应，
         # 尚未轮询该任务端点；后端能力已实现，前端侧端到端覆盖待补。
         "GET /api/providers/probe-async/jobs/{p}",

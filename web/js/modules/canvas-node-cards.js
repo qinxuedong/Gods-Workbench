@@ -186,7 +186,7 @@
       const selected = String(opt.value) === val ? ' selected' : '';
       return `<option value="${escapeHtml(opt.value)}"${selected}>${escapeHtml(opt.label)}</option>`;
     }).join('');
-    return `<select class="gw-canvas-field-select" data-param-key="${escapeHtml(paramKey)}" aria-label="${escapeHtml(ariaLabel)}">${optsHtml}</select>`;
+    return `<select class="gw-canvas-field-select gw-native-select-input" data-gw-select="true" data-param-key="${escapeHtml(paramKey)}" aria-label="${escapeHtml(ariaLabel)}">${optsHtml}</select>`;
   }
 
   function filterAssetsByMedia(assets, mediaType) {

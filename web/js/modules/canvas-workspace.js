@@ -230,10 +230,7 @@
           return data;
         } catch (err) {
           this.catalogError = err?.message || '节点目录加载失败';
-          this.showBanner('error', `节点目录加载失败：${this.catalogError}`, {
-            actionLabel: '重试加载目录',
-            onAction: () => this.ensureCatalogLoaded(true),
-          });
+          this.showBanner('error', `节点目录加载失败：${this.catalogError}`, { actionLabel: '重试加载目录', onAction: () => this.ensureCatalogLoaded(true) });
           return null;
         } finally {
           this.catalogPromise = null;
@@ -938,10 +935,7 @@
         if (res.status === 409) {
           const msg = data?.detail?.message || '检测到画布版本冲突 (409)，已保留当前本地编辑，不会静默覆盖。';
           this.setSaveStatus('conflict');
-          this.showBanner('conflict', msg, {
-            actionLabel: '重新加载服务端版本',
-            onAction: () => this.loadAndRenderCanvas(this.currentCanvasId, this.currentCanvasMeta),
-          });
+          this.showBanner('conflict', msg, { actionLabel: '重新加载服务端版本', onAction: () => this.loadAndRenderCanvas(this.currentCanvasId, this.currentCanvasMeta) });
           return { ok: false, status: 409, code: data?.detail?.code || 'CANVAS_VERSION_CONFLICT', message: msg };
         }
 
