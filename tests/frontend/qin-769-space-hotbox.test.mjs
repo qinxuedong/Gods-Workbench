@@ -512,3 +512,330 @@ test('AC3 与 UI 风险：四宽视口防溢出回弹与设置热同步即时生
   doc.dispatchEvent(createEvent('keydown', { key: ' ', code: 'Space', target: doc.body }));
   assert.equal(win.GWSpaceHotbox.getState(), 'idle');
 });
+
+test('P2-1 回归：焦点在真实按钮/链接/交互控件上时放行原生 Space，不吞键不呼出热盒', () => {
+  const { win, doc, timers, flushTimers } = createHost({ pathname: '/static/pages/assets.html', search: '' });
+  win.GWContextProvider.register('assets', () => ({
+    page: '资产库',
+    stage: 'assets',
+    selectedAssetIds: ['asset_001'],
+    selectedNodeIds: [],
+    activeTaskIds: [],
+    filters: {},
+  }));
+  win.GWSpaceHotbox.registerScene('asset', {
+    isApplicable: (snap) => snap.selectedAssetIds.length > 0,
+    execute: () => true,
+  });
+
+  const toolbarBtn = doc.createElement('button');
+  const navLink = doc.createElement('a');
+  navLink.setAttribute('href', '/static/pages/projects.html');
+  const roleBtn = doc.createElement('div');
+  roleBtn.setAttribute('role', 'button');
+  const card = doc.createElement('div');
+  card.setAttribute('data-registry-card', 'asset_001');
+  const cardInnerBtn = doc.createElement('button');
+  card.appendChild(cardInnerBtn);
+  doc.body.appendChild(toolbarBtn);
+  doc.body.appendChild(navLink);
+  doc.body.appendChild(roleBtn);
+  doc.body.appendChild(card);
+
+  for (const el of [toolbarBtn, navLink, roleBtn, cardInnerBtn]) {
+    doc.activeElement = el;
+    const ev = createEvent('keydown', { key: ' ', code: 'Space', target: el });
+    doc.dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, false, `焦点在 ${el.tagName} 交互控件上不得拦截原生 Space`);
+    assert.equal(win.GWSpaceHotbox.getState(), 'idle');
+    assert.equal(timers.size, 0);
+  }
+
+  // 焦点落在卡片容器本身时，仍可正常进入热盒长按仲裁
+  doc.activeElement = card;
+  const cardEv = createEvent('keydown', { key: ' ', code: 'Space', target: card });
+  doc.dispatchEvent(cardEv);
+  assert.equal(cardEv.defaultPrevented, true);
+  assert.equal(win.GWSpaceHotbox.getState(), 'pressing');
+  flushTimers();
+  assert.equal(win.GWSpaceHotbox.getState(), 'open');
+  win.GWSpaceHotbox.close();
+});
+
+test('P1-1 回归：设置页 saveSpaceHotboxSettings 真实 JSON.stringify 请求体并在 409/422 失败时保留草稿', async () => {
+  const settingsSrc = readFileSync(path.join(ROOT, 'web/js/controllers/settings.js'), 'utf8');
+  const reqStart = settingsSrc.indexOf('async function agentCallLimitRequest(');
+  const reqEnd = settingsSrc.indexOf('  function setAgentCallLimitStatus(', reqStart);
+  const saveStart = settingsSrc.indexOf('async function saveSpaceHotboxSettings(');
+  const saveEnd = settingsSrc.indexOf('  const hotboxThresholdEl =', saveStart);
+  assert.ok(reqStart > 0 && reqEnd > reqStart, '应能定位 agentCallLimitRequest 源码');
+  assert.ok(saveStart > 0 && saveEnd > saveStart, '应能定位 saveSpaceHotboxSettings 源码');
+
+  const fetchCalls = [];
+  let nextResponse = { ok: true, status: 200, json: async () => ({ revision: 2, enabled: true, hold_threshold_ms: 300, scenes: { canvas: [], asset: [] } }) };
+  const feedbacks = [];
+  let appliedSnapshot = null;
+  const dispatched = [];
+
+  const sandbox = {
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, init });
+      return nextResponse;
+    },
+    q: (sel) => (sel === '#spaceHotboxThresholdInput' ? { value: '300' } : null),
+    spaceHotboxState: {
+      busy: false,
+      dirty: false,
+      revision: 1,
+      draft: {
+        enabled: true,
+        hold_threshold_ms: 300,
+        scenes: {
+          canvas: [{ id: 'run_node', enabled: true }],
+          asset: [{ id: 'quick_preview', enabled: true }],
+        },
+      },
+    },
+    setSpaceHotboxFeedback: (msg, type) => feedbacks.push({ msg, type }),
+    syncSpaceHotboxButtons: () => {},
+    renderSpaceHotboxPanel: () => {},
+    applySpaceHotboxSnapshot: (snap) => { appliedSnapshot = snap; },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    window: { dispatchEvent: (ev) => dispatched.push(ev) },
+    localStorage: { setItem: () => {} },
+    Date,
+    Number,
+    Boolean,
+    String,
+    Error,
+    JSON,
+  };
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(
+    `${settingsSrc.slice(reqStart, reqEnd)}\n${settingsSrc.slice(saveStart, saveEnd)}\nthis.__save = saveSpaceHotboxSettings;`,
+    ctx,
+  );
+
+  // 1) 正常保存：body 必须是合法 JSON 字符串，绝不能是 [object Object]
+  await sandbox.__save();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, '/api/settings/space-hotbox');
+  assert.equal(fetchCalls[0].init.method, 'PUT');
+  assert.equal(fetchCalls[0].init.headers['Content-Type'], 'application/json');
+  assert.equal(typeof fetchCalls[0].init.body, 'string');
+  assert.notEqual(fetchCalls[0].init.body, '[object Object]');
+  const parsedBody = JSON.parse(fetchCalls[0].init.body);
+  assert.equal(parsedBody.expected_version, 1);
+  assert.equal(parsedBody.hold_threshold_ms, 300);
+  assert.deepEqual(parsedBody.scenes.canvas, [{ id: 'run_node', enabled: true }]);
+  assert.equal(appliedSnapshot?.revision, 2);
+  assert.equal(dispatched.length, 1);
+
+  // 2) 409/422 失败：提示服务端错误并保留草稿 dirty=true
+  nextResponse = {
+    ok: false,
+    status: 409,
+    json: async () => ({ detail: { code: 'SPACE_HOTBOX_VERSION_CONFLICT', message: '配置版本已过期，请刷新后重试' } }),
+  };
+  await sandbox.__save();
+  assert.equal(sandbox.spaceHotboxState.dirty, true);
+  assert.equal(feedbacks.at(-1).type, 'error');
+  assert.match(feedbacks.at(-1).msg, /配置版本已过期/);
+});
+
+test('P1-2 & P1-3 回归：素材库热盒真实批量打标接线、多选非首卡不误点首卡删除，且消费 highlight 深链', () => {
+  const assetSrc = readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+  const start = assetSrc.indexOf('(function registerAssetSpaceHotbox()');
+  const end = assetSrc.lastIndexOf('})();');
+  assert.ok(start > 0 && end > start, '应能定位 registerAssetSpaceHotbox 代码块');
+  const iifeCode = assetSrc.slice(start, end);
+
+  let registeredProvider = null;
+  const recycleCalls = [];
+  const openedGlobalAssets = [];
+  const statusMessages = [];
+  const bulkTagClicks = [];
+  let tagInputFocused = false;
+  let cardAClicked = false;
+  let cardBScrolled = false;
+
+  const cardA = {
+    dataset: { registryCard: 'asset_A' },
+    scrollIntoView: () => {},
+    querySelector: () => ({
+      dataset: { registryRecycle: 'asset_A' },
+      disabled: false,
+      click: () => { cardAClicked = true; },
+    }),
+  };
+  const cardB = {
+    dataset: { registryCard: 'asset_B' },
+    scrollIntoView: () => { cardBScrolled = true; },
+    querySelector: () => ({
+      dataset: { registryRecycle: 'asset_B' },
+      disabled: false,
+      click: () => {},
+    }),
+  };
+  let bulkTagBtnVisible = true;
+  const bulkTagBtn = {
+    disabled: false,
+    classList: { contains: () => false },
+    click: () => bulkTagClicks.push('tags'),
+  };
+
+  const sandbox = {
+    window: {
+      location: { search: '?highlight=asset_OUT_9' },
+      GWSpaceHotbox: {
+        __gwInitialized: true,
+        registerScene: (_scene, provider) => { registeredProvider = provider; },
+      },
+      dispatchEvent: () => {},
+    },
+    document: {
+      head: null,
+      activeElement: null,
+      querySelector: (sel) => {
+        if (sel === '[data-registry-bulk-panel="tags"]') return bulkTagBtnVisible ? bulkTagBtn : null;
+        return null;
+      },
+      querySelectorAll: (sel) => (sel.includes('[data-registry-card]') ? [cardA, cardB] : []),
+      getElementById: (id) => (id === 'registryBulkTagInput' ? { focus: () => { tagInputFocused = true; } } : null),
+      addEventListener: () => {},
+    },
+    URLSearchParams,
+    Set,
+    Array,
+    String,
+    Boolean,
+    registrySelectedIds: new Set(['asset_B', 'asset_C']),
+    selectedRegistryAssetId: 'asset_B',
+    registryAssets: [
+      { id: 'asset_A', can_recycle: true, is_remote: false },
+      { id: 'asset_B', can_recycle: true, is_remote: false },
+      { id: 'asset_RO', can_recycle: false, is_remote: false },
+    ],
+    registryCanRecycle: (item) => Boolean(item?.can_recycle),
+    gwCall: (domain, fn, ...args) => recycleCalls.push({ domain, fn, args }),
+    openRegistryAssetFromGlobalSearch: (id) => openedGlobalAssets.push(id),
+    setStatus: (msg) => statusMessages.push(msg),
+    publishAssetContext: () => {},
+    postToParent: () => {},
+    GLOBAL_AGENT_KEY_MESSAGE: 'gw:agent-key',
+  };
+  sandbox.window.parent = sandbox.window;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(iifeCode, ctx);
+  assert.ok(registeredProvider, 'asset 场景 provider 必须注册成功');
+
+  // 1) P1-2：batch_tag 命中真实 [data-registry-bulk-panel="tags"] 并聚焦输入框；无入口时返回 false 不伪成功
+  assert.equal(registeredProvider.execute('batch_tag', { selectedAssetIds: ['asset_B', 'asset_C'] }), true);
+  assert.deepEqual(bulkTagClicks, ['tags']);
+  assert.equal(tagInputFocused, true);
+  bulkTagBtnVisible = false;
+  assert.equal(registeredProvider.execute('batch_tag', { selectedAssetIds: ['asset_B'] }), false);
+  assert.ok(statusMessages.some((m) => m.includes('暂不支持批量打标')));
+
+  // 2) P1-3：多选非首卡 [asset_B, asset_C] -> 绝不误点首卡 asset_A 的删除按钮，精确对 asset_B 发起回收站确认
+  assert.equal(registeredProvider.execute('locate_or_trash', { selectedAssetIds: ['asset_B', 'asset_C'] }), true);
+  assert.equal(cardAClicked, false, '严禁误点 DOM 首张卡片 asset_A 的删除按钮');
+  assert.equal(cardBScrolled, true, '应定位滚动至选中卡片 asset_B');
+  assert.deepEqual(recycleCalls, [{ domain: 'recycle', fn: 'openRegistryRecycleDialog', args: ['asset_B'] }]);
+
+  // 只读素材不触发回收站弹窗
+  sandbox.selectedRegistryAssetId = 'asset_RO';
+  const roDesc = registeredProvider.describeAction('locate_or_trash', { selectedAssetIds: ['asset_RO'] });
+  assert.equal(roDesc.danger, false);
+  registeredProvider.execute('locate_or_trash', { selectedAssetIds: ['asset_RO'] });
+  assert.equal(recycleCalls.length, 1, '只读素材不得触发 openRegistryRecycleDialog');
+
+  // 3) P1-4：资产库深链参数 ?highlight=asset_OUT_9 真实消费并定位打开
+  assert.equal(sandbox.window.__gwConsumeHighlightDeepLink(), true);
+  assert.deepEqual(openedGlobalAssets, ['asset_OUT_9']);
+});
+
+test('P1-4 & P2-2 回归：画布热盒读取 nodeRuntimeStates、脏态先保存再跳转与单选禁用打组', async () => {
+  const canvasSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  const start = canvasSrc.indexOf('(function registerCanvasSpaceHotbox()');
+  const end = canvasSrc.indexOf('  if (document.readyState === \'loading\')', start);
+  assert.ok(start > 0 && end > start, '应能定位 registerCanvasSpaceHotbox 代码块');
+  const iifeCode = canvasSrc.slice(start, end);
+
+  let registeredProvider = null;
+  const banners = [];
+  let groupCalls = 0;
+  let saveResult = { ok: false, message: '版本冲突 409' };
+  let saveCalls = 0;
+
+  const engine = {
+    nodes: [
+      { entity_id: 'n1', kind: 'prompt_text', title: '提示词', refs: { asset_id: null } },
+      { entity_id: 'n2', kind: 'image_gen', title: '生图', refs: { asset_id: null } },
+    ],
+    selectedNodeIds: new Set(['n1']),
+    selectedNodeId: 'n1',
+    isDirty: true,
+    nodeRuntimeStates: new Map([
+      ['n1', { state: 'completed', output_asset_ids: ['asset_out_42'] }],
+    ]),
+    isCanvasActive: () => true,
+    groupSelectedNodes: () => {
+      groupCalls += 1;
+      return engine.selectedNodeIds.size >= 2 ? { entity_id: 'group_1' } : null;
+    },
+    ungroupSelectedNodes: () => true,
+    saveTopology: async () => {
+      saveCalls += 1;
+      return saveResult;
+    },
+    showBanner: (level, msg) => banners.push({ level, msg }),
+  };
+
+  const sandbox = {
+    global: {
+      CanvasWorkspaceEngine: engine,
+      location: { href: '/static/pages/storyboard.html?view=canvas' },
+      GWSpaceHotbox: {
+        registerScene: (_scene, provider) => { registeredProvider = provider; },
+      },
+    },
+    Map,
+    Set,
+    Array,
+    String,
+    Boolean,
+    Promise,
+    encodeURIComponent,
+  };
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(iifeCode, ctx);
+  assert.ok(registeredProvider, 'canvas 场景 provider 必须注册成功');
+
+  // P2-2：单选 1 张非泳道卡片时，toggle_group 必须禁用且执行返回 false
+  assert.equal(registeredProvider.describeAction('toggle_group').disabled, true);
+  assert.equal(registeredProvider.execute('toggle_group', {}), false);
+
+  // 多选 2 张非泳道卡片时，toggle_group 启用并真实调用 groupSelectedNodes
+  engine.selectedNodeIds = new Set(['n1', 'n2']);
+  assert.equal(registeredProvider.describeAction('toggle_group').disabled, false);
+  assert.equal(registeredProvider.execute('toggle_group', {}), true);
+  assert.equal(groupCalls, 2);
+
+  // P1-4：从 nodeRuntimeStates 读取输出资产；画布 dirty 且保存失败时取消跳转
+  const outDesc = registeredProvider.describeAction('view_output');
+  assert.equal(outDesc.disabled, false);
+  assert.equal(outDesc.badge, '有输出');
+  const navFailed = await registeredProvider.execute('view_output', {});
+  assert.equal(navFailed, false);
+  assert.equal(saveCalls, 1);
+  assert.equal(sandbox.global.location.href, '/static/pages/storyboard.html?view=canvas');
+  assert.ok(banners.some((b) => b.level === 'error'));
+
+  // 保存成功后跳转至带 highlight 参数的资产库页
+  saveResult = { ok: true };
+  const navOk = await registeredProvider.execute('view_output', {});
+  assert.equal(navOk, true);
+  assert.equal(saveCalls, 2);
+  assert.equal(sandbox.global.location.href, '/static/pages/assets.html?highlight=asset_out_42');
+});

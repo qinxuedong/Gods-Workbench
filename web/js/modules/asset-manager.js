@@ -5174,7 +5174,7 @@ async function loadAll(){
     // 必须保持到用户重试成功或新一轮引导接管（loadRegistryBootstrap 的 catch 已吞掉
     // 拒绝，await 恒常继续，这里必须显式区分成败，否则错误条会被同轮无条件抹掉）。
     const bootstrapOk = await registryBootstrap.then(() => true, () => false);
-    if(bootstrapOk && registryRequestId === registryRequestSeq) registryBootstrapError = '';
+    if(bootstrapOk && registryRequestId === registryRequestSeq){ registryBootstrapError = ''; window.__gwConsumeHighlightDeepLink?.(); }
 }
 function disconnectRegistryPreviewScheduling(keepScrollTopObserver = false){
     registryPreviewScheduleRevision += 1;
@@ -15847,6 +15847,36 @@ function readWorkbenchAssetContext() {
             return fid ? [fid] : [];
         };
 
+        window.__gwConsumeHighlightDeepLink = function consumeHighlightDeepLink() {
+            if (window.__gwAssetHighlightConsumed) return false;
+            const params = new URLSearchParams(window.location.search || '');
+            const deepLinkAssetId = String(params.get('highlight') || params.get('asset_id') || '').trim();
+            if (!deepLinkAssetId) return false;
+            window.__gwAssetHighlightConsumed = true;
+            if (typeof openRegistryAssetFromGlobalSearch === 'function') {
+                void openRegistryAssetFromGlobalSearch(deepLinkAssetId);
+                return true;
+            }
+            return false;
+        };
+
+        const findRegistryCardById = (assetId) => {
+            if (!assetId || typeof document.querySelectorAll !== 'function') return null;
+            const cards = document.querySelectorAll('[data-registry-card], [data-asset-card]');
+            for (const card of cards) {
+                if ((card.dataset?.registryCard || card.dataset?.assetCard || '') === assetId) return card;
+            }
+            return null;
+        };
+
+        const resolvePrimarySelectedAssetId = (ids) => {
+            if (!ids.length) return '';
+            if (typeof selectedRegistryAssetId === 'string' && selectedRegistryAssetId && ids.includes(selectedRegistryAssetId)) {
+                return selectedRegistryAssetId;
+            }
+            return ids[0];
+        };
+
         const provider = {
             isApplicable(snapshot) {
                 if (typeof detailViewerState !== 'undefined' && detailViewerState?.open) return false;
@@ -15862,13 +15892,20 @@ function readWorkbenchAssetContext() {
                     return { disabled: !canSend || ids.length === 0 };
                 }
                 if (actionId === 'locate_or_trash') {
-                    return { danger: true, disabled: ids.length === 0 };
+                    const targetId = resolvePrimarySelectedAssetId(ids);
+                    const targetItem = Array.isArray(registryAssets) ? registryAssets.find(v => v.id === targetId) : null;
+                    const canTrash = !targetItem || targetItem.is_remote || (typeof registryCanRecycle === 'function' ? registryCanRecycle(targetItem) : true);
+                    return {
+                        label: canTrash ? '定位 / 移入回收站' : '定位选中素材（只读）',
+                        danger: canTrash,
+                        disabled: ids.length === 0,
+                    };
                 }
                 return { disabled: ids.length === 0 };
             },
             execute(actionId, snapshot) {
                 const ids = getSelectedAssetIds(snapshot);
-                const firstId = ids[0] || '';
+                const firstId = resolvePrimarySelectedAssetId(ids);
                 if (!firstId) return false;
 
                 if (actionId === 'quick_preview') {
@@ -15880,10 +15917,27 @@ function readWorkbenchAssetContext() {
                     return true;
                 }
                 if (actionId === 'batch_tag') {
-                    const tagBtn = document.querySelector('[data-registry-batch-tag], [data-batch-tag-trigger], #registryBatchTagBtn');
-                    if (tagBtn?.click) { tagBtn.click(); return true; }
-                    window.dispatchEvent(new CustomEvent('gw:asset-hotbox-batch-tag', { detail: { assetIds: ids } }));
-                    return true;
+                    if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.add) {
+                        ids.forEach((id) => registrySelectedIds.add(id));
+                    }
+                    const bulkTagBtn = document.querySelector('[data-registry-bulk-panel="tags"]');
+                    if (bulkTagBtn && !bulkTagBtn.disabled) {
+                        if (!bulkTagBtn.classList?.contains('is-active')) {
+                            bulkTagBtn.click();
+                        }
+                        const input = document.getElementById('registryBulkTagInput');
+                        input?.focus?.();
+                        return true;
+                    }
+                    if (typeof registryBulkPanel !== 'undefined' && typeof render === 'function') {
+                        registryBulkPanel = 'tags';
+                        render();
+                        const input = document.getElementById('registryBulkTagInput');
+                        input?.focus?.();
+                        return true;
+                    }
+                    if (typeof setStatus === 'function') setStatus('当前视图暂不支持批量打标，请先在素材网格中选中素材。');
+                    return false;
                 }
                 if (actionId === 'send_to_canvas') {
                     const addBtn = document.querySelector('[data-registry-add-to-canvas]:not([disabled])');
@@ -15892,8 +15946,8 @@ function readWorkbenchAssetContext() {
                         gwCall('canvas', 'attachSelectedRegistryAssetsToCanvas', false);
                         return true;
                     }
-                    window.dispatchEvent(new CustomEvent('gw:asset-hotbox-send-to-canvas', { detail: { assetIds: ids } }));
-                    return true;
+                    if (typeof setStatus === 'function') setStatus('当前无法将选中素材加入画布。');
+                    return false;
                 }
                 if (actionId === 'send_to_agent') {
                     publishAssetContext(true);
@@ -15912,10 +15966,35 @@ function readWorkbenchAssetContext() {
                     return false;
                 }
                 if (actionId === 'locate_or_trash') {
-                    const trashBtn = document.querySelector('[data-registry-recycle], [data-registry-batch-recycle], [data-asset-trash]');
-                    if (trashBtn?.click) { trashBtn.click(); return true; }
-                    window.dispatchEvent(new CustomEvent('gw:asset-hotbox-locate-or-trash', { detail: { assetIds: ids } }));
-                    return true;
+                    const targetCard = findRegistryCardById(firstId);
+                    targetCard?.scrollIntoView?.({ block: 'nearest' });
+                    const targetItem = Array.isArray(registryAssets)
+                        ? registryAssets.find(v => v.id === firstId) || (registryDetail?.id === firstId ? registryDetail : null)
+                        : null;
+                    if (targetItem) {
+                        if (targetItem.is_remote && typeof deleteRegistryRemoteAsset === 'function') {
+                            void deleteRegistryRemoteAsset(firstId);
+                            return true;
+                        }
+                        if (typeof registryCanRecycle === 'function' && !registryCanRecycle(targetItem)) {
+                            if (typeof setStatus === 'function') setStatus('当前素材来源为只读，已定位到对应卡片，无法移入回收站。');
+                            return Boolean(targetCard);
+                        }
+                        if (typeof gwCall === 'function') {
+                            void gwCall('recycle', 'openRegistryRecycleDialog', firstId);
+                            return true;
+                        }
+                    }
+                    if (targetCard) {
+                        const cardBtn = targetCard.querySelector('[data-registry-recycle], [data-registry-delete-remote]');
+                        const btnTargetId = cardBtn?.dataset?.registryRecycle || cardBtn?.dataset?.registryDeleteRemote || '';
+                        if (cardBtn && btnTargetId === firstId && !cardBtn.disabled) {
+                            cardBtn.click();
+                            return true;
+                        }
+                    }
+                    if (typeof setStatus === 'function') setStatus('未能定位到所选素材的可操作回收站入口。');
+                    return false;
                 }
                 return false;
             },

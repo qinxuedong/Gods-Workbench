@@ -272,6 +272,24 @@
     return false;
   }
 
+  function isInteractiveControl(target) {
+    if (!target) return false;
+    const selector = 'button, a[href], input, textarea, select, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="switch"]';
+    const control = typeof target.closest === 'function' ? target.closest(selector) : null;
+    if (!control) {
+      const tag = String(target.tagName || '').toUpperCase();
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
+      const role = typeof target.getAttribute === 'function' ? String(target.getAttribute('role') || '').toLowerCase() : '';
+      return ['button', 'link', 'menuitem', 'tab', 'checkbox', 'switch'].includes(role);
+    }
+    if (control.id === MENU_ID || control.closest?.(`#${MENU_ID}`)) return false;
+    // 若焦点本身就是素材卡片或画布节点容器（而非其内部按钮/链接），允许进入热盒仲裁
+    if (typeof control.matches === 'function' && control.matches('[data-registry-card], [data-asset-card], [data-node-id], [data-canvas-node]')) {
+      return false;
+    }
+    return true;
+  }
+
   function isElementVisible(el) {
     if (!el || el.hidden) return false;
     if (typeof el.getAttribute === 'function' && el.getAttribute('aria-hidden') === 'true') return false;
@@ -654,6 +672,7 @@
     if (!settings.enabled) return false;
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
     if (isEditableElement(event.target) || isEditableElement(document.activeElement)) return false;
+    if (isInteractiveControl(event.target) || isInteractiveControl(document.activeElement)) return false;
     if (hasBlockingModalOpen()) return false;
 
     if (event.repeat) {

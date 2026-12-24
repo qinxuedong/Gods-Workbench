@@ -1139,7 +1139,7 @@
       };
       const saved = await agentCallLimitRequest('/api/settings/space-hotbox', {
         method: 'PUT',
-        body: payload,
+        body: JSON.stringify(payload),
       });
       applySpaceHotboxSnapshot(saved);
       setSpaceHotboxFeedback('已保存空格热盒配置，切回画布或素材库立即生效。', 'success');

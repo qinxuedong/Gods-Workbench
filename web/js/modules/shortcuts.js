@@ -311,6 +311,7 @@
 
     const item = itemFromTarget(event.target) || itemFromTarget(document.activeElement);
     if (event.key === ' ' || event.code === 'Space') {
+      if (item && interactiveTarget(event.target, item)) return;
       if (global.GWSpaceHotbox?.handleKeyDown) {
         const handled = global.GWSpaceHotbox.handleKeyDown(event, {
           onShortPress: () => {

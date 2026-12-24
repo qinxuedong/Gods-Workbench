@@ -1738,7 +1738,7 @@
     const findFirstOutputAsset = (nodes) => {
       for (const n of nodes) {
         if (n?.refs?.asset_id) return String(n.refs.asset_id);
-        const rec = engine?.nodeExecutionStates?.get?.(n.entity_id);
+        const rec = engine?.nodeRuntimeStates?.get?.(n.entity_id);
         if (Array.isArray(rec?.output_asset_ids) && rec.output_asset_ids.length) {
           return String(rec.output_asset_ids[0]);
         }
@@ -1793,9 +1793,10 @@
           return { disabled: !runnable };
         }
         if (actionId === 'toggle_group') {
+          const nonGroupCount = selected.filter((n) => n.kind !== 'scene_swimlane').length;
           return {
             label: hasGroup ? '解组选中泳道' : '打组选中卡片',
-            disabled: !hasGroup && selected.filter((n) => n.kind !== 'scene_swimlane').length < 1,
+            disabled: !hasGroup && nonGroupCount < 2,
           };
         }
         if (actionId === 'view_output') {
@@ -1820,20 +1821,42 @@
         }
         if (actionId === 'toggle_group') {
           const hasGroup = selected.some((n) => n.kind === 'scene_swimlane');
-          if (hasGroup) engine.ungroupSelectedNodes?.();
-          else engine.groupSelectedNodes?.();
+          if (hasGroup) {
+            const ok = Boolean(engine.ungroupSelectedNodes?.());
+            if (!ok) engine.showBanner?.('info', '未找到可解组的场次泳道。');
+            return ok;
+          }
+          const groupNode = engine.groupSelectedNodes?.();
+          if (!groupNode) {
+            engine.showBanner?.('info', '请至少选中 2 张非泳道卡片后再打组。');
+            return false;
+          }
           return true;
         }
         if (actionId === 'view_output') {
           const assetId = findFirstOutputAsset(selected);
           if (!assetId) return false;
-          global.dispatchEvent?.(new global.CustomEvent('gw:canvas-view-output-asset', {
-            detail: { assetId, nodeIds: selected.map((n) => n.entity_id) },
-          }));
-          if (typeof global.open === 'function' && !global.__gwTestDisableWindowOpen) {
-            global.location.href = `/static/pages/assets.html?highlight=${encodeURIComponent(assetId)}`;
+          const openTargetAsset = () => {
+            if (typeof global.GWAssetManager?.openAsset === 'function') {
+              global.GWAssetManager.openAsset(assetId);
+              return true;
+            }
+            const targetUrl = `/static/pages/assets.html?highlight=${encodeURIComponent(assetId)}`;
+            if (!global.__gwTestDisableWindowOpen && global.location) {
+              global.location.href = targetUrl;
+            }
+            return true;
+          };
+          if (engine?.isDirty && typeof engine.saveTopology === 'function') {
+            return Promise.resolve(engine.saveTopology()).then((res) => {
+              if (!res?.ok) {
+                engine.showBanner?.('error', res?.message || '画布存在未保存编辑且保存失败，已取消跳转资产库。');
+                return false;
+              }
+              return openTargetAsset();
+            });
           }
-          return true;
+          return openTargetAsset();
         }
         if (actionId === 'send_to_agent') {
           if (global.GlobalAgentDrawer?.open) {
