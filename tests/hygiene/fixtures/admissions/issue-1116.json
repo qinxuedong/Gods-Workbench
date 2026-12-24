@@ -18,5 +18,5 @@
     "web/js/modules/shortcuts.js",
     "web/pages/storyboard.html"
   ],
-  "notes": "修复 shortcuts.js 的 isVisible 未检查祖先 hidden/inert/aria-hidden 导致常驻 DOM 的已关闭节点菜单面板被 trapTab 吞掉 Tab 的根因（#1116 评论已记录并经 PM 扩围允许改 shortcuts.js）；画布编辑器新增 Space 抓手平移与 F 聚焦选中卡片、输入端口容量约束（默认 1 条，参考图/联系表可由目录配置不限）、多图端口数量徽标与竖列拖动调序、连线序号同步；节点目录新增端口可选字段 max_connections（缺省 1），PATCH 拓扑更新校验输入端口容量并返回 400；storyboard.html 同步操作提示/样式与 i18n canvas.hint，更新 KEYBOARD-SHORTCUTS.md 并钉 issue-556 分片 sha256；未改基础卫生账本与路由/持久化文件结构。"
+  "notes": "修复 shortcuts.js 的 isVisible 未检查祖先 hidden/inert/aria-hidden 导致常驻 DOM 的已关闭节点菜单面板被 trapTab 吞掉 Tab 的根因（#1116 评论已记录并经 PM 扩围允许改 shortcuts.js）；画布编辑器新增 Space 抓手平移与 F 聚焦选中卡片、输入端口容量约束（默认 1 条，参考图/联系表可由目录配置不限）、单口输入第 2 条连线直接替换首条、框选多图后 Shift 拖线批量接入多图端口、单输出卡片 Shift 拖线按类型直连对应输入不弹选择卡、多图端口数量徽标与竖列拖动调序（捕获阶段指针监听保证可拖）、连线序号同步；节点目录新增端口可选字段 max_connections（缺省 1），PATCH 拓扑更新校验输入端口容量并返回 400；storyboard.html 同步操作提示/样式与 i18n canvas.hint，更新 KEYBOARD-SHORTCUTS.md 并钉 issue-556 分片 sha256；未改基础卫生账本与路由/持久化文件结构。"
 }

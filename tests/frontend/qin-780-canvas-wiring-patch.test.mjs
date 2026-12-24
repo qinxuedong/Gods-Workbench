@@ -902,17 +902,23 @@ test('AC7：输入端口容量（文本默认 1 条、参考图/联系表不限�
   fire(targetPrompt, 'mouseup', { button: 0, clientX: 620, clientY: 170 });
   assert.equal(engine.connections.length, 1, '提示词端口首条文本连线应成功');
 
-  // 2) 第二条文本连线被容量拦截并提示
+  // 2) 第 2 条文本连线直接替换第 1 条（单口输入不拦截，保持仅 1 条）
+  const firstTextId = engine.connections.find((c) => c.to_port === 'prompt')?.connection_id;
   fire(portEl('nd-prompt-2', 'out', 'text'), 'mousedown', { button: 0, clientX: 300, clientY: 310 });
-  assert.equal(targetPrompt.classList.contains('is-port-drop-candidate'), false, '已占用的文本输入端口不得再高亮为可落点');
+  assert.equal(targetPrompt.classList.contains('is-port-drop-candidate'), true, '单口容量输入口仍可作为替换落点高亮');
   fire(targetPrompt, 'mousemove', { clientX: 620, clientY: 170 });
-  assert.equal(targetPrompt.classList.contains('is-port-drop-incompatible'), true, '已占用的输入端应标记为不可落');
+  assert.equal(targetPrompt.classList.contains('is-port-drop-target'), true, '单口输入第 2 条连接可落到原端口');
   fire(targetPrompt, 'mouseup', { button: 0, clientX: 620, clientY: 170 });
-  assert.equal(engine.connections.length, 1, '文本输入默认只接收 1 条连线，不得创建第 2 条');
-  assert.match(notice().textContent, /提示词/);
-  assert.match(notice().textContent, /只接收 1 条连线/);
-  assert.equal(engine.addConnection('nd-prompt-2', 'text', 'nd-imagegen', 'prompt', 'TEXT'), null, 'addConnection 同样执行容量约束');
-  assert.equal(host.patches.length, 0, '拦截发生在本地，不应产生保存请求');
+  const textConns = engine.connections.filter((c) => c.to_port === 'prompt');
+  assert.equal(textConns.length, 1, '文本输入默认只保留 1 条连线');
+  assert.equal(textConns[0].from_node, 'nd-prompt-2', '第 2 条文本连线应直接替换第 1 条');
+  assert.notEqual(textConns[0].connection_id, firstTextId, '替换后原连线应被新连线取代');
+  assert.match(notice().textContent, /已用新连线替换原连线/);
+  const addedAgain = engine.addConnection('nd-prompt', 'text', 'nd-imagegen', 'prompt', 'TEXT');
+  assert.ok(addedAgain, 'addConnection 同样执行单口替换');
+  assert.equal(engine.connections.filter((c) => c.to_port === 'prompt').length, 1, '连续替换后仍只有 1 条文本连线');
+  assert.equal(engine.connections.find((c) => c.to_port === 'prompt').from_node, 'nd-prompt');
+  assert.equal(host.patches.length, 0, '替换发生在本地，不应产生保存请求');
 
   // 3) 参考图端口可接多张图，并出现数量徽标
   assert.ok(engine.addConnection('nd-img-a', 'image', 'nd-imagegen', 'reference_image', 'IMAGE'));
@@ -925,11 +931,15 @@ test('AC7：输入端口容量（文本默认 1 条、参考图/联系表不限�
   // 1 条连线的输入端口不显示数量徽标
   assert.equal(targetPrompt.querySelector('.port-count-badge'), null, '只有 1 条连线时默认不显示数量');
 
-  // 4) 联系表图像输入不限；普通单图输入（首帧图像）仍只接 1 条
+  // 4) 联系表图像输入不限；普通单图输入（首帧图像）第 2 条同样直接替换
   assert.ok(engine.addConnection('nd-img-a', 'image', 'nd-video', 'image', 'IMAGE'));
   const secondVideoImage = engine.addConnection('nd-img-b', 'image', 'nd-video', 'image', 'IMAGE');
-  assert.equal(secondVideoImage, null, '首帧图像端口仍只接收 1 条连线');
+  assert.ok(secondVideoImage, '首帧图像端口再次连接应直接替换');
+  const videoImageConns = engine.connections.filter((c) => c.to_node === 'nd-video' && c.to_port === 'image');
+  assert.equal(videoImageConns.length, 1, '首帧图像端口仍只保留 1 条连线');
+  assert.equal(videoImageConns[0].from_node, 'nd-img-b', '第 2 条应替换首条连线');
   assert.match(notice().textContent, /首帧图像/);
+  assert.match(notice().textContent, /已用新连线替换原连线/);
   assert.equal(engine.getInputPortCapacity(engine.nodes.find((n) => n.entity_id === 'nd-imagegen'), 'reference_image'), null);
   assert.equal(engine.getInputPortCapacity(engine.nodes.find((n) => n.entity_id === 'nd-video'), 'image'), 1);
   assert.equal(engine.getInputPortCapacity(engine.nodes.find((n) => n.entity_id === 'nd-imagegen'), 'prompt'), 1);
@@ -1069,4 +1079,86 @@ test('AC8：多图数量徽标、连线序号、点击数量竖列拖动调序�
   assert.ok(host.document.querySelector('.gw-canvas-port-order-popover'));
   host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
   assert.equal(host.document.querySelector('.gw-canvas-port-order-popover'), null, 'Esc 应关闭多图顺序弹层');
+});
+
+test('AC9：单输出 Shift 拖线直连对应输入、框选多图批量接入、顺序列表事件拖动生效', async () => {
+  const topology = {
+    canvas_id: 'cv-780',
+    project_id: 'prj-demo',
+    version: 2,
+    nodes: [
+      { entity_id: 'nd-prompt', kind: 'text_prompt', title: '提示词', position: { x: 80, y: 80 } },
+      { entity_id: 'nd-img-a', kind: 'image_asset', title: '图A', position: { x: 80, y: 280 } },
+      { entity_id: 'nd-img-b', kind: 'image_asset', title: '图B', position: { x: 80, y: 400 } },
+      { entity_id: 'nd-img-c', kind: 'image_asset', title: '图C', position: { x: 80, y: 520 } },
+      { entity_id: 'nd-imagegen', kind: 'image_generate', title: '生图', position: { x: 640, y: 220 } },
+    ],
+    connections: [],
+  };
+  const host = createCanvasHost({ topology });
+  const engine = host.window.CanvasWorkspaceEngine;
+  await engine.loadAndRenderCanvas('cv-780', { id: 'cv-780', project_id: 'prj-demo' });
+  host.document.activeElement = host.document.body;
+  const nodeEl = (id) => host.document.querySelector(`[data-node-id="${id}"]`);
+  const fire = (el, type, init = {}) => el.dispatchEvent(new host.MiniEvent(type, { bubbles: true, ...init }));
+  const imagegenNode = engine.nodes.find((n) => n.entity_id === 'nd-imagegen');
+
+  // 1) 单输出文本卡片 Shift+左键拖到多输入目标卡片：按类型直连「提示词」，不弹输入端口选择卡
+  fire(nodeEl('nd-prompt'), 'mousedown', { button: 0, shiftKey: true, clientX: 180, clientY: 110 });
+  assert.equal(engine.wiringState?.mode, 'shift');
+  assert.equal(engine.wiringState.sources.length, 1);
+  engine.handleWiringHoverTarget(imagegenNode, 700, 260);
+  assert.equal(host.document.querySelector('[data-port-picker="in"]'), null, '单输出卡片不得弹出输入端口选择卡');
+  assert.equal(engine.wiringState?.targetPort?.port_id, 'prompt', '文本输出应自动匹配 TEXT 输入口「提示词」');
+  fire(nodeEl('nd-imagegen'), 'mouseup', { button: 0, clientX: 700, clientY: 260 });
+  assert.equal(engine.wiringState, null);
+  assert.equal(engine.connections.length, 1);
+  assert.equal(engine.connections[0].from_node, 'nd-prompt');
+  assert.equal(engine.connections[0].to_port, 'prompt');
+
+  // 2) 单输出图像卡片 Shift+左键同样直连 IMAGE 输入口「参考图」，不弹选择卡
+  fire(nodeEl('nd-img-a'), 'mousedown', { button: 0, shiftKey: true, clientX: 180, clientY: 310 });
+  engine.handleWiringHoverTarget(imagegenNode, 700, 420);
+  assert.equal(host.document.querySelector('[data-port-picker="in"]'), null, '单输出图像卡片不得弹出输入端口选择卡');
+  assert.equal(engine.wiringState?.targetPort?.port_id, 'reference_image', '图像输出应自动匹配 IMAGE 输入口「参考图」');
+  host.window.dispatchEvent(new host.MiniEvent('keyup', { key: 'Shift' }));
+  fire(nodeEl('nd-imagegen'), 'mouseup', { button: 0, clientX: 700, clientY: 420 });
+  assert.equal(engine.connections.filter((c) => c.to_port === 'reference_image').length, 1);
+
+  // 3) 框选多张图后 Shift+左键从任一选中卡片拖到目标卡片：批量接入参考图，按选择顺序创建 3 条连线
+  engine.selectedNodeIds.clear();
+  ['nd-img-a', 'nd-img-b', 'nd-img-c'].forEach((id) => engine.selectedNodeIds.add(id));
+  engine.selectedNodeId = 'nd-img-b';
+  // 重新从空连线开始，避免步骤 2 的单条旧参考图连线影响顺序断言
+  engine.connections = engine.connections.filter((c) => c.to_port !== 'reference_image');
+  engine.render();
+  fire(nodeEl('nd-img-b'), 'mousedown', { button: 0, shiftKey: true, clientX: 180, clientY: 430 });
+  assert.equal(engine.wiringState?.sources?.length, 3, '框选的多张图应全部纳入批量拖线来源');
+  engine.handleWiringHoverTarget(imagegenNode, 700, 420);
+  assert.equal(host.document.querySelector('[data-port-picker="in"]'), null, '批量单输出拖线不应弹出输入端口选择卡');
+  assert.equal(engine.wiringState?.targetPort?.port_id, 'reference_image');
+  fire(nodeEl('nd-imagegen'), 'mouseup', { button: 0, clientX: 700, clientY: 420 });
+  const batchConns = engine.connections.filter((c) => c.to_port === 'reference_image');
+  assert.deepEqual(batchConns.map((c) => c.from_node), ['nd-img-a', 'nd-img-b', 'nd-img-c'], '框选批量接入应按选择顺序生成连线');
+  assert.equal(engine.connections.filter((c) => c.to_port === 'prompt').length, 1, '原有文本连线应保留');
+  assert.ok(host.document.querySelector('.port-count-badge'), '批量接入 3 张图后参考图端口应显示数量徽标');
+
+  // 4) 顺序列表通过真实 mousedown + window mousemove 拖动（事件绑定与捕获路径）生效
+  host.document.querySelector('.port-count-badge').click();
+  const popover = host.document.querySelector('.gw-canvas-port-order-popover');
+  assert.ok(popover);
+  let rows = popover.querySelectorAll('.gw-canvas-port-order-item');
+  rows.forEach((row, idx) => {
+    row.getBoundingClientRect = () => ({ left: 100, top: 100 + idx * 40, width: 240, height: 38, right: 340, bottom: 138 + idx * 40 });
+  });
+  fire(rows[2], 'mousedown', { button: 0, clientY: 182 });
+  assert.ok(engine.portOrderDrag, 'mousedown 列表项应开始拖动');
+  host.window.dispatchEvent(new host.MiniEvent('mousemove', { clientY: 102 }));
+  rows = popover.querySelectorAll('.gw-canvas-port-order-item');
+  assert.equal(rows[0].dataset.orderKey, batchConns[2].connection_id, 'window mousemove 应把第 3 项拖到首位');
+  assert.equal(engine.connections.filter((c) => c.to_port === 'reference_image')[0].connection_id, batchConns[2].connection_id, '拖动后连线顺序应同步');
+  host.window.dispatchEvent(new host.MiniEvent('mouseup', { clientY: 102 }));
+  assert.equal(engine.portOrderDrag, null, 'mouseup 应结束拖动并清理状态');
+  host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
+  assert.equal(host.document.querySelector('.gw-canvas-port-order-popover'), null);
 });

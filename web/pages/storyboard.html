@@ -178,7 +178,7 @@
     .gw-canvas-port-order-title { font-size: var(--gw-type-label-md); font-weight: 700; color: var(--gw-warning, rgb(223 195 132)); margin-bottom: 3px; }
     .gw-canvas-port-order-hint { font-size: var(--gw-type-label-sm); color: var(--text-dim, rgb(148 163 184)); margin-bottom: 7px; line-height: 1.4; }
     .gw-canvas-port-order-list { display: flex; flex-direction: column; gap: 5px; }
-    .gw-canvas-port-order-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px; border: 1px solid rgb(148 163 184 / 0.3); background: var(--gw-surface-card, rgb(24 28 40)); color: var(--text-main, rgb(241 245 249)); font-size: var(--gw-type-label-lg); cursor: grab; user-select: none; }
+    .gw-canvas-port-order-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px; border: 1px solid rgb(148 163 184 / 0.3); background: var(--gw-surface-card, rgb(24 28 40)); color: var(--text-main, rgb(241 245 249)); font-size: var(--gw-type-label-lg); cursor: grab; user-select: none; touch-action: none; -webkit-user-drag: none; }
     .gw-canvas-port-order-item:hover { border-color: rgb(223 195 132 / 0.75); }
     .gw-canvas-port-order-item.is-dragging { opacity: 0.72; border-color: rgb(223 195 132); background: rgb(223 195 132 / 0.16); cursor: grabbing; }
     .gw-canvas-port-order-grip { color: var(--text-dim, rgb(148 163 184)); font-size: var(--gw-type-label-sm); letter-spacing: -1px; }
@@ -622,12 +622,13 @@
             <div class="gw-canvas-marquee" id="canvasMarqueeRect" hidden></div>
           </div>
           <!-- QIN-780：常驻操作提示与可展开操作提示面板 -->
-          <div class="gw-canvas-inline-hint" id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线（文本默认 1 条） · 多图端口点数字调序 · Shift+长按拖线 · 点击连线选中/删除 · Space 拖动画布 · F 聚焦选中卡片 · Tab/右键新建节点</div>
+          <div class="gw-canvas-inline-hint" id="canvasWorkspaceInlineHint" data-canvas-hint="true">拖端口圆点连线（单口再次连线自动替换） · 框选多图后 Shift+拖线批量接入 · 多图端口点数字拖动调序 · 点击连线选中/删除 · Space 拖动画布 · F 聚焦选中卡片 · Tab/右键新建节点</div>
           <div class="gw-canvas-help-panel" id="canvasWorkspaceHelpPanel" role="region" aria-label="画布操作提示" hidden>
             <div class="gw-canvas-help-title">画布工作台操作提示</div>
             <ul class="gw-canvas-help-list">
-              <li><strong>连线：</strong>按住端口圆点（端口行）直接拖到目标端口松手；也可 <code>Shift + 长按左键/右键</code> 在卡片上拖到目标卡片（多端口弹出选择器，左键第 1 口 / 右键第 2 口）。文本等输入默认只接 1 条；参考图等多图端口可接多条。</li>
-              <li><strong>多图顺序：</strong>多图端口标签后显示数量（1 条不显示），点击数字弹出竖列顺序，按住上下拖动调整；连线上的序号同步更新，删除后自动顺延。</li>
+              <li><strong>连线：</strong>按住端口圆点（端口行）直接拖到目标端口松手；也可 <code>Shift + 长按左键/右键</code> 在卡片上拖到目标卡片。单独输出的卡片会按类型直接接入对应输入口（如文本→提示词、图像→参考图），不再弹出输入口选择卡；多输出卡片仍弹选择器。文本等单口输入默认只接 1 条，再次连接会直接替换原连线；参考图等多图端口可接多条。</li>
+              <li><strong>多图批量接入：</strong>在画布空白处拖拽框选多张图（或卡片），按住 <code>Shift + 左键</code> 从任一选中卡片拖到目标卡片，会把选中的来源节点一起接入目标卡片的多图输入端口，并按接入顺序显示 <code>1/2/3</code> 序号。</li>
+              <li><strong>多图顺序：</strong>多图端口标签后显示数量（1 条不显示），点击数字弹出竖列顺序，按住列表项上下拖动调整；连线上的序号同步更新，删除后自动顺延。</li>
               <li><strong>删线：</strong>单击连线选中，再点击连线中点的 <code>×</code> 或按 <code>Delete</code> / <code>Backspace</code>；点击空白或 <code>Esc</code> 取消选中。</li>
               <li><strong>新建节点：</strong><code>Tab</code> 或右键画布空白打开节点创建弹窗；先选中节点再新建会自动连线首个兼容端口。</li>
               <li><strong>选择与移动：</strong>左键点选、<code>Shift+点选</code> 加选、空白拖拽框选；拖动卡片移动，松手自动拉开防遮挡。</li>
@@ -1052,9 +1053,9 @@
   <script src="/static/js/modules/contact-sheet.js?v=20261020-c14-t3"></script>
   <script src="/static/js/controllers/storyboard-controller.js"></script>
   <script src="/static/js/modules/canvas-gate-node.js?v=20261022-c17-t3"></script>
-  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin780c"></script>
+  <script src="/static/js/modules/canvas-node-cards.js?v=20261224-qin780d"></script>
   <script src="/static/js/modules/canvas-node-menu.js?v=20261224-qin768"></script>
-  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780c"></script>
+  <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780d"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 <!-- QIN-772 INLINE LIGHT START -->
 <style id="gwQin772InlineLight">

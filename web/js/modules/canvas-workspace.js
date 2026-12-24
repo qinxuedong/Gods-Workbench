@@ -667,6 +667,14 @@
         this.showTransientNotice(capacityCheck.message);
         return null;
       }
+      if (capacityCheck.replaceExisting) {
+        // QIN-780 修正：单条容量输入口再次连接时直接替换原连线（文本、首帧图像等默认端口一致）
+        this.connections = this.connections.filter((c) => !(
+          String(c.to_node || c.to || '') === String(toNodeId)
+          && String(c.to_port || '') === String(toPortId || '')
+        ));
+        this.showTransientNotice(`输入端口「${capacityCheck.label}」只接收 1 条连线，已用新连线替换原连线`);
+      }
       const conn = {
         connection_id: `conn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         from: fromNodeId,
@@ -749,15 +757,18 @@
       if (!node) return { ok: true, capacity: null, count: 0 };
       const capacity = this.getInputPortCapacity(node, portId);
       const count = this.countInputPortConnections(nodeId, portId);
-      if (capacity === null) return { ok: true, capacity, count };
-      if (count < capacity) return { ok: true, capacity, count };
       const port = (Array.isArray(node.in_ports) ? node.in_ports : []).find((p) => String(p.port_id) === String(portId));
       const label = port?.name || portId;
-      const verb = capacity === 1 ? '只接收 1 条连线' : `最多接收 ${capacity} 条连线`;
+      if (capacity === null) return { ok: true, capacity, count, label };
+      // 容量 1 的输入口：再次连接直接替换原连线，不再拦截
+      if (capacity === 1) return { ok: true, capacity, count, label, replaceExisting: count >= 1 };
+      if (count < capacity) return { ok: true, capacity, count, label };
+      const verb = `最多接收 ${capacity} 条连线`;
       return {
         ok: false,
         capacity,
         count,
+        label,
         message: `节点「${node.title || node.entity_id}」的输入端口「${label}」${verb}，请先删除原连线`,
       };
     }
@@ -850,20 +861,83 @@
 
     // Shift+长按左键/右键连线与多端口放大选择器
     // ------------------------------------------------------------------
+    collectShiftWiringSources(primaryNode, primaryPort) {
+      const primaryOut = Array.isArray(primaryNode?.out_ports) ? primaryNode.out_ports : [];
+      const useSelection = Boolean(this.selectedNodeIds?.has?.(primaryNode?.entity_id)) && this.selectedNodeIds.size > 1;
+      const ids = useSelection ? Array.from(this.selectedNodeIds) : [primaryNode.entity_id];
+      const sources = [];
+      const seen = new Set();
+      ids.forEach((id) => {
+        if (seen.has(id)) return;
+        const node = this.nodes.find((n) => n.entity_id === id);
+        if (!node || node.kind === 'scene_swimlane') return;
+        const outPorts = Array.isArray(node.out_ports) ? node.out_ports : [];
+        if (!outPorts.length) return;
+        seen.add(id);
+        sources.push({
+          node,
+          port: node.entity_id === primaryNode.entity_id ? primaryPort : outPorts[0],
+        });
+      });
+      if (!seen.has(primaryNode.entity_id)) {
+        sources.unshift({ node: primaryNode, port: primaryPort });
+      }
+      return sources;
+    }
+
+    resolveShiftTargetPort(sources, targetNode, targetSlot = 0) {
+      const inPorts = Array.isArray(targetNode?.in_ports) ? targetNode.in_ports : [];
+      if (!inPorts.length) return null;
+      const list = Array.isArray(sources) && sources.length
+        ? sources
+        : [{ node: this.wiringState?.sourceNode, port: this.wiringState?.sourcePort }];
+      const slotIdx = Math.max(0, Math.min(inPorts.length - 1, Number(targetSlot) || 0));
+      const slotPort = inPorts[slotIdx] || inPorts[0];
+      const pick = (candidates) => {
+        if (!candidates.length) return null;
+        let pool = candidates;
+        if (list.length > 1) {
+          const multi = candidates.filter((p) => {
+            const cap = this.getInputPortCapacity(targetNode, p.port_id);
+            return cap === null || cap > 1;
+          });
+          if (multi.length) pool = multi;
+        }
+        if (slotPort && pool.some((p) => String(p.port_id) === String(slotPort.port_id))) return slotPort;
+        return pool[0];
+      };
+      const allCompatible = inPorts.filter((p) => list.every((entry) => portsCompatible(entry.port?.data_type, p.data_type)));
+      if (allCompatible.length) return pick(allCompatible);
+      const primaryPort = list[0]?.port || this.wiringState?.sourcePort;
+      const primaryCompatible = inPorts.filter((p) => portsCompatible(primaryPort?.data_type, p.data_type));
+      if (primaryCompatible.length) return pick(primaryCompatible);
+      return slotPort || inPorts[0] || null;
+    }
+
+    areAllShiftSourcesSingleOutput(sources) {
+      return (Array.isArray(sources) ? sources : []).every((entry) => {
+        const outPorts = Array.isArray(entry?.node?.out_ports) ? entry.node.out_ports : [];
+        return outPorts.length <= 1;
+      });
+    }
+
     startShiftWiring(sourceNode, e) {
       const outPorts = Array.isArray(sourceNode.out_ports) ? sourceNode.out_ports : [];
       if (!outPorts.length) return;
       const targetSlot = e.button === 2 ? 1 : 0; // 左键→第1输入口，右键→第2输入口
       const worldPt = this.clientToWorld(e.clientX, e.clientY);
+      const sources = this.collectShiftWiringSources(sourceNode, outPorts[0]);
 
       this.cleanupWiringDom();
       this.wiringState = {
         mode: 'shift',
         sourceNode,
         sourcePort: outPorts[0],
+        sources,
         sourceDirection: 'out',
         targetSlot,
         targetNode: null,
+        targetPort: null,
         hoverPort: null,
         pointerWorld: worldPt,
         phase: outPorts.length > 1 ? 'pick_out' : 'dragging',
@@ -873,6 +947,8 @@
         this.showPortPicker('out', sourceNode, outPorts, 0, e.clientX, e.clientY, (pickedPort) => {
           if (!this.wiringState) return;
           this.wiringState.sourcePort = pickedPort;
+          const primaryEntry = (this.wiringState.sources || []).find((entry) => entry.node.entity_id === sourceNode.entity_id);
+          if (primaryEntry) primaryEntry.port = pickedPort;
           this.wiringState.phase = 'dragging';
           this.closePortPicker();
           this.renderWires();
@@ -889,6 +965,16 @@
       if (this.wiringState.targetNode?.entity_id === targetNode.entity_id) return;
 
       this.wiringState.targetNode = targetNode;
+      const sources = Array.isArray(this.wiringState.sources) && this.wiringState.sources.length
+        ? this.wiringState.sources
+        : [{ node: this.wiringState.sourceNode, port: this.wiringState.sourcePort }];
+      // 单独输出（或框选的均为单输出卡片）：按端口类型直接匹配目标输入口，不再弹选择卡
+      if (this.areAllShiftSourcesSingleOutput(sources)) {
+        this.wiringState.targetPort = this.resolveShiftTargetPort(sources, targetNode, this.wiringState.targetSlot);
+        this.closePortPicker();
+        this.renderWires();
+        return;
+      }
       const inPorts = Array.isArray(targetNode.in_ports) ? targetNode.in_ports : [];
       if (inPorts.length > 1) {
         const highlightIdx = Math.min(inPorts.length - 1, this.wiringState.targetSlot);
@@ -900,18 +986,49 @@
 
     finishShiftWiring(targetNode, explicitInPort = null) {
       if (!this.wiringState) return;
-      const { sourceNode, sourcePort, targetSlot } = this.wiringState;
+      const ws = this.wiringState;
+      const { sourceNode, sourcePort, targetSlot } = ws;
+      const sources = Array.isArray(ws.sources) && ws.sources.length
+        ? ws.sources
+        : [{ node: sourceNode, port: sourcePort }];
       if (targetNode && targetNode.entity_id !== sourceNode.entity_id) {
         const inPorts = Array.isArray(targetNode.in_ports) ? targetNode.in_ports : [];
-        const pickedIn = explicitInPort || inPorts[Math.min(inPorts.length - 1, targetSlot)] || inPorts[0];
+        let pickedIn = explicitInPort || null;
+        if (!pickedIn) {
+          if (this.areAllShiftSourcesSingleOutput(sources) || inPorts.length <= 1) {
+            pickedIn = this.resolveShiftTargetPort(sources, targetNode, targetSlot);
+          } else {
+            pickedIn = inPorts[Math.min(inPorts.length - 1, targetSlot)] || inPorts[0];
+          }
+        }
         if (pickedIn) {
-          this.addConnection(
-            sourceNode.entity_id,
-            sourcePort.port_id,
-            targetNode.entity_id,
-            pickedIn.port_id,
-            sourcePort.data_type || pickedIn.data_type
-          );
+          let connected = 0;
+          let blocked = null;
+          sources.forEach((entry) => {
+            const srcNode = entry?.node;
+            const srcPort = entry?.port;
+            if (!srcNode || !srcPort || srcNode.entity_id === targetNode.entity_id) return;
+            const check = this.canConnectPorts(srcNode, srcPort, 'out', targetNode, pickedIn, 'in');
+            if (!check.ok) {
+              if (!blocked) blocked = check;
+              return;
+            }
+            const conn = this.addConnection(check.outNodeId, check.outPortId, check.inNodeId, check.inPortId, check.dataType);
+            if (conn) connected += 1;
+          });
+          if (blocked) {
+            if (blocked.reason === 'type') this.showTransientNotice('端口类型不兼容，无法连线');
+            else if (blocked.reason === 'self') this.showTransientNotice('不能连接同一节点');
+            else if (blocked.reason === 'capacity') this.showTransientNotice(blocked.message || '该输入端口容量已满');
+          } else if (connected > 1) {
+            const label = pickedIn.name || pickedIn.port_id;
+            const cap = this.getInputPortCapacity(targetNode, pickedIn.port_id);
+            if (cap === 1) {
+              this.showTransientNotice(`输入端口「${label}」只接收 1 条连线，已用最后一个节点替换原连线`);
+            } else {
+              this.showTransientNotice(`已批量连接 ${connected} 个节点到「${label}」`);
+            }
+          }
         }
       }
       this.wiringState = null;
@@ -1294,6 +1411,12 @@
       popover.setAttribute('data-floating-dismiss', 'none');
       popover.setAttribute('data-floating-escape', 'none');
       popover.addEventListener('mousedown', (e) => e.stopPropagation());
+      popover.addEventListener('dragstart', (e) => e.preventDefault());
+      // 捕获阶段优先开始拖动，避免弹层内子元素或全局处理器截断列表项事件
+      popover.addEventListener('pointerdown', (e) => {
+        const row = e.target?.closest?.('.gw-canvas-port-order-item');
+        if (row) this.startPortOrderDrag(e, row);
+      }, true);
       document.body.appendChild(popover);
       this.portOrderPopoverEl = popover;
       this.portOrderState = { nodeId: node.entity_id, portId, triggerEl };
@@ -1357,8 +1480,7 @@
         this.portOrderEscHandler = null;
       }
       if (this.portOrderDrag) {
-        if (this.portOrderDrag.moveHandler) document.removeEventListener?.('mousemove', this.portOrderDrag.moveHandler);
-        if (this.portOrderDrag.upHandler) document.removeEventListener?.('mouseup', this.portOrderDrag.upHandler);
+        this.unbindPortOrderDragListeners(this.portOrderDrag);
         this.portOrderDrag = null;
       }
       if (this.portOrderPopoverEl?.parentNode) {
@@ -1368,8 +1490,34 @@
       this.portOrderState = null;
     }
 
+    bindPortOrderDragListeners(drag) {
+      const targets = [window, document];
+      const moveTypes = ['mousemove', 'pointermove'];
+      const upTypes = ['mouseup', 'pointerup', 'pointercancel'];
+      drag.boundListeners = [];
+      targets.forEach((target) => {
+        if (!target?.addEventListener) return;
+        moveTypes.forEach((type) => {
+          target.addEventListener(type, drag.moveHandler, true);
+          drag.boundListeners.push({ target, type, handler: drag.moveHandler });
+        });
+        upTypes.forEach((type) => {
+          target.addEventListener(type, drag.upHandler, true);
+          drag.boundListeners.push({ target, type, handler: drag.upHandler });
+        });
+      });
+    }
+
+    unbindPortOrderDragListeners(drag) {
+      (drag?.boundListeners || []).forEach(({ target, type, handler }) => {
+        target?.removeEventListener?.(type, handler, true);
+      });
+      if (drag) drag.boundListeners = [];
+    }
+
     startPortOrderDrag(e, row) {
-      if (!e || e.button !== 0 || !row) return;
+      if (!e || (e.button != null && e.button !== 0) || !row) return;
+      if (this.portOrderDrag) return;
       e.preventDefault?.();
       e.stopPropagation?.();
       const drag = {
@@ -1378,19 +1526,22 @@
         changed: false,
         moveHandler: null,
         upHandler: null,
+        boundListeners: [],
       };
       drag.moveHandler = (ev) => this.handlePortOrderDragMove(ev);
       drag.upHandler = () => this.finishPortOrderDrag();
       row.classList?.add?.('is-dragging');
       this.portOrderDrag = drag;
-      document.addEventListener('mousemove', drag.moveHandler);
-      document.addEventListener('mouseup', drag.upHandler);
+      this.bindPortOrderDragListeners(drag);
     }
 
     handlePortOrderDragMove(e) {
       const drag = this.portOrderDrag;
       const popover = this.portOrderPopoverEl;
       if (!drag || !popover) return;
+      const clientY = Number(e?.clientY);
+      if (!Number.isFinite(clientY)) return;
+      e?.preventDefault?.();
       const list = popover.querySelector('.gw-canvas-port-order-list');
       if (!list) return;
       const rows = Array.from(list.querySelectorAll('.gw-canvas-port-order-item'));
@@ -1403,7 +1554,7 @@
         if (row === dragged) continue;
         const rect = row.getBoundingClientRect?.() || { top: 0, height: 0 };
         if (!rect.height) continue;
-        if (Number(e.clientY) < rect.top + rect.height / 2) {
+        if (clientY < rect.top + rect.height / 2) {
           insertBeforeRow = row;
           break;
         }
@@ -1435,8 +1586,7 @@
     finishPortOrderDrag() {
       const drag = this.portOrderDrag;
       if (!drag) return;
-      if (drag.moveHandler) document.removeEventListener?.('mousemove', drag.moveHandler);
-      if (drag.upHandler) document.removeEventListener?.('mouseup', drag.upHandler);
+      this.unbindPortOrderDragListeners(drag);
       drag.row?.classList?.remove?.('is-dragging');
       const changed = Boolean(drag.changed);
       this.portOrderDrag = null;
@@ -2194,27 +2344,37 @@
         `);
       });
 
-      // 临时拖线预览虚线（Shift 整卡拖线 / 端口圆点直拖共用；端口直拖悬停兼容端口时吸附）
+      // 临时拖线预览虚线（Shift 整卡拖线 / 端口圆点直拖共用；命中兼容端口时吸附）
       if (this.wiringState) {
         const ws = this.wiringState;
         const isPortMode = ws.mode === 'port';
-        const sourcePt = isPortMode
-          ? this.getPortWorldPoint(ws.sourceNode, ws.sourceDirection, ws.sourcePort?.port_id)
-          : this.getPortWorldPoint(ws.sourceNode, 'out', ws.sourcePort?.port_id);
         let targetPt = ws.pointerWorld || { x: 0, y: 0 };
         if (isPortMode && ws.hoverPort?.compatible) {
           const hoverNode = this.nodes.find((n) => n.entity_id === ws.hoverPort.nodeId);
           if (hoverNode) targetPt = this.getPortWorldPoint(hoverNode, ws.hoverPort.direction, ws.hoverPort.portId);
+        } else if (!isPortMode && ws.targetNode && ws.targetPort) {
+          targetPt = this.getPortWorldPoint(ws.targetNode, 'in', ws.targetPort.port_id);
         }
-        const fromIn = isPortMode && ws.sourceDirection === 'in';
-        const px1 = fromIn ? targetPt.x : sourcePt.x;
-        const py1 = fromIn ? targetPt.y : sourcePt.y;
-        const px2 = fromIn ? sourcePt.x : targetPt.x;
-        const py2 = fromIn ? sourcePt.y : targetPt.y;
-        const pdx = Math.max(45, Math.abs(px2 - px1) * 0.45);
-        const pd = `M ${px1} ${py1} C ${px1 + pdx} ${py1}, ${px2 - pdx} ${py2}, ${px2} ${py2}`;
-        const color = PORT_COLORS[String(ws.sourcePort?.data_type || 'ANY').toUpperCase()] || PORT_COLORS.ANY;
-        pathsHtml.push(`<path class="gw-canvas-wire-preview" d="${pd}" stroke="${color}" stroke-width="2.2" stroke-dasharray="6 4" fill="none" />`);
+        const previewSources = isPortMode
+          ? [{ node: ws.sourceNode, port: ws.sourcePort, direction: ws.sourceDirection }]
+          : (Array.isArray(ws.sources) && ws.sources.length
+            ? ws.sources
+            : [{ node: ws.sourceNode, port: ws.sourcePort, direction: 'out' }]);
+        previewSources.forEach((entry) => {
+          const srcNode = entry?.node;
+          const srcPort = entry?.port;
+          if (!srcNode || !srcPort) return;
+          const sourcePt = this.getPortWorldPoint(srcNode, entry.direction || 'out', srcPort.port_id);
+          const fromIn = isPortMode && ws.sourceDirection === 'in';
+          const px1 = fromIn ? targetPt.x : sourcePt.x;
+          const py1 = fromIn ? targetPt.y : sourcePt.y;
+          const px2 = fromIn ? sourcePt.x : targetPt.x;
+          const py2 = fromIn ? sourcePt.y : targetPt.y;
+          const pdx = Math.max(45, Math.abs(px2 - px1) * 0.45);
+          const pd = `M ${px1} ${py1} C ${px1 + pdx} ${py1}, ${px2 - pdx} ${py2}, ${px2} ${py2}`;
+          const color = PORT_COLORS[String(srcPort.data_type || ws.sourcePort?.data_type || 'ANY').toUpperCase()] || PORT_COLORS.ANY;
+          pathsHtml.push(`<path class="gw-canvas-wire-preview" d="${pd}" stroke="${color}" stroke-width="2.2" stroke-dasharray="6 4" fill="none" />`);
+        });
       }
 
       this.wiresSvgEl.innerHTML = pathsHtml.join('');
