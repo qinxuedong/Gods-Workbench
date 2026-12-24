@@ -1259,6 +1259,14 @@ window.WorkbenchStoryboard = (function () {
     ready = init();
   }
 
+  async function loadCanvasProjectAssets(projectId = '') {
+    const pid = String(projectId || state.projectId || resolveProjectId() || '').trim();
+    if (!pid) return [];
+    const payload = await requestJson(`/api/asset-registry/assets?project_id=${encodeURIComponent(pid)}&limit=100`);
+    return Array.isArray(payload?.assets) ? payload.assets
+      : (Array.isArray(payload?.items) ? payload.items : []);
+  }
+
   return {
     moveShot,
     regenerateShot,
@@ -1269,6 +1277,7 @@ window.WorkbenchStoryboard = (function () {
     setScenes,
     loadPipelineContext,
     loadProjectContext,
+    loadCanvasProjectAssets,
     loadReviewSessions,
     addReviewComment,
     submitReviewDecision,
