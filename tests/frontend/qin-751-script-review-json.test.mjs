@@ -333,7 +333,7 @@ test('QIN-751: 生成剧本请求显式携带 system_prompt 与 max_output_token
   }));
   await flush(16);
 
-  assert.equal(h.getStageStatus(), 'succeeded');
+  assert.equal(h.getStageStatus(), 'completed');
   assert.equal(h.getStageOutputText(), generatedScript);
   assert.ok(chatRequest, '必须真实发起 /api/chat 请求');
   assert.equal(chatRequest.max_output_tokens, 8192);

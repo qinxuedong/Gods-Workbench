@@ -20,9 +20,11 @@ import base64
 import binascii
 import json
 import math
+import os
 import re
 import threading
 import time
+from collections import deque
 from collections.abc import Iterator
 from typing import Any
 
@@ -33,9 +35,87 @@ TIMEOUT_SECONDS = 30.0
 MAX_OUTPUT_TOKENS = 512
 MIN_REQUESTED_OUTPUT_TOKENS = 64
 MAX_REQUESTED_OUTPUT_TOKENS = 32768
-MAX_CONCURRENT_REQUESTS = 2
+FOREGROUND_POOL = "foreground"
+BACKGROUND_POOL = "background"
+MAX_CONCURRENT_FOREGROUND = 4
+MAX_CONCURRENT_BACKGROUND = 2
+# 兼容既有测试/调用方对 MAX_CONCURRENT_REQUESTS 与 _CHAT_SLOTS 的引用：指向默认前台池。
+MAX_CONCURRENT_REQUESTS = MAX_CONCURRENT_FOREGROUND
+FOREGROUND_POOL_LIMIT_ENV = "GW_CHAT_MAX_CONCURRENT_FOREGROUND"
+BACKGROUND_POOL_LIMIT_ENV = "GW_CHAT_MAX_CONCURRENT_BACKGROUND"
+_POOL_LIMIT_ENVS = {
+    FOREGROUND_POOL: FOREGROUND_POOL_LIMIT_ENV,
+    BACKGROUND_POOL: BACKGROUND_POOL_LIMIT_ENV,
+}
+_POOL_DEFAULT_LIMITS = {
+    FOREGROUND_POOL: MAX_CONCURRENT_FOREGROUND,
+    BACKGROUND_POOL: MAX_CONCURRENT_BACKGROUND,
+}
+# 安全上下界：防止误配 0 导致全站不可用，或过大上限打爆本机/上游连接。
+_POOL_LIMIT_BOUNDS = {
+    FOREGROUND_POOL: (1, 32),
+    BACKGROUND_POOL: (1, 16),
+}
 _USAGE_SOURCE = "chat_completions.usage.completion_tokens"
-_CHAT_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
+
+
+class _ChatPoolSemaphore(threading.BoundedSemaphore):
+    """独立命名信号量：记录真实占用数与最早占用时间，支持旧式直接 acquire/release。"""
+
+    def __init__(self, pool: str, limit: int) -> None:
+        super().__init__(limit)
+        self.pool = pool
+        self.limit = limit
+        # BoundedSemaphore._cond 是非重入 Lock，元数据必须用独立锁，禁止跨 super() 调用持锁。
+        self._meta_lock = threading.Lock()
+        self._started_at: deque[float] = deque()
+
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
+        acquired = super().acquire(blocking, timeout)
+        if acquired:
+            with self._meta_lock:
+                self._started_at.append(_POOL_CLOCK())
+        return acquired
+
+    def release(self) -> None:
+        with self._meta_lock:
+            if self._started_at:
+                self._started_at.popleft()
+        super().release()
+
+    def is_idle(self) -> bool:
+        return self._value == self.limit
+
+    def summary(self) -> dict[str, Any]:
+        """返回受控占用摘要，不泄露请求体、Provider 或任何敏感内容。"""
+        active_count = max(0, int(self.limit) - int(self._value))
+        with self._meta_lock:
+            oldest_age = (
+                max(0.0, _POOL_CLOCK() - self._started_at[0])
+                if self._started_at
+                else 0.0
+            )
+            return {
+                "pool": self.pool,
+                "limit": int(self.limit),
+                "active_count": active_count,
+                "oldest_age_seconds": round(oldest_age, 3),
+            }
+
+
+# 池槽位计时不占用 chat.time 指标时钟（既有测试会以仅含 monotonic 的假时钟替换 chat.time）。
+_POOL_CLOCK = time.monotonic
+_POOLS_LOCK = threading.Lock()
+_POOLS: dict[str, _ChatPoolSemaphore] = {
+    FOREGROUND_POOL: _ChatPoolSemaphore(
+        FOREGROUND_POOL, MAX_CONCURRENT_FOREGROUND
+    ),
+    BACKGROUND_POOL: _ChatPoolSemaphore(
+        BACKGROUND_POOL, MAX_CONCURRENT_BACKGROUND
+    ),
+}
+# _CHAT_SLOTS 保留为前台池信号量别名（默认上限 4），兼容既有调用方与测试。
+_CHAT_SLOTS = _POOLS[FOREGROUND_POOL]
 _INLINE_IMAGE_MAX_BYTES = 1_500_000
 _INLINE_JPEG_RE = re.compile(r"^data:image/jpeg;base64,([A-Za-z0-9+/]+={0,2})$")
 _STREAM_THINKING_HEARTBEAT_SECONDS = 1.0
@@ -66,6 +146,64 @@ def _metric(
     }
 
 
+def _pool_limit(pool: str) -> int:
+    """按环境变量冷读池上限并钳制在安全上下界内；非法值回落默认。"""
+    minimum, maximum = _POOL_LIMIT_BOUNDS[pool]
+    default = _POOL_DEFAULT_LIMITS[pool]
+    raw = os.environ.get(_POOL_LIMIT_ENVS[pool])
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip(), 10)
+    except ValueError:
+        return default
+    return min(maximum, max(minimum, value))
+
+
+def _normalize_pool(pool: str, endpoint: str) -> str:
+    if pool not in (FOREGROUND_POOL, BACKGROUND_POOL):
+        _fail(
+            400,
+            "INVALID_REQUEST",
+            "pool 必须为 foreground 或 background",
+            endpoint,
+            reason="invalid_pool",
+        )
+    return pool
+
+
+def _pool_semaphore(pool: str) -> _ChatPoolSemaphore:
+    """读取池信号量；仅当池空闲时按最新环境变量上限重建，避免并发中换锁丢许可。"""
+    global _CHAT_SLOTS
+    desired_limit = _pool_limit(pool)
+    with _POOLS_LOCK:
+        slots = _POOLS.get(pool)
+        if slots is None or (slots.limit != desired_limit and slots.is_idle()):
+            slots = _ChatPoolSemaphore(pool, desired_limit)
+            _POOLS[pool] = slots
+            if pool == FOREGROUND_POOL:
+                _CHAT_SLOTS = slots
+        return slots
+
+
+def _acquire_pool_slot(pool: str) -> _ChatPoolSemaphore | None:
+    """在池锁内完成上限同步与非阻塞获取，避免换锁与并发获取之间的竞态。"""
+    global _CHAT_SLOTS
+    desired_limit = _pool_limit(pool)
+    with _POOLS_LOCK:
+        slots = _POOLS.get(pool)
+        if slots is None or (slots.limit != desired_limit and slots.is_idle()):
+            slots = _ChatPoolSemaphore(pool, desired_limit)
+            _POOLS[pool] = slots
+            if pool == FOREGROUND_POOL:
+                _CHAT_SLOTS = slots
+        return slots if slots.acquire(blocking=False) else None
+
+
+def _pool_summary(pool: str) -> dict[str, Any]:
+    return _pool_semaphore(pool).summary()
+
+
 def _fail(
     status_code: int,
     code: str,
@@ -75,6 +213,7 @@ def _fail(
     reason: str,
     provider_id: str | None = None,
     model: str | None = None,
+    extra_detail: dict[str, Any] | None = None,
 ) -> None:
     """发出不含上游内容的标准错误，并为吞吐空值给出明确原因。"""
     metric = _metric(
@@ -88,21 +227,32 @@ def _fail(
         "data_status": "not_integrated" if status_code >= 500 else "invalid_request",
         "metrics": metric,
     }
+    exposed = {"endpoint", "unavailable", "data_status"}
+    if extra_detail:
+        # 仅接收本模块显式构造的占用摘要字段，不透传任意异常内容。
+        allowed_detail = {
+            key: extra_detail[key]
+            for key in ("pool", "limit", "active_count", "oldest_age_seconds")
+            if key in extra_detail
+        }
+        extra.update(allowed_detail)
+        exposed.update(allowed_detail)
     raise CleanroomException(
         status_code=status_code,
         code=code,
         message=message,
         extra=extra,
-        expose_extra_fields={"endpoint", "unavailable", "data_status"},
+        expose_extra_fields=exposed,
     )
 
 
 def error_response(error: CleanroomException):
-    """回送标准错误包并仅附带本模块构造的空指标，不暴露任意异常内容。"""
+    """回送标准错误包并仅附带本模块构造的指标/池占用摘要，不暴露任意异常内容。"""
     from fastapi.responses import JSONResponse
 
     payload = error.to_envelope().model_dump(exclude_none=True)
-    metrics = error.extra.get("metrics") if isinstance(error.extra, dict) else None
+    extra = error.extra if isinstance(error.extra, dict) else {}
+    metrics = extra.get("metrics")
     if isinstance(metrics, dict) and set(metrics) == {
         "kind",
         "provider_id",
@@ -114,6 +264,10 @@ def error_response(error: CleanroomException):
         "unavailable_reason",
     }:
         payload["detail"]["metrics"] = metrics
+    # ErrorDetail 模型只声明固定字段，池占用摘要在此显式并入 detail。
+    for field in ("pool", "limit", "active_count", "oldest_age_seconds"):
+        if field in extra:
+            payload["detail"][field] = extra[field]
     return JSONResponse(status_code=error.status_code, content=payload)
 
 
@@ -382,14 +536,17 @@ def complete_messages(
     output_schema: dict[str, Any] | None = None,
     endpoint: str = "/api/agent/model-invocation",
     include_agent_usage: bool = False,
+    pool: str = FOREGROUND_POOL,
     _allow_derived_timeout: bool = False,
 ) -> dict[str, Any]:
     """按服务端 Provider 配置发送完整 typed messages，供受信任的后台Agent使用。
 
-    与旧单轮 chat 共用 provider选择、secret引用、URL guard、连接限制和错误脱敏；
+    与旧单轮 chat 共用 provider选择、secret引用、URL guard、独立并发池限制和错误脱敏；
     调用方不能提交 URL、凭据或超出硬上限的生成限制。
     """
     from gw.settings.probes import guard_provider_url
+
+    pool_name = _normalize_pool(pool, endpoint)
 
     if _allow_derived_timeout:
         # 仅单轮 Chat 路径传入：超时必须精确等于按预算档位派生的受控值。
@@ -554,7 +711,8 @@ def complete_messages(
             expose_extra_fields={"endpoint"},
         ) from None
 
-    if not _CHAT_SLOTS.acquire(blocking=False):
+    slots = _acquire_pool_slot(pool_name)
+    if slots is None:
         _fail(
             503,
             "CHAT_CAPACITY_EXCEEDED",
@@ -563,6 +721,7 @@ def complete_messages(
             reason="concurrency_limit",
             provider_id=config["provider_id"],
             model=config["model"],
+            extra_detail=_pool_summary(pool_name),
         )
 
     try:
@@ -708,7 +867,7 @@ def complete_messages(
             )
         return result
     finally:
-        _CHAT_SLOTS.release()
+        slots.release()
 
 
 def _single_turn_messages(raw_payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -760,13 +919,49 @@ def complete(payload: dict[str, Any], *, agent: bool = False) -> dict[str, Any]:
         ),
         max_output_tokens=max_output_tokens,
         endpoint=endpoint,
+        pool=FOREGROUND_POOL,
         _allow_derived_timeout=True,
     )
     result["agent"] = bool(agent)
     return result
 
 
+def _shutdown_stream_sockets(*resources: Any) -> None:
+    """close() 前先对底层 socket 做 shutdown(SHUT_RDWR)。
+
+    Linux 内核在线程 A 阻塞 recv() 时，线程 B 仅 close() 同一 fd 不会唤醒 recv() 也不发 FIN；
+    shutdown(SHUT_RDWR) 会立即发送 FIN 并让阻塞 recv 返回 EOF（Windows 同样安全幂等）。
+    仅作用于真实 socket.socket，伪上游或已关闭连接异常静默忽略，不阻断后续 close()。
+    """
+    import socket
+
+    queue: list[tuple[Any, int]] = [(item, 0) for item in resources if item is not None]
+    seen: set[int] = set()
+    index = 0
+    while index < len(queue) and index < 256:
+        obj, depth = queue[index]
+        index += 1
+        oid = id(obj)
+        if oid in seen:
+            continue
+        seen.add(oid)
+        if isinstance(obj, socket.socket):
+            try:
+                obj.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            continue
+        if depth >= 10 or isinstance(obj, (str, bytes, int, float, bool, dict, list, tuple, set, type(None))):
+            continue
+        attrs = getattr(obj, "__dict__", None)
+        if isinstance(attrs, dict):
+            for value in attrs.values():
+                if value is not None and not callable(value):
+                    queue.append((value, depth + 1))
+
+
 def _close_stream_resources(response: Any, client: Any) -> None:
+    _shutdown_stream_sockets(response, client)
     for resource in (response, client):
         if resource is None:
             continue
@@ -789,6 +984,7 @@ class ChatStreamHandle:
         timeout_seconds: int,
         started_at: float,
         agent: bool,
+        slots: threading.BoundedSemaphore,
     ) -> None:
         self._client = client
         self._response = response
@@ -797,6 +993,7 @@ class ChatStreamHandle:
         self._timeout_seconds = timeout_seconds
         self._started_at = started_at
         self._agent = bool(agent)
+        self._slots = slots
         self._closed = False
         self._close_lock = threading.Lock()
 
@@ -806,7 +1003,7 @@ class ChatStreamHandle:
                 return
             self._closed = True
         _close_stream_resources(self._response, self._client)
-        _CHAT_SLOTS.release()
+        self._slots.release()
 
     def __enter__(self) -> ChatStreamHandle:
         return self
@@ -955,11 +1152,14 @@ class ChatStreamHandle:
         yield self._done_event("".join(reply_parts), finish_reason, metrics)
 
 
-def open_chat_stream(payload: dict[str, Any], *, agent: bool = False) -> ChatStreamHandle:
+def open_chat_stream(
+    payload: dict[str, Any], *, agent: bool = False, pool: str = FOREGROUND_POOL
+) -> ChatStreamHandle:
     """建立上游流式 Chat 调用；同步阶段失败走既有 JSON 错误（不进入 200 流）。"""
     from gw.settings.probes import guard_provider_url, is_lan_provider_url
 
     endpoint = "/api/chat/agent" if agent else "/api/chat"
+    pool_name = _normalize_pool(pool, endpoint)
     raw_payload = payload or {}
     messages = _single_turn_messages(raw_payload)
     max_output_tokens = _resolve_single_turn_output_tokens(raw_payload, endpoint)
@@ -981,7 +1181,8 @@ def open_chat_stream(payload: dict[str, Any], *, agent: bool = False) -> ChatStr
             expose_extra_fields={"endpoint"},
         ) from None
 
-    if not _CHAT_SLOTS.acquire(blocking=False):
+    slots = _acquire_pool_slot(pool_name)
+    if slots is None:
         _fail(
             503,
             "CHAT_CAPACITY_EXCEEDED",
@@ -990,6 +1191,7 @@ def open_chat_stream(payload: dict[str, Any], *, agent: bool = False) -> ChatStr
             reason="concurrency_limit",
             provider_id=config["provider_id"],
             model=config["model"],
+            extra_detail=_pool_summary(pool_name),
         )
 
     client: Any = None
@@ -1023,11 +1225,11 @@ def open_chat_stream(payload: dict[str, Any], *, agent: bool = False) -> ChatStr
         response = client.send(request, stream=True)
     except CleanroomException:
         _close_stream_resources(response, client)
-        _CHAT_SLOTS.release()
+        slots.release()
         raise
     except Exception:
         _close_stream_resources(response, client)
-        _CHAT_SLOTS.release()
+        slots.release()
         _fail(
             503,
             "CHAT_PROVIDER_FAILED",
@@ -1041,7 +1243,7 @@ def open_chat_stream(payload: dict[str, Any], *, agent: bool = False) -> ChatStr
     if response.status_code >= 400:
         status_code = response.status_code
         _close_stream_resources(response, client)
-        _CHAT_SLOTS.release()
+        slots.release()
         _fail(
             503,
             "CHAT_PROVIDER_FAILED",
@@ -1060,4 +1262,5 @@ def open_chat_stream(payload: dict[str, Any], *, agent: bool = False) -> ChatStr
         timeout_seconds=timeout_seconds,
         started_at=started_at,
         agent=agent,
+        slots=slots,
     )
