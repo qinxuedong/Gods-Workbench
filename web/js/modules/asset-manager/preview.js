@@ -100,10 +100,11 @@ import {
     findAssetItem,
     findCanvasAssetItem, formatAssetVersionLabel, formatAudioBitrate, formatStableAssetIdDisplay,
     formatMediaDuration,
-    handleClick, handleDetailCopyButtonClick, isDetailMetaSettled, resolveDetailMetaMetrics,
+    handleClick, handleDetailCopyButtonClick, isDetailMediaCanvasMode, isDetailMetaSettled, resolveDetailMetaMetrics,
     loadDetailImageVersions,
     localAssets,
     localItemMap,
+    markFullscreenViewerExited,
     mergeRegistryAssetUpdate,
     normalizeRegistryAsset,
     openRegistryStructureCoverflow,
@@ -117,6 +118,7 @@ import {
     registryAssets,
     registryCategoryCount,
     registryCoverflowAssets,
+    registryCoverflowAssetsForItems,
     registryCoverflowCurrentAssetId,
     registryDetail,
     registryDetailPanelCollapsed,
@@ -651,10 +653,52 @@ function registryFullscreenViewerPosterUrl(item={}){
     return assetPreviewUrl(url, 512, item) || url;
 }
 
+function normalizeFullscreenViewerItems(items=[], source='registry'){
+    const list = Array.isArray(items) ? items.filter(Boolean) : [];
+    if(!list.length) return [];
+    if(source === 'registry'){
+        return registryCoverflowAssetsForItems(list);
+    }
+    const seen = new Set();
+    const out = [];
+    for(const raw of list){
+        const type = detailViewerType(source, raw);
+        if(!['image','video'].includes(type)) continue;
+        const id = String(raw.asset_id || raw.id || '').trim();
+        if(!id || seen.has(id)) continue;
+        seen.add(id);
+        const mediaSrc = String(detailViewerUrl(source, raw) || raw.mediaSrc || raw.url || raw.public_url || '').trim();
+        out.push({
+            ...raw,
+            id,
+            name: raw.name || raw.title || id,
+            mediaKind: type,
+            mediaSrc,
+            url: raw.url || mediaSrc,
+            public_url: raw.public_url || mediaSrc,
+        });
+    }
+    return out;
+}
+
+function applyFullscreenViewerMode(state, mode='immersive'){
+    if(!state?.overlay) return;
+    const normalized = mode === 'native' ? 'native' : 'immersive';
+    state.mode = normalized;
+    state.overlay.dataset.gwAssetFsviewerMode = normalized;
+    const badge = state.overlay.querySelector('[data-gw-asset-fsviewer-badge]');
+    if(badge){
+        badge.textContent = normalized === 'immersive'
+            ? '全屏预览态 · 按 Esc 退出全屏'
+            : '真全屏预览 · 按 Esc 退出全屏';
+    }
+}
+
 function closeRegistryAssetFullscreenViewer({restoreFocus=true}={}){
     const state = registryFullscreenViewerState;
     if(!state) return false;
     setRegistryFullscreenViewerState(null);
+    if(typeof markFullscreenViewerExited === 'function') markFullscreenViewerExited();
     document.removeEventListener('keydown', state.onKeydown, true);
     document.removeEventListener('fullscreenchange', state.onFullscreenChange);
     if(document.fullscreenElement && document.exitFullscreen){
@@ -664,7 +708,16 @@ function closeRegistryAssetFullscreenViewer({restoreFocus=true}={}){
             : Promise.resolve();
     }
     state.overlay?.remove();
-    if(restoreFocus && state.trigger?.focus) state.trigger.focus({preventScroll:true});
+    if(restoreFocus){
+        if(state.trigger?.isConnected && typeof state.trigger.focus === 'function'){
+            state.trigger.focus({preventScroll:true});
+        } else if(state.fromDetailDrawer && detailViewerState.open){
+            const drawerFocusTarget = document.querySelector('.asset-detail-viewer [data-detail-enter-fullscreen], .asset-detail-viewer .asset-detail-viewer-page');
+            drawerFocusTarget?.focus?.({preventScroll:true});
+        } else if(state.trigger?.focus){
+            state.trigger.focus({preventScroll:true});
+        }
+    }
     return true;
 }
 
@@ -694,12 +747,20 @@ function registryFullscreenViewerShow(state, index){
     }
     state.overlay.querySelector('[data-gw-asset-fsviewer-name]').textContent = item.name || '';
     state.overlay.querySelector('[data-gw-asset-fsviewer-count]').textContent = `${state.index + 1} / ${items.length}`;
+    if(state.fromDetailDrawer && detailViewerState.open && String(detailViewerState.id || '') !== String(item.id || '')){
+        navigateDetailPreviewToId(item.id);
+        if(registryFullscreenViewerState === state && document.activeElement !== state.overlay && !state.overlay.contains(document.activeElement)){
+            state.overlay.focus({preventScroll:true});
+        }
+    }
 }
 
 function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     if(registryFullscreenViewerState) closeRegistryAssetFullscreenViewer({restoreFocus:false});
-    const board = registryCoverflowBoard();
-    const assets = registryCoverflowAssets(board);
+    const source = String(options?.source || detailViewerState.source || 'registry').trim() || 'registry';
+    const assets = Array.isArray(options?.items) && options.items.length
+        ? normalizeFullscreenViewerItems(options.items, source)
+        : registryCoverflowAssets(registryCoverflowBoard());
     if(!assets.length){
         setStatus('当前素材库没有可展示的图片或视频');
         return;
@@ -715,6 +776,10 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     overlay.setAttribute('aria-label', '素材真全屏查看');
     overlay.setAttribute('data-floating-content', '');
     overlay.innerHTML = [
+        '<div class="gw-asset-fsviewer-topbar">',
+        '  <span class="gw-asset-fsviewer-badge" data-gw-asset-fsviewer-badge>全屏预览态 · 按 Esc 退出全屏</span>',
+        '  <button type="button" class="gw-asset-fsviewer-exit" data-gw-asset-fsviewer-exit aria-label="退出全屏">退出全屏 (Esc)</button>',
+        '</div>',
         '<button type="button" class="gw-asset-fsviewer-nav" data-gw-asset-fsviewer-prev aria-label="上一张">',
         '  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
         '</button>',
@@ -733,6 +798,8 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
         items: assets,
         index: Math.max(0, assets.findIndex(item => item.id === wanted)),
         trigger: trigger instanceof HTMLElement ? trigger : null,
+        fromDetailDrawer: Boolean(options?.fromDetailDrawer),
+        mode: 'immersive',
         onKeydown: null,
         onFullscreenChange: null,
     };
@@ -740,6 +807,8 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     state.onFullscreenChange = () => {
         if(registryFullscreenViewerState === state && !document.fullscreenElement){
             closeRegistryAssetFullscreenViewer();
+        } else if(registryFullscreenViewerState === state && document.fullscreenElement === state.overlay){
+            applyFullscreenViewerMode(state, 'native');
         }
     };
     document.addEventListener('fullscreenchange', state.onFullscreenChange);
@@ -755,6 +824,7 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
             closeRegistryAssetFullscreenViewer();
         } else if(key === 'Escape'){
             event.preventDefault();
+            event.stopImmediatePropagation?.();
             event.stopPropagation();
             closeRegistryAssetFullscreenViewer();
         } else if((key === ' ' || event.code === 'Space') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.target.closest?.('button,a,input,textarea,select,[contenteditable]')){
@@ -767,7 +837,9 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     };
     document.addEventListener('keydown', state.onKeydown, true);
     overlay.addEventListener('click', event => {
-        if(event.target.closest('[data-gw-asset-fsviewer-prev]')){
+        if(event.target.closest('[data-gw-asset-fsviewer-exit]')){
+            closeRegistryAssetFullscreenViewer();
+        } else if(event.target.closest('[data-gw-asset-fsviewer-prev]')){
             registryFullscreenViewerShow(state, state.index - 1);
         } else if(event.target.closest('[data-gw-asset-fsviewer-next]')){
             registryFullscreenViewerShow(state, state.index + 1);
@@ -777,9 +849,14 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     registryFullscreenViewerShow(state, state.index);
     overlay.tabIndex = -1;
     overlay.focus({preventScroll:true});
+    applyFullscreenViewerMode(state, 'immersive');
     const enterPromise = overlay.requestFullscreen?.();
     if(enterPromise && typeof enterPromise.catch === 'function'){
         enterPromise.catch(err => console.warn('[AssetManager] 进入真全屏失败（回落页面内覆盖层）:', err));
+        enterPromise.then(
+            () => { if(registryFullscreenViewerState === state) applyFullscreenViewerMode(state, 'native'); },
+            () => { if(registryFullscreenViewerState === state) applyFullscreenViewerMode(state, 'immersive'); }
+        );
     }
 }
 async function switchDetailImageEditorAsset(detail={}){
@@ -1777,7 +1854,7 @@ function renderDetailViewer(){
     const textConsoleMode = type === 'text';
     const tags = detailViewerTags(item);
     const rows = detailViewerMetaRows(detailViewerState.source, item, type);
-    const mediaCanvasMode = ['image','video'].includes(type) && (detailMediaCanvasItems().length > 0 || detailViewerState.mediaCanvasLibraryVisible || Boolean(detailViewerState.referenceCanvasId));
+    const mediaCanvasMode = isDetailMediaCanvasMode(type);
     const canZoom = !mediaCanvasMode && ['image','model'].includes(type);
     const mediaCanvasIndex = mediaCanvasMode ? Math.max(0, detailMediaCanvasItems().findIndex(value => value.id === item.id)) : -1;
     const detailPositionLabel = mediaCanvasMode ? (detailMediaCanvasItems().length ? `${mediaCanvasIndex + 1} / ${detailMediaCanvasItems().length}` : '空画布') : `${detailViewerState.index + 1} / ${detailViewerState.items.length}`;
@@ -1810,7 +1887,7 @@ function renderDetailViewer(){
     const textStatusLabel = detailViewerState.textError ? '读取失败' : detailViewerState.textLoading ? '正在读取' : detailViewerState.textTruncated ? '截断只读' : detailViewerState.textLoaded ? '正文已读取' : '正文待读取';
     const textEncodingLabel = detailViewerState.textEncoding ? String(detailViewerState.textEncoding).toUpperCase() : '编码待读取';
     const textAssetRef = String(detailMediaCanvasPersistId(item, detailViewerState.source) || item.id || detailViewerState.id || '未关联资产 ID');
-    overlay.innerHTML = `<div class="asset-detail-viewer-page ${mediaCanvasMode ? 'is-media-canvas-mode' : ''} ${textConsoleMode ? 'asset-detail-text-console-page' : ''}" data-floating-content role="dialog" aria-modal="true" aria-label="${escapeAttr(item.name || '素材详情')}">
+    overlay.innerHTML = `<div class="asset-detail-viewer-page ${mediaCanvasMode ? 'is-media-canvas-mode' : ''} ${textConsoleMode ? 'asset-detail-text-console-page' : ''}" data-floating-content role="dialog" aria-modal="true" aria-label="${escapeAttr(item.name || '素材详情')}" tabindex="-1">
         ${textConsoleMode ? `<header class="asset-detail-console-topbar">
             <div class="asset-detail-console-system"><span class="asset-detail-console-light"></span><strong>正文详情</strong><span>// ${escapeHtml(item.name || '未命名素材')}</span><span class="asset-detail-console-ref">REF: ${escapeHtml(textAssetRef)}</span></div>
             <div class="asset-detail-console-top-actions"><span>${escapeHtml(textStatusLabel)}</span><span>${escapeHtml(textEncodingLabel)}</span><button type="button" data-detail-text-inspector-toggle aria-expanded="${textInspectorOpen ? 'true' : 'false'}"><i data-lucide="sliders-horizontal"></i><span>${textInspectorOpen ? '隐藏详情' : detailViewerState.source === 'registry' ? '详情与版本' : '查看详情'}</span></button><button type="button" data-detail-viewer-close aria-label="关闭详情"><i data-lucide="x"></i></button></div>
@@ -1818,6 +1895,10 @@ function renderDetailViewer(){
             <nav class="asset-detail-breadcrumb" aria-label="详情路径"><button type="button" data-detail-breadcrumb="home">资产中心</button><i data-lucide="chevron-right"></i><button type="button" data-detail-breadcrumb="origin">${escapeHtml(originLabel)}</button><i data-lucide="chevron-right"></i><strong>${escapeHtml(item.name || '未命名素材')}</strong></nav>
             <div class="asset-detail-head-actions">
                 <span data-detail-position-label>${detailPositionLabel}</span>
+                <button type="button" data-detail-navigate="-1" ${detailViewerState.index <= 0 ? 'disabled' : ''} title="上一个素材（←）" aria-label="上一个素材"><i data-lucide="chevron-left"></i></button>
+                <button type="button" data-detail-navigate="1" ${detailViewerState.index >= detailViewerState.items.length - 1 ? 'disabled' : ''} title="下一个素材（→）" aria-label="下一个素材"><i data-lucide="chevron-right"></i></button>
+                ${['image','video'].includes(type) ? `<button type="button" data-detail-enter-fullscreen title="全屏查看（Enter）" aria-label="全屏查看"><i data-lucide="maximize-2"></i></button>` : ''}
+                ${['image','video'].includes(type) ? `<button type="button" class="asset-detail-enter-canvas-btn" data-detail-enter-reference-canvas title="在参考画布中编排"><i data-lucide="layout-grid"></i><span>在参考画布中编排</span></button>` : ''}
                 ${officeEditable ? `<button type="button" data-detail-office-pdf="${escapeAttr(item.id)}" title="通过 LibreOffice 导出 PDF"><i data-lucide="file-down"></i></button>` : ''}
                 ${officeEditable ? `<button type="button" data-detail-office-open="${escapeAttr(item.id)}" title="使用本机 Office 或 LibreOffice 打开编辑"><i data-lucide="file-pen-line"></i></button>` : ''}
                 ${url ? `<a href="${escapeAttr(url)}" target="_blank" rel="noopener" title="打开原文件"><i data-lucide="external-link"></i></a>` : ''}
@@ -2576,11 +2657,14 @@ function showDetailPreview(source, id, options={}){
         lutStrength:1, lutCompare:'applied', lutListScrollTop:0,
         mediaCanvasLut:{}, mediaCanvasLutPanel:'', mediaLutMenu:{open:false, step:'asset', assetId:''},
         referenceCanvasId:storedReferenceCanvas ? String(item.canvas_id || '') : '', referenceCanvasTitle:String(options.referenceCanvasTitle || (storedReferenceCanvas ? item.canvas_title || '参考画布' : '参考画布')), referenceCanvasTitleEditing:false, referenceCanvasTitleEditOriginal:'', referenceCanvasMode, referenceCanvasStructureId:referenceCanvasMode ? String(options.referenceCanvasStructureId || '') : '', referenceCanvasSaving:false,
-        originTab:options.originTab || activeTab, returnFocus:options.returnFocus || document.activeElement
+        originTab:options.originTab || activeTab, returnFocus:options.returnFocus || document.activeElement, returnFocusAssetId:String(item.asset_id || item.id || '')
     });
     stopAssetHoverPreview();
     detailViewerSyncSelection(source, item);
     renderDetailViewer();
+    if(!isDetailMediaCanvasMode(detailViewerType(source, item))){
+        document.querySelector('.asset-detail-viewer .asset-detail-viewer-page')?.focus?.({preventScroll:true});
+    }
     preloadDetailViewerNeighbors();
     loadDetailViewerText();
     loadDetailTextVersions();
@@ -5305,6 +5389,36 @@ document.addEventListener('click', event => {
     if(detailNavigate){ navigateDetailPreview(Number(detailNavigate.dataset.detailNavigate || 0)); return; }
     const detailZoom = event.target.closest?.('[data-detail-zoom]');
     if(detailZoom){ adjustDetailPreviewZoom(Number(detailZoom.dataset.detailZoom || 0)); return; }
+    const detailEnterFullscreen = event.target.closest?.('[data-detail-enter-fullscreen]');
+    if(detailEnterFullscreen){
+        const currentItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
+        if(currentItem){
+            openRegistryAssetFullscreenViewer(detailEnterFullscreen, {
+                currentAssetId:String(currentItem.asset_id || currentItem.id || ''),
+                items:detailViewerState.items,
+                source:detailViewerState.source,
+                fromDetailDrawer:true,
+            });
+        }
+        return;
+    }
+    if(event.target.closest?.('[data-detail-enter-reference-canvas]')){
+        const currentItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
+        if(currentItem && ['image','video'].includes(detailViewerType(detailViewerState.source, currentItem))){
+            detailViewerState.referenceCanvasMode = true;
+            detailViewerState.mediaCanvasLibraryVisible = true;
+            if(!detailMediaCanvasItems().length){
+                detailViewerState.mediaCanvasItems = [currentItem];
+                detailViewerState.mediaCanvasLayout = initialDetailMediaCanvasLayout(detailViewerState.source, [currentItem]);
+            }
+            detailViewerState.mediaCanvasActiveId = currentItem.id;
+            detailViewerState.mediaCanvasSelectedIds = new Set([currentItem.id]);
+            detailViewerState.mediaCanvasSelectionOrder = [currentItem.id];
+            detailViewerState.mediaCanvasFitted = false;
+            renderDetailViewer();
+        }
+        return;
+    }
     // 挂在 body 上的浮层不在 #assetManagerRoot 内，root 的点击委托收不到事件；
     // 新增 body 级浮层时务必把容器 id 加到这份清单，否则按钮点击全部无效。
     // 【QIN-546】整理菜单/弹窗/toast 走独立委托：与通用 handleClick 语义不同，不能混在一起。
@@ -6397,10 +6511,17 @@ function handleRegistryFullscreenViewerEdit(event,state){
         return;
     }
     const viewerBefore = detailViewerState;
+    const keepDrawerContext = Boolean(state.fromDetailDrawer && detailViewerState.open);
     closeRegistryAssetFullscreenViewer({restoreFocus:false});
     Promise.resolve(state.exitFullscreenPromise).then(() => {
         if(registryFullscreenViewerState || detailViewerState !== viewerBefore) return;
-        showDetailPreview('registry',item.id,{items:[item]});
+        if(keepDrawerContext){
+            if(String(detailViewerState.id || '') !== String(item.id || '')){
+                navigateDetailPreviewToId(item.id);
+            }
+        } else {
+            showDetailPreview('registry',item.id,{items:[item]});
+        }
         return openDetailImageEditor(item.id,{item}).catch(err => setStatus(err.message || '无法打开单图编辑器'));
     }).catch(err => setStatus(err.message || '无法退出真全屏查看器'));
 }

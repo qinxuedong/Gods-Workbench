@@ -853,7 +853,21 @@ let detailViewerState = {
 };
 let detailViewerClickState = {source:'', id:'', at:0};
 let referenceCanvasClickState = {id:'', at:0};
-let detailViewerInspectorCollapsed = readStoredBoolean(ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY, true);
+let detailViewerInspectorCollapsed = readStoredBoolean(ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY, false);
+let lastFullscreenExitAt = 0;
+function markFullscreenViewerExited(){
+    lastFullscreenExitAt = Date.now();
+}
+function isDetailMediaCanvasMode(type=null){
+    if(!detailViewerState.open) return false;
+    const resolvedType = type || detailViewerType(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {});
+    return ['image','video'].includes(resolvedType) && (
+        Boolean(detailViewerState.referenceCanvasMode)
+        || Boolean(detailViewerState.referenceCanvasId)
+        || Boolean(detailViewerState.mediaCanvasLibraryVisible)
+        || detailMediaCanvasItems().length > 1
+    );
+}
 let detailViewerFontExpandedPreference = readDetailFontPanelPreference();
 let detailViewerFontListCollapsed = readStoredBoolean(ASSET_DETAIL_FONT_LIST_COLLAPSED_KEY, false);
 let detailMediaCanvasLibraryCollapsed = readStoredBoolean(ASSET_DETAIL_MEDIA_LIBRARY_COLLAPSED_KEY, false);
@@ -11917,6 +11931,7 @@ function closeDetailPreview(force=false){
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
     const returnFocus = detailViewerState.returnFocus;
+    const returnFocusAssetId = String(detailViewerState.returnFocusAssetId || detailViewerState.id || '').trim();
     const fullscreen = document.fullscreenElement;
     if(fullscreen?.closest?.('.asset-detail-viewer')){
         const exitPromise = document.exitFullscreen?.();
@@ -11971,9 +11986,17 @@ function closeDetailPreview(force=false){
         // 与打开处保持同一份字段表；少写一项，下次打开就拿到 undefined。
         lutStrength:1, lutCompare:'applied', lutListScrollTop:0,
         mediaCanvasLut:{}, mediaCanvasLutPanel:'', mediaLutMenu:{open:false, step:'asset', assetId:''},
-        referenceCanvasId:'', referenceCanvasTitle:'参考画布', referenceCanvasMode:false, referenceCanvasStructureId:'', referenceCanvasSaving:false, originTab:'registry'
+        referenceCanvasId:'', referenceCanvasTitle:'参考画布', referenceCanvasMode:false, referenceCanvasStructureId:'', referenceCanvasSaving:false, originTab:'registry', returnFocusAssetId:''
     };
-    returnFocus?.focus?.({preventScroll:true});
+    if(returnFocus?.isConnected && typeof returnFocus.focus === 'function'){
+        returnFocus.focus({preventScroll:true});
+    } else if(returnFocusAssetId){
+        const fallbackCard = document.querySelector(`[data-registry-card="${CSS.escape(returnFocusAssetId)}"]`);
+        if(fallbackCard?.focus) fallbackCard.focus({preventScroll:true});
+        else returnFocus?.focus?.({preventScroll:true});
+    } else {
+        returnFocus?.focus?.({preventScroll:true});
+    }
     return true;
 }
 function detailViewerVideo(videoId=''){
@@ -13043,7 +13066,7 @@ document.addEventListener('keydown', event => {
         return;
     }
     if(detailViewerState.open){
-        if(event.key === 'Escape' && document.fullscreenElement) return;
+        if(event.key === 'Escape' && (document.fullscreenElement || registryFullscreenViewerState || (Date.now() - lastFullscreenExitAt) < 120)) return;
         if(event.target.closest?.('[data-detail-version-editor]')){
             if(event.key === 'Escape'){
                 event.preventDefault();
@@ -13097,12 +13120,13 @@ document.addEventListener('keydown', event => {
                 return;
             }
         }
-        if((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'c' && detailMediaCanvasItems().length){
+        const mediaCanvasActive = isDetailMediaCanvasMode();
+        if(mediaCanvasActive && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'c' && detailMediaCanvasItems().length){
             event.preventDefault();
             gwCall('media-canvas', 'copyDetailMediaCanvasSelectionToClipboard').catch(err => setStatus(err.message || '图片复制失败'));
             return;
         }
-        if(detailMediaCanvasItems().length || detailMediaCanvasAnnotations().length || detailMediaCanvasDrawings().length){
+        if(mediaCanvasActive && (detailMediaCanvasItems().length || detailMediaCanvasAnnotations().length || detailMediaCanvasDrawings().length)){
             if((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'g'){
                 event.preventDefault(); gwCall('media-canvas', 'ungroupDetailMediaCanvasSelection'); return;
             }
@@ -13169,14 +13193,22 @@ document.addEventListener('keydown', event => {
             gwCall('preview', 'toggleDetailVideoFullscreen');
             return;
         }
-        if(detailType === 'video' && !interactiveTarget && event.key === 'Enter'){
+        if(['image','video'].includes(detailType) && !isDetailMediaCanvasMode(detailType) && !interactiveTarget && event.key === 'Enter'){
             event.preventDefault();
-            gwCall('preview', 'enterDetailVideoFullscreen');
+            const currentDetailItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
+            if(currentDetailItem){
+                gwCall('preview', 'openRegistryAssetFullscreenViewer', document.activeElement, {
+                    currentAssetId:String(currentDetailItem.asset_id || currentDetailItem.id || ''),
+                    items:detailViewerState.items,
+                    source:detailViewerState.source,
+                    fromDetailDrawer:true,
+                });
+            }
             return;
         }
         if(['ArrowLeft','ArrowRight'].includes(event.key)){
             event.preventDefault();
-            if(detailMediaCanvasItems().length > 1) gwCall('media-canvas', 'cycleDetailMediaCanvasItem', event.key === 'ArrowRight' ? 1 : -1);
+            if(isDetailMediaCanvasMode(detailType) && detailMediaCanvasItems().length > 1) gwCall('media-canvas', 'cycleDetailMediaCanvasItem', event.key === 'ArrowRight' ? 1 : -1);
             else gwCall('preview', 'navigateDetailPreview', event.key === 'ArrowRight' ? 1 : -1);
             return;
         }
@@ -15058,6 +15090,8 @@ export {
     lutPreviewSampleCache,
     lutPreviewSourceCache,
     lutPreviewSourceUrl,
+    isDetailMediaCanvasMode,
+    markFullscreenViewerExited,
     markIndexState,
     mergeRegistryAssetUpdate,
     normalizeRegistryAsset,
