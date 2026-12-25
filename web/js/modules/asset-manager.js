@@ -4561,7 +4561,7 @@ async function refreshRegistryFacetData(options={}){
         tags:Array.isArray(facets.tags) ? facets.tags : registryFacets.tags,
         collections:Array.isArray(facets.collections) ? facets.collections : registryFacets.collections,
         roots:Array.isArray(facets.roots) ? facets.roots : registryFacets.roots,
-    }; syncRegistryStatsUI();
+    }; if(typeof syncRegistryStatsUI === 'function') syncRegistryStatsUI();
 }
 function registryStatusJobKey(status=registryStatus){
     const job = normalizeIndexJobRecord(status?.overview?.active_job || status?.overview?.last_job || {});
