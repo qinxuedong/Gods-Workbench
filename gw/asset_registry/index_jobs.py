@@ -1861,6 +1861,11 @@ def _reuse_scope_ids(job: dict) -> dict:
     }
 
 
+_REUSABLE_MEDIA_META_FAILURE_CODES = frozenset(
+    {"IMAGE_PROBE_FAILED", "AUDIO_PROBE_FAILED"}
+)
+
+
 def _reuse_entry_from_asset(asset: dict) -> dict | None:
     """从注册表资产抽出用于跨根复用的紧凑条目；只收有指纹且可继承的字段。"""
     fingerprint = str(asset.get(CONTENT_FINGERPRINT_FIELD) or "").strip().lower()
@@ -1878,6 +1883,8 @@ def _reuse_entry_from_asset(asset: dict) -> dict | None:
     )
     video_payload_json = None
     video_signature = None
+    media_meta_payload_json = None
+    media_meta_signature = None
     metadata = asset.get("metadata")
     if isinstance(metadata, dict):
         video_meta = metadata.get("video_metadata")
@@ -1934,7 +1941,59 @@ def _reuse_entry_from_asset(asset: dict) -> dict | None:
             except (KeyError, TypeError, ValueError):
                 video_payload_json = None
                 video_signature = None
-    if not full_sha256 and not video_payload_json:
+        for media_kind, meta_key in (
+            ("image", "image_metadata"),
+            ("audio", "audio_metadata"),
+        ):
+            raw_media_meta = metadata.get(meta_key)
+            if not isinstance(raw_media_meta, dict):
+                continue
+            status = raw_media_meta.get("status")
+            reusable_status = status == "complete" or (
+                status == "unavailable"
+                and raw_media_meta.get("reason_code")
+                in _REUSABLE_MEDIA_META_FAILURE_CODES
+            )
+            if not reusable_status:
+                continue
+            try:
+                plain_media_meta = json.loads(
+                    json.dumps(raw_media_meta, ensure_ascii=False)
+                )
+                media_duration = None
+                if media_kind == "audio":
+                    duration_val = asset.get("duration")
+                    if isinstance(duration_val, bool) or not isinstance(
+                        duration_val, (int, float)
+                    ):
+                        duration_val = plain_media_meta.get("duration_sec")
+                    if (
+                        not isinstance(duration_val, bool)
+                        and isinstance(duration_val, (int, float))
+                        and math.isfinite(float(duration_val))
+                        and float(duration_val) > 0
+                    ):
+                        media_duration = round(float(duration_val), 3)
+                media_payload = {
+                    "kind": media_kind,
+                    "metadata": plain_media_meta,
+                    "duration": media_duration,
+                }
+                media_meta_signature = hashlib.sha256(
+                    json.dumps(
+                        media_payload, sort_keys=True, separators=(",", ":")
+                    ).encode("utf-8")
+                ).hexdigest()
+                media_meta_payload_json = json.dumps(
+                    media_payload,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                break
+            except (KeyError, TypeError, ValueError):
+                media_meta_payload_json = None
+                media_meta_signature = None
+    if not full_sha256 and not video_payload_json and not media_meta_payload_json:
         return None
     return {
         "fingerprint": fingerprint,
@@ -1945,6 +2004,8 @@ def _reuse_entry_from_asset(asset: dict) -> dict | None:
         "full_sha256": full_sha256,
         "video_signature": video_signature,
         "video_payload_json": video_payload_json,
+        "media_meta_signature": media_meta_signature,
+        "media_meta_payload_json": media_meta_payload_json,
     }
 
 
@@ -1955,7 +2016,8 @@ def _resolve_reuse_match(
 
     - 多个候选的全量 sha256 冲突 → 判定指纹歧义，整条放弃继承（安全回退）；
     - 候选镜头时间轴签名冲突 → 切镜结果不可信，仅放弃切镜继承；
-    - 一致候选可继承已算出的全量 sha256 与切镜元数据；无可用字段时返回 None。
+    - 候选图片/音频元数据签名冲突 → 元数据不可信，仅放弃该类元数据继承；
+    - 一致候选可继承已算出的全量 sha256 与媒体元数据；无可用字段时返回 None。
     """
     eligible = [
         candidate
@@ -2006,13 +2068,48 @@ def _resolve_reuse_match(
                 video = json.loads(chosen["video_payload_json"])
             except (TypeError, ValueError):
                 video = None
-    if not chosen_hash and video is None and not video_ambiguous:
+    reusable_media_meta = [
+        candidate
+        for candidate in eligible
+        if candidate.get("media_meta_signature")
+        and candidate.get("media_meta_payload_json")
+    ]
+    media_meta = None
+    media_meta_ambiguous = False
+    if reusable_media_meta:
+        signatures = {
+            candidate["media_meta_signature"] for candidate in reusable_media_meta
+        }
+        if len(signatures) > 1:
+            media_meta_ambiguous = True
+        else:
+            chosen = sorted(
+                reusable_media_meta,
+                key=lambda candidate: (
+                    candidate.get("asset_id") or "",
+                    candidate.get("root_id") or "",
+                    candidate.get("canonical_relpath") or "",
+                ),
+            )[0]
+            try:
+                media_meta = json.loads(chosen["media_meta_payload_json"])
+            except (TypeError, ValueError):
+                media_meta = None
+    if (
+        not chosen_hash
+        and video is None
+        and not video_ambiguous
+        and media_meta is None
+        and not media_meta_ambiguous
+    ):
         return None
     return {
         "full_sha256": chosen_hash,
         "video": video,
+        "media_meta": media_meta,
         "ambiguous": False,
         "video_ambiguous": video_ambiguous,
+        "media_meta_ambiguous": media_meta_ambiguous,
     }
 
 
@@ -6113,11 +6210,28 @@ class IndexJobs:
                 and current_video_meta.get("scene_detection_status") == "complete"
                 and unchanged
             )
+            media_kind = str(task.get("media_meta_kind") or "")
+            media_meta_key = (
+                "image_metadata" if media_kind == "image" else "audio_metadata"
+            )
+            current_media_meta = (
+                current_metadata.get(media_meta_key)
+                if task.get("want_media_meta")
+                else None
+            )
+            media_meta_skipped = bool(
+                task.get("want_media_meta")
+                and isinstance(current_media_meta, dict)
+                and current_media_meta.get("status") == "complete"
+                and unchanged
+            )
             # QIN-721：需要重活时先按轻量采样指纹反查已有资产；仅同大小且唯一
             # 一致内容实体才继承，冲突/异常一律回退正常富化。
             reuse_match = None
-            if (task["want_hash"] and not hash_skipped) or (
-                task["want_video"] and not video_skipped
+            if (
+                (task["want_hash"] and not hash_skipped)
+                or (task["want_video"] and not video_skipped)
+                or (task.get("want_media_meta") and not media_meta_skipped)
             ):
                 fingerprint = str(
                     item.get(CONTENT_FINGERPRINT_FIELD) or ""
@@ -6138,6 +6252,7 @@ class IndexJobs:
                     if reuse_match and (
                         reuse_match.get("ambiguous")
                         or reuse_match.get("video_ambiguous")
+                        or reuse_match.get("media_meta_ambiguous")
                     ):
                         ambiguous_indexes.add(index)
             if task["want_hash"]:
@@ -6203,19 +6318,14 @@ class IndexJobs:
                 else:
                     video_pending.put(index)
             if task.get("want_media_meta"):
-                media_kind = str(task.get("media_meta_kind") or "")
-                meta_key = (
-                    "image_metadata" if media_kind == "image" else "audio_metadata"
-                )
-                current_media_meta = current_metadata.get(meta_key)
-                media_meta_skipped = bool(
-                    isinstance(current_media_meta, dict)
-                    and current_media_meta.get("status") == "complete"
-                    and unchanged
+                reused_media_payload = (
+                    reuse_match.get("media_meta")
+                    if isinstance(reuse_match, dict)
+                    else None
                 )
                 if media_meta_skipped:
                     metadata = dict(item.get("metadata") or {})
-                    metadata[meta_key] = current_media_meta
+                    metadata[media_meta_key] = current_media_meta
                     item["metadata"] = metadata
                     if media_kind == "image":
                         item.update(image_detail_fields(metadata))
@@ -6226,6 +6336,28 @@ class IndexJobs:
                     needed[index] -= 1
                     received += 1
                     _enrich_record_reused(summary, carry, skipped=True)
+                elif (
+                    isinstance(reused_media_payload, dict)
+                    and reused_media_payload.get("kind") == media_kind
+                    and isinstance(reused_media_payload.get("metadata"), dict)
+                ):
+                    metadata = dict(item.get("metadata") or {})
+                    metadata[media_meta_key] = copy.deepcopy(
+                        reused_media_payload["metadata"]
+                    )
+                    item["metadata"] = metadata
+                    if media_kind == "image":
+                        item.update(image_detail_fields(metadata))
+                    else:
+                        reused_duration = reused_media_payload.get("duration")
+                        if reused_duration is not None:
+                            item["duration"] = reused_duration
+                        item.update(audio_detail_fields(metadata))
+                    _record_media_metadata_warning(summary, metadata)
+                    needed[index] -= 1
+                    received += 1
+                    _enrich_record_reused(summary, carry, skipped=False)
+                    reuse_applied[index] = True
                 else:
                     media_meta_pending.put(index)
             if reuse_applied.get(index):
