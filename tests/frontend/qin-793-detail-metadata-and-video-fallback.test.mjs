@@ -476,3 +476,124 @@ print(json.dumps({"detail": annotated, "list_card": projected_card}, ensure_asci
         host.dispose();
     }
 });
+
+test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得污染主视频或主图片分辨率（双向时序）', async () => {
+    const host = await createAssetViewHost({tab: null});
+    try {
+        const {main, preview} = await loadModules(host);
+
+        const mountMinimapThumb = (overlay, assetId, nw, nh) => {
+            const minimap = host.document.createElement('div');
+            minimap.className = 'asset-detail-media-minimap';
+            const btn = host.document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'is-active';
+            btn.dataset.detailMediaCanvasNode = assetId;
+            const thumb = host.document.createElement('img');
+            Object.defineProperties(thumb, {
+                complete: {value: true, configurable: true},
+                naturalWidth: {value: nw, configurable: true},
+                naturalHeight: {value: nh, configurable: true},
+            });
+            btn.appendChild(thumb);
+            minimap.appendChild(btn);
+            overlay.appendChild(minimap);
+            return thumb;
+        };
+
+        // 1. 视频场景（先缩略图 load，再主 video loadedmetadata；以及先主 video，再缩略图 load）
+        for (const thumbFirst of [true, false]) {
+            const vid = makeAsset({
+                id: `ast_vid_b1_${thumbFirst ? 'tf' : 'vf'}`,
+                asset_id: `ast_vid_b1_${thumbFirst ? 'tf' : 'vf'}`,
+                name: 'vid_1080p24.mp4',
+                kind: 'video',
+                metadata: {},
+            });
+            Object.assign(main.detailViewerState, {
+                open: true, source: 'registry', originTab: 'registry', id: vid.id, index: 0,
+                items: [vid], mediaCanvasItems: [],
+            });
+            preview.renderDetailViewer();
+            const overlay = host.document.querySelector('.asset-detail-viewer');
+            const resNode = overlay.querySelector('[data-detail-meta-field="resolution"]');
+            const videoEl = overlay.querySelector('video.asset-detail-player');
+            const thumbImg = mountMinimapThumb(overlay, vid.id, 320, 180);
+
+            const fireVideoReady = () => {
+                Object.defineProperties(videoEl, {
+                    readyState: {value: 4, configurable: true},
+                    videoWidth: {value: 1920, configurable: true},
+                    videoHeight: {value: 1080, configurable: true},
+                    duration: {value: 2, configurable: true},
+                });
+                videoEl.dispatchEvent(new globalThis.Event('loadedmetadata', {bubbles: false}));
+            };
+
+            if (thumbFirst) {
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+                assert.equal(resNode.textContent, '读取中', '慢网络下缩略图 load 绝不得提前覆盖「读取中」为 320 × 180');
+                assert.equal(Number(vid.width || 0), 0, '缩略图 load 不得污染 item.width');
+                assert.equal(Boolean(vid._detailMetaSettled), false, '缩略图 load 不得提前标记 _detailMetaSettled');
+                fireVideoReady();
+            } else {
+                fireVideoReady();
+                assert.equal(resNode.textContent, '1920 × 1080');
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+            }
+
+            assert.equal(resNode.textContent, '1920 × 1080', '主视频分辨率必须稳定为 1920 × 1080');
+            assert.equal(vid.width, 1920);
+            assert.equal(vid.height, 1080);
+        }
+
+        // 2. 画布图片场景（真实 .asset-detail-media-node img.asset-detail-media-node-content[data-detail-media-natural] + 同 ID 小地图缩略图共存）
+        for (const thumbFirst of [true, false]) {
+            const imgAsset = makeAsset({
+                id: `ast_img_b1_${thumbFirst ? 'tf' : 'pf'}`,
+                asset_id: `ast_img_b1_${thumbFirst ? 'tf' : 'pf'}`,
+                name: 'batch_01.png',
+                kind: 'image',
+                metadata: {},
+            });
+            Object.assign(main.detailViewerState, {
+                open: true, source: 'registry', originTab: 'registry', id: imgAsset.id, index: 0,
+                items: [imgAsset], mediaCanvasItems: [imgAsset], mediaCanvasActiveId: imgAsset.id,
+            });
+            preview.renderDetailViewer();
+            const overlay = host.document.querySelector('.asset-detail-viewer');
+            const resNode = overlay.querySelector('[data-detail-meta-field="resolution"]');
+            const mainCanvasImg = overlay.querySelector('.asset-detail-media-node img.asset-detail-media-node-content[data-detail-media-natural]');
+            assert.ok(mainCanvasImg, '画布模式必须存在主图 img.asset-detail-media-node-content[data-detail-media-natural]');
+            const thumbImg = mountMinimapThumb(overlay, imgAsset.id, 320, 238);
+
+            const fireMainImgReady = () => {
+                Object.defineProperties(mainCanvasImg, {
+                    complete: {value: true, configurable: true},
+                    naturalWidth: {value: 410, configurable: true},
+                    naturalHeight: {value: 305, configurable: true},
+                });
+                mainCanvasImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+            };
+
+            if (thumbFirst) {
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+                assert.equal(resNode.textContent, '读取中', '缩略图 load 绝不得将图片分辨率提前污染为 320 × 238');
+                assert.equal(Number(imgAsset.width || 0), 0, '缩略图 load 不得污染图片 item.width');
+                fireMainImgReady();
+            } else {
+                fireMainImgReady();
+                assert.equal(resNode.textContent, '410 × 305');
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+            }
+
+            assert.equal(resNode.textContent, '410 × 305', '画布主图分辨率必须稳定为 410 × 305');
+            assert.equal(imgAsset.width, 410);
+            assert.equal(imgAsset.height, 305);
+        }
+        main.detailViewerState.open = false;
+        await new Promise(resolve => setTimeout(resolve, 40));
+    } finally {
+        host.dispose();
+    }
+});

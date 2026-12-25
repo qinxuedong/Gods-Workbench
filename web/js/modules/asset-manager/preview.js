@@ -5641,10 +5641,34 @@ function renderDetailViewerMetaRowItem(label, value, kind, item, display){
     const canReveal = detailViewerFileParams(detailViewerState.source,item).toString().length > 0;
     return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd style="display:flex;align-items:center;gap:6px;min-width:0;"><button class="asset-detail-path" style="flex:1 1 auto;min-width:0;" type="button" data-detail-file-reveal ${canReveal ? '' : 'disabled'} title="${canReveal ? escapeAttr(value) : '位置不可用'}"><span data-detail-path-value>${escapeHtml(display)}</span><i data-lucide="folder-search"></i></button>${copyPathBtn}</dd></div>`;
 }
+function isPrimaryDetailMediaElement(mediaEl){
+    if(!mediaEl) return false;
+    if(mediaEl.closest?.('.asset-detail-media-minimap')) return false;
+    const tagName = String(mediaEl.tagName || '').toUpperCase();
+    if(tagName === 'VIDEO'){
+        return Boolean(mediaEl.matches?.('video.asset-detail-player'));
+    }
+    if(tagName === 'AUDIO'){
+        return Boolean(mediaEl.matches?.('audio.asset-detail-player'));
+    }
+    if(tagName === 'IMG'){
+        if(mediaEl.matches?.('img.asset-lightbox-image')) return true;
+        if(mediaEl.matches?.('img.asset-detail-media-node-content[data-detail-media-natural]')){
+            const canvasNode = mediaEl.closest?.('[data-detail-media-canvas-node]');
+            if(canvasNode && (!canvasNode.classList?.contains('asset-detail-media-node') || canvasNode.classList?.contains('is-video'))){
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
 function bindDetailViewerMediaMetaListeners(overlay, type){
     if(!overlay) return;
     if(type === 'video'){
-        const readyVideo = overlay.querySelector('video.asset-detail-player');
+        const readyVideo = overlay.querySelector('.asset-detail-media-node.is-active video.asset-detail-player')
+            || overlay.querySelector('video.asset-detail-player');
         if(readyVideo){
             if(!readyVideo.dataset.detailMetaBound){
                 readyVideo.dataset.detailMetaBound = '1';
@@ -5655,7 +5679,9 @@ function bindDetailViewerMediaMetaListeners(overlay, type){
             if(Number(readyVideo.readyState || 0) >= 1 || readyVideo.error) syncDetailMediaMetadataToInspector(readyVideo);
         }
     } else if(type === 'image'){
-        const readyImg = overlay.querySelector('img.asset-lightbox-image');
+        const readyImg = overlay.querySelector('.asset-detail-media-node.is-active:not(.is-video) img.asset-detail-media-node-content[data-detail-media-natural]')
+            || overlay.querySelector('.asset-detail-media-node:not(.is-video) img.asset-detail-media-node-content[data-detail-media-natural]')
+            || overlay.querySelector('img.asset-lightbox-image');
         if(readyImg){
             if(!readyImg.dataset.detailMetaBound){
                 readyImg.dataset.detailMetaBound = '1';
@@ -5676,11 +5702,12 @@ function detailActiveMetadataAssetId(){
     return String(activeItem?.asset_id || activeItem?.id || detailViewerState.id || '').trim();
 }
 function syncDetailMediaMetadataToInspector(mediaEl, {failed = false, eventType = ''} = {}){
-    if(!mediaEl) return false;
+    if(!isPrimaryDetailMediaElement(mediaEl)) return false;
     const tagName = String(mediaEl.tagName || '').toUpperCase();
     const mediaAssetId = String(
         mediaEl.dataset?.detailMediaAssetId
-        || mediaEl.closest?.('[data-detail-media-canvas-node]')?.dataset?.detailMediaCanvasNode
+        || mediaEl.dataset?.detailMediaNatural
+        || mediaEl.closest?.('.asset-detail-media-node[data-detail-media-canvas-node]')?.dataset?.detailMediaCanvasNode
         || ''
     ).trim();
     const activeId = detailActiveMetadataAssetId();
@@ -5689,6 +5716,7 @@ function syncDetailMediaMetadataToInspector(mediaEl, {failed = false, eventType 
         || detailViewerState.items[detailViewerState.index]
         || detailViewerItem(detailViewerState.source, activeId)
         || null;
+    if(activeItem && tagName === 'IMG' && detailViewerType(detailViewerState.source, activeItem) === 'video') return false;
     let width = 0, height = 0, duration = 0;
     const isError = Boolean(failed || eventType === 'error' || mediaEl.error);
     let settled = isError;
@@ -5711,10 +5739,10 @@ function syncDetailMediaMetadataToInspector(mediaEl, {failed = false, eventType 
     }
     if(activeItem){
         if(width > 0 && height > 0){
-            if(!Number(activeItem.width || 0)) activeItem.width = width;
-            if(!Number(activeItem.height || 0)) activeItem.height = height;
+            activeItem.width = width;
+            activeItem.height = height;
         }
-        if(duration > 0 && !Number(activeItem.duration || 0)) activeItem.duration = duration;
+        if(duration > 0) activeItem.duration = duration;
         if(settled) activeItem._detailMetaSettled = true;
     }
     const effectiveW = width || Number(activeItem?.width || activeItem?.metadata?.width || 0);
@@ -5773,10 +5801,10 @@ function handleDetailMediaMetaBridgeEvent(event){
     }
 }
 function handleDetailImageMediaEvent(event){
-    const img = event?.target?.matches?.('.asset-detail-viewer img.asset-lightbox-image, .asset-detail-viewer [data-detail-media-canvas-node] img')
+    const img = event?.target?.matches?.('.asset-detail-viewer img.asset-lightbox-image, .asset-detail-viewer .asset-detail-media-node:not(.is-video) img.asset-detail-media-node-content[data-detail-media-natural]')
         ? event.target
         : null;
-    if(!img) return;
+    if(!img || !isPrimaryDetailMediaElement(img)) return;
     syncDetailMediaMetadataToInspector(img, {failed: event.type === 'error', eventType: event.type});
 }
 ['loadedmetadata','durationchange','timeupdate','play','pause','ended','error','volumechange','ratechange'].forEach(type => document.addEventListener(type,handleDetailVideoMediaEvent,true));
