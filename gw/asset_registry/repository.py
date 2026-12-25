@@ -3019,16 +3019,125 @@ def get_asset(asset_id: str) -> Dict[str, Any]:
     return {**item, "related_assets": _related_assets_for(raw, item)}
 
 
-def get_asset_for_content(asset_id: str) -> Dict[str, Any]:
-    """读取正文所需的登记信息，不构造详情投影。"""
+def _content_registry_snapshot() -> Dict[str, Any]:
+    """按当前执行上下文选择正文读取用的注册表快照（NAS 读实时状态，本机复用只读快照）。"""
     context = workspace_context.current_execution_context()
     if context is None:
         context = default_workspace_service.build_execution_context()
     if context.get("workspace_mode") == MODE_NAS and context.get("result_root"):
-        raw = state().read()
-    else:
-        raw = readonly_registry_snapshot()
-    return dict(_require(raw, asset_id))
+        return state().read()
+    return readonly_registry_snapshot()
+
+
+def get_asset_for_content(asset_id: str) -> Dict[str, Any]:
+    """读取正文所需的登记信息，不构造详情投影。"""
+    return dict(_require(_content_registry_snapshot(), asset_id))
+
+
+def resolve_content_file(asset_id: str) -> Tuple[Dict[str, Any], Path]:
+    """单一受管入口：基于注册表记录的 (relative_path/display_path, root_id) 单次解析正文原文件。
+
+    安全口径（QIN-788）：
+    - 不对已 ``.resolve()`` 展开的绝对路径/UNC 字符串做二次无 ``root_id`` 的
+      ``resolve_within_roots``，避免 Windows 映射盘展开为 UNC 后因命名空间差异误报 403；
+    - 对已移除（``removed``）来源根、未挂载/未授权来源根、符号链接/重解析点逃逸、
+      ``../`` 路径穿越保持严格 403 失败关闭；
+    - 文件不存在或不是普通文件时返回 404 ``FILE_NOT_FOUND``（远程素材返回 403
+      ``REMOTE_ASSET_READ_ONLY``）。
+    """
+    raw = _content_registry_snapshot()
+    item = _require(raw, asset_id)
+    record = dict(item)
+
+    if _is_removed_asset(item, _removed_root_ids_for_search()):
+        raise CleanroomException(
+            403,
+            "PATH_OUTSIDE_ALLOWED_ROOTS",
+            "素材来源根已移除或未授权",
+        )
+
+    expected_project_id = str(item.get("project_id") or "").strip() or None
+    meta_obj = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    path_root_type = str(
+        item.get("path_root_type") or meta_obj.get("path_root_type") or ""
+    ).strip()
+    workspace_relpath = str(
+        item.get("workspace_relpath") or meta_obj.get("workspace_relpath") or ""
+    ).strip()
+    if (
+        expected_project_id
+        and path_root_type == storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE
+        and workspace_relpath
+    ):
+        resolved = storage.resolve_project_workspace_relative_path(
+            expected_project_id,
+            workspace_relpath,
+            must_exist=True,
+        )
+        if not resolved.is_file():
+            raise CleanroomException(404, "FILE_NOT_FOUND", "素材原文件不存在或不可读取")
+        return record, resolved
+
+    display = item.get("display_path") or item.get("relative_path")
+    root_id = item.get("root_id")
+    storage_root_id = item.get("storage_root_id") or ""
+    canonical_relpath = item.get("canonical_relpath") or ""
+    if not display:
+        versions = sorted(
+            raw["image_versions"].get(asset_id, {}).values(),
+            key=lambda x: x["version_id"],
+            reverse=True,
+        )
+        version = next((v for v in versions if v.get("display_path")), None)
+        display = version.get("display_path") if version else None
+        root_id = (version or {}).get("root_id") or root_id
+        storage_root_id = (version or {}).get("storage_root_id") or storage_root_id
+        canonical_relpath = (version or {}).get("canonical_relpath") or canonical_relpath
+
+    if not display:
+        stored_path = _stored_name_media_path(str(item.get("stored_name") or ""))
+        if stored_path is not None:
+            return record, stored_path
+        if record.get("is_remote"):
+            raise CleanroomException(403, "REMOTE_ASSET_READ_ONLY", "远程素材没有可读取的本地正文")
+        raise CleanroomException(404, "FILE_NOT_FOUND", "素材原文件不存在或不可读取")
+
+    try:
+        resolved = _resolve_display(
+            str(display),
+            root_id=str(root_id) if root_id else None,
+            expected_project_id=expected_project_id,
+        )
+    except CleanroomException as exc:
+        if exc.code == "ROOT_NOT_FOUND":
+            alias_path = _confirmed_alias_media_path(
+                str(storage_root_id or ""),
+                str(root_id or ""),
+                str(canonical_relpath or ""),
+            )
+            if alias_path is not None:
+                return record, alias_path
+            raise CleanroomException(
+                403,
+                "PATH_OUTSIDE_ALLOWED_ROOTS",
+                "素材来源根未挂载或未授权",
+            ) from None
+        raise
+
+    if resolved.is_file():
+        return record, resolved
+
+    alias_path = _confirmed_alias_media_path(
+        str(storage_root_id or ""),
+        str(root_id or ""),
+        str(canonical_relpath or ""),
+    )
+    if alias_path is not None:
+        return record, alias_path
+
+    if record.get("is_remote"):
+        raise CleanroomException(403, "REMOTE_ASSET_READ_ONLY", "远程素材没有可读取的本地正文")
+    raise CleanroomException(404, "FILE_NOT_FOUND", "素材原文件不存在或不可读取")
 
 
 _ASSET_CATEGORY_EXTENSIONS = {
