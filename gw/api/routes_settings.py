@@ -62,6 +62,7 @@ from gw.settings.models import (
     ProjectsRootSnapshot,
     ProjectsRootUpdateRequest,
     ProviderSnapshot,
+    SpaceHotboxSettingsSnapshot,
     StorageAllowedRootDeleteRequest,
     StorageAllowedRootRequest,
     StorageAllowedRootsSnapshot,
@@ -73,6 +74,7 @@ from gw.settings.service import (
     default_asset_structure_service,
     default_chat_generation_settings_service,
     default_provider_service,
+    default_space_hotbox_settings_service,
     default_storage_allowed_roots_service,
     default_storage_settings_service,
     register_root_cascade_hooks,
@@ -1017,3 +1019,36 @@ def put_projects_root(
     """保存项目媒体根路径；要求 expected_version，版本冲突返回 409 VERSION_CONFLICT。"""
     require_edit_access(authorization, x_user_role)
     return default_storage_settings_service.update_projects_root(payload)
+
+
+@router.get(
+    "/api/settings/space-hotbox",
+    summary="读取 Space Hotbox 空格热盒配置（总开关、长按阈值与多场景菜单）",
+    status_code=status.HTTP_200_OK,
+    response_model=SpaceHotboxSettingsSnapshot,
+)
+def get_space_hotbox_settings(
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    """返回空格热盒持久化配置快照；缺字段或文件损坏时自动回落安全默认值。"""
+    require_authenticated(authorization, x_user_role)
+    return default_space_hotbox_settings_service.get_snapshot()
+
+
+@router.put(
+    "/api/settings/space-hotbox",
+    summary="保存 Space Hotbox 空格热盒配置（CAS，跨页即时生效）",
+    status_code=status.HTTP_200_OK,
+    response_model=SpaceHotboxSettingsSnapshot,
+)
+def put_space_hotbox_settings(
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role", description="用户角色权限"),
+):
+    """保存空格热盒配置；要求 expected_version，版本冲突返回 409 VERSION_CONFLICT。"""
+    require_edit_access(authorization, x_user_role)
+    return default_space_hotbox_settings_service.update(
+        payload if isinstance(payload, dict) else payload
+    )

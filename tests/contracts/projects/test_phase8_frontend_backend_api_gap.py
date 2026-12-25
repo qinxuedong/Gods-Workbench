@@ -209,6 +209,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/settings/chat-generation",
         # 2026-12-23 QIN-753（issue #1063）：项目媒体根路径（Projects Root）持久化配置。
         "/api/settings/projects-root",
+        # 2026-12-24 QIN-769（issue #1085）：Space Hotbox 空格热盒多场景配置持久化。
+        "/api/settings/space-hotbox",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",
@@ -578,6 +580,8 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/settings/chat-generation",
         # 2026-12-23 QIN-753（issue #1063）：项目媒体根路径（Projects Root）持久化配置。
         "/api/settings/projects-root",
+        # 2026-12-24 QIN-769（issue #1085）：Space Hotbox 空格热盒多场景配置持久化。
+        "/api/settings/space-hotbox",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",

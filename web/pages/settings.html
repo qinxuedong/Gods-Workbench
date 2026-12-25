@@ -242,7 +242,7 @@
         <button type="button" data-section="permissions" class="w-full flex items-center space-x-2.5 transition cursor-pointer hw-btn" aria-pressed="false">
           <i data-lucide="shield-check" class="w-4 h-4 text-[#dfc384]"></i>
           <span>席位与资产权限</span>
-        </button>
+        </button><button type="button" data-section="space-hotbox" class="w-full flex items-center space-x-2.5 transition cursor-pointer hw-btn" aria-pressed="false"><i data-lucide="command" class="w-4 h-4"></i><span>Space Hotbox 空格热盒</span></button>
       </nav>
 
       <!-- 底部硬件固件信息指示卡 -->
@@ -777,6 +777,60 @@
             </div>
           </div>
           <div id="permissionsAllowedRootsMount" class="hidden bay-inset p-4 rounded-xl gw-settings-card space-y-2" data-permissions-allowed-roots hidden></div>
+        </div>
+      </section>
+
+      <!-- 面板 7: Space Hotbox 空格热盒独立配置 (QIN-769) -->
+      <section class="panel" data-panel="space-hotbox" id="spaceHotboxPanel" aria-labelledby="spaceHotboxHeading">
+        <div class="hardware-module p-6 space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="spaceHotboxHeading" class="gw-type-title-md font-bold">Space Hotbox 空格热盒</h2>
+              <p class="gw-type-body-sm opacity-75 mt-1">配置长按 Space 呼出多场景快捷热盒的触发阈值、总开关，以及画布卡片与素材库场景的动作启停与顺序。输入框与模态弹窗内始终放行原生空格，短按保留既有快速预览。</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="spaceHotboxResetBtn" class="hw-btn">恢复默认</button>
+              <button type="button" id="spaceHotboxSaveBtn" class="hw-btn hw-btn-gold">保存热盒配置</button>
+            </div>
+          </div>
+
+          <div id="spaceHotboxFeedback" class="gw-type-body-sm hidden" role="status" aria-live="polite"></div>
+
+          <div class="bay-inset p-4 rounded-xl gw-settings-card space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="gw-type-body-md font-medium">启用 Space Hotbox 空格热盒</div>
+                <p class="gw-type-body-sm opacity-75">关闭后长按 Space 不再弹出热盒菜单，素材库短按快速预览保持不变。</p>
+              </div>
+              <button type="button" id="spaceHotboxEnabledToggle" class="toggle hw-slide-toggle on" role="switch" aria-checked="true" aria-label="启用 Space Hotbox 空格热盒"><span class="hw-slide-peg" aria-hidden="true"></span></button>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-[1fr_auto] items-end">
+              <label class="block space-y-1.5" for="spaceHotboxThresholdInput">
+                <span class="gw-type-body-sm font-medium">长按触发阈值（毫秒，范围 100 – 1000，默认 220）</span>
+                <input id="spaceHotboxThresholdInput" type="number" min="100" max="1000" step="10" value="220" class="w-full rounded-lg px-3 py-2 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(20 23 29)); border: 1px solid var(--gw-border-subtle, rgb(148 163 184 / 0.28)); color: var(--text-main, inherit);">
+              </label>
+              <div id="spaceHotboxMeta" class="gw-type-body-sm opacity-75 font-mono">版本 v1</div>
+            </div>
+          </div>
+
+          <div class="grid gap-4 lg:grid-cols-2">
+            <div class="bay-inset p-4 rounded-xl gw-settings-card space-y-3" data-hotbox-scene-card="canvas">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="gw-type-body-md font-bold">画布选中卡片菜单</h3>
+                <span class="gw-type-body-sm opacity-75">画布选中节点时生效</span>
+              </div>
+              <div id="spaceHotboxCanvasList" class="space-y-2" aria-label="画布场景热盒动作列表"></div>
+            </div>
+
+            <div class="bay-inset p-4 rounded-xl gw-settings-card space-y-3" data-hotbox-scene-card="asset">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="gw-type-body-md font-bold">素材库选中项菜单</h3>
+                <span class="gw-type-body-sm opacity-75">素材库选中素材时生效</span>
+              </div>
+              <div id="spaceHotboxAssetList" class="space-y-2" aria-label="素材库场景热盒动作列表"></div>
+            </div>
+          </div>
         </div>
       </section>
 
