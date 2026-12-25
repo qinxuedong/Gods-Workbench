@@ -944,7 +944,7 @@ window.WorkbenchProduction = (function () {
         dismiss: 'outside',
         escape: 'close-only',
         isOpen: () => Boolean(modal && !modal.hidden),
-        onClose: () => {
+        close: () => {
           if (modal && !modal.hidden) closeConflictModal();
         }
       });

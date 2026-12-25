@@ -1333,7 +1333,7 @@ test('QA R4 返修回归（AC3 GW-UI-FW-01）：409 冲突浮窗关闭后焦点�
     get: () => currentActive
   });
 
-  // 模拟 FloatingDismissal 注册器，校验 trigger 传入、返回 unreg 保存与 onClose 关闭路径
+  // 模拟 FloatingDismissal 注册器，校验 trigger 传入、返回 unreg 保存与框架标准 close 回调路径
   let registeredOpts = null;
   let unregCalls = 0;
   harness.window.FloatingDismissal = {
@@ -1368,10 +1368,11 @@ test('QA R4 返修回归（AC3 GW-UI-FW-01）：409 冲突浮窗关闭后焦点�
   assert.equal(modal.hidden, false);
   assert.equal(registeredOpts?.trigger, saveBtn, 'FloatingDismissal.register 必须显式传入触发者 trigger');
 
-  // 2. 通过 FloatingDismissal onClose（模拟 Esc / 点击遮罩）关闭：必须调用 unreg 且焦点安全返还 saveBtn
+  // 2. 通过 FloatingDismissal 框架标准 close 回调（模拟 Esc / 点击遮罩）关闭：必须调用 unreg 且焦点安全返还 saveBtn
+  assert.equal(typeof registeredOpts?.close, 'function', 'FloatingDismissal.register 必须传入框架支持的 close 回调而非 onClose');
   const beforeUnreg = unregCalls;
   const beforeFocus = saveBtnFocusCalls;
-  registeredOpts.onClose();
+  registeredOpts.close();
   assert.equal(modal.hidden, true);
   assert.equal(unregCalls, beforeUnreg + 1, '关闭冲突弹窗必须调用保存的 unregister 函数');
   assert.equal(saveBtnFocusCalls, beforeFocus + 1, '关闭冲突弹窗后必须将焦点返还触发者 saveBtn');
