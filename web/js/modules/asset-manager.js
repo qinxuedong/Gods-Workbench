@@ -7341,7 +7341,7 @@ function formatAudioBitrate(item = {}){
     const kbps = raw >= 1000 ? Math.round(raw / 1000) : Math.round(raw);
     return `${kbps} kbps`;
 }
-const DETAIL_COPY_BTN_STYLE = 'margin-left:6px;padding:1px 6px;font-size:11px;line-height:1.4;border:1px solid var(--line-2,var(--line));border-radius:4px;background:var(--panel);color:var(--text);cursor:pointer;vertical-align:middle;flex-shrink:0;white-space:nowrap;';
+const DETAIL_COPY_BTN_STYLE = 'margin-left:6px;padding:1px 6px;line-height:1.4;border:1px solid var(--line-2,var(--line));border-radius:4px;background:var(--panel);color:var(--text);cursor:pointer;vertical-align:middle;flex-shrink:0;white-space:nowrap;';
 function renderDetailCopyButton(kind, value, title = ''){
     const text = String(value || '').trim();
     if(!text || text === '未关联' || text === '位置不可用') return '';
@@ -7447,7 +7447,7 @@ function renderRegistryDetail(){
                     ${mediaType === 'video' && frameRate ? `<div class="detail-meta"><span>帧率</span><strong>${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps</strong></div>` : ''}
                 </div>`}
                 ${classification.summary ? `<div class="detail-caption"><strong>智能描述</strong><p>${escapeHtml(classification.summary)}</p></div>` : ''}
-                ${renderDetailProvenanceOrOriginal(item)}
+                ${workflowProvenanceLinks(item)}${renderProvenanceChain(item)}${(!workflowProvenanceLinks(item) && !renderProvenanceChain(item)) ? renderDetailProvenanceOrOriginal(item) : ''}
                 ${comfyActions}
                 ${renderRegistryEditableTags(item, 'side')}
                 ${renderRegistryRelations(item)}
