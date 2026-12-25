@@ -127,3 +127,92 @@
 ## 7. 明确不属于本指南
 
 旧页面壳、历史 V2 施工记录、截图索引、设计工具提示词、旧字体/外链依赖、旧仓实现和任何未审第三方材料均不构成新仓设计规则。
+
+## 8. 全站亮色主题设计标准（GW-UI-THM-01）
+
+> **规范编号**：`GW-UI-THM-01`（QIN-772 / Issue #1091 起强制）
+> **权威实现载体**：`web/css/base/hardware-tokens.css`、`web/css/base/hardware-design-system.css`、`web/css/base/hardware-buttons.css`、`web/css/base/side-bus-unified.css`、`web/css/components/omnibar.css` 及页面样式中的 `html[data-theme="light"]` 作用域规则（统一标记 `QIN-772 GW-UI-THM-01`）。
+> **适用强制级别**：全站所有主页面（`web/pages/`）、独立分享页（`web/asset-share.html`）、内嵌页（`web/embeds/`）与全部浮窗、菜单、Toast 和动态注入组件，后续新增或改造样式一律按本标准执行。
+
+### 8.1 视觉定位与表面层级
+
+1. **视觉基调**：暖白 / 浅拉丝铝工业硬件（与黑金同源、非简单反色）。保留克制的 1px 金属细边、清晰键槽内凹感与微倒角（4~8px），去掉暗色重投影与霓虹发光，禁止刺眼荧光金与塑料纯白。
+2. **表面层级（由大到小、由底盘到浮层）**：页面主底板略暖灰，面板略亮，卡片近雾白，输入凹槽刻意略深于卡片以形成真实内凹键槽层次，纯白保留给浮层：
+
+| 层级 | 主 Token（含兼容旧别名） | 亮色取值 | 用途 |
+|---|---|---|---|
+| 底板 | `--chassis-bg` / `--gw-surface-bg` / `--bg` / `--bg-base` / `--page` | `rgb(234, 232, 226)` | 页面主底板、壳层背景 |
+| 面板 | `--panel-dark` / `--gw-surface-panel` / `--panel` / `--panel-raised` / `--sidebar-bg` | `rgb(243, 242, 238)` | 顶栏浅铝面、侧栏总线、次级面板 |
+| 卡片 | `--card-start` / `--gw-surface-card` / `--card` / `--card-solid` | `rgb(252, 251, 248)` | 主卡片、表格主体、审阅/配置卡 |
+| 卡片末端 | `--card-end` / `--gw-surface-card-end` | `rgb(246, 245, 241)` | 卡片微渐变收尾（极浅、无发光） |
+| 输入凹槽 | `--gw-control-bg` / `--soft-2` / `--gw-inset-surface` | `rgb(229, 227, 220)` | 输入框底、recessed deck、键槽凹槽 |
+| 浮层 | `--gw-surface-overlay`（纯白） | `rgb(255, 255, 255)` | 模态对话框、抽屉、Popover、Omnibar 面板、右键菜单、自绘下拉菜单 |
+
+3. **桥接与旧名变量**：`--card` 在亮色下对齐 `rgb(252, 251, 248)`（组件若需纯白浮层显式用 `var(--gw-surface-overlay)`），`--text-main` 对齐主文字色，`--gold-deep` 对齐浅金棕淡底 `rgb(241, 232, 210)`；侧栏与 legacy SIGNAL-FLOW 页面（如 `body.gw-signal.gw-legacy-signal`）的 `--sf-*` 变量必须由 `html[data-theme="light"]` 下的高特异度规则显式给定，禁止浅色页面继承到暗色 `--sf-*` 暗底。
+
+### 8.2 色板与对比度红线（WCAG AA ≥ 4.5:1）
+
+所有取值基于 WCAG 2.1 相对亮度公式实测，并需通过真实 Chromium `getComputedStyle` 合成背景复核：
+
+| 语义 | Token | 亮色值 | 对比度与红线说明 |
+|---|---|---|---|
+| 主文字 | `--gw-text` / `--text` / `--text-main` / `--strong-text` | `rgb(30, 32, 36)` | 深炭灰：底板 13.31:1 / 卡片 15.76:1 / 凹槽 12.70:1 |
+| 次文字 | `--gw-text-muted` / `--gw-muted` / `--muted` | `rgb(75, 80, 88)` | 底板 6.62:1 / 凹槽 6.32:1 |
+| 弱文字 | `--gw-text-faint` / `--faint` / `--gw-faint` | `rgb(94, 99, 108)` | 凹槽 4.70:1 / 底板 4.93:1（弱文字也不得低于 4.5） |
+| 强调金（文字/图标/描边） | `--gold-primary`（`--gold-light`、`--sf-amber` 同值） | `rgb(117, 85, 28)`（古铜金） | 底板 5.58:1 / 凹槽 5.32:1；浅底严禁使用浅香槟金作文字色 |
+| 古铜选中/悬停淡底 | `--gold-deep` / `--gold-dim` | `rgb(241, 232, 210)` / `rgb(117 85 28 / .12)` | 与古铜金文字组合 ≥ 5.6:1 |
+| 金属主键帽与刻字 | `--gw-keycap-gold` + `--gw-engraved-text` | `rgb(212, 181, 108)` + `rgb(23, 17, 7)` | 金底深字 9.49:1；金色主按钮任何状态下不得反白 |
+| 普通禁用按钮 | `--gw-button-disabled-bg` / `-text` / `-border` | `rgb(222, 221, 216)` / `rgb(82, 87, 95)` / `rgb(188, 190, 186)` | 禁用文字对比 **5.35:1**（禁用态同样 ≥ 4.5） |
+| 禁用金键 / 危险键 | `--gw-button-disabled-gold-*` / `--gw-button-disabled-danger-*` | `rgb(232,224,204)`/`rgb(96,74,38)`；`rgb(244,226,224)`/`rgb(130,48,48)` | 对比 **6.37:1** / **6.96:1** |
+| 成功 / 警告 / 错误 / 信息 | `--gw-success` / `--gw-warning` / `--gw-error`（`--gw-danger`） / `--gw-info` | `rgb(31, 107, 67)` / `rgb(138, 90, 0)` / `rgb(180, 35, 24)` / `rgb(15, 102, 110)` | 对应浅底 `rgb(231,245,237)` / `rgb(250,241,220)` / `rgb(253,236,234)` / `rgb(227,243,244)` 上均 ≥ 5.2:1；异步报错横幅与 `[role="alert"]` 强制消费错误 Token |
+| 边框 | `--gw-border` / `--line` / `--border`；强边 `--gw-line-strong` / `--gw-border-strong` | `rgb(198, 196, 188)`；`rgb(158, 154, 144)` | 1px 实体暖灰细边，禁止在浅底残留 `border-white/10` 透明隐形边 |
+| 焦点环 | `--gw-focus-color` | `rgb(117, 85, 28)` | 统一 `2px` 实线 `outline` + `outline-offset: 2px`（对比 5.58:1，键盘 `:focus-visible` 可见） |
+| 阴影 | `--shadow` / `--shadow-strong` | `rgb(45 42 34 / .12)` / `rgb(45 42 34 / .18)` | 短距浅暖影，去黑色重阴影 |
+
+**对比度红线**：正文、标签、列表、菜单项、提示、占位提示与**禁用态文字**相对其实际合成背景对比度必须 **≥ 4.5:1（WCAG AA）**；焦点环、选中描边、关键图标等非文本状态指示相对相邻表面 **≥ 3:1**。
+
+### 8.3 共享入口、主题同步与持久化契约
+
+1. **强制加载链**：每个产品 HTML（含 `web/asset-share.html` 与 embed）必须同时具备：
+   - `<head>` 靠前位置的**首屏防闪烁内联脚本**（在样式与首帧绘制前同步读取 `localStorage.studio_theme`（兼容 `canvas_theme` / `theme`）并设置 `document.documentElement` 的 `data-theme`、`theme-light`/`theme-dark`、暗色 `studio-theme-dark` 与 `color-scheme`）；
+   - `<script src="/static/js/core/theme.js?...">` 与 `<link rel="stylesheet" href="/static/css/base/hardware-tokens.css...">`（以及 `hardware-design-system.css`）。新增页面禁止只链 `theme.css` 而不接 `hardware-tokens.css` / `theme.js`。
+2. **DOM 与广播契约**：`html` 与 `body` 的 `data-theme` 同步切换（个别内嵌/分享页仅在 `html` 设置 `data-theme` 时，`html[data-theme]` 为权威锚点，`body[data-theme]` 允许为 `light`/`dark` 或 `null`，不得与 `html` 冲突）；跨页、刷新与同页切换触发 `studio-theme-change` 事件与同源 `postMessage({type:'studio-theme', theme})` / `storage` 同步，内嵌 iframe 随宿主一致变为亮色。
+3. **持久化读写异常安全降级（与 QIN-613 兼容）**：
+   - 读取异常（如 `getItem` 抛 `SecurityError`）安全降级为 `dark`，页面正常渲染暗色且零未捕获异常；
+   - `theme.js` 保持 QIN-613 契约：`StudioTheme.set()` 写 `localStorage` 抛错（如 `QuotaExceededError`）时回滚三个存储键到原值并抛出原始异常，**不得**为吞错而修改 `theme.js` 破坏 `qin-613` 测试；
+   - 所有 UI 切换入口（按钮点击、快捷键调用）在业务调用边界以 `try/catch` 捕获 `StudioTheme.set()` 异常并给出可读失败提示（如「保存主题偏好失败，请检查存储设置。」），保证无未捕获 `pageerror`、无半写入脏键、DOM 主题回滚一致。
+
+### 8.4 开发硬约束与防退化红线
+
+1. **必须消费语义 Token**：新样式一律使用 `var(--chassis-bg)`、`var(--gw-surface-panel)`、`var(--gw-surface-card)`、`var(--gw-surface-overlay)`、`var(--gw-control-bg)`、`var(--gw-text)`、`var(--gw-text-muted)`、`var(--gold-primary)` 等；新增 CSS 色值优先 `var(--token)` 或受控 `rgb(...)`，非 vendor CSS 6 位 hex 总数不得突破 `ui-governance.test.mjs` 棘轮（当前上限 **2813**，本票新增 6 位 hex 为 0）。
+2. **严禁裸写无亮色映射的暗底亮字工具类**：新模板与新组件禁止直接使用无亮色映射的 `bg-[#07080b]`、`bg-[#0a0c10]`、`bg-[#090a0d]`、`bg-black/*`、`text-white`、`text-slate-100`、`text-slate-200`、`text-slate-300`、`border-white/10`，以及等效的硬编码暗色内联 `style`。`hardware-design-system.css` 与各页面 CSS 末尾的 `html[data-theme="light"]` 兼容覆写层仅用于兼容存量类名和业务 JS 运行时动态模板，不构成新增许可。
+3. **存量只降不升棘轮**：11 个目标 HTML 的上述硬编码工具类逐文件计数上限由 `tests/frontend/qin-772-full-light-theme-coverage.test.mjs` 锁死（只降不升）；清理存量时应保持暗色像素等价，无法保证暗色等价的节点保留原类并由亮色作用域规则覆写。
+4. **壳层与样式表契约**：
+   - 禁止在 `workspace-pages.css` 写入无作用域 `color-scheme: light` 或全局 `body` 背景覆盖（遵守 `qin-492` 契约）；`theme.css` 的 QIN-613 钉住字符串保持原样，实际底板由后加载的 `hardware-design-system.css` 以 `html[data-theme="light"] body` 接管。
+   - 对运行时动态插入样式表（`omnibar.css`、`asset-transfer.css`、`projects.css` 等）的覆写必须放在**各自文件末尾**并以 `html[data-theme="light"]` 提高特异度（必要时 `!important` 且仅作用于颜色/背景/边框/阴影属性），不修改布局尺寸、定位、`z-index` 或交互逻辑。
+   - 不得引入任何外部 CDN、第三方 CSS 框架或重型前端框架。
+
+### 8.5 与 GW-UI-FW-01、GW-UI-SEL-01 的关系及豁免边界
+
+1. **与 `GW-UI-FW-01`（弹窗 / 抽屉 / 菜单物理交互）**：本标准只定义浅色材质、颜色与对比度，不改变 `GW-UI-FW-01` 的显式关闭按钮、`Escape` 只关最顶层、外部点击不穿透、焦点捕获/返还契约。浅色下对话框/抽屉面板使用 `--gw-surface-overlay` 或 `--gw-surface-card`、1px `--gw-border` 边与古铜焦点环；模态/抽屉/Omnibar 遮罩允许为半透明深灰 `rgb(30 32 36 / .28)`。
+2. **与 `GW-UI-SEL-01`（`GWNativeSelect` 自绘下拉）**：不修改 `gw-native-select.css` / `gw-native-select.js` 的组件结构与 DOM，依靠亮色 Token 层与 `hardware-design-system.css` 亮色桥接规则消费 `--gw-surface-overlay`（`rgb(255,255,255)`）/`--card`、主字色 `--gw-text`（`rgb(30,32,36)`）与古铜选中/悬停色 `--gold-primary`（配 `rgb(241,232,210)` 淡金棕底，对比 5.6:1），分组标签 `.gw-select-group-label` 使用规范深灰 `rgb(55, 65, 81)`；触发器箭头 `stroke` 同步深色。禁用触发器与禁用选项不使用 `opacity: 0.5` 半透明稀释对比度，而是 `opacity: 1` 搭配 `--gw-button-disabled-bg`（`rgb(222,221,216)`）+ `--gw-button-disabled-text`（`rgb(82,87,95)`，5.35:1）/ 禁用文字 `--gw-text-muted`。对局部容器自定义 `--text-main` / `--text-muted`（如 `.workflow-workbench`）须在该容器亮色规则中归一化为 `--gw-text` / `--gw-text-muted`，防止变量继承截断把组件字色染白。验收必须实测 `.gw-select-trigger`（`role="combobox"`）和展开后的 `.gw-select-menu` / `role="option"`（含选中、悬停高亮、禁用）在亮色下对比度 ≥ 4.5:1，不得出现系统原生浅蓝选中块或深色弹层残留；透明原生 `<select>` 仅作值载体不参与暗块误判。
+3. **显式豁免白名单（窄而封闭，测试同时断言豁免数量上限防滥用）**：
+   - **媒体与色彩审阅内容**：`video`、分享舞台画布（`.share-stage canvas`）、审阅媒体预览等纯媒体像素元素本身（媒体内容不随 UI 主题反色）；
+   - **全屏专业暗房 `.gw-coverflow--fullscreen`**：按已批准设计表裁决保留 QIN-589 的全屏专业暗房媒体审阅舞台深色（仅豁免 `.gw-coverflow--fullscreen` 作用域内的暗色背景块，文字对比度仍照常受检；**非全屏/嵌入式 Coverflow 容器、工具条与卡片不在豁免之列**，必须翻浅）；
+   - **硬件灯效与遮罩自身**：顶栏 `.orb-core` 微球核心、面积 ≤ 400px² 的 LED 指示灯（`led`/`status-led`/`knob-led`/`lamp-indicator`）、模态/Omnibar 半透明遮罩层自身（**仅遮罩自身豁免，其内部面板与文字一律全检**）；
+   - **装饰水印**：分享页 `.share-stage > .share-watermark` 背景装饰水印仅豁免文字对比度（豁免计数 ≤ 1），其余任何文本一律不豁免。
+
+### 8.6 双主题验收与 CI 门禁
+
+1. **PR 双主题交付硬要求**：所有涉及页面、组件或主题 Token 的 PR 必须同时提交 `dark` 与 `light` 两套真实浏览器验收证据：
+   - `light`：验证 `--chassis-bg` 等语义 Token 解析为上述浅底值、页面与同源 iframe 计算背景为浅底深字、WCAG AA ≥ 4.5:1、无未豁免暗色块（暗块判定面积阈值 ≥ 300px²，排除抗锯齿细线）；
+   - `dark`：关键 Token（`--chassis-bg`、`--panel-dark`、`--card-start`、`--gw-surface-bg`、`--gw-text`、`--gold-primary`、`--gw-settings-card-background`）、代表性探针（顶栏、侧栏、卡片、输入框、按钮）与 `body` 背景相对当前 `origin/master` 基线零漂移，证明默认黑金视觉零回退。
+2. **强制宽度与状态覆盖**：至少覆盖 **724 / 900 / 1440 / 1920** 四档宽度（含 1920 才显示的顶栏 FLUX 推子 `.gw-shell-fader`）与以下状态：
+   - 导航/胶囊选中态、卡片选中、树节点激活、按钮 hover / active / 禁用态与键盘 Tab `:focus-visible` 焦点环；
+   - 主弹窗、Omnibar、右键整理/结构/工作流上下文菜单、整理对话框与整理 Toast（含撤销按钮悬停态）、日历弹窗、业务报错横幅与 Toast（模拟异步 503/保存失败）；
+   - 分享页加载中、密码输入、错误密码、验证中、解锁成功、免密解锁、无效令牌错误 7 态（亮态全验 + 暗态回归）；
+   - 主题切换 `dark ↔ light` 即时生效、刷新冷读 `studio_theme=light` 首帧无暗闪（`data-theme` 写入历史中不出现 `dark`）、跨页导航保持与 `localStorage` 异常降级。
+3. **CI 窄测与卫生门禁**：提交前至少通过：
+   - `node --test tests/frontend/qin-772-full-light-theme-coverage.test.mjs tests/frontend/qin-492-workspace-pages-theme.test.mjs tests/frontend/qin-613-theme-preference-fix.test.mjs tests/frontend/ui-governance.test.mjs tests/frontend/qin-645-signal-flow-retired.test.mjs tests/frontend/qin-631-native-select-pilot.test.mjs`
+   - `python -m pytest -q tests/hygiene`
+   - 浏览器验收必须在真实 Chromium 中运行且**禁止以环境缺浏览器为由 skip 放行**（系统 Chrome 不可用时回退 Playwright 自带 Chromium，两者均失败则测试非零退出失败）。

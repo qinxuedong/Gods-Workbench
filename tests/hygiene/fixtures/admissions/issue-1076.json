@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1076,
+  "authorization_basis": "GitHub Issue #1076 (QIN-762), 单项目一键归档打包（Archive，可选收集外部引用）与从项目目录离线导入恢复, 2026-12-24",
+  "files": [
+    "gw/api/routes_projects.py",
+    "gw/asset_registry/repository.py",
+    "gw/core/storage.py",
+    "gw/projects_hub/service.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/projects/test_qin_762_project_archive_import.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-762-project-archive-import.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1076.json",
+    "web/js/controllers/projects-controller.js",
+    "web/pages/projects.html"
+  ],
+  "notes": "落地单项目 ZIP 归档打包（可选只读收集公共库引用至 02_references/collected/）、受管 archives/ 目录边界保护、离线项目目录反向导入恢复（防自引用/重叠/软链/穿越、409 冲突与 new_id 改绑）、项目中心归档与导入黑金弹窗及前后端测试。"
+}

@@ -258,6 +258,10 @@ KNOWN_IMPLEMENTED = frozenset(
         # 2026-10-28 QIN-457：agent-tasks.js 参考卡新增会话参考策展端点，
         # 由 gw/api/routes_agent_references.py 真实实现，补登记避免基线漂移告警。
         "/api/agent/sessions/{p}/references",
+        # 2026-12-24 QIN-766 PM 预授权：全局智能体确认计划卡端点，由 gw/api/agent_integration.py 实现。
+        "/api/agent/global/plans/{p}",
+        "/api/agent/global/plans/{p}/confirm",
+        "/api/agent/global/plans/{p}/cancel",
         "/api/app-info",
         "/api/chat",
         # 2026-09-27：页面仅读取真实服务端配置，不在加载时发起计费生成。
@@ -284,6 +288,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/jimeng/status",
         "/api/projects",
         "/api/projects/{p}",
+        "/api/projects/{p}/archive",
+        "/api/projects/import-workspace",
         # 2026-09-25 Phase 11 B3：素材注册表 52 条路径；未准入副作用保持显式 503。
         "/api/asset-registry",
         "/api/asset-registry/assets",

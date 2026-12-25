@@ -498,3 +498,51 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .workspace-embedded.settings-host .api-settings-page .sidebar { background:var(--gw-settings-card-background); }
 /* QIN-475 AC3/AC4：外层设置页已提供唯一标题与说明；操作按钮移至该外层标题行，隐藏 iframe 内重复头行。 */
 .workspace-embedded.settings-host .api-settings-page .content-head { display:none; }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）API 设置页浅色覆盖（原 workspace-embedded 行不动） */
+html[data-theme="light"] body.api-settings-page,
+html[data-theme="light"] .workspace-embedded body.api-settings-page,
+html[data-theme="light"] .workspace-embedded .api-settings-page {
+  --bg: rgb(234, 232, 226) !important;
+  --panel: rgb(243, 242, 238) !important;
+  --panel-raised: rgb(252, 251, 248) !important;
+  --text: rgb(30, 32, 36) !important;
+  --muted: rgb(75, 80, 88) !important;
+  --line: rgb(198, 196, 188) !important;
+  --line-strong: rgb(117, 85, 28) !important;
+  --soft: rgb(234, 232, 226) !important;
+  --accent: rgb(117, 85, 28) !important;
+  --accent-ink: rgb(23, 17, 7) !important;
+  background-color: rgb(234, 232, 226) !important;
+  color: rgb(30, 32, 36) !important;
+}
+html[data-theme="light"] .api-settings-page .block,
+html[data-theme="light"] .workspace-embedded .api-settings-page .block {
+  background: rgb(252, 251, 248) !important;
+  background-image: none !important;
+  border-color: rgb(198, 196, 188) !important;
+  color: rgb(30, 32, 36) !important;
+  box-shadow: 0 2px 8px rgb(45 42 34 / .07) !important;
+}
+html[data-theme="light"] .api-settings-page .block :is(h2, h3, strong),
+html[data-theme="light"] .api-settings-page h1 {
+  color: rgb(30, 32, 36) !important;
+}
+html[data-theme="light"] .api-settings-page .block :is(p, span, small, label),
+html[data-theme="light"] .api-settings-page .muted {
+  color: rgb(75, 80, 88) !important;
+}
+html[data-theme="light"] .api-settings-page code,
+html[data-theme="light"] .api-settings-page pre {
+  background-color: rgb(229, 227, 220) !important;
+  color: rgb(30, 32, 36) !important;
+  border-color: rgb(198, 196, 188) !important;
+}
+html[data-theme="light"] .api-settings-page .hw-btn-gold,
+html[data-theme="light"] .api-settings-page button.primary,
+html[data-theme="light"] .api-settings-page button[type="submit"].hw-btn-gold {
+  background: linear-gradient(180deg, var(--gw-keycap-gold) 0%, var(--gw-keycap-edge) 100%) !important;
+  color: var(--gw-engraved-text) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

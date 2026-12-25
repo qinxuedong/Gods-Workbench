@@ -684,7 +684,7 @@
           </div>
 
           <div class="h-4 w-px bg-white/10"></div>
-
+          <button class="hw-btn flex items-center space-x-1.5 cursor-pointer" id="btnImportWorkspaceProject" title="从包含 project.manifest.json 的目录离线导入项目" onclick="WorkbenchProjects.openImportWorkspaceModal()"><i data-lucide="folder-input" class="w-3.5 h-3.5 text-[#dfc384]" aria-hidden="true"></i><span>从目录导入项目</span></button>
           <button class="hw-btn hw-btn-gold flex items-center space-x-1.5 cursor-pointer" title="新建项目" onclick="WorkbenchProjects.openNewProjectModal()">
             <i data-lucide="plus" class="w-3.5 h-3.5" aria-hidden="true"></i>
             <span>新建项目</span>
@@ -1117,12 +1117,128 @@
     </div>
   </aside>
 
+  <!-- QIN-762：单项目一键归档打包模态框 (#archivePackageModal) -->
+  <div class="hw-modal-backdrop" id="archivePackageModal" role="dialog" aria-modal="true" aria-labelledby="archivePackageModalTitle">
+    <div class="hw-modal-dialog gw-archive-modal-dialog p-4">
+      <div class="flex items-center justify-between pb-3 gw-archive-divider-b">
+        <div class="flex items-center space-x-2 min-w-0">
+          <i data-lucide="package" class="w-4 h-4 text-[#dfc384] shrink-0" aria-hidden="true"></i>
+          <h3 id="archivePackageModalTitle" class="gw-type-title-sm font-semibold truncate">归档打包项目</h3>
+        </div>
+        <button type="button" class="btn-hw-round" onclick="WorkbenchProjects.closeArchivePackageModal()" aria-label="关闭归档打包弹窗"><span class="btn-hw-round-inner"><i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i></span></button>
+      </div>
+      <form id="archivePackageForm" class="space-y-4 pt-3" onsubmit="return WorkbenchProjects.handleExportProjectArchive(event)">
+        <div class="gw-type-body-sm gw-archive-muted" id="archivePackageTargetLabel">项目：—</div>
+        <label class="flex items-start space-x-2.5 p-3 rounded gw-archive-option-box cursor-pointer" data-gw-archive-option="include-external">
+          <input type="checkbox" id="archiveIncludeExternalRefs" class="mt-0.5 accent-[#dfc384]" />
+          <span class="flex flex-col space-y-1">
+            <span class="gw-type-body-sm font-semibold">同时收集外部公共库引用素材</span>
+            <span class="gw-type-body-xs gw-archive-muted">按只读副本收集至包内 02_references/collected/，不会修改原公共库文件。</span>
+          </span>
+        </label>
+        <div id="archivePackageStatus" class="gw-type-body-sm gw-archive-status rounded px-3 py-2 hidden" role="status" aria-live="polite"></div>
+        <div class="flex items-center justify-end space-x-2 pt-2 gw-archive-divider-t">
+          <button type="button" class="hw-btn" onclick="WorkbenchProjects.closeArchivePackageModal()">取消</button>
+          <button type="submit" id="archivePackageSubmitBtn" class="hw-btn hw-btn-gold">开始打包</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- QIN-762：从项目目录离线导入恢复模态框 (#importWorkspaceModal) -->
+  <div class="hw-modal-backdrop" id="importWorkspaceModal" role="dialog" aria-modal="true" aria-labelledby="importWorkspaceModalTitle">
+    <div class="hw-modal-dialog gw-archive-modal-dialog p-4">
+      <div class="flex items-center justify-between pb-3 gw-archive-divider-b">
+        <div class="flex items-center space-x-2 min-w-0">
+          <i data-lucide="folder-input" class="w-4 h-4 text-[#dfc384] shrink-0" aria-hidden="true"></i>
+          <h3 id="importWorkspaceModalTitle" class="gw-type-title-sm font-semibold truncate">从目录导入项目</h3>
+        </div>
+        <button type="button" class="btn-hw-round" onclick="WorkbenchProjects.closeImportWorkspaceModal()" aria-label="关闭导入项目弹窗"><span class="btn-hw-round-inner"><i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i></span></button>
+      </div>
+      <form id="importWorkspaceForm" class="space-y-4 pt-3" onsubmit="return WorkbenchProjects.handleImportWorkspace(event)">
+        <div class="space-y-1.5">
+          <label for="importWorkspaceDirInput" class="gw-type-body-sm font-semibold block">项目目录路径（含 project.manifest.json）</label>
+          <input type="text" id="importWorkspaceDirInput" required placeholder="输入已解压或迁移的项目目录路径" class="w-full px-3 py-2 rounded gw-archive-input gw-type-body-sm font-mono focus:outline-none focus:border-[#dfc384]" />
+        </div>
+        <fieldset class="space-y-2">
+          <legend class="gw-type-body-sm font-semibold pb-1">已存在同 ID 项目时的冲突策略</legend>
+          <label class="flex items-center space-x-2 px-3 py-2 rounded gw-archive-option-box cursor-pointer" data-gw-import-conflict="error">
+            <input type="radio" name="importConflictPolicy" value="error" checked class="accent-[#dfc384]" />
+            <span class="gw-type-body-sm">报错中止（返回 409，绝不覆盖原项目）</span>
+          </label>
+          <label class="flex items-center space-x-2 px-3 py-2 rounded gw-archive-option-box cursor-pointer" data-gw-import-conflict="new_id">
+            <input type="radio" name="importConflictPolicy" value="new_id" class="accent-[#dfc384]" />
+            <span class="gw-type-body-sm">生成新项目 ID 导入（保留独立副本）</span>
+          </label>
+        </fieldset>
+        <div id="importWorkspaceStatus" class="gw-type-body-sm gw-archive-status rounded px-3 py-2 hidden" role="status" aria-live="polite"></div>
+        <div class="flex items-center justify-end space-x-2 pt-2 gw-archive-divider-t">
+          <button type="button" class="hw-btn" onclick="WorkbenchProjects.closeImportWorkspaceModal()">取消</button>
+          <button type="submit" id="importWorkspaceSubmitBtn" class="hw-btn hw-btn-gold">开始导入</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- 全局拟物黑金 Toast 悬浮通知容器 -->
   <div id="workbenchToastContainer" class="fixed top-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
   <!-- QIN-760：删除项目两档安全选项与二次警示样式（置后以避免改变历史 select 基线行号） -->
   <style>
     #projectActionModal > .hw-modal-dialog { max-width: 520px; width: min(520px, calc(100vw - 24px)); }
+    .gw-archive-modal-dialog {
+      max-width: 520px;
+      width: min(520px, calc(100vw - 24px));
+      color: var(--gw-text);
+    }
+    .gw-archive-muted { color: var(--gw-text-muted); }
+    .gw-archive-divider-b { border-bottom: 1px solid var(--gw-border); }
+    .gw-archive-divider-t { border-top: 1px solid var(--gw-border); }
+    .gw-archive-option-box {
+      border: 1px solid var(--gw-border);
+      background: var(--gw-surface-panel);
+      color: var(--gw-text);
+    }
+    .gw-archive-input {
+      border: 1px solid var(--gw-border);
+      background: var(--gw-surface-panel);
+      color: var(--gw-text);
+    }
+    .gw-archive-input::placeholder { color: var(--gw-text-muted); }
+    .gw-archive-status {
+      border-width: 1px;
+      border-style: solid;
+    }
+    .gw-archive-status[data-status-kind="info"] {
+      color: var(--gw-text);
+      background: rgba(148, 163, 184, 0.14);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+    .gw-archive-status[data-status-kind="success"] {
+      color: rgb(110, 231, 183);
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.38);
+    }
+    .gw-archive-status[data-status-kind="error"] {
+      color: rgb(252, 165, 165);
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="info"] {
+      color: rgb(30, 41, 59);
+      background: rgb(241, 245, 249);
+      border-color: rgb(203, 213, 225);
+    }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="success"] {
+      color: rgb(6, 95, 70);
+      background: rgb(236, 253, 245);
+      border-color: rgb(167, 243, 208);
+    }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="error"] {
+      color: rgb(153, 27, 27);
+      background: rgb(254, 242, 242);
+      border-color: rgb(254, 202, 202);
+    }
     .gw-cleanup-option {
       display: flex;
       align-items: flex-start;
@@ -1185,5 +1301,10 @@
   <script src="/static/js/core/gw-native-select.js"></script>
   <script src="/static/js/controllers/projects-controller.js"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] .proj-card-thumb { background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important; box-shadow: inset 0 1px 2px rgb(45 42 34 / .12) !important; }
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
 </body>
 </html>

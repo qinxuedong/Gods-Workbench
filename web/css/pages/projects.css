@@ -136,3 +136,45 @@
     flex-direction: column;
   }
 }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）项目页回收站弹窗等浅色覆盖 */
+html[data-theme="light"] body .gw-recycler-modal-backdrop {
+  background-color: rgb(30 32 36 / .32) !important;
+}
+html[data-theme="light"] body .gw-recycler-modal {
+  background: var(--gw-surface-overlay) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 20px 48px rgb(45 42 34 / .22) !important;
+}
+html[data-theme="light"] body .gw-recycler-modal > header h2,
+html[data-theme="light"] body .gw-recycler-modal-body label {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-recycler-modal > header button {
+  background: var(--gw-surface-panel) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-recycler-modal-body,
+html[data-theme="light"] body .gw-recycler-modal-help {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .gw-recycler-path-row input {
+  background: var(--gw-control-bg) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .gw-recycler-modal-error {
+  color: var(--gw-error) !important;
+  background-color: var(--gw-error-bg) !important;
+  border-color: var(--gw-error-border) !important;
+}
+html[data-theme="light"] body .project-card,
+html[data-theme="light"] body .project-card-shell {
+  background-color: var(--gw-surface-card) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */

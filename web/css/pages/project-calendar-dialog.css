@@ -32,3 +32,149 @@
 #gwProjectCalendarDialog .gw-calendar-unscheduled button small { color:#64748b; font: 500 var(--gw-type-label-md)/1 var(--gw-font-mono); }
 #gwProjectCalendarDialog .gw-project-calendar-foot { display:flex; justify-content:space-between; gap:14px; padding-top:15px; color:#64748b; font: 500 var(--gw-type-label-md)/1.2 var(--gw-font-mono); }
 @media (max-width:760px) { #gwProjectCalendarDialog { width:calc(100vw - 18px); } #gwProjectCalendarDialog .gw-project-calendar-shell { padding:16px; } #gwProjectCalendarDialog h2 { font-size: var(--gw-type-headline-md);  font-weight:var(--gw-weight-bold); line-height:var(--gw-leading-headline-md);} #gwProjectCalendarDialog .gw-calendar-axis,#gwProjectCalendarDialog .gw-calendar-row { grid-template-columns:130px minmax(560px,1fr); gap:9px; } }
+
+/* QIN-772 GW-UI-THM-01 start */
+/* GW-UI-THM-01（QIN-772）项目日历弹窗浅色规则（真实动态选择器同步覆盖于 hardware-design-system.css） */
+html[data-theme="light"] body #gwProjectCalendarDialog {
+  background: var(--gw-surface-overlay) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog::backdrop {
+  background: rgb(30 32 36 / .32) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-shell {
+  background: var(--gw-surface-card) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog :is(.gw-project-calendar-kicker, .gw-calendar-axis, .gw-calendar-unscheduled h3, .gw-calendar-empty strong) {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog :is(h2, .gw-calendar-row > strong) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog :is(.gw-project-calendar-head p, .gw-calendar-axis > div, .gw-calendar-loading, .gw-calendar-empty, .gw-calendar-unscheduled button small, .gw-project-calendar-foot) {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-grid {
+  background: repeating-linear-gradient(90deg, rgb(45 42 34 / .06) 0, rgb(45 42 34 / .06) 1px, transparent 1px, transparent 12.5%) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-ivory {
+  background: rgb(255, 255, 255) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-obsidian {
+  background: rgb(241, 232, 210) !important;
+  border-color: var(--gold-primary) !important;
+  color: rgb(96, 70, 22) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-emerald {
+  background: rgb(231, 245, 237) !important;
+  border-color: var(--gw-success) !important;
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-gold {
+  background: linear-gradient(180deg, rgb(238, 222, 182) 0%, rgb(212, 181, 108) 100%) !important;
+  color: rgb(23, 17, 7) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now {
+  background: var(--gw-error) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now b {
+  color: var(--gw-error) !important;
+}
+
+/* QIN-772-PASS5-CALENDAR */
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now {
+  background: transparent !important;
+  box-shadow: none !important;
+  width: 0 !important;
+  border-left: 1px solid var(--gw-error) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now b {
+  color: var(--gw-error) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-grid {
+  background-color: transparent !important;
+  background-image: repeating-linear-gradient(90deg, rgb(216, 214, 207) 0, rgb(216, 214, 207) 1px, transparent 1px, transparent 12.5%) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis > div, .gw-calendar-axis span {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-loading, .gw-calendar-empty {
+  color: var(--gw-text-muted) !important;
+  background: transparent !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-empty strong {
+  color: var(--gw-gold-strong, #75551c) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-kicker {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog h2 {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-head p {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-foot {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-shell, .gw-project-calendar-body {
+  background: var(--gw-surface-overlay) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row {
+  background: transparent !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row > strong {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-ivory {
+  background: linear-gradient(180deg, rgb(255, 255, 255) 0%, rgb(238, 237, 232) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--line-2) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-obsidian {
+  background: linear-gradient(180deg, rgb(243, 242, 238) 0%, rgb(229, 227, 220) 100%) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--line-2) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-emerald {
+  background: var(--gw-success-bg) !important;
+  color: var(--gw-success) !important;
+  border-color: var(--gw-success-border) !important;
+  box-shadow: 0 2px 6px rgb(31 107 67 / .12) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-gold {
+  background: linear-gradient(180deg, var(--gw-keycap-flake, #f5d486) 0%, var(--gw-keycap-flare) 20%, var(--gw-keycap-gold) 100%) !important;
+  color: var(--gw-engraved-text) !important;
+  border-color: var(--gw-keycap-edge) !important;
+  box-shadow: 0 2px 6px rgb(45 42 34 / .12) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled {
+  background: transparent !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled h3 {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button {
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button small {
+  color: var(--gw-text-muted) !important;
+}
+/* QIN-772 GW-UI-THM-01 end */
