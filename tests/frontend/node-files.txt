@@ -205,6 +205,7 @@ tests/frontend/qin-768-canvas-editor-and-node-cards.test.mjs
 tests/frontend/qin-769-space-hotbox.test.mjs
 tests/frontend/qin-772-full-light-theme-coverage.test.mjs
 tests/frontend/qin-773-episode-action-reentry-abort.test.mjs
+tests/frontend/qin-774-task-center-agent-runtime.test.mjs
 tests/frontend/qin-776-episode-prompt-library.test.mjs
 tests/frontend/qin-779-text-surface-standard.test.mjs
 tests/frontend/qin-780-canvas-wiring-patch.test.mjs
