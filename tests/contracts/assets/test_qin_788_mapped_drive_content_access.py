@@ -121,6 +121,9 @@ class _SimulatedUNCPath:
             raise FileNotFoundError(self._unc_str)
         return self
 
+    def is_absolute(self) -> bool:
+        return True
+
     def is_file(self) -> bool:
         return self._real.is_file()
 
@@ -152,6 +155,7 @@ def _install_mapped_drive_unc_resolve(
     """将 mapped_root 及其子路径的 Path.resolve() 模拟为展开后的 UNC 路径。"""
     original_resolve = Path.resolve
     original_lstat = Path.lstat
+    original_is_absolute = Path.is_absolute
     original_mkstemp = tempfile.mkstemp
     original_is_network_path = storage._is_network_path
     real_root = original_resolve(mapped_root)
@@ -199,7 +203,13 @@ def _install_mapped_drive_unc_resolve(
             kwargs["dir"] = str(real_root / Path(*suffix.split("\\"))) if suffix else str(real_root)
         return original_mkstemp(*args, **kwargs)
 
+    def _is_absolute_with_unc(self: Path) -> bool:
+        if ntpath.normcase(str(self)).startswith(ntpath.normcase(UNC_PREFIX)):
+            return True
+        return original_is_absolute(self)
+
     monkeypatch.setattr(storage, "_is_network_path", _is_mapped_network)
+    monkeypatch.setattr(Path, "is_absolute", _is_absolute_with_unc)
     monkeypatch.setattr(Path, "resolve", _resolve_with_unc)
     monkeypatch.setattr(Path, "lstat", _lstat_no_smb)
     monkeypatch.setattr(tempfile, "mkstemp", _mkstemp_mapped)
