@@ -183,13 +183,13 @@ window.GWUnassignedInbox = (() => {
     if (!list) return;
     const options = projects.map(p => `<option value="${escapeText(p.project_id)}">${escapeText(p.name || p.project_id)}</option>`).join('');
     list.innerHTML = snapshot.assets.length ? snapshot.assets.map(asset => `
-      <li class="flex items-center gap-2 py-1.5 border-b border-white/5" data-asset-id="${escapeText(asset.asset_id)}">
-        <span class="flex-1 truncate" title="${escapeText(asset.asset_id)}">${escapeText(asset.name || asset.asset_id)}</span>
-        ${sourceUnknown(asset) ? `<span class="text-amber-300 gw-type-body-sm" data-source-unknown="true" title="无可证明归属的资产，仅管理员可见">${escapeText(asset.origin_label || '来源未知')}</span>`
-          : (asset.origin_label ? `<span class="text-slate-400 gw-type-body-sm" data-origin-label>${escapeText(asset.origin_label)}</span>` : '')}
-        <select data-move-project style="background:#141720;color:#eddab3;border:1px solid rgba(223,195,132,.35);border-radius:6px;padding:2px 6px;" aria-label="目标项目" ${projects.length ? '' : 'disabled'}>${options || '<option value="">暂无可写项目</option>'}</select>
-        <button type="button" class="hw-btn btn-size-sm" data-move-asset ${projects.length ? '' : 'disabled'}>移入项目</button>
-      </li>`).join('') : '<li class="py-3 text-slate-400">没有未归属资产</li>';
+      <li class="unassigned-inbox-row" data-asset-id="${escapeText(asset.asset_id)}">
+        <div class="unassigned-inbox-row-main"><span class="unassigned-inbox-name" title="${escapeText(asset.asset_id)}">${escapeText(asset.name || asset.asset_id)}</span>
+        ${sourceUnknown(asset) ? `<span class="unassigned-inbox-origin is-unknown gw-type-body-sm" data-source-unknown="true" title="无可证明归属的资产，仅管理员可见">${escapeText(asset.origin_label || '来源未知')}</span>`
+          : (asset.origin_label ? `<span class="unassigned-inbox-origin gw-type-body-sm" data-origin-label>${escapeText(asset.origin_label)}</span>` : '')}</div>
+        <select data-move-project style="width:152px;" aria-label="目标项目" ${projects.length ? '' : 'disabled'}>${options || '<option value="">暂无可写项目</option>'}</select>
+        <button type="button" class="hw-btn btn-size-sm unassigned-inbox-move" data-move-asset ${projects.length ? '' : 'disabled'}>移入项目</button>
+      </li>`).join('') : '<li class="unassigned-inbox-empty">没有未归属资产</li>';
     list.querySelectorAll('[data-move-asset]').forEach(button => button.addEventListener('click', () => {
       const row = button.closest('[data-asset-id]');
       moveToProject(row.dataset.assetId, row.querySelector('[data-move-project]')?.value);
@@ -198,40 +198,82 @@ window.GWUnassignedInbox = (() => {
     if (count) count.textContent = String(snapshot.total);
   }
 
+  function setInboxStatus(message, {isError = false, isLoading = false} = {}) {
+    const status = document.getElementById('unassignedInboxStatus');
+    if (status) {
+      status.textContent = message;
+      status.dataset.error = isError ? 'true' : 'false';
+      status.dataset.loading = isLoading ? 'true' : 'false';
+      status.setAttribute('aria-busy', isLoading ? 'true' : 'false');
+    }
+    const panel = document.querySelector('#unassignedInboxDialog .unassigned-inbox-panel');
+    if (panel) panel.setAttribute('aria-busy', isLoading ? 'true' : 'false');
+  }
+
   function ensureDialog() {
     let dialog = document.getElementById('unassignedInboxDialog');
     if (dialog) return dialog;
     dialog = document.createElement('div');
     dialog.id = 'unassignedInboxDialog';
+    dialog.className = 'unassigned-inbox-scrim';
     dialog.setAttribute('data-floating-surface', 'unassigned-inbox-dialog');
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-label', '未归属资产');
     dialog.style.cssText = 'position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);';
-    dialog.innerHTML = `<div data-floating-content class="bg-[#0b0d12] border border-[#dfc384]/35 rounded-xl p-4 text-[#eddab3] gw-type-body-sm" style="width:min(640px,92vw);max-height:80vh;overflow:auto;">
-      <div class="flex items-center justify-between mb-2"><strong>未归属资产</strong>
+    dialog.innerHTML = `<div data-floating-content class="unassigned-inbox-panel" role="dialog" aria-modal="true" aria-labelledby="unassignedInboxTitle">
+      <div class="unassigned-inbox-head"><strong id="unassignedInboxTitle">未归属资产</strong>
         <button type="button" class="hw-btn btn-size-sm" data-floating-close data-close-inbox>关闭</button></div>
-      <p class="text-slate-400 mb-2">这些资产尚未归属任何项目；系统不会自动归属，请手动选择项目移入。</p>
-      <p id="unassignedInboxStatus" role="status" aria-live="polite" class="mb-1"></p>
-      <ul data-unassigned-list></ul></div>`;
-    dialog.querySelector('[data-close-inbox]').addEventListener('click', close);
+      <p class="unassigned-inbox-hint">这些资产尚未归属任何项目；系统不会自动归属，请手动选择项目移入。</p>
+      <p id="unassignedInboxStatus" class="unassigned-inbox-status" role="status" aria-live="polite"></p>
+      <ul class="unassigned-inbox-list" data-unassigned-list></ul></div>`;
+    dialog.querySelector('[data-close-inbox]').addEventListener('click', closeInbox);
+    dialog.addEventListener('click', event => { if (event.target === dialog) inboxGeneration += 1; });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
     document.body.appendChild(dialog);
     return dialog;
   }
 
+  let inboxGeneration = 0;
+
+  async function fetchSnapshot() {
+    const data = await request(`${INBOX}?limit=500`);
+    return {assets: Array.isArray(data.assets) ? data.assets : (data.items || []), revision: data.revision, total: Number(data.total) || 0};
+  }
+
+  async function fetchProjects() {
+    const data = await request('/api/asset-registry/projects?archived=false');
+    return (data.projects || []).filter(p => p && p.project_id && !p.archived_at && !p.deleted_at);
+  }
+
   async function open() {
-    ensureDialog();
+    const dialog = ensureDialog();
+    const list = dialog.querySelector('[data-unassigned-list]');
+    if (list) list.innerHTML = '';
+    setInboxStatus('正在读取未归属资产…', {isLoading: true});
+    const generation = ++inboxGeneration;
+    const isCurrent = () => generation === inboxGeneration && document.getElementById('unassignedInboxDialog') === dialog;
     try {
-      await Promise.all([load(), loadProjects()]);
+      const [nextSnapshot, nextProjects] = await Promise.all([fetchSnapshot(), fetchProjects()]);
+      if (!isCurrent()) return 'stale';
+      snapshot = nextSnapshot;
+      projects = nextProjects;
       render();
+      setInboxStatus('');
       return 'open';
     } catch (error) {
-      notify(`无法读取未归属资产：${error.message}`, true);
+      if (!isCurrent()) return 'stale';
+      if (list) list.innerHTML = '';
+      const message = `无法读取未归属资产：${error.message}`;
+      notify(message, true);
+      setInboxStatus(message, {isError: true});
       return 'error';
     }
   }
 
   function close() { document.getElementById('unassignedInboxDialog')?.remove(); }
+
+  function closeInbox() {
+    inboxGeneration += 1;
+    close();
+  }
 
   async function moveToProject(assetId, projectId) {
     if (busy) return 'busy';
@@ -271,7 +313,7 @@ window.GWUnassignedInbox = (() => {
     }
   }
 
-  return {open, close, refreshEntry, moveToProject, sourceUnknown, load, get snapshot() { return snapshot; }};
+  return {open, close: closeInbox, refreshEntry, moveToProject, sourceUnknown, load, get snapshot() { return snapshot; }};
 })();
 
 /** The Workbench shell delegates all asset operations to the canonical asset manager. */
