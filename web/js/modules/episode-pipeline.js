@@ -77,226 +77,13 @@
     { id: 'asset-13', name: '备用能量液罐', type: 'other', prompt: '高压铝制荧光液压罐，装填淡蓝色战术镇静补充剂。', status: 'pending', preview: '' }
   ];
 
-  const DEMO_BACKUP_KEY = `${WORKSPACE_KEY}:removed-demo-backup`;
-  const DEMO_PURGE_FLAG_PREFIX = `${WORKSPACE_KEY}:demo-purge-v1:`;
-  const STAGE_CODE_TO_LEGACY = {S1: 'script', S2: 'script', S3: 'assets', S4: 'video', S5: 'video', S6: 'audio_compose'};
-  const LEGACY_TO_STAGE_CODE = {script: 'S2', assets: 'S3', video: 'S4', audio_compose: 'S6'};
-  const ASSET_EXTRACT_STEPS = [
-    {itemId: 'episode_asset_character', type: 'character', label: '角色'},
-    {itemId: 'episode_asset_scene', type: 'scene', label: '场景'},
-    {itemId: 'episode_asset_prop', type: 'prop', label: '道具'},
-  ];
-
-  function stageStatusNormalized(status) {
-    const value = String(status || 'pending').trim().toLowerCase();
-    if (value === 'queued') return 'pending';
-    if (value === 'succeeded') return 'completed';
-    if (value === 'canceled') return 'cancelled';
-    if (['pending', 'running', 'completed', 'failed', 'cancelled', 'cancel_requested', 'interrupted', 'waiting_review', 'paused'].includes(value)) return value;
-    return 'pending';
-  }
-  function statusText(status) {
-    const norm = stageStatusNormalized(status);
-    return ({pending: '待开始', running: '执行中', cancel_requested: '停止中', completed: '已完成', failed: '失败', cancelled: '已停止', interrupted: '已中断', waiting_review: '待审阅', paused: '已暂停'}[norm] || '待开始');
-  }
-  function statusClass(status) {
-    const norm = stageStatusNormalized(status);
-    const mapped = {completed: 'succeeded', pending: 'queued', cancelled: 'canceled'}[norm];
-    return String(mapped || norm || 'queued').replace(/[^a-z_]/g, '');
-  }
+  function statusText(status) { return qin777StatusText(status); }
+  function statusClass(status) { return qin777StatusClass(status); }
   function toast(message, error = false) { const el = q('#episodeToast'); if (!el) return; el.textContent = String(message || '操作完成'); el.className = `episode-toast visible${error ? ' error' : ''}`; window.clearTimeout(state.toastTimer); state.toastTimer = window.setTimeout(() => { el.className = 'episode-toast'; }, error ? 6200 : 5200); }
   async function recoverStageVersionConflict(error) { const code = error?.code || error?.detail?.code; if (Number(error?.status || error?.statusCode) !== 409 || (code !== 'VERSION_CONFLICT' && code !== 'EPISODE_RUN_ACTIVE')) return; error.message = code === 'EPISODE_RUN_ACTIVE' ? '剧集托管运行中，请先暂停托管后再保存' : '内容已被更新，请刷新对比'; toast(error.message, true); await loadPipelines().catch(() => {}); }
   function libraryOptions() { const select = q('#promptLibrary'); if (!select) return; const preferred = state.libraries.find(item => item.id === 'episode') || state.libraries.find(item => item.id === 'system'); select.innerHTML = state.libraries.filter(item => item.id === 'episode' || item.id === 'system').map(item => `<option value="${esc(item.id)}"${item.id === preferred?.id ? ' selected' : ''}>${esc(item.name || item.id)}</option>`).join(''); select.disabled = !state.libraries.length; }
   function currentPipeline() { return state.selected || state.pipelines[0] || null; }
   function stageFor(pipeline, key) { return pipeline?.stages?.find(item => item.stage === key) || {stage: key, label: STAGES.find(item => item.key === key)?.label || key, status: 'pending', version: 0, result: {}}; }
-  function findBackboneStage(pipeline, codeOrKey) {
-    if (!pipeline || !Array.isArray(pipeline.backbone_stages)) return null;
-    const raw = String(codeOrKey || '').trim();
-    const upper = raw.toUpperCase();
-    const targetCode = STAGE_CODE_TO_LEGACY[upper] ? upper : (LEGACY_TO_STAGE_CODE[raw.toLowerCase()] || upper);
-    return pipeline.backbone_stages.find(item => {
-      if (!item || typeof item !== 'object') return false;
-      const code = String(item.stage_code || item.stage || item.stage_id || '').toUpperCase();
-      return code === targetCode || String(item.legacy_stage_key || '').toLowerCase() === raw.toLowerCase();
-    }) || null;
-  }
-  function findStage(pipeline, codeOrKey) {
-    const backbone = findBackboneStage(pipeline, codeOrKey);
-    if (backbone) return backbone;
-    const raw = String(codeOrKey || '').trim();
-    const upper = raw.toUpperCase();
-    const legacyKey = STAGE_CODE_TO_LEGACY[upper] || raw.toLowerCase();
-    if (Array.isArray(pipeline?.stages)) {
-      const matched = pipeline.stages.find(item => {
-        if (!item || typeof item !== 'object') return false;
-        const s = String(item.stage || '').toLowerCase();
-        const sid = String(item.stage_id || '').toUpperCase();
-        const lkey = String(item.legacy_stage_key || '').toLowerCase();
-        return s === legacyKey || sid === upper || lkey === legacyKey || String(item.stage || '').toUpperCase() === upper;
-      });
-      if (matched) return matched;
-    }
-    return stageFor(pipeline, legacyKey);
-  }
-  function stageHasContentModel(stage) {
-    return Boolean(stage && typeof stage === 'object' && Object.prototype.hasOwnProperty.call(stage, 'current_content'));
-  }
-  function stageContentText(stage) {
-    if (stageHasContentModel(stage)) {
-      const cc = stage.current_content;
-      if (typeof cc === 'string' && cc.trim()) return cc.trim();
-      if (cc && typeof cc === 'object') {
-        for (const key of ['text', 'script', 'script_text', 'body', 'output_text']) {
-          if (typeof cc[key] === 'string' && cc[key].trim()) return cc[key].trim();
-        }
-      }
-    }
-    return String(stage?.result?.output_text || '').trim();
-  }
-  function backendScriptStage(pipeline) { return findStage(pipeline, 'S2'); }
-  function backendScriptText(pipeline) {
-    if (!pipeline) return '';
-    const s2 = findStage(pipeline, 'S2');
-    const text = stageContentText(s2);
-    if (text) return text;
-    return stageResultText(stageFor(pipeline, 'script'));
-  }
-  function normalizePersistedAssetItem(item, index) {
-    if (!item || typeof item !== 'object') return null;
-    const name = String(item.name || item.title || '').trim();
-    if (!name) return null;
-    const type = ['character', 'scene', 'prop', 'other'].includes(item.type || item.kind) ? (item.type || item.kind) : classifyAsset(name, index);
-    const preview = String(item.preview || '');
-    const rawStatus = String(item.status || '').toLowerCase();
-    const status = (rawStatus === 'ready' || Boolean(preview)) ? 'ready' : 'pending';
-    return {
-      id: String(item.id || item.asset_id || `asset-${assetSlug(type)}-${assetSlug(name)}-${index + 1}`),
-      name: name.slice(0, 100),
-      type,
-      prompt: String(item.prompt || item.description || '').trim(),
-      status,
-      preview,
-      assetId: String(item.assetId || item.asset_id || ''),
-    };
-  }
-  function backendS3Assets(pipeline) {
-    if (!pipeline) return [];
-    const s3 = findStage(pipeline, 'S3');
-    let rawList = null;
-    if (stageHasContentModel(s3) && s3.current_content && typeof s3.current_content === 'object') {
-      if (Array.isArray(s3.current_content.assets)) rawList = s3.current_content.assets;
-      else if (typeof s3.current_content.text === 'string' && s3.current_content.text.trim()) {
-        const parsed = parseJson(s3.current_content.text);
-        if (Array.isArray(parsed)) rawList = parsed;
-        else if (Array.isArray(parsed?.assets)) rawList = parsed.assets;
-      }
-    }
-    if (!rawList) {
-      const legacyText = stageResultText(stageFor(pipeline, 'assets')) || stageResultText(s3);
-      if (legacyText) {
-        const parsed = parseJson(legacyText);
-        if (Array.isArray(parsed)) rawList = parsed;
-        else if (Array.isArray(parsed?.assets)) rawList = parsed.assets;
-      }
-    }
-    if (!Array.isArray(rawList) || !rawList.length) return [];
-    const used = new Set();
-    return rawList.map((item, idx) => normalizePersistedAssetItem(item, idx)).filter(Boolean).map((item, idx) => ({...item, id: uniqueAssetId(item, idx, used)}));
-  }
-  function isDemoPreviewMode(pipeline) {
-    return Boolean(params.get('demo') === '1' || pipeline?.pipeline_id === 'pipe-demo-01');
-  }
-  function isDemoPollutionAsset(item) {
-    if (!item || typeof item !== 'object') return false;
-    const id = String(item.id || '');
-    const name = String(item.name || '');
-    const type = String(item.type || '');
-    const prompt = String(item.prompt || '');
-    return DEFAULT_ASSETS_DEMO.some(demo => demo.id === id && demo.name === name && demo.type === type && demo.prompt === prompt);
-  }
-  function cleanupDemoPollutedAssets(pipeline, rawWorkspace) {
-    if (!pipeline || !pipeline.pipeline_id || isDemoPreviewMode(pipeline)) return {cleaned: false, removedCount: 0, backupFailed: false};
-    const flagKey = `${DEMO_PURGE_FLAG_PREFIX}${pipeline.pipeline_id}`;
-    try {
-      if (localStorage.getItem(flagKey) === '1') return {cleaned: false, removedCount: 0, backupFailed: false};
-    } catch (_) {
-      return {cleaned: false, removedCount: 0, backupFailed: false};
-    }
-    const list = Array.isArray(rawWorkspace?.assets) ? rawWorkspace.assets : [];
-    const polluted = list.filter(item => isDemoPollutionAsset(item));
-    if (!polluted.length) {
-      try { localStorage.setItem(flagKey, '1'); } catch (_) {}
-      return {cleaned: false, removedCount: 0, backupFailed: false};
-    }
-    // 先写独立备份键；备份写入失败则放弃删除，避免无备份丢数据，UI 层另有指纹过滤双保险。
-    try {
-      const existingRaw = localStorage.getItem(DEMO_BACKUP_KEY);
-      const existing = existingRaw ? JSON.parse(existingRaw) : [];
-      const backupList = Array.isArray(existing) ? existing : [];
-      const seen = new Set(backupList.map(entry => `${entry?.pipeline_id || ''}:${entry?.id || ''}`));
-      const nowIso = new Date().toISOString();
-      polluted.forEach(item => {
-        const key = `${pipeline.pipeline_id}:${item.id}`;
-        if (!seen.has(key)) {
-          backupList.push({pipeline_id: pipeline.pipeline_id, removed_at: nowIso, ...item});
-          seen.add(key);
-        }
-      });
-      localStorage.setItem(DEMO_BACKUP_KEY, JSON.stringify(backupList));
-    } catch (_) {
-      return {cleaned: false, removedCount: 0, backupFailed: true};
-    }
-    rawWorkspace.assets = list.filter(item => !isDemoPollutionAsset(item));
-    try {
-      localStorage.setItem(`${WORKSPACE_KEY}:${pipeline.pipeline_id}`, JSON.stringify(rawWorkspace));
-      localStorage.setItem(flagKey, '1');
-      return {cleaned: true, removedCount: polluted.length, backupFailed: false};
-    } catch (_) {
-      return {cleaned: false, removedCount: 0, backupFailed: true};
-    }
-  }
-  function scriptSyncInfo(pipeline, data = localData(pipeline)) {
-    const backendText = backendScriptText(pipeline);
-    const localText = String(data?.scriptOutput || '').trim();
-    if (!backendText && localText) {
-      return {state: 'local_only', backendText: '', localText, localChars: localText.length, backendChars: 0};
-    }
-    if (backendText && localText && backendText !== localText) {
-      return {state: 'diverged', backendText, localText, localChars: localText.length, backendChars: backendText.length};
-    }
-    return {state: backendText ? 'synced' : 'empty', backendText, localText, localChars: localText.length, backendChars: backendText.length};
-  }
-  function buildStageSummary(pipeline) {
-    if (!pipeline) return null;
-    const s2 = findStage(pipeline, 'S2');
-    const s3 = findStage(pipeline, 'S3');
-    const s4 = findStage(pipeline, 'S4');
-    const s6 = findStage(pipeline, 'S6');
-    const data = localData(pipeline);
-    const realS3Assets = backendS3Assets(pipeline);
-    return {
-      script: {status: stageStatusNormalized(s2?.status), hasContent: Boolean(backendScriptText(pipeline))},
-      assets: {status: stageStatusNormalized(s3?.status), hasContent: realS3Assets.length > 0},
-      video: {status: stageStatusNormalized(s4?.status), hasContent: Boolean(stageContentText(s4))},
-      audio_compose: {status: stageStatusNormalized(s6?.status), hasContent: Boolean(stageContentText(s6))},
-      storyboard: {status: stageStatusNormalized(s4?.status), hasContent: Boolean(data?.storyboard?.shots?.length)},
-    };
-  }
-  function postStageSummaryToParent(stepOverride) {
-    try {
-      if (window.parent && window.parent !== window) {
-        const pipeline = currentPipeline();
-        const step = stepOverride || state.activeStep || 'script';
-        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
-        window.parent.postMessage({
-          type: 'episode-step-changed',
-          step,
-          pipelineId: pipeline?.pipeline_id || '',
-          stageSummary: buildStageSummary(pipeline),
-        }, targetOrigin);
-      }
-    } catch (_) {}
-  }
   function scriptMode(pipeline) { const data = readWorkspace(pipeline); return SCRIPT_MODES.find(item => item.key === data.scriptMode) || SCRIPT_MODES[0]; }
   function stagePromptItem(pipeline, stage) { const spec = STAGES.find(item => item.key === stage?.stage); return stage?.stage === 'script' ? scriptMode(pipeline).prompt : stage?.prompt_item_id || spec?.prompt || ''; }
   // 阶段初始上下文可能为空对象，须保留流水线已有的稳定实体关联。
@@ -325,61 +112,9 @@
   function readScriptAssets() { try { const value = JSON.parse(localStorage.getItem(SCRIPT_ASSET_KEY) || '[]'); return Array.isArray(value) ? value : []; } catch (_) { return []; } }
   function archiveScriptAsset(pipeline, text) { const content = String(text || '').trim(); if (!pipeline || !content) return; const assets = readScriptAssets(); if (assets.some(item => item.pipelineId === pipeline.pipeline_id && item.content === content)) return; assets.unshift({id: `script:${pipeline.pipeline_id}:${Date.now()}`, pipelineId: pipeline.pipeline_id, projectId: state.projectId, title: `${pipeline.title || '未命名剧集'} · 剧本`, name: `${pipeline.title || '未命名剧集'}.md`, kind: 'script', format: 'md', content, createdAt: Date.now()}); try { localStorage.setItem(SCRIPT_ASSET_KEY, JSON.stringify(assets.slice(0, 100))); } catch (_) {} }
   function stageResultText(stage) { return String(stage?.result?.output_text || '').trim(); }
-  function localData(pipeline) {
-    const value = readWorkspace(pipeline);
-    if (pipeline && !isDemoPreviewMode(pipeline)) cleanupDemoPollutedAssets(pipeline, value);
-    value.scriptMode = SCRIPT_MODES.some(item => item.key === value.scriptMode) ? value.scriptMode : SCRIPT_MODES[0].key;
-    value.scriptDraft = String(value.scriptDraft ?? pipeline?.seed ?? '');
-    value.scriptOutput = String(value.scriptOutput || '');
-    value.scriptGenre = String(value.scriptGenre || '成长 / 剧情');
-    value.scriptStyle = String(value.scriptStyle || '电影感写实');
-    value.scriptDuration = String(value.scriptDuration || '1分钟 (01:00)');
-    value.scriptPacing = SCRIPT_PACINGS.includes(String(value.scriptPacing || '')) ? String(value.scriptPacing) : '1.25x';
-    const localAssets = Array.isArray(value.assets) ? value.assets : [];
-    const safeLocalAssets = isDemoPreviewMode(pipeline) ? localAssets : localAssets.filter(item => !isDemoPollutionAsset(item));
-    const serverAssets = isDemoPreviewMode(pipeline) ? [] : backendS3Assets(pipeline);
-    let rawAssets;
-    if (serverAssets.length) {
-      const localById = new Map(safeLocalAssets.map(item => [String(item.id || ''), item]));
-      const localByKey = new Map(safeLocalAssets.map(item => [`${item.type}:${item.name}`, item]));
-      rawAssets = serverAssets.map(item => {
-        const cached = localById.get(item.id) || localByKey.get(`${item.type}:${item.name}`);
-        const preview = item.preview || cached?.preview || '';
-        const assetId = item.assetId || cached?.assetId || '';
-        const status = (item.status === 'ready' || Boolean(preview)) ? 'ready' : (cached?.status === 'running' ? 'running' : 'pending');
-        return {...item, preview, assetId, status};
-      });
-    } else if (safeLocalAssets.length) {
-      rawAssets = safeLocalAssets;
-    } else if (isDemoPreviewMode(pipeline)) {
-      rawAssets = DEFAULT_ASSETS_DEMO;
-    } else {
-      rawAssets = [];
-    }
-    const usedAssetIds = new Set();
-    value.assets = rawAssets.map((item, index) => ({...item, id: uniqueAssetId(item, index, usedAssetIds)}));
-    value.storyboard = value.storyboard && typeof value.storyboard === 'object' ? value.storyboard : {outline: '', shots: [], review: null};
-    value.storyboard.shots = Array.isArray(value.storyboard.shots) ? value.storyboard.shots : [];
-    value.videoScripts = Array.isArray(value.videoScripts) ? value.videoScripts : [];
-    value.history = Array.isArray(value.history) ? value.history : [];
-    value.models = value.models && typeof value.models === 'object' ? value.models : {};
-    value.pending = value.pending && typeof value.pending === 'object' ? value.pending : {};
-    return value;
-  }
+  function localData(pipeline) { return buildLocalData(pipeline); }
   function remember(pipeline, data, type, payload) { data.history.unshift({type, at: Date.now(), ...payload}); data.history = data.history.slice(0, 80); writeWorkspace(pipeline, data); }
-  function stageOutput(pipeline, stage) {
-    const data = localData(pipeline);
-    if (stage.stage === 'script') {
-      const backendText = backendScriptText(pipeline);
-      const hasBackbone = stageHasContentModel(findBackboneStage(pipeline, 'S2'));
-      if (!hasBackbone && stageStatusNormalized(stage.status) === 'completed' && data.scriptOutput) {
-        return data.scriptOutput;
-      }
-      if (state.scriptEditorMode === 'edit' && data.scriptOutput) return data.scriptOutput;
-      return backendText || data.scriptOutput || '';
-    }
-    return stageResultText(stage);
-  }
+  function stageOutput(pipeline, stage) { return resolveStageOutput(pipeline, stage); }
   function pendingFor(pipeline, key) { return Boolean(pipeline && state.pending[pipeline.pipeline_id]?.[key]); }
   function setPending(pipeline, key, value) { if (!pipeline) return; state.pending[pipeline.pipeline_id] = state.pending[pipeline.pipeline_id] || {}; if (value) state.pending[pipeline.pipeline_id][key] = value; else delete state.pending[pipeline.pipeline_id][key]; }
   function stageLoading(pipeline, stage) { const pendingKey = stage.stage === 'script' ? 'scriptReview' : stage.stage === 'video' ? 'storyboardReview' : stage.stage === 'audio_compose' ? 'videoScripts' : ''; const pending = pendingKey && pendingFor(pipeline, pendingKey); if (stage.status !== 'running' && stage.status !== 'cancel_requested' && !pending) return ''; const label = stage.status === 'cancel_requested' ? '停止请求已发送，正在结束当前任务…' : pending === 'review' ? '审核 agent 正在分析结果…' : pending === 'revision' ? '正在按审核意见重新生成…' : stage.stage === 'assets' ? '资产提取 agent 正在整理提示词…' : stage.stage === 'video' ? '分镜 agent 正在处理当前步骤…' : stage.stage === 'audio_compose' ? '视频脚本 agent 正在生成逐镜内容…' : '模型正在生成内容，等待后台返回…'; return `<div class="stage-loading" role="status"><span class="loading-spinner" aria-hidden="true"></span><span>${esc(label)}</span></div>`; }
@@ -567,26 +302,9 @@
     const models = modelOptions(modelKind);
     const selectedModel = selectedProviderModel(pipeline, 'script', modelKind);
 
-    const isRunning = ['running', 'cancel_requested', 'recovering'].includes(stageStatusNormalized(stage.status));
-    const s2Stage = backendScriptStage(pipeline);
-    const s2Version = Number(s2Stage?.version) || 1;
-    const syncState = scriptSyncInfo(pipeline, data);
-    const isDone = stageStatusNormalized(s2Stage?.status || stage.status) === 'completed' || Boolean(syncState.backendText);
-    const statusLedColor = isRunning ? 'bg-brand-orange shadow-[0_0_6px_#f97316] animate-pulse' : isDone ? 'bg-brand-green shadow-[0_0_6px_#22c55e]' : 'bg-neutral-500';
-    const syncBannerHtml = syncState.state === 'local_only'
-      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border" data-script-sync-banner="local_only" style="background: var(--surface-elevated, rgba(223,195,132,0.08)); border-color: var(--accent-gold-border, rgba(223,195,132,0.35)); color: var(--text-primary, inherit);">
-          <span class="font-body gw-type-body-sm">检测到本地未入库剧本（${syncState.localChars} 字），同步到 S2</span>
-          <button type="button" class="hw-btn hw-btn-gold hw-btn-sm cursor-pointer" data-sync-local-script data-pipeline-id="${esc(pipeline.pipeline_id)}" ${state.scriptSyncBusy ? 'disabled' : ''}>${state.scriptSyncBusy ? '同步中…' : '同步到 S2'}</button>
-        </div>`
-      : syncState.state === 'diverged'
-      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border" data-script-sync-banner="diverged" style="background: var(--surface-elevated, rgba(245,158,11,0.1)); border-color: var(--accent-gold-border, rgba(245,158,11,0.4)); color: var(--text-primary, inherit);">
-          <span class="font-body gw-type-body-sm">本地存在未同步草稿（本地 ${syncState.localChars} 字 / 后端 S2 v${s2Version} ${syncState.backendChars} 字）</span>
-          <div class="flex items-center gap-2">
-            <button type="button" class="hw-btn hw-btn-sm cursor-pointer" data-adopt-backend-script data-pipeline-id="${esc(pipeline.pipeline_id)}" ${state.scriptSyncBusy ? 'disabled' : ''}>采用后端版本</button>
-            <button type="button" class="hw-btn hw-btn-gold hw-btn-sm cursor-pointer" data-sync-local-script data-pipeline-id="${esc(pipeline.pipeline_id)}" ${state.scriptSyncBusy ? 'disabled' : ''}>${state.scriptSyncBusy ? '同步中…' : '将本地草稿同步到 S2'}</button>
-          </div>
-        </div>`
-      : '';
+    const {isRunning, s2Stage, s2Version, syncState, isDone, statusLedColor, syncBannerHtml} = qin777ScriptHeaderMeta(pipeline, stage, data);
+
+
 
     const hasReview = Boolean(review && typeof review.score === 'number');
     const scoreVal = hasReview ? (Number(review.score) || 0) : '--';
@@ -830,8 +548,7 @@
                 <span class="font-mono gw-type-body-sm text-neutral-300 font-bold">${syncState.backendText ? (syncState.state === 'diverged' ? `已入库 v${s2Version} · 有未同步草稿` : `已入库 S2 v${s2Version}`) : (syncState.localText ? '仅本地草稿' : '待就绪')}</span>
               </div>
             </div>
-          </div>
-          ${syncBannerHtml}
+          </div>${syncBannerHtml}
 
           <!-- Screenplay Document Scrollport -->
           <div class="gw-text-surface gw-text-surface--readonly p-3.5 rounded h-[340px] overflow-y-auto flex flex-col gap-3 font-body select-text" data-gw-text-surface>
@@ -1148,13 +865,10 @@
   function assetsMarkup(pipeline, stage, data) {
     const selectedGroup = state.assetGroups[pipeline.pipeline_id] || 'all';
     const visibleAssets = selectedGroup === 'all' ? data.assets : data.assets.filter(item => item.type === selectedGroup);
-    const activeExtraction = state.assetExtraction && state.assetExtraction.pipelineId === pipeline.pipeline_id ? state.assetExtraction : null;
-    const extracting = Boolean(activeExtraction) || ['running', 'cancel_requested', 'recovering'].includes(stageStatusNormalized(stage.status));
-
-    const textModel = selectedProviderModel(pipeline, 'assets', 'text');
-    const hasTextModel = Boolean(textModel.provider_id && textModel.model);
+    const _am = qin777AssetsMeta(pipeline, stage, data); const {activeExtraction, extracting, hasTextModel, textModelDisplay, promptLink, s2MetaText, extractionBanner} = _am;
     // 无真实 providers 配置时**不得**回退到具体厂商/模型名（会让人误以为已选中某模型）。
-    const textModelDisplay = hasTextModel ? `${textModel.provider_name || textModel.provider_id} / ${textModel.label || textModel.model}` : '未配置模型';
+    const textModel = _am.textModel;
+
 
     const imgModels = modelOptions('image');
     const selectedImgModel = selectedProviderModel(pipeline, 'asset_image', 'image');
@@ -1164,23 +878,7 @@
     const totalCount = data.assets.length;
     const pendingCount = data.assets.filter(item => item.status !== 'ready' && !item.preview).length;
 
-    const promptDoc = promptDocument(pipeline, stagePromptItem(pipeline, stage));
-    const promptLink = promptDoc.source === 'builtin'
-      ? `提示词链路：内置默认模板 · ${promptDoc.name}`
-      : `提示词链路：${promptDoc.libraryName || '剧集提示词库'} · ${promptDoc.name}`;
-    const s2Stage = backendScriptStage(pipeline);
-    const s2Text = backendScriptText(pipeline);
-    const s2Version = Number(s2Stage?.version) || 1;
-    const s2MetaText = s2Text
-      ? `当前已保存 S2 剧本：${s2Text.length} 字（版本 v${s2Version}）`
-      : (data.scriptOutput ? `后端 S2 暂无剧本（本地草稿 ${data.scriptOutput.length} 字，提取时将先同步到 S2）` : '当前尚无已保存 S2 剧本，请先在 01 剧本生成并保存');
-    const extractionBanner = activeExtraction
-      ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-progress style="background: var(--surface-elevated, rgba(223,195,132,0.08)); border-color: var(--accent-gold-border, rgba(223,195,132,0.35)); color: var(--text-primary, inherit);">
-          <span class="font-mono gw-type-body-sm">正在串行提取${esc(activeExtraction.currentKind || '资产')}（${activeExtraction.stepIndex || 1}/${activeExtraction.totalSteps || 3}）…</span>
-        </div>`
-      : (state.assetExtractionError ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-error style="background: var(--surface-elevated, rgba(239,68,68,0.1)); border-color: rgba(239,68,68,0.35); color: var(--text-primary, inherit);">
-          <span class="font-body gw-type-body-sm">${esc(state.assetExtractionError)}</span>
-        </div>` : '');
+    // QIN-777: assetsMeta hoisted below
 
     return `<section class="stage stage-assets ${statusClass(stage.status)} w-full flex flex-col gap-5" id="stage-assets">
       <!-- TOP CONSOLE: 模型与管线配置条 (Chassis Upper Deck) -->
@@ -1238,22 +936,18 @@
           <div class="lg:col-span-5 bg-[#07080c] p-2.5 rounded-lg border border-[#191c26] shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] flex flex-col gap-1.5">
             <div class="flex items-center justify-between">
               <span class="font-mono gw-type-body-sm text-[#857d6d]">文本模型 (EXTRACTION ENGINE)</span>
-              ${hasTextModel
-                ? `<span class="flex items-center gap-1 font-mono gw-type-body-sm text-emerald-400" data-text-model-status="configured">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_5px_#34d399]"></span>已配置
-                  </span>`
-                : `<span class="flex items-center gap-1 font-mono gw-type-body-sm text-amber-300" data-text-model-status="unconfigured" data-gw-degradation="not_integrated" title="尚未配置可用文本模型，请前往设置页添加">
-                    <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_5px_#f59e0b]"></span>未配置模型
-                  </span>`}
+              ${qin777AssetsTextModelStatus(hasTextModel)}
+
+
+
+
             </div>
             <div class="flex items-center justify-between bg-[#11131a] px-3 py-2 rounded border border-[#232734]">
               <div class="flex items-center gap-2 truncate">
                 ${iconSvg('terminal', 'w-4 h-4 text-[#7a8194] shrink-0')}
                 <span class="font-mono gw-type-body-sm font-semibold text-[#f0eae1] truncate">${esc(textModelDisplay)}</span>
               </div>
-              ${hasTextModel
-                ? `<span class="font-mono gw-type-body-sm px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-bold shrink-0">已配置</span>`
-                : `<span class="font-mono gw-type-body-sm px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 font-bold shrink-0" data-gw-degradation="not_integrated" title="尚未配置可用文本模型">未配置模型</span>`}
+              ${qin777AssetsTextModelBadge(hasTextModel)}
             </div>
           </div>
 
@@ -1287,8 +981,7 @@
             </div>
           </div>
         </div>
-      </section>
-      ${extractionBanner}
+      </section>${extractionBanner}
 
       <!-- CONTROL DECK: 分类过滤胶囊带 -->
       <div class="flex flex-wrap items-center justify-between gap-4 px-1">
@@ -1325,8 +1018,7 @@
             </div>
             <div class="flex flex-col gap-1">
               <h3 class="font-display gw-type-headline-sm font-medium text-[#f2ede4]">从已确认剧本提取资产</h3>
-              <p class="gw-type-body-sm text-[#9c9484] max-w-md">${esc(s2MetaText)}</p>
-              <p class="gw-type-body-sm text-[#9c9484] max-w-md">点击“重新提取”或“根据剧本提取资产”，按角色 → 场景 → 道具串行提取并落库到后端 S3。</p>
+              <p class="gw-type-body-sm text-[#9c9484] max-w-md">${esc(s2MetaText)}</p><p class="gw-type-body-sm text-[#9c9484] max-w-md">点击“重新提取”或“根据剧本提取资产”，按角色 → 场景 → 道具串行提取并落库到后端 S3。</p>
             </div>
             <button class="hw-btn hw-btn-gold flex items-center gap-2 cursor-pointer" type="button" data-assets-refresh data-pipeline-id="${esc(pipeline.pipeline_id)}">
               ${iconSvg('play_arrow', 'w-4 h-4 text-current')}
@@ -1397,7 +1089,6 @@
     const modelKind = stage.modelKind || spec.modelKind || 'text';
     const options = modelOptions(modelKind);
     const selected = selectedProviderModel(pipeline, stage.stage, modelKind);
-    const hasModel = Boolean(options.length && selected.provider_id && selected.model);
     return `<div class="flex items-center bg-[#07080c] border border-[#242735] px-3 py-1.5 rounded-lg shadow-inner gap-2.5">
       <span class="font-mono gw-type-body-sm text-[#717688]">文本推理模型</span>
       <select class="bg-[#14161f] border border-gold-primary/30 text-gold-light font-mono gw-type-body-md font-semibold rounded px-2 py-0.5 focus:outline-none focus:border-gold-primary cursor-pointer" data-stage-model="video" aria-label="选择文本推理模型" ${options.length ? '' : 'disabled'}>
@@ -1405,11 +1096,8 @@
       </select>
       <div class="h-4 w-px bg-[#20232f]"></div>
       <div class="flex items-center gap-1.5 pl-0.5">
-        ${hasModel
-          ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
-             <span class="font-mono gw-type-body-sm text-emerald-300 font-bold" data-storyboard-model-status="configured">已配置</span>`
-          : `<span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b] animate-pulse"></span>
-             <span class="font-mono gw-type-body-sm text-amber-300 font-bold" data-storyboard-model-status="unconfigured" data-gw-degradation="not_integrated" title="尚未配置可用文本模型">未配置模型</span>`}
+        ${qin777StoryboardModelBadge(options, selected)}
+
       </div>
     </div>`;
   }
@@ -2507,8 +2195,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       const text = stageOutput(item, stageFor(item, 'script'));
       if (text && ['succeeded', 'completed'].includes(stageFor(item, 'script').status)) archiveScriptAsset(item, text);
     });
-    render();
-    postStageSummaryToParent();
+    render(); postStageSummaryToParent();
     syncAllAssetPolling();
   }
   function openCreate() { q('#createPanel').hidden = false; q('#createForm [name="title"]').focus(); }
@@ -2554,252 +2241,9 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   }
   function pipelineFor(id) { return state.pipelines.find(item => item.pipeline_id === id) || currentPipeline(); }
   async function startStage(stage, pipelineId, options = {}) { let pipeline = pipelineFor(pipelineId); if (!pipeline) throw new Error('未找到剧集流水线'); if (isVirtualPipeline(pipeline)) { pipeline = await ensurePersistedPipeline(pipeline); } const current = stageFor(pipeline, stage); const {onAccepted, ...requestOptions} = options; try { await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(stage)}/start`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...requestOptions, expected_version: current.version})}); } catch (error) { await recoverStageVersionConflict(error); throw error; } if (typeof onAccepted === 'function') onAccepted(); state.activeStep = stage; syncStepParam(stage); await loadPipelines(); return currentPipeline(); }
-  async function startStageIfNeeded(stage, pipeline, options = {}) {
-    if (isVirtualPipeline(pipeline)) { pipeline = await ensurePersistedPipeline(pipeline); }
-    const current = stageFor(pipeline, stage);
-    const norm = stageStatusNormalized(current.status);
-    if (norm === 'pending' || norm === 'failed') {
-      await startStage(stage, pipeline.pipeline_id, options);
-      const next = currentPipeline();
-      if (stage === 'assets') ensureAssetRun(next);
-      return next;
-    }
-    if (norm === 'running') {
-      options.onAccepted?.();
-      if (stage === 'assets') ensureAssetRun(pipeline);
-      return pipeline;
-    }
-    // completed / cancelled 终态绝不盲发 /start
-    return pipeline;
-  }
-  async function stopStage(pipeline, stageKey, automatic = false) {
-    const target = pipelineFor(pipeline?.pipeline_id);
-    if (!target) throw new Error('未找到剧集流水线');
-    const backbone = findBackboneStage(target, stageKey);
-    const activeExtract = state.assetExtraction && state.assetExtraction.pipelineId === target.pipeline_id ? state.assetExtraction : null;
-    if (activeExtract) {
-      state.assetExtractionSeq += 1;
-      activeExtract.controller?.abort();
-      state.assetExtraction = null;
-    }
-    const run = ensureAssetRun(target);
-    if (run) {
-      run.stopRequested = true;
-      if (run.timer) window.clearTimeout(run.timer);
-      if (run.autoStopTimer) window.clearTimeout(run.autoStopTimer);
-      if (run.controller) run.controller.abort();
-    }
-    if (stageHasContentModel(backbone)) {
-      clearAssetPoll(target.pipeline_id);
-      render();
-      toast('已取消本次请求，已保存的版本不受影响');
-      return;
-    }
-    const stage = stageFor(target, stageKey);
-    const norm = stageStatusNormalized(stage.status);
-    if (norm === 'completed' || norm === 'cancelled') {
-      clearAssetPoll(target.pipeline_id);
-      toast(norm === 'completed' ? '当前阶段已完成，无需停止' : '当前阶段已处于停止终态');
-      return;
-    }
-    toast(automatic ? '资产生成超过 2 分钟，正在自动停止' : '正在停止资产生成，等待后台确认');
-    try {
-      const result = await api(`/api/episode-pipelines/${encodeURIComponent(target.pipeline_id)}/stages/${encodeURIComponent(stageKey)}/cancel`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({expected_version: stage.version || 1, message: automatic ? '资产生成超时自动停止' : '用户手动停止资产生成'})});
-      await loadPipelines();
-      const finalStatus = stageStatusNormalized(result.stage?.status || stageFor(currentPipeline(), stageKey).status || '');
-      toast(finalStatus === 'completed' ? '资产生成已完成，无需停止' : (automatic ? '资产生成已自动停止，可重新执行' : '资产生成已停止，可重新执行'));
-    } catch (error) {
-      if ((error?.code || error?.detail?.code) === 'VERSION_CONFLICT') {
-        if (run) run.stopRequested = false;
-        await recoverStageVersionConflict(error);
-      }
-      throw error;
-    } finally {
-      clearAssetPoll(target.pipeline_id);
-    }
-  }
-  async function completeStage(stage, pipelineId, payload = {}) {
-    const pipeline = pipelineFor(pipelineId);
-    if (!pipeline) throw new Error('未找到剧集流水线');
-    const requestedStatus = payload.status === undefined ? 'completed' : String(payload.status);
-    if (requestedStatus !== 'completed' && requestedStatus !== 'failed') {
-      throw new Error(`非法阶段完成状态：${requestedStatus}（仅允许 completed 或 failed）`);
-    }
-    const current = stageFor(pipeline, stage);
-    const normCurrent = stageStatusNormalized(current.status);
-    if (normCurrent === 'completed' || normCurrent === 'cancelled') {
-      await loadPipelines();
-      return;
-    }
-    if (normCurrent === 'pending' || normCurrent === 'failed') {
-      await startStage(stage, pipeline.pipeline_id);
-    }
-    const fresh = stageFor(pipelineFor(pipelineId), stage);
-    const normFresh = stageStatusNormalized(fresh.status);
-    if (normFresh !== 'running' && normFresh !== 'failed') {
-      await loadPipelines();
-      return;
-    }
-    try {
-      await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(stage)}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: requestedStatus, output_asset_ids: payload.assets || [], output_text: String(payload.text || ''), source_job_id: String(payload.sourceJobId || ''), message: String(payload.message || ''), expected_version: fresh.version || 1})});
-    } catch (error) {
-      await recoverStageVersionConflict(error);
-      throw error;
-    }
-    await loadPipelines();
-  }
-  async function reloadSinglePipeline(pipelineId) {
-    try {
-      const fresh = await api(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}`);
-      if (fresh && fresh.pipeline_id) {
-        const idx = state.pipelines.findIndex(item => item.pipeline_id === fresh.pipeline_id);
-        if (idx >= 0) state.pipelines[idx] = fresh;
-        else state.pipelines.push(fresh);
-        if (state.selected?.pipeline_id === fresh.pipeline_id || state.selectedPipelineId === fresh.pipeline_id) {
-          state.selected = fresh;
-        }
-        return fresh;
-      }
-    } catch (_) {
-      // 兼容仅 mock 列表接口的旧宿主，回退到 loadPipelines
-    }
-    await loadPipelines();
-    return pipelineFor(pipelineId);
-  }
-  async function saveStageContent(pipeline, stageCode, contentPayload, options = {}) {
-    if (!pipeline) throw new Error('未找到剧集流水线');
-    if (isVirtualPipeline(pipeline)) {
-      pipeline = await ensurePersistedPipeline(pipeline);
-    }
-    const upperCode = String(stageCode || '').toUpperCase();
-    const legacyKey = STAGE_CODE_TO_LEGACY[upperCode] || String(stageCode || '').toLowerCase();
-    const backboneStage = findBackboneStage(pipeline, upperCode);
+  // QIN-777: stage CAS & sync helpers hoisted below
 
-    if (stageHasContentModel(backboneStage)) {
-      const expectedVersion = Number(backboneStage.version) || 1;
-      const contentObj = upperCode === 'S3'
-        ? {
-            assets: Array.isArray(contentPayload?.assets) ? contentPayload.assets : [],
-            source_script_version: contentPayload?.source_script_version ?? null,
-            text: JSON.stringify({
-              assets: Array.isArray(contentPayload?.assets) ? contentPayload.assets : [],
-              source_script_version: contentPayload?.source_script_version ?? null,
-            }),
-          }
-        : {
-            text: typeof contentPayload === 'string' ? contentPayload : String(contentPayload?.text || ''),
-          };
-      let putResp;
-      try {
-        putResp = await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(upperCode)}`, {
-          method: 'PUT',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            content: contentObj,
-            expected_version: expectedVersion,
-            summary: String(options.summary || ''),
-          }),
-        });
-      } catch (error) {
-        await recoverStageVersionConflict(error);
-        throw error;
-      }
-      const reloaded = await reloadSinglePipeline(pipeline.pipeline_id);
-      const reloadedStage = findBackboneStage(reloaded, upperCode);
-      const nextVersion = Number(reloadedStage?.version ?? putResp?.version ?? (expectedVersion + 1));
-      if (upperCode === 'S2') {
-        const expectedText = String(contentObj.text || '').trim();
-        const actualText = stageContentText(reloadedStage);
-        if (actualText !== expectedText) {
-          throw new Error('后端 S2 回读校验不一致，请刷新页面后重试');
-        }
-        const local = readWorkspace(reloaded);
-        local.scriptOutput = contentObj.text;
-        local.scriptSyncedAt = Date.now();
-        local.scriptSyncedVersion = nextVersion;
-        writeWorkspace(reloaded, local);
-      } else if (upperCode === 'S3') {
-        const readAssets = backendS3Assets(reloaded);
-        if (readAssets.length !== contentObj.assets.length) {
-          throw new Error('后端 S3 资产回读校验不一致，请刷新页面后重试');
-        }
-        const local = readWorkspace(reloaded);
-        local.assets = contentObj.assets;
-        local.assetsSyncedAt = Date.now();
-        local.assetsSyncedVersion = nextVersion;
-        writeWorkspace(reloaded, local);
-      }
-      render();
-      postStageSummaryToParent();
-      return {mode: 'backbone', pipeline: reloaded, stage: reloadedStage, version: nextVersion};
-    }
 
-    // 模式 B：兼容不含 current_content 的旧后端
-    const legacyStage = stageFor(pipeline, legacyKey);
-    const norm = stageStatusNormalized(legacyStage.status);
-    if (upperCode === 'S3' && Array.isArray(contentPayload?.assets)) {
-      const local = readWorkspace(pipeline);
-      local.assets = contentPayload.assets;
-      local.assetsSyncedAt = Date.now();
-      writeWorkspace(pipeline, local);
-    }
-    if (norm === 'completed' || norm === 'cancelled') {
-      toast('该旧流水线阶段状态已锁定，内容已保存在当前草稿或需迁移至 S1～S6 主舞台继续');
-      return {mode: 'legacy_locked', locked: true, pipeline, stage: legacyStage, version: Number(legacyStage.version) || 1};
-    }
-    const serialized = upperCode === 'S3'
-      ? JSON.stringify({assets: Array.isArray(contentPayload?.assets) ? contentPayload.assets : [], source_script_version: contentPayload?.source_script_version ?? null})
-      : (typeof contentPayload === 'string' ? contentPayload : String(contentPayload?.text || ''));
-    await completeStage(legacyKey, pipeline.pipeline_id, {status: 'completed', text: serialized, message: String(options.summary || '阶段内容已保存')});
-    const reloaded = pipelineFor(pipeline.pipeline_id);
-    const reloadedLegacy = stageFor(reloaded, legacyKey);
-    postStageSummaryToParent();
-    return {mode: 'legacy', pipeline: reloaded, stage: reloadedLegacy, version: Number(reloadedLegacy?.version) || 1};
-  }
-  async function syncLocalScriptToBackend(pipeline) {
-    if (!pipeline || state.scriptSyncBusy) return;
-    const data = updateInputData(pipeline);
-    const text = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
-    if (!text) throw new Error('本地草稿为空，无需同步');
-    state.scriptSyncBusy = true;
-    render();
-    try {
-      const saved = await saveStageContent(pipeline, 'S2', {text}, {summary: '同步本地剧本草稿到 S2'});
-      if (!saved.locked) {
-        archiveScriptAsset(saved.pipeline, text);
-        toast(`本地剧本已同步到后端 S2（版本 v${saved.version}）`);
-      }
-    } finally {
-      state.scriptSyncBusy = false;
-      render();
-    }
-  }
-  async function adoptBackendScript(pipeline) {
-    if (!pipeline) return;
-    const backendText = backendScriptText(pipeline);
-    if (!backendText) throw new Error('后端 S2 暂无已保存剧本');
-    const data = localData(pipeline);
-    data.scriptOutput = backendText;
-    data.scriptSyncedAt = Date.now();
-    writeWorkspace(pipeline, data);
-    render();
-    postStageSummaryToParent();
-    toast('已采用后端 S2 剧本版本');
-  }
-  async function confirmScriptAndNext(pipeline) {
-    if (!pipeline) { switchStep('assets'); return; }
-    const data = updateInputData(pipeline);
-    const editorVal = String(q('[data-script-output]')?.value || '').trim();
-    const localText = editorVal || String(data.scriptOutput || '').trim();
-    const backendText = backendScriptText(pipeline);
-    if (localText && localText !== backendText) {
-      const saved = await saveStageContent(pipeline, 'S2', {text: localText}, {summary: '确认剧本并进入资产'});
-      if (!saved.locked) {
-        archiveScriptAsset(saved.pipeline, localText);
-      }
-    }
-    switchStep('assets');
-  }
   function updateInputData(pipeline) { const data = localData(pipeline); const draft = q('[data-script-draft]'); if (draft) data.scriptDraft = draft.value; const output = q('[data-script-output]'); if (output) data.scriptOutput = output.value; const mode = q('[data-script-mode]'); if (mode && SCRIPT_MODES.some(item => item.key === mode.value)) data.scriptMode = mode.value; const genre = q('[data-script-genre]'); if (genre) data.scriptGenre = genre.value; const style = q('[data-script-style]'); if (style) data.scriptStyle = style.value; const duration = q('[data-script-duration]'); if (duration) data.scriptDuration = duration.value; const pacing = q('[data-script-pacing]'); if (pacing) data.scriptPacing = SCRIPT_PACINGS[Number(pacing.value)] || data.scriptPacing; const outline = q('[data-outline]'); if (outline) data.storyboard.outline = outline.value; const outlineFieldsPresent = document.querySelector('[data-outline-field]') || document.querySelector('[data-outline-act]'); if (!outline && outlineFieldsPresent) { const current = outlineFields(data.storyboard.outline); document.querySelectorAll('[data-outline-field]').forEach(input => { if (Object.prototype.hasOwnProperty.call(current, input.dataset.outlineField)) current[input.dataset.outlineField] = input.value; }); document.querySelectorAll('[data-outline-act]').forEach(input => { const index = Number(input.dataset.outlineAct); if (Number.isInteger(index) && index >= 0 && index < current.fiveActs.length) current.fiveActs[index] = input.value; }); data.storyboard.outline = JSON.stringify(current, null, 2); } document.querySelectorAll('[data-shot-field]').forEach(input => { const shot = data.storyboard.shots.find(item => item.id === input.dataset.shotId); if (shot) shot[input.dataset.shotField] = input.value; }); document.querySelectorAll('[data-video-field]').forEach(input => { const item = data.videoScripts.find(value => value.id === input.dataset.videoId); if (item) item[input.dataset.videoField] = input.value; }); writeWorkspace(pipeline, data); return data; }
   function requestPayload(pipeline, stageKey, itemId, message, kindOverride, generationContext = null, systemPromptOverride = '') { const selection = selectedProviderModel(pipeline, stageKey, kindOverride); if (!selection.provider_id || !selection.model) throw new Error('请先在当前阶段选择已配置模型'); const documentPrompt = promptDocument(pipeline, itemId); const context = contextParams(pipeline, stageFor(pipeline, stageKey)); const isScriptAgent = stageKey === 'script'; const payload = {conversation_id: '', message: promptMessage(documentPrompt, message), system_prompt: systemPromptOverride || `${documentPrompt.positive}\n\n${documentPrompt.negative ? `负面约束：${documentPrompt.negative}` : ''}`, mode: 'agent', model: selection.model, ms_model: selection.provider_id === 'modelscope' ? selection.model : '', provider_id: selection.provider_id, provider: selection.provider_id, image_model: '', image_provider: '', prompt_library_id: context.episode_prompt_library_id, prompt_item_id: itemId, max_output_tokens: chatOutputTokens(), production_context: context, agent_id: isScriptAgent ? SCRIPT_ARCHITECT_AGENT_ID : '', agent_route: isScriptAgent ? SCRIPT_ARCHITECT_ROUTE : ''}; if (generationContext && typeof generationContext === 'object') payload.generation_context = generationContext; return payload; }
   function chatOutputTokens() { const value = Number(state.chatGeneration?.max_output_tokens); return CHAT_OUTPUT_TOKEN_TIERS.includes(value) ? value : CHAT_OUTPUT_TOKEN_DEFAULT; }
@@ -3007,10 +2451,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     render();
     let started = false;
     try {
-      const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2'));
-      if (!useBackboneS2) {
-        pipeline = await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }});
-      }
+      const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); if (!useBackboneS2) { pipeline = await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }}); }
       setPending(pipeline, 'scriptGeneration', true);
       render();
       const text = await callTextModel(pipeline, 'script', mode.prompt, message, generationContext, signal);
@@ -3019,11 +2460,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       next.scriptOutput = text;
       remember(pipeline, next, 'script-generated', {text: text.slice(0, 500), scriptMode: mode.key, promptItemId: mode.prompt});
       archiveScriptAsset(pipeline, text);
-      if (useBackboneS2) {
-        await saveStageContent(pipeline, 'S2', {text}, {summary: '剧本模型生成已完成'});
-      } else {
-        await completeStage('script', pipeline.pipeline_id, {text, message: '剧本模型生成已完成'});
-      }
+      if (useBackboneS2) { await saveStageContent(pipeline, 'S2', {text}, {summary: '剧本模型生成已完成'}); } else { await completeStage('script', pipeline.pipeline_id, {text, message: '剧本模型生成已完成'}); }
       toast('剧本已生成并自动保存，点击送审继续');
     } catch (error) {
       if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本生成' : '剧本生成失败，请重试'}); }
@@ -3036,187 +2473,10 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       render();
     }
   }
-  async function saveScriptVersion(pipeline) {
-    const data = updateInputData(pipeline);
-    const text = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
-    if (!text) throw new Error('请先填写剧本正文');
-    data.scriptOutput = text;
-    remember(pipeline, data, 'script-generated', {text: text.slice(0, 500)});
-    const saved = await saveStageContent(pipeline, 'S2', {text}, {summary: '手动保存剧本版本'});
-    archiveScriptAsset(saved.pipeline || pipeline, text);
-    render();
-    if (!saved.locked) {
-      toast(`当前剧本版本已保存到后端 S2（v${saved.version}）并归档`);
-    }
-  }
+  async function saveScriptVersion(pipeline) { return qin777SaveScriptVersion(pipeline); }
   async function sendReview(pipeline, kind = 'script', signal) { const data = updateInputData(pipeline); const text = kind === 'script' ? (data.scriptOutput || stageResultText(stageFor(pipeline, 'script')) || data.scriptDraft) : JSON.stringify(data.storyboard.shots); if (!text.trim()) throw new Error('没有可审核的内容'); const itemId = kind === 'script' ? 'episode_script_review' : 'episode_prompt_segment_review'; const reviewer = kind === 'script' ? '审核管 agent' : '分镜审核官 agent'; const pendingKey = kind === 'script' ? 'scriptReview' : 'storyboardReview'; const mode = kind === 'script' ? scriptReviewMode(data) : null; const generationContext = mode ? scriptGenerationContext(data, mode) : null; setPending(pipeline, pendingKey, 'review'); render(); try { const instruction = kind === 'script' ? scriptReviewInstruction(mode, text) : `你是 Gods' Workbench 的严格分镜审片官。请严格按已注入的分镜审核系统提示词模板与下述格式契约审核以下步骤2分镜，只返回一个合法 JSON 对象，不要 Markdown、不要解释、不要额外字段。顶层字段必须严格为 score、status、summary、issues、suggestions、priority、dimensions；score 为 0-100 整数，80 及以上 status 必须为 passed，否则必须为 failed；issues 至少 2 条，suggestions 至少 2 条，priority 必须按执行顺序返回 2-5 条；dimensions 必须按 NarrativeClarity、ShotContinuity、VisualExecutability、RhythmControl、AssetConsistency 顺序各返回 key、score、comment。每条意见必须具体到镜头和可改字段，并能直接用于按审核意见重拆分。\n\n${text}`; const raw = kind === 'script' ? await callTextModel(pipeline, 'script', itemId, instruction, generationContext, signal, scriptReviewSystemPrompt(pipeline, mode)) : await callTextAgent(pipeline, 'video', itemId, instruction, 'text', signal); const review = kind === 'script' ? {...normalizeScriptReview(raw), scriptMode: mode.key, generationContext} : normalizeStoryboardReview(raw); if (kind === 'script') remember(pipeline, data, 'script-review', review); else { data.storyboard.review = review; remember(pipeline, data, 'storyboard-review', review); } setPending(pipeline, pendingKey, ''); render(); toast(`${reviewer} 已返回评分与意见`); } catch (error) { setPending(pipeline, pendingKey, ''); render(); throw error; } }
   async function reviseScript(pipeline, signal) { const data = updateInputData(pipeline); const review = data.history.find(item => item.type === 'script-review'); const text = backendScriptText(pipeline) || data.scriptOutput || stageResultText(stageFor(pipeline, 'script')); if (!review || !text) throw new Error('没有可修改的剧本或审核意见'); const mode = scriptReviewMode(data, review); const generationContext = review.generationContext || scriptGenerationContext(data, mode); const promptItemId = mode.prompt; const pendingPipeline = pipeline; const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); let started = false; setPending(pipeline, 'scriptReview', 'revision'); render(); try { if (!useBackboneS2) { pipeline = await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }}); } setPending(pipeline, 'scriptReview', 'revision'); render(); const raw = await callTextModel(pipeline, 'script', promptItemId, scriptRevisionInstruction(mode, text, review, generationContext), generationContext, signal, scriptRevisionSystemPrompt(pipeline, mode)); data.scriptMode = mode.key; data.scriptOutput = raw; remember(pipeline, data, 'script-revised', {text: raw.slice(0, 500), basedOn: review.at, scriptMode: mode.key, promptItemId}); archiveScriptAsset(pipeline, raw); if (useBackboneS2) { await saveStageContent(pipeline, 'S2', {text: raw}, {summary: '剧本已按审核意见修改并保存'}); } else { await completeStage('script', pipeline.pipeline_id, {text: raw, message: '剧本已按审核意见修改并保存'}); } setPending(pipeline, 'scriptReview', ''); render(); toast('已按审核意见重新生成剧本，旧版本仍保留'); } catch (error) { if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本修改' : '按审核意见修改失败，请重试'}); } catch (_) {} } setPending(pendingPipeline, 'scriptReview', ''); setPending(pipeline, 'scriptReview', ''); render(); throw error; } }
-  function parseStrictExtractedAssets(rawText, defaultType) {
-    const parsed = parseJson(rawText);
-    if (!parsed || typeof parsed !== 'object') {
-      throw new Error('模型返回内容不是合法 JSON');
-    }
-    let list = Array.isArray(parsed) ? parsed : parsed.assets;
-    if (!Array.isArray(list)) {
-      list = Object.entries(parsed).flatMap(([type, values]) => Array.isArray(values) ? values.map(v => ({...(typeof v === 'object' && v ? v : {name: v}), type})) : []);
-    }
-    if (!Array.isArray(list)) {
-      throw new Error('模型返回 JSON 缺少 assets 数组');
-    }
-    return list.map((item, idx) => {
-      if (!item || typeof item !== 'object') return null;
-      const name = String(item.name || item.title || item.character || item.scene || item.prop || '').trim();
-      const prompt = String(item.prompt || item.description || '').trim();
-      if (!name || !prompt) return null;
-      const type = ['character', 'scene', 'prop', 'other'].includes(item.type) ? item.type : (defaultType || classifyAsset(name, idx));
-      return {id: String(item.id || `asset-draft-${type}-${idx + 1}`), name: name.slice(0, 100), type, prompt, status: 'pending', preview: '', assetId: ''};
-    }).filter(Boolean);
-  }
-  async function generateAssets(pipeline, externalSignal) {
-    if (!pipeline) throw new Error('未找到剧集流水线');
-    if (isVirtualPipeline(pipeline)) {
-      pipeline = await ensurePersistedPipeline(pipeline);
-    }
-    if (state.assetExtraction && state.assetExtraction.pipelineId === pipeline.pipeline_id) {
-      return;
-    }
-    state.assetExtractionError = '';
-    const data = updateInputData(pipeline);
-    let backendText = backendScriptText(pipeline);
-    const localScript = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
-    const s2Before = findStage(pipeline, 'S2');
-    let sourceScriptVersion = Number(s2Before?.version) || 1;
-
-    // AC4: 提取输入统一取自后端已保存的 S2 剧本文本；若本地草稿未落库，先 CAS 保存并回读 S2 版本
-    if (localScript && localScript !== backendText) {
-      const savedS2 = await saveStageContent(pipeline, 'S2', {text: localScript}, {summary: '资产提取前同步 S2 剧本'});
-      pipeline = savedS2.pipeline || pipelineFor(pipeline.pipeline_id);
-      sourceScriptVersion = Number(savedS2.version) || sourceScriptVersion;
-      backendText = backendScriptText(pipeline) || (savedS2.locked ? localScript : '');
-    }
-    const source = backendText || String(data.scriptDraft || pipeline.seed || '').trim();
-    if (!source) throw new Error('请先完成剧本生成');
-
-    const capturedPipelineId = pipeline.pipeline_id;
-    const thisGen = ++state.assetExtractionSeq;
-    const controller = new AbortController();
-    state.assetExtraction = {pipelineId: capturedPipelineId, gen: thisGen, controller, currentKind: ASSET_EXTRACT_STEPS[0].label, stepIndex: 1, totalSteps: ASSET_EXTRACT_STEPS.length};
-    if (externalSignal) {
-      if (externalSignal.aborted) controller.abort();
-      else if (typeof externalSignal.addEventListener === 'function') externalSignal.addEventListener('abort', () => controller.abort(), {once: true});
-    }
-    const signal = controller.signal;
-    const useBackboneS3 = stageHasContentModel(findBackboneStage(pipeline, 'S3'));
-    let legacyStarted = false;
-    render();
-    try {
-      if (!useBackboneS3) {
-        pipeline = await startStageIfNeeded('assets', pipeline, {onAccepted: () => { legacyStarted = true; }});
-      }
-      const extracted = [];
-      const failures = [];
-      for (let i = 0; i < ASSET_EXTRACT_STEPS.length; i += 1) {
-        const step = ASSET_EXTRACT_STEPS[i];
-        if (signal.aborted || state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
-          break;
-        }
-        state.assetExtraction.currentKind = step.label;
-        state.assetExtraction.stepIndex = i + 1;
-        render();
-        try {
-          const raw = await callTextAgent(
-            pipeline,
-            'assets',
-            step.itemId,
-            `从以下剧本中提取${step.label}，只返回 JSON，格式为 {"assets":[{"name":"","type":"${step.type}","prompt":""}]}。\n\n${source}`,
-            'text',
-            signal,
-          );
-          if (signal.aborted || state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
-            break;
-          }
-          const items = parseStrictExtractedAssets(raw, step.type);
-          if (!items.length) {
-            failures.push({label: step.label, reason: '返回列表为空'});
-          } else {
-            extracted.push(...items);
-          }
-        } catch (stepErr) {
-          if (signal.aborted || stepErr?.name === 'AbortError') {
-            break;
-          }
-          failures.push({label: step.label, reason: stepErr?.message || '模型请求失败'});
-        }
-      }
-
-      if (signal.aborted) {
-        const stopRequested = Boolean(state.assetRuns[capturedPipelineId]?.stopRequested);
-        if (!stopRequested) {
-          if (!useBackboneS3 && legacyStarted) {
-            try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) {}
-          }
-          toast('已取消本次提取，已入库的 S3 资产未改动');
-        }
-        return;
-      }
-      if (state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
-        return;
-      }
-      if (!extracted.length) {
-        const detail = failures.map(f => `${f.label}：${f.reason}`).join('；') || '未提取到有效资产';
-        state.assetExtractionError = `资产提取失败（已保留原有 S3 资产）：${detail}`;
-        if (!useBackboneS3 && legacyStarted) {
-          try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: state.assetExtractionError}); } catch (_) {}
-        }
-        throw new Error(state.assetExtractionError);
-      }
-
-      const currentLocal = localData(pipeline);
-      const previous = new Map(currentLocal.assets.map(item => [`${item.type}:${item.name}`, item]));
-      const used = new Set();
-      const mergedAssets = extracted
-        .filter((item, index, list) => list.findIndex(v => `${v.type}:${v.name}` === `${item.type}:${item.name}`) === index)
-        .map((item, index) => {
-          const prev = previous.get(`${item.type}:${item.name}`);
-          const merged = {
-            ...item,
-            preview: prev?.preview || '',
-            assetId: prev?.assetId || '',
-            status: prev?.preview ? 'ready' : 'pending',
-          };
-          return {...merged, id: uniqueAssetId(merged, index, used)};
-        });
-
-      const savedS3 = await saveStageContent(
-        pipeline,
-        'S3',
-        {assets: mergedAssets, source_script_version: sourceScriptVersion},
-        {summary: `串行提取 ${mergedAssets.length} 项资产`},
-      );
-      clearAssetPoll(capturedPipelineId);
-      if (failures.length) {
-        const failText = failures.map(f => `${f.label}（${f.reason}）`).join('、');
-        state.assetExtractionError = `部分类别提取失败：${failText}`;
-        toast(`已提取 ${mergedAssets.length} 项并保存到后端 S3（版本 v${savedS3.version}）；部分失败：${failText}`, true);
-      } else {
-        toast(`已提取 ${mergedAssets.length} 项并保存到后端 S3（版本 v${savedS3.version}）`);
-      }
-    } catch (error) {
-      if (signal.aborted || error?.name === 'AbortError') {
-        if (!state.assetRuns[capturedPipelineId]?.stopRequested) {
-          toast('已取消本次提取，已入库的 S3 资产未改动');
-        }
-        return;
-      }
-      if (!state.assetExtractionError) state.assetExtractionError = error?.message || '资产提取失败';
-      throw error;
-    } finally {
-      if (state.assetExtraction?.gen === thisGen) {
-        state.assetExtraction = null;
-      }
-      render();
-    }
-  }
+  // QIN-777: serial asset extraction hoisted below
   async function pollImageTask(pipeline, assetId, jobId) { try { const snapshot = await api(`/api/asset-registry/workspace-jobs/${encodeURIComponent(jobId)}`); const job = snapshot.job || snapshot; const status = String(job.status || '').toLowerCase(); if (status === 'succeeded') { const output = (job.links || []).find(link => link?.entity_type === 'asset' && link?.relation === 'output'); const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (!item) return; item.assetId = String(output?.entity_id || ''); item.preview = item.assetId ? `/api/asset-registry/assets/${encodeURIComponent(item.assetId)}/media` : ''; item.status = item.preview ? 'ready' : 'pending'; writeWorkspace(pipeline, data); render(); toast(item.preview ? `${item.name} 已生成` : '图片任务完成但未返回输出资产', !item.preview); return; } if (['failed', 'canceled', 'interrupted'].includes(status)) throw new Error(job.error?.message || job.error || '图片任务未成功完成'); window.setTimeout(() => pollImageTask(pipeline, assetId, jobId), 1800); } catch (error) { const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (item) { item.status = 'pending'; writeWorkspace(pipeline, data); render(); } toast(error.message || '图片生成失败', true); } }
   async function assetGenerate(pipeline, assetId) { const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (!item) throw new Error('未找到对应资产卡片'); const selection = selectedProviderModel(pipeline, 'asset_image', 'image'); if (!selection.provider_id || !selection.model) throw new Error('请先选择图片模型'); item.status = 'running'; writeWorkspace(pipeline, data); render(); try { const context = contextParams(pipeline, stageFor(pipeline, 'assets')); const result = await api('/api/online-image', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: item.prompt, provider_id: selection.provider_id, model: selection.model, size: '1024x1024', n: 1, production_context: {project_id: context.project_id, entity_id: context.entity_id, canvas_id: context.canvas_id}})}); const preview = String(result.images?.[0] || result.urls?.[0] || (result.image_items || [])[0]?.url || ''); if (preview) { item.preview = preview; item.assetId = String(result.asset_ids?.[0] || result.image_items?.[0]?.asset_id || ''); item.status = 'ready'; writeWorkspace(pipeline, data); render(); toast(`${item.name} 已生成`); return; } const jobId = String(result.job_id || ''); if (jobId) { toast(`${item.name} 已提交后台生成`); pollImageTask(pipeline, assetId, jobId); return; } throw new Error('图片任务已完成但未返回图片地址'); } catch (error) { item.status = 'pending'; writeWorkspace(pipeline, data); render(); toast(error.message || '图片生成失败', true); } }
   async function generateOutline(pipeline, signal) { const data = updateInputData(pipeline); const source = storyboardSource(pipeline, data); const targetDuration = String(q('[data-script-duration]')?.value || '').trim() || '按剧本实际时长判断'; if (!source.trim()) throw new Error('请先完成剧本生成'); if (!assetDocumentReady(pipeline, data)) throw new Error('请先生成资产设定文档'); const pendingImages = pendingAssetImages(pipeline, data); let stageStarted = false; try { pipeline = await startStageIfNeeded('video', pipeline, {asset_document_ready: true, onAccepted: () => { stageStarted = true; }}); if (pendingImages) toast(`提示：还有 ${pendingImages} 项资产图片未生成或未完成，不影响分镜大纲生成`); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_planning', `请严格按照已注入的系统提示词模板中的 JSON 契约执行，只返回一个合法裸 JSON 对象，不要使用 Markdown 代码块、不要解释。顶层字段必须严格且只能是 coreConflict、protagonistMotivation、informationGain、fiveActs、sceneQuality、shots，不得增删字段；fiveActs 必须正好包含 5 条非空中文推进，coreConflict、protagonistMotivation、informationGain、sceneQuality 必须为非空中文文本；shots 数量必须为 1-24 个并匹配目标时长，避免切得过碎。每个 shot 必须严格且只能是 index、title、scriptContent、shotType、keyBeats 五个字段：index 必须是整数数字且从 0 开始连续递增（第 1 个镜头 index 为 0，第 2 个为 1，依此类推，严禁从 1 开始编号，严禁使用字符串数字）；title 与 scriptContent 必须为非空中文文本；shotType 只能是 A、B、C、D 之一；keyBeats 至少包含 2 条非空中文短节拍字符串。资产连续性和武侠题材的身位、出招、兵器、空间方位必须写入可拍内容与关键节拍。\n\n目标时长：${targetDuration}\n\n剧本：\n${source}\n\n资产设定文档：\n${JSON.stringify(data.assets)}`, 'text', signal); const outline = normalizeStoryboardOutline(raw); const next = localData(pipeline); next.storyboard.outline = JSON.stringify(outline, null, 2); writeWorkspace(pipeline, next); render(); toast('分镜规划导演 agent 已生成符合模板的大纲'); } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次分镜大纲生成' : '分镜大纲生成失败'; try { await completeStage('video', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error; } }
@@ -4243,6 +3503,772 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     return rawList.map(lib => normalizePromptLibrary(lib, externalItems));
   }
 
+
+  // ===== QIN-777 hoisted helpers =====
+  const DEMO_BACKUP_KEY = `${WORKSPACE_KEY}:removed-demo-backup`;
+  const DEMO_PURGE_FLAG_PREFIX = `${WORKSPACE_KEY}:demo-purge-v1:`;
+  const STAGE_CODE_TO_LEGACY = {S1: 'script', S2: 'script', S3: 'assets', S4: 'video', S5: 'video', S6: 'audio_compose'};
+  const LEGACY_TO_STAGE_CODE = {script: 'S2', assets: 'S3', video: 'S4', audio_compose: 'S6'};
+  const ASSET_EXTRACT_STEPS = [
+    {itemId: 'episode_asset_character', type: 'character', label: '角色'},
+    {itemId: 'episode_asset_scene', type: 'scene', label: '场景'},
+    {itemId: 'episode_asset_prop', type: 'prop', label: '道具'},
+  ];
+
+  function stageStatusNormalized(status) {
+    const value = String(status || 'pending').trim().toLowerCase();
+    if (value === 'queued') return 'pending';
+    if (value === 'succeeded') return 'completed';
+    if (value === 'canceled') return 'cancelled';
+    if (['pending', 'running', 'completed', 'failed', 'cancelled', 'cancel_requested', 'interrupted', 'waiting_review', 'paused'].includes(value)) return value;
+    return 'pending';
+  }
+  function qin777StatusText(status) {
+    const norm = stageStatusNormalized(status);
+    return ({pending: '待开始', running: '执行中', cancel_requested: '停止中', completed: '已完成', failed: '失败', cancelled: '已停止', interrupted: '已中断', waiting_review: '待审阅', paused: '已暂停'}[norm] || '待开始');
+  }
+  function qin777StatusClass(status) {
+    const norm = stageStatusNormalized(status);
+    const mapped = {completed: 'succeeded', pending: 'queued', cancelled: 'canceled'}[norm];
+    return String(mapped || norm || 'queued').replace(/[^a-z_]/g, '');
+  }
+  function findBackboneStage(pipeline, codeOrKey) {
+    if (!pipeline || !Array.isArray(pipeline.backbone_stages)) return null;
+    const raw = String(codeOrKey || '').trim();
+    const upper = raw.toUpperCase();
+    const targetCode = STAGE_CODE_TO_LEGACY[upper] ? upper : (LEGACY_TO_STAGE_CODE[raw.toLowerCase()] || upper);
+    return pipeline.backbone_stages.find(item => {
+      if (!item || typeof item !== 'object') return false;
+      const code = String(item.stage_code || item.stage || item.stage_id || '').toUpperCase();
+      return code === targetCode || String(item.legacy_stage_key || '').toLowerCase() === raw.toLowerCase();
+    }) || null;
+  }
+  function findStage(pipeline, codeOrKey) {
+    const backbone = findBackboneStage(pipeline, codeOrKey);
+    if (backbone) return backbone;
+    const raw = String(codeOrKey || '').trim();
+    const upper = raw.toUpperCase();
+    const legacyKey = STAGE_CODE_TO_LEGACY[upper] || raw.toLowerCase();
+    if (Array.isArray(pipeline?.stages)) {
+      const matched = pipeline.stages.find(item => {
+        if (!item || typeof item !== 'object') return false;
+        const s = String(item.stage || '').toLowerCase();
+        const sid = String(item.stage_id || '').toUpperCase();
+        const lkey = String(item.legacy_stage_key || '').toLowerCase();
+        return s === legacyKey || sid === upper || lkey === legacyKey || String(item.stage || '').toUpperCase() === upper;
+      });
+      if (matched) return matched;
+    }
+    return stageFor(pipeline, legacyKey);
+  }
+  function stageHasContentModel(stage) {
+    return Boolean(stage && typeof stage === 'object' && Object.prototype.hasOwnProperty.call(stage, 'current_content'));
+  }
+  function stageContentText(stage) {
+    if (stageHasContentModel(stage)) {
+      const cc = stage.current_content;
+      if (typeof cc === 'string' && cc.trim()) return cc.trim();
+      if (cc && typeof cc === 'object') {
+        for (const key of ['text', 'script', 'script_text', 'body', 'output_text']) {
+          if (typeof cc[key] === 'string' && cc[key].trim()) return cc[key].trim();
+        }
+      }
+    }
+    return String(stage?.result?.output_text || '').trim();
+  }
+  function backendScriptStage(pipeline) { return findStage(pipeline, 'S2'); }
+  function backendScriptText(pipeline) {
+    if (!pipeline) return '';
+    const s2 = findStage(pipeline, 'S2');
+    const text = stageContentText(s2);
+    if (text) return text;
+    return stageResultText(stageFor(pipeline, 'script'));
+  }
+  function normalizePersistedAssetItem(item, index) {
+    if (!item || typeof item !== 'object') return null;
+    const name = String(item.name || item.title || '').trim();
+    if (!name) return null;
+    const type = ['character', 'scene', 'prop', 'other'].includes(item.type || item.kind) ? (item.type || item.kind) : classifyAsset(name, index);
+    const preview = String(item.preview || '');
+    const rawStatus = String(item.status || '').toLowerCase();
+    const status = (rawStatus === 'ready' || Boolean(preview)) ? 'ready' : 'pending';
+    return {
+      id: String(item.id || item.asset_id || `asset-${assetSlug(type)}-${assetSlug(name)}-${index + 1}`),
+      name: name.slice(0, 100),
+      type,
+      prompt: String(item.prompt || item.description || '').trim(),
+      status,
+      preview,
+      assetId: String(item.assetId || item.asset_id || ''),
+    };
+  }
+  function backendS3Assets(pipeline) {
+    if (!pipeline) return [];
+    const s3 = findStage(pipeline, 'S3');
+    let rawList = null;
+    if (stageHasContentModel(s3) && s3.current_content && typeof s3.current_content === 'object') {
+      if (Array.isArray(s3.current_content.assets)) rawList = s3.current_content.assets;
+      else if (typeof s3.current_content.text === 'string' && s3.current_content.text.trim()) {
+        const parsed = parseJson(s3.current_content.text);
+        if (Array.isArray(parsed)) rawList = parsed;
+        else if (Array.isArray(parsed?.assets)) rawList = parsed.assets;
+      }
+    }
+    if (!rawList) {
+      const legacyText = stageResultText(stageFor(pipeline, 'assets')) || stageResultText(s3);
+      if (legacyText) {
+        const parsed = parseJson(legacyText);
+        if (Array.isArray(parsed)) rawList = parsed;
+        else if (Array.isArray(parsed?.assets)) rawList = parsed.assets;
+      }
+    }
+    if (!Array.isArray(rawList) || !rawList.length) return [];
+    const used = new Set();
+    return rawList.map((item, idx) => normalizePersistedAssetItem(item, idx)).filter(Boolean).map((item, idx) => ({...item, id: uniqueAssetId(item, idx, used)}));
+  }
+  function isDemoPreviewMode(pipeline) {
+    return Boolean(params.get('demo') === '1' || pipeline?.pipeline_id === 'pipe-demo-01');
+  }
+  function isDemoPollutionAsset(item) {
+    if (!item || typeof item !== 'object') return false;
+    const id = String(item.id || '');
+    const name = String(item.name || '');
+    const type = String(item.type || '');
+    const prompt = String(item.prompt || '');
+    return DEFAULT_ASSETS_DEMO.some(demo => demo.id === id && demo.name === name && demo.type === type && demo.prompt === prompt);
+  }
+  function cleanupDemoPollutedAssets(pipeline, rawWorkspace) {
+    if (!pipeline || !pipeline.pipeline_id || isDemoPreviewMode(pipeline)) return {cleaned: false, removedCount: 0, backupFailed: false};
+    const flagKey = `${DEMO_PURGE_FLAG_PREFIX}${pipeline.pipeline_id}`;
+    try {
+      if (localStorage.getItem(flagKey) === '1') return {cleaned: false, removedCount: 0, backupFailed: false};
+    } catch (_) {
+      return {cleaned: false, removedCount: 0, backupFailed: false};
+    }
+    const list = Array.isArray(rawWorkspace?.assets) ? rawWorkspace.assets : [];
+    const polluted = list.filter(item => isDemoPollutionAsset(item));
+    if (!polluted.length) {
+      try { localStorage.setItem(flagKey, '1'); } catch (_) {}
+      return {cleaned: false, removedCount: 0, backupFailed: false};
+    }
+    // 先写独立备份键；备份写入失败则放弃删除，避免无备份丢数据，UI 层另有指纹过滤双保险。
+    try {
+      const existingRaw = localStorage.getItem(DEMO_BACKUP_KEY);
+      const existing = existingRaw ? JSON.parse(existingRaw) : [];
+      const backupList = Array.isArray(existing) ? existing : [];
+      const seen = new Set(backupList.map(entry => `${entry?.pipeline_id || ''}:${entry?.id || ''}`));
+      const nowIso = new Date().toISOString();
+      polluted.forEach(item => {
+        const key = `${pipeline.pipeline_id}:${item.id}`;
+        if (!seen.has(key)) {
+          backupList.push({pipeline_id: pipeline.pipeline_id, removed_at: nowIso, ...item});
+          seen.add(key);
+        }
+      });
+      localStorage.setItem(DEMO_BACKUP_KEY, JSON.stringify(backupList));
+    } catch (_) {
+      return {cleaned: false, removedCount: 0, backupFailed: true};
+    }
+    rawWorkspace.assets = list.filter(item => !isDemoPollutionAsset(item));
+    try {
+      localStorage.setItem(`${WORKSPACE_KEY}:${pipeline.pipeline_id}`, JSON.stringify(rawWorkspace));
+      localStorage.setItem(flagKey, '1');
+      return {cleaned: true, removedCount: polluted.length, backupFailed: false};
+    } catch (_) {
+      return {cleaned: false, removedCount: 0, backupFailed: true};
+    }
+  }
+  function scriptSyncInfo(pipeline, data = localData(pipeline)) {
+    const backendText = backendScriptText(pipeline);
+    const localText = String(data?.scriptOutput || '').trim();
+    if (!backendText && localText) {
+      return {state: 'local_only', backendText: '', localText, localChars: localText.length, backendChars: 0};
+    }
+    if (backendText && localText && backendText !== localText) {
+      return {state: 'diverged', backendText, localText, localChars: localText.length, backendChars: backendText.length};
+    }
+    return {state: backendText ? 'synced' : 'empty', backendText, localText, localChars: localText.length, backendChars: backendText.length};
+  }
+  function buildStageSummary(pipeline) {
+    if (!pipeline) return null;
+    const s2 = findStage(pipeline, 'S2');
+    const s3 = findStage(pipeline, 'S3');
+    const s4 = findStage(pipeline, 'S4');
+    const s6 = findStage(pipeline, 'S6');
+    const data = localData(pipeline);
+    const realS3Assets = backendS3Assets(pipeline);
+    return {
+      script: {status: stageStatusNormalized(s2?.status), hasContent: Boolean(backendScriptText(pipeline))},
+      assets: {status: stageStatusNormalized(s3?.status), hasContent: realS3Assets.length > 0},
+      video: {status: stageStatusNormalized(s4?.status), hasContent: Boolean(stageContentText(s4))},
+      audio_compose: {status: stageStatusNormalized(s6?.status), hasContent: Boolean(stageContentText(s6))},
+      storyboard: {status: stageStatusNormalized(s4?.status), hasContent: Boolean(data?.storyboard?.shots?.length)},
+    };
+  }
+  function postStageSummaryToParent(stepOverride) {
+    try {
+      if (window.parent && window.parent !== window) {
+        const pipeline = currentPipeline();
+        const step = stepOverride || state.activeStep || 'script';
+        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+        window.parent.postMessage({
+          type: 'episode-step-changed',
+          step,
+          pipelineId: pipeline?.pipeline_id || '',
+          stageSummary: buildStageSummary(pipeline),
+        }, targetOrigin);
+      }
+    } catch (_) {}
+  }
+  function buildLocalData(pipeline) {
+    const value = readWorkspace(pipeline);
+    if (pipeline && !isDemoPreviewMode(pipeline)) cleanupDemoPollutedAssets(pipeline, value);
+    value.scriptMode = SCRIPT_MODES.some(item => item.key === value.scriptMode) ? value.scriptMode : SCRIPT_MODES[0].key;
+    value.scriptDraft = String(value.scriptDraft ?? pipeline?.seed ?? '');
+    value.scriptOutput = String(value.scriptOutput || '');
+    value.scriptGenre = String(value.scriptGenre || '成长 / 剧情');
+    value.scriptStyle = String(value.scriptStyle || '电影感写实');
+    value.scriptDuration = String(value.scriptDuration || '1分钟 (01:00)');
+    value.scriptPacing = SCRIPT_PACINGS.includes(String(value.scriptPacing || '')) ? String(value.scriptPacing) : '1.25x';
+    const localAssets = Array.isArray(value.assets) ? value.assets : [];
+    const safeLocalAssets = isDemoPreviewMode(pipeline) ? localAssets : localAssets.filter(item => !isDemoPollutionAsset(item));
+    const serverAssets = isDemoPreviewMode(pipeline) ? [] : backendS3Assets(pipeline);
+    let rawAssets;
+    if (serverAssets.length) {
+      const localById = new Map(safeLocalAssets.map(item => [String(item.id || ''), item]));
+      const localByKey = new Map(safeLocalAssets.map(item => [`${item.type}:${item.name}`, item]));
+      rawAssets = serverAssets.map(item => {
+        const cached = localById.get(item.id) || localByKey.get(`${item.type}:${item.name}`);
+        const preview = item.preview || cached?.preview || '';
+        const assetId = item.assetId || cached?.assetId || '';
+        const status = (item.status === 'ready' || Boolean(preview)) ? 'ready' : (cached?.status === 'running' ? 'running' : 'pending');
+        return {...item, preview, assetId, status};
+      });
+    } else if (safeLocalAssets.length) {
+      rawAssets = safeLocalAssets;
+    } else if (isDemoPreviewMode(pipeline)) {
+      rawAssets = DEFAULT_ASSETS_DEMO;
+    } else {
+      rawAssets = [];
+    }
+    const usedAssetIds = new Set();
+    value.assets = rawAssets.map((item, index) => ({...item, id: uniqueAssetId(item, index, usedAssetIds)}));
+    value.storyboard = value.storyboard && typeof value.storyboard === 'object' ? value.storyboard : {outline: '', shots: [], review: null};
+    value.storyboard.shots = Array.isArray(value.storyboard.shots) ? value.storyboard.shots : [];
+    value.videoScripts = Array.isArray(value.videoScripts) ? value.videoScripts : [];
+    value.history = Array.isArray(value.history) ? value.history : [];
+    value.models = value.models && typeof value.models === 'object' ? value.models : {};
+    value.pending = value.pending && typeof value.pending === 'object' ? value.pending : {};
+    return value;
+  }
+  function resolveStageOutput(pipeline, stage) {
+    const data = localData(pipeline);
+    if (stage.stage === 'script') {
+      const backendText = backendScriptText(pipeline);
+      const hasBackbone = stageHasContentModel(findBackboneStage(pipeline, 'S2'));
+      if (!hasBackbone && stageStatusNormalized(stage.status) === 'completed' && data.scriptOutput) {
+        return data.scriptOutput;
+      }
+      if (state.scriptEditorMode === 'edit' && data.scriptOutput) return data.scriptOutput;
+      return backendText || data.scriptOutput || '';
+    }
+    return stageResultText(stage);
+  }
+  function qin777ScriptHeaderMeta(pipeline, stage, data) {
+    const isRunning = ['running', 'cancel_requested', 'recovering'].includes(stageStatusNormalized(stage.status));
+    const s2Stage = backendScriptStage(pipeline);
+    const s2Version = Number(s2Stage?.version) || 1;
+    const syncState = scriptSyncInfo(pipeline, data);
+    const isDone = stageStatusNormalized(s2Stage?.status || stage.status) === 'completed' || Boolean(syncState.backendText);
+    const statusLedColor = isRunning ? 'bg-brand-orange shadow-[0_0_6px_#f97316] animate-pulse' : isDone ? 'bg-brand-green shadow-[0_0_6px_#22c55e]' : 'bg-neutral-500';
+    const syncBannerHtml = syncState.state === 'local_only'
+      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border" data-script-sync-banner="local_only" style="background: var(--surface-elevated, rgba(223,195,132,0.08)); border-color: var(--accent-gold-border, rgba(223,195,132,0.35)); color: var(--text-primary, inherit);">
+          <span class="font-body gw-type-body-sm">检测到本地未入库剧本（${syncState.localChars} 字），同步到 S2</span>
+          <button type="button" class="hw-btn hw-btn-gold hw-btn-sm cursor-pointer" data-sync-local-script data-pipeline-id="${esc(pipeline.pipeline_id)}" ${state.scriptSyncBusy ? 'disabled' : ''}>${state.scriptSyncBusy ? '同步中…' : '同步到 S2'}</button>
+        </div>`
+      : syncState.state === 'diverged'
+      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border" data-script-sync-banner="diverged" style="background: var(--surface-elevated, rgba(245,158,11,0.1)); border-color: var(--accent-gold-border, rgba(245,158,11,0.4)); color: var(--text-primary, inherit);">
+          <span class="font-body gw-type-body-sm">本地存在未同步草稿（本地 ${syncState.localChars} 字 / 后端 S2 v${s2Version} ${syncState.backendChars} 字）</span>
+          <div class="flex items-center gap-2">
+            <button type="button" class="hw-btn hw-btn-sm cursor-pointer" data-adopt-backend-script data-pipeline-id="${esc(pipeline.pipeline_id)}" ${state.scriptSyncBusy ? 'disabled' : ''}>采用后端版本</button>
+            <button type="button" class="hw-btn hw-btn-gold hw-btn-sm cursor-pointer" data-sync-local-script data-pipeline-id="${esc(pipeline.pipeline_id)}" ${state.scriptSyncBusy ? 'disabled' : ''}>${state.scriptSyncBusy ? '同步中…' : '将本地草稿同步到 S2'}</button>
+          </div>
+        </div>`
+      : '';
+
+    return {isRunning, s2Stage, s2Version, syncState, isDone, statusLedColor, syncBannerHtml};
+  }
+  function qin777AssetsMeta(pipeline, stage, data) {
+    const activeExtraction = state.assetExtraction && state.assetExtraction.pipelineId === pipeline.pipeline_id ? state.assetExtraction : null;
+    const extracting = Boolean(activeExtraction) || ['running', 'cancel_requested', 'recovering'].includes(stageStatusNormalized(stage.status));
+    const textModel = selectedProviderModel(pipeline, 'assets', 'text');
+    const hasTextModel = Boolean(textModel.provider_id && textModel.model);
+    const textModelDisplay = hasTextModel ? `${textModel.provider_name || textModel.provider_id} / ${textModel.label || textModel.model}` : '未配置模型';
+    const promptDoc = promptDocument(pipeline, stagePromptItem(pipeline, stage));
+    const promptLink = promptDoc.source === 'builtin'
+      ? `提示词链路：内置默认模板 · ${promptDoc.name}`
+      : `提示词链路：${promptDoc.libraryName || '剧集提示词库'} · ${promptDoc.name}`;
+    const s2Stage = backendScriptStage(pipeline);
+    const s2Text = backendScriptText(pipeline);
+    const s2Version = Number(s2Stage?.version) || 1;
+    const s2MetaText = s2Text
+      ? `当前已保存 S2 剧本：${s2Text.length} 字（版本 v${s2Version}）`
+      : (data.scriptOutput ? `后端 S2 暂无剧本（本地草稿 ${data.scriptOutput.length} 字，提取时将先同步到 S2）` : '当前尚无已保存 S2 剧本，请先在 01 剧本生成并保存');
+    const extractionBanner = activeExtraction
+      ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-progress style="background: var(--surface-elevated, rgba(223,195,132,0.08)); border-color: var(--accent-gold-border, rgba(223,195,132,0.35)); color: var(--text-primary, inherit);">
+          <span class="font-mono gw-type-body-sm">正在串行提取${esc(activeExtraction.currentKind || '资产')}（${activeExtraction.stepIndex || 1}/${activeExtraction.totalSteps || 3}）…</span>
+        </div>`
+      : (state.assetExtractionError ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-error style="background: var(--surface-elevated, rgba(239,68,68,0.1)); border-color: rgba(239,68,68,0.35); color: var(--text-primary, inherit);">
+          <span class="font-body gw-type-body-sm">${esc(state.assetExtractionError)}</span>
+        </div>` : '');
+    return {activeExtraction, extracting, textModel, hasTextModel, textModelDisplay, promptLink, s2MetaText, extractionBanner};
+  }
+  function qin777AssetsTextModelStatus(hasTextModel) { return (
+    hasTextModel
+    ? `<span class="flex items-center gap-1 font-mono gw-type-body-sm text-emerald-400" data-text-model-status="configured">
+    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_5px_#34d399]"></span>已配置
+    </span>`
+    : `<span class="flex items-center gap-1 font-mono gw-type-body-sm text-amber-300" data-text-model-status="unconfigured" data-gw-degradation="not_integrated" title="尚未配置可用文本模型，请前往设置页添加">
+    <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_5px_#f59e0b]"></span>未配置模型
+    </span>`
+  ); }
+  function qin777AssetsTextModelBadge(hasTextModel) { return (
+    hasTextModel
+    ? `<span class="font-mono gw-type-body-sm px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-bold shrink-0">已配置</span>`
+    : `<span class="font-mono gw-type-body-sm px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 font-bold shrink-0" data-gw-degradation="not_integrated" title="尚未配置可用文本模型">未配置模型</span>`
+  ); }
+  function qin777StoryboardModelBadge(options, selected) { const hasModel = Boolean(options.length && selected.provider_id && selected.model); return (
+    hasModel
+    ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+    <span class="font-mono gw-type-body-sm text-emerald-300 font-bold" data-storyboard-model-status="configured">已配置</span>`
+    : `<span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b] animate-pulse"></span>
+    <span class="font-mono gw-type-body-sm text-amber-300 font-bold" data-storyboard-model-status="unconfigured" data-gw-degradation="not_integrated" title="尚未配置可用文本模型">未配置模型</span>`
+  ); }
+  async function startStageIfNeeded(stage, pipeline, options = {}) {
+    if (isVirtualPipeline(pipeline)) { pipeline = await ensurePersistedPipeline(pipeline); }
+    const current = stageFor(pipeline, stage);
+    const norm = stageStatusNormalized(current.status);
+    if (norm === 'pending' || norm === 'failed') {
+      await startStage(stage, pipeline.pipeline_id, options);
+      const next = currentPipeline();
+      if (stage === 'assets') ensureAssetRun(next);
+      return next;
+    }
+    if (norm === 'running') {
+      options.onAccepted?.();
+      if (stage === 'assets') ensureAssetRun(pipeline);
+      return pipeline;
+    }
+    // completed / cancelled 终态绝不盲发 /start
+    return pipeline;
+  }
+  async function stopStage(pipeline, stageKey, automatic = false) {
+    const target = pipelineFor(pipeline?.pipeline_id);
+    if (!target) throw new Error('未找到剧集流水线');
+    const backbone = findBackboneStage(target, stageKey);
+    const activeExtract = state.assetExtraction && state.assetExtraction.pipelineId === target.pipeline_id ? state.assetExtraction : null;
+    if (activeExtract) {
+      state.assetExtractionSeq += 1;
+      activeExtract.controller?.abort();
+      state.assetExtraction = null;
+    }
+    const run = ensureAssetRun(target);
+    if (run) {
+      run.stopRequested = true;
+      if (run.timer) window.clearTimeout(run.timer);
+      if (run.autoStopTimer) window.clearTimeout(run.autoStopTimer);
+      if (run.controller) run.controller.abort();
+    }
+    if (stageHasContentModel(backbone)) {
+      clearAssetPoll(target.pipeline_id);
+      render();
+      toast('已取消本次请求，已保存的版本不受影响');
+      return;
+    }
+    const stage = stageFor(target, stageKey);
+    const norm = stageStatusNormalized(stage.status);
+    if (norm === 'completed' || norm === 'cancelled') {
+      clearAssetPoll(target.pipeline_id);
+      toast(norm === 'completed' ? '当前阶段已完成，无需停止' : '当前阶段已处于停止终态');
+      return;
+    }
+    toast(automatic ? '资产生成超过 2 分钟，正在自动停止' : '正在停止资产生成，等待后台确认');
+    try {
+      const result = await api(`/api/episode-pipelines/${encodeURIComponent(target.pipeline_id)}/stages/${encodeURIComponent(stageKey)}/cancel`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({expected_version: stage.version || 1, message: automatic ? '资产生成超时自动停止' : '用户手动停止资产生成'})});
+      await loadPipelines();
+      const finalStatus = stageStatusNormalized(result.stage?.status || stageFor(currentPipeline(), stageKey).status || '');
+      toast(finalStatus === 'completed' ? '资产生成已完成，无需停止' : (automatic ? '资产生成已自动停止，可重新执行' : '资产生成已停止，可重新执行'));
+    } catch (error) {
+      if ((error?.code || error?.detail?.code) === 'VERSION_CONFLICT') {
+        if (run) run.stopRequested = false;
+        await recoverStageVersionConflict(error);
+      }
+      throw error;
+    } finally {
+      clearAssetPoll(target.pipeline_id);
+    }
+  }
+  async function completeStage(stage, pipelineId, payload = {}) {
+    const pipeline = pipelineFor(pipelineId);
+    if (!pipeline) throw new Error('未找到剧集流水线');
+    const requestedStatus = payload.status === undefined ? 'completed' : String(payload.status);
+    if (requestedStatus !== 'completed' && requestedStatus !== 'failed') {
+      throw new Error(`非法阶段完成状态：${requestedStatus}（仅允许 completed 或 failed）`);
+    }
+    const current = stageFor(pipeline, stage);
+    const normCurrent = stageStatusNormalized(current.status);
+    if (normCurrent === 'completed' || normCurrent === 'cancelled') {
+      await loadPipelines();
+      return;
+    }
+    if (normCurrent === 'pending' || normCurrent === 'failed') {
+      await startStage(stage, pipeline.pipeline_id);
+    }
+    const fresh = stageFor(pipelineFor(pipelineId), stage);
+    const normFresh = stageStatusNormalized(fresh.status);
+    if (normFresh !== 'running' && normFresh !== 'failed') {
+      await loadPipelines();
+      return;
+    }
+    try {
+      await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(stage)}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: requestedStatus, output_asset_ids: payload.assets || [], output_text: String(payload.text || ''), source_job_id: String(payload.sourceJobId || ''), message: String(payload.message || ''), expected_version: fresh.version || 1})});
+    } catch (error) {
+      await recoverStageVersionConflict(error);
+      throw error;
+    }
+    await loadPipelines();
+  }
+  async function reloadSinglePipeline(pipelineId) {
+    try {
+      const fresh = await api(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}`);
+      if (fresh && fresh.pipeline_id) {
+        const idx = state.pipelines.findIndex(item => item.pipeline_id === fresh.pipeline_id);
+        if (idx >= 0) state.pipelines[idx] = fresh;
+        else state.pipelines.push(fresh);
+        if (state.selected?.pipeline_id === fresh.pipeline_id || state.selectedPipelineId === fresh.pipeline_id) {
+          state.selected = fresh;
+        }
+        return fresh;
+      }
+    } catch (_) {
+      // 兼容仅 mock 列表接口的旧宿主，回退到 loadPipelines
+    }
+    await loadPipelines();
+    return pipelineFor(pipelineId);
+  }
+  async function saveStageContent(pipeline, stageCode, contentPayload, options = {}) {
+    if (!pipeline) throw new Error('未找到剧集流水线');
+    if (isVirtualPipeline(pipeline)) {
+      pipeline = await ensurePersistedPipeline(pipeline);
+    }
+    const upperCode = String(stageCode || '').toUpperCase();
+    const legacyKey = STAGE_CODE_TO_LEGACY[upperCode] || String(stageCode || '').toLowerCase();
+    const backboneStage = findBackboneStage(pipeline, upperCode);
+
+    if (stageHasContentModel(backboneStage)) {
+      const expectedVersion = Number(backboneStage.version) || 1;
+      const contentObj = upperCode === 'S3'
+        ? {
+            assets: Array.isArray(contentPayload?.assets) ? contentPayload.assets : [],
+            source_script_version: contentPayload?.source_script_version ?? null,
+            text: JSON.stringify({
+              assets: Array.isArray(contentPayload?.assets) ? contentPayload.assets : [],
+              source_script_version: contentPayload?.source_script_version ?? null,
+            }),
+          }
+        : {
+            text: typeof contentPayload === 'string' ? contentPayload : String(contentPayload?.text || ''),
+          };
+      let putResp;
+      try {
+        putResp = await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(upperCode)}`, {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            content: contentObj,
+            expected_version: expectedVersion,
+            summary: String(options.summary || ''),
+          }),
+        });
+      } catch (error) {
+        await recoverStageVersionConflict(error);
+        throw error;
+      }
+      const reloaded = await reloadSinglePipeline(pipeline.pipeline_id);
+      const reloadedStage = findBackboneStage(reloaded, upperCode);
+      const nextVersion = Number(reloadedStage?.version ?? putResp?.version ?? (expectedVersion + 1));
+      if (upperCode === 'S2') {
+        const expectedText = String(contentObj.text || '').trim();
+        const actualText = stageContentText(reloadedStage);
+        if (actualText !== expectedText) {
+          throw new Error('后端 S2 回读校验不一致，请刷新页面后重试');
+        }
+        const local = readWorkspace(reloaded);
+        local.scriptOutput = contentObj.text;
+        local.scriptSyncedAt = Date.now();
+        local.scriptSyncedVersion = nextVersion;
+        writeWorkspace(reloaded, local);
+      } else if (upperCode === 'S3') {
+        const readAssets = backendS3Assets(reloaded);
+        if (readAssets.length !== contentObj.assets.length) {
+          throw new Error('后端 S3 资产回读校验不一致，请刷新页面后重试');
+        }
+        const local = readWorkspace(reloaded);
+        local.assets = contentObj.assets;
+        local.assetsSyncedAt = Date.now();
+        local.assetsSyncedVersion = nextVersion;
+        writeWorkspace(reloaded, local);
+      }
+      render();
+      postStageSummaryToParent();
+      return {mode: 'backbone', pipeline: reloaded, stage: reloadedStage, version: nextVersion};
+    }
+
+    // 模式 B：兼容不含 current_content 的旧后端
+    const legacyStage = stageFor(pipeline, legacyKey);
+    const norm = stageStatusNormalized(legacyStage.status);
+    if (upperCode === 'S3' && Array.isArray(contentPayload?.assets)) {
+      const local = readWorkspace(pipeline);
+      local.assets = contentPayload.assets;
+      local.assetsSyncedAt = Date.now();
+      writeWorkspace(pipeline, local);
+    }
+    if (norm === 'completed' || norm === 'cancelled') {
+      toast('该旧流水线阶段状态已锁定，内容已保存在当前草稿或需迁移至 S1～S6 主舞台继续');
+      return {mode: 'legacy_locked', locked: true, pipeline, stage: legacyStage, version: Number(legacyStage.version) || 1};
+    }
+    const serialized = upperCode === 'S3'
+      ? JSON.stringify({assets: Array.isArray(contentPayload?.assets) ? contentPayload.assets : [], source_script_version: contentPayload?.source_script_version ?? null})
+      : (typeof contentPayload === 'string' ? contentPayload : String(contentPayload?.text || ''));
+    await completeStage(legacyKey, pipeline.pipeline_id, {status: 'completed', text: serialized, message: String(options.summary || '阶段内容已保存')});
+    const reloaded = pipelineFor(pipeline.pipeline_id);
+    const reloadedLegacy = stageFor(reloaded, legacyKey);
+    postStageSummaryToParent();
+    return {mode: 'legacy', pipeline: reloaded, stage: reloadedLegacy, version: Number(reloadedLegacy?.version) || 1};
+  }
+  async function syncLocalScriptToBackend(pipeline) {
+    if (!pipeline || state.scriptSyncBusy) return;
+    const data = updateInputData(pipeline);
+    const text = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
+    if (!text) throw new Error('本地草稿为空，无需同步');
+    state.scriptSyncBusy = true;
+    render();
+    try {
+      const saved = await saveStageContent(pipeline, 'S2', {text}, {summary: '同步本地剧本草稿到 S2'});
+      if (!saved.locked) {
+        archiveScriptAsset(saved.pipeline, text);
+        toast(`本地剧本已同步到后端 S2（版本 v${saved.version}）`);
+      }
+    } finally {
+      state.scriptSyncBusy = false;
+      render();
+    }
+  }
+  async function adoptBackendScript(pipeline) {
+    if (!pipeline) return;
+    const backendText = backendScriptText(pipeline);
+    if (!backendText) throw new Error('后端 S2 暂无已保存剧本');
+    const data = localData(pipeline);
+    data.scriptOutput = backendText;
+    data.scriptSyncedAt = Date.now();
+    writeWorkspace(pipeline, data);
+    render();
+    postStageSummaryToParent();
+    toast('已采用后端 S2 剧本版本');
+  }
+  async function confirmScriptAndNext(pipeline) {
+    if (!pipeline) { switchStep('assets'); return; }
+    const data = updateInputData(pipeline);
+    const editorVal = String(q('[data-script-output]')?.value || '').trim();
+    const localText = editorVal || String(data.scriptOutput || '').trim();
+    const backendText = backendScriptText(pipeline);
+    if (localText && localText !== backendText) {
+      const saved = await saveStageContent(pipeline, 'S2', {text: localText}, {summary: '确认剧本并进入资产'});
+      if (!saved.locked) {
+        archiveScriptAsset(saved.pipeline, localText);
+      }
+    }
+    switchStep('assets');
+  }
+  async function qin777SaveScriptVersion(pipeline) {
+    const data = updateInputData(pipeline);
+    const text = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
+    if (!text) throw new Error('请先填写剧本正文');
+    data.scriptOutput = text;
+    remember(pipeline, data, 'script-generated', {text: text.slice(0, 500)});
+    const saved = await saveStageContent(pipeline, 'S2', {text}, {summary: '手动保存剧本版本'});
+    archiveScriptAsset(saved.pipeline || pipeline, text);
+    render();
+    if (!saved.locked) {
+      toast(`当前剧本版本已保存到后端 S2（v${saved.version}）并归档`);
+    }
+  }
+  function parseStrictExtractedAssets(rawText, defaultType) {
+    const parsed = parseJson(rawText);
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('模型返回内容不是合法 JSON');
+    }
+    let list = Array.isArray(parsed) ? parsed : parsed.assets;
+    if (!Array.isArray(list)) {
+      list = Object.entries(parsed).flatMap(([type, values]) => Array.isArray(values) ? values.map(v => ({...(typeof v === 'object' && v ? v : {name: v}), type})) : []);
+    }
+    if (!Array.isArray(list)) {
+      throw new Error('模型返回 JSON 缺少 assets 数组');
+    }
+    return list.map((item, idx) => {
+      if (!item || typeof item !== 'object') return null;
+      const name = String(item.name || item.title || item.character || item.scene || item.prop || '').trim();
+      const prompt = String(item.prompt || item.description || '').trim();
+      if (!name || !prompt) return null;
+      const type = ['character', 'scene', 'prop', 'other'].includes(item.type) ? item.type : (defaultType || classifyAsset(name, idx));
+      return {id: String(item.id || `asset-draft-${type}-${idx + 1}`), name: name.slice(0, 100), type, prompt, status: 'pending', preview: '', assetId: ''};
+    }).filter(Boolean);
+  }
+  async function generateAssets(pipeline, externalSignal) {
+    if (!pipeline) throw new Error('未找到剧集流水线');
+    if (isVirtualPipeline(pipeline)) {
+      pipeline = await ensurePersistedPipeline(pipeline);
+    }
+    if (state.assetExtraction && state.assetExtraction.pipelineId === pipeline.pipeline_id) {
+      return;
+    }
+    state.assetExtractionError = '';
+    const data = updateInputData(pipeline);
+    let backendText = backendScriptText(pipeline);
+    const localScript = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
+    const s2Before = findStage(pipeline, 'S2');
+    let sourceScriptVersion = Number(s2Before?.version) || 1;
+
+    // AC4: 提取输入统一取自后端已保存的 S2 剧本文本；若本地草稿未落库，先 CAS 保存并回读 S2 版本
+    if (localScript && localScript !== backendText) {
+      const savedS2 = await saveStageContent(pipeline, 'S2', {text: localScript}, {summary: '资产提取前同步 S2 剧本'});
+      pipeline = savedS2.pipeline || pipelineFor(pipeline.pipeline_id);
+      sourceScriptVersion = Number(savedS2.version) || sourceScriptVersion;
+      backendText = backendScriptText(pipeline) || (savedS2.locked ? localScript : '');
+    }
+    const source = backendText || String(data.scriptDraft || pipeline.seed || '').trim();
+    if (!source) throw new Error('请先完成剧本生成');
+
+    const capturedPipelineId = pipeline.pipeline_id;
+    const thisGen = ++state.assetExtractionSeq;
+    const controller = new AbortController();
+    state.assetExtraction = {pipelineId: capturedPipelineId, gen: thisGen, controller, currentKind: ASSET_EXTRACT_STEPS[0].label, stepIndex: 1, totalSteps: ASSET_EXTRACT_STEPS.length};
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else if (typeof externalSignal.addEventListener === 'function') externalSignal.addEventListener('abort', () => controller.abort(), {once: true});
+    }
+    const signal = controller.signal;
+    const useBackboneS3 = stageHasContentModel(findBackboneStage(pipeline, 'S3'));
+    let legacyStarted = false;
+    render();
+    try {
+      if (!useBackboneS3) {
+        pipeline = await startStageIfNeeded('assets', pipeline, {onAccepted: () => { legacyStarted = true; }});
+      }
+      const extracted = [];
+      const failures = [];
+      for (let i = 0; i < ASSET_EXTRACT_STEPS.length; i += 1) {
+        const step = ASSET_EXTRACT_STEPS[i];
+        if (signal.aborted || state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
+          break;
+        }
+        state.assetExtraction.currentKind = step.label;
+        state.assetExtraction.stepIndex = i + 1;
+        render();
+        try {
+          const raw = await callTextAgent(
+            pipeline,
+            'assets',
+            step.itemId,
+            `从以下剧本中提取${step.label}，只返回 JSON，格式为 {"assets":[{"name":"","type":"${step.type}","prompt":""}]}。\n\n${source}`,
+            'text',
+            signal,
+          );
+          if (signal.aborted || state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
+            break;
+          }
+          const items = parseStrictExtractedAssets(raw, step.type);
+          if (!items.length) {
+            failures.push({label: step.label, reason: '返回列表为空'});
+          } else {
+            extracted.push(...items);
+          }
+        } catch (stepErr) {
+          if (signal.aborted || stepErr?.name === 'AbortError') {
+            break;
+          }
+          failures.push({label: step.label, reason: stepErr?.message || '模型请求失败'});
+        }
+      }
+
+      if (signal.aborted) {
+        const stopRequested = Boolean(state.assetRuns[capturedPipelineId]?.stopRequested);
+        if (!stopRequested) {
+          if (!useBackboneS3 && legacyStarted) {
+            try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) {}
+          }
+          toast('已取消本次提取，已入库的 S3 资产未改动');
+        }
+        return;
+      }
+      if (state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
+        return;
+      }
+      if (!extracted.length) {
+        const detail = failures.map(f => `${f.label}：${f.reason}`).join('；') || '未提取到有效资产';
+        state.assetExtractionError = `资产提取失败（已保留原有 S3 资产）：${detail}`;
+        if (!useBackboneS3 && legacyStarted) {
+          try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: state.assetExtractionError}); } catch (_) {}
+        }
+        throw new Error(state.assetExtractionError);
+      }
+
+      const currentLocal = localData(pipeline);
+      const previous = new Map(currentLocal.assets.map(item => [`${item.type}:${item.name}`, item]));
+      const used = new Set();
+      const mergedAssets = extracted
+        .filter((item, index, list) => list.findIndex(v => `${v.type}:${v.name}` === `${item.type}:${item.name}`) === index)
+        .map((item, index) => {
+          const prev = previous.get(`${item.type}:${item.name}`);
+          const merged = {
+            ...item,
+            preview: prev?.preview || '',
+            assetId: prev?.assetId || '',
+            status: prev?.preview ? 'ready' : 'pending',
+          };
+          return {...merged, id: uniqueAssetId(merged, index, used)};
+        });
+
+      const savedS3 = await saveStageContent(
+        pipeline,
+        'S3',
+        {assets: mergedAssets, source_script_version: sourceScriptVersion},
+        {summary: `串行提取 ${mergedAssets.length} 项资产`},
+      );
+      clearAssetPoll(capturedPipelineId);
+      if (failures.length) {
+        const failText = failures.map(f => `${f.label}（${f.reason}）`).join('、');
+        state.assetExtractionError = `部分类别提取失败：${failText}`;
+        toast(`已提取 ${mergedAssets.length} 项并保存到后端 S3（版本 v${savedS3.version}）；部分失败：${failText}`, true);
+      } else {
+        toast(`已提取 ${mergedAssets.length} 项并保存到后端 S3（版本 v${savedS3.version}）`);
+      }
+    } catch (error) {
+      if (signal.aborted || error?.name === 'AbortError') {
+        if (!state.assetRuns[capturedPipelineId]?.stopRequested) {
+          toast('已取消本次提取，已入库的 S3 资产未改动');
+        }
+        return;
+      }
+      if (!state.assetExtractionError) state.assetExtractionError = error?.message || '资产提取失败';
+      throw error;
+    } finally {
+      if (state.assetExtraction?.gen === thisGen) {
+        state.assetExtraction = null;
+      }
+      render();
+    }
+  }
 
   load();
 })();
