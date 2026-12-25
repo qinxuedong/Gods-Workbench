@@ -7270,7 +7270,7 @@ function registryImageVersionHistory(item={}){
 function renderRegistryImageVersionHistory(item={}){
     const versions=registryImageVersionHistory(item);
     if(!versions.length) return '';
-    return `<div class="registry-detail-block registry-image-versions"><strong>版本历史</strong>${versions.slice(0,24).map(version=>`<div class="registry-detail-image-version ${version.is_hidden?'is-hidden':''}"><button type="button" data-registry-image-version-open="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="打开此版本"><span><b>${version.is_original?'原始素材':`V${Number(version.version_number||0)}`}${version.is_hidden?' · 已隐藏':''}</b><small>${escapeHtml(formatDate(version.created_at))}</small></span><i data-lucide="chevron-right"></i></button><button type="button" data-registry-image-version-visibility="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-hidden="${version.is_hidden?'1':'0'}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能隐藏':version.is_hidden?'显示此版本':'隐藏此版本'}" aria-label="${version.is_hidden?'显示':'隐藏'}版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="${version.is_hidden?'eye-off':'eye'}"></i></button><button type="button" data-registry-image-version-edit="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="编辑此版本" aria-label="编辑版本 V${Number(version.version_number||0)}"><i data-lucide="pencil"></i></button><button type="button" data-registry-image-version-delete="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能删除':'删除此版本'}" aria-label="删除版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="trash-2"></i></button></div>`).join('')}</div>`;
+    return `<div class="registry-detail-block registry-image-versions"><strong>版本历史</strong>${versions.slice(0,24).map(version=>`<div class="registry-detail-image-version ${version.is_hidden?'is-hidden':''}"><button type="button" data-registry-image-version-open="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="打开此版本"><span><b>${version.is_original?'原始素材':`V${Number(version.version_number||0)}`}${version.is_hidden?' · 已隐藏':''}</b><small>${escapeHtml(version.created_at ? formatDate(version.created_at) : (version.is_original ? '当前为原始导入文件' : '—'))}</small></span><i data-lucide="chevron-right"></i></button><button type="button" data-registry-image-version-visibility="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-hidden="${version.is_hidden?'1':'0'}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能隐藏':version.is_hidden?'显示此版本':'隐藏此版本'}" aria-label="${version.is_hidden?'显示':'隐藏'}版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="${version.is_hidden?'eye-off':'eye'}"></i></button><button type="button" data-registry-image-version-edit="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="编辑此版本" aria-label="编辑版本 V${Number(version.version_number||0)}"><i data-lucide="pencil"></i></button><button type="button" data-registry-image-version-delete="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能删除':'删除此版本'}" aria-label="删除版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="trash-2"></i></button></div>`).join('')}</div>`;
 }
 async function setRegistryImageVersionHidden(assetId,versionId,versionNumber=0,hidden=false){
     if(!assetId || !versionId || versionId==='original') return;
@@ -7315,6 +7315,84 @@ function workflowProvenanceLinks(item){
     if(source.canvas_id) url.searchParams.set('canvas_id', source.canvas_id);
     return `<div class="registry-detail-block"><strong>生成来源</strong><div class="registry-linked-board-list"><a class="registry-linked-board-button" href="${escapeAttr(url.pathname + url.search)}">${metadata.job_id ? '查看来源工作流与任务' : '编辑来源工作流'}</a>${source.project_id ? `<a class="registry-linked-board-button" href="/static/pages/projects.html?project_id=${encodeURIComponent(source.project_id)}">返回来源项目</a>` : ''}</div></div>`;
 }
+/** 【QIN-793 AC1】完整展示稳定 ID，超长时首尾缩略保证相邻编号可区分，禁用 slice(0,8)。 */
+function formatStableAssetIdDisplay(assetId, maxLen = 24){
+    const text = String(assetId || '').trim();
+    if(!text) return '未关联';
+    if(text.length <= maxLen) return text;
+    const headLen = Math.max(6, Math.floor((maxLen - 1) * 0.45));
+    const tailLen = Math.max(6, maxLen - 1 - headLen);
+    return `${text.slice(0, headLen)}…${text.slice(-tailLen)}`;
+}
+/** 【QIN-793 AC1】新扫入文件默认至少显示 v001，不出现版本 0。 */
+function formatAssetVersionLabel(item = {}, mediaType = ''){
+    const versions = Array.isArray(item.versions) ? item.versions : [];
+    const imageCount = mediaType === 'image' ? registryImageVersionHistory(item).length : 0;
+    const raw = Number(item.version_count || imageCount || versions.length || item.version || 0);
+    const normalized = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+    return `v${String(normalized).padStart(3, '0')}`;
+}
+/** 【QIN-793 AC1】音频码率格式化（兼容 bps 与 kbps），缺失落「—」。 */
+function formatAudioBitrate(item = {}){
+    const raw = Number(
+        item.bitrate ?? item.bit_rate ?? item.metadata?.bitrate ?? item.metadata?.bit_rate ?? item.metadata?.audio_bitrate ?? 0
+    );
+    if(!Number.isFinite(raw) || raw <= 0) return '—';
+    const kbps = raw >= 1000 ? Math.round(raw / 1000) : Math.round(raw);
+    return `${kbps} kbps`;
+}
+const DETAIL_COPY_BTN_STYLE = 'margin-left:6px;padding:1px 6px;font-size:11px;line-height:1.4;border:1px solid var(--line-2,var(--line));border-radius:4px;background:var(--panel);color:var(--text);cursor:pointer;vertical-align:middle;flex-shrink:0;white-space:nowrap;';
+function renderDetailCopyButton(kind, value, title = ''){
+    const text = String(value || '').trim();
+    if(!text || text === '未关联' || text === '位置不可用') return '';
+    const labelTitle = title || (kind === 'path' ? '复制完整路径' : '复制完整 ID');
+    return `<button type="button" class="asset-detail-copy-btn" data-detail-copy-btn data-detail-copy-kind="${escapeAttr(kind)}" data-detail-copy-value="${escapeAttr(text)}" title="${escapeAttr(labelTitle)}" aria-label="${escapeAttr(labelTitle)}" style="${DETAIL_COPY_BTN_STYLE}"><span data-detail-copy-label>复制</span></button>`;
+}
+const detailCopyFeedbackTimers = new WeakMap();
+async function handleDetailCopyButtonClick(button){
+    if(!button) return false;
+    const value = String(button.dataset?.detailCopyValue || '').trim();
+    const kind = String(button.dataset?.detailCopyKind || 'id');
+    if(!value) return false;
+    const ok = await copyTextToClipboard(value);
+    const labelNode = button.querySelector?.('[data-detail-copy-label]') || button;
+    const prevTimer = detailCopyFeedbackTimers.get(button);
+    if(prevTimer) clearTimeout(prevTimer);
+    if(ok){
+        button.dataset.copied = '1';
+        button.classList?.add?.('is-copied');
+        if(button.style){
+            button.style.borderColor = 'var(--gold-primary, #d4af37)';
+            button.style.color = 'var(--gold-primary, #d4af37)';
+        }
+        labelNode.textContent = '已复制';
+        setStatus(kind === 'path' ? '已复制完整路径' : '已复制完整 ID');
+        const timer = setTimeout(() => {
+            button.dataset.copied = '';
+            button.classList?.remove?.('is-copied');
+            if(button.style){
+                button.style.borderColor = 'var(--line-2,var(--line))';
+                button.style.color = 'var(--text)';
+            }
+            labelNode.textContent = '复制';
+            detailCopyFeedbackTimers.delete(button);
+        }, 1800);
+        detailCopyFeedbackTimers.set(button, timer);
+        return true;
+    }
+    button.dataset.copied = 'error';
+    button.classList?.remove?.('is-copied');
+    labelNode.textContent = '失败';
+    setStatus(kind === 'path' ? '路径复制失败' : 'ID 复制失败');
+    return false;
+}
+/** 【QIN-793 AC1】无派生溯源记录时明确展示「当前为原始导入文件」，不留「未知」。 */
+function renderDetailProvenanceOrOriginal(item){
+    const workflowHtml = workflowProvenanceLinks(item);
+    const chainHtml = renderProvenanceChain(item);
+    if(workflowHtml || chainHtml) return `${workflowHtml}${chainHtml}`;
+    return '<div class="registry-detail-block asset-detail-provenance-empty" data-detail-provenance-status="original"><strong>派生溯源</strong><span>当前为原始导入文件</span></div>';
+}
 function renderRegistryDetail(){
     const item = registryDetail?.id === selectedRegistryAssetId ? registryDetail : selectedRegistryAsset();
     if(!item) return `<div class="panel-head"><div class="panel-title"><strong>资产详情</strong><span>选择素材查看</span></div><div class="panel-actions">${registryDetailPanelToggleButton()}</div></div><div class="detail-empty"><i data-lucide="library-big"></i><span>暂无资产</span></div>`;
@@ -7326,12 +7404,19 @@ function renderRegistryDetail(){
     const width = Number(item.width || item.metadata?.width || 0);
     const height = Number(item.height || item.metadata?.height || 0);
     const frameRate = Number(item.frame_rate || item.metadata?.frame_rate || 0);
+    const duration = Number(item.duration || item.metadata?.duration || 0);
     const mediaType = detailViewerType('registry', item);
     const originalMediaUrl = mediaType === 'image' && item.id ? `/api/asset-registry/assets/${encodeURIComponent(item.id)}/media` : (item.url || '');
     const detailPreviewItem = mediaType === 'image' ? {...item,url:originalMediaUrl} : item;
     let comfyActions = '';
     const comfyMarker = item.metadata?.generation?.comfyui;
     const assetId = String(item.id || item.asset_id || '').trim();
+    const displayId = formatStableAssetIdDisplay(assetId);
+    const versionLabel = formatAssetVersionLabel(item, mediaType);
+    const formatLabel = assetFileExtension(item).toUpperCase() || registryAssetTypeLabel(item);
+    const sourceRootLabel = item.storage_root_name || '统一资产';
+    const resolutionText = width && height ? `${width} × ${height}` : (item._detailMetaSettled ? '—' : '读取中');
+    const durationText = Number.isFinite(duration) && duration > 0 ? formatMediaDuration(duration) : (item._detailMetaSettled ? '—' : '读取中');
     if(mediaType === 'image' && assetId && comfyMarker && typeof comfyMarker === 'object'
         && (comfyMarker.source || comfyMarker.has_workflow || comfyMarker.has_prompt_graph)){
         comfyActions = `<div class="asset-detail-comfy-actions-slot" data-registry-comfy-actions="${escapeAttr(assetId)}"></div>`;
@@ -7343,30 +7428,32 @@ function renderRegistryDetail(){
             refreshIcons();
         }).catch(error => console.warn('[AssetManager] ComfyUI 详情入口加载失败:', error));
     }
-    return `<div class="panel-head"><div class="panel-title"><strong>资产详情</strong><span>${escapeHtml(registryAssetTypeLabel(item))} · ${escapeHtml(item.storage_root_name || '统一资产')}</span></div>
+    return `<div class="panel-head"><div class="panel-title"><strong>资产详情</strong><span>${escapeHtml(registryAssetTypeLabel(item))} · ${escapeHtml(sourceRootLabel)}</span></div>
         <div class="panel-actions">${item.is_remote ? `<button class="hw-btn hw-btn-icon" type="button" data-registry-delete-remote="${escapeAttr(item.id)}" title="删除 URL 资产"><i data-lucide="trash-2"></i></button>` : ''}${registryDetailPanelToggleButton()}</div></div>
         <div class="registry-review-entry"><button type="button" data-review-open><i data-lucide="messages-square"></i>审阅批注</button><button type="button" data-review-share-selected><i data-lucide="share-2"></i>创建分享</button></div>
         <div class="detail-scroll">
             <div class="detail-media"><button class="detail-media-frame detail-media-zoomable" type="button" aria-label="放大预览 ${escapeAttr(item.name || 'asset')}" data-registry-preview="${escapeAttr(item.id)}">${mediaType === 'video' ? `<span class="asset-thumb detail-media-video-thumb">${assetThumb(detailPreviewItem)}</span>` : assetThumb(detailPreviewItem)}</button></div>
             <div class="detail-body">
                 <div class="detail-name">${escapeHtml(item.name || 'asset')}</div>
-                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}<div class="asset-video-detail">${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}</div>` : `<div class="detail-meta-grid">
-                    <div class="detail-meta"><span>稳定 ID</span><strong title="${escapeAttr(item.id)}">${escapeHtml(String(item.id).slice(0,8))}</strong></div>
+                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}<div class="asset-video-detail">${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}</div>` : `<div class="detail-meta-grid" data-detail-unified-meta="1">
+                    <div class="detail-meta" style="grid-column:1 / -1;"><span>稳定 ID</span><strong title="${escapeAttr(assetId)}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;"><span data-detail-meta-field="asset_id" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(displayId)}</span>${renderDetailCopyButton('id', assetId)}</strong></div>
+                    ${mediaType === 'image' ? `<div class="detail-meta"><span>分辨率</span><strong data-detail-meta-field="resolution" data-detail-meta-asset-id="${escapeAttr(assetId)}" title="${escapeAttr(resolutionText)}">${escapeHtml(resolutionText)}</strong></div>` : ''}
+                    ${mediaType === 'audio' ? `<div class="detail-meta"><span>时长</span><strong data-detail-meta-field="duration" data-detail-meta-asset-id="${escapeAttr(assetId)}" title="${escapeAttr(durationText)}">${escapeHtml(durationText)}</strong></div><div class="detail-meta"><span>码率</span><strong data-detail-meta-field="bitrate">${escapeHtml(formatAudioBitrate(item))}</strong></div>` : ''}
+                    <div class="detail-meta"><span>格式</span><strong>${escapeHtml(formatLabel)}</strong></div>
                     <div class="detail-meta"><span>大小</span><strong>${escapeHtml(formatFileSize(item.size))}</strong></div>
+                    <div class="detail-meta"><span>来源根</span><strong title="${escapeAttr(sourceRootLabel)}">${escapeHtml(sourceRootLabel)}</strong></div>
+                    <div class="detail-meta"><span>当前版本</span><strong>${escapeHtml(versionLabel)}</strong></div>
                     <div class="detail-meta"><span>关联库</span><strong>${linkedBoards.length}</strong></div>
-                    <div class="detail-meta"><span>版本</span><strong>${mediaType === 'image' ? registryImageVersionHistory(item).length : Number(item.version_count || versions.length || 0)}</strong></div>
-                    ${['image','video'].includes(mediaType) && width && height ? `<div class="detail-meta"><span>分辨率</span><strong>${width} × ${height}</strong></div>` : ''}
                     ${mediaType === 'video' && frameRate ? `<div class="detail-meta"><span>帧率</span><strong>${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps</strong></div>` : ''}
                 </div>`}
                 ${classification.summary ? `<div class="detail-caption"><strong>智能描述</strong><p>${escapeHtml(classification.summary)}</p></div>` : ''}
-                ${workflowProvenanceLinks(item)}
-                ${renderProvenanceChain(item)}
+                ${renderDetailProvenanceOrOriginal(item)}
                 ${comfyActions}
                 ${renderRegistryEditableTags(item, 'side')}
                 ${renderRegistryRelations(item)}
-                <div class="registry-detail-block"><strong>存储位置</strong><button class="registry-storage-location" type="button" data-registry-file-reveal="${escapeAttr(item.id)}" ${storagePath && !item.is_remote ? '' : 'disabled'} title="${storagePath && !item.is_remote ? '在文件夹中显示此文件' : '位置不可用'}"><code>${escapeHtml(storagePath || '位置不可用')}</code><i data-lucide="folder-search"></i></button></div>
+                <div class="registry-detail-block"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><strong>存储位置</strong>${renderDetailCopyButton('path', storagePath)}</div><button class="registry-storage-location" type="button" data-registry-file-reveal="${escapeAttr(item.id)}" ${storagePath && !item.is_remote ? '' : 'disabled'} title="${storagePath && !item.is_remote ? '在文件夹中显示此文件' : '位置不可用'}"><code>${escapeHtml(storagePath || '位置不可用')}</code><i data-lucide="folder-search"></i></button></div>
                 <div class="registry-detail-block"><strong>关联素材库</strong><div class="registry-linked-board-list">${linkedBoards.map(board => `<button class="registry-linked-board-button" type="button" data-registry-linked-board="${escapeAttr(board.id)}" data-asset-id="${escapeAttr(item.id)}"><i data-lucide="library"></i><span>${escapeHtml(registryLinkedBoardLabel(board))}</span><i data-lucide="arrow-up-right"></i></button>`).join('') || '<span class="registry-linked-board-empty">暂无关联素材库</span>'}</div></div>
-                ${mediaType === 'image' ? renderRegistryImageVersionHistory(item) : (versions.length ? `<div class="registry-detail-block"><strong>版本历史</strong>${versions.slice(0,8).map(version => `<div class="registry-detail-row"><span>v${version.version_number}</span><small>${escapeHtml(formatDate(version.created_at))}</small></div>`).join('')}</div>` : '')}
+                ${mediaType === 'image' ? renderRegistryImageVersionHistory(item) : (versions.length ? `<div class="registry-detail-block"><strong>版本历史</strong>${versions.slice(0,8).map(version => `<div class="registry-detail-row"><span>v${version.version_number}</span><small>${escapeHtml(version.created_at ? formatDate(version.created_at) : '—')}</small></div>`).join('')}</div>` : '')}
             </div>
         </div>`;
 }
@@ -9507,6 +9594,11 @@ async function handleClick(event){
         if(structure?.current_asset_id) await prioritizedRegistryPreviewCall('openRegistryAsset', structure.current_asset_id);
         return;
     }
+    const detailCopyBtn = target.closest?.('[data-detail-copy-btn]');
+    if(detailCopyBtn){
+        await handleDetailCopyButtonClick(detailCopyBtn);
+        return;
+    }
     if(target.closest?.('[data-registry-detail-toggle]')){ gwCall('preview', 'toggleRegistryDetailPanel'); return; }
     const registryFileReveal = target.closest?.('[data-registry-file-reveal]');
     if(registryFileReveal){
@@ -11132,32 +11224,63 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     const width=Number(item.width || item.metadata?.width || 0);
     const height=Number(item.height || item.metadata?.height || 0);
     const frameRate=Number(item.frame_rate || item.metadata?.frame_rate || 0);
+    const duration=Number(item.duration || item.metadata?.duration || 0);
     const versions=Array.isArray(item.versions) ? item.versions : [];
+    const versionNum=Math.max(1, Number(item.version_count || versions.length || item.version || 1));
+    const versionLabel='v' + String(Number.isFinite(versionNum) ? Math.floor(versionNum) : 1).padStart(3, '0');
     const linkedBoardCount=registryAssetLinkedBoards(item).length;
     const segments = item.metadata?.video_segments || item.video_segments;
     const hasSegments = Array.isArray(segments) && segments.length > 0;
     const safeId = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
     const segmentsPopoverId = hasSegments ? 'asset-video-segments-' + safeId(source) + '-' + safeId(item.asset_id || item.id) : '';
+    // 【QIN-793 AC1】完整显示稳定 ID，超长时首尾缩略保证相邻 ID 不撞车（兼容单函数隔离测试）。
+    const formatId = typeof formatStableAssetIdDisplay === 'function'
+        ? formatStableAssetIdDisplay
+        : (val, maxLen = 24) => {
+            const text = String(val || '').trim();
+            if(!text) return '未关联';
+            if(text.length <= maxLen) return text;
+            const headLen = Math.max(6, Math.floor((maxLen - 1) * 0.45));
+            const tailLen = Math.max(6, maxLen - 1 - headLen);
+            return text.slice(0, headLen) + '…' + text.slice(-tailLen);
+        };
+    const displayAssetId = assetId ? formatId(assetId) : '未关联';
+    const copyIdButton = assetId && typeof renderDetailCopyButton === 'function'
+        ? renderDetailCopyButton('id', assetId)
+        : '';
+    const settled = Boolean(item._detailMetaSettled);
+    const resolutionText = width && height ? width + ' × ' + height : (settled ? '—' : '读取中');
+    const frameRateText = frameRate ? (Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)) + ' fps' : (settled ? '—' : '读取中');
+    const durationText = Number.isFinite(duration) && duration > 0 && typeof formatMediaDuration === 'function'
+        ? formatMediaDuration(duration)
+        : (settled ? '—' : '读取中');
     // 【QIN-539 口径 + 用户指示 2026-11-05】视频详情摘要时间行与详情一致：优先文件修改时间，
     // 回退记录更新时间；确无数据时显示「—」，不再出现「未知」。
     const updated=registryModifiedTime(item) || item.updated_at || item.canvas_updated_at || 0;
     const modified=['修改时间',updated ? formatDate(updated) : '—'];
     const values=[
-        ['稳定 ID',assetId ? assetId.slice(0,8) : '未关联',assetId],
+        ['稳定 ID',displayAssetId,assetId,'asset_id',copyIdButton],
         ['格式',assetFileExtension(item).toUpperCase() || 'VIDEO'],
         ['大小',formatFileSize(item.size || 0)],
         ['关联库',String(linkedBoardCount)],
-        ['版本',String(Number(item.version_count || versions.length || 0))],
-        ['分辨率',width && height ? width + ' × ' + height : '读取中'],
-        ['帧率',frameRate ? (Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)) + ' fps' : '读取中'],
+        ['当前版本',versionLabel],
+        ['分辨率',resolutionText,resolutionText,'resolution'],
+        ['帧率',frameRateText,frameRateText,'frame_rate'],
+        ['时长',durationText,durationText,'duration'],
         ['素材来源',detailViewerSourceLabel(source,item)],
     ];
     if(!hasSegments) values.push(modified);
-    const cells=values.map(([label,value,title=''])=>'<div><dt>' + escapeHtml(label) + '</dt><dd title="' + escapeAttr(title || value) + '">' + escapeHtml(value) + '</dd></div>').join('');
+    const cells=values.map(([label,value,title='',field='',extraHtml=''])=>{
+        const fieldAttrs = field ? ' data-detail-meta-field="' + escapeAttr(field) + '" data-detail-meta-asset-id="' + escapeAttr(assetId) + '"' : '';
+        if(extraHtml){
+            return '<div style="flex:1 1 100%;min-width:0;"><dt>' + escapeHtml(label) + '</dt><dd title="' + escapeAttr(title || value) + '" style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><span' + fieldAttrs + ' style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(value) + '</span>' + extraHtml + '</dd></div>';
+        }
+        return '<div><dt>' + escapeHtml(label) + '</dt><dd' + fieldAttrs + ' title="' + escapeAttr(title || value) + '">' + escapeHtml(value) + '</dd></div>';
+    }).join('');
     const footer=hasSegments
         ? '<div class="asset-video-summary-footer"><button id="' + escapeAttr(segmentsPopoverId + '-toggle') + '" type="button" class="asset-video-segments-toggle" data-video-segments-toggle aria-controls="' + escapeAttr(segmentsPopoverId) + '" aria-haspopup="true" aria-expanded="false">场景切片 (' + segments.length + ')</button><dl class="asset-video-summary-modified"><div><dt>修改时间</dt><dd title="' + escapeAttr(modified[1]) + '">' + escapeHtml(modified[1]) + '</dd></div></dl></div>'
         : '';
-    return '<div class="asset-video-summary"><dl class="asset-video-summary-grid">' + cells + '</dl>' + footer + '</div>';
+    return '<div class="asset-video-summary" data-detail-unified-meta="1"><dl class="asset-video-summary-grid">' + cells + '</dl>' + footer + '</div>';
 }
 function detailMediaCanvasSelectedIds(){
     if(!(detailViewerState.mediaCanvasSelectedIds instanceof Set)){
@@ -14289,6 +14412,12 @@ export {
     closeRegistryVersionStructureRemoveDialog,
     confirmRegistryVersionStructureRemoval,
     copyTextToClipboard,
+    formatAssetVersionLabel,
+    formatAudioBitrate,
+    formatStableAssetIdDisplay,
+    handleDetailCopyButtonClick,
+    renderDetailCopyButton,
+    renderDetailProvenanceOrOriginal,
     currentStatusText,
     customAssetLibraryBaseItems,
     customAssetLibraryItems,

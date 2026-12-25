@@ -99,8 +99,12 @@ import {
     escapeHtml,
     findAssetItem,
     findCanvasAssetItem,
+    formatAssetVersionLabel,
+    formatAudioBitrate,
     formatMediaDuration,
+    formatStableAssetIdDisplay,
     handleClick,
+    handleDetailCopyButtonClick,
     loadDetailImageVersions,
     localAssets,
     localItemMap,
@@ -132,6 +136,8 @@ import {
     registryTotal,
     registryTotalKnown,
     render,
+    renderDetailCopyButton,
+    renderDetailProvenanceOrOriginal,
     renderDetailVideoSegments,
     renderDetailVideoStoryboardPanel,
     renderDetailVideoSummary,
@@ -1106,23 +1112,51 @@ function detailItemStorageLocation(source, item={}, knownLibraries=[]){
 function detailViewerMetaRows(source, item, type, knownLibraries=[]){
     const extension = assetFileExtension(item).toUpperCase() || detailViewerTypeLabel(type);
     const path = detailItemStorageLocation(source, item, knownLibraries).value;
+    const assetId = String(item.asset_id || item.id || '').trim();
+    const settled = Boolean(item._detailMetaSettled);
+    const versionLabel = typeof formatAssetVersionLabel === 'function'
+        ? formatAssetVersionLabel(item, type)
+        : 'v' + String(Math.max(1, Number(item.version_count || (Array.isArray(item.versions) ? item.versions.length : 0) || item.version || 1))).padStart(3, '0');
+    const formatDurationText = sec => (
+        Number.isFinite(sec) && sec > 0
+            ? (typeof formatMediaDuration === 'function' ? formatMediaDuration(sec) : `${Math.round(sec)}s`)
+            : (settled ? '—' : '读取中')
+    );
+    const bitrateText = typeof formatAudioBitrate === 'function' ? formatAudioBitrate(item) : '—';
     const rows = [
         ['文件格式', extension],
-        ['文件大小', formatFileSize(item.size || 0)],
+        ['稳定 ID', assetId || '未关联', 'asset_id'],
+        ['文件大小', formatFileSize(item.size ?? item.size_bytes ?? 0)],
         ['素材来源', detailViewerSourceLabel(source, item)],
+        ['当前版本', versionLabel],
         ['修改时间', registryModifiedLabel(item)],
     ];
     const width = Number(item.width || item.metadata?.width || 0);
     const height = Number(item.height || item.metadata?.height || 0);
     const frameRate = Number(item.frame_rate || item.metadata?.frame_rate || 0);
-    if(['image','video'].includes(type) && width && height) rows.splice(2, 0, ['分辨率', `${width} × ${height}`]);
-    if(type === 'video' && frameRate) rows.splice(width && height ? 3 : 2, 0, ['帧率', `${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps`]);
+    const duration = Number(item.duration || item.metadata?.duration || 0);
+    let insertAt = 3;
+    if(['image','video'].includes(type)){
+        const resolutionText = width && height ? `${width} × ${height}` : (settled ? '—' : '读取中');
+        rows.splice(insertAt++, 0, ['分辨率', resolutionText, 'resolution']);
+    }
+    if(type === 'video'){
+        const frameRateText = frameRate
+            ? `${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps`
+            : (settled ? '—' : '读取中');
+        rows.splice(insertAt++, 0, ['帧率', frameRateText, 'frame_rate']);
+        rows.splice(insertAt++, 0, ['时长', formatDurationText(duration), 'duration']);
+    }
+    if(type === 'audio'){
+        rows.splice(insertAt++, 0, ['时长', formatDurationText(duration), 'duration']);
+        rows.splice(insertAt++, 0, ['码率', bitrateText, 'bitrate']);
+    }
     if(type === 'model' && detailViewerState.modelInfo){
         const info = detailViewerState.modelInfo;
         const dimensions = Array.isArray(info.geometry?.dimensions) ? info.geometry.dimensions : [];
-        rows.splice(2, 0, ['预览方式', info.preview_source_label || '静态预览']);
-        if(info.companion?.name) rows.splice(3, 0, ['伴随文件', info.companion.name]);
-        if(dimensions.length === 3 && dimensions.some(Boolean)) rows.splice(info.companion?.name ? 4 : 3, 0, ['模型尺寸', dimensions.map(value => Number(value).toLocaleString('zh-CN')).join(' × ')]);
+        rows.splice(insertAt++, 0, ['预览方式', info.preview_source_label || '静态预览']);
+        if(info.companion?.name) rows.splice(insertAt++, 0, ['伴随文件', info.companion.name]);
+        if(dimensions.length === 3 && dimensions.some(Boolean)) rows.splice(insertAt++, 0, ['模型尺寸', dimensions.map(value => Number(value).toLocaleString('zh-CN')).join(' × ')]);
     }
     if(type === 'lut'){
         // 【QIN-554】索引期已解析的头信息直接展示，预览帧自身的解析结果只用来兜底。
@@ -1130,9 +1164,9 @@ function detailViewerMetaRows(source, item, type, knownLibraries=[]){
         const grid = Number(lut.lut_3d_size) > 0
             ? `${Number(lut.lut_3d_size)}³`
             : (Number(lut.lut_1d_size) > 0 ? `${Number(lut.lut_1d_size)} 点` : '');
-        if(lut.title) rows.splice(2, 0, ['LUT 标题', String(lut.title)]);
-        if(grid) rows.splice(3, 0, ['LUT 网格', grid]);
-        if(Number(lut.sample_count) > 0) rows.splice(4, 0, ['采样点', String(Number(lut.sample_count))]);
+        if(lut.title) rows.splice(insertAt++, 0, ['LUT 标题', String(lut.title)]);
+        if(grid) rows.splice(insertAt++, 0, ['LUT 网格', grid]);
+        if(Number(lut.sample_count) > 0) rows.splice(insertAt++, 0, ['采样点', String(Number(lut.sample_count))]);
     }
     if(item.canvas_title) rows.push(['所属画布', item.canvas_title]);
     if(path) rows.push(['存储位置', path, 'path']);
@@ -1406,7 +1440,8 @@ function renderDetailViewerMedia(source, item, type){
             const alignedTime = alignTimeToFps(Number(startTime), fps);
             videoSrc = `${videoSrc}#t=${alignedTime}`;
         }
-        return `<video class="asset-lightbox-video asset-detail-player" src="${escapeAttr(videoSrc)}" poster="${escapeAttr(assetPreviewUrl(url, 1280, item))}" controls playsinline preload="metadata" data-frame-rate="${fps || ''}"></video>${renderDetailVideoTranscriptTimeline(item)}`;
+        const itemAssetId = String(item.asset_id || item.id || '').trim();
+        return `<video class="asset-lightbox-video asset-detail-player" data-detail-media-asset-id="${escapeAttr(itemAssetId)}" src="${escapeAttr(videoSrc)}" poster="${escapeAttr(assetPreviewUrl(url, 1280, item))}" controls playsinline preload="metadata" data-frame-rate="${fps || ''}"></video>${renderDetailVideoTranscriptTimeline(item)}`;
     }
     if(type === 'audio'){
         const extensionLabel = assetFileExtension(item).toUpperCase() || 'AUDIO';
@@ -1416,7 +1451,7 @@ function renderDetailViewerMedia(source, item, type){
                 <div class="asset-detail-waveform-track"><canvas class="asset-detail-waveform" aria-hidden="true"></canvas><span class="asset-detail-waveform-playhead" aria-hidden="true"></span></div>
                 <span class="asset-detail-waveform-status"><i data-lucide="loader-2"></i>正在解析详细波形…</span>
             </div>
-            <div class="asset-detail-audio-player"><audio class="asset-detail-player" src="${escapeAttr(url)}" controls preload="metadata"></audio><span><i data-lucide="scan-line"></i>滚轮左右缩放 · 当前播放帧为缩放中心 · <b data-detail-audio-zoom>${Number(detailViewerState.audioZoom || 1).toFixed(1)}×</b></span></div>
+            <div class="asset-detail-audio-player"><audio class="asset-detail-player" data-detail-media-asset-id="${escapeAttr(String(item.asset_id || item.id || '').trim())}" src="${escapeAttr(url)}" controls preload="metadata"></audio><span><i data-lucide="scan-line"></i>滚轮左右缩放 · 当前播放帧为缩放中心 · <b data-detail-audio-zoom>${Number(detailViewerState.audioZoom || 1).toFixed(1)}×</b></span></div>
         </div>`;
     }
     if(type === 'pdf' || type === 'office' || type === 'text') return renderDetailDocumentPreview(source, item, type);
@@ -1451,20 +1486,34 @@ function renderDetailViewerMedia(source, item, type){
     if(type === 'model') return renderDetailModelMedia(source, item);
     if(type === 'image'){
         const rawPreview = ASSET_BROWSER_PREVIEW_EXTENSIONS.has(extension) ? url : assetPreviewUrl(url, 2048, item);
-        return `<img class="asset-lightbox-image" src="${escapeAttr(rawPreview)}" alt="${escapeAttr(item.name || '素材预览')}" data-preview-fallback="${escapeAttr(extension.toUpperCase() || 'IMAGE')}" draggable="false">`;
+        const itemAssetId = String(item.asset_id || item.id || '').trim();
+        return `<img class="asset-lightbox-image" data-detail-media-asset-id="${escapeAttr(itemAssetId)}" src="${escapeAttr(rawPreview)}" alt="${escapeAttr(item.name || '素材预览')}" data-preview-fallback="${escapeAttr(extension.toUpperCase() || 'IMAGE')}" draggable="false">`;
     }
     const thumbnail = source === 'workflow' ? workflowThumb(item) : assetThumb(item);
     return `<div class="asset-detail-thumbnail-fallback" aria-label="${escapeAttr(item.name || '素材缩略图')}"><div class="asset-thumb">${thumbnail}</div></div>`;
 }
 function renderDetailViewerMetaRows(rows, item){
+    const assetId = String(item?.asset_id || item?.id || '').trim();
     return rows.map(([label,value,kind]) => {
+        if(kind === 'asset_id'){
+            const fullId = String(value || '').trim();
+            const displayId = formatStableAssetIdDisplay(fullId);
+            const copyBtn = renderDetailCopyButton('id', fullId);
+            return `<div><dt>${escapeHtml(label)}</dt><dd title="${escapeAttr(fullId)}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;"><span data-detail-meta-field="asset_id" data-detail-meta-asset-id="${escapeAttr(assetId)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(displayId)}</span>${copyBtn}</dd></div>`;
+        }
         const display = detailTruncateMiddleText(value);
-        if(kind !== 'path') return `<div><dt>${escapeHtml(label)}</dt><dd title="${escapeAttr(value)}">${escapeHtml(display)}</dd></div>`;
+        if(kind !== 'path'){
+            const fieldAttr = ['resolution','frame_rate','duration','bitrate'].includes(kind)
+                ? ` data-detail-meta-field="${escapeAttr(kind)}" data-detail-meta-asset-id="${escapeAttr(assetId)}"`
+                : '';
+            return `<div><dt>${escapeHtml(label)}</dt><dd${fieldAttr} title="${escapeAttr(value)}">${escapeHtml(display)}</dd></div>`;
+        }
+        const copyPathBtn = renderDetailCopyButton('path', value);
         if(item.is_remote){
-            return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd><a class="asset-detail-path" href="${escapeAttr(detailViewerUrl(detailViewerState.source, item))}" target="_blank" rel="noopener" title="${escapeAttr(value)}"><span>${escapeHtml(display)}</span><i data-lucide="external-link"></i></a></dd></div>`;
+            return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd style="display:flex;align-items:center;gap:6px;min-width:0;"><a class="asset-detail-path" style="flex:1 1 auto;min-width:0;" href="${escapeAttr(detailViewerUrl(detailViewerState.source, item))}" target="_blank" rel="noopener" title="${escapeAttr(value)}"><span>${escapeHtml(display)}</span><i data-lucide="external-link"></i></a>${copyPathBtn}</dd></div>`;
         }
         const canReveal = detailViewerFileParams(detailViewerState.source,item).toString().length > 0;
-        return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd><button class="asset-detail-path" type="button" data-detail-file-reveal ${canReveal ? '' : 'disabled'} title="${canReveal ? escapeAttr(value) : '位置不可用'}"><span data-detail-path-value>${escapeHtml(display)}</span><i data-lucide="folder-search"></i></button></dd></div>`;
+        return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd style="display:flex;align-items:center;gap:6px;min-width:0;"><button class="asset-detail-path" style="flex:1 1 auto;min-width:0;" type="button" data-detail-file-reveal ${canReveal ? '' : 'disabled'} title="${canReveal ? escapeAttr(value) : '位置不可用'}"><span data-detail-path-value>${escapeHtml(display)}</span><i data-lucide="folder-search"></i></button>${copyPathBtn}</dd></div>`;
     }).join('');
 }
 function renderDetailAudioPlaylist(item){
@@ -1553,7 +1602,7 @@ function renderDetailViewerInspectorContent(item, type, tags, rows, url, extraCo
             : ''}
         ${type === 'video' ? `${renderDetailVideoStoryboardPanel(item,source)}<div class="asset-video-detail">${renderDetailVideoSegments(item,source)}${renderDetailVideoSummary(item,source)}</div>` : ''}
         ${factRows.length ? `<dl class="asset-detail-facts">${renderDetailViewerMetaRows(factRows, item)}</dl>` : ''}
-        ${comfyActions}${source === 'registry' ? `<section class="asset-detail-registry-meta">${workflowProvenanceLinks(item)}${renderProvenanceChain(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>` : (tags.length ? `<section class="asset-detail-tags"><strong>智能分类与标签</strong><div>${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div></section>` : '')}
+        ${comfyActions}${source === 'registry' ? `<section class="asset-detail-registry-meta">${renderDetailProvenanceOrOriginal(item)}${renderRegistryEditableTags(item, 'viewer')}${renderRegistryRelations(item)}</section>` : (tags.length ? `<section class="asset-detail-tags"><strong>智能分类与标签</strong><div>${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div></section>` : '')}
         ${type === 'text' && detailViewerCanEditText(source, item) ? renderDetailTextVersions() : ''}
         ${extraContent}`;
 }
@@ -1862,7 +1911,31 @@ function renderDetailViewer(){
     refreshIcons();
     if(type === 'text') initializeDetailTextViewer(overlay);
     if(type === 'audio') initializeDetailAudioWaveform(overlay, item, url);
-    if(type === 'video'){ hydrateVideoStoryboardImages(overlay); void hydrateVideoDescriptions(overlay, item); }
+    if(type === 'video'){
+        hydrateVideoStoryboardImages(overlay);
+        void hydrateVideoDescriptions(overlay, item);
+        const readyVideo = overlay.querySelector('video.asset-detail-player');
+        if(readyVideo){
+            if(!readyVideo.dataset.detailMetaBound){
+                readyVideo.dataset.detailMetaBound = '1';
+                readyVideo.addEventListener('loadedmetadata', () => syncDetailMediaMetadataToInspector(readyVideo, {eventType:'loadedmetadata'}));
+                readyVideo.addEventListener('durationchange', () => syncDetailMediaMetadataToInspector(readyVideo, {eventType:'durationchange'}));
+                readyVideo.addEventListener('error', () => syncDetailMediaMetadataToInspector(readyVideo, {failed:true, eventType:'error'}));
+            }
+            if(Number(readyVideo.readyState || 0) >= 1 || readyVideo.error) syncDetailMediaMetadataToInspector(readyVideo);
+        }
+    }
+    if(type === 'image'){
+        const readyImg = overlay.querySelector('img.asset-lightbox-image');
+        if(readyImg){
+            if(!readyImg.dataset.detailMetaBound){
+                readyImg.dataset.detailMetaBound = '1';
+                readyImg.addEventListener('load', () => syncDetailMediaMetadataToInspector(readyImg, {eventType:'load'}));
+                readyImg.addEventListener('error', () => syncDetailMediaMetadataToInspector(readyImg, {failed:true, eventType:'error'}));
+            }
+            if(readyImg.complete && Number(readyImg.naturalWidth || 0) > 0) syncDetailMediaMetadataToInspector(readyImg);
+        }
+    }
     if(type === 'font') initializeDetailFontPreview(overlay, url);
     else clearDetailViewerFontFace();
     if(type === 'lut') initializeDetailLutPreview(overlay, item);
@@ -2172,6 +2245,8 @@ function updateDetailViewerPath(item, value='', error='', revealable=false){
     label.textContent = detailTruncateMiddleText(fullText);
     button.disabled = !revealable;
     button.title = revealable ? fullText : (error || '位置不可用');
+    const copyPathBtn = button.parentElement?.querySelector?.('[data-detail-copy-kind="path"]');
+    if(copyPathBtn && value) copyPathBtn.dataset.detailCopyValue = value;
     if(value && revealable) item.absolute_path = value;
 }
 /** 【QIN-653】file-info 只接受 path，asset_id/url 一律会被后端以「缺少必填参数：path」拒绝。 */
@@ -2807,9 +2882,142 @@ function syncDetailVideoControls(video){
     controls.classList.toggle('is-busy',Boolean(detailViewerState.videoExportBusy));
     controls.setAttribute('aria-busy',String(Boolean(detailViewerState.videoExportBusy)));
 }
+/**
+ * 【QIN-793 AC2】监听主播放器 <video>/<img>/<audio> 元数据就绪或失败事件，
+ * 校验当前活跃 asset_id 防切页/乱序串写，仅局部更新右栏节点，不重绘整棵 DOM。
+ */
+function detailActiveMetadataAssetId(){
+    if(!detailViewerState.open) return '';
+    if(detailMediaCanvasItems().length && detailViewerState.mediaCanvasActiveId){
+        return String(detailViewerState.mediaCanvasActiveId || '').trim();
+    }
+    const activeItem = detailViewerState.items[detailViewerState.index]
+        || detailViewerItem(detailViewerState.source, detailViewerState.id);
+    return String(activeItem?.asset_id || activeItem?.id || detailViewerState.id || '').trim();
+}
+function syncDetailMediaMetadataToInspector(mediaEl, {failed = false, eventType = ''} = {}){
+    if(!mediaEl) return false;
+    const tagName = String(mediaEl.tagName || '').toUpperCase();
+    const mediaAssetId = String(
+        mediaEl.dataset?.detailMediaAssetId
+        || mediaEl.closest?.('[data-detail-media-canvas-node]')?.dataset?.detailMediaCanvasNode
+        || ''
+    ).trim();
+    const activeId = detailActiveMetadataAssetId();
+    if(!mediaAssetId || !activeId || mediaAssetId !== activeId) return false;
+
+    const activeItem = detailMediaCanvasItems().find(it => String(it?.asset_id || it?.id || '') === activeId)
+        || detailViewerState.items[detailViewerState.index]
+        || detailViewerItem(detailViewerState.source, activeId)
+        || null;
+
+    let width = 0;
+    let height = 0;
+    let duration = 0;
+    const isError = Boolean(failed || eventType === 'error' || mediaEl.error);
+    let settled = isError;
+
+    if(tagName === 'VIDEO'){
+        width = Number(mediaEl.videoWidth || 0);
+        height = Number(mediaEl.videoHeight || 0);
+        const rawDur = Number(mediaEl.duration || 0);
+        if(Number.isFinite(rawDur) && rawDur > 0) duration = rawDur;
+        if(eventType === 'loadedmetadata' || eventType === 'durationchange' || Number(mediaEl.readyState || 0) >= 1){
+            settled = true;
+        }
+    } else if(tagName === 'IMG'){
+        width = Number(mediaEl.naturalWidth || 0);
+        height = Number(mediaEl.naturalHeight || 0);
+        if(eventType === 'load' || Boolean(mediaEl.complete)) settled = true;
+    } else if(tagName === 'AUDIO'){
+        const rawDur = Number(mediaEl.duration || 0);
+        if(Number.isFinite(rawDur) && rawDur > 0) duration = rawDur;
+        if(eventType === 'loadedmetadata' || eventType === 'durationchange' || Number(mediaEl.readyState || 0) >= 1){
+            settled = true;
+        }
+    } else {
+        return false;
+    }
+
+    if(activeItem){
+        if(width > 0 && height > 0){
+            if(!Number(activeItem.width || 0)) activeItem.width = width;
+            if(!Number(activeItem.height || 0)) activeItem.height = height;
+        }
+        if(duration > 0 && !Number(activeItem.duration || 0)) activeItem.duration = duration;
+        if(settled) activeItem._detailMetaSettled = true;
+    }
+
+    const effectiveW = width || Number(activeItem?.width || activeItem?.metadata?.width || 0);
+    const effectiveH = height || Number(activeItem?.height || activeItem?.metadata?.height || 0);
+    const effectiveFps = Number(activeItem?.frame_rate || activeItem?.metadata?.frame_rate || 0);
+    const effectiveDur = duration || Number(activeItem?.duration || activeItem?.metadata?.duration || 0);
+
+    const scopes = [document.querySelector('.asset-detail-viewer'), root].filter(Boolean);
+    let updated = false;
+    scopes.forEach(scope => {
+        scope.querySelectorAll?.('[data-detail-meta-field][data-detail-meta-asset-id]').forEach(node => {
+            if(String(node.dataset?.detailMetaAssetId || '').trim() !== activeId) return;
+            const field = String(node.dataset?.detailMetaField || '');
+            if(field === 'resolution'){
+                if(effectiveW > 0 && effectiveH > 0){
+                    const text = `${effectiveW} × ${effectiveH}`;
+                    node.textContent = text;
+                    node.title = text;
+                    updated = true;
+                } else if(settled && node.textContent === '读取中'){
+                    node.textContent = '—';
+                    node.title = '—';
+                    updated = true;
+                }
+            } else if(field === 'frame_rate'){
+                if(effectiveFps > 0){
+                    const text = `${Number.isInteger(effectiveFps) ? effectiveFps : effectiveFps.toFixed(2)} fps`;
+                    node.textContent = text;
+                    node.title = text;
+                    updated = true;
+                } else if(settled && node.textContent === '读取中'){
+                    node.textContent = '—';
+                    node.title = '—';
+                    updated = true;
+                }
+            } else if(field === 'duration'){
+                if(Number.isFinite(effectiveDur) && effectiveDur > 0){
+                    const text = formatMediaDuration(effectiveDur);
+                    node.textContent = text;
+                    node.title = text;
+                    updated = true;
+                } else if(settled && (node.textContent === '读取中' || node.textContent === '时长读取中')){
+                    node.textContent = '—';
+                    node.title = '—';
+                    updated = true;
+                }
+            }
+        });
+    });
+    return updated;
+}
 function handleDetailVideoMediaEvent(event){
-    const video = event.target?.matches?.('.asset-detail-viewer video.asset-detail-player') ? event.target : null;
-    if(video) syncDetailVideoControls(video);
+    const target = event?.target;
+    const video = target?.matches?.('.asset-detail-viewer video.asset-detail-player') ? target : null;
+    if(video){
+        syncDetailVideoControls(video);
+        if(['loadedmetadata','durationchange','error'].includes(event.type)){
+            syncDetailMediaMetadataToInspector(video, {failed: event.type === 'error', eventType: event.type});
+        }
+        return;
+    }
+    const audio = target?.matches?.('.asset-detail-viewer audio.asset-detail-player') ? target : null;
+    if(audio && ['loadedmetadata','durationchange','error'].includes(event.type)){
+        syncDetailMediaMetadataToInspector(audio, {failed: event.type === 'error', eventType: event.type});
+    }
+}
+function handleDetailImageMediaEvent(event){
+    const img = event?.target?.matches?.('.asset-detail-viewer img.asset-lightbox-image, .asset-detail-viewer [data-detail-media-canvas-node] img')
+        ? event.target
+        : null;
+    if(!img) return;
+    syncDetailMediaMetadataToInspector(img, {failed: event.type === 'error', eventType: event.type});
 }
 function detailVideoSafeStem(item={}){
     return String(item.name || '视频').replace(/\.[^.]+$/,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').trim().slice(0,100) || '视频';
@@ -5286,6 +5494,11 @@ document.addEventListener('click', event => {
     }
     const audioItem = event.target.closest?.('[data-detail-audio-item]');
     if(audioItem){ navigateDetailPreviewToId(audioItem.dataset.detailAudioItem || ''); return; }
+    const detailCopyBtn = event.target.closest?.('[data-detail-copy-btn]');
+    if(detailCopyBtn){
+        handleDetailCopyButtonClick(detailCopyBtn).catch(err => setStatus(err.message || '复制失败'));
+        return;
+    }
     if(event.target.closest?.('[data-detail-file-reveal]')){
         revealDetailViewerFile().catch(err => setStatus(err.message || '无法打开目标文件夹'));
         return;
@@ -5615,6 +5828,7 @@ document.addEventListener('keydown', event => {
 }, true);
 document.addEventListener('dragstart', beginDetailMediaLibraryDrag);
 ['loadedmetadata','durationchange','timeupdate','play','pause','ended','error','volumechange','ratechange'].forEach(type => document.addEventListener(type,handleDetailVideoMediaEvent,true));
+['load','error'].forEach(type => document.addEventListener(type,handleDetailImageMediaEvent,true));
 document.addEventListener('input', updateDetailImageEditorProperty);
 document.addEventListener('change', updateDetailImageEditorProperty);
 document.addEventListener('pointerdown', beginDetailImageEditorPointer, true);
@@ -6125,6 +6339,7 @@ export {
     scheduleDetailMediaVideoDockPosition,
     showDetailPreview,
     switchDetailImageEditorAsset,
+    syncDetailMediaMetadataToInspector,
     toggleDetailInspector,
     toggleRegistryDetailPanel,
 };
