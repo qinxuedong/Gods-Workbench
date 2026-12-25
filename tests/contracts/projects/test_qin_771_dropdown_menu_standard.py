@@ -35,7 +35,6 @@ MAIN_PAGES_WITH_SELECTS = [
     "settings.html",
     "storyboard.html",
     "workflow.html",
-    "workshop.html",
 ]
 
 EMBED_PAGES = [
@@ -58,6 +57,7 @@ EXPECTED_CHANGED_FILES = {
     "web/js/core/floating-dismissal.js",
     "web/js/core/gw-native-select.js",
     "web/js/modules/shortcuts.js",
+    "web/pages/workshop.html",
     *(f"web/pages/{name}" for name in MAIN_PAGES_WITH_SELECTS if name not in {"agents.html", "production.html", "projects.html", "settings.html"}),
 }
 

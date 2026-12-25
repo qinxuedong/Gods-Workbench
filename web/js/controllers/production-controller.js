@@ -846,14 +846,15 @@ window.WorkbenchProduction = (function () {
       try { state.newEpisodeDismissUnreg(); } catch (_) {}
       state.newEpisodeDismissUnreg = null;
     }
+    const dismissOpts = {
+      kind: 'modal',
+      content: dialog || modal,
+      trigger: opener,
+      close: () => closeNewEpisodeModal(true),
+      beforeClose: () => canCloseNewEpisodeModal()
+    };
     if (window.FloatingDismissal?.register) {
-      state.newEpisodeDismissUnreg = window.FloatingDismissal.register(modal, {
-        kind: 'modal',
-        content: dialog || modal,
-        trigger: opener,
-        close: () => closeNewEpisodeModal(true),
-        beforeClose: () => canCloseNewEpisodeModal()
-      });
+      state.newEpisodeDismissUnreg = window.FloatingDismissal.register(modal, dismissOpts);
       window.FloatingDismissal?.scan?.();
     }
     titleInput?.focus?.();
@@ -3197,7 +3198,7 @@ window.WorkbenchProduction = (function () {
       const pipelinePayload = await requestJson(`/api/episode-pipelines?project_id=${encodeURIComponent(state.projectId)}`, reqOpts);
       if (routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) return false;
       const pipelines = Array.isArray(pipelinePayload?.pipelines) ? pipelinePayload.pipelines : [];
-      const requestedPipelineId = urlPipelineId;
+      const requestedPipelineId = String(params.get('pipeline_id') || '').trim();
       const requestedRunId = String(params.get('run_id') || '').trim();
       const projectPipelines = pipelines.filter(item => String(item.project_id || '') === String(state.projectId));
       const candidatePipelines = projectPipelines.length ? projectPipelines : pipelines;

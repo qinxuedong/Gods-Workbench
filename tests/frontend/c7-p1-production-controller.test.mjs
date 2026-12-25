@@ -245,11 +245,11 @@ test('QIN-180 项目不存在或权限不足（404 / 403）严格 fail closed，
 });
 
 test('QIN-180 真实项目校验成功（200 OK）正确绑定标题并传递导航参数', async () => {
-  let requestedUrl = '';
+  const requestedUrls = [];
   const { mockWindow, elements, navLinks, storage } = createMockEnvironment({
     urlSearch: '?project_id=proj_1234567890ab',
     fetchHandler: async url => {
-      requestedUrl = url;
+      requestedUrls.push(String(url));
       return {
         ok: true,
         status: 200,
@@ -273,7 +273,7 @@ test('QIN-180 真实项目校验成功（200 OK）正确绑定标题并传递导
 
   await production.initRouting();
 
-  assert.match(requestedUrl, /\/api\/projects\/proj_1234567890ab/);
+  assert.ok(requestedUrls.some(url => /\/api\/projects\/proj_1234567890ab/.test(url)));
   assert.equal(elements.currentProjectDisplayTitle.textContent, '《神谕之地》· 剧集制片工坊');
   assert.equal(storage.get('workspace_project_id'), 'proj_1234567890ab');
 
@@ -282,9 +282,9 @@ test('QIN-180 真实项目校验成功（200 OK）正确绑定标题并传递导
   assert.match(navLinks[1].getAttribute('href'), /project_id=proj_1234567890ab/);
   assert.match(navLinks[2].getAttribute('href'), /project_id=proj_1234567890ab/);
 
-  // 无镜头数据时镜头依然保持未接入空态降级，不捏造镜头
-  assert.equal(elements.currentShotTitle.textContent, '镜头数据未接入');
-  assert.equal(elements.mainMonitorImage.getAttribute('data-gw-degradation'), 'not_integrated');
+  // QIN-784 AC2：无镜头数据时展示干净空态，不捏造镜头也不展示“未接入”降级文案
+  assert.equal(elements.currentShotTitle.textContent, '尚未选择镜头');
+  assert.notEqual(elements.mainMonitorImage.getAttribute('data-gw-degradation'), 'not_integrated');
 });
 
 test('QIN-180 真实镜头元数据绑定（C7-AC3 镜头调参推子台与视窗联动）', async () => {
