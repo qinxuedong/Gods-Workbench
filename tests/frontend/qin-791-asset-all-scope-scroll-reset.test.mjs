@@ -21,13 +21,11 @@ function trackUnrefTimers() {
     globalThis.setTimeout = (...args) => {
         const handle = origSetTimeout(...args);
         timeouts.add(handle);
-        if (handle && typeof handle.unref === 'function') handle.unref();
         return handle;
     };
     globalThis.setInterval = (...args) => {
         const handle = origSetInterval(...args);
         intervals.add(handle);
-        if (handle && typeof handle.unref === 'function') handle.unref();
         return handle;
     };
     return () => {
