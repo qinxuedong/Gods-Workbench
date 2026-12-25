@@ -1,0 +1,17 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1134,
+  "authorization_basis": "GitHub Issue #1134 (QIN-790), 资产库大目录扫描长轮询（去除 120s 死限）与顶部芯片/左树父根计数同步闭环，2026-12-26",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "web/js/modules/asset-manager.js",
+    "web/js/controllers/assets-controller.js",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-790-index-long-polling-and-stats-sync.test.mjs",
+    "tests/frontend/qin-582-registry-boot-requests.test.mjs",
+    "tests/frontend/mvp1-board-create-errors.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1134.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-790 (#1134) 仅新增本票前端回归测试与准入分片，未引入外部二进制资产或改动基础准入账本。"
+}

@@ -85,6 +85,93 @@ function isTauriClientMode(){ return Boolean(tauriInvokeFn()); }
 const SIGNAL_FLOW_ACCENT_FALLBACK = '#69d6ff';
 let currentStatusText = '准备就绪';
 let currentIndexState = '';
+// QIN-790：后台索引常驻进度层与中断恢复状态（兼容 organize.js 富化文案并防普通 setStatus 覆盖）
+let activeIndexJobState = null;
+let interruptedIndexJobState = null;
+const dismissedInterruptedJobIds = new Set();
+let indexRetryInFlight = false;
+const REGISTRY_INDEX_POLL_VISIBLE_MS = 2500;
+const REGISTRY_INDEX_POLL_HIDDEN_MS = 12000;
+const REGISTRY_INDEX_CHECKPOINT_SYNC_MS = 10000;
+const REGISTRY_INDEX_ACTIVE_STATES = new Set(['queued', 'running']);
+const REGISTRY_INDEX_TERMINAL_STATES = new Set(['succeeded', 'completed', 'failed', 'cancelled', 'interrupted']);
+function normalizeIndexJobRecord(job){
+    if(!job || typeof job !== 'object') return null;
+    const id = String(job.job_id || job.id || '').trim();
+    const status = String(job.status || '').trim().toLowerCase();
+    const scannedRaw = job.result?.scanned ?? job.progress?.scanned ?? job.scanned ?? job.indexed_count ?? 0;
+    const scanned = Number.isFinite(Number(scannedRaw)) ? Math.max(0, Number(scannedRaw)) : 0;
+    const finishedAt = String(job.finished_at || job.updated_at || '');
+    const version = Number.isFinite(Number(job.version)) ? Number(job.version) : 0;
+    const roots = Array.isArray(job.roots)
+        ? job.roots.map(item => String(item || '').trim()).filter(Boolean)
+        : (Array.isArray(job.request?.roots) ? job.request.roots.map(item => String(item || '').trim()).filter(Boolean) : []);
+    return {
+        id,
+        job_id: id,
+        status,
+        phase: String(job.phase || job.progress?.phase || ''),
+        scanned,
+        indexed_count: scanned,
+        finished_at: finishedAt,
+        version,
+        roots,
+        error_code: String(job.error_code || ''),
+        sourceName: String(job.sourceName || job.name || '素材库'),
+    };
+}
+function registryIndexPollIntervalMs(){
+    return (typeof document !== 'undefined' && document.hidden)
+        ? REGISTRY_INDEX_POLL_HIDDEN_MS
+        : REGISTRY_INDEX_POLL_VISIBLE_MS;
+}
+function updateActiveIndexJobProgress(jobId, sourceName, status, scanned, stickyText=''){
+    const normalizedStatus = String(status || '').trim().toLowerCase();
+    if(!REGISTRY_INDEX_ACTIVE_STATES.has(normalizedStatus)) return;
+    const prev = activeIndexJobState && (!jobId || activeIndexJobState.jobId === jobId) ? activeIndexJobState : null;
+    const count = Math.max(0, Number(scanned || 0));
+    const nextSticky = stickyText || `后台索引中：已扫描 ${count} 项`;
+    activeIndexJobState = {
+        jobId: String(jobId || prev?.jobId || ''),
+        sourceName: String(sourceName || prev?.sourceName || '素材库'),
+        status: normalizedStatus,
+        scanned: count,
+        stickyText: nextSticky,
+        lastFacetSyncAt: Number(prev?.lastFacetSyncAt || 0),
+    };
+}
+function clearActiveIndexJobState(jobId=''){
+    if(!activeIndexJobState) return;
+    if(jobId && activeIndexJobState.jobId && activeIndexJobState.jobId !== jobId) return;
+    activeIndexJobState = null;
+}
+function maybeCheckpointSyncIndexStats(jobId=''){
+    const now = Date.now();
+    if(activeIndexJobState && (!jobId || !activeIndexJobState.jobId || activeIndexJobState.jobId === jobId)){
+        if(now - Number(activeIndexJobState.lastFacetSyncAt || 0) < REGISTRY_INDEX_CHECKPOINT_SYNC_MS) return;
+        activeIndexJobState.lastFacetSyncAt = now;
+    }
+    void refreshRegistryFacetData().catch(() => null);
+}
+function handleInterruptedIndexJob(job, fallbackSourceName='素材库'){
+    const normalized = normalizeIndexJobRecord(job);
+    const jobId = normalized?.id || '';
+    if(jobId && dismissedInterruptedJobIds.has(jobId)) return;
+    interruptedIndexJobState = {
+        jobId,
+        version: Number(normalized?.version || 0),
+        roots: normalized?.roots || [],
+        sourceName: normalized?.sourceName || fallbackSourceName || '素材库',
+        errorCode: normalized?.error_code || '',
+    };
+    syncRegistryInterruptedBanner();
+}
+function clearInterruptedIndexJobState(jobId=''){
+    if(!interruptedIndexJobState) return;
+    if(jobId && interruptedIndexJobState.jobId && interruptedIndexJobState.jobId !== jobId) return;
+    interruptedIndexJobState = null;
+    syncRegistryInterruptedBanner();
+}
 function currentStatusElement(){
     const local = document.getElementById('assetStatus');
     if(local) return local;
@@ -337,6 +424,9 @@ let registryStatus = {ready:false, backend:'', jobs:[], overview:{}};
 const VERSION_CONFLICT_MESSAGE = '内容已变化，请刷新';
 let registryAutoPollTimer = 0;
 let registryAutoPollBusy = false;
+let registryAutoPollDisposed = false;
+let registryAutoPollVisibilityBound = false;
+let registryAutoPollVisibilityHandler = null;
 let registryObservedJobKey = '';
 // 【跳顶终修】索引完成对账已改为 DOM 安全的静默合并（见 reconcileRegistryIndexChanges），不再需要交互期延迟机制
 let registryReconcilePageIds = new Set(); // 最近一次增量对账返回的当前页 asset_id 集合
@@ -496,7 +586,8 @@ function registryDirectoryScopeSignature(){
 let registryDirectoryScopeSettled = null;
 // 【QIN-603 AC1】/status 只驱动特性开关与任务态；可见内容没变就不该再整页重绘一次。
 function registryStatusViewSignatureOf(status){
-    const job = status?.overview?.active_job || status?.overview?.last_job || {};
+    const rawJob = status?.overview?.active_job || status?.overview?.last_job || {};
+    const job = normalizeIndexJobRecord(rawJob) || {};
     const features = (status?.overview?.features || [])
         .map(feature => `${feature?.id || ''}:${feature?.enabled ? 1 : 0}`).join(',');
     return [job.id || '', job.status || '', job.finished_at || '', features, Number(status?.revision || 0)].join('|');
@@ -982,7 +1073,24 @@ function announceTopbarStatus(value, options = {}){
     return false;
 }
 function setStatus(text='准备就绪', options={}){
-    currentStatusText = text || '准备就绪';
+    const rawText = typeof text === 'string' ? text.trim() : '';
+    const isEnrichProgress = /已入库，补齐中/.test(rawText);
+    const isIndexSticky = Boolean(options?.indexSticky) || isEnrichProgress;
+    const isForceClear = Boolean(options?.forceClearIndex);
+    if(isForceClear){
+        clearActiveIndexJobState();
+    } else if(isIndexSticky && rawText){
+        if(activeIndexJobState){
+            activeIndexJobState.stickyText = rawText;
+        } else if(isEnrichProgress){
+            updateActiveIndexJobProgress('', '素材库', 'running', 0, rawText);
+        }
+    }
+    let effectiveText = rawText || '准备就绪';
+    if(!isForceClear && !isIndexSticky && activeIndexJobState && (!rawText || rawText === '准备就绪')){
+        effectiveText = activeIndexJobState.stickyText || `后台索引中：已扫描 ${Number(activeIndexJobState.scanned || 0)} 项`;
+    }
+    currentStatusText = effectiveText;
     const el = currentStatusElement();
     if(el){
         const handled = announceTopbarStatus(currentStatusText, options);
@@ -1302,37 +1410,66 @@ async function reindexAssetSource(sourceId){
 }
 async function waitForAssetIndexJob(jobId, sourceName='素材库'){
     if(!jobId) return null;
-    const deadline = Date.now() + 120000;
-    while(Date.now() < deadline){
+    // QIN-790：去除 120s 硬超时，按页面生命周期与单飞递归等待持续跟踪至终态；
+    // 兼容 tests/frontend/qin-625-resource-folder-regression.test.mjs 11 参数沙箱（外部符号全部 typeof 兜底）。
+    let consecutiveErrors = 0;
+    while(typeof registryAutoPollDisposed === 'undefined' || !registryAutoPollDisposed){
         try {
             const data = await apiJsonResponse(assetManagerApi.getWorkspaceJob(jobId));
+            consecutiveErrors = 0;
             const job = data?.job || {};
+            const status = String(job.status || '').trim().toLowerCase();
             setWorkspaceTaskContext(job);
-            if(job.status === 'succeeded'){
+            if(status === 'succeeded' || status === 'completed'){
+                if(typeof clearActiveIndexJobState === 'function') clearActiveIndexJobState(jobId);
+                if(typeof clearInterruptedIndexJobState === 'function') clearInterruptedIndexJobState(jobId);
                 markIndexState('indexed');
+                if(typeof invalidateRegistryAssetCache === 'function') invalidateRegistryAssetCache('index-job');
                 await Promise.allSettled([refreshRegistryAssets(false), refreshRegistryFacetData()]);
                 if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render();
-                setStatus(`素材库“${sourceName}”索引完成，已扫描 ${Number(job.result?.scanned || 0)} 项`);
+                if(typeof notifyShellTreeSnapshot === 'function') notifyShellTreeSnapshot();
+                const scanned = Number(job.result?.scanned ?? job.progress?.scanned ?? job.scanned ?? 0);
+                setStatus(`素材库“${sourceName}”索引完成，已扫描 ${scanned} 项`, {forceClearIndex:true});
                 return job;
             }
-            if(['failed','cancelled','interrupted'].includes(job.status)){
+            if(['failed','cancelled','interrupted'].includes(status)){
+                if(typeof clearActiveIndexJobState === 'function') clearActiveIndexJobState(jobId);
                 markIndexState('failed');
+                if(status === 'interrupted' && typeof handleInterruptedIndexJob === 'function'){
+                    handleInterruptedIndexJob({...job, job_id: job.job_id || jobId, sourceName}, sourceName);
+                }
                 const message = ({
                     LUT_CUBE_INVALID:'LUT 文件格式无效，请检查文件头和采样数据',
                     LUT_CUBE_TOO_LARGE:'LUT 文件超过 64 MiB 上限',
-                })[job.error_code] || job.error_code || job.status;
+                })[job.error_code] || job.error_code || status;
                 await Promise.allSettled([loadAssetAllowedRootPaths(), refreshRegistryFacetData()]);
                 if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render();
-                setStatus(`素材库“${sourceName}”索引失败：${message}`);
+                if(typeof notifyShellTreeSnapshot === 'function') notifyShellTreeSnapshot();
+                if(status === 'interrupted'){
+                    setStatus('上次索引已中断，点击重新扫描/继续', {forceClearIndex:true});
+                } else {
+                    setStatus(`素材库“${sourceName}”索引失败：${message}`, {forceClearIndex:true});
+                }
                 return job;
             }
-            const phase = job.progress?.phase || job.status;
-            const phaseLabel = phase === 'queued' ? '等待扫描' : phase === 'indexing' ? '正在写入索引' : '正在扫描';
-            setStatus(`素材库“${sourceName}”${phaseLabel}… 已扫描 ${Number(job.progress?.scanned || 0)} 项`);
-        } catch(_) {}
-        await new Promise(resolve => setTimeout(resolve, 500));
+            const scanned = Number(job.progress?.scanned ?? job.scanned ?? 0);
+            const progressText = `后台索引中：已扫描 ${scanned} 项`;
+            if(typeof updateActiveIndexJobProgress === 'function'){
+                updateActiveIndexJobProgress(jobId, sourceName, status || 'running', scanned, progressText);
+            }
+            setStatus(progressText, {indexSticky:true});
+            if(typeof maybeCheckpointSyncIndexStats === 'function'){
+                maybeCheckpointSyncIndexStats(jobId);
+            }
+        } catch(_) {
+            consecutiveErrors += 1;
+        }
+        const baseDelay = typeof registryIndexPollIntervalMs === 'function'
+            ? registryIndexPollIntervalMs()
+            : ((typeof document !== 'undefined' && document.hidden) ? 12000 : 2500);
+        const delayMs = consecutiveErrors > 0 ? Math.min(15000, baseDelay * Math.min(4, consecutiveErrors + 1)) : baseDelay;
+        await new Promise(resolve => setTimeout(resolve, delayMs));
     }
-    setStatus(`素材库“${sourceName}”索引仍在后台运行，可稍后刷新查看`);
     return null;
 }
 async function copyTextToClipboard(text){
@@ -4544,6 +4681,129 @@ function mergeRegistryAssetUpdate(updated={}){
     }
 }
 let registryFacetRefreshGeneration = 0;
+function syncRegistryStatsUI(){
+    // QIN-790：分面刷新后原地重绘顶部芯片、左下角索引徽标并推送外层左树快照，不打断滚动与选中态
+    if(typeof document === 'undefined') return;
+    const statsHost = document.querySelector('.registry-overview-stats');
+    if(statsHost){
+        const temp = document.createElement('div');
+        temp.innerHTML = renderRegistryOverviewStats();
+        const nextSection = temp.querySelector('.registry-overview-stats');
+        if(nextSection){
+            statsHost.innerHTML = nextSection.innerHTML;
+            refreshIcons();
+        }
+    }
+    const lutTotal = Math.max(registryCategoryCount('lut'), registryFacetKindCount('lut'));
+    const facetTotal = (registryFacets.categories || []).reduce((total, item) => total + Number(item.count || 0), 0)
+        || (registryFacets.kinds || []).reduce((total, item) => total + Number(item.count || 0), 0);
+    const globalTotal = Math.max(0, facetTotal - lutTotal);
+    const footerStrong = document.querySelector('.registry-vault-footer strong');
+    if(footerStrong && (facetTotal > 0 || registryTotalKnown)){
+        const displayTotal = facetTotal > 0 ? globalTotal : Number(registryTotal || 0);
+        footerStrong.textContent = Number(displayTotal).toLocaleString('zh-CN');
+    }
+    notifyShellTreeSnapshot();
+}
+function renderRegistryIndexInterruptedBanner(){
+    if(!interruptedIndexJobState || (interruptedIndexJobState.jobId && dismissedInterruptedJobIds.has(interruptedIndexJobState.jobId))){
+        return '';
+    }
+    return `<div class="registry-bootstrap-error" role="alert" data-registry-index-interrupted="${escapeAttr(interruptedIndexJobState.jobId || '')}" style="min-width:0;flex-wrap:wrap;gap:8px"><i data-lucide="alert-triangle"></i><span style="min-width:0;flex:1 1 200px">上次索引已中断，点击重新扫描/继续</span><button class="hw-btn btn-size-sm" type="button" data-registry-index-retry${indexRetryInFlight ? ' disabled' : ''}>${indexRetryInFlight ? '正在重启扫描…' : '重新扫描/继续'}</button><button class="hw-btn btn-size-sm" type="button" data-registry-index-interrupted-dismiss aria-label="关闭中断提示">忽略</button></div>`;
+}
+function syncRegistryInterruptedBanner(){
+    if(typeof document === 'undefined') return;
+    const host = document.querySelector('[data-registry-index-interrupted-host]');
+    if(!host) return;
+    host.innerHTML = renderRegistryIndexInterruptedBanner();
+    refreshIcons();
+}
+async function retryInterruptedIndexJob(){
+    // QIN-790：中断恢复防重入状态机 interrupted_notice -> retrying -> polling_active（失败回退 interrupted_notice）
+    if(indexRetryInFlight || !interruptedIndexJobState) return null;
+    indexRetryInFlight = true;
+    syncRegistryInterruptedBanner();
+    const target = {...interruptedIndexJobState};
+    const nonce = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const triggerFallbackReindex = async () => {
+        const rootIds = (target.roots && target.roots.length)
+            ? target.roots
+            : (registryNavFolder?.rootId
+                ? [String(registryNavFolder.rootId)]
+                : assetTreeGlobalRootsList()
+                    .filter(item => String(item?.availability || '').toLowerCase() !== 'offline')
+                    .map(item => String(item?.id || ''))
+                    .filter(Boolean));
+        const payload = {
+            ...(rootIds.length ? {roots: rootIds} : {}),
+            hash_files: true,
+            max_files: 250000,
+            background: true,
+        };
+        const res = await apiJsonResponse(assetManagerApi.reindexAssetSource(payload, {
+            headers: {'Idempotency-Key': `asset-reindex-recover:${nonce}`},
+        }));
+        return String(res?.job_id || res?.job?.job_id || '');
+    };
+    try {
+        let nextJobId = '';
+        if(target.jobId){
+            let version = Number(target.version || 0);
+            if(version < 1){
+                const detail = await apiJsonResponse(assetManagerApi.getWorkspaceJob(target.jobId));
+                version = Number(detail?.job?.version || 0);
+            }
+            const sendRetry = async expectedVersion => apiJsonResponse(assetManagerHttp.request(
+                `/api/asset-registry/workspace-jobs/${encodeURIComponent(target.jobId)}/retry`,
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Idempotency-Key': `asset-index-retry:${target.jobId}:${nonce}`,
+                    },
+                    body: JSON.stringify({expected_version: expectedVersion}),
+                },
+            ));
+            try {
+                if(version < 1) throw Object.assign(new Error('缺少任务版本号'), {code: 'WORKSPACE_JOB_NOT_FOUND'});
+                const retried = await sendRetry(version);
+                nextJobId = String(retried?.job?.job_id || retried?.job_id || target.jobId);
+            } catch(err) {
+                const code = String(err?.code || err?.detail?.code || '');
+                if(code === 'VERSION_CONFLICT' || (err?.status === 409 && /VERSION_CONFLICT/.test(String(err?.message || '')))){
+                    const fresh = await apiJsonResponse(assetManagerApi.getWorkspaceJob(target.jobId));
+                    const freshVersion = Number(fresh?.job?.version || 0);
+                    if(freshVersion >= 1){
+                        const retried = await sendRetry(freshVersion);
+                        nextJobId = String(retried?.job?.job_id || retried?.job_id || target.jobId);
+                    } else {
+                        nextJobId = await triggerFallbackReindex();
+                    }
+                } else if(code === 'WORKSPACE_JOB_NOT_FOUND' || code === 'INDEX_ACTION_CONFLICT' || err?.status === 404){
+                    nextJobId = await triggerFallbackReindex();
+                } else {
+                    throw err;
+                }
+            }
+        } else {
+            nextJobId = await triggerFallbackReindex();
+        }
+        indexRetryInFlight = false;
+        clearInterruptedIndexJobState(target.jobId);
+        if(nextJobId){
+            updateActiveIndexJobProgress(nextJobId, target.sourceName || '素材库', 'queued', 0, '后台索引中：已扫描 0 项');
+            setStatus('后台索引中：已扫描 0 项', {indexSticky:true});
+            void waitForAssetIndexJob(nextJobId, target.sourceName || '素材库').catch(() => {});
+        }
+        return nextJobId;
+    } catch(err) {
+        indexRetryInFlight = false;
+        syncRegistryInterruptedBanner();
+        setStatus(err?.message || '重新扫描启动失败，请稍后重试');
+        return null;
+    }
+}
 async function refreshRegistryFacetData(options={}){
     // QIN-596 §2 乱序防护：连续两次刷新只采用最新代际——迟到的旧响应不得
     // 覆盖新 facets（登记后连续刷新场景）。
@@ -4562,35 +4822,70 @@ async function refreshRegistryFacetData(options={}){
         collections:Array.isArray(facets.collections) ? facets.collections : registryFacets.collections,
         roots:Array.isArray(facets.roots) ? facets.roots : registryFacets.roots,
     };
+    syncRegistryStatsUI();
 }
 function registryStatusJobKey(status=registryStatus){
-    const job = status?.overview?.active_job || status?.overview?.last_job || {};
-    return job.id ? `${job.id}:${job.status || ''}:${job.finished_at || ''}` : '';
+    const rawJob = status?.overview?.active_job || status?.overview?.last_job || {};
+    const job = normalizeIndexJobRecord(rawJob);
+    return job?.id ? `${job.id}:${job.status || ''}:${job.finished_at || ''}` : '';
 }
 function registryStatusRootTotal(status=registryStatus){
-    return (status?.overview?.roots || []).reduce((total,root) => total+Number(root.asset_count || 0),0);
+    return (status?.overview?.roots || []).reduce((total,root) => total+Number(root.asset_count ?? root.count ?? 0),0);
 }
 async function pollRegistryAutomaticIndex(){
-    if(registryAutoPollBusy || document.hidden) return;
+    if(registryAutoPollBusy || registryAutoPollDisposed) return;
     registryAutoPollBusy = true;
     try {
         const previousStatus = registryStatus;
         const status = await getRegistryStatusInFlight().catch(() => null);
-        if(!status) return;
-        const job = status?.overview?.active_job || status?.overview?.last_job || {};
+        if(!status || registryAutoPollDisposed) return;
+        const rawActive = status?.overview?.active_job || null;
+        const rawLast = status?.overview?.last_job || null;
+        const rawJob = rawActive || rawLast || {};
+        const job = normalizeIndexJobRecord(rawJob) || {};
         const nextKey = registryStatusJobKey(status);
-        const changed = nextKey && nextKey !== registryObservedJobKey;
+        const changed = Boolean(nextKey && nextKey !== registryObservedJobKey);
         applyRegistryStatusForRequest(status, registryRequestSeq, registryQueryString());
         if(changed) registryObservedJobKey = nextKey;
-        const completedChange = changed && ['completed','failed'].includes(String(job.status || ''));
-        const assetChanged = Number(job.indexed_count || 0) > 0 || registryStatusRootTotal(status) !== registryStatusRootTotal(previousStatus);
+        if(rawActive && REGISTRY_INDEX_ACTIVE_STATES.has(job.status)){
+            clearInterruptedIndexJobState();
+            const progressText = `后台索引中：已扫描 ${job.scanned} 项`;
+            updateActiveIndexJobProgress(job.id, job.sourceName, job.status, job.scanned, progressText);
+            setStatus(progressText, {indexSticky:true});
+            maybeCheckpointSyncIndexStats(job.id);
+            return;
+        }
+        if(!rawActive && job.status === 'interrupted'){
+            clearActiveIndexJobState(job.id);
+            handleInterruptedIndexJob(rawLast, job.sourceName);
+            if(changed){
+                invalidateRegistryAssetCache('index-job');
+                await refreshRegistryFacetData();
+                setStatus('上次索引已中断，点击重新扫描/继续', {forceClearIndex:true});
+            }
+            return;
+        }
+        const completedChange = changed && REGISTRY_INDEX_TERMINAL_STATES.has(job.status);
+        const assetChanged = job.scanned > 0 || registryStatusRootTotal(status) !== registryStatusRootTotal(previousStatus);
         // 【修复问题2→跳顶终修】任务完成即静默对账：已显示素材原地合并、新素材进待看提示，
         // 网格顺序与滚动位置永不被自动重排（对账本身对预览/浏览无干扰，无需交互期延迟）。
         // 【QIN-603 AC4】索引任务完成 = 后端内容变了：热切换缓存必须失效，
         // 否则再进同一个文件夹会命中旧列表，看不到刚索引进来的新素材。
-        if(completedChange) invalidateRegistryAssetCache('index-job');
-        if(completedChange && assetChanged){
-            await applyRegistryIndexReconcile(job);
+        if(completedChange){
+            clearActiveIndexJobState(job.id);
+            invalidateRegistryAssetCache('index-job');
+            if(job.status === 'succeeded' || job.status === 'completed'){
+                clearInterruptedIndexJobState();
+                if(assetChanged){
+                    await applyRegistryIndexReconcile(job);
+                } else {
+                    await refreshRegistryFacetData();
+                    setStatus(`已自动索引 ${job.scanned} 个新增或变更文件`, {forceClearIndex:true});
+                }
+            } else {
+                await refreshRegistryFacetData();
+                setStatus(`后台索引已结束（${job.status}）`, {forceClearIndex:true});
+            }
         }
     } finally {
         registryAutoPollBusy = false;
@@ -4687,7 +4982,10 @@ async function applyRegistryIndexReconcile(job){
         // 原地更新（如新增标签）不打乱顺序：仅同步当前 DOM 的轻量字段，不整树重建
         syncRegistryCardsInPlace();
     }
-    if(job?.status === 'completed') setStatus(`已自动索引 ${Number(job.indexed_count || 0)} 个新增或变更文件`);
+    const normalized = normalizeIndexJobRecord(job) || {};
+    if(normalized.status === 'completed' || normalized.status === 'succeeded'){
+        setStatus(`已自动索引 ${normalized.scanned} 个新增或变更文件`, {forceClearIndex:true});
+    }
 }
 function syncRegistryCardsInPlace(){
     // 只同步现有卡片的可见 DOM；卡片身份和网格节点保持不变，避免滚动位置漂移。
@@ -4932,10 +5230,57 @@ async function syncRegistryOnReveal(){
         registrySyncBusy = false;
     }
 }
+function scheduleNextRegistryAutoPoll(){
+    clearTimeout(registryAutoPollTimer);
+    registryAutoPollTimer = 0;
+    if(registryAutoPollDisposed) return;
+    registryAutoPollTimer = window.setTimeout(async () => {
+        registryAutoPollTimer = 0;
+        if(registryAutoPollDisposed) return;
+        await pollRegistryAutomaticIndex().catch(() => {});
+        if(!registryAutoPollDisposed) scheduleNextRegistryAutoPoll();
+    }, registryIndexPollIntervalMs());
+}
+function stopRegistryAutomaticIndexPolling(){
+    registryAutoPollDisposed = true;
+    clearTimeout(registryAutoPollTimer);
+    registryAutoPollTimer = 0;
+    clearInterval(inboxBadgeTimer);
+    inboxBadgeTimer = 0;
+    if(registryAutoPollVisibilityBound && registryAutoPollVisibilityHandler && typeof document !== 'undefined'){
+        document.removeEventListener('visibilitychange', registryAutoPollVisibilityHandler);
+        registryAutoPollVisibilityBound = false;
+        registryAutoPollVisibilityHandler = null;
+    }
+}
 function startRegistryAutomaticIndexPolling(){
-    clearInterval(registryAutoPollTimer);
+    registryAutoPollDisposed = false;
+    clearTimeout(registryAutoPollTimer);
+    registryAutoPollTimer = 0;
     registryObservedJobKey = registryStatusJobKey();
-    registryAutoPollTimer = window.setInterval(() => pollRegistryAutomaticIndex().catch(() => {}),5000);
+    // 冷启动立即检查当前 /status 是否存在运行中或已中断的后台索引任务
+    const bootActive = normalizeIndexJobRecord(registryStatus?.overview?.active_job);
+    const bootLast = normalizeIndexJobRecord(registryStatus?.overview?.last_job);
+    if(bootActive && REGISTRY_INDEX_ACTIVE_STATES.has(bootActive.status)){
+        const progressText = `后台索引中：已扫描 ${bootActive.scanned} 项`;
+        updateActiveIndexJobProgress(bootActive.id, bootActive.sourceName, bootActive.status, bootActive.scanned, progressText);
+        setStatus(progressText, {indexSticky:true});
+    } else if(!bootActive && bootLast && bootLast.status === 'interrupted'){
+        handleInterruptedIndexJob(registryStatus?.overview?.last_job, bootLast.sourceName);
+    }
+    if(!registryAutoPollVisibilityBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function'){
+        registryAutoPollVisibilityHandler = () => {
+            if(registryAutoPollDisposed || document.hidden) return;
+            clearTimeout(registryAutoPollTimer);
+            registryAutoPollTimer = 0;
+            void pollRegistryAutomaticIndex().catch(() => {}).finally(() => {
+                if(!registryAutoPollDisposed) scheduleNextRegistryAutoPoll();
+            });
+        };
+        document.addEventListener('visibilitychange', registryAutoPollVisibilityHandler);
+        registryAutoPollVisibilityBound = true;
+    }
+    scheduleNextRegistryAutoPoll();
     clearInterval(inboxBadgeTimer);
     // 【QIN-547】收集箱角标：不在收集箱视图时低频刷新未读数，新素材到达即更新角标。
     inboxBadgeTimer = window.setInterval(async () => {
@@ -6043,7 +6388,10 @@ function renderRegistryOverviewStats(){
         {id:'lut', name:'LUT', nav:true, icon:'palette'},
     ];
     return `<section class="registry-overview-stats" aria-label="资产统计">${stats.map(stat => {
-        const ratio = globalTotal ? Math.round(Number(stat.value || 0) / globalTotal * 100) : 0;
+        const statValue = Number(stat.value || 0);
+        const ratio = globalTotal ? Math.round(statValue / globalTotal * 100) : 0;
+        const ratioText = statValue > 0 && ratio === 0 ? '<1%' : `${ratio}%`;
+        const meterRatio = statValue > 0 && ratio === 0 ? 1 : Math.min(100, Math.max(0, ratio));
         // 【QIN-569 AC3/AC4】统计卡选中态跟随真实目的地：导航入口看 activeTab；画布卡在画布资产视图时点亮；
         // 其余统计卡必须仍处于资产总览（registry）才允许点亮，避免切换到项目/剧本/提示词后 LUT 等高亮残留。
         const active = stat.nav
@@ -6058,7 +6406,7 @@ function renderRegistryOverviewStats(){
             return `<button type="button" class="registry-stat-card is-nav ${active ? 'active' : ''}" data-registry-nav="${escapeAttr(stat.id)}" aria-label="${escapeAttr(stat.name)}" title="${escapeAttr(stat.name)}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${escapeHtml(stat.name)}</small></span></button>`;
         }
         // 双行结构：第 1 行名称 + 占比，第 2 行「图标 + 数量」与高光渐变进度条。
-        return `<button type="button" class="registry-stat-card ${stat.primary ? 'primary' : ''} ${active ? 'active' : ''} ${Number(stat.value || 0) === 0 ? 'is-empty' : ''}" data-registry-stat="${escapeAttr(stat.id)}" aria-pressed="${active}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${stat.name}</small><strong>${Number(stat.value || 0).toLocaleString('zh-CN')}</strong></span><em>${stat.primary ? '统一资产索引' : `${ratio}%`}</em><span class="registry-stat-meter" aria-hidden="true"><span style="--vault-ratio:${Math.min(100, Math.max(0, ratio))}%"></span></span></button>`;
+        return `<button type="button" class="registry-stat-card ${stat.primary ? 'primary' : ''} ${active ? 'active' : ''} ${statValue === 0 ? 'is-empty' : ''}" data-registry-stat="${escapeAttr(stat.id)}" aria-pressed="${active}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${stat.name}</small><strong>${statValue.toLocaleString('zh-CN')}</strong></span><em>${stat.primary ? '统一资产索引' : ratioText}</em><span class="registry-stat-meter" aria-hidden="true"><span style="--vault-ratio:${meterRatio}%"></span></span></button>`;
     }).join('')}</section>`;
 }
 function renderRegistryOverview(){
@@ -8168,9 +8516,12 @@ function gwAssetTreeSnapshot(){
 
         const facetRoot = (registryFacets.roots || []).find(r => (
             String(r.id || '') === root.id || (Array.isArray(root.aliases) && root.aliases.includes(String(r.id || '')))
+        )) || (registryStatus?.overview?.roots || []).find(r => (
+            String(r.id || '') === root.id || (Array.isArray(root.aliases) && root.aliases.includes(String(r.id || '')))
         ));
-        const hasFacet = Boolean(facetRoot && facetRoot.count != null);
-        const count = hasFacet ? Number(facetRoot.count) : (root.count != null ? Number(root.count) : '');
+        const facetRootCount = facetRoot ? (facetRoot.count ?? facetRoot.asset_count) : null;
+        const hasFacet = Boolean(facetRoot && facetRootCount != null);
+        const count = hasFacet ? Number(facetRootCount) : (root.count != null ? Number(root.count) : '');
         const loading = !hasFacet && root.count == null;
         const offline = String(root.availability || '').toLowerCase() === 'offline' || String(facetRoot?.availability || '').toLowerCase() === 'offline';
         const facetHidden = Boolean(facetRoot?.assets_hidden || root.assets_hidden);
@@ -8961,6 +9312,7 @@ function renderRegistryManager(){
         ${embeddedVault ? '' : renderRegistryToolbar(null, registryCategoryLabel(registryStatCategory), `${registryProjectFilterId ? `【项目: ${projects.find(item => item.id === registryProjectFilterId)?.name || registryProjectFilterId}】` : ''}${registryTotalSummary(visible.length)}${registryTotalKnown && registryTotal > visible.length ? `，当前显示 ${visible.length} 项` : ''}`, {allowUrl:true,hideHeading:true})}
         ${renderRegistryFilterChips()}
         ${registryBootstrapError ? `<div class="registry-bootstrap-error" role="alert" data-registry-bootstrap-error><i data-lucide="alert-triangle"></i><span>统一资产注册表加载失败：${escapeHtml(registryBootstrapError)}</span><button class="hw-btn btn-size-sm" type="button" data-registry-bootstrap-retry>重试</button></div>` : ''}
+        <div data-registry-index-interrupted-host>${renderRegistryIndexInterruptedBanner()}</div>
         ${renderBoardMigrationNotice()}
         <div class="registry-fresh-notice" data-registry-fresh-notice></div>
         <div class="content-scroll registry-assets-scroll" data-registry-zoom-area aria-busy="${registryLoading ? 'true' : 'false'}">${renderRegistryAssetSections(visible, null, registryNavFolderActive() ? `“${registryNavFolderLabel() || '该目录'}”暂无已索引素材。素材进入统一索引后会自动显示在这里，可在设置中触发索引或等待后台扫描。` : '没有符合条件的资产。可以清空排除条件。')}${renderRegistryPagination()}<button type="button" class="registry-scroll-top" data-registry-scroll-top aria-label="回到顶部" hidden><i data-lucide="arrow-up"></i></button></div>
@@ -9840,6 +10192,15 @@ async function handleClick(event){
     if(retireTarget){
         const [boardId, sourceId] = String(retireTarget.dataset.boardMigrationRetire || '').split('::');
         void gwCall('organize', 'retireLegacySource', boardId, sourceId).catch(err => setStatus(err?.message || '不再迁移失败'));
+        return;
+    }
+    if(target.closest?.('[data-registry-index-retry]')){
+        void retryInterruptedIndexJob();
+        return;
+    }
+    if(target.closest?.('[data-registry-index-interrupted-dismiss]')){
+        if(interruptedIndexJobState?.jobId) dismissedInterruptedJobIds.add(interruptedIndexJobState.jobId);
+        clearInterruptedIndexJobState();
         return;
     }
     if(target.closest?.('[data-registry-bootstrap-retry]')){
@@ -13588,6 +13949,7 @@ async function applyRegistryBrowseSessionScroll(desired){
     if(area){ area.scrollTop = desired; scheduleRegistryVirtualWindow(); }
 }
 window.addEventListener('pagehide', () => {
+    stopRegistryAutomaticIndexPolling();
     saveRegistryBrowseSession();
     GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
     GW_DEFERRED.recycle?.invalidateRecycleOperations?.();

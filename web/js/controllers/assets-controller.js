@@ -1204,11 +1204,10 @@ window.WorkbenchAssets = (() => {
     overview?.closest('.asset-shell-overview-card')?.classList.toggle('active', registryActive);
   }
 
-  // 【QIN-603 AC3】结构没变、只有计数/徽标变了：就地改文本节点。
-  // 返回 false 表示某一行与现有 DOM 不匹配（例如多了子目录节点），交回整树重建，不硬改。
+  // 【QIN-603 AC3 / QIN-790】结构没变、只有计数/徽标变了：递归就地改父根与展开子目录文本节点。
+  // 返回 false 表示某一行与现有 DOM 不匹配（例如新增/删减子目录节点），交回整树重建，不硬改。
   function patchSidebarCounts(rows) {
     for (const row of rows) {
-      if (Array.isArray(row.children) && row.children.length) return false;
       const button = categories.querySelector(`[data-asset-tree-entry="${CSS.escape(String(row.key || ''))}"]`);
       if (!button) return false;
       const badgeEl = button.querySelector('.asset-shell-nav-badge');
@@ -1217,19 +1216,30 @@ window.WorkbenchAssets = (() => {
       if (wantBadge) {
         if (!badgeEl || countEl) return false;
         if (badgeEl.textContent !== wantBadge) badgeEl.textContent = wantBadge;
-        continue;
+      } else {
+        const hasCount = row.count !== '' && row.count !== undefined && row.count !== null && Number(row.count) >= 0;
+        if (hasCount) {
+          if (badgeEl || !countEl) return false;
+          const want = Number(row.count).toLocaleString('zh-CN');
+          if (countEl.textContent !== want) countEl.textContent = want;
+        } else if (badgeEl || countEl) {
+          return false;
+        }
       }
-      const hasCount = row.count !== '' && row.count !== undefined && row.count !== null && Number(row.count) >= 0;
-      if (hasCount) {
-        if (badgeEl) return false;
-        if (!countEl) return false;
-        const want = Number(row.count).toLocaleString('zh-CN');
-        if (countEl.textContent !== want) countEl.textContent = want;
-        continue;
+      if (Array.isArray(row.children) && row.children.length) {
+        if (!patchSidebarCounts(row.children)) return false;
       }
-      if (badgeEl || countEl) return false;
     }
     return true;
+  }
+
+  function sumDirectChildCounts(children) {
+    if (!Array.isArray(children) || !children.length) return 0;
+    return children.reduce((total, child) => {
+      const own = Number(child?.count);
+      if (Number.isFinite(own) && own > 0) return total + own;
+      return total + sumDirectChildCounts(child?.children);
+    }, 0);
   }
 
   // 应用内嵌页推送的树快照：渲染收集箱 + 挂载资源（统一资源库总文件夹与物理子目录树）。
@@ -1272,8 +1282,16 @@ window.WorkbenchAssets = (() => {
       const hasChildren = root.expanded
         ? filteredChildren.length > 0
         : Boolean(root.hasChildren);
+      // QIN-790：防止父根计数滞后为 0 而其下已展开子目录之和 > 0 出现倒挂
+      const rawCount = root.count;
+      const childSum = sumDirectChildCounts(root.children);
+      let resolvedCount = rawCount;
+      if (childSum > 0 && (rawCount === '' || rawCount === null || rawCount === undefined || Number(rawCount) < childSum)) {
+        resolvedCount = childSum;
+      }
       return {
         ...root,
+        count: resolvedCount,
         children: filteredChildren,
         hasChildren,
       };

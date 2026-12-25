@@ -232,6 +232,52 @@ def get_registry_root(
     }
 
 
+_STATUS_INDEX_JOB_TYPES = frozenset({"asset.index", "asset.index.sync"})
+_STATUS_ACTIVE_JOB_STATES = frozenset({"queued", "running"})
+
+
+def _project_status_index_job(job: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """QIN-790：向前端 /status 投影统一字段的只读索引任务摘要。"""
+    if not isinstance(job, dict):
+        return None
+    job_id = str(job.get("job_id") or job.get("id") or "")
+    if not job_id:
+        return None
+    progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    scanned_raw = result.get("scanned")
+    if scanned_raw is None:
+        scanned_raw = progress.get("scanned")
+    if scanned_raw is None:
+        scanned_raw = job.get("scanned")
+    if scanned_raw is None:
+        scanned_raw = job.get("indexed_count", 0)
+    scanned = int(scanned_raw or 0)
+    roots_raw = job.get("roots")
+    if not isinstance(roots_raw, list):
+        req = job.get("request") if isinstance(job.get("request"), dict) else {}
+        roots_raw = req.get("roots") if isinstance(req.get("roots"), list) else result.get("roots")
+    roots = [str(item) for item in (roots_raw or []) if str(item or "").strip()]
+    return {
+        "id": job_id,
+        "job_id": job_id,
+        "job_type": str(job.get("job_type") or ""),
+        "name": str(job.get("name") or ""),
+        "status": str(job.get("status") or ""),
+        "phase": str(job.get("phase") or progress.get("phase") or ""),
+        "version": int(job.get("version") or 1),
+        "scanned": scanned,
+        "indexed_count": scanned,
+        "progress": progress,
+        "result": result or None,
+        "error_code": job.get("error_code"),
+        "created_at": job.get("created_at"),
+        "updated_at": job.get("updated_at"),
+        "finished_at": job.get("finished_at") or job.get("updated_at"),
+        "roots": roots,
+    }
+
+
 @router.get("/status", summary="读取素材注册表状态", status_code=status.HTTP_200_OK)
 def get_registry_status(
     authorization: Optional[str] = Header(None),
@@ -246,11 +292,39 @@ def get_registry_status(
         for asset in raw['assets'].values()
     )
     snapshot = repo.features_snapshot()
+    index_listing = index_jobs.service().listing(actor)
     combined_jobs = sorted(
-        index_jobs.service().listing(actor) + dedup_confirm.service().listing(actor),
+        index_listing + dedup_confirm.service().listing(actor),
         key=lambda item: str(item.get("created_at") or ""),
         reverse=True,
     )[:100]
+    status_index_jobs = sorted(
+        [
+            item for item in index_listing
+            if str(item.get("job_type") or "") in _STATUS_INDEX_JOB_TYPES
+        ],
+        key=lambda item: str(item.get("created_at") or ""),
+        reverse=True,
+    )
+    active_job = _project_status_index_job(
+        next(
+            (
+                item for item in status_index_jobs
+                if str(item.get("status") or "") in _STATUS_ACTIVE_JOB_STATES
+            ),
+            None,
+        )
+    )
+    last_job = _project_status_index_job(status_index_jobs[0] if status_index_jobs else None)
+    overview_roots = [
+        {
+            **item,
+            "count": int(item.get("count") or 0),
+            "asset_count": int(item.get("count") or 0),
+        }
+        for item in (index_jobs.root_facets() or [])
+        if isinstance(item, dict)
+    ]
     return {
         "ready": True,
         "backend": "json-state",
@@ -261,7 +335,9 @@ def get_registry_status(
             "assets": visible_count,
             "projects": len({e.get("project_id") for e in raw["project_entities"].values()}),
             "canvases": 0,
-            "roots": [],
+            "roots": overview_roots,
+            "active_job": active_job,
+            "last_job": last_job,
             "features": [
                 {"id": key, "name": FEATURE_NAMES.get(key, key), "enabled": bool(value),
                  "data_status": DATA_STATUS_OK}
