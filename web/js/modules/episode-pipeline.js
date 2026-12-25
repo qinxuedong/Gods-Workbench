@@ -108,7 +108,7 @@
     window.AuraTraceBus.publish({tag, summary, detail, agentId, route: agentId === 'script-03' ? SCRIPT_ARCHITECT_ROUTE : 'episode-pipeline', operation: operation || auraOperation(stageKey, ''), stage: stageKey, status, scope: auraScope(pipeline, stageKey)});
   }
   function readWorkspace(pipeline) { if (!pipeline) return {}; try { const raw = JSON.parse(localStorage.getItem(`${WORKSPACE_KEY}:${pipeline.pipeline_id}`) || '{}'); return raw && typeof raw === 'object' ? raw : {}; } catch (_) { return {}; } }
-  function writeWorkspace(pipeline, value) { if (!pipeline) return; try { localStorage.setItem(`${WORKSPACE_KEY}:${pipeline.pipeline_id}`, JSON.stringify(value || {})); } catch (_) {} }
+  function writeWorkspace(pipeline, value) { if (!pipeline) return; try { localStorage.setItem(`${WORKSPACE_KEY}:${pipeline.pipeline_id}`, JSON.stringify(serializeWorkspaceForStorage(value))); } catch (_) {} }
   function readScriptAssets() { try { const value = JSON.parse(localStorage.getItem(SCRIPT_ASSET_KEY) || '[]'); return Array.isArray(value) ? value : []; } catch (_) { return []; } }
   function archiveScriptAsset(pipeline, text) { const content = String(text || '').trim(); if (!pipeline || !content) return; const assets = readScriptAssets(); if (assets.some(item => item.pipelineId === pipeline.pipeline_id && item.content === content)) return; assets.unshift({id: `script:${pipeline.pipeline_id}:${Date.now()}`, pipelineId: pipeline.pipeline_id, projectId: state.projectId, title: `${pipeline.title || '未命名剧集'} · 剧本`, name: `${pipeline.title || '未命名剧集'}.md`, kind: 'script', format: 'md', content, createdAt: Date.now()}); try { localStorage.setItem(SCRIPT_ASSET_KEY, JSON.stringify(assets.slice(0, 100))); } catch (_) {} }
   function stageResultText(stage) { return String(stage?.result?.output_text || '').trim(); }
@@ -3723,6 +3723,15 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       }
     } catch (_) {}
   }
+  function serializeWorkspaceForStorage(value) {
+    if (!value || typeof value !== 'object') return {};
+    const copy = {...value};
+    if (copy.assetsLocalDraftOnly && Array.isArray(copy.localAssetsDraft) && copy.localAssetsDraft.length && Array.isArray(copy.backendAssetsMirror)) {
+      copy.assets = copy.backendAssetsMirror;
+    }
+    delete copy.backendAssetsMirror;
+    return copy;
+  }
   function buildLocalData(pipeline) {
     const value = readWorkspace(pipeline);
     if (pipeline && !isDemoPreviewMode(pipeline)) cleanupDemoPollutedAssets(pipeline, value);
@@ -3755,7 +3764,14 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       rawAssets = [];
     }
     const usedAssetIds = new Set();
-    value.assets = rawAssets.map((item, index) => ({...item, id: uniqueAssetId(item, index, usedAssetIds)}));
+    const backendMirror = rawAssets.map((item, index) => ({...item, id: uniqueAssetId(item, index, usedAssetIds)}));
+    const rawDraftAssets = Array.isArray(value.localAssetsDraft) ? value.localAssetsDraft : [];
+    const safeDraftAssets = isDemoPreviewMode(pipeline) ? rawDraftAssets : rawDraftAssets.filter(item => !isDemoPollutionAsset(item));
+    const usedDraftIds = new Set();
+    value.localAssetsDraft = safeDraftAssets.map((item, index) => ({...item, id: uniqueAssetId(item, index, usedDraftIds)}));
+    value.backendAssetsMirror = backendMirror;
+    const hasLockedLocalDraft = !isDemoPreviewMode(pipeline) && Boolean(value.assetsLocalDraftOnly) && value.localAssetsDraft.length > 0;
+    value.assets = hasLockedLocalDraft ? value.localAssetsDraft : backendMirror;
     value.storyboard = value.storyboard && typeof value.storyboard === 'object' ? value.storyboard : {outline: '', shots: [], review: null};
     value.storyboard.shots = Array.isArray(value.storyboard.shots) ? value.storyboard.shots : [];
     value.videoScripts = Array.isArray(value.videoScripts) ? value.videoScripts : [];
@@ -3769,7 +3785,8 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     if (stage.stage === 'script') {
       const backendText = backendScriptText(pipeline);
       const hasBackbone = stageHasContentModel(findBackboneStage(pipeline, 'S2'));
-      if (!hasBackbone && stageStatusNormalized(stage.status) === 'completed' && data.scriptOutput) {
+      const normStatus = stageStatusNormalized(stage.status);
+      if (!hasBackbone && (normStatus === 'completed' || normStatus === 'cancelled' || Boolean(data.scriptLocalLocked)) && data.scriptOutput) {
         return data.scriptOutput;
       }
       if (state.scriptEditorMode === 'edit' && data.scriptOutput) return data.scriptOutput;
@@ -3823,9 +3840,14 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     const s2MetaText = s2Text
       ? `当前已保存 S2 剧本：${s2Text.length} 字（版本 v${s2Version}）`
       : (data.scriptOutput ? `后端 S2 暂无剧本（本地草稿 ${data.scriptOutput.length} 字，提取时将先同步到 S2）` : '当前尚无已保存 S2 剧本，请先在 01 剧本生成并保存');
+    const draftAssetsCount = Array.isArray(data?.localAssetsDraft) ? data.localAssetsDraft.length : 0;
+    const backendAssetsCount = isDemoPreviewMode(pipeline) ? 0 : backendS3Assets(pipeline).length;
+    const localDraftSummary = draftAssetsCount
+      ? `本地草稿未入库（当前展示 ${draftAssetsCount} 项本地草稿${backendAssetsCount ? `，后端已存 ${backendAssetsCount} 项未改动` : ''}）：`
+      : '本地草稿未入库：';
     const localDraftBanner = (!activeExtraction && data?.assetsLocalDraftOnly)
       ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border" data-assets-local-draft-banner style="background: var(--surface-elevated, rgba(245,158,11,0.1)); border-color: var(--accent-gold-border, rgba(245,158,11,0.4)); color: var(--text-primary, inherit);">
-          <span class="font-body gw-type-body-sm">本地草稿未入库：${esc(LEGACY_STAGE_LOCKED_MSG)}</span>
+          <span class="font-body gw-type-body-sm">${esc(localDraftSummary)}${esc(LEGACY_STAGE_LOCKED_MSG)}</span>
         </div>`
       : '';
     const extractionBanner = activeExtraction
@@ -4097,6 +4119,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         if (isCancelled()) throw makeAbortError();
         const local = readWorkspace(reloaded);
         local.assets = contentObj.assets;
+        local.localAssetsDraft = [];
         local.assetsSyncedAt = Date.now();
         local.assetsSyncedVersion = nextVersion;
         local.assetsLocalDraftOnly = false;
@@ -4116,7 +4139,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     const markLegacyLockedDraft = (targetPipeline, lockedStatus) => {
       const local = readWorkspace(targetPipeline);
       if (upperCode === 'S3' && Array.isArray(contentPayload?.assets)) {
-        local.assets = contentPayload.assets;
+        local.localAssetsDraft = contentPayload.assets;
         local.assetsLocalDraftOnly = true;
         local.assetsLockedStatus = lockedStatus;
       } else if (upperCode === 'S2') {
@@ -4147,6 +4170,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     if (upperCode === 'S3' && Array.isArray(contentPayload?.assets)) {
       const local = readWorkspace(reloaded);
       local.assets = contentPayload.assets;
+      local.localAssetsDraft = [];
       local.assetsSyncedAt = Date.now();
       local.assetsLocalDraftOnly = false;
       local.assetsLockedStatus = '';
