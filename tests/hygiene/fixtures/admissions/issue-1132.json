@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1132,
+  "authorization_basis": "GitHub Issue #1132 (QIN-788), fix mapped-drive document content read 403 by removing redundant root_id-less path re-resolution, 2026-12-25",
+  "files": [
+    "gw/api/routes_asset_library_b4.py",
+    "gw/asset_library/repository.py",
+    "gw/asset_registry/repository.py",
+    "tests/contracts/assets/test_qin_788_mapped_drive_content_access.py",
+    "tests/hygiene/fixtures/admissions/issue-1132.json"
+  ],
+  "notes": "按 QIN-788 (#1132) 验收口径及 PM 2026-12-25 扩权裁决，在 gw/asset_registry/repository.py 提供单一受管正文解析入口 resolve_content_file，去除 routes_asset_library_b4._content_path 及 gw/asset_library/repository.py 受管调用链路对已展开 UNC 路径的二次无 root_id resolve_within_roots 调用（外部裸路径调用仍强制走 _safe_document_path 校验），并补齐映射盘读/写/版本恢复与安全边界回归测试；未放宽 storage._same_path_namespace，未修改受控二进制或基础账本。"
+}
