@@ -657,11 +657,16 @@ _SCAN_BASELINE_TOP_FIELDS = (
     "hash_mode",
     "full_sha256_cache",
     "duration",
+    "width",
+    "height",
+    "codec",
 )
 _SCAN_BASELINE_META_FIELDS = (
     "generation",
     "video_metadata",
     "video_segments",
+    "image_metadata",
+    "audio_metadata",
     "lut",
 )
 

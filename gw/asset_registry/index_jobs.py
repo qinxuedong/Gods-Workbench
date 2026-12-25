@@ -88,6 +88,29 @@ HASH_MODE_SAMPLED = "sampled"
 VIDEO_SUFFIXES = frozenset(
     {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".flv", ".wmv"}
 )
+IMAGE_PROBE_SUFFIXES = frozenset(
+    {
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+        ".bmp",
+        ".tif",
+        ".tiff",
+        ".heic",
+        ".heif",
+        ".avif",
+        ".jxl",
+        ".psd",
+        ".hdr",
+        ".exr",
+        ".ico",
+    }
+)
+AUDIO_PROBE_SUFFIXES = frozenset(
+    {".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".aiff", ".aif", ".wma", ".opus"}
+)
 # 扫描进度落盘节流：除每 25 项外，距上次落盘超过该秒数也落盘。小样本里单个
 # 视频探针/哈希可能耗时数秒，只按批次落盘会让运行中的 scanned 恒为 0。
 PROGRESS_MIN_INTERVAL_SECONDS = 1.0
@@ -1289,12 +1312,15 @@ def _merge_reindexed_fields(
             "width",
             "height",
             "frame_rate",
+            "codec",
         ):
             existing.pop(stale, None)
         stale_metadata = existing.get("metadata")
         if isinstance(stale_metadata, dict):
             stale_metadata.pop("video_segments", None)
             stale_metadata.pop("video_metadata", None)
+            stale_metadata.pop("image_metadata", None)
+            stale_metadata.pop("audio_metadata", None)
         existing["scan_version"] = item_version
         changed = True
     scan_fields = (
@@ -1365,6 +1391,36 @@ def _merge_reindexed_fields(
                 if existing.get(detail_field) != detail_value:
                     existing[detail_field] = detail_value
                     changed = True
+        if "image_metadata" in scanned_metadata:
+            scanned_image = scanned_metadata.get("image_metadata")
+            current_image = current_metadata.get("image_metadata")
+            if isinstance(scanned_image, dict) and (
+                scanned_image.get("status") == "complete" or not current_image
+            ):
+                if current_metadata.get("image_metadata") != scanned_image:
+                    current_metadata["image_metadata"] = scanned_image
+                    changed = True
+                for detail_field, detail_value in image_detail_fields(
+                    scanned_metadata
+                ).items():
+                    if existing.get(detail_field) != detail_value:
+                        existing[detail_field] = detail_value
+                        changed = True
+        if "audio_metadata" in scanned_metadata:
+            scanned_audio = scanned_metadata.get("audio_metadata")
+            current_audio = current_metadata.get("audio_metadata")
+            if isinstance(scanned_audio, dict) and (
+                scanned_audio.get("status") == "complete" or not current_audio
+            ):
+                if current_metadata.get("audio_metadata") != scanned_audio:
+                    current_metadata["audio_metadata"] = scanned_audio
+                    changed = True
+                for detail_field, detail_value in audio_detail_fields(
+                    scanned_metadata
+                ).items():
+                    if existing.get(detail_field) != detail_value:
+                        existing[detail_field] = detail_value
+                        changed = True
         if "lut" in scanned_metadata:
             if current_metadata.get("lut") != scanned_metadata["lut"]:
                 current_metadata["lut"] = scanned_metadata["lut"]
@@ -1610,6 +1666,91 @@ def video_detail_fields(metadata: dict | None) -> dict:
     if math.isfinite(frame_rate) and frame_rate > 0:
         fields["frame_rate"] = round(frame_rate, 6)
     return fields
+
+
+def image_detail_fields(metadata: dict | None) -> dict:
+    """把 ``metadata.image_metadata`` 的技术字段投影成资产顶层扁平字段。"""
+    image = (metadata or {}).get("image_metadata")
+    if not isinstance(image, dict) or image.get("status") != "complete":
+        return {}
+    fields: dict[str, int | str] = {}
+    try:
+        width = int(image.get("width") or 0)
+        height = int(image.get("height") or 0)
+    except (TypeError, ValueError):
+        width = height = 0
+    if width > 0 and height > 0:
+        fields["width"] = width
+        fields["height"] = height
+    codec = str(image.get("codec") or "").strip()
+    if codec:
+        fields["codec"] = codec
+    return fields
+
+
+def audio_detail_fields(metadata: dict | None) -> dict:
+    """把 ``metadata.audio_metadata`` 的技术字段投影成资产顶层扁平字段。"""
+    audio = (metadata or {}).get("audio_metadata")
+    if not isinstance(audio, dict) or audio.get("status") != "complete":
+        return {}
+    fields: dict[str, float | str] = {}
+    try:
+        duration = float(audio.get("duration_sec") or 0)
+    except (TypeError, ValueError):
+        duration = 0.0
+    if math.isfinite(duration) and duration > 0:
+        fields["duration"] = round(duration, 6)
+    codec = str(audio.get("codec") or "").strip()
+    if codec:
+        fields["codec"] = codec
+    return fields
+
+
+def _image_index_data(path: Path) -> dict:
+    """为本地图片提取技术元数据；解析失败优雅降级，不阻断入库。"""
+    try:
+        media_probe = importlib.import_module("gw.asset_registry.media_probe")
+        probed = media_probe.probe_image_metadata(path)
+    except Exception:  # noqa: BLE001 - 任何探针异常均降级为 unavailable
+        probed = {"status": "unavailable", "reason_code": "IMAGE_PROBE_FAILED"}
+    if not isinstance(probed, dict):
+        probed = {"status": "unavailable", "reason_code": "IMAGE_PROBE_FAILED"}
+    return {"metadata": {"image_metadata": probed}, "duration": None}
+
+
+def _audio_index_data(path: Path) -> dict:
+    """为本地音频提取技术元数据；解析失败优雅降级，不阻断入库。"""
+    try:
+        media_probe = importlib.import_module("gw.asset_registry.media_probe")
+        probed = media_probe.probe_audio_metadata(path)
+    except Exception:  # noqa: BLE001 - 任何探针异常均降级为 unavailable
+        probed = {"status": "unavailable", "reason_code": "AUDIO_PROBE_FAILED"}
+    if not isinstance(probed, dict):
+        probed = {"status": "unavailable", "reason_code": "AUDIO_PROBE_FAILED"}
+    duration = None
+    if probed.get("status") == "complete":
+        try:
+            raw_duration = float(probed.get("duration_sec") or 0)
+        except (TypeError, ValueError):
+            raw_duration = 0.0
+        if math.isfinite(raw_duration) and raw_duration > 0:
+            duration = round(raw_duration, 6)
+    return {"metadata": {"audio_metadata": probed}, "duration": duration}
+
+
+def _record_media_metadata_warning(summary: dict, metadata: dict | None) -> bool:
+    """记录图片/音频探针降级原因分布，不计入 enrich.failed、不中断任务。"""
+    if not isinstance(metadata, dict):
+        return False
+    for key in ("image_metadata", "audio_metadata"):
+        meta = metadata.get(key)
+        if isinstance(meta, dict) and meta.get("status") == "unavailable":
+            reasons = dict(summary.get("media_metadata_failure_reasons", {}))
+            reason = str(meta.get("reason_code") or "MEDIA_PROBE_FAILED")
+            reasons[reason] = reasons.get(reason, 0) + 1
+            summary["media_metadata_failure_reasons"] = reasons
+            return True
+    return False
 
 
 def _video_index_data(path: Path) -> tuple[dict, float | None]:
@@ -3662,12 +3803,7 @@ class IndexJobs:
             and job["status"] not in ("succeeded", "cancelled")
             and not (isinstance(receipt, dict) and receipt.get("enrich_pending"))
         ):
-            job.update(
-                status="succeeded",
-                phase="completed",
-                result=receipt,
-                error_code=None,
-            )
+            self._mark_job_succeeded(job, result=receipt)
             # QIN-781 R1（B4）：进度落盘失败时 job.enrich 可能停在初始摘要；
             # 终态收据已带最终 enrich 摘要，投影成功时一并回填，避免冷读不一致。
             projected_enrich = receipt.get("enrich") if isinstance(receipt, dict) else None
@@ -5494,6 +5630,16 @@ class IndexJobs:
         metadata, duration = _video_index_data(Path(task["path"]))
         return {"metadata": metadata, "duration": duration}
 
+    def _enrich_media_meta_value(self, task):
+        """QIN-787：提取图片/音频基础技术元数据，异常在探针内优雅降级。"""
+        media_kind = str(task.get("media_meta_kind") or "")
+        path = Path(task["path"])
+        if media_kind == "image":
+            return _image_index_data(path)
+        if media_kind == "audio":
+            return _audio_index_data(path)
+        return {"metadata": {}, "duration": None}
+
     def _enrich_hash_value(self, task, job_id, attempt):
         """复用既有哈希口径（含防篡改三件套），仅把分块放宽到 8 MiB。"""
         from gw.asset_registry.dedup_confirm import build_full_sha256_cache
@@ -5580,6 +5726,8 @@ class IndexJobs:
                         with _EnrichVideoLease(heartbeat, size_bytes=size_bytes) as lease:
                             with observe_scene_timeout(lease.extend_to):
                                 value = self._enrich_video_value(task)
+                    elif kind == "media_meta":
+                        value = self._enrich_media_meta_value(task)
                     else:
                         value = self._enrich_hash_value(task, job_id, attempt)
                     heartbeat.beat()
@@ -5654,6 +5802,7 @@ class IndexJobs:
             task = tasks[index]
             item = files[task["index"]]
             video = results[index].get("video")
+            media_meta = results[index].get("media_meta")
             hashed = results[index].get("hash")
             if video is not None:
                 metadata = dict(item.get("metadata") or {})
@@ -5663,6 +5812,14 @@ class IndexJobs:
                     item["duration"] = video["duration"]
                 # 详情面板读顶层技术字段；口径与扫描期一致，统一走同一投影。
                 item.update(video_detail_fields(metadata))
+            if media_meta is not None:
+                metadata = dict(item.get("metadata") or {})
+                metadata.update(media_meta["metadata"])
+                item["metadata"] = metadata
+                if media_meta.get("duration") is not None:
+                    item["duration"] = media_meta["duration"]
+                item.update(image_detail_fields(metadata))
+                item.update(audio_detail_fields(metadata))
             if hashed is not None:
                 item.update(hashed)
             batch.append(item)
@@ -5897,11 +6054,16 @@ class IndexJobs:
 
         video_pending = Queue()
         hash_pending = Queue()
+        media_meta_pending = Queue()
         completed = Queue()
         stop = threading.Event()
         results = {index: {} for index in range(len(tasks))}
         needed = {
-            index: int(task["want_video"]) + int(task["want_hash"])
+            index: (
+                int(bool(task.get("want_video")))
+                + int(bool(task.get("want_hash")))
+                + int(bool(task.get("want_media_meta")))
+            )
             for index, task in enumerate(tasks)
         }
         ready = set()
@@ -6040,6 +6202,32 @@ class IndexJobs:
                     reuse_stats["video_reused"] += 1
                 else:
                     video_pending.put(index)
+            if task.get("want_media_meta"):
+                media_kind = str(task.get("media_meta_kind") or "")
+                meta_key = (
+                    "image_metadata" if media_kind == "image" else "audio_metadata"
+                )
+                current_media_meta = current_metadata.get(meta_key)
+                media_meta_skipped = bool(
+                    isinstance(current_media_meta, dict)
+                    and current_media_meta.get("status") == "complete"
+                    and unchanged
+                )
+                if media_meta_skipped:
+                    metadata = dict(item.get("metadata") or {})
+                    metadata[meta_key] = current_media_meta
+                    item["metadata"] = metadata
+                    if media_kind == "image":
+                        item.update(image_detail_fields(metadata))
+                    else:
+                        if "duration" in current:
+                            item["duration"] = current["duration"]
+                        item.update(audio_detail_fields(metadata))
+                    needed[index] -= 1
+                    received += 1
+                    _enrich_record_reused(summary, carry, skipped=True)
+                else:
+                    media_meta_pending.put(index)
             if reuse_applied.get(index):
                 if needed[index] == 0:
                     # 复用填补的条目不依赖 worker，直接进入合并落盘队列。
@@ -6076,6 +6264,13 @@ class IndexJobs:
         hash_pool = ThreadPoolExecutor(
             max_workers=hash_workers, thread_name_prefix="gw-enrich-hash"
         )
+        media_meta_pool = (
+            ThreadPoolExecutor(
+                max_workers=hash_workers, thread_name_prefix="gw-enrich-media-meta"
+            )
+            if not media_meta_pending.empty()
+            else None
+        )
         futures = [
             video_pool.submit(
                 self._enrich_worker,
@@ -6103,6 +6298,21 @@ class IndexJobs:
             )
             for _ in range(hash_workers)
         ]
+        if media_meta_pool is not None:
+            futures.extend(
+                media_meta_pool.submit(
+                    self._enrich_worker,
+                    "media_meta",
+                    media_meta_pending,
+                    completed,
+                    stop,
+                    job_id,
+                    attempt,
+                    tasks,
+                    heartbeat,
+                )
+                for _ in range(hash_workers)
+            )
         last_flush = time.monotonic()
         heartbeat.beat()
         last_progress_save = last_flush
@@ -6151,15 +6361,19 @@ class IndexJobs:
                     _enrich_note_failure(summary)
                 else:
                     results[index][kind] = value
-                    scene_failed = kind == "video" and _record_scene_detection_failure(
-                        summary, value["metadata"]
-                    )
-                    if not scene_failed:
-                        # QIN-781：computed 只记本趟真正跑完 worker 的单位；
-                        # QIN-781 R1（B3）：回收上一趟失败名额/抵扣已完成额度。
+                    if kind == "media_meta":
+                        _record_media_metadata_warning(summary, value.get("metadata"))
                         _enrich_record_computed(summary, carry)
                     else:
-                        _enrich_sync_pending(summary)
+                        scene_failed = kind == "video" and _record_scene_detection_failure(
+                            summary, value["metadata"]
+                        )
+                        if not scene_failed:
+                            # QIN-781：computed 只记本趟真正跑完 worker 的单位；
+                            # QIN-781 R1（B3）：回收上一趟失败名额/抵扣已完成额度。
+                            _enrich_record_computed(summary, carry)
+                        else:
+                            _enrich_sync_pending(summary)
                 needed[index] -= 1
                 if needed[index] == 0:
                     ready.add(index)
@@ -6194,8 +6408,13 @@ class IndexJobs:
                 video_pending.put(None)
             for _ in range(hash_workers):
                 hash_pending.put(None)
+            if media_meta_pool is not None:
+                for _ in range(hash_workers):
+                    media_meta_pending.put(None)
             video_pool.shutdown(wait=True)
             hash_pool.shutdown(wait=True)
+            if media_meta_pool is not None:
+                media_meta_pool.shutdown(wait=True)
             for future in futures:
                 with suppress(Exception):
                     future.exception()
@@ -6395,7 +6614,9 @@ class IndexJobs:
             summary = None
             if enrich_tasks:
                 total_units = sum(
-                    int(task["want_video"]) + int(task["want_hash"])
+                    int(bool(task.get("want_video")))
+                    + int(bool(task.get("want_hash")))
+                    + int(bool(task.get("want_media_meta")))
                     for task in enrich_tasks
                 )
                 summary = self._build_enrich_summary(job_id, total_units, attempt)
@@ -6440,9 +6661,17 @@ class IndexJobs:
                                 "hash_mode": asset.get("hash_mode"),
                                 "full_sha256_cache": asset.get("full_sha256_cache"),
                                 "duration": asset.get("duration"),
+                                "width": asset.get("width"),
+                                "height": asset.get("height"),
+                                "codec": asset.get("codec"),
                                 "metadata": {
                                     field: source_metadata[field]
-                                    for field in ("video_segments", "video_metadata")
+                                    for field in (
+                                        "video_segments",
+                                        "video_metadata",
+                                        "image_metadata",
+                                        "audio_metadata",
+                                    )
                                     if field in source_metadata
                                 },
                             }
@@ -6471,9 +6700,17 @@ class IndexJobs:
                                     "hash_mode": asset.get("hash_mode"),
                                     "full_sha256_cache": asset.get("full_sha256_cache"),
                                     "duration": asset.get("duration"),
+                                    "width": asset.get("width"),
+                                    "height": asset.get("height"),
+                                    "codec": asset.get("codec"),
                                     "metadata": {
                                         field: source_metadata[field]
-                                        for field in ("video_segments", "video_metadata")
+                                        for field in (
+                                            "video_segments",
+                                            "video_metadata",
+                                            "image_metadata",
+                                            "audio_metadata",
+                                        )
                                         if field in source_metadata
                                     },
                                 }
@@ -7153,6 +7390,16 @@ class IndexJobs:
                                 item["duration"] = duration
                             # 详情面板读顶层字段；与富化批次同一投影口径。
                             item.update(video_detail_fields(video_metadata))
+                        elif not fast_scan and path.suffix.lower() in IMAGE_PROBE_SUFFIXES:
+                            image_data = _image_index_data(path)
+                            item.setdefault("metadata", {}).update(image_data["metadata"])
+                            item.update(image_detail_fields(item["metadata"]))
+                        elif not fast_scan and path.suffix.lower() in AUDIO_PROBE_SUFFIXES:
+                            audio_data = _audio_index_data(path)
+                            item.setdefault("metadata", {}).update(audio_data["metadata"])
+                            if audio_data.get("duration") is not None:
+                                item["duration"] = audio_data["duration"]
+                            item.update(audio_detail_fields(item["metadata"]))
                         if want_generation and generation_metadata.is_supported_image(
                             path
                         ):
@@ -7295,11 +7542,18 @@ class IndexJobs:
                                     else:
                                         dirty_batch = []
                                         allow_incremental_batches = False
-                        want_video = path.suffix.lower() in VIDEO_SUFFIXES
+                        suffix_lower = path.suffix.lower()
+                        want_video = suffix_lower in VIDEO_SUFFIXES
+                        media_meta_kind = (
+                            "image"
+                            if suffix_lower in IMAGE_PROBE_SUFFIXES
+                            else ("audio" if suffix_lower in AUDIO_PROBE_SUFFIXES else None)
+                        )
+                        want_media_meta = media_meta_kind is not None
                         want_hash = bool(request["hash_files"])
                         # 只有确实需要后台重活的文件才进富化清单：非哈希、
-                        # 非视频的纯快扫保持单阶段一次提交语义。
-                        if fast_scan and (want_video or want_hash):
+                        # 非视频/图片/音频的纯快扫保持单阶段一次提交语义。
+                        if fast_scan and (want_video or want_hash or want_media_meta):
                             enrich_tasks.append(
                                 {
                                     "index": len(files) - 1,
@@ -7314,6 +7568,8 @@ class IndexJobs:
                                     "modified_at": item["modified_at"],
                                     "want_video": want_video,
                                     "want_hash": want_hash,
+                                    "want_media_meta": want_media_meta,
+                                    "media_meta_kind": media_meta_kind,
                                 }
                             )
                         now = time.monotonic()
