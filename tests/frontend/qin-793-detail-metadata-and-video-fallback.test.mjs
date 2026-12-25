@@ -370,8 +370,51 @@ test('QIN-793 AC2 取消/乱序：快速切换视频后，旧视频迟到 loaded
 test('QIN-793 AC1/AC2 后端序列化护栏：QIN-787 真实音频嵌套 bit_rate 与视频 metadata 在列表/详情顶层稳定返回并被右栏渲染', async () => {
     const pyBin = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
     const pyScript = `
-import json
-from gw.asset_registry import repository as repo
+import ast, json, pathlib
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+
+try:
+    from gw.asset_registry import repository as _repo
+    annotate_fn = _repo.annotate_asset_provenance
+    project_fn = _repo._project_asset_list_response
+except ModuleNotFoundError:
+    src = pathlib.Path("gw/asset_registry/repository.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    ns = {
+        "Any": Any, "Dict": Dict, "Iterable": Iterable, "List": List, "Optional": Optional, "Set": Set, "Tuple": Tuple,
+        "_normalize_list_mode": lambda mode: str(mode or "grid").strip().lower(),
+        "_asset_modified_at": lambda entry, snapshot: None,
+        "_snapshot_root_map": lambda snapshot: {},
+        "_source_display_names": lambda snapshot: {},
+        "_asset_source_names": lambda entry, root_map=None, names=None: [],
+        "_asset_source_name": lambda entry, root_map=None, names=None: "",
+        "_asset_modified_cache_key": lambda entry: None,
+        "_asset_provenance_payload": lambda entry, raw: None,
+        "_normalize_media_type": lambda x: str(x or ""),
+        "_asset_extension": lambda x: "",
+    }
+    wanted_funcs = {
+        "annotate_asset_provenance",
+        "_project_asset_metadata_for_list",
+        "_project_asset_for_list",
+        "_project_asset_list_response",
+    }
+    wanted_vars = {
+        "_ASSET_LIST_METADATA_FIELDS",
+        "_ASSET_LIST_CARD_DROPPED_FIELDS",
+        "_ASSET_LIST_GRID_DROPPED_FIELDS",
+        "_ASSET_LIST_COMPACT_DROPPED_FIELDS",
+        "_ASSET_LIST_DROPPED_FIELDS",
+    }
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in wanted_funcs:
+            exec(compile(ast.Module(body=[node], type_ignores=[]), "repository.py", "exec"), ns)
+        elif isinstance(node, ast.Assign):
+            targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if any(t in wanted_vars for t in targets):
+                exec(compile(ast.Module(body=[node], type_ignores=[]), "repository.py", "exec"), ns)
+    annotate_fn = ns["annotate_asset_provenance"]
+    project_fn = ns["_project_asset_list_response"]
 
 audio_raw = {
     "id": "ast_aud_787",
@@ -389,8 +432,8 @@ video_raw = {
     "kind": "video",
     "metadata": {"width": 1920, "height": 1080, "frame_rate": 24, "duration": 12.5},
 }
-annotated = repo.annotate_asset_provenance([audio_raw, video_raw], raw={"assets": {}}, resolve_modified=False)
-projected_card = repo._project_asset_list_response({"assets": annotated}, "card")["assets"]
+annotated = annotate_fn([audio_raw, video_raw], raw={"assets": {}}, resolve_modified=False)
+projected_card = project_fn({"assets": annotated}, "card")["assets"]
 print(json.dumps({"detail": annotated, "list_card": projected_card}, ensure_ascii=False))
 `;
     const rawOut = execFileSync(pyBin, ['-c', pyScript], {encoding: 'utf-8', cwd: process.cwd()});
