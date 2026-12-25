@@ -38,10 +38,15 @@ const reconcileSrc = sliceBetween(
   'async function applyRegistryIndexReconcile(',
   '\nfunction syncRegistryCardsInPlace(',
 );
-const scheduleSrc = sliceBetween(
+const qin790SectionSrc = sliceBetween(
   MANAGER,
-  'function scheduleNextRegistryAutoPoll(){',
-  '\n    // 【QIN-547】收集箱角标',
+  '// === QIN-790：',
+  '\nfunction closeRegistrySelectMenus(){',
+);
+const startPollSrc = sliceBetween(
+  MANAGER,
+  'function startRegistryAutomaticIndexPolling(){',
+  '\n    clearInterval(inboxBadgeTimer);',
 );
 const overviewStatsSrc = sliceBetween(
   MANAGER,
@@ -176,22 +181,20 @@ function buildRuntimeHarness(overrides = {}) {
     let registryRequestSeq = 1;
     let registryAutoPollTimer = 0;
     let registryAutoPollBusy = false;
-    let registryAutoPollDisposed = false;
-    let registryAutoPollVisibilityBound = false;
-    let registryAutoPollVisibilityHandler = null;
     let registryObservedJobKey = '';
     let inboxBadgeTimer = 0;
     const registryQueryString = () => 'limit=48';
     const registryCategoryCount = cat => Number((registryFacets.categories || []).find(i => i.name === cat)?.count || 0);
     const registryFacetKindCount = kind => Number((registryFacets.kinds || []).find(i => i.name === kind)?.count || 0);
     ${stateBlock}
+    ${qin790SectionSrc}
     ${statusSigSrc}
     ${setStatusSrc}
     ${waitJobSrc}
     ${facetAndPollSrc}
     ${reconcileSrc}
     ${overviewStatsSrc}
-    ${scheduleSrc}
+    ${startPollSrc}
     }
     return {
       setStatus,
