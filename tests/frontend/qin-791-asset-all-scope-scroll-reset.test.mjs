@@ -380,11 +380,18 @@ test('QIN-791 AC3：点击顶部类型芯片清空目录过滤、同步树选中
 
         const notice = host.document.querySelector('[data-asset-notice]');
         assert.ok(notice && notice.textContent.includes('已切换至全库音频'), `应弹出轻提示，实际：${notice?.textContent}`);
+        assert.equal(notice.dataset.assetNoticePlacement, 'bottom', '切类轻提示必须定位于底部非遮挡区域，避免覆盖顶部统计芯片');
+        assert.equal(notice.style.top, 'auto', '切类轻提示不得固定在顶部遮挡统计芯片行');
+        assert.equal(notice.style.bottom, '56px', '切类轻提示应位于底部页脚上方');
+        assert.equal(notice.style.pointerEvents, 'none', '切类轻提示容器必须禁用指针拦截，避免吞掉芯片点击');
+        assert.equal(notice.querySelector('[data-asset-notice-close]')?.style.pointerEvents, 'auto', '轻提示关闭按钮应保持可点击');
 
-        // 点击空分类「模型」：未设排除条件时不得出现「可以清空排除条件」，应给出支持格式提示
+        // 提示条仍在显示期间（未自动消失），立即点击空分类「模型」：应立即切换且未设排除条件时不得出现「可以清空排除条件」
+        assert.ok(host.document.querySelector('[data-asset-notice]'), '二次点击芯片时提示条应仍在显示期间');
         const modelChip = host.root.querySelector('[data-registry-stat="model"]');
         await clickEl(host, modelChip);
         await wait(80);
+        assert.ok(host.root.querySelector('[data-registry-stat="model"]')?.classList.contains('active'), '提示条显示期间点击其它统计芯片应立即生效');
         const modelEmpty = host.root.querySelector('[data-registry-empty-kind="category"]');
         assert.ok(modelEmpty, '空模型分类应渲染分类空态');
         assert.ok(!modelEmpty.textContent.includes('可以清空排除条件'), '未设排除条件时禁止出现「可以清空排除条件」');

@@ -9922,6 +9922,17 @@ async function handleClick(event){
             const scopeNotice = `已切换至全库${registryCategoryLabel(category)}`;
             setStatus(scopeNotice);
             showAssetNotice(scopeNotice, 'success', 3500);
+            const noticeEl = document.querySelector('[data-asset-notice]');
+            if(noticeEl){
+                noticeEl.dataset.assetNoticePlacement = 'bottom';
+                noticeEl.style.top = 'auto';
+                noticeEl.style.bottom = '56px';
+                noticeEl.style.minWidth = '0';
+                noticeEl.style.width = 'max-content';
+                noticeEl.style.pointerEvents = 'none';
+                const closeBtn = noticeEl.querySelector('[data-asset-notice-close]');
+                if(closeBtn) closeBtn.style.pointerEvents = 'auto';
+            }
         }
         // 【QIN-553】首次打开 LUT 库统计视图时，幂等登记内置 LUT 包。
         if(category === 'lut'){
