@@ -95,6 +95,10 @@
   function isVisible(element) {
     if (!isElement(element) || element.hidden || element.disabled) return false;
     if (element.getAttribute?.('aria-hidden') === 'true') return false;
+    // QIN-780：自身 display 正常但祖先被 hidden/inert/aria-hidden 收起时同样不可见。
+    // 否则常驻 DOM、仅隐藏外层背景的弹窗（如画布节点菜单面板）会被当成打开的焦点域，
+    // 其内部控件被误判可聚焦，document 捕获层 trapTab 会吞掉 Tab 并阻断画布快捷键。
+    if (element.closest?.('[hidden], [inert], [aria-hidden="true"]')) return false;
     const style = global.getComputedStyle?.(element);
     return !style || (style.display !== 'none' && style.visibility !== 'hidden');
   }

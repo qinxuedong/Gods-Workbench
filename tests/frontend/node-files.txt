@@ -198,12 +198,15 @@ tests/frontend/qin-755-project-card-asset-count.test.mjs
 tests/frontend/qin-758-script-output-budget-streaming.test.mjs
 tests/frontend/qin-759-project-folder-binding.test.mjs
 tests/frontend/qin-760-project-delete-cleanup.test.mjs
+tests/frontend/qin-762-project-archive-import.test.mjs
 tests/frontend/qin-765-global-agent-f1-drawer.test.mjs
+tests/frontend/qin-766-global-agent-plan-card.test.mjs
 tests/frontend/qin-768-canvas-editor-and-node-cards.test.mjs
 tests/frontend/qin-769-space-hotbox.test.mjs
 tests/frontend/qin-772-full-light-theme-coverage.test.mjs
 tests/frontend/qin-773-episode-action-reentry-abort.test.mjs
 tests/frontend/qin-776-episode-prompt-library.test.mjs
+tests/frontend/qin-780-canvas-wiring-patch.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

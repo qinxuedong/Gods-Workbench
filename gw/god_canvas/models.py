@@ -263,6 +263,32 @@ class CanvasTopologyUpdateRequest(BaseModel):
                 raise ValueError("连线端点必须引用现有节点 entity_id")
         return self
 
+    def validate_input_port_capacities(self) -> None:
+        """校验连线数不超过官方目录输入端口容量（未知节点/端口兼容放行）。"""
+        from gw.god_canvas.catalog import get_input_port_spec, get_node_spec
+
+        nodes = {node.entity_id: node for node in self.nodes}
+        counts: dict[tuple[str, str], int] = {}
+        for connection in self.connections:
+            to_port = getattr(connection, "to_port", None)
+            if not isinstance(to_port, str) or not to_port:
+                continue
+            node = nodes.get(connection.to_node)
+            if node is None:
+                continue
+            port_spec = get_input_port_spec(node.kind, to_port)
+            if port_spec is None or port_spec.max_connections is None:
+                continue
+            key = (connection.to_node, to_port)
+            counts[key] = counts.get(key, 0) + 1
+            if counts[key] > port_spec.max_connections:
+                node_spec = get_node_spec(node.kind)
+                node_label = node_spec.label_zh if node_spec else str(node.kind)
+                raise ValueError(
+                    f"节点「{node_label}」的输入端口「{port_spec.label}」最多接收 "
+                    f"{port_spec.max_connections} 条连线"
+                )
+
 
 class CanvasImportReport(BaseModel):
     """工作流导入结果报告。"""

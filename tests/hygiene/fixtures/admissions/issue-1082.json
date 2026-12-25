@@ -1,0 +1,22 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1082,
+  "authorization_basis": "GitHub Issue #1082 (QIN-766), 全局智能体分场景工具闭环与写入/付费确认计划卡（Plan Card）, 2026-12-24",
+  "files": [
+    "gw/agent_runtime/adapters/global_scoped_tools.py",
+    "gw/agent_runtime/persona_router.py",
+    "gw/agent_runtime/sniffer.py",
+    "gw/agent_runtime/storage/sqlite.py",
+    "gw/api/agent_integration.py",
+    "gw/api/routes_ai.py",
+    "web/js/modules/global-agent-drawer.js",
+    "tests/contracts/agent/test_qin_766_global_agent_tools_and_plan_card.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/frontend/qin-766-global-agent-plan-card.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1082.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "实现全局智能体按场景动态身份路由与工具子集挂载（Tool Scoping）、只读 Result Card 直出与写入/批量/付费 Plan Card 确认闭环、主体归属校验与重启 executing 自愈收敛、前端抽屉结果卡/计划卡四态与写后刷新事件及契约/前端回归测试。"
+}

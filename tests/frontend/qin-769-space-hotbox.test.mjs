@@ -1110,3 +1110,64 @@ test('QA 阻断 3/4/5 回归：iframe 回退父页 highlight 深链、batch_tag 
   assert.equal(canvasSelectFocused, true);
   assert.deepEqual(gwCalls, [{ domain: 'canvas', fn: 'loadRegistryCanvasTargets', args: [] }]);
 });
+
+test('QA R2 回归：settings.html #spaceHotboxEnabledToggle 使用项目滑动开关结构且 send_to_canvas 失败时给出明确中文提示', async () => {
+  const settingsHtml = readFileSync(path.join(ROOT, 'web/pages/settings.html'), 'utf8');
+  assert.match(
+    settingsHtml,
+    /id="spaceHotboxEnabledToggle"[^>]*class="[^"]*\btoggle\b[^"]*\bhw-slide-toggle\b[^"]*"[^>]*><span class="hw-slide-peg" aria-hidden="true"><\/span><\/button>/,
+    '#spaceHotboxEnabledToggle 必须使用 toggle hw-slide-toggle 与 hw-slide-peg 可见滑动开关结构',
+  );
+
+  const assetSrc = readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+  const start = assetSrc.indexOf('(function registerAssetSpaceHotbox()');
+  const end = assetSrc.lastIndexOf('})();');
+  const iifeCode = assetSrc.slice(start, end);
+
+  let registeredProvider = null;
+  const statuses = [];
+  const sandbox = {
+    window: {
+      location: { search: '' },
+      GWSpaceHotbox: {
+        __gwInitialized: true,
+        registerScene: (_scene, provider) => { registeredProvider = provider; },
+      },
+      dispatchEvent: () => {},
+    },
+    document: {
+      head: null,
+      activeElement: null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: () => {},
+    },
+    URL,
+    URLSearchParams,
+    Set,
+    Array,
+    String,
+    Boolean,
+    registrySelectedIds: new Set(['ast_001']),
+    selectedRegistryAssetId: 'ast_001',
+    registryManageMode: false,
+    registryBulkPanel: '',
+    registryCanvasTargets: [],
+    registryAssets: [],
+    canAddRegistryAssetToCanvas: () => true,
+    render: () => {},
+    gwCall: () => Promise.reject(new Error('HTTP 400')),
+    setStatus: (msg) => statuses.push(msg),
+    publishAssetContext: () => {},
+    postToParent: () => {},
+    GLOBAL_AGENT_KEY_MESSAGE: 'gw:agent-key',
+  };
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(iifeCode, ctx);
+
+  assert.equal(registeredProvider.execute('send_to_canvas', {}), true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.ok(statuses.some((m) => m.includes('无法加入画布') && m.includes('HTTP 400')), `应输出明确中文不可用说明，实际收到: ${JSON.stringify(statuses)}`);
+});

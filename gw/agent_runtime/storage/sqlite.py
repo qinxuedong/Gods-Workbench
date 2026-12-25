@@ -241,6 +241,43 @@ class SQLiteDatabase:
                     result_json TEXT NOT NULL,
                     PRIMARY KEY(run_id, idempotency_key)
                 );
+                CREATE TABLE IF NOT EXISTS global_agent_plans (
+                    plan_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    actor_id TEXT NOT NULL,
+                    owner_key TEXT NOT NULL,
+                    persona_id TEXT NOT NULL,
+                    tool_name TEXT NOT NULL,
+                    action_kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    target_summary_json TEXT NOT NULL,
+                    affected_count INTEGER NOT NULL CHECK(affected_count >= 0),
+                    target_version INTEGER,
+                    estimated_model_calls INTEGER NOT NULL CHECK(estimated_model_calls >= 0),
+                    payload_json TEXT NOT NULL,
+                    receipt_json TEXT,
+                    error_code TEXT,
+                    error_message TEXT,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    executed_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS ix_global_agent_plans_owner_status
+                    ON global_agent_plans(owner_key, status, created_at);
+                CREATE INDEX IF NOT EXISTS ix_global_agent_plans_session
+                    ON global_agent_plans(session_id, created_at);
+                CREATE TABLE IF NOT EXISTS global_agent_plan_audit (
+                    audit_id TEXT PRIMARY KEY,
+                    plan_id TEXT NOT NULL REFERENCES global_agent_plans(plan_id) ON DELETE CASCADE,
+                    event_type TEXT NOT NULL,
+                    actor_id TEXT NOT NULL,
+                    detail_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_global_agent_plan_audit_plan
+                    ON global_agent_plan_audit(plan_id, created_at);
                 """
             )
             # 存量库可能缺少 T6d 作用域列；幂等加列/补索引，不重建表不删旧行。

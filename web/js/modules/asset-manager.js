@@ -15970,7 +15970,19 @@ function readWorkbenchAssetContext() {
                         registryBulkPanel = 'canvas';
                         render();
                         if (typeof registryCanvasTargets !== 'undefined' && Array.isArray(registryCanvasTargets) && !registryCanvasTargets.length && typeof gwCall === 'function') {
-                            void gwCall('canvas', 'loadRegistryCanvasTargets');
+                            const loadPromise = gwCall('canvas', 'loadRegistryCanvasTargets');
+                            if (loadPromise && typeof loadPromise.then === 'function') {
+                                loadPromise.then(() => {
+                                    if (typeof setStatus === 'function' && (!Array.isArray(registryCanvasTargets) || !registryCanvasTargets.length)) {
+                                        setStatus('暂未获取到可用目标画布；素材挂接需项目上下文及后端挂接能力接入（当前暂不可用）。');
+                                    }
+                                }).catch((err) => {
+                                    if (typeof setStatus === 'function') {
+                                        const msg = err?.message ? `（${err.message}）` : '';
+                                        setStatus(`当前无法加入画布：目标画布列表加载失败，素材注册表挂接能力暂未接入${msg}`);
+                                    }
+                                });
+                            }
                         }
                         const selectEl = document.getElementById('registryCanvasTarget');
                         const titleEl = document.getElementById('registryNewCanvasTitle');
