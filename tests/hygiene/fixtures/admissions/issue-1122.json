@@ -11,5 +11,5 @@
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-1122.json"
   ],
-  "notes": "按 QIN-783 验收口径登记资产库详情查看器/图片编辑器/审阅批注亮色修复、未归属弹窗遮罩面板分离与真实浏览器回归测试；hardware-design-system.css 仅新增 html[data-theme=light] 剧集资产详情弹窗亮色覆盖，不改既有暗色/圆角规则；未新增受控二进制或基础账本改动。"
+  "notes": "按 QIN-783 验收口径登记资产库详情查看器/图片编辑器/审阅批注亮色修复、未归属弹窗遮罩面板分离与真实浏览器回归测试；hardware-design-system.css 仅新增 html[data-theme=light] 剧集资产详情弹窗亮色覆盖，不改既有暗色/圆角规则；Issue #1122 可改文件括注已于 2026-12-25 经 owner 明确扩权更新，授权加入剧集资产详情弹窗亮色覆盖（公共层门控）；未新增受控二进制或基础账本改动。"
 }

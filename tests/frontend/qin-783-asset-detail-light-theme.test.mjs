@@ -335,6 +335,19 @@ def make_proxy(client, ids, controls):
             }))
             return
         # 未归属接口状态夹具：真实空响应 / 503 错误 / 延迟加载，用于浏览器验证加载态、错误态与真实空态。
+        if p == "/api/assets/unassigned" and controls.get("unassigned_race"):
+            race_step = controls["unassigned_race"].pop(0)
+            if race_step == "hold_error":
+                controls.setdefault("held_unassigned", []).append((route, "error"))
+                return
+            if race_step == "hold_success":
+                controls.setdefault("held_unassigned", []).append((route, "success"))
+                return
+            if race_step == "error":
+                await route.fulfill(status=503, content_type="application/json", body=json.dumps({
+                    "detail": {"code": "RACE_STALE_ERROR", "message": "模拟读取失败"},
+                }))
+                return
         unassigned_mode = controls.get("unassigned")
         if p == "/api/assets/unassigned" and unassigned_mode == "empty":
             await route.fulfill(status=200, content_type="application/json", body=json.dumps({"assets": [], "total": 0}))
@@ -1222,6 +1235,82 @@ async def run_browser(client, ids, meta, project_id, summary):
             if matrix.get("dark", {}).get("1440"):
                 e = matrix["dark"]["1440"]
                 summary["unassignedDark"] = {"panelBg": e["panelBg"], "emptyContrast": e["emptyContrast"], "errorContrast": e["errorContrast"], "loadingContrast": e["loadingContrast"]}
+
+            # 11) 未归属读取代际守卫：关闭/重开后的旧请求（失败/成功）不得污染新弹窗状态或共享 snapshot
+            await page.set_viewport_size({"width": 1440, "height": 960})
+            await boot(page, "light")
+            await page.wait_for_timeout(300)
+            controls["unassigned"] = "normal"
+            controls["unassigned_race"] = []
+            controls["held_unassigned"] = []
+            unassigned_normal_body = client.get("/api/assets/unassigned?limit=500", headers=AUTH).content
+
+            async def wait_held(count=1):
+                for _ in range(100):
+                    if len(controls.get("held_unassigned", [])) >= count:
+                        return True
+                    await asyncio.sleep(0.05)
+                return False
+
+            race = {}
+            # 11.1 旧请求延迟失败 / 关闭后立即重开 / 新请求成功：旧失败不得覆盖新成功列表与空状态
+            await page.evaluate("() => window.GWUnassignedInbox && window.GWUnassignedInbox.close()")
+            await page.wait_for_timeout(100)
+            controls["unassigned_race"] = ["hold_error", "normal"]
+            controls["held_unassigned"] = []
+            await page.evaluate("() => { window.__q783RaceA = window.GWUnassignedInbox.open(); }")
+            held_a = await wait_held(1)
+            if not held_a:
+                failures.append({"tag": "unassigned_race_a/notHeld", "detail": True})
+            await page.evaluate("() => window.GWUnassignedInbox.close()")
+            second_a = await page.evaluate("() => window.GWUnassignedInbox.open()")
+            rows_before_release = await wait_for(page, page, "() => !!document.querySelector('#unassignedInboxDialog .unassigned-inbox-row')", 5000)
+            if controls["held_unassigned"]:
+                held_route, held_kind = controls["held_unassigned"].pop(0)
+                await held_route.fulfill(status=503, content_type="application/json", body=json.dumps({
+                    "detail": {"code": "RACE_STALE_ERROR", "message": "旧请求延迟失败"},
+                }))
+            first_a = await page.evaluate("() => window.__q783RaceA")
+            await page.wait_for_timeout(250)
+            state_a = await page.evaluate(DIALOG_STATE_JS)
+            race["staleFailureAfterSuccess"] = {"firstOutcome": first_a, "secondOutcome": second_a, "rowsReady": rows_before_release, "state": state_a}
+            if first_a != "stale" or second_a != "open" or not rows_before_release or not state_a or state_a.get("rows", 0) < 3 or state_a.get("statusText") != "" or state_a.get("statusError") != "false" or state_a.get("panelAriaBusy") != "false":
+                failures.append({"tag": "unassigned_race_a/staleFailurePolluted", "detail": race["staleFailureAfterSuccess"]})
+            await page.evaluate("() => window.GWUnassignedInbox && window.GWUnassignedInbox.close()")
+            await page.wait_for_timeout(120)
+
+            # 11.2 反向：旧请求延迟成功 / 关闭后重新请求失败 / 旧成功不得清空新错误或覆盖共享 snapshot
+            controls["unassigned"] = "empty"
+            controls["unassigned_race"] = []
+            await page.evaluate("() => window.GWUnassignedInbox.open()")
+            empty_before_race = await wait_for(page, page, "() => { const e = document.querySelector('#unassignedInboxDialog .unassigned-inbox-empty'); return !!(e && e.getClientRects().length); }", 5000)
+            snap_before_race = await page.evaluate("() => (window.GWUnassignedInbox?.snapshot?.assets || []).length")
+            await page.evaluate("() => window.GWUnassignedInbox && window.GWUnassignedInbox.close()")
+            await page.wait_for_timeout(100)
+            controls["unassigned"] = "normal"
+            controls["unassigned_race"] = ["hold_success", "error"]
+            controls["held_unassigned"] = []
+            await page.evaluate("() => { window.__q783RaceB = window.GWUnassignedInbox.open(); }")
+            held_b = await wait_held(1)
+            if not held_b:
+                failures.append({"tag": "unassigned_race_b/notHeld", "detail": True})
+            await page.evaluate("() => window.GWUnassignedInbox.close()")
+            second_b = await page.evaluate("() => window.GWUnassignedInbox.open()")
+            if controls["held_unassigned"]:
+                held_route_b, held_kind_b = controls["held_unassigned"].pop(0)
+                await held_route_b.fulfill(status=200, content_type="application/json", body=unassigned_normal_body)
+            first_b = await page.evaluate("() => window.__q783RaceB")
+            await page.wait_for_timeout(250)
+            state_b = await page.evaluate(DIALOG_STATE_JS)
+            snap_after_b = await page.evaluate("() => (window.GWUnassignedInbox?.snapshot?.assets || []).length")
+            race["staleSuccessAfterFailure"] = {"firstOutcome": first_b, "secondOutcome": second_b, "emptyBefore": empty_before_race, "snapBefore": snap_before_race, "snapAfter": snap_after_b, "state": state_b}
+            if first_b != "stale" or second_b != "error" or not empty_before_race or snap_before_race != 0 or snap_after_b != 0 or not state_b or state_b.get("rows") != 0 or "无法读取" not in state_b.get("statusText", "") or state_b.get("statusError") != "true" or state_b.get("panelAriaBusy") != "false":
+                failures.append({"tag": "unassigned_race_b/staleSuccessPolluted", "detail": race["staleSuccessAfterFailure"]})
+            await page.evaluate("() => window.GWUnassignedInbox && window.GWUnassignedInbox.close()")
+            controls["unassigned_race"] = []
+            controls["unassigned"] = "normal"
+            summary["unassignedRace"] = race
+
             await ctx_light.close()
             await ctx_dark.close()
         finally:
@@ -1297,4 +1386,16 @@ test('QIN-783 浏览器 AC1/AC2/AC4: 亮色全资产详情/双 tab 侧栏/ComfyU
   }
   assert.ok(summary.unassignedLight?.emptyContrast >= 4.5, '未归属空态亮色对比度不足');
   assert.ok(summary.unassignedDark?.emptyContrast >= 4.5, '未归属空态暗色对比度不足');
+  const raceA = summary.unassignedRace?.staleFailureAfterSuccess;
+  assert.ok(raceA, '缺少未归属旧请求延迟失败竞态证据');
+  assert.equal(raceA.firstOutcome, 'stale', '旧请求延迟失败应被代际守卫判定为过期');
+  assert.equal(raceA.secondOutcome, 'open', '关闭后立即重开的新请求应成功');
+  assert.ok(raceA.rowsReady, '新请求成功后应渲染真实行');
+  assert.ok(raceA.state?.rows >= 3 && raceA.state?.statusText === '' && raceA.state?.statusError === 'false', '旧延迟失败不得覆盖新成功列表或状态');
+  const raceB = summary.unassignedRace?.staleSuccessAfterFailure;
+  assert.ok(raceB, '缺少未归属旧请求延迟成功竞态证据');
+  assert.equal(raceB.firstOutcome, 'stale', '旧请求延迟成功应被代际守卫判定为过期');
+  assert.equal(raceB.secondOutcome, 'error', '关闭后重开的新请求应报告错误态');
+  assert.equal(raceB.snapAfter, 0, '旧延迟成功不得覆盖共享 snapshot');
+  assert.ok(raceB.state?.rows === 0 && raceB.state?.statusError === 'true' && (raceB.state?.statusText || '').includes('无法读取'), '旧延迟成功不得清空新错误态');
 });

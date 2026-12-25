@@ -224,10 +224,23 @@ window.GWUnassignedInbox = (() => {
       <p class="unassigned-inbox-hint">这些资产尚未归属任何项目；系统不会自动归属，请手动选择项目移入。</p>
       <p id="unassignedInboxStatus" class="unassigned-inbox-status" role="status" aria-live="polite"></p>
       <ul class="unassigned-inbox-list" data-unassigned-list></ul></div>`;
-    dialog.querySelector('[data-close-inbox]').addEventListener('click', close);
+    dialog.querySelector('[data-close-inbox]').addEventListener('click', closeInbox);
+    dialog.addEventListener('click', event => { if (event.target === dialog) inboxGeneration += 1; });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
     document.body.appendChild(dialog);
     return dialog;
+  }
+
+  let inboxGeneration = 0;
+
+  async function fetchSnapshot() {
+    const data = await request(`${INBOX}?limit=500`);
+    return {assets: Array.isArray(data.assets) ? data.assets : (data.items || []), revision: data.revision, total: Number(data.total) || 0};
+  }
+
+  async function fetchProjects() {
+    const data = await request('/api/asset-registry/projects?archived=false');
+    return (data.projects || []).filter(p => p && p.project_id && !p.archived_at && !p.deleted_at);
   }
 
   async function open() {
@@ -235,12 +248,18 @@ window.GWUnassignedInbox = (() => {
     const list = dialog.querySelector('[data-unassigned-list]');
     if (list) list.innerHTML = '';
     setInboxStatus('正在读取未归属资产…', {isLoading: true});
+    const generation = ++inboxGeneration;
+    const isCurrent = () => generation === inboxGeneration && document.getElementById('unassignedInboxDialog') === dialog;
     try {
-      await Promise.all([load(), loadProjects()]);
+      const [nextSnapshot, nextProjects] = await Promise.all([fetchSnapshot(), fetchProjects()]);
+      if (!isCurrent()) return 'stale';
+      snapshot = nextSnapshot;
+      projects = nextProjects;
       render();
       setInboxStatus('');
       return 'open';
     } catch (error) {
+      if (!isCurrent()) return 'stale';
       if (list) list.innerHTML = '';
       const message = `无法读取未归属资产：${error.message}`;
       notify(message, true);
@@ -250,6 +269,11 @@ window.GWUnassignedInbox = (() => {
   }
 
   function close() { document.getElementById('unassignedInboxDialog')?.remove(); }
+
+  function closeInbox() {
+    inboxGeneration += 1;
+    close();
+  }
 
   async function moveToProject(assetId, projectId) {
     if (busy) return 'busy';
@@ -289,7 +313,7 @@ window.GWUnassignedInbox = (() => {
     }
   }
 
-  return {open, close, refreshEntry, moveToProject, sourceUnknown, load, get snapshot() { return snapshot; }};
+  return {open, close: closeInbox, refreshEntry, moveToProject, sourceUnknown, load, get snapshot() { return snapshot; }};
 })();
 
 /** The Workbench shell delegates all asset operations to the canonical asset manager. */
