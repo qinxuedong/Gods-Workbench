@@ -163,13 +163,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/preview.js",
-    "line": 1393,
+    "line": 1471,
     "col": 73,
     "pattern": "data-detail-video-root"
   },
   {
     "file": "web/js/modules/asset-manager/preview.js",
-    "line": 3380,
+    "line": 3465,
     "col": 63,
     "pattern": "data-image-editor-crop-ratio"
   },

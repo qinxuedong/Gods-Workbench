@@ -854,20 +854,6 @@ let detailViewerState = {
 let detailViewerClickState = {source:'', id:'', at:0};
 let referenceCanvasClickState = {id:'', at:0};
 let detailViewerInspectorCollapsed = readStoredBoolean(ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY, false);
-let lastFullscreenExitAt = 0;
-function markFullscreenViewerExited(){
-    lastFullscreenExitAt = Date.now();
-}
-function isDetailMediaCanvasMode(type=null){
-    if(!detailViewerState.open) return false;
-    const resolvedType = type || detailViewerType(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {});
-    return ['image','video'].includes(resolvedType) && (
-        Boolean(detailViewerState.referenceCanvasMode)
-        || Boolean(detailViewerState.referenceCanvasId)
-        || Boolean(detailViewerState.mediaCanvasLibraryVisible)
-        || detailMediaCanvasItems().length > 1
-    );
-}
 let detailViewerFontExpandedPreference = readDetailFontPanelPreference();
 let detailViewerFontListCollapsed = readStoredBoolean(ASSET_DETAIL_FONT_LIST_COLLAPSED_KEY, false);
 let detailMediaCanvasLibraryCollapsed = readStoredBoolean(ASSET_DETAIL_MEDIA_LIBRARY_COLLAPSED_KEY, false);
@@ -11915,6 +11901,20 @@ window.addEventListener('gw:asset-structure-reference-canvas-open', event => {
         setStatus(err.message || '无法打开结构参考画布');
     }
 });
+let lastFullscreenExitAt = 0;
+function markFullscreenViewerExited(){
+    lastFullscreenExitAt = Date.now();
+}
+function isDetailMediaCanvasMode(type=null){
+    if(!detailViewerState.open) return false;
+    const resolvedType = type || detailViewerType(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {});
+    return ['image','video'].includes(resolvedType) && (
+        Boolean(detailViewerState.referenceCanvasMode)
+        || Boolean(detailViewerState.referenceCanvasId)
+        || Boolean(detailViewerState.mediaCanvasLibraryVisible)
+        || detailMediaCanvasItems().length > 1
+    );
+}
 function closeDetailPreview(force=false){
     if(detailViewerState.textVersionEditing && !force){
         // QIN-688 R3：只有确实退出编辑态才更新状态栏；用户拒绝放弃草稿时不能写出与画面矛盾的文案。

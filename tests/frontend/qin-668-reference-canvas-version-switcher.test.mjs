@@ -441,7 +441,7 @@ test('QIN-668：保存后卡片按当前版本动态计算缩略图，不使用�
     const restoreDom=installReplaceWith(host.document);
     try{
         const selected=image('qin-668-preview-refresh');
-        await openCanvas(host,[selected]);
+        await openCanvas(host,[selected],{referenceCanvasMode:true});
         await setSelection(host,[selected.id]);
         const state=host.main.detailViewerState;
         const savedVersion={id:'version-after-save',version_number:4,edit:{crop:{x:0,y:0,w:640,h:360}},created_at:4};
@@ -517,11 +517,15 @@ test('QIN-668：普通媒体画布入口也使用右侧单卡和切换按钮',as
         const selected=image('qin-668-regular-entry');
         await openCanvas(host,[selected]);
         const state=host.main.detailViewerState;
+        assert.equal(state.referenceCanvasMode,false,'方案 A 下普通详情入口默认处于轻量预览抽屉态');
+        const enterCanvasBtn=host.document.querySelector('[data-detail-enter-reference-canvas]');
+        assert.ok(enterCanvasBtn,'普通详情入口提供显式「在参考画布中编排」按钮');
+        click(host,enterCanvasBtn);
+        await wait(20);
         await setSelection(host,[selected.id]);
-        state.referenceCanvasMode=false;
         await host.main.gwCall('preview','renderDetailViewer');
         const body=host.document.querySelector('.asset-detail-viewer-body');
-        assert.equal(state.referenceCanvasMode,false,'此案例覆盖非参考画布入口');
+        assert.equal(state.referenceCanvasMode,true,'经普通详情入口点击编排按钮后显式进入参考画布态');
         assert.equal(body?.querySelector('.asset-detail-image-versions'),null,'普通媒体画布入口也不显示左侧版本栏');
         assert.equal(body?.querySelector('[data-detail-image-versions-toggle]'),null,'普通入口不保留折叠窄条');
         assert.equal(body?.querySelector('.asset-detail-structure-versions'),null,'普通入口不显示左侧结构卡');
