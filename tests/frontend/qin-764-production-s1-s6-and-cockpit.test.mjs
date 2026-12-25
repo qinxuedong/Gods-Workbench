@@ -1392,3 +1392,404 @@ test('QA R4 返修回归（AC3 GW-UI-FW-01）：409 冲突浮窗关闭后焦点�
   assert.equal(api.getState().orchestration.error, null, '重启托管 202 响应必须立即清空旧 error 字段');
   assert.doesNotMatch(harness.byId.get('orchStatusReadout').textContent, /上一轮旧模型配置错误/);
 });
+
+// ===========================================================================
+// QIN-777 (#1101): 剧集 S2 剧本与 S3 资产提取断链修复行为测试
+// ===========================================================================
+
+function createEpisodeModuleHarness({
+  pipeline,
+  initialStorage = {},
+  providers = [{ id: 'p-llm', name: 'OpenAI', enabled: true, has_key: true, chat_models: ['gpt-5'], image_models: ['img-1'] }],
+  chatHandler = null,
+  putHandler = null,
+  step = 'script',
+} = {}) {
+  const storageMap = new Map(Object.entries(initialStorage));
+  const storage = {
+    getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+    setItem(k, v) { storageMap.set(k, String(v)); },
+    removeItem(k) { storageMap.delete(k); },
+  };
+  let currentPipeline = structuredClone(pipeline);
+  const apiCalls = [];
+  const parentMessages = [];
+  const docListeners = new Map();
+
+  const rootListeners = new Map();
+  const rootEl = {
+    id: 'episodePipeline',
+    innerHTML: '',
+    querySelectorAll() { return []; },
+    querySelector(sel) {
+      if (sel === '[data-script-output]') return activeScriptOutputEl;
+      return null;
+    },
+    addEventListener(type, fn) {
+      if (!rootListeners.has(type)) rootListeners.set(type, new Set());
+      rootListeners.get(type).add(fn);
+    },
+  };
+  const toastEl = { id: 'episodeToast', textContent: '', className: '' };
+  const stepNavEl = { id: 'episodeStepNav', innerHTML: '', querySelector() { return null; }, addEventListener() {} };
+  const scriptOutputEl = { value: '', matches: s => s === '[data-script-output]' };
+  let activeScriptOutputEl = null;
+
+  const documentStub = {
+    body: { classList: { add() {}, remove() {} } },
+    activeElement: null,
+    querySelector(sel) {
+      if (sel === '#episodePipeline') return rootEl;
+      if (sel === '#episodeToast') return toastEl;
+      if (sel === '#episodeStepNav') return stepNavEl;
+      if (sel === '[data-script-output]') return activeScriptOutputEl;
+      return null;
+    },
+    getElementById(id) {
+      return this.querySelector(`#${id}`);
+    },
+    querySelectorAll() { return []; },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    dispatchClick(target) {
+      const evt = {
+        target: {
+          closest(sel) {
+            const parts = sel.split(',').map(s => s.trim());
+            return parts.some(p => target.matches(p)) ? target : null;
+          },
+        },
+        preventDefault() {},
+      };
+      for (const fn of [...(rootListeners.get('click') || [])]) {
+        fn(evt);
+      }
+      for (const fn of [...(docListeners.get('click') || [])]) {
+        fn(evt);
+      }
+    },
+  };
+
+  const makeTarget = (attrs = {}) => ({
+    dataset: attrs.dataset || {},
+    disabled: false,
+    children: [],
+    matches(sel) {
+      const parts = sel.split(',').map(s => s.trim());
+      const allowed = ['button', ...(attrs.selectors || [])];
+      return parts.some(p => allowed.includes(p));
+    },
+    closest(sel) {
+      return this.matches(sel) ? this : null;
+    },
+    getAttribute(k) { return attrs.getAttribute?.[k] ?? null; },
+    setAttribute() {},
+    removeAttribute() {},
+    querySelector() { return null; },
+  });
+
+  const api = async (url, options = {}) => {
+    const method = String(options.method || 'GET').toUpperCase();
+    const body = options.body ? JSON.parse(options.body) : null;
+    apiCalls.push({ method, url, body });
+
+    if (url.startsWith('/api/asset-registry/projects')) {
+      return { projects: [{ id: currentPipeline.project_id, name: '测试项目' }] };
+    }
+    if (url.startsWith('/api/prompt-libraries')) {
+      return { libraries: [] };
+    }
+    if (url.startsWith('/api/providers')) {
+      return { providers };
+    }
+    if (url.startsWith('/api/settings/chat-generation')) {
+      return { max_output_tokens: 8192, timeout_seconds: 180, revision: 1 };
+    }
+    if (method === 'GET' && url.startsWith('/api/episode-pipelines?')) {
+      return { pipelines: [structuredClone(currentPipeline)] };
+    }
+    if (method === 'GET' && url === `/api/episode-pipelines/${currentPipeline.pipeline_id}`) {
+      return structuredClone(currentPipeline);
+    }
+    if (method === 'PUT' && url.includes('/stages/')) {
+      const stageCode = url.split('/stages/')[1];
+      if (putHandler) {
+        return await putHandler({ stageCode, body, currentPipeline, setPipeline: p => { currentPipeline = p; } });
+      }
+      const target = currentPipeline.backbone_stages.find(s => s.stage_code === stageCode);
+      if (Number(body.expected_version) !== Number(target.version)) {
+        const err = new Error('版本冲突');
+        err.status = 409;
+        err.code = 'VERSION_CONFLICT';
+        throw err;
+      }
+      target.version += 1;
+      target.current_content = structuredClone(body.content);
+      if (target.status === 'pending') target.status = 'completed';
+      return structuredClone(target);
+    }
+    if (method === 'POST' && (url === '/api/chat/agent' || url === '/api/chat')) {
+      if (chatHandler) return await chatHandler(url, body, options);
+      return { reply: JSON.stringify({ assets: [] }) };
+    }
+    return {};
+  };
+
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: fn => { fn(); return 1; },
+    cancelAnimationFrame: () => {},
+    URL,
+    URLSearchParams,
+    AbortController,
+    CSS: { escape: s => String(s) },
+    localStorage: storage,
+    document: documentStub,
+    history: { state: {}, replaceState() {} },
+    location: {
+      origin: 'http://127.0.0.1:2077',
+      href: `http://127.0.0.1:2077/static/episode-pipeline.html?project_id=${pipeline.project_id}&pipeline_id=${pipeline.pipeline_id}&step=${step}`,
+      search: `?project_id=${pipeline.project_id}&pipeline_id=${pipeline.pipeline_id}&step=${step}`,
+    },
+    Workspace: {
+      api,
+      escapeHtml: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      dateTime: () => '2026-12-25 12:00',
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.parent = {
+    postMessage(msg, targetOrigin) { parentMessages.push({ msg, targetOrigin }); },
+  };
+  sandbox.addEventListener = () => {};
+  sandbox.clearTimeout = clearTimeout;
+  sandbox.setTimeout = setTimeout;
+
+  vm.runInNewContext(readText('web/js/modules/episode-pipeline.js'), sandbox, { filename: 'episode-pipeline.js' });
+
+  const flush = async (ticks = 12) => {
+    for (let i = 0; i < ticks; i += 1) {
+      await new Promise(r => setTimeout(r, 5));
+    }
+  };
+
+  return {
+    sandbox,
+    storage,
+    storageMap,
+    apiCalls,
+    parentMessages,
+    rootEl,
+    toastEl,
+    makeTarget,
+    documentStub,
+    setScriptTextarea(val) {
+      scriptOutputEl.value = val;
+      activeScriptOutputEl = scriptOutputEl;
+    },
+    getPipeline: () => currentPipeline,
+    flush,
+  };
+}
+
+function makeBackbonePipeline({ s2Text = '', s2Version = 1, s2Status = 'pending', s3Assets = [], s3Version = 1, s3Status = 'pending' } = {}) {
+  return {
+    pipeline_id: 'ep-777',
+    project_id: 'proj-777',
+    title: '第 1 集：真源闭环',
+    seed: '雨夜潜入旧港',
+    prompt_library_id: 'episode',
+    stages: [
+      { stage: 'script', label: '剧本生成', status: s2Status, version: s2Version, result: { output_text: s2Text } },
+      { stage: 'assets', label: '资产生成', status: s3Status, version: s3Version, result: {} },
+      { stage: 'video', label: '分镜脚本', status: 'pending', version: 1, result: {} },
+      { stage: 'audio_compose', label: '视频脚本', status: 'pending', version: 1, result: {} },
+    ],
+    backbone_stages: [
+      { stage_code: 'S1', stage_key: 'planning_outline', legacy_stage_key: 'script', status: 'pending', version: 1, current_content: {} },
+      { stage_code: 'S2', stage_key: 'script_review', legacy_stage_key: 'script', status: s2Status, version: s2Version, current_content: s2Text ? { text: s2Text } : {} },
+      { stage_code: 'S3', stage_key: 'assets_lookdev', legacy_stage_key: 'assets', status: s3Status, version: s3Version, current_content: s3Assets.length ? { assets: s3Assets } : {} },
+      { stage_code: 'S4', stage_key: 'storyboard_design', legacy_stage_key: 'video', status: 'pending', version: 1, current_content: {} },
+      { stage_code: 'S5', stage_key: 'animatic_i2v', legacy_stage_key: 'video', status: 'pending', version: 1, current_content: {} },
+      { stage_code: 'S6', stage_key: 'timeline_master', legacy_stage_key: 'audio_compose', status: 'pending', version: 1, current_content: {} },
+    ],
+  };
+}
+
+test('QIN-777 AC1/AC3: 后端 S2 为第一真源，本地未入库剧本显式 CAS 同步与回读校验，409 冲突绝不覆盖重试', async () => {
+  const localDraft = '# 第一集 本地未入库剧本\n主角踏入雨夜码头。';
+  const h = createEpisodeModuleHarness({
+    pipeline: makeBackbonePipeline({ s2Text: '', s2Version: 1, s2Status: 'pending' }),
+    initialStorage: {
+      'gwb_episode_workspace_v2:ep-777': JSON.stringify({ scriptOutput: localDraft, assets: [] }),
+    },
+    step: 'script',
+  });
+  await h.flush();
+
+  // 1. 后端为空而本地有草稿：显示显式同步横幅，且未经点击不写后端
+  assert.match(h.rootEl.innerHTML, /data-script-sync-banner="local_only"/);
+  assert.match(h.rootEl.innerHTML, /检测到本地未入库剧本/);
+  assert.equal(h.apiCalls.filter(c => c.method === 'PUT').length, 0, '未经点击不得自动写后端');
+
+  // 2. 点击「同步到 S2」走 PUT /stages/S2 (CAS) 并 GET 回读校验
+  h.documentStub.dispatchClick(h.makeTarget({
+    selectors: ['[data-sync-local-script]'],
+    dataset: { syncLocalScript: '', pipelineId: 'ep-777' },
+  }));
+  await h.flush();
+
+  const putCalls = h.apiCalls.filter(c => c.method === 'PUT' && c.url.endsWith('/stages/S2'));
+  assert.equal(putCalls.length, 1, '必须发起一次 PUT /stages/S2');
+  assert.equal(putCalls[0].body.expected_version, 1);
+  assert.equal(putCalls[0].body.content.text, localDraft);
+  assert.equal(h.getPipeline().backbone_stages.find(s => s.stage_code === 'S2').version, 2);
+  assert.equal(JSON.parse(h.storage.getItem('gwb_episode_workspace_v2:ep-777')).scriptOutput, localDraft, '原 localStorage 剧本正文保留不删');
+
+  // 3. 模拟后端版本被其他会话推进至 v3 后，点击「保存版本」触发 409 冲突：只发 1 次 PUT，绝不重试覆盖
+  h.getPipeline().backbone_stages.find(s => s.stage_code === 'S2').version = 3;
+  h.setScriptTextarea('# 本地冲突修改稿');
+  h.documentStub.dispatchClick(h.makeTarget({
+    selectors: ['[data-save-script]'],
+    dataset: { saveScript: '', pipelineId: 'ep-777' },
+  }));
+  await h.flush();
+
+  const allS2Puts = h.apiCalls.filter(c => c.method === 'PUT' && c.url.endsWith('/stages/S2'));
+  assert.equal(allS2Puts.length, 2, '409 冲突不得自动二次重试覆盖');
+  assert.match(h.toastEl.textContent, /内容已被更新，请刷新对比/);
+});
+
+test('QIN-777 AC2: 彻底清理 localStorage 演示假资产污染并写入备份键，严格保留用户手改资产且空态不造假卡', async () => {
+  const pollutedAssets = [
+    { id: 'asset-01', name: '林浩', type: 'character', prompt: '根据剧本建立“林浩”的统一视觉设定，锁定面部五官与战术风衣材质，保持后续镜头连续性。', status: 'running', preview: '' },
+    { id: 'asset-02', name: '陈默', type: 'character', prompt: '用户手改后的陈默提示词（必须保留）', status: 'pending', preview: '' },
+    { id: 'asset-user-1', name: '老码头灯塔', type: 'scene', prompt: '暴雨中的锈蚀铁塔', status: 'pending', preview: '' },
+  ];
+  const h = createEpisodeModuleHarness({
+    pipeline: makeBackbonePipeline({ s2Text: '雨夜码头剧本文本', s2Version: 2, s2Status: 'completed', s3Assets: [] }),
+    initialStorage: {
+      'gwb_episode_workspace_v2:ep-777': JSON.stringify({ scriptOutput: '雨夜码头剧本文本', assets: pollutedAssets }),
+    },
+    step: 'assets',
+  });
+  await h.flush();
+
+  const cleanedWs = JSON.parse(h.storage.getItem('gwb_episode_workspace_v2:ep-777'));
+  const backup = JSON.parse(h.storage.getItem('gwb_episode_workspace_v2:removed-demo-backup') || '[]');
+  assert.equal(backup.length, 1, '仅完全匹配演示指纹的 asset-01 进入备份键');
+  assert.equal(backup[0].id, 'asset-01');
+  assert.deepEqual(cleanedWs.assets.map(a => a.id), ['asset-02', 'asset-user-1'], '用户改过 prompt 的 asset-02 与真实资产必须保留');
+  assert.equal(h.storage.getItem('gwb_episode_workspace_v2:demo-purge-v1:ep-777'), '1', '幂等清理标记已落盘');
+
+  // 无真实资产的全新流水线：空态显示 S2 字数与版本号，绝不注入 DEFAULT_ASSETS_DEMO
+  const emptyH = createEpisodeModuleHarness({
+    pipeline: makeBackbonePipeline({ s2Text: '十二字真实剧本正文内容测', s2Version: 4, s2Status: 'completed', s3Assets: [] }),
+    step: 'assets',
+  });
+  await emptyH.flush();
+  assert.match(emptyH.rootEl.innerHTML, /从已确认剧本提取资产/);
+  assert.match(emptyH.rootEl.innerHTML, /12 字（版本 v4）/);
+  assert.doesNotMatch(emptyH.rootEl.innerHTML, /网咖训练室|林浩/);
+  assert.match(emptyH.rootEl.innerHTML, /data-text-model-status="configured"/, '已配置文本模型显示已配置，不再硬编码未接入');
+  assert.doesNotMatch(emptyH.rootEl.innerHTML, /text-\[#857d6d\]r|font-boldr/, '已清理无效 Tailwind 拼写类名');
+});
+
+test('QIN-777 AC4: S2→S3 串行顺序提取（并发度<=1）、一次性 CAS 写 S3 并回读，取消不覆写后端已保存资产', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const order = [];
+  const h = createEpisodeModuleHarness({
+    pipeline: makeBackbonePipeline({ s2Text: '已保存 S2 剧本', s2Version: 2, s2Status: 'completed', s3Assets: [] }),
+    chatHandler: async (_url, body) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      order.push(body.prompt_item_id);
+      await new Promise(r => setTimeout(r, 15));
+      inFlight -= 1;
+      if (body.prompt_item_id === 'episode_asset_character') {
+        return { reply: JSON.stringify({ assets: [{ name: '沈青', type: 'character', prompt: '黑衣剑客' }] }) };
+      }
+      if (body.prompt_item_id === 'episode_asset_scene') {
+        return { reply: JSON.stringify({ assets: [{ name: '孤烟渡口', type: 'scene', prompt: '秋水长天古渡口' }] }) };
+      }
+      return { reply: JSON.stringify({ assets: [{ name: '断水剑', type: 'prop', prompt: '玄铁长剑' }] }) };
+    },
+    step: 'assets',
+  });
+  await h.flush();
+
+  h.documentStub.dispatchClick(h.makeTarget({
+    selectors: ['[data-assets-refresh]'],
+    dataset: { assetsRefresh: '', pipelineId: 'ep-777' },
+  }));
+  await h.flush(25);
+
+  assert.equal(maxInFlight, 1, '串行顺序提取同一时刻在途请求数必须 <= 1');
+  assert.deepEqual(order, ['episode_asset_character', 'episode_asset_scene', 'episode_asset_prop']);
+  const s3Puts = h.apiCalls.filter(c => c.method === 'PUT' && c.url.endsWith('/stages/S3'));
+  assert.equal(s3Puts.length, 1, '三类汇总后一次性 PUT /stages/S3');
+  assert.equal(s3Puts[0].body.content.source_script_version, 2);
+  assert.equal(s3Puts[0].body.content.assets.length, 3);
+  assert.equal(h.getPipeline().backbone_stages.find(s => s.stage_code === 'S3').version, 2);
+
+  // 取消场景：正在提取第 1 类时取消，绝不调用 /cancel 且不覆写后端已有 S3 资产
+  let abortSeen = false;
+  const cancelH = createEpisodeModuleHarness({
+    pipeline: makeBackbonePipeline({
+      s2Text: '已保存 S2 剧本',
+      s2Version: 2,
+      s2Status: 'completed',
+      s3Assets: [{ id: 'keep-1', name: '保留资产', type: 'character', prompt: '原有已保存资产', status: 'pending', preview: '' }],
+      s3Version: 3,
+      s3Status: 'completed',
+    }),
+    chatHandler: async (_url, _body, options) => new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => {
+        abortSeen = true;
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      }, { once: true });
+    }),
+    step: 'assets',
+  });
+  await cancelH.flush();
+  cancelH.documentStub.dispatchClick(cancelH.makeTarget({
+    selectors: ['[data-assets-refresh]'],
+    dataset: { assetsRefresh: '', pipelineId: 'ep-777' },
+  }));
+  await cancelH.flush(4);
+  cancelH.documentStub.dispatchClick(cancelH.makeTarget({
+    selectors: ['[data-stage-stop]'],
+    dataset: { stageStop: 'assets', pipelineId: 'ep-777' },
+  }));
+  await cancelH.flush(8);
+
+  assert.equal(abortSeen, true, '取消必须中止在途提取请求');
+  assert.equal(cancelH.apiCalls.filter(c => c.url.endsWith('/cancel')).length, 0, 'Mode A 取消绝不调用终态 /cancel');
+  assert.equal(cancelH.apiCalls.filter(c => c.method === 'PUT' && c.url.endsWith('/stages/S3')).length, 0, '取消不得覆写已入库 S3');
+  assert.equal(cancelH.getPipeline().backbone_stages.find(s => s.stage_code === 'S3').current_content.assets[0].name, '保留资产');
+});
+
+test('QIN-777 AC3/PM#3: workshop.html updateStepButtons 去伪存真（不按位置打假 done）与同源 stageSummary 校验', () => {
+  const html = readText('web/pages/workshop.html');
+  assert.doesNotMatch(html, /activeIdx !== -1 && idx < activeIdx/, 'workshop.html 不得再按步骤位置序号渲染假 done');
+  assert.match(html, /function isStepDone\(stepKey, summary\)/, 'workshop.html 必须存在 isStepDone 真实阶段判定函数');
+  assert.match(html, /event\.origin && event\.origin !== window\.location\.origin/, 'messageHandler 必须校验同源 origin');
+
+  // 真实提取并执行 isStepDone 函数验证 5 个步骤（含第 5 步 storyboard 兜底）
+  const fnMatch = html.match(/function isStepDone\(stepKey, summary\) \{[\s\S]*?\n      \}/);
+  assert.ok(fnMatch, '可提取 isStepDone 函数体');
+  const isStepDone = vm.runInNewContext(`(${fnMatch[0]})`);
+  assert.equal(isStepDone('script', null), false, '摘要未到达时不得打假 done');
+  assert.equal(isStepDone('script', { script: { status: 'pending', hasContent: false } }), false, 'S2 pending 无内容不得打 done');
+  assert.equal(isStepDone('script', { script: { status: 'pending', hasContent: true } }), true, 'S2 有真实正文时显示 done');
+  assert.equal(isStepDone('assets', { assets: { status: 'completed', hasContent: false } }), true, 'S3 completed 时显示 done');
+  assert.equal(isStepDone('storyboard', { script: { status: 'completed', hasContent: true } }), false, '第 5 步 storyboard 缺失时安全兜底 false');
+  assert.equal(isStepDone('storyboard', { storyboard: { status: 'pending', hasContent: true } }), true, '第 5 步 storyboard 有分镜内容时为 true');
+});
