@@ -8,9 +8,11 @@
     "web/pages/production.html",
     "web/pages/workshop.html",
     "tests/frontend/qin-764-production-s1-s6-and-cockpit.test.mjs",
+    "tests/frontend/qin-758-script-output-budget-streaming.test.mjs",
+    "tests/frontend/qin-773-episode-action-reentry-abort.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-1101.json"
   ],
   "admitted_files": [],
   "accepted_test_files": [],
-  "notes": "修复剧集 S2 剧本与 S3 资产提取真源断链：严格指纹清理 localStorage 演示假资产污染并备份、对接后端 S2/S3 current_content CAS 读写与回读校验、串行顺序提取替代 3 路并发、修正阶段状态枚举与硬编码未接入徽标，并修复 workshop.html 外层导轨假 done 徽标；复用下层 #1080 已登记前端测试文件追加 QIN-777 行为用例，不改 node-files.txt 与基础卫生账本。"
+  "notes": "修复剧集 S2 剧本与 S3 资产提取真源断链：严格指纹清理 localStorage 演示假资产污染并备份、对接后端 S2/S3 current_content CAS 读写与回读校验、串行顺序提取替代 3 路并发、修正阶段状态枚举与硬编码未接入徽标，并修复 workshop.html 外层导轨假 done 徽标；复用 #1080 已登记前端测试文件追加 QIN-777 行为用例，并经 PM 扩权批准适配 qin-758 与 qin-773 两份既有测试至串行提取与 S3 CAS 契约，不改 node-files.txt 与基础卫生账本。"
 }

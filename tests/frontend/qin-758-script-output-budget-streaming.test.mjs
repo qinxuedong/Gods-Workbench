@@ -537,16 +537,19 @@ test('QIN-758: 资产提取流式生成收到 AbortController 取消后中止读
 
   h.document.dispatchClick(makeNode('button', { dataset: { stageStart: 'assets', pipelineId: 'ep-qin-758' } }));
   await flush(20);
-  assert.equal(h.fetchCalls.length, 3, '资产提取三路提示词均应发起流式请求');
+  assert.equal(h.fetchCalls.length, 1, 'QIN-777 串行提取：首轮仅发起第 1 路角色资产流式请求，在途并发度 <= 1');
+  assert.equal(h.fetchCalls[0].body.prompt_item_id, 'episode_asset_character');
   assert.ok(signals.every(signal => signal && signal.aborted === false));
 
   h.document.dispatchClick(makeNode('button', { dataset: { stageStop: 'assets', pipelineId: 'ep-qin-758' } }));
   await flush(30);
 
+  assert.equal(h.fetchCalls.length, 1, '第 1 路被中止后，后续场景/道具第 2/3 路绝不再发起');
   assert.ok(signals.every(signal => signal.aborted), '停止资产阶段应中止全部 fetch signal');
   assert.ok(readerStates.every(state => state.cancelled), '取消后应 cancel reader');
   assert.notEqual(h.getAssetsStatus(), 'succeeded');
   assert.ok(!h.requests.some(item => item.url.endsWith('/stages/assets/complete') && item.body?.status === 'succeeded'));
+  assert.ok(!h.requests.some(item => item.method === 'PUT' && item.url.endsWith('/stages/S3')), '取消后不得覆写后端 S3');
   assert.ok(!JSON.stringify(h.traces.map(trace => trace.summary)).includes('模型已返回'), '取消后不得发布成功摘要');
 });
 

@@ -2607,7 +2607,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       const result = await api(`/api/episode-pipelines/${encodeURIComponent(target.pipeline_id)}/stages/${encodeURIComponent(stageKey)}/cancel`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({expected_version: stage.version || 1, message: automatic ? '资产生成超时自动停止' : '用户手动停止资产生成'})});
       await loadPipelines();
       const finalStatus = stageStatusNormalized(result.stage?.status || stageFor(currentPipeline(), stageKey).status || '');
-      toast(finalStatus === 'completed' ? '资产生成已完成，无需停止' : '资产生成已停止（旧阶段终态已锁定）');
+      toast(finalStatus === 'completed' ? '资产生成已完成，无需停止' : (automatic ? '资产生成已自动停止，可重新执行' : '资产生成已停止，可重新执行'));
     } catch (error) {
       if ((error?.code || error?.detail?.code) === 'VERSION_CONFLICT') {
         if (run) run.stopRequested = false;
@@ -3150,10 +3150,13 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       }
 
       if (signal.aborted) {
-        if (!useBackboneS3 && legacyStarted) {
-          try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) {}
+        const stopRequested = Boolean(state.assetRuns[capturedPipelineId]?.stopRequested);
+        if (!stopRequested) {
+          if (!useBackboneS3 && legacyStarted) {
+            try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) {}
+          }
+          toast('已取消本次提取，已入库的 S3 资产未改动');
         }
-        toast('已取消本次提取，已入库的 S3 资产未改动');
         return;
       }
       if (state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
@@ -3200,7 +3203,9 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       }
     } catch (error) {
       if (signal.aborted || error?.name === 'AbortError') {
-        toast('已取消本次提取，已入库的 S3 资产未改动');
+        if (!state.assetRuns[capturedPipelineId]?.stopRequested) {
+          toast('已取消本次提取，已入库的 S3 资产未改动');
+        }
         return;
       }
       if (!state.assetExtractionError) state.assetExtractionError = error?.message || '资产提取失败';
