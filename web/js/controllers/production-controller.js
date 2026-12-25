@@ -1359,7 +1359,17 @@ window.WorkbenchProduction = (function () {
       updateNavLinks(state.projectId);
       const pipelinePayload = await requestJson(`/api/episode-pipelines?project_id=${encodeURIComponent(state.projectId)}`);
       const pipelines = Array.isArray(pipelinePayload?.pipelines) ? pipelinePayload.pipelines : [];
-      const pipeline = pipelines.find(item => String(item.project_id || '') === String(state.projectId)) || pipelines[0];
+      const requestedPipelineId = String(params.get('pipeline_id') || params.get('episode_pipeline_id') || '').trim();
+      const requestedRunId = String(params.get('run_id') || '').trim();
+      const projectPipelines = pipelines.filter(item => String(item.project_id || '') === String(state.projectId));
+      const candidatePipelines = projectPipelines.length ? projectPipelines : pipelines;
+      const pipeline = (requestedPipelineId
+        ? candidatePipelines.find(item => String(item.pipeline_id || item.id || '').trim() === requestedPipelineId)
+        : null)
+        || (requestedRunId
+          ? candidatePipelines.find(item => String(item.run_id || item.active_run_id || '').trim() === requestedRunId)
+          : null)
+        || candidatePipelines[0];
       if (!pipeline) {
         // 兼容仍只提供项目详情的旧页面适配器：再次读取项目资源，确保诊断面仍指向项目端点。
         // 不创建本地场次或镜头，页面继续保持明确未接入态。

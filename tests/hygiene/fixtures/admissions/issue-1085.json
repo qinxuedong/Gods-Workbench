@@ -1,0 +1,26 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1085,
+  "authorization_basis": "GitHub Issue #1085 (QIN-769), Space Hotbox 空格热盒多场景闭环（画布选中卡片 + 素材库 + 独立配置管理）, 2026-12-24",
+  "files": [
+    "docs/guides/KEYBOARD-SHORTCUTS.md",
+    "gw/api/routes_settings.py",
+    "gw/settings/models.py",
+    "gw/settings/service.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/settings/test_qin_769_space_hotbox_settings.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-769-space-hotbox.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1085.json",
+    "tests/hygiene/fixtures/admissions/issue-556.json",
+    "web/js/controllers/settings.js",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/canvas-workspace.js",
+    "web/js/modules/shortcuts.js",
+    "web/js/modules/space-hotbox.js",
+    "web/pages/settings.html"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-769：落地 Space Hotbox 通用热盒引擎、Space 键安全仲裁（输入框/模态放行、短按预览保留、长按呼出）、画布选中卡片与素材库双场景独立动作闭环、设置页独立配置面板及 GET/PUT /api/settings/space-hotbox 持久化 CAS 契约；按 PM 设计表裁决不改动 SETTINGS-INTERFACE-CATALOG.yaml，仅同步 issue-556 分片中 KEYBOARD-SHORTCUTS.md 的 sha256 钉位并在 test_phase8_frontend_backend_api_gap.py 登记 /api/settings/space-hotbox，基础卫生账本未动。"
+}

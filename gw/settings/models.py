@@ -446,3 +446,45 @@ class ChatGenerationSnapshot(BaseModel):
     )
     timeout_seconds: int = Field(..., ge=1, description="按生效档位派生的调用总超时（秒）")
     updated_at: str | None = Field(None)
+
+
+class SpaceHotboxActionItem(BaseModel):
+    """Space Hotbox 单条场景动作配置（启停与顺序）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1, description="动作稳定标识")
+    label: str = Field(..., min_length=1, description="动作展示文案")
+    enabled: bool = Field(True, description="是否在热盒中显示该动作")
+    order: int = Field(..., ge=0, description="动作排序序号（从 0 递增）")
+
+
+class SpaceHotboxScenes(BaseModel):
+    """Space Hotbox 多场景动作配置集合（画布卡片 + 素材库）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    canvas: list[SpaceHotboxActionItem] = Field(
+        default_factory=list, description="画布选中卡片场景动作列表"
+    )
+    asset: list[SpaceHotboxActionItem] = Field(
+        default_factory=list, description="素材库选中项场景动作列表"
+    )
+
+
+class SpaceHotboxSettingsSnapshot(BaseModel):
+    """``GET/PUT /api/settings/space-hotbox`` 响应：空格热盒持久化配置快照。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    revision: int = Field(..., ge=1, description="空格热盒设置 CAS 版本号")
+    enabled: bool = Field(..., description="空格热盒总开关")
+    hold_threshold_ms: int = Field(..., ge=100, le=1000, description="长按触发阈值（毫秒）")
+    min_hold_threshold_ms: int = Field(100, ge=1, description="允许的最小阈值（毫秒）")
+    max_hold_threshold_ms: int = Field(1000, ge=1, description="允许的最大阈值（毫秒）")
+    default_hold_threshold_ms: int = Field(220, ge=1, description="默认阈值（毫秒）")
+    scenes: SpaceHotboxScenes = Field(..., description="各场景动作启停与排序配置")
+    source: Literal["default", "settings", "recovered"] = Field(
+        ..., description="生效来源：default / settings / recovered（非法字段已回落默认）"
+    )
+    updated_at: str | None = Field(None, description="最近保存时间（ISO 8601 UTC）")
