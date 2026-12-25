@@ -49,7 +49,7 @@ def media_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
             "directory": "",
             "cache_folder": "god-cache",
             "width": 256,
-            "format": "jxl",
+            "format": "webp",
         }
     )
     return {"data": data_root, "roots": allowed_root}
@@ -90,21 +90,21 @@ def test_thumbnail_settings_default_and_patch_use_cas() -> None:
 
     assert current.status_code == 200, current.text
     snapshot = current.json()
-    assert snapshot["format"] == "jxl"
+    assert snapshot["format"] == "webp"
 
     updated = client.patch(
         "/api/asset-thumbnails/settings",
         headers=AUTH,
-        json={"format": "webp", "expected_version": snapshot["revision"]},
+        json={"format": "jxl", "expected_version": snapshot["revision"]},
     )
     assert updated.status_code == 200, updated.text
-    assert updated.json()["format"] == "webp"
+    assert updated.json()["format"] == "jxl"
     assert updated.json()["revision"] == snapshot["revision"] + 1
 
     conflict = client.patch(
         "/api/asset-thumbnails/settings",
         headers=AUTH,
-        json={"format": "jxl", "expected_version": snapshot["revision"]},
+        json={"format": "webp", "expected_version": snapshot["revision"]},
     )
     assert conflict.status_code == 409, conflict.text
     assert conflict.json()["detail"]["code"] == "VERSION_CONFLICT"
@@ -117,22 +117,6 @@ def test_thumbnail_format_generates_jxl_and_webp_with_matching_extensions(
     asset_id = _register_png(media_runtime)
     _stub_jxl_encoder_without_ffmpeg(monkeypatch)
 
-    jxl = media_repo.generate_thumbnail({"asset_id": asset_id, "width": 256})
-    jxl_path = media_runtime["data"] / jxl["output"]
-    jxl_bytes = jxl_path.read_bytes()
-    assert jxl["format"] == "jxl"
-    assert jxl_path.suffix == ".jxl"
-    assert len(jxl_bytes) <= 15 * 1024
-    assert jxl_bytes.startswith((b"\x00\x00\x00\x0cJXL ", b"\xff\x0a"))
-
-    current = client.get("/api/asset-thumbnails/settings", headers=AUTH).json()
-    updated = client.patch(
-        "/api/asset-thumbnails/settings",
-        headers=AUTH,
-        json={"format": "webp", "expected_version": current["revision"]},
-    )
-    assert updated.status_code == 200, updated.text
-
     webp = media_repo.generate_thumbnail({"asset_id": asset_id, "width": 256})
     webp_path = media_runtime["data"] / webp["output"]
     assert webp["format"] == "webp"
@@ -140,6 +124,22 @@ def test_thumbnail_format_generates_jxl_and_webp_with_matching_extensions(
     assert len(webp_path.read_bytes()) <= 15 * 1024
     with Image.open(webp_path) as output:
         assert output.format == "WEBP"
+
+    current = client.get("/api/asset-thumbnails/settings", headers=AUTH).json()
+    updated = client.patch(
+        "/api/asset-thumbnails/settings",
+        headers=AUTH,
+        json={"format": "jxl", "expected_version": current["revision"]},
+    )
+    assert updated.status_code == 200, updated.text
+
+    jxl = media_repo.generate_thumbnail({"asset_id": asset_id, "width": 256})
+    jxl_path = media_runtime["data"] / jxl["output"]
+    jxl_bytes = jxl_path.read_bytes()
+    assert jxl["format"] == "jxl"
+    assert jxl_path.suffix == ".jxl"
+    assert len(jxl_bytes) <= 15 * 1024
+    assert jxl_bytes.startswith((b"\x00\x00\x00\x0cJXL ", b"\xff\x0a"))
 
 
 def test_thumbnail_settings_patch_requires_expected_version() -> None:
@@ -176,15 +176,15 @@ def test_high_entropy_thumbnail_formats_stay_within_15_kib(
         {"display_path": str(source), "expected_version": created["revision"]},
     )
 
-    jxl = media_repo.generate_thumbnail({"asset_id": asset_id, "width": 512})
-    assert len((media_runtime["data"] / jxl["output"]).read_bytes()) <= 15 * 1024
+    webp = media_repo.generate_thumbnail({"asset_id": asset_id, "width": 512})
+    assert len((media_runtime["data"] / webp["output"]).read_bytes()) <= 15 * 1024
 
     current = client.get("/api/asset-thumbnails/settings", headers=AUTH).json()
     updated = client.patch(
         "/api/asset-thumbnails/settings",
         headers=AUTH,
-        json={"format": "webp", "expected_version": current["revision"]},
+        json={"format": "jxl", "expected_version": current["revision"]},
     )
     assert updated.status_code == 200, updated.text
-    webp = media_repo.generate_thumbnail({"asset_id": asset_id, "width": 512})
-    assert len((media_runtime["data"] / webp["output"]).read_bytes()) <= 15 * 1024
+    jxl = media_repo.generate_thumbnail({"asset_id": asset_id, "width": 512})
+    assert len((media_runtime["data"] / jxl["output"]).read_bytes()) <= 15 * 1024

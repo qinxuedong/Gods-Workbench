@@ -81,6 +81,8 @@ WAVEFORM_BUCKETS = 240
 ALLOWED_INTERNAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 #: 缩略图缓存默认子目录名；设置项 cache_folder 为空时回落到该值。
 DEFAULT_CACHE_FOLDER = "god-cache"
+#: 缩略图默认输出格式；桌面端 Chromium/WebView2 原生不支持 JXL，默认 WebP 兼容更广。
+DEFAULT_THUMBNAIL_FORMAT = "webp"
 #: 缓存子目录名必须是单段安全 ASCII，禁止路径分隔符、中文与保留设备名。
 _CACHE_FOLDER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 #: 视频后缀；预览走 ffmpeg 抽帧而不是 PIL。
@@ -139,7 +141,7 @@ def settings_state() -> storage.JsonState:
                 "directory": "",
                 "cache_folder": "god-cache",
                 "width": 256,
-                "format": "jxl",
+                "format": DEFAULT_THUMBNAIL_FORMAT,
             },
         }
 
@@ -218,7 +220,7 @@ def get_thumbnail_settings() -> dict[str, Any]:
     raw = settings_state().read()
     thumbnails = dict(raw.get("thumbnails") or {})
     if thumbnails.get("format") not in ("jxl", "webp"):
-        thumbnails["format"] = "jxl"
+        thumbnails["format"] = DEFAULT_THUMBNAIL_FORMAT
     return {
         **thumbnails,
         "revision": raw["revision"],
@@ -255,7 +257,10 @@ def patch_thumbnail_settings(
                     "缩略图设置已变化，请重新读取后重试",
                 )
         current = raw["thumbnails"]
-        current.setdefault("format", "jxl")
+        # 既有落盘值缺失或非法（含 None）时先归一为默认格式，避免无关字段 PATCH
+        # 的响应与紧随冷读口径矛盾，也避免非法值继续留在设置文件里。
+        if current.get("format") not in ("jxl", "webp"):
+            current["format"] = DEFAULT_THUMBNAIL_FORMAT
         for key in ("mode", "directory", "cache_folder"):
             if payload.get(key) is not None:
                 current[key] = str(payload.get(key))
@@ -2116,7 +2121,9 @@ def write_preview_fast_cache(
     try:
         width = max(64, min(2048, int((payload or {}).get("w") or 256)))
         video = path.suffix.lower() in _VIDEO_SUFFIXES
-        image_format = str(descriptor.get("effective_format") or "jxl")
+        image_format = str(
+            descriptor.get("effective_format") or DEFAULT_THUMBNAIL_FORMAT
+        )
         if result.get("fallback") == "webp" or result.get("media_type") == "image/webp":
             image_format = "webp"
         if image_format not in {"png", "jxl", "webp"}:
@@ -2125,6 +2132,9 @@ def write_preview_fast_cache(
         if video:
             media_type = "image/jpeg"
         elif media_type not in {"image/png", "image/jxl", "image/webp"}:
+            return None
+        elif MIME_BY_SUFFIX["." + image_format] != media_type:
+            # descriptor 缺省/声明格式与回传 MIME 矛盾时拒绝写缓存，避免扩展名与内容不一致。
             return None
         target = directory / _preview_cache_name(
             asset_id,
@@ -2276,7 +2286,7 @@ def _preview_auto_yield_between_items() -> None:
 
 
 def _run_auto_preview_item(asset_id: str) -> None:
-    # 桌面端 Chromium/WebView2 原生不支持 JXL；默认配置为 jxl 时预热产出通用 .webp 快缓存，
+    # 桌面端 Chromium/WebView2 原生不支持 JXL；配置为 jxl 时预热产出通用 .webp 快缓存，
     # 避免耗费大量 ffmpeg 进程后仍导致浏览器首次访问全量未命中。
     payload: dict[str, Any] = {"asset_id": asset_id, "w": PREVIEW_ALL_WIDTH}
     try:
@@ -2480,8 +2490,8 @@ def preview_bytes(payload: dict[str, Any]) -> dict[str, Any]:
     width = int((payload or {}).get("w") or 256)
     width = max(64, min(2048, width))
     video = path.suffix.lower() in _VIDEO_SUFFIXES
-    image_format: Literal["png", "jxl", "webp"] = "jxl"
-    media_type = "image/jpeg" if video else MIME_BY_SUFFIX[".jxl"]
+    image_format: Literal["png", "jxl", "webp"] = DEFAULT_THUMBNAIL_FORMAT
+    media_type = "image/jpeg" if video else MIME_BY_SUFFIX["." + DEFAULT_THUMBNAIL_FORMAT]
     asset_id = str((payload or {}).get("asset_id") or "").strip()
     key = _thumbnail_key(asset_id, path)
     # 路由在同一次请求里先算 ETag，已解析出源文件路径 / 展示路径 / 源身份。
@@ -4196,7 +4206,7 @@ def _asset_ids(payload: dict[str, Any]) -> list[str]:
 
 def _thumbnail_format(settings: dict[str, Any]) -> ThumbnailFormat:
     image_format = (settings or {}).get("format")
-    return image_format if image_format in ("jxl", "webp") else "jxl"
+    return image_format if image_format in ("jxl", "webp") else DEFAULT_THUMBNAIL_FORMAT
 
 
 def _thumbnail_filename(
