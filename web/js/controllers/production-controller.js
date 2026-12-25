@@ -2565,12 +2565,22 @@ window.WorkbenchProduction = (function () {
       updateNavLinks(state.projectId);
       const pipelinePayload = await requestJson(`/api/episode-pipelines?project_id=${encodeURIComponent(state.projectId)}`);
       const pipelines = Array.isArray(pipelinePayload?.pipelines) ? pipelinePayload.pipelines : [];
-      let pipeline = (urlPipelineId && pipelines.find(item => String(item.pipeline_id || item.id || '') === urlPipelineId))
-        || pipelines.find(item => String(item.project_id || '') === String(state.projectId))
-        || pipelines[0];
-      if (!pipeline && urlPipelineId) {
+      const requestedPipelineId = String(params.get('pipeline_id') || params.get('episode_pipeline_id') || '').trim();
+      const requestedRunId = String(params.get('run_id') || '').trim();
+      const projectPipelines = pipelines.filter(item => String(item.project_id || '') === String(state.projectId));
+      const candidatePipelines = projectPipelines.length ? projectPipelines : pipelines;
+      let pipeline = (requestedPipelineId
+        ? candidatePipelines.find(item => String(item.pipeline_id || item.id || '').trim() === requestedPipelineId)
+          || pipelines.find(item => String(item.pipeline_id || item.id || '').trim() === requestedPipelineId)
+        : null)
+        || (requestedRunId
+          ? candidatePipelines.find(item => String(item.run_id || item.active_run_id || '').trim() === requestedRunId)
+          : null)
+        || candidatePipelines[0];
+      if (!pipeline && (urlPipelineId || requestedPipelineId)) {
+        const directId = urlPipelineId || requestedPipelineId;
         try {
-          const direct = await requestJson(`/api/episode-pipelines/${encodeURIComponent(urlPipelineId)}`);
+          const direct = await requestJson(`/api/episode-pipelines/${encodeURIComponent(directId)}`);
           pipeline = direct?.pipeline || direct || null;
         } catch (_) { pipeline = null; }
       }

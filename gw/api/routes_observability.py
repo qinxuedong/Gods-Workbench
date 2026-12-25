@@ -253,15 +253,19 @@ def get_observability_events(
 )
 def get_observability_tasks(
     request: Request,
-    range: str | None = Query(None, description="时间范围（任务无时间戳，故不支持）"),
+    range: str | None = Query(None, description="时间范围：15m/1h/24h/7d/all"),
     limit: int | None = Query(None, ge=1, description="分页条数（1..200）"),
     status_value: str | None = Query(None, alias="status", description="任务状态过滤"),
+    source: str | None = Query(
+        None,
+        description="来源过滤：agent_runtime/god_canvas/asset_registry/video_tasks/all",
+    ),
     job_id: str | None = Query(None, description="任务标识过滤"),
-    project_id: str | None = Query(None, description="项目过滤（任务无该关联）"),
-    entity_id: str | None = Query(None, description="实体过滤（任务无该关联）"),
-    asset_id: str | None = Query(None, description="素材过滤（任务无该关联）"),
-    canvas_id: str | None = Query(None, description="画布过滤（任务无该关联）"),
-    stable_id: str | None = Query(None, description="稳定 ID 过滤（任务无该关联）"),
+    project_id: str | None = Query(None, description="项目过滤"),
+    entity_id: str | None = Query(None, description="实体过滤"),
+    asset_id: str | None = Query(None, description="素材过滤"),
+    canvas_id: str | None = Query(None, description="画布过滤"),
+    stable_id: str | None = Query(None, description="稳定 ID 过滤"),
     cursor: str | None = Query(None, description="分页游标"),
     start_ms: str | None = Query(None, description="窗口起始时间戳（毫秒）"),
     end_ms: str | None = Query(None, description="窗口结束时间戳（毫秒）"),
@@ -270,7 +274,7 @@ def get_observability_tasks(
         "editor", alias="X-User-Role", description="用户角色权限"
     ),
 ):
-    """返回真实内存任务投影；无法求值的过滤条件返回空 + degraded，不静默忽略。"""
+    """返回已授权的多源任务统一投影；无法求值的过滤条件显式披露并降级，不静默忽略。"""
     auth = require_authenticated(authorization, x_user_role)
     return default_observability_service.tasks(
         _filters(
@@ -278,6 +282,7 @@ def get_observability_tasks(
             range=range,
             limit=limit,
             status_value=status_value,
+            source=source,
             job_id=job_id,
             project_id=project_id,
             entity_id=entity_id,

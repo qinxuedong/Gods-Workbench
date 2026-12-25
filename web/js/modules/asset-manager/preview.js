@@ -2548,7 +2548,7 @@ function showDetailPreview(source, id, options={}){
     setDetailViewerState({
         open:true, source, id:item.id, index, items, text:'', textLoading:detailViewerType(source,item)==='text', textError:'', textEditing:false,
         textDraft:'', textTruncated:false, textLoaded:false, textExpectedVersion:null, textEncoding:'', textReadOnly:false,
-        textSaving:false, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1, textWrapEnabled:false,
+        textSaving:false, textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:readDetailTextStoredZoom(), textWrapEnabled:false,
         textInspectorOpen:false, textBom:false, textStatsTimer:null,
         textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
         textVersionEditing:false, textVersionError:'', modelInfo:null, modelInfoLoading:detailViewerType(source, item) === 'model', modelInfoError:'',
@@ -2637,7 +2637,7 @@ function navigateDetailPreview(delta){
         textLoading:detailViewerType(detailViewerState.source, detailViewerState.items[next] || {}) === 'text',
         textError:'', textSaveError:'', textEditing:false, textTruncated:false, textLoaded:false,
         textExpectedVersion:null, textEncoding:'', textReadOnly:false, textSaving:false,
-        textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:1,
+        textSearchQuery:'', textReplaceValue:'', textSearchIndex:0, textZoom:readDetailTextStoredZoom(),
         textWrapEnabled:false, textInspectorOpen:false, textBom:false, textStatsTimer:null,
         textVersions:[], textVersionsLoading:false, selectedTextVersion:null,
         textVersionEditing:false, textVersionError:'',
@@ -3879,10 +3879,40 @@ function scheduleDetailTextConsoleStats(){
         updateDetailTextConsoleStats();
     }, 160);
 }
+const DETAIL_TEXT_ZOOM_STORAGE_KEY = 'gw:asset-detail-text:zoom:v1';
+function normalizeDetailTextZoom(value){
+    const parsed = Number.parseFloat(String(value ?? ''));
+    if(!Number.isFinite(parsed) || parsed <= 0) return 1;
+    return Math.max(.75, Math.min(2, Math.round(parsed * 20) / 20));
+}
+function readDetailTextStoredZoom(){
+    if(typeof window.GWTextSurface?.readStoredZoom === 'function'){
+        return normalizeDetailTextZoom(window.GWTextSurface.readStoredZoom(DETAIL_TEXT_ZOOM_STORAGE_KEY));
+    }
+    try{
+        const raw = window.localStorage?.getItem?.(DETAIL_TEXT_ZOOM_STORAGE_KEY);
+        return raw == null || raw === '' ? 1 : normalizeDetailTextZoom(raw);
+    }catch(_){
+        return 1;
+    }
+}
+function writeDetailTextStoredZoom(value){
+    const zoom = normalizeDetailTextZoom(value);
+    if(typeof window.GWTextSurface?.writeStoredZoom === 'function'){
+        window.GWTextSurface.writeStoredZoom(DETAIL_TEXT_ZOOM_STORAGE_KEY, zoom);
+        return zoom;
+    }
+    try{
+        window.localStorage?.setItem?.(DETAIL_TEXT_ZOOM_STORAGE_KEY, String(zoom));
+    }catch(_){
+        // 隐私模式或存储受限时静默降级，不中断缩放交互
+    }
+    return zoom;
+}
 function setDetailTextZoom(value){
     const state = detailViewerState;
     if(!state?.open) return;
-    state.textZoom = Math.max(.75, Math.min(2, Math.round(Number(value || 1) * 20) / 20));
+    state.textZoom = writeDetailTextStoredZoom(value);
     const zoom = state.textZoom;
     const stage = document.querySelector('[data-detail-text-stage]');
     const grid = document.querySelector('[data-detail-text-grid]');

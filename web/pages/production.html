@@ -24,7 +24,7 @@
   <script src="/static/vendor/js/lucide.js?v=1.16.0"></script>
   <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478">
-  <link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+  <link rel="stylesheet" href="/static/css/components/gw-native-select.css"><link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
   <style>
     /* 确保原生 hidden 属性不被 Tailwind .flex/.grid/.block 覆盖 */
     [hidden] { display: none !important; }
@@ -599,7 +599,7 @@
           <div class="flex-1 min-h-0 overflow-y-auto space-y-3 py-2 pr-1 gw-type-body-sm">
             <div>
               <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">正向视觉提示词 (Positive Prompt)</label>
-              <textarea id="shotPromptInput" rows="3" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg p-2 gw-type-body-md font-mono text-slate-100 focus:outline-none focus:border-[#dfc384]">cinematic 8k film still, master shot, protagonist Ellen facing the colossal titan AI core in cyber cathedral, volumetric amber rays, rim lighting, anamorphic lens flare, photorealistic metallic reflections.</textarea>
+              <textarea id="shotPromptInput" rows="3" class="gw-text-surface gw-text-surface--mono w-full p-2" data-gw-text-surface>cinematic 8k film still, master shot, protagonist Ellen facing the colossal titan AI core in cyber cathedral, volumetric amber rays, rim lighting, anamorphic lens flare, photorealistic metallic reflections.</textarea>
             </div>
 
             <div>
@@ -727,6 +727,7 @@
 
   <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
   <script src="/static/js/core/gw-native-select.js"></script>
+  <script src="/static/js/core/gw-text-surface.js"></script>
   <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
   <script src="/static/js/core/hardware-telemetry.js?v=20261008-auth6"></script>
 <script src="/static/js/core/task-queue.js?v=20261008-auth6"></script>

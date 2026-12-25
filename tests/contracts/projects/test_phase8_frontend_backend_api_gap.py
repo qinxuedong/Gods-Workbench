@@ -209,6 +209,8 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/settings/chat-generation",
         # 2026-12-23 QIN-753（issue #1063）：项目媒体根路径（Projects Root）持久化配置。
         "/api/settings/projects-root",
+        # 2026-12-24 QIN-769（issue #1085）：Space Hotbox 空格热盒多场景配置持久化。
+        "/api/settings/space-hotbox",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",
@@ -255,6 +257,11 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/agent/projects/{p}/artifacts",
         "/api/agent/runs",
         "/api/agent/runs/{p}",
+        # QIN-774：任务中心对 agent_runtime 任务提供快捷暂停/取消/恢复控制，
+        # 端点均由 gw/api/routes_ai.py 真实实现，按 PM 预授权补登记至基线。
+        "/api/agent/runs/{p}/cancel",
+        "/api/agent/runs/{p}/pause",
+        "/api/agent/runs/{p}/resume",
         # 2026-10-28 QIN-457：agent-tasks.js 参考卡新增会话参考策展端点，
         # 由 gw/api/routes_agent_references.py 真实实现，补登记避免基线漂移告警。
         "/api/agent/sessions/{p}/references",
@@ -587,6 +594,8 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/settings/chat-generation",
         # 2026-12-23 QIN-753（issue #1063）：项目媒体根路径（Projects Root）持久化配置。
         "/api/settings/projects-root",
+        # 2026-12-24 QIN-769（issue #1085）：Space Hotbox 空格热盒多场景配置持久化。
+        "/api/settings/space-hotbox",
         "/api/providers",
         "/api/providers/fetch-models",
         "/api/providers/probe-async",

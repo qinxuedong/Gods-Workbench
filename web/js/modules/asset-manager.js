@@ -5174,7 +5174,7 @@ async function loadAll(){
     // 必须保持到用户重试成功或新一轮引导接管（loadRegistryBootstrap 的 catch 已吞掉
     // 拒绝，await 恒常继续，这里必须显式区分成败，否则错误条会被同轮无条件抹掉）。
     const bootstrapOk = await registryBootstrap.then(() => true, () => false);
-    if(bootstrapOk && registryRequestId === registryRequestSeq) registryBootstrapError = '';
+    if(bootstrapOk && registryRequestId === registryRequestSeq) registryBootstrapError = ''; if(bootstrapOk && registryRequestId === registryRequestSeq) window.__gwConsumeHighlightDeepLink?.();
 }
 function disconnectRegistryPreviewScheduling(keepScrollTopObserver = false){
     registryPreviewScheduleRevision += 1;
@@ -15824,4 +15824,250 @@ function readWorkbenchAssetContext() {
         publishAssetContext(true);
         postToParent({ type: GLOBAL_AGENT_STATE_REQUEST });
     }, { once: true });
+
+    // QIN-769：素材库场景 Space Hotbox 懒加载与动作注册（独立代码块，兼容独立页与 iframe 嵌入态）
+    (function registerAssetSpaceHotbox() {
+        if (!window.GWSpaceHotbox?.__gwInitialized && document.head && !document.querySelector('script[data-gw-space-hotbox]')) {
+            const script = document.createElement('script');
+            script.src = '/static/js/modules/space-hotbox.js';
+            script.async = false;
+            script.dataset.gwSpaceHotbox = '1';
+            document.head.appendChild(script);
+        }
+
+        const getSelectedAssetIds = (snapshot) => {
+            // 批量作用集严格以勾选集 registrySelectedIds 为准，禁止混入单选高亮 .active
+            if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.size > 0) {
+                return [...registrySelectedIds].map(String).filter(Boolean);
+            }
+            const fromSnap = Array.isArray(snapshot?.selectedAssetIds) ? snapshot.selectedAssetIds.filter(Boolean) : [];
+            if (fromSnap.length) return fromSnap.map(String);
+            const checked = Array.from(document.querySelectorAll(
+                '[data-registry-card][aria-current="true"], [data-registry-card].selected, [data-asset-card][aria-current="true"], [data-asset-card].selected'
+            )).map(el => el.dataset?.registryCard || el.dataset?.assetCard || '').filter(Boolean);
+            if (checked.length) return [...new Set(checked)];
+            if (typeof selectedRegistryAssetId === 'string' && selectedRegistryAssetId) {
+                return [selectedRegistryAssetId];
+            }
+            const activeCard = document.querySelector('[data-registry-card].active, [data-asset-card].active');
+            const activeId = activeCard?.dataset?.registryCard || activeCard?.dataset?.assetCard || '';
+            if (activeId) return [activeId];
+            const focused = document.activeElement?.closest?.('[data-registry-card], [data-asset-card]');
+            const fid = focused?.dataset?.registryCard || focused?.dataset?.assetCard || '';
+            return fid ? [fid] : [];
+        };
+
+        window.__gwConsumeHighlightDeepLink = function consumeHighlightDeepLink() {
+            if (window.__gwAssetHighlightConsumed) return false;
+            const params = new URLSearchParams(window.location.search || '');
+            let deepLinkAssetId = String(params.get('highlight') || params.get('asset_id') || '').trim();
+            if (!deepLinkAssetId && window.parent && window.parent !== window) {
+                try {
+                    const parentParams = new URL(window.parent.location.href).searchParams;
+                    deepLinkAssetId = String(parentParams.get('highlight') || parentParams.get('asset_id') || '').trim();
+                } catch (_) {}
+            }
+            if (!deepLinkAssetId) return false;
+            window.__gwAssetHighlightConsumed = true;
+            if (typeof openRegistryAssetFromGlobalSearch === 'function') {
+                void openRegistryAssetFromGlobalSearch(deepLinkAssetId);
+                return true;
+            }
+            return false;
+        };
+
+        const findRegistryCardById = (assetId) => {
+            if (!assetId || typeof document.querySelectorAll !== 'function') return null;
+            const cards = document.querySelectorAll('[data-registry-card], [data-asset-card]');
+            for (const card of cards) {
+                if ((card.dataset?.registryCard || card.dataset?.assetCard || '') === assetId) return card;
+            }
+            return null;
+        };
+
+        const resolvePrimarySelectedAssetId = (ids) => {
+            if (!ids.length) return '';
+            if (typeof selectedRegistryAssetId === 'string' && selectedRegistryAssetId && ids.includes(selectedRegistryAssetId)) {
+                return selectedRegistryAssetId;
+            }
+            return ids[0];
+        };
+
+        const provider = {
+            isApplicable(snapshot) {
+                if (typeof detailViewerState !== 'undefined' && detailViewerState?.open) return false;
+                return getSelectedAssetIds(snapshot).length > 0;
+            },
+            describeAction(actionId, snapshot) {
+                const ids = getSelectedAssetIds(snapshot);
+                if (actionId === 'quick_preview') {
+                    return { disabled: ids.length === 0 };
+                }
+                if (actionId === 'send_to_canvas') {
+                    const canSend = typeof canAddRegistryAssetToCanvas === 'function' ? canAddRegistryAssetToCanvas() : true;
+                    return { disabled: !canSend || ids.length === 0 };
+                }
+                if (actionId === 'locate_or_trash') {
+                    const targetId = resolvePrimarySelectedAssetId(ids);
+                    const targetItem = Array.isArray(registryAssets) ? registryAssets.find(v => v.id === targetId) : null;
+                    const canTrash = !targetItem || targetItem.is_remote || (typeof registryCanRecycle === 'function' ? registryCanRecycle(targetItem) : true);
+                    return {
+                        label: canTrash ? '定位 / 移入回收站' : '定位选中素材（只读）',
+                        danger: canTrash,
+                        disabled: ids.length === 0,
+                    };
+                }
+                return { disabled: ids.length === 0 };
+            },
+            execute(actionId, snapshot) {
+                const ids = getSelectedAssetIds(snapshot);
+                const firstId = resolvePrimarySelectedAssetId(ids);
+                if (!firstId) return false;
+
+                if (actionId === 'quick_preview') {
+                    if (typeof prioritizedRegistryPreviewCall === 'function') {
+                        prioritizedRegistryPreviewCall('showDetailPreview', 'registry', firstId);
+                        return true;
+                    }
+                    window.dispatchEvent(new CustomEvent('gw:shortcut-preview', { detail: { assetId: firstId } }));
+                    return true;
+                }
+                if (actionId === 'batch_tag') {
+                    // 仅当勾选集为空时才将当前单选卡加入勾选集以打开批量栏；绝不污染用户已有的勾选集
+                    if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.size === 0 && firstId) {
+                        registrySelectedIds.add(firstId);
+                    }
+                    const bulkTagBtn = document.querySelector('[data-registry-bulk-panel="tags"]');
+                    if (bulkTagBtn && !bulkTagBtn.disabled) {
+                        if (!bulkTagBtn.classList?.contains('is-active')) {
+                            bulkTagBtn.click();
+                        }
+                        const input = document.getElementById('registryBulkTagInput');
+                        input?.focus?.();
+                        return true;
+                    }
+                    if (typeof registryBulkPanel !== 'undefined' && typeof render === 'function') {
+                        registryBulkPanel = 'tags';
+                        render();
+                        const input = document.getElementById('registryBulkTagInput');
+                        input?.focus?.();
+                        return true;
+                    }
+                    if (typeof setStatus === 'function') setStatus('当前视图暂不支持批量打标，请先在素材网格中选中素材。');
+                    return false;
+                }
+                if (actionId === 'send_to_canvas') {
+                    if (typeof canAddRegistryAssetToCanvas === 'function' && !canAddRegistryAssetToCanvas()) {
+                        if (typeof setStatus === 'function') setStatus('当前账户没有将素材加入画布的权限');
+                        return false;
+                    }
+                    // 对齐原生 TouchBar「加入画布」流程：打开画布批量面板并拉取目标画布列表，避免无选择入口静默空转
+                    if (typeof registrySelectedIds !== 'undefined' && registrySelectedIds?.size === 0 && firstId) {
+                        registrySelectedIds.add(firstId);
+                    }
+                    if (typeof registryManageMode !== 'undefined') registryManageMode = true;
+                    if (typeof registryBulkPanel !== 'undefined' && typeof render === 'function') {
+                        registryBulkPanel = 'canvas';
+                        render();
+                        if (typeof registryCanvasTargets !== 'undefined' && Array.isArray(registryCanvasTargets) && !registryCanvasTargets.length && typeof gwCall === 'function') {
+                            const loadPromise = gwCall('canvas', 'loadRegistryCanvasTargets');
+                            if (loadPromise && typeof loadPromise.then === 'function') {
+                                loadPromise.then(() => {
+                                    if (typeof setStatus === 'function' && (!Array.isArray(registryCanvasTargets) || !registryCanvasTargets.length)) {
+                                        setStatus('暂未获取到可用目标画布；素材挂接需项目上下文及后端挂接能力接入（当前暂不可用）。');
+                                    }
+                                }).catch((err) => {
+                                    if (typeof setStatus === 'function') {
+                                        const msg = err?.message ? `（${err.message}）` : '';
+                                        setStatus(`当前无法加入画布：目标画布列表加载失败，素材注册表挂接能力暂未接入${msg}`);
+                                    }
+                                });
+                            }
+                        }
+                        const selectEl = document.getElementById('registryCanvasTarget');
+                        const titleEl = document.getElementById('registryNewCanvasTitle');
+                        (selectEl && !selectEl.disabled ? selectEl : titleEl)?.focus?.();
+                        return true;
+                    }
+                    const bulkCanvasBtn = document.querySelector('[data-registry-bulk-panel="canvas"]');
+                    if (bulkCanvasBtn && !bulkCanvasBtn.disabled) {
+                        if (!bulkCanvasBtn.classList?.contains('is-active')) {
+                            bulkCanvasBtn.click();
+                        }
+                        return true;
+                    }
+                    if (typeof setStatus === 'function') setStatus('当前无法打开画布选择面板。');
+                    return false;
+                }
+                if (actionId === 'send_to_agent') {
+                    publishAssetContext(true);
+                    if (window.parent && window.parent !== window) {
+                        postToParent({ type: GLOBAL_AGENT_KEY_MESSAGE, action: 'toggle', key: 'F1', source: 'space-hotbox' });
+                        return true;
+                    }
+                    if (window.GlobalAgentDrawer?.open) {
+                        window.GlobalAgentDrawer.open({ source: 'space-hotbox', context: snapshot });
+                        return true;
+                    }
+                    if (window.GlobalAgentDrawer?.toggle) {
+                        window.GlobalAgentDrawer.toggle({ source: 'space-hotbox', context: snapshot });
+                        return true;
+                    }
+                    return false;
+                }
+                if (actionId === 'locate_or_trash') {
+                    const targetCard = findRegistryCardById(firstId);
+                    targetCard?.scrollIntoView?.({ block: 'nearest' });
+                    const targetItem = Array.isArray(registryAssets)
+                        ? registryAssets.find(v => v.id === firstId) || (registryDetail?.id === firstId ? registryDetail : null)
+                        : null;
+                    if (targetItem) {
+                        if (targetItem.is_remote && typeof deleteRegistryRemoteAsset === 'function') {
+                            void deleteRegistryRemoteAsset(firstId);
+                            return true;
+                        }
+                        if (typeof registryCanRecycle === 'function' && !registryCanRecycle(targetItem)) {
+                            if (typeof setStatus === 'function') setStatus('当前素材来源为只读，已定位到对应卡片，无法移入回收站。');
+                            return Boolean(targetCard);
+                        }
+                        if (typeof gwCall === 'function') {
+                            void gwCall('recycle', 'openRegistryRecycleDialog', firstId);
+                            return true;
+                        }
+                    }
+                    if (targetCard) {
+                        const cardBtn = targetCard.querySelector('[data-registry-recycle], [data-registry-delete-remote]');
+                        const btnTargetId = cardBtn?.dataset?.registryRecycle || cardBtn?.dataset?.registryDeleteRemote || '';
+                        if (cardBtn && btnTargetId === firstId && !cardBtn.disabled) {
+                            cardBtn.click();
+                            return true;
+                        }
+                    }
+                    if (typeof setStatus === 'function') setStatus('未能定位到所选素材的可操作回收站入口。');
+                    return false;
+                }
+                return false;
+            },
+        };
+
+        const entry = ['asset', provider];
+        if (window.GWSpaceHotbox?.registerScene) window.GWSpaceHotbox.registerScene(...entry);
+        else (window.__gwSpaceHotboxQueue = window.__gwSpaceHotboxQueue || []).push(entry);
+
+        // 资产库 iframe 独立运行时若未加载 shortcuts.js，由本桥接保证 Space 键同样进入热盒仲裁
+        document.addEventListener('keydown', (event) => {
+            if (window.WorkbenchShortcuts) return;
+            const hotboxState = window.GWSpaceHotbox?.getState?.();
+            if (event.code === 'Space' || event.key === ' ' || hotboxState === 'open' || hotboxState === 'pressing') {
+                window.GWSpaceHotbox?.handleKeyDown?.(event, {
+                    onShortPress: () => {
+                        const ids = getSelectedAssetIds();
+                        if (ids[0] && typeof prioritizedRegistryPreviewCall === 'function') {
+                            prioritizedRegistryPreviewCall('showDetailPreview', 'registry', ids[0]);
+                        }
+                    },
+                });
+            }
+        }, true);
+    })();
 })();

@@ -34,7 +34,7 @@
   <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
   <link rel="stylesheet" href="/static/css/pages/project-date-range.css">
   <link rel="stylesheet" href="/static/css/pages/directory-settings.css?v=20260917&ui=20261011-final">
-  <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+  <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478"><link rel="stylesheet" href="/static/css/components/gw-native-select.css"><link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
   <style>
     /* 设置选项卡面板激活与隐藏控制 */
     [data-panel] {
@@ -1440,7 +1440,7 @@
 
         <div>
           <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">项目简述与背景设想</label>
-          <textarea id="newProjectDescInput" rows="2" placeholder="输入世界观设定与初版叙事方向..." class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2.5 py-1.5 gw-type-body-md text-slate-200 focus:outline-none focus:border-[#dfc384]"></textarea>
+          <textarea id="newProjectDescInput" rows="2" placeholder="输入世界观设定与初版叙事方向..." class="gw-text-surface w-full px-2.5 py-1.5" data-gw-text-surface></textarea>
         </div>
 
         <div class="project-date-range-field" data-project-date-range>
@@ -1543,6 +1543,7 @@
     }
   </script>
 <script src="/static/js/core/gw-native-select.js"></script>
+<script src="/static/js/core/gw-text-surface.js"></script>
 <!-- QIN-772 INLINE LIGHT START -->
 <style id="gwQin772InlineLight">
 html[data-theme="light"] .prompt-source-row { background: var(--gw-surface-card) !important; border-color: var(--gw-border) !important; color: var(--gw-text) !important; }

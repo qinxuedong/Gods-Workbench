@@ -429,7 +429,7 @@
               <span class="font-mono text-neutral-500" id="scriptDraftCharCount">CHARS: ${charCount}/120</span>
             </label>
             <div class="bay-inset p-1.5 rounded">
-              <textarea class="w-full bg-transparent text-neutral-200 font-body gw-type-body-md p-2 focus:outline-none placeholder:text-neutral-600 resize-none" data-script-draft placeholder="输入全集核心叙事核心..." rows="3">${esc(data.scriptDraft || pipeline.seed || '')}</textarea>
+              <textarea class="gw-text-surface w-full font-body p-2 resize-none" data-script-draft data-gw-text-surface placeholder="输入全集核心叙事核心..." rows="3">${esc(data.scriptDraft || pipeline.seed || '')}</textarea>
             </div>
           </div>
 
@@ -551,8 +551,8 @@
           </div>
 
           <!-- Screenplay Document Scrollport -->
-          <div class="bay-inset p-3.5 rounded h-[340px] overflow-y-auto flex flex-col gap-3 font-body gw-type-body-sm leading-relaxed select-text">
-            ${state.scriptEditorMode === 'edit' ? `<textarea class="w-full h-full bg-transparent text-neutral-200 font-mono gw-type-body-sm leading-relaxed p-1 focus:outline-none placeholder:text-neutral-600 resize-none select-text custom-scrollbar" data-script-output placeholder="剧本正文会显示在这里，生成完成后支持在此直接编辑与随时保存...">${esc(output)}</textarea>` : formatScreenplayHtml(output, pipeline)}
+          <div class="gw-text-surface gw-text-surface--readonly p-3.5 rounded h-[340px] overflow-y-auto flex flex-col gap-3 font-body select-text" data-gw-text-surface>
+            ${state.scriptEditorMode === 'edit' ? `<textarea class="gw-text-surface gw-text-surface--mono w-full h-full p-1 resize-none select-text custom-scrollbar" data-script-output data-gw-text-surface placeholder="剧本正文会显示在这里，生成完成后支持在此直接编辑与随时保存...">${esc(output)}</textarea>` : formatScreenplayHtml(output, pipeline)}
           </div>
 
           <!-- Action Footer: Checksum & High-End Submit Audit Ignition Button -->
@@ -1116,8 +1116,8 @@
         </button>
       </div>
       <div class="outline-field-body pt-2.5">
-        <div class="bg-[#08090d] p-2.5 rounded border border-[#181a24] shadow-inner">
-          <textarea class="w-full bg-transparent border-0 text-[#d4d8e5] gw-type-body-sm leading-relaxed font-body focus:outline-none focus:ring-0 resize-y" data-outline-field="${esc(key)}" rows="3" placeholder="${esc(placeholder)}">${esc(value)}</textarea>
+        <div class="gw-text-surface-shell p-1.5">
+          <textarea class="gw-text-surface w-full font-body p-2 resize-y" data-outline-field="${esc(key)}" data-gw-text-surface rows="3" placeholder="${esc(placeholder)}">${esc(value)}</textarea>
         </div>
       </div>
     </div>`;
@@ -1137,9 +1137,9 @@
         </button>
       </div>
       <div class="outline-field-body flex flex-col gap-2 pt-2.5">
-        ${acts.map((act, index) => `<div class="flex items-start gap-2.5 bg-[#08090d] p-2 rounded border border-[#181a24] shadow-inner">
-          <span class="font-mono gw-type-body-sm ${index === 1 ? 'bg-gold-primary/20 text-gold-light border-gold-primary/40' : index === 2 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-[#161822] text-[#8c91a4] border-[#252838]'} border px-2 py-0.5 rounded shrink-0 font-bold">第 ${index + 1} 幕</span>
-          <textarea class="flex-1 bg-transparent border-0 text-[#c2c6d4] gw-type-body-sm leading-relaxed focus:outline-none focus:ring-0 resize-y" data-outline-act="${index}" rows="2" placeholder="第 ${index + 1} 幕推进情节">${esc(act)}</textarea>
+        ${acts.map((act, index) => `<div class="gw-text-surface-shell flex items-start gap-2.5 p-2">
+          <span class="font-mono gw-type-body-sm ${index === 1 ? 'bg-gold-primary/20 text-gold-light border-gold-primary/40' : index === 2 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'gw-text-surface-badge'} border px-2 py-0.5 rounded shrink-0 font-bold">第 ${index + 1} 幕</span>
+          <textarea class="gw-text-surface flex-1 p-1.5 resize-y" data-outline-act="${index}" data-gw-text-surface rows="2" placeholder="第 ${index + 1} 幕推进情节">${esc(act)}</textarea>
         </div>`).join('')}
       </div>
     </div>`;

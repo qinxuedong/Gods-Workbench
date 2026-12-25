@@ -646,29 +646,38 @@
 }
 
 .workflow-workbench .param-input,
-.workflow-workbench .param-select,
-.workflow-workbench .param-textarea{
+.workflow-workbench .param-select{
   width: 100%;
-  background: #11141e;
-  border: 1px solid #262b3d;
-  border-radius: 3px;
-  color: #ffffff;
+  background: var(--gw-surface-bg);
+  border: 1px solid var(--gw-border);
+  border-radius: 4px;
+  color: var(--gw-text);
   font-family: var(--gw-font-mono);
   font-size: var(--gw-type-label-md);
   padding: 5px 7px;
   outline: none;
 }
+.workflow-workbench .param-textarea{
+  width: 100%;
+  background: var(--gw-surface-bg);
+  border: 1px solid var(--gw-border);
+  border-radius: 6px;
+  color: var(--gw-text);
+  font-family: var(--gw-font-mono);
+  --gw-type-label-md: calc(var(--gw-text-base-label-md, 12px) * var(--gw-text-zoom, 1));
+  font-size: var(--gw-type-label-md);
+  line-height: calc(var(--gw-text-base-leading-sm, 19px) * var(--gw-text-zoom, 1));
+  padding: 5px 7px;
+  outline: none;
+  min-height: 62px;
+  resize: vertical;
+  user-select: text;
+}
 .workflow-workbench .param-input:focus,
 .workflow-workbench .param-select:focus,
 .workflow-workbench .param-textarea:focus{
-  border-color: var(--primary);
-  color: var(--primary);
-}
-.workflow-workbench .param-textarea{
-  min-height: 62px;
-  resize: vertical;
-  line-height: 1.45;
-  user-select: text;
+  border-color: var(--gold-medium, var(--primary));
+  color: var(--gw-text);
 }
 
 .workflow-workbench .slider-combo{
@@ -1588,18 +1597,19 @@
 
 
 .workflow-workbench .contract-json-box{
-  background: #07090e;
-  border: 1px solid #23283a;
-  border-radius: 5px;
+  background: var(--gw-surface-bg);
+  border: 1px solid var(--gw-border);
+  border-radius: 6px;
   padding: 10px 12px;
   font-family: var(--gw-font-mono);
+  --gw-type-label-md: calc(var(--gw-text-base-label-md, 12px) * var(--gw-text-zoom, 1));
   font-size: var(--gw-type-label-md);
-  line-height: 1.45;
-  color: var(--primary);
+  line-height: calc(var(--gw-text-base-leading-sm, 19px) * var(--gw-text-zoom, 1));
+  color: var(--gw-text);
   max-height: 360px;
   overflow: auto;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 
