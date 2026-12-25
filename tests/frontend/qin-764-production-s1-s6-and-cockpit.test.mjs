@@ -1276,3 +1276,118 @@ test('QA R3 返修回归：托管启动/暂停/续跑/终止返回非 2xx 时保
   assert.equal(cancelRes, null);
   assert.match(harness.byId.get('orchStatusReadout').textContent, /终止失败：终止请求被服务端拒绝 \(CANCEL_FAILED\)/);
 });
+
+test('QA R4 返修回归（AC3 GW-UI-FW-01）：409 冲突浮窗关闭后焦点安全返还触发者（Esc/遮罩/关闭钮），且重启托管立即清除旧 error', async () => {
+  const pipeline = makeSamplePipeline({
+    orchestration: {
+      status: 'paused',
+      current_stage: 'S1',
+      error: { code: 'ORCHESTRATION_START_FAILED', message: '上一轮旧模型配置错误' }
+    }
+  });
+  const fetchImpl = async (url, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    if (url.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    }
+    if (url.startsWith('/api/episode-pipelines?')) {
+      return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    }
+    if (url.includes('/timeline-manifest')) {
+      return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    }
+    if (url.includes('/stages/S1') && method === 'PUT') {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          detail: {
+            code: 'VERSION_CONFLICT',
+            message: '版本冲突',
+            current_version: 5,
+            current_stage: { stage_code: 'S1', version: 5, current_content: { text: '服务端 v5 正文' } }
+          }
+        })
+      };
+    }
+    if (url.includes('/orchestration/run') && method === 'POST') {
+      // 模拟真实后端 202 响应：仅有顶层 status，无 error 字段
+      return {
+        ok: true,
+        status: 202,
+        json: async () => ({ pipeline_id: 'pipe-1', status: 'running', stage_range: ['S1'] })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({ search: '?project_id=proj-1&pipeline_id=pipe-1&stage=S1', fetchImpl });
+  await new Promise(r => setTimeout(r, 20));
+  const api = harness.window.WorkbenchProduction;
+  const saveBtn = harness.byId.get('stageSaveBtn');
+  const modal = harness.byId.get('stageConflictModal');
+  const bodyStub = { tagName: 'BODY', focus() { currentActive = bodyStub; } };
+  let currentActive = bodyStub;
+  Object.defineProperty(harness.document, 'activeElement', {
+    configurable: true,
+    get: () => currentActive
+  });
+
+  // 模拟 FloatingDismissal 注册器，校验 trigger 传入、返回 unreg 保存与 onClose 关闭路径
+  let registeredOpts = null;
+  let unregCalls = 0;
+  harness.window.FloatingDismissal = {
+    register(_el, opts) {
+      registeredOpts = opts;
+      return () => { unregCalls += 1; };
+    }
+  };
+
+  // 为 saveBtn 追踪 focus() 调用，并模拟在飞 disabled=true 导致浏览器 blur 掉回 BODY
+  let saveBtnFocusCalls = 0;
+  saveBtn.tagName = 'BUTTON';
+  saveBtn.isConnected = true;
+  saveBtn.focus = () => {
+    saveBtnFocusCalls += 1;
+    currentActive = saveBtn;
+  };
+  let disabledVal = false;
+  Object.defineProperty(saveBtn, 'disabled', {
+    get: () => disabledVal,
+    set: v => {
+      disabledVal = Boolean(v);
+      if (disabledVal && currentActive === saveBtn) {
+        currentActive = bodyStub;
+      }
+    }
+  });
+
+  // 1. 触发保存遇 409：即使请求在飞期间 saveBtn 被 disabled 导致 activeElement 掉回 BODY，仍能捕获 saveBtn 为触发者
+  currentActive = saveBtn;
+  await api.saveCurrentStage({ text: '本地未保存草稿' });
+  assert.equal(modal.hidden, false);
+  assert.equal(registeredOpts?.trigger, saveBtn, 'FloatingDismissal.register 必须显式传入触发者 trigger');
+
+  // 2. 通过 FloatingDismissal onClose（模拟 Esc / 点击遮罩）关闭：必须调用 unreg 且焦点安全返还 saveBtn
+  const beforeUnreg = unregCalls;
+  const beforeFocus = saveBtnFocusCalls;
+  registeredOpts.onClose();
+  assert.equal(modal.hidden, true);
+  assert.equal(unregCalls, beforeUnreg + 1, '关闭冲突弹窗必须调用保存的 unregister 函数');
+  assert.equal(saveBtnFocusCalls, beforeFocus + 1, '关闭冲突弹窗后必须将焦点返还触发者 saveBtn');
+  assert.equal(harness.document.activeElement, saveBtn, '关闭后 activeElement 必须是 saveBtn 而非 BODY');
+
+  // 3. 重新触发 409 并点击关闭按钮路径（closeConflictModal）：同样安全返焦 saveBtn
+  currentActive = saveBtn;
+  await api.saveCurrentStage({ text: '本地未保存草稿2' });
+  assert.equal(modal.hidden, false);
+  api.closeConflictModal();
+  assert.equal(modal.hidden, true);
+  assert.equal(harness.document.activeElement, saveBtn, '点击关闭按钮后 activeElement 必须返还 saveBtn');
+
+  // 4. 非阻断改进：startOrchestration 202 无 error 字段时必须立即清空旧 state.orchestration.error
+  await api.startOrchestration('stage_auto');
+  api.stopOrchestrationPolling();
+  assert.equal(api.getState().orchestration.error, null, '重启托管 202 响应必须立即清空旧 error 字段');
+  assert.doesNotMatch(harness.byId.get('orchStatusReadout').textContent, /上一轮旧模型配置错误/);
+});

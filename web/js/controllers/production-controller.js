@@ -843,6 +843,35 @@ window.WorkbenchProduction = (function () {
     }
   }
 
+  function isValidConflictReturnFocus(el) {
+    if (!el || typeof el.focus !== 'function') return false;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (tag === 'BODY' || tag === 'HTML') return false;
+    if (el.isConnected === false || el.hidden || el.disabled) return false;
+    const modal = document.getElementById('stageConflictModal');
+    if (modal && typeof modal.contains === 'function' && modal.contains(el)) return false;
+    return true;
+  }
+
+  function captureConflictTrigger(fallbackEl = null) {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    if (isValidConflictReturnFocus(active)) return active;
+    if (fallbackEl && typeof fallbackEl.focus === 'function') {
+      const tag = String(fallbackEl.tagName || '').toUpperCase();
+      if (tag !== 'BODY' && tag !== 'HTML') return fallbackEl;
+    }
+    return document.getElementById('stageSaveBtn') || document.getElementById('stageContentEditor') || null;
+  }
+
+  function resolveConflictReturnFocus(preferred) {
+    if (isValidConflictReturnFocus(preferred)) return preferred;
+    const saveBtn = document.getElementById('stageSaveBtn');
+    if (isValidConflictReturnFocus(saveBtn)) return saveBtn;
+    const editor = document.getElementById('stageContentEditor');
+    if (isValidConflictReturnFocus(editor)) return editor;
+    return null;
+  }
+
   function closeConflictModal() {
     const modal = document.getElementById('stageConflictModal');
     if (modal) {
@@ -853,13 +882,29 @@ window.WorkbenchProduction = (function () {
       try { state.conflictDismissUnreg(); } catch (_) {}
       state.conflictDismissUnreg = null;
     }
-    if (state.conflictReturnFocus && typeof state.conflictReturnFocus.focus === 'function') {
-      try { state.conflictReturnFocus.focus(); } catch (_) {}
-    }
+    const focusTarget = resolveConflictReturnFocus(state.conflictReturnFocus);
     state.conflictReturnFocus = null;
+    if (focusTarget) {
+      try { focusTarget.focus({ preventScroll: true }); } catch (_) {
+        try { focusTarget.focus(); } catch (__) {}
+      }
+      if (
+        typeof document !== 'undefined' &&
+        document.activeElement !== focusTarget &&
+        typeof requestAnimationFrame === 'function'
+      ) {
+        requestAnimationFrame(() => {
+          if (isValidConflictReturnFocus(focusTarget)) {
+            try { focusTarget.focus({ preventScroll: true }); } catch (_) {
+              try { focusTarget.focus(); } catch (__) {}
+            }
+          }
+        });
+      }
+    }
   }
 
-  function openConflictModal({ stageCode, localDraft, serverVersion, serverContent, serverStage }) {
+  function openConflictModal({ stageCode, localDraft, serverVersion, serverContent, serverStage, returnFocus }) {
     state.conflictState = {
       stageCode,
       localDraft: String(localDraft ?? ''),
@@ -867,7 +912,15 @@ window.WorkbenchProduction = (function () {
       serverContent: String(serverContent ?? ''),
       serverStage: serverStage || null
     };
-    state.conflictReturnFocus = document.activeElement || null;
+    const triggerEl = (
+      returnFocus &&
+      typeof returnFocus.focus === 'function' &&
+      String(returnFocus.tagName || '').toUpperCase() !== 'BODY' &&
+      String(returnFocus.tagName || '').toUpperCase() !== 'HTML'
+    )
+      ? returnFocus
+      : captureConflictTrigger();
+    state.conflictReturnFocus = triggerEl;
 
     const modal = document.getElementById('stageConflictModal');
     const localEl = document.getElementById('conflictLocalDraft');
@@ -876,6 +929,44 @@ window.WorkbenchProduction = (function () {
     if (localEl) localEl.textContent = state.conflictState.localDraft;
     if (verEl) verEl.textContent = `v${state.conflictState.serverVersion}`;
     if (serverEl) serverEl.textContent = state.conflictState.serverContent;
+
+    if (typeof state.conflictDismissUnreg === 'function') {
+      try { state.conflictDismissUnreg(); } catch (_) {}
+      state.conflictDismissUnreg = null;
+    }
+    const fd = typeof window !== 'undefined' && window.FloatingDismissal?.register ? window.FloatingDismissal : null;
+    if (fd && modal) {
+      const unreg = fd.register(modal, {
+        surface: 'stage-conflict',
+        kind: 'modal',
+        content: '#stageConflictDialog',
+        trigger: triggerEl || '#stageSaveBtn',
+        dismiss: 'outside',
+        escape: 'close-only',
+        isOpen: () => Boolean(modal && !modal.hidden),
+        onClose: () => {
+          if (modal && !modal.hidden) closeConflictModal();
+        }
+      });
+      state.conflictDismissUnreg = typeof unreg === 'function' ? unreg : null;
+    } else {
+      const onKeyDown = ev => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault?.();
+          closeConflictModal();
+        }
+      };
+      const onBackdropClick = ev => {
+        if (ev.target === modal) closeConflictModal();
+      };
+      document.addEventListener?.('keydown', onKeyDown);
+      modal?.addEventListener?.('click', onBackdropClick);
+      state.conflictDismissUnreg = () => {
+        document.removeEventListener?.('keydown', onKeyDown);
+        modal?.removeEventListener?.('click', onBackdropClick);
+      };
+    }
+
     if (modal) {
       modal.hidden = false;
       if (modal.style) modal.style.display = 'flex';
@@ -885,41 +976,6 @@ window.WorkbenchProduction = (function () {
     if (closeBtn && typeof closeBtn.focus === 'function') {
       try { closeBtn.focus(); } catch (_) {}
     }
-
-    if (typeof state.conflictDismissUnreg === 'function') {
-      try { state.conflictDismissUnreg(); } catch (_) {}
-    }
-    const fd = typeof window !== 'undefined' && window.FloatingDismissal?.register ? window.FloatingDismissal : null;
-    if (fd && modal) {
-      fd.register(modal, {
-        surface: 'stage-conflict',
-        kind: 'modal',
-        content: '#stageConflictDialog',
-        dismiss: 'outside',
-        escape: 'close-only',
-        isOpen: () => Boolean(modal && !modal.hidden),
-        onClose: () => {
-          if (modal && !modal.hidden) closeConflictModal();
-        }
-      });
-      state.conflictDismissUnreg = null;
-      return;
-    }
-    const onKeyDown = ev => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault?.();
-        closeConflictModal();
-      }
-    };
-    const onBackdropClick = ev => {
-      if (ev.target === modal) closeConflictModal();
-    };
-    document.addEventListener?.('keydown', onKeyDown);
-    modal?.addEventListener?.('click', onBackdropClick);
-    state.conflictDismissUnreg = () => {
-      document.removeEventListener?.('keydown', onKeyDown);
-      modal?.removeEventListener?.('click', onBackdropClick);
-    };
   }
 
   async function handleStageVersionConflict(stageCode, localDraft, error, options = {}) {
@@ -959,7 +1015,8 @@ window.WorkbenchProduction = (function () {
       localDraft,
       serverVersion: serverVersion || (Number(getActiveBackboneStage()?.version || 1) + 1),
       serverContent,
-      serverStage
+      serverStage,
+      returnFocus: options.returnFocus
     });
   }
 
@@ -1018,6 +1075,7 @@ window.WorkbenchProduction = (function () {
 
     const editor = document.getElementById('stageContentEditor');
     const summaryInput = document.getElementById('stageEditSummary');
+    const returnFocus = options.returnFocus || captureConflictTrigger(document.getElementById('stageSaveBtn') || editor);
     const text = options.text !== undefined ? String(options.text) : String(editor?.value ?? '');
     const summary = options.summary !== undefined ? String(options.summary) : String(summaryInput?.value ?? '').trim();
     const expectedVersion = Number.isFinite(Number(options.expectedVersion))
@@ -1069,7 +1127,7 @@ window.WorkbenchProduction = (function () {
         state.activeStageCode === stageCode &&
         state.stageRequestSeq === reqSeq;
       if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
-        await handleStageVersionConflict(stageCode, text, error, { reqSeq, pipelineId });
+        await handleStageVersionConflict(stageCode, text, error, { reqSeq, pipelineId, returnFocus });
         return null;
       }
       if (isStillCurrent && statusEl) statusEl.textContent = `保存失败：${error?.code || error?.message || 'REQUEST_FAILED'}`;
@@ -1264,6 +1322,7 @@ window.WorkbenchProduction = (function () {
         state.orchestration = {
           ...state.orchestration,
           ...payload,
+          error: payload.error ?? null,
           current_stage: payload.current_stage || (Array.isArray(payload.stage_range) ? payload.stage_range[0] : state.activeStageCode)
         };
         renderStageRail();
@@ -1373,6 +1432,9 @@ window.WorkbenchProduction = (function () {
     const expectedVersion = Number.isFinite(Number(options.expected_version))
       ? Number(options.expected_version)
       : (Number(stage?.version) || 1);
+    const returnFocus = options.returnFocus || captureConflictTrigger(
+      document.getElementById('orchResumeBtn') || document.getElementById('stageSaveBtn')
+    );
 
     state.orchLastError = '';
     state.orchBusy = true;
@@ -1400,7 +1462,7 @@ window.WorkbenchProduction = (function () {
           startOrchestrationPolling();
         }
       } else if (payload?.status) {
-        state.orchestration = { ...state.orchestration, ...payload };
+        state.orchestration = { ...state.orchestration, ...payload, error: payload.error ?? null };
         renderStageRail();
         renderOrchestrationBar();
         if (isOrchestrationActiveStatus(state.orchestration.status)) {
@@ -1412,7 +1474,7 @@ window.WorkbenchProduction = (function () {
       if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
         state.orchLastError = `续跑失败：${formatOrchestrationError(error) || 'VERSION_CONFLICT'}`;
         const editor = document.getElementById('stageContentEditor');
-        await handleStageVersionConflict(targetStage, editor?.value ?? '', error);
+        await handleStageVersionConflict(targetStage, editor?.value ?? '', error, { returnFocus });
         return null;
       }
       state.orchLastError = `续跑失败：${formatOrchestrationError(error) || 'RESUME_FAILED'}`;
