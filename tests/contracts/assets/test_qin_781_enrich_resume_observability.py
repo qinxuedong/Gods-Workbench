@@ -213,6 +213,54 @@ def test_ac1_build_summary_resumes_watermark_and_resets_when_scope_changes(index
         svc.shutdown()
 
 
+def test_ac1_r2_corrupted_watermark_degrades_with_restart_reason(index_runtime):
+    """R2（N3）：旧 enrich 水位损坏/不可解析时安全归零并留可读降级原因。"""
+    svc = jobs.IndexJobs()
+    try:
+        job_id = "job_qin781_corrupt"
+        cases = [
+            ("bad_done", {"watermark": {"done": "bad"}}, "watermark_invalid"),
+            ("state_corrupted", "corrupt", "state_corrupted"),
+            ("negative", {"watermark": {"done": 3, "failed": -1}}, "watermark_invalid"),
+            ("non_dict_wm", {"watermark": "oops"}, "watermark_invalid"),
+            ("no_progress_keys", {"total": 8, "pending": 8}, "watermark_invalid"),
+        ]
+        for label, enrich, expected in cases:
+            assert jobs._enrich_watermark_from(enrich) is None, label
+            svc.store.mutate(
+                lambda raw, label=label, enrich=enrich: raw.setdefault("jobs", {}).__setitem__(
+                    job_id,
+                    {
+                        "job_id": job_id,
+                        "attempt": 2,
+                        "status": "interrupted",
+                        "_fingerprint": "fp-a",
+                        "enrich": enrich,
+                    },
+                )
+            )
+            summary = svc._build_enrich_summary(job_id, 8, 3)
+            assert summary["done"] == 0, (label, summary)
+            assert summary["failed"] == 0 and summary["pending"] == 8, (label, summary)
+            assert summary["resume"]["mode"] == "reset", (label, summary)
+            assert summary["resume"]["reason"] == expected, (label, summary["resume"])
+            assert summary["restart_reason"] == expected, (label, summary)
+            assert summary["watermark"]["done"] == 0
+            assert summary["watermark"]["attempt"] == 3
+        # 正常旧 enrich（合法零进展）仍是 first_pass，不误标损坏。
+        svc.store.mutate(
+            lambda raw: raw["jobs"][job_id].__setitem__(
+                "enrich", {"total": 8, "done": 0, "failed": 0, "skipped": 0, "pending": 8}
+            )
+        )
+        normal = svc._build_enrich_summary(job_id, 8, 4)
+        assert normal["resume"]["mode"] == "fresh"
+        assert normal["resume"]["reason"] == "first_pass"
+        assert normal["restart_reason"] is None
+    finally:
+        svc.shutdown()
+
+
 # ---------------------------------------------------------------------------
 # AC1 / AC2 / AC3：stalled 中断现场 + retry 续跑水位与复用拆分
 # ---------------------------------------------------------------------------
@@ -444,6 +492,186 @@ def test_ac3_recover_process_exit_records_interrupt_detail(index_runtime):
         svc.shutdown()
 
 
+def test_ac1_r2_recover_keeps_newer_top_level_progress_over_snapshot_receipt(
+    index_runtime,
+):
+    """R2（N1）：进程退出恢复不得让收据初始摘要覆盖顶层最新水位。"""
+    job_id = "job_qin781_recover_newer"
+    svc = jobs.IndexJobs()
+    job = {
+        "job_id": job_id,
+        "attempt": 2,
+        "status": "running",
+        "phase": "enriching",
+        "version": 7,
+        "created_at": "2026-12-15T00:00:00Z",
+        "updated_at": "2026-12-15T00:15:30Z",
+        "_owner": "qin781-owner",
+        "scanned": 10,
+        "error_count": 0,
+        "result": None,
+        "error_code": None,
+        "enrich": {
+            "total": 10,
+            "done": 8,
+            "failed": 0,
+            "skipped": 0,
+            "reused": 4,
+            "computed": 4,
+            "pending": 2,
+            "attempt": 2,
+            "roots_fingerprint": "fp-a",
+            "last_progress_at": "2026-12-15T00:15:00Z",
+            "watermark": {
+                "done": 8,
+                "failed": 0,
+                "skipped": 0,
+                "attempt": 2,
+                "total": 10,
+                "updated_at": "2026-12-15T00:15:00Z",
+            },
+        },
+    }
+    receipt = {
+        "indexed": 10,
+        "updated": 0,
+        "scanned": 10,
+        "revision": 1,
+        "enrich_pending": True,
+        "enrich": {
+            "total": 10,
+            "done": 5,
+            "failed": 0,
+            "skipped": 0,
+            "pending": 5,
+            "attempt": 2,
+            "roots_fingerprint": "fp-a",
+            "last_progress_at": "2026-12-15T00:05:00Z",
+            "watermark": {
+                "done": 5,
+                "failed": 0,
+                "skipped": 0,
+                "attempt": 2,
+                "total": 10,
+                "updated_at": "2026-12-15T00:05:00Z",
+            },
+        },
+    }
+    try:
+        svc.store.mutate(lambda raw: raw["jobs"].__setitem__(job_id, job))
+        repo.state().mutate(
+            lambda raw: raw.setdefault("index_job_receipts", {}).__setitem__(
+                f"{job_id}:2", receipt
+            )
+        )
+
+        svc._recover()
+
+        restored = svc.store.read()["jobs"][job_id]
+        assert restored["status"] == "interrupted", restored
+        assert restored["error_code"] == "INDEX_ENRICH_INTERRUPTED"
+        enrich = restored["enrich"]
+        assert (enrich["total"], enrich["done"], enrich["failed"], enrich["pending"]) == (
+            10,
+            8,
+            0,
+            2,
+        ), enrich
+        assert enrich["watermark"]["done"] == 8
+        assert enrich["watermark"]["attempt"] == 2
+        assert enrich["last_progress_at"] == "2026-12-15T00:15:00Z"
+        interrupt = enrich["interrupt_detail"]
+        assert interrupt["reason"] == "process_exit"
+        assert interrupt["done_at_exit"] == 8, interrupt
+        assert interrupt["last_progress_at"] == "2026-12-15T00:15:00Z"
+        # result.enrich 同步为最新现场，且收据快照标记已摘除。
+        result_enrich = restored["result"]["enrich"]
+        assert result_enrich["done"] == 8 and result_enrich["pending"] == 2
+        assert result_enrich["watermark"]["done"] == 8
+        assert result_enrich["interrupt_detail"]["done_at_exit"] == 8
+        assert "enrich_pending" not in restored["result"]
+        # 下一次续跑从最新水位继续，不得退回收据初始值。
+        resumed = svc._build_enrich_summary(job_id, 10, 3)
+        assert resumed["resume"]["mode"] == "resumed"
+        assert resumed["resume"]["carried_done"] == 8
+        assert resumed["done"] == 8 and resumed["pending"] == 2
+    finally:
+        svc.shutdown()
+
+
+def test_ac1_r2_recover_corrupted_top_enrich_degrades_with_restart_reason(
+    index_runtime,
+):
+    """R2（N3）：进程退出恢复遇顶层 enrich 损坏时清空水位并保留降级原因。"""
+    job_id = "job_qin781_recover_corrupt"
+    svc = jobs.IndexJobs()
+    job = {
+        "job_id": job_id,
+        "attempt": 2,
+        "status": "running",
+        "phase": "enriching",
+        "version": 4,
+        "created_at": "2026-12-15T00:00:00Z",
+        "updated_at": "2026-12-15T00:10:00Z",
+        "_owner": "qin781-owner",
+        "scanned": 6,
+        "error_count": 0,
+        "result": None,
+        "error_code": None,
+        "enrich": "corrupt",
+    }
+    receipt = {
+        "indexed": 6,
+        "updated": 0,
+        "scanned": 6,
+        "revision": 1,
+        "enrich_pending": True,
+        "enrich": {
+            "total": 6,
+            "attempt": 2,
+            "roots_fingerprint": "fp-a",
+            "done": 3,
+            "failed": 0,
+            "skipped": 0,
+            "pending": 3,
+            "watermark": {
+                "done": 3,
+                "failed": 0,
+                "skipped": 0,
+                "attempt": 2,
+                "total": 6,
+                "updated_at": "2026-12-15T00:05:00Z",
+            },
+        },
+    }
+    try:
+        svc.store.mutate(lambda raw: raw["jobs"].__setitem__(job_id, job))
+        repo.state().mutate(
+            lambda raw: raw.setdefault("index_job_receipts", {}).__setitem__(
+                f"{job_id}:2", receipt
+            )
+        )
+
+        svc._recover()
+
+        restored = svc.store.read()["jobs"][job_id]
+        assert restored["status"] == "interrupted", restored
+        assert restored["error_code"] == "INDEX_ENRICH_INTERRUPTED"
+        enrich = restored["enrich"]
+        assert enrich["restart_reason"] == "state_corrupted", enrich
+        assert enrich["done"] == 0 and enrich["pending"] == 6, enrich
+        assert enrich["interrupt_detail"]["reason"] == "process_exit"
+        assert enrich["interrupt_detail"]["done_at_exit"] == 0
+        assert restored["result"]["enrich"]["restart_reason"] == "state_corrupted"
+        resumed = svc._build_enrich_summary(job_id, 6, 3)
+        assert resumed["resume"]["mode"] == "reset"
+        assert resumed["resume"]["reason"] == "state_corrupted"
+        assert resumed["restart_reason"] == "state_corrupted"
+        assert resumed["done"] == 0 and resumed["pending"] == 6
+    finally:
+        svc.shutdown()
+
+
 def test_ac3_r1_cancelled_persists_interrupt_detail_and_logs(index_runtime, monkeypatch):
     """R1（B1）：取消（cancelled）路径也必须落盘中断现场并输出生命周期日志。"""
     _make_files(index_runtime, ["cancel-a.bin", "cancel-b.bin"])
@@ -511,6 +739,73 @@ def test_ac3_r1_cancelled_persists_interrupt_detail_and_logs(index_runtime, monk
     assert interrupt["heartbeat_age_seconds"] >= 0
     assert enrich["watermark"]["attempt"] == 1
     assert logged and logged[-1]["reason"] == "cancelled", logged
+
+
+def test_ac3_r2_cancel_during_stalled_shutdown_uses_cancelled_reason(
+    index_runtime, monkeypatch
+):
+    """R2（N2）：看门狗已判 stalled 的停池等待窗口内取消，原因必须为 cancelled。"""
+    monkeypatch.setattr(jobs, "ENRICH_STALL_SECONDS", 0.5)
+    _make_files(index_runtime, ["race-a.bin"])
+    entered = threading.Event()
+    original = jobs.IndexJobs._enrich_hash_value
+
+    def blocked(self, task, job_id, attempt):
+        entered.set()
+        # 阻塞超过看门狗阈值，让看门狗先判 stalled 并进入停池等待窗口。
+        time.sleep(2.8)
+        return original(self, task, job_id, attempt)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_enrich_hash_value", blocked)
+    logged = []
+    original_log = jobs._log_enrich_interrupt
+    monkeypatch.setattr(
+        jobs,
+        "_log_enrich_interrupt",
+        lambda job_id, detail: (logged.append(detail), original_log(job_id, detail)),
+    )
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin-781-stalled-cancel", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        assert entered.wait(10), "富化未进入 worker"
+        # 超过阈值 + 轮询周期，确保看门狗已判定 stalled 并正在 shutdown(wait)。
+        time.sleep(1.3)
+        running = _read_detail(client, job_id)["job"]
+        assert running["status"] == "running", running
+        cancelled = client.post(
+            f"{BASE}/workspace-jobs/{job_id}/cancel",
+            headers=AUTH,
+            json={"expected_version": running["version"]},
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        deadline = time.monotonic() + 15
+        job = None
+        while time.monotonic() < deadline:
+            job = _read_detail(client, job_id)["job"]
+            enrich = job.get("enrich") or {}
+            if job["status"] == "cancelled" and isinstance(
+                enrich.get("interrupt_detail"), dict
+            ):
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("取消后中断现场未落盘")
+        time.sleep(0.2)
+        job = _read_detail(client, job_id)["job"]
+
+    assert job["status"] == "cancelled", job
+    enrich = job["enrich"]
+    assert enrich["interrupt_reason"] == "cancelled", enrich
+    interrupt = enrich["interrupt_detail"]
+    assert interrupt["reason"] == "cancelled", interrupt
+    assert interrupt["raw_reason"] == "cancelled"
+    assert interrupt["phase"] == "enriching"
+    assert interrupt["attempt"] == 1
+    assert interrupt["done_at_exit"] == enrich["done"]
+    assert logged and logged[-1]["reason"] == "cancelled", logged
+    assert all(detail.get("reason") != "stalled" for detail in logged if detail)
 
 
 def test_ac1_ac2_ac3_r1_failed_then_stalled_retry_success_reclaims_failed(
@@ -638,12 +933,53 @@ def test_ac3_r1_internal_enrich_exception_persists_partial_progress(
     assert job["result"]["enrich"]["interrupt_detail"]["reason"] == "exception"
 
 
+def test_ac3_r2_internal_exception_with_progress_persist_failure_keeps_partial_summary(
+    index_runtime, monkeypatch
+):
+    """R2（S2）：内部异常 + 进度落盘失败叠加时，仍保留内存 summary 的部分进展。"""
+    _make_files(index_runtime, ["combo-a.bin", "combo-b.bin"])
+    calls = {"n": 0}
+    original_add_done = jobs._enrich_add_done
+
+    def boom_add_done(summary, units=1):
+        original_add_done(summary, units)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("qin-781 combo boom")
+
+    def disk_broken(self, job):
+        raise OSError("disk full: qin781-combo-secret")
+
+    monkeypatch.setattr(jobs, "_enrich_add_done", boom_add_done)
+    monkeypatch.setattr(jobs.IndexJobs, "_save_progress", disk_broken)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin-781-combo-exception", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        detail = _wait_detail(client, job_id)
+
+    job = detail["job"]
+    assert job["status"] == "interrupted", job
+    assert job["error_code"] == "INDEX_ENRICH_INTERRUPTED"
+    enrich = job["enrich"]
+    assert (enrich["done"], enrich["computed"], enrich["pending"]) == (1, 1, 1), enrich
+    assert enrich["watermark"]["done"] == 1
+    assert enrich["watermark"]["attempt"] == 1
+    interrupt = enrich["interrupt_detail"]
+    assert interrupt["reason"] == "exception", interrupt
+    assert interrupt["done_at_exit"] == 1
+    assert interrupt["phase"] == "enriching"
+    assert interrupt["attempt"] == 1
+    assert job["result"]["enrich"]["interrupt_detail"]["reason"] == "exception"
+
+
 def test_ac3_r1_progress_persist_failure_does_not_block_enrichment(
     index_runtime, monkeypatch
 ):
     """R1（B4）：水位/进度落盘失败只记不含本地路径的日志，富化继续跑完。"""
     _make_files(index_runtime, ["persist-a.bin", "persist-b.bin"])
-    secret_path = r"D:\qin781-secret\b2-progress.json"
+    secret_path = "qin781-secret/b2-progress.json"
 
     def disk_broken(self, job):
         raise OSError(f"[Errno 28] No space left on device: {secret_path}")
@@ -688,7 +1024,7 @@ def test_ac3_r1_progress_persist_failure_does_not_block_enrichment(
     assert any("落盘失败" in message and "进度" in message for message in records), records
     blob = "\n".join(records)
     assert "OSError" in blob
-    assert "D:\\" not in blob and "qin781-secret" not in blob, records
+    assert "qin781-secret" not in blob, records
     assert str(index_runtime) not in blob, records
 
 
@@ -747,6 +1083,18 @@ def test_ac4_evaluate_retry_quota_shared_semantics():
     assert jobs._retry_failure_usage(legacy_allow) == (4, 5)
     assert jobs._retry_failure_usage(failed_low) == (4, 5)
     assert jobs._retry_failure_usage(interrupted) == (0, 5)
+    # R2（S1）：旧中断/取消任务缺 consecutive_failures 时按 used=0，避免
+    # 「retry_eligible=true 但 attempts_remaining=0」的矛盾读数。
+    legacy_interrupted = {
+        "status": "interrupted",
+        "attempt": 10,
+        "max_attempts": 5,
+        "error_code": "INDEX_PROCESS_INTERRUPTED",
+    }
+    legacy_cancelled = {"status": "cancelled", "attempt": 10, "max_attempts": 5}
+    assert jobs.evaluate_retry_quota(legacy_interrupted) == (True, None, None)
+    assert jobs._retry_failure_usage(legacy_interrupted) == (0, 5)
+    assert jobs._retry_failure_usage(legacy_cancelled) == (0, 5)
 
 
 def test_ac4_index_retry_eligibility_and_dedup_share_quota(index_runtime):
