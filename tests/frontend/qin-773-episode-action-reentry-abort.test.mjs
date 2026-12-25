@@ -1757,7 +1757,8 @@ test('QIN-773 R3 阻断1契约：completed 终态阶段生成/改稿/资产重�
 
       const revised = '# R3 按意见修改后的剧本\n\n主角推门瞬间被铁链拦住，核心冲突落定。';
       h.chatRequests[0].complete(revised);
-      await waitR3(h, () => h.readWorkspace().scriptOutput === revised && h.toastEl().textContent.includes('已按审核意见重新生成剧本'), '改稿写入本地工作区并提示成功');
+      await waitR3(h, () => h.readWorkspace().scriptOutput === revised && h.toastEl().textContent.includes('已生成并保存在本地草稿，后端阶段已锁定未写入'), '改稿写入本地工作区并如实提示后端阶段已锁定');
+      assert.ok(!h.toastEl().textContent.includes('旧版本仍保留'), '模式 B 终态锁定下不得假报后端版本语义');
 
       assert.equal(h.stageWrites('script').length, 0, 'completed 终态阶段 0 次 /start 0 次 /complete');
       assert.equal(h.getStage('script').status, 'completed');
@@ -1802,7 +1803,8 @@ test('QIN-773 R3 阻断1契约：completed 终态阶段生成/改稿/资产重�
       await waitR3(h, () => h.chatRequests.length === 2, 'completed 阶段再次重生成请求已发出');
       const text = '# completed 后再次重生成的新稿\n\n星轨真相大白。';
       h.chatRequests[1].complete(text);
-      await waitR3(h, () => h.readWorkspace().scriptOutput === text && h.toastEl().textContent.includes('剧本已生成并自动保存'), 'completed 阶段重生成写入本地成功');
+      await waitR3(h, () => h.readWorkspace().scriptOutput === text && h.toastEl().textContent.includes('已生成并保存在本地草稿，后端阶段已锁定未写入'), 'completed 阶段重生成写入本地并如实提示后端阶段已锁定');
+      assert.ok(!h.toastEl().textContent.includes('自动保存'), '模式 B 终态锁定下不得假报自动保存');
       assert.equal(h.stageWrites('script').length, 0);
       assert.equal(h.getStage('script').version, 5);
       assert.ok(h.readWorkspace().history.some(item => item.type === 'script-generated'));

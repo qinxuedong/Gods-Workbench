@@ -2451,7 +2451,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     render();
     let started = false;
     try {
-      const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); if (!useBackboneS2) { pipeline = await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }}); }
+      const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); if (!useBackboneS2) { pipeline = (await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }})).pipeline; }
       setPending(pipeline, 'scriptGeneration', true);
       render();
       const text = await callTextModel(pipeline, 'script', mode.prompt, message, generationContext, signal);
@@ -2460,8 +2460,8 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       next.scriptOutput = text;
       remember(pipeline, next, 'script-generated', {text: text.slice(0, 500), scriptMode: mode.key, promptItemId: mode.prompt});
       archiveScriptAsset(pipeline, text);
-      if (useBackboneS2) { await saveStageContent(pipeline, 'S2', {text}, {summary: '剧本模型生成已完成'}); } else { await completeStage('script', pipeline.pipeline_id, {text, message: '剧本模型生成已完成'}); }
-      toast('剧本已生成并自动保存，点击送审继续');
+      const scriptSaved = await qin777PersistGeneratedScript(pipeline, text, useBackboneS2, 'generate', signal);
+      if (scriptSaved?.pipeline) pipeline = scriptSaved.pipeline;
     } catch (error) {
       if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本生成' : '剧本生成失败，请重试'}); }
         catch (_) { /* Preserve the original error and any locally saved output. */ }
@@ -2475,18 +2475,18 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   }
   async function saveScriptVersion(pipeline) { return qin777SaveScriptVersion(pipeline); }
   async function sendReview(pipeline, kind = 'script', signal) { const data = updateInputData(pipeline); const text = kind === 'script' ? (data.scriptOutput || stageResultText(stageFor(pipeline, 'script')) || data.scriptDraft) : JSON.stringify(data.storyboard.shots); if (!text.trim()) throw new Error('没有可审核的内容'); const itemId = kind === 'script' ? 'episode_script_review' : 'episode_prompt_segment_review'; const reviewer = kind === 'script' ? '审核管 agent' : '分镜审核官 agent'; const pendingKey = kind === 'script' ? 'scriptReview' : 'storyboardReview'; const mode = kind === 'script' ? scriptReviewMode(data) : null; const generationContext = mode ? scriptGenerationContext(data, mode) : null; setPending(pipeline, pendingKey, 'review'); render(); try { const instruction = kind === 'script' ? scriptReviewInstruction(mode, text) : `你是 Gods' Workbench 的严格分镜审片官。请严格按已注入的分镜审核系统提示词模板与下述格式契约审核以下步骤2分镜，只返回一个合法 JSON 对象，不要 Markdown、不要解释、不要额外字段。顶层字段必须严格为 score、status、summary、issues、suggestions、priority、dimensions；score 为 0-100 整数，80 及以上 status 必须为 passed，否则必须为 failed；issues 至少 2 条，suggestions 至少 2 条，priority 必须按执行顺序返回 2-5 条；dimensions 必须按 NarrativeClarity、ShotContinuity、VisualExecutability、RhythmControl、AssetConsistency 顺序各返回 key、score、comment。每条意见必须具体到镜头和可改字段，并能直接用于按审核意见重拆分。\n\n${text}`; const raw = kind === 'script' ? await callTextModel(pipeline, 'script', itemId, instruction, generationContext, signal, scriptReviewSystemPrompt(pipeline, mode)) : await callTextAgent(pipeline, 'video', itemId, instruction, 'text', signal); const review = kind === 'script' ? {...normalizeScriptReview(raw), scriptMode: mode.key, generationContext} : normalizeStoryboardReview(raw); if (kind === 'script') remember(pipeline, data, 'script-review', review); else { data.storyboard.review = review; remember(pipeline, data, 'storyboard-review', review); } setPending(pipeline, pendingKey, ''); render(); toast(`${reviewer} 已返回评分与意见`); } catch (error) { setPending(pipeline, pendingKey, ''); render(); throw error; } }
-  async function reviseScript(pipeline, signal) { const data = updateInputData(pipeline); const review = data.history.find(item => item.type === 'script-review'); const text = backendScriptText(pipeline) || data.scriptOutput || stageResultText(stageFor(pipeline, 'script')); if (!review || !text) throw new Error('没有可修改的剧本或审核意见'); const mode = scriptReviewMode(data, review); const generationContext = review.generationContext || scriptGenerationContext(data, mode); const promptItemId = mode.prompt; const pendingPipeline = pipeline; const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); let started = false; setPending(pipeline, 'scriptReview', 'revision'); render(); try { if (!useBackboneS2) { pipeline = await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }}); } setPending(pipeline, 'scriptReview', 'revision'); render(); const raw = await callTextModel(pipeline, 'script', promptItemId, scriptRevisionInstruction(mode, text, review, generationContext), generationContext, signal, scriptRevisionSystemPrompt(pipeline, mode)); data.scriptMode = mode.key; data.scriptOutput = raw; remember(pipeline, data, 'script-revised', {text: raw.slice(0, 500), basedOn: review.at, scriptMode: mode.key, promptItemId}); archiveScriptAsset(pipeline, raw); if (useBackboneS2) { await saveStageContent(pipeline, 'S2', {text: raw}, {summary: '剧本已按审核意见修改并保存'}); } else { await completeStage('script', pipeline.pipeline_id, {text: raw, message: '剧本已按审核意见修改并保存'}); } setPending(pipeline, 'scriptReview', ''); render(); toast('已按审核意见重新生成剧本，旧版本仍保留'); } catch (error) { if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本修改' : '按审核意见修改失败，请重试'}); } catch (_) {} } setPending(pendingPipeline, 'scriptReview', ''); setPending(pipeline, 'scriptReview', ''); render(); throw error; } }
+  async function reviseScript(pipeline, signal) { const data = updateInputData(pipeline); const review = data.history.find(item => item.type === 'script-review'); const text = backendScriptText(pipeline) || data.scriptOutput || stageResultText(stageFor(pipeline, 'script')); if (!review || !text) throw new Error('没有可修改的剧本或审核意见'); const mode = scriptReviewMode(data, review); const generationContext = review.generationContext || scriptGenerationContext(data, mode); const promptItemId = mode.prompt; const pendingPipeline = pipeline; const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); let started = false; setPending(pipeline, 'scriptReview', 'revision'); render(); try { if (!useBackboneS2) { pipeline = (await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }})).pipeline; } setPending(pipeline, 'scriptReview', 'revision'); render(); const raw = await callTextModel(pipeline, 'script', promptItemId, scriptRevisionInstruction(mode, text, review, generationContext), generationContext, signal, scriptRevisionSystemPrompt(pipeline, mode)); data.scriptMode = mode.key; data.scriptOutput = raw; remember(pipeline, data, 'script-revised', {text: raw.slice(0, 500), basedOn: review.at, scriptMode: mode.key, promptItemId}); archiveScriptAsset(pipeline, raw); setPending(pipeline, 'scriptReview', ''); await qin777PersistGeneratedScript(pipeline, raw, useBackboneS2, 'revise', signal); render(); } catch (error) { if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本修改' : '按审核意见修改失败，请重试'}); } catch (_) {} } setPending(pendingPipeline, 'scriptReview', ''); setPending(pipeline, 'scriptReview', ''); render(); throw error; } }
   // QIN-777: serial asset extraction hoisted below
   async function pollImageTask(pipeline, assetId, jobId) { try { const snapshot = await api(`/api/asset-registry/workspace-jobs/${encodeURIComponent(jobId)}`); const job = snapshot.job || snapshot; const status = String(job.status || '').toLowerCase(); if (status === 'succeeded') { const output = (job.links || []).find(link => link?.entity_type === 'asset' && link?.relation === 'output'); const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (!item) return; item.assetId = String(output?.entity_id || ''); item.preview = item.assetId ? `/api/asset-registry/assets/${encodeURIComponent(item.assetId)}/media` : ''; item.status = item.preview ? 'ready' : 'pending'; writeWorkspace(pipeline, data); render(); toast(item.preview ? `${item.name} 已生成` : '图片任务完成但未返回输出资产', !item.preview); return; } if (['failed', 'canceled', 'interrupted'].includes(status)) throw new Error(job.error?.message || job.error || '图片任务未成功完成'); window.setTimeout(() => pollImageTask(pipeline, assetId, jobId), 1800); } catch (error) { const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (item) { item.status = 'pending'; writeWorkspace(pipeline, data); render(); } toast(error.message || '图片生成失败', true); } }
   async function assetGenerate(pipeline, assetId) { const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (!item) throw new Error('未找到对应资产卡片'); const selection = selectedProviderModel(pipeline, 'asset_image', 'image'); if (!selection.provider_id || !selection.model) throw new Error('请先选择图片模型'); item.status = 'running'; writeWorkspace(pipeline, data); render(); try { const context = contextParams(pipeline, stageFor(pipeline, 'assets')); const result = await api('/api/online-image', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: item.prompt, provider_id: selection.provider_id, model: selection.model, size: '1024x1024', n: 1, production_context: {project_id: context.project_id, entity_id: context.entity_id, canvas_id: context.canvas_id}})}); const preview = String(result.images?.[0] || result.urls?.[0] || (result.image_items || [])[0]?.url || ''); if (preview) { item.preview = preview; item.assetId = String(result.asset_ids?.[0] || result.image_items?.[0]?.asset_id || ''); item.status = 'ready'; writeWorkspace(pipeline, data); render(); toast(`${item.name} 已生成`); return; } const jobId = String(result.job_id || ''); if (jobId) { toast(`${item.name} 已提交后台生成`); pollImageTask(pipeline, assetId, jobId); return; } throw new Error('图片任务已完成但未返回图片地址'); } catch (error) { item.status = 'pending'; writeWorkspace(pipeline, data); render(); toast(error.message || '图片生成失败', true); } }
-  async function generateOutline(pipeline, signal) { const data = updateInputData(pipeline); const source = storyboardSource(pipeline, data); const targetDuration = String(q('[data-script-duration]')?.value || '').trim() || '按剧本实际时长判断'; if (!source.trim()) throw new Error('请先完成剧本生成'); if (!assetDocumentReady(pipeline, data)) throw new Error('请先生成资产设定文档'); const pendingImages = pendingAssetImages(pipeline, data); let stageStarted = false; try { pipeline = await startStageIfNeeded('video', pipeline, {asset_document_ready: true, onAccepted: () => { stageStarted = true; }}); if (pendingImages) toast(`提示：还有 ${pendingImages} 项资产图片未生成或未完成，不影响分镜大纲生成`); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_planning', `请严格按照已注入的系统提示词模板中的 JSON 契约执行，只返回一个合法裸 JSON 对象，不要使用 Markdown 代码块、不要解释。顶层字段必须严格且只能是 coreConflict、protagonistMotivation、informationGain、fiveActs、sceneQuality、shots，不得增删字段；fiveActs 必须正好包含 5 条非空中文推进，coreConflict、protagonistMotivation、informationGain、sceneQuality 必须为非空中文文本；shots 数量必须为 1-24 个并匹配目标时长，避免切得过碎。每个 shot 必须严格且只能是 index、title、scriptContent、shotType、keyBeats 五个字段：index 必须是整数数字且从 0 开始连续递增（第 1 个镜头 index 为 0，第 2 个为 1，依此类推，严禁从 1 开始编号，严禁使用字符串数字）；title 与 scriptContent 必须为非空中文文本；shotType 只能是 A、B、C、D 之一；keyBeats 至少包含 2 条非空中文短节拍字符串。资产连续性和武侠题材的身位、出招、兵器、空间方位必须写入可拍内容与关键节拍。\n\n目标时长：${targetDuration}\n\n剧本：\n${source}\n\n资产设定文档：\n${JSON.stringify(data.assets)}`, 'text', signal); const outline = normalizeStoryboardOutline(raw); const next = localData(pipeline); next.storyboard.outline = JSON.stringify(outline, null, 2); writeWorkspace(pipeline, next); render(); toast('分镜规划导演 agent 已生成符合模板的大纲'); } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次分镜大纲生成' : '分镜大纲生成失败'; try { await completeStage('video', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error; } }
+  async function generateOutline(pipeline, signal) { const data = updateInputData(pipeline); const source = storyboardSource(pipeline, data); const targetDuration = String(q('[data-script-duration]')?.value || '').trim() || '按剧本实际时长判断'; if (!source.trim()) throw new Error('请先完成剧本生成'); if (!assetDocumentReady(pipeline, data)) throw new Error('请先生成资产设定文档'); const pendingImages = pendingAssetImages(pipeline, data); let stageStarted = false; try { pipeline = (await startStageIfNeeded('video', pipeline, {asset_document_ready: true, onAccepted: () => { stageStarted = true; }})).pipeline; if (pendingImages) toast(`提示：还有 ${pendingImages} 项资产图片未生成或未完成，不影响分镜大纲生成`); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_planning', `请严格按照已注入的系统提示词模板中的 JSON 契约执行，只返回一个合法裸 JSON 对象，不要使用 Markdown 代码块、不要解释。顶层字段必须严格且只能是 coreConflict、protagonistMotivation、informationGain、fiveActs、sceneQuality、shots，不得增删字段；fiveActs 必须正好包含 5 条非空中文推进，coreConflict、protagonistMotivation、informationGain、sceneQuality 必须为非空中文文本；shots 数量必须为 1-24 个并匹配目标时长，避免切得过碎。每个 shot 必须严格且只能是 index、title、scriptContent、shotType、keyBeats 五个字段：index 必须是整数数字且从 0 开始连续递增（第 1 个镜头 index 为 0，第 2 个为 1，依此类推，严禁从 1 开始编号，严禁使用字符串数字）；title 与 scriptContent 必须为非空中文文本；shotType 只能是 A、B、C、D 之一；keyBeats 至少包含 2 条非空中文短节拍字符串。资产连续性和武侠题材的身位、出招、兵器、空间方位必须写入可拍内容与关键节拍。\n\n目标时长：${targetDuration}\n\n剧本：\n${source}\n\n资产设定文档：\n${JSON.stringify(data.assets)}`, 'text', signal); const outline = normalizeStoryboardOutline(raw); const next = localData(pipeline); next.storyboard.outline = JSON.stringify(outline, null, 2); writeWorkspace(pipeline, next); render(); toast('分镜规划导演 agent 已生成符合模板的大纲'); } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次分镜大纲生成' : '分镜大纲生成失败'; try { await completeStage('video', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error; } }
   async function splitShots(pipeline, signal) { const data = updateInputData(pipeline); if (!outlineIsReady(data.storyboard.outline)) throw new Error('请先补齐并确认大纲字段'); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_split', `请严格按照已注入的系统提示词模板中的分镜拆分契约，只返回一个合法 JSON 对象（顶层为包含 shots 数组的对象），不要 Markdown、不要解释。每个镜头对象包含 index（从 0 开始的连续整数）、title、durationSec（数字秒）、shotType（A/B/C/D）、cameraPosition、shotSize、movement、transitionIntent、keyBeats（中文短节拍数组）、scriptContent（非空中文具体动作与台词）。请根据以下步骤1大纲拆分具体镜头，保持主线因果与镜头顺序连贯，不要丢失 scriptContent 与 keyBeats。\n\n步骤1大纲：\n${data.storyboard.outline}`, 'text', signal); data.storyboard.shots = parseShots(raw, data.storyboard.outline); if (!data.storyboard.shots.length) throw new Error('分镜拆分返回为空，无法进入下一步'); writeWorkspace(pipeline, data); render(); toast(`分镜师 agent 已拆分 ${data.storyboard.shots.length} 个镜头`); }
   async function reviseStoryboard(pipeline, signal) { const data = updateInputData(pipeline); const review = data.storyboard.review; if (!review || !data.storyboard.shots.length) throw new Error('没有可修改的分镜或审核意见'); const feedback = storyboardReviewFeedback(review); if (feedback.issues.length < 2 || feedback.suggestions.length < 2 || feedback.priority.length < 2) throw new Error('审核意见不完整，无法提交重拆分'); const outline = parseJson(data.storyboard.outline) || data.storyboard.outline; const revisionInput = {outline, currentShots: data.storyboard.shots, reviewFeedback: feedback}; setPending(pipeline, 'storyboardReview', 'revision'); render(); try { const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_split', `你是负责执行审核修改的分镜师 agent。必须先读取 reviewFeedback，再严格按 priority 顺序执行，并逐条落实全部 issues 和 suggestions；每条意见至少要改动一个对应镜头字段，修改必须体现在 durationSec、cameraPosition、shotSize、movement、transitionIntent、keyBeats、scriptContent 之一。严禁原样复述 currentShots，严禁只解释不改稿。保持镜头数量、index 顺序、角色资产、场景资产和主线因果连续。输出完整步骤2 JSON，顶层为包含 shots 数组的对象，shots 字段遵循已注入的分镜拆分系统提示词模板契约，且只返回裸 JSON。生成前自检：镜头总数不变、每条 priority 已执行、每条 issue/suggestion 都有对应字段变化。\n\n输入载荷：\n${JSON.stringify(revisionInput, null, 2)}`, 'text', signal); const nextShots = parseShots(raw, data.storyboard.outline); if (!nextShots.length) throw new Error('按审核意见重拆返回为空，无法更新分镜'); if (nextShots.length !== data.storyboard.shots.length) throw new Error('分镜拆分 agent 未保持镜头数量不变，请重新执行'); if (!storyboardRevisionChanged(data.storyboard.shots, nextShots)) throw new Error('分镜拆分 agent 未执行审核意见：返回结果未改变任何镜头字段'); data.storyboard.shots = nextShots; remember(pipeline, data, 'storyboard-revised', {text: JSON.stringify(nextShots).slice(0, 500), basedOn: review.at, promptItemId: 'episode_prompt_segment_split', reviewFeedback: feedback}); setPending(pipeline, 'storyboardReview', ''); writeWorkspace(pipeline, data); render(); toast('已按审核意见逐条修改并重新拆分分镜'); } catch (error) { setPending(pipeline, 'storyboardReview', ''); render(); throw error; } }
   async function generateVideoScripts(pipeline, signal) {
     if (pendingFor(pipeline, 'video_scripts')) return;
     setPending(pipeline, 'video_scripts', true);
     let stageStarted = false; try {
-      const data = updateInputData(pipeline); render(); if (!data.storyboard.shots.length) throw new Error('请先拆分具体分镜'); const review = data.storyboard.review; pipeline = await startStageIfNeeded('audio_compose', pipeline, {storyboard_ready: true, onAccepted: () => { stageStarted = true; }}); if (!review || review.status !== 'passed') toast(review ? `提示：分镜审核 ${review.score} 分，仍可继续生成视频脚本` : '提示：尚未完成分镜审核，仍可继续生成视频脚本'); const raw = await callTextAgent(pipeline, 'audio_compose', 'episode_prompt_seedance_scene', `请为以下已拆分分镜生成逐镜头详细视频制作脚本，只返回 JSON，格式为 {"scripts":[{"shotId":"","title":"","prompt":"","negative":"","assets":""}]}。即使分镜审核未通过，也要按当前分镜生成脚本，不要自行阻断。\n\n${JSON.stringify(data.storyboard.shots)}`, 'text', signal); const next = localData(pipeline); next.videoScripts = parseVideoScripts(raw, next.storyboard.shots); writeWorkspace(pipeline, next); render(); toast('高级单镜提示词工程师 agent 已生成视频脚本');
+      const data = updateInputData(pipeline); render(); if (!data.storyboard.shots.length) throw new Error('请先拆分具体分镜'); const review = data.storyboard.review; pipeline = (await startStageIfNeeded('audio_compose', pipeline, {storyboard_ready: true, onAccepted: () => { stageStarted = true; }})).pipeline; if (!review || review.status !== 'passed') toast(review ? `提示：分镜审核 ${review.score} 分，仍可继续生成视频脚本` : '提示：尚未完成分镜审核，仍可继续生成视频脚本'); const raw = await callTextAgent(pipeline, 'audio_compose', 'episode_prompt_seedance_scene', `请为以下已拆分分镜生成逐镜头详细视频制作脚本，只返回 JSON，格式为 {"scripts":[{"shotId":"","title":"","prompt":"","negative":"","assets":""}]}。即使分镜审核未通过，也要按当前分镜生成脚本，不要自行阻断。\n\n${JSON.stringify(data.storyboard.shots)}`, 'text', signal); const next = localData(pipeline); next.videoScripts = parseVideoScripts(raw, next.storyboard.shots); writeWorkspace(pipeline, next); render(); toast('高级单镜提示词工程师 agent 已生成视频脚本');
     } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次视频脚本生成' : '视频脚本生成失败'; try { await completeStage('audio_compose', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error;
     } finally { setPending(pipeline, 'video_scripts', false); render(); }
   }
@@ -3159,11 +3159,14 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     syncChatActionControls(pipelineForRun());
     run.promise = (async () => {
       try {
-        await invoke(pipelineForRun(), run.controller.signal, () => chatActionRuns.get(key)?.id === run.id && !run.controller.signal.aborted);
-        if (run.controller.signal.aborted) toast('已取消本次请求', false);
+        const result = await invoke(pipelineForRun(), run.controller.signal, () => chatActionRuns.get(key)?.id === run.id && !run.controller.signal.aborted);
+        if (run.controller.signal.aborted && !result?.cancelHandled) toast('已取消本次请求', false);
       } catch (error) {
-        if (run.controller.signal.aborted || error?.name === 'AbortError') toast('已取消本次请求', false);
-        else toast(error?.message || '操作失败，请重试', true);
+        if (run.controller.signal.aborted || error?.name === 'AbortError') {
+          if (!error?.cancelHandled) toast('已取消本次请求', false);
+        } else {
+          toast(error?.message || '操作失败，请重试', true);
+        }
       } finally {
         // 请求序号守卫：仅当前最新序号持有者可清理锁与 pending，迟到响应不得误删新请求锁。
         if (chatActionRuns.get(key)?.id === run.id) {
@@ -3781,7 +3784,13 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     const syncState = scriptSyncInfo(pipeline, data);
     const isDone = stageStatusNormalized(s2Stage?.status || stage.status) === 'completed' || Boolean(syncState.backendText);
     const statusLedColor = isRunning ? 'bg-brand-orange shadow-[0_0_6px_#f97316] animate-pulse' : isDone ? 'bg-brand-green shadow-[0_0_6px_#22c55e]' : 'bg-neutral-500';
-    const syncBannerHtml = syncState.state === 'local_only'
+    const hasBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2'));
+    const isLegacyLockedScript = !hasBackboneS2 && Boolean(data?.scriptLocalLocked) && Boolean(syncState.localText);
+    const syncBannerHtml = isLegacyLockedScript
+      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border" data-script-sync-banner="local_locked" style="background: var(--surface-elevated, rgba(245,158,11,0.1)); border-color: var(--accent-gold-border, rgba(245,158,11,0.4)); color: var(--text-primary, inherit);">
+          <span class="font-body gw-type-body-sm">本地草稿未入库（${syncState.localChars} 字）：${esc(LEGACY_STAGE_LOCKED_MSG)}</span>
+        </div>`
+      : syncState.state === 'local_only'
       ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border" data-script-sync-banner="local_only" style="background: var(--surface-elevated, rgba(223,195,132,0.08)); border-color: var(--accent-gold-border, rgba(223,195,132,0.35)); color: var(--text-primary, inherit);">
           <span class="font-body gw-type-body-sm">检测到本地未入库剧本（${syncState.localChars} 字），同步到 S2</span>
           <button type="button" class="hw-btn hw-btn-gold hw-btn-sm cursor-pointer" data-sync-local-script data-pipeline-id="${esc(pipeline.pipeline_id)}" ${state.scriptSyncBusy ? 'disabled' : ''}>${state.scriptSyncBusy ? '同步中…' : '同步到 S2'}</button>
@@ -3814,13 +3823,18 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     const s2MetaText = s2Text
       ? `当前已保存 S2 剧本：${s2Text.length} 字（版本 v${s2Version}）`
       : (data.scriptOutput ? `后端 S2 暂无剧本（本地草稿 ${data.scriptOutput.length} 字，提取时将先同步到 S2）` : '当前尚无已保存 S2 剧本，请先在 01 剧本生成并保存');
+    const localDraftBanner = (!activeExtraction && data?.assetsLocalDraftOnly)
+      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border" data-assets-local-draft-banner style="background: var(--surface-elevated, rgba(245,158,11,0.1)); border-color: var(--accent-gold-border, rgba(245,158,11,0.4)); color: var(--text-primary, inherit);">
+          <span class="font-body gw-type-body-sm">本地草稿未入库：${esc(LEGACY_STAGE_LOCKED_MSG)}</span>
+        </div>`
+      : '';
     const extractionBanner = activeExtraction
       ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-progress style="background: var(--surface-elevated, rgba(223,195,132,0.08)); border-color: var(--accent-gold-border, rgba(223,195,132,0.35)); color: var(--text-primary, inherit);">
           <span class="font-mono gw-type-body-sm">正在串行提取${esc(activeExtraction.currentKind || '资产')}（${activeExtraction.stepIndex || 1}/${activeExtraction.totalSteps || 3}）…</span>
         </div>`
-      : (state.assetExtractionError ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-error style="background: var(--surface-elevated, rgba(239,68,68,0.1)); border-color: rgba(239,68,68,0.35); color: var(--text-primary, inherit);">
+      : `${localDraftBanner}${state.assetExtractionError ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-error style="background: var(--surface-elevated, rgba(239,68,68,0.1)); border-color: rgba(239,68,68,0.35); color: var(--text-primary, inherit);">
           <span class="font-body gw-type-body-sm">${esc(state.assetExtractionError)}</span>
-        </div>` : '');
+        </div>` : ''}`;
     return {activeExtraction, extracting, textModel, hasTextModel, textModelDisplay, promptLink, s2MetaText, extractionBanner};
   }
   function qin777AssetsTextModelStatus(hasTextModel) { return (
@@ -3844,6 +3858,32 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     : `<span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b] animate-pulse"></span>
     <span class="font-mono gw-type-body-sm text-amber-300 font-bold" data-storyboard-model-status="unconfigured" data-gw-degradation="not_integrated" title="尚未配置可用文本模型">未配置模型</span>`
   ); }
+  const LEGACY_STAGE_LOCKED_MSG = '该旧流水线阶段状态已锁定，内容已保存在当前草稿或需迁移至 S1～S6 主舞台继续';
+  const ASSET_CANCEL_PRESERVED_MSG = '已取消本次请求，已保存的版本不受影响';
+  async function qin777PersistGeneratedScript(pipeline, text, useBackboneS2, mode, signal) {
+    const summary = mode === 'revise' ? '剧本已按审核意见修改并保存' : '剧本模型生成已完成';
+    const result = useBackboneS2
+      ? await saveStageContent(pipeline, 'S2', {text}, {summary, signal})
+      : await completeStage('script', pipeline.pipeline_id, {text, message: summary});
+    if (result?.locked) {
+      const target = result.pipeline || pipeline;
+      const local = readWorkspace(target);
+      local.scriptOutput = text;
+      local.scriptLocalLocked = result.status || 'completed';
+      writeWorkspace(target, local);
+      render();
+      toast(`已生成并保存在本地草稿，后端阶段已锁定未写入（${LEGACY_STAGE_LOCKED_MSG}）`, false);
+      return result;
+    }
+    const target = result?.pipeline || pipeline;
+    const local = readWorkspace(target);
+    if (local.scriptLocalLocked) {
+      local.scriptLocalLocked = '';
+      writeWorkspace(target, local);
+    }
+    toast(mode === 'revise' ? '已按审核意见重新生成剧本，旧版本仍保留' : '剧本已生成并自动保存，点击送审继续');
+    return result;
+  }
   async function startStageIfNeeded(stage, pipeline, options = {}) {
     if (isVirtualPipeline(pipeline)) { pipeline = await ensurePersistedPipeline(pipeline); }
     const current = stageFor(pipeline, stage);
@@ -3852,15 +3892,15 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       await startStage(stage, pipeline.pipeline_id, options);
       const next = currentPipeline();
       if (stage === 'assets') ensureAssetRun(next);
-      return next;
+      return {locked: false, status: 'running', pipeline: next};
     }
     if (norm === 'running') {
       options.onAccepted?.();
       if (stage === 'assets') ensureAssetRun(pipeline);
-      return pipeline;
+      return {locked: false, status: 'running', pipeline};
     }
-    // completed / cancelled 终态绝不盲发 /start
-    return pipeline;
+    // completed / cancelled 终态绝不盲发 /start，返回显式 locked 标记供调用方如实提示
+    return {locked: true, status: norm, pipeline};
   }
   async function stopStage(pipeline, stageKey, automatic = false) {
     const target = pipelineFor(pipeline?.pipeline_id);
@@ -3919,7 +3959,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     const normCurrent = stageStatusNormalized(current.status);
     if (normCurrent === 'completed' || normCurrent === 'cancelled') {
       await loadPipelines();
-      return;
+      return {locked: true, status: normCurrent, pipeline: pipelineFor(pipelineId) || pipeline};
     }
     if (normCurrent === 'pending' || normCurrent === 'failed') {
       await startStage(stage, pipeline.pipeline_id);
@@ -3928,7 +3968,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     const normFresh = stageStatusNormalized(fresh.status);
     if (normFresh !== 'running' && normFresh !== 'failed') {
       await loadPipelines();
-      return;
+      return {locked: true, status: normFresh, pipeline: pipelineFor(pipelineId) || pipeline};
     }
     try {
       await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(stage)}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: requestedStatus, output_asset_ids: payload.assets || [], output_text: String(payload.text || ''), source_job_id: String(payload.sourceJobId || ''), message: String(payload.message || ''), expected_version: fresh.version || 1})});
@@ -3937,10 +3977,22 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       throw error;
     }
     await loadPipelines();
+    return {locked: false, status: requestedStatus, pipeline: pipelineFor(pipelineId) || pipeline};
   }
-  async function reloadSinglePipeline(pipelineId) {
+  async function reloadSinglePipeline(pipelineId, options = {}) {
+    if (options.signal?.aborted) {
+      const err = new Error('已取消本次请求');
+      err.name = 'AbortError';
+      throw err;
+    }
     try {
-      const fresh = await api(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}`);
+      const fetchOpts = options.signal ? {signal: options.signal} : undefined;
+      const fresh = await api(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}`, fetchOpts);
+      if (options.signal?.aborted) {
+        const err = new Error('已取消本次请求');
+        err.name = 'AbortError';
+        throw err;
+      }
       if (fresh && fresh.pipeline_id) {
         const idx = state.pipelines.findIndex(item => item.pipeline_id === fresh.pipeline_id);
         if (idx >= 0) state.pipelines[idx] = fresh;
@@ -3950,16 +4002,30 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         }
         return fresh;
       }
-    } catch (_) {
+    } catch (error) {
+      if (options.signal?.aborted || error?.name === 'AbortError') throw error;
       // 兼容仅 mock 列表接口的旧宿主，回退到 loadPipelines
+    }
+    if (options.signal?.aborted) {
+      const err = new Error('已取消本次请求');
+      err.name = 'AbortError';
+      throw err;
     }
     await loadPipelines();
     return pipelineFor(pipelineId);
   }
   async function saveStageContent(pipeline, stageCode, contentPayload, options = {}) {
     if (!pipeline) throw new Error('未找到剧集流水线');
+    const isCancelled = () => Boolean(options.signal?.aborted || (typeof options.isCurrent === 'function' && !options.isCurrent()));
+    const makeAbortError = () => {
+      const err = new Error('已取消本次请求');
+      err.name = 'AbortError';
+      return err;
+    };
+    if (isCancelled()) throw makeAbortError();
     if (isVirtualPipeline(pipeline)) {
       pipeline = await ensurePersistedPipeline(pipeline);
+      if (isCancelled()) throw makeAbortError();
     }
     const upperCode = String(stageCode || '').toUpperCase();
     const legacyKey = STAGE_CODE_TO_LEGACY[upperCode] || String(stageCode || '').toLowerCase();
@@ -3979,9 +4045,10 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         : {
             text: typeof contentPayload === 'string' ? contentPayload : String(contentPayload?.text || ''),
           };
+      if (isCancelled()) throw makeAbortError();
       let putResp;
       try {
-        putResp = await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(upperCode)}`, {
+        const putInit = {
           method: 'PUT',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
@@ -3989,12 +4056,17 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
             expected_version: expectedVersion,
             summary: String(options.summary || ''),
           }),
-        });
+        };
+        if (options.signal) putInit.signal = options.signal;
+        putResp = await api(`/api/episode-pipelines/${encodeURIComponent(pipeline.pipeline_id)}/stages/${encodeURIComponent(upperCode)}`, putInit);
       } catch (error) {
+        if (isCancelled() || error?.name === 'AbortError') throw makeAbortError();
         await recoverStageVersionConflict(error);
         throw error;
       }
-      const reloaded = await reloadSinglePipeline(pipeline.pipeline_id);
+      if (isCancelled()) throw makeAbortError();
+      const reloaded = await reloadSinglePipeline(pipeline.pipeline_id, {signal: options.signal});
+      if (isCancelled()) throw makeAbortError();
       const reloadedStage = findBackboneStage(reloaded, upperCode);
       const nextVersion = Number(reloadedStage?.version ?? putResp?.version ?? (expectedVersion + 1));
       if (upperCode === 'S2') {
@@ -4003,48 +4075,89 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         if (actualText !== expectedText) {
           throw new Error('后端 S2 回读校验不一致，请刷新页面后重试');
         }
+        if (isCancelled()) throw makeAbortError();
         const local = readWorkspace(reloaded);
         local.scriptOutput = contentObj.text;
         local.scriptSyncedAt = Date.now();
         local.scriptSyncedVersion = nextVersion;
+        local.scriptLocalLocked = '';
         writeWorkspace(reloaded, local);
       } else if (upperCode === 'S3') {
         const readAssets = backendS3Assets(reloaded);
-        if (readAssets.length !== contentObj.assets.length) {
+        const s3Matched = readAssets.length === contentObj.assets.length && contentObj.assets.every((item, idx) => {
+          const actual = readAssets[idx];
+          return actual
+            && String(actual.name || '').trim() === String(item.name || '').trim()
+            && String(actual.type || '').trim() === String(item.type || '').trim()
+            && String(actual.prompt || '').trim() === String(item.prompt || '').trim();
+        });
+        if (!s3Matched) {
           throw new Error('后端 S3 资产回读校验不一致，请刷新页面后重试');
         }
+        if (isCancelled()) throw makeAbortError();
         const local = readWorkspace(reloaded);
         local.assets = contentObj.assets;
         local.assetsSyncedAt = Date.now();
         local.assetsSyncedVersion = nextVersion;
+        local.assetsLocalDraftOnly = false;
+        local.assetsLockedStatus = '';
         writeWorkspace(reloaded, local);
       }
+      if (isCancelled()) throw makeAbortError();
       render();
       postStageSummaryToParent();
-      return {mode: 'backbone', pipeline: reloaded, stage: reloadedStage, version: nextVersion};
+      return {mode: 'backbone', locked: false, pipeline: reloaded, stage: reloadedStage, version: nextVersion};
     }
 
     // 模式 B：兼容不含 current_content 的旧后端
+    if (isCancelled()) throw makeAbortError();
     const legacyStage = stageFor(pipeline, legacyKey);
     const norm = stageStatusNormalized(legacyStage.status);
-    if (upperCode === 'S3' && Array.isArray(contentPayload?.assets)) {
-      const local = readWorkspace(pipeline);
-      local.assets = contentPayload.assets;
-      local.assetsSyncedAt = Date.now();
-      writeWorkspace(pipeline, local);
-    }
+    const markLegacyLockedDraft = (targetPipeline, lockedStatus) => {
+      const local = readWorkspace(targetPipeline);
+      if (upperCode === 'S3' && Array.isArray(contentPayload?.assets)) {
+        local.assets = contentPayload.assets;
+        local.assetsLocalDraftOnly = true;
+        local.assetsLockedStatus = lockedStatus;
+      } else if (upperCode === 'S2') {
+        local.scriptOutput = typeof contentPayload === 'string' ? contentPayload : String(contentPayload?.text || '');
+        local.scriptLocalLocked = lockedStatus;
+      }
+      writeWorkspace(targetPipeline, local);
+      render();
+    };
     if (norm === 'completed' || norm === 'cancelled') {
-      toast('该旧流水线阶段状态已锁定，内容已保存在当前草稿或需迁移至 S1～S6 主舞台继续');
-      return {mode: 'legacy_locked', locked: true, pipeline, stage: legacyStage, version: Number(legacyStage.version) || 1};
+      markLegacyLockedDraft(pipeline, norm);
+      if (!options.silentLockToast) toast(LEGACY_STAGE_LOCKED_MSG, false);
+      return {mode: 'legacy_locked', locked: true, status: norm, pipeline, stage: legacyStage, version: Number(legacyStage.version) || 1};
     }
     const serialized = upperCode === 'S3'
       ? JSON.stringify({assets: Array.isArray(contentPayload?.assets) ? contentPayload.assets : [], source_script_version: contentPayload?.source_script_version ?? null})
       : (typeof contentPayload === 'string' ? contentPayload : String(contentPayload?.text || ''));
-    await completeStage(legacyKey, pipeline.pipeline_id, {status: 'completed', text: serialized, message: String(options.summary || '阶段内容已保存')});
-    const reloaded = pipelineFor(pipeline.pipeline_id);
+    const comp = await completeStage(legacyKey, pipeline.pipeline_id, {status: 'completed', text: serialized, message: String(options.summary || '阶段内容已保存')});
+    if (isCancelled()) throw makeAbortError();
+    if (comp?.locked) {
+      const lockedPipeline = comp.pipeline || pipelineFor(pipeline.pipeline_id) || pipeline;
+      markLegacyLockedDraft(lockedPipeline, comp.status || 'completed');
+      if (!options.silentLockToast) toast(LEGACY_STAGE_LOCKED_MSG, false);
+      return {mode: 'legacy_locked', locked: true, status: comp.status || 'completed', pipeline: lockedPipeline, stage: stageFor(lockedPipeline, legacyKey), version: Number(stageFor(lockedPipeline, legacyKey)?.version) || 1};
+    }
+    const reloaded = comp?.pipeline || pipelineFor(pipeline.pipeline_id);
     const reloadedLegacy = stageFor(reloaded, legacyKey);
+    if (upperCode === 'S3' && Array.isArray(contentPayload?.assets)) {
+      const local = readWorkspace(reloaded);
+      local.assets = contentPayload.assets;
+      local.assetsSyncedAt = Date.now();
+      local.assetsLocalDraftOnly = false;
+      local.assetsLockedStatus = '';
+      writeWorkspace(reloaded, local);
+    } else if (upperCode === 'S2') {
+      const local = readWorkspace(reloaded);
+      local.scriptLocalLocked = '';
+      writeWorkspace(reloaded, local);
+    }
     postStageSummaryToParent();
-    return {mode: 'legacy', pipeline: reloaded, stage: reloadedLegacy, version: Number(reloadedLegacy?.version) || 1};
+    return {mode: 'legacy', locked: false, pipeline: reloaded, stage: reloadedLegacy, version: Number(reloadedLegacy?.version) || 1};
   }
   async function syncLocalScriptToBackend(pipeline) {
     if (!pipeline || state.scriptSyncBusy) return;
@@ -4126,30 +4239,15 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   }
   async function generateAssets(pipeline, externalSignal) {
     if (!pipeline) throw new Error('未找到剧集流水线');
-    if (isVirtualPipeline(pipeline)) {
-      pipeline = await ensurePersistedPipeline(pipeline);
+    if (externalSignal?.aborted) {
+      toast(ASSET_CANCEL_PRESERVED_MSG, false);
+      return {cancelHandled: true};
     }
     if (state.assetExtraction && state.assetExtraction.pipelineId === pipeline.pipeline_id) {
       return;
     }
     state.assetExtractionError = '';
-    const data = updateInputData(pipeline);
-    let backendText = backendScriptText(pipeline);
-    const localScript = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
-    const s2Before = findStage(pipeline, 'S2');
-    let sourceScriptVersion = Number(s2Before?.version) || 1;
-
-    // AC4: 提取输入统一取自后端已保存的 S2 剧本文本；若本地草稿未落库，先 CAS 保存并回读 S2 版本
-    if (localScript && localScript !== backendText) {
-      const savedS2 = await saveStageContent(pipeline, 'S2', {text: localScript}, {summary: '资产提取前同步 S2 剧本'});
-      pipeline = savedS2.pipeline || pipelineFor(pipeline.pipeline_id);
-      sourceScriptVersion = Number(savedS2.version) || sourceScriptVersion;
-      backendText = backendScriptText(pipeline) || (savedS2.locked ? localScript : '');
-    }
-    const source = backendText || String(data.scriptDraft || pipeline.seed || '').trim();
-    if (!source) throw new Error('请先完成剧本生成');
-
-    const capturedPipelineId = pipeline.pipeline_id;
+    let capturedPipelineId = pipeline.pipeline_id;
     const thisGen = ++state.assetExtractionSeq;
     const controller = new AbortController();
     state.assetExtraction = {pipelineId: capturedPipelineId, gen: thisGen, controller, currentKind: ASSET_EXTRACT_STEPS[0].label, stepIndex: 1, totalSteps: ASSET_EXTRACT_STEPS.length};
@@ -4158,18 +4256,53 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       else if (typeof externalSignal.addEventListener === 'function') externalSignal.addEventListener('abort', () => controller.abort(), {once: true});
     }
     const signal = controller.signal;
-    const useBackboneS3 = stageHasContentModel(findBackboneStage(pipeline, 'S3'));
+    const isCurrent = () => !signal.aborted && state.assetExtraction?.gen === thisGen && state.selected?.pipeline_id === capturedPipelineId;
+    let useBackboneS3 = stageHasContentModel(findBackboneStage(pipeline, 'S3'));
     let legacyStarted = false;
     render();
     try {
+      if (isVirtualPipeline(pipeline)) {
+        pipeline = await ensurePersistedPipeline(pipeline);
+        capturedPipelineId = pipeline.pipeline_id;
+        if (state.assetExtraction?.gen === thisGen) state.assetExtraction.pipelineId = capturedPipelineId;
+        useBackboneS3 = stageHasContentModel(findBackboneStage(pipeline, 'S3'));
+      }
+      if (signal.aborted) {
+        if (!state.assetRuns[capturedPipelineId]?.stopRequested) toast(ASSET_CANCEL_PRESERVED_MSG, false);
+        return {cancelHandled: true};
+      }
+      if (!isCurrent()) return;
+
+      const data = updateInputData(pipeline);
+      let backendText = backendScriptText(pipeline);
+      const localScript = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
+      const s2Before = findStage(pipeline, 'S2');
+      let sourceScriptVersion = Number(s2Before?.version) || 1;
+
+      // AC4: 提取输入统一取自后端已保存的 S2 剧本文本；若本地草稿未落库，先 CAS 保存并回读 S2 版本
+      if (localScript && localScript !== backendText) {
+        const savedS2 = await saveStageContent(pipeline, 'S2', {text: localScript}, {summary: '资产提取前同步 S2 剧本', signal, isCurrent});
+        pipeline = savedS2.pipeline || pipelineFor(capturedPipelineId);
+        sourceScriptVersion = Number(savedS2.version) || sourceScriptVersion;
+        backendText = backendScriptText(pipeline) || (savedS2.locked ? localScript : '');
+      }
+      if (signal.aborted) {
+        if (!state.assetRuns[capturedPipelineId]?.stopRequested) toast(ASSET_CANCEL_PRESERVED_MSG, false);
+        return {cancelHandled: true};
+      }
+      if (!isCurrent()) return;
+      const source = backendText || String(data.scriptDraft || pipeline.seed || '').trim();
+      if (!source) throw new Error('请先完成剧本生成');
+
       if (!useBackboneS3) {
-        pipeline = await startStageIfNeeded('assets', pipeline, {onAccepted: () => { legacyStarted = true; }});
+        const startRes = await startStageIfNeeded('assets', pipeline, {onAccepted: () => { legacyStarted = true; }});
+        pipeline = startRes.pipeline;
       }
       const extracted = [];
       const failures = [];
       for (let i = 0; i < ASSET_EXTRACT_STEPS.length; i += 1) {
         const step = ASSET_EXTRACT_STEPS[i];
-        if (signal.aborted || state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
+        if (!isCurrent()) {
           break;
         }
         state.assetExtraction.currentKind = step.label;
@@ -4184,7 +4317,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
             'text',
             signal,
           );
-          if (signal.aborted || state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
+          if (!isCurrent()) {
             break;
           }
           const items = parseStrictExtractedAssets(raw, step.type);
@@ -4207,11 +4340,11 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
           if (!useBackboneS3 && legacyStarted) {
             try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) {}
           }
-          toast('已取消本次提取，已入库的 S3 资产未改动');
+          toast(ASSET_CANCEL_PRESERVED_MSG, false);
         }
-        return;
+        return {cancelHandled: true};
       }
-      if (state.assetExtraction?.gen !== thisGen || state.selected?.pipeline_id !== capturedPipelineId) {
+      if (!isCurrent()) {
         return;
       }
       if (!extracted.length) {
@@ -4239,13 +4372,40 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
           return {...merged, id: uniqueAssetId(merged, index, used)};
         });
 
+      if (signal.aborted) {
+        if (!state.assetRuns[capturedPipelineId]?.stopRequested) {
+          if (!useBackboneS3 && legacyStarted) {
+            try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) {}
+          }
+          toast(ASSET_CANCEL_PRESERVED_MSG, false);
+        }
+        return {cancelHandled: true};
+      }
+      if (!isCurrent()) return;
+
       const savedS3 = await saveStageContent(
         pipeline,
         'S3',
         {assets: mergedAssets, source_script_version: sourceScriptVersion},
-        {summary: `串行提取 ${mergedAssets.length} 项资产`},
+        {summary: `串行提取 ${mergedAssets.length} 项资产`, signal, isCurrent},
       );
+      if (signal.aborted) {
+        if (!state.assetRuns[capturedPipelineId]?.stopRequested) {
+          toast(ASSET_CANCEL_PRESERVED_MSG, false);
+        }
+        return {cancelHandled: true};
+      }
+      if (!isCurrent()) return;
+
       clearAssetPoll(capturedPipelineId);
+      if (savedS3?.locked) {
+        if (failures.length) {
+          const failText = failures.map(f => `${f.label}（${f.reason}）`).join('、');
+          state.assetExtractionError = `旧后端 S3 阶段已锁定，本次提取结果仅保存在本地草稿（未写入后端 S3）；部分失败：${failText}`;
+        }
+        render();
+        return;
+      }
       if (failures.length) {
         const failText = failures.map(f => `${f.label}（${f.reason}）`).join('、');
         state.assetExtractionError = `部分类别提取失败：${failText}`;
@@ -4256,9 +4416,12 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     } catch (error) {
       if (signal.aborted || error?.name === 'AbortError') {
         if (!state.assetRuns[capturedPipelineId]?.stopRequested) {
-          toast('已取消本次提取，已入库的 S3 资产未改动');
+          if (!useBackboneS3 && legacyStarted) {
+            try { await completeStage('assets', capturedPipelineId, {status: 'failed', message: '已取消本次资产提取'}); } catch (_) {}
+          }
+          toast(ASSET_CANCEL_PRESERVED_MSG, false);
         }
-        return;
+        return {cancelHandled: true};
       }
       if (!state.assetExtractionError) state.assetExtractionError = error?.message || '资产提取失败';
       throw error;
