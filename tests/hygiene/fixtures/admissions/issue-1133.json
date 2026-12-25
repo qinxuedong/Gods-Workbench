@@ -1,0 +1,17 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1133,
+  "authorization_basis": "GitHub Issue #1133 (QIN-789), reuse existing physical storage root and asset_id when remounting same NAS directory via mapped drive or UNC including historical removed roots, 2026-12-25",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/repository.py",
+    "gw/core/storage.py",
+    "gw/settings/service.py",
+    "web/js/modules/asset-manager/organize.js",
+    "tests/contracts/assets/test_qin_789_root_physical_equivalence.py",
+    "tests/frontend/qin-789-root-alias-reuse-confirm.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1133.json"
+  ],
+  "notes": "按 QIN-789 (#1133) 验收口径与 PM 设计表确认（design-approved）登记同一物理 NAS 目录换盘符/UNC 复用旧根与 asset_id（含历史 removed 根识别、恢复、CAS 回滚与前端黑金复用确认浮窗）改动与回归测试；未修改基础卫生账本、CI、lock 或受控二进制。"
+}
