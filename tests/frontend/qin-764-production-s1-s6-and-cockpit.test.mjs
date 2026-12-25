@@ -1177,3 +1177,102 @@ test('QA 返修回归（阻断 6）：agents.html 队列识别 active_run_id/act
   await new Promise(r => setTimeout(r, 30));
   assert.match(byId.get('agentTaskStatus').textContent, /已读取任务 arun_standalone_999；状态：completed/);
 });
+
+test('QA R3 返修回归：托管启动/暂停/续跑/终止返回非 2xx 时保留中文失败提示不被 finally 覆盖，并在后续成功操作后清除', async () => {
+  const pipeline = makeSamplePipeline({ orchestration: { status: 'idle', current_stage: 'S1' } });
+  let failRun = true;
+  const fetchImpl = async (url, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    if (url.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '神谕之地' } }) };
+    }
+    if (url.startsWith('/api/episode-pipelines?')) {
+      return { ok: true, status: 200, json: async () => ({ pipelines: [pipeline] }) };
+    }
+    if (url.includes('/timeline-manifest')) {
+      return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+    }
+    if (url.includes('/api/episode-pipelines/pipe-1/orchestration/run') && method === 'POST') {
+      if (failRun) {
+        return {
+          ok: false,
+          status: 503,
+          json: async () => ({
+            detail: {
+              code: 'ORCHESTRATION_START_FAILED',
+              message: '没有可用的服务端模型配置，剧集托管未排队'
+            }
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: 202,
+        json: async () => ({
+          orchestration: { status: 'running', current_stage: 'S1', model_calls_used: 0, max_model_calls: 12 }
+        })
+      };
+    }
+    if (url.includes('/api/episode-pipelines/pipe-1/orchestration/pause') && method === 'POST') {
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({
+          detail: { code: 'PAUSE_FAILED', message: '后端暂停指令超时' }
+        })
+      };
+    }
+    if (url.includes('/api/episode-pipelines/pipe-1/orchestration/resume') && method === 'POST') {
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({
+          detail: { code: 'ORCHESTRATION_RESUME_FAILED', message: '续跑模型配额不足' }
+        })
+      };
+    }
+    if (url.includes('/api/episode-pipelines/pipe-1/orchestration/cancel') && method === 'POST') {
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({
+          detail: { code: 'CANCEL_FAILED', message: '终止请求被服务端拒绝' }
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ pipeline }) };
+  };
+
+  const harness = createProductionHarness({ search: '?project_id=proj-1&pipeline_id=pipe-1&stage=S1', fetchImpl });
+  await new Promise(r => setTimeout(r, 20));
+  const api = harness.window.WorkbenchProduction;
+
+  // 1. startOrchestration 返回 503 后，finally 执行完毕仍必须保留中文原因 + 错误码
+  const startRes = await api.startOrchestration('stage_auto');
+  assert.equal(startRes, null);
+  const startReadout = harness.byId.get('orchStatusReadout').textContent;
+  assert.match(startReadout, /托管启动失败：没有可用的服务端模型配置，剧集托管未排队 \(ORCHESTRATION_START_FAILED\)/);
+  assert.doesNotMatch(startReadout, /\[object Object\]/);
+
+  // 2. 后续启动成功应清除 orchLastError 并恢复正常托管状态文案
+  failRun = false;
+  const okRes = await api.startOrchestration('stage_auto');
+  assert.ok(okRes);
+  api.stopOrchestrationPolling();
+  const okReadout = harness.byId.get('orchStatusReadout').textContent;
+  assert.doesNotMatch(okReadout, /托管启动失败/);
+  assert.match(okReadout, /托管状态：托管运行中/);
+
+  // 3. pauseOrchestration / resumeOrchestration / cancelOrchestration 返回非 2xx 不抛出未捕获异常，且保留中文失败原因
+  const pauseRes = await api.pauseOrchestration();
+  assert.equal(pauseRes, null);
+  assert.match(harness.byId.get('orchStatusReadout').textContent, /托管暂停失败：后端暂停指令超时 \(PAUSE_FAILED\)/);
+
+  const resumeRes = await api.resumeOrchestration({ target_stage: 'S1', expected_version: 1 });
+  assert.equal(resumeRes, null);
+  assert.match(harness.byId.get('orchStatusReadout').textContent, /续跑失败：续跑模型配额不足 \(ORCHESTRATION_RESUME_FAILED\)/);
+
+  const cancelRes = await api.cancelOrchestration();
+  assert.equal(cancelRes, null);
+  assert.match(harness.byId.get('orchStatusReadout').textContent, /终止失败：终止请求被服务端拒绝 \(CANCEL_FAILED\)/);
+});

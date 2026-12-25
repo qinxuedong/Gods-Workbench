@@ -94,6 +94,7 @@ window.WorkbenchProduction = (function () {
     stageRequestSeq: 0,
     stageAbortController: null,
     orchestration: { status: 'idle' },
+    orchLastError: '',
     orchBusy: false,
     orchPollTimer: null,
     conflictState: null,
@@ -121,7 +122,10 @@ window.WorkbenchProduction = (function () {
     let payload = null;
     try { payload = await response.json(); } catch (_) { payload = null; }
     if (!response.ok) {
-      const error = new Error(payload?.detail?.message || `request failed: ${response.status}`);
+      const detailMsg = typeof payload?.detail === 'string'
+        ? payload.detail
+        : (payload?.detail?.message || payload?.message || '');
+      const error = new Error(detailMsg || `request failed: ${response.status}`);
       error.status = response.status;
       error.code = payload?.detail?.code || '';
       error.payload = payload;
@@ -197,6 +201,7 @@ window.WorkbenchProduction = (function () {
     state.pipeline = null;
     state.backboneStages = [];
     state.orchestration = { status: 'idle' };
+    state.orchLastError = '';
     state.stageDirty = false;
     state.stageDrafts = {};
     state.stageSavingMap = {};
@@ -451,9 +456,15 @@ window.WorkbenchProduction = (function () {
     if (!err) return '';
     if (typeof err === 'string') return err.trim();
     if (typeof err === 'object') {
-      const msg = String(err.message || err.detail || err.reason || '').trim();
-      const code = String(err.code || '').trim();
-      const stage = String(err.stage_code || err.stage || '').trim();
+      const detailObj = (err.detail && typeof err.detail === 'object')
+        ? err.detail
+        : (err.payload?.detail && typeof err.payload.detail === 'object' ? err.payload.detail : null);
+      const detailStr = typeof err.detail === 'string'
+        ? err.detail
+        : (typeof err.payload?.detail === 'string' ? err.payload.detail : '');
+      const msg = String(detailObj?.message || err.message || detailStr || err.reason || '').trim();
+      const code = String(detailObj?.code || err.code || '').trim();
+      const stage = String(detailObj?.stage_code || err.stage_code || err.stage || '').trim();
       if (msg && code && !msg.includes(code)) return `${msg} (${code})`;
       if (msg) return msg;
       if (code) return stage ? `${stage}: ${code}` : code;
@@ -663,7 +674,10 @@ window.WorkbenchProduction = (function () {
         : '';
       const errText = formatOrchestrationError(orch.error);
       const errHint = errText ? ` · ${errText}` : '';
-      readout.textContent = `托管状态：${labelMap[status] || status}${stageHint}${budgetHint}${errHint}`;
+      const baseText = `托管状态：${labelMap[status] || status}${stageHint}${budgetHint}${errHint}`;
+      readout.textContent = state.orchLastError
+        ? `${state.orchLastError}（当前${baseText}）`
+        : baseText;
       readout.setAttribute('data-orchestration-status', status);
     }
 
@@ -1038,6 +1052,7 @@ window.WorkbenchProduction = (function () {
         state.activeStageCode === stageCode &&
         state.stageRequestSeq === reqSeq;
       if (isStillCurrent && summaryInput) summaryInput.value = '';
+      if (state.pipelineId === pipelineId) state.orchLastError = '';
       applyUpdatedStage(
         payload?.stage || { ...stage, version: expectedVersion + 1, current_content: { ...(stage.current_content || {}), text } },
         payload?.pipeline || null,
@@ -1223,6 +1238,7 @@ window.WorkbenchProduction = (function () {
       };
     }
 
+    state.orchLastError = '';
     state.orchBusy = true;
     renderOrchestrationBar();
     try {
@@ -1233,6 +1249,7 @@ window.WorkbenchProduction = (function () {
           body: JSON.stringify(body)
         }
       );
+      state.orchLastError = '';
       if (payload?.pipeline) {
         state.pipeline = payload.pipeline;
         hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: isStageDirty(state.activeStageCode) });
@@ -1257,8 +1274,7 @@ window.WorkbenchProduction = (function () {
       }
       return payload;
     } catch (error) {
-      const readout = document.getElementById('orchStatusReadout');
-      if (readout) readout.textContent = `托管启动失败：${error?.code || error?.message || 'ORCHESTRATION_FAILED'}`;
+      state.orchLastError = `托管启动失败：${formatOrchestrationError(error) || 'ORCHESTRATION_FAILED'}`;
       return null;
     } finally {
       state.orchBusy = false;
@@ -1321,6 +1337,7 @@ window.WorkbenchProduction = (function () {
   async function pauseOrchestration(reason = 'manual_pause') {
     if (state.orchBusy || !state.pipelineId) return null;
     stopOrchestrationPolling();
+    state.orchLastError = '';
     state.orchBusy = true;
     renderOrchestrationBar();
     try {
@@ -1331,6 +1348,7 @@ window.WorkbenchProduction = (function () {
           body: JSON.stringify({ reason })
         }
       );
+      state.orchLastError = '';
       if (payload?.orchestration) state.orchestration = { ...payload.orchestration };
       if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: isStageDirty(state.activeStageCode) });
       else {
@@ -1338,6 +1356,9 @@ window.WorkbenchProduction = (function () {
         renderOrchestrationBar();
       }
       return payload;
+    } catch (error) {
+      state.orchLastError = `托管暂停失败：${formatOrchestrationError(error) || 'PAUSE_FAILED'}`;
+      return null;
     } finally {
       state.orchBusy = false;
       renderOrchestrationBar();
@@ -1353,6 +1374,7 @@ window.WorkbenchProduction = (function () {
       ? Number(options.expected_version)
       : (Number(stage?.version) || 1);
 
+    state.orchLastError = '';
     state.orchBusy = true;
     renderOrchestrationBar();
     try {
@@ -1366,6 +1388,7 @@ window.WorkbenchProduction = (function () {
           })
         }
       );
+      state.orchLastError = '';
       if (payload?.pipeline) {
         state.pipeline = payload.pipeline;
         hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: false });
@@ -1387,12 +1410,12 @@ window.WorkbenchProduction = (function () {
       return payload;
     } catch (error) {
       if (error?.status === 409 || error?.code === 'VERSION_CONFLICT') {
+        state.orchLastError = `续跑失败：${formatOrchestrationError(error) || 'VERSION_CONFLICT'}`;
         const editor = document.getElementById('stageContentEditor');
         await handleStageVersionConflict(targetStage, editor?.value ?? '', error);
         return null;
       }
-      const readout = document.getElementById('orchStatusReadout');
-      if (readout) readout.textContent = `续跑失败：${error?.code || error?.message || 'RESUME_FAILED'}`;
+      state.orchLastError = `续跑失败：${formatOrchestrationError(error) || 'RESUME_FAILED'}`;
       return null;
     } finally {
       state.orchBusy = false;
@@ -1403,6 +1426,7 @@ window.WorkbenchProduction = (function () {
   async function cancelOrchestration(reason = 'user_cancelled') {
     if (state.orchBusy || !state.pipelineId) return null;
     stopOrchestrationPolling();
+    state.orchLastError = '';
     state.orchBusy = true;
     renderOrchestrationBar();
     try {
@@ -1413,6 +1437,7 @@ window.WorkbenchProduction = (function () {
           body: JSON.stringify({ reason })
         }
       );
+      state.orchLastError = '';
       if (payload?.orchestration) state.orchestration = { ...payload.orchestration };
       if (payload?.pipeline) hydrateBackboneFromPipeline(payload.pipeline, { preserveLocalDraft: isStageDirty(state.activeStageCode) });
       else {
@@ -1420,6 +1445,9 @@ window.WorkbenchProduction = (function () {
         renderOrchestrationBar();
       }
       return payload;
+    } catch (error) {
+      state.orchLastError = `终止失败：${formatOrchestrationError(error) || 'CANCEL_FAILED'}`;
+      return null;
     } finally {
       state.orchBusy = false;
       renderOrchestrationBar();
@@ -2186,6 +2214,7 @@ window.WorkbenchProduction = (function () {
     const { episodes, shots } = contextFromPipeline(pipeline);
     state.pipeline = pipeline;
     state.pipelineId = String(pipeline.pipeline_id || pipeline.id || '').trim();
+    state.orchLastError = '';
     state.pipelineVersion = Number(pipeline.version) || 1;
     state.shotList = shots;
     state.episodes = episodes;
