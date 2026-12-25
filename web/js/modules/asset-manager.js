@@ -985,7 +985,7 @@ function setStatus(text='准备就绪', options={}){
     currentStatusText = resolveEffectiveStatusText(text, options);
     const el = currentStatusElement();
     if(el){
-        const handled = announceTopbarStatus(currentStatusText, options);
+        const handled = announceTopbarStatus(currentStatusText, typeof resolveEffectiveStatusOptions === 'function' ? resolveEffectiveStatusOptions(text, options) : options);
         if(!handled){
             const runner = el.querySelector?.('[data-gw-topbar-runner]');
             if(runner) runner.textContent = currentStatusText;
@@ -1314,7 +1314,7 @@ async function waitForAssetIndexJob(jobId, sourceName='素材库'){
                 markIndexState('indexed'); if(typeof invalidateRegistryAssetCache === 'function') invalidateRegistryAssetCache('index-job');
                 await Promise.allSettled([refreshRegistryAssets(false), refreshRegistryFacetData()]);
                 if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render(); if(typeof notifyShellTreeSnapshot === 'function') notifyShellTreeSnapshot();
-                setStatus(`素材库“${sourceName}”索引完成，已扫描 ${Number(job.result?.scanned ?? job.progress?.scanned ?? job.scanned ?? 0)} 项`, {forceClearIndex:true});
+                setStatus(`素材库“${sourceName}”索引完成，已扫描 ${Number(job.result?.scanned ?? job.progress?.scanned ?? job.scanned ?? 0)} 项`, {forceClearIndex:true, phase:'done'});
                 return job;
             }
             if(['failed','cancelled','interrupted'].includes(status)){
@@ -1323,12 +1323,12 @@ async function waitForAssetIndexJob(jobId, sourceName='素材库'){
                 const message = ({LUT_CUBE_INVALID:'LUT 文件格式无效，请检查文件头和采样数据', LUT_CUBE_TOO_LARGE:'LUT 文件超过 64 MiB 上限'})[job.error_code] || job.error_code || status;
                 await Promise.allSettled([loadAssetAllowedRootPaths(), refreshRegistryFacetData()]);
                 if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render(); if(typeof notifyShellTreeSnapshot === 'function') notifyShellTreeSnapshot();
-                setStatus(status === 'interrupted' ? '上次索引已中断，点击重新扫描/继续' : `素材库“${sourceName}”索引失败：${message}`, {forceClearIndex:true});
+                setStatus(status === 'interrupted' ? '上次索引已中断，点击重新扫描/继续' : `素材库“${sourceName}”索引失败：${message}`, {forceClearIndex:true, phase:'done', tone: status === 'cancelled' ? 'info' : 'danger'});
                 return job;
             }
             const scanned = Number(job.progress?.scanned ?? job.scanned ?? 0), progressText = `后台索引中：已扫描 ${scanned} 项`;
             if(typeof updateActiveIndexJobProgress === 'function') updateActiveIndexJobProgress(jobId, sourceName, status || 'running', scanned, progressText);
-            setStatus(progressText, {indexSticky:true}); if(typeof maybeCheckpointSyncIndexStats === 'function') maybeCheckpointSyncIndexStats(jobId);
+            setStatus(progressText, {indexSticky:true, phase:'progress'}); if(typeof maybeCheckpointSyncIndexStats === 'function') maybeCheckpointSyncIndexStats(jobId);
         } catch(_) { consecutiveErrors += 1; }
         const baseDelay = typeof registryIndexPollIntervalMs === 'function' ? registryIndexPollIntervalMs() : ((typeof document !== 'undefined' && document.hidden) ? 12000 : 2500);
         await new Promise(resolve => setTimeout(resolve, consecutiveErrors > 0 ? Math.min(15000, baseDelay * Math.min(4, consecutiveErrors + 1)) : baseDelay));
@@ -6043,7 +6043,7 @@ function renderRegistryOverviewStats(){
         {id:'lut', name:'LUT', nav:true, icon:'palette'},
     ];
     return `<section class="registry-overview-stats" aria-label="资产统计">${stats.map(stat => {
-        const rawRatio = globalTotal ? Math.round(Number(stat.value || 0) / globalTotal * 100) : 0, ratio = (!stat.primary && Number(stat.value || 0) > 0 && rawRatio === 0) ? '<1' : rawRatio;
+        const rawRatio = globalTotal ? Math.round(Number(stat.value || 0) / globalTotal * 100) : 0, ratio = (!stat.primary && Number(stat.value || 0) > 0 && rawRatio === 0) ? '&lt;1' : rawRatio;
         // 【QIN-569 AC3/AC4】统计卡选中态跟随真实目的地：导航入口看 activeTab；画布卡在画布资产视图时点亮；
         // 其余统计卡必须仍处于资产总览（registry）才允许点亮，避免切换到项目/剧本/提示词后 LUT 等高亮残留。
         const active = stat.nav
@@ -6627,6 +6627,7 @@ let registryAutoPollDisposed = false;
 let registryAutoPollVisibilityBound = false;
 let registryAutoPollVisibilityHandler = null;
 const REGISTRY_INDEX_POLL_VISIBLE_MS = 2500;
+const REGISTRY_INDEX_POLL_IDLE_VISIBLE_MS = 5000;
 const REGISTRY_INDEX_POLL_HIDDEN_MS = 12000;
 const REGISTRY_INDEX_CHECKPOINT_SYNC_MS = 10000;
 const REGISTRY_INDEX_ACTIVE_STATES = new Set(['queued', 'running']);
@@ -6657,9 +6658,24 @@ function normalizeIndexJobRecord(job){
     };
 }
 function registryIndexPollIntervalMs(){
-    return (typeof document !== 'undefined' && document.hidden)
-        ? REGISTRY_INDEX_POLL_HIDDEN_MS
-        : REGISTRY_INDEX_POLL_VISIBLE_MS;
+    if(typeof document !== 'undefined' && document.hidden) return REGISTRY_INDEX_POLL_HIDDEN_MS;
+    return activeIndexJobState ? REGISTRY_INDEX_POLL_VISIBLE_MS : REGISTRY_INDEX_POLL_IDLE_VISIBLE_MS;
+}
+function resolveEffectiveStatusOptions(text='准备就绪', options={}){
+    const opts = (options && typeof options === 'object') ? {...options} : {};
+    const rawText = typeof text === 'string' ? text.trim() : '';
+    const isEnrichProgress = /已入库，补齐中/.test(rawText);
+    const isIndexSticky = Boolean(opts.indexSticky) || isEnrichProgress;
+    const isForceClear = Boolean(opts.forceClearIndex);
+    if(isForceClear){
+        if(!opts.phase) opts.phase = 'done';
+        return opts;
+    }
+    if(isIndexSticky || (activeIndexJobState && (!rawText || rawText === '准备就绪'))){
+        opts.phase = 'progress';
+        return opts;
+    }
+    return opts;
 }
 function resolveEffectiveStatusText(text='准备就绪', options={}){
     const rawText = typeof text === 'string' ? text.trim() : '';
@@ -6840,14 +6856,14 @@ async function retryInterruptedIndexJob(){
         clearInterruptedIndexJobState(target.jobId);
         if(nextJobId){
             updateActiveIndexJobProgress(nextJobId, target.sourceName || '素材库', 'queued', 0, '后台索引中：已扫描 0 项');
-            setStatus('后台索引中：已扫描 0 项', {indexSticky:true});
+            setStatus('后台索引中：已扫描 0 项', {indexSticky:true, phase:'progress'});
             void waitForAssetIndexJob(nextJobId, target.sourceName || '素材库').catch(() => {});
         }
         return nextJobId;
     } catch(err) {
         indexRetryInFlight = false;
         syncRegistryInterruptedBanner();
-        setStatus(err?.message || '重新扫描启动失败，请稍后重试');
+        setStatus(err?.message || '重新扫描启动失败，请稍后重试', {phase:'done', tone:'danger'});
         return null;
     }
 }
@@ -6867,7 +6883,7 @@ async function pollRegistryAutomaticIndexCore(){
         clearInterruptedIndexJobState();
         const progressText = `后台索引中：已扫描 ${job.scanned} 项`;
         updateActiveIndexJobProgress(job.id, job.sourceName, job.status, job.scanned, progressText);
-        setStatus(progressText, {indexSticky:true});
+        setStatus(progressText, {indexSticky:true, phase:'progress'});
         maybeCheckpointSyncIndexStats(job.id);
         return;
     }
@@ -6877,7 +6893,7 @@ async function pollRegistryAutomaticIndexCore(){
         if(changed){
             invalidateRegistryAssetCache('index-job');
             await refreshRegistryFacetData();
-            setStatus('上次索引已中断，点击重新扫描/继续', {forceClearIndex:true});
+            setStatus('上次索引已中断，点击重新扫描/继续', {forceClearIndex:true, phase:'done', tone:'danger'});
         }
         return;
     }
@@ -6892,18 +6908,21 @@ async function pollRegistryAutomaticIndexCore(){
                 await applyRegistryIndexReconcile(job);
             } else {
                 await refreshRegistryFacetData();
-                setStatus(`已自动索引 ${job.scanned} 个新增或变更文件`, {forceClearIndex:true});
+                setStatus(`已自动索引 ${job.scanned} 个新增或变更文件`, {forceClearIndex:true, phase:'done'});
             }
         } else {
             await refreshRegistryFacetData();
-            setStatus(`后台索引已结束（${job.status}）`, {forceClearIndex:true});
+            const endMsg = job.status === 'failed'
+                ? `后台索引失败${job.error_code ? `（${job.error_code}）` : ''}`
+                : (job.status === 'cancelled' ? '后台索引已取消' : `后台索引已结束（${job.status}）`);
+            setStatus(endMsg, {forceClearIndex:true, phase:'done', tone: job.status === 'failed' ? 'danger' : 'info'});
         }
     }
 }
 function finalizeRegistryIndexReconcileStatus(job){
     const normalized = normalizeIndexJobRecord(job) || {};
     if(normalized.status === 'completed' || normalized.status === 'succeeded'){
-        setStatus(`已自动索引 ${normalized.scanned} 个新增或变更文件`, {forceClearIndex:true});
+        setStatus(`已自动索引 ${normalized.scanned} 个新增或变更文件`, {forceClearIndex:true, phase:'done'});
     }
 }
 function scheduleNextRegistryAutoPoll(){
@@ -6938,7 +6957,7 @@ function initRegistryAutomaticIndexPolling(){
     if(bootActive && REGISTRY_INDEX_ACTIVE_STATES.has(bootActive.status)){
         const progressText = `后台索引中：已扫描 ${bootActive.scanned} 项`;
         updateActiveIndexJobProgress(bootActive.id, bootActive.sourceName, bootActive.status, bootActive.scanned, progressText);
-        setStatus(progressText, {indexSticky:true});
+        setStatus(progressText, {indexSticky:true, phase:'progress'});
     } else if(!bootActive && bootLast && bootLast.status === 'interrupted'){
         handleInterruptedIndexJob(registryStatus?.overview?.last_job, bootLast.sourceName);
     }

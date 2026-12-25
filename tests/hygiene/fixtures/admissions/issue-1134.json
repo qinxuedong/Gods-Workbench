@@ -10,8 +10,9 @@
     "tests/frontend/qin-790-index-long-polling-and-stats-sync.test.mjs",
     "tests/frontend/qin-582-registry-boot-requests.test.mjs",
     "tests/frontend/mvp1-board-create-errors.test.mjs",
+    "tests/contracts/assets/test_qin790_registry_status_and_retry_roots.py",
     "tests/hygiene/fixtures/admissions/issue-1134.json"
   ],
   "admitted_files": [],
-  "notes": "QIN-790 (#1134) 仅新增本票前端回归测试与准入分片，未引入外部二进制资产或改动基础准入账本。"
+  "notes": "QIN-790 (#1134) 仅新增本票前后端回归测试与准入分片，未引入外部二进制资产或改动基础准入账本。"
 }

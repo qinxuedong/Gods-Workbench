@@ -236,7 +236,11 @@ _STATUS_INDEX_JOB_TYPES = frozenset({"asset.index", "asset.index.sync"})
 _STATUS_ACTIVE_JOB_STATES = frozenset({"queued", "running"})
 
 
-def _project_status_index_job(job: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _project_status_index_job(
+    job: Optional[Dict[str, Any]],
+    *,
+    fallback_roots: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
     """QIN-790：向前端 /status 投影统一字段的只读索引任务摘要。"""
     if not isinstance(job, dict):
         return None
@@ -254,10 +258,14 @@ def _project_status_index_job(job: Optional[Dict[str, Any]]) -> Optional[Dict[st
         scanned_raw = job.get("indexed_count", 0)
     scanned = int(scanned_raw or 0)
     roots_raw = job.get("roots")
-    if not isinstance(roots_raw, list):
+    if not isinstance(roots_raw, list) or not roots_raw:
         req = job.get("request") if isinstance(job.get("request"), dict) else {}
-        roots_raw = req.get("roots") if isinstance(req.get("roots"), list) else result.get("roots")
-    roots = [str(item) for item in (roots_raw or []) if str(item or "").strip()]
+        if not req and isinstance(job.get("_request"), dict):
+            req = job.get("_request")
+        roots_raw = req.get("roots") if isinstance(req.get("roots"), list) else None
+    if not isinstance(roots_raw, list) or not roots_raw:
+        roots_raw = fallback_roots if isinstance(fallback_roots, list) else result.get("roots")
+    roots = [str(item).strip() for item in (roots_raw or []) if str(item or "").strip()]
     return {
         "id": job_id,
         "job_id": job_id,
@@ -292,7 +300,8 @@ def get_registry_status(
         for asset in raw['assets'].values()
     )
     snapshot = repo.features_snapshot()
-    index_listing = index_jobs.service().listing(actor)
+    index_svc = index_jobs.service()
+    index_listing = index_svc.listing(actor)
     combined_jobs = sorted(
         index_listing + dedup_confirm.service().listing(actor),
         key=lambda item: str(item.get("created_at") or ""),
@@ -306,16 +315,41 @@ def get_registry_status(
         key=lambda item: str(item.get("created_at") or ""),
         reverse=True,
     )
-    active_job = _project_status_index_job(
-        next(
-            (
-                item for item in status_index_jobs
-                if str(item.get("status") or "") in _STATUS_ACTIVE_JOB_STATES
-            ),
-            None,
-        )
+    raw_job_roots: Dict[str, List[str]] = {}
+    if status_index_jobs:
+        raw_jobs = (index_svc.store.read() or {}).get("jobs") or {}
+        if isinstance(raw_jobs, dict):
+            for item in status_index_jobs:
+                jid = str(item.get("job_id") or item.get("id") or "")
+                raw_job = raw_jobs.get(jid) if jid else None
+                if not isinstance(raw_job, dict):
+                    continue
+                req = raw_job.get("_request") if isinstance(raw_job.get("_request"), dict) else {}
+                roots_list = req.get("roots")
+                if isinstance(roots_list, list):
+                    cleaned = [str(r).strip() for r in roots_list if str(r or "").strip()]
+                    if cleaned:
+                        raw_job_roots[jid] = cleaned
+    active_raw = next(
+        (
+            item for item in status_index_jobs
+            if str(item.get("status") or "") in _STATUS_ACTIVE_JOB_STATES
+        ),
+        None,
     )
-    last_job = _project_status_index_job(status_index_jobs[0] if status_index_jobs else None)
+    active_job = _project_status_index_job(
+        active_raw,
+        fallback_roots=raw_job_roots.get(str(active_raw.get("job_id") or active_raw.get("id") or ""))
+        if isinstance(active_raw, dict)
+        else None,
+    )
+    last_raw = status_index_jobs[0] if status_index_jobs else None
+    last_job = _project_status_index_job(
+        last_raw,
+        fallback_roots=raw_job_roots.get(str(last_raw.get("job_id") or last_raw.get("id") or ""))
+        if isinstance(last_raw, dict)
+        else None,
+    )
     overview_roots = [
         {
             **item,
