@@ -212,6 +212,7 @@ tests/frontend/qin-776-episode-prompt-library.test.mjs
 tests/frontend/qin-779-text-surface-standard.test.mjs
 tests/frontend/qin-780-canvas-wiring-patch.test.mjs
 tests/frontend/qin-783-asset-detail-light-theme.test.mjs
+tests/frontend/qin-791-asset-all-scope-scroll-reset.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs
