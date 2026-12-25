@@ -203,6 +203,7 @@ tests/frontend/qin-765-global-agent-f1-drawer.test.mjs
 tests/frontend/qin-766-global-agent-plan-card.test.mjs
 tests/frontend/qin-768-canvas-editor-and-node-cards.test.mjs
 tests/frontend/qin-769-space-hotbox.test.mjs
+tests/frontend/qin-770-canvas-advanced-gestures.test.mjs
 tests/frontend/qin-772-full-light-theme-coverage.test.mjs
 tests/frontend/qin-773-episode-action-reentry-abort.test.mjs
 tests/frontend/qin-774-task-center-agent-runtime.test.mjs

@@ -138,6 +138,8 @@
       // Shift+左/右键多端口放大连线状态与端口圆点直拖状态
       this.wiringState = null;
       this.portPickerEl = null;
+      // QIN-770 高阶手势控制器（金色轨迹删节点/断线、拖放替换自动重连）
+      this.gestures = null;
 
       // QIN-780：多图端口顺序弹层与拖拽状态
       this.portOrderPopoverEl = null;
@@ -252,6 +254,30 @@
       });
 
       this.applyViewportTransform();
+      this.initGestures();
+    }
+
+    initGestures() {
+      if (this.gestures) return this.gestures;
+      if (global.GWCanvasGestures?.attach) {
+        this.gestures = global.GWCanvasGestures.attach(this);
+        return this.gestures;
+      }
+      if (typeof document !== 'undefined' && document.head && typeof document.createElement === 'function') {
+        const existing = document.querySelector?.('script[data-gw-canvas-gestures]');
+        if (!existing) {
+          const script = document.createElement('script');
+          script.src = '/static/js/modules/canvas-gestures.js?v=20261224-qin770';
+          script.setAttribute('data-gw-canvas-gestures', '1');
+          script.onload = () => {
+            if (!this.gestures && global.GWCanvasGestures?.attach) {
+              this.gestures = global.GWCanvasGestures.attach(this);
+            }
+          };
+          document.head.appendChild(script);
+        }
+      }
+      return null;
     }
 
     isCanvasActive() {
@@ -272,6 +298,7 @@
       this.runningNodeLocks.clear();
       this.closePortPicker();
       this.wiringState = null;
+      this.gestures?.cancelAll?.();
       this.cleanupWiringDom();
     }
 
@@ -1984,6 +2011,7 @@
       if (this.saveInFlight) return { ok: false, error: '正在保存中' };
 
       const targetCanvasId = this.currentCanvasId;
+      const targetLoadSeq = this.canvasLoadSeq;
       const projectId = String(this.currentCanvasMeta?.project_id || '').trim();
       const payload = this.buildSavePayload();
 
@@ -2001,7 +2029,7 @@
           body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
-        if (this.currentCanvasId !== targetCanvasId) {
+        if (this.currentCanvasId !== targetCanvasId || this.canvasLoadSeq !== targetLoadSeq) {
           return { ok: false, cancelled: true };
         }
 
@@ -2026,14 +2054,16 @@
         this.updateVersionBadge();
         return { ok: true, version: newVersion };
       } catch (err) {
-        if (this.currentCanvasId !== targetCanvasId) return { ok: false, cancelled: true };
+        if (this.currentCanvasId !== targetCanvasId || this.canvasLoadSeq !== targetLoadSeq) {
+          return { ok: false, cancelled: true };
+        }
         const msg = err?.message || '保存拓扑网络异常';
         this.setSaveStatus('error');
         this.showBanner('error', `${msg}（当前画布编辑已保留）`);
         return { ok: false, message: msg };
       } finally {
         this.saveInFlight = false;
-        if (this.saveStatus === 'saving') {
+        if (this.currentCanvasId === targetCanvasId && this.canvasLoadSeq === targetLoadSeq && this.saveStatus === 'saving') {
           this.setSaveStatus(this.isDirty ? 'dirty' : 'clean');
         }
       }
@@ -2372,6 +2402,7 @@
         nodeEl.addEventListener('mousedown', (e) => {
           if (e.button === 1) return; // 中键留给舞台平移
           if (e.button === 0 && this.spaceHeld) return; // Space 抓手平移：放行事件冒泡到舞台
+          if (this.gestures?.handleMouseDown?.(e)) return;
           e.stopPropagation();
 
           // Shift + 长按左键/右键：拖线与多端口放大选择器
@@ -2391,6 +2422,7 @@
         });
 
         nodeEl.addEventListener('contextmenu', (e) => {
+          if (this.gestures?.handleContextMenu?.(e)) return;
           if (e.shiftKey || this.wiringState || e.target?.closest?.('.port-item')) {
             e.preventDefault();
             e.stopPropagation();
@@ -2401,7 +2433,7 @@
         nodeEl.querySelectorAll('.port-item').forEach((portEl) => {
           portEl.addEventListener('mousedown', (e) => {
             if (e.button === 0 && this.spaceHeld) return; // 放行给舞台抓手平移
-            if (e.button !== 0 || e.shiftKey) return;
+            if (e.button !== 0 || e.shiftKey || e.ctrlKey) return;
             e.preventDefault();
             e.stopPropagation();
             this.startPortWiring(node, portEl, e);
@@ -2425,6 +2457,7 @@
       if (!this.wiresSvgEl) return;
       const pathsHtml = [];
       const selectedSet = this.selectedNodeIds;
+      const highlightedCutIds = this.gestures?.getHighlightedCutConnectionIds?.() || null;
       const selectedConn = this.selectedConnectionId;
       // 多图输入端口：按 this.connections 顺序编号（先接入为 1），删除/调序后自动重算
       const portGroupTotals = new Map();
@@ -2434,7 +2467,7 @@
       });
       const portGroupCursor = new Map();
 
-      this.connections.forEach((conn) => {
+      this.connections.forEach((conn, idx) => {
         const fromNodeId = conn.from_node || conn.from;
         const toNodeId = conn.to_node || conn.to;
         const fromNode = this.nodes.find((n) => n.entity_id === fromNodeId);
@@ -2458,7 +2491,9 @@
         const dx = Math.max(55, Math.abs(x2 - x1) * 0.45);
         const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
         const dType = String(conn.data_type || 'DEFAULT').toUpperCase();
-        const dotColor = PORT_COLORS[dType] || PORT_COLORS.DEFAULT;
+        const cutKey = String(conn.connection_id || `__idx_${idx}`);
+        const isSlashCutTarget = Boolean(highlightedCutIds && highlightedCutIds.has(cutKey));
+        const dotColor = isSlashCutTarget ? '#dfc384' : (PORT_COLORS[dType] || PORT_COLORS.DEFAULT);
         const connKey = this.connectionKey(conn);
         const isConnSelected = Boolean(selectedConn) && connKey === selectedConn;
 
@@ -2469,6 +2504,10 @@
         if (selectedConn) {
           baseOpacity = isConnSelected ? '1' : '0.14';
           strokeWidth = isConnSelected ? 3.2 : 1.4;
+        }
+        if (isSlashCutTarget) {
+          baseOpacity = '1';
+          strokeWidth = 3.2;
         }
 
         let flowSpindleHtml = '';
@@ -2505,8 +2544,9 @@
             </g>`
           : '';
 
+        const groupClasses = `wire-group${isConnectedToSelected ? ' is-highlighted' : ''}${isConnSelected ? ' is-selected' : ''}${isSlashCutTarget ? ' is-slash-cut-target' : ''}`;
         pathsHtml.push(`
-          <g class="wire-group${isConnectedToSelected ? ' is-highlighted' : ''}${isConnSelected ? ' is-selected' : ''}" data-wire-from="${escapeHtml(fromNodeId)}" data-wire-to="${escapeHtml(toNodeId)}" data-connection-id="${escapeHtml(connKey)}">
+          <g class="${groupClasses}" data-wire-from="${escapeHtml(fromNodeId)}" data-wire-to="${escapeHtml(toNodeId)}" data-connection-id="${escapeHtml(connKey)}"${isSlashCutTarget ? ' data-gesture-hit="cut"' : ''}>
             <path class="canvas-topology-wire-hit" d="${d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke" />
             <path class="canvas-topology-wire-base" d="${d}" stroke="${dotColor}" stroke-width="${strokeWidth}" stroke-opacity="${baseOpacity}" />
             ${flowSpindleHtml}
@@ -2605,6 +2645,7 @@
         this.stageEl.classList.add('is-panning');
         return;
       }
+      if (this.gestures?.handleMouseDown?.(e)) return;
 
       // 空白区域左键：开始框选
       if (e.button === 0 && (e.target === this.stageEl || e.target === this.viewportEl || e.target === this.wiresSvgEl || e.target === this.nodesLayerEl)) {
@@ -2626,6 +2667,7 @@
 
     onStageContextMenu(e) {
       if (!this.isCanvasActive()) return;
+      if (this.gestures?.handleContextMenu?.(e)) return;
       if (this.spaceHeld || e.shiftKey || this.wiringState) {
         e.preventDefault();
         return;
@@ -2671,6 +2713,7 @@
     }
 
     onMouseMove(e) {
+      if (this.gestures?.handleMouseMove?.(e)) return;
       if (this.isPanning) {
         this.panX = this.panStart.panX + (e.clientX - this.panStart.x);
         this.panY = this.panStart.panY + (e.clientY - this.panStart.y);
@@ -2732,10 +2775,12 @@
           el.style.top = `${newY}px`;
         }
       });
+      this.gestures?.handleNodeDragMove?.(this.activeDragNode, this.dragOrigins, e.clientX, e.clientY);
       this.renderWires();
     }
 
     onMouseUp(e) {
+      if (this.gestures?.handleMouseUp?.(e)) return;
       if (this.isPanning) {
         const moved = Math.abs(this.panX - this.panStart.panX) > 2 || Math.abs(this.panY - this.panStart.panY) > 2;
         this.isPanning = false;
@@ -2771,10 +2816,15 @@
       }
 
       if (this.isDraggingNode) {
+        const primaryDragNode = this.activeDragNode;
         const movedIds = Array.from(this.dragOrigins.keys());
         this.isDraggingNode = false;
         this.activeDragNode = null;
         this.dragOrigins.clear();
+
+        if (this.gestures?.handleNodeDragEnd?.(primaryDragNode)) {
+          return;
+        }
 
         // 拖动落位执行防遮挡自动推开
         const excludeSet = new Set(movedIds);
@@ -2793,6 +2843,7 @@
     onKeyDown(e) {
       if (!this.isCanvasActive()) return;
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (this.gestures?.handleKeyDown?.(e)) return;
       if (global.GWCanvasNodeMenu?.isOpen?.()) return;
       if (global.GWSpaceHotbox?.getState?.() === 'open') return;
 
