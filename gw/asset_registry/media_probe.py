@@ -633,6 +633,11 @@ def _probe_image_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
     return result, None
 
 
+_PILLOW_NATIVE_IMAGE_SUFFIXES = frozenset(
+    ".jpg .jpeg .png .gif .webp .bmp .tif .tiff .ico".split()
+)
+
+
 def probe_image_metadata(path: Path) -> dict[str, Any]:
     """提取图片技术元数据（width/height/format/codec），损坏或不可读时优雅降级。"""
     suffix = path.suffix.lower()
@@ -671,6 +676,11 @@ def probe_image_metadata(path: Path) -> dict[str, Any]:
     if parsed is None:
         parsed, reason_code = _probe_image_ffprobe(path)
         if parsed is None:
+            if (
+                reason_code == "FFPROBE_NOT_AVAILABLE"
+                and suffix in _PILLOW_NATIVE_IMAGE_SUFFIXES
+            ):
+                reason_code = "IMAGE_PROBE_FAILED"
             return {
                 "status": "unavailable",
                 "reason_code": reason_code or "IMAGE_PROBE_FAILED",
