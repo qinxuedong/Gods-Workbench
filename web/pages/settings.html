@@ -25,7 +25,7 @@
   <script src="/static/vendor/js/lucide.js?v=1.16.0"></script>
   <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
   <link rel="stylesheet" href="/static/css/pages/directory-settings.css?v=20261007&ui=20261011-final">
-  <link rel="stylesheet" href="/static/css/pages/settings-workbench.css?v=20261026-qin411"> <link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+  <link rel="stylesheet" href="/static/css/pages/settings-workbench.css?v=20261026-qin411"> <link rel="stylesheet" href="/static/css/components/gw-native-select.css"><link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478">
   <style>
     /* 选项卡面板激活与隐藏控制 */
@@ -606,7 +606,7 @@
               <label class="storage-dir-row"><span>视觉模型</span><select id="assetAiModel" data-gw-select class="gw-native-select-input" disabled><option value="">正在读取…</option></select></label>
               <label class="storage-dir-row md:col-span-2"><span>图片反推提示词</span><input id="assetAiCaptionPrompt" type="text" maxlength="1000" placeholder="描述图片"></label>
               <label class="storage-dir-row md:col-span-2"><span>智能分类追加要求</span><input id="assetAiClassifyPrompt" type="text" maxlength="2000" placeholder="例如：镜头焦段、商业用途、产品材质"></label>
-              <label class="storage-dir-row md:col-span-2"><span>VLM 镜头描述提示词</span><textarea id="assetVlmPrompt" rows="6" maxlength="4000" placeholder="准确描述画面中的主体、动作、场景和可读文字。"></textarea></label>
+              <label class="storage-dir-row md:col-span-2"><span>VLM 镜头描述提示词</span><textarea id="assetVlmPrompt" class="gw-text-surface" data-gw-text-surface rows="6" maxlength="4000" placeholder="准确描述画面中的主体、动作、场景和可读文字。"></textarea></label>
             </div>
             <div class="flex items-center justify-between gap-4 border-t border-white/10 pt-3">
               <div><strong class="gw-type-body-sm text-slate-200 block">VLM 镜头自动打标</strong><p class="gw-type-body-md text-slate-400">只处理新建或更新的镜头。历史视频可在资源文件夹菜单中手动补跑。</p></div>
@@ -618,7 +618,7 @@
             </div>
             <details>
               <summary class="gw-type-body-sm text-slate-300 cursor-pointer">智能分类 JSON 规则</summary>
-              <textarea id="assetAiClassificationRule" class="w-full mt-2 p-3 rounded bg-black/40 border border-white/10 text-slate-200 font-mono gw-type-body-sm" rows="6" placeholder="正在读取规则…"></textarea>
+              <textarea id="assetAiClassificationRule" class="gw-text-surface gw-text-surface--mono w-full mt-2 p-3" data-gw-text-surface rows="6" placeholder="正在读取规则…"></textarea>
             </details>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" id="assetAiRuleReset" class="hw-btn"><i data-lucide="rotate-ccw"></i><span>恢复内置规则</span></button>
@@ -794,6 +794,7 @@
 
   <!-- 拟物仪表微动态与图标初始化 -->
   <script src="/static/js/core/gw-native-select.js"></script>
+  <script src="/static/js/core/gw-text-surface.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       if (window.lucide) window.lucide.createIcons();

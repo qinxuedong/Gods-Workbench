@@ -24,7 +24,7 @@
   <script src="/static/vendor/js/lucide.js?v=1.16.0"></script>
   <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478">
-  <link rel="stylesheet" href="/static/css/pages/asset-review.css?v=20260916-collab-team&ui=20261011-final"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+  <link rel="stylesheet" href="/static/css/pages/asset-review.css?v=20260916-collab-team&ui=20261011-final"><link rel="stylesheet" href="/static/css/components/gw-native-select.css"><link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
   <style>
     .asset-team-modal { border-color: rgba(223,195,132,.42); background: #101217; color: #e6eaf2; box-shadow: 0 22px 80px rgba(0,0,0,.55); }
     .asset-team-modal > header, .asset-team-modal > footer { border-color: rgba(255,255,255,.1); }
@@ -312,7 +312,7 @@
             <button type="button" id="collabMessageHistoryMore" class="hw-btn" hidden>加载更多消息</button>
             <div class="collab-message-composer" role="group" aria-label="团队消息入口">
               <label class="gw-type-body-sm text-slate-300" for="collabMessageInput">团队消息</label>
-              <textarea id="collabMessageInput" rows="2" maxlength="2000" placeholder="输入团队消息" aria-describedby="collabMessageStatus"></textarea>
+              <textarea id="collabMessageInput" class="gw-text-surface" data-gw-text-surface rows="2" maxlength="2000" placeholder="输入团队消息" aria-describedby="collabMessageStatus"></textarea>
               <div class="collab-message-actions">
                 <p id="collabMessageStatus" role="status" aria-live="polite">正在读取团队消息权限…</p>
                 <button type="button" id="collabMessageSend" class="hw-btn" disabled title="选择可写团队后可发送" aria-describedby="collabMessageStatus"><i data-lucide="send" class="w-3.5 h-3.5" aria-hidden="true"></i><span>发送</span></button>
@@ -355,6 +355,7 @@
   <script src="/static/js/controllers/collab-controller.js"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 <script src="/static/js/core/gw-native-select.js"></script>
+<script src="/static/js/core/gw-text-surface.js"></script>
 <!-- QIN-772 INLINE LIGHT START -->
 <style id="gwQin772InlineLight">
 html[data-theme="light"] .asset-team-modal { background: var(--gw-surface-overlay) !important; border-color: var(--gold-primary) !important; color: var(--gw-text) !important; box-shadow: 0 22px 80px rgb(45 42 34 / .22) !important; }

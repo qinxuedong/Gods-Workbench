@@ -92,7 +92,7 @@
       border: 1px solid rgba(255,255,255,0.05) !important;
     }
   </style>
-  <link rel="stylesheet" href="/static/css/base/hardware-buttons.css?ui=20261012-b3"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+  <link rel="stylesheet" href="/static/css/base/hardware-buttons.css?ui=20261012-b3"><link rel="stylesheet" href="/static/css/components/gw-native-select.css"><link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
 </head>
 <body class="gw-signal gw-legacy-signal gw-page--episode-pipeline gw-type-body-md">
   <a class="skip-link" href="#episodePipeline">跳至剧集制片内容</a>
@@ -110,7 +110,7 @@
         <div class="form-grid">
           <label>剧集名称<input name="title" required maxlength="200" value="第一集"></label>
           <label>剧集提示词库<select name="prompt_library_id" id="promptLibrary" required></select></label>
-          <label class="wide">创作种子<textarea name="seed" maxlength="20000" rows="4" placeholder="人物、冲突、场景和情绪线索"></textarea></label>
+          <label class="wide">创作种子<textarea class="gw-text-surface" data-gw-text-surface name="seed" maxlength="20000" rows="4" placeholder="人物、冲突、场景和情绪线索"></textarea></label>
         </div>
         <div class="form-actions"><span class="form-error" id="createError" role="alert"></span><button class="hw-btn" type="button" id="cancelCreate">取消</button><button class="hw-btn hw-btn-gold btn-size-lg" type="submit">创建流水线</button></div>
       </form>
@@ -131,5 +131,6 @@
   <script src="/static/js/modules/episode-liquid-metal.js?v=v0.0.1-alpha-2026&m9=liquid-metal-v36"></script>
   <script src="/static/js/modules/episode-pipeline.js?v=v0.0.1-alpha-2026&m9=script-text-route-v1"></script>
 <script src="/static/js/core/gw-native-select.js"></script>
+<script src="/static/js/core/gw-text-surface.js"></script>
 </body>
 </html>
