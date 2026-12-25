@@ -23,6 +23,7 @@
  */
 
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -197,7 +198,7 @@ test('QIN-793 AC1：图片/视频/音频共享统一基础元数据块、版本�
                 type: 'audio',
                 item: makeAsset({
                     id: 'ast_aud_01', asset_id: 'ast_aud_01', name: 'bgm.mp3', kind: 'audio',
-                    duration: 95, bitrate: 320000, version_count: 0, versions: [],
+                    duration: 95, codec: 'mp3', metadata: {audio_metadata: {bit_rate: 320000}}, version_count: 0, versions: [],
                 }),
                 expectText: ['ast_aud_01', '1:35', '320 kbps', 'MP3', '主素材库', 'v001', '当前为原始导入文件'],
             },
@@ -361,6 +362,73 @@ test('QIN-793 AC2 取消/乱序：快速切换视频后，旧视频迟到 loaded
         });
         videoBEl.dispatchEvent(new globalThis.Event('loadedmetadata', {bubbles: false}));
         assert.equal(resNodeB.textContent, '1280 × 720');
+    } finally {
+        host.dispose();
+    }
+});
+
+test('QIN-793 AC1/AC2 后端序列化护栏：QIN-787 真实音频嵌套 bit_rate 与视频 metadata 在列表/详情顶层稳定返回并被右栏渲染', async () => {
+    const pyBin = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    const pyScript = `
+import json
+from gw.asset_registry import repository as repo
+
+audio_raw = {
+    "id": "ast_aud_787",
+    "asset_id": "ast_aud_787",
+    "name": "bgm_master.mp3",
+    "kind": "audio",
+    "duration": 95.0,
+    "codec": "mp3",
+    "metadata": {"audio_metadata": {"bit_rate": 320000, "sample_rate": 48000}},
+}
+video_raw = {
+    "id": "ast_vid_787",
+    "asset_id": "ast_vid_787",
+    "name": "shot_01.mp4",
+    "kind": "video",
+    "metadata": {"width": 1920, "height": 1080, "frame_rate": 24, "duration": 12.5},
+}
+annotated = repo.annotate_asset_provenance([audio_raw, video_raw], raw={"assets": {}}, resolve_modified=False)
+projected_card = repo._project_asset_list_response({"assets": annotated}, "card")["assets"]
+print(json.dumps({"detail": annotated, "list_card": projected_card}, ensure_ascii=False))
+`;
+    const rawOut = execFileSync(pyBin, ['-c', pyScript], {encoding: 'utf-8', cwd: process.cwd()});
+    const payload = JSON.parse(rawOut.trim());
+    const [detailAudio, detailVideo] = payload.detail;
+    const [listAudio, listVideo] = payload.list_card;
+
+    assert.equal(detailAudio.bit_rate, 320000, '详情接口必须把 metadata.audio_metadata.bit_rate 提升至顶层 bit_rate');
+    assert.equal(detailAudio.bitrate, 320000, '详情接口必须把 metadata.audio_metadata.bit_rate 提升至顶层 bitrate');
+    assert.equal(listAudio.bit_rate, 320000, '列表 card 投影在丢弃嵌套 audio_metadata 后仍须保留顶层 bit_rate');
+    assert.equal(listAudio.bitrate, 320000, '列表 card 投影在丢弃嵌套 audio_metadata 后仍须保留顶层 bitrate');
+    assert.equal(detailVideo.width, 1920);
+    assert.equal(detailVideo.height, 1080);
+    assert.equal(detailVideo.frame_rate, 24);
+    assert.equal(listVideo.width, 1920);
+    assert.equal(listVideo.height, 1080);
+    assert.equal(listVideo.frame_rate, 24);
+
+    // 真实列表投影后的音频对象（不含嵌套 metadata.audio_metadata）进入前端右栏仍应渲染 320 kbps
+    const host = await createAssetViewHost({tab: null});
+    try {
+        const {main, preview} = await loadModules(host);
+        const cardAudio = makeAsset({...listAudio, storage_root_id: 'root_main', storage_root_name: '主素材库', canonical_relpath: 'audio/bgm_master.mp3'});
+        assert.equal(main.formatAudioBitrate(cardAudio), '320 kbps');
+        main.setRegistryAssets([cardAudio]);
+        main.setSelectedRegistryAssetId(cardAudio.id);
+        main.setRegistryDetail(cardAudio);
+        const sideHtml = main.renderRegistryDetail();
+        const rows = preview.detailViewerMetaRows('registry', cardAudio, 'audio', ROOTS);
+        const viewerHtml = preview.renderDetailViewerInspectorContent(cardAudio, 'audio', [], rows, '/media', '', 'registry');
+        assert.ok(sideHtml.includes('320 kbps'), '真实列表投影音频在主视图右栏必须渲染 320 kbps');
+        assert.ok(viewerHtml.includes('320 kbps'), '真实列表投影音频在详情抽屉右栏必须渲染 320 kbps');
+
+        // 边界：无 asset_id 时不得渲染复制按钮复制「未关联」
+        const orphanItem = makeAsset({id: '', asset_id: ''});
+        const orphanRows = preview.detailViewerMetaRows('registry', orphanItem, 'image', ROOTS);
+        const orphanHtml = preview.renderDetailViewerInspectorContent(orphanItem, 'image', [], orphanRows, '/media', '', 'registry');
+        assert.doesNotMatch(orphanHtml, /data-detail-copy-value="未关联"/, '无稳定 ID 时不得渲染复制「未关联」按钮');
     } finally {
         host.dispose();
     }

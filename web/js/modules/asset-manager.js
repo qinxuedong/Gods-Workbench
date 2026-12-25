@@ -7332,10 +7332,17 @@ function formatAssetVersionLabel(item = {}, mediaType = ''){
     const normalized = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
     return `v${String(normalized).padStart(3, '0')}`;
 }
-/** 【QIN-793 AC1】音频码率格式化（兼容 bps 与 kbps），缺失落「—」。 */
+/** 【QIN-793 AC1】音频码率格式化（兼容 bps 与 kbps 及 QIN-787 嵌套 audio_metadata.bit_rate），缺失落「—」。 */
 function formatAudioBitrate(item = {}){
     const raw = Number(
-        item.bitrate ?? item.bit_rate ?? item.metadata?.bitrate ?? item.metadata?.bit_rate ?? item.metadata?.audio_bitrate ?? 0
+        item.bitrate
+        ?? item.bit_rate
+        ?? item.metadata?.audio_metadata?.bit_rate
+        ?? item.metadata?.audio_metadata?.bitrate
+        ?? item.metadata?.bitrate
+        ?? item.metadata?.bit_rate
+        ?? item.metadata?.audio_bitrate
+        ?? 0
     );
     if(!Number.isFinite(raw) || raw <= 0) return '—';
     const kbps = raw >= 1000 ? Math.round(raw / 1000) : Math.round(raw);

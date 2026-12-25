@@ -5625,7 +5625,7 @@ function renderDetailViewerMetaRowItem(label, value, kind, item, display){
     if(kind === 'asset_id'){
         const fullId = String(value || '').trim();
         const displayId = formatStableAssetIdDisplay(fullId);
-        const copyBtn = renderDetailCopyButton('id', fullId);
+        const copyBtn = (fullId && fullId !== '未关联') ? renderDetailCopyButton('id', fullId) : '';
         return `<div><dt>${escapeHtml(label)}</dt><dd title="${escapeAttr(fullId)}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;"><span data-detail-meta-field="asset_id" data-detail-meta-asset-id="${escapeAttr(assetId)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(displayId)}</span>${copyBtn}</dd></div>`;
     }
     if(kind !== 'path'){
