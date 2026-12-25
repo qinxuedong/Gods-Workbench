@@ -2899,16 +2899,16 @@ html[data-theme="light"] body .governance-suggestion-drawer {
   --vault-bottom: var(--gw-surface-panel);
   --vault-surface: var(--gw-surface-card);
   --vault-card: var(--gw-surface-card);
-  --asset-type-image: rgb(30 64 175);
-  --asset-type-video: rgb(12 94 120);
-  --asset-type-audio: rgb(91 33 182);
-  --asset-type-font: rgb(120 63 4);
-  --asset-type-model: rgb(146 64 14);
-  --asset-type-text: rgb(51 65 85);
-  --asset-type-document: rgb(71 85 105);
-  --asset-type-workflow: rgb(15 92 110);
-  --asset-type-project_file: rgb(71 85 105);
-  --asset-type-other: rgb(75 85 99);
+  /* QIN-783：不在本文件重复定义 --asset-type-*，复用全局唯一类型色定义（qin-531 唯一性门禁）。 */
+
+
+
+
+
+
+
+
+
   background: linear-gradient(180deg, var(--gw-surface-panel), var(--gw-surface-panel)) !important;
   border-color: var(--gw-border) !important;
   color: var(--gw-text) !important;
@@ -2941,7 +2941,7 @@ html[data-theme="light"] body .governance-suggestion-drawer .governance-suggesti
   background: var(--gw-surface-card) !important;
   color: var(--gw-text) !important;
 }
-html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-no-issue {
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-no-issue, .governance-dedup-badge.is-confirmed, .governance-dedup-badge.is-suspected) {
   border-color: color-mix(in srgb, var(--gw-success) 40%, transparent) !important;
   background: color-mix(in srgb, var(--gw-success) 8%, transparent) !important;
   color: var(--gw-success) !important;
