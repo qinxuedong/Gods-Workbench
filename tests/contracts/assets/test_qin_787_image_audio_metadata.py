@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import math
+import struct
 import subprocess
 import time
 import wave
@@ -415,12 +416,20 @@ def test_r1_b1_malformed_jpeg_sof_never_persists_garbage_dimensions(
     (index_runtime / "bad_precision.jpg").write_bytes(
         b"\xff\xd8\xff\xc0\x00\x0b\x41\x02\x80\x01\x68\x01\x01\x11\x00\xff\xd9"
     )
+    # 4) seg_len=17（满足 >=11 且 (seg_len-8)%3==0）但载荷 Nf=1（与 seg_len!=8+3*Nf 矛盾）
+    nf_mismatch_path = index_runtime / "nf_mismatch.jpg"
+    nf_mismatch_path.write_bytes(
+        valid_bytes[:2]
+        + b"\xff\xc0\x00\x11\x08\x03\xe7\x03\x78\x01\x01\x11\x00\x02\x11\x00\x03\x11\x00"
+        + valid_bytes[2:]
+    )
 
     assert media_probe._parse_jpeg_dimensions(bad_c9_path) is None
     assert media_probe._parse_jpeg_dimensions(index_runtime / "short_sof.jpg") is None
     assert (
         media_probe._parse_jpeg_dimensions(index_runtime / "bad_precision.jpg") is None
     )
+    assert media_probe._parse_jpeg_dimensions(nf_mismatch_path) is None
 
     with TestClient(create_app()) as client:
         final = _submit(client, "qin-787-r1-b1-jpeg-sof", hash_files=False)
@@ -444,6 +453,11 @@ def test_r1_b1_malformed_jpeg_sof_never_persists_garbage_dimensions(
         assert broken_asset.get("width") is None
         assert broken_asset.get("height") is None
         assert broken_asset["metadata"]["image_metadata"]["status"] == "unavailable"
+
+    nf_asset = assets["nf_mismatch.jpg"]
+    assert (nf_asset.get("width"), nf_asset.get("height")) != (888, 999)
+    if nf_asset["metadata"]["image_metadata"]["status"] == "complete":
+        assert (nf_asset["width"], nf_asset["height"]) == (640, 360)
 
 
 def test_r1_b2_incomplete_audio_probe_never_complete_and_heals_on_reindex(
@@ -605,3 +619,77 @@ def test_r1_b3_corrupt_large_jpeg_respects_max_scan_bytes_budget(
     dims_ff, read_ff = _measure_reads(ff_pad_jpg)
     assert dims_ff is None
     assert read_ff <= limit, f"读取字节数 {read_ff} 超过上限 {limit}"
+
+
+def test_r2_n1_wav_header_consistency_and_zero_payload_truncation(
+    index_runtime: Path, monkeypatch
+):
+    """R2-N1：WAV fmt 头部 byte_rate/block_align 自相矛盾或 0 字节载荷截断绝不伪标 complete。"""
+    base_wav = index_runtime / "_base_2s.wav"
+    _make_wav(base_wav, duration_sec=2.0, sample_rate=44100, channels=2)
+    valid_wav = bytearray(base_wav.read_bytes())
+    base_wav.unlink()
+
+    # 1) byte_rate 被篡改为 100（与 sample_rate*channels*bits/8=176400 矛盾），但载荷完整 2.0s
+    br_tiny_bytes = bytearray(valid_wav)
+    br_tiny_bytes[28:32] = struct.pack("<I", 100)
+    br_tiny_path = index_runtime / "br_tiny.wav"
+    br_tiny_path.write_bytes(bytes(br_tiny_bytes))
+
+    # 2) 标准 44 字节头在 data 块头末尾截断（0 字节实际音频载荷，头声明 2.0s）
+    zero_payload_path = index_runtime / "zero_payload.wav"
+    zero_payload_path.write_bytes(bytes(valid_wav[:44]))
+
+    # 3) fmt 后插入 12 字节 LIST chunk 再在 data 块头末尾截断（56 字节，非固定偏移）
+    list_chunk = b"LIST" + struct.pack("<I", 4) + b"INFO"
+    list_zero_bytes = bytearray(valid_wav[:36]) + list_chunk + bytearray(valid_wav[36:44])
+    list_zero_bytes[4:8] = struct.pack("<I", len(list_zero_bytes) - 8)
+    list_zero_path = index_runtime / "list_zero_payload.wav"
+    list_zero_path.write_bytes(bytes(list_zero_bytes))
+
+    assert media_probe._parse_wav_header(br_tiny_path) is None
+    assert media_probe._parse_wav_header(zero_payload_path) is None
+    assert media_probe._parse_wav_header(list_zero_path) is None
+
+    audio_calls = []
+    orig_probe_audio = media_probe.probe_audio_metadata
+
+    def tracked_probe_audio(path: Path):
+        audio_calls.append(path.name)
+        return orig_probe_audio(path)
+
+    monkeypatch.setattr(media_probe, "probe_audio_metadata", tracked_probe_audio)
+
+    with TestClient(create_app()) as client:
+        first = _submit(client, "qin-787-r2-n1-1", hash_files=False)
+        assert first["status"] == "succeeded", first
+        assert first["result"]["enrich"]["failed"] == 0
+
+        assets = _assets_by_name()
+        ffprobe_available = media_probe.resolve_ffmpeg_tool("ffprobe").path is not None
+        br_asset = assets["br_tiny.wav"]
+        if ffprobe_available:
+            assert math.isclose(br_asset["duration"], 2.0, abs_tol=0.05)
+            assert br_asset["codec"] == "pcm_s16le"
+            assert br_asset["metadata"]["audio_metadata"]["status"] == "complete"
+        else:
+            assert br_asset.get("duration") is None
+            assert br_asset["metadata"]["audio_metadata"]["status"] == "unavailable"
+
+        for zero_name in ("zero_payload.wav", "list_zero_payload.wav"):
+            zero_asset = assets[zero_name]
+            assert zero_asset.get("duration") is None
+            assert zero_asset["metadata"]["audio_metadata"]["status"] == "unavailable"
+            assert zero_asset["metadata"]["audio_metadata"].get("reason_code")
+
+        # 降级为 unavailable 的 0 载荷样本后续常规增量不会以假 complete 永久跳过；
+        # 修复文件内容后常规 reindex 能正常重探并写入真实 2.0s 时长。
+        audio_calls.clear()
+        zero_payload_path.write_bytes(bytes(valid_wav))
+        second = _submit(client, "qin-787-r2-n1-2", hash_files=False)
+        assert second["status"] == "succeeded", second
+        assert "zero_payload.wav" in audio_calls
+        healed = _assets_by_name()["zero_payload.wav"]
+        assert math.isclose(healed["duration"], 2.0, abs_tol=0.01)
+        assert healed["codec"] == "pcm_s16le"
+        assert healed["metadata"]["audio_metadata"]["status"] == "complete"

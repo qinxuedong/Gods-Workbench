@@ -754,7 +754,9 @@ def _parse_wav_header(path: Path) -> dict[str, Any] | None:
             riff = fp.read(12)
             if len(riff) != 12 or riff[:4] != b"RIFF" or riff[8:12] != b"WAVE":
                 return None
-            audio_format = channels = sample_rate = byte_rate = bits_per_sample = 0
+            audio_format = channels = sample_rate = byte_rate = block_align = (
+                bits_per_sample
+            ) = 0
             data_size: int | None = None
             for _ in range(_WAV_MAX_CHUNKS):
                 header = fp.read(8)
@@ -773,7 +775,7 @@ def _parse_wav_header(path: Path) -> dict[str, Any] | None:
                         channels,
                         sample_rate,
                         byte_rate,
-                        _block_align,
+                        block_align,
                         bits_per_sample,
                     ) = struct.unpack("<HHIIHH", fmt_data)
                     if chunk_size > 16:
@@ -782,7 +784,7 @@ def _parse_wav_header(path: Path) -> dict[str, Any] | None:
                     if chunk_size == 0xFFFFFFFF:
                         return None  # RF64 / 超 4GB 交给 ffprobe
                     remaining = max(0, file_size - fp.tell())
-                    data_size = min(chunk_size, remaining) if remaining > 0 else chunk_size
+                    data_size = min(chunk_size, remaining)
                     break
                 else:
                     fp.seek(chunk_size, 1)
@@ -791,9 +793,24 @@ def _parse_wav_header(path: Path) -> dict[str, Any] | None:
     except OSError:
         return None
     codec = _WAV_PCM_CODECS.get((audio_format, bits_per_sample))
-    if not codec or not channels or not sample_rate or not byte_rate or not data_size:
+    if (
+        not codec
+        or channels < 1
+        or sample_rate < 1
+        or bits_per_sample < 8
+        or bits_per_sample % 8 != 0
+        or not data_size
+    ):
         return None
-    duration = data_size / float(byte_rate)
+    expected_block_align = channels * (bits_per_sample // 8)
+    expected_byte_rate = sample_rate * expected_block_align
+    if (
+        block_align != expected_block_align
+        or byte_rate != expected_byte_rate
+        or expected_byte_rate <= 0
+    ):
+        return None
+    duration = data_size / float(expected_byte_rate)
     if not math.isfinite(duration) or duration <= 0:
         return None
     return {
@@ -801,7 +818,7 @@ def _parse_wav_header(path: Path) -> dict[str, Any] | None:
         "codec": codec,
         "sample_rate": sample_rate,
         "channels": channels,
-        "bit_rate": byte_rate * 8,
+        "bit_rate": expected_byte_rate * 8,
         "container": "wav",
         "metadata_source": "wav_header",
     }
