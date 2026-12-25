@@ -4,11 +4,12 @@
   "authorization_basis": "GitHub Issue #1122 (QIN-783), asset vault detail views light-theme coverage and unassigned inbox layout fix, 2026-12-24",
   "files": [
     "web/css/pages/asset-vault.css",
+    "web/css/base/hardware-design-system.css",
     "web/js/controllers/assets-controller.js",
     "web/pages/assets.html",
     "tests/frontend/qin-783-asset-detail-light-theme.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-1122.json"
   ],
-  "notes": "按 QIN-783 验收口径登记资产库详情查看器/图片编辑器亮色修复、未归属弹窗遮罩面板分离与真实浏览器回归测试；未新增受控二进制或基础账本改动。"
+  "notes": "按 QIN-783 验收口径登记资产库详情查看器/图片编辑器/审阅批注亮色修复、未归属弹窗遮罩面板分离与真实浏览器回归测试；hardware-design-system.css 仅新增 html[data-theme=light] 剧集资产详情弹窗亮色覆盖，不改既有暗色/圆角规则；未新增受控二进制或基础账本改动。"
 }

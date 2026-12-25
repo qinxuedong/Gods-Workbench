@@ -3651,6 +3651,62 @@ html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)):
   body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)):is(.gw-page--episode-pipeline, .gw-page--canvas, .gw-page--task-center) :is(button, input, select, textarea):not(:where(.hw-btn, .btn-hw-tactile, .btn-tactile-keycap, .btn-hw-round, .hw-round-btn, .btn-segmented-item, .hw-segmented-btn, .btn-rocker-paddle, .hw-rocker-btn, .btn-slide-toggle, .hw-slide-toggle, .btn-launch-orb, .launch-orb-btn, .btn-pill-active, .btn-pill-inactive, .btn-pill-disabled)) { min-height: 36px !important; }
 }
 
+/* QIN-783：剧集资产详情弹窗在亮色主题下仍继承暗色底/输入槽与浅金色 kicker，
+   按硬件语义令牌统一覆盖；仅限 body.gw-page--episode-pipeline 下的资产详情 dialog。 */
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog,
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-panel) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 20px 50px rgb(45 42 34 / .2) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(.asset-detail-head, .asset-detail-actions),
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(.asset-detail-head, .asset-detail-actions) {
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-detail-kicker,
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-detail-kicker {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(h2, strong),
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(h2, strong) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(.asset-detail-head p, .asset-detail-fields label),
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(.asset-detail-head p, .asset-detail-fields label) {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-detail-media,
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-detail-media {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-inset-surface) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-placeholder,
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-placeholder {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-placeholder::before,
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog .asset-placeholder::before {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(input, select, textarea),
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(input, select, textarea) {
+  background: var(--gw-surface-card) !important;
+  background-color: var(--gw-surface-card) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: inset 0 1px 3px rgb(30 32 36 / .08) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(input, select, textarea):focus-visible,
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(input, select, textarea):focus-visible {
+  border-color: var(--gold-primary) !important;
+  box-shadow: 0 0 0 2px var(--gold-glow) !important;
+}
+html[data-theme="light"] body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(input, textarea)::placeholder,
+html.theme-light body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)).gw-page--episode-pipeline .asset-detail-dialog :is(input, textarea)::placeholder {
+  color: var(--gw-text-muted) !important;
+}
+
 /* 组件圆角收紧层：迁移前 signal-flow 在同权重 !important 的 8px 面板圆角之后
    再声明一层 6px（--sf-radius-control），后置者胜出，面板实际落在 6px。
    迁出后 8px 随各页 CSS 后加载（页 CSS 晚于本文件），次序反转会让 8px 反超。

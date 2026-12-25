@@ -1988,8 +1988,8 @@ html[data-theme="light"] body #assetManagerBootSkeleton .asset-boot-spinner {
 
 /* QIN-783 GW-UI-THM-01 start */
 /* QIN-783：资产库卡片选中态 / 视频无预览缩略 / LUT 缩略图亮色兜底（iframe 内正文） */
-html[data-theme="light"] body .registry-card.active,
-html[data-theme="light"] body .registry-card.selected {
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content .registry-card.active,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content .registry-card.selected {
   border-color: var(--gold-primary) !important;
   background: linear-gradient(165deg, rgb(252 251 248) 0%, rgb(241 232 210) 100%) !important;
   background-image: linear-gradient(165deg, rgb(252 251 248) 0%, rgb(241 232 210) 100%) !important;
@@ -2872,5 +2872,128 @@ html[data-theme="light"] .asset-image-editor .gw-coverflow--embedded :is(p, smal
 }
 html[data-theme="light"] body .asset-manager-root-scripts {
   color: var(--gw-text) !important;
+}
+/* QIN-783：参考画布侧栏「提示词 / 工作流」动作按钮亮色兜底（原继承暗色渐变）。 */
+html[data-theme="light"] .asset-detail-viewer .asset-detail-comfy-actions button.hw-btn {
+  background: var(--gw-control-bg) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .asset-detail-viewer .asset-detail-comfy-actions button.hw-btn:hover:not(:disabled) {
+  background: var(--gw-surface-card) !important;
+  border-color: var(--gold-primary) !important;
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-detail-viewer .asset-detail-comfy-actions button.hw-btn :is(span, svg) {
+  color: inherit !important;
+}
+/* QIN-783：治理建议抽屉复用暗色 --asset-type-* 浅色字导致亮色下对比度不足，按语义令牌统一兜底。 */
+html[data-theme="light"] body .governance-suggestion-drawer {
+  --vault-text: var(--gw-text);
+  --vault-muted: var(--gw-text-muted);
+  --vault-accent: var(--gold-primary);
+  --vault-edge: var(--gw-border);
+  --vault-top: var(--gw-surface-panel);
+  --vault-bottom: var(--gw-surface-panel);
+  --vault-surface: var(--gw-surface-card);
+  --vault-card: var(--gw-surface-card);
+  --asset-type-image: rgb(30 64 175);
+  --asset-type-video: rgb(12 94 120);
+  --asset-type-audio: rgb(91 33 182);
+  --asset-type-font: rgb(120 63 4);
+  --asset-type-model: rgb(146 64 14);
+  --asset-type-text: rgb(51 65 85);
+  --asset-type-document: rgb(71 85 105);
+  --asset-type-workflow: rgb(15 92 110);
+  --asset-type-project_file: rgb(71 85 105);
+  --asset-type-other: rgb(75 85 99);
+  background: linear-gradient(180deg, var(--gw-surface-panel), var(--gw-surface-panel)) !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: 0 22px 70px rgb(45 42 34 / .18) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer > header {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(h2, strong, code, summary) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-drawer-kicker, .governance-suggestion-group-icon) {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-card > p, .governance-suggestion-card > ul, .governance-suggestion-card-meta, .governance-suggestion-card-head > span, .governance-suggestion-readonly, .governance-suggestion-group-copy > span, .governance-suggestion-group-copy > small, .governance-suggestion-drawer > header p, .governance-drawer-state > div p, .governance-drawer-empty, .governance-suggestion-group-count, .governance-dedup-status) {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-card-head {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-group-items {
+  background: transparent !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-group, .governance-suggestion-card, .governance-drawer-state, .governance-dedup-bar) {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-group-assets {
+  border-color: var(--gw-border) !important;
+  background: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-no-issue {
+  border-color: color-mix(in srgb, var(--gw-success) 40%, transparent) !important;
+  background: color-mix(in srgb, var(--gw-success) 8%, transparent) !important;
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-card.is-selected {
+  border-color: var(--gold-primary) !important;
+  background: var(--gold-deep) !important;
+  box-shadow: inset 0 0 0 1px var(--gold-primary) !important;
+}
+/* QIN-783：审阅批注浮层评论/审批/表单低对比兜底；.review-stage 媒体审阅画布沿用 QIN-772 深色豁免。 */
+html[data-theme="light"] body .asset-review-layer .review-empty,
+html[data-theme="light"] body .asset-review-layer .review-thread > header span,
+html[data-theme="light"] body .asset-review-layer #reviewCommentForm label,
+html[data-theme="light"] body .asset-review-layer .review-approval p,
+html[data-theme="light"] body .asset-review-layer .review-drawbar > span,
+html[data-theme="light"] body .asset-review-layer .review-comment footer button,
+html[data-theme="light"] body .asset-review-layer .review-comment footer span,
+html[data-theme="light"] body .asset-review-layer .review-comment time {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .asset-review-layer .review-status,
+html[data-theme="light"] body .asset-review-layer .review-status.locked {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .asset-review-layer .review-status.approved {
+  background-color: var(--gw-success-bg) !important;
+  color: var(--gw-success) !important;
+}
+html[data-theme="light"] body .asset-review-layer .review-status.changes_requested {
+  background-color: var(--gw-warning-bg) !important;
+  color: var(--gw-warning) !important;
+}
+html[data-theme="light"] body .asset-review-layer #reviewCommentForm textarea {
+  background-color: var(--gw-surface-card) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+/* QIN-783：亮色禁用态与空统计卡文字需保持 WCAG AA，不再以低透明度压暗文字。 */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-stat-card.is-empty {
+  opacity: 1;
+  border-style: dashed;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button:disabled,
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button:disabled span {
+  opacity: 1 !important;
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-detail-video-transcript-toggle:disabled,
+html[data-theme="light"] .asset-detail-video-source-group .asset-detail-video-transcript-button:disabled {
+  opacity: 1 !important;
+  color: var(--gw-text-muted) !important;
+  border-color: var(--gw-border) !important;
 }
 /* QIN-783 GW-UI-THM-01 end */

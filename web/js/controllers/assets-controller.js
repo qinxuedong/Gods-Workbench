@@ -198,6 +198,18 @@ window.GWUnassignedInbox = (() => {
     if (count) count.textContent = String(snapshot.total);
   }
 
+  function setInboxStatus(message, {isError = false, isLoading = false} = {}) {
+    const status = document.getElementById('unassignedInboxStatus');
+    if (status) {
+      status.textContent = message;
+      status.dataset.error = isError ? 'true' : 'false';
+      status.dataset.loading = isLoading ? 'true' : 'false';
+      status.setAttribute('aria-busy', isLoading ? 'true' : 'false');
+    }
+    const panel = document.querySelector('#unassignedInboxDialog .unassigned-inbox-panel');
+    if (panel) panel.setAttribute('aria-busy', isLoading ? 'true' : 'false');
+  }
+
   function ensureDialog() {
     let dialog = document.getElementById('unassignedInboxDialog');
     if (dialog) return dialog;
@@ -219,13 +231,20 @@ window.GWUnassignedInbox = (() => {
   }
 
   async function open() {
-    ensureDialog();
+    const dialog = ensureDialog();
+    const list = dialog.querySelector('[data-unassigned-list]');
+    if (list) list.innerHTML = '';
+    setInboxStatus('正在读取未归属资产…', {isLoading: true});
     try {
       await Promise.all([load(), loadProjects()]);
       render();
+      setInboxStatus('');
       return 'open';
     } catch (error) {
-      notify(`无法读取未归属资产：${error.message}`, true);
+      if (list) list.innerHTML = '';
+      const message = `无法读取未归属资产：${error.message}`;
+      notify(message, true);
+      setInboxStatus(message, {isError: true});
       return 'error';
     }
   }
