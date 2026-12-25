@@ -36,7 +36,8 @@
     gates: [],
     gateViews: new Map(),
     gateRenderSignature: '',
-    gateBusy: new Set()
+    gateBusy: new Set(),
+    cockpitRunMeta: new Map()
   };
 
   // 门禁卡为独立 ES 模块；宿主页面以经典脚本加载本控制器，故用动态 import 按需载入，
@@ -55,7 +56,7 @@
       state.eventStream = existing;
       return existing;
     }
-    const form = byId('agentTaskForm');
+    const form = byId('agentTaskForm') || byId('agentCockpitQueueHost');
     if (!form) return null;
     const stream = document.createElement('div');
     stream.id = TASK_EVENT_STREAM_ID;
@@ -605,19 +606,44 @@
     startPolling();
   }
 
+  async function adoptRunDirect(runId) {
+    if (typeof runId !== 'string' || !runId.trim()) throw new Error('请输入有效的 run_id');
+    if (state.runId !== runId || state.jobId !== null) clearActiveRun();
+    state.jobId = null;
+    state.runId = runId;
+    const field = byId('agentTaskRunId');
+    if (field) field.value = runId;
+    await refreshRun();
+    if (state.runId !== runId) return;
+    startPolling();
+  }
+
   async function loadRun() {
     if (state.busy) return;
-    const jobId = byId('agentTaskRunId')?.value?.trim();
-    if (!jobId) return setStatus('请输入已有任务编号。', 'error');
+    const inputId = byId('agentTaskRunId')?.value?.trim();
+    if (!inputId) return setStatus('请输入已有任务编号。', 'error');
     setBusy(true);
     try {
-      await adoptJob(jobId);
-      setStatus(`已读取任务 ${jobId}；状态：${state.run.status}。`);
+      const meta = state.cockpitRunMeta.get(inputId) || null;
+      if (meta?.jobId) {
+        await adoptJob(meta.jobId);
+      } else {
+        try {
+          await adoptJob(inputId);
+        } catch (jobError) {
+          if (jobError?.status === 404) {
+            await adoptRunDirect(inputId);
+          } else {
+            throw jobError;
+          }
+        }
+      }
+      setStatus(`已读取任务 ${state.jobId || state.runId || inputId}；状态：${state.run.status}。`);
     } catch (error) {
       if (error.status === 404) {
-        forgetJobId(jobId);
+        forgetJobId(inputId);
         const field = byId('agentTaskRunId');
-        if (field?.value === jobId) field.value = '';
+        if (field?.value === inputId) field.value = '';
       }
       clearActiveRun();
       setStatus(`任务不可用：${error.message}`, 'error');
@@ -664,19 +690,22 @@
   }
 
   async function refreshRun(sequence = ++state.refreshSequence) {
-    if (!state.jobId || !state.runId) return;
+    if (!state.runId) return;
     const jobId = state.jobId;
     const runId = state.runId;
     const generation = state.runGeneration;
-    const resolved = await resolveAgentJob(jobId);
-    if (!isCurrentRefresh(runId, generation, sequence)) return;
-    if (resolved.runId !== runId) throw new Error('任务映射已变化，请重新读取任务');
+    if (jobId) {
+      const resolved = await resolveAgentJob(jobId);
+      if (!isCurrentRefresh(runId, generation, sequence)) return;
+      if (resolved.runId !== runId) throw new Error('任务映射已变化，请重新读取任务');
+    }
     const run = await request(route(runId));
     if (!isCurrentRefresh(runId, generation, sequence)) return;
     state.run = run;
     state.lastVersion = Number.isInteger(run.version) ? run.version : state.lastVersion;
     const label = `${run.status}${run.stage ? ` · ${run.stage}` : ''} · 版本 ${run.version} · 调用 ${run.cost_ledger?.recorded_model_calls ?? 0} 次 · ${formatCostLedger(run.cost_ledger)}`;
     setStatus(label, run.status === 'failed' ? 'error' : 'info');
+    updateCockpitRunChrome(run);
     progressState.refreshError = '';
     renderProgress();
     // 子刷新（事件/候选/澄清/导出/门禁）彼此异常隔离：任一子接口 5xx 不拖垮
@@ -1048,7 +1077,7 @@
   }
 
   function buildProgressPanel() {
-    const form = byId('agentTaskForm');
+    const form = byId('agentTaskForm') || byId('agentCockpitQueueHost');
     if (!form || progressState.panel) return;
     const panel = document.createElement('div');
     panel.className = 'space-y-2 border-t border-white/10 pt-2';
@@ -1240,7 +1269,7 @@
   }
 
   function buildReferencePanel() {
-    const anchor = byId('agentTaskForm');
+    const anchor = byId('agentTaskForm') || byId('agentCockpitQueueHost');
     if (!anchor || referenceState.panel) return;
     const panel = document.createElement('div');
     panel.className = 'space-y-2 border-t border-white/10 pt-2';
@@ -1518,9 +1547,151 @@
     }
   }
 
+  function updateCockpitRunChrome(run) {
+    const meta = (run?.run_id ? state.cockpitRunMeta.get(run.run_id) : null)
+      || (state.jobId ? state.cockpitRunMeta.get(state.jobId) : null)
+      || null;
+    const costNode = byId('agentCockpitCostSummary');
+    if (costNode && run) {
+      const ledgerCalls = Number(run.cost_ledger?.recorded_model_calls ?? 0);
+      const calls = Math.max(ledgerCalls, Number(meta?.modelCallsUsed || 0));
+      const budgetSuffix = meta?.maxModelCalls ? `/${meta.maxModelCalls}` : '';
+      costNode.textContent = `费用台账：已调用 ${calls}${budgetSuffix} 次 · ${formatCostLedger(run.cost_ledger)}`;
+    }
+    const jumpLink = byId('agentRunJumpProduction');
+    if (jumpLink && run) {
+      const pid = String(run.project_id || meta?.projectId || requestedProjectId() || '').trim();
+      const pipeId = String(run.pipeline_id || run.metadata?.pipeline_id || meta?.pipelineId || '').trim();
+      if (pid || pipeId) {
+        const qp = new URLSearchParams();
+        if (pid) qp.set('project_id', pid);
+        if (pipeId) qp.set('pipeline_id', pipeId);
+        jumpLink.setAttribute('href', `production.html?${qp.toString()}`);
+        jumpLink.hidden = false;
+      } else {
+        jumpLink.hidden = true;
+      }
+    }
+  }
+
+  function clearChildren(node) {
+    if (!node) return;
+    if (typeof node.replaceChildren === 'function') {
+      node.replaceChildren();
+    } else {
+      node.textContent = '';
+      if (Array.isArray(node.children)) node.children.length = 0;
+    }
+  }
+
+  async function refreshCockpitQueue() {
+    const listNode = byId('agentCockpitQueueList');
+    if (!listNode) return;
+    const projectId = String(requestedProjectId() || window.WorkbenchAgents?.getProjectId?.() || '').trim();
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    const renderEmpty = text => {
+      clearChildren(listNode);
+      const p = document.createElement('p');
+      p.className = 'gw-type-body-sm';
+      if (p.style) p.style.color = 'var(--text-muted, rgb(148 163 184))';
+      p.textContent = text;
+      listNode.appendChild(p);
+    };
+    try {
+      const payload = await request(`/api/episode-pipelines${query}`);
+      const pipelines = Array.isArray(payload?.pipelines) ? payload.pipelines : [];
+      const rows = pipelines.filter(item => {
+        const orch = item?.orchestration;
+        return Boolean(orch && (orch.active_run_id || orch.run_id || orch.active_job_id || orch.job_id || orch.status !== 'idle'));
+      });
+      if (!rows.length) {
+        renderEmpty('当前无活跃或历史剧集托管运行；可输入 run_id 只读查阅，或前往剧集主舞台发起托管。');
+        return;
+      }
+      clearChildren(listNode);
+      rows.forEach(item => {
+        const orch = item.orchestration || {};
+        const runId = String(orch.active_run_id || orch.run_id || '').trim();
+        const jobId = String(orch.active_job_id || orch.job_id || '').trim();
+        const loadTargetId = jobId || runId;
+        const pid = String(item.project_id || '').trim();
+        const pipeId = String(item.pipeline_id || '').trim();
+        const metaEntry = {
+          runId,
+          jobId,
+          projectId: pid,
+          pipelineId: pipeId,
+          modelCallsUsed: Number(orch.model_calls_used || 0),
+          maxModelCalls: Number(orch.max_model_calls || 0)
+        };
+        if (runId) state.cockpitRunMeta.set(runId, metaEntry);
+        if (jobId) state.cockpitRunMeta.set(jobId, metaEntry);
+
+        const qp = new URLSearchParams();
+        if (pid) qp.set('project_id', pid);
+        if (pipeId) qp.set('pipeline_id', pipeId);
+        const jumpHref = `production.html?${qp.toString()}`;
+        const callsText = `${Number(orch.model_calls_used || 0)}${orch.max_model_calls ? `/${orch.max_model_calls}` : ''} 次`;
+
+        const card = document.createElement('div');
+        card.className = 'gw-cockpit-queue-item space-y-1';
+        card.setAttribute('data-cockpit-run-id', runId || jobId);
+        if (jobId) card.setAttribute('data-cockpit-job-id', jobId);
+        card.setAttribute('data-cockpit-pipeline-id', pipeId);
+
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between gap-2';
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'font-semibold truncate';
+        titleSpan.textContent = String(item.title || pipeId);
+        const statusSpan = document.createElement('span');
+        statusSpan.className = 'gw-cockpit-chip';
+        statusSpan.textContent = String(orch.status || 'idle');
+        header.appendChild(titleSpan);
+        header.appendChild(statusSpan);
+
+        const meta = document.createElement('div');
+        meta.className = 'gw-type-body-sm font-mono';
+        if (meta.style) meta.style.color = 'var(--text-muted, rgb(148 163 184))';
+        meta.textContent = `模式 ${orch.mode || 'stage_auto'} · 阶段 ${orch.current_stage || 'S1'} · 调用 ${callsText}`;
+
+        const actions = document.createElement('div');
+        actions.className = 'flex flex-wrap gap-1.5 pt-0.5';
+        if (loadTargetId) {
+          const loadBtn = document.createElement('button');
+          loadBtn.type = 'button';
+          loadBtn.className = 'hw-btn hw-btn-sm';
+          loadBtn.setAttribute('data-cockpit-load-run', runId || loadTargetId);
+          loadBtn.textContent = '只读查阅';
+          loadBtn.addEventListener('click', () => {
+            const input = byId('agentTaskRunId');
+            if (input) input.value = loadTargetId;
+            void loadRun();
+          });
+          actions.appendChild(loadBtn);
+        }
+        const jumpLink = document.createElement('a');
+        jumpLink.setAttribute('href', jumpHref);
+        jumpLink.className = 'hw-btn hw-btn-gold hw-btn-sm';
+        jumpLink.setAttribute('data-cockpit-jump-production', 'true');
+        jumpLink.textContent = '跳转项目剧集';
+        actions.appendChild(jumpLink);
+
+        card.appendChild(header);
+        card.appendChild(meta);
+        card.appendChild(actions);
+        listNode.appendChild(card);
+      });
+      if (state.run) updateCockpitRunChrome(state.run);
+    } catch (_) {
+      renderEmpty('托管队列暂不可读，可直接输入任务编号读取历史运行。');
+    }
+  }
+
   function bind() {
     byId('agentTaskForm')?.addEventListener('submit', createRun);
     byId('agentTaskLoad')?.addEventListener('click', loadRun);
+    byId('agentCockpitQueueRefresh')?.addEventListener('click', () => void refreshCockpitQueue());
     byId('agentTaskPause')?.addEventListener('click', () => mutate('pause', mutationBody()));
     byId('agentTaskResume')?.addEventListener('click', () => mutate('resume', mutationBody()));
     byId('agentTaskCancel')?.addEventListener('click', () => {
@@ -1534,12 +1705,13 @@
   }
 
   async function init() {
-    if (!byId('agentTaskForm')) return;
+    if (!byId('agentTaskForm') && !byId('agentCockpitQueueHost') && !byId('agentTaskLoad')) return;
     bind();
     buildProgressPanel();
     buildReferencePanel();
     setBusy(false);
     await Promise.all([loadProjects(), loadAgentConfig(), ensureGateCardModule()]);
+    if (byId('agentCockpitQueueList')) await refreshCockpitQueue();
     await restoreSavedRun();
   }
 

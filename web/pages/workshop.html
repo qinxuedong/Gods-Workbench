@@ -311,6 +311,18 @@
     </div>
   </header>
 
+  <!-- QIN-764: workshop.html 兼容入口提示条（不再叠加新业务，引导直达 production.html S1～S6 主舞台） -->
+  <div id="workshopCompatBanner" data-gw-compat-banner="production" role="region" aria-label="兼容入口提示" class="shrink-0 my-1.5 px-3 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 gw-type-body-sm" style="background: var(--gw-surface-card, rgb(22 25 32)); border: 1px solid var(--gw-border-accent, rgba(223, 195, 132, 0.35)); color: var(--text-main, rgb(226 232 240));">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="font-mono font-bold px-1.5 py-0.5 rounded" style="background: rgba(223, 195, 132, 0.16); color: var(--gold-primary, rgb(223 195 132)); border: 1px solid rgba(223, 195, 132, 0.35);">兼容入口</span>
+      <span class="min-w-0">影视工坊历史入口仅保留兼容访问，不再叠加新业务；请前往唯一剧集 S1～S6 线性主舞台继续创作与托管。</span>
+    </div>
+    <a id="workshopGoProductionBtn" href="production.html" class="hw-btn hw-btn-gold btn-size-sm shrink-0 flex items-center gap-1.5" title="前往剧集 S1～S6 线性主舞台">
+      <i data-lucide="clapperboard" class="w-3.5 h-3.5" aria-hidden="true"></i>
+      <span>直达剧集制片主舞台 (production.html)</span>
+    </a>
+  </div>
+
   <!-- ========================================================================= -->
   <!-- 2. MAIN WORKSPACE WITH WORKFLOW BUS DOCK                                  -->
   <!-- ========================================================================= -->
@@ -1467,9 +1479,23 @@
         else item.removeAttribute('aria-current');
       });
     }
-    document.addEventListener('DOMContentLoaded', () => queueMicrotask(syncWorkshopParentNavigation), { once: true });
-    window.addEventListener('pageshow', syncWorkshopParentNavigation);
-    window.addEventListener('gw:route-loaded', syncWorkshopParentNavigation);
+    function syncWorkshopProductionLink() {
+      const link = document.getElementById('workshopGoProductionBtn');
+      if (!link) return;
+      try {
+        const current = new URLSearchParams(window.location.search || '');
+        const next = new URLSearchParams();
+        const projectId = current.get('project_id') || current.get('project') || localStorage.getItem('workspace_project_id') || '';
+        const pipelineId = current.get('pipeline_id') || '';
+        if (projectId) next.set('project_id', projectId);
+        if (pipelineId) next.set('pipeline_id', pipelineId);
+        const query = next.toString();
+        link.setAttribute('href', query ? `production.html?${query}` : 'production.html');
+      } catch (_) {}
+    }
+    document.addEventListener('DOMContentLoaded', () => { queueMicrotask(syncWorkshopParentNavigation); syncWorkshopProductionLink(); }, { once: true });
+    window.addEventListener('pageshow', () => { syncWorkshopParentNavigation(); syncWorkshopProductionLink(); });
+    window.addEventListener('gw:route-loaded', () => { syncWorkshopParentNavigation(); syncWorkshopProductionLink(); });
   </script>
 <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
   <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
