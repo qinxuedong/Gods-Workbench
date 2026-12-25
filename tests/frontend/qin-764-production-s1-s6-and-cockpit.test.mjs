@@ -1894,6 +1894,11 @@ test('QIN-777 R1 阻断1回归 & R2 N-1 回归：模式 B 旧后端 S3 completed
       `模式 B S3 ${lockedStatus} 终态最终 toast 必须保留锁定提示`
     );
     assert.match(h.rootEl.innerHTML, /data-assets-local-draft-banner/, '资产区必须渲染持久的本地草稿未入库横幅');
+    assert.match(
+      h.rootEl.innerHTML,
+      /data-assets-local-draft-banner[^>]*style="[^"]*background:\s*var\(--sf-surface[^"]*color:\s*var\(--sf-text[^"]*"[\s\S]*?<span[^>]*style="[^"]*color:\s*inherit;?[^"]*"/,
+      'R3 N-3 护栏：资产草稿未入库横幅必须使用不透明 --sf-surface / --sf-text 主题 token 并在内层 span 显式声明 color: inherit，避免 light 主题下对比度失效'
+    );
     assert.match(h.rootEl.innerHTML, /铜钟匠新角/, '模式 B 锁定提取后的新草稿角色必须在资产区 DOM 真实可见');
     assert.match(h.rootEl.innerHTML, /废弃船坞新景/, '模式 B 锁定提取后的新草稿场景必须在资产区 DOM 真实可见');
     assert.match(h.rootEl.innerHTML, /黄铜六分仪新物/, '模式 B 锁定提取后的新草稿道具必须在资产区 DOM 真实可见');
