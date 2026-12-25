@@ -194,7 +194,7 @@ test('QIN-500 AC1：项目卡片的工坊动作打开所选项目生成流程', 
   vm.runInContext(projectsSource, vm.createContext(sandbox));
   sandbox.WorkbenchProjects.openProject('projB', 'workshop');
   const destination = new URL(sandbox.location.href, ORIGIN);
-  assert.equal(destination.pathname, '/static/pages/workshop.html');
+  assert.equal(destination.pathname, '/static/pages/production.html');
   assert.equal(destination.searchParams.get('project_id'), 'projB');
   assert.equal(storage.get('workspace_project_id'), 'projB');
 });
@@ -372,10 +372,10 @@ test('QIN-493 AC3：智能体页切换项目后地址栏同步，且不新增历
   assert.equal(synced[synced.length - 1].hash, '', '同步地址栏不得携带多余片段');
 });
 
-test('QIN-493 AC1/AC2：工坊内联导航按白名单改写，不再无条件追加参数', () => {
-  assert.match(workshopHtml, /const PROJECT_CONTEXT_PAGES = new Set\(/, '工坊需声明上下文页面白名单');
-  assert.match(workshopHtml, /url\.searchParams\.delete\('project_id'\)/, '非上下文目标必须移除 project_id');
-  assert.match(workshopHtml, /function syncAddressBarProject\(/, '工坊需具备地址栏校正');
+test('QIN-493 AC1/AC2：工坊页退役为白名单静默重定向至剧集制片唯一主舞台', () => {
+  assert.match(workshopHtml, /\/static\/pages\/production\.html/, '退役工坊页必须定向至 production.html');
+  assert.match(workshopHtml, /WHITELIST\s*=\s*\['project_id',\s*'pipeline_id',\s*'step',\s*'stage'\]/, '退役工坊页必须按白名单透传上下文参数');
+  assert.match(workshopHtml, /window\.location\.replace\(/, '退役工坊页必须使用静默 replace 重定向');
   assert.doesNotMatch(
     workshopHtml,
     /document\.querySelectorAll\('#navPillsGroup a, #gotoProductionLink'\)\.forEach/,
@@ -530,56 +530,25 @@ test('QIN-493 返工 AC4：分镜页遇到不存在的项目时校正地址栏',
   assert.equal(written[written.length - 1].searchParams.get('project_id'), 'projA', '分镜页必须校正为实际项目');
 });
 
-test('QIN-493 返工 AC4：工坊无参数不注入 project_id，且缺失项目会回退', () => {
-  // 无参数进入时（项目来自本地记忆）不得凭空制造 project_id；step 属页面自身视图状态，允许回写。
+test('QIN-493 返工 AC4：退役工坊页无参数不注入 project_id，按白名单静默透传至 production.html', () => {
+  // 退役后的 workshop.html 仅做纯前端白名单静默转发：无参数时不凭空注入 project_id。
   assert.match(
     workshopHtml,
-    /if \(url\.searchParams\.has\('project_id'\)\) \{\s*\n\s*if \(projectId\) url\.searchParams\.set\('project_id', projectId\);/,
-    '工坊写地址栏前必须先判存在性，不能无条件注入'
+    /if \(val !== null && val !== ''\) next\.set\(key, val\);/,
+    '退役工坊页仅转发实际存在的非空参数，不得无条件注入 project_id'
   );
   assert.doesNotMatch(
     workshopHtml,
     /url\.searchParams\.set\('project_id', projectId\);\s*\n\s*url\.searchParams\.set\('step', step\);/,
     '旧的无条件写入实现必须移除'
   );
-  // 缺失项目：目录列表是唯一真源（见下一条用例），判定后回退并校正地址栏。
-  assert.match(
-    workshopHtml,
-    /!projects\.some\(p => p\.id === projectId && !p\.placeholder\)/,
-    '判断目录里有没有该项目时必须排除本地占位，否则占位会证明自己存在'
-  );
-  assert.match(workshopHtml, /syncAddressBarProject\(projectId\);/, '回退后必须校正地址栏');
+  assert.match(workshopHtml, /window\.location\.replace\(target\);/, '必须静默跳转至 production.html 统一处理项目回退与校验');
 });
 
-test('QIN-493 第三轮返工 AC4：工坊详情探测必须容忍 405，目录结论优先', () => {
-  // 回归：GET /api/asset-registry/projects/{id} 在服务端未注册，恒返回 405。
-  // 旧实现只在 404 时才换兜底接口并置 missing，导致无效项目既不回退也不校正地址栏。
-  assert.doesNotMatch(workshopHtml, /pRes\.status === 404/, '不得只认 404：405 会让探测两边都不成立');
-  assert.match(
-    workshopHtml,
-    /if \(!pRes\.ok\) \{\s*\n\s*pRes = await fetch\(`\$\{API_PROJECTS_FALLBACK\}/,
-    '任何非 2xx（含 405）都必须换兜底接口继续探测'
-  );
-  // 目录读成功且不含该项目时默认判缺失，只有详情接口确认存在才改判。
-  assert.match(workshopHtml, /let missing = true;/, '目录结论应优先：默认缺失，由详情确认才改判');
-  assert.match(
-    workshopHtml,
-    /const projId = projObj && \(projObj\.id \|\| projObj\.project_id\);/,
-    '单项目摄取仍须做 project_id -> id 归一化（契约测试约束）'
-  );
-  // 目录读取失败（降级/网络异常）时不得判定缺失，否则会把有效项目误降级。
-  assert.match(workshopHtml, /let directoryLoaded = false;/, '需显式记录目录是否读取成功');
-  assert.match(
-    workshopHtml,
-    /if \(directoryLoaded && projectId && !projects\.some\(p => p\.id === projectId && !p\.placeholder\)\)/,
-    '缺失判定必须以目录读取成功为前提，且排除本地占位'
-  );
-  // 回退逻辑必须仍取目录内的真实项目，并清理无效项目的本地占位。
-  assert.match(
-    workshopHtml,
-    /const candidates = projects\.filter\(p => p && p\.id && !p\.placeholder\);[\s\S]{0,1500}projects\.filter\(p => !\(p\.id === staleId && p\.placeholder\)\)/,
-    '回退必须从目录真实项目里选，并清掉无效项目的占位'
-  );
+test('QIN-493 第三轮返工 AC4：退役工坊页不再发起陈旧 405 探测，交由 production.html 统一收敛项目目录校验', () => {
+  assert.doesNotMatch(workshopHtml, /pRes\.status === 404/, '退役工坊页不得残留陈旧 404 探测');
+  assert.doesNotMatch(workshopHtml, /API_PROJECTS_FALLBACK/, '退役工坊页不得再重复拉取项目目录');
+  assert.match(workshopHtml, /\/static\/pages\/production\.html/, '所有历史工坊深链统一交由 production.html 承接');
 });
 
 // ---------------------------------------------------------------------------
@@ -746,11 +715,9 @@ test('QIN-493 扩范围：画布页遇到不存在项目时校正为可用项目
   assert.equal(await offlineRunner('projC'), 'projC');
 });
 
-test('QIN-500 AC1: workshop remains a project-center child page', () => {
-  const projectCenterNav = workshopHtml.match(/<a href="projects\.html" class="([^"]*)"[^>]*title="项目中心"[^>]*aria-current="page"/);
-  assert.ok(projectCenterNav, '工坊页顶栏保留项目中心父级入口并标记当前层级');
-  assert.match(projectCenterNav[1], /\bpill-capsule-active\b/, '工坊页应高亮项目中心父级入口');
-  assert.match(workshopHtml, /function syncWorkshopParentNavigation\(\)/, '壳层导航同步后应恢复项目中心父级状态');
-  assert.match(workshopHtml, /gw:route-loaded/, '局部路由加载后仍应高亮项目中心');
-  assert.match(workshopHtml, /id="workshopProjectTitle"/, '所选项目的工作流留在页面内容区');
+test('QIN-500 AC1 / QIN-784: workshop.html retires into silent redirect to production.html', () => {
+  assert.match(workshopHtml, /id="workshopRedirectLink"/, '退役工坊页应提供兜底跳转链接');
+  assert.match(workshopHtml, /\/static\/pages\/production\.html/, '退役工坊页必须指向剧集制片唯一主舞台');
+  assert.match(workshopHtml, /next\.get\('step'\)\s*===\s*'episodes'/, 'step=episodes 应映射为 L0 分集总览');
+  assert.match(workshopHtml, /window\.location\.replace\(target\)/, '退役工坊页必须静默替换历史记录跳转');
 });

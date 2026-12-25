@@ -364,8 +364,8 @@ test('AC1/AC2/AC3 静态契约：production.html S1～S6、agents.html 指挥舱
   assert.match(agentsHtml, /id="agentModelSelect"[^>]*data-gw-select/);
 
   const workshopHtml = readText('web/pages/workshop.html');
-  assert.match(workshopHtml, /id="workshopCompatBanner"[^>]*data-gw-compat-banner="production"/);
-  assert.match(workshopHtml, /id="workshopGoProductionBtn"/);
+  assert.match(workshopHtml, /id="workshopRedirectLink"/);
+  assert.match(workshopHtml, /window\.location\.replace\(/);
   assert.match(workshopHtml, /production\.html/);
 });
 

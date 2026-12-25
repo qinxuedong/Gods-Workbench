@@ -117,6 +117,79 @@
     @media (prefers-reduced-motion: reduce) {
       .gw-stage-pill { transition: none; }
     }
+    /* QIN-784: L0 + S1～S4 + S5/S6 独占主区布局与双主题语义样式 */
+    #productionMain[data-view-mode="L0"] {
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 16px;
+      gap: 16px;
+    }
+    #productionMain[data-view-mode="S1-S4"] {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 8px;
+      gap: 8px;
+    }
+    #productionStageCasDrawer {
+      background: var(--gw-surface-card, rgb(18 21 28));
+      border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.25));
+      border-radius: 10px;
+      color: var(--text-main, rgb(226 232 240));
+    }
+    #productionStageCasDrawer > summary {
+      cursor: pointer;
+      padding: 6px 12px;
+      font-size: var(--gw-type-body-sm);
+      font-family: var(--gw-font-mono);
+      color: var(--gold-primary, rgb(223 195 132));
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    #productionStageCasDrawer > summary::-webkit-details-marker { display: none; }
+    #productionStagePracticalHost {
+      flex: 1 1 0%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: 10px;
+      border: 1px solid var(--gw-border-subtle, rgba(255, 255, 255, 0.12));
+      background: var(--gw-bg-base, rgb(9 10 13));
+    }
+    #productionPipelineIframe {
+      width: 100%;
+      height: 100%;
+      flex: 1 1 0%;
+      min-height: 0;
+      border: 0;
+      display: block;
+    }
+    #newEpisodeModal {
+      background: rgba(8, 10, 14, 0.72);
+    }
+    #newEpisodeModalDialog {
+      background: var(--gw-surface-overlay, rgb(20 23 31));
+      border: 1px solid var(--gold-primary, rgb(223 195 132));
+      color: var(--text-main, rgb(241 245 249));
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+    }
+    .gw-l0-episode-card {
+      background: var(--gw-surface-card, rgb(18 21 28));
+      border: 1px solid var(--gw-border-subtle, rgba(255, 255, 255, 0.12));
+      color: var(--text-main, rgb(241 245 249));
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .gw-l0-episode-card:hover,
+    .gw-l0-episode-card.active {
+      border-color: var(--gold-primary, rgb(223 195 132));
+      box-shadow: 0 0 0 1px rgba(223, 195, 132, 0.35);
+    }
   </style>
 </head>
 <body class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col select-none overflow-hidden px-5 gw-type-body-md">
@@ -283,8 +356,9 @@
   <!-- QIN-764: 剧集 S1～S6 唯一线性主干导轨与托管控制条 -->
   <section id="productionStageRailDeck" data-production-stage-rail="s1-s6" aria-label="剧集 S1 至 S6 线性主干导轨" class="shrink-0 my-1.5 px-3 py-2 rounded-xl space-y-2">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div id="productionStageRail" class="gw-stage-rail-list" role="tablist" aria-label="剧集六阶段主干">
-        <button type="button" class="gw-stage-pill active" role="tab" data-production-stage="S1" aria-current="true" onclick="WorkbenchProduction.selectStage('S1')"><span>S1 策划大纲</span><span class="gw-stage-meta-tag" data-stage-ver="S1">v1</span><span class="gw-stage-meta-tag" data-stage-status="S1">未开始</span></button>
+      <div id="productionStageRail" class="gw-stage-rail-list" role="tablist" aria-label="剧集总览与六阶段主干">
+        <button type="button" class="gw-stage-pill active" role="tab" id="stageBtn_L0" data-production-stage="L0" aria-current="true" onclick="WorkbenchProduction.selectStage('L0')"><span>L0 分集总览</span><span class="gw-stage-meta-tag" id="l0EpisodeCountBadge" data-stage-count="L0">0 集</span></button>
+        <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S1" aria-current="false" onclick="WorkbenchProduction.selectStage('S1')"><span>S1 策划大纲</span><span class="gw-stage-meta-tag" data-stage-ver="S1">v1</span><span class="gw-stage-meta-tag" data-stage-status="S1">未开始</span></button>
         <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S2" aria-current="false" onclick="WorkbenchProduction.selectStage('S2')"><span>S2 剧本审校</span><span class="gw-stage-meta-tag" data-stage-ver="S2">v1</span><span class="gw-stage-meta-tag" data-stage-status="S2">未开始</span></button>
         <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S3" aria-current="false" onclick="WorkbenchProduction.selectStage('S3')"><span>S3 资产定妆</span><span class="gw-stage-meta-tag" data-stage-ver="S3">v1</span><span class="gw-stage-meta-tag" data-stage-status="S3">未开始</span></button>
         <button type="button" class="gw-stage-pill" role="tab" data-production-stage="S4" aria-current="false" onclick="WorkbenchProduction.selectStage('S4')"><span>S4 分镜设计</span><span class="gw-stage-meta-tag" data-stage-ver="S4">v1</span><span class="gw-stage-meta-tag" data-stage-status="S4">未开始</span></button>
@@ -360,98 +434,17 @@
         </div>
 
         <!-- Scrollable Flow Graph -->
-        <div class="gw-side-bus-list flex-1 overflow-y-auto p-2 pr-2 relative space-y-4 min-h-0">
-          <!-- Continuous Bus Trunk Line -->
+        <div class="gw-side-bus-list flex-1 overflow-y-auto p-2 pr-2 relative space-y-3 min-h-0" id="productionBusList">
           <div class="absolute left-3.5 top-2 bottom-4 w-[1.5px] bg-gradient-to-b from-[#dfc384] via-[#dfc384]/40 to-transparent pointer-events-none"></div>
-
-          <!-- 1. NODE 01: S01 第01集 -->
-          <div class="relative pl-5">
-            <div class="absolute left-[-6px] top-[17px] w-[6px] h-[1.5px] bg-[#dfc384]/60 pointer-events-none"></div>
-            <div class="tree-node-card active px-2.5 py-1.5 flex items-center justify-between group cursor-pointer" onclick="WorkbenchProduction.selectEpisode('ep-01', this)" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}" data-production-episode="ep-01" aria-pressed="true">
-              <div class="card-connector-pin"></div>
-              <div class="flex items-center space-x-1.5 min-w-0">
-                <span class="gw-type-body-sm font-mono text-[#dfc384] font-bold px-1 py-0.5 rounded bg-[#dfc384]/15 border border-[#dfc384]/30 shrink-0">EP01</span>
-                <span class="gw-type-body-md font-semibold text-slate-100 truncate">《深空信标》制作中</span>
-              </div>
-              <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0 flex items-center space-x-0.5">
-                <span>act</span>
-                <i data-lucide="check" class="w-2 h-2"></i>
-              </span>
-            </div>
-            <div class="ml-3 pl-3 border-l border-[#dfc384]/35 space-y-3 mt-3 pt-0.5 relative">
-              <div class="relative flex items-center">
-                <div class="absolute -left-3 top-1/2 -translate-y-1/2 w-3 h-[1px] bg-[#dfc384]/40 pointer-events-none"></div>
-                <div class="w-full tree-node-card active px-2.5 py-1.5 flex items-center justify-between gw-type-body-sm cursor-pointer" onclick="WorkbenchProduction.toggleSceneCard('sc-01')" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}" data-production-scene="sc-01" aria-pressed="false" aria-expanded="false">
-                  <div class="card-connector-pin"></div>
-                  <span class="text-slate-300 truncate">SC.01 暴雨夜天台</span>
-                  <span class="gw-type-body-sm font-mono text-amber-300 shrink-0" data-gw-degradation="not_integrated" title="本切片无真实分镜渲染进度数据源，未读取任何指标">未接入</span>
-                </div>
-              </div>
-              <div class="relative flex items-center">
-                <div class="absolute -left-3 top-1/2 -translate-y-1/2 w-3 h-[1px] bg-[#dfc384]/40 pointer-events-none"></div>
-                <div class="w-full tree-node-card active px-2.5 py-1.5 flex items-center justify-between gw-type-body-sm cursor-pointer" onclick="WorkbenchProduction.toggleSceneCard('sc-02')" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}" data-production-scene="sc-02" aria-pressed="true" aria-expanded="true">
-                  <div class="card-connector-pin"></div>
-                  <span class="text-[#eddab3] font-medium truncate">SC.02 神经芯片实验室</span>
-                  <span class="gw-type-body-sm font-mono text-amber-300 shrink-0" data-gw-degradation="not_integrated" title="本切片无真实分镜渲染进度数据源，未读取任何指标">未接入</span>
-                </div>
-              </div>
-              <div class="relative flex items-center">
-                <div class="absolute -left-3 top-1/2 -translate-y-1/2 w-3 h-[1px] bg-[#dfc384]/40 pointer-events-none"></div>
-                <div class="w-full tree-node-card px-2.5 py-1.5 flex items-center justify-between gw-type-body-sm cursor-pointer" onclick="WorkbenchProduction.toggleSceneCard('sc-03')" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}" data-production-scene="sc-03" aria-pressed="false" aria-expanded="true">
-                  <div class="card-connector-pin"></div>
-                  <span class="text-slate-400 truncate">SC.03 气垫飞艇逃逸</span>
-                  <span class="gw-type-body-sm font-mono text-amber-300 shrink-0" data-gw-degradation="not_integrated" title="本切片无真实分镜渲染进度数据源，未读取任何指标">未接入</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 2. NODE 02: S01 第02集 -->
-          <div class="relative pl-5">
-            <div class="absolute left-[-6px] top-[17px] w-[6px] h-[1.5px] bg-[#dfc384]/50 pointer-events-none"></div>
-            <div class="tree-node-card px-2.5 py-1.5 flex items-center justify-between cursor-pointer" onclick="WorkbenchProduction.selectEpisode('ep-02', this)" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}" data-production-episode="ep-02" aria-pressed="false">
-              <div class="card-connector-pin"></div>
-              <div class="flex items-center space-x-1.5 min-w-0">
-                <span class="gw-type-body-sm font-mono text-[#eddab3] font-bold px-1 py-0.5 rounded bg-white/5 border border-white/10 shrink-0">EP02</span>
-                <span class="gw-type-body-md font-semibold text-slate-200 truncate">《暗网倒影》排期中</span>
-              </div>
-              <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shrink-0">plan</span>
-            </div>
-          </div>
-
-          <!-- 3. NODE 03: S01 第03集 -->
-          <div class="relative pl-5">
-            <div class="absolute left-[-6px] top-[17px] w-[6px] h-[1.5px] bg-amber-500/40 pointer-events-none"></div>
-            <div class="tree-node-card px-2.5 py-1.5 flex items-center justify-between cursor-pointer" onclick="WorkbenchProduction.selectEpisode('ep-03', this)" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}" data-production-episode="ep-03" aria-pressed="false">
-              <div class="card-connector-pin"></div>
-              <div class="flex items-center space-x-1.5 min-w-0">
-                <span class="gw-type-body-sm font-mono text-slate-400 font-bold px-1 py-0.5 rounded bg-white/5 border border-white/10 shrink-0">EP03</span>
-                <span class="gw-type-body-md font-semibold text-slate-300 truncate">《重力失控》台本中</span>
-              </div>
-              <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">script</span>
-            </div>
-          </div>
-
-          <!-- 4. NODE 04: 已归档剧集 -->
-          <div class="relative pl-5">
-            <div class="absolute left-[-6px] top-[17px] w-[6px] h-[1.5px] bg-blue-400/40 pointer-events-none"></div>
-            <div class="tree-node-card px-2.5 py-1.5 flex items-center justify-between cursor-pointer" onclick="WorkbenchProduction.selectEpisode('ep-arch', this)" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click()}" data-production-episode="ep-arch" aria-pressed="false">
-              <div class="card-connector-pin"></div>
-              <div class="flex items-center space-x-1.5 min-w-0">
-                <span class="gw-type-body-sm font-mono text-blue-400 font-bold px-1 py-0.5 rounded bg-blue-500/10 border border-blue-500/20 shrink-0">ARCH</span>
-                <span class="gw-type-body-md font-semibold text-slate-400 truncate">已交付发行剧集 (8)</span>
-              </div>
-              <span class="gw-type-body-sm font-mono px-1 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30 shrink-0">arch</span>
-            </div>
-          </div>
+          <div class="px-2 py-4 gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">正在加载项目分集…</div>
         </div>
       </div>
     </aside>
 
     <!-- ----------------------------------------------------------------------- -->
-    <!-- MIDDLE CONSOLE DOCK: 场次镜头目录 (Scene & Shot Catalog Deck)               -->
+    <!-- MIDDLE CONSOLE DOCK: 场次镜头目录 (仅 S5/S6 展开)                         -->
     <!-- ----------------------------------------------------------------------- -->
-    <aside class="w-80 bg-[#090b10] border-r border-[#191c24] flex flex-col shrink-0 z-20 h-full min-h-0" id="sceneCatalogDeck">
+    <aside class="w-80 bg-[#090b10] border-r border-[#191c24] flex flex-col shrink-0 z-20 h-full min-h-0" id="sceneCatalogDeck" hidden>
       <!-- Catalog Header -->
       <div class="p-2.5 border-b border-white/5 shrink-0 flex items-center justify-between">
         <div class="flex items-center space-x-2">
@@ -459,18 +452,15 @@
           <h2 class="text-slate-100 gw-type-section">场次镜头目录</h2>
         </div>
         <div class="flex items-center space-x-1.5">
-          <span class="gw-type-body-sm font-mono text-[#dfc384]" id="catalogEpisodeTag">EP01 · 12 镜</span>
+          <span class="gw-type-body-sm font-mono text-[#dfc384]" id="catalogEpisodeTag">暂无分集</span>
           <button type="button" class="transition btn-hw-round" title="新建场次" onclick="WorkbenchProduction.addScene()" aria-label="新建场次"><span class="btn-hw-round-inner"><i data-lucide="plus" class="w-3.5 h-3.5" aria-hidden="true"></i></span></button>
         </div>
       </div>
 
       <!-- Episode Pills Segment -->
       <div class="px-2.5 py-2 border-b border-white/5 shrink-0 bg-[#07080c]">
-        <div class="flex items-center space-x-1" id="catalogEpisodePills">
-          <button class="hw-btn btn-size-sm engaged px-2.5 py-0.5 gw-type-body-md font-mono cursor-pointer ep-pill-btn" onclick="WorkbenchProduction.selectEpisodeTab('ep-01', this)" data-production-episode="ep-01" aria-pressed="true">EP01</button>
-          <button class="hw-btn btn-size-sm px-2.5 py-0.5 gw-type-body-md font-mono text-slate-400 cursor-pointer ep-pill-btn" onclick="WorkbenchProduction.selectEpisodeTab('ep-02', this)" data-production-episode="ep-02" aria-pressed="false">EP02</button>
-          <button class="hw-btn btn-size-sm px-2.5 py-0.5 gw-type-body-md font-mono text-slate-400 cursor-pointer ep-pill-btn" onclick="WorkbenchProduction.selectEpisodeTab('ep-03', this)" data-production-episode="ep-03" aria-pressed="false">EP03</button>
-          <button class="hw-btn btn-size-sm px-2.5 py-0.5 gw-type-body-md font-mono text-slate-400 cursor-pointer ep-pill-btn" onclick="WorkbenchProduction.selectEpisodeTab('ep-04', this)" data-production-episode="ep-04" aria-pressed="false">EP04</button>
+        <div class="flex items-center flex-wrap gap-1" id="catalogEpisodePills">
+          <!-- 动态渲染真实分集标签 -->
         </div>
       </div>
 
@@ -480,223 +470,260 @@
       </div>
     </aside>
 
-    <!-- CENTER & RIGHT: 宽银幕视窗与调参推子台 -->
-    <main id="productionMain" class="flex-1 p-2.5 min-h-0 grid grid-cols-12 gap-2.5 overflow-y-auto">
+    <!-- CENTER & RIGHT: 按阶段独占主区 (L0 分集总览 / S1～S4 实战流 / S5～S6 监视器与时间线) -->
+    <main id="productionMain" data-view-mode="L0" class="flex-1 p-2.5 min-h-0 grid grid-cols-12 gap-2.5 overflow-y-auto">
 
-      <!-- QIN-764: 当前阶段手改编辑（CAS expected_version）与 S3 后端资产定妆面板 -->
-      <section id="productionStageBackbonePanel" data-production-stage-editor="true" class="col-span-12 champagne-card p-2.5 space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-white/5">
-          <div class="flex flex-wrap items-center gap-2">
-            <h3 id="stageEditorTitle" class="gw-type-section" style="color: var(--text-main, rgb(241 245 249));">S1 策划大纲 · 阶段内容编辑</h3>
-            <span id="stageVersionBadge" class="gw-stage-meta-tag">v1</span>
-            <span id="stageStatusBadge" class="gw-stage-meta-tag">未开始</span>
-            <span id="stageStaleBadge" hidden class="gw-stage-meta-tag">上游已更新·待复核</span>
+      <!-- VIEW L0: 项目分集总览与新建分集闭环 -->
+      <section id="productionL0OverviewSection" data-production-view="L0" aria-label="项目分集总览" class="col-span-12 flex-1 min-h-0 flex flex-col space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b" style="border-color: var(--gw-border-subtle, rgba(255,255,255,0.12));">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#dfc384] shadow-[0_0_8px_#dfc384] shrink-0"></span>
+              <h1 class="gw-type-title" id="episodesHeaderTitle" style="color: var(--text-main, rgb(241 245 249));">项目分集总览</h1>
+              <span id="episodesTotalCountTag" class="gw-type-body-sm font-mono px-2 py-0.5 rounded-md" style="background: rgba(223, 195, 132, 0.14); color: var(--gold-primary, rgb(223 195 132)); border: 1px solid rgba(223, 195, 132, 0.3);">0 个分集</span>
+            </div>
+            <p class="gw-type-body-md mt-1" style="color: var(--text-muted, rgb(148 163 184));">选择已有分集或创建新分集，进入 S1～S6 剧集制片全流程</p>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <input id="stageEditSummary" type="text" maxlength="160" placeholder="变更说明（可选）" class="rounded px-2 py-1 gw-type-body-sm font-mono" style="background: var(--gw-control-bg, rgb(12 15 21)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249));" aria-label="阶段保存变更说明">
-            <button type="button" id="stageSaveBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.saveCurrentStage()">保存阶段 (CAS)</button>
-            <button type="button" id="stageExportBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.exportCurrentStage()">分桶导出</button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" id="btnRefreshEpisodes" onclick="WorkbenchProduction.reloadBus()" class="hw-btn btn-size-sm flex items-center gap-1.5">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5" aria-hidden="true"></i>
+              <span>刷新分集</span>
+            </button>
+            <button type="button" id="btnOpenNewEpisodeModal" onclick="WorkbenchProduction.openNewEpisodeModal(this)" class="hw-btn hw-btn-gold btn-size-sm flex items-center gap-1.5">
+              <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>
+              <span>＋ 新建分集</span>
+            </button>
           </div>
         </div>
 
-        <!-- Copilot 候选草稿采纳区 -->
-        <div id="stagePendingDraftsPanel" hidden class="p-2 rounded-lg space-y-1.5 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gold-primary, rgb(223 195 132));">
-          <div class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">待显式采纳的 Copilot 候选草稿</div>
-          <div id="stagePendingDraftsList" class="space-y-1.5"></div>
-        </div>
-
-        <!-- S3 资产定妆面板（直接对接后端 S3 阶段内容真源，不回落 localStorage 假资产） -->
-        <div id="stageS3AssetsPanel" hidden class="p-2 rounded-lg space-y-1.5 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.25));">
-          <div class="flex items-center justify-between">
-            <span class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">S3 资产定妆真源列表（项目/后端 S3 阶段）</span>
-            <span id="stageS3AssetCount" class="font-mono" style="color: var(--text-muted, rgb(148 163 184));">0 项</span>
+        <div id="episodesGrid" class="flex-1 w-full min-h-0">
+          <div class="flex items-center justify-center py-16 gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">
+            <span>正在读取分集列表…</span>
           </div>
-          <div id="stageS3AssetsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
         </div>
-
-        <label for="stageContentEditor" class="sr-only">当前阶段正文编辑区</label>
-        <textarea id="stageContentEditor" rows="4" placeholder="在此直接手动编辑当前阶段内容；保存时携带 expected_version 乐观并发校验，遇 409 冲突将保留草稿并弹窗对比。" class="w-full rounded-lg p-2 gw-type-body-md font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249)); user-select: text;"></textarea>
       </section>
 
-      <!-- COL 1: 4K 宽银幕主监视器与镜头轨 (Span 7) -->
-      <div class="col-span-7 flex flex-col h-full min-h-0 space-y-2">
-        <div class="champagne-card p-2.5 flex-1 flex flex-col min-h-0 relative">
-          <!-- 监视器顶栏信息 -->
-          <div class="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0 gw-type-body-sm">
-            <div class="flex items-center space-x-2">
-              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              <h3 class="text-slate-100 gw-type-title" id="currentShotTitle">SC_02 · SH_02 [特写] 神经探针接入</h3>
-              <span class="gw-type-body-sm font-mono px-1.5 py-0.5 rounded bg-black/60 text-[#dfc384] border border-[#dfc384]/30">4K · 2.39:1 ACEScg</span>
+      <!-- VIEW S1～S4: 顶部可折叠 CAS 真源手改区 + 全高内嵌实战生产工作区 -->
+      <section id="productionStagePracticalSection" data-production-view="S1-S4" hidden class="col-span-12 flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+        <details id="productionStageCasDrawer" class="shrink-0">
+          <summary>
+            <span>阶段 CAS 真源手改与分桶导出（点击展开）</span>
+            <span class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">expected_version 乐观并发保护</span>
+          </summary>
+          <!-- QIN-764: 当前阶段手改编辑（CAS expected_version）与 S3 后端资产定妆面板 -->
+          <section id="productionStageBackbonePanel" data-production-stage-editor="true" class="p-2.5 space-y-2 border-t" style="border-color: var(--gw-border-subtle, rgba(255,255,255,0.1));">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-white/5">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 id="stageEditorTitle" class="gw-type-section" style="color: var(--text-main, rgb(241 245 249));">S1 策划大纲 · 阶段内容编辑</h3>
+                <span id="stageVersionBadge" class="gw-stage-meta-tag">v1</span>
+                <span id="stageStatusBadge" class="gw-stage-meta-tag">未开始</span>
+                <span id="stageStaleBadge" hidden class="gw-stage-meta-tag">上游已更新·待复核</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input id="stageEditSummary" type="text" maxlength="160" placeholder="变更说明（可选）" class="rounded px-2 py-1 gw-type-body-sm font-mono" style="background: var(--gw-control-bg, rgb(12 15 21)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249));" aria-label="阶段保存变更说明">
+                <button type="button" id="stageSaveBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.saveCurrentStage()">保存阶段 (CAS)</button>
+                <button type="button" id="stageExportBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.exportCurrentStage()">分桶导出</button>
+              </div>
             </div>
-            <div class="flex items-center space-x-2 gw-type-body-sm font-mono">
-              <span class="text-slate-400">FLUX.1-DEV + LoRA: Titanium-v2</span>
-              <button class="hw-btn" onclick="WorkbenchProduction.regenerateCurrentShot()">重新生成</button>
+
+            <!-- Copilot 候选草稿采纳区 -->
+            <div id="stagePendingDraftsPanel" hidden class="p-2 rounded-lg space-y-1.5 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gold-primary, rgb(223 195 132));">
+              <div class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">待显式采纳的 Copilot 候选草稿</div>
+              <div id="stagePendingDraftsList" class="space-y-1.5"></div>
             </div>
+
+            <!-- S3 资产定妆面板（直接对接后端 S3 阶段内容真源，不回落 localStorage 假资产） -->
+            <div id="stageS3AssetsPanel" hidden class="p-2 rounded-lg space-y-1.5 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(14 17 24)); border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.25));">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">S3 资产定妆真源列表（项目/后端 S3 阶段）</span>
+                <span id="stageS3AssetCount" class="font-mono" style="color: var(--text-muted, rgb(148 163 184));">0 项</span>
+              </div>
+              <div id="stageS3AssetsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+            </div>
+
+            <label for="stageContentEditor" class="sr-only">当前阶段正文编辑区</label>
+            <textarea id="stageContentEditor" rows="4" data-gw-text-surface placeholder="在此直接手动编辑当前阶段内容；保存时携带 expected_version 乐观并发校验，遇 409 冲突将保留草稿并弹窗对比。" class="gw-text-surface gw-text-surface--mono w-full rounded-lg p-2 gw-type-body-md font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249)); user-select: text;"></textarea>
+          </section>
+        </details>
+
+        <div id="productionStagePracticalHost">
+          <iframe id="productionPipelineIframe" title="剧集 S1 至 S4 实战生产工作区" src="about:blank" data-embed-src="/static/embeds/episode-pipeline.html?embedded=1"></iframe>
+        </div>
+      </section>
+
+      <!-- VIEW S5～S6: 真实镜头监视器、审阅面板、多轨时间线与 LUT 面板 -->
+      <section id="productionS5S6Workspace" data-production-view="S5-S6" hidden class="col-span-12 flex-1 min-h-0 grid grid-cols-12 gap-2.5">
+        <div id="productionS5S6EmptyBanner" hidden class="col-span-12 champagne-card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="gw-type-section" style="color: var(--text-main, rgb(241 245 249));">当前分集尚未生成场次与镜头</div>
+            <p class="gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后自动生成场次与镜头，随后可在此预览多轨样片、进行版本审阅与应用调色 LUT。</p>
           </div>
+          <button type="button" class="hw-btn hw-btn-gold btn-size-sm shrink-0" onclick="WorkbenchProduction.selectStage('S4')">前往 S4 分镜设计</button>
+        </div>
 
-          <!-- 4K 电影画幅主视窗 -->
-          <div class="flex-1 min-h-0 my-2 rounded-xl bg-black border border-white/10 relative overflow-hidden flex items-center justify-center group shadow-inner" data-animatic-player="wide-screen" data-animatic-track="picture">
-            <img id="mainMonitorImage" src="data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22640%22%20height%3D%22360%22%20viewBox%3D%220%200%20640%20360%22%3E%3Crect%20width%3D%22640%22%20height%3D%22360%22%20fill%3D%22%23111418%22%2F%3E%3Crect%20x%3D%2224%22%20y%3D%2224%22%20width%3D%22592%22%20height%3D%22312%22%20rx%3D%2212%22%20fill%3D%22none%22%20stroke%3D%22%23534a38%22%2F%3E%3Cpath%20d%3D%22M224%20220l64-72%2064%2048%2056-64%2080%2088z%22%20fill%3D%22%23302c24%22%2F%3E%3Ccircle%20cx%3D%22248%22%20cy%3D%22116%22%20r%3D%2220%22%20fill%3D%22%23534a38%22%2F%3E%3Ctext%20x%3D%22320%22%20y%3D%22286%22%20text-anchor%3D%22middle%22%20font-family%3D%22sans-serif%22%20style%3D%22font-size%3Avar(--gw-type-body-md%2C14px)%22%20fill%3D%22%23b3a68c%22%3E%E7%A4%BA%E4%BE%8B%E5%8D%A0%E4%BD%8D%3C%2Ftext%3E%3C%2Fsvg%3E" class="w-full h-full object-cover" alt="示例占位：镜头预览">
-            <audio id="animaticAudioTrack" class="sr-only" preload="auto" data-animatic-track="dialogue" aria-label="对白音频轨道"></audio>
-
-            <!-- 电影辅助线刻度 -->
-            <div class="absolute inset-0 pointer-events-none border border-white/10 flex items-center justify-center">
-              <div class="w-8 h-8 border border-white/20 rounded-full flex items-center justify-center">
-                <div class="w-1.5 h-1.5 bg-[#dfc384]/80 rounded-full"></div>
-              </div>
-            </div>
-
-            <!-- 浮动快速镜头推子 -->
-            <div class="absolute bottom-3 left-4 right-4 bg-black/80 backdrop-blur-md p-2 rounded-xl border border-white/10 flex items-center justify-between gw-type-body-sm font-mono">
-              <div class="flex items-center space-x-3">
-                <span class="text-slate-400 gw-type-body-sm">焦距</span>
-                <div class="hw-segmented-group" role="group" aria-label="焦距">
-                <button class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(35)" data-production-focal="35" aria-pressed="false">35mm</button>
-                <button class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(50)" data-production-focal="50" aria-pressed="true">50mm</button>
-                <button class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(85)" data-production-focal="85" aria-pressed="false">85mm</button>
-                </div>
-              </div>
-              <div class="flex items-center space-x-2">
-                <span class="text-slate-400 gw-type-body-sm">光圈</span>
-                <span class="text-[#dfc384] font-bold gw-type-body-sm">f/1.8</span>
-                <div class="h-3 w-px bg-white/10 mx-1"></div>
-                <span class="text-amber-300 gw-type-body-sm" data-gw-degradation="not_integrated">渲染端点未接入</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 底部多机位/分镜轨道 -->
-          <div class="shrink-0 pt-1 border-t border-white/5" data-animatic-player="timeline">
-            <div class="flex items-center justify-between gw-type-body-sm font-mono text-slate-400 mb-1.5">
+        <!-- COL 1: 宽银幕主监视器与镜头轨 (Span 7) -->
+        <div class="col-span-7 flex flex-col h-full min-h-0 space-y-2">
+          <div class="champagne-card p-2.5 flex-1 flex flex-col min-h-0 relative">
+            <!-- 监视器顶栏信息 -->
+            <div class="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0 gw-type-body-sm">
               <div class="flex items-center space-x-2 min-w-0">
-                <span data-animatic-track="picture">多轨样片画面轨道 (PICTURE TRACK)</span>
-                <span id="timelinePlaybackStatus" class="text-amber-300" role="status" aria-live="polite" data-gw-degradation="not_integrated">时间线未接入</span>
+                <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                <h3 class="text-slate-100 gw-type-title truncate" id="currentShotTitle">尚未选择镜头</h3>
               </div>
-              <div class="flex items-center space-x-1.5 shrink-0">
-                <button type="button" class="hw-btn btn-size-sm" id="timelinePlayToggle" onclick="WorkbenchProduction.playTimeline()">连续播放</button>
-                <button type="button" class="hw-btn btn-size-sm" id="timelineStopToggle" onclick="WorkbenchProduction.stopTimeline()">停止</button>
+              <div class="flex items-center space-x-2 gw-type-body-sm font-mono shrink-0">
+                <button type="button" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.regenerateCurrentShot()">重新生成</button>
               </div>
             </div>
-            <div class="grid grid-cols-6 gap-2" id="shotTrackList" data-animatic-track="picture">
-              <!-- 动态镜头缩略轨 -->
+
+            <!-- 宽银幕主视窗 -->
+            <div class="flex-1 min-h-0 my-2 rounded-xl bg-black border border-white/10 relative overflow-hidden flex items-center justify-center group shadow-inner" data-animatic-player="wide-screen" data-animatic-track="picture">
+              <img id="mainMonitorImage" src="" class="w-full h-full object-cover" style="display:none;" alt="镜头预览画面">
+              <div id="mainMonitorEmptyHint" class="px-4 text-center gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后自动生成场次与镜头</div>
+              <audio id="animaticAudioTrack" class="sr-only" preload="auto" data-animatic-track="dialogue" aria-label="对白音频轨道"></audio>
+
+              <!-- 浮动快速镜头焦距选择 -->
+              <div class="absolute bottom-3 left-4 right-4 bg-black/80 backdrop-blur-md p-2 rounded-xl border border-white/10 flex items-center justify-between gw-type-body-sm font-mono">
+                <div class="flex items-center space-x-3">
+                  <span class="text-slate-400 gw-type-body-sm">焦距</span>
+                  <div class="hw-segmented-group" role="group" aria-label="焦距">
+                    <button type="button" class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(35)" data-production-focal="35" aria-pressed="false">35mm</button>
+                    <button type="button" class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(50)" data-production-focal="50" aria-pressed="true">50mm</button>
+                    <button type="button" class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(85)" data-production-focal="85" aria-pressed="false">85mm</button>
+                  </div>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <span class="text-slate-400 gw-type-body-sm" id="monitorShotMetaReadout">等待镜头上下文</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 底部多机位/分镜轨道 -->
+            <div class="shrink-0 pt-1 border-t border-white/5" data-animatic-player="timeline">
+              <div class="flex items-center justify-between gw-type-body-sm font-mono text-slate-400 mb-1.5">
+                <div class="flex items-center space-x-2 min-w-0">
+                  <span data-animatic-track="picture">多轨样片画面轨道 (PICTURE TRACK)</span>
+                  <span id="timelinePlaybackStatus" class="text-slate-400" role="status" aria-live="polite">尚无时间线片段</span>
+                </div>
+                <div class="flex items-center space-x-1.5 shrink-0">
+                  <button type="button" class="hw-btn btn-size-sm" id="timelinePlayToggle" onclick="WorkbenchProduction.playTimeline()">连续播放</button>
+                  <button type="button" class="hw-btn btn-size-sm" id="timelineStopToggle" onclick="WorkbenchProduction.stopTimeline()">停止</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-6 gap-2" id="shotTrackList" data-animatic-track="picture">
+                <!-- 动态镜头缩略轨 -->
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- COL 2: 镜头参数精密微调机舱 (Span 5) -->
-      <div class="col-span-5 flex flex-col h-full min-h-0 space-y-2">
-        <div class="champagne-card p-2.5 flex-1 flex flex-col min-h-0 justify-between">
-          <div class="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
-            <div class="flex items-center space-x-2">
-              <i data-lucide="sliders" class="w-4 h-4 text-[#dfc384]"></i>
-              <h3 class="text-slate-100 gw-type-section">镜头提示词与参数控制台</h3>
-            </div>
-            <span class="gw-type-body-sm font-mono text-cyan-300">SHOT FLOW #04</span>
-          </div>
-
-          <!-- 滚动参数设置 -->
-          <div class="flex-1 min-h-0 overflow-y-auto space-y-3 py-2 pr-1 gw-type-body-sm">
-            <div>
-              <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">正向视觉提示词 (Positive Prompt)</label>
-              <textarea id="shotPromptInput" rows="3" class="gw-text-surface gw-text-surface--mono w-full p-2" data-gw-text-surface>cinematic 8k film still, master shot, protagonist Ellen facing the colossal titan AI core in cyber cathedral, volumetric amber rays, rim lighting, anamorphic lens flare, photorealistic metallic reflections.</textarea>
-            </div>
-
-            <div>
-              <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">反向约束提示词 (Negative Prompt)</label>
-              <input type="text" id="shotNegativeInput" value="blurry, low quality, oversaturated, deformed face, cartoon, 3d render plastic" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-md font-mono text-slate-300 focus:outline-none focus:border-[#dfc384]">
-            </div>
-
-            <!-- 参数推子矩阵 -->
-            <div class="space-y-2.5 bay-inset p-2.5 rounded-xl border border-white/5">
-              <div>
-                <div class="flex justify-between gw-type-body-sm font-mono text-slate-400 mb-1">
-                  <span>LoRA 角色权重 (Ellen Face & Suit)</span>
-                  <span class="text-[#eddab3] font-bold" id="loraWeightVal">0.85</span>
-                </div>
-                <div class="hw-fader-track-horizontal w-full h-1.5">
-                  <div class="hw-fader-glow-bar" style="width: 85%;" data-gw-control="user-input"></div>
-                </div>
-              </div>
-
-              <div>
-                <div class="flex justify-between gw-type-body-sm font-mono text-slate-400 mb-1">
-                  <span>光感扩散粗糙度 (Metallic Roughness)</span>
-                  <span class="text-cyan-300 font-bold">0.18</span>
-                </div>
-                <div class="hw-fader-track-horizontal w-full h-1.5">
-                  <div class="hw-fader-glow-bar" style="width: 18%; background: #38bdf8;" data-gw-control="user-input"></div>
-                </div>
-              </div>
-
-              <div>
-                <div class="flex justify-between gw-type-body-sm font-mono text-slate-400 mb-1">
-                  <span>CFG 引导尺度 (Guidance Scale: 6.5)</span>
-                  <span class="text-amber-300 font-bold">6.5</span>
-                </div>
-                <div class="hw-fader-track-horizontal w-full h-1.5">
-                  <div class="hw-fader-glow-bar" style="width: 65%; background: #f59e0b;" data-gw-control="user-input"></div>
-                </div>
+        <!-- COL 2: 镜头信息、审阅与调色 LUT 面板 (Span 5) -->
+        <div class="col-span-5 flex flex-col h-full min-h-0 space-y-2">
+          <div class="champagne-card p-2.5 flex-1 flex flex-col min-h-0 justify-between">
+            <div class="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
+              <div class="flex items-center space-x-2">
+                <i data-lucide="sliders" class="w-4 h-4 text-[#dfc384]"></i>
+                <h3 class="text-slate-100 gw-type-section">镜头信息、审阅与调色</h3>
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 gw-type-body-sm">
+            <!-- 滚动真实面板区 -->
+            <div class="flex-1 min-h-0 overflow-y-auto space-y-3 py-2 pr-1 gw-type-body-sm">
               <div>
-                <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">采样步数 (Steps)</label>
-                <input type="number" value="30" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1 font-mono text-slate-100">
+                <label for="shotPromptInput" class="block gw-type-body-sm font-mono text-slate-400 mb-1">镜头正向视觉提示词</label>
+                <textarea id="shotPromptInput" rows="3" class="gw-text-surface gw-text-surface--mono w-full p-2" data-gw-text-surface placeholder="选中真实镜头后显示或编辑该镜头的视觉提示词…"></textarea>
               </div>
+
               <div>
-                <label class="block gw-type-body-sm font-mono text-slate-400 mb-1">固定随机种子 (Seed)</label>
-                <input type="text" value="849201948" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1 font-mono text-[#dfc384]">
+                <label for="shotNegativeInput" class="block gw-type-body-sm font-mono text-slate-400 mb-1">镜头反向约束提示词</label>
+                <input type="text" id="shotNegativeInput" value="" placeholder="可选：输入需要避免的画面元素…" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-md font-mono text-slate-300 focus:outline-none focus:border-[#dfc384]">
+              </div>
+
+              <!-- 调色 LUT（已登记资产） -->
+              <div class="space-y-2 bay-inset p-2.5 rounded-xl border border-white/5" id="timelineLutPanel" data-timeline-lut-panel="true">
+                <div class="flex items-center justify-between gw-type-body-sm font-mono">
+                  <span class="text-slate-300">调色 LUT（已登记资产）</span>
+                  <span id="timelineLutStatus" class="text-slate-400" role="status" aria-live="polite">未应用 LUT</span>
+                </div>
+                <div id="timelineLutLegacyNotice" class="hidden gw-type-body-sm font-mono text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2 py-1" role="alert">
+                  旧版未登记 LUT，请重新选择已登记资产或清除
+                </div>
+                <div>
+                  <label for="timelineLutSelect" class="block gw-type-body-sm font-mono text-slate-400 mb-1">LUT 资产</label>
+                  <div class="gw-select-shell">
+                    <select id="timelineLutSelect" data-gw-select class="gw-native-select-input w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-sm font-mono text-slate-100 focus:outline-none focus:border-[#dfc384]">
+                      <option value="">不使用 LUT</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <div class="flex justify-between gw-type-body-sm font-mono text-slate-400 mb-1">
+                    <label for="timelineLutIntensity">强度 (Intensity)</label>
+                    <span id="timelineLutIntensityValue" class="text-[#dfc384] font-bold">1.00</span>
+                  </div>
+                  <input id="timelineLutIntensity" type="range" min="0" max="1" step="0.05" value="1" class="w-full accent-[#dfc384]" oninput="WorkbenchProduction.updateTimelineLutIntensity(this.value)">
+                </div>
+                <div class="flex items-center space-x-2 pt-0.5">
+                  <button type="button" id="timelineLutApplyBtn" class="hw-btn btn-size-sm flex-1" onclick="WorkbenchProduction.applyTimelineClipLut()">应用到片段</button>
+                  <button type="button" id="timelineLutClearBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.clearTimelineClipLut()">清除 LUT</button>
+                </div>
+              </div>
+
+              <!-- 为 QIN-785 预留的 S5 动态样片/I2V 与 S6 母带导出任务触发容器 -->
+              <div id="productionS5S6TaskSlot" data-qin-785-slot="true" class="bay-inset p-2.5 rounded-xl border border-white/5 gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">
+                S5 动态样片/I2V 队列与 S6 母带导出任务容器（已预留）
               </div>
             </div>
 
-            <!-- 调色 LUT（已登记资产） -->
-            <div class="space-y-2 bay-inset p-2.5 rounded-xl border border-white/5" id="timelineLutPanel" data-timeline-lut-panel="true">
-              <div class="flex items-center justify-between gw-type-body-sm font-mono">
-                <span class="text-slate-300">调色 LUT（已登记资产）</span>
-                <span id="timelineLutStatus" class="text-slate-400" role="status" aria-live="polite">未应用 LUT</span>
-              </div>
-              <div id="timelineLutLegacyNotice" class="hidden gw-type-body-sm font-mono text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2 py-1" role="alert">
-                旧版未登记 LUT，请重新选择已登记资产或清除
-              </div>
-              <div>
-                <label for="timelineLutSelect" class="block gw-type-body-sm font-mono text-slate-400 mb-1">LUT 资产</label>
-                <div class="gw-select-shell">
-                  <select id="timelineLutSelect" data-gw-select class="gw-native-select-input w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-sm font-mono text-slate-100 focus:outline-none focus:border-[#dfc384]">
-                    <option value="">不使用 LUT</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <div class="flex justify-between gw-type-body-sm font-mono text-slate-400 mb-1">
-                  <label for="timelineLutIntensity">强度 (Intensity)</label>
-                  <span id="timelineLutIntensityValue" class="text-[#dfc384] font-bold">1.00</span>
-                </div>
-                <input id="timelineLutIntensity" type="range" min="0" max="1" step="0.05" value="1" class="w-full accent-[#dfc384]" oninput="WorkbenchProduction.updateTimelineLutIntensity(this.value)">
-              </div>
-              <div class="flex items-center space-x-2 pt-0.5">
-                <button type="button" id="timelineLutApplyBtn" class="hw-btn btn-size-sm flex-1" onclick="WorkbenchProduction.applyTimelineClipLut()">应用到片段</button>
-                <button type="button" id="timelineLutClearBtn" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.clearTimelineClipLut()">清除 LUT</button>
-              </div>
+            <!-- 底部操作 -->
+            <div class="pt-2 border-t border-white/5 shrink-0 flex items-center space-x-2">
+              <button type="button" class="hw-btn hw-btn-gold flex-1 flex items-center justify-center space-x-1.5 cursor-pointer" onclick="WorkbenchProduction.triggerGenerate()">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[#dfc384]"></i>
+                <span>提交镜头渲染</span>
+              </button>
+              <a href="storyboard.html?view=canvas" class="p-2 rounded-xl bay-inset text-slate-400 hover:text-white" title="进入分镜画布">
+                <i data-lucide="layout-grid" class="w-4 h-4"></i>
+              </a>
             </div>
           </div>
-
-          <!-- 底部立即生成操作 -->
-          <div class="pt-2 border-t border-white/5 shrink-0 flex items-center space-x-2">
-            <button class="hw-btn hw-btn-gold flex-1 flex items-center justify-center space-x-1.5 cursor-pointer" onclick="WorkbenchProduction.triggerGenerate()">
-              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[#dfc384]"></i>
-              <span>立即提交渲染生成</span>
-            </button>
-            <a href="storyboard.html" class="p-2 rounded-xl bay-inset text-slate-400 hover:text-white" title="进入分镜画布">
-              <i data-lucide="layout-grid" class="w-4 h-4"></i>
-            </a>
-          </div>
-
         </div>
-      </div>
+      </section>
 
     </main>
+  </div>
+
+  <!-- QIN-784: 新建分集浮窗（严格遵守 GW-UI-FW-01 与 FloatingDismissal） -->
+  <div id="newEpisodeModal" hidden role="dialog" aria-modal="true" aria-labelledby="newEpisodeModalTitle" data-floating-surface="production-new-episode" data-floating-kind="modal" data-floating-content="#newEpisodeModalDialog" data-floating-dismiss="outside" data-floating-escape="close-only" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div id="newEpisodeModalDialog" class="w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col" data-floating-content>
+      <div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--gw-border-subtle, rgba(255,255,255,0.12));">
+        <div class="flex items-center gap-2">
+          <i data-lucide="film" class="w-4 h-4 text-[#dfc384]" aria-hidden="true"></i>
+          <h3 id="newEpisodeModalTitle" class="gw-type-title">新建分集</h3>
+        </div>
+        <button type="button" id="newEpisodeCloseBtn" onclick="WorkbenchProduction.requestCloseNewEpisodeModal()" class="transition cursor-pointer btn-hw-round" data-floating-close aria-label="关闭新建分集弹窗"><span class="btn-hw-round-inner"><i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i></span></button>
+      </div>
+      <form id="newEpisodeForm" onsubmit="WorkbenchProduction.handleCreateEpisode(event)" class="p-5 space-y-4">
+        <div id="newEpisodeError" hidden role="alert" class="p-2.5 rounded-lg gw-type-body-sm font-mono text-rose-300 bg-rose-500/10 border border-rose-400/35"></div>
+        <div>
+          <label for="newEpisodeProjectName" class="block gw-type-body-sm font-semibold mb-1.5" style="color: var(--text-muted, rgb(148 163 184));">所属项目</label>
+          <input type="text" id="newEpisodeProjectName" disabled class="w-full px-3 py-2 gw-type-body-md rounded-lg font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.12)); color: var(--text-muted, rgb(148 163 184));" value="当前项目">
+        </div>
+        <div>
+          <label for="newEpisodeTitle" class="block gw-type-body-sm font-semibold mb-1.5">分集标题 <span class="text-rose-400">*</span></label>
+          <input type="text" id="newEpisodeTitle" required placeholder="如：第 1 集：命运启程" class="w-full px-3 py-2 gw-type-body-md rounded-lg" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.16)); color: var(--text-main, rgb(241 245 249));">
+        </div>
+        <div>
+          <label for="newEpisodeSeed" class="block gw-type-body-sm font-semibold mb-1.5">创作种子 / 故事主旨大纲（可选）</label>
+          <textarea id="newEpisodeSeed" rows="4" data-gw-text-surface placeholder="简述该集的核心事件、人物冲突、戏剧转折点或基调…" class="gw-text-surface w-full px-3 py-2 gw-type-body-md rounded-lg" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.16)); color: var(--text-main, rgb(241 245 249));"></textarea>
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2 border-t" style="border-color: var(--gw-border-subtle, rgba(255,255,255,0.1));">
+          <button type="button" onclick="WorkbenchProduction.requestCloseNewEpisodeModal()" class="hw-btn btn-size-sm">取消</button>
+          <button type="submit" id="btnSubmitEpisode" class="hw-btn hw-btn-gold btn-size-sm flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span>创建并进入 S1</span>
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- QIN-764: CAS 409 版本冲突对比浮窗（严格遵守 GW-UI-FW-01） -->

@@ -1,0 +1,29 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1124,
+  "authorization_basis": "GitHub Issue #1124 (QIN-784), 剧集制片唯一主舞台收编：production.html 整合分集总览与 S1～S4 实战流、清理假控件与“未接入”空态并统一全站入口, 2026-12-25",
+  "files": [
+    "gw/api/app.py",
+    "web/pages/production.html",
+    "web/js/controllers/production-controller.js",
+    "web/pages/workshop.html",
+    "web/js/modules/episode-pipeline.js",
+    "web/js/controllers/home-controller.js",
+    "web/js/controllers/projects-controller.js",
+    "web/js/core/workbench-shell.js",
+    "tests/contracts/projects/test_unified_entry.py",
+    "tests/contracts/projects/test_route_and_storage_baseline.py",
+    "tests/frontend/qin-784-production-unified-stage-shell.test.mjs",
+    "tests/frontend/qin-764-production-s1-s6-and-cockpit.test.mjs",
+    "tests/frontend/qin-493-navigation-project-context.test.mjs",
+    "tests/frontend/c8-spa-routing.test.mjs",
+    "tests/frontend/ui-governance.test.mjs",
+    "tests/frontend/qin-494-topbar-date-consistency.test.mjs",
+    "tests/frontend/qin-526-recycle-bin-governance.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1124.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "将 production.html 升级为剧集制片唯一主舞台（L0 分集总览 + 新建分集弹窗 + S1～S4 零双滚动条内嵌实战流与默认折叠 CAS 抽屉 + S5～S6 清理假控件与预留 QIN-785 槽位）；退役 workshop.html 为白名单静默重定向并统一全站入口；新增前端单测与按 PM 预授权对齐既有契约测试并登记洁净室卫生分片。"
+}
