@@ -391,3 +391,217 @@ def test_incremental_skip_and_version_change_reprobe(index_runtime: Path, monkey
         assert refreshed["cover.png"]["width"] == 1024
         assert refreshed["cover.png"]["height"] == 768
         assert math.isclose(refreshed["cue.wav"]["duration"], 2.0, abs_tol=0.01)
+
+
+def test_r1_b1_malformed_jpeg_sof_never_persists_garbage_dimensions(
+    index_runtime: Path,
+):
+    """R1-B1：伪造/截断/非法精度 JPEG SOF 段绝不写入乱码假尺寸，交由回退链路或降级为 null。"""
+    base_jpg = index_runtime / "_base_valid.jpg"
+    _make_image(base_jpg, (640, 360), "JPEG")
+    valid_bytes = base_jpg.read_bytes()
+    base_jpg.unlink()
+
+    # 1) 在 SOI 后注入长度不足 11 的伪 SOF1 段（FF C9 00 08 ABCDEF）+ 真实 640x360 主图
+    bad_c9_path = index_runtime / "bad_c9.jpg"
+    bad_c9_path.write_bytes(
+        valid_bytes[:2] + b"\xff\xc9\x00\x08ABCDEF" + valid_bytes[2:]
+    )
+    # 2) seg_len=5 的截断 SOF0，紧跟 FF E0，绝不可跨段误读相邻 marker 字节
+    (index_runtime / "short_sof.jpg").write_bytes(
+        b"\xff\xd8\xff\xc0\x00\x05\x08\x01\x02\xff\xe0\x00\x10JFIF\x00\x01\x01"
+    )
+    # 3) 合法长度但非法采样精度（0x41=65）的伪 SOF0
+    (index_runtime / "bad_precision.jpg").write_bytes(
+        b"\xff\xd8\xff\xc0\x00\x0b\x41\x02\x80\x01\x68\x01\x01\x11\x00\xff\xd9"
+    )
+
+    assert media_probe._parse_jpeg_dimensions(bad_c9_path) is None
+    assert media_probe._parse_jpeg_dimensions(index_runtime / "short_sof.jpg") is None
+    assert (
+        media_probe._parse_jpeg_dimensions(index_runtime / "bad_precision.jpg") is None
+    )
+
+    with TestClient(create_app()) as client:
+        final = _submit(client, "qin-787-r1-b1-jpeg-sof", hash_files=False)
+        assert final["status"] == "succeeded", final
+        assert final["result"]["enrich"]["failed"] == 0
+
+    assets = _assets_by_name()
+    ffprobe_available = media_probe.resolve_ffmpeg_tool("ffprobe").path is not None
+    bad_c9_asset = assets["bad_c9.jpg"]
+    if ffprobe_available:
+        assert bad_c9_asset["width"] == 640
+        assert bad_c9_asset["height"] == 360
+        assert bad_c9_asset["metadata"]["image_metadata"]["status"] == "complete"
+    else:
+        assert bad_c9_asset.get("width") is None
+        assert bad_c9_asset.get("height") is None
+        assert bad_c9_asset["metadata"]["image_metadata"]["status"] == "unavailable"
+
+    for broken_name in ("short_sof.jpg", "bad_precision.jpg"):
+        broken_asset = assets[broken_name]
+        assert broken_asset.get("width") is None
+        assert broken_asset.get("height") is None
+        assert broken_asset["metadata"]["image_metadata"]["status"] == "unavailable"
+
+
+def test_r1_b2_incomplete_audio_probe_never_complete_and_heals_on_reindex(
+    index_runtime: Path, monkeypatch
+):
+    """R1-B2：ffprobe 缺 duration 或缺 codec 时不标 complete，且后续常规增量 reindex 自动补齐。"""
+    mp3_path = index_runtime / "heal.mp3"
+    mp3_path.write_bytes(b"ID3" + b"\x00" * 64)
+
+    probe_mode = {"state": "no_duration"}
+    audio_calls = []
+    orig_probe_audio = media_probe.probe_audio_metadata
+
+    def fake_ffprobe_run(cmd, **_kwargs):
+        if probe_mode["state"] == "empty":
+            payload = {"streams": [{"codec_type": "audio"}], "format": {}}
+        elif probe_mode["state"] == "no_duration":
+            payload = {
+                "streams": [
+                    {
+                        "codec_type": "audio",
+                        "codec_name": "mp3",
+                        "sample_rate": "44100",
+                        "channels": 2,
+                    }
+                ],
+                "format": {"format_name": "mp3"},
+            }
+        else:
+            payload = {
+                "streams": [
+                    {
+                        "codec_type": "audio",
+                        "codec_name": "mp3",
+                        "duration": "1.500000",
+                        "sample_rate": "44100",
+                        "channels": 2,
+                        "bit_rate": "128000",
+                    }
+                ],
+                "format": {"duration": "1.500000", "format_name": "mp3"},
+            }
+        return SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps(payload).encode("utf-8"),
+            stderr=b"",
+        )
+
+    def tracked_probe_audio(path: Path):
+        audio_calls.append(path.name)
+        return orig_probe_audio(path)
+
+    monkeypatch.setattr(
+        media_probe,
+        "resolve_ffmpeg_tool",
+        lambda _name: SimpleNamespace(path="ffprobe"),
+    )
+    monkeypatch.setattr(media_probe.subprocess, "run", fake_ffprobe_run)
+    monkeypatch.setattr(media_probe, "probe_audio_metadata", tracked_probe_audio)
+
+    # 1) 缺 duration 或全缺时，probe_audio_metadata 绝不返回 complete
+    probe_mode["state"] = "empty"
+    assert media_probe.probe_audio_metadata(mp3_path)["status"] == "unavailable"
+    probe_mode["state"] = "no_duration"
+    assert media_probe.probe_audio_metadata(mp3_path)["status"] == "unavailable"
+    audio_calls.clear()
+
+    with TestClient(create_app()) as client:
+        # 2) 首轮 reindex 遇到缺 duration 响应 -> 优雅降级为 unavailable，顶层 duration 为 null
+        first = _submit(client, "qin-787-r1-b2-1", hash_files=False)
+        assert first["status"] == "succeeded", first
+        assert audio_calls == ["heal.mp3"]
+        asset_1 = _assets_by_name()["heal.mp3"]
+        assert asset_1.get("duration") is None
+        assert asset_1["metadata"]["audio_metadata"]["status"] == "unavailable"
+
+        # 3) 恢复完整 ffprobe 后，未改文件发起常规增量 reindex -> 自动重探并补齐 duration
+        audio_calls.clear()
+        probe_mode["state"] = "healthy"
+        second = _submit(client, "qin-787-r1-b2-2", hash_files=False)
+        assert second["status"] == "succeeded", second
+        assert audio_calls == ["heal.mp3"]
+        asset_2 = _assets_by_name()["heal.mp3"]
+        assert math.isclose(asset_2["duration"], 1.5, abs_tol=0.01)
+        assert asset_2["codec"] == "mp3"
+        assert asset_2["metadata"]["audio_metadata"]["status"] == "complete"
+
+        # 4) 即使历史记录存在 status="complete" 但缺 duration 的残缺态，增量也不跳过并自愈
+        def _corrupt_legacy_complete(data):
+            for rec in data["assets"].values():
+                if rec.get("name") == "heal.mp3":
+                    rec.pop("duration", None)
+                    rec["metadata"]["audio_metadata"].pop("duration_sec", None)
+
+        repo.state().mutate(_corrupt_legacy_complete)
+        audio_calls.clear()
+        third = _submit(client, "qin-787-r1-b2-3", hash_files=False)
+        assert third["status"] == "succeeded", third
+        assert audio_calls == ["heal.mp3"]
+        asset_3 = _assets_by_name()["heal.mp3"]
+        assert math.isclose(asset_3["duration"], 1.5, abs_tol=0.01)
+        assert asset_3["metadata"]["audio_metadata"]["status"] == "complete"
+
+
+def test_r1_b3_corrupt_large_jpeg_respects_max_scan_bytes_budget(
+    tmp_path: Path, monkeypatch
+):
+    """R1-B3：超大损坏 JPEG 的头扫描必须严格受 _JPEG_MAX_SCAN_BYTES 约束，禁止全文件读取。"""
+    limit = media_probe._JPEG_MAX_SCAN_BYTES
+    zero_pad_jpg = tmp_path / "huge_zero_pad.jpg"
+    zero_pad_jpg.write_bytes(b"\xff\xd8" + b"\x00" * (limit + 2 * 1024 * 1024))
+    ff_pad_jpg = tmp_path / "huge_ff_pad.jpg"
+    ff_pad_jpg.write_bytes(b"\xff\xd8" + b"\xff" * (limit + 1024 * 1024))
+
+    orig_open = Path.open
+
+    def _measure_reads(target: Path) -> tuple[tuple[int, int] | None, int]:
+        counter = {"bytes": 0}
+
+        class _CountingFile:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def read(self, size=-1):
+                data = self._inner.read(size)
+                counter["bytes"] += len(data)
+                return data
+
+            def seek(self, *args, **kwargs):
+                return self._inner.seek(*args, **kwargs)
+
+            def tell(self):
+                return self._inner.tell()
+
+            def __enter__(self):
+                self._inner.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self._inner.__exit__(*args)
+
+        def counting_open(self, *args, **kwargs):
+            handle = orig_open(self, *args, **kwargs)
+            if self == target:
+                return _CountingFile(handle)
+            return handle
+
+        monkeypatch.setattr(Path, "open", counting_open)
+        try:
+            dims = media_probe._parse_jpeg_dimensions(target)
+        finally:
+            monkeypatch.setattr(Path, "open", orig_open)
+        return dims, counter["bytes"]
+
+    dims_zero, read_zero = _measure_reads(zero_pad_jpg)
+    assert dims_zero is None
+    assert read_zero <= limit, f"读取字节数 {read_zero} 超过上限 {limit}"
+
+    dims_ff, read_ff = _measure_reads(ff_pad_jpg)
+    assert dims_ff is None
+    assert read_ff <= limit, f"读取字节数 {read_ff} 超过上限 {limit}"

@@ -426,60 +426,118 @@ def _positive_float(raw: Any) -> float | None:
     return value if math.isfinite(value) and value > 0 else None
 
 
+_JPEG_DCT_SOF_MARKERS = frozenset(
+    {0xC0, 0xC1, 0xC2, 0xC5, 0xC6, 0xC9, 0xCA, 0xCD, 0xCE}
+)
+_JPEG_LOSSLESS_SOF_MARKERS = frozenset({0xC3, 0xC7, 0xCB, 0xCF})
+_JPEG_SOF_MARKERS = _JPEG_DCT_SOF_MARKERS | _JPEG_LOSSLESS_SOF_MARKERS
+_JPEG_SCAN_CHUNK_BYTES = 8192
+
+
 def _parse_jpeg_dimensions(path: Path) -> tuple[int, int] | None:
-    """按段长跳转读取 JPEG SOF 尺寸，绝不解码像素，也不读完整文件。"""
+    """按段长跳转读取 JPEG SOF 尺寸，严格校验段结构与扫描上限，绝不解码像素或全文件读取。"""
+    bytes_read = 0
+
+    def _read_bounded(fp, size: int) -> bytes:
+        nonlocal bytes_read
+        if size <= 0:
+            return b""
+        remaining = _JPEG_MAX_SCAN_BYTES - bytes_read
+        if remaining <= 0:
+            return b""
+        chunk = fp.read(min(size, remaining))
+        bytes_read += len(chunk)
+        return chunk
+
+    def _skip_until_ff(fp) -> bool:
+        while bytes_read < _JPEG_MAX_SCAN_BYTES:
+            pos = fp.tell()
+            if pos >= _JPEG_MAX_SCAN_BYTES:
+                return False
+            chunk = _read_bounded(fp, _JPEG_SCAN_CHUNK_BYTES)
+            if not chunk:
+                return False
+            idx = chunk.find(b"\xff")
+            if idx != -1:
+                fp.seek(pos + idx + 1)
+                return True
+        return False
+
+    def _next_marker_byte(fp) -> int | None:
+        while bytes_read < _JPEG_MAX_SCAN_BYTES:
+            if fp.tell() >= _JPEG_MAX_SCAN_BYTES:
+                return None
+            byte = _read_bounded(fp, 1)
+            if not byte:
+                return None
+            if byte != b"\xff":
+                return byte[0]
+        return None
+
     try:
         with path.open("rb") as fp:
-            if fp.read(2) != b"\xff\xd8":
+            if _read_bounded(fp, 2) != b"\xff\xd8":
                 return None
             for _ in range(_JPEG_MAX_MARKERS):
-                if fp.tell() > _JPEG_MAX_SCAN_BYTES:
+                if bytes_read >= _JPEG_MAX_SCAN_BYTES or fp.tell() >= _JPEG_MAX_SCAN_BYTES:
                     return None
-                byte = fp.read(1)
-                if not byte:
+                if not _skip_until_ff(fp):
                     return None
-                while byte != b"\xff":
-                    byte = fp.read(1)
-                    if not byte:
-                        return None
-                while byte == b"\xff":
-                    byte = fp.read(1)
-                    if not byte:
-                        return None
-                marker = byte[0]
-                if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                marker = _next_marker_byte(fp)
+                if marker is None:
+                    return None
+                if marker == 0x00 or marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
                     continue
                 if marker in (0xD9, 0xDA):  # EOI / SOS：进入扫描数据前停止
                     return None
-                length_bytes = fp.read(2)
+                length_bytes = _read_bounded(fp, 2)
                 if len(length_bytes) != 2:
                     return None
                 seg_len = struct.unpack(">H", length_bytes)[0]
                 if seg_len < 2:
                     return None
-                if marker in (
-                    0xC0,
-                    0xC1,
-                    0xC2,
-                    0xC3,
-                    0xC5,
-                    0xC6,
-                    0xC7,
-                    0xC9,
-                    0xCA,
-                    0xCB,
-                    0xCD,
-                    0xCE,
-                    0xCF,
-                ):
-                    sof = fp.read(5)
-                    if len(sof) != 5:
+                payload_len = seg_len - 2
+                if marker in _JPEG_SOF_MARKERS:
+                    # ITU-T T.81：SOF 段长度至少 11 字节，且严格满足 seg_len == 8 + 3 * Nf。
+                    if seg_len < 11 or (seg_len - 8) % 3 != 0:
                         return None
-                    height, width = struct.unpack(">HH", sof[1:5])
-                    if width > 0 and height > 0:
-                        return width, height
+                    sof_payload = _read_bounded(fp, payload_len)
+                    if len(sof_payload) != payload_len:
+                        return None
+                    precision = sof_payload[0]
+                    if marker in _JPEG_DCT_SOF_MARKERS:
+                        if precision not in (8, 12):
+                            return None
+                    elif not (2 <= precision <= 16):
+                        return None
+                    height, width = struct.unpack(">HH", sof_payload[1:5])
+                    num_components = sof_payload[5]
+                    if (
+                        width <= 0
+                        or height <= 0
+                        or num_components < 1
+                        or seg_len != 8 + 3 * num_components
+                    ):
+                        return None
+                    comp_ids: set[int] = set()
+                    for idx in range(num_components):
+                        offset = 6 + idx * 3
+                        comp_id = sof_payload[offset]
+                        hv = sof_payload[offset + 1]
+                        h_factor = (hv >> 4) & 0x0F
+                        v_factor = hv & 0x0F
+                        if (
+                            comp_id in comp_ids
+                            or not (1 <= h_factor <= 4)
+                            or not (1 <= v_factor <= 4)
+                        ):
+                            return None
+                        comp_ids.add(comp_id)
+                    return width, height
+                target_pos = fp.tell() + payload_len
+                if target_pos > _JPEG_MAX_SCAN_BYTES:
                     return None
-                fp.seek(seg_len - 2, 1)
+                fp.seek(payload_len, 1)
     except OSError:
         return None
     return None
@@ -794,7 +852,7 @@ def _probe_audio_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
     duration = _positive_float(stream.get("duration")) or _positive_float(
         fmt.get("duration")
     )
-    if duration is None and not codec:
+    if duration is None or not codec:
         return None, "AUDIO_PROBE_FAILED"
     result: dict[str, Any] = {"metadata_source": "ffprobe"}
     if duration is not None:
@@ -818,14 +876,23 @@ def _probe_audio_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
     return result, None
 
 
+def _is_complete_audio_metadata(meta: dict[str, Any] | None) -> bool:
+    if not isinstance(meta, dict):
+        return False
+    return (
+        _positive_float(meta.get("duration_sec")) is not None
+        and bool(str(meta.get("codec") or "").strip())
+    )
+
+
 def probe_audio_metadata(path: Path) -> dict[str, Any]:
     """提取音频技术元数据（duration/codec/sample_rate/channels），异常优雅降级。"""
     if path.suffix.lower() == ".wav":
         wav = _parse_wav_header(path)
-        if wav is not None:
+        if wav is not None and _is_complete_audio_metadata(wav):
             return {"status": "complete", **wav}
     parsed, reason_code = _probe_audio_ffprobe(path)
-    if parsed is None:
+    if parsed is None or not _is_complete_audio_metadata(parsed):
         return {
             "status": "unavailable",
             "reason_code": reason_code or "AUDIO_PROBE_FAILED",

@@ -1866,6 +1866,45 @@ _REUSABLE_MEDIA_META_FAILURE_CODES = frozenset(
 )
 
 
+def _positive_int_value(value) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value > 0
+
+
+def _positive_float_value(value) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+        and float(value) > 0
+    )
+
+
+def _media_meta_complete(
+    media_kind: str, record: dict | None, meta: dict | None
+) -> bool:
+    """判定图片/音频技术元数据是否完整（含顶层投影字段），防止残缺记录被增量跳过或复用。"""
+    if not isinstance(meta, dict) or meta.get("status") != "complete":
+        return False
+    top = record if isinstance(record, dict) else {}
+    if media_kind == "image":
+        return (
+            _positive_int_value(meta.get("width"))
+            and _positive_int_value(meta.get("height"))
+            and _positive_int_value(top.get("width"))
+            and _positive_int_value(top.get("height"))
+        )
+    if media_kind == "audio":
+        meta_codec = str(meta.get("codec") or "").strip()
+        top_codec = str(top.get("codec") or "").strip()
+        return (
+            _positive_float_value(meta.get("duration_sec"))
+            and bool(meta_codec)
+            and _positive_float_value(top.get("duration"))
+            and bool(top_codec)
+        )
+    return False
+
+
 def _reuse_entry_from_asset(asset: dict) -> dict | None:
     """从注册表资产抽出用于跨根复用的紧凑条目；只收有指纹且可继承的字段。"""
     fingerprint = str(asset.get(CONTENT_FINGERPRINT_FIELD) or "").strip().lower()
@@ -1949,7 +1988,9 @@ def _reuse_entry_from_asset(asset: dict) -> dict | None:
             if not isinstance(raw_media_meta, dict):
                 continue
             status = raw_media_meta.get("status")
-            reusable_status = status == "complete" or (
+            reusable_status = _media_meta_complete(
+                media_kind, asset, raw_media_meta
+            ) or (
                 status == "unavailable"
                 and raw_media_meta.get("reason_code")
                 in _REUSABLE_MEDIA_META_FAILURE_CODES
@@ -6221,8 +6262,7 @@ class IndexJobs:
             )
             media_meta_skipped = bool(
                 task.get("want_media_meta")
-                and isinstance(current_media_meta, dict)
-                and current_media_meta.get("status") == "complete"
+                and _media_meta_complete(media_kind, current, current_media_meta)
                 and unchanged
             )
             # QIN-721：需要重活时先按轻量采样指纹反查已有资产；仅同大小且唯一
