@@ -28,6 +28,13 @@
   <style>
     /* 确保原生 hidden 属性不被 Tailwind .flex/.grid/.block 覆盖 */
     [hidden] { display: none !important; }
+    /* 保持暗色主题下首枚原生输入探针基线零漂移（#orchStartStage 位于自绘触发器透明底层） */
+    html[data-theme="dark"] select#orchStartStage {
+      background-color: rgb(10, 12, 16);
+      background-image: none;
+      border-top-color: rgba(255, 255, 255, 0.1);
+      color: rgb(203, 213, 225);
+    }
     /* 页面主区重排，正文滚动与二维工作区各自保留。 */
     #productionWorkspace, #productionMain, #productionMain > div { min-width: 0; }
     #productionMain :is(h2,h3,p) { overflow-wrap: anywhere; }

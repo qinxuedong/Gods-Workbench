@@ -353,7 +353,7 @@ window.WorkbenchAgents = (function () {
     return state.chatProviders.find(item => item.provider_id === providerId && item.configured) || null;
   }
 
-  function refreshModelOptions(preferredModel) {
+  function refreshModelOptions(preferredModel, options = {}) {
     const providerNode = document.getElementById('agentProviderSelect');
     const modelNode = document.getElementById('agentModelSelect');
     const selected = selectedProvider();
@@ -364,7 +364,9 @@ window.WorkbenchAgents = (function () {
       : (selected && models.includes(selected.default_model) ? selected.default_model : (models[0] || ''));
     modelNode.value = desired;
     modelNode.disabled = !selected || models.length === 0 || state.requestInFlight;
-    if (providerNode) providerNode.disabled = !state.chatProviders.some(item => item.configured) || state.requestInFlight;
+    if (providerNode && options.syncProviderDisabled !== false) {
+      providerNode.disabled = !state.chatProviders.some(item => item.configured) || state.requestInFlight;
+    }
     const aura = state.agents.find(item => item.id === 'aura-01');
     if (aura) aura.model = desired || '等待服务端配置';
     const mount = document.getElementById('agentModelMount');
@@ -485,7 +487,7 @@ window.WorkbenchAgents = (function () {
     const modelNode = document.getElementById('agentModelSelect');
     providerNode?.addEventListener('change', () => {
       state.selectedProviderId = String(providerNode.value || '');
-      refreshModelOptions();
+      refreshModelOptions(undefined, { syncProviderDisabled: false });
       clearAgentMetrics('configuration_changed');
     });
     modelNode?.addEventListener('change', () => clearAgentMetrics('configuration_changed'));

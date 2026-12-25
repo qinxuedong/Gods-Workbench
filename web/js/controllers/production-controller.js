@@ -586,7 +586,9 @@ window.WorkbenchProduction = (function () {
     // 待显式采纳的 Copilot 候选草稿
     const draftsPanel = document.getElementById('stagePendingDraftsPanel');
     const draftsList = document.getElementById('stagePendingDraftsList');
-    const drafts = Array.isArray(stage.pending_drafts) ? stage.pending_drafts : [];
+    const drafts = (Array.isArray(stage.pending_drafts) ? stage.pending_drafts : []).filter(
+      draft => draft && String(draft.status || '').toLowerCase() !== 'adopted' && !draft.adopted_at
+    );
     if (draftsPanel && draftsList) {
       if (drafts.length > 0) {
         draftsPanel.hidden = false;
