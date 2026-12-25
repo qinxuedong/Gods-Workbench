@@ -531,7 +531,8 @@ test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得�
             };
 
             if (thumbFirst) {
-                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: true}));
+                assert.equal(preview.syncDetailMediaMetadataToInspector(thumbImg, {eventType: 'load'}), false, '同 ID 小地图缩略图必须被主媒体守卫拦截');
                 assert.equal(resNode.textContent, '读取中', '慢网络下缩略图 load 绝不得提前覆盖「读取中」为 320 × 180');
                 assert.equal(Number(vid.width || 0), 0, '缩略图 load 不得污染 item.width');
                 assert.equal(Boolean(vid._detailMetaSettled), false, '缩略图 load 不得提前标记 _detailMetaSettled');
@@ -539,7 +540,8 @@ test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得�
             } else {
                 fireVideoReady();
                 assert.equal(resNode.textContent, '1920 × 1080');
-                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: true}));
+                assert.equal(preview.syncDetailMediaMetadataToInspector(thumbImg, {eventType: 'load'}), false, '视频就绪后同 ID 小地图缩略图仍不得回写覆盖');
             }
 
             assert.equal(resNode.textContent, '1920 × 1080', '主视频分辨率必须稳定为 1920 × 1080');
@@ -577,14 +579,16 @@ test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得�
             };
 
             if (thumbFirst) {
-                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: true}));
+                assert.equal(preview.syncDetailMediaMetadataToInspector(thumbImg, {eventType: 'load'}), false, '同 ID 小地图缩略图必须被主图守卫拦截');
                 assert.equal(resNode.textContent, '读取中', '缩略图 load 绝不得将图片分辨率提前污染为 320 × 238');
                 assert.equal(Number(imgAsset.width || 0), 0, '缩略图 load 不得污染图片 item.width');
                 fireMainImgReady();
             } else {
                 fireMainImgReady();
                 assert.equal(resNode.textContent, '410 × 305');
-                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+                thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: true}));
+                assert.equal(preview.syncDetailMediaMetadataToInspector(thumbImg, {eventType: 'load'}), false, '主图就绪后同 ID 小地图缩略图仍不得回写覆盖');
             }
 
             assert.equal(resNode.textContent, '410 × 305', '画布主图分辨率必须稳定为 410 × 305');
