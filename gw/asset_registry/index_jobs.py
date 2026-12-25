@@ -1891,6 +1891,17 @@ def _record_scene_detection_failure(summary, metadata):
     return True
 
 
+def _is_builtin_invalid_local_alias(source_id: str, alias: dict) -> bool:
+    """判断是否为未配置绝对目录路径的内置 local 占位别名。"""
+    return (
+        source_id == "local"
+        and alias.get("storage_root_id") == "local"
+        and alias.get("root") is None
+        and alias.get("availability") == "invalid"
+        and alias.get("availability_reason") == "MOUNT_NOT_FOUND"
+    )
+
+
 def _roots():
     """解析允许根与来源别名；每个别名保存其根 ID、相对前缀和筛选 ID。"""
     from gw.asset_registry import repository as repo
@@ -4237,7 +4248,12 @@ class IndexJobs:
         invalid_aliases = [
             aliases[source_id]
             for source_id in (selected or aliases.keys())
-            if source_id in aliases and aliases[source_id].get("availability") == "invalid"
+            if source_id in aliases
+            and aliases[source_id].get("availability") == "invalid"
+            and not (
+                selected is None
+                and _is_builtin_invalid_local_alias(source_id, aliases[source_id])
+            )
         ]
         if invalid_aliases:
             invalid = invalid_aliases[0]
@@ -4862,11 +4878,18 @@ class IndexJobs:
         allowed_roots = {str(root_id) for root_id in roots}
         root_ids = (requested_roots & allowed_roots) if requested_roots else allowed_roots
         snapshot = repo.readonly_registry_snapshot()
+        hidden_filter = repo.mounted_asset_hidden_filter()
+        removed_root_ids = repo.removed_root_ids_for_search()
         assets = []
         for asset_id, asset in (snapshot.get("assets") or {}).items():
             if not isinstance(asset, dict) or str(asset.get("root_id") or "") not in root_ids:
                 continue
-            visible = repo.visible_asset_from_snapshot(snapshot, str(asset_id))
+            visible = repo.visible_asset_from_snapshot(
+                snapshot,
+                str(asset_id),
+                hidden_filter=hidden_filter,
+                removed_root_ids=removed_root_ids,
+            )
             if visible is None:
                 continue
             metadata = visible.get("metadata")
