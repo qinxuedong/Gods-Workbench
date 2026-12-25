@@ -11991,7 +11991,10 @@ function closeDetailPreview(force=false){
     if(returnFocus?.isConnected && typeof returnFocus.focus === 'function'){
         returnFocus.focus({preventScroll:true});
     } else if(returnFocusAssetId){
-        const fallbackCard = document.querySelector(`[data-registry-card="${CSS.escape(returnFocusAssetId)}"]`);
+        const escapedId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+            ? CSS.escape(returnFocusAssetId)
+            : String(returnFocusAssetId).replace(/["\\]/g, '\\$&');
+        const fallbackCard = document.querySelector(`[data-registry-card="${escapedId}"]`);
         if(fallbackCard?.focus) fallbackCard.focus({preventScroll:true});
         else returnFocus?.focus?.({preventScroll:true});
     } else {

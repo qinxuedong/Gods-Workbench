@@ -349,7 +349,7 @@ body.theme-dark .asset-detail-head-actions button.asset-detail-enter-canvas-btn 
 .asset-detail-head-actions button[disabled] { opacity:.38; cursor:not-allowed; }
 @media (max-width: 820px) {
     .asset-detail-head-actions { gap:5px; }
-    .asset-detail-head-actions button.asset-detail-enter-canvas-btn { padding:0 9px; font-size:11px; }
+    .asset-detail-head-actions button.asset-detail-enter-canvas-btn { padding:0 9px; font-size:var(--gw-type-label-md,12px); }
 }
 .asset-detail-head-actions a:hover,.asset-detail-head-actions button:hover { background:var(--strong); color:var(--strong-text); border-color:var(--strong); }
 .asset-detail-head-actions svg { width:16px; height:16px; }
