@@ -664,13 +664,15 @@ function normalizeFullscreenViewerItems(items=[], source='registry'){
     for(const raw of list){
         const type = detailViewerType(source, raw);
         if(!['image','video'].includes(type)) continue;
-        const id = String(raw.asset_id || raw.id || '').trim();
+        const id = String(raw.id || raw.asset_id || '').trim();
         if(!id || seen.has(id)) continue;
         seen.add(id);
+        const assetId = String(raw.asset_id || raw.id || '').trim();
         const mediaSrc = String(detailViewerUrl(source, raw) || raw.mediaSrc || raw.url || raw.public_url || '').trim();
         out.push({
             ...raw,
             id,
+            asset_id: assetId,
             name: raw.name || raw.title || id,
             mediaKind: type,
             mediaSrc,
@@ -698,7 +700,6 @@ function closeRegistryAssetFullscreenViewer({restoreFocus=true}={}){
     const state = registryFullscreenViewerState;
     if(!state) return false;
     setRegistryFullscreenViewerState(null);
-    if(typeof markFullscreenViewerExited === 'function') markFullscreenViewerExited();
     document.removeEventListener('keydown', state.onKeydown, true);
     document.removeEventListener('fullscreenchange', state.onFullscreenChange);
     if(document.fullscreenElement && document.exitFullscreen){
@@ -767,7 +768,7 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     }
     const wanted = [options?.currentAssetId, selectedRegistryAssetId, registryCoverflowCurrentAssetId]
         .map(value => String(value || '').trim())
-        .find(id => assets.some(item => item.id === id)) || assets[0].id;
+        .find(id => assets.some(item => item.id === id || (item.asset_id && item.asset_id === id))) || assets[0].id;
     const overlay = document.createElement('section');
     overlay.className = 'gw-asset-fsviewer';
     overlay.dataset.gwAssetFsviewer = '';
@@ -796,7 +797,7 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     const state = {
         overlay,
         items: assets,
-        index: Math.max(0, assets.findIndex(item => item.id === wanted)),
+        index: Math.max(0, assets.findIndex(item => item.id === wanted || (item.asset_id && item.asset_id === wanted))),
         trigger: trigger instanceof HTMLElement ? trigger : null,
         fromDetailDrawer: Boolean(options?.fromDetailDrawer),
         mode: 'immersive',
@@ -807,6 +808,7 @@ function openRegistryAssetFullscreenViewer(trigger=null, options={}){
     state.onFullscreenChange = () => {
         if(registryFullscreenViewerState === state && !document.fullscreenElement){
             closeRegistryAssetFullscreenViewer();
+            if(typeof markFullscreenViewerExited === 'function') markFullscreenViewerExited({fromNativeFullscreenChange:true});
         } else if(registryFullscreenViewerState === state && document.fullscreenElement === state.overlay){
             applyFullscreenViewerMode(state, 'native');
         }
@@ -2749,7 +2751,8 @@ function navigateDetailPreview(delta){
 }
 function navigateDetailPreviewToId(id){
     if(!detailViewerState.open || !id) return;
-    const next = detailViewerState.items.findIndex(item => item.id === id);
+    let next = detailViewerState.items.findIndex(item => String(item.id || '') === String(id));
+    if(next < 0) next = detailViewerState.items.findIndex(item => item.asset_id && String(item.asset_id) === String(id));
     if(next < 0 || next === detailViewerState.index) return;
     navigateDetailPreview(next - detailViewerState.index);
 }
@@ -5394,7 +5397,7 @@ document.addEventListener('click', event => {
         const currentItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
         if(currentItem){
             openRegistryAssetFullscreenViewer(detailEnterFullscreen, {
-                currentAssetId:String(currentItem.asset_id || currentItem.id || ''),
+                currentAssetId:String(currentItem.id || currentItem.asset_id || ''),
                 items:detailViewerState.items,
                 source:detailViewerState.source,
                 fromDetailDrawer:true,

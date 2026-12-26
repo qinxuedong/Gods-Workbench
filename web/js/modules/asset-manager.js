@@ -11901,10 +11901,13 @@ window.addEventListener('gw:asset-structure-reference-canvas-open', event => {
         setStatus(err.message || '无法打开结构参考画布');
     }
 });
-let lastFullscreenExitAt = 0;
-function markFullscreenViewerExited(){
-    lastFullscreenExitAt = Date.now();
+let nativeFullscreenExitAbsorbEscape = false;
+function markFullscreenViewerExited({ fromNativeFullscreenChange = false } = {}){
+    nativeFullscreenExitAbsorbEscape = Boolean(fromNativeFullscreenChange);
 }
+document.addEventListener('keyup', event => {
+    if(event.key === 'Escape') nativeFullscreenExitAbsorbEscape = false;
+}, true);
 function isDetailMediaCanvasMode(type=null){
     if(!detailViewerState.open) return false;
     const resolvedType = type || detailViewerType(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {});
@@ -11930,10 +11933,13 @@ function closeDetailPreview(force=false){
         return false;
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
+    if(registryFullscreenViewerState){
+        gwCallNow('preview', 'closeRegistryAssetFullscreenViewer', { restoreFocus: false });
+    }
     const returnFocus = detailViewerState.returnFocus;
     const returnFocusAssetId = String(detailViewerState.returnFocusAssetId || detailViewerState.id || '').trim();
     const fullscreen = document.fullscreenElement;
-    if(fullscreen?.closest?.('.asset-detail-viewer')){
+    if(fullscreen?.closest?.('.asset-detail-viewer,.gw-asset-fsviewer')){
         const exitPromise = document.exitFullscreen?.();
         if(exitPromise && typeof exitPromise.catch === 'function') exitPromise.catch(err => console.warn('[AssetManager] 退出全屏失败:', err));
     }
@@ -13069,7 +13075,19 @@ document.addEventListener('keydown', event => {
         return;
     }
     if(detailViewerState.open){
-        if(event.key === 'Escape' && (document.fullscreenElement || registryFullscreenViewerState || (Date.now() - lastFullscreenExitAt) < 120)) return;
+        if(event.key !== 'Escape') nativeFullscreenExitAbsorbEscape = false;
+        if(event.key === 'Escape'){
+            if(document.fullscreenElement || registryFullscreenViewerState) return;
+            if(nativeFullscreenExitAbsorbEscape){
+                nativeFullscreenExitAbsorbEscape = false;
+                event.preventDefault();
+                return;
+            }
+            if(event.repeat){
+                event.preventDefault();
+                return;
+            }
+        }
         if(event.target.closest?.('[data-detail-version-editor]')){
             if(event.key === 'Escape'){
                 event.preventDefault();
@@ -13201,7 +13219,7 @@ document.addEventListener('keydown', event => {
             const currentDetailItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
             if(currentDetailItem){
                 gwCall('preview', 'openRegistryAssetFullscreenViewer', document.activeElement, {
-                    currentAssetId:String(currentDetailItem.asset_id || currentDetailItem.id || ''),
+                    currentAssetId:String(currentDetailItem.id || currentDetailItem.asset_id || ''),
                     items:detailViewerState.items,
                     source:detailViewerState.source,
                     fromDetailDrawer:true,
