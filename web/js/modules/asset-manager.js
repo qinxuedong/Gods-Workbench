@@ -11918,6 +11918,7 @@ function closeDetailPreview(force=false){
         return false;
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
+    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
     const returnFocus = detailViewerState.returnFocus;
     const fullscreen = document.fullscreenElement;
     if(fullscreen?.closest?.('.asset-detail-viewer')){

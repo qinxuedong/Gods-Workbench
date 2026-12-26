@@ -258,6 +258,10 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
 
     big_png = roots / "hero_3200x1800.png"
     big_png.write_bytes(_png((48, 92, 148), size=(3200, 1800)))
+    ratio_png = roots / "ratio_4x3_no_dim.png"
+    ratio_png.write_bytes(_png((110, 80, 150), size=(2400, 1800)))
+    err_png = roots / "broken_orig_err.png"
+    err_png.write_bytes(_png((160, 70, 70), size=(2400, 1350)))
     psd_file = roots / "layer_test.psd"
     psd_file.write_bytes(_minimal_rgb_psd(16, 16))
     frameref_file = roots / "shot.frameref"
@@ -268,6 +272,8 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
     raw = asset_repo._blank()
     raw["assets"] = {
         "big_1": _make_asset_record("big_1", big_png, "image", 3200, 1800),
+        "ratio_1": _make_asset_record("ratio_1", ratio_png, "image", 0, 0),
+        "err_1": _make_asset_record("err_1", err_png, "image", 2400, 1350),
         "psd_1": _make_asset_record("psd_1", psd_file, "project_file", 16, 16),
         "fr_1": _make_asset_record("fr_1", frameref_file, "image", 0, 0),
         "zip_1": _make_asset_record("zip_1", zip_file, "text", 0, 0),
@@ -284,11 +290,14 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
         assert big_orig_resp.status_code == 200
 
         asset_content_hits: list[str] = []
+        psd_media_hits: list[str] = []
         stall_preview = threading.Event()
         stall_original = threading.Event()
+        stall_ratio_original = threading.Event()
         stall_preview.set()
         stall_original.set()
-        pending_routes: dict[str, list[Any]] = {"preview": [], "original": []}
+        stall_ratio_original.set()
+        pending_routes: dict[str, list[Any]] = {"preview": [], "original": [], "ratio_original": []}
 
         def handle_route(route: Any) -> None:
             req = route.request
@@ -299,11 +308,19 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
             path = url[len("http://testserver"):]
             if path.startswith("/api/asset-content"):
                 asset_content_hits.append(path)
+            if path.startswith("/api/asset-registry/assets/psd_1/media"):
+                psd_media_hits.append(path)
+            if path.startswith("/api/asset-registry/assets/err_1/media"):
+                route.fulfill(status=500, headers={"content-type": "text/plain"}, body=b"original failed")
+                return
             if "/api/media-preview" in path and "asset_id=big_1" in path and not stall_preview.is_set():
                 pending_routes["preview"].append(route)
                 return
             if path.startswith("/api/asset-registry/assets/big_1/media") and not stall_original.is_set():
                 pending_routes["original"].append(route)
+                return
+            if path.startswith("/api/asset-registry/assets/ratio_1/media") and not stall_ratio_original.is_set():
+                pending_routes["ratio_original"].append(route)
                 return
             headers = {k: v for k, v in req.headers.items() if k.lower() not in ("host", "content-length")}
             headers.update(AUTH)
@@ -395,22 +412,83 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
             page.keyboard.press("Escape")
             page.wait_for_timeout(100)
 
-            # 2. .psd 双击走图片预览而非 unsupported，零 /api/asset-content
+            # 1b. B2 跨纵横比（width/height=0 默认 16:10 框 + 4:3 实际图）：Stage B article 与 clip 同为 4:3，零底部留白
+            stall_ratio_original.clear()
+            page.locator(".asset-card", has_text="ratio_4x3_no_dim.png").first.dblclick()
+            page.wait_for_function(
+                "() => { const i = document.querySelector('img[data-detail-media-original-src]'); return i && i.complete && i.naturalWidth > 0; }",
+                timeout=10000,
+            )
+            page.wait_for_timeout(150)
+            ratio_geom = page.evaluate("""() => {
+                const art = document.querySelector('[data-detail-media-canvas-node]');
+                const clip = document.querySelector('.asset-detail-media-node-clip');
+                const ar = art.getBoundingClientRect();
+                const cr = clip.getBoundingClientRect();
+                return {
+                    articleRatio: ar.width / ar.height,
+                    clipRatio: cr.width / cr.height,
+                    heightGap: Math.abs(ar.height - cr.height),
+                    clipAspectStyle: clip.style.aspectRatio,
+                };
+            }""")
+            assert abs(ratio_geom["articleRatio"] - 4 / 3) < 0.03, ratio_geom
+            assert abs(ratio_geom["clipRatio"] - 4 / 3) < 0.03, ratio_geom
+            assert ratio_geom["heightGap"] <= 4.0, ratio_geom
+            # 关闭详情（B4）应清理挂起的原图升级且不报错
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(100)
+            stall_ratio_original.set()
+            while pending_routes["ratio_original"]:
+                pending_routes["ratio_original"].pop(0).abort()
+
+            # 1c. B1 error 态 + 整页重渲染：原图 500 失败后重渲染，角标必须维持 error 态（不退回 loading）
+            page.locator(".asset-card", has_text="broken_orig_err.png").first.dblclick()
+            page.wait_for_function(
+                "() => { const i = document.querySelector('img[data-detail-media-original-src]'); return i && i.dataset.detailMediaProgressive === 'error'; }",
+                timeout=10000,
+            )
+            page.evaluate("() => import('/static/js/modules/asset-manager/preview.js').then(p => p.renderDetailViewer())")
+            page.wait_for_timeout(150)
+            err_rerender = page.evaluate("""() => {
+                const img = document.querySelector('img[data-detail-media-original-src]');
+                const badge = document.querySelector('[data-detail-progressive-badge]');
+                return {
+                    progressiveState: img ? img.dataset.detailMediaProgressive : null,
+                    badgeHidden: badge ? badge.hidden : null,
+                    badgeState: badge ? badge.dataset.state : null,
+                    badgeText: badge ? badge.textContent.trim() : null,
+                };
+            }""")
+            assert err_rerender["progressiveState"] == "error", err_rerender
+            assert err_rerender["badgeHidden"] is False, err_rerender
+            assert err_rerender["badgeState"] == "error", err_rerender
+            assert "原图加载失败，已保留预览图" in (err_rerender["badgeText"] or ""), err_rerender
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(100)
+
+            # 2. B3 .psd 双击直出 w=2048 WebP 预览，零 /media 裸原图预载、零错误角标、零 /api/asset-content
             page.locator(".asset-card", has_text="layer_test.psd").first.dblclick()
             page.wait_for_selector(".asset-detail-viewer", timeout=10000)
-            page.wait_for_timeout(150)
+            page.wait_for_timeout(200)
             psd_ui = page.evaluate("""() => {
                 const v = document.querySelector('.asset-detail-viewer');
                 const img = v?.querySelector('img');
+                const badge = v?.querySelector('[data-detail-progressive-badge]');
                 return {
                     className: v?.className || '',
                     hasUnsupported: Boolean(v?.querySelector('[data-detail-unsupported-card]')),
                     imgSrc: img?.getAttribute('src') || null,
+                    hasOriginalSrcAttr: Boolean(img?.hasAttribute('data-detail-media-original-src')),
+                    hasBadge: Boolean(badge),
                 };
             }""")
             assert "asset-detail-type-image" in psd_ui["className"], psd_ui
             assert psd_ui["hasUnsupported"] is False
-            assert psd_ui["imgSrc"] is not None
+            assert psd_ui["imgSrc"] is not None and "/api/media-preview?" in psd_ui["imgSrc"] and "asset_id=psd_1" in psd_ui["imgSrc"], psd_ui
+            assert psd_ui["hasOriginalSrcAttr"] is False, psd_ui
+            assert psd_ui["hasBadge"] is False, psd_ui
+            assert psd_media_hits == [], f".psd 不得发起 /media 裸原图预载: {psd_media_hits}"
             page.keyboard.press("Escape")
             page.wait_for_timeout(100)
 
