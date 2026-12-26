@@ -633,7 +633,12 @@ function renderDetailMediaCanvasNode(source, item){
     const grouped = Boolean(group);
     const selected = !grouped && detailMediaCanvasSelectedIds().has(item.id);
     const selectedViaGroup = Boolean(group && detailMediaCanvasSelectedIds().has(group.id)); const hasVideoPlayer = type === 'video';
+    const edit = (item.reference_edit && typeof item.reference_edit === 'object')
+        ? item.reference_edit
+        : (item.edit && typeof item.edit === 'object' ? item.edit : null);
     const previewFallback = type === 'workflow' ? '' : assetPreviewUrl(url, 2048, item);
+    const progressivePreview = type === 'image' && !edit && previewFallback && previewFallback !== url ? previewFallback : '';
+    const progressiveAssetKey = String(assetId || item.id || '');
     const videoSource = type === 'video' ? assetVideoUrl(url, item) : '';
     const jumpTarget = active && detailViewerState.startTime != null
         && Number.isFinite(Number(detailViewerState.startTime))
@@ -643,23 +648,30 @@ function renderDetailMediaCanvasNode(source, item){
     const videoSrcWithJump = jumpTarget != null && videoSource && !videoSource.includes('#t=')
         ? `${videoSource}#t=${jumpTarget}`
         : videoSource;
-    const edit = (item.reference_edit && typeof item.reference_edit === 'object')
-        ? item.reference_edit
-        : (item.edit && typeof item.edit === 'object' ? item.edit : null);
+    const initialImgSrc = progressivePreview || url;
+    const progressiveAttrs = progressivePreview
+        ? `data-detail-media-original-src="${escapeAttr(url)}" data-detail-media-asset-id="${escapeAttr(progressiveAssetKey)}" data-detail-media-progressive="loading" data-detail-media-preview-src="${escapeAttr(progressivePreview)}"`
+        : `data-detail-media-preview-fallback="${escapeAttr(previewFallback)}"`;
     const media = type === 'workflow'
         ? workflowThumb(item)
         : type === 'video'
             ? `<video class="asset-detail-media-node-content asset-detail-player" src="${escapeAttr(videoSrcWithJump)}" playsinline preload="${active ? 'auto' : 'metadata'}" data-detail-media-natural="${escapeAttr(item.id)}"></video>`
             : (edit
                 ? renderMediaNodeParametricSvg(item, edit, url, previewFallback)
-                : `<img class="asset-detail-media-node-content" src="${escapeAttr(url)}" data-detail-media-preview-fallback="${escapeAttr(previewFallback)}" data-preview-fallback="${escapeAttr(item.name || '图片')}" data-detail-media-natural="${escapeAttr(item.id)}" alt="${escapeAttr(item.name || '素材')}" draggable="false" loading="eager" decoding="async">`);
+                : `<img class="asset-detail-media-node-content" src="${escapeAttr(initialImgSrc)}" ${progressiveAttrs} data-preview-fallback="${escapeAttr(item.name || '图片')}" data-detail-media-natural="${escapeAttr(item.id)}" alt="${escapeAttr(item.name || '素材')}" draggable="false" loading="eager" decoding="async">`);
+    const progressiveBadge = progressivePreview
+        ? `<div class="asset-detail-progressive-badge" data-detail-progressive-badge="${escapeAttr(item.id)}" data-state="loading" role="status" aria-live="polite"><span class="asset-detail-progressive-dot" aria-hidden="true"></span><span>高清原图加载中…</span></div>`
+        : '';
+    const clipAspectStyle = type === 'image' && box.width > 0 && box.height > 0
+        ? ` style="aspect-ratio:${Math.round(box.width)} / ${Math.round(box.height)}"`
+        : '';
     const centerPlay = type === 'video'
         ? `<div class="asset-detail-video-center-play-socket" aria-hidden="true"><button class="asset-detail-video-center-play hw-play-capsule" type="button" data-detail-video-action="toggle" data-detail-video-for="${escapeAttr(item.id)}" aria-label="播放视频" title="播放 / 暂停（Space）"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></button></div>`
         : '';
     const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9">${media}${centerPlay}</div>` : ''; const videoControls = hasVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
     const handles = ['nw','n','ne','e','se','s','sw','w'].map(direction => `<span class="asset-detail-media-resize-handle handle-${direction}" data-detail-media-resize="${direction}" aria-hidden="true"></span>`).join('');
     return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${hasVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${hasVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
-        ${hasVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip">${media}${centerPlay}</div>`}${hasVideoPlayer ? '' : handles}
+        ${hasVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip"${clipAspectStyle}>${media}${progressiveBadge}${centerPlay}</div>`}${hasVideoPlayer ? '' : handles}
     </article>`;
 }
 function renderDetailMediaCanvasGroup(group){
@@ -828,11 +840,15 @@ function captureDetailMediaCanvasNaturalSize(event){
     item.natural_w = width;
     item.natural_h = height; if(detailViewerType(detailViewerState.source,item) === 'video') return; // 固定 16:9 contain 画框不随源尺寸重排。
     const currentBox = detailViewerState.mediaCanvasLayout?.[id];
+    const clipEl = media.closest?.('.asset-detail-media-node-clip');
+    if(clipEl && width > 0 && height > 0) clipEl.style.aspectRatio = `${width} / ${height}`;
+    let ratioChanged = true;
     if(currentBox){
         const naturalRatio = width / height;
         const currentRatio = (Number(currentBox.width) || 1) / (Number(currentBox.height) || 1);
+        ratioChanged = Math.abs(currentRatio - naturalRatio) > 0.03;
         // 若未经用户手动缩放，或者宽高比与自然比例失真超过 3%，立即按真实自然比例重设宽高并贴合
-        if(!currentBox.userResized || Math.abs(currentRatio - naturalRatio) > 0.03){
+        if((!currentBox.userResized && media.dataset.detailMediaProgressive !== 'original') || ratioChanged){
             const maxDim = Math.max(360, Math.min(1600, Math.max(Number(currentBox.width) || 0, Number(currentBox.height) || 0, 800)));
             let newWidth, newHeight;
             if(width >= height){
@@ -851,11 +867,94 @@ function captureDetailMediaCanvasNaturalSize(event){
             syncDetailMediaCanvasGeometryDom();
         }
     }
-    if(detailViewerState.mediaCanvasLayout?.[id]?.auto && naturalChanged){
+    if(detailViewerState.mediaCanvasLayout?.[id]?.auto && naturalChanged && (ratioChanged || media.dataset.detailMediaProgressive !== 'original')){
         arrangeDetailMediaCanvasItems('grid', false);
         renderDetailViewer();
         requestAnimationFrame(fitDetailMediaCanvas);
     }
+    if(media.dataset.detailMediaProgressive === 'fallback-original'){
+        media.dataset.detailMediaProgressive = 'original';
+        const badge = media.closest?.('[data-detail-media-canvas-node]')?.querySelector?.('[data-detail-progressive-badge]');
+        if(badge){ badge.hidden = true; badge.dataset.state = 'done'; }
+    }
+}
+let detailProgressiveGeneration = 0;
+const detailProgressivePreloads = new Map();
+function cancelDetailMediaProgressiveUpgrades(){
+    detailProgressiveGeneration += 1;
+    detailProgressivePreloads.forEach(entry => {
+        entry.aborted = true;
+        if(entry.loader){
+            entry.loader.onload = null;
+            entry.loader.onerror = null;
+        }
+    });
+    detailProgressivePreloads.clear();
+}
+function hydrateDetailMediaCanvasProgressive(root=document, createImage=null){
+    if(!detailViewerState.open){
+        cancelDetailMediaProgressiveUpgrades();
+        return;
+    }
+    const imgs = [...(root?.querySelectorAll?.('img[data-detail-media-original-src][data-detail-media-progressive="loading"]') || [])];
+    const activeKeys = new Set();
+    imgs.forEach(img => {
+        const node = img.closest?.('[data-detail-media-canvas-node]');
+        const nodeId = String(node?.dataset?.detailMediaCanvasNode || img.dataset.detailMediaNatural || '');
+        const assetId = String(img.dataset.detailMediaAssetId || nodeId);
+        const originalSrc = String(img.dataset.detailMediaOriginalSrc || '');
+        if(!originalSrc || !assetId) return;
+        const key = `${nodeId}::${assetId}::${originalSrc}`;
+        activeKeys.add(key);
+        const existing = detailProgressivePreloads.get(key);
+        if(existing && !existing.aborted && existing.img === img) return;
+        if(existing){
+            existing.aborted = true;
+            if(existing.loader){ existing.loader.onload = null; existing.loader.onerror = null; }
+        }
+        const gen = ++detailProgressiveGeneration;
+        const loader = typeof createImage === 'function' ? createImage() : new Image();
+        const entry = {gen, aborted:false, img, assetId, originalSrc, loader};
+        detailProgressivePreloads.set(key, entry);
+        loader.onload = () => {
+            if(detailProgressivePreloads.get(key) === entry) detailProgressivePreloads.delete(key);
+            if(entry.aborted || !detailViewerState.open) return;
+            if(img.isConnected === false) return;
+            if(String(img.dataset.detailMediaAssetId || '') !== assetId) return;
+            if(String(img.dataset.detailMediaOriginalSrc || '') !== originalSrc) return;
+            if(img.dataset.detailMediaProgressive !== 'loading') return;
+            img.dataset.detailMediaProgressive = 'original';
+            img.src = originalSrc;
+            const badge = node?.querySelector?.('[data-detail-progressive-badge]');
+            if(badge){
+                badge.hidden = true;
+                badge.dataset.state = 'done';
+            }
+        };
+        loader.onerror = () => {
+            if(detailProgressivePreloads.get(key) === entry) detailProgressivePreloads.delete(key);
+            if(entry.aborted || !detailViewerState.open) return;
+            if(img.isConnected === false) return;
+            if(String(img.dataset.detailMediaAssetId || '') !== assetId) return;
+            if(img.dataset.detailMediaProgressive !== 'loading') return;
+            img.dataset.detailMediaProgressive = 'preview-fallback';
+            const badge = node?.querySelector?.('[data-detail-progressive-badge]');
+            if(badge){
+                badge.hidden = false;
+                badge.dataset.state = 'error';
+                const textNode = badge.querySelector('span:last-child');
+                if(textNode) textNode.textContent = '原图加载失败，已保留预览图';
+            }
+        };
+        loader.src = originalSrc;
+    });
+    [...detailProgressivePreloads.entries()].forEach(([key, entry]) => {
+        if(!activeKeys.has(key)){
+            entry.aborted = true;
+            if(entry.loader){ entry.loader.onload = null; entry.loader.onerror = null; }
+            detailProgressivePreloads.delete(key);
+        }
+    });
 }
 function detailMediaCanvasInitialLibraryScope(originTab=activeTab){
     const board = assetBoardById(originTab);
@@ -1247,6 +1346,7 @@ function observeDetailMediaCanvasViewport(){
         if(videoDock) detailMediaCanvasResizeObserver?.observe?.(videoDock);
     }
     scheduleDetailMediaVideoDockPosition();
+    hydrateDetailMediaCanvasProgressive();
 }
 function fitDetailMediaCanvas(){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
@@ -2797,8 +2897,12 @@ export {
     refreshDetailMediaCanvasLibraryGrid,
     refreshDetailMediaCanvasSidebarDetail,
     renderDetailMediaCanvas,
+    renderDetailMediaCanvasNode,
     renderDetailMediaCanvasLibrary,
     renderDetailMediaCanvasToolbar,
+    hydrateDetailMediaCanvasProgressive,
+    cancelDetailMediaProgressiveUpgrades,
+    captureDetailMediaCanvasNaturalSize,
     saveDetailReferenceCanvas,
     detailMediaCanvasSingleSelectedImageItem,
     selectDetailMediaCanvasItem,

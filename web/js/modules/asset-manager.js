@@ -934,15 +934,15 @@ Know it will pass,
 
 And strength you will gain.`;
 const ASSET_EDITABLE_TEXT_EXTENSIONS = new Set(['txt','md','markdown','csv','tsv','json','xml','yaml','yml','html','htm','srt','vtt','ass','ssa']);
-const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr']);
-const ASSET_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr',...ASSET_DOCUMENT_PREVIEW_EXTENSIONS,...ASSET_3D_PREVIEW_EXTENSIONS,...ASSET_FONT_PREVIEW_EXTENSIONS,...ASSET_AUDIO_PREVIEW_EXTENSIONS]);
+const ASSET_IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','ai','cdr']); const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set([...ASSET_IMAGE_EXTENSIONS]); const ASSET_BINARY_NON_TEXT_EXTENSIONS = new Set(['zip','psd','aep']);
+const ASSET_PREVIEW_EXTENSIONS = new Set([...ASSET_IMAGE_EXTENSIONS,...ASSET_DOCUMENT_PREVIEW_EXTENSIONS,...ASSET_3D_PREVIEW_EXTENSIONS,...ASSET_FONT_PREVIEW_EXTENSIONS,...ASSET_AUDIO_PREVIEW_EXTENSIONS]);
 const ASSET_BROWSER_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','svg','avif']);
 const ASSET_VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','m4v','avi','mkv','flv','mts','m2ts','wmv','mpeg','mpg','ts','mxf','vob','ogv','3gp']);
 const ASSET_BROWSER_VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','m4v']);
 const LOCAL_MEDIA_EXTS = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif|avif|jxl|raw|svg|eps|psd|ai|cdr|pdf|txt|csv|tsv|json|xml|html?|md|rtf|docx?|odt|pptx?|odp|xlsx?|ods|stl|3mf|obj|fbx|gltf|glb|usd|usdz|step|stp|iges|igs|dxf|ply|3ds|dae|ifc|wrl|vrml|blend|c4d|max|ma|mb|ttf|otf|ttc|otc|woff2?|mp4|webm|mov|m4v|avi|mkv|flv|mts|m2ts|wmv|mpeg|mpg|ts|mxf|vob|ogv|3gp|mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/i;
 const SEARCH_INPUT_IDS = new Set(['registrySearch','assetSearch','workflowSearch','promptSearch','localSearch','localUploadSearch','canvasAssetSearch']);
 
-function refreshIcons(){ if(window.lucide) lucide.createIcons(); }
+function refreshIcons(){ if(typeof hydrateDetailUnsupportedPreview === 'function') hydrateDetailUnsupportedPreview(); if(window.lucide) lucide.createIcons(); }
 function markIndexState(state=''){
     currentIndexState = String(state || '');
     const el = currentStatusElement();
@@ -1859,11 +1859,18 @@ const {
 function assetKind(item){
     if(workflowSourceId(item)) return 'workflow';
     const url = String(item?.url || '').toLowerCase();
+    const ext = assetFileExtension(item);
     const kind = String(item?.kind || item?.type || '').toLowerCase();
-    if(kind.includes('video') || ASSET_VIDEO_EXTENSIONS.has(assetFileExtension(item)) || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video';
-    if(kind.includes('audio') || /\.(mp3|wav|flac|ogg|m4a)(\?|#|$)/.test(url)) return 'audio';
-    if(kind.includes('text') || kind.includes('workflow') || kind.includes('document') || kind.includes('project_file') || /\.(txt|json|csv|srt|vtt|md|zip|psd|aep|blend)(\?|#|$)/.test(url)) return 'text';
-    return 'image';
+    const mime = String(item?.mime_type || item?.mimeType || item?.mime || item?.content_type || item?.metadata?.mime_type || '').toLowerCase();
+    if(kind.includes('video') || ASSET_VIDEO_EXTENSIONS.has(ext) || mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video';
+    if(kind.includes('audio') || ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(ext) || mime.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/.test(url)) return 'audio';
+    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(ext) || kind === 'lut') return 'lut';
+    if(ASSET_3D_PREVIEW_EXTENSIONS.includes(ext) || kind === 'model') return 'model';
+    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(ext) || kind === 'font') return 'font';
+    if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(ext)) return 'other';
+    if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(ext) || ASSET_OFFICE_PREVIEW_EXTENSIONS.has(ext) || ext === 'pdf' || kind.includes('text') || kind.includes('workflow') || kind.includes('document') || /\.(txt|json|csv|srt|vtt|md)(\?|#|$)/.test(url)) return 'text';
+    if(ASSET_IMAGE_EXTENSIONS.has(ext) || mime.startsWith('image/') || (!ext && kind === 'image')) return 'image';
+    return 'other';
 }
 function assetClassificationEntriesForLibrary(lib=activeAssetLibrary()){
     const items = [];
@@ -1909,7 +1916,7 @@ function assetPreviewUrl(url, w=256, item={}){
     }
     const params = new URLSearchParams({w:String(width)});
     params.set('rv', ASSET_PREVIEW_RENDER_VERSION);
-    if(item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
+    if(item?.id && !item?.is_remote){
         params.set('asset_id', String(item.id));
         const fingerprint = typeof assetPreviewVersionFingerprint === 'function' ? assetPreviewVersionFingerprint(item) : '';
         if(fingerprint) params.set('v', fingerprint);
@@ -1963,12 +1970,9 @@ function workflowThumb(item){
     return `<div class="asset-file-icon workflow-file-icon"><i data-lucide="workflow"></i><span>${escapeHtml(workflowKindLabel(item))}</span></div>`;
 }
 function localItemKind(item){
-    // 共享文件夹的 item 已带 kind；兜底按名称判断
+    // 共享文件夹的 item 已带 kind；兜底复用统一 assetKind 映射，不再把未知扩展名误判为图片
     if(item && item.kind) return item.kind;
-    const name = String(item?.name || '').toLowerCase();
-    if(/\.(mp4|webm|mov|m4v|mkv)(\?|#|$)/i.test(name)) return 'video';
-    if(/\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/i.test(name)) return 'audio';
-    return 'image';
+    return assetKind(item);
 }
 function localObjectUrl(item){
     // 共享文件夹素材直接走后端 URL（局域网也可访问），不再用 createObjectURL
@@ -10956,18 +10960,18 @@ function detailViewerType(source, item={}){
     const extension = assetFileExtension(item);
     const kind = source === 'local' ? String(item.kind || localItemKind(item)).toLowerCase() : assetKind(item);
     if(source === 'prompt') return 'text';
-    if(source === 'workflow') return extension === 'json' ? 'text' : 'other';
+    if(source === 'workflow') return extension === 'json' ? 'text' : 'unsupported';
     if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(extension) || kind === 'lut') return 'lut';
-    if(ASSET_3D_PREVIEW_EXTENSIONS.includes(extension)) return 'model';
-    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(extension)) return 'font';
+    if(ASSET_3D_PREVIEW_EXTENSIONS.includes(extension) || kind === 'model') return 'model';
+    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(extension) || kind === 'font') return 'font';
     if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(extension) || kind === 'audio') return 'audio';
     if(ASSET_VIDEO_EXTENSIONS.has(extension) || kind === 'video') return 'video';
-    if(ASSET_IMAGE_PREVIEW_EXTENSIONS.has(extension)) return 'image';
     if(extension === 'pdf') return 'pdf';
     if(ASSET_OFFICE_PREVIEW_EXTENSIONS.has(extension)) return 'office';
+    if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(extension)) return 'unsupported';
     if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(extension) || kind === 'text') return 'text';
-    if(assetSupportsImagePreview(item) || kind === 'image') return 'image';
-    return 'other';
+    if(ASSET_IMAGE_EXTENSIONS.has(extension) || kind === 'image') return 'image';
+    return 'unsupported';
 }
 function detailViewerSourceLabel(source, item={}){
     if(source === 'registry') return item.storage_root_name || '统一资产';
@@ -11767,6 +11771,31 @@ async function savePromptTreeEdit(){
     setStatus('已保存');
 }
 document.addEventListener('error', event => {
+    const progressive = event.target?.closest?.('img[data-detail-media-progressive]');
+    if(progressive){
+        const originalSrc = progressive.dataset.detailMediaOriginalSrc || '';
+        const node = progressive.closest?.('[data-detail-media-canvas-node]');
+        const badge = node?.querySelector?.('[data-detail-progressive-badge]');
+        if(progressive.dataset.detailMediaPreviewFailed !== '1' && originalSrc && progressive.getAttribute('src') !== originalSrc){
+            progressive.dataset.detailMediaPreviewFailed = '1';
+            progressive.dataset.detailMediaProgressive = 'fallback-original';
+            if(badge){
+                badge.hidden = false;
+                badge.dataset.state = 'loading';
+                const textNode = badge.querySelector('span:last-child');
+                if(textNode) textNode.textContent = '预览失败，正在加载原图…';
+            }
+            progressive.src = originalSrc;
+            return;
+        }
+        progressive.dataset.detailMediaProgressive = 'error';
+        if(badge){
+            badge.hidden = false;
+            badge.dataset.state = 'error';
+            const textNode = badge.querySelector('span:last-child');
+            if(textNode) textNode.textContent = '图片加载失败';
+        }
+    }
     const original = event.target?.closest?.('img[data-detail-media-preview-fallback]');
     if(original){
         const fallbackUrl = original.dataset.detailMediaPreviewFallback || '';
@@ -11792,6 +11821,224 @@ document.addEventListener('error', event => {
     queueMicrotask(() => replaceImageWithPreviewUnavailable(image));
 }, true);
 
+// ===== QIN-792：不支持预览格式详情卡片与渐进加载样式（置于 6355 行之后以保持存量 select 行号基线） =====
+function ensureQin792PreviewStyles(){
+    if(typeof document === 'undefined' || !document.head) return;
+    if(document.getElementById('gw-qin-792-preview-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'gw-qin-792-preview-styles';
+    style.textContent = `
+.asset-detail-type-unsupported .asset-detail-thumbnail-fallback {
+    width: min(560px, calc(100% - 24px));
+    height: auto;
+    min-height: 0;
+    margin: auto;
+    border-radius: 12px;
+    border: 1px solid rgba(223, 195, 132, 0.28);
+    background: var(--panel, #171a1f);
+    color: var(--text, #eef1f5);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
+    overflow: hidden;
+}
+html[data-theme="light"] .asset-detail-type-unsupported .asset-detail-thumbnail-fallback {
+    border-color: rgba(24, 34, 48, 0.16);
+    background: #ffffff;
+    color: #182230;
+    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12);
+}
+.asset-detail-unsupported-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    padding: 28px 24px;
+    box-sizing: border-box;
+    width: 100%;
+}
+.asset-detail-unsupported-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(223, 195, 132, 0.14);
+    color: var(--accent, #dfc384);
+    border: 1px solid rgba(223, 195, 132, 0.3);
+}
+html[data-theme="light"] .asset-detail-unsupported-icon {
+    background: rgba(15, 23, 42, 0.06);
+    color: #1e293b;
+    border-color: rgba(15, 23, 42, 0.14);
+}
+.asset-detail-unsupported-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+    word-break: break-word;
+}
+.asset-detail-unsupported-meta {
+    width: 100%;
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    text-align: left;
+    font-size: 12px;
+    box-sizing: border-box;
+}
+html[data-theme="light"] .asset-detail-unsupported-meta {
+    background: #f5f7fa;
+    border-color: rgba(15, 23, 42, 0.1);
+}
+.asset-detail-unsupported-meta-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+}
+.asset-detail-unsupported-meta-row span {
+    color: var(--muted, #9aa4b2);
+    flex-shrink: 0;
+}
+html[data-theme="light"] .asset-detail-unsupported-meta-row span {
+    color: #526071;
+}
+.asset-detail-unsupported-meta-row strong {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.asset-detail-unsupported-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+}
+.asset-detail-unsupported-actions .hw-btn,
+.asset-detail-unsupported-actions a.hw-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    text-decoration: none;
+    border: 1px solid rgba(223, 195, 132, 0.36);
+    background: rgba(223, 195, 132, 0.12);
+    color: inherit;
+    cursor: pointer;
+}
+html[data-theme="light"] .asset-detail-unsupported-actions .hw-btn,
+html[data-theme="light"] .asset-detail-unsupported-actions a.hw-btn {
+    border-color: rgba(15, 23, 42, 0.2);
+    background: #eef2f6;
+    color: #0f172a;
+}
+.asset-detail-progressive-badge {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 24px);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 1.3;
+    color: #f3f6fa;
+    background: rgba(14, 18, 24, 0.82);
+    border: 1px solid rgba(223, 195, 132, 0.42);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.asset-detail-progressive-badge[hidden] { display: none; }
+.asset-detail-progressive-badge[data-state="error"] {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(69, 14, 18, 0.88);
+    color: #fee2e2;
+}
+html[data-theme="light"] .asset-detail-progressive-badge {
+    color: #0f172a;
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(15, 23, 42, 0.2);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+html[data-theme="light"] .asset-detail-progressive-badge[data-state="error"] {
+    color: #991b1b;
+    background: rgba(254, 242, 242, 0.96);
+    border-color: rgba(220, 38, 38, 0.4);
+}
+.asset-detail-progressive-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent, #dfc384);
+    flex-shrink: 0;
+}
+.asset-detail-progressive-badge[data-state="error"] .asset-detail-progressive-dot {
+    background: #ef4444;
+}
+@media (max-width: 760px) {
+    .asset-detail-unsupported-card { padding: 20px 16px; gap: 10px; }
+    .asset-detail-progressive-badge { right: 8px; bottom: 8px; font-size: 11px; padding: 4px 8px; }
+}
+`;
+    document.head.appendChild(style);
+}
+function renderDetailUnsupportedCardHtml(source, item={}){
+    const ext = assetFileExtension(item);
+    const extBadge = ext ? `.${ext.toUpperCase()}` : '';
+    const title = extBadge ? `暂不支持预览 ${extBadge} 格式` : '暂不支持预览该格式';
+    const sizeText = typeof formatFileSize === 'function' ? formatFileSize(item.size || 0) : `${Number(item.size || 0)} B`;
+    const pathText = String(item.relative_path || item.relativePath || item.path || item.name || '未知路径');
+    const url = typeof detailViewerUrl === 'function' ? detailViewerUrl(source, item) : String(item.url || '');
+    const canReveal = !item.is_remote && typeof detailViewerFileParams === 'function' && detailViewerFileParams(source, item).toString().length > 0;
+    return `<div class="asset-detail-unsupported-card" data-detail-unsupported-card data-unsupported-ext="${escapeAttr(ext || 'unknown')}">
+        <div class="asset-detail-unsupported-icon" aria-hidden="true"><i data-lucide="file-question"></i></div>
+        <h3 class="asset-detail-unsupported-title">${escapeHtml(title)}</h3>
+        <div class="asset-detail-unsupported-meta">
+            <div class="asset-detail-unsupported-meta-row"><span>文件名称</span><strong title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || '未命名素材')}</strong></div>
+            <div class="asset-detail-unsupported-meta-row"><span>文件大小</span><strong>${escapeHtml(sizeText)}</strong></div>
+            <div class="asset-detail-unsupported-meta-row"><span>文件路径</span><strong title="${escapeAttr(pathText)}">${escapeHtml(pathText)}</strong></div>
+        </div>
+        <div class="asset-detail-unsupported-actions">
+            ${url ? `<a class="hw-btn" href="${escapeAttr(url)}" target="_blank" rel="noopener" download="${escapeAttr(item.name || '')}" data-detail-unsupported-download><i data-lucide="download"></i><span>打开 / 下载原文件</span></a>` : ''}
+            ${canReveal ? `<button class="hw-btn" type="button" data-detail-file-reveal><i data-lucide="folder-search"></i><span>定位文件</span></button>` : ''}
+        </div>
+    </div>`;
+}
+function hydrateDetailUnsupportedPreview(){
+    ensureQin792PreviewStyles();
+    if(typeof document === 'undefined') return;
+    const overlay = document.querySelector('.asset-detail-viewer.asset-detail-type-unsupported');
+    if(overlay){
+        const fallback = overlay.querySelector('.asset-detail-thumbnail-fallback');
+        if(fallback && !fallback.querySelector('[data-detail-unsupported-card]')){
+            const item = detailViewerState.items?.[detailViewerState.index]
+                || (typeof detailViewerItem === 'function' ? detailViewerItem(detailViewerState.source, detailViewerState.id) : null)
+                || {};
+            fallback.innerHTML = renderDetailUnsupportedCardHtml(detailViewerState.source, item);
+        }
+    }
+    if(document.querySelector('.asset-detail-viewer [data-detail-media-original-src]')){
+        gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive');
+    }
+}
 // ===== QIN-635：JXL 能力探测、请求级回退与慢请求看门狗（置于 6355 行之后以保持存量 select 行号基线） =====
 // 使用 var + 函数提升，避免 6458 行之前调用点出现 TDZ ReferenceError。
 var REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;

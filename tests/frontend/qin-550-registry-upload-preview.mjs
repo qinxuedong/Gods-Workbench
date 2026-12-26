@@ -23,9 +23,9 @@ test('AC3：normalizeRegistryAsset 对 stored_name 条目构造 /media 回读地
     assert.match(body, /QIN-550/);
 });
 
-test('AC3：assetPreviewUrl 的 asset_id 模式条件放宽为 storage_root_id || stored_name', () => {
+test('AC3：assetPreviewUrl 的 asset_id 模式条件放宽为 item?.id && !item?.is_remote（QIN-792 演进）', () => {
     const body = functionBody('assetPreviewUrl');
-    assert.match(body, /item\?\.id && \(item\?\.storage_root_id \|\| item\?\.stored_name\) && !item\?\.is_remote/);
+    assert.match(body, /item\?\.id && !item\?\.is_remote/);
     assert.match(body, /params\.set\('asset_id', String\(item\.id\)\)/);
 });
 

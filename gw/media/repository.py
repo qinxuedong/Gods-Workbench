@@ -48,7 +48,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Literal
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 from uuid import uuid4
 
 from gw.core import storage
@@ -309,8 +309,67 @@ def _registry_path(asset_id: str) -> Path:
     return path
 
 
+_CONTROLLED_PREVIEW_ASSET_URL_RE = re.compile(
+    r"^/api/asset-registry/assets/([^/]+)/media$"
+)
+
+
+def _extract_controlled_url_asset_id(raw_url: str) -> str:
+    """从旧版受控站内相对媒体地址提取 asset_id；严禁外部/内网 URL 或越界路径。"""
+    text = str(raw_url or "").strip()
+    if not text:
+        return ""
+    if (
+        not text.startswith("/")
+        or text.startswith("//")
+        or "\\" in text
+        or "%5c" in text.lower()
+        or any(ord(ch) < 32 for ch in text)
+    ):
+        raise CleanroomException(
+            400, "INVALID_REQUEST", "url 仅接受受控站内相对路径，禁止外部或非法地址"
+        )
+    parsed = urlsplit(text)
+    if parsed.scheme or parsed.netloc:
+        raise CleanroomException(
+            400, "INVALID_REQUEST", "url 仅接受受控站内相对路径，禁止外部或非法地址"
+        )
+    match = _CONTROLLED_PREVIEW_ASSET_URL_RE.fullmatch(parsed.path)
+    if not match:
+        raise CleanroomException(
+            400, "INVALID_REQUEST", "url 不在受控媒体路径前缀内"
+        )
+    asset_id = unquote(match.group(1)).strip()
+    if (
+        not asset_id
+        or asset_id in (".", "..")
+        or "/" in asset_id
+        or "\\" in asset_id
+        or "\x00" in asset_id
+    ):
+        raise CleanroomException(400, "INVALID_REQUEST", "url 中的素材标识无效")
+    return asset_id
+
+
+def normalize_controlled_preview_url(payload: dict[str, Any]) -> dict[str, Any]:
+    """将受控站内相对 url= 参数安全归一化为 asset_id，复用既有缓存键与白名单校验。"""
+    if not payload or any(
+        payload.get(key)
+        for key in ("asset_id", "path", "inbox_file", "collect_inbox_file")
+    ):
+        return payload
+    raw_url = str(payload.get("url") or "").strip()
+    if not raw_url:
+        return payload
+    asset_id = _extract_controlled_url_asset_id(raw_url)
+    normalized = dict(payload)
+    normalized.pop("url", None)
+    normalized["asset_id"] = asset_id
+    return normalized
+
+
 def _resolve_input(payload: dict[str, Any]) -> Path:
-    """解析输入：优先收集箱受控身份，其次 asset_id（走注册表），再次显式 path（必须落在允许根目录内）。
+    """解析输入：优先收集箱受控身份，其次 asset_id（走注册表），再次受控相对 url=，最后显式 path（必须落在允许根目录内）。
 
     内部调用方可传 ``_resolved_path``（PATH 对象，HTTP JSON 无法构造）跳过注册表
     回查：全库预热每项都要出图，重复 load 整份 asset_registry.json 会成为主要
@@ -332,6 +391,9 @@ def _resolve_input(payload: dict[str, Any]) -> Path:
     asset_id = str((payload or {}).get("asset_id") or "").strip()
     if asset_id:
         return _registry_path(asset_id)
+    raw_url = str((payload or {}).get("url") or "").strip()
+    if raw_url:
+        return _registry_path(_extract_controlled_url_asset_id(raw_url))
     raw_path = str((payload or {}).get("path") or "").strip()
     if not raw_path:
         raise CleanroomException(400, "INVALID_REQUEST", "缺少 asset_id 或 path")
