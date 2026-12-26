@@ -451,6 +451,11 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/episode-pipelines/{p}/orchestration/pause",
         "/api/episode-pipelines/{p}/orchestration/resume",
         "/api/episode-pipelines/{p}/orchestration/cancel",
+        # 2026-12-26 QIN-785（issue #1125，PM 扩围批准）：制片页 S5 动态样片/单镜生成与 S6 母带导出端点。
+        "/api/episode-pipelines/{p}/animatic",
+        "/api/episode-pipelines/{p}/export",
+        "/api/episode-pipelines/{p}/shots/{p}",
+        "/api/episode-pipelines/{p}/shots/{p}/generate",
         # 2026-09-25 Phase 11 B8：提示词条目能力统一失败关闭。
         "/api/prompt-libraries/items",
         "/api/prompt-libraries/items/delete",
