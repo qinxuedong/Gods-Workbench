@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1164,
+  "authorization_basis": "GitHub Issue #1164 (QIN-806), 素材删除改为原地增量移除、409 自动重试、即时响应、提示自动收回与仅选中显示删除按钮",
+  "files": [
+    "web/js/modules/asset-manager/recycle.js",
+    "web/js/modules/asset-manager.js",
+    "web/css/pages/asset-manager.css",
+    "web/css/pages/asset-vault.css",
+    "tests/frontend/qin-806-asset-delete-incremental-cas-and-selected-only.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1164.json"
+  ],
+  "notes": "新增 QIN-806 专项前端行为测试并登记至 node-files.txt；实现原地增量移除、虚拟滚动重排保位、409 allSettled 轻读重试 1 次、404 幽灵移除、0ms 缓存弹窗防连点与仅选中显示删除按钮。"
+}

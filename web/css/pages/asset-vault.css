@@ -2021,6 +2021,12 @@ html[data-theme="light"] body .registry-card-recycle:hover:not(:disabled) {
   background-image: none !important;
   color: var(--gw-error) !important;
 }
+html[data-theme="light"] body .registry-card.is-deleting,
+html[data-theme="light"] body .registry-list-row.is-deleting {
+  opacity: .46 !important;
+  filter: grayscale(.65) !important;
+  pointer-events: none !important;
+}
 html[data-theme="light"] body .registry-aspect-original .registry-card.asset-type-video .asset-thumb,
 html[data-theme="light"] body .registry-card.asset-type-video .asset-thumb {
   background: var(--gw-control-bg) !important;
