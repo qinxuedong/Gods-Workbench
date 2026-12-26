@@ -25,6 +25,7 @@ import hashlib
 import json
 import math
 import re
+import struct
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,24 @@ from gw.core.errors import CleanroomException
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
 
 VIDEO_SUFFIXES = frozenset(".mp4 .mov .mkv .avi .webm .m4v .flv .wmv".split())
+IMAGE_PROBE_SUFFIXES = frozenset(
+    ".jpg .jpeg .png .gif .webp .bmp .tif .tiff .heic .heif .avif .jxl .psd .hdr .exr .ico".split()
+)
+AUDIO_PROBE_SUFFIXES = frozenset(
+    ".mp3 .wav .flac .aac .ogg .m4a .aiff .aif .wma .opus".split()
+)
+IMAGE_HEADER_READ_BYTES = 64 * 1024
+_JPEG_MAX_MARKERS = 256
+_JPEG_MAX_SCAN_BYTES = 4 * 1024 * 1024
+_WAV_MAX_CHUNKS = 64
+_WAV_PCM_CODECS = {
+    (1, 8): "pcm_u8",
+    (1, 16): "pcm_s16le",
+    (1, 24): "pcm_s24le",
+    (1, 32): "pcm_s32le",
+    (3, 32): "pcm_f32le",
+    (3, 64): "pcm_f64le",
+}
 FFPROBE_TIMEOUT = 20
 FFMPEG_TIMEOUT = 120
 #: 旧版分镜根（QIN-510 前固定目录）；只读与删除兼容，新人不再写入。
@@ -385,6 +404,517 @@ def probe_jxl_metadata(path: Path) -> dict[str, Any] | None:
         return None
     metadata = _parse_jxl_header(prefix)
     return metadata if metadata is not None else _probe_jxl_ffprobe(path)
+
+
+def _positive_int(raw: Any) -> int | None:
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _positive_float(raw: Any) -> float | None:
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+_JPEG_DCT_SOF_MARKERS = frozenset(
+    {0xC0, 0xC1, 0xC2, 0xC5, 0xC6, 0xC9, 0xCA, 0xCD, 0xCE}
+)
+_JPEG_LOSSLESS_SOF_MARKERS = frozenset({0xC3, 0xC7, 0xCB, 0xCF})
+_JPEG_SOF_MARKERS = _JPEG_DCT_SOF_MARKERS | _JPEG_LOSSLESS_SOF_MARKERS
+_JPEG_SCAN_CHUNK_BYTES = 8192
+
+
+def _parse_jpeg_dimensions(path: Path) -> tuple[int, int] | None:
+    """按段长跳转读取 JPEG SOF 尺寸，严格校验段结构与扫描上限，绝不解码像素或全文件读取。"""
+    bytes_read = 0
+
+    def _read_bounded(fp, size: int) -> bytes:
+        nonlocal bytes_read
+        if size <= 0:
+            return b""
+        remaining = _JPEG_MAX_SCAN_BYTES - bytes_read
+        if remaining <= 0:
+            return b""
+        chunk = fp.read(min(size, remaining))
+        bytes_read += len(chunk)
+        return chunk
+
+    def _skip_until_ff(fp) -> bool:
+        while bytes_read < _JPEG_MAX_SCAN_BYTES:
+            pos = fp.tell()
+            if pos >= _JPEG_MAX_SCAN_BYTES:
+                return False
+            chunk = _read_bounded(fp, _JPEG_SCAN_CHUNK_BYTES)
+            if not chunk:
+                return False
+            idx = chunk.find(b"\xff")
+            if idx != -1:
+                fp.seek(pos + idx + 1)
+                return True
+        return False
+
+    def _next_marker_byte(fp) -> int | None:
+        while bytes_read < _JPEG_MAX_SCAN_BYTES:
+            if fp.tell() >= _JPEG_MAX_SCAN_BYTES:
+                return None
+            byte = _read_bounded(fp, 1)
+            if not byte:
+                return None
+            if byte != b"\xff":
+                return byte[0]
+        return None
+
+    try:
+        with path.open("rb") as fp:
+            if _read_bounded(fp, 2) != b"\xff\xd8":
+                return None
+            for _ in range(_JPEG_MAX_MARKERS):
+                if bytes_read >= _JPEG_MAX_SCAN_BYTES or fp.tell() >= _JPEG_MAX_SCAN_BYTES:
+                    return None
+                if not _skip_until_ff(fp):
+                    return None
+                marker = _next_marker_byte(fp)
+                if marker is None:
+                    return None
+                if marker == 0x00 or marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                    continue
+                if marker in (0xD9, 0xDA):  # EOI / SOS：进入扫描数据前停止
+                    return None
+                length_bytes = _read_bounded(fp, 2)
+                if len(length_bytes) != 2:
+                    return None
+                seg_len = struct.unpack(">H", length_bytes)[0]
+                if seg_len < 2:
+                    return None
+                payload_len = seg_len - 2
+                if marker in _JPEG_SOF_MARKERS:
+                    # ITU-T T.81：SOF 段长度至少 11 字节，且严格满足 seg_len == 8 + 3 * Nf。
+                    if seg_len < 11 or (seg_len - 8) % 3 != 0:
+                        return None
+                    sof_payload = _read_bounded(fp, payload_len)
+                    if len(sof_payload) != payload_len:
+                        return None
+                    precision = sof_payload[0]
+                    if marker in _JPEG_DCT_SOF_MARKERS:
+                        if precision not in (8, 12):
+                            return None
+                    elif not (2 <= precision <= 16):
+                        return None
+                    height, width = struct.unpack(">HH", sof_payload[1:5])
+                    num_components = sof_payload[5]
+                    if (
+                        width <= 0
+                        or height <= 0
+                        or num_components < 1
+                        or seg_len != 8 + 3 * num_components
+                    ):
+                        return None
+                    comp_ids: set[int] = set()
+                    for idx in range(num_components):
+                        offset = 6 + idx * 3
+                        comp_id = sof_payload[offset]
+                        hv = sof_payload[offset + 1]
+                        h_factor = (hv >> 4) & 0x0F
+                        v_factor = hv & 0x0F
+                        if (
+                            comp_id in comp_ids
+                            or not (1 <= h_factor <= 4)
+                            or not (1 <= v_factor <= 4)
+                        ):
+                            return None
+                        comp_ids.add(comp_id)
+                    return width, height
+                target_pos = fp.tell() + payload_len
+                if target_pos > _JPEG_MAX_SCAN_BYTES:
+                    return None
+                fp.seek(payload_len, 1)
+    except OSError:
+        return None
+    return None
+
+
+def _parse_image_header_prefix(data: bytes) -> dict[str, Any] | None:
+    """纯标准库解析常见栅格图固定头部，单次小块读取即可拿到宽高。"""
+    if len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        width, height = struct.unpack(">II", data[16:24])
+        if width > 0 and height > 0:
+            return {
+                "width": width,
+                "height": height,
+                "format": "png",
+                "codec": "png",
+                "metadata_source": "header",
+            }
+    if len(data) >= 10 and data[:6] in (b"GIF87a", b"GIF89a"):
+        width, height = struct.unpack("<HH", data[6:10])
+        if width > 0 and height > 0:
+            return {
+                "width": width,
+                "height": height,
+                "format": "gif",
+                "codec": "gif",
+                "metadata_source": "header",
+            }
+    if len(data) >= 26 and data[:2] == b"BM":
+        dib_size = struct.unpack("<I", data[14:18])[0]
+        if dib_size == 12 and len(data) >= 22:
+            width, height = struct.unpack("<HH", data[18:22])
+        elif dib_size >= 40:
+            width, raw_height = struct.unpack("<ii", data[18:26])
+            height = abs(raw_height)
+        else:
+            width = height = 0
+        if width > 0 and height > 0:
+            return {
+                "width": width,
+                "height": height,
+                "format": "bmp",
+                "codec": "bmp",
+                "metadata_source": "header",
+            }
+    if len(data) >= 30 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        chunk = data[12:16]
+        width = height = 0
+        if chunk == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+            width = struct.unpack("<H", data[26:28])[0] & 0x3FFF
+            height = struct.unpack("<H", data[28:30])[0] & 0x3FFF
+        elif chunk == b"VP8L" and data[20] == 0x2F:
+            bits = struct.unpack("<I", data[21:25])[0]
+            width = (bits & 0x3FFF) + 1
+            height = ((bits >> 14) & 0x3FFF) + 1
+        elif chunk == b"VP8X":
+            width = int.from_bytes(data[24:27], "little") + 1
+            height = int.from_bytes(data[27:30], "little") + 1
+        if width > 0 and height > 0:
+            return {
+                "width": width,
+                "height": height,
+                "format": "webp",
+                "codec": "webp",
+                "metadata_source": "header",
+            }
+    return None
+
+
+def _probe_image_pillow(path: Path) -> dict[str, Any] | None:
+    """复用 Pillow 惰性开图读头（不调用 load/verify，不解码像素）。"""
+    try:
+        from PIL import Image
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        with Image.open(path) as img:
+            width = _positive_int(img.size[0]) if img.size else None
+            height = _positive_int(img.size[1]) if img.size else None
+            if not width or not height:
+                return None
+            fmt = str(img.format or path.suffix.lstrip(".")).strip().lower() or None
+            mode = str(img.mode or "").strip() or None
+            result: dict[str, Any] = {
+                "width": width,
+                "height": height,
+                "metadata_source": "pillow",
+            }
+            if fmt:
+                result["format"] = fmt
+                result["codec"] = fmt
+            if mode:
+                result["color_mode"] = mode
+            return result
+    except Exception:  # noqa: BLE001 - 损坏图或不支持格式走后备/降级
+        return None
+
+
+def _probe_image_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """轻量头解析与 Pillow 均无法识别时，软回退 ffprobe 读单帧流元数据。"""
+    ffprobe = resolve_ffmpeg_tool("ffprobe").path
+    if not ffprobe:
+        return None, "FFPROBE_NOT_AVAILABLE"
+    try:
+        completed = subprocess.run(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height,codec_name,pix_fmt",
+                "-of",
+                "json",
+                str(path),
+            ],
+            capture_output=True,
+            timeout=FFPROBE_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return None, "IMAGE_PROBE_TIMEOUT"
+    except OSError:
+        return None, "IMAGE_PROBE_FAILED"
+    if completed.returncode != 0:
+        return None, "IMAGE_PROBE_FAILED"
+    try:
+        payload = json.loads(completed.stdout.decode("utf-8", "replace"))
+        streams = payload.get("streams") or []
+        stream = next(item for item in streams if isinstance(item, dict))
+    except (ValueError, StopIteration, TypeError, AttributeError):
+        return None, "IMAGE_PROBE_FAILED"
+    width = _positive_int(stream.get("width"))
+    height = _positive_int(stream.get("height"))
+    if not width or not height:
+        return None, "IMAGE_PROBE_FAILED"
+    codec = str(stream.get("codec_name") or "").strip().lower()
+    fmt = path.suffix.lstrip(".").lower() or codec
+    result: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "metadata_source": "ffprobe",
+    }
+    if fmt:
+        result["format"] = fmt
+    if codec:
+        result["codec"] = codec
+    pix_fmt = str(stream.get("pix_fmt") or "").strip()
+    if pix_fmt:
+        result["color_mode"] = pix_fmt
+    return result, None
+
+
+_PILLOW_NATIVE_IMAGE_SUFFIXES = frozenset(
+    ".jpg .jpeg .png .gif .webp .bmp .tif .tiff .ico".split()
+)
+
+
+def probe_image_metadata(path: Path) -> dict[str, Any]:
+    """提取图片技术元数据（width/height/format/codec），损坏或不可读时优雅降级。"""
+    suffix = path.suffix.lower()
+    if suffix == ".jxl":
+        jxl = probe_jxl_metadata(path)
+        if jxl and _positive_int(jxl.get("width")) and _positive_int(jxl.get("height")):
+            return {
+                "status": "complete",
+                "width": int(jxl["width"]),
+                "height": int(jxl["height"]),
+                "format": "jxl",
+                "codec": "jxl",
+                "metadata_source": str(jxl.get("metadata_source") or "jxl_header"),
+            }
+    try:
+        with path.open("rb") as image_file:
+            prefix = image_file.read(IMAGE_HEADER_READ_BYTES)
+    except OSError:
+        return {"status": "unavailable", "reason_code": "IMAGE_READ_FAILED"}
+    if not prefix:
+        return {"status": "unavailable", "reason_code": "IMAGE_PROBE_FAILED"}
+
+    parsed = _parse_image_header_prefix(prefix)
+    if parsed is None and prefix[:2] == b"\xff\xd8":
+        jpeg_dims = _parse_jpeg_dimensions(path)
+        if jpeg_dims is not None:
+            parsed = {
+                "width": jpeg_dims[0],
+                "height": jpeg_dims[1],
+                "format": "jpeg",
+                "codec": "jpeg",
+                "metadata_source": "header",
+            }
+    if parsed is None:
+        parsed = _probe_image_pillow(path)
+    if parsed is None:
+        parsed, reason_code = _probe_image_ffprobe(path)
+        if parsed is None:
+            if (
+                reason_code == "FFPROBE_NOT_AVAILABLE"
+                and suffix in _PILLOW_NATIVE_IMAGE_SUFFIXES
+            ):
+                reason_code = "IMAGE_PROBE_FAILED"
+            return {
+                "status": "unavailable",
+                "reason_code": reason_code or "IMAGE_PROBE_FAILED",
+            }
+    return {"status": "complete", **parsed}
+
+
+def _parse_wav_header(path: Path) -> dict[str, Any] | None:
+    """纯标准库解析标准 PCM/IEEE-Float WAV 头部，不读取音频数据载荷。"""
+    try:
+        file_size = path.stat().st_size
+        with path.open("rb") as fp:
+            riff = fp.read(12)
+            if len(riff) != 12 or riff[:4] != b"RIFF" or riff[8:12] != b"WAVE":
+                return None
+            audio_format = channels = sample_rate = byte_rate = block_align = (
+                bits_per_sample
+            ) = 0
+            data_size: int | None = None
+            for _ in range(_WAV_MAX_CHUNKS):
+                header = fp.read(8)
+                if len(header) != 8:
+                    break
+                chunk_id = header[:4]
+                chunk_size = struct.unpack("<I", header[4:8])[0]
+                if chunk_id == b"fmt ":
+                    if chunk_size < 16:
+                        return None
+                    fmt_data = fp.read(16)
+                    if len(fmt_data) != 16:
+                        return None
+                    (
+                        audio_format,
+                        channels,
+                        sample_rate,
+                        byte_rate,
+                        block_align,
+                        bits_per_sample,
+                    ) = struct.unpack("<HHIIHH", fmt_data)
+                    if chunk_size > 16:
+                        fp.seek(chunk_size - 16, 1)
+                elif chunk_id == b"data":
+                    if chunk_size == 0xFFFFFFFF:
+                        return None  # RF64 / 超 4GB 交给 ffprobe
+                    remaining = max(0, file_size - fp.tell())
+                    data_size = min(chunk_size, remaining)
+                    break
+                else:
+                    fp.seek(chunk_size, 1)
+                if chunk_size & 1:
+                    fp.seek(1, 1)
+    except OSError:
+        return None
+    codec = _WAV_PCM_CODECS.get((audio_format, bits_per_sample))
+    if (
+        not codec
+        or channels < 1
+        or sample_rate < 1
+        or bits_per_sample < 8
+        or bits_per_sample % 8 != 0
+        or not data_size
+    ):
+        return None
+    expected_block_align = channels * (bits_per_sample // 8)
+    expected_byte_rate = sample_rate * expected_block_align
+    if (
+        block_align != expected_block_align
+        or byte_rate != expected_byte_rate
+        or expected_byte_rate <= 0
+    ):
+        return None
+    duration = data_size / float(expected_byte_rate)
+    if not math.isfinite(duration) or duration <= 0:
+        return None
+    return {
+        "duration_sec": round(duration, 6),
+        "codec": codec,
+        "sample_rate": sample_rate,
+        "channels": channels,
+        "bit_rate": expected_byte_rate * 8,
+        "container": "wav",
+        "metadata_source": "wav_header",
+    }
+
+
+def _probe_audio_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """用 ffprobe 读取音频流与容器元数据（不解码整轨，显式 UTF-8）。"""
+    ffprobe = resolve_ffmpeg_tool("ffprobe").path
+    if not ffprobe:
+        return None, "FFPROBE_NOT_AVAILABLE"
+    try:
+        completed = subprocess.run(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=codec_name,duration,sample_rate,channels,bit_rate:format=duration,format_name,bit_rate",
+                "-of",
+                "json",
+                str(path),
+            ],
+            capture_output=True,
+            timeout=FFPROBE_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return None, "AUDIO_PROBE_TIMEOUT"
+    except OSError:
+        return None, "AUDIO_PROBE_FAILED"
+    if completed.returncode != 0:
+        return None, "AUDIO_PROBE_FAILED"
+    try:
+        payload = json.loads(completed.stdout.decode("utf-8", "replace"))
+    except (ValueError, TypeError):
+        return None, "AUDIO_PROBE_FAILED"
+    if not isinstance(payload, dict):
+        return None, "AUDIO_PROBE_FAILED"
+    streams = payload.get("streams") or []
+    stream = next((item for item in streams if isinstance(item, dict)), None)
+    fmt = payload.get("format") if isinstance(payload.get("format"), dict) else {}
+    if stream is None:
+        return None, "AUDIO_PROBE_FAILED"
+
+    codec = str(stream.get("codec_name") or "").strip().lower()
+    duration = _positive_float(stream.get("duration")) or _positive_float(
+        fmt.get("duration")
+    )
+    if duration is None or not codec:
+        return None, "AUDIO_PROBE_FAILED"
+    result: dict[str, Any] = {"metadata_source": "ffprobe"}
+    if duration is not None:
+        result["duration_sec"] = round(duration, 6)
+    if codec:
+        result["codec"] = codec
+    sample_rate = _positive_int(stream.get("sample_rate"))
+    if sample_rate is not None:
+        result["sample_rate"] = sample_rate
+    channels = _positive_int(stream.get("channels"))
+    if channels is not None:
+        result["channels"] = channels
+    bit_rate = _positive_int(stream.get("bit_rate")) or _positive_int(
+        fmt.get("bit_rate")
+    )
+    if bit_rate is not None:
+        result["bit_rate"] = bit_rate
+    raw_container = str(fmt.get("format_name") or path.suffix.lstrip(".")).strip()
+    if raw_container:
+        result["container"] = raw_container.split(",")[0].strip().lower()
+    return result, None
+
+
+def _is_complete_audio_metadata(meta: dict[str, Any] | None) -> bool:
+    if not isinstance(meta, dict):
+        return False
+    return (
+        _positive_float(meta.get("duration_sec")) is not None
+        and bool(str(meta.get("codec") or "").strip())
+    )
+
+
+def probe_audio_metadata(path: Path) -> dict[str, Any]:
+    """提取音频技术元数据（duration/codec/sample_rate/channels），异常优雅降级。"""
+    if path.suffix.lower() == ".wav":
+        wav = _parse_wav_header(path)
+        if wav is not None and _is_complete_audio_metadata(wav):
+            return {"status": "complete", **wav}
+    parsed, reason_code = _probe_audio_ffprobe(path)
+    if parsed is None or not _is_complete_audio_metadata(parsed):
+        return {
+            "status": "unavailable",
+            "reason_code": reason_code or "AUDIO_PROBE_FAILED",
+        }
+    return {"status": "complete", **parsed}
 
 
 def _storyboard_asset_id(asset_id: str) -> str:

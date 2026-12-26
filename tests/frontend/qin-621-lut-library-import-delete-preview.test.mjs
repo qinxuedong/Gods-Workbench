@@ -162,15 +162,16 @@ test('QIN-621 AC4：自定义样片优先进入绘制流程，加载失败才回
     }
 });
 
-test('QIN-621 AC1：资产总量查询携带 category=image,video，独立 LUT 看板携带 kind=lut', async () => {
+test('QIN-621 AC1：资产总量查询携带 7 类全量可见分类（排除 LUT），独立 LUT 看板携带 kind=lut', async () => {
     const restoreTimers = trackUnrefTimers();
     const host = await createAssetViewHost({ tab: 'registry' });
     try {
         const assetRequests = host.requests.filter(r => r.url.startsWith('/api/asset-registry/assets'));
         assert.ok(assetRequests.length > 0, '进入资产总量应发起列表查询');
+        const expectedCategories = 'image,video,audio,document,model,font,other';
         assert.ok(
-            assetRequests.some(r => r.url.includes('category=image%2Cvideo') || r.url.includes('category=image,video')),
-            `资产总量请求应携带 category=image,video，实际：${assetRequests.map(r => r.url).join('; ')}`,
+            assetRequests.some(r => new URL(r.url, 'http://localhost').searchParams.get('category') === expectedCategories),
+            `资产总量请求应携带 category=${expectedCategories}，实际：${assetRequests.map(r => r.url).join('; ')}`,
         );
 
         host.requests.length = 0;
