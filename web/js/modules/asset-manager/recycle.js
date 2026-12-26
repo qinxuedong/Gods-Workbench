@@ -22,10 +22,13 @@ import {
     ASSET_REGISTRY_RECYCLE_MODE_KEY,
     ASSET_REGISTRY_RECYCLE_SETUP_KEY,
     apiJsonResponse,
+    applyLocalRegistryAssetRemoval,
+    clearDeletingRegistryAssets,
     closeDetailPreview,
     detailViewerState,
     escapeAttr,
     escapeHtml,
+    isRegistryAssetDeleting,
     refreshIcons,
     refreshRegistryAssets,
     refreshRegistryFacetData,
@@ -39,11 +42,13 @@ import {
     render,
     requireExpectedVersion,
     selectedRegistryAssetId,
+    setRegistryAssetDeleting,
     setRegistryDetail,
     setRegistryRecycleBinState,
     setSelectedRegistryAssetId,
     setStatus,
     setThumbnailCacheVersion,
+    showAssetNotice,
     storageSettingsState,
 } from '../asset-manager.js';
 import assetManagerApi from './api.js';
@@ -64,17 +69,55 @@ import { GW_DEFERRED } from './state.js';
 
 let registryRecycleState = {open:false, assetId:'', busy:false, dontAsk:false, error:''};
 let registryRecyclerSetupAssetId = '';
-let recycleGeneration = 0;
+let recycleInvalidateEpoch = 0;
+let recycleDialogGeneration = 0;
 let recycleListGeneration = 0;
-let recycleMutationController;
+let recycleRestoreGeneration = 0;
+let recycleRestoreController;
+let deleteOpSeq = 0;
+const activeDeleteOperations = new Map();
+let storageSettingsHydrateController;
+const RECYCLE_SUCCESS_TOAST_MS = 3000;
 function invalidateRecycleOperations(){
-    recycleGeneration += 1;
+    recycleInvalidateEpoch += 1;
+    recycleDialogGeneration += 1;
     recycleListGeneration += 1;
-    recycleMutationController?.abort();
+    recycleRestoreGeneration += 1;
+    recycleRestoreController?.abort();
+    recycleRestoreController = undefined;
+    for(const op of activeDeleteOperations.values()){
+        op?.controller?.abort();
+    }
+    activeDeleteOperations.clear();
+    storageSettingsHydrateController?.abort();
+    storageSettingsHydrateController = undefined;
+    clearDeletingRegistryAssets();
     closeRegistryRecyclerSetupDialog();
     closeRegistryRecycleDialog(true);
     setRegistryRecycleBinState({...registryRecycleBinState, open:false, restoringId:'', loading:false});
     document.getElementById('registryRecycleBinOverlay')?.remove();
+}
+function hasCachedStorageSettings(){
+    if(storageSettingsState?.revision != null && Number.isFinite(Number(storageSettingsState.revision))) return true;
+    return Object.keys(storageSettingsState?.dirs || {}).some(key => Boolean(String(storageSettingsState.dirs[key] || '').trim()));
+}
+function hydrateStorageSettingsInBackground(assetId, dialogGeneration){
+    if(hasCachedStorageSettings()) return;
+    storageSettingsHydrateController?.abort();
+    const epoch = recycleInvalidateEpoch;
+    const controller = new AbortController();
+    storageSettingsHydrateController = controller;
+    Promise.resolve(apiJsonResponse(assetManagerApi.getStorageSettings({signal:controller.signal}))).then(settings => {
+        if(epoch !== recycleInvalidateEpoch) return;
+        applyStorageSettingsData(settings || {});
+        if(dialogGeneration !== recycleDialogGeneration) return;
+        if(!registryRecycleState.open || registryRecycleState.assetId !== assetId) return;
+        const item = registryAssets.find(value => value.id === assetId) || (registryDetail?.id === assetId ? registryDetail : null);
+        const pathCode = document.querySelector('#registryRecycleOverlay .registry-recycle-body code');
+        if(item && pathCode) pathCode.textContent = registryRecyclerPath(item);
+    }).catch(() => {}).finally(() => {
+        if(storageSettingsHydrateController === controller) storageSettingsHydrateController = undefined;
+    });
 }
 function registryRecyclerPath(item={}){
     const configured = String(storageSettingsState.dirs?.trash || '').trim().replace(/[\\/]+$/, '');
@@ -162,19 +205,10 @@ function renderRegistryRecycleDialog(){
     refreshIcons();
 }
 async function openRegistryRecycleDialog(assetId){
-    const generation = ++recycleGeneration;
     const item = registryAssets.find(value => value.id === assetId) || (registryDetail?.id === assetId ? registryDetail : null);
-    if(!item || item.is_remote || !registryCanRecycle(item)) return;
-    try {
-        const settings = await apiJsonResponse(assetManagerApi.getStorageSettings());
-        if(generation !== recycleGeneration) return;
-        applyStorageSettingsData(settings);
-    } catch(error){
-        if(generation !== recycleGeneration) return;
-        setStatus(`无法读取回收站目录设置：${error.message || '请求失败'}`);
-        return;
-    }
+    if(!item || item.is_remote || !registryCanRecycle(item) || isRegistryAssetDeleting(assetId)) return;
     if(!readStoredBoolean(ASSET_REGISTRY_RECYCLE_SETUP_KEY, false)){
+        recycleDialogGeneration += 1;
         registryRecyclerSetupAssetId = assetId;
         renderRegistryRecyclerSetupDialog();
         return;
@@ -183,45 +217,109 @@ async function openRegistryRecycleDialog(assetId){
         await recycleRegistryAsset(assetId, true);
         return;
     }
+    const dialogGeneration = ++recycleDialogGeneration;
     registryRecycleState = {open:true, assetId, busy:false, dontAsk:false, error:''};
     renderRegistryRecycleDialog();
+    hydrateStorageSettingsInBackground(assetId, dialogGeneration);
 }
 async function recycleRegistryAsset(assetId, silent=false){
-    if(!assetId || registryRecycleState.busy || registryRecycleBinState.restoringId) return;
-    const generation = ++recycleGeneration;
-    recycleMutationController?.abort();
+    const targetId = String(assetId || '');
+    if(!targetId || isRegistryAssetDeleting(targetId) || activeDeleteOperations.has(targetId) || registryRecycleBinState.restoringId) return;
+    const token = ++deleteOpSeq;
+    const epoch = recycleInvalidateEpoch;
     const controller = new AbortController();
-    recycleMutationController = controller;
-    registryRecycleState = {...registryRecycleState, open:!silent, assetId, busy:true, error:''};
-    if(!silent) renderRegistryRecycleDialog();
-    try {
-        const recyclerMode = localStorage.getItem(ASSET_REGISTRY_RECYCLE_MODE_KEY) === 'source' ? 'source' : 'managed';
-        const data = await apiJsonResponse(assetManagerApi.deleteRegistryAsset(
-            assetId,
-            requireExpectedVersion(registryStatus.revision, '资产注册表'),
-            {signal:controller.signal, headers:{'X-GW-Recycle-Mode':recyclerMode}}
-        ));
-        if(generation !== recycleGeneration) return;
-        if(detailViewerState.open && detailViewerState.source === 'registry' && detailViewerState.id === assetId) closeDetailPreview(true);
-        registrySelectedIds.delete(assetId);
-        if(selectedRegistryAssetId === assetId){ setSelectedRegistryAssetId(''); setRegistryDetail(null); }
-        closeRegistryRecycleDialog(true);
-        const success = `已移入 god-recycler${Number(data.recycled?.removed_previews || 0) ? `，清理 ${Number(data.recycled.removed_previews)} 个缓存` : ''}`;
-        setStatus(success);
-        try {
-            await Promise.all([refreshRegistryAssets(false), refreshRegistryFacetData({strict:true, signal:controller.signal})]);
-            if(generation !== recycleGeneration) return;
-            render();
-            setStatus(success);
-        } catch(refreshError){
-            if(generation !== recycleGeneration) return;
-            setStatus(`${success}；列表刷新失败，请手动重试：${refreshError.message || '请求失败'}`);
+    activeDeleteOperations.set(targetId, {token, epoch, controller, silent});
+    const isOpActive = () => epoch === recycleInvalidateEpoch && activeDeleteOperations.get(targetId)?.token === token;
+    const isDialogOwnedByThis = () => registryRecycleState.open && registryRecycleState.assetId === targetId;
+    setRegistryAssetDeleting(targetId, true);
+    if(!silent){
+        registryRecycleState = {...registryRecycleState, open:true, assetId:targetId, busy:true, error:''};
+        renderRegistryRecycleDialog();
+    } else if(isDialogOwnedByThis()){
+        registryRecycleState = {...registryRecycleState, busy:true, error:''};
+        renderRegistryRecycleDialog();
+    }
+    const finishLocalRemoval = (message, nextRevision) => {
+        if(isDialogOwnedByThis()) closeRegistryRecycleDialog(true);
+        const removal = applyLocalRegistryAssetRemoval(targetId, {revision:nextRevision});
+        showAssetNotice(message, 'success', RECYCLE_SUCCESS_TOAST_MS);
+        setStatus(message);
+        if(removal.remainingCount === 0 && removal.hasMore){
+            Promise.resolve(refreshRegistryAssets(false)).then(() => {
+                if(epoch !== recycleInvalidateEpoch) return;
+                render();
+            }).catch(() => {});
         }
+    };
+    const sendDeleteRequest = (expectedVersion) => apiJsonResponse(assetManagerApi.deleteRegistryAsset(
+        assetId,
+        expectedVersion,
+        {signal:controller.signal, headers:{'X-GW-Recycle-Mode':recyclerMode}}
+    ), {suppressConflictSideEffects:true});
+    const recyclerMode = localStorage.getItem(ASSET_REGISTRY_RECYCLE_MODE_KEY) === 'source' ? 'source' : 'managed';
+    try {
+        let data;
+        try {
+            data = await sendDeleteRequest(requireExpectedVersion(registryStatus.revision, '资产注册表'));
+        } catch(firstErr){
+            if(!isOpActive()) return;
+            if(Number(firstErr?.status) === 404){
+                finishLocalRemoval('该素材已不在列表中，已同步移除');
+                return;
+            }
+            if(Number(firstErr?.status) === 409 && firstErr?.code === 'VERSION_CONFLICT'){
+                const [statusRes, assetRes] = await Promise.allSettled([
+                    apiJsonResponse(assetManagerApi.getRegistryStatus({signal:controller.signal})),
+                    apiJsonResponse(assetManagerApi.getRegistryAsset(targetId, {signal:controller.signal})),
+                ]);
+                if(!isOpActive()) return;
+                const latestRevision = statusRes.status === 'fulfilled' ? Number(statusRes.value?.revision) : NaN;
+                const hasValidRevision = Number.isSafeInteger(latestRevision) && latestRevision >= 1;
+                if(assetRes.status === 'rejected' && Number(assetRes.reason?.status) === 404){
+                    finishLocalRemoval('该素材已不在列表中，已同步移除', hasValidRevision ? latestRevision : undefined);
+                    return;
+                }
+                if(assetRes.status === 'fulfilled' && hasValidRevision){
+                    registryStatus.revision = latestRevision;
+                    try {
+                        data = await sendDeleteRequest(latestRevision);
+                    } catch(retryErr){
+                        if(!isOpActive()) return;
+                        if(Number(retryErr?.status) === 404){
+                            finishLocalRemoval('该素材已不在列表中，已同步移除', latestRevision);
+                            return;
+                        }
+                        throw retryErr;
+                    }
+                } else {
+                    const readErr = (assetRes.status === 'rejected' && assetRes.reason)
+                        || (statusRes.status === 'rejected' && statusRes.reason)
+                        || firstErr;
+                    throw readErr;
+                }
+            } else {
+                throw firstErr;
+            }
+        }
+        if(!isOpActive()) return;
+        const success = `已移入 god-recycler${Number(data.recycled?.removed_previews || 0) ? `，清理 ${Number(data.recycled.removed_previews)} 个缓存` : ''}`;
+        finishLocalRemoval(success, Number(data?.revision));
     } catch(err){
-        if(generation !== recycleGeneration) return;
-        registryRecycleState = {...registryRecycleState, open:!silent, busy:false, error:err.message || '移入回收站失败'};
-        if(silent) setStatus(registryRecycleState.error); else renderRegistryRecycleDialog();
+        if(!isOpActive()) return;
+        const errorMessage = err?.message || '移入回收站失败';
+        if(silent || !isDialogOwnedByThis()){
+            showAssetNotice(errorMessage, 'error', 0);
+            setStatus(errorMessage);
+        } else {
+            registryRecycleState = {...registryRecycleState, open:true, assetId:targetId, busy:false, error:errorMessage};
+            renderRegistryRecycleDialog();
+        }
         throw err;
+    } finally {
+        if(activeDeleteOperations.get(targetId)?.token === token){
+            activeDeleteOperations.delete(targetId);
+            setRegistryAssetDeleting(targetId, false);
+        }
     }
 }
 async function confirmRegistryRecycle(){
@@ -302,17 +400,17 @@ async function openRegistryRecycleBin(){
 }
 async function restoreRegistryRecycleEntry(entryId){
     if(!entryId || registryRecycleBinState.restoringId || registryRecycleState.busy) return;
-    const generation = ++recycleGeneration;
-    recycleMutationController?.abort();
+    const generation = ++recycleRestoreGeneration;
+    recycleRestoreController?.abort();
     const controller = new AbortController();
-    recycleMutationController = controller;
+    recycleRestoreController = controller;
     setRegistryRecycleBinState({...registryRecycleBinState, restoringId:entryId, error:''});
     renderRegistryRecycleBin();
     try {
         const data = await apiJsonResponse(assetManagerApi.restoreRegistryRecycleEntry(
             entryId, requireExpectedVersion(registryStatus.revision, '资产注册表'), {signal:controller.signal},
         ));
-        if(generation !== recycleGeneration) return;
+        if(generation !== recycleRestoreGeneration) return;
         // 丢弃主写完成前发出的列表请求，避免旧快照把已恢复条目加回来。
         recycleListGeneration += 1;
         setRegistryRecycleBinState({...registryRecycleBinState, restoringId:'', loading:false, error:'', items:registryRecycleBinState.items.filter(item => item.id !== entryId)});
@@ -323,17 +421,19 @@ async function restoreRegistryRecycleEntry(entryId){
         try {
             await Promise.all([refreshRegistryAssets(false), refreshRegistryFacetData({strict:true, signal:controller.signal})]);
         } catch(error){ refreshError = error; }
-        if(generation !== recycleGeneration) return;
+        if(generation !== recycleRestoreGeneration) return;
         // 【修复问题1】回收站恢复属于用户显式失效，保留会话级 bump（仅影响旧版 url 参数 URL）
         setThumbnailCacheVersion(Date.now());
         render();
         renderRegistryRecycleBin();
         setStatus(refreshError ? `${success}；列表刷新失败，请手动重试：${refreshError.message || '请求失败'}` : success);
     } catch(err){
-        if(generation !== recycleGeneration) return;
+        if(generation !== recycleRestoreGeneration) return;
         recycleListGeneration += 1;
         setRegistryRecycleBinState({...registryRecycleBinState, restoringId:'', loading:false, error:err.message || '素材恢复失败'});
         renderRegistryRecycleBin();
+    } finally {
+        if(recycleRestoreController === controller) recycleRestoreController = undefined;
     }
 }
 

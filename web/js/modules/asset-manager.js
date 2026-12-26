@@ -824,7 +824,7 @@ let detailMediaCanvasAnnotationSnapshot = null;
 let detailMediaCanvasColorSnapshot = null;
 let detailMediaLibraryDragId = '';
 let detailImageEditorState = null;
-let assetNoticeTimer = 0;
+let assetNoticeTimer = 0, assetNoticeRemoveTimer = 0;
 // 【QIN-547】收集箱：默认收集目录、素材列表、未读角标与设置面板状态
 let inboxItems = [];
 let inboxSettings = null;
@@ -1004,7 +1004,7 @@ function setStatus(text='准备就绪', options={}){
 }
 function showAssetNotice(message,type='success',duration=8000){
     document.querySelector('[data-asset-notice]')?.remove();
-    if(assetNoticeTimer) clearTimeout(assetNoticeTimer);
+    if(assetNoticeTimer){ clearTimeout(assetNoticeTimer); assetNoticeTimer = 0; } if(assetNoticeRemoveTimer){ clearTimeout(assetNoticeRemoveTimer); assetNoticeRemoveTimer = 0; }
     const notice=document.createElement('div');
     notice.className=`asset-operation-notice is-${type === 'error' ? 'error' : 'success'}`;
     notice.dataset.assetNotice='';
@@ -1013,7 +1013,7 @@ function showAssetNotice(message,type='success',duration=8000){
     document.body.appendChild(notice);
     refreshIcons();
     requestAnimationFrame(()=>notice.classList.add('is-visible'));
-    assetNoticeTimer=setTimeout(()=>{ notice.classList.remove('is-visible'); setTimeout(()=>notice.remove(),180); },Math.max(1000,Number(duration||8000)));
+    if(duration !== 0 && duration !== null) assetNoticeTimer=setTimeout(()=>{ assetNoticeTimer = 0; notice.classList.remove('is-visible'); assetNoticeRemoveTimer=setTimeout(()=>{ assetNoticeRemoveTimer = 0; notice.remove(); },180); },Math.max(1000,Number(duration||8000)));
 }
 function showAssetFailure(title,error){
     document.querySelector('[data-asset-error-dialog]')?.remove();
@@ -1367,8 +1367,8 @@ async function apiJsonResponse(response){
         error.code = typeof detail === 'object' ? detail?.code : null;
         if(error.status === 409 && error.code === 'VERSION_CONFLICT'){
             error.message = VERSION_CONFLICT_MESSAGE;
-            setStatus(`${VERSION_CONFLICT_MESSAGE}（版本冲突）`);
-            void gwCall('organize', 'refreshCASReadState');
+            if(!arguments[1]?.suppressConflictSideEffects) setStatus(`${VERSION_CONFLICT_MESSAGE}（版本冲突）`);
+            if(!arguments[1]?.suppressConflictSideEffects) void gwCall('organize', 'refreshCASReadState');
         }
         throw error;
     }
@@ -3160,9 +3160,9 @@ function renderRegistryRecycleButton(item={}, className=''){
     if(item.is_remote){
         return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-delete-remote="${escapeAttr(item.id || '')}" title="删除 URL 资产" aria-label="删除 ${escapeAttr(item.name || 'URL 资产')}"><i data-lucide="trash-2"></i></button>`;
     }
-    const disabled = !registryCanRecycle(item);
-    const title = disabled ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler';
-    return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-recycle="${escapeAttr(item.id || '')}" title="${escapeAttr(title)}" aria-label="删除 ${escapeAttr(item.name || '素材')}" ${disabled ? 'disabled' : ''}><i data-lucide="trash-2"></i></button>`;
+    const deleting = typeof isRegistryAssetDeleting === 'function' ? isRegistryAssetDeleting(item.id) : false, readOnly = !registryCanRecycle(item), disabled = readOnly || deleting || Boolean(registryRecycleBinState?.restoringId);
+    const title = deleting ? '正在移入回收站…' : (readOnly ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler');
+    return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-recycle="${escapeAttr(item.id || '')}" title="${escapeAttr(title)}" aria-label="删除 ${escapeAttr(item.name || '素材')}" ${disabled ? 'disabled' : ''}${deleting ? ' aria-busy="true"' : ''}><i data-lucide="trash-2"></i></button>`;
 }
 // 【QIN-609】全部缩略图统一走延迟队列：删除旧 immediate 直加载路径（前 24/30 张
 // 保留真实 src 会在 4 并发队列之外同时发起请求，破坏并发上限与视口优先）。
@@ -3192,7 +3192,7 @@ function renderRegistryListRow(item, index=0){
     const selected = registrySelectedIds.has(item.id);
     const name = item.name || 'asset';
     const tags = Array.isArray(item.tags) ? item.tags.slice(0, 4) : [];
-    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${typeof isRegistryAssetDeleting === 'function' && isRegistryAssetDeleting(item.id) ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
         <span class="registry-list-check" role="cell"><input type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}></span>
         <span class="registry-list-name" role="cell"><span class="registry-list-thumb">${deferRegistryPreviewThumb(assetThumb(item))}</span><strong data-registry-card-name title="${escapeAttr(name)}">${escapeHtml(name)}</strong></span>
         <span class="registry-list-type" role="cell"><i data-lucide="${escapeAttr(registryAssetTypeIcon(item))}"></i>${escapeHtml(registryAssetTypeLabel(item))}</span>
@@ -6436,7 +6436,7 @@ function renderRegistryCard(item, index=0){
             item,
             registryCardSourceBadge(item, assetBoardById(activeTab))
         )}</div>`;
-    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${typeof isRegistryAssetDeleting === 'function' && isRegistryAssetDeleting(item.id) ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
         <input class="asset-card-check" type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}>
         ${formatBadge}
         ${renderRegistryRecycleButton(item)}
@@ -6594,6 +6594,143 @@ const REGISTRY_SELECT_OPTIONS = {
     sort:[{value:'newest', label:'最近新增'}, {value:'oldest', label:'最早新增'}, {value:'name', label:'名称'}, {value:'size_desc', label:'大小降序'}],
     group:[{value:'none', label:'不分组'}, {value:'source', label:'素材来源'}, {value:'folder', label:'文件夹'}, {value:'custom', label:'自定义分组'}],
 };
+const deletingAssetIds = new Set();
+function isRegistryAssetDeleting(assetId=''){
+    return Boolean(assetId) && deletingAssetIds.has(String(assetId));
+}
+function syncRegistryDeletingCardDom(assetId='', active=false){
+    const targetId = String(assetId || '');
+    if(!targetId || typeof root === 'undefined' || !root?.querySelectorAll) return;
+    const item = registryAssets.find(value => value.id === targetId) || (registryDetail?.id === targetId ? registryDetail : null);
+    const readOnly = item ? !registryCanRecycle(item) : false;
+    const restoring = Boolean(registryRecycleBinState?.restoringId);
+    root.querySelectorAll('[data-registry-card]').forEach(card => {
+        if((card.dataset?.registryCard || '') !== targetId) return;
+        card.classList.toggle('is-deleting', Boolean(active));
+        const btn = card.querySelector('[data-registry-recycle]');
+        if(btn){
+            btn.disabled = Boolean(active || readOnly || restoring);
+            btn.setAttribute('aria-busy', active ? 'true' : 'false');
+            if(active) btn.title = '正在移入回收站…';
+            else btn.title = readOnly ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler';
+        }
+    });
+}
+function setRegistryAssetDeleting(assetId='', active=true){
+    const targetId = String(assetId || '');
+    if(!targetId) return;
+    if(active) deletingAssetIds.add(targetId);
+    else deletingAssetIds.delete(targetId);
+    syncRegistryDeletingCardDom(targetId, Boolean(active));
+}
+function clearDeletingRegistryAssets(){
+    const previous = [...deletingAssetIds];
+    deletingAssetIds.clear();
+    previous.forEach(id => syncRegistryDeletingCardDom(id, false));
+}
+function decrementFacetEntry(list, matcher){
+    if(!Array.isArray(list)) return;
+    list.forEach(entry => {
+        if(entry && matcher(entry) && Number.isFinite(Number(entry.count))){
+            entry.count = Math.max(0, Number(entry.count) - 1);
+        }
+    });
+}
+function applyLocalRegistryAssetRemoval(assetId='', options={}){
+    const targetId = String(assetId || '');
+    const nextRevision = Number(options?.revision);
+    if(Number.isSafeInteger(nextRevision) && nextRevision >= 1){
+        registryStatus = {...(registryStatus || {}), revision: nextRevision};
+    }
+    if(!targetId) return {removed:false, remainingCount:registryAssets.length, hasMore:registryHasMoreAssets()};
+    const removedIndex = registryAssets.findIndex(item => item?.id === targetId);
+    const removedItem = removedIndex >= 0
+        ? registryAssets[removedIndex]
+        : (registryDetail?.id === targetId ? registryDetail : null);
+    if(removedIndex >= 0){
+        registryAssets.splice(removedIndex, 1);
+        if(registryTotalKnown && Number.isFinite(Number(registryTotal))){
+            registryTotal = Math.max(0, Number(registryTotal) - 1);
+        }
+        registryNextOffset = Math.max(0, Number(registryNextOffset || 0) - 1);
+    }
+    if(removedItem){
+        if(registryStatus?.overview && typeof registryStatus.overview === 'object'){
+            ['total', 'total_assets', 'assets'].forEach(key => {
+                if(Number.isFinite(Number(registryStatus.overview[key]))){
+                    registryStatus.overview[key] = Math.max(0, Number(registryStatus.overview[key]) - 1);
+                }
+            });
+        }
+        const kind = String(removedItem.kind || '').trim();
+        if(kind) decrementFacetEntry(registryFacets.kinds, entry => String(entry.kind || entry.name || entry.id || entry.key || '') === kind);
+        const category = String(removedItem.category || removedItem.stat_category || kind || '').trim();
+        if(category) decrementFacetEntry(registryFacets.categories, entry => String(entry.category || entry.name || entry.id || entry.key || '') === category);
+        const rootId = String(removedItem.storage_root_id || removedItem.root_id || '').trim();
+        if(rootId) decrementFacetEntry(registryFacets.roots, entry => String(entry.id || entry.root_id || entry.storage_root_id || entry.name || '') === rootId);
+        const itemTags = new Set((Array.isArray(removedItem.tags) ? removedItem.tags : []).map(tag => String(tag?.id || tag?.name || tag?.tag || tag || '').trim()).filter(Boolean));
+        if(itemTags.size) decrementFacetEntry(registryFacets.tags, entry => itemTags.has(String(entry.id || entry.name || entry.tag || '').trim()));
+        const itemCollections = new Set((Array.isArray(removedItem.collection_ids) ? removedItem.collection_ids : (removedItem.collection_id ? [removedItem.collection_id] : [])).map(value => String(value || '').trim()).filter(Boolean));
+        if(itemCollections.size) decrementFacetEntry(registryFacets.collections, entry => itemCollections.has(String(entry.id || entry.collection_id || '').trim()));
+    }
+    if(detailViewerState.open && detailViewerState.source === 'registry' && detailViewerState.id === targetId){
+        closeDetailPreview(true);
+    }
+    registrySelectedIds.delete(targetId);
+    if(selectedRegistryAssetId === targetId){
+        selectedRegistryAssetId = '';
+        registryDetail = null;
+    }
+    const virtualGrid = root?.querySelector?.('[data-registry-virtual-grid]');
+    const scrollRoot = virtualGrid?.closest?.('.registry-assets-scroll') || root?.querySelector?.('.registry-assets-scroll');
+    const savedScrollTop = scrollRoot ? Number(scrollRoot.scrollTop || 0) : null;
+    if(virtualGrid){
+        const {board, items} = registryVirtualItemsForActiveBoard();
+        if(registryVirtualizationEnabled(items, board)){
+            updateRegistryVirtualWindow(true, true);
+        } else {
+            const host = virtualGrid.parentElement;
+            if(host){
+                const temp = document.createElement('div');
+                temp.innerHTML = renderRegistryAssetSections(items, board);
+                const replacement = temp.firstElementChild;
+                if(replacement) virtualGrid.replaceWith(replacement);
+                else virtualGrid.remove();
+            } else {
+                virtualGrid.remove();
+            }
+        }
+        if(scrollRoot && savedScrollTop !== null){
+            const maxScroll = Math.max(0, Number(scrollRoot.scrollHeight || 0) - Number(scrollRoot.clientHeight || 0));
+            scrollRoot.scrollTop = maxScroll > 0 ? Math.min(savedScrollTop, maxScroll) : savedScrollTop;
+        }
+    } else if(root?.querySelectorAll){
+        root.querySelectorAll('[data-registry-card]').forEach(card => {
+            if((card.dataset?.registryCard || '') !== targetId) return;
+            const group = card.closest?.('.registry-grid-band, .registry-asset-group');
+            card.remove();
+            if(group && !group.querySelector('[data-registry-card]')) group.remove();
+        });
+        if(scrollRoot && savedScrollTop !== null){
+            scrollRoot.scrollTop = savedScrollTop;
+        }
+    }
+    syncRegistrySelectionDom();
+    syncRegistryVaultFooter();
+    syncRegistryStatsUI();
+    if(typeof updateAssetViewTopbarSubtitle === 'function'){
+        const board = assetBoardById(activeTab);
+        if(activeTab === 'registry' || board?.system === false){
+            updateAssetViewTopbarSubtitle(registryTotalSummary(registryVisibleAssets().length));
+        } else if(activeTab === 'projects'){
+            const selectedProj = (registryProjectFilterId && registryProjectFilterId !== '__all__')
+                ? projects.find(item => item.id === registryProjectFilterId)
+                : null;
+            updateAssetViewTopbarSubtitle(`${selectedProj?.name || '全部项目'} · ${registryTotalSummary(registryVisibleAssets().length)}`);
+        }
+    }
+    return {removed:Boolean(removedIndex >= 0 || removedItem), remainingCount:registryAssets.length, hasMore:registryHasMoreAssets()};
+}
 function registrySelectOptions(kind){
     if(kind === 'project'){
         return [
@@ -15519,6 +15656,7 @@ export {
     renderDetailVideoSummary,
     renderRegistryAssetSections,
     renderRegistryDetail,
+    applyLocalRegistryAssetRemoval,
     applyRegistryContentLabelsUpdate,
     normalizeRegistryContentLabels,
     refreshRegistryContentLabels,
@@ -15651,6 +15789,9 @@ export {
     setPromptTreeEdit,
     setRegistryArchiveBusy,
     setLutImportBusy,
+    clearDeletingRegistryAssets,
+    isRegistryAssetDeleting,
+    setRegistryAssetDeleting,
     setRegistryAssets,
     setRegistryBulkPanel,
     setRegistryCanvasLoading,

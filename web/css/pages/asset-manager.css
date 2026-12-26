@@ -2936,11 +2936,14 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
     pointer-events: none;
     transition: opacity .14s ease, background .14s ease, border-color .14s ease;
 }
-.registry-card:hover > .registry-card-recycle, .registry-card:focus-within > .registry-card-recycle { opacity: 1; pointer-events: auto; }
+.registry-card:is(.active, .selected) > .registry-card-recycle { opacity: 1; pointer-events: auto; }
 .registry-card-recycle:hover:not(:disabled) { border-color: var(--gw-danger-cap, #ff4d4d); background: linear-gradient(180deg, #241315 0%, #150a0c 100%); color: #ffcccc; }
 .registry-card-recycle:focus-visible { opacity: 1; pointer-events: auto; outline: 2px solid #dfc384; outline-offset: 1px; }
 .registry-card-recycle:disabled { opacity: 0; cursor: not-allowed; }
-.registry-card:hover > .registry-card-recycle:disabled { opacity: .34; pointer-events: auto; }
+.registry-card:is(.active, .selected) > .registry-card-recycle:disabled { opacity: .34; pointer-events: auto; }
+.registry-card.is-deleting { opacity: .46; filter: grayscale(.65); pointer-events: none; transition: opacity .14s ease, filter .14s ease; }
+.registry-card.is-deleting > .registry-card-recycle,
+.registry-card:is(.active, .selected).is-deleting > .registry-card-recycle:disabled { opacity: .45; pointer-events: none; cursor: progress; }
 .registry-card-recycle svg,
 .registry-card-recycle [data-lucide] {
     width: 13px !important;
@@ -3399,8 +3402,13 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-list-path { display:flex; align-items:center; gap:7px; }
 .registry-list-path > span { min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .registry-list-path .registry-list-recycle { position:static; flex:0 0 auto; width:26px; height:26px; opacity:0; pointer-events:none; }
-.registry-list-row:hover .registry-list-recycle,.registry-list-row:focus-within .registry-list-recycle { opacity:1; pointer-events:auto; }
-.registry-list-path .registry-list-recycle:disabled { opacity:.34; }
+.registry-list-row:is(.active, .selected) .registry-list-recycle { opacity:1; pointer-events:auto; }
+.registry-list-path .registry-list-recycle:focus-visible { opacity:1; pointer-events:auto; outline:2px solid #dfc384; outline-offset:1px; }
+.registry-list-path .registry-list-recycle:disabled { opacity:0; pointer-events:none; cursor:not-allowed; }
+.registry-list-row:is(.active, .selected) .registry-list-recycle:disabled { opacity:.34; pointer-events:auto; }
+.registry-list-row.is-deleting { opacity:.46; filter:grayscale(.65); pointer-events:none; transition:opacity .14s ease, filter .14s ease; }
+.registry-list-row.is-deleting .registry-list-recycle,
+.registry-list-row:is(.active, .selected).is-deleting .registry-list-recycle:disabled { opacity:.45; pointer-events:none; cursor:progress; }
 .registry-layout-list .registry-assets-scroll { overflow-x:auto; }
 /* 【QIN-534】底部批量抽屉黑金硬件重构：彻底移除 var(--strong) 亮黄实底与橙红点缀，
    改为深黑微透金属毛玻璃容器 + 暗金描边，按钮组走标准黑金硬件微胶囊（hw-btn）。 */
