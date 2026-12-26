@@ -72,6 +72,8 @@ let registryRecyclerSetupAssetId = '';
 let recycleInvalidateEpoch = 0;
 let recycleDialogGeneration = 0;
 let recycleListGeneration = 0;
+let recycleRestoreGeneration = 0;
+let recycleRestoreController;
 let deleteOpSeq = 0;
 const activeDeleteOperations = new Map();
 let storageSettingsHydrateController;
@@ -80,6 +82,9 @@ function invalidateRecycleOperations(){
     recycleInvalidateEpoch += 1;
     recycleDialogGeneration += 1;
     recycleListGeneration += 1;
+    recycleRestoreGeneration += 1;
+    recycleRestoreController?.abort();
+    recycleRestoreController = undefined;
     for(const op of activeDeleteOperations.values()){
         op?.controller?.abort();
     }
@@ -395,17 +400,17 @@ async function openRegistryRecycleBin(){
 }
 async function restoreRegistryRecycleEntry(entryId){
     if(!entryId || registryRecycleBinState.restoringId || registryRecycleState.busy) return;
-    const generation = ++recycleGeneration;
-    recycleMutationController?.abort();
+    const generation = ++recycleRestoreGeneration;
+    recycleRestoreController?.abort();
     const controller = new AbortController();
-    recycleMutationController = controller;
+    recycleRestoreController = controller;
     setRegistryRecycleBinState({...registryRecycleBinState, restoringId:entryId, error:''});
     renderRegistryRecycleBin();
     try {
         const data = await apiJsonResponse(assetManagerApi.restoreRegistryRecycleEntry(
             entryId, requireExpectedVersion(registryStatus.revision, '资产注册表'), {signal:controller.signal},
         ));
-        if(generation !== recycleGeneration) return;
+        if(generation !== recycleRestoreGeneration) return;
         // 丢弃主写完成前发出的列表请求，避免旧快照把已恢复条目加回来。
         recycleListGeneration += 1;
         setRegistryRecycleBinState({...registryRecycleBinState, restoringId:'', loading:false, error:'', items:registryRecycleBinState.items.filter(item => item.id !== entryId)});
@@ -416,17 +421,19 @@ async function restoreRegistryRecycleEntry(entryId){
         try {
             await Promise.all([refreshRegistryAssets(false), refreshRegistryFacetData({strict:true, signal:controller.signal})]);
         } catch(error){ refreshError = error; }
-        if(generation !== recycleGeneration) return;
+        if(generation !== recycleRestoreGeneration) return;
         // 【修复问题1】回收站恢复属于用户显式失效，保留会话级 bump（仅影响旧版 url 参数 URL）
         setThumbnailCacheVersion(Date.now());
         render();
         renderRegistryRecycleBin();
         setStatus(refreshError ? `${success}；列表刷新失败，请手动重试：${refreshError.message || '请求失败'}` : success);
     } catch(err){
-        if(generation !== recycleGeneration) return;
+        if(generation !== recycleRestoreGeneration) return;
         recycleListGeneration += 1;
         setRegistryRecycleBinState({...registryRecycleBinState, restoringId:'', loading:false, error:err.message || '素材恢复失败'});
         renderRegistryRecycleBin();
+    } finally {
+        if(recycleRestoreController === controller) recycleRestoreController = undefined;
     }
 }
 
