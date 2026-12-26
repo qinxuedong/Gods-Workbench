@@ -22,6 +22,7 @@ MVP1-T6 在资产级融合之上补镜头级下钻：先用同一套双轨召回
 from __future__ import annotations
 
 import math
+import operator
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -40,6 +41,14 @@ MAX_SHOT_QUERY_TOKENS = 64
 SHOT_LEXICAL_BONUS_CAP = 5
 MAX_SHOT_CANDIDATES = 100
 SHOT_MMR_LAMBDA = 0.75
+#: 镜头向量轨有命中时的 RRF 权重，避免被无嵌入弱词面资产在排序与 MMR 中挤出。
+SHOT_VECTOR_RRF_WEIGHT = 2.5
+#: 精确子串词面命中（extra_asset_ids）的保护权重，确保文件名/精确关键词检索稳居前列。
+EXACT_LEXICAL_MATCH_WEIGHT = 3.0
+#: 镜头向量轨有效时，无镜头且非精确命中的资产级退化命中降权系数。
+WEAK_ASSET_FALLBACK_WEIGHT = 0.35
+#: 镜头向量轨有效时，无向量命中、零镜头词面命中且非精确匹配的弱词面镜头降权系数。
+WEAK_SHOT_LEXICAL_WEIGHT = 0.5
 
 _CJK_RANGES = "\u3400-\u4dbf\u4e00-\u9fff"
 _TOKEN_SPLIT = re.compile(rf"[^0-9a-zA-Z{_CJK_RANGES}]+")
@@ -336,31 +345,39 @@ class HybridAssetSearcher:
         candidate_limit: int | None = None,
         asset_limit: int | None = None,
         shot_provider: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
+        shot_prefetch: Callable[[Sequence[str]], None] | None = None,
         extra_asset_ids: Sequence[str] = (),
+        exact_asset_ids: Sequence[str] = (),
         asset_filter: Callable[[str], bool] | None = None,
     ) -> ShotSearchResults:
         """把资产级双轨召回下钻为镜头级命中。
 
         候选资产仍由 ``search`` 决定（因此关键词/向量轨、降级与限流口径完全
         一致），随后按 ``shot_provider`` 提供的登记镜头逐个计算词面命中数：
-        命中越多加权越高（满额 ``SHOT_LEXICAL_BONUS_CAP`` 个），保证单镜头
-        分数落在 ``[asset_score, 2 * asset_score]``，不会盖过更强的候选资产。
-        未登记镜头的资产退化为一条 ``granularity=asset`` 命中，不伪造时间戳。
+        命中越多加权越高（满额 ``SHOT_LEXICAL_BONUS_CAP`` 个）；未登记镜头的
+        资产退化为一条 ``granularity=asset`` 命中，不伪造时间戳。
+
+        ``asset_limit`` 未显式传入时默认与 ``candidate_limit`` 解耦独立于最终
+        ``limit``，避免 ``limit=20`` 与 ``limit=50`` 前 20 条结果大幅漂移。
+        当镜头向量轨有命中时，提升镜头向量 RRF 权重并对非精确匹配的弱词面
+        资产/镜头降权，防止单个高频词撞车的静态图压死高相似纯视觉镜头；
+        精确子串命中（``extra_asset_ids``）与带镜头词面命中的候选保持优先，
+        确保精确文件名与关键词检索不回归。
 
         ``extra_asset_ids`` 用于补齐「镜头文本命中但资产文档未命中」的资产
-        （检索文档只收资产级标签，镜头标签由注册表另行匹配）：这些候选以零
-        分并入，靠镜头词面命中数在零分档内排序，不改变双轨召回的排序结果。
+        （检索文档只收资产级标签，镜头标签由注册表另行匹配）：向量轨未命中时
+        这些候选仍以零分并入、靠镜头词面命中数在零分档内排序。
         """
         limit = _bounded_search_limit(limit, "limit")
-        asset_limit = _bounded_search_limit(
-            asset_limit if asset_limit is not None else limit, "asset_limit"
-        )
         candidate_limit = min(
             MAX_SHOT_CANDIDATES,
             _bounded_search_limit(
                 candidate_limit if candidate_limit is not None else MAX_SHOT_CANDIDATES,
                 "candidate_limit",
             ),
+        )
+        asset_limit = _bounded_search_limit(
+            asset_limit if asset_limit is not None else candidate_limit, "asset_limit"
         )
         self.last_stage_timings = {}
         asset_results = self.search(
@@ -387,27 +404,55 @@ class HybridAssetSearcher:
             (match.asset_id, match.shot_index): (rank, match)
             for rank, match in enumerate(shot_vector_matches, start=1)
         }
-        recalled = [(result.asset_id, result) for result in asset_results]
-        seen_ids = {asset_id for asset_id, _ in recalled}
-        for asset_id in extra_asset_ids:
+        has_shot_vectors = bool(shot_vector_matches)
+        asset_result_by_id = {result.asset_id: result for result in asset_results}
+        exact_lexical_ids: set[str] = {
+            asset_id
+            for asset_id in exact_asset_ids
+            if isinstance(asset_id, str)
+            and asset_id
+            and (asset_filter is None or asset_filter(asset_id))
+        }
+        recalled: list[tuple[str, HybridSearchResult | None]] = []
+        seen_ids: set[str] = set()
+
+        def _append_recalled(asset_id: str) -> None:
             if (
-                not isinstance(asset_id, str)
+                len(recalled) >= candidate_limit
+                or not isinstance(asset_id, str)
                 or not asset_id
                 or asset_id in seen_ids
-                or (asset_filter is not None and not asset_filter(asset_id))
             ):
-                continue
+                return
+            if asset_filter is not None and not asset_filter(asset_id):
+                return
             seen_ids.add(asset_id)
-            recalled.append((asset_id, None))
-        for match in shot_vector_matches:
-            if match.asset_id not in seen_ids:
-                seen_ids.add(match.asset_id)
-                recalled.append((match.asset_id, None))
+            recalled.append((asset_id, asset_result_by_id.get(asset_id)))
+
+        for asset_id in exact_asset_ids:
+            _append_recalled(asset_id)
+        if has_shot_vectors:
+            for match in shot_vector_matches:
+                _append_recalled(match.asset_id)
+            for result in asset_results:
+                _append_recalled(result.asset_id)
+            for asset_id in extra_asset_ids:
+                _append_recalled(asset_id)
+        else:
+            for result in asset_results:
+                _append_recalled(result.asset_id)
+            for asset_id in extra_asset_ids:
+                _append_recalled(asset_id)
         tokens = shot_query_tokens(query)
         hits: list[ShotSearchHit] = []
         _hydrate_total = 0.0
+        if shot_prefetch is not None and recalled:
+            _prefetch_started = time.perf_counter()
+            shot_prefetch([asset_id for asset_id, _ in recalled])
+            _hydrate_total += time.perf_counter() - _prefetch_started
         for asset_id, asset_result in recalled:
             asset_score = asset_result.score if asset_result is not None else 0.0
+            is_exact_lexical = asset_id in exact_lexical_ids
             if shot_provider is not None:
                 _hydrate_started = time.perf_counter()
                 records = normalize_shot_records(shot_provider(asset_id))
@@ -415,11 +460,18 @@ class HybridAssetSearcher:
             else:
                 records = []
             if not records:
+                effective_score = asset_score
+                if has_shot_vectors:
+                    effective_score = (
+                        asset_score * EXACT_LEXICAL_MATCH_WEIGHT
+                        if is_exact_lexical
+                        else asset_score * WEAK_ASSET_FALLBACK_WEIGHT
+                    )
                 hits.append(
                     ShotSearchHit(
                         asset_id=asset_id,
                         granularity="asset",
-                        score=asset_score,
+                        score=effective_score,
                         asset_score=asset_score,
                         shot_index=None,
                         start_sec=None,
@@ -431,10 +483,16 @@ class HybridAssetSearcher:
                     )
                 )
                 continue
-            for record in records:
-                lexical_hits = shot_lexical_hits(
+            shot_hits_per_record = [
+                shot_lexical_hits(
                     tokens, tags=record["tags"], summary=record["summary"]
                 )
+                for record in records
+            ]
+            any_shot_lexical_hit = any(count > 0 for count in shot_hits_per_record)
+            for record, lexical_hits in zip(
+                records, shot_hits_per_record, strict=True
+            ):
                 bonus = 1.0 + min(lexical_hits, SHOT_LEXICAL_BONUS_CAP) / (
                     SHOT_LEXICAL_BONUS_CAP
                 )
@@ -442,9 +500,17 @@ class HybridAssetSearcher:
                     (asset_id, record["shot_index"])
                 )
                 vector_rank, vector = vector_match if vector_match else (None, None)
-                score = asset_score
+                base_asset_score = asset_score
+                if has_shot_vectors:
+                    if is_exact_lexical and (
+                        lexical_hits > 0 or not any_shot_lexical_hit
+                    ):
+                        base_asset_score = asset_score * EXACT_LEXICAL_MATCH_WEIGHT
+                    elif vector_rank is None and lexical_hits == 0:
+                        base_asset_score = asset_score * WEAK_SHOT_LEXICAL_WEIGHT
+                score = base_asset_score
                 if vector_rank is not None:
-                    score += 1.0 / (self.rrf_k + vector_rank)
+                    score += SHOT_VECTOR_RRF_WEIGHT / (self.rrf_k + vector_rank)
                 hits.append(
                     ShotSearchHit(
                         asset_id=asset_id,
@@ -486,12 +552,15 @@ class HybridAssetSearcher:
         )
 
 
+_MUL = operator.mul
+
+
 def _cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
     if not left or len(left) != len(right):
         return 0.0
-    dot = sum(a * b for a, b in zip(left, right, strict=True))
-    left_norm = math.sqrt(sum(value * value for value in left))
-    right_norm = math.sqrt(sum(value * value for value in right))
+    dot = sum(map(_MUL, left, right))
+    left_norm = math.sqrt(sum(map(_MUL, left, left)))
+    right_norm = math.sqrt(sum(map(_MUL, right, right)))
     if left_norm <= 0 or right_norm <= 0:
         return 0.0
     return max(-1.0, min(1.0, dot / (left_norm * right_norm)))

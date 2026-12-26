@@ -204,3 +204,5 @@ html[data-theme="light"] .gw-settings-page #remoteBrowserFallback { color:var(--
 html[data-theme="light"] .gw-settings-page #agentCallLimitError { color:rgb(185, 28, 28) !important; }
 html[data-theme="light"] .gw-settings-page #agentCallLimitStatus { color:rgb(4, 120, 87) !important; }
 html[data-theme="light"] .gw-settings-page #agentCallLimitEnvNotice { color:rgb(146, 64, 14) !important; }
+/* QIN-801：消除设置页统一侧栏内 .settings-index 继承自 workspace-pages.css 的多余内边框线 */
+.gw-side-bus-unified .settings-index { border-right: 0; border-bottom: 0; }

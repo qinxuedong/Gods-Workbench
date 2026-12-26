@@ -1,0 +1,16 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1156,
+  "authorization_basis": "GitHub Issue #1156 (QIN-801), 修复分镜设计卡片白色亮边与设置页侧栏竖向白线（统一暗/亮双主题边框 token），2026-12-26",
+  "files": [
+    "web/css/pages/episode-pipeline.css",
+    "web/js/modules/episode-pipeline.js",
+    "web/css/base/workspace-pages.css",
+    "web/css/pages/settings-workbench.css",
+    "tests/frontend/qin-801-storyboard-card-borders.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1156.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-801 (#1156) 新增前端双主题边框计算样式回归测试与本票洁净室准入分片，未引入外部二进制资产或改动基础准入账本与 tailwind-utilities.css。"
+}

@@ -214,10 +214,13 @@ tests/frontend/qin-780-canvas-wiring-patch.test.mjs
 tests/frontend/qin-783-asset-detail-light-theme.test.mjs
 tests/frontend/qin-784-production-unified-stage-shell.test.mjs
 tests/frontend/qin-785-production-s5-s6-and-canvas-loop.test.mjs
+tests/frontend/qin-789-root-alias-reuse-confirm.test.mjs
 tests/frontend/qin-790-index-long-polling-and-stats-sync.test.mjs
 tests/frontend/qin-791-asset-all-scope-scroll-reset.test.mjs
+tests/frontend/qin-792-asset-kind-and-progressive-preview.test.mjs
 tests/frontend/qin-793-detail-metadata-and-video-fallback.test.mjs
 tests/frontend/qin-794-detail-preview-mode-and-fullscreen-keys.test.mjs
+tests/frontend/qin-801-storyboard-card-borders.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

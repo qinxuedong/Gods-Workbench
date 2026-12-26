@@ -95,11 +95,11 @@ function canvasAssetViewSubtitle(items){
     return `${Number(activeCat.canvas_count || 0)} 个画布 / ${items.length} 个资产 / ${escapeHtml(canvasAssetSortLabel())}`;
 }
 function canvasAssetKindLabel(item){
-    const kind = assetKind(item);
-    if(kind === 'video') return '视频';
-    if(kind === 'audio') return '音频';
-    if(String(item?.kind || '').toLowerCase() === 'text') return '文本';
-    return '图片';
+    const map = {
+        'image':'图片', 'video':'视频', 'audio':'音频', 'workflow':'工作流',
+        'text':'文本', 'model':'模型', 'lut':'LUT', 'font':'字体',
+    };
+    return map[assetKind(item)] || '其他文件';
 }
 function canvasAssetSortLabel(){
     const map = {canvas_asc:'画布名称', updated_desc:'最近更新', updated_asc:'最早更新', name_asc:'名称 A-Z', kind:'类型'};
@@ -311,7 +311,8 @@ function renderCanvasAssetCard(item){
 }
 function renderCanvasAssetKindBadge(item){
     const kind = assetKind(item);
-    const icon = kind === 'video' ? 'play' : kind === 'audio' ? 'file-audio' : kind === 'text' ? 'file-text' : 'image';
+    const iconMap = {video:'play', audio:'file-audio', text:'file-text', image:'image', model:'box', lut:'sliders-horizontal', font:'type', workflow:'workflow'};
+    const icon = iconMap[kind] || 'file';
     return `<span class="asset-kind-badge ${escapeAttr(kind)}" title="${escapeAttr(canvasAssetKindLabel(item))}"><i data-lucide="${icon}"></i></span>`;
 }
 function renderCanvasAssetDetail(item){
@@ -517,9 +518,11 @@ GW_DEFERRED['canvas'] = {
 };
 
 export {
+    canvasAssetKindLabel,
     currentCanvasAssetItems,
     detailImageEditorCanvasPoint,
     drawDetailImageEditorCanvas,
     normalizeCanvasAssetState,
+    renderCanvasAssetKindBadge,
     updateDetailImageEditorCanvasVersion,
 };
