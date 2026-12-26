@@ -593,11 +593,103 @@ def test_m1_non_admin_editor_cannot_probe_or_restore_removed_root_or_write_allow
             },
         )
         assert ed_confirm.status_code == 403, ed_confirm.text
+        ed_confirm_detail = ed_confirm.json()["detail"]
+        assert ed_confirm_detail["code"] == "FORBIDDEN"
+        assert "仅管理员可恢复已移除的素材来源根" in ed_confirm_detail["message"]
 
         # 三个存储零变更
         assert storage.storage_roots(allow_removed=True) == roots_before
         assert default_storage_settings_service.get_snapshot().model_dump() == settings_before
         assert registry_repo.state().read().get("root_aliases", {}) == reg_before
+
+
+def test_m1_non_admin_editor_cannot_restore_removed_subdirectory_under_active_parent_root(
+    isolated_env,
+):
+    """独立护栏（:3190）：持久父允许根保持 active=True、仅子目录逻辑来源移入 removed。
+
+    该场景下 bound_root_id 指向仍活跃的父允许根且目标路径位于父允许根内，
+    不触发 :3226/:3228，单独验证 :3190 非管理员恢复门禁：返回 403 FORBIDDEN 且三存储零变更。
+    """
+    tmp_path, _data_dir = isolated_env
+    parent_dir = tmp_path / "m1_active_parent"
+    sub_dir = parent_dir / "nas"
+    sub_dir.mkdir(parents=True)
+    (sub_dir / "clip.txt").write_text("m1-sub-clip", encoding="utf-8")
+
+    with TestClient(create_app()) as client:
+        allowed_snap = client.get("/api/storage-settings/roots", headers=ADMIN_AUTH).json()
+        add_parent = client.post(
+            "/api/storage-settings/roots",
+            headers=ADMIN_AUTH,
+            json={"path": str(parent_dir), "expected_version": allowed_snap["revision"]},
+        )
+        assert add_parent.status_code == 200, add_parent.text
+        parent_root_id = storage.root_identity_id(parent_dir.resolve())
+
+        settings_snap = client.get("/api/storage-settings", headers=ADMIN_AUTH).json()
+        reg_sub = client.post(
+            BASE + "/reindex",
+            headers={**ADMIN_AUTH, "Idempotency-Key": "qin789-m1-sub-reg"},
+            json={
+                "background": True,
+                "hash_files": False,
+                "max_files": 100,
+                "register_root": {
+                    "id": "local_extra_m1_sub",
+                    "name": "M1 子目录来源",
+                    "path": str(sub_dir),
+                    "expected_version": settings_snap["revision"],
+                },
+            },
+        )
+        assert reg_sub.status_code == 202, reg_sub.text
+        assert _wait_job(client, reg_sub.json()["job_id"])["status"] == "succeeded"
+
+        # 仅将子目录逻辑来源移入 removed，父允许根保持 active=True
+        default_storage_settings_service.move_entries_to_removed(
+            {"local_extra_m1_sub"}, [str(sub_dir)]
+        )
+        active_root_ids = {
+            r["root_id"] for r in storage.storage_roots(allow_removed=True) if r.get("active")
+        }
+        assert parent_root_id in active_root_ids
+        removed_ids_before = {
+            item["id"] for item in default_storage_settings_service.list_removed_local_libraries()
+        }
+        assert "local_extra_m1_sub" in removed_ids_before
+
+        sub_roots_before = storage.storage_roots(allow_removed=True)
+        sub_settings_before = default_storage_settings_service.get_snapshot().model_dump()
+        sub_reg_before = registry_repo.state().read().get("root_aliases", {})
+        sub_reg_rev = registry_repo.state().read()["revision"]
+
+        ed_sub_confirm = client.post(
+            BASE + "/root-aliases/confirm",
+            headers=EDITOR_AUTH,
+            json={
+                "path": str(sub_dir),
+                "storage_root_id": "local_extra_m1_sub",
+                "expected_version": sub_reg_rev,
+            },
+        )
+        assert ed_sub_confirm.status_code == 403, ed_sub_confirm.text
+        sub_detail = ed_sub_confirm.json()["detail"]
+        assert sub_detail["code"] == "FORBIDDEN"
+        assert "仅管理员可恢复已移除的素材来源根" in sub_detail["message"]
+
+        # 子目录来源仍处于 removed，且三个存储零变更
+        removed_ids_after = {
+            item["id"] for item in default_storage_settings_service.list_removed_local_libraries()
+        }
+        assert "local_extra_m1_sub" in removed_ids_after
+        active_lib_ids_after = {
+            item["id"] for item in default_storage_settings_service.get_snapshot().local_libraries
+        }
+        assert "local_extra_m1_sub" not in active_lib_ids_after
+        assert storage.storage_roots(allow_removed=True) == sub_roots_before
+        assert default_storage_settings_service.get_snapshot().model_dump() == sub_settings_before
+        assert registry_repo.state().read().get("root_aliases", {}) == sub_reg_before
 
 
 def test_m2_removed_subdirectory_source_preserves_parent_root_id_and_canonical_relpath(
