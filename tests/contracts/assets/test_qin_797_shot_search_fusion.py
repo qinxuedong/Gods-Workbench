@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,54 @@ def _enable_stub_clip(monkeypatch: Any, query_vec: list[float]) -> None:
         routes_asset_registry,
         "_encode_shot_query",
         lambda _q, *, expected_model_version=None: list(query_vec),
+    )
+
+
+def _seed_shot_vectors(
+    monkeypatch: Any,
+    engine: SQLiteVecEngine,
+    entries: list[tuple[str, int, float, float, str, list[float]]],
+) -> None:
+    """优先写入真实 sqlite-vec；CI 无 sqlite-vec 扩展时仅回退向量 KNN 读取，其余全走真实路由与 SQLite。"""
+    if engine.vector_enabled:
+        for asset_id, shot_index, _start_sec, _end_sec, chash, vec in entries:
+            assert engine.replace_shot_embeddings(
+                asset_id=asset_id,
+                shot_index=shot_index,
+                content_hash=chash,
+                samples=[{"sample_index": 0, "sample_sec": 1.0, "embedding": vec}],
+            )
+        return
+
+    def _l2_distance(left: list[float], right: list[float]) -> float:
+        return math.sqrt(sum((a - b) ** 2 for a, b in zip(left, right, strict=True)))
+
+    def _fallback_search(self, query_vector, *, limit: int = 20):  # noqa: ANN001
+        q = [float(v) for v in query_vector]
+        scored = [
+            (
+                _l2_distance(q, vec),
+                ShotVectorMatch(
+                    asset_id=aid,
+                    shot_index=si,
+                    start_sec=s_sec,
+                    end_sec=e_sec,
+                    distance=_l2_distance(q, vec),
+                    embedding=tuple(vec),
+                ),
+            )
+            for aid, si, s_sec, e_sec, _chash, vec in entries
+        ]
+        scored.sort(key=lambda pair: (pair[0], pair[1].asset_id, pair[1].shot_index))
+        return [match for _, match in scored[:limit]]
+
+    monkeypatch.setattr(SQLiteVecEngine, "shot_vector_count", lambda self: len(entries))
+    monkeypatch.setattr(SQLiteVecEngine, "search_vectors", lambda self, _q, *, limit=20: [])
+    monkeypatch.setattr(SQLiteVecEngine, "search_shot_vectors", _fallback_search)
+    monkeypatch.setattr(
+        routes_asset_registry,
+        "_shot_vector_readiness",
+        lambda **_kwargs: (True, None),
     )
 
 
@@ -194,11 +243,10 @@ def test_route_unrelated_sibling_shot_never_outranks_visual_vector_shot(monkeypa
                 },
             ]
         )
-        assert engine.replace_shot_embeddings(
-            asset_id=target_id,
-            shot_index=0,
-            content_hash="1" * 64,
-            samples=[{"sample_index": 0, "sample_sec": 1.0, "embedding": qvec}],
+        _seed_shot_vectors(
+            monkeypatch,
+            engine,
+            [(target_id, 0, 0.0, 6.0, "1" * 64, qvec)],
         )
 
     resp = client.get(SHOT_API, params={"q": "laser", "limit": 20}, headers=AUTH)
@@ -330,11 +378,10 @@ def test_route_exact_filename_match_stays_top_for_both_shot_video_and_static_ima
                 },
             ]
         )
-        assert engine.replace_shot_embeddings(
-            asset_id=distractor_id,
-            shot_index=0,
-            content_hash="b" * 64,
-            samples=[{"sample_index": 0, "sample_sec": 1.0, "embedding": qvec}],
+        _seed_shot_vectors(
+            monkeypatch,
+            engine,
+            [(distractor_id, 0, 0.0, 4.0, "b" * 64, qvec)],
         )
 
     # 1) 精确视频主名（带镜头段落分支）
@@ -434,13 +481,14 @@ def test_route_limit_20_and_50_top20_consistent_and_prefetch_batches(monkeypatch
         )
         engine.batch_upsert_documents(docs)
         engine.batch_upsert_shots(shots)
-        for aid, chash, vec in shot_embeddings:
-            assert engine.replace_shot_embeddings(
-                asset_id=aid,
-                shot_index=0,
-                content_hash=chash,
-                samples=[{"sample_index": 0, "sample_sec": 1.0, "embedding": vec}],
-            )
+        _seed_shot_vectors(
+            monkeypatch,
+            engine,
+            [
+                (aid, 0, 0.0, 4.0, chash, vec)
+                for aid, chash, vec in shot_embeddings
+            ],
+        )
 
     batch_calls = 0
     single_calls = 0
