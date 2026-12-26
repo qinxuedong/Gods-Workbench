@@ -373,40 +373,6 @@ let registryExcludeTags = new Set();
 let registrySelectedIds = new Set();
 let selectedRegistryAssetId = '';
 let registryDetail = null;
-const deletingAssetIds = new Set();
-function isRegistryAssetDeleting(assetId=''){
-    return Boolean(assetId) && deletingAssetIds.has(String(assetId));
-}
-function syncRegistryDeletingCardDom(assetId='', active=false){
-    const targetId = String(assetId || '');
-    if(!targetId || typeof root === 'undefined' || !root?.querySelectorAll) return;
-    const item = registryAssets.find(value => value.id === targetId) || (registryDetail?.id === targetId ? registryDetail : null);
-    const readOnly = item ? !registryCanRecycle(item) : false;
-    const restoring = Boolean(registryRecycleBinState?.restoringId);
-    root.querySelectorAll('[data-registry-card]').forEach(card => {
-        if((card.dataset?.registryCard || '') !== targetId) return;
-        card.classList.toggle('is-deleting', Boolean(active));
-        const btn = card.querySelector('[data-registry-recycle]');
-        if(btn){
-            btn.disabled = Boolean(active || readOnly || restoring);
-            btn.setAttribute('aria-busy', active ? 'true' : 'false');
-            if(active) btn.title = '正在移入回收站…';
-            else btn.title = readOnly ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler';
-        }
-    });
-}
-function setRegistryAssetDeleting(assetId='', active=true){
-    const targetId = String(assetId || '');
-    if(!targetId) return;
-    if(active) deletingAssetIds.add(targetId);
-    else deletingAssetIds.delete(targetId);
-    syncRegistryDeletingCardDom(targetId, Boolean(active));
-}
-function clearDeletingRegistryAssets(){
-    const previous = [...deletingAssetIds];
-    deletingAssetIds.clear();
-    previous.forEach(id => syncRegistryDeletingCardDom(id, false));
-}
 let touchbarReportRevision = 0;
 let touchbarReportTimer = 0;
 let registryPrincipal = null;
@@ -858,8 +824,7 @@ let detailMediaCanvasAnnotationSnapshot = null;
 let detailMediaCanvasColorSnapshot = null;
 let detailMediaLibraryDragId = '';
 let detailImageEditorState = null;
-let assetNoticeTimer = 0;
-let assetNoticeRemoveTimer = 0;
+let assetNoticeTimer = 0, assetNoticeRemoveTimer = 0;
 // 【QIN-547】收集箱：默认收集目录、素材列表、未读角标与设置面板状态
 let inboxItems = [];
 let inboxSettings = null;
@@ -1039,8 +1004,7 @@ function setStatus(text='准备就绪', options={}){
 }
 function showAssetNotice(message,type='success',duration=8000){
     document.querySelector('[data-asset-notice]')?.remove();
-    if(assetNoticeTimer){ clearTimeout(assetNoticeTimer); assetNoticeTimer = 0; }
-    if(assetNoticeRemoveTimer){ clearTimeout(assetNoticeRemoveTimer); assetNoticeRemoveTimer = 0; }
+    if(assetNoticeTimer){ clearTimeout(assetNoticeTimer); assetNoticeTimer = 0; } if(assetNoticeRemoveTimer){ clearTimeout(assetNoticeRemoveTimer); assetNoticeRemoveTimer = 0; }
     const notice=document.createElement('div');
     notice.className=`asset-operation-notice is-${type === 'error' ? 'error' : 'success'}`;
     notice.dataset.assetNotice='';
@@ -1049,16 +1013,7 @@ function showAssetNotice(message,type='success',duration=8000){
     document.body.appendChild(notice);
     refreshIcons();
     requestAnimationFrame(()=>notice.classList.add('is-visible'));
-    if(duration !== 0 && duration !== null){
-        assetNoticeTimer=setTimeout(()=>{
-            assetNoticeTimer = 0;
-            notice.classList.remove('is-visible');
-            assetNoticeRemoveTimer=setTimeout(()=>{
-                assetNoticeRemoveTimer = 0;
-                notice.remove();
-            },180);
-        },Math.max(1000,Number(duration||8000)));
-    }
+    if(duration !== 0 && duration !== null) assetNoticeTimer=setTimeout(()=>{ assetNoticeTimer = 0; notice.classList.remove('is-visible'); assetNoticeRemoveTimer=setTimeout(()=>{ assetNoticeRemoveTimer = 0; notice.remove(); },180); },Math.max(1000,Number(duration||8000)));
 }
 function showAssetFailure(title,error){
     document.querySelector('[data-asset-error-dialog]')?.remove();
@@ -1401,7 +1356,7 @@ async function copyTextToClipboard(text){
         return ok;
     } catch(_) { return false; }
 }
-async function apiJsonResponse(response, options={}){
+async function apiJsonResponse(response){
     const res = await response;
     const data = await res.json().catch(() => ({}));
     if(res.status === 401) window.dispatchEvent(new CustomEvent('asset-auth-needed'));
@@ -1412,10 +1367,8 @@ async function apiJsonResponse(response, options={}){
         error.code = typeof detail === 'object' ? detail?.code : null;
         if(error.status === 409 && error.code === 'VERSION_CONFLICT'){
             error.message = VERSION_CONFLICT_MESSAGE;
-            if(!options?.suppressConflictSideEffects){
-                setStatus(`${VERSION_CONFLICT_MESSAGE}（版本冲突）`);
-                void gwCall('organize', 'refreshCASReadState');
-            }
+            if(!arguments[1]?.suppressConflictSideEffects) setStatus(`${VERSION_CONFLICT_MESSAGE}（版本冲突）`);
+            if(!arguments[1]?.suppressConflictSideEffects) void gwCall('organize', 'refreshCASReadState');
         }
         throw error;
     }
@@ -3207,10 +3160,7 @@ function renderRegistryRecycleButton(item={}, className=''){
     if(item.is_remote){
         return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-delete-remote="${escapeAttr(item.id || '')}" title="删除 URL 资产" aria-label="删除 ${escapeAttr(item.name || 'URL 资产')}"><i data-lucide="trash-2"></i></button>`;
     }
-    const deleting = isRegistryAssetDeleting(item.id);
-    const restoring = Boolean(registryRecycleBinState?.restoringId);
-    const readOnly = !registryCanRecycle(item);
-    const disabled = readOnly || deleting || restoring;
+    const deleting = typeof isRegistryAssetDeleting === 'function' ? isRegistryAssetDeleting(item.id) : false, readOnly = !registryCanRecycle(item), disabled = readOnly || deleting || Boolean(registryRecycleBinState?.restoringId);
     const title = deleting ? '正在移入回收站…' : (readOnly ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler');
     return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-recycle="${escapeAttr(item.id || '')}" title="${escapeAttr(title)}" aria-label="删除 ${escapeAttr(item.name || '素材')}" ${disabled ? 'disabled' : ''}${deleting ? ' aria-busy="true"' : ''}><i data-lucide="trash-2"></i></button>`;
 }
@@ -3242,8 +3192,7 @@ function renderRegistryListRow(item, index=0){
     const selected = registrySelectedIds.has(item.id);
     const name = item.name || 'asset';
     const tags = Array.isArray(item.tags) ? item.tags.slice(0, 4) : [];
-    const deleting = isRegistryAssetDeleting(item.id);
-    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${deleting ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${typeof isRegistryAssetDeleting === 'function' && isRegistryAssetDeleting(item.id) ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
         <span class="registry-list-check" role="cell"><input type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}></span>
         <span class="registry-list-name" role="cell"><span class="registry-list-thumb">${deferRegistryPreviewThumb(assetThumb(item))}</span><strong data-registry-card-name title="${escapeAttr(name)}">${escapeHtml(name)}</strong></span>
         <span class="registry-list-type" role="cell"><i data-lucide="${escapeAttr(registryAssetTypeIcon(item))}"></i>${escapeHtml(registryAssetTypeLabel(item))}</span>
@@ -6487,8 +6436,7 @@ function renderRegistryCard(item, index=0){
             item,
             registryCardSourceBadge(item, assetBoardById(activeTab))
         )}</div>`;
-    const deleting = isRegistryAssetDeleting(item.id);
-    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${deleting ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${typeof isRegistryAssetDeleting === 'function' && isRegistryAssetDeleting(item.id) ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
         <input class="asset-card-check" type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}>
         ${formatBadge}
         ${renderRegistryRecycleButton(item)}
@@ -6628,6 +6576,58 @@ function syncRegistrySelectionDom(){
     }
     refreshIcons();
 }
+function clearRegistrySelectionDom(){
+    if(!selectedRegistryAssetId && !registryDetail && !registrySelectedIds.size && !registryManageMode && !registryBulkPanel) return false;
+    selectedRegistryAssetId = '';
+    registryDetail = null;
+    registrySelectedIds.clear();
+    captureRegistrySessionSelection({force:true});
+    registrySelectionAnchorId = '';
+    registryManageMode = false;
+    registryBulkPanel = '';
+    syncRegistrySelectionDom();
+    return true;
+}
+// 【QIN-531 修复】原生 <select> 的系统下拉无法控制圆角、悬浮蓝底与焦点方框，
+// 排序/分组改为自绘 listbox：胶囊整体是触发器，菜单圆角、金色悬浮态、无三角箭头。
+const REGISTRY_SELECT_OPTIONS = {
+    sort:[{value:'newest', label:'最近新增'}, {value:'oldest', label:'最早新增'}, {value:'name', label:'名称'}, {value:'size_desc', label:'大小降序'}],
+    group:[{value:'none', label:'不分组'}, {value:'source', label:'素材来源'}, {value:'folder', label:'文件夹'}, {value:'custom', label:'自定义分组'}],
+};
+const deletingAssetIds = new Set();
+function isRegistryAssetDeleting(assetId=''){
+    return Boolean(assetId) && deletingAssetIds.has(String(assetId));
+}
+function syncRegistryDeletingCardDom(assetId='', active=false){
+    const targetId = String(assetId || '');
+    if(!targetId || typeof root === 'undefined' || !root?.querySelectorAll) return;
+    const item = registryAssets.find(value => value.id === targetId) || (registryDetail?.id === targetId ? registryDetail : null);
+    const readOnly = item ? !registryCanRecycle(item) : false;
+    const restoring = Boolean(registryRecycleBinState?.restoringId);
+    root.querySelectorAll('[data-registry-card]').forEach(card => {
+        if((card.dataset?.registryCard || '') !== targetId) return;
+        card.classList.toggle('is-deleting', Boolean(active));
+        const btn = card.querySelector('[data-registry-recycle]');
+        if(btn){
+            btn.disabled = Boolean(active || readOnly || restoring);
+            btn.setAttribute('aria-busy', active ? 'true' : 'false');
+            if(active) btn.title = '正在移入回收站…';
+            else btn.title = readOnly ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler';
+        }
+    });
+}
+function setRegistryAssetDeleting(assetId='', active=true){
+    const targetId = String(assetId || '');
+    if(!targetId) return;
+    if(active) deletingAssetIds.add(targetId);
+    else deletingAssetIds.delete(targetId);
+    syncRegistryDeletingCardDom(targetId, Boolean(active));
+}
+function clearDeletingRegistryAssets(){
+    const previous = [...deletingAssetIds];
+    deletingAssetIds.clear();
+    previous.forEach(id => syncRegistryDeletingCardDom(id, false));
+}
 function decrementFacetEntry(list, matcher){
     if(!Array.isArray(list)) return;
     list.forEach(entry => {
@@ -6731,24 +6731,6 @@ function applyLocalRegistryAssetRemoval(assetId='', options={}){
     }
     return {removed:Boolean(removedIndex >= 0 || removedItem), remainingCount:registryAssets.length, hasMore:registryHasMoreAssets()};
 }
-function clearRegistrySelectionDom(){
-    if(!selectedRegistryAssetId && !registryDetail && !registrySelectedIds.size && !registryManageMode && !registryBulkPanel) return false;
-    selectedRegistryAssetId = '';
-    registryDetail = null;
-    registrySelectedIds.clear();
-    captureRegistrySessionSelection({force:true});
-    registrySelectionAnchorId = '';
-    registryManageMode = false;
-    registryBulkPanel = '';
-    syncRegistrySelectionDom();
-    return true;
-}
-// 【QIN-531 修复】原生 <select> 的系统下拉无法控制圆角、悬浮蓝底与焦点方框，
-// 排序/分组改为自绘 listbox：胶囊整体是触发器，菜单圆角、金色悬浮态、无三角箭头。
-const REGISTRY_SELECT_OPTIONS = {
-    sort:[{value:'newest', label:'最近新增'}, {value:'oldest', label:'最早新增'}, {value:'name', label:'名称'}, {value:'size_desc', label:'大小降序'}],
-    group:[{value:'none', label:'不分组'}, {value:'source', label:'素材来源'}, {value:'folder', label:'文件夹'}, {value:'custom', label:'自定义分组'}],
-};
 function registrySelectOptions(kind){
     if(kind === 'project'){
         return [
