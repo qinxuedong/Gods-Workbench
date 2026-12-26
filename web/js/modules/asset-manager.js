@@ -5158,16 +5158,16 @@ async function loadAll(){
         apiJsonResponse(assetManagerApi.getProviders()).catch(() => ({providers:[]})),
         apiJsonResponse(assetManagerApi.getCanvasAssets()).catch(() => ({categories:[], canvases:[], items:[]})),
     ]).then(([promptData,providerData,canvasAssetData]) => {
-        if(registryRequestId !== registryRequestSeq) return;
-        promptLibrary = promptData.library || {libraries:[]};
-        apiProviders = Array.isArray(providerData.providers) ? providerData.providers : [];
         if(canvasReqSeq === canvasAssetsRequestSeq){ canvasAssetsLoading = false; canvasAssetsData = {
             categories:Array.isArray(canvasAssetData.categories) ? canvasAssetData.categories : [],
             canvases:Array.isArray(canvasAssetData.canvases) ? canvasAssetData.canvases : [],
             items:Array.isArray(canvasAssetData.items) ? canvasAssetData.items : []
-        }; }
-        if(['prompts','workflows','canvas-assets'].includes(activeTab)) render();
-    }).catch(() => { if(canvasReqSeq === canvasAssetsRequestSeq) canvasAssetsLoading = false; });
+        }; if(activeTab === 'canvas-assets') render(); }
+        if(registryRequestId !== registryRequestSeq) return;
+        promptLibrary = promptData.library || {libraries:[]};
+        apiProviders = Array.isArray(providerData.providers) ? providerData.providers : [];
+        if(['prompts','workflows'].includes(activeTab)) render();
+    }).catch(() => { if(canvasReqSeq === canvasAssetsRequestSeq){ canvasAssetsLoading = false; if(activeTab === 'canvas-assets') render(); } });
     setStatus('准备就绪');
     refreshScriptArchive();
     // 【QIN-569 AC1】仅在本轮引导请求成功时清除错误态标记；catch 设置的失败标记
