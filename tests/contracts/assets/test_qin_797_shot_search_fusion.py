@@ -1,20 +1,57 @@
-"""QIN-797（GitHub #1148）：镜头级双轨检索融合排序、asset_limit 解耦与批量预取/分块词面回归测试。"""
+"""QIN-797（GitHub #1148）：镜头级双轨检索融合排序、真实路由接线与性能回归测试。"""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
-import pytest
+from fastapi.testclient import TestClient
 
+from gw.api import routes_asset_registry
+from gw.api.app import create_app
 from gw.asset_registry import repository as repo
-from gw.asset_registry.hybrid_search import (
-    EXACT_LEXICAL_MATCH_WEIGHT,
-    MAX_SHOT_CANDIDATES,
-    SHOT_VECTOR_RRF_WEIGHT,
-    WEAK_ASSET_FALLBACK_WEIGHT,
-    HybridAssetSearcher,
+from gw.asset_registry.embedder import DEFAULT_MODEL_ID
+from gw.asset_registry.hybrid_search import HybridAssetSearcher
+from gw.core import storage
+from gw.core.sqlite_vec_engine import (
+    FTSMatch,
+    ShotVectorMatch,
+    SQLiteVecEngine,
 )
-from gw.core.sqlite_vec_engine import FTSMatch, ShotVectorMatch, SQLiteVecEngine
+
+AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+SHOT_API = "/api/asset-registry/search/shots"
+
+
+def _unit_vec(axis: int, dim: int = 384) -> list[float]:
+    vec = [0.0] * dim
+    vec[axis % dim] = 1.0
+    return vec
+
+
+def _enable_stub_clip(monkeypatch: Any, query_vec: list[float]) -> None:
+    """只替身外部 CLIP 文本编码与模型就绪检查，路由/仓储/SQLiteVecEngine 全走真实实现。"""
+    monkeypatch.setattr(repo, "shot_vector_enabled", lambda: True)
+    monkeypatch.setattr(
+        routes_asset_registry,
+        "_shot_vector_model_status",
+        lambda: {"ready": True, "model_id": DEFAULT_MODEL_ID},
+    )
+    monkeypatch.setattr(
+        routes_asset_registry,
+        "_encode_shot_query",
+        lambda _q, *, expected_model_version=None: list(query_vec),
+    )
+
+
+def _import_asset(client: TestClient, payload: dict[str, Any]) -> str:
+    resp = client.post(
+        "/api/asset-registry/assets/import",
+        headers=AUTH,
+        json={"items": [payload]},
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()["asset_ids"][0]
 
 
 class _DualTrackStubEngine:
@@ -44,10 +81,409 @@ class _DualTrackStubEngine:
         return list(self._shot_vectors)[:limit]
 
 
+# ---------------------------------------------------------------------------
+# 真实 FastAPI 路由端到端测试（真实 TestClient + 真实仓储 + 真实 SQLiteVecEngine）
+# ---------------------------------------------------------------------------
+
+
+def test_route_unrelated_sibling_shot_never_outranks_visual_vector_shot(monkeypatch):
+    """B1 回归护栏：泛子串召回资产的零词面兄弟镜头不得搭便车提权压过纯视觉向量目标镜头。"""
+    qvec = _unit_vec(0)
+    _enable_stub_clip(monkeypatch, qvec)
+    client = TestClient(create_app())
+
+    # 资产 T：纯视觉目标镜头（空标签、空摘要、lexical_hits=0），向量 rank 1。
+    target_id = _import_asset(
+        client,
+        {
+            "name": "pure_visual_target.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 6.0,
+            "tags": [],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 6.0,
+                "video_segments": [
+                    {"start_sec": 0.0, "end_sec": 6.0, "tags": [], "summary": ""}
+                ],
+            },
+        },
+    )
+    # 资产 C：shot 0 含 "laser"（触发 FTS 与 keyword_recalled_asset_ids 泛子串召回），
+    # shot 1 为完全无关会议内容（lexical_hits=0、无向量）。
+    sibling_id = _import_asset(
+        client,
+        {
+            "name": "studio_archive.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 12.0,
+            "tags": ["laser"],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 12.0,
+                "video_segments": [
+                    {
+                        "start_sec": 0.0,
+                        "end_sec": 6.0,
+                        "tags": ["laser"],
+                        "summary": "laser beam test",
+                    },
+                    {
+                        "start_sec": 6.0,
+                        "end_sec": 12.0,
+                        "tags": ["meeting"],
+                        "summary": "office whiteboard discussion",
+                    },
+                ],
+            },
+        },
+    )
+
+    db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with SQLiteVecEngine(db_path) as engine:
+        engine.set_index_metadata(
+            model_id=DEFAULT_MODEL_ID,
+            model_version="v1",
+            dimensions=engine.dimensions,
+            quantization="float32",
+        )
+        engine.batch_upsert_documents(
+            [
+                {
+                    "asset_id": target_id,
+                    "title": "pure_visual_target.mp4",
+                    "content": "",
+                    "tags": [],
+                },
+                {
+                    "asset_id": sibling_id,
+                    "title": "studio_archive.mp4",
+                    "content": "laser beam test",
+                    "tags": ["laser"],
+                },
+            ]
+        )
+        engine.batch_upsert_shots(
+            [
+                {
+                    "asset_id": target_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "content_hash": "1" * 64,
+                },
+                {
+                    "asset_id": sibling_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "content_hash": "2" * 64,
+                },
+                {
+                    "asset_id": sibling_id,
+                    "root_id": "r1",
+                    "shot_index": 1,
+                    "start_sec": 6.0,
+                    "end_sec": 12.0,
+                    "content_hash": "3" * 64,
+                },
+            ]
+        )
+        assert engine.replace_shot_embeddings(
+            asset_id=target_id,
+            shot_index=0,
+            content_hash="1" * 64,
+            samples=[{"sample_index": 0, "sample_sec": 1.0, "embedding": qvec}],
+        )
+
+    resp = client.get(SHOT_API, params={"q": "laser", "limit": 20}, headers=AUTH)
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    assert payload["vector_track_degraded"] is False
+    items = payload["items"]
+    keys = [(it["asset_id"], it["shot_index"]) for it in items]
+    assert (target_id, 0) in keys
+    assert (sibling_id, 1) in keys
+    # 纯视觉向量目标镜头必须排在资产 C 的无关兄弟镜头之前。
+    assert keys.index((target_id, 0)) < keys.index((sibling_id, 1))
+    sibling_unrelated = next(
+        it for it in items if (it["asset_id"], it["shot_index"]) == (sibling_id, 1)
+    )
+    target_hit = next(
+        it for it in items if (it["asset_id"], it["shot_index"]) == (target_id, 0)
+    )
+    # 独立数值边界：无关兄弟镜头必须承受弱词面降权（< 0.010），不得被免除降权（~0.016）或 3x 提权（~0.049）。
+    assert sibling_unrelated["score"] < 0.010
+    assert target_hit["score"] > 0.035
+
+
+def test_route_exact_filename_match_stays_top_for_both_shot_video_and_static_image(
+    monkeypatch,
+):
+    """A4 真实路由护栏：精确文件名命中在镜头向量轨开启时，带镜头视频与无镜头静态图均稳居首位。"""
+    qvec = _unit_vec(1)
+    _enable_stub_clip(monkeypatch, qvec)
+    client = TestClient(create_app())
+
+    video_exact_id = _import_asset(
+        client,
+        {
+            "name": "TDM_LightLeak_007.mov",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 4.0,
+            "tags": ["TDM_LightLeak_007"],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 4.0,
+                "video_segments": [
+                    {
+                        "start_sec": 0.0,
+                        "end_sec": 4.0,
+                        "tags": ["TDM_LightLeak_007"],
+                        "summary": "warm light leak",
+                    }
+                ],
+            },
+        },
+    )
+    image_exact_id = _import_asset(
+        client,
+        {
+            "name": "白色.jpg",
+            "kind": "image",
+            "tags": ["白色"],
+            "metadata": {},
+        },
+    )
+    distractor_id = _import_asset(
+        client,
+        {
+            "name": "unrelated_clip.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 4.0,
+            "tags": [],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 4.0,
+                "video_segments": [
+                    {"start_sec": 0.0, "end_sec": 4.0, "tags": [], "summary": ""}
+                ],
+            },
+        },
+    )
+
+    db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with SQLiteVecEngine(db_path) as engine:
+        engine.set_index_metadata(
+            model_id=DEFAULT_MODEL_ID,
+            model_version="v1",
+            dimensions=engine.dimensions,
+            quantization="float32",
+        )
+        engine.batch_upsert_documents(
+            [
+                {
+                    "asset_id": video_exact_id,
+                    "title": "TDM_LightLeak_007.mov",
+                    "content": "TDM_LightLeak_007",
+                    "tags": ["TDM_LightLeak_007"],
+                },
+                {
+                    "asset_id": image_exact_id,
+                    "title": "白色.jpg",
+                    "content": "白色.jpg",
+                    "tags": ["白色"],
+                },
+                {
+                    "asset_id": distractor_id,
+                    "title": "unrelated_clip.mp4",
+                    "content": "",
+                    "tags": [],
+                },
+            ]
+        )
+        engine.batch_upsert_shots(
+            [
+                {
+                    "asset_id": video_exact_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 4.0,
+                    "content_hash": "a" * 64,
+                },
+                {
+                    "asset_id": distractor_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 4.0,
+                    "content_hash": "b" * 64,
+                },
+            ]
+        )
+        assert engine.replace_shot_embeddings(
+            asset_id=distractor_id,
+            shot_index=0,
+            content_hash="b" * 64,
+            samples=[{"sample_index": 0, "sample_sec": 1.0, "embedding": qvec}],
+        )
+
+    # 1) 精确视频主名（带镜头段落分支）
+    resp_vid = client.get(
+        SHOT_API, params={"q": "TDM_LightLeak_007", "limit": 5}, headers=AUTH
+    )
+    assert resp_vid.status_code == 200, resp_vid.text
+    vid_items = resp_vid.json()["items"]
+    assert vid_items[0]["asset_id"] == video_exact_id
+    assert vid_items[0]["granularity"] == "shot"
+    assert vid_items[0]["score"] > 0.045
+
+    # 2) 精确静态图文件名（无镜头退化资产分支）
+    resp_img = client.get(SHOT_API, params={"q": "白色.jpg", "limit": 5}, headers=AUTH)
+    assert resp_img.status_code == 200, resp_img.text
+    img_items = resp_img.json()["items"]
+    assert img_items[0]["asset_id"] == image_exact_id
+    assert img_items[0]["granularity"] == "asset"
+    assert img_items[0]["score"] > 0.045
+
+
+def test_route_limit_20_and_50_top20_consistent_and_prefetch_batches(monkeypatch):
+    """真实路由端到端验证 asset_limit=None 解耦（limit=20/50 前 20 一致）与批量预取消 N+1。"""
+    qvec = _unit_vec(2)
+    _enable_stub_clip(monkeypatch, qvec)
+    client = TestClient(create_app())
+
+    asset_ids: list[str] = []
+    docs: list[dict[str, Any]] = []
+    shots: list[dict[str, Any]] = []
+
+    # 25 张仅词面命中的弱词面静态图 + 1 个排在 FTS 25 之后的视频 + 10 个纯视觉向量视频
+    for i in range(25):
+        aid = _import_asset(
+            client,
+            {
+                "name": f"绿色素材_{i:02d}.jpg",
+                "kind": "image",
+                "tags": ["绿色"],
+                "metadata": {},
+            },
+        )
+        asset_ids.append(aid)
+        docs.append(
+            {
+                "asset_id": aid,
+                "title": f"绿色素材_{i:02d}.jpg",
+                "content": "绿色 " * (30 - i),
+                "tags": ["绿色"],
+            }
+        )
+
+    shot_embeddings: list[tuple[str, str, list[float]]] = []
+    for i in range(10):
+        aid = _import_asset(
+            client,
+            {
+                "name": f"visual_shot_{i:02d}.mp4",
+                "kind": "video",
+                "frame_rate": 25.0,
+                "duration": 4.0,
+                "tags": [],
+                "metadata": {
+                    "frame_rate": 25.0,
+                    "duration": 4.0,
+                    "video_segments": [
+                        {"start_sec": 0.0, "end_sec": 4.0, "tags": [], "summary": ""}
+                    ],
+                },
+            },
+        )
+        vec = [0.0] * 384
+        vec[2] = 1.0 - i * 0.01
+        vec[3 + i] = 0.05 + i * 0.02
+        chash = f"{i:064x}"
+        docs.append({"asset_id": aid, "title": f"visual_shot_{i:02d}.mp4", "content": "", "tags": []})
+        shots.append(
+            {
+                "asset_id": aid,
+                "root_id": "r1",
+                "shot_index": 0,
+                "start_sec": 0.0,
+                "end_sec": 4.0,
+                "content_hash": chash,
+            }
+        )
+        shot_embeddings.append((aid, chash, vec))
+
+    db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with SQLiteVecEngine(db_path) as engine:
+        engine.set_index_metadata(
+            model_id=DEFAULT_MODEL_ID,
+            model_version="v1",
+            dimensions=engine.dimensions,
+            quantization="float32",
+        )
+        engine.batch_upsert_documents(docs)
+        engine.batch_upsert_shots(shots)
+        for aid, chash, vec in shot_embeddings:
+            assert engine.replace_shot_embeddings(
+                asset_id=aid,
+                shot_index=0,
+                content_hash=chash,
+                samples=[{"sample_index": 0, "sample_sec": 1.0, "embedding": vec}],
+            )
+
+    batch_calls = 0
+    single_calls = 0
+    orig_batch = SQLiteVecEngine.list_shot_hashes_by_assets
+    orig_single = SQLiteVecEngine.list_shots
+
+    def _spy_batch(self, ids):  # noqa: ANN001
+        nonlocal batch_calls
+        batch_calls += 1
+        return orig_batch(self, ids)
+
+    def _spy_single(self, *args, **kwargs):  # noqa: ANN002, ANN003
+        nonlocal single_calls
+        single_calls += 1
+        return orig_single(self, *args, **kwargs)
+
+    monkeypatch.setattr(SQLiteVecEngine, "list_shot_hashes_by_assets", _spy_batch)
+    monkeypatch.setattr(SQLiteVecEngine, "list_shots", _spy_single)
+
+    resp_20 = client.get(SHOT_API, params={"q": "绿色浓烟", "limit": 20}, headers=AUTH)
+    resp_50 = client.get(SHOT_API, params={"q": "绿色浓烟", "limit": 50}, headers=AUTH)
+    assert resp_20.status_code == 200, resp_20.text
+    assert resp_50.status_code == 200, resp_50.text
+    items_20 = resp_20.json()["items"]
+    items_50 = resp_50.json()["items"]
+
+    assert len(items_20) == 20
+    assert [(it["asset_id"], it["shot_index"], it["score"]) for it in items_20] == [
+        (it["asset_id"], it["shot_index"], it["score"]) for it in items_50[:20]
+    ]
+    # 前 10 名全部为纯视觉向量镜头，批量预取生效且无逐资产 list_shots N+1 调用。
+    assert all(it["granularity"] == "shot" for it in items_20[:10])
+    assert batch_calls == 2
+    assert single_calls == 0
+
+
+# ---------------------------------------------------------------------------
+# 核心融合排序、候选上限与仓储/引擎单测（独立硬编码边界，零循环常量断言）
+# ---------------------------------------------------------------------------
+
+
 def test_visual_vector_shots_beat_weak_lexical_static_assets_under_mmr():
-    """纯视觉描述下，仅文件名沾边的无镜头静态图不得压死高相似纯视觉镜头（含 MMR）。"""
-    # 20 张文件名含「绿色」的静态图占据 FTS 前 20；5 个纯视觉镜头无 FTS 命中，
-    # 且彼此向量余弦相似度较高（会触发 MMR 惩罚），模拟 B4 典型坏例。
+    """纯视觉描述下，弱词面静态图必须承受独立降权（< 0.010），不得压死高相似纯视觉镜头。"""
     fts = [FTSMatch(asset_id=f"img_green_{i:02d}", score=10.0 - i * 0.1) for i in range(20)]
     shot_vectors = [
         ShotVectorMatch("vid_magic_1", 0, 0.0, 4.0, 0.96, (1.0, 0.0, 0.0)),
@@ -71,17 +507,15 @@ def test_visual_vector_shots_beat_weak_lexical_static_assets_under_mmr():
     top5_ids = [hit.asset_id for hit in results.hits[:5]]
     assert set(top5_ids) == {m.asset_id for m in shot_vectors}
     assert all(hit.granularity == "shot" for hit in results.hits[:5])
-    # 静态图仍可作为补位保留在后面，但不能挤进纯视觉高分镜头前列。
     asset_hits = [hit for hit in results.hits if hit.granularity == "asset"]
     assert asset_hits
-    assert asset_hits[0].score == pytest.approx(
-        asset_hits[0].asset_score * WEAK_ASSET_FALLBACK_WEIGHT
-    )
-    assert results.hits[0].score == pytest.approx(SHOT_VECTOR_RRF_WEIGHT / 61.0)
+    # 独立硬编码边界：若弱词面静态图降权失效（权重退化为 1.0），其 RRF 分会升至 ~0.0164 从而触发红灯。
+    assert asset_hits[0].score < 0.010
+    assert results.hits[0].score > 0.035
 
 
 def test_weak_lexical_video_without_vector_or_shot_tags_does_not_crush_visual_shots():
-    """无镜头词面命中、无向量命中的弱词面视频同样不得压死高相似纯视觉镜头。"""
+    """无镜头词面命中且无向量命中的弱词面视频必须被降权（< 0.010）。"""
     fts = [FTSMatch(asset_id="vid_noise_splash", score=12.0)]
     shot_vectors = [
         ShotVectorMatch("vid_sparks_1", 0, 0.0, 3.0, 0.95, (1.0, 0.0)),
@@ -100,71 +534,35 @@ def test_weak_lexical_video_without_vector_or_shot_tags_does_not_crush_visual_sh
     )
     assert [hit.asset_id for hit in results.hits[:2]] == ["vid_sparks_1", "vid_sparks_target"]
     assert results.hits[2].asset_id == "vid_noise_splash"
+    # 独立硬编码边界：若弱词面镜头降权失效（权重退化为 1.0），其分数会升至 ~0.0164 从而触发红灯。
+    assert results.hits[2].score < 0.010
 
 
-def test_exact_keyword_and_filename_match_stays_top_when_shot_vectors_active():
-    """精确文件名/关键词命中（extra_asset_ids）在镜头向量轨开启时仍稳居首位（A4 不回归）。"""
-    fts = [
-        FTSMatch(asset_id="img_other", score=15.0),
-        FTSMatch(asset_id="img_exact", score=14.0),
-    ]
+def test_candidate_pool_bounded_by_candidate_limit():
+    """候选资产总池（exact + shot_vectors + asset_results + extra）严格受 candidate_limit 约束。"""
+    fts = [FTSMatch(asset_id=f"fts_{i:03d}", score=100.0 - i) for i in range(80)]
     shot_vectors = [
-        ShotVectorMatch("vid_random_1", 0, 0.0, 3.0, 1.10, (1.0, 0.0)),
+        ShotVectorMatch(f"vec_{i:03d}", 0, 0.0, 2.0, 0.9 + i * 0.001, (1.0, 0.0))
+        for i in range(40)
     ]
-    segments = {
-        "vid_random_1": [{"start_sec": 0.0, "end_sec": 3.0, "tags": [], "summary": ""}],
-    }
-    results = HybridAssetSearcher(_DualTrackStubEngine(fts, shot_vectors)).search_shots(
-        "角色参考.png",
-        query_vector=[1.0, 0.0],
-        limit=5,
-        extra_asset_ids=("img_exact",),
-        shot_provider=lambda aid: segments.get(aid, []),
-    )
-    assert results.hits[0].asset_id == "img_exact"
-    assert results.hits[0].granularity == "asset"
-    assert results.hits[0].score == pytest.approx(
-        results.hits[0].asset_score * EXACT_LEXICAL_MATCH_WEIGHT
-    )
+    extra = [f"ext_{i:03d}" for i in range(50)]
+    prefetched_batches: list[list[str]] = []
 
-
-def test_asset_limit_decoupled_from_limit_prevents_top20_drift():
-    """未传 asset_limit 时解耦于最终 limit，limit=20 与 limit=50 的前 20 条完全一致。"""
-    fts = [FTSMatch(asset_id=f"ast_{i:03d}", score=50.0 - i * 0.5) for i in range(60)]
-    shot_vectors = [
-        ShotVectorMatch(f"vid_{i:03d}", 0, 0.0, 2.0, 0.95 + i * 0.001, (1.0, 0.0))
-        for i in range(25)
-    ]
-    segments = {
-        f"ast_{i:03d}": (
-            [{"start_sec": 0.0, "end_sec": 2.0, "tags": ["城市"], "summary": "航拍"}]
-            if i == 35
-            else []
-        )
-        for i in range(60)
-    }
-    for i in range(25):
-        segments[f"vid_{i:03d}"] = [{"start_sec": 0.0, "end_sec": 2.0, "tags": [], "summary": ""}]
-
-    engine_20 = _DualTrackStubEngine(fts, shot_vectors)
-    res_20 = HybridAssetSearcher(engine_20).search_shots(
-        "城市航拍",
+    HybridAssetSearcher(_DualTrackStubEngine(fts, shot_vectors)).search_shots(
+        "城市俯拍",
         query_vector=[1.0, 0.0],
         limit=20,
-        shot_provider=lambda aid: segments.get(aid, []),
+        candidate_limit=50,
+        extra_asset_ids=extra,
+        exact_asset_ids=("exact_001",),
+        shot_prefetch=lambda ids: prefetched_batches.append(list(ids)),
+        shot_provider=lambda _aid: [],
     )
-    engine_50 = _DualTrackStubEngine(fts, shot_vectors)
-    res_50 = HybridAssetSearcher(engine_50).search_shots(
-        "城市航拍",
-        query_vector=[1.0, 0.0],
-        limit=50,
-        shot_provider=lambda aid: segments.get(aid, []),
-    )
-
-    assert engine_20.fts_limits == [MAX_SHOT_CANDIDATES]
-    assert [(h.asset_id, h.shot_index, h.score) for h in res_20.hits] == [
-        (h.asset_id, h.shot_index, h.score) for h in res_50.hits[:20]
-    ]
+    assert len(prefetched_batches) == 1
+    assert len(prefetched_batches[0]) == 50
+    assert prefetched_batches[0][0] == "exact_001"
+    # 全部 40 个镜头向量资产均优先保留在候选池内。
+    assert all(f"vec_{i:03d}" in prefetched_batches[0] for i in range(40))
 
 
 def test_list_shot_hashes_by_assets_batches_queries_accurately(tmp_path: Path):
@@ -214,7 +612,6 @@ def test_keyword_recalled_asset_ids_chunked_block_skip_preserves_boundaries(monk
     monkeypatch.setattr(repo, "mounted_asset_hidden_filter", lambda: (lambda _a: False))
 
     assets = {}
-    # 构造超过单个 512 块的资产集，并验证跨字段边界（name="alpha" + tag="beta" 不得命中 "alphabeta"）。
     for idx in range(600):
         aid = f"ast_{idx:04d}"
         assets[aid] = {

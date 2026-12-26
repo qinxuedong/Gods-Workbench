@@ -537,6 +537,36 @@ def _keyword_recalled_assets(
         return []
 
 
+def _exact_lexical_assets(
+    query: str,
+    candidate_ids: List[str],
+    *,
+    raw: Dict[str, Any],
+) -> List[str]:
+    """筛选与查询严格匹配资产名、主名（stem）或稳定 ID 的精确词面候选。
+
+    仅当查询整体与资产名/主名/ID 严格相等（忽略大小写）时才视为精确词面命中，
+    避免泛子串召回（``extra_asset_ids``）将普通词撞车的无关资产/兄弟镜头误提权。
+    """
+    needle = query.strip().casefold()
+    if not needle or not candidate_ids:
+        return []
+    assets = raw.get("assets", {}) if isinstance(raw, dict) else {}
+    if not isinstance(assets, dict):
+        return []
+    exact: List[str] = []
+    for asset_id in candidate_ids:
+        record = assets.get(asset_id)
+        if not isinstance(record, dict):
+            continue
+        aid = str(record.get("asset_id") or asset_id).strip().casefold()
+        name = str(record.get("name") or "").strip().casefold()
+        stem = Path(name).stem.casefold() if name else ""
+        if needle in (aid, name, stem):
+            exact.append(asset_id)
+    return exact
+
+
 def _decode_shot_vector_frame(source: Path, sample_sec: float) -> bytes:
     """按需加载媒体解码器，避免状态检查触发模型或解码初始化。"""
     from gw.media.keyframe_extractor import decode_keyframe_to_memory
@@ -1306,6 +1336,12 @@ def search_registry_shots(
                 vector_track_reason = SHOT_VECTOR_REASON_QUERY_VECTOR_ENCODE_ERROR
 
         searcher = HybridAssetSearcher(engine)
+        extra_asset_ids = _keyword_recalled_assets(
+            query, bounded_limit, raw=registry_snapshot
+        )
+        exact_asset_ids = _exact_lexical_assets(
+            query, extra_asset_ids, raw=registry_snapshot
+        )
         results = searcher.search_shots(
             query,
             query_vector=query_vector,
@@ -1315,9 +1351,8 @@ def search_registry_shots(
             shot_provider=_shot_provider,
             shot_prefetch=_shot_prefetch,
             asset_filter=_asset_is_visible,
-            extra_asset_ids=_keyword_recalled_assets(
-                query, bounded_limit, raw=registry_snapshot
-            ),
+            extra_asset_ids=extra_asset_ids,
+            exact_asset_ids=exact_asset_ids,
         )
         stage_timings = dict(searcher.last_stage_timings)
     items = []
