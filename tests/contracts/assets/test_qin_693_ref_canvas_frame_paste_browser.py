@@ -336,6 +336,9 @@ def test_ref_canvas_paste_imports_on_real_chrome_product_page(tmp_path: Path, mo
             card.click()
             frame.locator(f'[data-registry-card="{ASSET_ID}"].active').wait_for(state="visible", timeout=20_000)
             card.press("Backquote")
+            enter_canvas = frame.locator("[data-detail-enter-reference-canvas]")
+            enter_canvas.wait_for(state="visible", timeout=30_000)
+            enter_canvas.click(timeout=20_000)
             frame.locator("[data-detail-media-canvas-viewport]").wait_for(state="visible", timeout=30_000)
             frame.locator(f'[data-detail-media-object="{ASSET_ID}"]').wait_for(state="visible", timeout=20_000)
 

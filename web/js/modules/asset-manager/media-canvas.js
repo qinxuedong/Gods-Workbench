@@ -62,7 +62,7 @@ import {
     detailMediaCanvasSelectionOrder,
     detailMediaLibraryDragId,
     detailViewerItem,
-    detailViewerState,
+    detailViewerState, isDetailMediaCanvasMode,
     detailViewerType,
     detailViewerUrl,
     detailViewerVideo,
@@ -1332,8 +1332,15 @@ function syncDetailMediaCanvasActiveDom(){
     if(breadcrumb && activeItem) breadcrumb.textContent = activeItem.name || '未命名素材';
     const position = document.querySelector('.asset-detail-viewer [data-detail-position-label]');
     if(position){
-        const index = Math.max(0,items.findIndex(item => item.id === activeId));
-        position.textContent = items.length ? `${index + 1} / ${items.length}` : '空画布';
+        const inMediaCanvas = typeof isDetailMediaCanvasMode === 'function' ? isDetailMediaCanvasMode() : true;
+        if(inMediaCanvas){
+            const index = Math.max(0,items.findIndex(item => item.id === activeId));
+            position.textContent = items.length ? `${index + 1} / ${items.length}` : '空画布';
+        } else {
+            const list = Array.isArray(detailViewerState.items) ? detailViewerState.items : [];
+            const currentIndex = Math.max(0, Math.min(Number(detailViewerState.index) || 0, Math.max(0, list.length - 1)));
+            position.textContent = list.length ? `${currentIndex + 1} / ${list.length}` : '';
+        }
     }
     const hasVideo = Boolean(activeItem && detailViewerType(detailViewerState.source,activeItem) === 'video');
     syncDetailMediaCanvasVideoPreload();
