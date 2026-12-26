@@ -92,8 +92,7 @@ import {
     detailViewerTextCache,
     detailViewerType,
     detailViewerUrl,
-    detailMetaResolvedMap, detailMetaSettledIds,
-    detailViewerVideo,
+    detailViewerVideo, detailMetaResolvedMap, detailMetaSettledIds,
     detailViewerVideoItem,
     ensureMediaPreviewPlayer,
     escapeAttr,
@@ -1108,16 +1107,7 @@ function detailViewerMetaRows(source, item, type, knownLibraries=[]){
     const extension = assetFileExtension(item).toUpperCase() || detailViewerTypeLabel(type);
     const path = detailItemStorageLocation(source, item, knownLibraries).value;
     const assetId = String(item.asset_id || item.id || '').trim();
-    const metrics = typeof resolveDetailMetaMetrics === 'function'
-        ? resolveDetailMetaMetrics(item)
-        : {
-            width: Number(item.width || item.metadata?.width || 0),
-            height: Number(item.height || item.metadata?.height || 0),
-            frameRate: Number(item.frame_rate || item.metadata?.frame_rate || 0),
-            duration: Number(item.duration || item.metadata?.duration || 0),
-            settled: Boolean(item._detailMetaSettled),
-        };
-    const {width, height, frameRate, duration, settled} = metrics;
+    const {width, height, frameRate, duration, settled} = typeof resolveDetailMetaMetrics === 'function' ? resolveDetailMetaMetrics(item) : {width: Number(item.width || item.metadata?.width || 0), height: Number(item.height || item.metadata?.height || 0), frameRate: Number(item.frame_rate || item.metadata?.frame_rate || 0), duration: Number(item.duration || item.metadata?.duration || 0), settled: Boolean(item._detailMetaSettled)};
     const versionLabel = typeof formatAssetVersionLabel === 'function' ? formatAssetVersionLabel(item, type) : 'v' + String(Math.max(1, Number(item.version_count || (Array.isArray(item.versions) ? item.versions.length : 0) || item.version || 1))).padStart(3, '0');
     const fmtDur = sec => (Number.isFinite(sec) && sec > 0 ? (typeof formatMediaDuration === 'function' ? formatMediaDuration(sec) : `${Math.round(sec)}s`) : (settled ? '—' : '读取中'));
     const bitrateText = typeof formatAudioBitrate === 'function' ? formatAudioBitrate(item) : '—';
@@ -1130,6 +1120,7 @@ function detailViewerMetaRows(source, item, type, knownLibraries=[]){
         ['修改时间', registryModifiedLabel(item)],
     ];
     let insertAt = 3;
+    // 【QIN-793】解析指标已由 resolveDetailMetaMetrics 统一读取（保持行号基线对齐）。
     if(['image','video'].includes(type)) rows.splice(insertAt++, 0, ['分辨率', width && height ? `${width} × ${height}` : (settled ? '—' : '读取中'), 'resolution']);
     if(type === 'video'){ rows.splice(insertAt++, 0, ['帧率', frameRate ? `${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps` : (settled ? '—' : '读取中'), 'frame_rate']); rows.splice(insertAt++, 0, ['时长', fmtDur(duration), 'duration']); }
     if(type === 'audio'){ rows.splice(insertAt++, 0, ['时长', fmtDur(duration), 'duration']); rows.splice(insertAt++, 0, ['码率', bitrateText, 'bitrate']); }
