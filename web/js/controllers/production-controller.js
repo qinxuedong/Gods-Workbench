@@ -594,9 +594,14 @@ window.WorkbenchProduction = (function () {
     const isPractical = PRACTICAL_STAGE_SET.has(mode);
     const isMonitor = MONITOR_STAGE_SET.has(mode);
 
+    const viewModeAttr = isL0 ? 'L0' : (isPractical ? 'S1-S4' : 'S5-S6');
+    const workspace = document.getElementById('productionWorkspace');
+    if (workspace) {
+      workspace.setAttribute('data-view-mode', viewModeAttr);
+    }
     const main = document.getElementById('productionMain');
     if (main) {
-      main.setAttribute('data-view-mode', isL0 ? 'L0' : (isPractical ? 'S1-S4' : 'S5-S6'));
+      main.setAttribute('data-view-mode', viewModeAttr);
     }
 
     const l0Section = document.getElementById('productionL0OverviewSection');
@@ -614,7 +619,7 @@ window.WorkbenchProduction = (function () {
     const emptyBanner = document.getElementById('productionS5S6EmptyBanner');
     if (emptyBanner) {
       const hasShotsOrTimeline = Boolean((state.shotList && state.shotList.length) || (state.timelineClips && state.timelineClips.length));
-      emptyBanner.hidden = !(isMonitor && !hasShotsOrTimeline);
+      emptyBanner.hidden = !(isMonitor && !hasShotsOrTimeline && !hasEpisodesLoadError());
     }
 
     const monitorEmptyHint = document.getElementById('mainMonitorEmptyHint');
@@ -692,9 +697,9 @@ window.WorkbenchProduction = (function () {
     const list = Array.isArray(state.projectPipelines) ? state.projectPipelines : [];
     const countText = `${list.length} 集`;
     const l0Badge = document.getElementById('l0EpisodeCountBadge');
-    if (l0Badge) l0Badge.textContent = state.episodesLoading ? '加载中…' : countText;
+    if (l0Badge) l0Badge.textContent = state.episodesLoading ? '加载中…' : (state.episodesError ? '—' : countText);
     const totalTag = document.getElementById('episodesTotalCountTag');
-    if (totalTag) totalTag.textContent = state.episodesLoading ? '正在加载分集…' : `${list.length} 个分集`;
+    if (totalTag) totalTag.textContent = state.episodesLoading ? '正在加载分集…' : (state.episodesError ? '读取失败' : `${list.length} 个分集`);
 
     const grid = document.getElementById('episodesGrid');
     if (!grid) return;
@@ -824,8 +829,65 @@ window.WorkbenchProduction = (function () {
     renderViewVisibility();
   }
 
+  function hasEpisodesLoadError() {
+    return Boolean(state.projectId && state.episodesError && state.projectName && state.projectName !== '项目数据未接入');
+  }
+
   function isProjectContextReady() {
     return Boolean(state.projectId && !state.episodesError && state.projectName && state.projectName !== '项目数据未接入');
+  }
+
+  function episodesLoadErrorMarkup(summaryText) {
+    const detail = esc(state.episodesError || '分集数据读取失败，请稍后重试');
+    return `
+      <div class="p-3 rounded-xl space-y-2 gw-type-body-sm" data-gw-degradation="error" role="alert" style="background: var(--gw-control-bg, rgb(12 15 21)); border: 1px solid rgba(245, 158, 11, 0.35); color: var(--text-main, rgb(241 245 249));">
+        <div class="font-semibold text-amber-300">${esc(summaryText || '分集数据读取失败')}</div>
+        <div class="font-mono" style="color: var(--text-muted, rgb(148 163 184));">${detail}</div>
+        <div><button type="button" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.reloadBus()">重试加载</button></div>
+      </div>
+    `;
+  }
+
+  function renderEpisodesLoadErrorState() {
+    state.currentShot = {
+      id: '', name: '分集数据读取失败', imageUrl: '', focal: 50, prompt: '',
+      project_id: state.projectId || '', status: 'error', next_action: 'retry', data_gaps: []
+    };
+    setShotStatusDotActive(false);
+    const busList = document.getElementById('productionBusList') || document.querySelector('#contextBusContainer > .flex-1');
+    if (busList) {
+      busList.innerHTML = episodesLoadErrorMarkup('分集列表读取失败');
+    }
+    const shotTitle = document.getElementById('currentShotTitle');
+    if (shotTitle) shotTitle.textContent = '分集数据读取失败';
+    const monitor = document.getElementById('mainMonitorImage');
+    if (monitor) {
+      monitor.removeAttribute('src');
+      monitor.removeAttribute('data-gw-degradation');
+      monitor.style.display = 'none';
+      const oldNotInt = monitor.parentElement?.querySelector?.('[data-production-empty-state]');
+      if (oldNotInt) oldNotInt.remove();
+    }
+    const tagEl = document.getElementById('catalogEpisodeTag');
+    if (tagEl) tagEl.textContent = '读取失败';
+    const episodePills = document.getElementById('catalogEpisodePills');
+    if (episodePills) {
+      episodePills.innerHTML = '<span class="gw-type-body-sm font-mono text-amber-300" data-gw-degradation="error">分集列表读取失败，请重试加载</span>';
+    }
+    const sceneList = document.getElementById('sceneCatalogList');
+    if (sceneList) {
+      sceneList.innerHTML = episodesLoadErrorMarkup('场次与镜头读取失败');
+    }
+    const track = document.getElementById('shotTrackList');
+    if (track) {
+      track.innerHTML = `<div class="col-span-6">${episodesLoadErrorMarkup('镜头轨道读取失败')}</div>`;
+    }
+    const timelineStatus = document.getElementById('timelinePlaybackStatus');
+    if (timelineStatus) {
+      timelineStatus.setAttribute('data-gw-degradation', 'error');
+      timelineStatus.textContent = '分集数据读取失败，请重试加载';
+    }
+    renderViewVisibility();
   }
 
   function setShotStatusDotActive(active) {
@@ -1169,7 +1231,7 @@ window.WorkbenchProduction = (function () {
       l0Btn.setAttribute('aria-current', isL0Active ? 'true' : 'false');
     }
     const l0Badge = document.getElementById('l0EpisodeCountBadge');
-    if (l0Badge) l0Badge.textContent = `${(state.projectPipelines || []).length} 集`;
+    if (l0Badge) l0Badge.textContent = state.episodesLoading ? '加载中…' : (state.episodesError ? '—' : `${(state.projectPipelines || []).length} 集`);
 
     stages.forEach(stage => {
       const btn = rail.querySelector?.(`[data-production-stage="${stage.stage_code}"]`);
@@ -1494,6 +1556,8 @@ window.WorkbenchProduction = (function () {
     renderViewVisibility();
     if (PRACTICAL_STAGE_SET.has(normalized)) {
       syncPracticalIframe(normalized);
+    } else if (MONITOR_STAGE_SET.has(normalized) && hasEpisodesLoadError()) {
+      renderEpisodesLoadErrorState();
     }
 
     if (preservedPrevDraftStage) {
@@ -3356,7 +3420,7 @@ window.WorkbenchProduction = (function () {
         resetPipelineRuntimeState();
         state.episodesError = String(epError?.detail?.message || epError?.message || '分集数据读取失败，请稍后重试');
         state.activeViewMode = 'L0';
-        renderEmptyShotsGuidance();
+        renderEpisodesLoadErrorState();
         renderStageRail();
         renderStageEditor();
         renderOrchestrationBar();
@@ -3550,6 +3614,8 @@ window.WorkbenchProduction = (function () {
               return `<button type="button" class="hw-btn btn-size-sm ${isSelected ? 'engaged' : ''} font-mono cursor-pointer ep-pill-btn" data-production-pipeline-pill="${esc(pid)}" aria-pressed="${isSelected}" onclick="WorkbenchProduction.openEpisode('${esc(pid)}', state.activeViewMode || 'S5')">${esc(code)}</button>`;
             }).join('')
           : '<span class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">暂无分集</span>';
+      } else if (hasEpisodesLoadError()) {
+        episodePills.innerHTML = '<span class="gw-type-body-sm font-mono text-amber-300" data-gw-degradation="error">分集列表读取失败，请重试加载</span>';
       } else {
         episodePills.innerHTML = notIntegratedMarkup('剧集数据未接入');
       }
@@ -3558,6 +3624,9 @@ window.WorkbenchProduction = (function () {
       if (isProjectContextReady()) {
         if (tagEl) tagEl.textContent = state.pipelineId ? '0 镜' : '暂无分集';
         listContainer.innerHTML = '<div class="p-3 gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后自动生成场次与镜头</div>';
+      } else if (hasEpisodesLoadError()) {
+        if (tagEl) tagEl.textContent = '读取失败';
+        listContainer.innerHTML = episodesLoadErrorMarkup('场次与镜头读取失败');
       } else {
         if (tagEl) tagEl.textContent = '未接入';
         listContainer.innerHTML = notIntegratedMarkup('场次与镜头数据未接入');
@@ -3800,6 +3869,8 @@ window.WorkbenchProduction = (function () {
     if (!displayShots.length) {
       if (isProjectContextReady()) {
         track.innerHTML = '<div class="col-span-6 p-3 text-center gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后自动生成场次与镜头</div>';
+      } else if (hasEpisodesLoadError()) {
+        track.innerHTML = `<div class="col-span-6">${episodesLoadErrorMarkup('镜头轨道读取失败')}</div>`;
       } else {
         track.innerHTML = notIntegratedMarkup('镜头数据未接入');
       }
@@ -3970,7 +4041,10 @@ window.WorkbenchProduction = (function () {
     await initRouting();
     renderSceneCatalog();
     renderShots();
-    if (isProjectContextReady() && !state.shotList.length && !state.timelineClips.length) {
+    if (hasEpisodesLoadError()) {
+      renderEpisodesLoadErrorState();
+      renderL0Overview();
+    } else if (isProjectContextReady() && !state.shotList.length && !state.timelineClips.length) {
       renderEmptyShotsGuidance();
     }
     window.lucide?.createIcons();
@@ -3993,7 +4067,10 @@ window.WorkbenchProduction = (function () {
     await initRouting();
     renderSceneCatalog();
     renderShots();
-    if (isProjectContextReady() && !state.shotList.length && !state.timelineClips.length) {
+    if (hasEpisodesLoadError()) {
+      renderEpisodesLoadErrorState();
+      renderL0Overview();
+    } else if (isProjectContextReady() && !state.shotList.length && !state.timelineClips.length) {
       renderEmptyShotsGuidance();
     }
     renderStageRail();

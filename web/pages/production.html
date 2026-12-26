@@ -128,9 +128,38 @@
     #productionMain[data-view-mode="S1-S4"] {
       display: flex;
       flex-direction: column;
+      flex: 1 1 0%;
+      height: 100%;
+      min-height: 0;
       overflow: hidden;
       padding: 8px;
       gap: 8px;
+    }
+    @media (max-width: 1056px) {
+      #productionWorkspace[data-view-mode="S1-S4"],
+      #productionWorkspace:has(> #productionMain[data-view-mode="S1-S4"]) {
+        overflow: hidden;
+      }
+      #productionWorkspace[data-view-mode="S1-S4"] > .gw-page-side,
+      #productionWorkspace:has(> #productionMain[data-view-mode="S1-S4"]) > .gw-page-side {
+        max-height: 112px;
+      }
+      #productionWorkspace[data-view-mode="S1-S4"] .gw-page-side #contextBusContainer,
+      #productionWorkspace:has(> #productionMain[data-view-mode="S1-S4"]) .gw-page-side #contextBusContainer {
+        max-height: 112px;
+      }
+      #productionMain[data-view-mode="S1-S4"] {
+        flex: 1 1 0%;
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+      }
+      #productionMain[data-view-mode="S1-S4"] > #productionStagePracticalSection {
+        flex: 1 1 0%;
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+      }
     }
     #productionStageCasDrawer {
       background: var(--gw-surface-card, rgb(18 21 28));

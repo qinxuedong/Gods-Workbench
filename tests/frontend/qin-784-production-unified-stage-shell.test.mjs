@@ -397,6 +397,9 @@ test('QIN-784 静态契约：L0～S6 唯一舞台壳层完备，彻底清理假�
   }
   assert.match(html, /id="productionReviewPanel"/, '右侧审阅面板必须具备显式静态 #productionReviewPanel 容器');
   assert.match(html, /id="currentShotStatusDot"[^>]*bg-slate-500\/60/, '空态镜头状态点不得硬编码常亮 bg-emerald-400');
+  // R3-B2: <=1056px 断点下 S1～S4 必须覆盖 height/flex 与外层 overflow，防止 iframe 塌缩为 150px
+  assert.match(html, /@media\s*\(max-width:\s*1056px\)[\s\S]*#productionWorkspace\[data-view-mode="S1-S4"\][\s\S]*overflow:\s*hidden/, 'R3-B2: <=1056px 下 S1-S4 外层容器禁止套第二层纵向滚动条');
+  assert.match(html, /@media\s*\(max-width:\s*1056px\)[\s\S]*#productionMain\[data-view-mode="S1-S4"\][\s\S]*flex:\s*1 1 0%[\s\S]*height:\s*100%/, 'R3-B2: <=1056px 下 S1-S4 主区必须覆盖 height:100% 与 flex:1 1 0% 防止 iframe 塌缩');
 
   // AC4: 全站用户入口不再指向 workshop.html
   const homeJs = readText('web/js/controllers/home-controller.js');
@@ -958,20 +961,40 @@ test('QIN-784 B4/R2-B1 回归：单项目 500 重试恢复 + 跨项目切换（A
   assert.equal(host.controller.getState().pipelineId, 'pipe-A', `initRouting(proj-A) 失败: ${host.controller.getState().episodesError}`);
   assert.equal(host.controller.getState().shotList.length, 1);
 
-  // 2) 切到项目 B（项目接口 200，分集列表 500）：清空全部 A 流水线状态，仅保留 B 标题与 L0 重试态
+  // 2) 切到项目 B（项目接口 200，分集列表 500）：走真实完整入口（initRouting + reloadBus），清空全部 A 流水线状态，仅保留 B 标题与可恢复错误态
   pipeRequests.length = 0;
-  await host.controller.initRouting('proj-B', false);
+  host.windowObj.location.search = '?project_id=proj-B';
+  host.windowObj.location.href = `${ORIGIN}/static/pages/production.html?project_id=proj-B`;
+  await host.controller.reloadBus();
   assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《项目B》· 剧集制片工坊', '分集 500 必须保留 B 项目真实标题');
   assert.equal(host.byId.get('episodesGrid').innerHTML.includes('重试'), true, '分集 500 必须在 L0 展示可重试错误态');
+  assert.equal(host.byId.get('l0EpisodeCountBadge').textContent, '—', 'R3-B1：分集 500 时导轨 L0 徽标不得误显 0 集');
+  assert.equal(host.byId.get('productionBusList').innerHTML.includes('正在加载项目分集'), false, 'R3-B1：分集 500 时左侧总线不得永久停留在加载占位');
+  assert.equal(host.byId.get('productionBusList').innerHTML.includes('重试加载'), true, 'R3-B1：分集 500 时左侧总线应展示可重试错误态');
   assert.equal(host.controller.getState().pipelineId, '', 'R2-B1：跨项目 500 必须清空旧项目 pipelineId');
   assert.equal(host.controller.getState().shotList.length, 0, 'R2-B1：跨项目 500 必须清空旧项目 shotList');
   assert.equal(host.controller.getState().episodes.length, 0, 'R2-B1：跨项目 500 必须清空旧项目 episodes');
 
-  // 3) 在 B 项目页点击 S5 与 S2，并尝试 CAS 保存：绝不得展示 A 的镜头/剧本，绝不得向 pipe-A 发起任何读写请求
+  // 3) 在 B 项目页点击 S5、S6 与 S2，并尝试 CAS 保存：绝不得展示 A 的镜头/剧本、绝不得出现「未接入」/not_integrated、绝不误显 S4 空镜头横幅、绝不触达 pipe-A
+  for (const st of ['S5', 'S6']) {
+    await host.controller.selectStage(st);
+    assert.equal(host.byId.get('productionS5S6EmptyBanner').hidden, true, `R3-B1：分集 500 态切 ${st} 不得误显「尚未生成场次与镜头」空态横幅`);
+    assert.equal(host.byId.get('currentShotTitle').textContent.includes('项目A专属镜头'), false, 'B 项目不得残留 A 项目镜头标题');
+    assert.equal(host.byId.get('sceneCatalogList').innerHTML.includes('SC01'), false, 'B 项目不得残留 A 项目场次 SC01');
+    for (const errId of ['catalogEpisodeTag', 'catalogEpisodePills', 'sceneCatalogList', 'shotTrackList', 'timelinePlaybackStatus', 'productionBusList']) {
+      const el = host.byId.get(errId);
+      const combined = `${el.textContent || ''} ${el.innerHTML || ''}`;
+      assert.equal(combined.includes('未接入'), false, `R3-B1：分集 500 态 ${st} 下 #${errId} 不得出现「未接入」：${combined}`);
+      assert.equal(combined.includes('not_integrated'), false, `R3-B1：分集 500 态 ${st} 下 #${errId} 不得出现 not_integrated：${combined}`);
+    }
+  }
+
+  // 再次模拟真实冷启动 DOMContentLoaded(init) 命中 500 后切 S5，同样零「未接入」且无假 0 集
+  await host.documentObj.dispatchDomReady();
   await host.controller.selectStage('S5');
-  assert.equal(host.byId.get('productionS5S6EmptyBanner').hidden, false, 'B 项目 500 态切 S5 不得复用 A 项目镜头');
-  assert.equal(host.byId.get('currentShotTitle').textContent.includes('项目A专属镜头'), false, 'B 项目不得残留 A 项目镜头标题');
-  assert.equal(host.byId.get('sceneCatalogList').innerHTML.includes('SC01'), false, 'B 项目不得残留 A 项目场次 SC01');
+  assert.equal(host.byId.get('l0EpisodeCountBadge').textContent, '—', 'R3-B1：冷启动 init() 命中 500 时 L0 徽标不得误显 0 集');
+  assert.equal(host.byId.get('shotTrackList').innerHTML.includes('未接入'), false, 'R3-B1：冷启动 init() 命中 500 后切 S5 #shotTrackList 不得出现「未接入」');
+  assert.equal(host.byId.get('sceneCatalogList').innerHTML.includes('未接入'), false, 'R3-B1：冷启动 init() 命中 500 后切 S5 #sceneCatalogList 不得出现「未接入」');
 
   await host.controller.selectStage('S2');
   assert.equal(host.byId.get('stageContentEditor').value.includes('A剧本v5'), false, 'B 项目不得残留 A 项目剧本内容');
@@ -979,10 +1002,11 @@ test('QIN-784 B4/R2-B1 回归：单项目 500 重试恢复 + 跨项目切换（A
   await host.controller.saveCurrentStage();
   assert.equal(pipeRequests.length, 0, `R2-B1：B 项目 500 态下绝不得向 A 项目 pipe-A 发出读写请求：${JSON.stringify(pipeRequests)}`);
 
-  // 4) B 项目列表恢复后重试正常加载 B 项目分集
+  // 4) B 项目列表恢复后点「重试加载」(reloadBus) 正常加载 B 项目分集
   failEpisodesB = false;
-  await host.controller.initRouting('proj-B', false);
+  await host.controller.reloadBus();
   assert.equal(host.byId.get('episodesGrid').innerHTML.includes('B项目第一集'), true, '重试成功后 L0 应正常渲染 B 项目分集卡片');
+  assert.equal(host.byId.get('l0EpisodeCountBadge').textContent, '1 集', '重试成功后导轨 L0 徽标应恢复为 1 集');
 });
 
 test('QIN-784 B6/R2-B3 回归：300ms/2000ms 分集列表加载延迟与慢提交锁钮防重入 + 快速切项目 AbortError/乱序丢弃', async () => {
