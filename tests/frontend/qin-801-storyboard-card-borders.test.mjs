@@ -154,6 +154,7 @@ try:
             ctx = browser.new_context(viewport={"width": 1440, "height": 900})
             page = ctx.new_page()
             page.add_init_script(f"localStorage.setItem('studio_theme', '{theme}'); localStorage.setItem('canvas_theme', '{theme}'); localStorage.setItem('theme', '{theme}');")
+            page.route("**/api/asset-auth/status**", lambda r: fulfill_json(r, {"auth_mode": "local", "oidc_ready": False, "authenticated": True, "login_available": False, "logout_available": False, "user": {"user_id": "qin801-audit", "role": "admin"}}))
             page.route("**/api/asset-registry/projects**", lambda r: fulfill_json(r, {"projects": [{"project_id": "proj-0001", "name": "测试项目"}]}))
             page.route("**/api/projects/proj-0001**", lambda r: fulfill_json(r, {"project_id": "proj-0001", "name": "测试项目"}))
             page.route("**/api/episode-pipelines**", lambda r: fulfill_json(r, {"pipeline": mock_pipeline} if "/ep-0001" in r.request.url else {"pipelines": [mock_pipeline]}))
@@ -223,16 +224,31 @@ try:
                 assert s_info["bbw"] == "0px", f"settings.html {theme} {width} 仍有底部白线: {s_info}"
                 report["settings"][f"{theme}_{width}"] = s_info
 
-            page.set_viewport_size({"width": 1440, "height": 900})
-            page.goto(f"http://127.0.0.1:{port}/static/pages/index.html", wait_until="networkidle")
-            idx_info = page.evaluate("""() => {
-                const el = document.querySelector('.gw-side-bus-unified .settings-index');
-                if (!el) return null;
-                const cs = getComputedStyle(el);
-                return {brw: cs.borderRightWidth, bbw: cs.borderBottomWidth};
-            }""")
-            assert idx_info and idx_info["brw"] == "0px" and idx_info["bbw"] == "0px", f"index.html {theme} 内嵌设置侧栏仍有白线: {idx_info}"
-            report["index"][theme] = idx_info
+            idx_page = ctx.new_page()
+            idx_page.add_init_script(f"localStorage.setItem('studio_theme', '{theme}'); localStorage.setItem('canvas_theme', '{theme}'); localStorage.setItem('theme', '{theme}');")
+            idx_page.set_viewport_size({"width": 1440, "height": 900})
+            idx_page.goto(f"http://127.0.0.1:{port}/static/pages/index.html?view=settings", wait_until="networkidle")
+            idx_page.locator("#workbenchMainSettings .settings-index").wait_for(state="visible", timeout=10000)
+            for width in (724, 900, 1440, 1920):
+                idx_page.set_viewport_size({"width": width, "height": 900})
+                idx_page.wait_for_timeout(80)
+                idx_info = idx_page.evaluate("""() => {
+                    const el = document.querySelector('#workbenchMainSettings .settings-index');
+                    if (!el) return null;
+                    const cs = getComputedStyle(el);
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        visible: rect.width > 0 && rect.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden',
+                        brw: cs.borderRightWidth,
+                        bbw: cs.borderBottomWidth,
+                        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                    };
+                }""")
+                assert idx_info and idx_info["visible"], f"index.html {theme} {width} 内嵌设置侧栏不可见: {idx_info}"
+                assert idx_info["brw"] == "0px", f"index.html {theme} {width} 内嵌设置侧栏仍有右侧白线: {idx_info}"
+                assert idx_info["bbw"] == "0px", f"index.html {theme} {width} 内嵌设置侧栏仍有底部白线: {idx_info}"
+                assert idx_info["overflowX"] <= 2, f"index.html {theme} {width} 内嵌设置水平溢出: {idx_info['overflowX']}"
+                report["index"][f"{theme}_{width}"] = idx_info
             ctx.close()
         browser.close()
 finally:
@@ -263,8 +279,19 @@ test('QIN-801 AC1/AC2/AC3 真实计算样式验收: S4 分镜卡片与设置页�
   const lines = result.stdout.trim().split(/\r?\n/);
   const data = JSON.parse(lines[lines.length - 1]);
   assert.equal(data.s4.light_1440.surfaceBorder, 'rgb(198, 196, 188)');
-  assert.equal(data.settings.dark_1440.brw, '0px');
-  assert.equal(data.settings.light_1440.brw, '0px');
-  assert.equal(data.index.dark.brw, '0px');
-  assert.equal(data.index.light.brw, '0px');
+  for (const theme of ['dark', 'light']) {
+    assert.ok(data.s4[`${theme}_hover`] && data.s4[`${theme}_hover`] !== 'rgb(229, 231, 235)');
+    for (const width of [724, 900, 1440, 1920]) {
+      const k = `${theme}_${width}`;
+      assert.equal(data.s4[k].badCount, 0);
+      assert.ok(data.s4[k].overflowX <= 2);
+      assert.equal(data.settings[k].brw, '0px');
+      assert.equal(data.settings[k].bbw, '0px');
+      assert.ok(data.settings[k].overflowX <= 2);
+      assert.equal(data.index[k].visible, true);
+      assert.equal(data.index[k].brw, '0px');
+      assert.equal(data.index[k].bbw, '0px');
+      assert.ok(data.index[k].overflowX <= 2);
+    }
+  }
 });
