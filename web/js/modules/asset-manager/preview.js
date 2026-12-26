@@ -100,7 +100,8 @@ import {
     findAssetItem,
     findCanvasAssetItem, formatAssetVersionLabel, formatAudioBitrate, formatStableAssetIdDisplay,
     formatMediaDuration,
-    handleClick, handleDetailCopyButtonClick, isDetailMediaCanvasMode, isDetailMetaSettled, resolveDetailMetaMetrics,
+    handleClick, handleDetailCopyButtonClick, isDetailMetaSettled, resolveDetailMetaMetrics,
+    isDetailMediaCanvasMode,
     loadDetailImageVersions,
     localAssets,
     localItemMap,
@@ -2561,7 +2562,7 @@ async function hydrateDetailRegistryAsset(id){
             detailViewerState.items = detailViewerState.items.map(mergeItem);
             detailViewerState.mediaCanvasItems = detailViewerState.mediaCanvasItems.map(mergeItem);
             if(!detailMediaCanvasItems().length && detailViewerState.mediaCanvasLayout?.[id]?.auto) delete detailViewerState.mediaCanvasLayout[id];
-            if(detailMediaCanvasItems().length){
+            if(isDetailMediaCanvasMode() && detailMediaCanvasItems().length){
                 syncDetailMediaCanvasActiveDom();
                 refreshDetailImageVersionsPanelDom(); refreshDetailTranscriptTimeline(id, updated.id);
             } else renderDetailViewer();

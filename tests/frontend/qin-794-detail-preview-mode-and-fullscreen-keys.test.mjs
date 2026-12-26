@@ -630,3 +630,66 @@ test('AC2 补充：原生 fullscreenchange 同帧去重、全屏 E 保留抽屉�
     }
     assert.equal(doc.activeElement === freshCard, true, '原卡脱树且无 CSS.escape 时，按 returnFocusAssetId 兜底还焦至新渲染卡片');
 });
+
+test('AC1（QA D2 回归）：5 项列表单开第 4 项轻量抽屉，异步水合后位置计数保持 4 / 5，箭头切换与切入参考画布准确', async t => {
+    const restoreTimers = trackTimers();
+    const items = [
+        sampleImage('ast_0001', 'qa_square.png'),
+        sampleImage('ast_0002', 'qa_portrait.png'),
+        sampleVideo('ast_0003', 'qa_clip.mp4'),
+        sampleImage('ast_0004', 'qa_red_landscape.png'),
+        sampleAudio('ast_0005', 'qa_tone.mp3'),
+    ];
+    let hydrateFetchCount = 0;
+    const host = await createAssetViewHost({
+        tab: 'registry',
+        fetchImpl: async url => {
+            const matched = items.find(it => String(url || '').includes(`/assets/${it.id}`));
+            if (matched) {
+                hydrateFetchCount += 1;
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        asset: { ...matched, size_bytes: 20480, metadata: { ...(matched.metadata || {}), width: 1280, height: 720 } },
+                    }),
+                };
+            }
+            return { ok: true, status: 200, json: async () => ({ asset: {}, versions: [], items: [], total: 0, roots: [] }) };
+        },
+    });
+    const restoreDom = installDomShims(host.document);
+    t.after(() => { host.dispose(); restoreDom(); restoreTimers(); });
+
+    host.main.setRegistryAssets(items);
+    await host.main.gwCall('preview', 'showDetailPreview', 'registry', items[3].id, { items });
+    await wait(40);
+
+    const doc = host.document;
+    assert.equal(hydrateFetchCount >= 1, true, '打开轻量抽屉后真实触发异步 hydrateDetailRegistryAsset 水合');
+    assert.equal(doc.querySelector('.asset-detail-viewer-page')?.classList.contains('is-media-canvas-mode'), false, '水合后仍保持轻量快速预览抽屉');
+    assert.equal(doc.querySelector('[data-detail-position-label]')?.textContent?.trim(), '4 / 5', 'QA D2：水合后轻量抽屉初始位置计数必须保持 4 / 5，不得被覆写为 1 / 1');
+
+    // 箭头切换：→ 到第 5 项，← 回第 4 项
+    doc.dispatchEvent(keyEvent('ArrowRight', { target: doc.querySelector('.asset-detail-viewer-page') }));
+    await wait(30);
+    assert.equal(doc.querySelector('[data-detail-position-label]')?.textContent?.trim(), '5 / 5', '按 ArrowRight 切到第 5 项显示 5 / 5');
+    doc.dispatchEvent(keyEvent('ArrowLeft', { target: doc.querySelector('.asset-detail-viewer-page') }));
+    await wait(30);
+    assert.equal(doc.querySelector('[data-detail-position-label]')?.textContent?.trim(), '4 / 5', '按 ArrowLeft 切回第 4 项显示 4 / 5');
+
+    // 显式切入参考画布后，水合走画布同步分支并显示画布项数 1 / 1
+    const enterCanvasBtn = doc.querySelector('[data-detail-enter-reference-canvas]');
+    assert.ok(enterCanvasBtn, '轻量抽屉顶栏含进入参考画布按钮');
+    doc.dispatchEvent(clickEvent(enterCanvasBtn));
+    await wait(25);
+    assert.equal(doc.querySelector('.asset-detail-viewer-page')?.classList.contains('is-media-canvas-mode'), true, '点击按钮后进入参考画布模式');
+    assert.ok(doc.querySelector('.asset-detail-media-canvas-toolbar'), '参考画布模式展示画布工具栏');
+
+    // 关闭后再次单开第 4 项，异步水合后仍保持轻量态 4 / 5
+    host.main.closeDetailPreview(true);
+    await host.main.gwCall('preview', 'showDetailPreview', 'registry', items[3].id, { items });
+    await wait(40);
+    assert.equal(doc.querySelector('.asset-detail-viewer-page')?.classList.contains('is-media-canvas-mode'), false, '重开后恢复轻量抽屉');
+    assert.equal(doc.querySelector('[data-detail-position-label]')?.textContent?.trim(), '4 / 5', '重开异步水合后位置计数仍保持 4 / 5');
+});
