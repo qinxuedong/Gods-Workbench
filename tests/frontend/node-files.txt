@@ -217,6 +217,7 @@ tests/frontend/qin-790-index-long-polling-and-stats-sync.test.mjs
 tests/frontend/qin-791-asset-all-scope-scroll-reset.test.mjs
 tests/frontend/qin-793-detail-metadata-and-video-fallback.test.mjs
 tests/frontend/qin-794-detail-preview-mode-and-fullscreen-keys.test.mjs
+tests/frontend/qin-801-storyboard-card-borders.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs
