@@ -92,6 +92,7 @@ import {
     detailViewerTextCache,
     detailViewerType,
     detailViewerUrl,
+    detailMetaResolvedMap, detailMetaSettledIds,
     detailViewerVideo,
     detailViewerVideoItem,
     ensureMediaPreviewPlayer,
@@ -100,7 +101,7 @@ import {
     findAssetItem,
     findCanvasAssetItem, formatAssetVersionLabel, formatAudioBitrate, formatStableAssetIdDisplay,
     formatMediaDuration,
-    handleClick, handleDetailCopyButtonClick,
+    handleClick, handleDetailCopyButtonClick, isDetailMetaSettled, resolveDetailMetaMetrics,
     loadDetailImageVersions,
     localAssets,
     localItemMap,
@@ -1107,7 +1108,16 @@ function detailViewerMetaRows(source, item, type, knownLibraries=[]){
     const extension = assetFileExtension(item).toUpperCase() || detailViewerTypeLabel(type);
     const path = detailItemStorageLocation(source, item, knownLibraries).value;
     const assetId = String(item.asset_id || item.id || '').trim();
-    const settled = Boolean(item._detailMetaSettled);
+    const metrics = typeof resolveDetailMetaMetrics === 'function'
+        ? resolveDetailMetaMetrics(item)
+        : {
+            width: Number(item.width || item.metadata?.width || 0),
+            height: Number(item.height || item.metadata?.height || 0),
+            frameRate: Number(item.frame_rate || item.metadata?.frame_rate || 0),
+            duration: Number(item.duration || item.metadata?.duration || 0),
+            settled: Boolean(item._detailMetaSettled),
+        };
+    const {width, height, frameRate, duration, settled} = metrics;
     const versionLabel = typeof formatAssetVersionLabel === 'function' ? formatAssetVersionLabel(item, type) : 'v' + String(Math.max(1, Number(item.version_count || (Array.isArray(item.versions) ? item.versions.length : 0) || item.version || 1))).padStart(3, '0');
     const fmtDur = sec => (Number.isFinite(sec) && sec > 0 ? (typeof formatMediaDuration === 'function' ? formatMediaDuration(sec) : `${Math.round(sec)}s`) : (settled ? '—' : '读取中'));
     const bitrateText = typeof formatAudioBitrate === 'function' ? formatAudioBitrate(item) : '—';
@@ -1119,8 +1129,6 @@ function detailViewerMetaRows(source, item, type, knownLibraries=[]){
         ['当前版本', versionLabel],
         ['修改时间', registryModifiedLabel(item)],
     ];
-    const width = Number(item.width || item.metadata?.width || 0), height = Number(item.height || item.metadata?.height || 0);
-    const frameRate = Number(item.frame_rate || item.metadata?.frame_rate || 0), duration = Number(item.duration || item.metadata?.duration || 0);
     let insertAt = 3;
     if(['image','video'].includes(type)) rows.splice(insertAt++, 0, ['分辨率', width && height ? `${width} × ${height}` : (settled ? '—' : '读取中'), 'resolution']);
     if(type === 'video'){ rows.splice(insertAt++, 0, ['帧率', frameRate ? `${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps` : (settled ? '—' : '读取中'), 'frame_rate']); rows.splice(insertAt++, 0, ['时长', fmtDur(duration), 'duration']); }
@@ -1234,6 +1242,7 @@ function paintVideoStoryboardImage(node, data, style = VIDEO_STORYBOARD_IMAGE_ST
     refreshIcons();
 }
 function hydrateVideoStoryboardImages(scope){
+    syncActiveDetailMediaFromDom(scope?.closest?.('.asset-detail-viewer') || document.querySelector('.asset-detail-viewer'));
     const nodes = scope?.querySelectorAll ? [...scope.querySelectorAll('[data-storyboard-image]')] : [];
     return Promise.all(nodes.map(async node => {
         const assetId = node.dataset.storyboardImage || '';
@@ -5288,6 +5297,8 @@ document.addEventListener('click', event => {
     if(audioItem){ navigateDetailPreviewToId(audioItem.dataset.detailAudioItem || ''); return; }
     const detailCopyBtn = event.target.closest?.('[data-detail-copy-btn]');
     if(detailCopyBtn){
+        if(event._gwDetailCopyHandled) return;
+        event._gwDetailCopyHandled = true;
         handleDetailCopyButtonClick(detailCopyBtn).catch(err => setStatus(err.message || '复制失败'));
         return;
     }
@@ -5692,6 +5703,45 @@ function bindDetailViewerMediaMetaListeners(overlay, type){
         }
     }
 }
+function syncActiveDetailMediaFromDom(overlay){
+    if(!overlay || !detailViewerState.open) return false;
+    const activeId = detailActiveMetadataAssetId();
+    if(!activeId) return false;
+    const candidates = [
+        ...(overlay.querySelectorAll?.('video.asset-detail-player, audio.asset-detail-player, img.asset-detail-media-node-content[data-detail-media-natural], img.asset-lightbox-image') || []),
+    ];
+    const target = candidates.find(el => {
+        if(!isPrimaryDetailMediaElement(el)) return false;
+        const elId = String(
+            el.dataset?.detailMediaAssetId
+            || el.dataset?.detailMediaNatural
+            || el.closest?.('.asset-detail-media-node[data-detail-media-canvas-node]')?.dataset?.detailMediaCanvasNode
+            || ''
+        ).trim();
+        return elId === activeId;
+    });
+    if(!target) return false;
+    const tagName = String(target.tagName || '').toUpperCase();
+    if(tagName === 'VIDEO' || tagName === 'AUDIO'){
+        if(!target.dataset.detailMetaBound){
+            target.dataset.detailMetaBound = '1';
+            target.addEventListener('loadedmetadata', () => syncDetailMediaMetadataToInspector(target, {eventType:'loadedmetadata'}));
+            target.addEventListener('durationchange', () => syncDetailMediaMetadataToInspector(target, {eventType:'durationchange'}));
+            target.addEventListener('error', () => syncDetailMediaMetadataToInspector(target, {failed:true, eventType:'error'}));
+        }
+        if(Number(target.readyState || 0) >= 1 || target.error) return syncDetailMediaMetadataToInspector(target);
+        return false;
+    }
+    if(tagName === 'IMG'){
+        if(!target.dataset.detailMetaBound){
+            target.dataset.detailMetaBound = '1';
+            target.addEventListener('load', () => syncDetailMediaMetadataToInspector(target, {eventType:'load'}));
+            target.addEventListener('error', () => syncDetailMediaMetadataToInspector(target, {failed:true, eventType:'error'}));
+        }
+        if(target.complete && Number(target.naturalWidth || 0) > 0) return syncDetailMediaMetadataToInspector(target);
+    }
+    return false;
+}
 function detailActiveMetadataAssetId(){
     if(!detailViewerState.open) return '';
     if(detailMediaCanvasItems().length && detailViewerState.mediaCanvasActiveId){
@@ -5737,13 +5787,34 @@ function syncDetailMediaMetadataToInspector(mediaEl, {failed = false, eventType 
     } else {
         return false;
     }
-    if(activeItem){
+    const applyResolved = targetItem => {
+        if(!targetItem) return;
         if(width > 0 && height > 0){
-            activeItem.width = width;
-            activeItem.height = height;
+            targetItem.width = width;
+            targetItem.height = height;
         }
-        if(duration > 0) activeItem.duration = duration;
-        if(settled) activeItem._detailMetaSettled = true;
+        if(duration > 0) targetItem.duration = duration;
+        if(settled) targetItem._detailMetaSettled = true;
+    };
+    applyResolved(activeItem);
+    if(registryDetail && String(registryDetail.asset_id || registryDetail.id || '').trim() === activeId){
+        applyResolved(registryDetail);
+    }
+    if(Array.isArray(registryAssets)){
+        const listHit = registryAssets.find(it => String(it?.asset_id || it?.id || '').trim() === activeId);
+        if(listHit) applyResolved(listHit);
+    }
+    if(typeof detailMetaResolvedMap !== 'undefined' && detailMetaResolvedMap){
+        const prev = detailMetaResolvedMap.get(activeId) || {};
+        detailMetaResolvedMap.set(activeId, {
+            width: width || prev.width || 0,
+            height: height || prev.height || 0,
+            frameRate: prev.frameRate || 0,
+            duration: duration || prev.duration || 0,
+        });
+    }
+    if(settled && typeof detailMetaSettledIds !== 'undefined' && detailMetaSettledIds){
+        detailMetaSettledIds.add(activeId);
     }
     const effectiveW = width || Number(activeItem?.width || activeItem?.metadata?.width || 0);
     const effectiveH = height || Number(activeItem?.height || activeItem?.metadata?.height || 0);
@@ -6296,6 +6367,7 @@ export {
     formatDetailVideoTime,
     hydrateDetailRegistryAsset,
     hydrateVideoDescriptions,
+    hydrateVideoStoryboardImages,
     isDetailImageVersionSwitchable,
     loadDetailTextVersions,
     loadDetailViewerFileInfo,
@@ -6318,6 +6390,7 @@ export {
     renderRegistryDetailResizer,
     scheduleDetailMediaVideoDockPosition,
     showDetailPreview,
+    updateDetailViewerPath,
     switchDetailImageEditorAsset,
     syncDetailMediaMetadataToInspector,
     toggleDetailInspector,

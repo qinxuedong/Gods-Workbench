@@ -33,6 +33,138 @@ const ROOTS = [
     {id: 'root_qin793', name: '主素材库', path: '/mnt/media/library'},
 ];
 
+/**
+ * 仅测试侧增强：在不修改共用 harness（qin-602-asset-view-harness.mjs）的前提下，
+ * 为 StubNode / StubDocument 补齐真实浏览器 DOM capture/bubble 传播与 stopPropagation()，
+ * 确保 document 级 capture load 监听与 #assetManagerRoot / document click 冒泡去重均经真实事件链验证。
+ */
+const DOM_PROP_LISTENERS = new WeakMap();
+let activePropagatingDoc = null;
+function enableDomEventPropagation(host) {
+    activePropagatingDoc = host.document;
+    const getList = (target, type) => {
+        let map = DOM_PROP_LISTENERS.get(target);
+        if (!map) {
+            map = new Map();
+            DOM_PROP_LISTENERS.set(target, map);
+        }
+        let arr = map.get(type);
+        if (!arr) {
+            arr = [];
+            map.set(type, arr);
+        }
+        return arr;
+    };
+    const isCapture = options => Boolean(typeof options === 'boolean' ? options : options?.capture);
+    const patchProto = proto => {
+        if (!proto || proto.__gwQ793DomPropPatched) return;
+        proto.__gwQ793DomPropPatched = true;
+        if (typeof proto.replaceWith !== 'function') {
+            proto.replaceWith = function replaceWith(...nodes) {
+                const parent = this.parentNode;
+                if (!parent || !Array.isArray(parent.childNodes)) return;
+                const idx = parent.childNodes.indexOf(this);
+                if (idx < 0) return;
+                const items = nodes.filter(Boolean);
+                for (const item of items) {
+                    if (item && typeof item === 'object') item.parentNode = parent;
+                }
+                parent.childNodes.splice(idx, 1, ...items);
+                this.parentNode = null;
+            };
+        }
+        proto.addEventListener = function addEventListener(type, fn, options) {
+            if (typeof fn !== 'function') return;
+            const arr = getList(this, String(type));
+            const capture = isCapture(options);
+            if (!arr.some(entry => entry.fn === fn && entry.capture === capture)) {
+                arr.push({fn, capture});
+            }
+        };
+        proto.removeEventListener = function removeEventListener(type, fn, options) {
+            const map = DOM_PROP_LISTENERS.get(this);
+            if (!map) return;
+            const arr = map.get(String(type));
+            if (!arr) return;
+            const capture = isCapture(options);
+            const idx = arr.findIndex(entry => entry.fn === fn && entry.capture === capture);
+            if (idx >= 0) arr.splice(idx, 1);
+        };
+        proto.dispatchEvent = function dispatchEvent(event) {
+            if (!event || !event.type) return true;
+            const type = String(event.type);
+            let stopped = false;
+            const origStop = typeof event.stopPropagation === 'function' ? event.stopPropagation.bind(event) : null;
+            event.stopPropagation = () => {
+                stopped = true;
+                if (origStop) origStop();
+            };
+            try {
+                Object.defineProperty(event, 'target', {value: this, configurable: true});
+            } catch {
+                // ignore if non-configurable
+            }
+            const doc = this.ownerDocument || this._doc || activePropagatingDoc;
+            const chain = [];
+            let cur = this.parentNode || null;
+            while (cur) {
+                chain.push(cur);
+                cur = cur.parentNode || null;
+            }
+            if (doc && this !== doc && chain[chain.length - 1] !== doc) {
+                if (this === doc.body || chain.includes(doc.body) || chain.includes(doc.documentElement)) {
+                    chain.push(doc);
+                }
+            }
+            const invoke = (node, captureOnly) => {
+                const list = DOM_PROP_LISTENERS.get(node)?.get(type) || [];
+                const seen = new Set();
+                for (const entry of [...list]) {
+                    if (stopped) break;
+                    seen.add(entry.fn);
+                    if (captureOnly !== null && entry.capture !== captureOnly) continue;
+                    try {
+                        Object.defineProperty(event, 'currentTarget', {value: node, configurable: true});
+                    } catch {
+                        // ignore
+                    }
+                    entry.fn.call(node, event);
+                }
+                if (captureOnly !== true && !stopped) {
+                    const legacy = node._listeners?.get?.(type);
+                    if (legacy) {
+                        for (const fn of [...legacy]) {
+                            if (stopped) break;
+                            if (seen.has(fn) || typeof fn !== 'function') continue;
+                            try {
+                                Object.defineProperty(event, 'currentTarget', {value: node, configurable: true});
+                            } catch {
+                                // ignore
+                            }
+                            fn.call(node, event);
+                        }
+                    }
+                }
+            };
+            // Capture phase: outermost ancestor -> target parent
+            for (let i = chain.length - 1; i >= 0 && !stopped; i -= 1) {
+                invoke(chain[i], true);
+            }
+            // Target phase
+            if (!stopped) invoke(this, null);
+            // Bubble phase: target parent -> outermost ancestor
+            if (event.bubbles && !stopped) {
+                for (let i = 0; i < chain.length && !stopped; i += 1) {
+                    invoke(chain[i], false);
+                }
+            }
+            return !event.defaultPrevented;
+        };
+    };
+    patchProto(Object.getPrototypeOf(host.document.body));
+    patchProto(Object.getPrototypeOf(host.document));
+}
+
 async function loadModules(host) {
     const mainUrl = pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager.js')).href;
     const previewUrl = pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager/preview.js')).href;
@@ -109,10 +241,13 @@ test('QIN-793 AC1：ast_10570~ast_10579 与超长 ID 展示两两不同，绝不
     }
 });
 
-test('QIN-793 AC1：一键复制完整 ID / 完整路径反馈「已复制」态，失败时不假报成功', async () => {
+test('QIN-793 AC1：真实后端字段在主右栏与抽屉完整展示路径（无 ... 截断）、点击复制仅触发 1 次写剪贴板且失败不假报成功', async () => {
     const host = await createAssetViewHost({tab: null});
     try {
+        enableDomEventPropagation(host);
         const {main, preview} = await loadModules(host);
+        main.storageSettingsState.localLibraries = [...ROOTS];
+
         const copied = [];
         let shouldFail = false;
         const origNavigator = globalThis.navigator;
@@ -129,33 +264,77 @@ test('QIN-793 AC1：一键复制完整 ID / 完整路径反馈「已复制」态
         });
 
         const fullId = 'ast_100000000000000000000000572';
+        const expectedPath = '/mnt/media/library/scene01/very/deep/nested/folder/hero_frame.png';
+        // 严格采用真实后端返回结构（canonical_relpath + storage_root_id + storage_root_name，不注入后端从未下发的 absolute_path）
         const item = makeAsset({
             id: fullId,
             asset_id: fullId,
             name: 'hero_frame.png',
-            absolute_path: '/mnt/media/library/scene01/very/deep/nested/folder/hero_frame.png',
+            canonical_relpath: 'scene01/very/deep/nested/folder/hero_frame.png',
         });
+
+        // 1. 主视图右栏（renderRegistryDetail）挂载在 #assetManagerRoot 内，必须展示完整路径 + 路径复制按钮，且冒泡点击仅触发 1 次 writeText
+        main.setRegistryAssets([item]);
+        main.setSelectedRegistryAssetId(fullId);
+        main.setRegistryDetail(item);
+        const sidePanel = host.document.createElement('aside');
+        sidePanel.className = 'registry-detail-panel';
+        sidePanel.innerHTML = main.renderRegistryDetail();
+        main.root.appendChild(sidePanel);
+
+        const sidePathCode = sidePanel.querySelector('.registry-storage-location code');
+        const sidePathBtn = sidePanel.querySelector('[data-detail-copy-kind="path"]');
+        const sideIdBtn = sidePanel.querySelector('[data-detail-copy-kind="id"]');
+        assert.ok(sidePathCode, '主视图右栏缺少存储位置 code 节点');
+        assert.equal(sidePathCode.textContent, expectedPath, '主视图右栏必须基于真实后端字段展示完整路径，不得显示「位置不可用」或 ... 截断');
+        assert.doesNotMatch(sidePathCode.textContent, /\.\.\./, '主视图右栏路径不得中段截断');
+        assert.ok(sidePathBtn, '主视图右栏必须渲染路径复制按钮');
+        assert.equal(sidePathBtn.dataset.detailCopyValue, expectedPath);
+        assert.ok(sideIdBtn, '主视图右栏必须渲染 ID 复制按钮');
+
+        // 经真实冒泡 click 事件触发（同时存在 #assetManagerRoot 与 document 两层委托），clipboard.writeText 必须严格调用 1 次
+        sidePathBtn.dispatchEvent(new globalThis.Event('click', {bubbles: true}));
+        await new Promise(resolve => setTimeout(resolve, 15));
+        assert.equal(copied.length, 1, `主视图右栏点击一次路径复制按钮不得触发双次 writeText (status=${host.document.getElementById('assetStatus')?.textContent})`);
+        assert.equal(copied[0], expectedPath);
+        assert.equal(sidePathBtn.dataset.copied, '1');
+        assert.equal(sidePathBtn.querySelector('[data-detail-copy-label]').textContent, '已复制');
+
+        // 2. 详情抽屉右栏：遵循 QIN-661 单行中段省略展示契约，同时 title 与复制按钮保留完整未截断路径，且点击复制仅触发 1 次 writeText
         const rows = preview.detailViewerMetaRows('registry', item, 'image', ROOTS);
         const html = preview.renderDetailViewerInspectorContent(item, 'image', [], rows, '/media', '', 'registry');
-        const container = host.document.createElement('div');
-        container.innerHTML = html;
-        host.document.body.appendChild(container);
+        const viewerWrap = host.document.createElement('div');
+        viewerWrap.className = 'asset-detail-viewer';
+        viewerWrap.innerHTML = html;
+        host.document.body.appendChild(viewerWrap);
 
-        const idBtn = container.querySelector('[data-detail-copy-kind="id"]');
-        const pathBtn = container.querySelector('[data-detail-copy-kind="path"]');
+        const drawerPathBtn = viewerWrap.querySelector('[data-detail-file-reveal]');
+        const idBtn = viewerWrap.querySelector('[data-detail-copy-kind="id"]');
+        const pathBtn = viewerWrap.querySelector('[data-detail-copy-kind="path"]');
+        assert.ok(drawerPathBtn, '详情抽屉缺少存储位置按钮');
+        assert.equal(drawerPathBtn.getAttribute('title'), expectedPath, '详情抽屉路径 title 必须保留完整未截断路径');
         assert.ok(idBtn, '缺少一键复制完整 ID 按钮');
         assert.ok(pathBtn, '缺少一键复制完整路径按钮');
         assert.equal(idBtn.dataset.detailCopyValue, fullId);
-        assert.equal(pathBtn.dataset.detailCopyValue, item.absolute_path);
+        assert.equal(pathBtn.dataset.detailCopyValue, expectedPath);
 
-        assert.equal(await main.handleDetailCopyButtonClick(idBtn), true);
-        assert.equal(copied[0], fullId);
+        // 异步 file-info 回填后 title 与复制值仍须同步为完整路径
+        preview.updateDetailViewerPath(item, expectedPath, '', true);
+        assert.equal(drawerPathBtn.title || drawerPathBtn.getAttribute('title'), expectedPath, 'updateDetailViewerPath 回填后 title 必须保留完整路径');
+        assert.equal(pathBtn.dataset.detailCopyValue, expectedPath, 'updateDetailViewerPath 回填后复制按钮值必须为完整路径');
+
+        idBtn.dispatchEvent(new globalThis.Event('click', {bubbles: true}));
+        await new Promise(resolve => setTimeout(resolve, 15));
+        assert.equal(copied.length, 2, '抽屉点击一次 ID 复制按钮必须且仅调用 1 次 writeText');
+        assert.equal(copied[1], fullId);
         assert.equal(idBtn.dataset.copied, '1');
         assert.equal(idBtn.classList.contains('is-copied'), true);
         assert.equal(idBtn.querySelector('[data-detail-copy-label]').textContent, '已复制');
 
-        assert.equal(await main.handleDetailCopyButtonClick(pathBtn), true);
-        assert.equal(copied[1], item.absolute_path);
+        pathBtn.dispatchEvent(new globalThis.Event('click', {bubbles: true}));
+        await new Promise(resolve => setTimeout(resolve, 15));
+        assert.equal(copied.length, 3, '抽屉点击一次路径复制按钮必须且仅调用 1 次 writeText');
+        assert.equal(copied[2], expectedPath);
         assert.equal(pathBtn.dataset.copied, '1');
         assert.equal(pathBtn.querySelector('[data-detail-copy-label]').textContent, '已复制');
 
@@ -477,9 +656,10 @@ print(json.dumps({"detail": annotated, "list_card": projected_card}, ensure_asci
     }
 });
 
-test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得污染主视频或主图片分辨率（双向时序）', async () => {
+test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得污染主视频或主图片分辨率，且 document capture load 监听真实生效', async () => {
     const host = await createAssetViewHost({tab: null});
     try {
+        enableDomEventPropagation(host);
         const {main, preview} = await loadModules(host);
 
         const mountMinimapThumb = (overlay, assetId, nw, nh) => {
@@ -490,6 +670,9 @@ test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得�
             btn.className = 'is-active';
             btn.dataset.detailMediaCanvasNode = assetId;
             const thumb = host.document.createElement('img');
+            thumb.className = 'asset-detail-media-node-content';
+            thumb.dataset.detailMediaAssetId = assetId;
+            thumb.dataset.detailMediaNatural = assetId;
             Object.defineProperties(thumb, {
                 complete: {value: true, configurable: true},
                 naturalWidth: {value: nw, configurable: true},
@@ -581,23 +764,114 @@ test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得�
             if (thumbFirst) {
                 thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: true}));
                 assert.equal(preview.syncDetailMediaMetadataToInspector(thumbImg, {eventType: 'load'}), false, '同 ID 小地图缩略图必须被主图守卫拦截');
-                assert.equal(resNode.textContent, '读取中', '缩略图 load 绝不得将图片分辨率提前污染为 320 × 238');
+                assert.equal(overlay.querySelector('[data-detail-meta-field="resolution"]').textContent, '读取中', '缩略图 load 绝不得将图片分辨率提前污染为 320 × 238');
                 assert.equal(Number(imgAsset.width || 0), 0, '缩略图 load 不得污染图片 item.width');
                 fireMainImgReady();
             } else {
                 fireMainImgReady();
-                assert.equal(resNode.textContent, '410 × 305');
+                assert.equal(overlay.querySelector('[data-detail-meta-field="resolution"]').textContent, '410 × 305');
                 thumbImg.dispatchEvent(new globalThis.Event('load', {bubbles: true}));
                 assert.equal(preview.syncDetailMediaMetadataToInspector(thumbImg, {eventType: 'load'}), false, '主图就绪后同 ID 小地图缩略图仍不得回写覆盖');
             }
 
-            assert.equal(resNode.textContent, '410 × 305', '画布主图分辨率必须稳定为 410 × 305');
+            assert.equal(overlay.querySelector('[data-detail-meta-field="resolution"]').textContent, '410 × 305', '画布主图分辨率必须稳定为 410 × 305');
             assert.equal(imgAsset.width, 410);
             assert.equal(imgAsset.height, 305);
         }
+
+        // 3. document 级 capture load 监听真实可达性护栏：未单独直绑监听的动态主图触发 non-bubbling load，必须经 document capture 回填分辨率
+        const capImgAsset = makeAsset({
+            id: 'ast_img_cap_01',
+            asset_id: 'ast_img_cap_01',
+            name: 'capture_check.png',
+            kind: 'image',
+            metadata: {},
+        });
+        Object.assign(main.detailViewerState, {
+            open: true, source: 'registry', originTab: 'registry', id: capImgAsset.id, index: 0,
+            items: [capImgAsset], mediaCanvasItems: [],
+        });
+        preview.renderDetailViewer();
+        const capOverlay = host.document.querySelector('.asset-detail-viewer');
+        const capResNode = capOverlay.querySelector('[data-detail-meta-field="resolution"]');
+        assert.equal(capResNode.textContent, '读取中');
+        const dynamicImg = host.document.createElement('img');
+        dynamicImg.className = 'asset-lightbox-image';
+        dynamicImg.dataset.detailMediaAssetId = capImgAsset.id;
+        Object.defineProperties(dynamicImg, {
+            complete: {value: true, configurable: true},
+            naturalWidth: {value: 1600, configurable: true},
+            naturalHeight: {value: 900, configurable: true},
+        });
+        capOverlay.appendChild(dynamicImg);
+        dynamicImg.dispatchEvent(new globalThis.Event('load', {bubbles: false}));
+        assert.equal(capResNode.textContent, '1600 × 900', 'document capture 阶段的 handleDetailImageMediaEvent 必须回填主图真实宽高');
+
         main.detailViewerState.open = false;
         await new Promise(resolve => setTimeout(resolve, 40));
     } finally {
+        host.dispose();
+    }
+});
+
+test('QIN-793 AC2 永不卡死「读取中」：画布 rerender=false 切换已就绪后台视频立即回填；主右栏不同对象重绘不退回「读取中」', async () => {
+    const host = await createAssetViewHost({tab: null});
+    try {
+        enableDomEventPropagation(host);
+        const {main, preview} = await loadModules(host);
+
+        const videoA = makeAsset({id: 'ast_cv_a', asset_id: 'ast_cv_a', name: 'canvas_a.mp4', kind: 'video', metadata: {}});
+        const videoB = makeAsset({id: 'ast_cv_b', asset_id: 'ast_cv_b', name: 'canvas_b.mp4', kind: 'video', metadata: {}});
+        Object.assign(main.detailViewerState, {
+            open: true,
+            source: 'registry',
+            originTab: 'registry',
+            id: videoA.id,
+            index: 0,
+            items: [videoA, videoB],
+            mediaCanvasItems: [videoA, videoB],
+            mediaCanvasActiveId: videoA.id,
+        });
+        preview.renderDetailViewer();
+        const overlay = host.document.querySelector('.asset-detail-viewer');
+        assert.ok(overlay, '应渲染画布详情查看器');
+
+        // 模拟视频 B 在画布后台已提前就绪（readyState=4，不会再触发 loadedmetadata）
+        const videoBEl = [...overlay.querySelectorAll('video.asset-detail-player')]
+            .find(el => el.dataset?.detailMediaAssetId === videoB.id
+                || el.closest?.('[data-detail-media-canvas-node]')?.dataset?.detailMediaCanvasNode === videoB.id);
+        assert.ok(videoBEl, '画布 DOM 中应存在后台视频 B 的 <video>');
+        Object.defineProperties(videoBEl, {
+            readyState: {value: 4, configurable: true},
+            videoWidth: {value: 1280, configurable: true},
+            videoHeight: {value: 720, configurable: true},
+            duration: {value: 9, configurable: true},
+        });
+
+        // 模拟 media-canvas.js rerender=false 切换焦点到 videoB（仅刷新右栏并调用 hydrateVideoStoryboardImages）
+        main.detailViewerState.mediaCanvasActiveId = videoB.id;
+        main.detailViewerState.id = videoB.id;
+        main.detailViewerState.index = 1;
+        const inspector = overlay.querySelector('[data-detail-media-sidebar-detail]');
+        assert.ok(inspector, '应存在详情抽屉右栏 [data-detail-media-sidebar-detail]');
+        const rowsB = preview.detailViewerMetaRows('registry', videoB, 'video', ROOTS);
+        inspector.innerHTML = preview.renderDetailViewerInspectorContent(videoB, 'video', [], rowsB, '/media', '', 'registry');
+        await preview.hydrateVideoStoryboardImages(inspector);
+
+        assert.equal(inspector.querySelector('[data-detail-meta-field="resolution"]').textContent, '1280 × 720', '画布 rerender=false 切换到已就绪后台视频必须立即回填真实分辨率');
+        assert.equal(inspector.querySelector('[data-detail-meta-field="frame_rate"]').textContent, '—', '无帧率数据时切换后必须收敛为「—」而非卡死「读取中」');
+        assert.match(inspector.querySelector('[data-detail-meta-field="duration"]').textContent, /^0?0:09$/);
+
+        // 主视图右栏持有独立克隆对象（registryDetail 与 viewer item 非同一引用）重绘时，仍须保持已结算结果，绝不退回「读取中」
+        const freshCloneB = makeAsset({id: videoB.id, asset_id: videoB.id, name: 'canvas_b.mp4', kind: 'video', metadata: {}});
+        main.setRegistryAssets([freshCloneB]);
+        main.setSelectedRegistryAssetId(freshCloneB.id);
+        main.setRegistryDetail(freshCloneB);
+        const sideHtml = main.renderRegistryDetail();
+        assert.ok(sideHtml.includes('1280 × 720'), '主视图右栏重绘必须继承已回填分辨率');
+        assert.doesNotMatch(sideHtml, />读取中</, '已结算视频在主视图右栏重绘后不得退回「读取中」');
+    } finally {
+        await new Promise(resolve => setTimeout(resolve, 40));
         host.dispose();
     }
 });

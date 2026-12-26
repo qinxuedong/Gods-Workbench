@@ -7288,12 +7288,31 @@ async function deleteRegistryImageVersion(assetId,versionId,versionNumber=0){
     setStatus(`已删除图片版本 V${Number(versionNumber||0)}`);
 }
 function registryAssetPrimaryPath(item={}){
+    if(item.is_remote) return String(item.url || '').trim();
     const direct = String(item.absolute_path || '').trim();
     if(direct) return direct;
     const locations = Array.isArray(item.locations) ? item.locations : [];
     const primary = locations.find(location => location?.is_primary && location?.is_available !== false && location?.absolute_path)
         || locations.find(location => location?.is_available !== false && location?.absolute_path);
-    return String(primary?.absolute_path || '').trim();
+    const located = String(primary?.absolute_path || '').trim();
+    if(located) return located;
+    const relative = String(item.canonical_relpath || item.relative_path || item.relativePath || '').trim();
+    if(!relative) return '';
+    const rootId = String(item.storage_root_id || item.assetStorageRootId || item.asset_storage_root_id || item.root_id || '').trim();
+    const rootName = String(item.storage_root_name || item.storageRootName || '').trim();
+    const libraries = [
+        ...(Array.isArray(storageSettingsState?.localLibraries) ? storageSettingsState.localLibraries : []),
+        ...(Array.isArray(storageSettingsState?.extraLocalEntries) ? storageSettingsState.extraLocalEntries : []),
+    ];
+    const matched = libraries.find(library => rootId && String(library.id || '') === rootId)
+        || libraries.find(library => rootName && (String(library.name || '') === rootName || String(library.kind || '') === rootName));
+    const rootPath = String(matched?.path || '').trim();
+    if(rootPath){
+        const separator = rootPath.includes('\\') ? '\\' : '/';
+        const segments = relative.split(/[\\/]+/).filter(Boolean);
+        return [rootPath.replace(/[\\/]+$/, ''), ...segments].join(separator);
+    }
+    return rootName ? `${rootName}/${relative}` : relative;
 }
 function registryAssetLinkedBoards(item={}){
     return visibleAssetBoards().filter(board => board.system === false && customAssetLibraryIncludesAsset(board,item));
@@ -7400,6 +7419,24 @@ function renderDetailProvenanceOrOriginal(item){
     if(workflowHtml || chainHtml) return `${workflowHtml}${chainHtml}`;
     return '<div class="registry-detail-block asset-detail-provenance-empty" data-detail-provenance-status="original"><strong>派生溯源</strong><span>当前为原始导入文件</span></div>';
 }
+const detailMetaSettledIds = new Set();
+const detailMetaResolvedMap = new Map();
+function isDetailMetaSettled(item = {}){
+    if(item?._detailMetaSettled) return true;
+    const id = String(item?.asset_id || item?.id || '').trim();
+    return Boolean(id && detailMetaSettledIds.has(id));
+}
+function resolveDetailMetaMetrics(item = {}){
+    const id = String(item?.asset_id || item?.id || '').trim();
+    const cached = id ? detailMetaResolvedMap.get(id) : null;
+    return {
+        width: Number(item?.width || item?.metadata?.width || cached?.width || 0),
+        height: Number(item?.height || item?.metadata?.height || cached?.height || 0),
+        frameRate: Number(item?.frame_rate || item?.metadata?.frame_rate || cached?.frameRate || 0),
+        duration: Number(item?.duration || item?.metadata?.duration || cached?.duration || 0),
+        settled: isDetailMetaSettled(item),
+    };
+}
 function renderRegistryDetail(){
     const item = registryDetail?.id === selectedRegistryAssetId ? registryDetail : selectedRegistryAsset();
     if(!item) return `<div class="panel-head"><div class="panel-title"><strong>资产详情</strong><span>选择素材查看</span></div><div class="panel-actions">${registryDetailPanelToggleButton()}</div></div><div class="detail-empty"><i data-lucide="library-big"></i><span>暂无资产</span></div>`;
@@ -7408,10 +7445,7 @@ function renderRegistryDetail(){
     const storagePath = registryAssetPrimaryPath(item);
     const linkedBoards = registryAssetLinkedBoards(item);
     const classification = item.metadata?.classification || item.classification || {};
-    const width = Number(item.width || item.metadata?.width || 0);
-    const height = Number(item.height || item.metadata?.height || 0);
-    const frameRate = Number(item.frame_rate || item.metadata?.frame_rate || 0);
-    const duration = Number(item.duration || item.metadata?.duration || 0);
+    const {width, height, frameRate, duration, settled} = resolveDetailMetaMetrics(item);
     const mediaType = detailViewerType('registry', item);
     const originalMediaUrl = mediaType === 'image' && item.id ? `/api/asset-registry/assets/${encodeURIComponent(item.id)}/media` : (item.url || '');
     const detailPreviewItem = mediaType === 'image' ? {...item,url:originalMediaUrl} : item;
@@ -7422,8 +7456,8 @@ function renderRegistryDetail(){
     const versionLabel = formatAssetVersionLabel(item, mediaType);
     const formatLabel = assetFileExtension(item).toUpperCase() || registryAssetTypeLabel(item);
     const sourceRootLabel = item.storage_root_name || '统一资产';
-    const resolutionText = width && height ? `${width} × ${height}` : (item._detailMetaSettled ? '—' : '读取中');
-    const durationText = Number.isFinite(duration) && duration > 0 ? formatMediaDuration(duration) : (item._detailMetaSettled ? '—' : '读取中');
+    const resolutionText = width && height ? `${width} × ${height}` : (settled ? '—' : '读取中');
+    const durationText = Number.isFinite(duration) && duration > 0 ? formatMediaDuration(duration) : (settled ? '—' : '读取中');
     if(mediaType === 'image' && assetId && comfyMarker && typeof comfyMarker === 'object'
         && (comfyMarker.source || comfyMarker.has_workflow || comfyMarker.has_prompt_graph)){
         comfyActions = `<div class="asset-detail-comfy-actions-slot" data-registry-comfy-actions="${escapeAttr(assetId)}"></div>`;
@@ -7458,7 +7492,7 @@ function renderRegistryDetail(){
                 ${comfyActions}
                 ${renderRegistryEditableTags(item, 'side')}
                 ${renderRegistryRelations(item)}
-                <div class="registry-detail-block"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><strong>存储位置</strong>${renderDetailCopyButton('path', storagePath)}</div><button class="registry-storage-location" type="button" data-registry-file-reveal="${escapeAttr(item.id)}" ${storagePath && !item.is_remote ? '' : 'disabled'} title="${storagePath && !item.is_remote ? '在文件夹中显示此文件' : '位置不可用'}"><code>${escapeHtml(storagePath || '位置不可用')}</code><i data-lucide="folder-search"></i></button></div>
+                <div class="registry-detail-block"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><strong>存储位置</strong>${renderDetailCopyButton('path', storagePath)}</div><button class="registry-storage-location" type="button" data-registry-file-reveal="${escapeAttr(item.id)}" ${storagePath && !item.is_remote ? '' : 'disabled'} title="${storagePath && !item.is_remote ? '在文件夹中显示此文件' : '位置不可用'}"><code style="overflow-wrap:anywhere;word-break:break-word;white-space:normal;text-align:left;">${escapeHtml(storagePath || '位置不可用')}</code><i data-lucide="folder-search"></i></button></div>
                 <div class="registry-detail-block"><strong>关联素材库</strong><div class="registry-linked-board-list">${linkedBoards.map(board => `<button class="registry-linked-board-button" type="button" data-registry-linked-board="${escapeAttr(board.id)}" data-asset-id="${escapeAttr(item.id)}"><i data-lucide="library"></i><span>${escapeHtml(registryLinkedBoardLabel(board))}</span><i data-lucide="arrow-up-right"></i></button>`).join('') || '<span class="registry-linked-board-empty">暂无关联素材库</span>'}</div></div>
                 ${mediaType === 'image' ? renderRegistryImageVersionHistory(item) : (versions.length ? `<div class="registry-detail-block"><strong>版本历史</strong>${versions.slice(0,8).map(version => `<div class="registry-detail-row"><span>v${version.version_number}</span><small>${escapeHtml(version.created_at ? formatDate(version.created_at) : '—')}</small></div>`).join('')}</div>` : '')}
             </div>
@@ -9603,6 +9637,8 @@ async function handleClick(event){
     }
     const detailCopyBtn = target.closest?.('[data-detail-copy-btn]');
     if(detailCopyBtn){
+        event._gwDetailCopyHandled = true;
+        event.stopPropagation?.();
         await handleDetailCopyButtonClick(detailCopyBtn);
         return;
     }
@@ -11228,10 +11264,16 @@ function renderDetailVideoSegments(item={}, source=detailViewerState.source){
 function renderDetailVideoSummary(item={},source=detailViewerState.source){
     if(detailViewerType(source,item)!=='video') return '';
     const assetId=detailVideoStoryboardAssetId(item,source);
-    const width=Number(item.width || item.metadata?.width || 0);
-    const height=Number(item.height || item.metadata?.height || 0);
-    const frameRate=Number(item.frame_rate || item.metadata?.frame_rate || 0);
-    const duration=Number(item.duration || item.metadata?.duration || 0);
+    const metrics=typeof resolveDetailMetaMetrics === 'function'
+        ? resolveDetailMetaMetrics(item)
+        : {
+            width: Number(item.width || item.metadata?.width || 0),
+            height: Number(item.height || item.metadata?.height || 0),
+            frameRate: Number(item.frame_rate || item.metadata?.frame_rate || 0),
+            duration: Number(item.duration || item.metadata?.duration || 0),
+            settled: Boolean(item._detailMetaSettled),
+        };
+    const {width, height, frameRate, duration, settled}=metrics;
     const versions=Array.isArray(item.versions) ? item.versions : [];
     const versionNum=Math.max(1, Number(item.version_count || versions.length || item.version || 1));
     const versionLabel='v' + String(Number.isFinite(versionNum) ? Math.floor(versionNum) : 1).padStart(3, '0');
@@ -11255,7 +11297,6 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     const copyIdButton = assetId && typeof renderDetailCopyButton === 'function'
         ? renderDetailCopyButton('id', assetId)
         : '';
-    const settled = Boolean(item._detailMetaSettled);
     const resolutionText = width && height ? width + ' × ' + height : (settled ? '—' : '读取中');
     const frameRateText = frameRate ? (Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)) + ' fps' : (settled ? '—' : '读取中');
     const durationText = Number.isFinite(duration) && duration > 0 && typeof formatMediaDuration === 'function'
@@ -14419,12 +14460,16 @@ export {
     closeRegistryVersionStructureRemoveDialog,
     confirmRegistryVersionStructureRemoval,
     copyTextToClipboard,
+    detailMetaResolvedMap,
+    detailMetaSettledIds,
     formatAssetVersionLabel,
     formatAudioBitrate,
     formatStableAssetIdDisplay,
     handleDetailCopyButtonClick,
+    isDetailMetaSettled,
     renderDetailCopyButton,
     renderDetailProvenanceOrOriginal,
+    resolveDetailMetaMetrics,
     currentStatusText,
     customAssetLibraryBaseItems,
     customAssetLibraryItems,
