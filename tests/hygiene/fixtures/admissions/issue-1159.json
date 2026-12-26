@@ -1,0 +1,24 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1159,
+  "authorization_basis": "GitHub Issue #1159 (QIN-803), 2026-12-26",
+  "files": [
+    "web/js/core/workbench-shell.js",
+    "web/pages/agents.html",
+    "web/pages/assets.html",
+    "web/pages/canvas.html",
+    "web/pages/collab.html",
+    "web/pages/index.html",
+    "web/pages/projects.html",
+    "web/pages/settings.html",
+    "web/pages/storyboard.html",
+    "web/embeds/asset-manager.html",
+    "web/embeds/canvas-list.html",
+    "tests/frontend/qin-803-light-theme-flash-and-body-styles.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1159.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-803：将 8 个页面共 11 处误置于 <body> 的内联 <style> 物理归位至 <head>，扩展 workbench-shell.js 切页样式收集器兜底收集 body style；前置 iframe 主题初始化脚本、双主题 Token 化资产库骨架屏与 iframe 基底底色，修复 Lucide 图标选择器失配并新增真实浏览器专项验证。"
+}
