@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1148,
+  "authorization_basis": "GitHub Issue #1148 (QIN-797), 修复镜头级双轨检索词面撞车资产压死纯视觉向量镜头导致 B4 召回 0/28 及 p95 超时延",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/hybrid_search.py",
+    "gw/asset_registry/repository.py",
+    "gw/core/sqlite_vec_engine.py",
+    "tests/contracts/assets/test_qin_797_shot_search_fusion.py",
+    "tests/hygiene/fixtures/admissions/issue-1148.json"
+  ],
+  "notes": "镜头级双轨融合权重调整、asset_limit 解耦、镜头哈希批量预取与词面分块跳过回归测试准入登记。"
+}
