@@ -11969,23 +11969,55 @@ function clearRegistryPreviewWatchdogs(){
     registryPreviewWatchdogs.clear();
     if(typeof clearRegistryPreviewRetryTimers === 'function') clearRegistryPreviewRetryTimers();
 }
-// 【QIN-796】在线视频 cache_only=1 自适应熔断与 503 有界退避重试（含离视口取消）
+// 【QIN-796】在线视频 cache_only=1 自适应熔断（含半开冷却）与 503 有界退避重试（含实时视口判定与离视口取消）
 var REGISTRY_CACHE_FIRST_MISS_THRESHOLD = 3;
+var REGISTRY_CACHE_FIRST_COOLDOWN_MS = 30000;
 var registryCacheFirstConsecutiveMisses = 0;
+var registryCacheFirstBypassUntil = 0;
 var REGISTRY_PREVIEW_RETRY_MAX = 2;
 var REGISTRY_PREVIEW_RETRY_BASE_MS = 350;
 var registryPreviewRetryTimers = new Map();
 function resetRegistryCacheFirstProbeState(){
     registryCacheFirstConsecutiveMisses = 0;
+    registryCacheFirstBypassUntil = 0;
 }
 function recordRegistryCacheFirstHit(){
     registryCacheFirstConsecutiveMisses = 0;
+    registryCacheFirstBypassUntil = 0;
 }
 function recordRegistryCacheFirstMiss(){
     registryCacheFirstConsecutiveMisses += 1;
+    if(registryCacheFirstConsecutiveMisses >= REGISTRY_CACHE_FIRST_MISS_THRESHOLD){
+        registryCacheFirstBypassUntil = Date.now() + REGISTRY_CACHE_FIRST_COOLDOWN_MS;
+    }
 }
 function shouldBypassCacheFirstProbe(){
-    return registryCacheFirstConsecutiveMisses >= REGISTRY_CACHE_FIRST_MISS_THRESHOLD;
+    if(registryCacheFirstConsecutiveMisses < REGISTRY_CACHE_FIRST_MISS_THRESHOLD) return false;
+    if(registryCacheFirstBypassUntil > 0 && Date.now() >= registryCacheFirstBypassUntil){
+        // 半开探测：放行一次 cache_only=1，命中即恢复，未命中立即重新进入冷却窗口。
+        registryCacheFirstConsecutiveMisses = REGISTRY_CACHE_FIRST_MISS_THRESHOLD - 1;
+        registryCacheFirstBypassUntil = 0;
+        return false;
+    }
+    return true;
+}
+function isRegistryPreviewInViewport(image){
+    if(!image || !image.isConnected) return false;
+    if(typeof image.getBoundingClientRect !== 'function'){
+        return image.dataset.registryPreviewVisible !== 'false';
+    }
+    const scrollRoot = image.closest?.('.registry-assets-scroll')
+        || (typeof root !== 'undefined' ? root?.querySelector?.('.registry-assets-scroll') : null);
+    const rootRect = scrollRoot?.getBoundingClientRect?.();
+    const viewportTop = rootRect && rootRect.bottom > rootRect.top ? rootRect.top : 0;
+    const viewportBottom = rootRect && rootRect.bottom > rootRect.top
+        ? rootRect.bottom
+        : (typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 0);
+    if(viewportBottom <= viewportTop){
+        return image.dataset.registryPreviewVisible !== 'false';
+    }
+    const rect = image.getBoundingClientRect();
+    return rect.bottom >= viewportTop - 96 && rect.top <= viewportBottom + 96;
 }
 function clearRegistryPreviewRetryTimer(image){
     if(!(registryPreviewRetryTimers instanceof Map)) return;
@@ -12053,11 +12085,14 @@ function scheduleRegistryPreviewRetry(image, options={}){
         if(registryPreviewRetryTimers instanceof Map) registryPreviewRetryTimers.delete(image);
         if(!image.isConnected) return;
         if(typeof registryPreviewScheduleRevision === 'number' && revision !== registryPreviewScheduleRevision) return;
-        if(image.dataset.registryPreviewVisible === 'false'){
+        if(!isRegistryPreviewInViewport(image)){
+            image.dataset.registryPreviewVisible = 'false';
             image.dataset.registryPreviewSrc = currentSrc;
+            image.dataset.registryPreviewLoaded = 'false';
             image.removeAttribute('aria-busy');
             return;
         }
+        image.dataset.registryPreviewVisible = 'true';
         image.dataset.registryPreviewSrc = currentSrc;
         image.dataset.registryPreviewQueued = 'true';
         registryPreviewQueue.push(image);
