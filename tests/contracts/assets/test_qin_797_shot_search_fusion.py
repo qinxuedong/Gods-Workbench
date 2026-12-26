@@ -270,6 +270,302 @@ def test_route_unrelated_sibling_shot_never_outranks_visual_vector_shot(monkeypa
     assert target_hit["score"] > 0.035
 
 
+def test_route_partial_filename_match_with_zero_shot_lexical_never_gets_exact_boost(
+    monkeypatch,
+):
+    """M1 回归护栏（T-1）：非精确部分文件名沾词且全部分镜零词面时，路由 exact_asset_ids 不含该资产且纯视觉镜头胜出。"""
+    qvec = _unit_vec(4)
+    _enable_stub_clip(monkeypatch, qvec)
+    client = TestClient(create_app())
+
+    target_id = _import_asset(
+        client,
+        {
+            "name": "pure_visual_target.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 6.0,
+            "tags": [],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 6.0,
+                "video_segments": [
+                    {"start_sec": 0.0, "end_sec": 6.0, "tags": [], "summary": ""}
+                ],
+            },
+        },
+    )
+    partial_id = _import_asset(
+        client,
+        {
+            "name": "laser_showreel_2024.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 12.0,
+            "tags": ["laser"],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 12.0,
+                "video_segments": [
+                    {"start_sec": 0.0, "end_sec": 6.0, "tags": [], "summary": ""},
+                    {"start_sec": 6.0, "end_sec": 12.0, "tags": [], "summary": ""},
+                ],
+            },
+        },
+    )
+
+    db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with SQLiteVecEngine(db_path) as engine:
+        engine.set_index_metadata(
+            model_id=DEFAULT_MODEL_ID,
+            model_version="v1",
+            dimensions=engine.dimensions,
+            quantization="float32",
+        )
+        engine.batch_upsert_documents(
+            [
+                {
+                    "asset_id": target_id,
+                    "title": "pure_visual_target.mp4",
+                    "content": "",
+                    "tags": [],
+                },
+                {
+                    "asset_id": partial_id,
+                    "title": "laser_showreel_2024.mp4",
+                    "content": "laser showreel",
+                    "tags": ["laser"],
+                },
+            ]
+        )
+        engine.batch_upsert_shots(
+            [
+                {
+                    "asset_id": target_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "content_hash": "a" * 64,
+                },
+                {
+                    "asset_id": partial_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "content_hash": "b" * 64,
+                },
+                {
+                    "asset_id": partial_id,
+                    "root_id": "r1",
+                    "shot_index": 1,
+                    "start_sec": 6.0,
+                    "end_sec": 12.0,
+                    "content_hash": "c" * 64,
+                },
+            ]
+        )
+        _seed_shot_vectors(
+            monkeypatch,
+            engine,
+            [(target_id, 0, 0.0, 6.0, "a" * 64, qvec)],
+        )
+
+    # 直接锁定 _exact_lexical_assets 精确等值边界：子串沾词必须为空，完整名/主名/ID 严格相等才命中。
+    raw_snapshot = repo.readonly_registry_snapshot()
+    assert (
+        routes_asset_registry._exact_lexical_assets(
+            "laser", [partial_id], raw=raw_snapshot
+        )
+        == []
+    )
+    assert routes_asset_registry._exact_lexical_assets(
+        "laser_showreel_2024", [partial_id], raw=raw_snapshot
+    ) == [partial_id]
+    assert routes_asset_registry._exact_lexical_assets(
+        "laser_showreel_2024.mp4", [partial_id], raw=raw_snapshot
+    ) == [partial_id]
+    assert routes_asset_registry._exact_lexical_assets(
+        partial_id, [partial_id], raw=raw_snapshot
+    ) == [partial_id]
+
+    # Spy 锁定路由传入 HybridAssetSearcher.search_shots 的 exact_asset_ids 不含部分子串资产。
+    captured_exact_args: list[tuple[str, ...]] = []
+    orig_search_shots = HybridAssetSearcher.search_shots
+
+    def _spy_search_shots(self, *args, **kwargs):  # noqa: ANN001
+        captured_exact_args.append(tuple(kwargs.get("exact_asset_ids") or ()))
+        return orig_search_shots(self, *args, **kwargs)
+
+    monkeypatch.setattr(HybridAssetSearcher, "search_shots", _spy_search_shots)
+
+    resp = client.get(SHOT_API, params={"q": "laser", "limit": 20}, headers=AUTH)
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    assert payload["vector_track_degraded"] is False
+    assert len(captured_exact_args) == 1
+    assert partial_id not in captured_exact_args[0]
+
+    items = payload["items"]
+    keys = [(it["asset_id"], it["shot_index"]) for it in items]
+    assert (target_id, 0) in keys
+    assert (partial_id, 0) in keys
+    assert (partial_id, 1) in keys
+    assert keys.index((target_id, 0)) < keys.index((partial_id, 0))
+    assert keys.index((target_id, 0)) < keys.index((partial_id, 1))
+    target_hit = next(
+        it for it in items if (it["asset_id"], it["shot_index"]) == (target_id, 0)
+    )
+    assert target_hit["score"] > 0.035
+    for shot_idx in (0, 1):
+        partial_shot = next(
+            it
+            for it in items
+            if (it["asset_id"], it["shot_index"]) == (partial_id, shot_idx)
+        )
+        assert partial_shot["score"] < 0.010
+
+
+def test_route_exact_filename_asset_demotes_zero_lexical_sibling_shot_when_another_shot_hits(
+    monkeypatch,
+):
+    """M2 回归护栏（T-2）：精确文件名资产若已有词面命中分镜，同资产零词面旁系分镜不得享精确提权。"""
+    qvec = _unit_vec(5)
+    _enable_stub_clip(monkeypatch, qvec)
+    client = TestClient(create_app())
+
+    target_id = _import_asset(
+        client,
+        {
+            "name": "pure_visual_target.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 6.0,
+            "tags": [],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 6.0,
+                "video_segments": [
+                    {"start_sec": 0.0, "end_sec": 6.0, "tags": [], "summary": ""}
+                ],
+            },
+        },
+    )
+    exact_id = _import_asset(
+        client,
+        {
+            "name": "studio_archive.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 12.0,
+            "tags": ["studio_archive"],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 12.0,
+                "video_segments": [
+                    {
+                        "start_sec": 0.0,
+                        "end_sec": 6.0,
+                        "tags": ["studio_archive"],
+                        "summary": "studio archive main clip",
+                    },
+                    {
+                        "start_sec": 6.0,
+                        "end_sec": 12.0,
+                        "tags": ["meeting"],
+                        "summary": "office whiteboard discussion",
+                    },
+                ],
+            },
+        },
+    )
+
+    db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with SQLiteVecEngine(db_path) as engine:
+        engine.set_index_metadata(
+            model_id=DEFAULT_MODEL_ID,
+            model_version="v1",
+            dimensions=engine.dimensions,
+            quantization="float32",
+        )
+        engine.batch_upsert_documents(
+            [
+                {
+                    "asset_id": target_id,
+                    "title": "pure_visual_target.mp4",
+                    "content": "",
+                    "tags": [],
+                },
+                {
+                    "asset_id": exact_id,
+                    "title": "studio_archive.mp4",
+                    "content": "studio archive main clip",
+                    "tags": ["studio_archive"],
+                },
+            ]
+        )
+        engine.batch_upsert_shots(
+            [
+                {
+                    "asset_id": target_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "content_hash": "d" * 64,
+                },
+                {
+                    "asset_id": exact_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "content_hash": "e" * 64,
+                },
+                {
+                    "asset_id": exact_id,
+                    "root_id": "r1",
+                    "shot_index": 1,
+                    "start_sec": 6.0,
+                    "end_sec": 12.0,
+                    "content_hash": "f" * 64,
+                },
+            ]
+        )
+        _seed_shot_vectors(
+            monkeypatch,
+            engine,
+            [(target_id, 0, 0.0, 6.0, "d" * 64, qvec)],
+        )
+
+    resp = client.get(
+        SHOT_API, params={"q": "studio_archive", "limit": 20}, headers=AUTH
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    assert payload["vector_track_degraded"] is False
+    items = payload["items"]
+    keys = [(it["asset_id"], it["shot_index"]) for it in items]
+    assert keys[0] == (exact_id, 0)
+    assert (target_id, 0) in keys
+    assert (exact_id, 1) in keys
+    assert keys.index((target_id, 0)) < keys.index((exact_id, 1))
+
+    exact_hit_shot = items[0]
+    target_hit = next(
+        it for it in items if (it["asset_id"], it["shot_index"]) == (target_id, 0)
+    )
+    unrelated_sibling = next(
+        it for it in items if (it["asset_id"], it["shot_index"]) == (exact_id, 1)
+    )
+    assert exact_hit_shot["score"] > 0.055
+    assert target_hit["score"] > 0.035
+    assert unrelated_sibling["score"] < 0.010
+
+
 def test_route_exact_filename_match_stays_top_for_both_shot_video_and_static_image(
     monkeypatch,
 ):
