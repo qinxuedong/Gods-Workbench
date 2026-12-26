@@ -163,6 +163,19 @@ function enableDomEventPropagation(host) {
     };
     patchProto(Object.getPrototypeOf(host.document.body));
     patchProto(Object.getPrototypeOf(host.document));
+    const docLegacy = host.document?._listeners;
+    if (docLegacy && typeof docLegacy.get === 'function') {
+        for (const mediaType of ['load', 'error', 'loadedmetadata', 'durationchange']) {
+            const fns = docLegacy.get(mediaType);
+            if (!fns) continue;
+            const arr = getList(host.document, mediaType);
+            for (const fn of [...fns]) {
+                if (typeof fn === 'function' && !arr.some(entry => entry.fn === fn && entry.capture === true)) {
+                    arr.push({fn, capture: true});
+                }
+            }
+        }
+    }
 }
 
 async function loadModules(host) {
