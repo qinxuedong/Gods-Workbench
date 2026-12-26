@@ -582,6 +582,7 @@
 
       let projectId = params.get('project_id') || localStorage.getItem('workspace_project_id') || 'proj-01';
       let pipelineId = params.get('pipeline_id') || '';
+      let latestStageSummary = null;
       let newEpisodeModalSnapshot = '';
       // 若没有显式指定 step，且没有 pipeline_id，默认优先展示 'episodes' 剧集管理；否则默认进入指定 step 或 script
       let currentStep = params.get('step') || (pipelineId ? 'script' : 'episodes');
@@ -1009,6 +1010,7 @@
 
       function openEpisode(targetPipelineId) {
         if (!targetPipelineId) return;
+        if (targetPipelineId !== pipelineId) latestStageSummary = null;
         pipelineId = targetPipelineId;
         switchStep('script');
       }
@@ -1137,6 +1139,20 @@
         }
       }
 
+      function isStepDone(stepKey, summary) {
+        if (!summary || typeof summary !== 'object') return false;
+        const entry = summary[stepKey];
+        if (!entry || typeof entry !== 'object') return false;
+        const status = String(entry.status || '').toLowerCase();
+        if (stepKey === 'script' || stepKey === 'assets') {
+          return status === 'completed' || entry.hasContent === true;
+        }
+        if (stepKey === 'storyboard') {
+          return status === 'completed' || entry.hasContent === true;
+        }
+        return status === 'completed';
+      }
+
       function updateStepButtons(step) {
         const epBtn = document.getElementById('stepBtn-episodes');
         const epBadge = document.getElementById('episodesCountBadge');
@@ -1162,9 +1178,8 @@
         }
 
         const stepOrder = ['script', 'assets', 'video', 'audio_compose', 'storyboard'];
-        const activeIdx = stepOrder.indexOf(step);
 
-        stepOrder.forEach((k, idx) => {
+        stepOrder.forEach(k => {
           const btn = document.getElementById(`stepBtn-${k}`);
           if (btn) {
             const badge = btn.querySelector('.font-mono:last-child');
@@ -1174,7 +1189,7 @@
                 badge.className = 'gw-type-body-sm font-mono px-1 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0 flex items-center space-x-0.5';
                 badge.innerHTML = '<span>act</span><i data-lucide="check" class="w-2 h-2"></i>';
               }
-            } else if (activeIdx !== -1 && idx < activeIdx) {
+            } else if (isStepDone(k, latestStageSummary)) {
               btn.className = 'tree-node-card px-2.5 py-1.5 flex items-center justify-between group cursor-pointer';
               if (badge) {
                 badge.className = 'gw-type-body-sm font-mono px-1 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0';
@@ -1280,6 +1295,7 @@
         if (targetId === projectId) return;
         projectId = targetId;
         pipelineId = '';
+        latestStageSummary = null;
         invalidateRequests();
         localStorage.setItem('workspace_project_id', projectId);
         const cur = projects.find(p => p.id === projectId);
@@ -1350,7 +1366,9 @@
         const projectChanged = nextProjectId !== projectId;
         if (projectChanged) invalidateRequests();
         projectId = nextProjectId;
-        pipelineId = routeParams.get('pipeline_id') || '';
+        const nextPipelineId = routeParams.get('pipeline_id') || '';
+        if (projectChanged || nextPipelineId !== pipelineId) latestStageSummary = null;
+        pipelineId = nextPipelineId;
         currentStep = routeParams.get('step') || (pipelineId ? 'script' : 'episodes');
         if (projectId && !projects.some(p => p.id === projectId)) {
           const placeholderName = cachedProjectName || (demoProjectCatalog[projectId] || {}).name || projectId;
@@ -1364,6 +1382,11 @@
           messageHandler = event => {
             if (!active || !window.location.pathname.endsWith('/workshop.html')) return;
             if (event.data?.type === 'episode-step-changed' && event.data.step) {
+              if (event.origin && event.origin !== window.location.origin) return;
+              const incomingPid = String(event.data.pipelineId || '');
+              if (event.data.stageSummary && typeof event.data.stageSummary === 'object' && (!pipelineId || !incomingPid || incomingPid === pipelineId)) {
+                latestStageSummary = event.data.stageSummary;
+              }
               updateStepButtons(event.data.step);
               const url = new URL(window.location.href);
               url.searchParams.set('project_id', projectId);

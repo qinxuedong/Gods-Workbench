@@ -89,13 +89,9 @@ def _content_asset(asset_id: str) -> tuple[dict[str, Any], Any]:
 
 
 def _content_path(asset_id: str) -> tuple[dict[str, Any], Any, Any]:
-    record, asset_registry_repo = _content_asset(asset_id)
-    source_path = asset_registry_repo.media_file(asset_id)
-    if source_path is None:
-        code = "REMOTE_ASSET_READ_ONLY" if record.get("is_remote") else "FILE_NOT_FOUND"
-        message = "远程素材没有可读取的本地正文" if record.get("is_remote") else "素材原文件不存在或不可读取"
-        raise CleanroomException(404 if code == "FILE_NOT_FOUND" else 403, code, message)
-    safe_path = asset_registry_repo.storage.resolve_within_roots(str(source_path))
+    from gw.asset_registry import repository as asset_registry_repo
+
+    record, safe_path = asset_registry_repo.resolve_content_file(asset_id)
     return record, asset_registry_repo, safe_path
 
 
@@ -231,7 +227,7 @@ def get_asset_content(
     asset_id = _required(request, "asset_id")
     record, _, source_path = _content_path(asset_id)
     limit = _optional_int(request, "limit") or repo.MAX_DOCUMENT_TEXT_BYTES
-    result = repo.get_content(asset_id, source_path, limit)
+    result = repo.get_content(asset_id, source_path, limit, verified_path=True)
     if record.get("is_remote"):
         result["read_only"] = True
     return result
@@ -254,7 +250,13 @@ async def update_asset_content(
     record, _, source_path = _content_path(asset_id)
     if record.get("is_remote"):
         raise CleanroomException(403, "DOCUMENT_READ_ONLY", "远程素材只支持预览")
-    return repo.set_content(asset_id, payload["content"], source_path, payload["expected_version"])
+    return repo.set_content(
+        asset_id,
+        payload["content"],
+        source_path,
+        payload["expected_version"],
+        verified_path=True,
+    )
 
 
 @router.get("/api/asset-content/pdf", status_code=status.HTTP_200_OK)
@@ -346,7 +348,13 @@ async def restore_asset_content_version(
     record, _, source_path = _content_path(asset_id)
     if record.get("is_remote"):
         raise CleanroomException(403, "DOCUMENT_READ_ONLY", "远程素材只支持预览")
-    return repo.restore_version(asset_id, version_id, source_path, payload["expected_version"])
+    return repo.restore_version(
+        asset_id,
+        version_id,
+        source_path,
+        payload["expected_version"],
+        verified_path=True,
+    )
 
 
 # ---------------------------------------------------------------------------

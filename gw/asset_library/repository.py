@@ -193,14 +193,49 @@ def _doc(raw: dict[str, Any], asset_id: str) -> dict[str, Any]:
     return doc
 
 
-def _safe_document_path(source_path: str | Path) -> Path:
-    """再次锚定 API 已从注册表解析的素材路径，拒绝越出当前允许根。"""
-    try:
-        path = storage.resolve_within_roots(str(source_path))
-    except CleanroomException:
-        raise
-    except (OSError, RuntimeError, TypeError, ValueError) as exc:
-        raise CleanroomException(400, "INVALID_PATH", "素材文件路径无效") from exc
+_VERIFIED_CONTENT_PATH: Path | None = None
+
+
+class _VerifiedPathScope:
+    """在 ``_LOCAL_ASSET_DOMAIN_LOCK`` 内标记已校验的原文件路径对象，避免内部重复解析。"""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._previous: Path | None = None
+
+    def __enter__(self) -> None:
+        global _VERIFIED_CONTENT_PATH
+        self._previous = _VERIFIED_CONTENT_PATH
+        _VERIFIED_CONTENT_PATH = self._path
+
+    def __exit__(self, *_exc: Any) -> None:
+        global _VERIFIED_CONTENT_PATH
+        _VERIFIED_CONTENT_PATH = self._previous
+
+
+def _safe_document_path(source_path: str | Path, *, verified_path: bool = False) -> Path:
+    """锚定素材正文路径并确认原文件可读。
+
+    默认（``verified_path=False``）强制走 ``storage.resolve_within_roots`` 拒绝越出
+    当前允许根；仅当受控调用方已通过 ``asset_registry.repository.resolve_content_file``
+    完成单次 ``(relative_path, root_id)`` 允许根与重解析点边界校验，或本模块内刚完成
+    ``_safe_document_path`` 校验后，才跳过对已展开 UNC 路径的二次无 ``root_id``
+    字符串解析，但仍强制保留 ``is_file()`` 校验。
+    """
+    if verified_path or (
+        _VERIFIED_CONTENT_PATH is not None and source_path is _VERIFIED_CONTENT_PATH
+    ):
+        if isinstance(source_path, os.PathLike):
+            path = source_path
+        else:
+            raise CleanroomException(400, "INVALID_PATH", "受管素材文件路径无效")
+    else:
+        try:
+            path = storage.resolve_within_roots(str(source_path))
+        except CleanroomException:
+            raise
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise CleanroomException(400, "INVALID_PATH", "素材文件路径无效") from exc
     if not path.is_file():
         raise CleanroomException(404, "FILE_NOT_FOUND", "素材文件不存在或不可读取")
     return path
@@ -528,9 +563,15 @@ def _atomic_replace_document(path: Path, raw: bytes) -> None:
                 pass
 
 
-def get_content(asset_id: str, source_path: str | Path, limit: int = MAX_DOCUMENT_TEXT_BYTES) -> dict[str, Any]:
-    path = _safe_document_path(source_path)
-    with _LOCAL_ASSET_DOMAIN_LOCK:
+def get_content(
+    asset_id: str,
+    source_path: str | Path,
+    limit: int = MAX_DOCUMENT_TEXT_BYTES,
+    *,
+    verified_path: bool = False,
+) -> dict[str, Any]:
+    path = _safe_document_path(source_path, verified_path=verified_path)
+    with _LOCAL_ASSET_DOMAIN_LOCK, _VerifiedPathScope(path):
         _reconcile_pending_document_write(asset_id, path)
         snapshot = _read_document_snapshot(path, limit=limit)
     return {"asset_id": asset_id, **snapshot}
@@ -543,18 +584,19 @@ def set_content(
     expected_version: str,
     *,
     restored_from: str | None = None,
+    verified_path: bool = False,
 ) -> dict[str, Any]:
     if not isinstance(content, str):
         raise CleanroomException(400, "INVALID_REQUEST", "content 必须是文本")
     if not isinstance(expected_version, str) or not expected_version.startswith("sha256:"):
         raise CleanroomException(400, "INVALID_REQUEST", "expected_version 必须是正文版本指纹")
-    path = _safe_document_path(source_path)
+    path = _safe_document_path(source_path, verified_path=verified_path)
     if path.suffix.lower() not in DOCUMENT_TEXT_EDITABLE_EXTENSIONS:
         raise CleanroomException(403, "DOCUMENT_READ_ONLY", "该文档格式只支持预览，不能在应用内编辑")
     if len(content.encode("utf-8")) > MAX_DOCUMENT_TEXT_BYTES:
         raise CleanroomException(413, "DOCUMENT_TOO_LARGE", "正文超过 4 MB，不能保存")
 
-    with _LOCAL_ASSET_DOMAIN_LOCK:
+    with _LOCAL_ASSET_DOMAIN_LOCK, _VerifiedPathScope(path):
         _reconcile_pending_document_write(asset_id, path)
         previous_bytes, previous_content, encoding, bom = _read_current_file(path)
         previous_fingerprint = _file_fingerprint(previous_bytes)
@@ -750,6 +792,8 @@ def restore_version(
     version_id: str,
     source_path: str | Path,
     expected_version: str,
+    *,
+    verified_path: bool = False,
 ) -> dict[str, Any]:
     snapshot = get_version(asset_id, version_id)
     return set_content(
@@ -758,6 +802,7 @@ def restore_version(
         source_path,
         expected_version,
         restored_from=version_id,
+        verified_path=verified_path,
     )
 
 
