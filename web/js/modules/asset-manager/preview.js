@@ -5641,7 +5641,7 @@ function renderDetailViewerMetaRowItem(label, value, kind, item, display){
         return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd style="display:flex;align-items:center;gap:6px;min-width:0;"><a class="asset-detail-path" style="flex:1 1 auto;min-width:0;" href="${escapeAttr(detailViewerUrl(detailViewerState.source, item))}" target="_blank" rel="noopener" title="${escapeAttr(value)}"><span>${escapeHtml(display)}</span><i data-lucide="external-link"></i></a>${copyPathBtn}</dd></div>`;
     }
     const canReveal = detailViewerFileParams(detailViewerState.source,item).toString().length > 0;
-    return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd style="display:flex;align-items:center;gap:6px;min-width:0;"><button class="asset-detail-path" style="flex:1 1 auto;min-width:0;" type="button" data-detail-file-reveal ${canReveal ? '' : 'disabled'} title="${canReveal ? escapeAttr(value) : '位置不可用'}"><span data-detail-path-value>${escapeHtml(display)}</span><i data-lucide="folder-search"></i></button>${copyPathBtn}</dd></div>`;
+    return `<div class="asset-detail-path-row"><dt>${escapeHtml(label)}</dt><dd style="display:flex;align-items:center;gap:6px;min-width:0;"><button class="asset-detail-path" style="flex:1 1 auto;min-width:0;" type="button" data-detail-file-reveal ${canReveal ? '' : 'disabled'} title="${escapeAttr(value)}"><span data-detail-path-value>${escapeHtml(display)}</span><i data-lucide="folder-search"></i></button>${copyPathBtn}</dd></div>`;
 }
 function isPrimaryDetailMediaElement(mediaEl){
     if(!mediaEl) return false;

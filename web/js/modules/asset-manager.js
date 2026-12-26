@@ -7481,7 +7481,7 @@ function renderRegistryDetail(){
                     ${mediaType === 'image' ? `<div class="detail-meta"><span>分辨率</span><strong data-detail-meta-field="resolution" data-detail-meta-asset-id="${escapeAttr(assetId)}" title="${escapeAttr(resolutionText)}">${escapeHtml(resolutionText)}</strong></div>` : ''}
                     ${mediaType === 'audio' ? `<div class="detail-meta"><span>时长</span><strong data-detail-meta-field="duration" data-detail-meta-asset-id="${escapeAttr(assetId)}" title="${escapeAttr(durationText)}">${escapeHtml(durationText)}</strong></div><div class="detail-meta"><span>码率</span><strong data-detail-meta-field="bitrate">${escapeHtml(formatAudioBitrate(item))}</strong></div>` : ''}
                     <div class="detail-meta"><span>格式</span><strong>${escapeHtml(formatLabel)}</strong></div>
-                    <div class="detail-meta"><span>大小</span><strong>${escapeHtml(formatFileSize(item.size))}</strong></div>
+                    <div class="detail-meta"><span>大小</span><strong>${escapeHtml(formatFileSize(item.size ?? item.size_bytes ?? 0))}</strong></div>
                     <div class="detail-meta"><span>来源根</span><strong title="${escapeAttr(sourceRootLabel)}">${escapeHtml(sourceRootLabel)}</strong></div>
                     <div class="detail-meta"><span>当前版本</span><strong>${escapeHtml(versionLabel)}</strong></div>
                     <div class="detail-meta"><span>关联库</span><strong>${linkedBoards.length}</strong></div>
@@ -11357,7 +11357,7 @@ function renderDetailVideoSummary(item={},source=detailViewerState.source){
     const values=[
         ['稳定 ID',displayAssetId,assetId,'asset_id',copyIdButton],
         ['格式',assetFileExtension(item).toUpperCase() || 'VIDEO'],
-        ['大小',formatFileSize(item.size || 0)],
+        ['大小',formatFileSize(item.size ?? item.size_bytes ?? 0)],
         ['关联库',String(linkedBoardCount)],
         ['当前版本',versionLabel],
         ['分辨率',resolutionText,resolutionText,'resolution'],

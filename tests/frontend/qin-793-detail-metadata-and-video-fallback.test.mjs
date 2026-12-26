@@ -179,7 +179,7 @@ function makeAsset(overrides = {}) {
         asset_id: 'ast_10570',
         name: 'shot_01.png',
         kind: 'image',
-        size: 4096,
+        size_bytes: 1084,
         storage_root_id: 'root_qin793',
         storage_root_name: '主素材库',
         canonical_relpath: 'scene01/shot_01.png',
@@ -241,7 +241,7 @@ test('QIN-793 AC1：ast_10570~ast_10579 与超长 ID 展示两两不同，绝不
     }
 });
 
-test('QIN-793 AC1：真实后端字段在主右栏与抽屉完整展示路径（无 ... 截断）、点击复制仅触发 1 次写剪贴板且失败不假报成功', async () => {
+test('QIN-793 AC1：真实后端字段在主右栏完整展示路径、抽屉保留完整 title 与复制值，点击复制仅触发 1 次写剪贴板且失败不假报成功', async () => {
     const host = await createAssetViewHost({tab: null});
     try {
         enableDomEventPropagation(host);
@@ -363,7 +363,7 @@ test('QIN-793 AC1：图片/视频/音频共享统一基础元数据块、版本�
                     id: 'ast_img_01', asset_id: 'ast_img_01', name: 'still.png', kind: 'image',
                     width: 1920, height: 1080, version_count: 0, versions: [{id: 'v0', version_number: 0, created_at: 0}],
                 }),
-                expectText: ['ast_img_01', '1920 × 1080', 'PNG', '主素材库', 'v001', '当前为原始导入文件'],
+                expectText: ['ast_img_01', '1920 × 1080', 'PNG', '1.1 KB', '主素材库', 'v001', '当前为原始导入文件'],
             },
             {
                 type: 'video',
@@ -371,7 +371,7 @@ test('QIN-793 AC1：图片/视频/音频共享统一基础元数据块、版本�
                     id: 'ast_vid_01', asset_id: 'ast_vid_01', name: 'clip.mp4', kind: 'video',
                     width: 1920, height: 1080, frame_rate: 24, duration: 15, version_count: 0, versions: [],
                 }),
-                expectText: ['ast_vid_01', '1920 × 1080', '24 fps', 'MP4', '主素材库', 'v001', '当前为原始导入文件'],
+                expectText: ['ast_vid_01', '1920 × 1080', '24 fps', 'MP4', '1.1 KB', '主素材库', 'v001', '当前为原始导入文件'],
             },
             {
                 type: 'audio',
@@ -379,7 +379,7 @@ test('QIN-793 AC1：图片/视频/音频共享统一基础元数据块、版本�
                     id: 'ast_aud_01', asset_id: 'ast_aud_01', name: 'bgm.mp3', kind: 'audio',
                     duration: 95, codec: 'mp3', metadata: {audio_metadata: {bit_rate: 320000}}, version_count: 0, versions: [],
                 }),
-                expectText: ['ast_aud_01', '1:35', '320 kbps', 'MP3', '主素材库', 'v001', '当前为原始导入文件'],
+                expectText: ['ast_aud_01', '1:35', '320 kbps', 'MP3', '1.1 KB', '主素材库', 'v001', '当前为原始导入文件'],
             },
         ];
 
@@ -395,6 +395,8 @@ test('QIN-793 AC1：图片/视频/音频共享统一基础元数据块、版本�
                 assert.ok(sideHtml.includes(token), `${type} 主视图右栏缺少 ${token}`);
                 assert.ok(viewerHtml.includes(token), `${type} 详情抽屉右栏缺少 ${token}`);
             }
+            assert.doesNotMatch(sideHtml, /大小<\/span><strong>0 B|大小<\/dt><dd[^>]*>0 B/, `${type} 主视图右栏文件大小不得显示 0 B`);
+            assert.doesNotMatch(viewerHtml, /大小<\/dt><dd[^>]*>0 B|文件大小<\/dt><dd[^>]*>0 B/, `${type} 详情抽屉文件大小不得显示 0 B`);
             assert.doesNotMatch(sideHtml, /当前版本<\/span><strong>0|版本<\/span><strong>0/, `${type} 版本不得显示 0`);
             assert.doesNotMatch(sideHtml, /原始素材<\/b><small>未知/, `${type} 不得显示「原始素材 未知」`);
             assert.doesNotMatch(viewerHtml, /原始素材<\/b><small>未知/, `${type} 详情抽屉不得显示「原始素材 未知」`);
