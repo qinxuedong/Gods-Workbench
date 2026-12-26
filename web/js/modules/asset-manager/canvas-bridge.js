@@ -96,8 +96,8 @@ function canvasAssetViewSubtitle(items){
 }
 function canvasAssetKindLabel(item){
     const map = {
-        image:'图片', video:'视频', audio:'音频', workflow:'工作流',
-        text:'文本', model:'模型', lut:'LUT', font:'字体',
+        'image':'图片', 'video':'视频', 'audio':'音频', 'workflow':'工作流',
+        'text':'文本', 'model':'模型', 'lut':'LUT', 'font':'字体',
     };
     return map[assetKind(item)] || '其他文件';
 }

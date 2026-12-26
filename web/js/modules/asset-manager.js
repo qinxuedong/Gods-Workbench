@@ -1863,8 +1863,8 @@ function assetKind(item){
     if(ASSET_VIDEO_EXTENSIONS.has(ext)) return 'video'; if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(ext)) return 'audio';
     if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(ext)) return 'lut'; if(ASSET_3D_PREVIEW_EXTENSIONS.includes(ext)) return 'model';
     if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(ext)) return 'font'; if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(ext)) return 'other';
-    if(ASSET_IMAGE_EXTENSIONS.has(ext)) return 'image'; if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(ext) || ASSET_OFFICE_PREVIEW_EXTENSIONS.has(ext) || ext === 'pdf') return 'text';
     if(mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video'; if(mime.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/.test(url)) return 'audio';
+    if(ASSET_IMAGE_EXTENSIONS.has(ext)) return 'image'; if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(ext) || ASSET_OFFICE_PREVIEW_EXTENSIONS.has(ext) || ext === 'pdf') return 'text';
     if(mime.startsWith('image/')) return 'image'; if(/\.(txt|json|csv|srt|vtt|md)(\?|#|$)/.test(url)) return 'text';
     return kind.includes('video') ? 'video' : kind.includes('audio') ? 'audio' : kind === 'lut' ? 'lut' : kind === 'model' ? 'model' : kind === 'font' ? 'font' : (!ext && (kind.includes('text') || kind.includes('workflow') || kind.includes('document'))) ? 'text' : (!ext && kind === 'image') ? 'image' : 'other';
 }
@@ -11383,11 +11383,11 @@ function detailViewerType(source, item={}){
     const kind = source === 'local' ? localItemKind(item) : assetKind(item);
     if(source === 'prompt') return 'text';
     if(source === 'workflow') return extension === 'json' ? 'text' : 'unsupported';
-    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(extension)) return 'lut';
+    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(extension) || kind === 'lut') return 'lut';
     if(ASSET_3D_PREVIEW_EXTENSIONS.includes(extension)) return 'model';
     if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(extension)) return 'font';
-    if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(extension)) return 'audio';
-    if(ASSET_VIDEO_EXTENSIONS.has(extension)) return 'video';
+    if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(extension) || kind === 'audio') return 'audio';
+    if(ASSET_VIDEO_EXTENSIONS.has(extension) || kind === 'video') return 'video';
     if(extension === 'pdf') return 'pdf';
     if(ASSET_OFFICE_PREVIEW_EXTENSIONS.has(extension)) return 'office';
     if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(extension)) return 'unsupported';

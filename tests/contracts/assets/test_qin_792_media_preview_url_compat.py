@@ -246,11 +246,13 @@ def test_psd_asset_media_preview_returns_200_webp(
         assert len(resp.content) > 0
 
 
+@pytest.mark.browser
 def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    playwright_sync = pytest.importorskip("playwright.sync_api")
-    monkeypatch.setenv("GW_PLAYWRIGHT_CHANNEL", "bundled")
+    from playwright_support import launch_chromium, open_playwright
+
+    browser_api = pytest.importorskip("playwright.sync_api")
     runtime = _setup_runtime(tmp_path, monkeypatch)
     roots = runtime["roots"]
 
@@ -308,8 +310,8 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
             resp = client.request(req.method, path, headers=headers, content=req.post_data_buffer or None)
             route.fulfill(status=resp.status_code, headers=dict(resp.headers), body=resp.content)
 
-        with playwright_sync.sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+        with open_playwright(browser_api) as p:
+            browser = launch_chromium(p)
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
             page_errors: list[str] = []
