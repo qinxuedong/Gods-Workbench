@@ -1103,7 +1103,7 @@
   }
 
   function storyboardOutlineCard(label, key, num, value, placeholder, tag) {
-    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border border-outline hover:border-gold-primary/40 transition-all shadow-md group" data-outline-field-wrap="${esc(key)}">
+    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border storyboard-outline-card transition-all shadow-md group" data-outline-field-wrap="${esc(key)}">
       <div class="flex items-center justify-between pb-2 border-b border-[#181a24]">
         <div class="flex items-center gap-2">
           <span class="font-mono gw-type-body-sm px-2 py-0.5 bg-gold-primary/20 text-gold-light font-extrabold border border-gold-primary/40 rounded">${esc(num)}</span>
@@ -1124,7 +1124,7 @@
   }
 
   function storyboardActsCard(acts) {
-    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border border-outline hover:border-gold-primary/40 transition-all shadow-md" data-outline-field-wrap="fiveActs">
+    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border storyboard-outline-card transition-all shadow-md" data-outline-field-wrap="fiveActs">
       <div class="flex items-center justify-between pb-2 border-b border-[#181a24]">
         <div class="flex items-center gap-2">
           <span class="font-mono gw-type-body-sm px-2 py-0.5 bg-[#1e2230] text-gold-light font-extrabold border border-[#2e3448] rounded">04</span>
@@ -1200,7 +1200,7 @@
   function storyboardSubStep1Markup(pipeline, board, fields, source, ready) {
     return `<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 w-full items-start">
       <!-- LEFT BAY: RAW SCREENPLAY TELEMETRY MONITOR (xl:col-span-5) -->
-      <section class="xl:col-span-5 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
+      <section class="xl:col-span-5 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
         <div class="flex items-center justify-between pb-2 border-b border-[#1f222e]">
           <div class="flex items-center gap-2">
             <div class="w-2 h-2 rounded-full bg-gold-primary shadow-[0_0_8px_#dfc384]"></div>
@@ -1248,7 +1248,7 @@
       </section>
 
       <!-- RIGHT BAY: STRUCTURED OUTLINE DECOMPOSITION RACK (xl:col-span-7) -->
-      <section class="xl:col-span-7 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
+      <section class="xl:col-span-7 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
         <div class="flex items-center justify-between pb-2 border-b border-[#1f222e]">
           <div class="flex items-center gap-2">
             <div class="w-2 h-2 rounded-full bg-gold-primary shadow-[0_0_8px_#dfc384]"></div>
@@ -1294,7 +1294,7 @@
   function storyboardSubStep2Markup(pipeline, board, ready) {
     const shots = board.shots || [];
     const totalDuration = shots.reduce((sum, s) => sum + Number(s.duration || 8), 0);
-    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
+    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
       <!-- 顶栏信息与统计条 -->
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#1f222e]">
         <div class="flex items-center gap-3">
@@ -1344,7 +1344,7 @@
     const review = board.review;
     const shots = board.shots || [];
     if (!review) {
-      return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-6 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center text-center gap-4 py-16">
+      return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-6 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center text-center gap-4 py-16">
         <div class="relative w-14 h-14 rounded-full bg-gradient-to-br from-[#1e2230] to-[#0d0f15] border border-gold-primary/30 flex items-center justify-center shadow-lg">
           ${iconSvg('rate_review', 'w-7 h-7 text-gold-primary')}
           <span class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b] animate-ping"></span>
@@ -1372,7 +1372,7 @@
     const priorities = Array.isArray(review.priority) && review.priority.length ? review.priority : ['先落实关键连贯性修改。'];
     const summary = String(review.summary || review.overallVerdict || '分镜审核已返回');
 
-    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
+    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
       <!-- 审核总览头卡 -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center bg-[#07090e] p-4 rounded-xl border border-[#1e2230] shadow-inner">
         <!-- 综合得分 -->
@@ -1498,7 +1498,7 @@
         <!-- ===================================================================== -->
         <!-- TOP CONSOLE RACK: TELEMETRY & MODEL SELECTOR BAY                      -->
         <!-- ===================================================================== -->
-        <header class="w-full bg-gradient-to-b from-[#171920] to-[#0f1115] rounded-xl p-4 border border-outline shadow-[0_12px_28px_rgba(0,0,0,0.75)] relative overflow-hidden">
+        <header class="w-full bg-gradient-to-b from-[#171920] to-[#0f1115] rounded-xl p-4 border storyboard-surface-card shadow-[0_12px_28px_rgba(0,0,0,0.75)] relative overflow-hidden">
           <div class="absolute inset-0 gold-radial-flare pointer-events-none"></div>
 
           <!-- Upper Row: Telemetry, Model Bay & Global Steps -->
