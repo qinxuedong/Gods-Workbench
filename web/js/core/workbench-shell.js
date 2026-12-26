@@ -1652,7 +1652,8 @@
       }
       syncRouteBody(doc);
       document.querySelectorAll('style[data-gw-route-style],link[data-gw-route-style]').forEach(node => node.remove());
-    const routeStyles = [...doc.head.querySelectorAll('style,link[rel="stylesheet"]')];
+      // QIN-803：按文档顺序收集 head 样式/样式表及兜底收集 body 内联 <style>，防止页面误放 body 样式在 SPA 切页时丢失。
+      const routeStyles = [...doc.querySelectorAll('head style, head link[rel="stylesheet"], body style')];
       for (const node of routeStyles) {
         if (node.tagName === 'SCRIPT') continue;
         const copy = node.cloneNode(true); copy.dataset.gwRouteStyle = '1'; document.head.appendChild(copy);

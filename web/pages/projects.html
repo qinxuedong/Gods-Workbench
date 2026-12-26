@@ -254,40 +254,10 @@
       cursor: pointer;
       transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
     }
-    .gw-workspace-mode-btn.active {
-      border-color: #dfc384;
-      background: rgba(223, 195, 132, 0.16);
-      color: #fae2c8;
-      font-weight: 600;
-    }
-    .gw-workspace-preview-box {
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      background: rgba(10, 12, 16, 0.72);
-      color: #cbd5e1;
-    }
-    .gw-workspace-error-box {
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid rgba(248, 113, 113, 0.45);
-      background: rgba(127, 29, 29, 0.28);
-      color: #fecaca;
-    }
-    .gw-project-workspace-pill {
-      display: inline-block;
-      flex: 1 1 56px;
-      min-width: 48px;
-      max-width: 140px;
-      padding: 2px 4px;
-      border-radius: 4px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      background: #0a0c10;
-      color: #cbd5e1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    .gw-workspace-mode-btn.active { border-color: #dfc384; background: rgba(223, 195, 132, 0.16); color: #fae2c8; font-weight: 600; }
+    .gw-workspace-preview-box { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(10, 12, 16, 0.72); color: #cbd5e1; }
+    .gw-workspace-error-box { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(248, 113, 113, 0.45); background: rgba(127, 29, 29, 0.28); color: #fecaca; }
+    .gw-project-workspace-pill { display: inline-block; flex: 1 1 56px; min-width: 48px; max-width: 140px; padding: 2px 4px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.1); background: #0a0c10; color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     :root[data-theme="light"] .gw-workspace-mode-btn { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #334155; }
     :root[data-theme="light"] .gw-workspace-mode-btn.active { border-color: #9a6d20; background: #fef3c7; color: #78350f; }
     :root[data-theme="light"] .gw-workspace-preview-box { border-color: rgba(15, 23, 42, 0.14); background: #f1f5f9; color: #1e293b; }
@@ -295,27 +265,13 @@
     :root[data-theme="light"] .gw-project-workspace-pill { border-color: rgba(15, 23, 42, 0.16); background: #f1f5f9; color: #1e293b; }
 
     /* 定制香槟金曜石极细平滑滚轮翻页通道 */
-    #projectsCardsStream {
-      scroll-behavior: smooth;
-      scrollbar-width: thin;
-      scrollbar-color: rgba(223, 195, 132, 0.35) rgba(10, 12, 16, 0.6);
-      scroll-padding: 12px;
-    }
-    #projectsCardsStream::-webkit-scrollbar {
-      width: 6px;
-    }
-    #projectsCardsStream::-webkit-scrollbar-track {
-      background: rgba(10, 12, 16, 0.7);
-      border-radius: 9999px;
-    }
-    #projectsCardsStream::-webkit-scrollbar-thumb {
-      background: linear-gradient(180deg, rgba(223, 195, 132, 0.5) 0%, rgba(148, 122, 87, 0.4) 100%);
-      border-radius: 9999px;
-      border: 1px solid rgba(0, 0, 0, 0.5);
-    }
-    #projectsCardsStream::-webkit-scrollbar-thumb:hover {
-      background: rgba(223, 195, 132, 0.8);
-    }
+    #projectsCardsStream { scroll-behavior: smooth; scrollbar-width: thin; scrollbar-color: rgba(223, 195, 132, 0.35) rgba(10, 12, 16, 0.6); scroll-padding: 12px; }
+    #projectsCardsStream::-webkit-scrollbar { width: 6px; }
+    #projectsCardsStream::-webkit-scrollbar-track { background: rgba(10, 12, 16, 0.7); border-radius: 9999px; }
+    #projectsCardsStream::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(223, 195, 132, 0.5) 0%, rgba(148, 122, 87, 0.4) 100%); border-radius: 9999px; border: 1px solid rgba(0, 0, 0, 0.5); }
+    #projectsCardsStream::-webkit-scrollbar-thumb:hover { background: rgba(223, 195, 132, 0.8); }
+
+
 
     /* 页面主区重排，正文滚动与二维工作区各自保留。 */
     #projectsWorkspace, #projectsMain, #projectsMain > div { min-width: 0; }
@@ -342,6 +298,50 @@
       #projectTableView { overflow: auto; }
     }
   </style>
+  <!-- QIN-760：删除项目两档安全选项与二次警示样式 -->
+  <style>
+    #projectActionModal > .hw-modal-dialog { max-width: 520px; width: min(520px, calc(100vw - 24px)); }
+    .gw-archive-modal-dialog { max-width: 520px; width: min(520px, calc(100vw - 24px)); color: var(--gw-text); }
+    .gw-archive-muted { color: var(--gw-text-muted); }
+    .gw-archive-divider-b { border-bottom: 1px solid var(--gw-border); }
+    .gw-archive-divider-t { border-top: 1px solid var(--gw-border); }
+    .gw-archive-option-box { border: 1px solid var(--gw-border); background: var(--gw-surface-panel); color: var(--gw-text); }
+    .gw-archive-input { border: 1px solid var(--gw-border); background: var(--gw-surface-panel); color: var(--gw-text); }
+    .gw-archive-input::placeholder { color: var(--gw-text-muted); }
+    .gw-archive-status { border-width: 1px; border-style: solid; }
+    .gw-archive-status[data-status-kind="info"] { color: var(--gw-text); background: rgba(148, 163, 184, 0.14); border-color: rgba(148, 163, 184, 0.35); }
+    .gw-archive-status[data-status-kind="success"] { color: rgb(110, 231, 183); background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.38); }
+    .gw-archive-status[data-status-kind="error"] { color: rgb(252, 165, 165); background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="info"] { color: rgb(30, 41, 59); background: rgb(241, 245, 249); border-color: rgb(203, 213, 225); }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="success"] { color: rgb(6, 95, 70); background: rgb(236, 253, 245); border-color: rgb(167, 243, 208); }
+    html[data-theme="light"] .gw-archive-status[data-status-kind="error"] { color: rgb(153, 27, 27); background: rgb(254, 242, 242); border-color: rgb(254, 202, 202); }
+    .gw-cleanup-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(15, 23, 42, 0.45); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+    .gw-cleanup-option.is-selected { border-color: rgba(223, 195, 132, 0.72); background: rgba(223, 195, 132, 0.12); }
+    .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected { border-color: rgba(248, 113, 113, 0.72); background: rgba(127, 29, 29, 0.25); }
+    .gw-cleanup-option .gw-cleanup-option-title { color: #f1f5f9; }
+    .gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title { color: #fca5a5; }
+    .gw-cleanup-option .gw-cleanup-option-desc { color: #cbd5e1; }
+    .gw-delete-warning-box { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(248, 113, 113, 0.45); background: rgba(127, 29, 29, 0.28); color: #fecaca; }
+    .gw-delete-path-box { margin-top: 6px; padding: 6px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(10, 12, 16, 0.72); color: #fde68a; word-break: break-all; }
+    :root[data-theme="light"] .gw-cleanup-option { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #0f172a; }
+    :root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-title { color: #0f172a; }
+    :root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-desc { color: #334155; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title { color: #b91c1c; }
+    :root[data-theme="light"] .gw-cleanup-option.is-selected { border-color: #9a6d20; background: #fef3c7; color: #78350f; }
+    :root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-title { color: #78350f; }
+    :root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-desc { color: #451a03; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-title { color: #991b1b; }
+    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-desc { color: #7f1d1d; }
+    :root[data-theme="light"] .gw-delete-warning-box { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+    :root[data-theme="light"] .gw-delete-path-box { border-color: rgba(15, 23, 42, 0.18); background: #ffffff; color: #7f1d1d; }
+  </style>
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] .proj-card-thumb { background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important; box-shadow: inset 0 1px 2px rgb(45 42 34 / .12) !important; }
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
+</head>
 <body class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col select-none overflow-hidden px-5 gw-type-body-md">
 
   <!-- ========================================================================= -->
@@ -1183,114 +1183,6 @@
   <!-- 全局拟物黑金 Toast 悬浮通知容器 -->
   <div id="workbenchToastContainer" class="fixed top-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
-  <!-- QIN-760：删除项目两档安全选项与二次警示样式（置后以避免改变历史 select 基线行号） -->
-  <style>
-    #projectActionModal > .hw-modal-dialog { max-width: 520px; width: min(520px, calc(100vw - 24px)); }
-    .gw-archive-modal-dialog {
-      max-width: 520px;
-      width: min(520px, calc(100vw - 24px));
-      color: var(--gw-text);
-    }
-    .gw-archive-muted { color: var(--gw-text-muted); }
-    .gw-archive-divider-b { border-bottom: 1px solid var(--gw-border); }
-    .gw-archive-divider-t { border-top: 1px solid var(--gw-border); }
-    .gw-archive-option-box {
-      border: 1px solid var(--gw-border);
-      background: var(--gw-surface-panel);
-      color: var(--gw-text);
-    }
-    .gw-archive-input {
-      border: 1px solid var(--gw-border);
-      background: var(--gw-surface-panel);
-      color: var(--gw-text);
-    }
-    .gw-archive-input::placeholder { color: var(--gw-text-muted); }
-    .gw-archive-status {
-      border-width: 1px;
-      border-style: solid;
-    }
-    .gw-archive-status[data-status-kind="info"] {
-      color: var(--gw-text);
-      background: rgba(148, 163, 184, 0.14);
-      border-color: rgba(148, 163, 184, 0.35);
-    }
-    .gw-archive-status[data-status-kind="success"] {
-      color: rgb(110, 231, 183);
-      background: rgba(16, 185, 129, 0.14);
-      border-color: rgba(16, 185, 129, 0.38);
-    }
-    .gw-archive-status[data-status-kind="error"] {
-      color: rgb(252, 165, 165);
-      background: rgba(239, 68, 68, 0.14);
-      border-color: rgba(239, 68, 68, 0.4);
-    }
-    html[data-theme="light"] .gw-archive-status[data-status-kind="info"] {
-      color: rgb(30, 41, 59);
-      background: rgb(241, 245, 249);
-      border-color: rgb(203, 213, 225);
-    }
-    html[data-theme="light"] .gw-archive-status[data-status-kind="success"] {
-      color: rgb(6, 95, 70);
-      background: rgb(236, 253, 245);
-      border-color: rgb(167, 243, 208);
-    }
-    html[data-theme="light"] .gw-archive-status[data-status-kind="error"] {
-      color: rgb(153, 27, 27);
-      background: rgb(254, 242, 242);
-      border-color: rgb(254, 202, 202);
-    }
-    .gw-cleanup-option {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(15, 23, 42, 0.45);
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-    .gw-cleanup-option.is-selected {
-      border-color: rgba(223, 195, 132, 0.72);
-      background: rgba(223, 195, 132, 0.12);
-    }
-    .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected {
-      border-color: rgba(248, 113, 113, 0.72);
-      background: rgba(127, 29, 29, 0.25);
-    }
-    .gw-cleanup-option .gw-cleanup-option-title { color: #f1f5f9; }
-    .gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title { color: #fca5a5; }
-    .gw-cleanup-option .gw-cleanup-option-desc { color: #cbd5e1; }
-    .gw-delete-warning-box {
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid rgba(248, 113, 113, 0.45);
-      background: rgba(127, 29, 29, 0.28);
-      color: #fecaca;
-    }
-    .gw-delete-path-box {
-      margin-top: 6px;
-      padding: 6px 8px;
-      border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(10, 12, 16, 0.72);
-      color: #fde68a;
-      word-break: break-all;
-    }
-    :root[data-theme="light"] .gw-cleanup-option { border-color: rgba(15, 23, 42, 0.18); background: #f8fafc; color: #0f172a; }
-    :root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-title { color: #0f172a; }
-    :root[data-theme="light"] .gw-cleanup-option .gw-cleanup-option-desc { color: #334155; }
-    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"] .gw-cleanup-option-title { color: #b91c1c; }
-    :root[data-theme="light"] .gw-cleanup-option.is-selected { border-color: #9a6d20; background: #fef3c7; color: #78350f; }
-    :root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-title { color: #78350f; }
-    :root[data-theme="light"] .gw-cleanup-option.is-selected .gw-cleanup-option-desc { color: #451a03; }
-    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
-    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-title { color: #991b1b; }
-    :root[data-theme="light"] .gw-cleanup-option[data-cleanup-mode="delete_project_media"].is-selected .gw-cleanup-option-desc { color: #7f1d1d; }
-    :root[data-theme="light"] .gw-delete-warning-box { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
-    :root[data-theme="light"] .gw-delete-path-box { border-color: rgba(15, 23, 42, 0.18); background: #ffffff; color: #7f1d1d; }
-  </style>
-
   <!-- Scripts -->
   <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
   <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
@@ -1302,10 +1194,5 @@
   <script src="/static/js/core/gw-text-surface.js"></script>
   <script src="/static/js/controllers/projects-controller.js"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
-<!-- QIN-772 INLINE LIGHT START -->
-<style id="gwQin772InlineLight">
-html[data-theme="light"] .proj-card-thumb { background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important; box-shadow: inset 0 1px 2px rgb(45 42 34 / .12) !important; }
-</style>
-<!-- QIN-772 INLINE LIGHT END -->
 </body>
 </html>

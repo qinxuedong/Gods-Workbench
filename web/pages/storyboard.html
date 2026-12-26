@@ -292,7 +292,7 @@
     body.embedded > header { display: none; }
     body.embedded { padding-left: 0; padding-right: 0; }
     body.canvas-overview-mode #storyboardMain { padding: 0; gap: 0; }
-    .canvas-overview-frame { display: block; flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: #090a0d; }
+    .canvas-overview-frame { display: block; flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: var(--chassis-bg, #090a0d); }
     .canvas-overview-frame[hidden], .storyboard-matrix-content[hidden], .canvas-workspace-stage[hidden], .tool-panel-container[hidden] { display: none !important; }
     .canvas-rail-group { margin: 6px 8px; padding: 6px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; background: #0b0d12; }
     .canvas-rail-heading { padding: 3px 7px 5px; color: #dfc384; font-family: var(--gw-font-body); font-size: var(--gw-type-section); font-weight: var(--gw-weight-medium); line-height: var(--gw-leading-headline-sm); letter-spacing: 0; }
@@ -382,6 +382,18 @@
     }
   </style>
   <link rel="stylesheet" href="/static/css/base/side-bus-unified.css?v=20261029-qin478">
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] .canvas-overview-frame { background: var(--chassis-bg) !important; }
+html[data-theme="light"] .canvas-rail-group { background: var(--gw-surface-card) !important; border-color: var(--gw-border) !important; }
+html[data-theme="light"] .radar-panel-meta strong { color: var(--gold-primary) !important; }
+html[data-theme="light"] [data-radar-panel] [data-radar-host] { background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important; }
+html[data-theme="light"] .radar-shot-link[data-radar-alert="axis-crossing"] { color: var(--gw-error) !important; }
+html[data-theme="light"] #sceneCatalogDeck,
+html[data-theme="light"] #sceneCatalogList,
+html[data-theme="light"] #agentTraceStream { background-color: var(--gw-surface-card) !important; background-image: none !important; color: var(--gw-text) !important; border-color: var(--gw-border) !important; }
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
 </head>
 <body class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col justify-between select-none overflow-hidden px-5 gw-type-body-md">
 
@@ -1086,18 +1098,6 @@
   <script src="/static/js/modules/canvas-node-menu.js?v=20261224-qin768"></script>
   <script src="/static/js/modules/canvas-workspace.js?v=20261224-qin780g"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
-<!-- QIN-772 INLINE LIGHT START -->
-<style id="gwQin772InlineLight">
-html[data-theme="light"] .canvas-overview-frame { background: var(--chassis-bg) !important; }
-html[data-theme="light"] .canvas-rail-group { background: var(--gw-surface-card) !important; border-color: var(--gw-border) !important; }
-html[data-theme="light"] .radar-panel-meta strong { color: var(--gold-primary) !important; }
-html[data-theme="light"] [data-radar-panel] [data-radar-host] { background: var(--gw-inset-surface) !important; border-color: var(--gw-border) !important; }
-html[data-theme="light"] .radar-shot-link[data-radar-alert="axis-crossing"] { color: var(--gw-error) !important; }
-html[data-theme="light"] #sceneCatalogDeck,
-html[data-theme="light"] #sceneCatalogList,
-html[data-theme="light"] #agentTraceStream { background-color: var(--gw-surface-card) !important; background-image: none !important; color: var(--gw-text) !important; border-color: var(--gw-border) !important; }
-</style>
-<!-- QIN-772 INLINE LIGHT END -->
 
 </body>
 </html>

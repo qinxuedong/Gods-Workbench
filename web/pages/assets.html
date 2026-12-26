@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="/static/css/base/workspace-pages.css?v=20261029-qin478"><link rel="stylesheet" href="/static/css/components/gw-native-select.css"><link rel="stylesheet" href="/static/css/components/gw-text-surface.css">
   <style>
     #assetVaultStage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-    #assetVaultFrame { flex: 1; width: 100%; min-height: 0; border: 0; background: #0a0b10; }
+    #assetVaultFrame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--gw-surface-panel, #0a0b10); }
     #assetVaultStatus { min-width: 0; margin: 0; padding: 0; overflow: hidden; color: #eddab3; font-size: var(--gw-type-body-sm); white-space: nowrap; }
     .asset-shell-deck-status { flex: 1 1 auto; max-width: 100%; }
     /* QIN-566: restore shell sidebar CSS (from 11cc369c~1) */
@@ -340,6 +340,228 @@
     }
   
   </style>
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] .asset-shell-nav-group-heading {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] .asset-shell-nav-empty,
+html[data-theme="light"] .asset-shell-nav-count,
+html[data-theme="light"] .governance-topbar-count,
+html[data-theme="light"] #assetSidebarVaultFooter .asset-shell-vault-footer-entry :is([data-governance-total], [data-unassigned-count]) {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .asset-shell-nav-item.active .asset-shell-nav-count {
+  color: var(--gold-primary) !important;
+}
+html[data-theme="light"] body #assetVaultFrame {
+  background: var(--gw-surface-panel) !important;
+  background-image: none !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.is-active,
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.active {
+  background: var(--gold-deep) !important;
+  background-image: none !important;
+  border-color: rgb(185, 154, 96) !important;
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.is-active :is(span, div, strong, p),
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.active :is(span, div, strong, p) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body p#assetVaultStatus,
+html[data-theme="light"] body p#assetVaultStatus span,
+html[data-theme="light"] body .asset-shell-deck-status span {
+  color: var(--gold-primary) !important;
+}
+
+html[data-theme="light"] body .asset-tree-group-label > span,
+html[data-theme="light"] body .asset-tree-group-label {
+  color: var(--gw-text-muted) !important;
+}
+
+/* QIN-772-PASS5-OVERVIEW-CARD */
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card {
+  background: var(--gw-surface-card) !important;
+  background-image: none !important;
+  border-color: var(--gw-border) !important;
+  color: var(--gw-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview {
+  background: transparent !important;
+  color: var(--gw-text) !important;
+  border-color: transparent !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview span {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview :is(i, svg) {
+  color: var(--gold-primary) !important;
+}
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
+
+<!-- QIN-783 UNASSIGNED INBOX START -->
+<style id="gwQin783UnassignedInbox">
+.unassigned-inbox-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgb(0 0 0 / .6);
+}
+.unassigned-inbox-panel {
+  width: min(680px, 94vw);
+  max-height: 80vh;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid rgb(223 195 132 / .35);
+  border-radius: 12px;
+  background: rgb(11 13 18);
+  color: rgb(237 218 179);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgb(0 0 0 / .45);
+}
+.unassigned-inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.unassigned-inbox-head strong {
+  font-size: var(--gw-type-body-lg, 15px);
+  font-weight: 900;
+}
+.unassigned-inbox-hint {
+  margin: 0;
+  color: rgb(148 163 184);
+  font-size: var(--gw-type-body-sm, 12px);
+  line-height: 1.5;
+}
+.unassigned-inbox-status {
+  margin: 0;
+  color: rgb(237 218 179);
+  font-size: var(--gw-type-body-sm, 12px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.unassigned-inbox-status:empty {
+  display: none;
+}
+.unassigned-inbox-status[data-error="true"] {
+  color: rgb(251 191 36);
+}
+.unassigned-inbox-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.unassigned-inbox-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid rgb(255 255 255 / .08);
+}
+.unassigned-inbox-row:last-child {
+  border-bottom: 0;
+}
+.unassigned-inbox-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.unassigned-inbox-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  font-weight: 700;
+}
+.unassigned-inbox-origin {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: rgb(203 213 225);
+  font-size: var(--gw-type-body-sm, 12px);
+}
+.unassigned-inbox-origin.is-unknown {
+  color: rgb(251 191 36);
+}
+.unassigned-inbox-row :is(.gw-select-shell, .select-shell) {
+  flex: 0 0 152px;
+  width: 152px !important;
+  max-width: 152px !important;
+}
+.unassigned-inbox-row .gw-select-trigger {
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: var(--gw-type-body-sm, 12px);
+  background-color: rgb(20 23 32) !important;
+  color: rgb(237 218 179) !important;
+  border-color: rgb(223 195 132 / .35) !important;
+}
+.unassigned-inbox-move {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.unassigned-inbox-empty {
+  padding: 16px 4px;
+  color: rgb(203 213 225);
+  font-size: var(--gw-type-body-sm, 12px);
+}
+html[data-theme="light"] body .unassigned-inbox-panel[role="dialog"] {
+  background-color: rgb(255 255 255) !important;
+  background-image: none !important;
+  color: rgb(30 32 36) !important;
+  border-color: rgb(198 196 188) !important;
+  box-shadow: 0 20px 52px rgb(45 42 34 / .22);
+}
+html[data-theme="light"] body .unassigned-inbox-hint {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .unassigned-inbox-status {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] body .unassigned-inbox-status[data-error="true"] {
+  color: rgb(138 90 0) !important;
+}
+html[data-theme="light"] body .unassigned-inbox-row {
+  border-bottom-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .unassigned-inbox-row .gw-select-trigger {
+  background-color: var(--gw-control-bg) !important;
+  color: var(--gw-text) !important;
+  border-color: var(--gw-border) !important;
+}
+html[data-theme="light"] body .unassigned-inbox-origin {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body .unassigned-inbox-origin.is-unknown {
+  color: rgb(138 90 0) !important;
+}
+html[data-theme="light"] body .unassigned-inbox-empty {
+  color: var(--gw-text-muted) !important;
+}
+</style>
+<!-- QIN-783 UNASSIGNED INBOX END -->
 </head>
 <body class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col justify-between select-none overflow-hidden px-5 gw-type-body-md">
 
@@ -561,228 +783,6 @@
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
 <script src="/static/js/core/gw-native-select.js"></script>
 <script src="/static/js/core/gw-text-surface.js"></script>
-<!-- QIN-772 INLINE LIGHT START -->
-<style id="gwQin772InlineLight">
-html[data-theme="light"] .asset-shell-nav-group-heading {
-  color: var(--gold-primary) !important;
-}
-html[data-theme="light"] .asset-shell-nav-empty,
-html[data-theme="light"] .asset-shell-nav-count,
-html[data-theme="light"] .governance-topbar-count,
-html[data-theme="light"] #assetSidebarVaultFooter .asset-shell-vault-footer-entry :is([data-governance-total], [data-unassigned-count]) {
-  color: var(--gw-text-muted) !important;
-}
-html[data-theme="light"] .asset-shell-nav-item.active .asset-shell-nav-count {
-  color: var(--gold-primary) !important;
-}
-html[data-theme="light"] body #assetVaultFrame {
-  background: var(--gw-surface-panel) !important;
-  background-image: none !important;
-}
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.is-active,
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.active {
-  background: var(--gold-deep) !important;
-  background-image: none !important;
-  border-color: rgb(185, 154, 96) !important;
-  color: var(--gw-text) !important;
-}
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.is-active :is(span, div, strong, p),
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card.active :is(span, div, strong, p) {
-  color: var(--gw-text) !important;
-}
-html[data-theme="light"] body p#assetVaultStatus,
-html[data-theme="light"] body p#assetVaultStatus span,
-html[data-theme="light"] body .asset-shell-deck-status span {
-  color: var(--gold-primary) !important;
-}
-
-html[data-theme="light"] body .asset-tree-group-label > span,
-html[data-theme="light"] body .asset-tree-group-label {
-  color: var(--gw-text-muted) !important;
-}
-
-/* QIN-772-PASS5-OVERVIEW-CARD */
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card {
-  background: var(--gw-surface-card) !important;
-  background-image: none !important;
-  border-color: var(--gw-border) !important;
-  color: var(--gw-text) !important;
-  box-shadow: none !important;
-}
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview {
-  background: transparent !important;
-  color: var(--gw-text) !important;
-  border-color: transparent !important;
-}
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview span {
-  color: var(--gw-text) !important;
-}
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-overview-card #assetSidebarOverview i {
-  color: var(--gold-primary) !important;
-}
-</style>
-<!-- QIN-772 INLINE LIGHT END -->
-
-<!-- QIN-783 UNASSIGNED INBOX START -->
-<style id="gwQin783UnassignedInbox">
-.unassigned-inbox-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  box-sizing: border-box;
-  background: rgb(0 0 0 / .6);
-}
-.unassigned-inbox-panel {
-  width: min(680px, 94vw);
-  max-height: 80vh;
-  box-sizing: border-box;
-  padding: 16px;
-  border: 1px solid rgb(223 195 132 / .35);
-  border-radius: 12px;
-  background: rgb(11 13 18);
-  color: rgb(237 218 179);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow: hidden;
-  box-shadow: 0 24px 60px rgb(0 0 0 / .45);
-}
-.unassigned-inbox-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.unassigned-inbox-head strong {
-  font-size: var(--gw-type-body-lg, 15px);
-  font-weight: 900;
-}
-.unassigned-inbox-hint {
-  margin: 0;
-  color: rgb(148 163 184);
-  font-size: var(--gw-type-body-sm, 12px);
-  line-height: 1.5;
-}
-.unassigned-inbox-status {
-  margin: 0;
-  color: rgb(237 218 179);
-  font-size: var(--gw-type-body-sm, 12px);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.unassigned-inbox-status:empty {
-  display: none;
-}
-.unassigned-inbox-status[data-error="true"] {
-  color: rgb(251 191 36);
-}
-.unassigned-inbox-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.unassigned-inbox-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 8px 0;
-  border-bottom: 1px solid rgb(255 255 255 / .08);
-}
-.unassigned-inbox-row:last-child {
-  border-bottom: 0;
-}
-.unassigned-inbox-row-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.unassigned-inbox-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: inherit;
-  font-weight: 700;
-}
-.unassigned-inbox-origin {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  color: rgb(203 213 225);
-  font-size: var(--gw-type-body-sm, 12px);
-}
-.unassigned-inbox-origin.is-unknown {
-  color: rgb(251 191 36);
-}
-.unassigned-inbox-row :is(.gw-select-shell, .select-shell) {
-  flex: 0 0 152px;
-  width: 152px !important;
-  max-width: 152px !important;
-}
-.unassigned-inbox-row .gw-select-trigger {
-  min-height: 32px;
-  height: 32px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: var(--gw-type-body-sm, 12px);
-  background-color: rgb(20 23 32) !important;
-  color: rgb(237 218 179) !important;
-  border-color: rgb(223 195 132 / .35) !important;
-}
-.unassigned-inbox-move {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.unassigned-inbox-empty {
-  padding: 16px 4px;
-  color: rgb(203 213 225);
-  font-size: var(--gw-type-body-sm, 12px);
-}
-html[data-theme="light"] body .unassigned-inbox-panel[role="dialog"] {
-  background-color: rgb(255 255 255) !important;
-  background-image: none !important;
-  color: rgb(30 32 36) !important;
-  border-color: rgb(198 196 188) !important;
-  box-shadow: 0 20px 52px rgb(45 42 34 / .22);
-}
-html[data-theme="light"] body .unassigned-inbox-hint {
-  color: var(--gw-text-muted) !important;
-}
-html[data-theme="light"] body .unassigned-inbox-status {
-  color: var(--gw-text) !important;
-}
-html[data-theme="light"] body .unassigned-inbox-status[data-error="true"] {
-  color: rgb(138 90 0) !important;
-}
-html[data-theme="light"] body .unassigned-inbox-row {
-  border-bottom-color: var(--gw-border) !important;
-}
-html[data-theme="light"] body .unassigned-inbox-row .gw-select-trigger {
-  background-color: var(--gw-control-bg) !important;
-  color: var(--gw-text) !important;
-  border-color: var(--gw-border) !important;
-}
-html[data-theme="light"] body .unassigned-inbox-origin {
-  color: var(--gw-text-muted) !important;
-}
-html[data-theme="light"] body .unassigned-inbox-origin.is-unknown {
-  color: rgb(138 90 0) !important;
-}
-html[data-theme="light"] body .unassigned-inbox-empty {
-  color: var(--gw-text-muted) !important;
-}
-</style>
-<!-- QIN-783 UNASSIGNED INBOX END -->
 
 </body>
 </html>

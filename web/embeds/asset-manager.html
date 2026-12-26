@@ -1,15 +1,9 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <link rel="stylesheet" href="/static/vendor/css/fonts.css">
-  <link rel="stylesheet" href="/static/css/base/hardware-tokens.css?ui=20261011-final">
-  <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="gw-user-id" content="{{ user_id }}">
-    <script>if(window.self!==window.top||new URLSearchParams(location.search).get('embedded')==='1'||new URLSearchParams(location.hash.slice(1)).get('embedded')==='1')document.documentElement.classList.add('workspace-embedded');</script>
-    <script>if(new URLSearchParams(location.search).get('vault')==='1')document.documentElement.classList.add('vault-shell-embedded');</script>
-    <title>素材库管理</title>
     <script>
         (function(){
             try {
@@ -22,6 +16,12 @@
             } catch(e) {}
         })();
     </script>
+  <link rel="stylesheet" href="/static/vendor/css/fonts.css">
+  <link rel="stylesheet" href="/static/css/base/hardware-tokens.css?ui=20261011-final">
+  <link rel="stylesheet" href="/static/css/base/hardware-design-system.css?ui=20261011-final">
+    <script>if(window.self!==window.top||new URLSearchParams(location.search).get('embedded')==='1'||new URLSearchParams(location.hash.slice(1)).get('embedded')==='1')document.documentElement.classList.add('workspace-embedded');</script>
+    <script>if(new URLSearchParams(location.search).get('vault')==='1')document.documentElement.classList.add('vault-shell-embedded');</script>
+    <title>素材库管理</title>
     <script src="/static/vendor/js/lucide.js?v=v0.0.1-alpha-2026"></script>
     <script src="/static/js/core/theme.js?v=v0.0.1-alpha-2026"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
@@ -54,11 +54,11 @@
         <main id="assetManagerRoot" class="asset-manager-root">
             <!-- 【QIN-569 AC1】首屏骨架：模块加载与首次渲染前立即显示明确加载态，不以空白等待。 -->
             <style>
-                .asset-boot-skeleton { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #eddab3; font-family: var(--gw-font-body, sans-serif); background: #0a0b10; }
+                .asset-boot-skeleton { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--gw-text, #eddab3); font-family: var(--gw-font-body, sans-serif); background: var(--gw-surface-bg, #0a0b10); }
                 .asset-boot-skeleton[hidden] { display: none !important; }
-                .asset-boot-skeleton .asset-boot-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(223,195,132,.25); border-top-color: #dfc384; animation: asset-boot-spin 0.9s linear infinite; }
-                .asset-boot-skeleton strong { font-size: var(--gw-type-body-lg, 16px); font-weight: 600; color: #f3dfb6; }
-                .asset-boot-skeleton span { font-size: var(--gw-type-body-sm, 13px); color: #7f8b9e; }
+                .asset-boot-skeleton .asset-boot-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--gw-border, rgba(223,195,132,.25)); border-top-color: var(--gold-primary, #dfc384); animation: asset-boot-spin 0.9s linear infinite; }
+                .asset-boot-skeleton strong { font-size: var(--gw-type-body-lg, 16px); font-weight: 600; color: var(--gw-text, #f3dfb6); }
+                .asset-boot-skeleton span { font-size: var(--gw-type-body-sm, 13px); color: var(--gw-text-muted, #7f8b9e); }
                 @keyframes asset-boot-spin { to { transform: rotate(360deg); } }
             </style>
             <div id="assetManagerBootSkeleton" class="asset-boot-skeleton" role="status" aria-live="polite" aria-label="资产库加载中">

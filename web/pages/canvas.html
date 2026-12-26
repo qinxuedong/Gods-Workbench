@@ -49,6 +49,25 @@
   </style>
   <script src="/static/js/modules/topdown-radar.js?v=20261019-c13-t3"></script>
   <script src="/static/js/nodes/canvas-radar-node.js?v=20261019-c13-t3"></script>
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] body { background: var(--chassis-bg) !important; color: var(--gw-text) !important; }
+html[data-theme="light"] .canvas-radar-head { background: var(--gw-surface-panel) !important; border-bottom-color: var(--gw-border) !important; }
+html[data-theme="light"] .canvas-radar-title h1 { color: var(--gold-primary) !important; }
+html[data-theme="light"] .canvas-radar-context strong,
+html[data-theme="light"] .canvas-radar-node-header strong { color: var(--gw-text) !important; }
+html[data-theme="light"] .canvas-radar-status[data-state="error"] { color: var(--gw-error) !important; }
+html[data-theme="light"] .canvas-radar-node { background: var(--gw-surface-card) !important; border-color: var(--gw-border) !important; box-shadow: 0 8px 20px rgb(45 42 34 / .1) !important; }
+html[data-theme="light"] .canvas-radar-node-header { border-bottom-color: var(--gw-border) !important; }
+html[data-theme="light"] #canvasOverviewFrame { background: var(--chassis-bg) !important; }
+
+html[data-theme="light"] #canvasRadarFocusLabel,
+html[data-theme="light"] .canvas-radar-empty,
+html[data-theme="light"] .canvas-radar-head small {
+  color: var(--gw-text-muted) !important;
+}
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
 </head>
 <body>
   <div class="canvas-radar-page">
@@ -171,24 +190,5 @@
       load();
     })();
   </script>
-<!-- QIN-772 INLINE LIGHT START -->
-<style id="gwQin772InlineLight">
-html[data-theme="light"] body { background: var(--chassis-bg) !important; color: var(--gw-text) !important; }
-html[data-theme="light"] .canvas-radar-head { background: var(--gw-surface-panel) !important; border-bottom-color: var(--gw-border) !important; }
-html[data-theme="light"] .canvas-radar-title h1 { color: var(--gold-primary) !important; }
-html[data-theme="light"] .canvas-radar-context strong,
-html[data-theme="light"] .canvas-radar-node-header strong { color: var(--gw-text) !important; }
-html[data-theme="light"] .canvas-radar-status[data-state="error"] { color: var(--gw-error) !important; }
-html[data-theme="light"] .canvas-radar-node { background: var(--gw-surface-card) !important; border-color: var(--gw-border) !important; box-shadow: 0 8px 20px rgb(45 42 34 / .1) !important; }
-html[data-theme="light"] .canvas-radar-node-header { border-bottom-color: var(--gw-border) !important; }
-html[data-theme="light"] #canvasOverviewFrame { background: var(--chassis-bg) !important; }
-
-html[data-theme="light"] #canvasRadarFocusLabel,
-html[data-theme="light"] .canvas-radar-empty,
-html[data-theme="light"] .canvas-radar-head small {
-  color: var(--gw-text-muted) !important;
-}
-</style>
-<!-- QIN-772 INLINE LIGHT END -->
 </body>
 </html>
