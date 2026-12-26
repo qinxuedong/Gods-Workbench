@@ -10,7 +10,7 @@ const html = read('web/pages/workflow.html');
 const css = read('web/css/pages/workflow-workbench.css');
 
 test('工作流入口保留统一顶栏导航与资源路径', () => {
-  for (const page of ['index', 'projects', 'workshop', 'production', 'storyboard', 'agents', 'assets', 'collab', 'settings', 'workflow']) {
+  for (const page of ['index', 'projects', 'production', 'storyboard', 'agents', 'assets', 'collab', 'settings', 'workflow']) {
     const source = read(`web/pages/${page}.html`);
     assert.match(source, /href="collab\.html"[\s\S]*?<\/a>\s*<a href="workflow\.html"/);
     assert.equal((source.match(/href="workflow\.html"/g) || []).length, 1);

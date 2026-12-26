@@ -293,7 +293,6 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/jimeng/login/status",
         "/api/jimeng/logout",
         "/api/jimeng/status",
-        "/api/projects",
         "/api/projects/{p}",
         "/api/projects/{p}/archive",
         "/api/projects/import-workspace",
@@ -509,6 +508,8 @@ KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL = frozenset(
         "GET /api/gemini-cli/status",
         # QIN-726：内容级标签批处理提交端点先落契约，前端接入由后续票完成。
         "POST /api/asset-registry/content-labels/jobs",
+        # QIN-784：workshop.html 退役为重定向页后，活跃前端页面统一通过 /api/asset-registry/projects 读取项目列表。
+        "GET /api/projects",
     ]
 )
 

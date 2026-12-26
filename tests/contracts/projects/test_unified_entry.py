@@ -59,8 +59,8 @@ LEGACY_REDIRECTS = {
         ("project_id", "entity_id", "canvas_id", "view", "filter", "layout"),
     ),
     "/static/episode-pipeline.html": (
-        "/static/pages/workshop.html",
-        ("project_id", "pipeline_id", "step", "agent"),
+        "/static/pages/production.html",
+        ("project_id", "pipeline_id", "step", "stage", "agent"),
     ),
     "/static/task-center.html": ("/static/pages/collab.html", ("view", "project_id")),
     "/static/governance.html": (
@@ -80,6 +80,7 @@ _CONTEXT = {
     "filter": "all",
     "layout": "overview",
     "step": "script",
+    "stage": "S2",
     "agent": "script-03",
     "view": "tasks",
     "openTrash": "1",
@@ -174,7 +175,7 @@ def test_workbench_composite_pages_mark_internal_iframe_boundaries():
         "assets.html": "asset-manager.html?embedded=1",
         "settings.html": "api-settings.html?embedded=1",
         "storyboard.html": "embeddedCanvasRoute('/static/canvas-list.html",
-        "workshop.html": "episode-pipeline.html?embedded=1",
+        "production.html": "episode-pipeline.html?embedded=1",
     }
     for name, marker in checks.items():
         text = (STATIC / "pages" / name).read_text(encoding="utf-8")
