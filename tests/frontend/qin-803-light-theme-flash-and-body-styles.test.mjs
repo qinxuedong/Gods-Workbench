@@ -216,6 +216,9 @@ def is_light_rgb(rgb):
 def is_dark_rgb(rgb):
     return rgb is not None and rgb[0] <= 60 and rgb[1] <= 65 and rgb[2] <= 75
 
+def is_black_flash_rgb(rgb):
+    return rgb is not None and rgb[0] <= 25 and rgb[1] <= 25 and rgb[2] <= 30
+
 def find_free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -249,6 +252,35 @@ while time.time() < deadline:
     except OSError:
         time.sleep(0.1)
 
+FIRST_FRAME_RECORDER_JS = """
+    localStorage.setItem('studio_theme', 'light');
+    localStorage.setItem('canvas_theme', 'light');
+    localStorage.setItem('theme', 'light');
+    sessionStorage.removeItem('gw_asset_registry_snapshot_v1');
+    window.__qin803Frames = [];
+    function sampleFrame() {
+        const docEl = document.documentElement;
+        const body = document.body;
+        if (body) {
+            const sk = document.getElementById('assetManagerBootSkeleton');
+            const vault = document.getElementById('assetVaultFrame');
+            const canvasOv = document.querySelector('.canvas-overview-frame');
+            window.__qin803Frames.push({
+                t: Math.round(performance.now()),
+                theme: docEl ? docEl.getAttribute('data-theme') : null,
+                bodyBg: getComputedStyle(body).backgroundColor,
+                skeletonBg: sk ? getComputedStyle(sk).backgroundColor : null,
+                vaultBg: vault ? getComputedStyle(vault).backgroundColor : null,
+                canvasBg: canvasOv ? getComputedStyle(canvasOv).backgroundColor : null,
+            });
+        }
+        if (window.__qin803Frames.length < 8) {
+            requestAnimationFrame(sampleFrame);
+        }
+    }
+    requestAnimationFrame(sampleFrame);
+"""
+
 results = {}
 
 with sync_playwright() as p:
@@ -269,7 +301,7 @@ with sync_playwright() as p:
             target_page.wait_for_function("() => window.__qin803RouteDone === true", timeout=15000)
             target_page.wait_for_timeout(180)
 
-        # ---- 1. 亮色模式 SPA 切页全 8 页样式生效与清理 + 兜底 body style 收集 ----
+        # ---- 1. AC1: 亮色模式从首页 SPA 切入全部 8 页（含 canvas.html），核验路由样式注入、真实计算样式与切离清理 ----
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         page = ctx.new_page()
         page.add_init_script("""
@@ -282,46 +314,166 @@ with sync_playwright() as p:
         page.wait_for_selector(".topbar-master-deck .nav-pill-btn", timeout=15000)
         page.wait_for_timeout(300)
 
-        # AC1: 从首页 SPA 导航至其余壳层页面，核验 routeStyles 注入与切换清理
-        spa_targets = [
-            ("assets.html", "gwQin772InlineLight", "gwQin783UnassignedInbox"),
-            ("storyboard.html", "gwQin772InlineLight", None),
-            ("projects.html", "gwQin772InlineLight", ".gw-cleanup-option"),
-            ("settings.html", "gwQin772InlineLight", ".gw-projects-root-card"),
-            ("agents.html", "gwQin772InlineLight", None),
-            ("collab.html", "gwQin772InlineLight", None),
-            ("index.html", "gwQin772InlineLight", None),
+        all_8_targets = [
+            "assets.html",
+            "storyboard.html",
+            "canvas.html",
+            "projects.html",
+            "settings.html",
+            "agents.html",
+            "collab.html",
+            "index.html",
         ]
         spa_report = {}
-        for target_file, id_a, extra_check in spa_targets:
+        for target_file in all_8_targets:
             spa_navigate(page, target_file)
-            info = page.evaluate("""([idA, extraCheck]) => {
+            info = page.evaluate("""(file) => {
                 const routeStyles = [...document.head.querySelectorAll('style[data-gw-route-style="1"]')];
-                const hasIdA = routeStyles.some(el => el.id === idA);
-                let hasExtra = true;
-                if (extraCheck) {
-                    if (extraCheck.startsWith('.')) {
-                        hasExtra = routeStyles.some(el => (el.textContent || '').includes(extraCheck));
-                    } else {
-                        hasExtra = routeStyles.some(el => el.id === extraCheck);
-                    }
+                const has772 = routeStyles.some(el => el.id === 'gwQin772InlineLight');
+                const has783 = routeStyles.some(el => el.id === 'gwQin783UnassignedInbox');
+                const bodyBg = getComputedStyle(document.body).backgroundColor;
+                let probe = null;
+                if (file === 'assets.html') {
+                    const frame = document.getElementById('assetVaultFrame');
+                    probe = { el: '#assetVaultFrame', bg: frame ? getComputedStyle(frame).backgroundColor : null };
+                } else if (file === 'storyboard.html') {
+                    const frame = document.querySelector('.canvas-overview-frame');
+                    probe = { el: '.canvas-overview-frame', bg: frame ? getComputedStyle(frame).backgroundColor : null };
+                } else if (file === 'canvas.html') {
+                    const strong = document.querySelector('.canvas-radar-context strong');
+                    probe = { el: '.canvas-radar-context strong', color: strong ? getComputedStyle(strong).color : null };
+                } else if (file === 'settings.html') {
+                    const card = document.getElementById('projectsRootCard');
+                    const input = document.querySelector('.gw-projects-root-input');
+                    probe = {
+                        el: '#projectsRootCard',
+                        radius: card ? getComputedStyle(card).borderRadius : null,
+                        inputBg: input ? getComputedStyle(input).backgroundColor : null,
+                    };
+                } else if (file === 'projects.html') {
+                    const card = document.getElementById('actionCleanupOptionKeep');
+                    probe = { el: '#actionCleanupOptionKeep', present: !!card };
+                } else if (file === 'agents.html') {
+                    probe = { el: 'body', bg: bodyBg };
+                } else if (file === 'collab.html') {
+                    probe = { el: 'body', bg: bodyBg };
+                } else {
+                    probe = { el: 'body', bg: bodyBg };
                 }
-                const staleAssetsInbox = !location.pathname.endsWith('/assets.html')
-                    && !!document.head.querySelector('style#gwQin783UnassignedInbox[data-gw-route-style="1"]');
                 return {
                     count: routeStyles.length,
-                    hasIdA,
-                    hasExtra,
-                    staleAssetsInbox,
+                    has772,
+                    has783,
                     theme: document.documentElement.getAttribute('data-theme'),
+                    bodyBg,
+                    probe,
                 };
-            }""", [id_a, extra_check])
-            assert info["hasIdA"], f"SPA 切入 {target_file} 后缺少 #{id_a}: {info}"
-            assert info["hasExtra"], f"SPA 切入 {target_file} 后缺少 {extra_check}: {info}"
-            assert not info["staleAssetsInbox"], f"切离 assets.html 后仍残留 gwQin783UnassignedInbox: {info}"
+            }""", target_file)
+            assert info["theme"] == "light", f"SPA 切入 {target_file} 后 theme 异常: {info}"
+            assert info["has772"], f"SPA 切入 {target_file} 后缺少 #gwQin772InlineLight: {info}"
+            assert is_light_rgb(parse_rgb(info["bodyBg"])), f"SPA 切入 {target_file} 后 body 非浅色: {info}"
+            if target_file == "assets.html":
+                assert info["has783"], f"SPA 切入 assets.html 后缺少 #gwQin783UnassignedInbox: {info}"
+                assert is_light_rgb(parse_rgb(info["probe"]["bg"])), f"assets.html #assetVaultFrame 非浅色: {info}"
+            else:
+                assert not info["has783"], f"切离 assets.html 后仍残留 gwQin783UnassignedInbox ({target_file}): {info}"
+            if target_file == "storyboard.html":
+                assert is_light_rgb(parse_rgb(info["probe"]["bg"])), f"storyboard.html .canvas-overview-frame 非浅色: {info}"
+            elif target_file == "canvas.html":
+                assert is_dark_rgb(parse_rgb(info["probe"]["color"])), f"canvas.html .canvas-radar-context strong 未命中亮色深字规则: {info}"
+            elif target_file == "settings.html":
+                assert info["probe"]["radius"] == "12px", f"settings.html #projectsRootCard 样式未生效: {info}"
+                assert is_light_rgb(parse_rgb(info["probe"]["inputBg"])), f"settings.html .gw-projects-root-input 亮色样式未生效: {info}"
             spa_report[target_file] = info
+        results["spa_8_pages"] = spa_report
 
-        # AC1 架构兜底验证：拦截一次带 body <style> 的合成页面，验证 workbench-shell.js 仍能收集并切离清理
+        # ---- 2. B2: SPA 切入 projects.html 后验证注入的 QIN-760 路由样式对真实 DOM .gw-cleanup-option 生效，并在 projects.html 真实打开「删除项目」弹窗验证计算样式、几何与关闭 ----
+        spa_navigate(page, "projects.html")
+        spa_cleanup_style = page.evaluate("""() => {
+            const host = document.createElement('div');
+            host.id = '__qin803SpaCleanupProbe';
+            host.innerHTML = '<label class="gw-cleanup-option is-selected"><span class="gw-cleanup-option-title">保留</span></label><label class="gw-cleanup-option" data-cleanup-mode="delete_project_media"><span class="gw-cleanup-option-title">清理</span></label>';
+            document.body.appendChild(host);
+            const keep = host.children[0];
+            const del = host.children[1];
+            const out = {
+                keepDisplay: getComputedStyle(keep).display,
+                keepBg: getComputedStyle(keep).backgroundColor,
+                keepBorder: getComputedStyle(keep).borderColor,
+                keepTitleColor: getComputedStyle(keep.querySelector('.gw-cleanup-option-title')).color,
+                delDisplay: getComputedStyle(del).display,
+                delBg: getComputedStyle(del).backgroundColor,
+                delTitleColor: getComputedStyle(del.querySelector('.gw-cleanup-option-title')).color,
+            };
+            host.remove();
+            return out;
+        }""")
+        assert spa_cleanup_style["keepDisplay"] == "flex", f"SPA 切入 projects.html 后 .gw-cleanup-option 未命中 flex 样式: {spa_cleanup_style}"
+        assert spa_cleanup_style["keepBg"] == "rgb(254, 243, 199)", f"SPA 切入 projects.html 后选中 .gw-cleanup-option 背景色不符: {spa_cleanup_style}"
+        assert spa_cleanup_style["keepBorder"] == "rgb(154, 109, 32)", f"SPA 切入 projects.html 后选中 .gw-cleanup-option 边框色不符: {spa_cleanup_style}"
+        assert spa_cleanup_style["keepTitleColor"] == "rgb(120, 53, 15)", f"SPA 切入 projects.html 后选中标题色不符: {spa_cleanup_style}"
+        assert spa_cleanup_style["delBg"] == "rgb(248, 250, 252)", f"SPA 切入 projects.html 后未选中 .gw-cleanup-option 背景色不符: {spa_cleanup_style}"
+        assert spa_cleanup_style["delTitleColor"] == "rgb(185, 28, 28)", f"SPA 切入 projects.html 后删除选项标题色不符: {spa_cleanup_style}"
+        results["projects_spa_cleanup_style"] = spa_cleanup_style
+
+        proj_modal_page = ctx.new_page()
+        proj_modal_page.add_init_script("""
+            localStorage.setItem('studio_theme', 'light');
+            localStorage.setItem('canvas_theme', 'light');
+            localStorage.setItem('theme', 'light');
+        """)
+        proj_modal_page.goto(f"{origin}/static/pages/projects.html#gw_trusted={issue_bootstrap_ticket()}", wait_until="domcontentloaded", timeout=30000)
+        proj_modal_page.wait_for_function("() => !!(window.WorkbenchProjects && window.WorkbenchProjects.confirmAction)", timeout=15000)
+        proj_modal_page.evaluate("() => window.WorkbenchProjects.confirmAction('trash', 'qin803-probe-proj', 'QIN-803 测试工程', 1)")
+        proj_modal_page.wait_for_function("() => !!document.querySelector('#projectActionModal.open')", timeout=10000)
+        proj_modal_page.wait_for_timeout(120)
+        del_modal_check = proj_modal_page.evaluate("""() => {
+            const modal = document.getElementById('projectActionModal');
+            const dialog = document.getElementById('projectActionModalDialog');
+            const keepOpt = document.getElementById('actionCleanupOptionKeep');
+            const delOpt = document.getElementById('actionCleanupOptionDelete');
+            const keepTitle = keepOpt ? keepOpt.querySelector('.gw-cleanup-option-title') : null;
+            const delTitle = delOpt ? delOpt.querySelector('.gw-cleanup-option-title') : null;
+            const rect = dialog ? dialog.getBoundingClientRect() : null;
+            return {
+                isOpen: modal ? modal.classList.contains('open') : false,
+                modalDisplay: modal ? getComputedStyle(modal).display : null,
+                keepDisplay: keepOpt ? getComputedStyle(keepOpt).display : null,
+                keepBg: keepOpt ? getComputedStyle(keepOpt).backgroundColor : null,
+                keepBorder: keepOpt ? getComputedStyle(keepOpt).borderColor : null,
+                keepTitleColor: keepTitle ? getComputedStyle(keepTitle).color : null,
+                delDisplay: delOpt ? getComputedStyle(delOpt).display : null,
+                delBg: delOpt ? getComputedStyle(delOpt).backgroundColor : null,
+                delTitleColor: delTitle ? getComputedStyle(delTitle).color : null,
+                dialogRight: rect ? Math.round(rect.right) : null,
+                dialogWidth: rect ? Math.round(rect.width) : null,
+                cw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth,
+            };
+        }""")
+        assert del_modal_check["isOpen"] and del_modal_check["modalDisplay"] != "none", f"删除项目弹窗未打开: {del_modal_check}"
+        assert del_modal_check["keepDisplay"] == "flex", f".gw-cleanup-option 未命中 flex 布局样式（样式可能丢失）: {del_modal_check}"
+        assert del_modal_check["keepBg"] == "rgb(254, 243, 199)", f"亮色选中态 .gw-cleanup-option 背景色不符: {del_modal_check}"
+        assert del_modal_check["keepBorder"] == "rgb(154, 109, 32)", f"亮色选中态 .gw-cleanup-option 边框色不符: {del_modal_check}"
+        assert del_modal_check["keepTitleColor"] == "rgb(120, 53, 15)", f"亮色选中态标题色不符: {del_modal_check}"
+        assert del_modal_check["delDisplay"] == "flex", f"未选中 .gw-cleanup-option 未命中 flex 样式: {del_modal_check}"
+        assert del_modal_check["delBg"] == "rgb(248, 250, 252)", f"亮色未选中 .gw-cleanup-option 背景色不符: {del_modal_check}"
+        assert del_modal_check["delTitleColor"] == "rgb(185, 28, 28)", f"亮色删除选项标题色不符: {del_modal_check}"
+        assert del_modal_check["sw"] <= del_modal_check["cw"] + 2 and del_modal_check["dialogRight"] <= del_modal_check["cw"] + 2, f"删除项目弹窗打开态几何溢出: {del_modal_check}"
+        proj_modal_page.set_viewport_size({"width": 724, "height": 900})
+        proj_modal_page.wait_for_timeout(100)
+        del_modal_724 = proj_modal_page.evaluate("""() => {
+            const d = document.getElementById('projectActionModalDialog');
+            const r = d.getBoundingClientRect();
+            return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, right: Math.round(r.right), width: Math.round(r.width) };
+        }""")
+        assert del_modal_724["sw"] <= del_modal_724["cw"] + 2 and del_modal_724["right"] <= del_modal_724["cw"] + 2, f"724px 删除项目弹窗几何溢出: {del_modal_724}"
+        proj_modal_page.click("#actionModalCancelBtn")
+        proj_modal_page.wait_for_function("() => !document.querySelector('#projectActionModal.open')", timeout=5000)
+        proj_modal_page.close()
+        results["delete_modal_light"] = {"w1440": del_modal_check, "w724": del_modal_724}
+
+        # ---- 3. AC1 架构兜底验证：拦截带 body <style> 的合成页面，验证 workbench-shell.js 收集并切离清理 ----
         def handle_synthetic(route):
             route.fulfill(
                 status=200,
@@ -342,97 +494,148 @@ with sync_playwright() as p:
         assert syn_check["color"] == "rgb(12, 34, 56)", f"兜底收集的 body <style> 未生效: {syn_check}"
         page.unroute("**/static/pages/__qin803_synthetic_body_style.html")
 
-        # 切离合成页后确认自动清理
+        # 切离合成页至 assets.html 确认自动清理
         spa_navigate(page, "assets.html")
         cleaned = page.evaluate("() => !document.head.querySelector('style#gwSyntheticBodyStyle')")
         assert cleaned, "切离合成页后 data-gw-route-style 未被清理"
 
-        # ---- 2. AC2 & AC3: 亮色模式资产库（SPA 切入态）----
-        assets_light = page.evaluate("""() => {
+        # ---- 4. B2: SPA 切入 assets.html 后真实打开「未归属」弹窗验证 gwQin783UnassignedInbox 计算样式与切离清理 ----
+        page.evaluate("() => window.GWUnassignedInbox && window.GWUnassignedInbox.open()")
+        page.wait_for_selector('.unassigned-inbox-panel[role="dialog"]', state="visible", timeout=10000)
+        page.wait_for_timeout(120)
+        inbox_modal_check = page.evaluate("""() => {
+            const scrim = document.querySelector('.unassigned-inbox-scrim');
+            const panel = document.querySelector('.unassigned-inbox-panel[role="dialog"]');
+            const rect = panel ? panel.getBoundingClientRect() : null;
+            return {
+                scrimPos: scrim ? getComputedStyle(scrim).position : null,
+                panelDisplay: panel ? getComputedStyle(panel).display : null,
+                panelBg: panel ? getComputedStyle(panel).backgroundColor : null,
+                panelBorder: panel ? getComputedStyle(panel).borderColor : null,
+                panelColor: panel ? getComputedStyle(panel).color : null,
+                panelRight: rect ? Math.round(rect.right) : null,
+                cw: document.documentElement.clientWidth,
+                sw: document.documentElement.scrollWidth,
+            };
+        }""")
+        assert inbox_modal_check["scrimPos"] == "fixed", f"未归属弹窗遮罩未命中 fixed 定位样式: {inbox_modal_check}"
+        assert inbox_modal_check["panelDisplay"] == "flex", f"未归属弹窗面板未命中 flex 样式: {inbox_modal_check}"
+        assert is_light_rgb(parse_rgb(inbox_modal_check["panelBg"])), f"亮色未归属弹窗面板底色非浅色: {inbox_modal_check}"
+        assert is_dark_rgb(parse_rgb(inbox_modal_check["panelColor"])), f"亮色未归属弹窗文字非深色: {inbox_modal_check}"
+        assert inbox_modal_check["sw"] <= inbox_modal_check["cw"] + 2, f"未归属弹窗打开态水平溢出: {inbox_modal_check}"
+        page.locator('.unassigned-inbox-head button').first.click()
+        page.wait_for_function("() => { const s = document.querySelector('.unassigned-inbox-scrim'); return !s || s.hidden || getComputedStyle(s).display === 'none'; }", timeout=5000)
+        results["unassigned_inbox_modal_light"] = inbox_modal_check
+
+        # ---- 5. B3: AC3 亮色模式资产总览（真实用户点击交互链路，不手改 class）----
+        page.wait_for_function("() => document.querySelectorAll('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry=\"registry\"])').length > 0", timeout=10000)
+        # 先点击侧栏其他分类取消总览选中态
+        page.locator('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry="registry"])').first.click()
+        page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'false'", timeout=5000)
+        page.wait_for_timeout(120)
+        light_inactive = page.evaluate("""() => {
+            const card = document.querySelector('#assetVaultSidebar .asset-shell-overview-card');
+            const btn = document.getElementById('assetSidebarOverview');
+            const icon = btn ? btn.querySelector('svg, i') : null;
+            const label = btn ? btn.querySelector('span') : null;
+            return {
+                pressed: btn ? btn.getAttribute('aria-pressed') : null,
+                hasActiveClass: card ? card.classList.contains('is-active') : null,
+                bg: card ? getComputedStyle(card).backgroundColor : null,
+                border: card ? getComputedStyle(card).borderColor : null,
+                text: label ? getComputedStyle(label).color : null,
+                iconColor: icon ? getComputedStyle(icon).color : null,
+                iconTag: icon ? icon.tagName.toLowerCase() : null,
+            };
+        }""")
+        # 再真实点击 #assetSidebarOverview 触发选中态
+        page.click("#assetSidebarOverview")
+        page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'true'", timeout=5000)
+        page.wait_for_timeout(120)
+        light_active = page.evaluate("""() => {
             const frame = document.getElementById('assetVaultFrame');
             const card = document.querySelector('#assetVaultSidebar .asset-shell-overview-card');
             const btn = document.getElementById('assetSidebarOverview');
             const icon = btn ? btn.querySelector('svg, i') : null;
             const label = btn ? btn.querySelector('span') : null;
-            if (!card || !btn) return { error: 'missing card or btn' };
-
-            card.classList.add('is-active');
-            const activeBg = getComputedStyle(card).backgroundColor;
-            const activeText = label ? getComputedStyle(label).color : getComputedStyle(btn).color;
-            const iconColor = icon ? getComputedStyle(icon).color : null;
-            const iconTag = icon ? icon.tagName.toLowerCase() : null;
-
-            card.classList.remove('is-active', 'active');
-            const inactiveBg = getComputedStyle(card).backgroundColor;
-            const inactiveText = label ? getComputedStyle(label).color : getComputedStyle(btn).color;
-
             return {
                 frameBg: frame ? getComputedStyle(frame).backgroundColor : null,
-                activeBg,
-                inactiveBg,
-                activeText,
-                inactiveText,
-                iconColor,
-                iconTag,
+                pressed: btn ? btn.getAttribute('aria-pressed') : null,
+                hasActiveClass: card ? card.classList.contains('is-active') : null,
+                bg: card ? getComputedStyle(card).backgroundColor : null,
+                border: card ? getComputedStyle(card).borderColor : null,
+                text: label ? getComputedStyle(label).color : null,
+                iconColor: icon ? getComputedStyle(icon).color : null,
+                iconTag: icon ? icon.tagName.toLowerCase() : null,
             };
         }""")
-        assert is_light_rgb(parse_rgb(assets_light["frameBg"])), f"亮色 SPA 切入资产库 #assetVaultFrame 仍为暗底: {assets_light}"
-        assert is_light_rgb(parse_rgb(assets_light["activeBg"])), f"亮色资产总览选中态底色非浅色: {assets_light}"
-        assert is_light_rgb(parse_rgb(assets_light["inactiveBg"])), f"亮色资产总览未选中态底色非浅色: {assets_light}"
-        assert assets_light["activeBg"] != assets_light["inactiveBg"], f"资产总览选中态与未选中态不可区分: {assets_light}"
-        assert is_dark_rgb(parse_rgb(assets_light["activeText"])), f"亮色资产总览选中态文字非深色: {assets_light}"
-        assert is_dark_rgb(parse_rgb(assets_light["inactiveText"])), f"亮色资产总览未选中态文字非深色: {assets_light}"
-        assert assets_light["iconColor"] == "rgb(117, 85, 28)", f"亮色资产总览图标未命中 --gold-primary: {assets_light}"
-        results["assets_light_spa"] = assets_light
+        assert light_inactive["pressed"] == "false" and not light_inactive["hasActiveClass"], f"亮色取消总览选中态失败: {light_inactive}"
+        assert light_active["pressed"] == "true" and light_active["hasActiveClass"], f"亮色真实点击总览未激活选中态: {light_active}"
+        assert is_light_rgb(parse_rgb(light_active["frameBg"])), f"亮色 #assetVaultFrame 非浅色: {light_active}"
+        assert is_light_rgb(parse_rgb(light_inactive["bg"])), f"亮色资产总览未选中态底色非浅色: {light_inactive}"
+        assert is_light_rgb(parse_rgb(light_active["bg"])), f"亮色资产总览选中态底色非浅色: {light_active}"
+        assert light_active["bg"] != light_inactive["bg"], f"亮色资产总览选中态与未选中态不可区分: {light_active} vs {light_inactive}"
+        assert is_dark_rgb(parse_rgb(light_inactive["text"])), f"亮色未选中态文字非深色: {light_inactive}"
+        assert is_dark_rgb(parse_rgb(light_active["text"])), f"亮色选中态文字非深色: {light_active}"
+        assert light_active["iconTag"] == "svg", f"Lucide 图标未渲染为 svg: {light_active}"
+        assert light_active["iconColor"] == "rgb(117, 85, 28)", f"亮色选中态 svg 图标未命中 --gold-primary: {light_active}"
+        assert light_inactive["iconColor"] == "rgb(117, 85, 28)", f"亮色未选中态 svg 图标未命中 --gold-primary: {light_inactive}"
+        results["assets_light_click"] = {"inactive": light_inactive, "active": light_active}
 
-        # ---- 3. AC2: 亮色模式画布/工具页（SPA 切入态）----
-        spa_navigate(page, "storyboard.html")
-        sb_light = page.evaluate("""() => {
-            const frame = document.querySelector('.canvas-overview-frame');
-            return {
-                frameBg: frame ? getComputedStyle(frame).backgroundColor : null,
-                bodyBg: getComputedStyle(document.body).backgroundColor,
-            };
-        }""")
-        assert is_light_rgb(parse_rgb(sb_light["frameBg"])), f"亮色 SPA 切入画布/工具 .canvas-overview-frame 仍为暗底: {sb_light}"
-        results["storyboard_light_spa"] = sb_light
+        # ---- 6. B4: AC2 首帧/早期动画帧零黑闪探针（F5 冷加载）+ 骨架屏阻断外部 CSS 窗口探针 ----
+        first_frame_report = {}
+        cold_targets = [
+            ("assets_f5", f"{origin}/static/pages/assets.html#gw_trusted={issue_bootstrap_ticket()}", "vaultBg"),
+            ("storyboard_f5", f"{origin}/static/pages/storyboard.html?view=canvas#gw_trusted={issue_bootstrap_ticket()}", "canvasBg"),
+            ("asset_embed_f5", f"{origin}/static/embeds/asset-manager.html?embedded=1&vault=1", "skeletonBg"),
+            ("canvas_embed_f5", f"{origin}/static/embeds/canvas-list.html?embedded=1&layout=overview", "bodyBg"),
+        ]
+        for label, url, target_field in cold_targets:
+            ff_page = ctx.new_page()
+            ff_page.add_init_script(FIRST_FRAME_RECORDER_JS)
+            ff_page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            ff_page.wait_for_function("() => (window.__qin803Frames || []).length >= 5", timeout=10000)
+            frames = ff_page.evaluate("() => window.__qin803Frames")
+            assert len(frames) >= 5, f"{label} 首帧采样不足: {frames}"
+            for idx, fr in enumerate(frames):
+                assert fr["theme"] == "light", f"{label} 第 {idx+1} 帧 theme 非 light: {fr}"
+                if fr["bodyBg"] and fr["bodyBg"] != "rgba(0, 0, 0, 0)":
+                    assert not is_black_flash_rgb(parse_rgb(fr["bodyBg"])), f"{label} 第 {idx+1} 帧 body 闪黑: {fr}"
+                val = fr.get(target_field)
+                if val and val != "rgba(0, 0, 0, 0)":
+                    assert not is_black_flash_rgb(parse_rgb(val)), f"{label} 第 {idx+1} 帧 {target_field} 闪黑: {fr}"
+                    assert is_light_rgb(parse_rgb(val)), f"{label} 第 {idx+1} 帧 {target_field} 非浅色: {fr}"
+            first_frame_report[label] = {"frame_count": len(frames), "frame1": frames[0], "frameLast": frames[-1]}
+            ff_page.close()
 
-        # ---- 4. AC2: asset-manager.html 骨架屏与 canvas-list.html 亮色直出验证 ----
-        embed_page = ctx.new_page()
-        embed_page.add_init_script("""
+        # 关键防回归探针（覆盖 M3）：模拟外链页面 CSS 尚未到达的加载早期窗口，验证 .asset-boot-skeleton 自身内联规则即浅色
+        pre_css_ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        pre_css_page = pre_css_ctx.new_page()
+        pre_css_page.add_init_script("""
             localStorage.setItem('studio_theme', 'light');
             sessionStorage.removeItem('gw_asset_registry_snapshot_v1');
         """)
-        embed_page.goto(f"{origin}/static/embeds/asset-manager.html?embedded=1&vault=1", wait_until="domcontentloaded", timeout=30000)
-        skel_light = embed_page.evaluate("""() => {
+        pre_css_page.route("**/css/pages/**", lambda route: route.abort())
+        pre_css_page.goto(f"{origin}/static/embeds/asset-manager.html?embedded=1&vault=1", wait_until="domcontentloaded", timeout=30000)
+        pre_css_skel = pre_css_page.evaluate("""() => {
             const sk = document.getElementById('assetManagerBootSkeleton');
             if (sk) sk.hidden = false;
             const cs = sk ? getComputedStyle(sk) : null;
             const strong = sk ? sk.querySelector('strong') : null;
-            const span = sk ? sk.querySelector('span') : null;
             return {
                 theme: document.documentElement.getAttribute('data-theme'),
                 bg: cs ? cs.backgroundColor : null,
                 strongColor: strong ? getComputedStyle(strong).color : null,
-                spanColor: span ? getComputedStyle(span).color : null,
             };
         }""")
-        assert skel_light["theme"] == "light", f"asset-manager.html 未在首帧初始化 light 主题: {skel_light}"
-        assert is_light_rgb(parse_rgb(skel_light["bg"])), f"asset-manager.html 亮色骨架屏仍闪黑: {skel_light}"
-        assert is_dark_rgb(parse_rgb(skel_light["strongColor"])), f"asset-manager.html 亮色骨架标题文字非深色: {skel_light}"
-        results["asset_embed_skeleton_light"] = skel_light
+        assert pre_css_skel["theme"] == "light", f"asset-manager.html 加载早期未初始化 light: {pre_css_skel}"
+        assert is_light_rgb(parse_rgb(pre_css_skel["bg"])), f"外链页面 CSS 加载前 .asset-boot-skeleton 闪黑: {pre_css_skel}"
+        assert is_dark_rgb(parse_rgb(pre_css_skel["strongColor"])), f"外链 CSS 加载前骨架标题非深色: {pre_css_skel}"
+        first_frame_report["asset_embed_pre_vault_css"] = pre_css_skel
+        pre_css_ctx.close()
+        results["first_frame_ac2"] = first_frame_report
 
-        embed_page.goto(f"{origin}/static/embeds/canvas-list.html?embedded=1&layout=overview", wait_until="domcontentloaded", timeout=30000)
-        canvas_embed_light = embed_page.evaluate("""() => ({
-            theme: document.documentElement.getAttribute('data-theme'),
-            bodyBg: getComputedStyle(document.body).backgroundColor,
-        })""")
-        assert canvas_embed_light["theme"] == "light", f"canvas-list.html 未在首帧初始化 light 主题: {canvas_embed_light}"
-        assert is_light_rgb(parse_rgb(canvas_embed_light["bodyBg"])), f"canvas-list.html 亮色首帧背景非浅色: {canvas_embed_light}"
-        results["canvas_embed_light"] = canvas_embed_light
-        embed_page.close()
-
-        # ---- 5. AC3 暗色模式零回归 ----
+        # ---- 7. B3: AC3 暗色模式真实点击零回归 + 金色边/发光断言 ----
         dark_ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         dark_page = dark_ctx.new_page()
         dark_page.add_init_script("""
@@ -440,38 +643,58 @@ with sync_playwright() as p:
             localStorage.setItem('canvas_theme', 'dark');
             localStorage.setItem('theme', 'dark');
         """)
-        ticket2 = issue_bootstrap_ticket()
-        dark_page.goto(f"{origin}/static/pages/assets.html#gw_trusted={ticket2}", wait_until="domcontentloaded", timeout=30000)
-        dark_page.wait_for_timeout(300)
-        assets_dark = dark_page.evaluate("""() => {
+        dark_page.goto(f"{origin}/static/pages/assets.html#gw_trusted={issue_bootstrap_ticket()}", wait_until="domcontentloaded", timeout=30000)
+        dark_page.wait_for_function("() => document.querySelectorAll('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry=\"registry\"])').length > 0", timeout=10000)
+        dark_page.locator('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry="registry"])').first.click()
+        dark_page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'false'", timeout=5000)
+        dark_page.wait_for_timeout(120)
+        dark_inactive = dark_page.evaluate("""() => {
             const frame = document.getElementById('assetVaultFrame');
             const card = document.querySelector('#assetVaultSidebar .asset-shell-overview-card');
-            card.classList.remove('is-active', 'active');
-            const inactiveBg = getComputedStyle(card).backgroundColor;
-            card.classList.add('is-active');
-            const activeBg = getComputedStyle(card).backgroundColor;
-            const activeBorder = getComputedStyle(card).borderColor;
+            const btn = document.getElementById('assetSidebarOverview');
             return {
                 theme: document.documentElement.getAttribute('data-theme'),
                 frameBg: frame ? getComputedStyle(frame).backgroundColor : null,
-                inactiveBg,
-                activeBg,
-                activeBorder,
+                pressed: btn ? btn.getAttribute('aria-pressed') : null,
+                bg: card ? getComputedStyle(card).backgroundColor : null,
             };
         }""")
-        assert assets_dark["theme"] == "dark", f"暗色模式主题异常: {assets_dark}"
-        assert is_dark_rgb(parse_rgb(assets_dark["frameBg"])), f"暗色模式 #assetVaultFrame 退化: {assets_dark}"
-        assert is_dark_rgb(parse_rgb(assets_dark["inactiveBg"])), f"暗色模式资产总览未选中态底色异常: {assets_dark}"
-        results["assets_dark"] = assets_dark
+        dark_page.click("#assetSidebarOverview")
+        dark_page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'true'", timeout=5000)
+        dark_page.wait_for_timeout(120)
+        dark_active = dark_page.evaluate("""() => {
+            const card = document.querySelector('#assetVaultSidebar .asset-shell-overview-card');
+            const btn = document.getElementById('assetSidebarOverview');
+            const icon = btn ? btn.querySelector('svg, i') : null;
+            return {
+                pressed: btn ? btn.getAttribute('aria-pressed') : null,
+                hasActiveClass: card ? card.classList.contains('is-active') : null,
+                bg: card ? getComputedStyle(card).backgroundColor : null,
+                border: card ? getComputedStyle(card).borderColor : null,
+                boxShadow: card ? getComputedStyle(card).boxShadow : null,
+                iconColor: icon ? getComputedStyle(icon).color : null,
+            };
+        }""")
+        assert dark_inactive["theme"] == "dark", f"暗色模式主题异常: {dark_inactive}"
+        assert is_dark_rgb(parse_rgb(dark_inactive["frameBg"])), f"暗色模式 #assetVaultFrame 退化: {dark_inactive}"
+        assert is_dark_rgb(parse_rgb(dark_inactive["bg"])), f"暗色模式未选中态底色异常: {dark_inactive}"
+        assert dark_active["pressed"] == "true" and dark_active["hasActiveClass"], f"暗色模式真实点击未激活总览: {dark_active}"
+        dark_border_rgb = parse_rgb(dark_active["border"])
+        assert dark_border_rgb is not None and dark_border_rgb[0] >= 180 and dark_border_rgb[1] >= 150, f"暗色选中态金色边退化: {dark_active}"
+        assert "223, 195, 132" in (dark_active["boxShadow"] or ""), f"暗色选中态金色发光 box-shadow 退化: {dark_active}"
+        assert dark_active["iconColor"] == "rgb(223, 195, 132)", f"暗色选中态 svg 图标金色退化: {dark_active}"
+        results["assets_dark_click"] = {"inactive": dark_inactive, "active": dark_active}
 
-        # ---- 6. AC4 四宽 (724 / 900 / 1440 / 1920) × 双主题无水平溢出 ----
+        # ---- 8. B4: AC4 四宽 (724 / 900 / 1440 / 1920) × 双主题数值回读 + 弹窗打开态几何校验 ----
         widths = [724, 900, 1440, 1920]
         check_pages = ["assets.html", "storyboard.html", "settings.html", "projects.html"]
-        overflow_ok = {}
+        viewport_matrix = {}
+        modal_geometry = {}
         for theme_name, target_page in [("light", page), ("dark", dark_page)]:
-            overflow_ok[theme_name] = {}
+            viewport_matrix[theme_name] = {}
             for w in widths:
                 target_page.set_viewport_size({"width": w, "height": 900})
+                viewport_matrix[theme_name][str(w)] = {}
                 for pfile in check_pages:
                     spa_navigate(target_page, pfile)
                     metrics = target_page.evaluate("""() => ({
@@ -479,8 +702,23 @@ with sync_playwright() as p:
                         cw: document.documentElement.clientWidth,
                     })""")
                     assert metrics["sw"] <= metrics["cw"] + 2, f"{theme_name}@{w}px {pfile} 发生水平溢出: {metrics}"
-                overflow_ok[theme_name][str(w)] = "ok"
-        results["viewport_matrix"] = overflow_ok
+                    viewport_matrix[theme_name][str(w)][pfile] = metrics
+
+                    if theme_name == "light" and w in (724, 1440) and pfile == "assets.html":
+                        target_page.evaluate("() => window.GWUnassignedInbox && window.GWUnassignedInbox.open()")
+                        target_page.wait_for_selector('.unassigned-inbox-panel[role="dialog"]', state="visible", timeout=5000)
+                        gm = target_page.evaluate("""() => {
+                            const p = document.querySelector('.unassigned-inbox-panel[role="dialog"]');
+                            const r = p.getBoundingClientRect();
+                            return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, right: Math.round(r.right), width: Math.round(r.width) };
+                        }""")
+                        assert gm["sw"] <= gm["cw"] + 2 and gm["right"] <= gm["cw"] + 2, f"light@{w}px 未归属弹窗几何溢出: {gm}"
+                        modal_geometry[f"unassigned_inbox_light_{w}"] = gm
+                        target_page.locator('.unassigned-inbox-head button').first.click()
+                        target_page.wait_for_function("() => { const s = document.querySelector('.unassigned-inbox-scrim'); return !s || s.hidden || getComputedStyle(s).display === 'none'; }", timeout=5000)
+
+        results["viewport_matrix"] = viewport_matrix
+        results["modal_geometry"] = modal_geometry
 
         ctx.close()
         dark_ctx.close()
@@ -492,7 +730,7 @@ print("QIN803_BROWSER_OK:" + json.dumps(results, ensure_ascii=False))
 `;
 
 test(
-  'QIN-803 真实浏览器行为验收: AC1-AC4 亮/暗双主题、四宽矩阵、SPA 切页零黑闪与资产总览图标适配',
+  'QIN-803 真实浏览器行为验收: AC1-AC4 亮/暗双主题、首帧防闪、弹窗计算样式、真实点击与四宽数值矩阵',
   { skip: BROWSER_SKIP_REASON, timeout: 180_000 },
   async () => {
     const res = await runPythonSuite(BROWSER_VERIFICATION_PY, 170_000);
@@ -505,5 +743,9 @@ test(
       res.stdout.includes('QIN803_BROWSER_OK:'),
       `未收到浏览器验收通过标记\nstdout:\n${res.stdout}\nstderr:\n${res.stderr}`,
     );
+    if (process.env.QIN803_PRINT_METRICS === '1') {
+      const line = res.stdout.split(/\r?\n/).find((l) => l.startsWith('QIN803_BROWSER_OK:'));
+      if (line) console.log(line);
+    }
   },
 );
