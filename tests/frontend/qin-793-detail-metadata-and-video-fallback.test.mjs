@@ -758,7 +758,7 @@ test('QIN-793 AC2 B1 护栏：同 asset_id 缩略图/小地图 <img> 绝不得�
             });
             Object.assign(main.detailViewerState, {
                 open: true, source: 'registry', originTab: 'registry', id: imgAsset.id, index: 0,
-                items: [imgAsset], mediaCanvasItems: [imgAsset], mediaCanvasActiveId: imgAsset.id,
+                items: [imgAsset], mediaCanvasItems: [imgAsset], mediaCanvasActiveId: imgAsset.id, referenceCanvasMode: true,
             });
             preview.renderDetailViewer();
             const overlay = host.document.querySelector('.asset-detail-viewer');
