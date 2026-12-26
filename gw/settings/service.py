@@ -901,33 +901,95 @@ class StorageSettingsService:
         primary_path: str,
         alias_path: str,
     ) -> dict[str, Any]:
-        """恢复历史 removed 来源；若缺少 removed_extra_local_entries 记录则按原 root_id 与目录名安全重建。"""
-        target_ids = {item for item in (source_id, root_id) if item}
-        target_paths = [item for item in (primary_path, alias_path) if item]
-        restored = self.restore_removed_entries(target_ids, target_paths)
-        if restored:
-            primary = restored[0]
-            return {
-                "action": "restored",
-                "entries": restored,
-                "source_id": str(primary.get("id") or source_id),
-                "name": str(primary.get("name") or name),
-                "path": str(primary.get("path") or primary_path or alias_path),
-            }
-
-        target_keys = _normalized_target_keys(target_paths)
+        """精确恢复单个历史 removed 来源（按 source_id 或精确路径相等，禁用前缀匹配）；缺失记录时按原 root_id 安全重建。"""
         resolved_id = str(source_id or root_id).strip()
         fallback_name = str(name or Path(primary_path or alias_path).name or resolved_id or "用户素材").strip()[:32]
         entry_path = str(primary_path or alias_path)
-        synthesized: dict[str, Any] = {}
+        exact_path_keys: set[str] = set()
+        for raw_p in (primary_path, alias_path):
+            if raw_p:
+                try:
+                    exact_path_keys.add(storage.directory_path_key(raw_p))
+                except CleanroomException:
+                    pass
 
-        def ensure_entry(state: dict[str, Any]) -> None:
-            nonlocal synthesized
+        def _entry_exact_match(entry: dict[str, Any]) -> bool:
+            eid = str(entry.get("id") or "").strip()
+            if resolved_id and eid == resolved_id:
+                return True
+            epath = str(entry.get("path") or "").strip()
+            if epath and exact_path_keys:
+                try:
+                    if storage.directory_path_key(epath) in exact_path_keys:
+                        return True
+                except CleanroomException:
+                    pass
+            return False
+
+        outcome: dict[str, Any] = {}
+
+        def update(state: dict[str, Any]) -> None:
+            nonlocal outcome
             entries = copy.deepcopy(state.get("extra_local_entries") or [])
-            for existing in entries:
-                if _entry_matches_targets(existing, target_ids, target_keys):
-                    synthesized = {"action": "existing", "entry": copy.deepcopy(existing)}
+            removed = copy.deepcopy(state.get("removed_extra_local_entries") or [])
+            existing_ids = {str(item.get("id") or "").strip() for item in entries if item.get("id")}
+
+            # 1. 仅在 removed_extra_local_entries 中精确匹配目标条目（优先精确 ID，其次精确路径相等，绝不做子目录前缀匹配）
+            matched_idx = next(
+                (idx for idx, item in enumerate(removed) if resolved_id and str(item.get("id") or "").strip() == resolved_id),
+                None,
+            )
+            if matched_idx is None:
+                matched_idx = next(
+                    (idx for idx, item in enumerate(removed) if _entry_exact_match(item)),
+                    None,
+                )
+
+            if matched_idx is not None:
+                target_entry = copy.deepcopy(removed.pop(matched_idx))
+                tid = str(target_entry.get("id") or resolved_id).strip()
+                if tid not in existing_ids:
+                    entries.append(copy.deepcopy(target_entry))
+                    dirs = copy.deepcopy(state.get("dirs") or {})
+                    dirs["extra_local_dirs"] = [str(item.get("path") or "") for item in entries if item.get("path")]
+                    state["dirs"] = dirs
+                    state["extra_local_entries"] = entries
+                    state["removed_extra_local_entries"] = removed
+                    state["revision"] = int(state.get("revision", 1)) + 1
+                    outcome = {
+                        "action": "restored",
+                        "entries": [copy.deepcopy(target_entry)],
+                        "source_id": tid,
+                        "name": str(target_entry.get("name") or fallback_name),
+                        "path": str(target_entry.get("path") or entry_path),
+                    }
                     return
+                # 活跃列表中已存在同 ID，仅清理 removed 残留
+                state["removed_extra_local_entries"] = removed
+                state["revision"] = int(state.get("revision", 1)) + 1
+                existing_entry = next((item for item in entries if str(item.get("id") or "").strip() == tid), target_entry)
+                outcome = {
+                    "action": "existing",
+                    "entries": [copy.deepcopy(existing_entry)],
+                    "source_id": tid,
+                    "name": str(existing_entry.get("name") or fallback_name),
+                    "path": str(existing_entry.get("path") or entry_path),
+                }
+                return
+
+            # 2. 若活跃列表中已精确存在，则不重复新建
+            for existing in entries:
+                if _entry_exact_match(existing):
+                    outcome = {
+                        "action": "existing",
+                        "entries": [copy.deepcopy(existing)],
+                        "source_id": str(existing.get("id") or resolved_id),
+                        "name": str(existing.get("name") or fallback_name),
+                        "path": str(existing.get("path") or entry_path),
+                    }
+                    return
+
+            # 3. 早期历史 removed 根缺少 removed_extra_local_entries 记录时的安全重建
             new_entry = {
                 "id": resolved_id,
                 "kind": resolved_id,
@@ -938,51 +1000,91 @@ class StorageSettingsService:
             dirs = copy.deepcopy(state.get("dirs") or {})
             dirs["extra_local_dirs"] = [str(item.get("path") or "") for item in entries if item.get("path")]
             names = dict(state.get("local_library_names") or {})
+            prev_had_name = resolved_id in names
+            prev_name_val = names.get(resolved_id)
             names[resolved_id] = fallback_name
-            order = [str(item) for item in (state.get("local_library_order") or []) if str(item) != resolved_id]
+            prev_order = list(state.get("local_library_order") or [])
+            order = [str(item) for item in prev_order if str(item) != resolved_id]
             order.append(resolved_id)
             state["dirs"] = dirs
             state["extra_local_entries"] = entries
             state["local_library_names"] = names
             state["local_library_order"] = order
             state["revision"] = int(state.get("revision", 1)) + 1
-            synthesized = {"action": "synthesized", "entry": copy.deepcopy(new_entry)}
+            outcome = {
+                "action": "synthesized",
+                "entries": [copy.deepcopy(new_entry)],
+                "prev_had_name": prev_had_name,
+                "prev_name_val": prev_name_val,
+                "prev_order": prev_order,
+                "source_id": resolved_id,
+                "name": fallback_name,
+                "path": entry_path,
+            }
 
-        self._state.mutate(ensure_entry)
-        entry = synthesized.get("entry") or {}
-        return {
-            "action": synthesized.get("action") or "existing",
-            "entries": [entry] if entry else [],
-            "source_id": str(entry.get("id") or resolved_id),
-            "name": str(entry.get("name") or fallback_name),
-            "path": str(entry.get("path") or entry_path),
-        }
+        self._state.mutate(update)
+        return outcome
 
     def rollback_restored_entry(self, token: dict[str, Any] | None) -> None:
-        """恢复历史来源后续写盘失败时的精确补偿回滚。"""
+        """恢复历史来源后续写盘失败时的精确补偿回滚（仅按精确 ID 逆向迁移，绝不用路径前缀扫动兄弟/子来源）。"""
         if not token:
             return
         action = token.get("action")
         entries = token.get("entries") or []
         if action == "restored" and entries:
-            ids = {str(item.get("id") or "") for item in entries if item.get("id")}
-            paths = [str(item.get("path") or "") for item in entries if item.get("path")]
-            self.move_entries_to_removed(ids, paths)
+            exact_ids = {str(item.get("id") or "").strip() for item in entries if str(item.get("id") or "").strip()}
+            if not exact_ids:
+                return
+
+            def move_back_exact(state: dict[str, Any]) -> None:
+                cur_entries = copy.deepcopy(state.get("extra_local_entries") or [])
+                cur_removed = copy.deepcopy(state.get("removed_extra_local_entries") or [])
+                removed_ids = {str(item.get("id") or "").strip() for item in cur_removed if item.get("id")}
+                next_entries: list[dict[str, Any]] = []
+                moved = False
+                for item in cur_entries:
+                    eid = str(item.get("id") or "").strip()
+                    if eid in exact_ids:
+                        if eid not in removed_ids:
+                            cur_removed.append(copy.deepcopy(item))
+                            removed_ids.add(eid)
+                        moved = True
+                    else:
+                        next_entries.append(item)
+                if not moved:
+                    return
+                dirs = copy.deepcopy(state.get("dirs") or {})
+                dirs["extra_local_dirs"] = [str(item.get("path") or "") for item in next_entries if item.get("path")]
+                state["dirs"] = dirs
+                state["extra_local_entries"] = next_entries
+                state["removed_extra_local_entries"] = cur_removed
+                state["revision"] = int(state.get("revision", 1)) + 1
+
+            self._state.mutate(move_back_exact)
         elif action == "synthesized" and entries:
-            synth_id = str(entries[0].get("id") or "")
+            synth_id = str(entries[0].get("id") or "").strip()
             if not synth_id:
                 return
+            prev_had_name = bool(token.get("prev_had_name"))
+            prev_name_val = token.get("prev_name_val")
+            prev_order = token.get("prev_order")
 
             def remove_synth(state: dict[str, Any]) -> None:
                 cur_entries = copy.deepcopy(state.get("extra_local_entries") or [])
-                next_entries = [item for item in cur_entries if str(item.get("id") or "") != synth_id]
+                next_entries = [item for item in cur_entries if str(item.get("id") or "").strip() != synth_id]
                 if len(next_entries) == len(cur_entries):
                     return
                 dirs = copy.deepcopy(state.get("dirs") or {})
                 dirs["extra_local_dirs"] = [str(item.get("path") or "") for item in next_entries if item.get("path")]
                 names = dict(state.get("local_library_names") or {})
-                names.pop(synth_id, None)
-                order = [str(item) for item in (state.get("local_library_order") or []) if str(item) != synth_id]
+                if prev_had_name:
+                    names[synth_id] = prev_name_val
+                else:
+                    names.pop(synth_id, None)
+                if isinstance(prev_order, list):
+                    order = list(prev_order)
+                else:
+                    order = [str(item) for item in (state.get("local_library_order") or []) if str(item) != synth_id]
                 state["dirs"] = dirs
                 state["extra_local_entries"] = next_entries
                 state["local_library_names"] = names
@@ -1856,14 +1958,20 @@ class StorageAllowedRootsService:
             "root_id": root_id,
             "prev_active": None,
             "added_alias": None,
+            "had_network_mount": False,
+            "prev_network_mount": None,
+            "network_mount_changed": False,
             "mutated_revision": None,
         }
+        system_ids = {storage.root_identity_id(path) for path in storage.environment_allowed_roots()}
 
         def update(state: dict[str, Any]) -> None:
             state["roots"] = _deduplicate_root_records(state.get("roots", []))
             record = next((item for item in state.get("roots", []) if item.get("id") == root_id), None)
             if record is None:
-                return
+                if root_id in system_ids:
+                    return
+                raise CleanroomException(404, "ROOT_NOT_FOUND", "允许根不存在")
             prev_active = bool(record.get("active"))
             if not prev_active:
                 restored_path = str(record.get("path") or "")
@@ -1879,6 +1987,9 @@ class StorageAllowedRootsService:
                     if norm_rej:
                         raise CleanroomException(403, "RESOURCE_FOLDER_NOT_PERMITTED", norm_rej)
 
+            token["had_network_mount"] = "network_mount" in record
+            token["prev_network_mount"] = record.get("network_mount")
+
             changed = False
             if not prev_active:
                 record["active"] = True
@@ -1892,8 +2003,10 @@ class StorageAllowedRootsService:
                     aliases.append(normalized)
                     token["added_alias"] = normalized
                     changed = True
-                if storage._is_network_path(normalized):
+                if storage._is_network_path(normalized) and record.get("network_mount") is not True:
                     record["network_mount"] = True
+                    token["network_mount_changed"] = True
+                    changed = True
             if changed:
                 next_rev = int(state.get("revision", 1)) + 1
                 state["revision"] = next_rev
@@ -1906,20 +2019,27 @@ class StorageAllowedRootsService:
         return token
 
     def rollback_restore_and_bind_alias(self, token: dict[str, Any] | None) -> None:
-        """restore_and_bind_alias 后续步骤失败时的补偿回滚。"""
+        """restore_and_bind_alias 后续步骤失败时的精确补偿回滚（完整恢复字段，revision 失配显式报错不静默放弃）。"""
         if not token or not token.get("changed"):
             return
         root_id = str(token.get("root_id") or "")
         mutated_revision = token.get("mutated_revision")
         prev_active = token.get("prev_active")
         added_alias = token.get("added_alias")
+        had_network_mount = bool(token.get("had_network_mount"))
+        prev_network_mount = token.get("prev_network_mount")
+        network_mount_changed = bool(token.get("network_mount_changed"))
 
         def rollback(state: dict[str, Any]) -> None:
             if mutated_revision is not None and int(state.get("revision", 1)) != int(mutated_revision):
-                return
+                raise CleanroomException(
+                    500,
+                    "ROLLBACK_REVISION_MISMATCH",
+                    f"允许根回滚版本不一致（期望 {mutated_revision}，当前 {state.get('revision', 1)}）",
+                )
             record = next((item for item in state.get("roots", []) if item.get("id") == root_id), None)
             if record is None:
-                return
+                raise CleanroomException(500, "ROLLBACK_ROOT_NOT_FOUND", "回滚时未找到目标允许根记录")
             if prev_active is not None:
                 record["active"] = bool(prev_active)
             if added_alias:
@@ -1928,6 +2048,11 @@ class StorageAllowedRootsService:
                 record["aliases"] = [
                     item for item in aliases if storage.directory_path_key(str(item)) != alias_key
                 ]
+            if network_mount_changed:
+                if had_network_mount:
+                    record["network_mount"] = prev_network_mount
+                else:
+                    record.pop("network_mount", None)
             state["revision"] = int(state.get("revision", 1)) + 1
 
         self._state.mutate(rollback)
