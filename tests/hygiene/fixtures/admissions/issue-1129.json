@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1129,
+  "authorization_basis": "GitHub Issue #1129 (QIN-787), image and audio technical metadata extraction during asset ingest enrichment, 2026-12-25",
+  "files": [
+    "gw/asset_registry/media_probe.py",
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/repository.py",
+    "tests/contracts/assets/test_qin_787_image_audio_metadata.py",
+    "tests/hygiene/fixtures/admissions/issue-1129.json"
+  ],
+  "notes": "按 QIN-787 验收口径登记图片与音频入库技术元数据（width/height/duration/codec）轻量探针、enrich 并发通道接入、扫描基线跳过字段与窄测文件；未新增第三方依赖、受控二进制或基础账本改动。"
+}
