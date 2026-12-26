@@ -1,0 +1,12 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1128,
+  "authorization_basis": "GitHub Issue #1128 (QIN-786), /search-index/rebuild 自动向量补录忽略内置无效 local 占位别名并补齐窄测，2026-12-25",
+  "files": [
+    "gw/asset_registry/index_jobs.py",
+    "tests/contracts/assets/test_qin_786_rebuild_vector_backfill_roots.py",
+    "tests/hygiene/fixtures/admissions/issue-1128.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-786 (#1128) 仅新增本票契约单测与准入分片，未引入外部二进制资产或改动基础准入账本。"
+}
