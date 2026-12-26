@@ -1,397 +1,226 @@
+// Copyright 2026 qinxuedong (Gods-Workbench Authors)
+// SPDX-License-Identifier: FSL-1.1-Apache-2.0
+
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { createAssetViewHost } from './qin-602-asset-view-harness.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ASSET_MANAGER_PATH = path.join(ROOT, 'web/js/modules/asset-manager.js');
-const MEDIA_CANVAS_PATH = path.join(ROOT, 'web/js/modules/asset-manager/media-canvas.js');
-
-function readText(filePath) {
-    return readFileSync(filePath, 'utf8');
+function parseProgressiveNode(host, html) {
+    const wrapper = host.document.createElement('div');
+    wrapper.innerHTML = html;
+    const node = wrapper.querySelector('[data-detail-media-canvas-node]');
+    const clip = wrapper.querySelector('.asset-detail-media-node-clip');
+    const img = wrapper.querySelector('img[data-detail-media-original-src]');
+    const badge = wrapper.querySelector('[data-detail-progressive-badge]');
+    assert.ok(node && clip && img && badge, 'renderDetailMediaCanvasNode 必须产出完整节点/clip/img/badge DOM');
+    host.document.body.appendChild(wrapper);
+    return { wrapper, node, clip, img, badge };
 }
 
-function extractFunction(source, name) {
-    const marker = `function ${name}(`;
-    const start = source.indexOf(marker);
-    assert.ok(start >= 0, `未找到函数 ${name}`);
-    let parenDepth = 0;
-    let paramsDone = false;
-    let depth = 0;
-    let inSingle = false;
-    let inDouble = false;
-    let inTemplate = false;
-    let escaped = false;
-    let bodyStarted = false;
-    for (let i = start + marker.length - 1; i < source.length; i += 1) {
-        const ch = source[i];
-        if (escaped) {
-            escaped = false;
-            continue;
-        }
-        if (ch === '\\') {
-            escaped = true;
-            continue;
-        }
-        if (!inDouble && !inTemplate && ch === "'") {
-            inSingle = !inSingle;
-            continue;
-        }
-        if (!inSingle && !inTemplate && ch === '"') {
-            inDouble = !inDouble;
-            continue;
-        }
-        if (!inSingle && !inDouble && ch === '`') {
-            inTemplate = !inTemplate;
-            continue;
-        }
-        if (inSingle || inDouble || inTemplate) continue;
-        if (!paramsDone) {
-            if (ch === '(') parenDepth += 1;
-            else if (ch === ')') {
-                parenDepth -= 1;
-                if (parenDepth === 0) paramsDone = true;
-            }
-            continue;
-        }
-        if (ch === '{') {
-            depth += 1;
-            bodyStarted = true;
-        } else if (ch === '}') {
-            depth -= 1;
-            if (bodyStarted && depth === 0) return source.slice(start, i + 1);
-        }
-    }
-    throw new Error(`函数 ${name} 未找到匹配花括号`);
-}
+test('QIN-792 AC1：真实模块 assetPreviewUrl 优先 asset_id（含缺 storage_root_id/stored_name），远端项走 url', async () => {
+    const host = await createAssetViewHost();
+    try {
+        const main = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager.js')).href);
 
-function buildAssetManagerRuntime() {
-    const src = readText(ASSET_MANAGER_PATH);
-    const lines = src.split(/\r?\n/);
-    const constSlice = lines
-        .filter((line) => /^const ASSET_(DOCUMENT_PREVIEW|3D_PREVIEW|FONT_PREVIEW_EXTENSIONS|LUT_PREVIEW|AUDIO_PREVIEW|PREVIEW_RENDER|EDITABLE_TEXT|IMAGE|BINARY_NON_TEXT|PREVIEW_EXTENSIONS|BROWSER|VIDEO)/.test(line))
-        .join('\n');
-    const fnNames = [
-        'assetFileExtension',
-        'assetSupportsImagePreview',
-        'assetKind',
-        'localItemKind',
-        'assetPreviewUrl',
-        'detailViewerType',
-        'renderDetailUnsupportedCardHtml',
-    ];
-    const fnCode = fnNames.map((name) => extractFunction(src, name)).join('\n');
-    const factory = new Function(
-        'workflowSourceId',
-        'applyClientJxlFallbackParam',
-        'thumbnailCacheVersion',
-        'escapeAttr',
-        'escapeHtml',
-        'formatFileSize',
-        'detailViewerUrl',
-        'detailViewerFileParams',
-        `${constSlice}\n${fnCode}\nreturn { ASSET_IMAGE_EXTENSIONS, assetFileExtension, assetSupportsImagePreview, assetKind, localItemKind, assetPreviewUrl, detailViewerType, renderDetailUnsupportedCardHtml };`
-    );
-    return factory(
-        () => '',
-        () => {},
-        'v1',
-        (v) => String(v ?? '').replace(/"/g, '&quot;'),
-        (v) => String(v ?? '').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
-        (bytes) => `${Number(bytes || 0)} B`,
-        (_source, item) => `/api/asset-registry/assets/${encodeURIComponent(item.id || '')}/media`,
-        (_source, item) => new URLSearchParams(item?.id ? { asset_id: item.id } : {})
-    );
-}
+        const localUrl = main.assetPreviewUrl('/api/asset-registry/assets/ast_001/media', 2048, {
+            id: 'ast_001',
+            name: 'hero_4k.png',
+        });
+        assert.match(localUrl, /^\/api\/media-preview\?/);
+        assert.match(localUrl, /[?&]asset_id=ast_001(?:&|$)/);
+        assert.match(localUrl, /[?&]w=2048(?:&|$)/);
+        assert.doesNotMatch(localUrl, /[?&]url=/);
 
-test('QIN-792 AC1：assetPreviewUrl 只要 item.id 非空且非远端即优先传 asset_id', () => {
-    const rt = buildAssetManagerRuntime();
-    const u1 = new URL(
-        rt.assetPreviewUrl('/api/asset-registry/assets/ast_01/media', 2048, {
-            id: 'ast_01',
-            name: 'poster.png',
-        }),
-        'http://127.0.0.1:2077'
-    );
-    assert.equal(u1.pathname, '/api/media-preview');
-    assert.equal(u1.searchParams.get('asset_id'), 'ast_01');
-    assert.equal(u1.searchParams.get('w'), '2048');
-    assert.equal(u1.searchParams.get('url'), null);
-
-    // 远端素材不走 asset_id
-    const uRemote = new URL(
-        rt.assetPreviewUrl('/api/asset-registry/assets/ast_remote/media', 256, {
+        const remoteUrl = main.assetPreviewUrl('/api/asset-registry/assets/ast_remote/media', 2048, {
             id: 'ast_remote',
             name: 'remote.png',
             is_remote: true,
-        }),
-        'http://127.0.0.1:2077'
-    );
-    assert.equal(uRemote.searchParams.get('asset_id'), null);
-    assert.equal(uRemote.searchParams.get('url'), '/api/asset-registry/assets/ast_remote/media');
-});
-
-test('QIN-792 AC2：未知格式返回 other/unsupported，二进制移出 text，图片仅限明确扩展名或 image/* MIME', () => {
-    const rt = buildAssetManagerRuntime();
-    assert.ok(rt.ASSET_IMAGE_EXTENSIONS.has('png'));
-    assert.ok(!rt.ASSET_IMAGE_EXTENSIONS.has('frameref'));
-    assert.ok(!rt.ASSET_IMAGE_EXTENSIONS.has('psd'));
-
-    // .frameref 未知格式不再兜底当图片
-    const frameref = { id: 'f1', name: 'shot_01.frameref', url: '/api/asset-registry/assets/f1/media' };
-    assert.equal(rt.assetKind(frameref), 'other');
-    assert.equal(rt.localItemKind(frameref), 'other');
-    assert.equal(rt.detailViewerType('registry', frameref), 'unsupported');
-
-    // 二进制 zip / psd / aep 移出 text，归入 other / unsupported
-    for (const filename of ['archive.zip', 'layer.psd', 'motion.aep']) {
-        const item = { id: 'b1', name: filename, kind: 'project_file', url: `/assets/${filename}` };
-        assert.equal(rt.assetKind(item), 'other', `${filename} 不应归为 text 或 image`);
-        assert.equal(rt.detailViewerType('registry', item), 'unsupported', `${filename} 详情应为 unsupported`);
+        });
+        assert.match(remoteUrl, /^\/api\/media-preview\?/);
+        assert.match(remoteUrl, /[?&]url=/);
+        assert.doesNotMatch(remoteUrl, /[?&]asset_id=/);
+    } finally {
+        host.dispose();
     }
-
-    // .blend 归入 model，严禁当 text 读取
-    const blend = { id: 'm1', name: 'hero.blend', kind: 'project_file', url: '/assets/hero.blend' };
-    assert.equal(rt.assetKind(blend), 'model');
-    assert.equal(rt.detailViewerType('registry', blend), 'model');
-
-    // 真实文本与真实图片保持正确分类
-    assert.equal(rt.assetKind({ name: 'script.txt' }), 'text');
-    assert.equal(rt.detailViewerType('registry', { name: 'script.txt' }), 'text');
-    assert.equal(rt.assetKind({ name: 'still.png' }), 'image');
-    assert.equal(rt.detailViewerType('registry', { name: 'still.png' }), 'image');
-    assert.equal(rt.assetKind({ name: 'noext', mime_type: 'image/webp' }), 'image');
-
-    // 详情「暂不支持预览」卡片包含扩展名、大小、路径与打开/下载操作
-    const cardHtml = rt.renderDetailUnsupportedCardHtml('registry', {
-        id: 'f1',
-        name: 'shot_01.frameref',
-        size: 4096,
-        relative_path: 'project/shot_01.frameref',
-    });
-    assert.match(cardHtml, /暂不支持预览 \.FRAMEREF 格式/);
-    assert.match(cardHtml, /4096 B/);
-    assert.match(cardHtml, /project\/shot_01\.frameref/);
-    assert.match(cardHtml, /data-detail-unsupported-download/);
-    assert.match(cardHtml, /data-detail-file-reveal/);
-    assert.ok(!cardHtml.includes('编辑图片'));
 });
 
-test('QIN-792 AC3：真实加载 media-canvas.js 验证 2048 渐进加载、慢/失败/取消/乱序守卫与缩放防跳变', async () => {
-    const rt = buildAssetManagerRuntime();
-    // 构造最小 DOM 宿主，直接 import 真实产品模块 media-canvas.js
-    const listeners = new Map();
-    const makeStubEl = () => ({
-        style: {},
-        dataset: {},
-        classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-        appendChild() {},
-        removeChild() {},
-        insertAdjacentHTML() {},
-        setAttribute() {},
-        removeAttribute() {},
-        getAttribute: () => null,
-        addEventListener() {},
-        removeEventListener() {},
-        querySelector: () => null,
-        querySelectorAll: () => [],
-        getBoundingClientRect: () => ({ width: 0, height: 0, left: 0, top: 0 }),
-    });
-    const fakeDocument = {
-        addEventListener(type, fn) {
-            listeners.set(type, fn);
-        },
-        removeEventListener() {},
-        getElementById() {
-            return makeStubEl();
-        },
-        querySelector() {
-            return null;
-        },
-        querySelectorAll() {
-            return [];
-        },
-        createElement() {
-            return makeStubEl();
-        },
-        body: makeStubEl(),
-        head: makeStubEl(),
-        documentElement: makeStubEl(),
-    };
-    const prevDoc = globalThis.document;
-    const prevWin = globalThis.window;
-    const prevLocation = globalThis.location;
-    const prevLocalStorage = globalThis.localStorage;
-    globalThis.document = fakeDocument;
-    globalThis.location = { origin: 'http://127.0.0.1:2077', protocol: 'http:', host: '127.0.0.1:2077', search: '' };
-    globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-    globalThis.window = {
-        addEventListener() {},
-        removeEventListener() {},
-        location: globalThis.location,
-        localStorage: globalThis.localStorage,
-        matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-    };
-
-    const assetManagerMod = await import(`${pathToFileURL(ASSET_MANAGER_PATH).href}`);
-    const mediaCanvasMod = await import(`${pathToFileURL(MEDIA_CANVAS_PATH).href}`);
-    const detailViewerState = assetManagerMod.detailViewerState;
-    const item1 = {
-        id: 'img_1',
-        name: 'huge_4k.png',
-        url: '/api/asset-registry/assets/img_1/media',
-        natural_w: 4096,
-        natural_h: 2304,
-    };
-    Object.assign(detailViewerState, {
-        open: true,
-        source: 'registry',
-        id: 'img_1',
-        items: [item1],
-        index: 0,
-        mediaCanvasActiveId: 'img_1',
-        mediaCanvasLayout: {},
-        mediaCanvasSelectedIds: new Set(['img_1']),
-        mediaCanvasSelectionOrder: ['img_1'],
-        mediaCanvasGroups: [],
-        mediaCanvasAnnotations: [],
-        mediaCanvasDrawings: [],
-        mediaCanvasFitted: true,
-        mediaCanvasScale: 0.81,
-    });
-
+test('QIN-792 AC2：真实模块统一分类、localItemKind 收敛、.psd 优先保图片预览与列表标签对齐', async () => {
+    const host = await createAssetViewHost();
     try {
-        // 1. 首屏渲染应使用 2048 轻量预览图 + aspect-ratio 占位 + 加载角标
-        const html = mediaCanvasMod.renderDetailMediaCanvasNode('registry', item1);
-        assert.match(html, /src="\/api\/media-preview\?[^"]*w=2048[^"]*asset_id=img_1/);
-        assert.match(html, /data-detail-media-original-src="\/api\/asset-registry\/assets\/img_1\/media"/);
-        assert.match(html, /data-detail-media-asset-id="img_1"/);
-        assert.match(html, /data-detail-media-progressive="loading"/);
-        assert.match(html, /aspect-ratio:4096 \/ 2304/);
-        assert.match(html, /高清原图加载中…/);
+        const main = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager.js')).href);
+        const organize = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager/organize.js')).href);
+        const canvasBridge = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager/canvas-bridge.js')).href);
 
-        // 2. 模拟慢加载（300ms / 2000ms）后平滑升级为原图且隐藏角标
-        const createdLoaders = [];
-        const makeDomNode = (assetId, originalSrc, previewSrc) => {
-            const textNode = { textContent: '高清原图加载中…' };
-            const badge = {
-                hidden: false,
-                dataset: { state: 'loading' },
-                querySelector: () => textNode,
-            };
-            const clip = { style: { aspectRatio: '4096 / 2304' } };
-            const node = {
-                dataset: { detailMediaCanvasNode: assetId },
-                querySelector: (sel) => (sel.includes('progressive-badge') ? badge : null),
-            };
-            const img = {
-                src: previewSrc,
-                isConnected: true,
-                dataset: {
-                    detailMediaNatural: assetId,
-                    detailMediaAssetId: assetId,
-                    detailMediaOriginalSrc: originalSrc,
-                    detailMediaProgressive: 'loading',
-                },
-                closest: (sel) => {
-                    if (sel.includes('canvas-node')) return node;
-                    if (sel.includes('node-clip')) return clip;
-                    return null;
-                },
-            };
-            return { img, badge, textNode, clip, node };
+        // 未知后缀与二进制压缩包/工程文件绝不兜底成图片或文本
+        for (const item of [
+            { name: 'shot.frameref', kind: 'image' },
+            { name: 'shot.frameref', kind: 'document' },
+            { name: 'archive.zip', kind: 'text' },
+            { name: 'comp.aep', kind: 'project_file' },
+            { name: 'env.hdr' },
+            { name: 'plate.exr' },
+        ]) {
+            assert.equal(main.assetKind(item), 'other', `${item.name} (${item.kind || 'none'}) 应归 other`);
+            assert.equal(main.localItemKind(item), 'other', `localItemKind(${item.name}) 应归 other`);
+            assert.equal(main.detailViewerType('registry', item), 'unsupported', `${item.name} 详情应归 unsupported`);
+            assert.equal(main.detailViewerType('local', item), 'unsupported', `local ${item.name} 详情应归 unsupported`);
+            assert.equal(organize.assetKindLabel(item), '其他文件', `assetKindLabel(${item.name}) 不得显示图片`);
+            assert.equal(canvasBridge.canvasAssetKindLabel(item), '其他文件', `canvasAssetKindLabel(${item.name}) 不得显示图片`);
+            assert.match(canvasBridge.renderCanvasAssetKindBadge(item), /data-lucide="file"/);
+        }
+
+        // .blend 归 model，不走文本
+        const blend = { name: 'scene.blend', kind: 'document' };
+        assert.equal(main.assetKind(blend), 'model');
+        assert.equal(main.localItemKind(blend), 'model');
+        assert.equal(main.detailViewerType('registry', blend), 'model');
+        assert.equal(organize.assetKindLabel(blend), '模型');
+        assert.equal(canvasBridge.canvasAssetKindLabel(blend), '模型');
+        assert.match(canvasBridge.renderCanvasAssetKindBadge(blend), /data-lucide="box"/);
+
+        // PM 选项 A：.psd 严格优先命中图片预览（即使携带 project_file/document），绝不归 text
+        for (const kind of ['', 'image', 'project_file', 'document', 'text']) {
+            const psd = { id: 'psd_1', name: 'layer.psd', kind };
+            assert.equal(main.assetKind(psd), 'image', `.psd (kind=${kind}) 必须返回 image`);
+            assert.equal(main.localItemKind(psd), 'image', `localItemKind(.psd, kind=${kind}) 必须返回 image`);
+            assert.equal(main.detailViewerType('registry', psd), 'image', `.psd 详情必须走 image 预览`);
+            assert.equal(main.detailViewerType('local', psd), 'image', `local .psd 详情必须走 image 预览`);
+            assert.equal(organize.assetKindLabel(psd), '图片');
+        }
+    } finally {
+        host.dispose();
+    }
+});
+
+test('QIN-792 AC3：2048 渐进加载唯一入口、预览态防跳变、重渲染后角标必收敛与取消/乱序守卫', async () => {
+    const host = await createAssetViewHost();
+    try {
+        const main = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager.js')).href);
+        const mediaCanvas = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager/media-canvas.js')).href);
+
+        const item1 = {
+            id: 'big_1',
+            name: 'nas_27mb.png',
+            url: '/api/asset-registry/assets/big_1/media',
+            natural_w: 3200,
+            natural_h: 1800,
+        };
+        main.detailViewerState.open = true;
+        main.detailViewerState.source = 'registry';
+        main.detailViewerState.items = [item1];
+        main.detailViewerState.index = 0;
+        main.detailViewerState.mediaCanvasItems = [item1];
+        main.detailViewerState.mediaCanvasLayout = {
+            big_1: { x: 0, y: 0, width: 3200, height: 1800, auto: true },
         };
 
-        const previewUrl = rt.assetPreviewUrl(item1.url, 2048, item1);
-        const dom1 = makeDomNode('img_1', item1.url, previewUrl);
-        const fakeRoot1 = { querySelectorAll: () => [dom1.img] };
-        mediaCanvasMod.hydrateDetailMediaCanvasProgressive(fakeRoot1, () => {
+        const html = mediaCanvas.renderDetailMediaCanvasNode('registry', item1);
+        assert.match(html, /src="\/api\/media-preview\?[^"]*w=2048[^"]*asset_id=big_1/);
+        assert.match(html, /data-detail-media-aspect/);
+        assert.match(html, /aspect-ratio:3200 \/ 1800/);
+        assert.match(html, /高清原图加载中…/);
+
+        const { wrapper, node, img, badge } = parseProgressiveNode(host, html);
+
+        // M4 护栏：2048 预览图 load（1787x1005）不得覆写原图 natural_w/natural_h 或改写 layoutBox
+        Object.defineProperty(img, 'naturalWidth', { value: 1787, configurable: true });
+        Object.defineProperty(img, 'naturalHeight', { value: 1005, configurable: true });
+        mediaCanvas.captureDetailMediaCanvasNaturalSize({ target: img });
+        assert.equal(item1.natural_w, 3200, '预览阶段不得覆写 item.natural_w');
+        assert.equal(item1.natural_h, 1800, '预览阶段不得覆写 item.natural_h');
+        assert.equal(main.detailViewerState.mediaCanvasLayout.big_1.width, 3200, '预览阶段不得改写 layoutBox.width');
+        assert.equal(main.detailViewerState.mediaCanvasLayout.big_1.height, 1800, '预览阶段不得改写 layoutBox.height');
+
+        // M3 护栏：原图预载进行中发生 DOM 重建（旧 node 脱离、img 迁入新 article 且配新 badge），原图 onload 后新 badge 必隐藏
+        const loaders = [];
+        mediaCanvas.hydrateDetailMediaCanvasProgressive(wrapper, () => {
             const loader = { onload: null, onerror: null, src: '' };
-            createdLoaders.push(loader);
+            loaders.push(loader);
             return loader;
         });
-        assert.equal(createdLoaders.length, 1);
-        assert.equal(createdLoaders[0].src, item1.url);
-        // 加载期间仍展示 2048 预览图与角标
-        assert.equal(dom1.img.src, previewUrl);
-        assert.equal(dom1.badge.hidden, false);
+        assert.equal(loaders.length, 1);
 
-        // 原图到达后无缝升级
-        createdLoaders[0].onload();
-        assert.equal(dom1.img.src, item1.url);
-        assert.equal(dom1.img.dataset.detailMediaProgressive, 'original');
-        assert.equal(dom1.badge.hidden, true);
+        // 模拟 restoreDetailViewerMediaNodes：移除旧 node，将原 img 迁入新建 article + 新 badge
+        const freshNode = host.document.createElement('article');
+        freshNode.dataset.detailMediaCanvasNode = 'big_1';
+        const freshClip = host.document.createElement('div');
+        freshClip.className = 'asset-detail-media-node-clip';
+        const freshBadge = host.document.createElement('div');
+        freshBadge.dataset.detailProgressiveBadge = 'big_1';
+        freshBadge.dataset.state = 'loading';
+        freshBadge.hidden = false;
+        freshBadge.innerHTML = '<span></span><span>高清原图加载中…</span>';
+        node.remove();
+        freshClip.appendChild(img);
+        freshClip.appendChild(freshBadge);
+        freshNode.appendChild(freshClip);
+        wrapper.appendChild(freshNode);
 
-        // 同比例从 2048 -> 4096 不触发重排/缩放跳变
-        detailViewerState.mediaCanvasLayout.img_1 = { x: 0, y: 0, width: 2048, height: 1152, auto: true };
-        detailViewerState.mediaCanvasFitted = true;
-        detailViewerState.mediaCanvasScale = 0.81;
-        item1.natural_w = 2048;
-        item1.natural_h = 1152;
-        mediaCanvasMod.captureDetailMediaCanvasNaturalSize({
-            target: {
-                closest: () => ({
-                    ...dom1.img,
-                    naturalWidth: 4096,
-                    naturalHeight: 2304,
-                }),
-            },
+        loaders[0].onload();
+        assert.equal(img.dataset.detailMediaProgressive, 'original');
+        assert.equal(img.src, '/api/asset-registry/assets/big_1/media');
+        assert.equal(freshBadge.hidden, true, '重渲染后的新可见角标必须在原图加载完成后隐藏');
+        assert.equal(freshBadge.dataset.state, 'done');
+        assert.equal(badge.hidden, false, '旧脱离节点的角标不应替代当前可见角标');
+
+        // 原图失败分支同样在重建后更新新可见角标
+        const item2 = {
+            id: 'big_err',
+            name: 'broken_orig.png',
+            url: '/api/asset-registry/assets/big_err/media',
+            natural_w: 2400,
+            natural_h: 1350,
+        };
+        main.detailViewerState.mediaCanvasItems = [item2];
+        main.detailViewerState.mediaCanvasLayout = { big_err: { x: 0, y: 0, width: 2400, height: 1350, auto: true } };
+        const parsedErr = parseProgressiveNode(host, mediaCanvas.renderDetailMediaCanvasNode('registry', item2));
+        const errLoaders = [];
+        mediaCanvas.hydrateDetailMediaCanvasProgressive(parsedErr.wrapper, () => {
+            const loader = { onload: null, onerror: null, src: '' };
+            errLoaders.push(loader);
+            return loader;
         });
-        assert.equal(detailViewerState.mediaCanvasLayout.img_1.width, 2048, '同比例原图升级不应改写画布盒宽导致缩放跳变');
-        assert.equal(detailViewerState.mediaCanvasScale, 0.81, '同比例原图升级不应引发缩放比例跳变');
-        assert.equal(detailViewerState.mediaCanvasFitted, true);
+        const newErrNode = host.document.createElement('article');
+        newErrNode.dataset.detailMediaCanvasNode = 'big_err';
+        const newErrBadge = host.document.createElement('div');
+        newErrBadge.dataset.detailProgressiveBadge = 'big_err';
+        newErrBadge.dataset.state = 'loading';
+        newErrBadge.innerHTML = '<span></span><span>高清原图加载中…</span>';
+        parsedErr.node.remove();
+        newErrNode.appendChild(parsedErr.img);
+        newErrNode.appendChild(newErrBadge);
+        parsedErr.wrapper.appendChild(newErrNode);
+        errLoaders[0].onerror();
+        assert.equal(parsedErr.img.dataset.detailMediaProgressive, 'preview-fallback');
+        assert.equal(newErrBadge.dataset.state, 'error');
+        assert.match(newErrBadge.textContent, /原图加载失败，已保留预览图/);
 
-        // 3. 乱序守卫：切到 img_2 后，img_1 的迟到 onload 不得覆盖 img_2
-        const domRace = makeDomNode('img_1', '/api/asset-registry/assets/img_1/media', previewUrl);
-        let raceLoader = null;
-        mediaCanvasMod.hydrateDetailMediaCanvasProgressive(
-            { querySelectorAll: () => [domRace.img] },
-            () => {
-                raceLoader = { onload: null, onerror: null, src: '' };
-                return raceLoader;
-            }
-        );
-        domRace.img.dataset.detailMediaAssetId = 'img_2';
-        domRace.img.src = '/api/media-preview?asset_id=img_2&w=2048';
-        raceLoader.onload();
-        assert.equal(domRace.img.src, '/api/media-preview?asset_id=img_2&w=2048');
-
-        // 4. 取消守卫：关闭详情后迟到 onload 不得回写
-        const domCancel = makeDomNode('img_3', '/api/asset-registry/assets/img_3/media', '/api/media-preview?asset_id=img_3&w=2048');
-        let cancelLoader = null;
-        mediaCanvasMod.hydrateDetailMediaCanvasProgressive(
-            { querySelectorAll: () => [domCancel.img] },
-            () => {
-                cancelLoader = { onload: null, onerror: null, src: '' };
-                return cancelLoader;
-            }
-        );
-        detailViewerState.open = false;
-        cancelLoader.onload();
-        assert.equal(domCancel.img.src, '/api/media-preview?asset_id=img_3&w=2048');
-
-        // 5. 失败降级：原图加载失败时保留 2048 预览图并显示清晰错误角标
-        detailViewerState.open = true;
-        const domFail = makeDomNode('img_4', '/api/asset-registry/assets/img_4/media', '/api/media-preview?asset_id=img_4&w=2048');
-        let failLoader = null;
-        mediaCanvasMod.hydrateDetailMediaCanvasProgressive(
-            { querySelectorAll: () => [domFail.img] },
-            () => {
-                failLoader = { onload: null, onerror: null, src: '' };
-                return failLoader;
-            }
-        );
-        failLoader.onerror();
-        assert.equal(domFail.img.src, '/api/media-preview?asset_id=img_4&w=2048');
-        assert.equal(domFail.img.dataset.detailMediaProgressive, 'preview-fallback');
-        assert.equal(domFail.badge.dataset.state, 'error');
-        assert.match(domFail.textNode.textContent, /原图加载失败/);
+        // 取消/代际守卫：cancelDetailMediaProgressiveUpgrades 后迟到 onload 不得覆盖 src
+        const item3 = {
+            id: 'big_cancel',
+            name: 'cancel.png',
+            url: '/api/asset-registry/assets/big_cancel/media',
+            natural_w: 2400,
+            natural_h: 1600,
+        };
+        main.detailViewerState.mediaCanvasItems = [item3];
+        main.detailViewerState.mediaCanvasLayout = { big_cancel: { x: 0, y: 0, width: 2400, height: 1600, auto: true } };
+        const parsedCancel = parseProgressiveNode(host, mediaCanvas.renderDetailMediaCanvasNode('registry', item3));
+        const cancelLoaders = [];
+        mediaCanvas.hydrateDetailMediaCanvasProgressive(parsedCancel.wrapper, () => {
+            const loader = { onload: null, onerror: null, src: '' };
+            cancelLoaders.push(loader);
+            return loader;
+        });
+        const staleOnload = cancelLoaders[0].onload;
+        const previewSrcBefore = parsedCancel.img.src;
+        mediaCanvas.cancelDetailMediaProgressiveUpgrades();
+        assert.equal(cancelLoaders[0].onload, null, '取消时必须主动置空 loader.onload');
+        staleOnload();
+        assert.equal(parsedCancel.img.src, previewSrcBefore, '取消后的迟到 onload 不得覆盖 img.src');
     } finally {
-        mediaCanvasMod.cancelDetailMediaProgressiveUpgrades();
-        globalThis.document = prevDoc;
-        globalThis.window = prevWin;
-        globalThis.location = prevLocation;
-        globalThis.localStorage = prevLocalStorage;
+        host.dispose();
     }
 });

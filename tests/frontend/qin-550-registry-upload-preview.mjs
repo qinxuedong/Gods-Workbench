@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
-import {readFileSync} from 'node:fs';
+import { createAssetViewHost } from './qin-602-asset-view-harness.mjs';
 import test from 'node:test';
 
 // QIN-550：上传素材（仅 stored_name 登记）预览与回读地址修复的静态契约。
@@ -23,10 +25,39 @@ test('AC3：normalizeRegistryAsset 对 stored_name 条目构造 /media 回读地
     assert.match(body, /QIN-550/);
 });
 
-test('AC3：assetPreviewUrl 的 asset_id 模式条件放宽为 item?.id && !item?.is_remote（QIN-792 演进）', () => {
-    const body = functionBody('assetPreviewUrl');
-    assert.match(body, /item\?\.id && !item\?\.is_remote/);
-    assert.match(body, /params\.set\('asset_id', String\(item\.id\)\)/);
+test('AC3：assetPreviewUrl 真实行为——本地资产（含仅 stored_name 或仅 id）走 asset_id 模式，远端资产回退 url 模式', async () => {
+    const host = await createAssetViewHost();
+    try {
+        const main = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager.js')).href);
+        const storedUrl = main.assetPreviewUrl('/api/asset-registry/assets/ast_550/media', 256, {
+            id: 'ast_550',
+            name: 'upload.png',
+            stored_name: 'upload.png',
+            is_remote: false,
+        });
+        assert.match(storedUrl, /^\/api\/media-preview\?/);
+        assert.match(storedUrl, /[?&]asset_id=ast_550(?:&|$)/);
+        assert.doesNotMatch(storedUrl, /[?&]url=/);
+
+        const minimalLocalUrl = main.assetPreviewUrl('/api/asset-registry/assets/ast_792/media', 512, {
+            id: 'ast_792',
+            name: 'shot.webp',
+        });
+        assert.match(minimalLocalUrl, /^\/api\/media-preview\?/);
+        assert.match(minimalLocalUrl, /[?&]asset_id=ast_792(?:&|$)/);
+        assert.doesNotMatch(minimalLocalUrl, /[?&]url=/);
+
+        const remoteUrl = main.assetPreviewUrl('/api/asset-registry/assets/ast_remote/media', 256, {
+            id: 'ast_remote',
+            name: 'remote.png',
+            is_remote: true,
+        });
+        assert.match(remoteUrl, /^\/api\/media-preview\?/);
+        assert.match(remoteUrl, /[?&]url=/);
+        assert.doesNotMatch(remoteUrl, /[?&]asset_id=/);
+    } finally {
+        host.dispose();
+    }
 });
 
 test('AC3：assetVideoUrl 同族条件对齐，上传视频走 asset_id 转码模式', () => {

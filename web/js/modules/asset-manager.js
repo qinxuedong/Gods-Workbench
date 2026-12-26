@@ -934,7 +934,7 @@ Know it will pass,
 
 And strength you will gain.`;
 const ASSET_EDITABLE_TEXT_EXTENSIONS = new Set(['txt','md','markdown','csv','tsv','json','xml','yaml','yml','html','htm','srt','vtt','ass','ssa']);
-const ASSET_IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','ai','cdr']); const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','ai','cdr']); const ASSET_BINARY_NON_TEXT_EXTENSIONS = new Set(['zip','psd','aep']);
+const ASSET_IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr']); const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr']); const ASSET_BINARY_NON_TEXT_EXTENSIONS = new Set(['zip','aep']);
 const ASSET_PREVIEW_EXTENSIONS = new Set(['jxl',...ASSET_IMAGE_EXTENSIONS,...ASSET_DOCUMENT_PREVIEW_EXTENSIONS,...ASSET_3D_PREVIEW_EXTENSIONS,...ASSET_FONT_PREVIEW_EXTENSIONS,...ASSET_AUDIO_PREVIEW_EXTENSIONS]);
 const ASSET_BROWSER_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','svg','avif']);
 const ASSET_VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','m4v','avi','mkv','flv','mts','m2ts','wmv','mpeg','mpg','ts','mxf','vob','ogv','3gp']);
@@ -1860,13 +1860,13 @@ function assetKind(item){
     if(workflowSourceId(item)) return 'workflow';
     const url = String(item?.url || '').toLowerCase(), ext = assetFileExtension(item);
     const kind = String(item?.kind || item?.type || '').toLowerCase(), mime = String(item?.mime_type || item?.mimeType || item?.mime || item?.content_type || item?.metadata?.mime_type || '').toLowerCase();
-    if(kind.includes('video') || ASSET_VIDEO_EXTENSIONS.has(ext) || mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video';
-    if(kind.includes('audio') || ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(ext) || mime.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/.test(url)) return 'audio';
-    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(ext) || kind === 'lut') return 'lut'; if(ASSET_3D_PREVIEW_EXTENSIONS.includes(ext) || kind === 'model') return 'model';
-    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(ext) || kind === 'font') return 'font';
-    if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(ext)) return 'other';
-    if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(ext) || ASSET_OFFICE_PREVIEW_EXTENSIONS.has(ext) || ext === 'pdf' || kind.includes('text') || kind.includes('workflow') || kind.includes('document') || /\.(txt|json|csv|srt|vtt|md)(\?|#|$)/.test(url)) return 'text';
-    return (ASSET_IMAGE_EXTENSIONS.has(ext) || mime.startsWith('image/') || (!ext && kind === 'image')) ? 'image' : 'other';
+    if(ASSET_VIDEO_EXTENSIONS.has(ext)) return 'video'; if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(ext)) return 'audio';
+    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(ext)) return 'lut'; if(ASSET_3D_PREVIEW_EXTENSIONS.includes(ext)) return 'model';
+    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(ext)) return 'font'; if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(ext)) return 'other';
+    if(ASSET_IMAGE_EXTENSIONS.has(ext)) return 'image'; if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(ext) || ASSET_OFFICE_PREVIEW_EXTENSIONS.has(ext) || ext === 'pdf') return 'text';
+    if(mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video'; if(mime.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/.test(url)) return 'audio';
+    if(mime.startsWith('image/')) return 'image'; if(/\.(txt|json|csv|srt|vtt|md)(\?|#|$)/.test(url)) return 'text';
+    return kind.includes('video') ? 'video' : kind.includes('audio') ? 'audio' : kind === 'lut' ? 'lut' : kind === 'model' ? 'model' : kind === 'font' ? 'font' : (!ext && (kind.includes('text') || kind.includes('workflow') || kind.includes('document'))) ? 'text' : (!ext && kind === 'image') ? 'image' : 'other';
 }
 function assetClassificationEntriesForLibrary(lib=activeAssetLibrary()){
     const items = [];
@@ -1966,8 +1966,8 @@ function workflowThumb(item){
     return `<div class="asset-file-icon workflow-file-icon"><i data-lucide="workflow"></i><span>${escapeHtml(workflowKindLabel(item))}</span></div>`;
 }
 function localItemKind(item){
-    // 共享文件夹的 item 已带 kind；兜底复用统一 assetKind 映射，不再把未知扩展名误判为图片
-    if(item && item.kind) return item.kind;
+    // 统一收敛到 assetKind：显式扩展名集合优先于宽泛 kind 字符串，未知与二进制不兜底成图片
+    if(!item || typeof item !== 'object') return 'other';
     return assetKind(item);
 }
 function localObjectUrl(item){
@@ -11380,19 +11380,20 @@ function detailViewerUrl(source, item={}){
 function detailViewerType(source, item={}){
     if(workflowSourceId(item)) return 'workflow';
     const extension = assetFileExtension(item);
-    const kind = source === 'local' ? String(item.kind || localItemKind(item)).toLowerCase() : assetKind(item);
+    const kind = source === 'local' ? localItemKind(item) : assetKind(item);
     if(source === 'prompt') return 'text';
     if(source === 'workflow') return extension === 'json' ? 'text' : 'unsupported';
-    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(extension) || kind === 'lut') return 'lut';
-    if(ASSET_3D_PREVIEW_EXTENSIONS.includes(extension) || kind === 'model') return 'model';
-    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(extension) || kind === 'font') return 'font';
-    if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(extension) || kind === 'audio') return 'audio';
-    if(ASSET_VIDEO_EXTENSIONS.has(extension) || kind === 'video') return 'video';
+    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(extension)) return 'lut';
+    if(ASSET_3D_PREVIEW_EXTENSIONS.includes(extension)) return 'model';
+    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(extension)) return 'font';
+    if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(extension)) return 'audio';
+    if(ASSET_VIDEO_EXTENSIONS.has(extension)) return 'video';
     if(extension === 'pdf') return 'pdf';
     if(ASSET_OFFICE_PREVIEW_EXTENSIONS.has(extension)) return 'office';
     if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(extension)) return 'unsupported';
-    if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(extension) || kind === 'text') return 'text';
-    if(ASSET_IMAGE_EXTENSIONS.has(extension) || kind === 'image') return 'image';
+    if(ASSET_IMAGE_EXTENSIONS.has(extension)) return 'image';
+    if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(extension)) return 'text';
+    if(kind === 'lut' || kind === 'model' || kind === 'font' || kind === 'audio' || kind === 'video' || kind === 'text' || kind === 'image') return kind;
     return 'unsupported';
 }
 function detailViewerSourceLabel(source, item={}){
@@ -11659,6 +11660,7 @@ function detailImageVersionSelection(item,versions=[]){
 }
 async function loadDetailImageVersions(item=detailActiveImageItem(),force=false){
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
+    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
     document.querySelector('[data-registry-session-notice]')?.remove();
     const assetId=detailImageVersionAssetId(item);
     if(!assetId){
@@ -12243,7 +12245,7 @@ document.addEventListener('error', event => {
     queueMicrotask(() => replaceImageWithPreviewUnavailable(image));
 }, true);
 
-// ===== QIN-792：不支持预览格式详情卡片与渐进加载样式（置于 6355 行之后以保持存量 select 行号基线） =====
+// ===== QIN-792：不支持预览格式详情卡片与渐进加载样式 =====
 function ensureQin792PreviewStyles(){
     if(typeof document === 'undefined' || !document.head) return;
     if(document.getElementById('gw-qin-792-preview-styles')) return;
@@ -12365,6 +12367,13 @@ html[data-theme="light"] .asset-detail-unsupported-actions a.hw-btn {
     border-color: rgba(15, 23, 42, 0.2);
     background: #eef2f6;
     color: #0f172a;
+}
+.asset-detail-media-node-clip[data-detail-media-aspect] {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    max-height: 100%;
 }
 .asset-detail-progressive-badge {
     position: absolute;
