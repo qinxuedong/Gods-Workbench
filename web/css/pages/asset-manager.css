@@ -1,4 +1,4 @@
-@import url('/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026');
+﻿@import url('/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026');
 
 * { box-sizing:border-box; }
 body { margin:0; min-height:100vh; overflow:hidden; background:var(--page); color:var(--text); font-family: var(--gw-font-body); }
@@ -2942,7 +2942,8 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-card-recycle:disabled { opacity: 0; cursor: not-allowed; }
 .registry-card:is(.active, .selected) > .registry-card-recycle:disabled { opacity: .34; pointer-events: auto; }
 .registry-card.is-deleting { opacity: .46; filter: grayscale(.65); pointer-events: none; transition: opacity .14s ease, filter .14s ease; }
-.registry-card.is-deleting > .registry-card-recycle { opacity: .45; pointer-events: none; cursor: progress; }
+.registry-card.is-deleting > .registry-card-recycle,
+.registry-card:is(.active, .selected).is-deleting > .registry-card-recycle:disabled { opacity: .45; pointer-events: none; cursor: progress; }
 .registry-card-recycle svg,
 .registry-card-recycle [data-lucide] {
     width: 13px !important;
@@ -3406,6 +3407,8 @@ body.studio-theme-dark .asset-detail-video-dock .asset-detail-video-volume input
 .registry-list-path .registry-list-recycle:disabled { opacity:0; pointer-events:none; cursor:not-allowed; }
 .registry-list-row:is(.active, .selected) .registry-list-recycle:disabled { opacity:.34; pointer-events:auto; }
 .registry-list-row.is-deleting { opacity:.46; filter:grayscale(.65); pointer-events:none; transition:opacity .14s ease, filter .14s ease; }
+.registry-list-row.is-deleting .registry-list-recycle,
+.registry-list-row:is(.active, .selected).is-deleting .registry-list-recycle:disabled { opacity:.45; pointer-events:none; cursor:progress; }
 .registry-layout-list .registry-assets-scroll { overflow-x:auto; }
 /* 【QIN-534】底部批量抽屉黑金硬件重构：彻底移除 var(--strong) 亮黄实底与橙红点缀，
    改为深黑微透金属毛玻璃容器 + 暗金描边，按钮组走标准黑金硬件微胶囊（hw-btn）。 */

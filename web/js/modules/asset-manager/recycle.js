@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * SPDX-License-Identifier: FSL-1.1-Apache-2.0
  *
@@ -69,16 +69,23 @@ import { GW_DEFERRED } from './state.js';
 
 let registryRecycleState = {open:false, assetId:'', busy:false, dontAsk:false, error:''};
 let registryRecyclerSetupAssetId = '';
-let recycleGeneration = 0;
+let recycleInvalidateEpoch = 0;
+let recycleDialogGeneration = 0;
 let recycleListGeneration = 0;
-let recycleMutationController;
+let deleteOpSeq = 0;
+const activeDeleteOperations = new Map();
 let storageSettingsHydrateController;
 const RECYCLE_SUCCESS_TOAST_MS = 3000;
 function invalidateRecycleOperations(){
-    recycleGeneration += 1;
+    recycleInvalidateEpoch += 1;
+    recycleDialogGeneration += 1;
     recycleListGeneration += 1;
-    recycleMutationController?.abort();
+    for(const op of activeDeleteOperations.values()){
+        op?.controller?.abort();
+    }
+    activeDeleteOperations.clear();
     storageSettingsHydrateController?.abort();
+    storageSettingsHydrateController = undefined;
     clearDeletingRegistryAssets();
     closeRegistryRecyclerSetupDialog();
     closeRegistryRecycleDialog(true);
@@ -89,19 +96,23 @@ function hasCachedStorageSettings(){
     if(storageSettingsState?.revision != null && Number.isFinite(Number(storageSettingsState.revision))) return true;
     return Object.keys(storageSettingsState?.dirs || {}).some(key => Boolean(String(storageSettingsState.dirs[key] || '').trim()));
 }
-function hydrateStorageSettingsInBackground(assetId, generation){
+function hydrateStorageSettingsInBackground(assetId, dialogGeneration){
     if(hasCachedStorageSettings()) return;
     storageSettingsHydrateController?.abort();
+    const epoch = recycleInvalidateEpoch;
     const controller = new AbortController();
     storageSettingsHydrateController = controller;
     Promise.resolve(apiJsonResponse(assetManagerApi.getStorageSettings({signal:controller.signal}))).then(settings => {
-        if(generation !== recycleGeneration) return;
+        if(epoch !== recycleInvalidateEpoch) return;
         applyStorageSettingsData(settings || {});
+        if(dialogGeneration !== recycleDialogGeneration) return;
         if(!registryRecycleState.open || registryRecycleState.assetId !== assetId) return;
         const item = registryAssets.find(value => value.id === assetId) || (registryDetail?.id === assetId ? registryDetail : null);
         const pathCode = document.querySelector('#registryRecycleOverlay .registry-recycle-body code');
         if(item && pathCode) pathCode.textContent = registryRecyclerPath(item);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+        if(storageSettingsHydrateController === controller) storageSettingsHydrateController = undefined;
+    });
 }
 function registryRecyclerPath(item={}){
     const configured = String(storageSettingsState.dirs?.trash || '').trim().replace(/[\\/]+$/, '');
@@ -191,8 +202,8 @@ function renderRegistryRecycleDialog(){
 async function openRegistryRecycleDialog(assetId){
     const item = registryAssets.find(value => value.id === assetId) || (registryDetail?.id === assetId ? registryDetail : null);
     if(!item || item.is_remote || !registryCanRecycle(item) || isRegistryAssetDeleting(assetId)) return;
-    const generation = ++recycleGeneration;
     if(!readStoredBoolean(ASSET_REGISTRY_RECYCLE_SETUP_KEY, false)){
+        recycleDialogGeneration += 1;
         registryRecyclerSetupAssetId = assetId;
         renderRegistryRecyclerSetupDialog();
         return;
@@ -201,28 +212,36 @@ async function openRegistryRecycleDialog(assetId){
         await recycleRegistryAsset(assetId, true);
         return;
     }
+    const dialogGeneration = ++recycleDialogGeneration;
     registryRecycleState = {open:true, assetId, busy:false, dontAsk:false, error:''};
     renderRegistryRecycleDialog();
-    hydrateStorageSettingsInBackground(assetId, generation);
+    hydrateStorageSettingsInBackground(assetId, dialogGeneration);
 }
 async function recycleRegistryAsset(assetId, silent=false){
-    if(!assetId || isRegistryAssetDeleting(assetId) || registryRecycleBinState.restoringId) return;
-    const generation = ++recycleGeneration;
-    recycleMutationController?.abort();
+    const targetId = String(assetId || '');
+    if(!targetId || isRegistryAssetDeleting(targetId) || activeDeleteOperations.has(targetId) || registryRecycleBinState.restoringId) return;
+    const token = ++deleteOpSeq;
+    const epoch = recycleInvalidateEpoch;
     const controller = new AbortController();
-    recycleMutationController = controller;
-    setRegistryAssetDeleting(assetId, true);
-    registryRecycleState = {...registryRecycleState, open:!silent, assetId, busy:true, error:''};
-    if(!silent) renderRegistryRecycleDialog();
+    activeDeleteOperations.set(targetId, {token, epoch, controller, silent});
+    const isOpActive = () => epoch === recycleInvalidateEpoch && activeDeleteOperations.get(targetId)?.token === token;
+    const isDialogOwnedByThis = () => registryRecycleState.open && registryRecycleState.assetId === targetId;
+    setRegistryAssetDeleting(targetId, true);
+    if(!silent){
+        registryRecycleState = {...registryRecycleState, open:true, assetId:targetId, busy:true, error:''};
+        renderRegistryRecycleDialog();
+    } else if(isDialogOwnedByThis()){
+        registryRecycleState = {...registryRecycleState, busy:true, error:''};
+        renderRegistryRecycleDialog();
+    }
     const finishLocalRemoval = (message, nextRevision) => {
-        closeRegistryRecycleDialog(true);
-        const removal = applyLocalRegistryAssetRemoval(assetId, {revision:nextRevision});
-        setRegistryAssetDeleting(assetId, false);
+        if(isDialogOwnedByThis()) closeRegistryRecycleDialog(true);
+        const removal = applyLocalRegistryAssetRemoval(targetId, {revision:nextRevision});
         showAssetNotice(message, 'success', RECYCLE_SUCCESS_TOAST_MS);
         setStatus(message);
         if(removal.remainingCount === 0 && removal.hasMore){
             Promise.resolve(refreshRegistryAssets(false)).then(() => {
-                if(generation !== recycleGeneration) return;
+                if(epoch !== recycleInvalidateEpoch) return;
                 render();
             }).catch(() => {});
         }
@@ -238,7 +257,7 @@ async function recycleRegistryAsset(assetId, silent=false){
         try {
             data = await sendDeleteRequest(requireExpectedVersion(registryStatus.revision, '资产注册表'));
         } catch(firstErr){
-            if(generation !== recycleGeneration) return;
+            if(!isOpActive()) return;
             if(Number(firstErr?.status) === 404){
                 finishLocalRemoval('该素材已不在列表中，已同步移除');
                 return;
@@ -246,9 +265,9 @@ async function recycleRegistryAsset(assetId, silent=false){
             if(Number(firstErr?.status) === 409 && firstErr?.code === 'VERSION_CONFLICT'){
                 const [statusRes, assetRes] = await Promise.allSettled([
                     apiJsonResponse(assetManagerApi.getRegistryStatus({signal:controller.signal})),
-                    apiJsonResponse(assetManagerApi.getRegistryAsset(assetId, {signal:controller.signal})),
+                    apiJsonResponse(assetManagerApi.getRegistryAsset(targetId, {signal:controller.signal})),
                 ]);
-                if(generation !== recycleGeneration) return;
+                if(!isOpActive()) return;
                 const latestRevision = statusRes.status === 'fulfilled' ? Number(statusRes.value?.revision) : NaN;
                 const hasValidRevision = Number.isSafeInteger(latestRevision) && latestRevision >= 1;
                 if(assetRes.status === 'rejected' && Number(assetRes.reason?.status) === 404){
@@ -260,7 +279,7 @@ async function recycleRegistryAsset(assetId, silent=false){
                     try {
                         data = await sendDeleteRequest(latestRevision);
                     } catch(retryErr){
-                        if(generation !== recycleGeneration) return;
+                        if(!isOpActive()) return;
                         if(Number(retryErr?.status) === 404){
                             finishLocalRemoval('该素材已不在列表中，已同步移除', latestRevision);
                             return;
@@ -277,21 +296,25 @@ async function recycleRegistryAsset(assetId, silent=false){
                 throw firstErr;
             }
         }
-        if(generation !== recycleGeneration) return;
+        if(!isOpActive()) return;
         const success = `已移入 god-recycler${Number(data.recycled?.removed_previews || 0) ? `，清理 ${Number(data.recycled.removed_previews)} 个缓存` : ''}`;
         finishLocalRemoval(success, Number(data?.revision));
     } catch(err){
-        if(generation !== recycleGeneration) return;
-        setRegistryAssetDeleting(assetId, false);
+        if(!isOpActive()) return;
         const errorMessage = err?.message || '移入回收站失败';
-        registryRecycleState = {...registryRecycleState, open:!silent, busy:false, error:errorMessage};
-        if(silent){
+        if(silent || !isDialogOwnedByThis()){
             showAssetNotice(errorMessage, 'error', 0);
             setStatus(errorMessage);
         } else {
+            registryRecycleState = {...registryRecycleState, open:true, assetId:targetId, busy:false, error:errorMessage};
             renderRegistryRecycleDialog();
         }
         throw err;
+    } finally {
+        if(activeDeleteOperations.get(targetId)?.token === token){
+            activeDeleteOperations.delete(targetId);
+            setRegistryAssetDeleting(targetId, false);
+        }
     }
 }
 async function confirmRegistryRecycle(){
