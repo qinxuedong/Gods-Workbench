@@ -8231,6 +8231,23 @@ def find_purge_candidate_asset_ids(
     return matched
 
 
+def count_assets_for_storage_root(storage_root_id: str, root_id: str = "") -> int:
+    """按 storage_root_id 与 root_id 双键统计归属资产总数（包含历史已移除根记录）。"""
+    target_ids = {str(item).strip() for item in (storage_root_id, root_id) if str(item or "").strip()}
+    if not target_ids:
+        return 0
+    raw = readonly_registry_snapshot()
+    count = 0
+    for asset in (raw.get("assets") or {}).values():
+        if not isinstance(asset, dict):
+            continue
+        rid = str(asset.get("root_id") or "").strip()
+        sid = str(asset.get("storage_root_id") or "").strip()
+        if (rid and rid in target_ids) or (sid and sid in target_ids):
+            count += 1
+    return count
+
+
 def purge_root_records(
     root_id: str,
     *,

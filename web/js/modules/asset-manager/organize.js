@@ -1344,43 +1344,43 @@ function acceptedAssetIndexJobId(result){
 async function attachPathToAssetBoard(boardId, sourceName, path, options={}){
     const cleanPath = String(path || '').trim();
     if(!cleanPath) throw new Error('未填写素材路径，已跳过索引');
-    // QIN-596 AC3：添加管道先经允许根保障（QIN-522 管道）：命中已移除允许根先弹
-    // 确认恢复；取消 → 返回 null，不写任何数据。系统目录拒绝清单在 ensure 入口
-    // 拒绝并提示原因。非管理员不尝试写允许根，登记 403 统一提示联系管理员。
-    const allowed = options.atomicRegistration
-        ? true
-        : await ensureCreateLibraryPathAllowedRoot(cleanPath);
-    if(!allowed) return null;
+    // QIN-789（M4/M7）：先只读探测物理等价根并完成复用确认，显式新建分支才写允许根；
+    // 全程透传代际守卫 isStale，外层关闭或用户取消时零写入、零孤儿弹窗。
+    const isStale = typeof options?.isStale === 'function' ? options.isStale : () => false;
     const settings = await apiJsonResponse(assetManagerApi.getStorageSettings());
+    if(isStale()) return null;
     applyStorageSettingsData(settings || {});
     const known = localLibraries.find(lib => pathCompareKey(lib.path) === pathCompareKey(cleanPath));
     let source = known ? {id:known.id, name:storageCleanName(sourceName || known.name, known.name), path:known.path} : null;
     let accepted = null;
     if(!source){
-        let suggestionData = null;
-        try {
-            suggestionData = await apiJsonResponse(assetManagerApi.getRootAliasSuggestions({path:cleanPath}));
-        } catch(_) {
-            suggestionData = null;
-        }
+        // QIN-789：物理等价根建议查询不再静默吞错；命中活跃/历史 removed 根强制确认复用。
+        const suggestionData = await fetchPhysicalRootAliasSuggestions(cleanPath);
+        if(isStale()) return null;
         const candidates = Array.isArray(suggestionData?.candidates) ? suggestionData.candidates : [];
+        let forceCreateNew = false;
         if(candidates.length){
             if(options?.silentMigration){
                 const aliasErr = new Error('发现映射盘/UNC 别名候选，请手动添加资源文件夹并确认');
                 aliasErr.migrationCode = 'ALIAS_SUGGESTION';
                 throw aliasErr;
             }
-            const choice = await confirmRootAliasSuggestion(cleanPath, candidates, suggestionData?.revision);
-            if(!choice?.confirmation?.bound) return null;
-            const saved = await apiJsonResponse(assetManagerApi.getStorageSettings());
-            applyStorageSettingsData(saved || {});
-            const registered = localLibraries.find(lib => String(lib.id) === String(choice.candidate.storage_root_id));
-            source = {
-                id:choice.candidate.storage_root_id,
-                name:storageCleanName(sourceName || choice.candidate.name, choice.candidate.name || '用户素材'),
-                path:registered?.path || cleanPath,
-            };
+            const choice = await confirmPhysicalRootReuseModal(cleanPath, candidates, suggestionData?.revision, {isStale, signal:options?.signal});
+            if(!choice || isStale()) return null;
+            if(choice.action === 'create_new'){
+                forceCreateNew = true;
+            } else if(choice?.confirmation?.bound){
+                source = await finalizeReusedPhysicalRoot(choice, sourceName, cleanPath, {isStale});
+                if(!source || isStale()) return null;
+            } else {
+                return null;
+            }
+        }
+        if(source && !forceCreateNew){ void 0;
         } else {
+            const allowed = options.atomicRegistration ? true : await ensureCreateLibraryPathAllowedRoot(cleanPath);
+            if(!allowed) return null;
+            if(isStale()) return null;
             const id = storageNewExtraId();
             const cleanName = storageCleanName(sourceName, '用户素材');
             // QIN-596 §6.1：attemptKey 挂确认会话——同会话自动重试复用同一键，
@@ -1509,7 +1509,7 @@ function closeBoardSourceModal(){
     // 成功文案 / 刷新 / 侧栏重绘；已在途的请求允许服务端完成（阶段B），真实
     // 状态由下次 facets/settings 刷新恢复。
     boardSourceState.generation = Number(boardSourceState.generation || 0) + 1;
-    boardSourceState.abortController?.abort?.(); boardSourceState.abortController = null; boardSourceState.saving = false;
+    boardSourceState.abortController?.abort?.(); boardSourceState.abortController = null; closeActivePhysicalRootReuseModal(); boardSourceState.saving = false;
     boardSourceState.picking = false;
     boardSourceState.validating = false;
     boardSourceState.error = '';
@@ -1546,7 +1546,7 @@ async function confirmBoardSource(options={}){
             if(Number(boardSourceState.generation || 0) !== generation) return;
         } else {
             if(!path){ boardSourceState.error = '请输入素材路径'; setStatus(boardSourceState.error); return; }
-            source = await attachPathToAssetBoard('', name, path, options);
+            options = {...options, isStale: () => Number(boardSourceState.generation || 0) !== generation, signal: boardSourceState.abortController?.signal}; source = await attachPathToAssetBoard('', name, path, options);
             if(Number(boardSourceState.generation || 0) !== generation) return;
         }
         if(!source) return;
@@ -1563,7 +1563,7 @@ async function confirmBoardSource(options={}){
         void refreshRegistryFacetData().catch(() => null);
         notifyShellTreeSnapshot();
         render();
-        setStatus(`已受理资源文件夹“${source.name}”，正在建立索引`);
+        setStatus(source.refreshWarning || `已受理资源文件夹“${source.name}”，正在建立索引`);
         if(source?.job_id){
             waitForAssetIndexJob(source.job_id, source.name).catch(() => {}); waitForIndexedAssetSnapshot(source.job_id, source.name).catch(() => {});
         }
@@ -3778,6 +3778,7 @@ export {
     closeBoardSourceModal,
     closeCreateLibraryModal,
     closeCustomBoardFolderCreateModal,
+    confirmPhysicalRootReuseModal,
     copyDetailVideoFrameToClipboard,
     currentAssetItems,
     currentPromptItems,
@@ -3837,4 +3838,202 @@ async function waitForIndexedAssetSnapshot(jobId, sourceName='素材库'){
         await new Promise(resolve => setTimeout(resolve, 500));
     }
     return null;
+}
+
+// QIN-789：别名建议查询（不吞 4xx/5xx）、复用后刷新/增量索引与黑金确认浮窗（GW-UI-FW-01 / GW-UI-THM-01）。
+// 追加在文件末尾，保持前文 QIN-631 原生下拉白名单精确行号零偏移。
+let activePhysicalRootReuseCloser = null;
+function closeActivePhysicalRootReuseModal(){
+    const fn = activePhysicalRootReuseCloser;
+    activePhysicalRootReuseCloser = null;
+    if(typeof fn === 'function'){
+        try { fn(); } catch(_) {}
+    }
+}
+
+async function fetchPhysicalRootAliasSuggestions(cleanPath){
+    try {
+        return await apiJsonResponse(assetManagerApi.getRootAliasSuggestions({path:cleanPath}));
+    } catch(err) {
+        if(err?.code === 'PATH_OUTSIDE_ALLOWED_ROOTS'){
+            const permErr = new Error('该文件夹尚未授权，请联系管理员');
+            permErr.migrationCode = 'PERMISSION_DENIED';
+            throw permErr;
+        }
+        throw err;
+    }
+}
+
+async function finalizeReusedPhysicalRoot(choice, sourceName, cleanPath, options={}){
+    const isStale = typeof options?.isStale === 'function' ? options.isStale : () => false;
+    if(isStale()) return null;
+    const targetId = String(choice?.confirmation?.storage_root_id || choice?.candidate?.storage_root_id || '');
+    const fallbackName = storageCleanName(sourceName || choice?.confirmation?.name || choice?.candidate?.name, choice?.candidate?.name || '用户素材');
+    let refreshWarning = '';
+    try {
+        const saved = await apiJsonResponse(assetManagerApi.getStorageSettings());
+        if(isStale()) return null;
+        applyStorageSettingsData(saved || {});
+    } catch(_) {
+        if(isStale()) return null;
+        refreshWarning = `已关联/恢复已有根“${fallbackName}”，但刷新存储设置失败，请手动刷新`;
+    }
+    const registered = localLibraries.find(lib => String(lib.id) === targetId);
+    const source = {
+        id:targetId,
+        name:storageCleanName(sourceName || choice?.confirmation?.name || choice?.candidate?.name, choice?.candidate?.name || '用户素材'),
+        path:registered?.path || cleanPath,
+    };
+    if(isStale()) return null;
+    if(!refreshWarning){
+        setStatus(`已复用已有根“${source.name}”，正在增量对齐索引…`);
+    }
+    try {
+        const reindexed = await reindexAssetSource(source.id);
+        if(isStale()) return null;
+        source.job_id = acceptedAssetIndexJobId(reindexed);
+    } catch(_) {
+        if(isStale()) return null;
+        refreshWarning = refreshWarning || `已关联/恢复已有根“${source.name}”，但触发增量索引失败，请手动刷新或重建索引`;
+    }
+    if(refreshWarning){
+        source.refreshWarning = refreshWarning;
+    }
+    return source;
+}
+
+function confirmPhysicalRootReuseModal(path, candidates, expectedVersion, options={}){
+    const isStale = typeof options?.isStale === 'function' ? options.isStale : () => false;
+    if(isStale()) return Promise.resolve(null);
+    return new Promise(resolve => {
+        const list = Array.isArray(candidates) ? candidates : [];
+        const previousFocus = typeof document !== 'undefined' ? document.activeElement : null;
+        const overlay = document.createElement('div');
+        overlay.className = 'storage-settings-overlay root-alias-confirm-overlay';
+        const itemsHtml = list.map(candidate => {
+            const isRemoved = String(candidate.root_status || '') === 'removed';
+            const statusText = isRemoved ? '历史已移除根' : '当前活跃根';
+            const count = Number(candidate.asset_count || 0);
+            const name = escapeHtml(candidate.name || candidate.storage_root_id || '已有来源');
+            const btnLabel = list.length > 1
+                ? `关联/恢复「${name}」（保留原资产 ID 与画布引用）`
+                : '关联/恢复已有根（保留原资产 ID 与画布引用）';
+            return `<div class="root-alias-candidate-row" data-root-alias-item="${escapeAttr(candidate.storage_root_id)}" data-root-status="${escapeAttr(isRemoved ? 'removed' : 'active')}" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--border, var(--gw-border));border-radius:6px;background:var(--gw-control-bg, var(--card));">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
+                    <strong>${name}</strong>
+                    <span style="font-size:var(--gw-type-body-sm);line-height:var(--gw-leading-body-sm);color:var(--text-muted, var(--gw-text-muted));">${statusText} · ${count} 条已有资产</span>
+                </div>
+                <button class="hw-btn hw-btn-gold" type="button" data-root-alias-confirm="${escapeAttr(candidate.storage_root_id)}" style="width:100%;justify-content:center;">${btnLabel}</button>
+            </div>`;
+        }).join('');
+        overlay.innerHTML = `<section class="board-source-modal" data-floating-content role="dialog" aria-modal="true" aria-labelledby="rootAliasConfirmTitle" style="max-width:560px;width:min(560px, calc(100vw - 32px));">
+            <header class="storage-settings-head">
+                <div>
+                    <strong id="rootAliasConfirmTitle">检测到同一物理目录的已有素材根</strong>
+                    <p class="root-alias-confirm-subtitle" style="margin:4px 0 0;font-size:var(--gw-type-body-sm);line-height:var(--gw-leading-body-sm);color:var(--text-muted, var(--gw-text-muted));">建议优先关联或恢复已有根，保留原有 asset_id 与画布/项目引用。</p>
+                </div>
+                <button class="hw-btn" type="button" data-root-alias-cancel data-root-alias-close aria-label="关闭" title="关闭"><i data-lucide="x"></i></button>
+            </header>
+            <p class="board-create-summary" style="word-break:break-word;">${escapeHtml(path)}</p>
+            <div class="root-alias-candidate-list" style="display:flex;flex-direction:column;gap:10px;margin:10px 0;">${itemsHtml}</div>
+            <p class="root-alias-warning-note" role="note" style="font-size:var(--gw-type-body-sm);line-height:var(--gw-leading-body-sm);margin:8px 0;color:var(--gw-warning, var(--gold-primary));">警示：若选择新建独立副本，系统将为同一批文件生成全新 asset_id，导致重复索引且既有画布引用不会自动衔接。</p>
+            <div class="board-create-error" data-root-alias-error role="alert" style="display:none;"></div>
+            <div class="board-create-actions" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:12px;">
+                <button class="hw-btn" type="button" data-root-alias-create-new>仍新建独立副本（显式警示将产生重复索引）</button>
+                <button class="hw-btn" type="button" data-root-alias-cancel>取消</button>
+            </div>
+        </section>`;
+        document.body.appendChild(overlay);
+
+        let finished = false;
+        let busy = false;
+        const setBusy = flag => {
+            busy = Boolean(flag);
+            for(const btn of overlay.querySelectorAll('button')){
+                btn.disabled = busy;
+            }
+        };
+        const showError = msg => {
+            const errEl = overlay.querySelector('[data-root-alias-error]');
+            if(!errEl) return;
+            errEl.textContent = String(msg || '素材路径别名确认失败');
+            errEl.style.display = 'flex';
+        };
+        const onKeydown = event => {
+            if(event.key === 'Escape' && !busy){
+                event.preventDefault();
+                close(null);
+            }
+        };
+        const close = value => {
+            if(finished) return;
+            finished = true;
+            if(activePhysicalRootReuseCloser === forceClose) activePhysicalRootReuseCloser = null;
+            document.removeEventListener('keydown', onKeydown, true);
+            overlay.remove();
+            if(previousFocus && typeof previousFocus.focus === 'function'){
+                try { previousFocus.focus(); } catch(_) {}
+            }
+            resolve(value);
+        };
+        const forceClose = () => close(null);
+        closeActivePhysicalRootReuseModal();
+        activePhysicalRootReuseCloser = forceClose;
+        document.addEventListener('keydown', onKeydown, true);
+        if(typeof markAssetFloatingSurface === 'function'){
+            markAssetFloatingSurface(overlay, {
+                surface:'asset-root-alias-confirm',
+                content:'[role="dialog"]',
+                close:() => { if(!busy) close(null); },
+            });
+        }
+        overlay.addEventListener('click', async event => {
+            if(busy || finished) return;
+            if(isStale()){ close(null); return; }
+            if(event.target === overlay || event.target.closest('[data-root-alias-cancel]')){
+                close(null);
+                return;
+            }
+            if(event.target.closest('[data-root-alias-create-new]')){
+                close({action:'create_new'});
+                return;
+            }
+            const button = event.target.closest('[data-root-alias-confirm]');
+            if(!button) return;
+            const candidate = list.find(item => String(item.storage_root_id) === String(button.dataset.rootAliasConfirm));
+            if(!candidate) return;
+            const originalLabel = button.textContent;
+            setBusy(true);
+            button.textContent = '正在关联/恢复…';
+            try {
+                const confirmation = await apiJsonResponse(assetManagerApi.confirmRootAlias({
+                    path,
+                    storage_root_id:candidate.storage_root_id,
+                    expected_version:Number(expectedVersion),
+                }));
+                if(finished || isStale()){
+                    close(null);
+                    return;
+                }
+                close({action:'reuse', candidate, confirmation});
+            } catch(err) {
+                if(finished || isStale()){
+                    close(null);
+                    return;
+                }
+                setBusy(false);
+                button.textContent = originalLabel;
+                const msg = err?.code === 'VERSION_CONFLICT'
+                    ? '素材库状态已变更（409 版本冲突），请关闭弹窗后重试'
+                    : (err?.message || '素材路径别名确认失败');
+                showError(msg);
+                if(typeof setStatus === 'function') setStatus(msg);
+            }
+        });
+        if(typeof refreshIcons === 'function') refreshIcons();
+        const primaryBtn = overlay.querySelector('[data-root-alias-confirm]');
+        if(primaryBtn && typeof primaryBtn.focus === 'function'){
+            try { primaryBtn.focus(); } catch(_) {}
+        }
+    });
 }
