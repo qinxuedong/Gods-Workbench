@@ -4570,10 +4570,11 @@ window.WorkbenchProduction = (function () {
     if (state.s5PollTimers.has(key)) {
       clearTimeout(state.s5PollTimers.get(key));
     }
-    const timerId = setTimeout(() => {
+    function runPollTick() {
       state.s5PollTimers.delete(key);
       fn();
-    }, delayMs);
+    }
+    const timerId = setTimeout(runPollTick, delayMs);
     state.s5PollTimers.set(key, timerId);
   }
 
