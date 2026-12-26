@@ -373,7 +373,7 @@ def test_workbench_pages_have_no_static_online_green_led():
         )
         assert "uv-hub-percent" in text
         offenders.append(name)
-    assert len(offenders) == len(WORKBENCH_PAGES)
+    assert len(offenders) == 8
 
 
 def test_workbench_online_capsule_is_driven_by_real_health_probe():

@@ -59,15 +59,16 @@ test('QIN-660 AC1: 选中左侧目录默认展示全部类型并支持叠加类�
     boardFolderSelection: {},
   };
 
-  // 未选文件夹的资产总览维持原有默认 category=image,video
+  // 【QIN-791 AC1】未选文件夹的资产总览统一携带 7 类全量可见资产（排除独立 LUT 导航预设）
+  const expectedAllVisible = 'image,video,audio,document,model,font,other';
   const overviewParams = new URLSearchParams(run(baseDeps));
-  assert.equal(overviewParams.get('category'), 'image,video');
+  assert.equal(overviewParams.get('category'), expectedAllVisible);
 
-  // 选中文件夹后移除默认 category=image,video，展示全部类型
+  // 【QIN-791 AC1】选中文件夹后与全局「全部」同口径，统一携带 7 类全量可见资产
   const folderParams = new URLSearchParams(
     run({ ...baseDeps, registryNavFolder: { rootId: 'root_a', path: 'output/audio' } }),
   );
-  assert.equal(folderParams.get('category'), null);
+  assert.equal(folderParams.get('category'), expectedAllVisible);
   assert.equal(folderParams.get('root_id'), 'root_a');
   assert.equal(folderParams.get('folder_path'), 'output/audio');
 

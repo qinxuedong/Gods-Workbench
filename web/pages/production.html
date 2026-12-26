@@ -453,7 +453,6 @@
         </div>
         <div class="flex items-center space-x-1.5">
           <span class="gw-type-body-sm font-mono text-[#dfc384]" id="catalogEpisodeTag">暂无分集</span>
-          <button type="button" class="transition btn-hw-round" title="新建场次" onclick="WorkbenchProduction.addScene()" aria-label="新建场次"><span class="btn-hw-round-inner"><i data-lucide="plus" class="w-3.5 h-3.5" aria-hidden="true"></i></span></button>
         </div>
       </div>
 
@@ -567,11 +566,11 @@
             <!-- 监视器顶栏信息 -->
             <div class="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0 gw-type-body-sm">
               <div class="flex items-center space-x-2 min-w-0">
-                <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                <span id="currentShotStatusDot" class="w-2 h-2 rounded-full bg-slate-500/60 shrink-0"></span>
                 <h3 class="text-slate-100 gw-type-title truncate" id="currentShotTitle">尚未选择镜头</h3>
               </div>
               <div class="flex items-center space-x-2 gw-type-body-sm font-mono shrink-0">
-                <button type="button" class="hw-btn btn-size-sm" onclick="WorkbenchProduction.regenerateCurrentShot()">重新生成</button>
+                <span class="text-slate-400 gw-type-body-sm" id="monitorShotMetaReadout">等待镜头上下文</span>
               </div>
             </div>
 
@@ -580,21 +579,6 @@
               <img id="mainMonitorImage" src="" class="w-full h-full object-cover" style="display:none;" alt="镜头预览画面">
               <div id="mainMonitorEmptyHint" class="px-4 text-center gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后自动生成场次与镜头</div>
               <audio id="animaticAudioTrack" class="sr-only" preload="auto" data-animatic-track="dialogue" aria-label="对白音频轨道"></audio>
-
-              <!-- 浮动快速镜头焦距选择 -->
-              <div class="absolute bottom-3 left-4 right-4 bg-black/80 backdrop-blur-md p-2 rounded-xl border border-white/10 flex items-center justify-between gw-type-body-sm font-mono">
-                <div class="flex items-center space-x-3">
-                  <span class="text-slate-400 gw-type-body-sm">焦距</span>
-                  <div class="hw-segmented-group" role="group" aria-label="焦距">
-                    <button type="button" class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(35)" data-production-focal="35" aria-pressed="false">35mm</button>
-                    <button type="button" class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(50)" data-production-focal="50" aria-pressed="true">50mm</button>
-                    <button type="button" class="hw-segmented-btn btn-size-sm" onclick="WorkbenchProduction.setFocal(85)" data-production-focal="85" aria-pressed="false">85mm</button>
-                  </div>
-                </div>
-                <div class="flex items-center space-x-2">
-                  <span class="text-slate-400 gw-type-body-sm" id="monitorShotMetaReadout">等待镜头上下文</span>
-                </div>
-              </div>
             </div>
 
             <!-- 底部多机位/分镜轨道 -->
@@ -638,6 +622,9 @@
                 <input type="text" id="shotNegativeInput" value="" placeholder="可选：输入需要避免的画面元素…" class="w-full bg-[#0a0c10] border border-white/10 rounded-lg px-2 py-1.5 gw-type-body-md font-mono text-slate-300 focus:outline-none focus:border-[#dfc384]">
               </div>
 
+              <!-- 审阅状态与意见闭环面板（固定挂载于右侧真实面板区） -->
+              <div id="productionReviewPanel" data-production-review-panel class="bay-inset p-2.5 rounded-xl border border-white/5 space-y-2"></div>
+
               <!-- 调色 LUT（已登记资产） -->
               <div class="space-y-2 bay-inset p-2.5 rounded-xl border border-white/5" id="timelineLutPanel" data-timeline-lut-panel="true">
                 <div class="flex items-center justify-between gw-type-body-sm font-mono">
@@ -675,12 +662,9 @@
             </div>
 
             <!-- 底部操作 -->
-            <div class="pt-2 border-t border-white/5 shrink-0 flex items-center space-x-2">
-              <button type="button" class="hw-btn hw-btn-gold flex-1 flex items-center justify-center space-x-1.5 cursor-pointer" onclick="WorkbenchProduction.triggerGenerate()">
-                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[#dfc384]"></i>
-                <span>提交镜头渲染</span>
-              </button>
-              <a href="storyboard.html?view=canvas" class="p-2 rounded-xl bay-inset text-slate-400 hover:text-white" title="进入分镜画布">
+            <div class="pt-2 border-t border-white/5 shrink-0 flex items-center justify-between gap-2">
+              <button type="button" class="hw-btn btn-size-sm flex-1" onclick="WorkbenchProduction.selectStage('S4')">返回 S4 分镜设计</button>
+              <a href="storyboard.html?view=canvas" class="p-2 rounded-xl bay-inset text-slate-400 hover:text-white" title="进入分镜画布" aria-label="进入分镜画布">
                 <i data-lucide="layout-grid" class="w-4 h-4"></i>
               </a>
             </div>

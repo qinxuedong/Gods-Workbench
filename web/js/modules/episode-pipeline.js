@@ -3250,6 +3250,9 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       if (data.projectId && String(data.projectId) !== String(state.projectId || '')) {
         state.projectId = String(data.projectId);
       }
+      if (data.orchestrationStatus !== undefined) {
+        state.parentOrchestrationStatus = String(data.orchestrationStatus || '');
+      }
       if (data.pipelineId && String(data.pipelineId) !== String(state.selectedPipelineId || '')) {
         state.selectedPipelineId = String(data.pipelineId);
         const found = state.pipelines.find(item => String(item.pipeline_id || '') === state.selectedPipelineId);
@@ -3259,6 +3262,11 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         switchStep(data.step, { silentParent: true });
       } else {
         render();
+      }
+      const incomingVersion = Number(data.version || 0);
+      const localVersion = resolveStageVersion(currentPipeline(), state.activeStep, stepToStageCode(state.activeStep));
+      if (incomingVersion > localVersion && typeof loadPipelines === 'function') {
+        loadPipelines({ silent: true }).catch(() => {});
       }
       return;
     }
@@ -3758,19 +3766,46 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       storyboard: {status: stageStatusNormalized(s4?.status), hasContent: Boolean(data?.storyboard?.shots?.length)},
     };
   }
+  function resolveStageVersion(pipeline, step, stageCode) {
+    const backbone = Array.isArray(pipeline?.backbone_stages) ? pipeline.backbone_stages : [];
+    const matched = backbone.find(item => String(item?.stage_code || '').toUpperCase() === String(stageCode || '').toUpperCase());
+    if (matched && Number.isFinite(Number(matched.version))) {
+      return Number(matched.version);
+    }
+    const legacy = stageFor(pipeline, step);
+    return Number(legacy?.version || 1);
+  }
   function postStageSummaryToParent(stepOverride) {
     try {
       if (window.parent && window.parent !== window) {
         const pipeline = currentPipeline();
         const step = stepOverride || state.activeStep || 'script';
-        const activeStage = stageFor(pipeline, step);
+        const stageCode = stepToStageCode(step);
         const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
         window.parent.postMessage({
           type: 'episode-step-changed',
           step,
-          stageCode: stepToStageCode(step),
+          stageCode,
           pipelineId: pipeline?.pipeline_id || state.selectedPipelineId || '',
-          version: Number(activeStage?.version || 1),
+          version: resolveStageVersion(pipeline, step, stageCode),
+          stageSummary: buildStageSummary(pipeline),
+        }, targetOrigin);
+      }
+    } catch (_) {}
+  }
+  function postStageUpdatedToParent(stepOverride, extra = {}) {
+    try {
+      if (window.parent && window.parent !== window) {
+        const pipeline = currentPipeline();
+        const step = stepOverride || state.activeStep || 'script';
+        const stageCode = extra.stageCode || stepToStageCode(step);
+        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+        window.parent.postMessage({
+          type: 'episode-stage-updated',
+          step,
+          stageCode,
+          pipelineId: pipeline?.pipeline_id || state.selectedPipelineId || '',
+          version: Number(extra.version || resolveStageVersion(pipeline, step, stageCode)),
           stageSummary: buildStageSummary(pipeline),
         }, targetOrigin);
       }
@@ -4182,6 +4217,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       if (isCancelled()) throw makeAbortError();
       render();
       postStageSummaryToParent();
+      postStageUpdatedToParent(legacyKey, { stageCode: upperCode, version: nextVersion });
       return {mode: 'backbone', locked: false, pipeline: reloaded, stage: reloadedStage, version: nextVersion};
     }
 
@@ -4234,6 +4270,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       writeWorkspace(reloaded, local);
     }
     postStageSummaryToParent();
+    postStageUpdatedToParent(legacyKey, { stageCode: upperCode, version: Number(reloadedLegacy?.version) || 1 });
     return {mode: 'legacy', locked: false, pipeline: reloaded, stage: reloadedLegacy, version: Number(reloadedLegacy?.version) || 1};
   }
   async function syncLocalScriptToBackend(pipeline) {
@@ -4264,6 +4301,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     writeWorkspace(pipeline, data);
     render();
     postStageSummaryToParent();
+    postStageUpdatedToParent('script', { stageCode: 'S2' });
     toast('已采用后端 S2 剧本版本');
   }
   async function confirmScriptAndNext(pipeline) {
