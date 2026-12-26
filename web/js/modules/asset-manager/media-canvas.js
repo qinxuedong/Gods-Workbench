@@ -646,7 +646,7 @@ function renderDetailMediaCanvasNode(source, item){
     const edit = (item.reference_edit && typeof item.reference_edit === 'object')
         ? item.reference_edit
         : (item.edit && typeof item.edit === 'object' ? item.edit : null);
-    const prog = buildDetailMediaProgressiveMarkup(type, edit, url, previewFallback, assetId, item, box); const media = type === 'workflow'
+    const _pp = type === 'image' && !edit && previewFallback && previewFallback !== url ? previewFallback : '', _pk = String(assetId || item.id || ''), prog = { initialImgSrc: _pp || url, progressiveAttrs: _pp ? `data-detail-media-original-src="${escapeAttr(url)}" data-detail-media-asset-id="${escapeAttr(_pk)}" data-detail-media-progressive="loading" data-detail-media-preview-src="${escapeAttr(_pp)}"` : `data-detail-media-preview-fallback="${escapeAttr(previewFallback)}"`, progressiveBadge: _pp ? `<div class="asset-detail-progressive-badge" data-detail-progressive-badge="${escapeAttr(item.id)}" data-state="loading" role="status" aria-live="polite"><span class="asset-detail-progressive-dot" aria-hidden="true"></span><span>高清原图加载中…</span></div>` : '', clipAspectStyle: type === 'image' && box.width > 0 && box.height > 0 ? ` style="aspect-ratio:${Math.round(box.width)} / ${Math.round(box.height)}"` : '' }; const media = type === 'workflow'
         ? workflowThumb(item)
         : type === 'video'
             ? `<video class="asset-detail-media-node-content asset-detail-player" src="${escapeAttr(videoSrcWithJump)}" playsinline preload="${active ? 'auto' : 'metadata'}" data-detail-media-natural="${escapeAttr(item.id)}"></video>`
@@ -827,7 +827,7 @@ function captureDetailMediaCanvasNaturalSize(event){
     const naturalChanged = Number(item.natural_w) !== width || Number(item.natural_h) !== height;
     item.natural_w = width;
     item.natural_h = height; if(detailViewerType(detailViewerState.source,item) === 'video') return; // 固定 16:9 contain 画框不随源尺寸重排。
-    const currentBox = detailViewerState.mediaCanvasLayout?.[id]; syncDetailMediaProgressiveNaturalState(media, width, height); let ratioChanged = true; if(currentBox){
+    const currentBox = detailViewerState.mediaCanvasLayout?.[id]; if(typeof syncDetailMediaProgressiveNaturalState === 'function') syncDetailMediaProgressiveNaturalState(media, width, height); let ratioChanged = true; if(currentBox){
         const naturalRatio = width / height;
         const currentRatio = (Number(currentBox.width) || 1) / (Number(currentBox.height) || 1);
         ratioChanged = Math.abs(currentRatio - naturalRatio) > 0.03;
