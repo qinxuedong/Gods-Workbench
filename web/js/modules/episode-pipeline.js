@@ -3071,6 +3071,16 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     }
   }
   window.switchStep = switchStep;
+  window.GWEpisodePipeline = {
+    switchStep,
+    saveStageContent,
+    setPipelines(list, selectedId) {
+      state.pipelines = Array.isArray(list) ? list : [];
+      state.selectedPipelineId = String(selectedId || state.pipelines[0]?.pipeline_id || '');
+      state.selected = state.pipelines.find(item => String(item?.pipeline_id || '') === state.selectedPipelineId) || state.pipelines[0] || null;
+    },
+    getState: () => ({ activeStep: state.activeStep, selectedPipelineId: state.selectedPipelineId, projectId: state.projectId })
+  };
   // QIN-773：文本模型按钮防重入锁、请求序号、取消按钮与「进行中 / 取消中 / 空闲」三态区分。
   const CHAT_LOCK_GROUPS = [
     {key: 'scriptGeneration', label: '剧本生成中…', selector: '[data-stage-start="script"],[data-stage-retry="script"]', pendingKeys: ['scriptGeneration']},
@@ -3249,9 +3259,6 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       if (data.theme) applyEmbeddedTheme(data.theme);
       if (data.projectId && String(data.projectId) !== String(state.projectId || '')) {
         state.projectId = String(data.projectId);
-      }
-      if (data.orchestrationStatus !== undefined) {
-        state.parentOrchestrationStatus = String(data.orchestrationStatus || '');
       }
       if (data.pipelineId && String(data.pipelineId) !== String(state.selectedPipelineId || '')) {
         state.selectedPipelineId = String(data.pipelineId);
@@ -4216,7 +4223,6 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       }
       if (isCancelled()) throw makeAbortError();
       render();
-      postStageSummaryToParent();
       postStageUpdatedToParent(legacyKey, { stageCode: upperCode, version: nextVersion });
       return {mode: 'backbone', locked: false, pipeline: reloaded, stage: reloadedStage, version: nextVersion};
     }
@@ -4269,7 +4275,6 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       local.scriptLocalLocked = '';
       writeWorkspace(reloaded, local);
     }
-    postStageSummaryToParent();
     postStageUpdatedToParent(legacyKey, { stageCode: upperCode, version: Number(reloadedLegacy?.version) || 1 });
     return {mode: 'legacy', locked: false, pipeline: reloaded, stage: reloadedLegacy, version: Number(reloadedLegacy?.version) || 1};
   }

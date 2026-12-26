@@ -623,16 +623,91 @@ window.WorkbenchProduction = (function () {
     }
   }
 
+  function resetPipelineRuntimeState() {
+    stopOrchestrationPolling();
+    stopTimeline();
+    state.pipelineId = '';
+    state.pipelineVersion = 0;
+    state.pipeline = null;
+    state.projectPipelines = [];
+    state.backboneStages = [];
+    state.orchestration = { status: 'idle' };
+    state.orchLastError = '';
+    state.stageDirty = false;
+    state.stageDrafts = {};
+    state.stageSavingMap = {};
+    state.stageSaving = false;
+    state.episodes = [];
+    state.currentEpisode = null;
+    state.activeEpisodeId = '';
+    state.activeSceneId = '';
+    state.activeShotId = '';
+    state.shotList = [];
+    state.timelineManifest = null;
+    state.timelineClips = [];
+    state.timelineAudioClips = [];
+    state.timelineAudioSource = '';
+    state.activeTimelineIndex = -1;
+    state.iframeBoundKey = '';
+    state.currentShot = {
+      id: '', name: '尚未选择镜头', imageUrl: '', focal: 50, prompt: '',
+      project_id: state.projectId || '', status: 'idle', next_action: 'storyboard', data_gaps: []
+    };
+    resetReviewState('idle', 'storyboard', []);
+    setShotStatusDotActive(false);
+
+    const editor = document.getElementById('stageContentEditor');
+    if (editor) {
+      editor.value = '';
+      editor.removeAttribute?.('data-stage-code');
+    }
+    const verBadge = document.getElementById('stageVersionBadge');
+    if (verBadge) verBadge.textContent = 'v1';
+    const shotTitle = document.getElementById('currentShotTitle');
+    if (shotTitle) shotTitle.textContent = '尚未选择镜头';
+    const prompt = document.getElementById('shotPromptInput');
+    if (prompt) prompt.value = '';
+    const monitor = document.getElementById('mainMonitorImage');
+    if (monitor) {
+      monitor.removeAttribute('src');
+      monitor.style.display = 'none';
+      monitor.removeAttribute('data-gw-degradation');
+    }
+    const episodeTag = document.getElementById('catalogEpisodeTag');
+    if (episodeTag) episodeTag.textContent = '暂无分集';
+    const episodePills = document.getElementById('catalogEpisodePills');
+    if (episodePills) episodePills.innerHTML = '';
+    const sceneList = document.getElementById('sceneCatalogList');
+    if (sceneList) sceneList.innerHTML = '<div class="p-3 gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后自动生成场次与镜头</div>';
+    const shotTrack = document.getElementById('shotTrackList');
+    if (shotTrack) shotTrack.innerHTML = '<div class="col-span-6 p-3 text-center gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后自动生成场次与镜头</div>';
+    const reviewPanel = document.getElementById('productionReviewPanel');
+    if (reviewPanel) {
+      reviewPanel.removeAttribute('data-gw-degradation');
+      reviewPanel.innerHTML = '<div class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后，即可在此审阅镜头并提交意见。</div>';
+    }
+  }
+
   function renderL0Overview() {
     const list = Array.isArray(state.projectPipelines) ? state.projectPipelines : [];
     const countText = `${list.length} 集`;
     const l0Badge = document.getElementById('l0EpisodeCountBadge');
-    if (l0Badge) l0Badge.textContent = countText;
+    if (l0Badge) l0Badge.textContent = state.episodesLoading ? '加载中…' : countText;
     const totalTag = document.getElementById('episodesTotalCountTag');
-    if (totalTag) totalTag.textContent = `${list.length} 个分集`;
+    if (totalTag) totalTag.textContent = state.episodesLoading ? '正在加载分集…' : `${list.length} 个分集`;
 
     const grid = document.getElementById('episodesGrid');
     if (!grid) return;
+
+    if (state.episodesLoading) {
+      grid.innerHTML = `
+        <div class="champagne-card p-6 text-center space-y-2" data-l0-loading="true" role="status" aria-live="polite">
+          <div class="gw-type-section" style="color: var(--text-main, rgb(241 245 249));">正在加载项目分集…</div>
+          <p class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">请稍候，正在同步当前项目的制片流水线列表。</p>
+        </div>
+      `;
+      return;
+    }
 
     if (state.episodesError) {
       grid.innerHTML = `
@@ -1367,7 +1442,7 @@ window.WorkbenchProduction = (function () {
     }
     const helper = backboneHelper();
     const normalized = helper.normalizeStageCode(stageCode);
-    if (!state.pipelineId && !(state.projectPipelines || []).length && PRACTICAL_STAGE_SET.has(normalized)) {
+    if ((state.episodesError || (!state.pipelineId && !(state.projectPipelines || []).length)) && PRACTICAL_STAGE_SET.has(normalized)) {
       state.activeViewMode = 'L0';
       syncStageUrlParam('L0');
       renderL0Overview();
@@ -1676,7 +1751,7 @@ window.WorkbenchProduction = (function () {
   }
 
   async function saveCurrentStage(options = {}) {
-    if (!state.pipelineId) return null;
+    if (!state.pipelineId || state.episodesError) return null;
     const stage = getActiveBackboneStage();
     if (!stage) return null;
     const pipelineId = state.pipelineId;
@@ -3267,6 +3342,9 @@ window.WorkbenchProduction = (function () {
       }
 
       updateNavLinks(state.projectId);
+      resetPipelineRuntimeState();
+      state.episodesLoading = true;
+      renderL0Overview();
       let pipelinePayload = null;
       try {
         pipelinePayload = await requestJson(`/api/episode-pipelines?project_id=${encodeURIComponent(state.projectId)}`, reqOpts);
@@ -3274,15 +3352,20 @@ window.WorkbenchProduction = (function () {
         if (epError?.name === 'AbortError' || routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) {
           return false;
         }
-        state.projectPipelines = [];
+        state.episodesLoading = false;
+        resetPipelineRuntimeState();
         state.episodesError = String(epError?.detail?.message || epError?.message || '分集数据读取失败，请稍后重试');
         state.activeViewMode = 'L0';
+        renderEmptyShotsGuidance();
         renderStageRail();
+        renderStageEditor();
+        renderOrchestrationBar();
         renderL0Overview();
         renderViewVisibility();
         return false;
       }
       if (routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) return false;
+      state.episodesLoading = false;
       const pipelines = Array.isArray(pipelinePayload?.pipelines) ? pipelinePayload.pipelines : [];
       const requestedPipelineId = String(params.get('pipeline_id') || '').trim();
       const requestedRunId = String(params.get('run_id') || '').trim();

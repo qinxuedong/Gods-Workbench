@@ -76,6 +76,17 @@ function createFakeElement(tag = 'div', id = '') {
       }
     },
     focus() { el.focused = true; },
+    remove() {
+      if (el.parentElement) {
+        const idx = el.parentElement.children.indexOf(el);
+        if (idx >= 0) el.parentElement.children.splice(idx, 1);
+      }
+    },
+    closest() { return null; },
+    contains(node) {
+      return node === el || el.children.some(c => c === node || (c.contains && c.contains(node)));
+    },
+    insertAdjacentHTML(_pos, html) { el.innerHTML += String(html || ''); },
     appendChild(child) {
       child.parentElement = el;
       el.children.push(child);
@@ -632,96 +643,13 @@ test('QIN-784 B2 回归：完整 DOM 执行 init() + reloadBus() + 深链 stage=
   assert.equal(String(host.byId.get('mainMonitorImage').style.transform || '').includes('scale('), false, 'setFocal 不得写入假 CSS scale 缩放');
 });
 
-test('QIN-784 B3/M4 回归：episode-pipeline silentParent 行为防环 + episode-stage-updated 回刷外层 CAS expected_version 且保护未保存草稿', async () => {
-  // 1) 真执行 episode-pipeline.js 验证 M4（silentParent）与防环
-  const postedToParent = [];
-  const epListeners = new Map();
-  const epDocEl = createFakeElement('html');
-  const epDummyEl = createFakeElement('div');
-  const epDocument = {
-    documentElement: epDocEl,
-    body: createFakeElement('body'),
-    getElementById() { return epDummyEl; },
-    querySelector() { return epDummyEl; },
-    querySelectorAll() { return []; },
-    addEventListener() {}
-  };
-  const epLocation = {
-    origin: ORIGIN,
-    pathname: '/static/embeds/episode-pipeline.html',
-    search: '?embedded=1&project_id=proj-1&pipeline_id=pipe-ep1',
-    href: `${ORIGIN}/static/embeds/episode-pipeline.html?embedded=1&project_id=proj-1&pipeline_id=pipe-ep1`
-  };
-  const epWindow = {
-    location: epLocation,
-    history: {
-      state: null,
-      replaceState(_s, _t, u) {
-        const parsed = new URL(String(u), ORIGIN);
-        epLocation.search = parsed.search;
-        epLocation.href = parsed.href;
-      }
-    },
-    localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-    document: epDocument,
-    parent: {
-      postMessage(msg, targetOrigin) {
-        postedToParent.push({ msg, targetOrigin });
-      }
-    },
-    addEventListener(type, fn) {
-      if (!epListeners.has(type)) epListeners.set(type, new Set());
-      epListeners.get(type).add(fn);
-    },
-    dispatchEvent(ev) {
-      for (const fn of epListeners.get(ev.type) || []) fn(ev);
-    }
-  };
-  const epSandbox = {
-    window: epWindow,
-    document: epDocument,
-    location: epLocation,
-    history: epWindow.history,
-    localStorage: epWindow.localStorage,
-    Workspace: {
-      api: async () => ({ pipelines: [] }),
-      escapeHtml: s => String(s ?? ''),
-      dateTime: s => String(s ?? '')
-    },
-    URL,
-    URLSearchParams,
-    CSS: { escape: s => String(s) },
-    fetch: async () => ({ ok: true, status: 200, json: async () => ({ pipelines: [] }) }),
-    setTimeout,
-    clearTimeout,
-    console
-  };
-  epSandbox.globalThis = epSandbox;
-  epSandbox.self = epWindow;
-  vm.runInContext(readText('web/js/modules/episode-pipeline.js'), vm.createContext(epSandbox));
-
-  postedToParent.length = 0;
-  epWindow.switchStep('assets', { silentParent: true });
-  assert.equal(postedToParent.length, 0, 'silentParent=true 切换步骤不得向父页面回发 postMessage');
-
-  epWindow.switchStep('assets');
-  assert.equal(postedToParent.length, 1, '用户主动切换步骤必须向父页面发送一次 episode-step-changed');
-  assert.equal(postedToParent[0].msg.type, 'episode-step-changed');
-  assert.equal(postedToParent[0].msg.step, 'assets');
-  assert.equal(postedToParent[0].msg.stageCode, 'S3');
-
-  // 外层下发 gw:production-sync-stage 时必须静默切换（不回发 postMessage 死循环）
-  postedToParent.length = 0;
-  epWindow.dispatchEvent({
-    type: 'message',
-    origin: ORIGIN,
-    data: { type: 'gw:production-sync-stage', stage: 'S4', pipelineId: 'pipe-ep1', projectId: 'proj-1' }
-  });
-  assert.equal(postedToParent.length, 0, '接收父页 gw:production-sync-stage 后不得回发 postMessage 形成回环');
-
-  // 2) 外层 production-controller.js 接收 episode-stage-updated 后实时拉取最新 pipeline、更新 v1->v3 并刷新 CAS expected_version
+test('QIN-784 B3/M4/R2-B2 回归：真实父子窗口 postMessage 连通（P1 防环 + P2 backbone 真保存 + P3 legacy 真保存 → 外层刷新 CAS expected_version 且保护草稿）', async () => {
   let serverVersion = 1;
+  let serverText = '初始剧本';
   let savedPayload = null;
+  let legacyMode = false;
+  const childToParentMessages = [];
+
   const host = createProductionHost({
     urlSearch: '?project_id=proj-1&pipeline_id=pipe-ep1&stage=S2',
     fetchImpl: async (url, options = {}) => {
@@ -736,7 +664,7 @@ test('QIN-784 B3/M4 回归：episode-pipeline silentParent 行为防环 + episod
         const updated = makePipeline();
         updated.backbone_stages[1].version = serverVersion;
         updated.backbone_stages[1].status = 'ready';
-        updated.backbone_stages[1].current_content = { text: '内层 iframe 已保存的 v3 剧本' };
+        updated.backbone_stages[1].current_content = { text: serverText };
         return { ok: true, status: 200, json: async () => ({ pipeline: updated }) };
       }
       if (target.includes('/stages/S2') && options.method === 'PUT') {
@@ -759,97 +687,342 @@ test('QIN-784 B3/M4 回归：episode-pipeline silentParent 行为防环 + episod
   await host.documentObj.dispatchDomReady();
   assert.equal(host.byId.get('stageVersionBadge').textContent, 'v1', '初始 S2 版本徽标应为 v1');
 
-  // 模拟内层 iframe CAS 保存成功并推送 episode-stage-updated (version=3)
-  serverVersion = 3;
-  host.windowObj.dispatchEvent({
-    type: 'message',
+  // 真实加载子页面 episode-pipeline.js 并与父页面 host 双向直连 postMessage
+  const epListeners = new Map();
+  const epDocEl = createFakeElement('html');
+  const epDummyEl = createFakeElement('div');
+  const epDocument = {
+    documentElement: epDocEl,
+    body: createFakeElement('body'),
+    getElementById() { return epDummyEl; },
+    querySelector() { return epDummyEl; },
+    querySelectorAll() { return []; },
+    addEventListener() {}
+  };
+  const epLocation = {
     origin: ORIGIN,
-    data: { type: 'episode-stage-updated', pipelineId: 'pipe-ep1', stageCode: 'S2', step: 'script', version: 3 }
-  });
-  await new Promise(r => setTimeout(r, 20));
-  assert.equal(host.byId.get('stageVersionBadge').textContent, 'v3', '收到 episode-stage-updated 后外层必须同步刷新版本号为 v3');
+    pathname: '/static/embeds/episode-pipeline.html',
+    search: '?embedded=1&project_id=proj-1&pipeline_id=pipe-ep1',
+    href: `${ORIGIN}/static/embeds/episode-pipeline.html?embedded=1&project_id=proj-1&pipeline_id=pipe-ep1`
+  };
+  const epStorageMap = new Map();
+  const epStorage = {
+    getItem(k) { return epStorageMap.has(k) ? epStorageMap.get(k) : null; },
+    setItem(k, v) { epStorageMap.set(String(k), String(v)); },
+    removeItem(k) { epStorageMap.delete(k); }
+  };
+  const epWindow = {
+    location: epLocation,
+    history: {
+      state: null,
+      replaceState(_s, _t, u) {
+        const parsed = new URL(String(u), ORIGIN);
+        epLocation.search = parsed.search;
+        epLocation.href = parsed.href;
+      }
+    },
+    localStorage: epStorage,
+    document: epDocument,
+    parent: {
+      postMessage(msg, targetOrigin) {
+        childToParentMessages.push({ msg, targetOrigin });
+        host.windowObj.dispatchEvent({ type: 'message', origin: ORIGIN, data: msg });
+      }
+    },
+    addEventListener(type, fn) {
+      if (!epListeners.has(type)) epListeners.set(type, new Set());
+      epListeners.get(type).add(fn);
+    },
+    dispatchEvent(ev) {
+      for (const fn of epListeners.get(ev.type) || []) fn(ev);
+    },
+    requestAnimationFrame: fn => setTimeout(fn, 0),
+    cancelAnimationFrame: id => clearTimeout(id),
+    setTimeout,
+    clearTimeout
+  };
 
-  // 在外层 CAS 抽屉输入本地未保存草稿，再收到 v4 推送时必须保护未保存草稿不被覆盖
+  // 将外层 iframe.contentWindow.postMessage 真实转发至子窗口 epWindow
+  host.byId.get('productionPipelineIframe').contentWindow = {
+    postMessage(msg, targetOrigin) {
+      host.postedToIframe.push({ msg, targetOrigin });
+      epWindow.dispatchEvent({ type: 'message', origin: ORIGIN, data: msg });
+    }
+  };
+
+  const epSandbox = {
+    window: epWindow,
+    document: epDocument,
+    location: epLocation,
+    history: epWindow.history,
+    localStorage: epStorage,
+    Workspace: {
+      api: async (url, init = {}) => {
+        const target = String(url);
+        if (target.includes('/stages/S2') && init.method === 'PUT') {
+          const parsedBody = JSON.parse(init.body || '{}');
+          serverText = String(parsedBody?.content?.text || '');
+          serverVersion += 1;
+          return { stage: { stage_code: 'S2', version: serverVersion, status: 'ready', current_content: { text: serverText } }, version: serverVersion };
+        }
+        if (target.includes('/stages/script/complete') && init.method === 'POST') {
+          const parsedBody = JSON.parse(init.body || '{}');
+          serverText = String(parsedBody?.result?.output_text || parsedBody?.text || '');
+          serverVersion += 1;
+          const legacyPipe = {
+            pipeline_id: 'pipe-ep1',
+            project_id: 'proj-1',
+            stages: [{ stage: 'script', status: 'completed', version: serverVersion, result: { output_text: serverText } }]
+          };
+          return { pipeline: legacyPipe };
+        }
+        if (target === '/api/episode-pipelines/pipe-ep1') {
+          if (legacyMode) {
+            return {
+              pipeline_id: 'pipe-ep1',
+              project_id: 'proj-1',
+              stages: [{ stage: 'script', status: 'completed', version: serverVersion, result: { output_text: serverText } }]
+            };
+          }
+          const updated = makePipeline();
+          updated.backbone_stages[1].version = serverVersion;
+          updated.backbone_stages[1].status = 'ready';
+          updated.backbone_stages[1].current_content = { text: serverText };
+          return updated;
+        }
+        if (legacyMode) {
+          return {
+            pipelines: [{
+              pipeline_id: 'pipe-ep1',
+              project_id: 'proj-1',
+              stages: [{ stage: 'script', status: 'completed', version: serverVersion, result: { output_text: serverText } }]
+            }]
+          };
+        }
+        return { pipelines: [makePipeline()] };
+      },
+      escapeHtml: s => String(s ?? ''),
+      dateTime: s => String(s ?? '')
+    },
+    URL,
+    URLSearchParams,
+    AbortController,
+    CSS: { escape: s => String(s) },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ pipelines: [] }) }),
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: fn => setTimeout(fn, 0),
+    cancelAnimationFrame: id => clearTimeout(id),
+    console
+  };
+  epSandbox.globalThis = epSandbox;
+  epSandbox.self = epWindow;
+  vm.runInContext(readText('web/js/modules/episode-pipeline.js'), vm.createContext(epSandbox));
+
+  const initialPipe = makePipeline();
+  epWindow.GWEpisodePipeline.setPipelines([initialPipe], 'pipe-ep1');
+
+  // 1) M4 & P1 验证：外层真实调用 selectStage('S4') 下发带 step='video' 的 gw:production-sync-stage，内层必须静默切换且 0 回发（无回环）
+  childToParentMessages.length = 0;
+  epWindow.switchStep('assets', { silentParent: true });
+  assert.equal(childToParentMessages.length, 0, 'silentParent=true 切换步骤不得向父页面回发 postMessage');
+
+  epWindow.switchStep('assets');
+  assert.equal(childToParentMessages.length, 1, '用户主动切换步骤必须向父页面发送一次 episode-step-changed');
+  assert.equal(childToParentMessages[0].msg.type, 'episode-step-changed');
+  assert.equal(childToParentMessages[0].msg.step, 'assets');
+  assert.equal(childToParentMessages[0].msg.stageCode, 'S3');
+
+  childToParentMessages.length = 0;
+  await host.controller.selectStage('S4', { skipFetch: true });
+  assert.equal(epWindow.GWEpisodePipeline.getState().activeStep, 'video', '外层切 S4 必须通过真实 gw:production-sync-stage(step=video) 驱动内层切至 video');
+  assert.equal(childToParentMessages.length, 0, 'P1 防环：接收父页 gw:production-sync-stage 后不得向父页回发 postMessage');
+
+  // 切回 S2 准备测试 P2（backbone CAS 保存）与 P3（legacy 保存）
+  await host.controller.selectStage('S2', { skipFetch: true });
+
+  // 2) P2 验证：真实调用内层 saveStageContent（backbone CAS 模式），真实发出 episode-stage-updated → 外层自动刷新 v1 -> v2
+  legacyMode = false;
+  serverVersion = 2; // 下次保存后变为 v3
+  childToParentMessages.length = 0;
+  await epWindow.GWEpisodePipeline.saveStageContent(initialPipe, 'S2', { text: '内层 backbone 真保存 v3' });
+  await new Promise(r => setTimeout(r, 25));
+  assert.ok(
+    childToParentMessages.some(m => m.msg?.type === 'episode-stage-updated' && m.msg?.stageCode === 'S2' && m.msg?.version === 3),
+    'P2 护栏：内层 backbone 保存成功后必须真实发送 episode-stage-updated (v3)'
+  );
+  assert.equal(host.byId.get('stageVersionBadge').textContent, 'v3', '外层收到内层真实保存通知后必须刷新版本号为 v3');
+
+  // 外层输入未保存草稿，再由内层真实保存升至 v4：必须保留外层草稿且刷新 CAS expected_version=4
   const editor = host.byId.get('stageContentEditor');
   editor.value = '外层手动未保存草稿';
   editor.dispatchEvent({ type: 'input' });
-  serverVersion = 4;
-  host.windowObj.dispatchEvent({
-    type: 'message',
-    origin: ORIGIN,
-    data: { type: 'episode-stage-updated', pipelineId: 'pipe-ep1', stageCode: 'S2', step: 'script', version: 4 }
-  });
-  await new Promise(r => setTimeout(r, 20));
+  const pipeV3 = makePipeline();
+  pipeV3.backbone_stages[1].version = 3;
+  epWindow.GWEpisodePipeline.setPipelines([pipeV3], 'pipe-ep1');
+  await epWindow.GWEpisodePipeline.saveStageContent(pipeV3, 'S2', { text: '内层 backbone 真保存 v4' });
+  await new Promise(r => setTimeout(r, 25));
   assert.equal(editor.value, '外层手动未保存草稿', '存在未保存草稿时 iframe 回刷不得覆盖外层编辑器正文');
   assert.equal(host.byId.get('stageVersionBadge').textContent, 'v4', '同时必须刷新后端版本号 v4 以防自造 409');
 
   await host.controller.saveCurrentStage();
   assert.equal(savedPayload.expected_version, 4, '外层 CAS 保存必须携带回刷后的最新 expected_version=4');
+
+  // 3) P3 验证：真实调用内层 saveStageContent（legacy 兼容模式，无 backbone_stages）→ 必须真实发出 episode-stage-updated 并驱动外层刷新至 v5
+  legacyMode = true;
+  serverVersion = 4; // 下次 legacy 保存后变为 v5
+  const legacyPipe = {
+    pipeline_id: 'pipe-ep1',
+    project_id: 'proj-1',
+    stages: [{ stage: 'script', status: 'running', version: 4, result: { output_text: '旧版正文' } }]
+  };
+  epWindow.GWEpisodePipeline.setPipelines([legacyPipe], 'pipe-ep1');
+  childToParentMessages.length = 0;
+  await epWindow.GWEpisodePipeline.saveStageContent(legacyPipe, 'S2', { text: '内层 legacy 真保存 v5' });
+  await new Promise(r => setTimeout(r, 25));
+  assert.ok(
+    childToParentMessages.some(m => m.msg?.type === 'episode-stage-updated' && m.msg?.stageCode === 'S2' && m.msg?.version === 5),
+    'P3 护栏：内层 legacy 保存成功后必须真实发送 episode-stage-updated (v5)'
+  );
+  assert.equal(host.byId.get('stageVersionBadge').textContent, 'v5', '外层收到 legacy 保存通知后必须刷新版本号为 v5');
 });
 
-test('QIN-784 B4 回归：项目 200 但分集列表 500 时保留真实项目标题并支持 L0 错误横幅重试恢复', async () => {
-  let failEpisodes = true;
-  const host = createProductionHost({
-    urlSearch: '?project_id=proj-partial',
-    fetchImpl: async url => {
-      const target = String(url);
-      if (target.includes('/api/projects/')) {
-        return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-partial', name: '真实有效项目' } }) };
-      }
-      if (target.startsWith('/api/episode-pipelines?')) {
-        if (failEpisodes) {
-          return { ok: false, status: 500, json: async () => ({ detail: '分集服务超时' }) };
+test('QIN-784 B4/R2-B1 回归：单项目 500 重试恢复 + 跨项目切换（A 有镜头/剧本 → B 项目 200 列表 500）彻底隔离旧流水线，S5/S2 与 CAS 保存绝不触达 A', async () => {
+  let failEpisodesB = true;
+  const pipeRequests = [];
+  const pipeA = makePipeline({
+    pipeline_id: 'pipe-A',
+    project_id: 'proj-A',
+    title: 'A项目第一集',
+    backbone_stages: [
+      { stage_code: 'S1', title: '策划大纲', version: 1, status: 'completed', current_content: { text: 'A大纲' } },
+      { stage_code: 'S2', title: '剧本审校', version: 5, status: 'ready', current_content: { text: 'A剧本v5' } },
+      { stage_code: 'S3', title: '资产定妆', version: 1, status: 'not_started', current_content: { text: '', assets: [] } },
+      { stage_code: 'S4', title: '分镜设计', version: 1, status: 'not_started', current_content: { text: '' } },
+      { stage_code: 'S5', title: '样片与 I2V', version: 1, status: 'not_started', current_content: { text: '' } },
+      { stage_code: 'S6', title: '时间线与母带', version: 1, status: 'not_started', current_content: { text: '' } }
+    ],
+    production_context: {
+      episodes: [
+        {
+          id: 'ep-A',
+          name: 'EP01',
+          scenes: [
+            {
+              id: 'SC01',
+              name: 'A专属场次',
+              shots: [{ id: 'SH_A', code: 'SH_A', name: '项目A专属镜头', status: 'active' }]
+            }
+          ]
         }
-        return { ok: true, status: 200, json: async () => ({ pipelines: [makePipeline({ project_id: 'proj-partial' })] }) };
+      ]
+    }
+  });
+  const pipeB = makePipeline({ pipeline_id: 'pipe-B', project_id: 'proj-B', title: 'B项目第一集' });
+
+  const host = createProductionHost({
+    urlSearch: '?project_id=proj-A',
+    fetchImpl: async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes('/api/episode-pipelines/pipe-A')) {
+        pipeRequests.push({ url: target, method: options.method || 'GET' });
+      }
+      if (target.includes('/api/projects/proj-A')) {
+        return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-A', name: '项目A' } }) };
+      }
+      if (target.includes('/api/projects/proj-B')) {
+        return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-B', name: '项目B' } }) };
+      }
+      if (target.includes('/api/episode-pipelines?project_id=proj-A')) {
+        return { ok: true, status: 200, json: async () => ({ pipelines: [pipeA] }) };
+      }
+      if (target.includes('/api/episode-pipelines?project_id=proj-B')) {
+        if (failEpisodesB) {
+          return { ok: false, status: 500, json: async () => ({ detail: 'B项目分集服务超时' }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ pipelines: [pipeB] }) };
       }
       if (target.includes('/timeline-manifest')) {
         return { ok: true, status: 200, json: async () => ({ manifest: { tracks: [] } }) };
+      }
+      if (target.includes('/shots/SH_A')) {
+        return { ok: true, status: 200, json: async () => ({ shot: { id: 'SH_A', name: '项目A专属镜头', status: 'active' } }) };
       }
       return { ok: true, status: 200, json: async () => ({}) };
     }
   });
 
-  await host.controller.initRouting();
-  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《真实有效项目》· 剧集制片工坊', '分集 500 不得把已成功获取的项目标题回滚为「项目数据未接入」');
-  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('重试'), true, '分集 500 必须在 L0 展示可重试错误态');
+  // 1) 先进入 A 项目并切至 S5，确认 A 项目上下文生效
+  await host.controller.initRouting('proj-A', false);
+  await host.controller.selectStage('S5', { skipFetch: true });
+  assert.equal(host.controller.getState().pipelineId, 'pipe-A', `initRouting(proj-A) 失败: ${host.controller.getState().episodesError}`);
+  assert.equal(host.controller.getState().shotList.length, 1);
 
-  failEpisodes = false;
-  await host.controller.initRouting();
-  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('第一集：启程'), true, '重试成功后 L0 应正常渲染分集卡片');
+  // 2) 切到项目 B（项目接口 200，分集列表 500）：清空全部 A 流水线状态，仅保留 B 标题与 L0 重试态
+  pipeRequests.length = 0;
+  await host.controller.initRouting('proj-B', false);
+  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《项目B》· 剧集制片工坊', '分集 500 必须保留 B 项目真实标题');
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('重试'), true, '分集 500 必须在 L0 展示可重试错误态');
+  assert.equal(host.controller.getState().pipelineId, '', 'R2-B1：跨项目 500 必须清空旧项目 pipelineId');
+  assert.equal(host.controller.getState().shotList.length, 0, 'R2-B1：跨项目 500 必须清空旧项目 shotList');
+  assert.equal(host.controller.getState().episodes.length, 0, 'R2-B1：跨项目 500 必须清空旧项目 episodes');
+
+  // 3) 在 B 项目页点击 S5 与 S2，并尝试 CAS 保存：绝不得展示 A 的镜头/剧本，绝不得向 pipe-A 发起任何读写请求
+  await host.controller.selectStage('S5');
+  assert.equal(host.byId.get('productionS5S6EmptyBanner').hidden, false, 'B 项目 500 态切 S5 不得复用 A 项目镜头');
+  assert.equal(host.byId.get('currentShotTitle').textContent.includes('项目A专属镜头'), false, 'B 项目不得残留 A 项目镜头标题');
+  assert.equal(host.byId.get('sceneCatalogList').innerHTML.includes('SC01'), false, 'B 项目不得残留 A 项目场次 SC01');
+
+  await host.controller.selectStage('S2');
+  assert.equal(host.byId.get('stageContentEditor').value.includes('A剧本v5'), false, 'B 项目不得残留 A 项目剧本内容');
+  host.byId.get('stageContentEditor').value = '在 B 项目误写的文本';
+  await host.controller.saveCurrentStage();
+  assert.equal(pipeRequests.length, 0, `R2-B1：B 项目 500 态下绝不得向 A 项目 pipe-A 发出读写请求：${JSON.stringify(pipeRequests)}`);
+
+  // 4) B 项目列表恢复后重试正常加载 B 项目分集
+  failEpisodesB = false;
+  await host.controller.initRouting('proj-B', false);
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('B项目第一集'), true, '重试成功后 L0 应正常渲染 B 项目分集卡片');
 });
 
-test('QIN-784 B6 回归：慢请求防重入（300ms 延迟提交锁钮）与快速切项目乱序/AbortError 丢弃陈旧响应', async () => {
+test('QIN-784 B6/R2-B3 回归：300ms/2000ms 分集列表加载延迟与慢提交锁钮防重入 + 快速切项目 AbortError/乱序丢弃', async () => {
   let slowAborted = false;
-  let releaseSlow = null;
+  let createCalls = 0;
+  let listDelayMs = 300;
+  let postDelayMs = 300;
+
   const host = createProductionHost({
-    urlSearch: '?project_id=proj-slow',
+    urlSearch: '?project_id=proj-list-slow',
     fetchImpl: async (url, options = {}) => {
       const target = String(url);
-      if (target.includes('/api/projects/proj-slow')) {
-        options.signal?.addEventListener?.('abort', () => { slowAborted = true; });
-        return await new Promise(resolve => {
-          releaseSlow = () => resolve({ ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-slow', name: '慢速旧项目' } }) });
-        });
+      if (target.includes('/api/projects/proj-list-slow')) {
+        return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-list-slow', name: '慢列表项目' } }) };
+      }
+      if (target.includes('/api/projects/proj-2000ms')) {
+        return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-2000ms', name: '两秒慢项目' } }) };
       }
       if (target.includes('/api/projects/proj-fast')) {
         return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-fast', name: '快速新项目' } }) };
       }
-      if (target.startsWith('/api/episode-pipelines?')) {
-        const isFast = target.includes('proj-fast');
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            pipelines: isFast ? [makePipeline({ project_id: 'proj-fast', pipeline_id: 'pipe-fast', episode_title: '快项目第一集' })] : []
-          })
-        };
+      if (target.startsWith('/api/episode-pipelines?project_id=proj-list-slow')) {
+        await new Promise(r => setTimeout(r, listDelayMs));
+        return { ok: true, status: 200, json: async () => ({ pipelines: [makePipeline({ project_id: 'proj-list-slow', pipeline_id: 'pipe-300', title: '300ms加载分集' })] }) };
+      }
+      if (target.startsWith('/api/episode-pipelines?project_id=proj-2000ms')) {
+        options.signal?.addEventListener?.('abort', () => { slowAborted = true; });
+        await new Promise(r => setTimeout(r, 2000));
+        return { ok: true, status: 200, json: async () => ({ pipelines: [makePipeline({ project_id: 'proj-2000ms', pipeline_id: 'pipe-2000', title: '2000ms迟到分集' })] }) };
+      }
+      if (target.startsWith('/api/episode-pipelines?project_id=proj-fast')) {
+        return { ok: true, status: 200, json: async () => ({ pipelines: [makePipeline({ project_id: 'proj-fast', pipeline_id: 'pipe-fast', title: '快项目第一集' })] }) };
       }
       if (target === '/api/episode-pipelines' && options.method === 'POST') {
-        await new Promise(r => setTimeout(r, 300));
+        createCalls += 1;
+        await new Promise(r => setTimeout(r, postDelayMs));
         return {
           ok: true,
           status: 201,
-          json: async () => ({ pipeline: makePipeline({ project_id: 'proj-fast', pipeline_id: 'pipe-slow-created', episode_title: '慢提交新分集' }) })
+          json: async () => ({ pipeline: makePipeline({ project_id: 'proj-fast', pipeline_id: `pipe-created-${createCalls}`, title: `慢提交分集-${postDelayMs}ms` }) })
         };
       }
       if (target.includes('/timeline-manifest')) {
@@ -859,22 +1032,39 @@ test('QIN-784 B6 回归：慢请求防重入（300ms 延迟提交锁钮）与快
     }
   });
 
-  // 1) 快速切项目：先发 proj-slow，再发 proj-fast；旧请求被 abort 且迟到响应被 routingRequestSeq 丢弃
-  const slowTask = host.controller.initRouting('proj-slow', false);
+  // 1) 300ms 分集列表加载：在途态显示加载态（不得提前误判为空项目），完成后渲染真实分集
+  listDelayMs = 300;
+  const list300Promise = host.controller.initRouting('proj-list-slow', false);
+  await new Promise(r => setTimeout(r, 40));
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('data-l0-loading="true"'), true, '300ms 列表加载在途期间应显示加载态而非空态');
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('该项目还没有创建分集'), false, '300ms 列表加载在途不得误报空项目');
+  await list300Promise;
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('300ms加载分集'), true, '300ms 列表加载完成后应渲染真实分集');
+
+  // 2) 2000ms 慢列表加载期间快速切到 proj-fast：旧请求被 abort 且 2000ms 后迟到回包被 routingRequestSeq 丢弃
+  const slow2000Task = host.controller.initRouting('proj-2000ms', false);
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('data-l0-loading="true"'), true, '2000ms 列表加载在途期间应显示加载态');
   const fastTask = host.controller.initRouting('proj-fast', false);
   await fastTask;
-  assert.equal(slowAborted, true, '快速切项目时前序在途请求必须被 AbortController 中止');
-  releaseSlow();
-  await slowTask;
-  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《快速新项目》· 剧集制片工坊', '迟到的旧项目响应不得污染当前新项目标题');
-  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('快项目第一集'), true, '迟到的旧项目响应不得覆盖当前分集列表');
+  assert.equal(slowAborted, true, '2000ms 慢列表在途切项目时前序请求必须被 AbortController 中止');
+  await slow2000Task;
+  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《快速新项目》· 剧集制片工坊', '2000ms 迟到响应不得污染新项目标题');
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('快项目第一集'), true, '2000ms 迟到响应不得覆盖新项目分集');
+  assert.equal(host.byId.get('episodesGrid').innerHTML.includes('2000ms迟到分集'), false, '2000ms 迟到分集必须被丢弃');
 
-  // 2) 300ms 慢提交防重入：提交期间 btnSubmitEpisode 保持 disabled，完成后恢复
-  host.controller.openNewEpisodeModal();
-  host.byId.get('newEpisodeTitle').value = '慢提交新分集';
-  const submitPromise = host.controller.handleCreateEpisode();
-  assert.equal(host.byId.get('btnSubmitEpisode').disabled, true, '300ms 慢提交在途期间提交按钮必须锁定');
-  await submitPromise;
-  assert.equal(host.byId.get('btnSubmitEpisode').disabled, false, '慢提交完成后提交按钮必须恢复可用');
-  assert.equal(host.byId.get('newEpisodeModal').hidden, true, '慢提交成功后关闭弹窗');
+  // 3) 300ms 与 2000ms 慢提交防重入锁钮验证
+  for (const delay of [300, 2000]) {
+    postDelayMs = delay;
+    const callsBefore = createCalls;
+    host.controller.openNewEpisodeModal();
+    host.byId.get('newEpisodeTitle').value = `慢提交分集-${delay}ms`;
+    const p1 = host.controller.handleCreateEpisode();
+    const p2 = host.controller.handleCreateEpisode();
+    assert.equal(host.byId.get('btnSubmitEpisode').disabled, true, `${delay}ms 慢提交在途期间提交按钮必须锁定`);
+    await Promise.all([p1, p2]);
+    assert.equal(createCalls, callsBefore + 1, `${delay}ms 慢提交期间重复触发不得发出第二个 POST`);
+    assert.equal(host.byId.get('btnSubmitEpisode').disabled, false, `${delay}ms 慢提交完成后提交按钮必须恢复可用`);
+    assert.equal(host.byId.get('newEpisodeModal').hidden, true, `${delay}ms 慢提交成功后关闭弹窗`);
+  }
 });
