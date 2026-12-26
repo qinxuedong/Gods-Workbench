@@ -552,6 +552,39 @@ def _storage_snapshot(page: Any) -> Dict[str, Dict[str, str]]:
     )
 
 
+_REGISTRY_SNAPSHOT_STORAGE_KEY = "gw_asset_registry_snapshot_v1"
+
+
+def _normalize_storage_snapshot_for_switch(
+    snapshot: Dict[str, Dict[str, str]],
+) -> Dict[str, Dict[str, str]]:
+    """归一化资产库后台快照的 savedAt 时间戳，保留其余全部键与业务字段严格校验。
+
+    asset-manager.js 的全局 click 监听会在点击后 250ms 触发 saveRegistryBrowseSession()，
+    刷新 sessionStorage["gw_asset_registry_snapshot_v1"].savedAt；该时间戳与系统字体开关无关。
+    """
+    local_copy = dict(snapshot.get("local") or {})
+    session_copy = dict(snapshot.get("session") or {})
+    raw_registry_snapshot = session_copy.get(_REGISTRY_SNAPSHOT_STORAGE_KEY)
+    if isinstance(raw_registry_snapshot, str):
+        try:
+            parsed = json.loads(raw_registry_snapshot)
+        except json.JSONDecodeError:
+            parsed = None
+        if (
+            isinstance(parsed, dict)
+            and "savedAt" in parsed
+            and isinstance(parsed["savedAt"], (int, float))
+            and not isinstance(parsed["savedAt"], bool)
+        ):
+            normalized = dict(parsed)
+            normalized["savedAt"] = "<normalized>"
+            session_copy[_REGISTRY_SNAPSHOT_STORAGE_KEY] = json.dumps(
+                normalized, sort_keys=True, ensure_ascii=False
+            )
+    return {"local": local_copy, "session": session_copy}
+
+
 def _parse_rgb(value: str) -> Tuple[int, int, int]:
     match = re.search(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", value or "")
     assert match, f"无法解析颜色：{value!r}"
@@ -1081,9 +1114,9 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         assert switch.get_attribute("aria-disabled") is None
         assert "仅本工作区可用" in switch.inner_text()
         assert "仅本工作区可用" in (switch.get_attribute("title") or "")
-        storage_before = _storage_snapshot(page)
-        # 先等预览队列排空，避免把上一批在途字面请求计入系统开关的增量。
+        # 先等预览队列与前序点击触发的延迟快照静默，再采样基线，避免把无关在途写入计入开关增量。
         _wait_font_media_quiet(page)
+        storage_before = _normalize_storage_snapshot_for_switch(_storage_snapshot(page))
         catalog_before = _catalog_request_count(page)
         library_before = _library_request_count(page)
         media_before = _font_media_request_count(page)
@@ -1109,7 +1142,9 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         assert _catalog_request_count(page) == catalog_before, "系统开关不得重取字库索引"
         assert _library_request_count(page) == library_before, "系统开关不得请求本地字库接口"
         assert _font_media_request_count(page) == media_before, "系统开关不得触发字体文件请求"
-        assert _storage_snapshot(page) == storage_before, "系统开关不得写入本地存储"
+        assert (
+            _normalize_storage_snapshot_for_switch(_storage_snapshot(page)) == storage_before
+        ), "系统开关不得写入本地存储"
         page.locator('[data-fonts-system-fonts]').click(force=True)
         page.wait_for_function(
             "() => document.querySelector('[data-fonts-system-fonts]').getAttribute('aria-checked') === 'false'",
