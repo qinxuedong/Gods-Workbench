@@ -45,6 +45,7 @@ _ROOT_ALLOWLIST = frozenset(
         "requirements-dev.txt",
         "requirements.lock",
         "requirements.lock.hashes",
+        "requirements.runtime.lock.hashes",
         "ruff.toml",
         "start.bat",
         "run.py",
@@ -824,3 +825,47 @@ def test_public_repo_excludes_desktop_distribution_tree() -> None:
     assert not offenders, (
         f"公开核心仓禁止重新引入已迁出的桌面发行版文件：{offenders}"
     )
+
+
+def test_runtime_lock_is_subset_of_full_lock_without_dev_packages() -> None:
+    """QIN-808：运行期哈希锁必须是全量锁的精确子集，且排除非运行期开发/测试包。"""
+    dev_only = frozenset(
+        {
+            "execnet",
+            "greenlet",
+            "iniconfig",
+            "playwright",
+            "pluggy",
+            "pyee",
+            "pygments",
+            "pytest",
+            "pytest-xdist",
+            "ruff",
+        }
+    )
+
+    def parse_lock(path: Path) -> dict[str, str]:
+        entries: dict[str, str] = {}
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            pkg = re.split(r"[=<>!~\s;]", line, maxsplit=1)[0]
+            norm = re.sub(r"[-_.]+", "-", pkg).lower()
+            entries[norm] = line
+        return entries
+
+    full_entries = parse_lock(_REPO_ROOT / "requirements.lock.hashes")
+    runtime_entries = parse_lock(_REPO_ROOT / "requirements.runtime.lock.hashes")
+
+    assert runtime_entries, "requirements.runtime.lock.hashes 不得为空"
+    leaked_dev = sorted(set(runtime_entries) & dev_only)
+    assert not leaked_dev, f"运行期哈希锁误含开发/测试包：{leaked_dev}"
+
+    mismatched = {
+        name: (runtime_entries[name], full_entries.get(name))
+        for name in runtime_entries
+        if full_entries.get(name) != runtime_entries[name]
+    }
+    assert not mismatched, f"运行期哈希锁与全量锁条目不一致：{mismatched}"
+    assert set(full_entries) - set(runtime_entries) == dev_only
