@@ -338,10 +338,10 @@ window.WorkbenchHome = (function () {
                 <span class="text-slate-400">制作进度</span>
                 <div class="flex items-center space-x-2">
                   ${progressHtml}
-                  <a href="/static/pages/workshop.html?project_id=${encodeURIComponent(p.id)}"
+                  <a href="/static/pages/production.html?project_id=${encodeURIComponent(p.id)}"
                      class="hw-btn hw-btn-sm flex items-center space-x-0.5"
                      onclick="event.stopPropagation(); localStorage.setItem('workspace_project_id', '${esc(p.id)}'); localStorage.setItem('workspace_project_name', '${esc(p.name)}');"
-                     title="进入该项目的影视工坊（剧本/资产/分镜/视频）">
+                     title="进入该项目的剧集制片主舞台（分集/剧本/资产/分镜/成片）">
                     <i data-lucide="film" class="w-2.5 h-2.5 text-[#dfc384]"></i>
                     <span>工坊</span>
                   </a>
@@ -411,10 +411,10 @@ window.WorkbenchHome = (function () {
                   <div class="hw-fader-glow-bar" style="width: ${progressMeta.degraded ? 0 : progress}%;"></div>
                 </div>
               </div>
-              <a href="/static/pages/workshop.html?project_id=${encodeURIComponent(p.id)}"
+              <a href="/static/pages/production.html?project_id=${encodeURIComponent(p.id)}"
                  class="hw-btn hw-btn-sm flex items-center space-x-0.5 cursor-pointer"
                  onclick="event.stopPropagation(); localStorage.setItem('workspace_project_id', '${esc(p.id)}'); localStorage.setItem('workspace_project_name', '${esc(p.name)}');"
-                 title="进入该项目的影视工坊">
+                 title="进入该项目的剧集制片主舞台">
                 <i data-lucide="film" class="w-2.5 h-2.5 text-[#dfc384]"></i>
                 <span>工坊</span>
               </a>
@@ -485,7 +485,7 @@ window.WorkbenchHome = (function () {
 
       const busWorkshop = document.getElementById('busWorkshopLink');
       if (busWorkshop) {
-        busWorkshop.setAttribute('href', `workshop.html?project_id=${encodeURIComponent(found.id)}`);
+        busWorkshop.setAttribute('href', `/static/pages/production.html?project_id=${encodeURIComponent(found.id)}`);
       }
 
       // 同步更新顶栏胶囊导航的 project_id

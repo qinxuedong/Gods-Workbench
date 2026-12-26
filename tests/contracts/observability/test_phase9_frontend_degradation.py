@@ -176,10 +176,10 @@ def test_storyboard_controller_has_no_fake_done_status():
 
 
 def test_workshop_demo_catalog_not_merged_into_projects():
-    """工坊页内置示例目录不得并入真实 projects 状态。"""
+    """QIN-784：workshop.html 已退役为静默重定向页，不再保留内置演示目录。"""
     html = _read(WORKSHOP_HTML)
-    assert "demoProjectCatalog" in html
-    assert "projectsDegradation" in html and "episodesDegradation" in html
+    assert "/static/pages/production.html" in html
+    assert "demoProjectCatalog" not in html
 
 
 # ---------------------------------------------------------------------------
@@ -345,7 +345,6 @@ EPISODE_HTML = REPO_ROOT / "web" / "embeds" / "episode-pipeline.html"
 WORKBENCH_PAGES = [
     "index.html",
     "projects.html",
-    "workshop.html",
     "production.html",
     "storyboard.html",
     "agents.html",
@@ -374,7 +373,7 @@ def test_workbench_pages_have_no_static_online_green_led():
         )
         assert "uv-hub-percent" in text
         offenders.append(name)
-    assert len(offenders) == 9
+    assert len(offenders) == 8
 
 
 def test_workbench_online_capsule_is_driven_by_real_health_probe():

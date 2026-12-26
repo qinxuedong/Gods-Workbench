@@ -9,7 +9,7 @@ const projects = readFileSync(new URL('../../web/pages/projects.html', import.me
 const assetManager = readAssetManagerAggregate();
 const recycleRoute = readFileSync(new URL('../../gw/api/routes_asset_registry.py', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/projects-controller.js', import.meta.url), 'utf8');
-const sharedShellPages = ['agents.html', 'assets.html', 'collab.html', 'index.html', 'production.html', 'projects.html', 'settings.html', 'storyboard.html', 'workflow.html', 'workshop.html'];
+const sharedShellPages = ['agents.html', 'assets.html', 'collab.html', 'index.html', 'production.html', 'projects.html', 'settings.html', 'storyboard.html', 'workflow.html'];
 
 test('统一回收站展示素材回收条目并携带版本调用文件恢复', async () => {
   const elements = new Map();

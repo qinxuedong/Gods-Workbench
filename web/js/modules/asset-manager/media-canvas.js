@@ -62,7 +62,7 @@ import {
     detailMediaCanvasSelectionOrder,
     detailMediaLibraryDragId,
     detailViewerItem,
-    detailViewerState,
+    detailViewerState, isDetailMediaCanvasMode,
     detailViewerType,
     detailViewerUrl,
     detailViewerVideo,
@@ -764,7 +764,7 @@ function renderDetailMediaCanvas(source, currentItem){
         `height:${metrics.height}px`,
         `--media-handle-size:${10/scale}px`,
         `--media-handle-half:${-5/scale}px`,
-        `--media-outline-size:${2/scale}px`,
+        `--media-outline-size:${2/scale}px;--media-badge-zoom:${Math.max(1, 1/Math.max(0.15, scale)).toFixed(4)}`,
         `zoom:${scale};left:${x}px;top:${y}px`,
     ].join(';');
     const helpExpanded = Boolean(detailViewerState.mediaCanvasHelpExpanded);
@@ -1231,6 +1231,7 @@ function applyDetailMediaCanvasTransform(){
         world.style.setProperty('--media-handle-size',`${10/scale}px`);
         world.style.setProperty('--media-handle-half',`${-5/scale}px`);
         world.style.setProperty('--media-outline-size',`${2/scale}px`);
+        world.style.setProperty('--media-badge-zoom',`${Math.max(1, 1/Math.max(0.15, scale)).toFixed(4)}`);
     }
     // 缩放和位移都由布局计算，避免合成位移与 zoom 不同步造成单帧跳动。
     world.style.left = `${x}px`;
@@ -1347,8 +1348,15 @@ function syncDetailMediaCanvasActiveDom(){
     if(breadcrumb && activeItem) breadcrumb.textContent = activeItem.name || '未命名素材';
     const position = document.querySelector('.asset-detail-viewer [data-detail-position-label]');
     if(position){
-        const index = Math.max(0,items.findIndex(item => item.id === activeId));
-        position.textContent = items.length ? `${index + 1} / ${items.length}` : '空画布';
+        const inMediaCanvas = typeof isDetailMediaCanvasMode === 'function' ? isDetailMediaCanvasMode() : true;
+        if(inMediaCanvas){
+            const index = Math.max(0,items.findIndex(item => item.id === activeId));
+            position.textContent = items.length ? `${index + 1} / ${items.length}` : '空画布';
+        } else {
+            const list = Array.isArray(detailViewerState.items) ? detailViewerState.items : [];
+            const currentIndex = Math.max(0, Math.min(Number(detailViewerState.index) || 0, Math.max(0, list.length - 1)));
+            position.textContent = list.length ? `${currentIndex + 1} / ${list.length}` : '';
+        }
     }
     const hasVideo = Boolean(activeItem && detailViewerType(detailViewerState.source,activeItem) === 'video');
     syncDetailMediaCanvasVideoPreload();

@@ -115,10 +115,11 @@ def test_api_static_and_projects_integration(client: TestClient):
     assert "项目中心" in resp_page.text
     assert "hardware-design-system.css" in resp_page.text
 
-    # V2 影视工坊工作台可读取
+    # QIN-784：workshop.html 已退役为静默重定向至剧集制片主舞台
     resp_workshop = client.get("/static/pages/workshop.html")
     assert resp_workshop.status_code == 200
-    assert "影视工坊" in resp_workshop.text
+    assert "/static/pages/production.html" in resp_workshop.text
+    assert "剧集制片" in resp_workshop.text
 
     # 真实项目列表 API 接口打通
     # C4-AC7（用户裁定 2026-10-15）：项目列表必须登录，匿名 401。

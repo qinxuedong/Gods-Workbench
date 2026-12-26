@@ -10,7 +10,6 @@ const workspacePages = [
   ['index.html', 'homeWorkspace'],
   ['projects.html', 'projectsWorkspace'],
   ['production.html', 'productionWorkspace'],
-  ['workshop.html', 'workshopWorkspace'],
   ['storyboard.html', 'storyboardWorkspace'],
   ['collab.html', 'collabWorkspace']
 ];

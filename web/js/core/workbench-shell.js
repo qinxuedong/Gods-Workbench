@@ -17,11 +17,25 @@
 (function () {
   'use strict';
   const ROUTES = {
-    'index.html': 'index.html', 'projects.html': 'projects.html', 'workshop.html': 'workshop.html',
+    'index.html': 'index.html', 'projects.html': 'projects.html', 'workshop.html': 'production.html',
     'production.html': 'production.html', 'storyboard.html': 'storyboard.html?view=canvas',
     'agents.html': 'agents.html', 'assets.html': 'assets.html', 'collab.html': 'collab.html',
     'workflow-workbench.html': 'workflow-workbench.html', 'settings.html': 'settings.html'
   };
+  function normalizeLegacyWorkshopUrl(rawUrl) {
+    const url = rawUrl instanceof URL ? new URL(rawUrl.href) : new URL(String(rawUrl || ''), location.href);
+    if (!url.pathname.endsWith('/workshop.html')) return url.href;
+    const next = new URL('/static/pages/production.html', location.origin);
+    const whitelist = ['project_id', 'pipeline_id', 'step', 'stage'];
+    for (const key of whitelist) {
+      const value = url.searchParams.get(key);
+      if (value !== null && value !== '') next.searchParams.set(key, value);
+    }
+    if (!next.searchParams.has('stage') && next.searchParams.get('step') === 'episodes') {
+      next.searchParams.set('stage', 'L0');
+    }
+    return next.href;
+  }
   const STARTUP_PAGE_ROUTES = Object.freeze({
     index: 'index.html',
     projects: 'projects.html',
@@ -1739,7 +1753,11 @@
       const targetUrl = new URL(rawHref, location.href);
       if (targetUrl.origin !== location.origin || !targetUrl.pathname.startsWith('/static/pages/') || !ROUTES[targetUrl.pathname.split('/').pop()] || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
       event.preventDefault();
-      const target = targetUrl.pathname.endsWith('/index.html') && targetUrl.searchParams.get('view') === 'settings' ? 'settings.html' : link.href;
+      const target = targetUrl.pathname.endsWith('/index.html') && targetUrl.searchParams.get('view') === 'settings'
+        ? 'settings.html'
+        : targetUrl.pathname.endsWith('/workshop.html')
+          ? normalizeLegacyWorkshopUrl(targetUrl)
+          : link.href;
       navigate(target, true);
     });
     window.addEventListener('popstate', () => navigate(location.href, false));

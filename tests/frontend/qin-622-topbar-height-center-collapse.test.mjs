@@ -38,10 +38,10 @@ const ROOT = path.resolve(HERE, '../..');
 const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
 
 const PRODUCTION_MEASURED_HEIGHT_PX = 42;
-const PAGES = ['assets', 'index', 'projects', 'production', 'workshop',
+const PAGES = ['assets', 'index', 'projects', 'production',
     'workflow', 'collab', 'agents', 'settings', 'storyboard'];
 const ARROWLESS = ['assets', 'index', 'projects', 'agents', 'collab', 'settings', 'storyboard'];
-const SWITCH_PAGES = ['production', 'workshop', 'workflow'];
+const SWITCH_PAGES = ['production', 'workflow'];
 
 let TREE = null;
 function loadShellBus() {

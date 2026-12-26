@@ -338,10 +338,18 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
             page.goto("http://testserver/static/asset-manager.html?embedded=1", wait_until="networkidle")
             page.wait_for_selector(".asset-card", timeout=15000)
 
-            # 1. 渐进加载三阶段（含预览期外部重渲染，验证 M3 & M4）
+            def open_media_canvas_for(name: str) -> None:
+                page.locator(".asset-card", has_text=name).first.dblclick()
+                page.wait_for_selector(".asset-detail-viewer", timeout=10000)
+                enter_btn = page.locator("[data-detail-enter-reference-canvas]")
+                if enter_btn.count() > 0 and enter_btn.first.is_visible():
+                    enter_btn.first.click()
+                page.wait_for_selector("[data-detail-media-canvas-viewport]", timeout=10000)
+
+            # 1. 渐进加载三阶段（含预览期外部重渲染，验证 M3 & M4 & O1 反缩放可读性）
             stall_preview.clear()
             stall_original.clear()
-            page.locator(".asset-card", has_text="hero_3200x1800.png").first.dblclick()
+            open_media_canvas_for("hero_3200x1800.png")
             page.wait_for_selector("img[data-detail-media-original-src]", timeout=10000)
             page.wait_for_timeout(150)
 
@@ -349,6 +357,7 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
                 const img = document.querySelector('img[data-detail-media-original-src]');
                 const badge = document.querySelector('[data-detail-progressive-badge]');
                 const clip = document.querySelector('.asset-detail-media-node-clip');
+                const br = badge ? badge.getBoundingClientRect() : null;
                 return {
                     imgSrc: img ? img.getAttribute('src') : null,
                     progressiveState: img ? img.dataset.detailMediaProgressive : null,
@@ -357,7 +366,7 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
                     mediaCanvasScale: m.detailViewerState?.mediaCanvasScale ?? null,
                     clipAspectAttr: clip ? clip.hasAttribute('data-detail-media-aspect') : false,
                     clipPosition: clip ? getComputedStyle(clip).position : null,
-                    badge: badge ? {hidden: badge.hidden, state: badge.dataset.state, text: badge.textContent.trim()} : null,
+                    badge: badge ? {hidden: badge.hidden, state: badge.dataset.state, text: badge.textContent.trim(), width: br ? Math.round(br.width) : 0, height: br ? Math.round(br.height) : 0} : null,
                 };
             })"""
 
@@ -385,6 +394,7 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
             assert stage_b["layoutBox"]["height"] == 1800, stage_b
             assert abs(stage_b["mediaCanvasScale"] - stage_a["mediaCanvasScale"]) < 1e-6, (stage_a, stage_b)
             assert stage_b["badge"]["hidden"] is False
+            assert stage_b["badge"]["height"] >= 18, f"O1 角标反缩放后必须清晰可读: {stage_b['badge']}"
 
             # 在原图到达前主动触发一次整页重渲染，验证新可见角标在原图到达后仍必收敛（M3）
             page.evaluate("() => import('/static/js/modules/asset-manager/preview.js').then(p => p.renderDetailViewer())")
@@ -414,7 +424,7 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
 
             # 1b. B2 跨纵横比（width/height=0 默认 16:10 框 + 4:3 实际图）：Stage B article 与 clip 同为 4:3，零底部留白
             stall_ratio_original.clear()
-            page.locator(".asset-card", has_text="ratio_4x3_no_dim.png").first.dblclick()
+            open_media_canvas_for("ratio_4x3_no_dim.png")
             page.wait_for_function(
                 "() => { const i = document.querySelector('img[data-detail-media-original-src]'); return i && i.complete && i.naturalWidth > 0; }",
                 timeout=10000,
@@ -443,7 +453,7 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
                 pending_routes["ratio_original"].pop(0).abort()
 
             # 1c. B1 error 态 + 整页重渲染：原图 500 失败后重渲染，角标必须维持 error 态（不退回 loading）
-            page.locator(".asset-card", has_text="broken_orig_err.png").first.dblclick()
+            open_media_canvas_for("broken_orig_err.png")
             page.wait_for_function(
                 "() => { const i = document.querySelector('img[data-detail-media-original-src]'); return i && i.dataset.detailMediaProgressive === 'error'; }",
                 timeout=10000,
@@ -468,7 +478,7 @@ def test_qin_792_browser_progressive_preview_psd_and_unsupported_matrix(
             page.wait_for_timeout(100)
 
             # 2. B3 .psd 双击直出 w=2048 WebP 预览，零 /media 裸原图预载、零错误角标、零 /api/asset-content
-            page.locator(".asset-card", has_text="layer_test.psd").first.dblclick()
+            open_media_canvas_for("layer_test.psd")
             page.wait_for_selector(".asset-detail-viewer", timeout=10000)
             page.wait_for_timeout(200)
             psd_ui = page.evaluate("""() => {

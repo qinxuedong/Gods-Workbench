@@ -126,10 +126,11 @@ def test_home_controller_normalizes_project_id_at_ingest():
 
 
 def test_workshop_html_normalizes_project_id_in_catalog():
-    """工坊页项目目录摄取：`p.id` 判空会丢弃全部真实项目，回退到内置演示工程。"""
+    """QIN-784：workshop.html 已退役为静默白名单重定向页，不再拉取项目目录或回退演示工程。"""
     html = _read(WORKSHOP_HTML)
-    _assert_contains(html, r"p\.id\s*\|\|\s*p\.project_id", "workshop 项目目录摄取")
-    _assert_contains(html, r"projObj\.id\s*\|\|\s*projObj\.project_id", "workshop 单项目摄取")
+    assert "/static/pages/production.html" in html
+    assert "window.location.replace" in html
+    assert "demoProjectCatalog" not in html
 
 
 def test_hardware_telemetry_normalizes_project_id_for_calendar():
