@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1135,
+  "authorization_basis": "GitHub Issue #1135 (QIN-791) 及 PM 裁决评论 #issuecomment-8070430928：统一资产库「全部」7类可见口径、切类滚动回顶、点击芯片清目录与条件空态修正，同步更新 qin-621 与 qin-660 旧断言，2026-12-25",
+  "files": [
+    "web/js/modules/asset-manager.js",
+    "tests/frontend/qin-791-asset-all-scope-scroll-reset.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-621-lut-library-import-delete-preview.test.mjs",
+    "tests/frontend/qin-660-mount-tree-fixes.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1135.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-791 (#1135) 仅改动授权范围内前端资产库模块、本票新增单测、经 PM 裁决批准同步更新的 qin-621/qin-660 测试及本票准入分片，未引入外部二进制资产或改动基础准入账本。"
+}
