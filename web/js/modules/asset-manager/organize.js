@@ -1660,11 +1660,11 @@ function assetItemsForClassFilter(key=activeAssetClassFilter){
 }
 function assetKindLabel(item){
     const kind = assetKind(item);
-    if(kind === 'video') return '视频';
-    if(kind === 'audio') return '音频';
-    if(kind === 'workflow') return '工作流';
-    if(kind === 'text') return '文本';
-    return '图片';
+    const map = {
+        image:'图片', video:'视频', audio:'音频', workflow:'工作流',
+        text:'文本', model:'模型', lut:'LUT', font:'字体',
+    };
+    return map[kind] || '其他文件';
 }
 function currentAssetItems(){
     const query = assetQuery.trim().toLowerCase();

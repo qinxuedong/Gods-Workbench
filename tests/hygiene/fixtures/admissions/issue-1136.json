@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1136,
+  "authorization_basis": "GitHub Issue #1136 (QIN-792), 媒体预览参数契约对齐、未知格式分类兜底（含二进制移出文本）与大图 2048px 渐进加载，2026-12-26",
+  "files": [
+    "gw/media/repository.py",
+    "gw/api/routes_media.py",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/media-canvas.js",
+    "tests/contracts/assets/test_qin_792_media_preview_url_compat.py",
+    "tests/frontend/qin-792-asset-kind-and-progressive-preview.test.mjs",
+    "tests/frontend/qin-550-registry-upload-preview.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1136.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-792 (#1136) 仅新增本票前后端契约测试与卫生准入分片，未引入二进制资产或修改基础准入账本。"
+}

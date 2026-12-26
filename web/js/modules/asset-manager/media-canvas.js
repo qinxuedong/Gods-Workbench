@@ -155,14 +155,6 @@ import {
 } from './tags.js';
 import { GW_DEFERRED } from './state.js';
 
-// Padding keeps the QIN-631 native-select baseline at line 1014.
-
-
-
-
-
-
-
 let detailMediaCanvasLibraryResizeState = null;
 let detailMediaCanvasLibraryRootLoading = '';
 let detailMediaCanvasResizeObserver = null;
@@ -646,20 +638,21 @@ function renderDetailMediaCanvasNode(source, item){
     const edit = (item.reference_edit && typeof item.reference_edit === 'object')
         ? item.reference_edit
         : (item.edit && typeof item.edit === 'object' ? item.edit : null);
+    const prog = buildDetailMediaProgressiveMarkup(type, edit, url, previewFallback, assetId, item, box);
     const media = type === 'workflow'
         ? workflowThumb(item)
         : type === 'video'
             ? `<video class="asset-detail-media-node-content asset-detail-player" src="${escapeAttr(videoSrcWithJump)}" playsinline preload="${active ? 'auto' : 'metadata'}" data-detail-media-natural="${escapeAttr(item.id)}"></video>`
             : (edit
                 ? renderMediaNodeParametricSvg(item, edit, url, previewFallback)
-                : `<img class="asset-detail-media-node-content" src="${escapeAttr(url)}" data-detail-media-preview-fallback="${escapeAttr(previewFallback)}" data-preview-fallback="${escapeAttr(item.name || '图片')}" data-detail-media-natural="${escapeAttr(item.id)}" alt="${escapeAttr(item.name || '素材')}" draggable="false" loading="eager" decoding="async">`);
+                : `<img class="asset-detail-media-node-content" src="${escapeAttr(prog.initialImgSrc)}" ${prog.progressiveAttrs} data-preview-fallback="${escapeAttr(item.name || '图片')}" data-detail-media-natural="${escapeAttr(item.id)}" alt="${escapeAttr(item.name || '素材')}" draggable="false" loading="eager" decoding="async">`);
     const centerPlay = type === 'video'
         ? `<div class="asset-detail-video-center-play-socket" aria-hidden="true"><button class="asset-detail-video-center-play hw-play-capsule" type="button" data-detail-video-action="toggle" data-detail-video-for="${escapeAttr(item.id)}" aria-label="播放视频" title="播放 / 暂停（Space）"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></button></div>`
         : '';
     const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9">${media}${centerPlay}</div>` : ''; const videoControls = hasVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
     const handles = ['nw','n','ne','e','se','s','sw','w'].map(direction => `<span class="asset-detail-media-resize-handle handle-${direction}" data-detail-media-resize="${direction}" aria-hidden="true"></span>`).join('');
     return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${hasVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${hasVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
-        ${hasVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip">${media}${centerPlay}</div>`}${hasVideoPlayer ? '' : handles}
+        ${hasVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip"${prog.clipAspectStyle ? ` data-detail-media-aspect${prog.clipAspectStyle}` : ''}>${media}${prog.progressiveBadge}${centerPlay}</div>`}${hasVideoPlayer ? '' : handles}
     </article>`;
 }
 function renderDetailMediaCanvasGroup(group){
@@ -771,7 +764,7 @@ function renderDetailMediaCanvas(source, currentItem){
         `height:${metrics.height}px`,
         `--media-handle-size:${10/scale}px`,
         `--media-handle-half:${-5/scale}px`,
-        `--media-outline-size:${2/scale}px`,
+        `--media-outline-size:${2/scale}px;--media-badge-zoom:${Math.max(1, 1/Math.max(0.15, scale)).toFixed(4)}`,
         `zoom:${scale};left:${x}px;top:${y}px`,
     ].join(';');
     const helpExpanded = Boolean(detailViewerState.mediaCanvasHelpExpanded);
@@ -824,34 +817,55 @@ function captureDetailMediaCanvasNaturalSize(event){
     const width = Number(media.naturalWidth || media.videoWidth || 0);
     const height = Number(media.naturalHeight || media.videoHeight || 0);
     if(!item || !(width > 0) || !(height > 0)) return;
-    const naturalChanged = Number(item.natural_w) !== width || Number(item.natural_h) !== height;
-    item.natural_w = width;
-    item.natural_h = height; if(detailViewerType(detailViewerState.source,item) === 'video') return; // 固定 16:9 contain 画框不随源尺寸重排。
+    const progressive = media.dataset.detailMediaProgressive || '';
+    const isProgressivePreview = progressive === 'loading' || (progressive === 'error' && media.dataset.detailMediaErrorReason === 'original-failed');
+    const isProgressiveOriginal = progressive === 'original' || progressive === 'fallback-original';
+    if(detailViewerType(detailViewerState.source,item) === 'video'){
+        item.natural_w = width;
+        item.natural_h = height;
+        return; // 固定 16:9 contain 画框不随源尺寸重排。
+    }
     const currentBox = detailViewerState.mediaCanvasLayout?.[id];
-    if(currentBox){
-        const naturalRatio = width / height;
-        const currentRatio = (Number(currentBox.width) || 1) / (Number(currentBox.height) || 1);
-        // 若未经用户手动缩放，或者宽高比与自然比例失真超过 3%，立即按真实自然比例重设宽高并贴合
-        if(!currentBox.userResized || Math.abs(currentRatio - naturalRatio) > 0.03){
-            const maxDim = Math.max(360, Math.min(1600, Math.max(Number(currentBox.width) || 0, Number(currentBox.height) || 0, 800)));
-            let newWidth, newHeight;
-            if(width >= height){
-                newWidth = snapDetailMediaCanvasValue(maxDim);
-                newHeight = snapDetailMediaCanvasValue(maxDim / naturalRatio);
-            } else {
-                newHeight = snapDetailMediaCanvasValue(maxDim);
-                newWidth = snapDetailMediaCanvasValue(maxDim * naturalRatio);
-            }
-            const centerX = Number(currentBox.x || 0) + (Number(currentBox.width) || 0) / 2;
+    const naturalRatio = width / height;
+    const currentRatio = currentBox && Number(currentBox.width) > 0 && Number(currentBox.height) > 0
+        ? (Number(currentBox.width) / Number(currentBox.height))
+        : 0;
+    const ratioChanged = !(currentRatio > 0) || Math.abs(currentRatio - naturalRatio) > 0.03;
+    syncDetailMediaProgressiveNaturalState(media, width, height, Boolean(currentBox && ratioChanged && !currentBox.userResized));
+    // 2048 预览阶段绝不覆写原图 natural_w/natural_h，也不触发二次重排/重渲染/缩放重拟合（消除缩放跳变与角标脱离）
+    if(isProgressivePreview){
+        if(currentBox && ratioChanged && !currentBox.userResized){
+            const baseW = Number(currentBox.width) || 1600;
+            const newHeight = Math.max(60, snapDetailMediaCanvasValue(baseW / naturalRatio));
             const centerY = Number(currentBox.y || 0) + (Number(currentBox.height) || 0) / 2;
-            currentBox.x = snapDetailMediaCanvasValue(centerX - newWidth / 2);
             currentBox.y = snapDetailMediaCanvasValue(centerY - newHeight / 2);
-            currentBox.width = Math.max(80, newWidth);
-            currentBox.height = Math.max(60, newHeight);
+            currentBox.height = newHeight;
             syncDetailMediaCanvasGeometryDom();
         }
+        return;
     }
-    if(detailViewerState.mediaCanvasLayout?.[id]?.auto && naturalChanged){
+    const naturalChanged = Number(item.natural_w) !== width || Number(item.natural_h) !== height;
+    item.natural_w = width;
+    item.natural_h = height;
+    if(currentBox && ((!currentBox.userResized && !isProgressiveOriginal) || ratioChanged)){
+        const maxDim = Math.max(360, Math.min(1600, Math.max(Number(currentBox.width) || 0, Number(currentBox.height) || 0, 800)));
+        let newWidth, newHeight;
+        if(width >= height){
+            newWidth = snapDetailMediaCanvasValue(maxDim);
+            newHeight = snapDetailMediaCanvasValue(maxDim / naturalRatio);
+        } else {
+            newHeight = snapDetailMediaCanvasValue(maxDim);
+            newWidth = snapDetailMediaCanvasValue(maxDim * naturalRatio);
+        }
+        const centerX = Number(currentBox.x || 0) + (Number(currentBox.width) || 0) / 2;
+        const centerY = Number(currentBox.y || 0) + (Number(currentBox.height) || 0) / 2;
+        currentBox.x = snapDetailMediaCanvasValue(centerX - newWidth / 2);
+        currentBox.y = snapDetailMediaCanvasValue(centerY - newHeight / 2);
+        currentBox.width = Math.max(80, newWidth);
+        currentBox.height = Math.max(60, newHeight);
+        syncDetailMediaCanvasGeometryDom();
+    }
+    if(detailViewerState.mediaCanvasLayout?.[id]?.auto && naturalChanged && (ratioChanged || !isProgressiveOriginal)){
         arrangeDetailMediaCanvasItems('grid', false);
         renderDetailViewer();
         requestAnimationFrame(fitDetailMediaCanvas);
@@ -1217,6 +1231,7 @@ function applyDetailMediaCanvasTransform(){
         world.style.setProperty('--media-handle-size',`${10/scale}px`);
         world.style.setProperty('--media-handle-half',`${-5/scale}px`);
         world.style.setProperty('--media-outline-size',`${2/scale}px`);
+        world.style.setProperty('--media-badge-zoom',`${Math.max(1, 1/Math.max(0.15, scale)).toFixed(4)}`);
     }
     // 缩放和位移都由布局计算，避免合成位移与 zoom 不同步造成单帧跳动。
     world.style.left = `${x}px`;
@@ -1247,6 +1262,7 @@ function observeDetailMediaCanvasViewport(){
         if(videoDock) detailMediaCanvasResizeObserver?.observe?.(videoDock);
     }
     scheduleDetailMediaVideoDockPosition();
+    hydrateDetailMediaCanvasProgressive();
 }
 function fitDetailMediaCanvas(){
     const viewport = document.querySelector('.asset-detail-viewer [data-detail-media-canvas-viewport]');
@@ -2735,6 +2751,10 @@ GW_DEFERRED['media-canvas'] = {
     // 必须注册进函数面，否则事件派发时只会报「未注册」。
     handleCoverflowChange,
     handleCoverflowAddToReferenceCanvas,
+    buildDetailMediaProgressiveMarkup,
+    captureDetailMediaCanvasNaturalSize,
+    hydrateDetailMediaCanvasProgressive,
+    cancelDetailMediaProgressiveUpgrades,
     selectDetailMediaCanvasLibraryItem,
     setDetailMediaCanvasLibraryWidth,
     setDetailMediaCanvasSelection,
@@ -2774,6 +2794,125 @@ function renderDetailMediaCanvasToolbar(source, currentItem){
     </div>`;
 }
 
+const ASSET_NON_BROWSER_NATIVE_IMAGE_EXTENSIONS = new Set(['psd','ai','eps','cdr','tiff','tif','heic','heif','raw']);
+function buildDetailMediaProgressiveMarkup(type, edit, url, previewFallback, assetId, item, box){
+    const ext = String(registryAssetExtension(item) || '').toLowerCase();
+    const nonBrowserNativeImage = type === 'image' && !edit && Boolean(previewFallback) && ASSET_NON_BROWSER_NATIVE_IMAGE_EXTENSIONS.has(ext);
+    const progressivePreview = !nonBrowserNativeImage && type === 'image' && !edit && previewFallback && previewFallback !== url ? previewFallback : '';
+    const progressiveAssetKey = String(assetId || item.id || '');
+    const initialImgSrc = nonBrowserNativeImage ? previewFallback : (progressivePreview || url);
+    const progressiveAttrs = nonBrowserNativeImage
+        ? ''
+        : (progressivePreview
+            ? `data-detail-media-original-src="${escapeAttr(url)}" data-detail-media-asset-id="${escapeAttr(progressiveAssetKey)}" data-detail-media-progressive="loading" data-detail-media-preview-src="${escapeAttr(progressivePreview)}"`
+            : `data-detail-media-preview-fallback="${escapeAttr(previewFallback)}"`);
+    const progressiveBadge = progressivePreview
+        ? `<div class="asset-detail-progressive-badge" data-detail-progressive-badge="${escapeAttr(item.id)}" data-state="loading" role="status" aria-live="polite"><span class="asset-detail-progressive-dot" aria-hidden="true"></span><span>高清原图加载中…</span></div>`
+        : '';
+    const clipAspectStyle = type === 'image' && box.width > 0 && box.height > 0
+        ? ` style="aspect-ratio:${Math.round(box.width)} / ${Math.round(box.height)}"`
+        : '';
+    return { initialImgSrc, progressiveAttrs, progressiveBadge, clipAspectStyle };
+}
+function findDetailMediaProgressiveBadge(img){
+    return img?.closest?.('[data-detail-media-canvas-node]')?.querySelector?.('[data-detail-progressive-badge]') || null;
+}
+function syncDetailMediaProgressiveBadge(img){
+    const badge = findDetailMediaProgressiveBadge(img);
+    if(!badge) return;
+    const state = img?.dataset?.detailMediaProgressive || '';
+    if(state === 'original'){
+        badge.hidden = true;
+        badge.dataset.state = 'done';
+    } else if(state === 'error'){
+        badge.hidden = false;
+        badge.dataset.state = 'error';
+        const textNode = badge.querySelector('span:last-child');
+        if(textNode) textNode.textContent = img.dataset.detailMediaPreviewFailed === '1' ? '图片加载失败' : '原图加载失败，已保留预览图';
+    } else if(state === 'fallback-original'){
+        badge.hidden = false;
+        badge.dataset.state = 'loading';
+        const textNode = badge.querySelector('span:last-child');
+        if(textNode) textNode.textContent = '预览失败，正在加载原图…';
+    }
+}
+function syncDetailMediaProgressiveNaturalState(media, width, height, forceSyncAspect=false){
+    const clipEl = media.closest?.('.asset-detail-media-node-clip');
+    const isPreviewKept = media.dataset.detailMediaProgressive === 'loading'
+        || (media.dataset.detailMediaProgressive === 'error' && media.dataset.detailMediaErrorReason === 'original-failed');
+    if(clipEl && width > 0 && height > 0 && (!clipEl.style.aspectRatio || forceSyncAspect || !isPreviewKept)){
+        clipEl.style.aspectRatio = `${width} / ${height}`;
+    }
+    if(media.dataset.detailMediaProgressive === 'fallback-original'){
+        media.dataset.detailMediaProgressive = 'original';
+        syncDetailMediaProgressiveBadge(media);
+    }
+}
+var detailProgressiveGeneration = 0;
+var detailProgressiveCancelGen = 0;
+var detailProgressivePreloads = new Map();
+function ensureDetailProgressivePreloads(){
+    if(!(detailProgressivePreloads instanceof Map)) detailProgressivePreloads = new Map();
+    return detailProgressivePreloads;
+}
+function cancelDetailMediaProgressiveUpgrades(){
+    detailProgressiveCancelGen = ++detailProgressiveGeneration;
+    const preloads = ensureDetailProgressivePreloads();
+    preloads.forEach(entry => {
+        entry.aborted = true;
+        if(entry.loader){ entry.loader.onload = null; entry.loader.onerror = null; entry.loader.src = ''; }
+    });
+    preloads.clear();
+}
+function hydrateDetailMediaCanvasProgressive(root=document, createImage=null){
+    if(!detailViewerState.open){ cancelDetailMediaProgressiveUpgrades(); return; }
+    const ImageCtor = typeof createImage === 'function' ? null : (typeof Image === 'function' ? Image : (typeof window !== 'undefined' && typeof window.Image === 'function' ? window.Image : null));
+    const preloads = ensureDetailProgressivePreloads();
+    const imgs = [...(root?.querySelectorAll?.('img[data-detail-media-original-src][data-detail-media-progressive]') || [])];
+    const activeKeys = new Set();
+    imgs.forEach(img => {
+        const state = String(img.dataset.detailMediaProgressive || '');
+        if(state !== 'loading'){
+            syncDetailMediaProgressiveBadge(img);
+            return;
+        }
+        const node = img.closest?.('[data-detail-media-canvas-node]');
+        const nodeId = String(node?.dataset?.detailMediaCanvasNode || img.dataset.detailMediaNatural || '');
+        const assetId = String(img.dataset.detailMediaAssetId || nodeId);
+        const originalSrc = String(img.dataset.detailMediaOriginalSrc || '');
+        if(!originalSrc || !assetId) return;
+        const key = `${nodeId}::${assetId}::${originalSrc}`;
+        activeKeys.add(key);
+        const existing = preloads.get(key);
+        if(existing && !existing.aborted && existing.img === img) return;
+        if(existing){ existing.aborted = true; if(existing.loader){ existing.loader.onload = null; existing.loader.onerror = null; existing.loader.src = ''; } }
+        if(typeof createImage !== 'function' && !ImageCtor) return;
+        const gen = ++detailProgressiveGeneration;
+        const loader = typeof createImage === 'function' ? createImage() : new ImageCtor();
+        const entry = {gen, aborted:false, img, assetId, originalSrc, loader};
+        preloads.set(key, entry);
+        loader.onload = () => {
+            if(preloads.get(key) === entry) preloads.delete(key);
+            if(entry.aborted || entry.gen <= detailProgressiveCancelGen || !detailViewerState.open || img.isConnected === false) return;
+            if(String(img.dataset.detailMediaAssetId || '') !== assetId || String(img.dataset.detailMediaOriginalSrc || '') !== originalSrc || img.dataset.detailMediaProgressive !== 'loading') return;
+            img.dataset.detailMediaProgressive = 'original';
+            img.src = originalSrc;
+            syncDetailMediaProgressiveBadge(img);
+        };
+        loader.onerror = () => {
+            if(preloads.get(key) === entry) preloads.delete(key);
+            if(entry.aborted || entry.gen <= detailProgressiveCancelGen || !detailViewerState.open || img.isConnected === false) return;
+            if(String(img.dataset.detailMediaAssetId || '') !== assetId || String(img.dataset.detailMediaOriginalSrc || '') !== originalSrc || img.dataset.detailMediaProgressive !== 'loading') return;
+            img.dataset.detailMediaProgressive = 'error';
+            img.dataset.detailMediaErrorReason = 'original-failed';
+            syncDetailMediaProgressiveBadge(img);
+        };
+        loader.src = originalSrc;
+    });
+    [...preloads.entries()].forEach(([key, entry]) => {
+        if(!activeKeys.has(key)){ entry.aborted = true; if(entry.loader){ entry.loader.onload = null; entry.loader.onerror = null; entry.loader.src = ''; } preloads.delete(key); }
+    });
+}
 export {
     activateDetailMediaCanvasItem,
     addDetailMediaCanvasLibraryItem,
@@ -2804,8 +2943,12 @@ export {
     refreshDetailMediaCanvasLibraryGrid,
     refreshDetailMediaCanvasSidebarDetail,
     renderDetailMediaCanvas,
+    renderDetailMediaCanvasNode,
     renderDetailMediaCanvasLibrary,
     renderDetailMediaCanvasToolbar,
+    hydrateDetailMediaCanvasProgressive,
+    cancelDetailMediaProgressiveUpgrades,
+    captureDetailMediaCanvasNaturalSize,
     saveDetailReferenceCanvas,
     detailMediaCanvasSingleSelectedImageItem,
     selectDetailMediaCanvasItem,

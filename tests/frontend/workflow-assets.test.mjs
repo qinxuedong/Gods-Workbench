@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createAssetViewHost } from './qin-602-asset-view-harness.mjs';
 import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -122,35 +125,27 @@ test('工作流深链即使名称带图片扩展名也不分类为媒体', () =>
     assert.equal(h.registryCoverflowSourceMediaKind('registry', {...item, kind:'image'}), '');
 });
 
-function workflowCanvasHarness() {
-    const source = readAssetManagerAggregate();
-    const itemsSource = sourceBetween(source, 'function detailMediaCanvasItems(){', '\nfunction detailMediaCanvasPersistId');
-    // QIN-591：renderDetailMediaCanvasNode 迁入 media-canvas.js，收口改为同文件紧随的下一函数。
-    const nodeSource = sourceBetween(source, 'function renderDetailMediaCanvasNode(source, item){', '\nfunction renderDetailMediaCanvasGroup');
-    const item = {id:'workflow-canvas-item', name:'workflow-preview.png', url:'/static/pages/workflow.html?id=wf-preview'};
-    const context = createContext({
-        detailViewerState:{source:'registry', mediaCanvasItems:[item], mediaCanvasLayout:{}},
-        detailViewerType:(_source, value) => workflowSourceId(value, 'http://127.0.0.1:2077') ? 'workflow' : 'image',
-        detailViewerUrl:(_source, value) => value.url,
-        detailMediaCanvasPersistId:() => 'workflow-asset',
-        detailMediaCanvasNaturalSize:() => ({width:320, height:180}),
-        detailMediaCanvasGroupForMember:() => null,
-        detailMediaCanvasSelectedIds:() => new Set(),
-        assetPreviewUrl:url => url,
-        workflowSourceId:value => workflowSourceId(value, 'http://127.0.0.1:2077'),
-        workflowThumb:() => '<div class="workflow-file-icon"><i></i></div>',
-        escapeAttr:value => String(value ?? ''),
-    });
-    runInContext(`${itemsSource}\n${nodeSource}\nrendered = renderDetailMediaCanvasNode('registry', detailViewerState.mediaCanvasItems[0])`, context);
-    return context;
-}
-
-test('工作流深链不会进入画布媒体列表或生成媒体元素', () => {
-    const h = workflowCanvasHarness();
-    assert.equal(h.detailMediaCanvasItems().length, 0);
-    assert.match(h.rendered, /workflow-file-icon/);
-    assert.doesNotMatch(h.rendered, /<(?:img|video)\b/i);
-    assert.doesNotMatch(h.rendered, /workflow\.html/i);
+test('工作流深链不会进入画布媒体列表或生成媒体元素', async () => {
+    const host = await createAssetViewHost();
+    try {
+        const main = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager.js')).href);
+        const mediaCanvas = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager/media-canvas.js')).href);
+        const item = {
+            id: 'workflow-canvas-item',
+            name: 'workflow-preview.png',
+            url: '/static/pages/workflow.html?id=wf-preview',
+        };
+        main.detailViewerState.source = 'registry';
+        main.detailViewerState.mediaCanvasItems = [item];
+        main.detailViewerState.mediaCanvasLayout = {};
+        const rendered = mediaCanvas.renderDetailMediaCanvasNode('registry', item);
+        assert.equal(main.detailMediaCanvasItems().length, 0);
+        assert.match(rendered, /workflow-file-icon/);
+        assert.doesNotMatch(rendered, /<(?:img|video)\b/i);
+        assert.doesNotMatch(rendered, /workflow\.html/i);
+    } finally {
+        host.dispose();
+    }
 });
 
 function marqueeHarness(zone) {
