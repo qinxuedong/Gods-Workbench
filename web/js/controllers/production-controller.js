@@ -678,6 +678,12 @@ window.WorkbenchProduction = (function () {
     state.timelineAudioClips = [];
     state.timelineAudioSource = '';
     state.activeTimelineIndex = -1;
+    state.animaticReqSeq += 1;
+    state.animaticInFlight = false;
+    state.animaticLastMeta = null;
+    state.animaticError = '';
+    state.s6LastExport = null;
+    state.s6ExportError = '';
     state.iframeBoundKey = '';
     state.currentShot = {
       id: '', name: '尚未选择镜头', imageUrl: '', focal: 50, prompt: '',
@@ -986,6 +992,8 @@ window.WorkbenchProduction = (function () {
     stopS5TaskPolling();
     state.s6LastExport = null;
     state.s6ExportError = '';
+    state.animaticReqSeq += 1;
+    state.animaticInFlight = false;
     state.animaticLastMeta = null;
     state.animaticError = '';
     const found = (state.projectPipelines || []).find(item => String(item.pipeline_id || item.id || '').trim() === pid);
@@ -4142,7 +4150,9 @@ window.WorkbenchProduction = (function () {
       });
       state.s5PollTimers.clear();
     }
-    // 清理本轮在途锁，防止离开页面取消轮询后切回导致按钮永久锁死（旧回包由 s5PollGeneration 拦截）
+    // 清理本轮在途锁与样片代际，防止离开页面/切分集后导致按钮永久锁死（旧回包由 s5PollGeneration / animaticReqSeq 拦截）
+    state.animaticReqSeq += 1;
+    state.animaticInFlight = false;
     state.i2vInFlight = {};
     state.shotGenInFlight = {};
     renderS5S6Panels();
@@ -4616,8 +4626,8 @@ window.WorkbenchProduction = (function () {
     } finally {
       if (reqSeq === state.animaticReqSeq && state.pipelineId === pipelineId) {
         state.animaticInFlight = false;
+        renderS5S6Panels();
       }
-      renderS5S6Panels();
     }
   }
 
@@ -4727,7 +4737,6 @@ window.WorkbenchProduction = (function () {
         body: JSON.stringify(payload)
       });
       if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) {
-        delete state.shotGenInFlight[shotId];
         return null;
       }
       const createdShot = result?.shot || {};

@@ -513,7 +513,7 @@ test('QIN-785 B1 & B2: S4 自动派生调用 POST /animatic（反证 M2）、透
           is_final_video: false,
           persisted: true,
           manifest_version: manifestVersion,
-          audio_mode: 'degraded_silent',
+          audio_mode: 'silent_degraded',
           degraded_shots: [
             { shot_id: 'SC01_SH001', reason: 'missing_audio' },
             { shot_id: 'SC01_SH002', reason: 'missing_audio' },
@@ -536,7 +536,7 @@ test('QIN-785 B1 & B2: S4 自动派生调用 POST /animatic（反证 M2）、透
               animatic: {
                 artifact_kind: 'animatic',
                 is_final_video: false,
-                audio_mode: 'degraded_silent',
+                audio_mode: 'silent_degraded',
                 degraded_shots: [
                   { shot_id: 'SC01_SH001', reason: 'missing_audio' },
                   { shot_id: 'SC01_SH002', reason: 'missing_audio' },
@@ -562,7 +562,7 @@ test('QIN-785 B1 & B2: S4 自动派生调用 POST /animatic（反证 M2）、透
   assert.equal(animaticPosts[0].shots.length, 2, '无既有时间线时必须从 S4 自动派生镜头列表');
   assert.equal(animaticPosts[0].shots[0].shot_id, 'SC01_SH001');
   assert.equal(harness.elements.get('btnGenerateAnimatic').disabled, false);
-  assert.match(harness.elements.get('s5AnimaticMeta').textContent, /degraded_silent/);
+  assert.match(harness.elements.get('s5AnimaticMeta').textContent, /silent_degraded/);
   assert.match(harness.elements.get('s5AnimaticMeta').textContent, /SC01_SH001/);
 
   // 400 失败后，错误状态必须保留在 DOM（不被 finally 的 renderS5S6Panels 清空），且既有时间线不丢失
@@ -897,4 +897,205 @@ test('QIN-785 S3/S4 外层容器渲染与“去画布精修”按钮点击导航
   assert.match(urlS3, /from_stage=S3/);
   assert.match(urlS3, /asset_id=ast-s3-1/);
   assert.match(urlS3, /canvas_id=cv-s3-1/);
+});
+
+test('QIN-785 R2-B1: Animatic 在途延迟 300ms 切分集后立即可用，旧集 200/400 迟到回包均不污染新集', async () => {
+  let releaseEp1Animatic = null;
+  let ep1ShouldFail = false;
+  const animaticPostTargets = [];
+
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '测试项目' } }) };
+    }
+    if (u.startsWith('/api/episode-pipelines?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pipelines: [
+            {
+              pipeline_id: 'pipe-1',
+              project_id: 'proj-1',
+              episode_code: 'EP01',
+              title: '第1集',
+              backbone_stages: [{ stage_code: 'S4', version: 1, current_content: { shots: [{ shot_id: 'SC01_SH001', duration: 3 }] } }],
+            },
+            {
+              pipeline_id: 'pipe-2',
+              project_id: 'proj-1',
+              episode_code: 'EP02',
+              title: '第2集',
+              backbone_stages: [{ stage_code: 'S4', version: 1, current_content: { shots: [{ shot_id: 'SC02_SH001', duration: 4 }] } }],
+            },
+          ],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/pipe-1/animatic' && init.method === 'POST') {
+      animaticPostTargets.push('pipe-1');
+      await new Promise(resolve => { releaseEp1Animatic = resolve; });
+      if (ep1ShouldFail) {
+        return { ok: false, status: 400, json: async () => ({ detail: { code: 'ANIMATIC_AUDIO_MISSING', message: '旧集缺音频' } }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          artifact_kind: 'animatic',
+          is_final_video: false,
+          persisted: true,
+          manifest_version: 1,
+          audio_mode: 'silent_degraded',
+          total_duration: 3.0,
+          locked_durations: { SC01_SH001: 3.0 },
+          degraded_shots: [{ shot_id: 'SC01_SH001', reason: 'missing_audio' }],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/pipe-2/animatic' && init.method === 'POST') {
+      animaticPostTargets.push('pipe-2');
+      await new Promise(r => setTimeout(r, 20));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          artifact_kind: 'animatic',
+          is_final_video: false,
+          persisted: true,
+          manifest_version: 1,
+          audio_mode: 'silent_degraded',
+          total_duration: 4.0,
+          locked_durations: { SC02_SH001: 4.0 },
+          degraded_shots: [{ shot_id: 'SC02_SH001', reason: 'missing_audio' }],
+        }),
+      };
+    }
+    if (u.includes('/timeline-manifest')) {
+      return { ok: false, status: 404, json: async () => ({ detail: { code: 'TIMELINE_NOT_FOUND' } }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ providers: [], items: [], assets: [] }) };
+  };
+
+  const harness = createProductionHarness({ fetchImpl });
+  await harness.api.initRouting('proj-1', false);
+
+  // 场景 1：旧集 pipe-1 样片 POST 在途延迟，切到 pipe-2 → 新集按钮立即可用且状态不显示旧集进行中
+  ep1ShouldFail = false;
+  const staleOkPromise = harness.api.generateAnimatic();
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(harness.elements.get('btnGenerateAnimatic').disabled, true, '旧集在途期间按钮应禁用');
+
+  await harness.api.openEpisode('pipe-2', 'S5');
+  assert.equal(harness.api.getState().pipelineId, 'pipe-2');
+  assert.equal(harness.elements.get('btnGenerateAnimatic').disabled, false, 'R2-B1: 切到新分集后按钮必须立即可用，不得永久锁死');
+  assert.notEqual(harness.elements.get('s5AnimaticStatus').dataset.animaticState, 'running', 'R2-B1: 新分集不得残留旧集组装中状态');
+
+  // 释放旧集 200 迟到回包 → 不污染 pipe-2
+  releaseEp1Animatic();
+  const staleRes1 = await staleOkPromise;
+  assert.equal(staleRes1, null, '旧集迟到 200 回包必须被忽略');
+  assert.equal(harness.elements.get('btnGenerateAnimatic').disabled, false);
+
+  // 新集 pipe-2 可正常发起并完成样片生成
+  const ep2Res = await harness.api.generateAnimatic();
+  assert.ok(ep2Res, 'R2-B1: 新分集必须能正常提交并完成样片生成');
+  assert.equal(animaticPostTargets.filter(t => t === 'pipe-2').length, 1);
+  assert.match(harness.elements.get('s5AnimaticStatus').textContent, /已锁定 4\.0s/);
+
+  // 场景 2：切回 pipe-1 发起必 400 慢请求，再切到 pipe-2 → 迟到 400 不污染 pipe-2 状态
+  await harness.api.openEpisode('pipe-1', 'S5');
+  ep1ShouldFail = true;
+  const staleErrPromise = harness.api.generateAnimatic();
+  await new Promise(r => setTimeout(r, 30));
+  await harness.api.openEpisode('pipe-2', 'S5');
+  releaseEp1Animatic();
+  const staleRes2 = await staleErrPromise;
+  assert.equal(staleRes2, null);
+  assert.notEqual(harness.elements.get('s5AnimaticStatus').dataset.animaticState, 'error', '旧集迟到 400 不得污染新分集错误态');
+  assert.equal(harness.elements.get('btnGenerateAnimatic').disabled, false);
+});
+
+test('QIN-785 R2-B2: 单镜先发慢请求迟到返回不得误删后发在途请求锁与按钮禁用态', async () => {
+  let shotPostSeq = 0;
+  let releaseFirstShot = null;
+  let releaseSecondShot = null;
+
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-1', name: '测试项目' } }) };
+    }
+    if (u.startsWith('/api/episode-pipelines?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pipelines: [{
+            pipeline_id: 'pipe-1',
+            project_id: 'proj-1',
+            episode_code: 'EP01',
+            title: '第1集',
+            shots: [{ id: 'SC01_SH001', shot_id: 'SC01_SH001', prompt: '慢推镜头' }],
+          }],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/pipe-1/shots/SC01_SH001/generate' && init.method === 'POST') {
+      shotPostSeq += 1;
+      if (shotPostSeq === 1) {
+        await new Promise(resolve => { releaseFirstShot = resolve; });
+        return { ok: true, status: 202, json: async () => ({ shot: { shot_id: 'SC01_SH001', job_id: 'shot-stale-1', status: 'queued' } }) };
+      }
+      if (shotPostSeq === 2) {
+        await new Promise(resolve => { releaseSecondShot = resolve; });
+        return { ok: true, status: 202, json: async () => ({ shot: { shot_id: 'SC01_SH001', job_id: 'shot-fresh-2', status: 'completed' } }) };
+      }
+      return { ok: true, status: 202, json: async () => ({ shot: { shot_id: 'SC01_SH001', job_id: `shot-dup-${shotPostSeq}`, status: 'completed' } }) };
+    }
+    if (u.includes('/timeline-manifest')) {
+      return { ok: true, status: 200, json: async () => ({ timeline_manifest: { version: 1, tracks: [] } }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ providers: [], items: [], assets: [] }) };
+  };
+
+  const harness = createProductionHarness({ fetchImpl });
+  await harness.api.initRouting('proj-1', false);
+  harness.api.bindCurrentShot({ id: 'SC01_SH001', shot_id: 'SC01_SH001', project_id: 'proj-1', prompt: '慢推镜头' });
+
+  // 第 1 次单镜提交挂起
+  try {
+    const firstShotPromise = harness.api.submitSingleShotGenerate({ pollIntervalMs: 20 });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(harness.elements.get('btnSubmitSingleShotGen').disabled, true);
+
+    // 离开 S5 清理轮询与锁，再回到 S5 发起第 2 次单镜提交（同样处于在途挂起态）
+    harness.api.stopS5TaskPolling();
+    assert.equal(harness.elements.get('btnSubmitSingleShotGen').disabled, false);
+
+    const secondShotPromise = harness.api.submitSingleShotGenerate({ pollIntervalMs: 20 });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(harness.elements.get('btnSubmitSingleShotGen').disabled, true, '第 2 次提交在途时按钮必须保持禁用');
+
+    // 此时第 1 次迟到请求先返回 → 绝不得误删第 2 次在途锁，按钮必须仍禁用，且无法并发插入第 3 次提交
+    releaseFirstShot();
+    const res1 = await firstShotPromise;
+    assert.equal(res1, null, '第 1 次迟到回包必须被代际守卫丢弃');
+    assert.equal(harness.elements.get('btnSubmitSingleShotGen').disabled, true, 'R2-B2: 旧请求迟到返回不得提前解锁第 2 次在途按钮');
+
+    const blockedThird = await harness.api.submitSingleShotGenerate({ pollIntervalMs: 20 });
+    assert.equal(blockedThird, null, 'R2-B2: 第 2 次仍在途时必须继续防重入拦截第 3 次提交');
+    assert.equal(shotPostSeq, 2, 'R2-B2: 不得发出第 3 次重复 POST');
+
+    // 释放第 2 次提交（终态 completed）→ 正常完成并解锁
+    releaseSecondShot();
+    const res2 = await secondShotPromise;
+    assert.equal(res2?.shot?.job_id, 'shot-fresh-2');
+    assert.equal(harness.elements.get('btnSubmitSingleShotGen').disabled, false);
+  } finally {
+    if (releaseFirstShot) releaseFirstShot();
+    if (releaseSecondShot) releaseSecondShot();
+    harness.api.stopS5TaskPolling();
+  }
 });
