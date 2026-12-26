@@ -137,8 +137,10 @@ test('confirmBoardSource 捕获异常后将错误同步到 boardSourceState.erro
     assert.match(organize, /if\(boardSourceState\.open\) renderBoardSourceModal\(\);/);
 });
 
-test('attachPathToAssetBoard 对别名建议查询具备容错保护', () => {
-    assert.match(source, /suggestionData = await apiJsonResponse\(assetManagerApi\.getRootAliasSuggestions\(\{path:cleanPath\}\)\);\s*\} catch\(_\) \{\s*suggestionData = null;/);
+test('attachPathToAssetBoard 对别名建议查询不再静默吞错而是显式透传异常 (QIN-789 AC2)', () => {
+    assert.match(organize, /const suggestionData = await fetchPhysicalRootAliasSuggestions\(cleanPath\);/);
+    assert.match(organize, /async function fetchPhysicalRootAliasSuggestions\(cleanPath\)\{[\s\S]*?assetManagerApi\.getRootAliasSuggestions\(\{path:cleanPath\}\)[\s\S]*?throw err;/);
+    assert.doesNotMatch(organize, /getRootAliasSuggestions\(\{path:cleanPath\}\)\);\s*\}\s*catch\(_\)\s*\{\s*suggestionData\s*=\s*null;/);
 });
 
 test('asset-manager.css 中包含 .board-create-error 样式规则', () => {
@@ -153,9 +155,14 @@ test('资源文件夹追加不生成自定义看板，直接刷新分面与目�
     assert.match(source, /waitForAssetIndexJob\(source\.job_id, source\.name\)\.catch\(\(\) => \{\}\);/);
 });
 
-test('waitForAssetIndexJob 超时友好提示且不抛出阻断异常 (QIN-487)', () => {
-    assert.match(source, /setStatus\(`素材库“\$\{sourceName\}”索引仍在后台运行，可稍后刷新查看`\);\s*return null;/);
-    assert.doesNotMatch(source, /throw new Error\(`素材库“\$\{sourceName\}”索引仍在后台运行/);
+test('waitForAssetIndexJob 去除 120s 死限持续跟踪后台任务且不抛出阻断异常 (QIN-487 / QIN-790)', () => {
+    const waitStart = source.indexOf('async function waitForAssetIndexJob(');
+    const waitEnd = source.indexOf('\nasync function copyTextToClipboard', waitStart);
+    assert.ok(waitStart >= 0 && waitEnd > waitStart);
+    const waitBody = source.slice(waitStart, waitEnd);
+    assert.doesNotMatch(waitBody, /const deadline = Date\.now\(\) \+ 120000;/);
+    assert.match(waitBody, /后台索引中：已扫描 \$\{scanned\} 项/);
+    assert.doesNotMatch(waitBody, /throw new Error\(`素材库“\$\{sourceName\}”索引仍在后台运行/);
 });
 
 test('attachPathToAssetBoard 返回带有 job_id 的 source 且不阻塞等待 (QIN-487)', () => {

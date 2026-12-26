@@ -785,6 +785,40 @@ class SQLiteVecEngine:
             ).fetchone()
         return int(row[0])
 
+    def list_shot_hashes_by_assets(
+        self, asset_ids: Sequence[str]
+    ) -> dict[str, dict[int, str | None]]:
+        """批量读取多个资产的镜头内容哈希，避免镜头下钻阶段逐资产 N+1 查询。"""
+        self._ensure_open()
+        unique_ids = list(
+            dict.fromkeys(
+                asset_id.strip()
+                for asset_id in asset_ids
+                if isinstance(asset_id, str) and asset_id.strip()
+            )
+        )
+        if not unique_ids:
+            return {}
+        result: dict[str, dict[int, str | None]] = {aid: {} for aid in unique_ids}
+        with self._lock:
+            self._ensure_open()
+            for start in range(0, len(unique_ids), _EMBEDDING_FETCH_CHUNK):
+                chunk = unique_ids[start : start + _EMBEDDING_FETCH_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                rows = self._db.execute(
+                    f"SELECT asset_id, shot_index, content_hash "
+                    f"FROM mvp1_shots WHERE asset_id IN ({placeholders})",  # noqa: S608
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    aid = str(row["asset_id"])
+                    result.setdefault(aid, {})[int(row["shot_index"])] = (
+                        str(row["content_hash"])
+                        if row["content_hash"] is not None
+                        else None
+                    )
+        return result
+
     def list_shots(
         self,
         *,

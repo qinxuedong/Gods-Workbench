@@ -94,7 +94,7 @@
   function scriptGenerationContext(data, mode) { return {script_mode: mode.key, output_mode: mode.label, genre: String(data.scriptGenre || ''), visual_style: String(data.scriptStyle || ''), episode_duration: String(data.scriptDuration || ''), pacing: String(data.scriptPacing || '')}; }
   function scriptGenerationSettingsText(context) { return `当前生成参数（必须纳入本次输出，不得忽略）：\n- 题材预设：${context.genre}\n- 视听风格：${context.visual_style}\n- 单集时长：${context.episode_duration}\n- 节奏：${context.pacing}\n- 输出模式：${context.output_mode}`; }
   function promptSource(pipeline, stage) { const doc = promptDocument(pipeline, stagePromptItem(pipeline, stage)); return `${doc.libraryName || '剧集提示词库'} · ${doc.name}`; }
-  const SCRIPT_ARCHITECT_ROUTE = '/static/pages/workshop.html?step=script&agent=script-03';
+  const SCRIPT_ARCHITECT_ROUTE = '/static/pages/production.html?stage=S2&step=script&agent=script-03';
   const SCRIPT_ARCHITECT_AGENT_ID = 'script-03';
   function auraAgentFor(stageKey) { return stageKey === 'script' || stageKey === 'video' ? 'script-03' : stageKey === 'audio_compose' ? 'vox-04' : stageKey === 'assets' ? 'flux-02' : 'aura-01'; }
   function auraOperation(stageKey, itemId) { const stage = STAGES.find(item => item.key === stageKey); return `${stage?.display || stageKey} · ${itemId || '文本模型执行'}`; }
@@ -1103,7 +1103,7 @@
   }
 
   function storyboardOutlineCard(label, key, num, value, placeholder, tag) {
-    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border border-outline hover:border-gold-primary/40 transition-all shadow-md group" data-outline-field-wrap="${esc(key)}">
+    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border storyboard-outline-card transition-all shadow-md group" data-outline-field-wrap="${esc(key)}">
       <div class="flex items-center justify-between pb-2 border-b border-[#181a24]">
         <div class="flex items-center gap-2">
           <span class="font-mono gw-type-body-sm px-2 py-0.5 bg-gold-primary/20 text-gold-light font-extrabold border border-gold-primary/40 rounded">${esc(num)}</span>
@@ -1124,7 +1124,7 @@
   }
 
   function storyboardActsCard(acts) {
-    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border border-outline hover:border-gold-primary/40 transition-all shadow-md" data-outline-field-wrap="fiveActs">
+    return `<div class="w-full bg-[#11131a] rounded-lg p-3 border storyboard-outline-card transition-all shadow-md" data-outline-field-wrap="fiveActs">
       <div class="flex items-center justify-between pb-2 border-b border-[#181a24]">
         <div class="flex items-center gap-2">
           <span class="font-mono gw-type-body-sm px-2 py-0.5 bg-[#1e2230] text-gold-light font-extrabold border border-[#2e3448] rounded">04</span>
@@ -1200,7 +1200,7 @@
   function storyboardSubStep1Markup(pipeline, board, fields, source, ready) {
     return `<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 w-full items-start">
       <!-- LEFT BAY: RAW SCREENPLAY TELEMETRY MONITOR (xl:col-span-5) -->
-      <section class="xl:col-span-5 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
+      <section class="xl:col-span-5 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
         <div class="flex items-center justify-between pb-2 border-b border-[#1f222e]">
           <div class="flex items-center gap-2">
             <div class="w-2 h-2 rounded-full bg-gold-primary shadow-[0_0_8px_#dfc384]"></div>
@@ -1248,7 +1248,7 @@
       </section>
 
       <!-- RIGHT BAY: STRUCTURED OUTLINE DECOMPOSITION RACK (xl:col-span-7) -->
-      <section class="xl:col-span-7 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
+      <section class="xl:col-span-7 bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-4 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-3">
         <div class="flex items-center justify-between pb-2 border-b border-[#1f222e]">
           <div class="flex items-center gap-2">
             <div class="w-2 h-2 rounded-full bg-gold-primary shadow-[0_0_8px_#dfc384]"></div>
@@ -1294,7 +1294,7 @@
   function storyboardSubStep2Markup(pipeline, board, ready) {
     const shots = board.shots || [];
     const totalDuration = shots.reduce((sum, s) => sum + Number(s.duration || 8), 0);
-    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
+    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
       <!-- 顶栏信息与统计条 -->
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#1f222e]">
         <div class="flex items-center gap-3">
@@ -1344,7 +1344,7 @@
     const review = board.review;
     const shots = board.shots || [];
     if (!review) {
-      return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-6 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center text-center gap-4 py-16">
+      return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-6 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center text-center gap-4 py-16">
         <div class="relative w-14 h-14 rounded-full bg-gradient-to-br from-[#1e2230] to-[#0d0f15] border border-gold-primary/30 flex items-center justify-center shadow-lg">
           ${iconSvg('rate_review', 'w-7 h-7 text-gold-primary')}
           <span class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b] animate-ping"></span>
@@ -1372,7 +1372,7 @@
     const priorities = Array.isArray(review.priority) && review.priority.length ? review.priority : ['先落实关键连贯性修改。'];
     const summary = String(review.summary || review.overallVerdict || '分镜审核已返回');
 
-    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border border-outline shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
+    return `<section class="w-full bg-gradient-to-b from-[#14161f] to-[#0c0d12] rounded-xl p-5 border storyboard-surface-card shadow-[0_16px_36px_rgba(0,0,0,0.8)] flex flex-col gap-4">
       <!-- 审核总览头卡 -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center bg-[#07090e] p-4 rounded-xl border border-[#1e2230] shadow-inner">
         <!-- 综合得分 -->
@@ -1498,7 +1498,7 @@
         <!-- ===================================================================== -->
         <!-- TOP CONSOLE RACK: TELEMETRY & MODEL SELECTOR BAY                      -->
         <!-- ===================================================================== -->
-        <header class="w-full bg-gradient-to-b from-[#171920] to-[#0f1115] rounded-xl p-4 border border-outline shadow-[0_12px_28px_rgba(0,0,0,0.75)] relative overflow-hidden">
+        <header class="w-full bg-gradient-to-b from-[#171920] to-[#0f1115] rounded-xl p-4 border storyboard-surface-card shadow-[0_12px_28px_rgba(0,0,0,0.75)] relative overflow-hidden">
           <div class="absolute inset-0 gold-radial-flare pointer-events-none"></div>
 
           <!-- Upper Row: Telemetry, Model Bay & Global Steps -->
@@ -3044,9 +3044,43 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   function openAssetImage(pipelineId, assetId) { const record = assetRecord(pipelineId, assetId); const dialog = q('#assetImageDialog'); if (!record || !record.item.preview || !dialog) return; dialog.innerHTML = `<div class="asset-image-shell" data-floating-content><div class="asset-image-head"><strong>${esc(record.item.name)}</strong><button class="hw-btn hw-btn-icon" type="button" data-asset-image-close aria-label="关闭图片预览" title="关闭">×</button></div><img src="${esc(record.item.preview)}" alt="${esc(record.item.name)}"><p>双击卡片可编辑设定，点击空白关闭预览</p></div>`; if (!dialog.open) dialog.showModal(); }
   function saveAssetDetail(dialog) { const record = assetRecord(dialog.dataset.pipelineId, dialog.dataset.assetId); if (!record) throw new Error('资产卡片已不存在'); const name = String(dialog.querySelector('[data-asset-detail-field="name"]')?.value || '').trim(); const prompt = String(dialog.querySelector('[data-asset-detail-field="prompt"]')?.value || '').trim(); const type = String(dialog.querySelector('[data-asset-detail-field="type"]')?.value || 'other'); if (!name) throw new Error('资产名称不能为空'); if (!prompt) throw new Error('资产设定提示词不能为空'); record.item.name = name; record.item.prompt = prompt; record.item.type = ['character', 'scene', 'prop', 'other'].includes(type) ? type : 'other'; writeWorkspace(record.pipeline, record.data); dialog.close(); render(); toast('资产设定已保存'); }
   function closeAssetDialog(dialog) { if (dialog?.open) dialog.close(); }
+  function applyEmbeddedTheme(theme) {
+    const normalized = theme === 'light' ? 'light' : 'dark';
+    const isDark = normalized === 'dark';
+    const root = document.documentElement;
+    if (!root) return;
+    root.setAttribute('data-theme', normalized);
+    root.classList.toggle('studio-theme-dark', isDark);
+    root.classList.toggle('theme-dark', isDark);
+    root.classList.toggle('theme-light', !isDark);
+  }
+  function stepToStageCode(step) {
+    if (step === 'assets') return 'S3';
+    if (step === 'video' || step === 'audio_compose') return 'S4';
+    return 'S2';
+  }
   function syncStepParam(key) { const url = new URL(window.location.href); url.searchParams.set('step', key); history.replaceState(history.state, '', url); }
-  function switchStep(key) { const step = STAGES.some(item => item.key === key) ? key : 'script'; state.activeStep = step; syncStepParam(step); render(); q(`#episodeStepNav [data-step="${CSS.escape(state.activeStep)}"]`)?.focus(); postStageSummaryToParent(step); }
+  function switchStep(key, options = {}) {
+    const step = STAGES.some(item => item.key === key) ? key : 'script';
+    state.activeStep = step;
+    syncStepParam(step);
+    render();
+    q(`#episodeStepNav [data-step="${CSS.escape(state.activeStep)}"]`)?.focus();
+    if (!options?.silentParent) {
+      postStageSummaryToParent(step);
+    }
+  }
   window.switchStep = switchStep;
+  window.GWEpisodePipeline = {
+    switchStep,
+    saveStageContent,
+    setPipelines(list, selectedId) {
+      state.pipelines = Array.isArray(list) ? list : [];
+      state.selectedPipelineId = String(selectedId || state.pipelines[0]?.pipeline_id || '');
+      state.selected = state.pipelines.find(item => String(item?.pipeline_id || '') === state.selectedPipelineId) || state.pipelines[0] || null;
+    },
+    getState: () => ({ activeStep: state.activeStep, selectedPipelineId: state.selectedPipelineId, projectId: state.projectId })
+  };
   // QIN-773：文本模型按钮防重入锁、请求序号、取消按钮与「进行中 / 取消中 / 空闲」三态区分。
   const CHAT_LOCK_GROUPS = [
     {key: 'scriptGeneration', label: '剧本生成中…', selector: '[data-stage-start="script"],[data-stage-retry="script"]', pendingKeys: ['scriptGeneration']},
@@ -3212,8 +3246,39 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     return false;
   }
   window.addEventListener('message', event => {
-    if (event.data && event.data.type === 'navigate-step' && event.data.step) {
-      switchStep(event.data.step);
+    if (window.location?.origin && window.location.origin !== 'null' && event.origin && event.origin !== window.location.origin) {
+      return;
+    }
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'gw:theme-sync' && data.theme) {
+      applyEmbeddedTheme(data.theme);
+      return;
+    }
+    if (data.type === 'gw:production-sync-stage') {
+      if (data.theme) applyEmbeddedTheme(data.theme);
+      if (data.projectId && String(data.projectId) !== String(state.projectId || '')) {
+        state.projectId = String(data.projectId);
+      }
+      if (data.pipelineId && String(data.pipelineId) !== String(state.selectedPipelineId || '')) {
+        state.selectedPipelineId = String(data.pipelineId);
+        const found = state.pipelines.find(item => String(item.pipeline_id || '') === state.selectedPipelineId);
+        if (found) state.selected = found;
+      }
+      if (data.step) {
+        switchStep(data.step, { silentParent: true });
+      } else {
+        render();
+      }
+      const incomingVersion = Number(data.version || 0);
+      const localVersion = resolveStageVersion(currentPipeline(), state.activeStep, stepToStageCode(state.activeStep));
+      if (incomingVersion > localVersion && typeof loadPipelines === 'function') {
+        loadPipelines({ silent: true }).catch(() => {});
+      }
+      return;
+    }
+    if (data.type === 'navigate-step' && data.step) {
+      switchStep(data.step, { silentParent: true });
     }
   });
   window.addEventListener('popstate', () => {
@@ -3708,16 +3773,46 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       storyboard: {status: stageStatusNormalized(s4?.status), hasContent: Boolean(data?.storyboard?.shots?.length)},
     };
   }
+  function resolveStageVersion(pipeline, step, stageCode) {
+    const backbone = Array.isArray(pipeline?.backbone_stages) ? pipeline.backbone_stages : [];
+    const matched = backbone.find(item => String(item?.stage_code || '').toUpperCase() === String(stageCode || '').toUpperCase());
+    if (matched && Number.isFinite(Number(matched.version))) {
+      return Number(matched.version);
+    }
+    const legacy = stageFor(pipeline, step);
+    return Number(legacy?.version || 1);
+  }
   function postStageSummaryToParent(stepOverride) {
     try {
       if (window.parent && window.parent !== window) {
         const pipeline = currentPipeline();
         const step = stepOverride || state.activeStep || 'script';
+        const stageCode = stepToStageCode(step);
         const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
         window.parent.postMessage({
           type: 'episode-step-changed',
           step,
-          pipelineId: pipeline?.pipeline_id || '',
+          stageCode,
+          pipelineId: pipeline?.pipeline_id || state.selectedPipelineId || '',
+          version: resolveStageVersion(pipeline, step, stageCode),
+          stageSummary: buildStageSummary(pipeline),
+        }, targetOrigin);
+      }
+    } catch (_) {}
+  }
+  function postStageUpdatedToParent(stepOverride, extra = {}) {
+    try {
+      if (window.parent && window.parent !== window) {
+        const pipeline = currentPipeline();
+        const step = stepOverride || state.activeStep || 'script';
+        const stageCode = extra.stageCode || stepToStageCode(step);
+        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+        window.parent.postMessage({
+          type: 'episode-stage-updated',
+          step,
+          stageCode,
+          pipelineId: pipeline?.pipeline_id || state.selectedPipelineId || '',
+          version: Number(extra.version || resolveStageVersion(pipeline, step, stageCode)),
           stageSummary: buildStageSummary(pipeline),
         }, targetOrigin);
       }
@@ -4128,7 +4223,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       }
       if (isCancelled()) throw makeAbortError();
       render();
-      postStageSummaryToParent();
+      postStageUpdatedToParent(legacyKey, { stageCode: upperCode, version: nextVersion });
       return {mode: 'backbone', locked: false, pipeline: reloaded, stage: reloadedStage, version: nextVersion};
     }
 
@@ -4180,7 +4275,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       local.scriptLocalLocked = '';
       writeWorkspace(reloaded, local);
     }
-    postStageSummaryToParent();
+    postStageUpdatedToParent(legacyKey, { stageCode: upperCode, version: Number(reloadedLegacy?.version) || 1 });
     return {mode: 'legacy', locked: false, pipeline: reloaded, stage: reloadedLegacy, version: Number(reloadedLegacy?.version) || 1};
   }
   async function syncLocalScriptToBackend(pipeline) {
@@ -4211,6 +4306,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     writeWorkspace(pipeline, data);
     render();
     postStageSummaryToParent();
+    postStageUpdatedToParent('script', { stageCode: 'S2' });
     toast('已采用后端 S2 剧本版本');
   }
   async function confirmScriptAndNext(pipeline) {

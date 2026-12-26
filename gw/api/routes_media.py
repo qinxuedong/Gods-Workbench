@@ -307,6 +307,8 @@ def media_preview(
     _read(authorization, x_user_role)
     payload = _query_dict(request)
     cache_only = payload.pop("cache_only", None) == "1"
+    if not cache_only:
+        payload = repo.normalize_controlled_preview_url(payload)
     if not cache_only and str(payload.get("metadata") or "").lower() in {"1", "true", "yes"}:
         return media_proxy.descriptor(payload)
 

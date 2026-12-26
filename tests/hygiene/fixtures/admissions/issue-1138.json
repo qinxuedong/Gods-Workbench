@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1138,
+  "authorization_basis": "GitHub Issue #1138 (QIN-794), 资源详情默认收敛为轻量快速预览抽屉（方案 A）并修复 Enter/Esc 全屏键盘层级栈（PM 审批设计表 v2 含 qin-695 最小配套扩权），2026-12-26",
+  "files": [
+    "web/pages/assets.html",
+    "web/pages/index.html",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/preview.js",
+    "web/css/pages/asset-manager.css",
+    "tests/frontend/qin-695-ref-canvas-shortcut-help-collapse.test.mjs",
+    "tests/frontend/qin-794-detail-preview-mode-and-fullscreen-keys.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1138.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-794 (#1138) 新增前端行为测试与本票洁净室准入分片，未引入外部二进制资产或改动基础准入账本。"
+}

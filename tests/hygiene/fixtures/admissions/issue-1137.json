@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1137,
+  "authorization_basis": "GitHub Issue #1137 (QIN-793), 详情右栏元数据修复：完整稳定 ID 与路径复制、跨类型字段对齐及视频宽高帧率回填，2026-12-26",
+  "files": [
+    "gw/asset_registry/repository.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-793-detail-metadata-and-video-fallback.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1137.json",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/preview.js"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-793 (#1137) 仅新增本票前端回归测试与卫生准入分片，未引入外部二进制资产或改动基础准入账本。"
+}

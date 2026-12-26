@@ -251,7 +251,7 @@ test('重绘保留状态、卸载旧节点不误收起、关闭重开折叠，�
 
     const next = image('qin-695-single-next');
     const singleItems = [image('qin-695-single-current'),next];
-    await openCanvas(host,singleItems,{mediaCanvasItems:[singleItems[0]]});
+    await openCanvas(host,singleItems,{mediaCanvasItems:[singleItems[0]],referenceCanvasMode:true});
     ({root,toggle} = helpNodes(host));
     click(host,toggle);
     await host.main.gwCall('preview','navigateDetailPreview',1);
@@ -260,7 +260,7 @@ test('重绘保留状态、卸载旧节点不误收起、关闭重开折叠，�
     assert.equal(host.main.detailViewerState.mediaCanvasHelpExpanded,true,'同会话换素材保持展开');
     assert.equal(helpNodes(host).toggle.getAttribute('aria-expanded'),'true');
 
-    await openCanvas(host,singleItems,{mediaCanvasItems:[singleItems[0]]});
+    await openCanvas(host,singleItems,{mediaCanvasItems:[singleItems[0]],referenceCanvasMode:true});
     assert.equal(helpNodes(host).toggle.getAttribute('aria-expanded'),'false');
     await host.main.gwCall('preview','navigateDetailPreview',1);
     assert.equal(Boolean(host.main.detailViewerState.mediaCanvasHelpExpanded),false,'缺席字段按折叠态保留');
@@ -285,14 +285,24 @@ test('桩模块渲染参考图片、参考视频与详情画布的共用帮助�
     assert.ok(helpNodes(host).root,'参考视频渲染同一帮助栏');
 
     await openCanvas(host,[picture],{referenceCanvasMode:false});
+    assert.equal(host.document.querySelector('[data-detail-media-canvas-viewport]'),null,'QIN-794 方案 A：单图默认进入轻量预览抽屉');
+    const enterPictureCanvasBtn = host.document.querySelector('[data-detail-enter-reference-canvas]');
+    assert.ok(enterPictureCanvasBtn,'轻量预览抽屉提供在参考画布中编排入口');
+    host.document.dispatchEvent({type:'click',target:enterPictureCanvasBtn,preventDefault(){},stopPropagation(){}});
+    await wait(15);
     viewport = host.document.querySelector('[data-detail-media-canvas-viewport]');
-    assert.equal(viewport.classList.contains('has-video-dock'),false,'详情媒体画布没有视频停靠区');
+    assert.equal(viewport.classList.contains('has-video-dock'),false,'切入参考画布后详情媒体画布没有视频停靠区');
     assert.ok(helpNodes(host).root,'详情媒体画布复用同一帮助栏');
 
     const detailVideo = video('qin-695-layout-detail-video');
     await openCanvas(host,[detailVideo],{referenceCanvasMode:false});
+    assert.equal(host.document.querySelector('[data-detail-media-canvas-viewport]'),null,'QIN-794 方案 A：单视频默认进入轻量预览抽屉');
+    const enterVideoCanvasBtn = host.document.querySelector('[data-detail-enter-reference-canvas]');
+    assert.ok(enterVideoCanvasBtn,'单视频轻量预览抽屉提供在参考画布中编排入口');
+    host.document.dispatchEvent({type:'click',target:enterVideoCanvasBtn,preventDefault(){},stopPropagation(){}});
+    await wait(15);
     viewport = host.document.querySelector('[data-detail-media-canvas-viewport]');
-    assert.equal(viewport.classList.contains('has-video-dock'),true,'详情视频画布有视频停靠区');
+    assert.equal(viewport.classList.contains('has-video-dock'),true,'切入参考画布后详情视频画布有视频停靠区');
     assert.ok(helpNodes(host).root,'详情视频画布复用同一帮助栏结构');
 });
 });

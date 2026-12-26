@@ -352,6 +352,9 @@ def test_reference_and_detail_help_use_real_chrome_layout_and_behavior(
                 if registry_tab.count() and registry_tab.is_visible():
                     registry_tab.click()
                 page.locator(f'[data-registry-card="{asset_id}"]').dblclick(timeout=20_000)
+                enter_canvas = page.locator('.asset-detail-viewer [data-detail-enter-reference-canvas]')
+                enter_canvas.wait_for(state="visible", timeout=20_000)
+                enter_canvas.click(timeout=20_000)
                 wait_for_viewer()
 
             def open_reference(media: str) -> None:

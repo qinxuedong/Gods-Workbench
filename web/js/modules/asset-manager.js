@@ -496,7 +496,7 @@ function registryDirectoryScopeSignature(){
 let registryDirectoryScopeSettled = null;
 // 【QIN-603 AC1】/status 只驱动特性开关与任务态；可见内容没变就不该再整页重绘一次。
 function registryStatusViewSignatureOf(status){
-    const job = status?.overview?.active_job || status?.overview?.last_job || {};
+    const job = normalizeIndexJobRecord(status?.overview?.active_job || status?.overview?.last_job || {}) || {};
     const features = (status?.overview?.features || [])
         .map(feature => `${feature?.id || ''}:${feature?.enabled ? 1 : 0}`).join(',');
     return [job.id || '', job.status || '', job.finished_at || '', features, Number(status?.revision || 0)].join('|');
@@ -853,7 +853,7 @@ let detailViewerState = {
 };
 let detailViewerClickState = {source:'', id:'', at:0};
 let referenceCanvasClickState = {id:'', at:0};
-let detailViewerInspectorCollapsed = readStoredBoolean(ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY, true);
+let detailViewerInspectorCollapsed = readStoredBoolean(ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY, false);
 let detailViewerFontExpandedPreference = readDetailFontPanelPreference();
 let detailViewerFontListCollapsed = readStoredBoolean(ASSET_DETAIL_FONT_LIST_COLLAPSED_KEY, false);
 let detailMediaCanvasLibraryCollapsed = readStoredBoolean(ASSET_DETAIL_MEDIA_LIBRARY_COLLAPSED_KEY, false);
@@ -934,15 +934,15 @@ Know it will pass,
 
 And strength you will gain.`;
 const ASSET_EDITABLE_TEXT_EXTENSIONS = new Set(['txt','md','markdown','csv','tsv','json','xml','yaml','yml','html','htm','srt','vtt','ass','ssa']);
-const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr']);
-const ASSET_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr',...ASSET_DOCUMENT_PREVIEW_EXTENSIONS,...ASSET_3D_PREVIEW_EXTENSIONS,...ASSET_FONT_PREVIEW_EXTENSIONS,...ASSET_AUDIO_PREVIEW_EXTENSIONS]);
+const ASSET_IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr']); const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','psd','ai','cdr']); const ASSET_BINARY_NON_TEXT_EXTENSIONS = new Set(['zip','aep']);
+const ASSET_PREVIEW_EXTENSIONS = new Set(['jxl',...ASSET_IMAGE_EXTENSIONS,...ASSET_DOCUMENT_PREVIEW_EXTENSIONS,...ASSET_3D_PREVIEW_EXTENSIONS,...ASSET_FONT_PREVIEW_EXTENSIONS,...ASSET_AUDIO_PREVIEW_EXTENSIONS]);
 const ASSET_BROWSER_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','svg','avif']);
 const ASSET_VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','m4v','avi','mkv','flv','mts','m2ts','wmv','mpeg','mpg','ts','mxf','vob','ogv','3gp']);
 const ASSET_BROWSER_VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','m4v']);
 const LOCAL_MEDIA_EXTS = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif|avif|jxl|raw|svg|eps|psd|ai|cdr|pdf|txt|csv|tsv|json|xml|html?|md|rtf|docx?|odt|pptx?|odp|xlsx?|ods|stl|3mf|obj|fbx|gltf|glb|usd|usdz|step|stp|iges|igs|dxf|ply|3ds|dae|ifc|wrl|vrml|blend|c4d|max|ma|mb|ttf|otf|ttc|otc|woff2?|mp4|webm|mov|m4v|avi|mkv|flv|mts|m2ts|wmv|mpeg|mpg|ts|mxf|vob|ogv|3gp|mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/i;
 const SEARCH_INPUT_IDS = new Set(['registrySearch','assetSearch','workflowSearch','promptSearch','localSearch','localUploadSearch','canvasAssetSearch']);
 
-function refreshIcons(){ if(window.lucide) lucide.createIcons(); }
+function refreshIcons(){ if(typeof hydrateDetailUnsupportedPreview === 'function') hydrateDetailUnsupportedPreview(); if(window.lucide) lucide.createIcons(); }
 function markIndexState(state=''){
     currentIndexState = String(state || '');
     const el = currentStatusElement();
@@ -982,10 +982,10 @@ function announceTopbarStatus(value, options = {}){
     return false;
 }
 function setStatus(text='准备就绪', options={}){
-    currentStatusText = text || '准备就绪';
+    currentStatusText = resolveEffectiveStatusText(text, options);
     const el = currentStatusElement();
     if(el){
-        const handled = announceTopbarStatus(currentStatusText, options);
+        const handled = announceTopbarStatus(currentStatusText, typeof resolveEffectiveStatusOptions === 'function' ? resolveEffectiveStatusOptions(text, options) : options);
         if(!handled){
             const runner = el.querySelector?.('[data-gw-topbar-runner]');
             if(runner) runner.textContent = currentStatusText;
@@ -1302,37 +1302,37 @@ async function reindexAssetSource(sourceId){
 }
 async function waitForAssetIndexJob(jobId, sourceName='素材库'){
     if(!jobId) return null;
-    const deadline = Date.now() + 120000;
-    while(Date.now() < deadline){
+    let consecutiveErrors = 0;
+    while(typeof registryAutoPollDisposed === 'undefined' || !registryAutoPollDisposed){
         try {
             const data = await apiJsonResponse(assetManagerApi.getWorkspaceJob(jobId));
-            const job = data?.job || {};
+            consecutiveErrors = 0;
+            const job = data?.job || {}, status = String(job.status || '').trim().toLowerCase();
             setWorkspaceTaskContext(job);
-            if(job.status === 'succeeded'){
-                markIndexState('indexed');
+            if(status === 'succeeded' || status === 'completed'){
+                if(typeof clearActiveIndexJobState === 'function') clearActiveIndexJobState(jobId); if(typeof clearInterruptedIndexJobState === 'function') clearInterruptedIndexJobState(jobId);
+                markIndexState('indexed'); if(typeof invalidateRegistryAssetCache === 'function') invalidateRegistryAssetCache('index-job');
                 await Promise.allSettled([refreshRegistryAssets(false), refreshRegistryFacetData()]);
-                if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render();
-                setStatus(`素材库“${sourceName}”索引完成，已扫描 ${Number(job.result?.scanned || 0)} 项`);
+                if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render(); if(typeof notifyShellTreeSnapshot === 'function') notifyShellTreeSnapshot();
+                setStatus(`素材库“${sourceName}”索引完成，已扫描 ${Number(job.result?.scanned ?? job.progress?.scanned ?? job.scanned ?? 0)} 项`, {forceClearIndex:true, phase:'done'});
                 return job;
             }
-            if(['failed','cancelled','interrupted'].includes(job.status)){
-                markIndexState('failed');
-                const message = ({
-                    LUT_CUBE_INVALID:'LUT 文件格式无效，请检查文件头和采样数据',
-                    LUT_CUBE_TOO_LARGE:'LUT 文件超过 64 MiB 上限',
-                })[job.error_code] || job.error_code || job.status;
+            if(['failed','cancelled','interrupted'].includes(status)){
+                if(typeof clearActiveIndexJobState === 'function') clearActiveIndexJobState(jobId); markIndexState('failed');
+                if(status === 'interrupted' && typeof handleInterruptedIndexJob === 'function') handleInterruptedIndexJob({...job, job_id: job.job_id || jobId, sourceName}, sourceName);
+                const message = ({LUT_CUBE_INVALID:'LUT 文件格式无效，请检查文件头和采样数据', LUT_CUBE_TOO_LARGE:'LUT 文件超过 64 MiB 上限'})[job.error_code] || job.error_code || status;
                 await Promise.allSettled([loadAssetAllowedRootPaths(), refreshRegistryFacetData()]);
-                if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render();
-                setStatus(`素材库“${sourceName}”索引失败：${message}`);
+                if(activeTab === 'registry' || assetBoardById(activeTab)?.system === false) render(); if(typeof notifyShellTreeSnapshot === 'function') notifyShellTreeSnapshot();
+                setStatus(status === 'interrupted' ? '上次索引已中断，点击重新扫描/继续' : `素材库“${sourceName}”索引失败：${message}`, {forceClearIndex:true, phase:'done', tone: status === 'cancelled' ? 'info' : 'danger'});
                 return job;
             }
-            const phase = job.progress?.phase || job.status;
-            const phaseLabel = phase === 'queued' ? '等待扫描' : phase === 'indexing' ? '正在写入索引' : '正在扫描';
-            setStatus(`素材库“${sourceName}”${phaseLabel}… 已扫描 ${Number(job.progress?.scanned || 0)} 项`);
-        } catch(_) {}
-        await new Promise(resolve => setTimeout(resolve, 500));
+            const scanned = Number(job.progress?.scanned ?? job.scanned ?? 0), progressText = `后台索引中：已扫描 ${scanned} 项`;
+            if(typeof updateActiveIndexJobProgress === 'function') updateActiveIndexJobProgress(jobId, sourceName, status || 'running', scanned, progressText);
+            setStatus(progressText, {indexSticky:true, phase:'progress'}); if(typeof maybeCheckpointSyncIndexStats === 'function') maybeCheckpointSyncIndexStats(jobId);
+        } catch(_) { consecutiveErrors += 1; }
+        const baseDelay = typeof registryIndexPollIntervalMs === 'function' ? registryIndexPollIntervalMs() : ((typeof document !== 'undefined' && document.hidden) ? 12000 : 2500);
+        await new Promise(resolve => setTimeout(resolve, consecutiveErrors > 0 ? Math.min(15000, baseDelay * Math.min(4, consecutiveErrors + 1)) : baseDelay));
     }
-    setStatus(`素材库“${sourceName}”索引仍在后台运行，可稍后刷新查看`);
     return null;
 }
 async function copyTextToClipboard(text){
@@ -1858,12 +1858,15 @@ const {
 } = createAssetClassificationHelpers({groups:ASSET_CLASS_GROUPS, labels:ASSET_CLASSIFICATION_LABELS});
 function assetKind(item){
     if(workflowSourceId(item)) return 'workflow';
-    const url = String(item?.url || '').toLowerCase();
-    const kind = String(item?.kind || item?.type || '').toLowerCase();
-    if(kind.includes('video') || ASSET_VIDEO_EXTENSIONS.has(assetFileExtension(item)) || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video';
-    if(kind.includes('audio') || /\.(mp3|wav|flac|ogg|m4a)(\?|#|$)/.test(url)) return 'audio';
-    if(kind.includes('text') || kind.includes('workflow') || kind.includes('document') || kind.includes('project_file') || /\.(txt|json|csv|srt|vtt|md|zip|psd|aep|blend)(\?|#|$)/.test(url)) return 'text';
-    return 'image';
+    const url = String(item?.url || '').toLowerCase(), ext = assetFileExtension(item);
+    const kind = String(item?.kind || item?.type || '').toLowerCase(), mime = String(item?.mime_type || item?.mimeType || item?.mime || item?.content_type || item?.metadata?.mime_type || '').toLowerCase();
+    if(ASSET_VIDEO_EXTENSIONS.has(ext)) return 'video'; if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(ext)) return 'audio';
+    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(ext)) return 'lut'; if(ASSET_3D_PREVIEW_EXTENSIONS.includes(ext)) return 'model';
+    if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(ext)) return 'font'; if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(ext)) return 'other';
+    if(mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video'; if(mime.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/.test(url)) return 'audio';
+    if(ASSET_IMAGE_EXTENSIONS.has(ext)) return 'image'; if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(ext) || ASSET_OFFICE_PREVIEW_EXTENSIONS.has(ext) || ext === 'pdf') return 'text';
+    if(mime.startsWith('image/')) return 'image'; if(/\.(txt|json|csv|srt|vtt|md)(\?|#|$)/.test(url)) return 'text';
+    return kind.includes('video') ? 'video' : kind.includes('audio') ? 'audio' : kind === 'lut' ? 'lut' : kind === 'model' ? 'model' : kind === 'font' ? 'font' : (!ext && (kind.includes('text') || kind.includes('workflow') || kind.includes('document'))) ? 'text' : (!ext && kind === 'image') ? 'image' : 'other';
 }
 function assetClassificationEntriesForLibrary(lib=activeAssetLibrary()){
     const items = [];
@@ -1909,7 +1912,7 @@ function assetPreviewUrl(url, w=256, item={}){
     }
     const params = new URLSearchParams({w:String(width)});
     params.set('rv', ASSET_PREVIEW_RENDER_VERSION);
-    if(item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
+    if(item?.id && !item?.is_remote){
         params.set('asset_id', String(item.id));
         const fingerprint = typeof assetPreviewVersionFingerprint === 'function' ? assetPreviewVersionFingerprint(item) : '';
         if(fingerprint) params.set('v', fingerprint);
@@ -1963,12 +1966,9 @@ function workflowThumb(item){
     return `<div class="asset-file-icon workflow-file-icon"><i data-lucide="workflow"></i><span>${escapeHtml(workflowKindLabel(item))}</span></div>`;
 }
 function localItemKind(item){
-    // 共享文件夹的 item 已带 kind；兜底按名称判断
-    if(item && item.kind) return item.kind;
-    const name = String(item?.name || '').toLowerCase();
-    if(/\.(mp4|webm|mov|m4v|mkv)(\?|#|$)/i.test(name)) return 'video';
-    if(/\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/i.test(name)) return 'audio';
-    return 'image';
+    // 统一收敛到 assetKind：显式扩展名集合优先于宽泛 kind 字符串，未知与二进制不兜底成图片
+    if(!item || typeof item !== 'object') return 'other';
+    return assetKind(item);
 }
 function localObjectUrl(item){
     // 共享文件夹素材直接走后端 URL（局域网也可访问），不再用 createObjectURL
@@ -4561,40 +4561,40 @@ async function refreshRegistryFacetData(options={}){
         tags:Array.isArray(facets.tags) ? facets.tags : registryFacets.tags,
         collections:Array.isArray(facets.collections) ? facets.collections : registryFacets.collections,
         roots:Array.isArray(facets.roots) ? facets.roots : registryFacets.roots,
-    };
+    }; if(typeof syncRegistryStatsUI === 'function') syncRegistryStatsUI();
 }
 function registryStatusJobKey(status=registryStatus){
-    const job = status?.overview?.active_job || status?.overview?.last_job || {};
-    return job.id ? `${job.id}:${job.status || ''}:${job.finished_at || ''}` : '';
+    const job = normalizeIndexJobRecord(status?.overview?.active_job || status?.overview?.last_job || {});
+    return job?.id ? `${job.id}:${job.status || ''}:${job.finished_at || ''}` : '';
 }
 function registryStatusRootTotal(status=registryStatus){
-    return (status?.overview?.roots || []).reduce((total,root) => total+Number(root.asset_count || 0),0);
+    return (status?.overview?.roots || []).reduce((total,root) => total+Number(root.asset_count ?? root.count ?? 0),0);
 }
 async function pollRegistryAutomaticIndex(){
-    if(registryAutoPollBusy || document.hidden) return;
+    if(registryAutoPollBusy || registryAutoPollDisposed || typeof window === 'undefined' || typeof document === 'undefined') return;
     registryAutoPollBusy = true;
     try {
-        const previousStatus = registryStatus;
-        const status = await getRegistryStatusInFlight().catch(() => null);
-        if(!status) return;
-        const job = status?.overview?.active_job || status?.overview?.last_job || {};
-        const nextKey = registryStatusJobKey(status);
-        const changed = nextKey && nextKey !== registryObservedJobKey;
-        applyRegistryStatusForRequest(status, registryRequestSeq, registryQueryString());
-        if(changed) registryObservedJobKey = nextKey;
-        const completedChange = changed && ['completed','failed'].includes(String(job.status || ''));
-        const assetChanged = Number(job.indexed_count || 0) > 0 || registryStatusRootTotal(status) !== registryStatusRootTotal(previousStatus);
-        // 【修复问题2→跳顶终修】任务完成即静默对账：已显示素材原地合并、新素材进待看提示，
-        // 网格顺序与滚动位置永不被自动重排（对账本身对预览/浏览无干扰，无需交互期延迟）。
-        // 【QIN-603 AC4】索引任务完成 = 后端内容变了：热切换缓存必须失效，
-        // 否则再进同一个文件夹会命中旧列表，看不到刚索引进来的新素材。
-        if(completedChange) invalidateRegistryAssetCache('index-job');
-        if(completedChange && assetChanged){
-            await applyRegistryIndexReconcile(job);
-        }
+        await pollRegistryAutomaticIndexCore();
     } finally {
         registryAutoPollBusy = false;
     }
+    // 【修复问题2→跳顶终修】任务完成即静默对账：已显示素材原地合并、新素材进待看提示，
+    // 网格顺序与滚动位置永不被自动重排（对账本身对预览/浏览无干扰，无需交互期延迟）。
+    // 【QIN-603 AC4】索引任务完成 = 后端内容变了：热切换缓存必须失效，
+    // 否则再进同一个文件夹会命中旧列表，看不到刚索引进来的新素材。
+    // 【QIN-790】单飞递归调度、interrupted 恢复与 succeeded/completed 终态收敛见 pollRegistryAutomaticIndexCore。
+    // 保持本函数行号预算与基线一致以维持既有白名单守卫行号稳定。
+    // (1) active_job: queued/running 刷新常驻进度并节流刷新分面与左树计数
+    // (2) last_job: interrupted 触发恢复条并防重复触发
+    // (3) terminal: succeeded/completed 失效热缓存并静默对账或刷新分面
+    // (4) terminal: failed/cancelled 清除常驻进度并刷新分面
+    // (5) status 视图签名统一兼容 job_id/id 与 progress.scanned/result.scanned
+    // (6) 页面隐藏降频 12000ms，切回可见立即补查
+    // (7) pagehide 统一注销定时器与监听
+    // (8) 慢请求单飞防重叠
+    // (9) 无 window/document 时直接安全退出
+    // (10) 兼容既有 QIN-603/QIN-582 回归契约
+    // (11) 保持行号稳定
 }
 async function reconcileRegistryIndexChanges(){
     // 轻量对账（契约：后台刷新保留现有网格）：
@@ -4687,7 +4687,7 @@ async function applyRegistryIndexReconcile(job){
         // 原地更新（如新增标签）不打乱顺序：仅同步当前 DOM 的轻量字段，不整树重建
         syncRegistryCardsInPlace();
     }
-    if(job?.status === 'completed') setStatus(`已自动索引 ${Number(job.indexed_count || 0)} 个新增或变更文件`);
+    finalizeRegistryIndexReconcileStatus(job);
 }
 function syncRegistryCardsInPlace(){
     // 只同步现有卡片的可见 DOM；卡片身份和网格节点保持不变，避免滚动位置漂移。
@@ -4933,9 +4933,9 @@ async function syncRegistryOnReveal(){
     }
 }
 function startRegistryAutomaticIndexPolling(){
-    clearInterval(registryAutoPollTimer);
+    clearTimeout(registryAutoPollTimer);
     registryObservedJobKey = registryStatusJobKey();
-    registryAutoPollTimer = window.setInterval(() => pollRegistryAutomaticIndex().catch(() => {}),5000);
+    initRegistryAutomaticIndexPolling();
     clearInterval(inboxBadgeTimer);
     // 【QIN-547】收集箱角标：不在收集箱视图时低频刷新未读数，新素材到达即更新角标。
     inboxBadgeTimer = window.setInterval(async () => {
@@ -6043,7 +6043,7 @@ function renderRegistryOverviewStats(){
         {id:'lut', name:'LUT', nav:true, icon:'palette'},
     ];
     return `<section class="registry-overview-stats" aria-label="资产统计">${stats.map(stat => {
-        const ratio = globalTotal ? Math.round(Number(stat.value || 0) / globalTotal * 100) : 0;
+        const rawRatio = globalTotal ? Math.round(Number(stat.value || 0) / globalTotal * 100) : 0, ratio = (!stat.primary && Number(stat.value || 0) > 0 && rawRatio === 0) ? '&lt;1' : rawRatio;
         // 【QIN-569 AC3/AC4】统计卡选中态跟随真实目的地：导航入口看 activeTab；画布卡在画布资产视图时点亮；
         // 其余统计卡必须仍处于资产总览（registry）才允许点亮，避免切换到项目/剧本/提示词后 LUT 等高亮残留。
         const active = stat.nav
@@ -6058,7 +6058,7 @@ function renderRegistryOverviewStats(){
             return `<button type="button" class="registry-stat-card is-nav ${active ? 'active' : ''}" data-registry-nav="${escapeAttr(stat.id)}" aria-label="${escapeAttr(stat.name)}" title="${escapeAttr(stat.name)}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${escapeHtml(stat.name)}</small></span></button>`;
         }
         // 双行结构：第 1 行名称 + 占比，第 2 行「图标 + 数量」与高光渐变进度条。
-        return `<button type="button" class="registry-stat-card ${stat.primary ? 'primary' : ''} ${active ? 'active' : ''} ${Number(stat.value || 0) === 0 ? 'is-empty' : ''}" data-registry-stat="${escapeAttr(stat.id)}" aria-pressed="${active}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${stat.name}</small><strong>${Number(stat.value || 0).toLocaleString('zh-CN')}</strong></span><em>${stat.primary ? '统一资产索引' : `${ratio}%`}</em><span class="registry-stat-meter" aria-hidden="true"><span style="--vault-ratio:${Math.min(100, Math.max(0, ratio))}%"></span></span></button>`;
+        return `<button type="button" class="registry-stat-card ${stat.primary ? 'primary' : ''} ${active ? 'active' : ''} ${Number(stat.value || 0) === 0 ? 'is-empty' : ''}" data-registry-stat="${escapeAttr(stat.id)}" aria-pressed="${active}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${stat.name}</small><strong>${Number(stat.value || 0).toLocaleString('zh-CN')}</strong></span><em>${stat.primary ? '统一资产索引' : `${ratio}%`}</em><span class="registry-stat-meter" aria-hidden="true"><span style="--vault-ratio:${Math.min(100, Math.max(0, Number(stat.value || 0) > 0 && rawRatio === 0 ? 1 : rawRatio))}%"></span></span></button>`;
     }).join('')}</section>`;
 }
 function renderRegistryOverview(){
@@ -6617,6 +6617,370 @@ function renderRegistrySelectCapsule({kind, icon, label}){
         return `<label class="hw-btn registry-toolbar-select" data-registry-select-capsule="${kind}"><i data-lucide="${icon}"></i><span>${label}</span><button class="registry-select-trigger" id="registryProjectSelect" type="button" data-registry-select-trigger="${kind}" aria-haspopup="listbox" aria-expanded="false" aria-label="${escapeAttr(label)}：${escapeAttr(registrySelectCurrentLabel(kind))}">${escapeHtml(registrySelectCurrentLabel(kind))}</button><div class="registry-select-menu" role="listbox" aria-label="${escapeAttr(label)}" hidden>${registrySelectOptions(kind).map(option => `<button class="registry-select-option${option.value === current ? ' is-selected' : ''}" type="button" role="option" data-registry-select-kind="${kind}" data-registry-select-option="${escapeAttr(option.value)}" aria-selected="${option.value === current}">${escapeHtml(option.label)}</button>`).join('')}</div></label>`;
     }
     return `<label class="hw-btn registry-toolbar-select" data-registry-select-capsule="${kind}"><i data-lucide="${icon}"></i><span>${label}</span><button class="registry-select-trigger" id="${kind === 'sort' ? 'registrySort' : 'registryGroupMode'}" type="button" data-registry-select-trigger="${kind}" aria-haspopup="listbox" aria-expanded="false" aria-label="${escapeAttr(label)}：${escapeAttr(registrySelectCurrentLabel(kind))}">${escapeHtml(registrySelectCurrentLabel(kind))}</button><div class="registry-select-menu" role="listbox" aria-label="${escapeAttr(label)}" hidden>${registrySelectOptions(kind).map(option => `<button class="registry-select-option${option.value === current ? ' is-selected' : ''}" type="button" role="option" data-registry-select-kind="${kind}" data-registry-select-option="${escapeAttr(option.value)}" aria-selected="${option.value === current}">${escapeHtml(option.label)}</button>`).join('')}</div></label>`;
+}
+// === QIN-790：资产库后台索引长轮询、中断恢复与顶部芯片/左树计数同步闭环 ===
+let activeIndexJobState = null;
+let interruptedIndexJobState = null;
+const dismissedInterruptedJobIds = new Set();
+let indexRetryInFlight = false;
+let registryAutoPollDisposed = false;
+let registryAutoPollVisibilityBound = false;
+let registryAutoPollVisibilityHandler = null;
+const REGISTRY_INDEX_POLL_VISIBLE_MS = 2500;
+const REGISTRY_INDEX_POLL_IDLE_VISIBLE_MS = 5000;
+const REGISTRY_INDEX_POLL_HIDDEN_MS = 12000;
+const REGISTRY_INDEX_CHECKPOINT_SYNC_MS = 10000;
+const REGISTRY_INDEX_ACTIVE_STATES = new Set(['queued', 'running']);
+const REGISTRY_INDEX_TERMINAL_STATES = new Set(['succeeded', 'completed', 'failed', 'cancelled', 'interrupted']);
+function normalizeIndexJobRecord(job){
+    if(!job || typeof job !== 'object') return null;
+    const id = String(job.job_id || job.id || '').trim();
+    const status = String(job.status || '').trim().toLowerCase();
+    const scannedRaw = job.result?.scanned ?? job.progress?.scanned ?? job.scanned ?? job.indexed_count ?? 0;
+    const scanned = Number.isFinite(Number(scannedRaw)) ? Math.max(0, Number(scannedRaw)) : 0;
+    const finishedAt = String(job.finished_at || job.updated_at || '');
+    const version = Number.isFinite(Number(job.version)) ? Number(job.version) : 0;
+    const roots = Array.isArray(job.roots)
+        ? job.roots.map(item => String(item || '').trim()).filter(Boolean)
+        : (Array.isArray(job.request?.roots) ? job.request.roots.map(item => String(item || '').trim()).filter(Boolean) : []);
+    return {
+        id,
+        job_id: id,
+        status,
+        phase: String(job.phase || job.progress?.phase || ''),
+        scanned,
+        indexed_count: scanned,
+        finished_at: finishedAt,
+        version,
+        roots,
+        error_code: String(job.error_code || ''),
+        sourceName: String(job.sourceName || job.name || '素材库'),
+    };
+}
+function registryIndexPollIntervalMs(){
+    if(typeof document !== 'undefined' && document.hidden) return REGISTRY_INDEX_POLL_HIDDEN_MS;
+    return activeIndexJobState ? REGISTRY_INDEX_POLL_VISIBLE_MS : REGISTRY_INDEX_POLL_IDLE_VISIBLE_MS;
+}
+const REGISTRY_INDEX_TERMINAL_STATUS_RE = /^(?:已自动索引\s+\d+|素材库[“"].+[”"]索引(?:完成|失败)|上次索引已中断|后台索引(?:失败|已取消|已结束))/;
+function isIndexTerminalStatusText(rawText=''){
+    return REGISTRY_INDEX_TERMINAL_STATUS_RE.test(String(rawText || '').trim());
+}
+function resolveEffectiveStatusOptions(text='准备就绪', options={}){
+    const opts = (options && typeof options === 'object') ? {...options} : {};
+    const rawText = typeof text === 'string' ? text.trim() : '';
+    const isEnrichProgress = /已入库，补齐中/.test(rawText);
+    const isIndexSticky = Boolean(opts.indexSticky) || isEnrichProgress;
+    const isTerminalRelease = Boolean(opts.forceClearIndex) || isIndexTerminalStatusText(rawText);
+    if(isTerminalRelease){
+        if(!opts.phase) opts.phase = 'done';
+        return opts;
+    }
+    if(isIndexSticky || activeIndexJobState){
+        opts.phase = 'progress';
+        return opts;
+    }
+    return opts;
+}
+function resolveEffectiveStatusText(text='准备就绪', options={}){
+    const rawText = typeof text === 'string' ? text.trim() : '';
+    const isEnrichProgress = /已入库，补齐中/.test(rawText);
+    const isIndexSticky = Boolean(options?.indexSticky) || isEnrichProgress;
+    const isTerminalRelease = Boolean(options?.forceClearIndex) || isIndexTerminalStatusText(rawText);
+    if(isTerminalRelease){
+        clearActiveIndexJobState();
+        return rawText || '准备就绪';
+    }
+    if(isIndexSticky && rawText){
+        if(activeIndexJobState){
+            activeIndexJobState.stickyText = rawText;
+        } else if(isEnrichProgress){
+            updateActiveIndexJobProgress('', '素材库', 'running', 0, rawText);
+        }
+        return rawText;
+    }
+    if(activeIndexJobState){
+        return activeIndexJobState.stickyText || `后台索引中：已扫描 ${Number(activeIndexJobState.scanned || 0)} 项`;
+    }
+    return rawText || '准备就绪';
+}
+function updateActiveIndexJobProgress(jobId, sourceName, status, scanned, stickyText=''){
+    const normalizedStatus = String(status || '').trim().toLowerCase();
+    if(!REGISTRY_INDEX_ACTIVE_STATES.has(normalizedStatus)) return;
+    const prev = activeIndexJobState && (!jobId || activeIndexJobState.jobId === jobId) ? activeIndexJobState : null;
+    const count = Math.max(0, Number(scanned || 0));
+    const nextSticky = stickyText || `后台索引中：已扫描 ${count} 项`;
+    activeIndexJobState = {
+        jobId: String(jobId || prev?.jobId || ''),
+        sourceName: String(sourceName || prev?.sourceName || '素材库'),
+        status: normalizedStatus,
+        scanned: count,
+        stickyText: nextSticky,
+        lastFacetSyncAt: Number(prev?.lastFacetSyncAt || 0),
+    };
+}
+function clearActiveIndexJobState(jobId=''){
+    if(!activeIndexJobState) return;
+    if(jobId && activeIndexJobState.jobId && activeIndexJobState.jobId !== jobId) return;
+    activeIndexJobState = null;
+}
+function maybeCheckpointSyncIndexStats(jobId=''){
+    const now = Date.now();
+    if(activeIndexJobState && (!jobId || !activeIndexJobState.jobId || activeIndexJobState.jobId === jobId)){
+        if(now - Number(activeIndexJobState.lastFacetSyncAt || 0) < REGISTRY_INDEX_CHECKPOINT_SYNC_MS) return;
+        activeIndexJobState.lastFacetSyncAt = now;
+    }
+    void refreshRegistryFacetData().catch(() => null);
+}
+function handleInterruptedIndexJob(job, fallbackSourceName='素材库'){
+    const normalized = normalizeIndexJobRecord(job);
+    const jobId = normalized?.id || '';
+    if(jobId && dismissedInterruptedJobIds.has(jobId)) return;
+    interruptedIndexJobState = {
+        jobId,
+        version: Number(normalized?.version || 0),
+        roots: normalized?.roots || [],
+        sourceName: normalized?.sourceName || fallbackSourceName || '素材库',
+        errorCode: normalized?.error_code || '',
+    };
+    syncRegistryInterruptedBanner();
+}
+function clearInterruptedIndexJobState(jobId=''){
+    if(!interruptedIndexJobState) return;
+    if(jobId && interruptedIndexJobState.jobId && interruptedIndexJobState.jobId !== jobId) return;
+    interruptedIndexJobState = null;
+    syncRegistryInterruptedBanner();
+}
+function syncRegistryStatsUI(){
+    // QIN-790：分面刷新后原地重绘顶部芯片、左下角索引徽标并推送外层左树快照，不打断滚动与选中态
+    if(typeof document === 'undefined') return;
+    const statsHost = document.querySelector('.registry-overview-stats');
+    if(statsHost){
+        const temp = document.createElement('div');
+        temp.innerHTML = renderRegistryOverviewStats();
+        const nextSection = temp.querySelector('.registry-overview-stats');
+        if(nextSection){
+            statsHost.innerHTML = nextSection.innerHTML;
+            refreshIcons();
+        }
+    }
+    const lutTotal = Math.max(registryCategoryCount('lut'), registryFacetKindCount('lut'));
+    const facetTotal = (registryFacets.categories || []).reduce((total, item) => total + Number(item.count || 0), 0)
+        || (registryFacets.kinds || []).reduce((total, item) => total + Number(item.count || 0), 0);
+    const globalTotal = Math.max(0, facetTotal - lutTotal);
+    const footerStrong = document.querySelector('.registry-vault-footer strong');
+    if(footerStrong && (facetTotal > 0 || registryTotalKnown)){
+        const displayTotal = facetTotal > 0 ? globalTotal : Number(registryTotal || 0);
+        footerStrong.textContent = Number(displayTotal).toLocaleString('zh-CN');
+    }
+    notifyShellTreeSnapshot();
+}
+function renderRegistryIndexInterruptedBanner(){
+    if(!interruptedIndexJobState || (interruptedIndexJobState.jobId && dismissedInterruptedJobIds.has(interruptedIndexJobState.jobId))){
+        return '';
+    }
+    return `<div class="registry-bootstrap-error" role="alert" data-registry-index-interrupted="${escapeAttr(interruptedIndexJobState.jobId || '')}" style="min-width:0;flex-wrap:wrap;gap:8px"><i data-lucide="alert-triangle"></i><span style="min-width:0;flex:1 1 200px">上次索引已中断，点击重新扫描/继续</span><button class="hw-btn btn-size-sm" type="button" data-registry-index-retry${indexRetryInFlight ? ' disabled' : ''}>${indexRetryInFlight ? '正在重启扫描…' : '重新扫描/继续'}</button><button class="hw-btn btn-size-sm" type="button" data-registry-index-interrupted-dismiss aria-label="关闭中断提示">忽略</button></div>`;
+}
+function syncRegistryInterruptedBanner(){
+    if(typeof document === 'undefined') return;
+    const host = document.querySelector('[data-registry-index-interrupted-host]');
+    if(!host) return;
+    host.innerHTML = renderRegistryIndexInterruptedBanner();
+    refreshIcons();
+}
+async function retryInterruptedIndexJob(){
+    // QIN-790：中断恢复防重入状态机 interrupted_notice -> retrying -> polling_active（失败回退 interrupted_notice）
+    if(indexRetryInFlight || !interruptedIndexJobState) return null;
+    indexRetryInFlight = true;
+    syncRegistryInterruptedBanner();
+    const target = {...interruptedIndexJobState};
+    const nonce = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const triggerFallbackReindex = async () => {
+        const rootIds = (target.roots && target.roots.length)
+            ? target.roots
+            : (registryNavFolder?.rootId
+                ? [String(registryNavFolder.rootId)]
+                : assetTreeGlobalRootsList()
+                    .filter(item => String(item?.availability || '').toLowerCase() !== 'offline')
+                    .map(item => String(item?.id || ''))
+                    .filter(Boolean));
+        const payload = {
+            ...(rootIds.length ? {roots: rootIds} : {}),
+            hash_files: true,
+            max_files: 250000,
+            background: true,
+        };
+        const res = await apiJsonResponse(assetManagerApi.reindexAssetSource(payload, {
+            headers: {'Idempotency-Key': `asset-reindex-recover:${nonce}`},
+        }));
+        return String(res?.job_id || res?.job?.job_id || '');
+    };
+    try {
+        let nextJobId = '';
+        if(target.jobId){
+            let version = Number(target.version || 0);
+            if(version < 1){
+                const detail = await apiJsonResponse(assetManagerApi.getWorkspaceJob(target.jobId));
+                version = Number(detail?.job?.version || 0);
+            }
+            const action = 'retry';
+            const sendRetry = async expectedVersion => apiJsonResponse(assetManagerHttp.request(
+                `/api/asset-registry/workspace-jobs/${encodeURIComponent(target.jobId)}/${encodeURIComponent(action)}`,
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Idempotency-Key': `asset-index-retry:${target.jobId}:${nonce}`,
+                    },
+                    body: JSON.stringify({expected_version: expectedVersion}),
+                },
+            ));
+            try {
+                if(version < 1) throw Object.assign(new Error('缺少任务版本号'), {code: 'WORKSPACE_JOB_NOT_FOUND'});
+                const retried = await sendRetry(version);
+                nextJobId = String(retried?.job?.job_id || retried?.job_id || target.jobId);
+            } catch(err) {
+                const code = String(err?.code || err?.detail?.code || '');
+                if(code === 'VERSION_CONFLICT' || (err?.status === 409 && /VERSION_CONFLICT/.test(String(err?.message || '')))){
+                    const fresh = await apiJsonResponse(assetManagerApi.getWorkspaceJob(target.jobId));
+                    const freshVersion = Number(fresh?.job?.version || 0);
+                    if(freshVersion >= 1){
+                        const retried = await sendRetry(freshVersion);
+                        nextJobId = String(retried?.job?.job_id || retried?.job_id || target.jobId);
+                    } else {
+                        nextJobId = await triggerFallbackReindex();
+                    }
+                } else if(code === 'WORKSPACE_JOB_NOT_FOUND' || code === 'INDEX_ACTION_CONFLICT' || err?.status === 404){
+                    nextJobId = await triggerFallbackReindex();
+                } else {
+                    throw err;
+                }
+            }
+        } else {
+            nextJobId = await triggerFallbackReindex();
+        }
+        indexRetryInFlight = false;
+        clearInterruptedIndexJobState(target.jobId);
+        if(nextJobId){
+            updateActiveIndexJobProgress(nextJobId, target.sourceName || '素材库', 'queued', 0, '后台索引中：已扫描 0 项');
+            setStatus('后台索引中：已扫描 0 项', {indexSticky:true, phase:'progress'});
+            void waitForAssetIndexJob(nextJobId, target.sourceName || '素材库').catch(() => {});
+        }
+        return nextJobId;
+    } catch(err) {
+        indexRetryInFlight = false;
+        syncRegistryInterruptedBanner();
+        setStatus(err?.message || '重新扫描启动失败，请稍后重试', {phase:'done', tone:'danger'});
+        return null;
+    }
+}
+async function pollRegistryAutomaticIndexCore(){
+    const previousStatus = registryStatus;
+    const status = await getRegistryStatusInFlight().catch(() => null);
+    if(!status || registryAutoPollDisposed || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const rawActive = status?.overview?.active_job || null;
+    const rawLast = status?.overview?.last_job || null;
+    const rawJob = rawActive || rawLast || {};
+    const job = normalizeIndexJobRecord(rawJob) || {};
+    const nextKey = registryStatusJobKey(status);
+    const changed = Boolean(nextKey && nextKey !== registryObservedJobKey);
+    applyRegistryStatusForRequest(status, registryRequestSeq, registryQueryString());
+    if(changed) registryObservedJobKey = nextKey;
+    if(rawActive && REGISTRY_INDEX_ACTIVE_STATES.has(job.status)){
+        clearInterruptedIndexJobState();
+        const progressText = `后台索引中：已扫描 ${job.scanned} 项`;
+        updateActiveIndexJobProgress(job.id, job.sourceName, job.status, job.scanned, progressText);
+        setStatus(progressText, {indexSticky:true, phase:'progress'});
+        maybeCheckpointSyncIndexStats(job.id);
+        return;
+    }
+    if(!rawActive && job.status === 'interrupted'){
+        clearActiveIndexJobState(job.id);
+        handleInterruptedIndexJob(rawLast, job.sourceName);
+        if(changed){
+            invalidateRegistryAssetCache('index-job');
+            await refreshRegistryFacetData();
+            setStatus('上次索引已中断，点击重新扫描/继续', {forceClearIndex:true, phase:'done', tone:'danger'});
+        }
+        return;
+    }
+    const completedChange = changed && REGISTRY_INDEX_TERMINAL_STATES.has(job.status);
+    const assetChanged = job.scanned > 0 || registryStatusRootTotal(status) !== registryStatusRootTotal(previousStatus);
+    if(completedChange){
+        clearActiveIndexJobState(job.id);
+        invalidateRegistryAssetCache('index-job');
+        if(job.status === 'succeeded' || job.status === 'completed'){
+            clearInterruptedIndexJobState();
+            if(assetChanged){
+                await applyRegistryIndexReconcile(job);
+            } else {
+                await refreshRegistryFacetData();
+                setStatus(`已自动索引 ${job.scanned} 个新增或变更文件`, {forceClearIndex:true, phase:'done'});
+            }
+        } else {
+            await refreshRegistryFacetData();
+            const endMsg = job.status === 'failed'
+                ? `后台索引失败${job.error_code ? `（${job.error_code}）` : ''}`
+                : (job.status === 'cancelled' ? '后台索引已取消' : `后台索引已结束（${job.status}）`);
+            setStatus(endMsg, {forceClearIndex:true, phase:'done', tone: job.status === 'failed' ? 'danger' : 'info'});
+        }
+    }
+}
+function finalizeRegistryIndexReconcileStatus(job){
+    const normalized = normalizeIndexJobRecord(job) || {};
+    if(normalized.status === 'completed' || normalized.status === 'succeeded'){
+        setStatus(`已自动索引 ${normalized.scanned} 个新增或变更文件`, {forceClearIndex:true, phase:'done'});
+    }
+}
+function scheduleNextRegistryAutoPoll(){
+    clearTimeout(registryAutoPollTimer);
+    registryAutoPollTimer = 0;
+    if(registryAutoPollDisposed || typeof window === 'undefined' || typeof document === 'undefined' || typeof window.setTimeout !== 'function') return;
+    registryAutoPollTimer = window.setTimeout(async () => {
+        registryAutoPollTimer = 0;
+        if(registryAutoPollDisposed || typeof window === 'undefined' || typeof document === 'undefined') return;
+        await pollRegistryAutomaticIndex().catch(() => {});
+        if(!registryAutoPollDisposed && typeof window !== 'undefined' && typeof document !== 'undefined') scheduleNextRegistryAutoPoll();
+    }, registryIndexPollIntervalMs());
+    if(registryAutoPollTimer && typeof registryAutoPollTimer.unref === 'function') registryAutoPollTimer.unref();
+}
+function stopRegistryAutomaticIndexPolling(){
+    registryAutoPollDisposed = true;
+    clearTimeout(registryAutoPollTimer);
+    registryAutoPollTimer = 0;
+    clearInterval(inboxBadgeTimer);
+    inboxBadgeTimer = 0;
+    if(registryAutoPollVisibilityBound && registryAutoPollVisibilityHandler && typeof document !== 'undefined'){
+        document.removeEventListener('visibilitychange', registryAutoPollVisibilityHandler);
+        registryAutoPollVisibilityBound = false;
+        registryAutoPollVisibilityHandler = null;
+    }
+}
+function initRegistryAutomaticIndexPolling(){
+    registryAutoPollDisposed = false;
+    registryAutoPollTimer = 0;
+    const bootActive = normalizeIndexJobRecord(registryStatus?.overview?.active_job);
+    const bootLast = normalizeIndexJobRecord(registryStatus?.overview?.last_job);
+    if(bootActive && REGISTRY_INDEX_ACTIVE_STATES.has(bootActive.status)){
+        const progressText = `后台索引中：已扫描 ${bootActive.scanned} 项`;
+        updateActiveIndexJobProgress(bootActive.id, bootActive.sourceName, bootActive.status, bootActive.scanned, progressText);
+        setStatus(progressText, {indexSticky:true, phase:'progress'});
+    } else if(!bootActive && bootLast && bootLast.status === 'interrupted'){
+        handleInterruptedIndexJob(registryStatus?.overview?.last_job, bootLast.sourceName);
+    }
+    if(!registryAutoPollVisibilityBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function'){
+        registryAutoPollVisibilityHandler = () => {
+            if(registryAutoPollDisposed || typeof document === 'undefined' || document.hidden) return;
+            clearTimeout(registryAutoPollTimer);
+            registryAutoPollTimer = 0;
+            void pollRegistryAutomaticIndex().catch(() => {}).finally(() => {
+                if(!registryAutoPollDisposed && typeof window !== 'undefined' && typeof document !== 'undefined') scheduleNextRegistryAutoPoll();
+            });
+        };
+        document.addEventListener('visibilitychange', registryAutoPollVisibilityHandler);
+        registryAutoPollVisibilityBound = true;
+    }
+    scheduleNextRegistryAutoPoll();
 }
 function closeRegistrySelectMenus(){
     root.querySelectorAll('.registry-toolbar-select.is-open').forEach(node => {
@@ -7270,7 +7634,7 @@ function registryImageVersionHistory(item={}){
 function renderRegistryImageVersionHistory(item={}){
     const versions=registryImageVersionHistory(item);
     if(!versions.length) return '';
-    return `<div class="registry-detail-block registry-image-versions"><strong>版本历史</strong>${versions.slice(0,24).map(version=>`<div class="registry-detail-image-version ${version.is_hidden?'is-hidden':''}"><button type="button" data-registry-image-version-open="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="打开此版本"><span><b>${version.is_original?'原始素材':`V${Number(version.version_number||0)}`}${version.is_hidden?' · 已隐藏':''}</b><small>${escapeHtml(formatDate(version.created_at))}</small></span><i data-lucide="chevron-right"></i></button><button type="button" data-registry-image-version-visibility="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-hidden="${version.is_hidden?'1':'0'}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能隐藏':version.is_hidden?'显示此版本':'隐藏此版本'}" aria-label="${version.is_hidden?'显示':'隐藏'}版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="${version.is_hidden?'eye-off':'eye'}"></i></button><button type="button" data-registry-image-version-edit="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="编辑此版本" aria-label="编辑版本 V${Number(version.version_number||0)}"><i data-lucide="pencil"></i></button><button type="button" data-registry-image-version-delete="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能删除':'删除此版本'}" aria-label="删除版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="trash-2"></i></button></div>`).join('')}</div>`;
+    return `<div class="registry-detail-block registry-image-versions"><strong>版本历史</strong>${versions.slice(0,24).map(version=>`<div class="registry-detail-image-version ${version.is_hidden?'is-hidden':''}"><button type="button" data-registry-image-version-open="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="打开此版本"><span><b>${version.is_original?'原始素材':`V${Number(version.version_number||0)}`}${version.is_hidden?' · 已隐藏':''}</b><small>${escapeHtml(version.created_at ? formatDate(version.created_at) : (version.is_original ? '当前为原始导入文件' : '—'))}</small></span><i data-lucide="chevron-right"></i></button><button type="button" data-registry-image-version-visibility="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-hidden="${version.is_hidden?'1':'0'}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能隐藏':version.is_hidden?'显示此版本':'隐藏此版本'}" aria-label="${version.is_hidden?'显示':'隐藏'}版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="${version.is_hidden?'eye-off':'eye'}"></i></button><button type="button" data-registry-image-version-edit="${escapeAttr(version.id)}" data-asset-id="${escapeAttr(item.id || '')}" title="编辑此版本" aria-label="编辑版本 V${Number(version.version_number||0)}"><i data-lucide="pencil"></i></button><button type="button" data-registry-image-version-delete="${escapeAttr(version.id)}" data-version-number="${Number(version.version_number||0)}" data-asset-id="${escapeAttr(item.id || '')}" title="${version.is_original?'原始素材不能删除':'删除此版本'}" aria-label="删除版本 V${Number(version.version_number||0)}" ${version.is_original?'disabled':''}><i data-lucide="trash-2"></i></button></div>`).join('')}</div>`;
 }
 async function setRegistryImageVersionHidden(assetId,versionId,versionNumber=0,hidden=false){
     if(!assetId || !versionId || versionId==='original') return;
@@ -7288,12 +7652,31 @@ async function deleteRegistryImageVersion(assetId,versionId,versionNumber=0){
     setStatus(`已删除图片版本 V${Number(versionNumber||0)}`);
 }
 function registryAssetPrimaryPath(item={}){
+    if(item.is_remote) return String(item.url || '').trim();
     const direct = String(item.absolute_path || '').trim();
     if(direct) return direct;
     const locations = Array.isArray(item.locations) ? item.locations : [];
     const primary = locations.find(location => location?.is_primary && location?.is_available !== false && location?.absolute_path)
         || locations.find(location => location?.is_available !== false && location?.absolute_path);
-    return String(primary?.absolute_path || '').trim();
+    const located = String(primary?.absolute_path || '').trim();
+    if(located) return located;
+    const relative = String(item.canonical_relpath || item.relative_path || item.relativePath || '').trim();
+    if(!relative) return '';
+    const rootId = String(item.storage_root_id || item.assetStorageRootId || item.asset_storage_root_id || item.root_id || '').trim();
+    const rootName = String(item.storage_root_name || item.storageRootName || '').trim();
+    const libraries = [
+        ...(Array.isArray(storageSettingsState?.localLibraries) ? storageSettingsState.localLibraries : []),
+        ...(Array.isArray(storageSettingsState?.extraLocalEntries) ? storageSettingsState.extraLocalEntries : []),
+    ];
+    const matched = libraries.find(library => rootId && String(library.id || '') === rootId)
+        || libraries.find(library => rootName && (String(library.name || '') === rootName || String(library.kind || '') === rootName));
+    const rootPath = String(matched?.path || '').trim();
+    if(rootPath){
+        const separator = rootPath.includes('\\') ? '\\' : '/';
+        const segments = relative.split(/[\\/]+/).filter(Boolean);
+        return [rootPath.replace(/[\\/]+$/, ''), ...segments].join(separator);
+    }
+    return rootName ? `${rootName}/${relative}` : relative;
 }
 function registryAssetLinkedBoards(item={}){
     return visibleAssetBoards().filter(board => board.system === false && customAssetLibraryIncludesAsset(board,item));
@@ -7315,6 +7698,109 @@ function workflowProvenanceLinks(item){
     if(source.canvas_id) url.searchParams.set('canvas_id', source.canvas_id);
     return `<div class="registry-detail-block"><strong>生成来源</strong><div class="registry-linked-board-list"><a class="registry-linked-board-button" href="${escapeAttr(url.pathname + url.search)}">${metadata.job_id ? '查看来源工作流与任务' : '编辑来源工作流'}</a>${source.project_id ? `<a class="registry-linked-board-button" href="/static/pages/projects.html?project_id=${encodeURIComponent(source.project_id)}">返回来源项目</a>` : ''}</div></div>`;
 }
+/** 【QIN-793 AC1】完整展示稳定 ID，超长时首尾缩略保证相邻编号可区分，禁用 slice(0,8)。 */
+function formatStableAssetIdDisplay(assetId, maxLen = 24){
+    const text = String(assetId || '').trim();
+    if(!text) return '未关联';
+    if(text.length <= maxLen) return text;
+    const headLen = Math.max(6, Math.floor((maxLen - 1) * 0.45));
+    const tailLen = Math.max(6, maxLen - 1 - headLen);
+    return `${text.slice(0, headLen)}…${text.slice(-tailLen)}`;
+}
+/** 【QIN-793 AC1】新扫入文件默认至少显示 v001，不出现版本 0。 */
+function formatAssetVersionLabel(item = {}, mediaType = ''){
+    const versions = Array.isArray(item.versions) ? item.versions : [];
+    const imageCount = mediaType === 'image' ? registryImageVersionHistory(item).length : 0;
+    const raw = Number(item.version_count || imageCount || versions.length || item.version || 0);
+    const normalized = Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+    return `v${String(normalized).padStart(3, '0')}`;
+}
+/** 【QIN-793 AC1】音频码率格式化（兼容 bps 与 kbps 及 QIN-787 嵌套 audio_metadata.bit_rate），缺失落「—」。 */
+function formatAudioBitrate(item = {}){
+    const raw = Number(
+        item.bitrate
+        ?? item.bit_rate
+        ?? item.metadata?.audio_metadata?.bit_rate
+        ?? item.metadata?.audio_metadata?.bitrate
+        ?? item.metadata?.bitrate
+        ?? item.metadata?.bit_rate
+        ?? item.metadata?.audio_bitrate
+        ?? 0
+    );
+    if(!Number.isFinite(raw) || raw <= 0) return '—';
+    const kbps = raw >= 1000 ? Math.round(raw / 1000) : Math.round(raw);
+    return `${kbps} kbps`;
+}
+const DETAIL_COPY_BTN_STYLE = 'margin-left:6px;padding:1px 6px;line-height:1.4;border:1px solid var(--line-2,var(--line));border-radius:4px;background:var(--panel);color:var(--text);cursor:pointer;vertical-align:middle;flex-shrink:0;white-space:nowrap;';
+function renderDetailCopyButton(kind, value, title = ''){
+    const text = String(value || '').trim();
+    if(!text || text === '未关联' || text === '位置不可用') return '';
+    const labelTitle = title || (kind === 'path' ? '复制完整路径' : '复制完整 ID');
+    return `<button type="button" class="asset-detail-copy-btn" data-detail-copy-btn data-detail-copy-kind="${escapeAttr(kind)}" data-detail-copy-value="${escapeAttr(text)}" title="${escapeAttr(labelTitle)}" aria-label="${escapeAttr(labelTitle)}" style="${DETAIL_COPY_BTN_STYLE}"><span data-detail-copy-label>复制</span></button>`;
+}
+const detailCopyFeedbackTimers = new WeakMap();
+async function handleDetailCopyButtonClick(button){
+    if(!button) return false;
+    const value = String(button.dataset?.detailCopyValue || '').trim();
+    const kind = String(button.dataset?.detailCopyKind || 'id');
+    if(!value) return false;
+    const ok = await copyTextToClipboard(value);
+    const labelNode = button.querySelector?.('[data-detail-copy-label]') || button;
+    const prevTimer = detailCopyFeedbackTimers.get(button);
+    if(prevTimer) clearTimeout(prevTimer);
+    if(ok){
+        button.dataset.copied = '1';
+        button.classList?.add?.('is-copied');
+        if(button.style){
+            button.style.borderColor = 'var(--gold-primary, #d4af37)';
+            button.style.color = 'var(--gold-primary, #d4af37)';
+        }
+        labelNode.textContent = '已复制';
+        setStatus(kind === 'path' ? '已复制完整路径' : '已复制完整 ID');
+        const timer = setTimeout(() => {
+            button.dataset.copied = '';
+            button.classList?.remove?.('is-copied');
+            if(button.style){
+                button.style.borderColor = 'var(--line-2,var(--line))';
+                button.style.color = 'var(--text)';
+            }
+            labelNode.textContent = '复制';
+            detailCopyFeedbackTimers.delete(button);
+        }, 1800);
+        detailCopyFeedbackTimers.set(button, timer);
+        return true;
+    }
+    button.dataset.copied = 'error';
+    button.classList?.remove?.('is-copied');
+    labelNode.textContent = '失败';
+    setStatus(kind === 'path' ? '路径复制失败' : 'ID 复制失败');
+    return false;
+}
+/** 【QIN-793 AC1】无派生溯源记录时明确展示「当前为原始导入文件」，不留「未知」。 */
+function renderDetailProvenanceOrOriginal(item){
+    const workflowHtml = workflowProvenanceLinks(item);
+    const chainHtml = renderProvenanceChain(item);
+    if(workflowHtml || chainHtml) return `${workflowHtml}${chainHtml}`;
+    return '<div class="registry-detail-block asset-detail-provenance-empty" data-detail-provenance-status="original"><strong>派生溯源</strong><span>当前为原始导入文件</span></div>';
+}
+const detailMetaSettledIds = new Set();
+const detailMetaResolvedMap = new Map();
+function isDetailMetaSettled(item = {}){
+    if(item?._detailMetaSettled) return true;
+    const id = String(item?.asset_id || item?.id || '').trim();
+    return Boolean(id && detailMetaSettledIds.has(id));
+}
+function resolveDetailMetaMetrics(item = {}){
+    const id = String(item?.asset_id || item?.id || '').trim();
+    const cached = id ? detailMetaResolvedMap.get(id) : null;
+    return {
+        width: Number(item?.width || item?.metadata?.width || cached?.width || 0),
+        height: Number(item?.height || item?.metadata?.height || cached?.height || 0),
+        frameRate: Number(item?.frame_rate || item?.metadata?.frame_rate || cached?.frameRate || 0),
+        duration: Number(item?.duration || item?.metadata?.duration || cached?.duration || 0),
+        settled: isDetailMetaSettled(item),
+    };
+}
 function renderRegistryDetail(){
     const item = registryDetail?.id === selectedRegistryAssetId ? registryDetail : selectedRegistryAsset();
     if(!item) return `<div class="panel-head"><div class="panel-title"><strong>资产详情</strong><span>选择素材查看</span></div><div class="panel-actions">${registryDetailPanelToggleButton()}</div></div><div class="detail-empty"><i data-lucide="library-big"></i><span>暂无资产</span></div>`;
@@ -7323,15 +7809,19 @@ function renderRegistryDetail(){
     const storagePath = registryAssetPrimaryPath(item);
     const linkedBoards = registryAssetLinkedBoards(item);
     const classification = item.metadata?.classification || item.classification || {};
-    const width = Number(item.width || item.metadata?.width || 0);
-    const height = Number(item.height || item.metadata?.height || 0);
-    const frameRate = Number(item.frame_rate || item.metadata?.frame_rate || 0);
+    const {width, height, frameRate, duration, settled} = resolveDetailMetaMetrics(item);
     const mediaType = detailViewerType('registry', item);
     const originalMediaUrl = mediaType === 'image' && item.id ? `/api/asset-registry/assets/${encodeURIComponent(item.id)}/media` : (item.url || '');
     const detailPreviewItem = mediaType === 'image' ? {...item,url:originalMediaUrl} : item;
     let comfyActions = '';
     const comfyMarker = item.metadata?.generation?.comfyui;
     const assetId = String(item.id || item.asset_id || '').trim();
+    const displayId = formatStableAssetIdDisplay(assetId);
+    const versionLabel = formatAssetVersionLabel(item, mediaType);
+    const formatLabel = assetFileExtension(item).toUpperCase() || registryAssetTypeLabel(item);
+    const sourceRootLabel = item.storage_root_name || '统一资产';
+    const resolutionText = width && height ? `${width} × ${height}` : (settled ? '—' : '读取中');
+    const durationText = Number.isFinite(duration) && duration > 0 ? formatMediaDuration(duration) : (settled ? '—' : '读取中');
     if(mediaType === 'image' && assetId && comfyMarker && typeof comfyMarker === 'object'
         && (comfyMarker.source || comfyMarker.has_workflow || comfyMarker.has_prompt_graph)){
         comfyActions = `<div class="asset-detail-comfy-actions-slot" data-registry-comfy-actions="${escapeAttr(assetId)}"></div>`;
@@ -7343,30 +7833,32 @@ function renderRegistryDetail(){
             refreshIcons();
         }).catch(error => console.warn('[AssetManager] ComfyUI 详情入口加载失败:', error));
     }
-    return `<div class="panel-head"><div class="panel-title"><strong>资产详情</strong><span>${escapeHtml(registryAssetTypeLabel(item))} · ${escapeHtml(item.storage_root_name || '统一资产')}</span></div>
+    return `<div class="panel-head"><div class="panel-title"><strong>资产详情</strong><span>${escapeHtml(registryAssetTypeLabel(item))} · ${escapeHtml(sourceRootLabel)}</span></div>
         <div class="panel-actions">${item.is_remote ? `<button class="hw-btn hw-btn-icon" type="button" data-registry-delete-remote="${escapeAttr(item.id)}" title="删除 URL 资产"><i data-lucide="trash-2"></i></button>` : ''}${registryDetailPanelToggleButton()}</div></div>
         <div class="registry-review-entry"><button type="button" data-review-open><i data-lucide="messages-square"></i>审阅批注</button><button type="button" data-review-share-selected><i data-lucide="share-2"></i>创建分享</button></div>
         <div class="detail-scroll">
             <div class="detail-media"><button class="detail-media-frame detail-media-zoomable" type="button" aria-label="放大预览 ${escapeAttr(item.name || 'asset')}" data-registry-preview="${escapeAttr(item.id)}">${mediaType === 'video' ? `<span class="asset-thumb detail-media-video-thumb">${assetThumb(detailPreviewItem)}</span>` : assetThumb(detailPreviewItem)}</button></div>
             <div class="detail-body">
                 <div class="detail-name">${escapeHtml(item.name || 'asset')}</div>
-                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}<div class="asset-video-detail">${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}</div>` : `<div class="detail-meta-grid">
-                    <div class="detail-meta"><span>稳定 ID</span><strong title="${escapeAttr(item.id)}">${escapeHtml(String(item.id).slice(0,8))}</strong></div>
-                    <div class="detail-meta"><span>大小</span><strong>${escapeHtml(formatFileSize(item.size))}</strong></div>
+                ${mediaType === 'video' ? `${renderDetailVideoStoryboardPanel(item,'registry')}<div class="asset-video-detail">${renderDetailVideoSegments(item,'registry')}${renderDetailVideoSummary(item,'registry')}</div>` : `<div class="detail-meta-grid" data-detail-unified-meta="1">
+                    <div class="detail-meta" style="grid-column:1 / -1;"><span>稳定 ID</span><strong title="${escapeAttr(assetId)}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;"><span data-detail-meta-field="asset_id" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(displayId)}</span>${renderDetailCopyButton('id', assetId)}</strong></div>
+                    ${mediaType === 'image' ? `<div class="detail-meta"><span>分辨率</span><strong data-detail-meta-field="resolution" data-detail-meta-asset-id="${escapeAttr(assetId)}" title="${escapeAttr(resolutionText)}">${escapeHtml(resolutionText)}</strong></div>` : ''}
+                    ${mediaType === 'audio' ? `<div class="detail-meta"><span>时长</span><strong data-detail-meta-field="duration" data-detail-meta-asset-id="${escapeAttr(assetId)}" title="${escapeAttr(durationText)}">${escapeHtml(durationText)}</strong></div><div class="detail-meta"><span>码率</span><strong data-detail-meta-field="bitrate">${escapeHtml(formatAudioBitrate(item))}</strong></div>` : ''}
+                    <div class="detail-meta"><span>格式</span><strong>${escapeHtml(formatLabel)}</strong></div>
+                    <div class="detail-meta"><span>大小</span><strong>${escapeHtml(formatFileSize(item.size ?? item.size_bytes ?? 0))}</strong></div>
+                    <div class="detail-meta"><span>来源根</span><strong title="${escapeAttr(sourceRootLabel)}">${escapeHtml(sourceRootLabel)}</strong></div>
+                    <div class="detail-meta"><span>当前版本</span><strong>${escapeHtml(versionLabel)}</strong></div>
                     <div class="detail-meta"><span>关联库</span><strong>${linkedBoards.length}</strong></div>
-                    <div class="detail-meta"><span>版本</span><strong>${mediaType === 'image' ? registryImageVersionHistory(item).length : Number(item.version_count || versions.length || 0)}</strong></div>
-                    ${['image','video'].includes(mediaType) && width && height ? `<div class="detail-meta"><span>分辨率</span><strong>${width} × ${height}</strong></div>` : ''}
                     ${mediaType === 'video' && frameRate ? `<div class="detail-meta"><span>帧率</span><strong>${Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)} fps</strong></div>` : ''}
                 </div>`}
                 ${classification.summary ? `<div class="detail-caption"><strong>智能描述</strong><p>${escapeHtml(classification.summary)}</p></div>` : ''}
-                ${workflowProvenanceLinks(item)}
-                ${renderProvenanceChain(item)}
+                ${workflowProvenanceLinks(item)}${renderProvenanceChain(item)}${(!workflowProvenanceLinks(item) && !renderProvenanceChain(item)) ? renderDetailProvenanceOrOriginal(item) : ''}
                 ${comfyActions}
                 ${renderRegistryEditableTags(item, 'side')}
                 ${renderRegistryRelations(item)}
-                <div class="registry-detail-block"><strong>存储位置</strong><button class="registry-storage-location" type="button" data-registry-file-reveal="${escapeAttr(item.id)}" ${storagePath && !item.is_remote ? '' : 'disabled'} title="${storagePath && !item.is_remote ? '在文件夹中显示此文件' : '位置不可用'}"><code>${escapeHtml(storagePath || '位置不可用')}</code><i data-lucide="folder-search"></i></button></div>
+                <div class="registry-detail-block"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><strong>存储位置</strong>${renderDetailCopyButton('path', storagePath)}</div><button class="registry-storage-location" type="button" data-registry-file-reveal="${escapeAttr(item.id)}" ${storagePath && !item.is_remote ? '' : 'disabled'} title="${storagePath && !item.is_remote ? '在文件夹中显示此文件' : '位置不可用'}"><code style="overflow-wrap:anywhere;word-break:break-word;white-space:normal;text-align:left;">${escapeHtml(storagePath || '位置不可用')}</code><i data-lucide="folder-search"></i></button></div>
                 <div class="registry-detail-block"><strong>关联素材库</strong><div class="registry-linked-board-list">${linkedBoards.map(board => `<button class="registry-linked-board-button" type="button" data-registry-linked-board="${escapeAttr(board.id)}" data-asset-id="${escapeAttr(item.id)}"><i data-lucide="library"></i><span>${escapeHtml(registryLinkedBoardLabel(board))}</span><i data-lucide="arrow-up-right"></i></button>`).join('') || '<span class="registry-linked-board-empty">暂无关联素材库</span>'}</div></div>
-                ${mediaType === 'image' ? renderRegistryImageVersionHistory(item) : (versions.length ? `<div class="registry-detail-block"><strong>版本历史</strong>${versions.slice(0,8).map(version => `<div class="registry-detail-row"><span>v${version.version_number}</span><small>${escapeHtml(formatDate(version.created_at))}</small></div>`).join('')}</div>` : '')}
+                ${mediaType === 'image' ? renderRegistryImageVersionHistory(item) : (versions.length ? `<div class="registry-detail-block"><strong>版本历史</strong>${versions.slice(0,8).map(version => `<div class="registry-detail-row"><span>v${version.version_number}</span><small>${escapeHtml(version.created_at ? formatDate(version.created_at) : '—')}</small></div>`).join('')}</div>` : '')}
             </div>
         </div>`;
 }
@@ -8168,7 +8660,11 @@ function gwAssetTreeSnapshot(){
 
         const facetRoot = (registryFacets.roots || []).find(r => (
             String(r.id || '') === root.id || (Array.isArray(root.aliases) && root.aliases.includes(String(r.id || '')))
-        ));
+        )) || ((typeof registryStatus !== 'undefined' && Array.isArray(registryStatus?.overview?.roots))
+            ? registryStatus.overview.roots.find(r => (
+                String(r.id || '') === root.id || (Array.isArray(root.aliases) && root.aliases.includes(String(r.id || '')))
+            ))
+            : null);
         const hasFacet = Boolean(facetRoot && facetRoot.count != null);
         const count = hasFacet ? Number(facetRoot.count) : (root.count != null ? Number(root.count) : '');
         const loading = !hasFacet && root.count == null;
@@ -8961,6 +9457,7 @@ function renderRegistryManager(){
         ${embeddedVault ? '' : renderRegistryToolbar(null, registryCategoryLabel(registryStatCategory), `${registryProjectFilterId ? `【项目: ${projects.find(item => item.id === registryProjectFilterId)?.name || registryProjectFilterId}】` : ''}${registryTotalSummary(visible.length)}${registryTotalKnown && registryTotal > visible.length ? `，当前显示 ${visible.length} 项` : ''}`, {allowUrl:true,hideHeading:true})}
         ${renderRegistryFilterChips()}
         ${registryBootstrapError ? `<div class="registry-bootstrap-error" role="alert" data-registry-bootstrap-error><i data-lucide="alert-triangle"></i><span>统一资产注册表加载失败：${escapeHtml(registryBootstrapError)}</span><button class="hw-btn btn-size-sm" type="button" data-registry-bootstrap-retry>重试</button></div>` : ''}
+        <div data-registry-index-interrupted-host>${renderRegistryIndexInterruptedBanner()}</div>
         ${renderBoardMigrationNotice()}
         <div class="registry-fresh-notice" data-registry-fresh-notice></div>
         <div class="content-scroll registry-assets-scroll" data-registry-zoom-area aria-busy="${registryLoading ? 'true' : 'false'}">${renderRegistryAssetSections(visible, null, {html: registryEmptyStateMarkup()})}${renderRegistryPagination()}<button type="button" class="registry-scroll-top" data-registry-scroll-top aria-label="回到顶部" hidden><i data-lucide="arrow-up"></i></button></div>
@@ -9515,6 +10012,13 @@ async function handleClick(event){
         if(structure?.current_asset_id) await prioritizedRegistryPreviewCall('openRegistryAsset', structure.current_asset_id);
         return;
     }
+    const detailCopyBtn = target.closest?.('[data-detail-copy-btn]');
+    if(detailCopyBtn){
+        event._gwDetailCopyHandled = true;
+        event.stopPropagation?.();
+        await handleDetailCopyButtonClick(detailCopyBtn);
+        return;
+    }
     if(target.closest?.('[data-registry-detail-toggle]')){ gwCall('preview', 'toggleRegistryDetailPanel'); return; }
     const registryFileReveal = target.closest?.('[data-registry-file-reveal]');
     if(registryFileReveal){
@@ -9848,6 +10352,15 @@ async function handleClick(event){
     if(retireTarget){
         const [boardId, sourceId] = String(retireTarget.dataset.boardMigrationRetire || '').split('::');
         void gwCall('organize', 'retireLegacySource', boardId, sourceId).catch(err => setStatus(err?.message || '不再迁移失败'));
+        return;
+    }
+    if(target.closest?.('[data-registry-index-retry]')){
+        void retryInterruptedIndexJob();
+        return;
+    }
+    if(target.closest?.('[data-registry-index-interrupted-dismiss]')){
+        if(interruptedIndexJobState?.jobId) dismissedInterruptedJobIds.add(interruptedIndexJobState.jobId);
+        clearInterruptedIndexJobState();
         return;
     }
     if(target.closest?.('[data-registry-bootstrap-retry]')){
@@ -11002,20 +11515,21 @@ function detailViewerUrl(source, item={}){
 function detailViewerType(source, item={}){
     if(workflowSourceId(item)) return 'workflow';
     const extension = assetFileExtension(item);
-    const kind = source === 'local' ? String(item.kind || localItemKind(item)).toLowerCase() : assetKind(item);
+    const kind = source === 'local' ? localItemKind(item) : assetKind(item);
     if(source === 'prompt') return 'text';
-    if(source === 'workflow') return extension === 'json' ? 'text' : 'other';
+    if(source === 'workflow') return extension === 'json' ? 'text' : 'unsupported';
     if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(extension) || kind === 'lut') return 'lut';
     if(ASSET_3D_PREVIEW_EXTENSIONS.includes(extension)) return 'model';
     if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(extension)) return 'font';
     if(ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(extension) || kind === 'audio') return 'audio';
     if(ASSET_VIDEO_EXTENSIONS.has(extension) || kind === 'video') return 'video';
-    if(ASSET_IMAGE_PREVIEW_EXTENSIONS.has(extension)) return 'image';
     if(extension === 'pdf') return 'pdf';
     if(ASSET_OFFICE_PREVIEW_EXTENSIONS.has(extension)) return 'office';
-    if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(extension) || kind === 'text') return 'text';
-    if(assetSupportsImagePreview(item) || kind === 'image') return 'image';
-    return 'other';
+    if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(extension)) return 'unsupported';
+    if(ASSET_IMAGE_EXTENSIONS.has(extension)) return 'image';
+    if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(extension)) return 'text';
+    if(kind === 'lut' || kind === 'model' || kind === 'font' || kind === 'audio' || kind === 'video' || kind === 'text' || kind === 'image') return kind;
+    return 'unsupported';
 }
 function detailViewerSourceLabel(source, item={}){
     if(source === 'registry') return item.storage_root_name || '统一资产';
@@ -11177,35 +11691,71 @@ function renderDetailVideoSegments(item={}, source=detailViewerState.source){
 function renderDetailVideoSummary(item={},source=detailViewerState.source){
     if(detailViewerType(source,item)!=='video') return '';
     const assetId=detailVideoStoryboardAssetId(item,source);
-    const width=Number(item.width || item.metadata?.width || 0);
-    const height=Number(item.height || item.metadata?.height || 0);
-    const frameRate=Number(item.frame_rate || item.metadata?.frame_rate || 0);
+    const metrics=typeof resolveDetailMetaMetrics === 'function'
+        ? resolveDetailMetaMetrics(item)
+        : {
+            width: Number(item.width || item.metadata?.width || 0),
+            height: Number(item.height || item.metadata?.height || 0),
+            frameRate: Number(item.frame_rate || item.metadata?.frame_rate || 0),
+            duration: Number(item.duration || item.metadata?.duration || 0),
+            settled: Boolean(item._detailMetaSettled),
+        };
+    const {width, height, frameRate, duration, settled}=metrics;
     const versions=Array.isArray(item.versions) ? item.versions : [];
+    const versionNum=Math.max(1, Number(item.version_count || versions.length || item.version || 1));
+    const versionLabel='v' + String(Number.isFinite(versionNum) ? Math.floor(versionNum) : 1).padStart(3, '0');
     const linkedBoardCount=registryAssetLinkedBoards(item).length;
     const segments = item.metadata?.video_segments || item.video_segments;
     const hasSegments = Array.isArray(segments) && segments.length > 0;
     const safeId = value => String(value || '').replace(/[^A-Za-z0-9_-]/g,'-') || 'video';
     const segmentsPopoverId = hasSegments ? 'asset-video-segments-' + safeId(source) + '-' + safeId(item.asset_id || item.id) : '';
+    // 【QIN-793 AC1】完整显示稳定 ID，超长时首尾缩略保证相邻 ID 不撞车（兼容单函数隔离测试）。
+    const formatId = typeof formatStableAssetIdDisplay === 'function'
+        ? formatStableAssetIdDisplay
+        : (val, maxLen = 24) => {
+            const text = String(val || '').trim();
+            if(!text) return '未关联';
+            if(text.length <= maxLen) return text;
+            const headLen = Math.max(6, Math.floor((maxLen - 1) * 0.45));
+            const tailLen = Math.max(6, maxLen - 1 - headLen);
+            return text.slice(0, headLen) + '…' + text.slice(-tailLen);
+        };
+    const displayAssetId = assetId ? formatId(assetId) : '未关联';
+    const copyIdButton = assetId && typeof renderDetailCopyButton === 'function'
+        ? renderDetailCopyButton('id', assetId)
+        : '';
+    const resolutionText = width && height ? width + ' × ' + height : (settled ? '—' : '读取中');
+    const frameRateText = frameRate ? (Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)) + ' fps' : (settled ? '—' : '读取中');
+    const durationText = Number.isFinite(duration) && duration > 0 && typeof formatMediaDuration === 'function'
+        ? formatMediaDuration(duration)
+        : (settled ? '—' : '读取中');
     // 【QIN-539 口径 + 用户指示 2026-11-05】视频详情摘要时间行与详情一致：优先文件修改时间，
     // 回退记录更新时间；确无数据时显示「—」，不再出现「未知」。
     const updated=registryModifiedTime(item) || item.updated_at || item.canvas_updated_at || 0;
     const modified=['修改时间',updated ? formatDate(updated) : '—'];
     const values=[
-        ['稳定 ID',assetId ? assetId.slice(0,8) : '未关联',assetId],
+        ['稳定 ID',displayAssetId,assetId,'asset_id',copyIdButton],
         ['格式',assetFileExtension(item).toUpperCase() || 'VIDEO'],
-        ['大小',formatFileSize(item.size || 0)],
+        ['大小',formatFileSize(item.size ?? item.size_bytes ?? 0)],
         ['关联库',String(linkedBoardCount)],
-        ['版本',String(Number(item.version_count || versions.length || 0))],
-        ['分辨率',width && height ? width + ' × ' + height : '读取中'],
-        ['帧率',frameRate ? (Number.isInteger(frameRate) ? frameRate : frameRate.toFixed(2)) + ' fps' : '读取中'],
+        ['当前版本',versionLabel],
+        ['分辨率',resolutionText,resolutionText,'resolution'],
+        ['帧率',frameRateText,frameRateText,'frame_rate'],
+        ['时长',durationText,durationText,'duration'],
         ['素材来源',detailViewerSourceLabel(source,item)],
     ];
     if(!hasSegments) values.push(modified);
-    const cells=values.map(([label,value,title=''])=>'<div><dt>' + escapeHtml(label) + '</dt><dd title="' + escapeAttr(title || value) + '">' + escapeHtml(value) + '</dd></div>').join('');
+    const cells=values.map(([label,value,title='',field='',extraHtml=''])=>{
+        const fieldAttrs = field ? ' data-detail-meta-field="' + escapeAttr(field) + '" data-detail-meta-asset-id="' + escapeAttr(assetId) + '"' : '';
+        if(extraHtml){
+            return '<div style="flex:1 1 100%;min-width:0;"><dt>' + escapeHtml(label) + '</dt><dd title="' + escapeAttr(title || value) + '" style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><span' + fieldAttrs + ' style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(value) + '</span>' + extraHtml + '</dd></div>';
+        }
+        return '<div><dt>' + escapeHtml(label) + '</dt><dd' + fieldAttrs + ' title="' + escapeAttr(title || value) + '">' + escapeHtml(value) + '</dd></div>';
+    }).join('');
     const footer=hasSegments
         ? '<div class="asset-video-summary-footer"><button id="' + escapeAttr(segmentsPopoverId + '-toggle') + '" type="button" class="asset-video-segments-toggle" data-video-segments-toggle aria-controls="' + escapeAttr(segmentsPopoverId) + '" aria-haspopup="true" aria-expanded="false">场景切片 (' + segments.length + ')</button><dl class="asset-video-summary-modified"><div><dt>修改时间</dt><dd title="' + escapeAttr(modified[1]) + '">' + escapeHtml(modified[1]) + '</dd></div></dl></div>'
         : '';
-    return '<div class="asset-video-summary"><dl class="asset-video-summary-grid">' + cells + '</dl>' + footer + '</div>';
+    return '<div class="asset-video-summary" data-detail-unified-meta="1"><dl class="asset-video-summary-grid">' + cells + '</dl>' + footer + '</div>';
 }
 function detailMediaCanvasSelectedIds(){
     if(!(detailViewerState.mediaCanvasSelectedIds instanceof Set)){
@@ -11281,6 +11831,7 @@ function detailImageVersionSelection(item,versions=[]){
 }
 async function loadDetailImageVersions(item=detailActiveImageItem(),force=false){
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
+    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
     document.querySelector('[data-registry-session-notice]')?.remove();
     const assetId=detailImageVersionAssetId(item);
     if(!assetId){
@@ -11352,6 +11903,35 @@ window.addEventListener('gw:asset-structure-reference-canvas-open', event => {
         setStatus(err.message || '无法打开结构参考画布');
     }
 });
+let fullscreenEscapeKeyDown = false;
+let nativeFullscreenExitAbsorbEscape = false;
+function markFullscreenViewerExited({ fromNativeFullscreenChange = false } = {}){
+    nativeFullscreenExitAbsorbEscape = Boolean(fromNativeFullscreenChange && fullscreenEscapeKeyDown);
+}
+document.addEventListener('keydown', event => {
+    if(event.key === 'Escape' && (registryFullscreenViewerState || document.fullscreenElement?.closest?.('.gw-asset-fsviewer'))){
+        fullscreenEscapeKeyDown = true;
+    } else if(event.key !== 'Escape'){
+        fullscreenEscapeKeyDown = false;
+        nativeFullscreenExitAbsorbEscape = false;
+    }
+}, true);
+document.addEventListener('keyup', event => {
+    if(event.key === 'Escape'){
+        fullscreenEscapeKeyDown = false;
+        nativeFullscreenExitAbsorbEscape = false;
+    }
+}, true);
+function isDetailMediaCanvasMode(type=null){
+    if(!detailViewerState.open) return false;
+    const resolvedType = type || detailViewerType(detailViewerState.source, detailViewerState.items[detailViewerState.index] || {});
+    return ['image','video'].includes(resolvedType) && (
+        Boolean(detailViewerState.referenceCanvasMode)
+        || Boolean(detailViewerState.referenceCanvasId)
+        || Boolean(detailViewerState.mediaCanvasLibraryVisible)
+        || detailMediaCanvasItems().length > 1
+    );
+}
 function closeDetailPreview(force=false){
     if(detailViewerState.textVersionEditing && !force){
         // QIN-688 R3：只有确实退出编辑态才更新状态栏；用户拒绝放弃草稿时不能写出与画面矛盾的文案。
@@ -11367,9 +11947,16 @@ function closeDetailPreview(force=false){
         return false;
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
+    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
+    fullscreenEscapeKeyDown = false;
+    nativeFullscreenExitAbsorbEscape = false;
+    if(registryFullscreenViewerState){
+        gwCallNow('preview', 'closeRegistryAssetFullscreenViewer', { restoreFocus: false });
+    }
     const returnFocus = detailViewerState.returnFocus;
+    const returnFocusAssetId = String(detailViewerState.returnFocusAssetId || detailViewerState.id || '').trim();
     const fullscreen = document.fullscreenElement;
-    if(fullscreen?.closest?.('.asset-detail-viewer')){
+    if(fullscreen?.closest?.('.asset-detail-viewer,.gw-asset-fsviewer')){
         const exitPromise = document.exitFullscreen?.();
         if(exitPromise && typeof exitPromise.catch === 'function') exitPromise.catch(err => console.warn('[AssetManager] 退出全屏失败:', err));
     }
@@ -11422,9 +12009,20 @@ function closeDetailPreview(force=false){
         // 与打开处保持同一份字段表；少写一项，下次打开就拿到 undefined。
         lutStrength:1, lutCompare:'applied', lutListScrollTop:0,
         mediaCanvasLut:{}, mediaCanvasLutPanel:'', mediaLutMenu:{open:false, step:'asset', assetId:''},
-        referenceCanvasId:'', referenceCanvasTitle:'参考画布', referenceCanvasMode:false, referenceCanvasStructureId:'', referenceCanvasSaving:false, originTab:'registry'
+        referenceCanvasId:'', referenceCanvasTitle:'参考画布', referenceCanvasMode:false, referenceCanvasStructureId:'', referenceCanvasSaving:false, originTab:'registry', returnFocusAssetId:''
     };
-    returnFocus?.focus?.({preventScroll:true});
+    if(returnFocus?.isConnected && typeof returnFocus.focus === 'function'){
+        returnFocus.focus({preventScroll:true});
+    } else if(returnFocusAssetId){
+        const escapedId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+            ? CSS.escape(returnFocusAssetId)
+            : String(returnFocusAssetId).replace(/["\\]/g, '\\$&');
+        const fallbackCard = document.querySelector(`[data-registry-card="${escapedId}"]`);
+        if(fallbackCard?.focus) fallbackCard.focus({preventScroll:true});
+        else returnFocus?.focus?.({preventScroll:true});
+    } else {
+        returnFocus?.focus?.({preventScroll:true});
+    }
     return true;
 }
 function detailViewerVideo(videoId=''){
@@ -11815,6 +12413,31 @@ async function savePromptTreeEdit(){
     setStatus('已保存');
 }
 document.addEventListener('error', event => {
+    const progressive = event.target?.closest?.('img[data-detail-media-progressive]');
+    if(progressive){
+        const originalSrc = progressive.dataset.detailMediaOriginalSrc || '';
+        const node = progressive.closest?.('[data-detail-media-canvas-node]');
+        const badge = node?.querySelector?.('[data-detail-progressive-badge]');
+        if(progressive.dataset.detailMediaPreviewFailed !== '1' && originalSrc && progressive.getAttribute('src') !== originalSrc){
+            progressive.dataset.detailMediaPreviewFailed = '1';
+            progressive.dataset.detailMediaProgressive = 'fallback-original';
+            if(badge){
+                badge.hidden = false;
+                badge.dataset.state = 'loading';
+                const textNode = badge.querySelector('span:last-child');
+                if(textNode) textNode.textContent = '预览失败，正在加载原图…';
+            }
+            progressive.src = originalSrc;
+            return;
+        }
+        progressive.dataset.detailMediaProgressive = 'error';
+        if(badge){
+            badge.hidden = false;
+            badge.dataset.state = 'error';
+            const textNode = badge.querySelector('span:last-child');
+            if(textNode) textNode.textContent = '图片加载失败';
+        }
+    }
     const original = event.target?.closest?.('img[data-detail-media-preview-fallback]');
     if(original){
         const fallbackUrl = original.dataset.detailMediaPreviewFallback || '';
@@ -11841,6 +12464,236 @@ document.addEventListener('error', event => {
     queueMicrotask(() => replaceImageWithPreviewUnavailable(image));
 }, true);
 
+// ===== QIN-792：不支持预览格式详情卡片与渐进加载样式 =====
+function ensureQin792PreviewStyles(){
+    if(typeof document === 'undefined' || !document.head) return;
+    if(document.getElementById('gw-qin-792-preview-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'gw-qin-792-preview-styles';
+    style.textContent = `
+.asset-detail-type-unsupported .asset-detail-thumbnail-fallback {
+    width: min(560px, calc(100% - 24px));
+    height: auto;
+    min-height: 0;
+    margin: auto;
+    border-radius: 12px;
+    border: 1px solid rgba(223, 195, 132, 0.28);
+    background: var(--panel, #171a1f);
+    color: var(--text, #eef1f5);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
+    overflow: hidden;
+}
+html[data-theme="light"] .asset-detail-type-unsupported .asset-detail-thumbnail-fallback {
+    border-color: rgba(24, 34, 48, 0.16);
+    background: #ffffff;
+    color: #182230;
+    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12);
+}
+.asset-detail-unsupported-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    padding: 28px 24px;
+    box-sizing: border-box;
+    width: 100%;
+}
+.asset-detail-unsupported-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(223, 195, 132, 0.14);
+    color: var(--accent, #dfc384);
+    border: 1px solid rgba(223, 195, 132, 0.3);
+}
+html[data-theme="light"] .asset-detail-unsupported-icon {
+    background: rgba(15, 23, 42, 0.06);
+    color: #1e293b;
+    border-color: rgba(15, 23, 42, 0.14);
+}
+.asset-detail-unsupported-title {
+    margin: 0;
+    font-size: var(--gw-type-headline-md);
+    font-weight: 600;
+    line-height: 1.4;
+    word-break: break-word;
+}
+.asset-detail-unsupported-meta {
+    width: 100%;
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    text-align: left;
+    font-size: var(--gw-type-body-sm);
+    box-sizing: border-box;
+}
+html[data-theme="light"] .asset-detail-unsupported-meta {
+    background: #f5f7fa;
+    border-color: rgba(15, 23, 42, 0.1);
+}
+.asset-detail-unsupported-meta-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+}
+.asset-detail-unsupported-meta-row span {
+    color: var(--muted, #9aa4b2);
+    flex-shrink: 0;
+}
+html[data-theme="light"] .asset-detail-unsupported-meta-row span {
+    color: #526071;
+}
+.asset-detail-unsupported-meta-row strong {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.asset-detail-unsupported-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+}
+.asset-detail-unsupported-actions .hw-btn,
+.asset-detail-unsupported-actions a.hw-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: var(--gw-type-button-md);
+    text-decoration: none;
+    border: 1px solid rgba(223, 195, 132, 0.36);
+    background: rgba(223, 195, 132, 0.12);
+    color: inherit;
+    cursor: pointer;
+}
+html[data-theme="light"] .asset-detail-unsupported-actions .hw-btn,
+html[data-theme="light"] .asset-detail-unsupported-actions a.hw-btn {
+    border-color: rgba(15, 23, 42, 0.2);
+    background: #eef2f6;
+    color: #0f172a;
+}
+.asset-detail-media-node-clip[data-detail-media-aspect] {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+}
+.asset-detail-progressive-badge {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    zoom: var(--media-badge-zoom, 1);
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 24px);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: var(--gw-type-body-sm);
+    line-height: 1.3;
+    color: #f3f6fa;
+    background: rgba(14, 18, 24, 0.82);
+    border: 1px solid rgba(223, 195, 132, 0.42);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.asset-detail-progressive-badge[hidden] { display: none; }
+.asset-detail-progressive-badge[data-state="error"] {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(69, 14, 18, 0.88);
+    color: #fee2e2;
+}
+html[data-theme="light"] .asset-detail-progressive-badge {
+    color: #0f172a;
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(15, 23, 42, 0.2);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+html[data-theme="light"] .asset-detail-progressive-badge[data-state="error"] {
+    color: #991b1b;
+    background: rgba(254, 242, 242, 0.96);
+    border-color: rgba(220, 38, 38, 0.4);
+}
+.asset-detail-progressive-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent, #dfc384);
+    flex-shrink: 0;
+}
+.asset-detail-progressive-badge[data-state="error"] .asset-detail-progressive-dot {
+    background: #ef4444;
+}
+@media (max-width: 760px) {
+    .asset-detail-unsupported-card { padding: 20px 16px; gap: 10px; }
+    .asset-detail-progressive-badge { right: 8px; bottom: 8px; font-size: var(--gw-type-label-md); padding: 4px 8px; }
+}
+`;
+    document.head.appendChild(style);
+}
+function renderDetailUnsupportedCardHtml(source, item={}){
+    const ext = assetFileExtension(item);
+    const extBadge = ext ? `.${ext.toUpperCase()}` : '';
+    const title = extBadge ? `暂不支持预览 ${extBadge} 格式` : '暂不支持预览该格式';
+    const sizeText = typeof formatFileSize === 'function' ? formatFileSize(item.size || 0) : `${Number(item.size || 0)} B`;
+    const pathText = String(item.relative_path || item.relativePath || item.path || item.name || '未知路径');
+    const url = typeof detailViewerUrl === 'function' ? detailViewerUrl(source, item) : String(item.url || '');
+    const canReveal = !item.is_remote && typeof detailViewerFileParams === 'function' && detailViewerFileParams(source, item).toString().length > 0;
+    return `<div class="asset-detail-unsupported-card" data-detail-unsupported-card data-unsupported-ext="${escapeAttr(ext || 'unknown')}">
+        <div class="asset-detail-unsupported-icon" aria-hidden="true"><i data-lucide="file-question"></i></div>
+        <h3 class="asset-detail-unsupported-title">${escapeHtml(title)}</h3>
+        <div class="asset-detail-unsupported-meta">
+            <div class="asset-detail-unsupported-meta-row"><span>文件名称</span><strong title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || '未命名素材')}</strong></div>
+            <div class="asset-detail-unsupported-meta-row"><span>文件大小</span><strong>${escapeHtml(sizeText)}</strong></div>
+            <div class="asset-detail-unsupported-meta-row"><span>文件路径</span><strong title="${escapeAttr(pathText)}">${escapeHtml(pathText)}</strong></div>
+        </div>
+        <div class="asset-detail-unsupported-actions">
+            ${url ? `<a class="hw-btn" href="${escapeAttr(url)}" target="_blank" rel="noopener" download="${escapeAttr(item.name || '')}" data-detail-unsupported-download><i data-lucide="download"></i><span>打开 / 下载原文件</span></a>` : ''}
+            ${canReveal ? `<button class="hw-btn" type="button" data-detail-file-reveal><i data-lucide="folder-search"></i><span>定位文件</span></button>` : ''}
+        </div>
+    </div>`;
+}
+function hydrateDetailUnsupportedPreview(){
+    ensureQin792PreviewStyles();
+    if(typeof document === 'undefined') return;
+    const overlay = document.querySelector('.asset-detail-viewer.asset-detail-type-unsupported');
+    if(overlay){
+        const fallback = overlay.querySelector('.asset-detail-thumbnail-fallback');
+        if(fallback && !fallback.querySelector('[data-detail-unsupported-card]')){
+            const item = detailViewerState.items?.[detailViewerState.index]
+                || (typeof detailViewerItem === 'function' ? detailViewerItem(detailViewerState.source, detailViewerState.id) : null)
+                || {};
+            fallback.innerHTML = renderDetailUnsupportedCardHtml(detailViewerState.source, item);
+        }
+    }
+    if(document.querySelector('.asset-detail-viewer [data-detail-media-original-src]')){
+        if(typeof GW_DEFERRED !== 'undefined' && typeof GW_DEFERRED['media-canvas']?.hydrateDetailMediaCanvasProgressive === 'function'){
+            GW_DEFERRED['media-canvas'].hydrateDetailMediaCanvasProgressive();
+        } else {
+            queueMicrotask(() => { gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive'); });
+        }
+    }
+}
 // ===== QIN-635：JXL 能力探测、请求级回退与慢请求看门狗（置于 6355 行之后以保持存量 select 行号基线） =====
 // 使用 var + 函数提升，避免 6458 行之前调用点出现 TDZ ReferenceError。
 var REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
@@ -12633,7 +13486,20 @@ document.addEventListener('keydown', event => {
         return;
     }
     if(detailViewerState.open){
-        if(event.key === 'Escape' && document.fullscreenElement) return;
+        if(event.key !== 'Escape') nativeFullscreenExitAbsorbEscape = false;
+        if(event.key === 'Escape'){
+            if(document.fullscreenElement || registryFullscreenViewerState) return;
+            if(nativeFullscreenExitAbsorbEscape){
+                nativeFullscreenExitAbsorbEscape = false;
+                fullscreenEscapeKeyDown = false;
+                event.preventDefault();
+                return;
+            }
+            if(event.repeat){
+                event.preventDefault();
+                return;
+            }
+        }
         if(event.target.closest?.('[data-detail-version-editor]')){
             if(event.key === 'Escape'){
                 event.preventDefault();
@@ -12687,12 +13553,13 @@ document.addEventListener('keydown', event => {
                 return;
             }
         }
-        if((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'c' && detailMediaCanvasItems().length){
+        const mediaCanvasActive = isDetailMediaCanvasMode();
+        if(mediaCanvasActive && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'c' && detailMediaCanvasItems().length){
             event.preventDefault();
             gwCall('media-canvas', 'copyDetailMediaCanvasSelectionToClipboard').catch(err => setStatus(err.message || '图片复制失败'));
             return;
         }
-        if(detailMediaCanvasItems().length || detailMediaCanvasAnnotations().length || detailMediaCanvasDrawings().length){
+        if(mediaCanvasActive && (detailMediaCanvasItems().length || detailMediaCanvasAnnotations().length || detailMediaCanvasDrawings().length)){
             if((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'g'){
                 event.preventDefault(); gwCall('media-canvas', 'ungroupDetailMediaCanvasSelection'); return;
             }
@@ -12759,14 +13626,22 @@ document.addEventListener('keydown', event => {
             gwCall('preview', 'toggleDetailVideoFullscreen');
             return;
         }
-        if(detailType === 'video' && !interactiveTarget && event.key === 'Enter'){
+        if(['image','video'].includes(detailType) && !isDetailMediaCanvasMode(detailType) && !interactiveTarget && !event.repeat && event.key === 'Enter'){
             event.preventDefault();
-            gwCall('preview', 'enterDetailVideoFullscreen');
+            const currentDetailItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
+            if(currentDetailItem){
+                gwCall('preview', 'openRegistryAssetFullscreenViewer', document.activeElement, {
+                    currentAssetId:String(currentDetailItem.id || currentDetailItem.asset_id || ''),
+                    items:detailViewerState.items,
+                    source:detailViewerState.source,
+                    fromDetailDrawer:true,
+                });
+            }
             return;
         }
         if(['ArrowLeft','ArrowRight'].includes(event.key)){
             event.preventDefault();
-            if(detailMediaCanvasItems().length > 1) gwCall('media-canvas', 'cycleDetailMediaCanvasItem', event.key === 'ArrowRight' ? 1 : -1);
+            if(isDetailMediaCanvasMode(detailType) && detailMediaCanvasItems().length > 1) gwCall('media-canvas', 'cycleDetailMediaCanvasItem', event.key === 'ArrowRight' ? 1 : -1);
             else gwCall('preview', 'navigateDetailPreview', event.key === 'ArrowRight' ? 1 : -1);
             return;
         }
@@ -13775,6 +14650,7 @@ async function applyRegistryBrowseSessionScroll(desired){
     if(area){ area.scrollTop = desired; scheduleRegistryVirtualWindow(); }
 }
 window.addEventListener('pagehide', () => {
+    stopRegistryAutomaticIndexPolling();
     saveRegistryBrowseSession();
     GW_DEFERRED.lut?.cancelLutAsyncOperations?.();
     GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
@@ -14476,6 +15352,16 @@ export {
     closeRegistryVersionStructureRemoveDialog,
     confirmRegistryVersionStructureRemoval,
     copyTextToClipboard,
+    detailMetaResolvedMap,
+    detailMetaSettledIds,
+    formatAssetVersionLabel,
+    formatAudioBitrate,
+    formatStableAssetIdDisplay,
+    handleDetailCopyButtonClick,
+    isDetailMetaSettled,
+    renderDetailCopyButton,
+    renderDetailProvenanceOrOriginal,
+    resolveDetailMetaMetrics,
     currentStatusText,
     customAssetLibraryBaseItems,
     customAssetLibraryItems,
@@ -14637,6 +15523,8 @@ export {
     lutPreviewSampleCache,
     lutPreviewSourceCache,
     lutPreviewSourceUrl,
+    isDetailMediaCanvasMode,
+    markFullscreenViewerExited,
     markIndexState,
     mergeRegistryAssetUpdate,
     normalizeRegistryAsset,

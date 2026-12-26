@@ -133,19 +133,19 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1015,
+    "line": 1029,
     "col": 37,
     "pattern": "data-detail-media-library-library"
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1015,
+    "line": 1029,
     "col": 369,
     "pattern": "data-detail-media-library-scope"
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1015,
+    "line": 1029,
     "col": 683,
     "pattern": "data-detail-media-library-sort"
   },
@@ -163,13 +163,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/preview.js",
-    "line": 1393,
+    "line": 1473,
     "col": 73,
     "pattern": "data-detail-video-root"
   },
   {
     "file": "web/js/modules/asset-manager/preview.js",
-    "line": 3380,
+    "line": 3468,
     "col": 63,
     "pattern": "data-image-editor-crop-ratio"
   },

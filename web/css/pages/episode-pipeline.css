@@ -1859,3 +1859,20 @@ html body.gw-signal.gw-page--episode-pipeline #episodeStepNav.episode-stepbar { 
 html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step { min-height:44px !important; } }
 /* 分镜编辑输入保持正文14px，避免动作键尺寸规则影响输入。 */
 .shot-card input, .shot-card textarea { font-size:var(--gw-type-body-md); line-height:var(--gw-leading-body-md); }
+/* QIN-801：S4 分镜设计主容器与大纲子卡统一消费双主题边框 token，消除未定义 border-outline 回落 Preflight 默认白边 */
+#stage-storyboard .storyboard-surface-card,
+#stage-storyboard .storyboard-outline-card {
+  border-color: var(--sf-line, var(--episode-line, var(--gw-border))) !important;
+}
+#stage-storyboard .storyboard-outline-card:hover,
+#stage-storyboard .storyboard-outline-card:focus-within {
+  border-color: var(--gold-glow, var(--accent-line, var(--episode-line))) !important;
+}
+html[data-theme="light"] #stage-storyboard .storyboard-surface-card,
+html[data-theme="light"] #stage-storyboard .storyboard-outline-card {
+  border-color: var(--sf-line, var(--gw-border)) !important;
+}
+html[data-theme="light"] #stage-storyboard .storyboard-outline-card:hover,
+html[data-theme="light"] #stage-storyboard .storyboard-outline-card:focus-within {
+  border-color: var(--gold-glow, var(--sf-line-strong, var(--gw-border))) !important;
+}

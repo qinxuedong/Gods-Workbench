@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
@@ -62,7 +63,10 @@ from gw.projects_hub.service import (
     require_project_write_context,
 )
 from gw.settings.models import StorageSettingsPatchRequest
-from gw.settings.service import default_storage_settings_service
+from gw.settings.service import (
+    default_storage_allowed_roots_service,
+    default_storage_settings_service,
+)
 
 from gw.core.asset_visibility import asset_owner_key, asset_request_scope
 
@@ -271,6 +275,60 @@ def get_registry_root(
     }
 
 
+_STATUS_INDEX_JOB_TYPES = frozenset({"asset.index", "asset.index.sync"})
+_STATUS_ACTIVE_JOB_STATES = frozenset({"queued", "running"})
+
+
+def _project_status_index_job(
+    job: Optional[Dict[str, Any]],
+    *,
+    fallback_roots: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """QIN-790：向前端 /status 投影统一字段的只读索引任务摘要。"""
+    if not isinstance(job, dict):
+        return None
+    job_id = str(job.get("job_id") or job.get("id") or "")
+    if not job_id:
+        return None
+    progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    scanned_raw = result.get("scanned")
+    if scanned_raw is None:
+        scanned_raw = progress.get("scanned")
+    if scanned_raw is None:
+        scanned_raw = job.get("scanned")
+    if scanned_raw is None:
+        scanned_raw = job.get("indexed_count", 0)
+    scanned = int(scanned_raw or 0)
+    roots_raw = job.get("roots")
+    if not isinstance(roots_raw, list) or not roots_raw:
+        req = job.get("request") if isinstance(job.get("request"), dict) else {}
+        if not req and isinstance(job.get("_request"), dict):
+            req = job.get("_request")
+        roots_raw = req.get("roots") if isinstance(req.get("roots"), list) else None
+    if not isinstance(roots_raw, list) or not roots_raw:
+        roots_raw = fallback_roots if isinstance(fallback_roots, list) else result.get("roots")
+    roots = [str(item).strip() for item in (roots_raw or []) if str(item or "").strip()]
+    return {
+        "id": job_id,
+        "job_id": job_id,
+        "job_type": str(job.get("job_type") or ""),
+        "name": str(job.get("name") or ""),
+        "status": str(job.get("status") or ""),
+        "phase": str(job.get("phase") or progress.get("phase") or ""),
+        "version": int(job.get("version") or 1),
+        "scanned": scanned,
+        "indexed_count": scanned,
+        "progress": progress,
+        "result": result or None,
+        "error_code": job.get("error_code"),
+        "created_at": job.get("created_at"),
+        "updated_at": job.get("updated_at"),
+        "finished_at": job.get("finished_at") or job.get("updated_at"),
+        "roots": roots,
+    }
+
+
 @router.get("/status", summary="读取素材注册表状态", status_code=status.HTTP_200_OK)
 def get_registry_status(
     authorization: Optional[str] = Header(None),
@@ -285,11 +343,65 @@ def get_registry_status(
         for asset in raw['assets'].values()
     )
     snapshot = repo.features_snapshot()
+    index_svc = index_jobs.service()
+    index_listing = index_svc.listing(actor)
     combined_jobs = sorted(
-        index_jobs.service().listing(actor) + dedup_confirm.service().listing(actor),
+        index_listing + dedup_confirm.service().listing(actor),
         key=lambda item: str(item.get("created_at") or ""),
         reverse=True,
     )[:100]
+    status_index_jobs = sorted(
+        [
+            item for item in index_listing
+            if str(item.get("job_type") or "") in _STATUS_INDEX_JOB_TYPES
+        ],
+        key=lambda item: str(item.get("created_at") or ""),
+        reverse=True,
+    )
+    raw_job_roots: Dict[str, List[str]] = {}
+    if status_index_jobs:
+        raw_jobs = (index_svc.store.read() or {}).get("jobs") or {}
+        if isinstance(raw_jobs, dict):
+            for item in status_index_jobs:
+                jid = str(item.get("job_id") or item.get("id") or "")
+                raw_job = raw_jobs.get(jid) if jid else None
+                if not isinstance(raw_job, dict):
+                    continue
+                req = raw_job.get("_request") if isinstance(raw_job.get("_request"), dict) else {}
+                roots_list = req.get("roots")
+                if isinstance(roots_list, list):
+                    cleaned = [str(r).strip() for r in roots_list if str(r or "").strip()]
+                    if cleaned:
+                        raw_job_roots[jid] = cleaned
+    active_raw = next(
+        (
+            item for item in status_index_jobs
+            if str(item.get("status") or "") in _STATUS_ACTIVE_JOB_STATES
+        ),
+        None,
+    )
+    active_job = _project_status_index_job(
+        active_raw,
+        fallback_roots=raw_job_roots.get(str(active_raw.get("job_id") or active_raw.get("id") or ""))
+        if isinstance(active_raw, dict)
+        else None,
+    )
+    last_raw = status_index_jobs[0] if status_index_jobs else None
+    last_job = _project_status_index_job(
+        last_raw,
+        fallback_roots=raw_job_roots.get(str(last_raw.get("job_id") or last_raw.get("id") or ""))
+        if isinstance(last_raw, dict)
+        else None,
+    )
+    overview_roots = [
+        {
+            **item,
+            "count": int(item.get("count") or 0),
+            "asset_count": int(item.get("count") or 0),
+        }
+        for item in (index_jobs.root_facets() or [])
+        if isinstance(item, dict)
+    ]
     return {
         "ready": True,
         "backend": "json-state",
@@ -300,7 +412,9 @@ def get_registry_status(
             "assets": visible_count,
             "projects": len({e.get("project_id") for e in raw["project_entities"].values()}),
             "canvases": 0,
-            "roots": [],
+            "roots": overview_roots,
+            "active_job": active_job,
+            "last_job": last_job,
             "features": [
                 {"id": key, "name": FEATURE_NAMES.get(key, key), "enabled": bool(value),
                  "data_status": DATA_STATUS_OK}
@@ -466,6 +580,36 @@ def _keyword_recalled_assets(
         return repo.keyword_recalled_asset_ids(snapshot, query, limit)
     except CleanroomException:
         return []
+
+
+def _exact_lexical_assets(
+    query: str,
+    candidate_ids: List[str],
+    *,
+    raw: Dict[str, Any],
+) -> List[str]:
+    """筛选与查询严格匹配资产名、主名（stem）或稳定 ID 的精确词面候选。
+
+    仅当查询整体与资产名/主名/ID 严格相等（忽略大小写）时才视为精确词面命中，
+    避免泛子串召回（``extra_asset_ids``）将普通词撞车的无关资产/兄弟镜头误提权。
+    """
+    needle = query.strip().casefold()
+    if not needle or not candidate_ids:
+        return []
+    assets = raw.get("assets", {}) if isinstance(raw, dict) else {}
+    if not isinstance(assets, dict):
+        return []
+    exact: List[str] = []
+    for asset_id in candidate_ids:
+        record = assets.get(asset_id)
+        if not isinstance(record, dict):
+            continue
+        aid = str(record.get("asset_id") or asset_id).strip().casefold()
+        name = str(record.get("name") or "").strip().casefold()
+        stem = Path(name).stem.casefold() if name else ""
+        if needle in (aid, name, stem):
+            exact.append(asset_id)
+    return exact
 
 
 def _decode_shot_vector_frame(source: Path, sample_sec: float) -> bytes:
@@ -1149,27 +1293,57 @@ def search_registry_shots(
     feature_enabled = repo.shot_vector_enabled()
     model_status = _shot_vector_model_status() if feature_enabled else {"ready": False}
     with SQLiteVecEngine(db_path) as engine:
+        prefetched_hashes: Dict[str, Dict[int, Optional[str]]] = {}
+
+        def _shot_prefetch(asset_ids: List[str]) -> None:
+            """批量预取有镜头段落的候选资产 content_hash，消除 N+1 SQLite 往返。"""
+            if not hasattr(engine, "list_shot_hashes_by_assets"):
+                return
+            video_ids: List[str] = []
+            for asset_id in asset_ids:
+                record = repo.visible_asset_from_snapshot(
+                    registry_snapshot,
+                    asset_id,
+                    hidden_filter=hidden_filter,
+                    removed_root_ids=removed_root_ids,
+                )
+                if record is None:
+                    continue
+                located[asset_id] = record
+                metadata = record.get("metadata")
+                segments = (
+                    metadata.get("video_segments") if isinstance(metadata, dict) else None
+                )
+                if segments:
+                    video_ids.append(asset_id)
+            if video_ids:
+                prefetched_hashes.update(engine.list_shot_hashes_by_assets(video_ids))
 
         def _shot_provider(asset_id: str) -> List[Dict[str, Any]]:
             """返回该资产已登记镜头；顺带补齐索引中的内容哈希。"""
-            record = repo.visible_asset_from_snapshot(
-                registry_snapshot,
-                asset_id,
-                hidden_filter=hidden_filter,
-                removed_root_ids=removed_root_ids,
-            )
+            record = located.get(asset_id)
             if record is None:
-                return []
-            located[asset_id] = record
+                record = repo.visible_asset_from_snapshot(
+                    registry_snapshot,
+                    asset_id,
+                    hidden_filter=hidden_filter,
+                    removed_root_ids=removed_root_ids,
+                )
+                if record is None:
+                    return []
+                located[asset_id] = record
             metadata = record.get("metadata")
             segments = metadata.get("video_segments") if isinstance(metadata, dict) else None
             records = normalize_shot_records(segments)
             if not records:
                 return []
-            hashes = {
-                row.shot_index: row.content_hash
-                for row in engine.list_shots(asset_id=asset_id)
-            }
+            if asset_id in prefetched_hashes:
+                hashes = prefetched_hashes[asset_id]
+            else:
+                hashes = {
+                    row.shot_index: row.content_hash
+                    for row in engine.list_shots(asset_id=asset_id)
+                }
             return [
                 {**record_row, "content_hash": hashes.get(record_row["shot_index"])}
                 for record_row in records
@@ -1207,17 +1381,23 @@ def search_registry_shots(
                 vector_track_reason = SHOT_VECTOR_REASON_QUERY_VECTOR_ENCODE_ERROR
 
         searcher = HybridAssetSearcher(engine)
+        extra_asset_ids = _keyword_recalled_assets(
+            query, bounded_limit, raw=registry_snapshot
+        )
+        exact_asset_ids = _exact_lexical_assets(
+            query, extra_asset_ids, raw=registry_snapshot
+        )
         results = searcher.search_shots(
             query,
             query_vector=query_vector,
             limit=bounded_limit,
             candidate_limit=100,
-            asset_limit=min(bounded_limit, 100),
+            asset_limit=None,
             shot_provider=_shot_provider,
+            shot_prefetch=_shot_prefetch,
             asset_filter=_asset_is_visible,
-            extra_asset_ids=_keyword_recalled_assets(
-                query, bounded_limit, raw=registry_snapshot
-            ),
+            extra_asset_ids=extra_asset_ids,
+            exact_asset_ids=exact_asset_ids,
         )
         stage_timings = dict(searcher.last_stage_timings)
     items = []
@@ -2722,50 +2902,277 @@ def put_scan_schedule(
     return index_jobs.update_scan_schedule(_payload(payload))
 
 
-def _root_alias_candidate(path: Path, source: Dict[str, Any], bound: Any) -> Optional[Dict[str, str]]:
-    """只为已登记且经文件系统确认的来源生成别名候选。"""
-    source_id = str(source.get("id") or "")
+_LOGGER = logging.getLogger(__name__)
+_ROOT_ALIAS_CONFIRM_LOCK = threading.RLock()
+
+
+def _resolve_root_identity_for_path(raw_path: str) -> Optional[tuple[str, str, bool]]:
+    """为任意历史/活跃来源路径解析其真实归属物理根 (root_id, canonical_relpath, root_active)。
+
+    严禁用子目录路径自身生成顶层 root_id；若未命中任何已登记允许根/历史物理根则返回 None。
+    """
+    text = str(raw_path or "").strip()
+    if not text:
+        return None
+    try:
+        normalized = storage.normalize_directory_path(text)
+    except CleanroomException:
+        return None
+
+    try:
+        root, prefix = storage.resolve_asset_registration_root(normalized)
+        canonical = storage.canonical_relpath(prefix) if prefix else ""
+        return storage.root_identity_id(root), canonical, True
+    except CleanroomException:
+        pass
+
+    target_path = Path(normalized)
+    try:
+        resolved_target = target_path.resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        resolved_target = target_path
+
+    matches: list[tuple[int, str, str, bool]] = []
+    for root_rec in storage.storage_roots(allow_removed=True):
+        rid = str(root_rec.get("root_id") or "").strip()
+        if not rid:
+            continue
+        is_active = bool(root_rec.get("active"))
+        candidates = [str(root_rec.get("path") or ""), *(str(a) for a in (root_rec.get("aliases") or []))]
+        for raw_root in candidates:
+            if not raw_root:
+                continue
+            try:
+                norm_root = storage.normalize_directory_path(raw_root)
+            except CleanroomException:
+                continue
+            root_path = Path(norm_root)
+            rel_obj = None
+            for cand_t, cand_r in ((target_path, root_path), (resolved_target, root_path.resolve(strict=False))):
+                try:
+                    rel_obj = cand_t.relative_to(cand_r)
+                    break
+                except (OSError, RuntimeError, ValueError):
+                    continue
+            if rel_obj is None:
+                # 兼容 Windows 大小写/分隔符差异
+                try:
+                    t_key = storage.directory_path_key(normalized)
+                    r_key = storage.directory_path_key(norm_root)
+                    if t_key == r_key:
+                        rel_str = ""
+                    else:
+                        sep = "\\" if "\\" in r_key else "/"
+                        prefix_key = r_key.rstrip("\\/") + sep
+                        if t_key.startswith(prefix_key):
+                            rel_raw = normalized[len(norm_root.rstrip("\\/")) :].lstrip("\\/")
+                            rel_str = storage.canonical_relpath(rel_raw.replace("\\", "/")) if rel_raw else ""
+                        else:
+                            continue
+                except CleanroomException:
+                    continue
+            else:
+                rel_posix = "" if str(rel_obj) == "." else rel_obj.as_posix()
+                try:
+                    rel_str = storage.canonical_relpath(rel_posix) if rel_posix else ""
+                except CleanroomException:
+                    continue
+            matches.append((len(root_path.parts), rid, rel_str, is_active))
+    if not matches:
+        return None
+    _depth, rid, rel_str, is_active = max(matches, key=lambda item: item[0])
+    return rid, rel_str, is_active
+
+
+def _root_alias_candidate(
+    path: Path,
+    source: Dict[str, Any],
+    bound: Any,
+    *,
+    root_status: str = "active",
+    extra_known_paths: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """为已登记（活跃或历史 removed）且经物理等价核验的来源生成别名候选。"""
+    source_id = str(source.get("id") or "").strip()
     if not source_id:
         return None
     known_paths = [str(source.get("path") or "")]
     if isinstance(bound, dict) and isinstance(bound.get("aliases"), list):
         known_paths.extend(str(value) for value in bound["aliases"] if value)
+    if extra_known_paths:
+        known_paths.extend(str(value) for value in extra_known_paths if value)
     same_source = False
+    path_text = str(path)
     for raw_known in known_paths:
         if not raw_known:
             continue
+        if storage.paths_physically_equivalent(path_text, raw_known):
+            same_source = True
+            break
         try:
             known_path = Path(storage.normalize_directory_path(raw_known)).resolve(strict=True)
             if os.path.samefile(path, known_path):
                 same_source = True
                 break
-        except (OSError, RuntimeError, ValueError):
+        except (OSError, RuntimeError, ValueError, CleanroomException):
             continue
     if not same_source:
         return None
-    root_id = str(bound.get("root_id") or "") if isinstance(bound, dict) else ""
-    canonical_relpath = str(bound.get("canonical_relpath") or "") if isinstance(bound, dict) else ""
+    root_id = str(source.get("root_id") or "").strip()
+    if not root_id and isinstance(bound, dict):
+        root_id = str(bound.get("root_id") or "").strip()
+    has_explicit_relpath = "canonical_relpath" in source and source.get("canonical_relpath") is not None
+    if has_explicit_relpath:
+        canonical_relpath = str(source.get("canonical_relpath") or "")
+    elif isinstance(bound, dict) and bound.get("canonical_relpath") is not None:
+        canonical_relpath = str(bound.get("canonical_relpath") or "")
+    else:
+        canonical_relpath = ""
     if not root_id:
-        try:
-            source_root, source_prefix = storage.resolve_asset_registration_root(
-                str(source.get("path") or "")
-            )
-            root_id = storage.root_identity_id(source_root)
-            canonical_relpath = storage.canonical_relpath(source_prefix) if source_prefix else ""
-        except CleanroomException:
+        resolved = _resolve_root_identity_for_path(str(source.get("path") or ""))
+        if resolved is None:
             return None
+        root_id, canonical_relpath, _ = resolved
     return {
         "storage_root_id": source_id,
         "name": str(source.get("name") or source_id),
         "root_id": root_id,
         "canonical_relpath": canonical_relpath,
+        "root_status": root_status,
+        "asset_count": repo.count_assets_for_storage_root(source_id, root_id),
     }
+
+
+def _collect_removed_root_sources(registry_state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """收集历史已移除（active=False）物理根与 removed_extra_local_entries 对应的候选来源。"""
+    purging_roots = registry_state.get("purging_roots") or {}
+    purging_ids = {str(k) for k in purging_roots} if isinstance(purging_roots, dict) else set()
+    state_aliases = registry_state.get("root_aliases") or {}
+    removed_libs = default_storage_settings_service.list_removed_local_libraries()
+    active_ids = {
+        str(item.get("id") or "")
+        for item in default_storage_settings_service.get_snapshot().local_libraries
+    }
+    all_roots_by_id = {
+        str(item.get("root_id") or ""): item
+        for item in storage.storage_roots(allow_removed=True)
+        if str(item.get("root_id") or "")
+    }
+
+    sources: List[Dict[str, Any]] = []
+    consumed_lib_ids: set[str] = set()
+
+    for root_rec in storage.storage_roots(allow_removed=True):
+        if root_rec.get("active"):
+            continue
+        rid = str(root_rec.get("root_id") or "").strip()
+        rpath = str(root_rec.get("path") or "").strip()
+        if not rid or not rpath or rid in purging_ids:
+            continue
+        raliases = [str(item) for item in (root_rec.get("aliases") or []) if str(item).strip()]
+        root_keys = set()
+        for raw in [rpath, *raliases]:
+            try:
+                root_keys.add(storage.directory_path_key(raw))
+            except CleanroomException:
+                continue
+
+        matched_lib = None
+        for lib in removed_libs:
+            lid = str(lib.get("id") or "")
+            lpath = str(lib.get("path") or "")
+            bound = state_aliases.get(lid) if isinstance(state_aliases, dict) else None
+            bound_rid = str(bound.get("root_id") or "") if isinstance(bound, dict) else ""
+            if lid == rid or (bound_rid == rid and not str((bound or {}).get("canonical_relpath") or "")):
+                matched_lib = lib
+                break
+            if lpath:
+                try:
+                    if storage.directory_path_key(lpath) in root_keys:
+                        matched_lib = lib
+                        break
+                except CleanroomException:
+                    pass
+
+        if matched_lib is None and isinstance(state_aliases, dict):
+            for sid, bound in state_aliases.items():
+                if (
+                    isinstance(bound, dict)
+                    and str(bound.get("root_id") or "") == rid
+                    and not str(bound.get("canonical_relpath") or "")
+                    and sid not in active_ids
+                ):
+                    matched_lib = {"id": sid, "name": Path(rpath).name or sid, "path": rpath}
+                    break
+
+        if matched_lib is not None:
+            sid = str(matched_lib.get("id") or rid).strip()
+            sname = str(matched_lib.get("name") or Path(rpath).name or sid).strip()
+            spath = str(matched_lib.get("path") or rpath).strip()
+            consumed_lib_ids.add(sid)
+        else:
+            # 兜底：早期历史 removed 根仅存在于 allowed_roots.json，无 removed_extra_local_entries
+            sid = rid
+            sname = Path(rpath).name or rid
+            spath = rpath
+
+        sources.append(
+            {
+                "id": sid,
+                "name": sname,
+                "path": spath,
+                "root_id": rid,
+                "canonical_relpath": "",
+                "root_active": False,
+                "extra_known_paths": [rpath, *raliases],
+            }
+        )
+
+    for lib in removed_libs:
+        sid = str(lib.get("id") or "").strip()
+        spath = str(lib.get("path") or "").strip()
+        if not sid or not spath or sid in consumed_lib_ids or sid in active_ids or sid in purging_ids:
+            continue
+        bound = state_aliases.get(sid) if isinstance(state_aliases, dict) else None
+        resolved = _resolve_root_identity_for_path(spath)
+        if resolved is not None:
+            rid, relpath, root_active = resolved
+        elif isinstance(bound, dict) and str(bound.get("root_id") or "").strip():
+            rid = str(bound.get("root_id") or "").strip()
+            if rid not in all_roots_by_id:
+                continue
+            relpath = str(bound.get("canonical_relpath") or "")
+            root_active = bool(all_roots_by_id[rid].get("active"))
+        else:
+            # 找不到任何真实归属允许根，绝不伪造子目录为顶层 root_id
+            continue
+        if rid in purging_ids:
+            continue
+        sources.append(
+            {
+                "id": sid,
+                "name": str(lib.get("name") or Path(spath).name or sid),
+                "path": spath,
+                "root_id": rid,
+                "canonical_relpath": relpath,
+                "root_active": root_active,
+                "extra_known_paths": [],
+            }
+        )
+
+    return sources
 
 
 def _root_alias_path(raw_path: Any) -> tuple[str, Path, str, str]:
     if not isinstance(raw_path, str) or not raw_path.strip():
         raise CleanroomException(400, "INVALID_PATH", "路径参数不合法")
+    rejection = storage.describe_resource_folder_rejection(raw_path)
+    if rejection:
+        raise CleanroomException(403, "RESOURCE_FOLDER_NOT_PERMITTED", rejection)
     normalized = storage.normalize_directory_path(raw_path)
+    normalized_rejection = storage.describe_resource_folder_rejection(normalized)
+    if normalized_rejection:
+        raise CleanroomException(403, "RESOURCE_FOLDER_NOT_PERMITTED", normalized_rejection)
     try:
         path = Path(normalized).resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
@@ -2775,9 +3182,9 @@ def _root_alias_path(raw_path: Any) -> tuple[str, Path, str, str]:
     try:
         root, prefix = storage.resolve_asset_registration_root(normalized)
     except CleanroomException as exc:
-        if exc.code != "PATH_OUTSIDE_ALLOWED_ROOTS":
+        if exc.code not in ("PATH_OUTSIDE_ALLOWED_ROOTS", "LOCAL_FILE_ACCESS_NOT_ADMITTED"):
             raise
-        # 外部 alias 仅在后续与已准入来源通过 samefile 验证后才可建议/绑定；
+        # 外部 alias 仅在后续与已准入来源通过物理等价验证后才可建议/绑定；
         # 不把候选路径本身加入允许根或用于文件读取。
         return normalized, path, "", ""
     canonical = storage.canonical_relpath(prefix) if prefix else ""
@@ -2790,23 +3197,43 @@ def suggest_root_aliases(
     authorization: Optional[str] = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    _edit_auth(authorization, x_user_role)
+    actor = _edit_auth(authorization, x_user_role)
+    is_admin = str(getattr(actor, "role", "") or "").lower() == "admin"
     normalized, path, candidate_root_id, _canonical = _root_alias_path(
         _payload(payload).get("path")
     )
     registry_state = repo.state().read()
     state_aliases = registry_state.get("root_aliases", {})
-    candidates = []
+    candidates: List[Dict[str, Any]] = []
+    seen_storage_ids: set[str] = set()
+
     for source in default_storage_settings_service.get_snapshot().local_libraries:
         source_id = str(source.get("id") or "")
         candidate = _root_alias_candidate(
-            path, source, state_aliases.get(source_id, {})
+            path, source, state_aliases.get(source_id, {}), root_status="active"
         )
-        if candidate and candidate["storage_root_id"] not in {
-            item["storage_root_id"] for item in candidates
-        }:
+        if candidate and candidate["storage_root_id"] not in seen_storage_ids:
+            seen_storage_ids.add(candidate["storage_root_id"])
             candidates.append(candidate)
-    if not candidates and not candidate_root_id:
+
+    # 非管理员无权探测/恢复不在当前允许根目录内的历史 removed 根（与 _require_storage_admin 口径一致）
+    if is_admin or candidate_root_id:
+        for removed_source in _collect_removed_root_sources(registry_state):
+            source_id = str(removed_source.get("id") or "")
+            if source_id in seen_storage_ids:
+                continue
+            candidate = _root_alias_candidate(
+                path,
+                removed_source,
+                state_aliases.get(source_id, {}),
+                root_status="removed",
+                extra_known_paths=removed_source.get("extra_known_paths"),
+            )
+            if candidate and candidate["storage_root_id"] not in seen_storage_ids:
+                seen_storage_ids.add(candidate["storage_root_id"])
+                candidates.append(candidate)
+
+    if not candidates and not candidate_root_id and not is_admin:
         raise CleanroomException(
             403, "PATH_OUTSIDE_ALLOWED_ROOTS", "目标路径不在允许根目录内"
         )
@@ -2823,63 +3250,192 @@ def confirm_root_alias(
     authorization: Optional[str] = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    _edit_auth(authorization, x_user_role)
+    actor = _edit_auth(authorization, x_user_role)
+    is_admin = str(getattr(actor, "role", "") or "").lower() == "admin"
     body = _payload(payload)
     expected_version = _version(body, required=True)
     normalized, path, candidate_root_id, _ = _root_alias_path(
         body.get("path")
     )
-    source_id = str(body.get("storage_root_id") or "")
-    source = next(
-        (
-            item
-            for item in default_storage_settings_service.get_snapshot().local_libraries
-            if str(item.get("id") or "") == source_id
-        ),
-        None,
-    )
-    if source is None:
-        raise CleanroomException(404, "ROOT_NOT_FOUND", "素材来源根不存在")
-    state_aliases = repo.state().read().get("root_aliases", {})
-    candidate = _root_alias_candidate(path, source, state_aliases.get(source_id, {}))
-    if candidate is None:
-        if not candidate_root_id:
-            raise CleanroomException(
-                403, "PATH_OUTSIDE_ALLOWED_ROOTS", "目标路径不在允许根目录内"
+    source_id = str(body.get("storage_root_id") or "").strip()
+
+    with _ROOT_ALIAS_CONFIRM_LOCK:
+        registry_state = repo.state().read()
+        state_aliases = registry_state.get("root_aliases", {})
+
+        root_status = "active"
+        root_active = True
+        extra_known_paths: Optional[List[str]] = None
+        source = next(
+            (
+                item
+                for item in default_storage_settings_service.get_snapshot().local_libraries
+                if str(item.get("id") or "") == source_id
+            ),
+            None,
+        )
+        if source is None:
+            removed_source = next(
+                (
+                    item
+                    for item in _collect_removed_root_sources(registry_state)
+                    if str(item.get("id") or "") == source_id or str(item.get("root_id") or "") == source_id
+                ),
+                None,
             )
-        raise CleanroomException(409, "ROOT_ALIAS_MISMATCH", "该路径未指向所选的已登记来源")
-    bound_root_id = candidate["root_id"] or candidate_root_id
-    bound_relpath = candidate["canonical_relpath"]
+            if removed_source is not None:
+                source = removed_source
+                source_id = str(removed_source.get("id") or source_id)
+                root_status = "removed"
+                root_active = bool(removed_source.get("root_active"))
+                extra_known_paths = removed_source.get("extra_known_paths")
 
-    def bind(raw: Dict[str, Any]) -> Dict[str, Any]:
-        repo._cas(raw, expected_version, required=True)
-        aliases = raw.setdefault("root_aliases", {})
-        record = aliases.get(source_id)
-        if not isinstance(record, dict):
-            record = {
-                "root_id": bound_root_id,
-                "canonical_relpath": bound_relpath,
-                "aliases": [],
-            }
-            aliases[source_id] = record
-        elif record.get("root_id") != bound_root_id:
-            raise CleanroomException(409, "ROOT_ALIAS_IDENTITY_CONFLICT", "素材来源根身份已改变")
-        values = record.setdefault("aliases", [])
-        if normalized not in values:
-            values.append(normalized)
-            record["canonical_relpath"] = bound_relpath
-            repo._bump(raw)
-        return {
-            "bound": True,
-            "storage_root_id": source_id,
-            "name": str(source.get("name") or source_id),
-            "path": normalized,
-            "root_id": bound_root_id,
-            "canonical_relpath": bound_relpath,
-            "revision": raw["revision"],
+        if source is None:
+            raise CleanroomException(404, "ROOT_NOT_FOUND", "素材来源根不存在")
+
+        # M1 安全红线：恢复历史 removed 根或改写 allowed_roots.json 仅限管理员
+        if root_status == "removed" and not is_admin:
+            raise CleanroomException(403, "FORBIDDEN", "仅管理员可恢复已移除的素材来源根")
+
+        candidate = _root_alias_candidate(
+            path,
+            source,
+            state_aliases.get(source_id, {}),
+            root_status=root_status,
+            extra_known_paths=extra_known_paths,
+        )
+        if candidate is None:
+            if not candidate_root_id:
+                raise CleanroomException(
+                    403, "PATH_OUTSIDE_ALLOWED_ROOTS", "目标路径不在允许根目录内"
+                )
+            raise CleanroomException(409, "ROOT_ALIAS_MISMATCH", "该路径未指向所选的已登记来源")
+
+        bound_root_id = candidate["root_id"] or candidate_root_id
+        bound_relpath = candidate["canonical_relpath"]
+
+        # 确认是否需要修改 allowed_roots.json：
+        # 1) removed 物理根需恢复 active=True（非子目录时同时追加物理根别名）
+        # 2) active 顶层持久根（无子目录前缀）在管理员确认时补充物理根别名
+        all_roots = {
+            str(item.get("root_id") or ""): item
+            for item in storage.storage_roots(allow_removed=True)
+            if str(item.get("root_id") or "")
         }
+        root_rec = all_roots.get(bound_root_id)
+        if root_rec is None:
+            raise CleanroomException(404, "ROOT_NOT_FOUND", "归属允许根不存在")
+        root_is_persistent = root_rec.get("source") == "persistent"
+        root_currently_active = bool(root_rec.get("active"))
+        needs_allowed_roots_write = bool(
+            root_is_persistent and (not root_currently_active or (not bound_relpath and is_admin))
+        )
+        if (not root_currently_active) and not is_admin:
+            raise CleanroomException(403, "FORBIDDEN", "仅管理员可恢复已移除的允许根目录")
+        if (not bound_relpath) and (not candidate_root_id) and (not is_admin) and root_is_persistent:
+            raise CleanroomException(403, "FORBIDDEN", "仅管理员可为允许根目录绑定外部路径别名")
 
-    return repo.state().mutate(bind)
+        # 写盘前先在互斥锁内对注册表真源执行 CAS 预检，避免过期请求触发允许根/设置写盘
+        repo._cas(registry_state, expected_version, required=True)
+
+        allowed_token: Optional[Dict[str, Any]] = None
+        settings_token: Optional[Dict[str, Any]] = None
+        actual_source_id = source_id
+        actual_name = str(source.get("name") or source_id)
+
+        try:
+            # Step 1：写 allowed_roots.json
+            if needs_allowed_roots_write:
+                allowed_token = default_storage_allowed_roots_service.restore_and_bind_alias(
+                    bound_root_id,
+                    normalized,
+                    bind_alias=not bool(bound_relpath),
+                )
+
+            # Step 2：若为 removed 来源，精确恢复 storage_settings.json 中该条记录（或兜底重建）
+            if root_status == "removed":
+                settings_token = default_storage_settings_service.restore_or_recreate_removed_entry(
+                    source_id=source_id,
+                    root_id=bound_root_id,
+                    name=actual_name,
+                    primary_path=str(source.get("path") or normalized),
+                    alias_path=normalized,
+                )
+                actual_source_id = str(settings_token.get("source_id") or source_id)
+                actual_name = str(settings_token.get("name") or actual_name)
+
+            # 回读校验：归属物理根必须在当前活跃允许根中真实存在
+            active_root_ids = {
+                str(item.get("root_id") or "")
+                for item in storage.storage_roots(allow_removed=False)
+                if item.get("active")
+            }
+            if bound_root_id not in active_root_ids:
+                raise CleanroomException(
+                    500, "ALLOWED_ROOT_RESTORE_INCONSISTENT", "允许根未处于活跃状态，已中止别名绑定"
+                )
+
+            # Step 3：CAS 写资产注册表 root_aliases（保留全部既有 asset_id）
+            def bind(raw: Dict[str, Any]) -> Dict[str, Any]:
+                repo._cas(raw, expected_version, required=True)
+                aliases = raw.setdefault("root_aliases", {})
+                record = aliases.get(actual_source_id)
+                if not isinstance(record, dict):
+                    record = {
+                        "root_id": bound_root_id,
+                        "canonical_relpath": bound_relpath,
+                        "aliases": [],
+                    }
+                    aliases[actual_source_id] = record
+                elif record.get("root_id") != bound_root_id:
+                    raise CleanroomException(409, "ROOT_ALIAS_IDENTITY_CONFLICT", "素材来源根身份已改变")
+                values = record.setdefault("aliases", [])
+                if normalized not in values:
+                    values.append(normalized)
+                    record["canonical_relpath"] = bound_relpath
+                    repo._bump(raw)
+                elif root_status == "removed":
+                    repo._bump(raw)
+                return {
+                    "bound": True,
+                    "restored": root_status == "removed",
+                    "storage_root_id": actual_source_id,
+                    "name": actual_name,
+                    "path": normalized,
+                    "root_id": bound_root_id,
+                    "canonical_relpath": bound_relpath,
+                    "root_status": "active",
+                    "revision": raw["revision"],
+                }
+
+            result = repo.state().mutate(bind)
+        except Exception as primary_exc:
+            rollback_errors: List[str] = []
+            if settings_token is not None:
+                try:
+                    default_storage_settings_service.rollback_restored_entry(settings_token)
+                except Exception as rb_exc:
+                    _LOGGER.exception("QIN-789 storage_settings 回滚失败")
+                    rollback_errors.append(f"storage_settings: {rb_exc}")
+            if allowed_token is not None:
+                try:
+                    default_storage_allowed_roots_service.rollback_restore_and_bind_alias(allowed_token)
+                except Exception as rb_exc:
+                    _LOGGER.exception("QIN-789 allowed_roots 回滚失败")
+                    rollback_errors.append(f"allowed_roots: {rb_exc}")
+            repo.invalidate_removed_roots_cache()
+            index_jobs.invalidate_root_facets_cache()
+            if rollback_errors:
+                raise CleanroomException(
+                    500,
+                    "ROOT_ALIAS_ROLLBACK_FAILED",
+                    f"别名恢复/绑定失败且回滚未完全成功：{'; '.join(rollback_errors)}",
+                ) from primary_exc
+            raise
+
+        repo.invalidate_removed_roots_cache()
+        index_jobs.invalidate_root_facets_cache()
+        return result
 
 
 # ---------------------------------------------------------------------------
