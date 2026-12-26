@@ -59,7 +59,8 @@ test('AC5: 就绪标记在会话保存之后，5s 轮询仍只在其后启动', 
     );
     assert.match(
         MANAGER,
-        /window\.setInterval\(\(\) => pollRegistryAutomaticIndex\(\)\.catch\(\(\) => \{\}\),5000\)/
+        /function scheduleNextRegistryAutoPoll\(\)\{[\s\S]*?window\.setTimeout\(/,
+        'QIN-790：自动索引轮询改为 single-flight 递归 setTimeout 调度，且仍在 markRegistryFirstScreenReady() 后由 startRegistryAutomaticIndexPolling() 启动'
     );
     assert.match(
         MANAGER,
