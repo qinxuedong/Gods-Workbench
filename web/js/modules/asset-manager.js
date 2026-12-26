@@ -934,8 +934,8 @@ Know it will pass,
 
 And strength you will gain.`;
 const ASSET_EDITABLE_TEXT_EXTENSIONS = new Set(['txt','md','markdown','csv','tsv','json','xml','yaml','yml','html','htm','srt','vtt','ass','ssa']);
-const ASSET_IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','ai','cdr']); const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set([...ASSET_IMAGE_EXTENSIONS]); const ASSET_BINARY_NON_TEXT_EXTENSIONS = new Set(['zip','psd','aep']);
-const ASSET_PREVIEW_EXTENSIONS = new Set([...ASSET_IMAGE_EXTENSIONS,...ASSET_DOCUMENT_PREVIEW_EXTENSIONS,...ASSET_3D_PREVIEW_EXTENSIONS,...ASSET_FONT_PREVIEW_EXTENSIONS,...ASSET_AUDIO_PREVIEW_EXTENSIONS]);
+const ASSET_IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','ai','cdr']); const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','tiff','tif','heic','heif','avif','jxl','raw','svg','eps','ai','cdr']); const ASSET_BINARY_NON_TEXT_EXTENSIONS = new Set(['zip','psd','aep']);
+const ASSET_PREVIEW_EXTENSIONS = new Set(['jxl',...ASSET_IMAGE_EXTENSIONS,...ASSET_DOCUMENT_PREVIEW_EXTENSIONS,...ASSET_3D_PREVIEW_EXTENSIONS,...ASSET_FONT_PREVIEW_EXTENSIONS,...ASSET_AUDIO_PREVIEW_EXTENSIONS]);
 const ASSET_BROWSER_PREVIEW_EXTENSIONS = new Set(['jpg','jpeg','png','gif','webp','bmp','svg','avif']);
 const ASSET_VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','m4v','avi','mkv','flv','mts','m2ts','wmv','mpeg','mpg','ts','mxf','vob','ogv','3gp']);
 const ASSET_BROWSER_VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','m4v']);
@@ -1858,19 +1858,15 @@ const {
 } = createAssetClassificationHelpers({groups:ASSET_CLASS_GROUPS, labels:ASSET_CLASSIFICATION_LABELS});
 function assetKind(item){
     if(workflowSourceId(item)) return 'workflow';
-    const url = String(item?.url || '').toLowerCase();
-    const ext = assetFileExtension(item);
-    const kind = String(item?.kind || item?.type || '').toLowerCase();
-    const mime = String(item?.mime_type || item?.mimeType || item?.mime || item?.content_type || item?.metadata?.mime_type || '').toLowerCase();
+    const url = String(item?.url || '').toLowerCase(), ext = assetFileExtension(item);
+    const kind = String(item?.kind || item?.type || '').toLowerCase(), mime = String(item?.mime_type || item?.mimeType || item?.mime || item?.content_type || item?.metadata?.mime_type || '').toLowerCase();
     if(kind.includes('video') || ASSET_VIDEO_EXTENSIONS.has(ext) || mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(url)) return 'video';
     if(kind.includes('audio') || ASSET_AUDIO_PREVIEW_EXTENSIONS.includes(ext) || mime.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac)(\?|#|$)/.test(url)) return 'audio';
-    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(ext) || kind === 'lut') return 'lut';
-    if(ASSET_3D_PREVIEW_EXTENSIONS.includes(ext) || kind === 'model') return 'model';
+    if(ASSET_LUT_PREVIEW_EXTENSIONS.includes(ext) || kind === 'lut') return 'lut'; if(ASSET_3D_PREVIEW_EXTENSIONS.includes(ext) || kind === 'model') return 'model';
     if(ASSET_FONT_PREVIEW_EXTENSIONS.includes(ext) || kind === 'font') return 'font';
     if(ASSET_BINARY_NON_TEXT_EXTENSIONS.has(ext)) return 'other';
     if(ASSET_TEXT_PREVIEW_EXTENSIONS.has(ext) || ASSET_OFFICE_PREVIEW_EXTENSIONS.has(ext) || ext === 'pdf' || kind.includes('text') || kind.includes('workflow') || kind.includes('document') || /\.(txt|json|csv|srt|vtt|md)(\?|#|$)/.test(url)) return 'text';
-    if(ASSET_IMAGE_EXTENSIONS.has(ext) || mime.startsWith('image/') || (!ext && kind === 'image')) return 'image';
-    return 'other';
+    return (ASSET_IMAGE_EXTENSIONS.has(ext) || mime.startsWith('image/') || (!ext && kind === 'image')) ? 'image' : 'other';
 }
 function assetClassificationEntriesForLibrary(lib=activeAssetLibrary()){
     const items = [];
@@ -11922,7 +11918,7 @@ html[data-theme="light"] .asset-detail-unsupported-icon {
 }
 .asset-detail-unsupported-title {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--gw-type-headline-md);
     font-weight: 600;
     line-height: 1.4;
     word-break: break-word;
@@ -11936,7 +11932,7 @@ html[data-theme="light"] .asset-detail-unsupported-icon {
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
     text-align: left;
-    font-size: 12px;
+    font-size: var(--gw-type-body-sm);
     box-sizing: border-box;
 }
 html[data-theme="light"] .asset-detail-unsupported-meta {
@@ -11979,7 +11975,7 @@ html[data-theme="light"] .asset-detail-unsupported-meta-row span {
     gap: 6px;
     padding: 8px 14px;
     border-radius: 8px;
-    font-size: 13px;
+    font-size: var(--gw-type-button-md);
     text-decoration: none;
     border: 1px solid rgba(223, 195, 132, 0.36);
     background: rgba(223, 195, 132, 0.12);
@@ -12003,7 +11999,7 @@ html[data-theme="light"] .asset-detail-unsupported-actions a.hw-btn {
     max-width: calc(100% - 24px);
     padding: 5px 10px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: var(--gw-type-body-sm);
     line-height: 1.3;
     color: #f3f6fa;
     background: rgba(14, 18, 24, 0.82);
@@ -12043,7 +12039,7 @@ html[data-theme="light"] .asset-detail-progressive-badge[data-state="error"] {
 }
 @media (max-width: 760px) {
     .asset-detail-unsupported-card { padding: 20px 16px; gap: 10px; }
-    .asset-detail-progressive-badge { right: 8px; bottom: 8px; font-size: 11px; padding: 4px 8px; }
+    .asset-detail-progressive-badge { right: 8px; bottom: 8px; font-size: var(--gw-type-label-md); padding: 4px 8px; }
 }
 `;
     document.head.appendChild(style);
@@ -12084,7 +12080,11 @@ function hydrateDetailUnsupportedPreview(){
         }
     }
     if(document.querySelector('.asset-detail-viewer [data-detail-media-original-src]')){
-        gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive');
+        if(typeof GW_DEFERRED !== 'undefined' && typeof GW_DEFERRED['media-canvas']?.hydrateDetailMediaCanvasProgressive === 'function'){
+            GW_DEFERRED['media-canvas'].hydrateDetailMediaCanvasProgressive();
+        } else {
+            queueMicrotask(() => { gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive'); });
+        }
     }
 }
 // ===== QIN-635：JXL 能力探测、请求级回退与慢请求看门狗（置于 6355 行之后以保持存量 select 行号基线） =====

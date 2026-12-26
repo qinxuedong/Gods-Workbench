@@ -633,12 +633,7 @@ function renderDetailMediaCanvasNode(source, item){
     const grouped = Boolean(group);
     const selected = !grouped && detailMediaCanvasSelectedIds().has(item.id);
     const selectedViaGroup = Boolean(group && detailMediaCanvasSelectedIds().has(group.id)); const hasVideoPlayer = type === 'video';
-    const edit = (item.reference_edit && typeof item.reference_edit === 'object')
-        ? item.reference_edit
-        : (item.edit && typeof item.edit === 'object' ? item.edit : null);
     const previewFallback = type === 'workflow' ? '' : assetPreviewUrl(url, 2048, item);
-    const progressivePreview = type === 'image' && !edit && previewFallback && previewFallback !== url ? previewFallback : '';
-    const progressiveAssetKey = String(assetId || item.id || '');
     const videoSource = type === 'video' ? assetVideoUrl(url, item) : '';
     const jumpTarget = active && detailViewerState.startTime != null
         && Number.isFinite(Number(detailViewerState.startTime))
@@ -648,30 +643,23 @@ function renderDetailMediaCanvasNode(source, item){
     const videoSrcWithJump = jumpTarget != null && videoSource && !videoSource.includes('#t=')
         ? `${videoSource}#t=${jumpTarget}`
         : videoSource;
-    const initialImgSrc = progressivePreview || url;
-    const progressiveAttrs = progressivePreview
-        ? `data-detail-media-original-src="${escapeAttr(url)}" data-detail-media-asset-id="${escapeAttr(progressiveAssetKey)}" data-detail-media-progressive="loading" data-detail-media-preview-src="${escapeAttr(progressivePreview)}"`
-        : `data-detail-media-preview-fallback="${escapeAttr(previewFallback)}"`;
-    const media = type === 'workflow'
+    const edit = (item.reference_edit && typeof item.reference_edit === 'object')
+        ? item.reference_edit
+        : (item.edit && typeof item.edit === 'object' ? item.edit : null);
+    const prog = buildDetailMediaProgressiveMarkup(type, edit, url, previewFallback, assetId, item, box); const media = type === 'workflow'
         ? workflowThumb(item)
         : type === 'video'
             ? `<video class="asset-detail-media-node-content asset-detail-player" src="${escapeAttr(videoSrcWithJump)}" playsinline preload="${active ? 'auto' : 'metadata'}" data-detail-media-natural="${escapeAttr(item.id)}"></video>`
             : (edit
                 ? renderMediaNodeParametricSvg(item, edit, url, previewFallback)
-                : `<img class="asset-detail-media-node-content" src="${escapeAttr(initialImgSrc)}" ${progressiveAttrs} data-preview-fallback="${escapeAttr(item.name || '图片')}" data-detail-media-natural="${escapeAttr(item.id)}" alt="${escapeAttr(item.name || '素材')}" draggable="false" loading="eager" decoding="async">`);
-    const progressiveBadge = progressivePreview
-        ? `<div class="asset-detail-progressive-badge" data-detail-progressive-badge="${escapeAttr(item.id)}" data-state="loading" role="status" aria-live="polite"><span class="asset-detail-progressive-dot" aria-hidden="true"></span><span>高清原图加载中…</span></div>`
-        : '';
-    const clipAspectStyle = type === 'image' && box.width > 0 && box.height > 0
-        ? ` style="aspect-ratio:${Math.round(box.width)} / ${Math.round(box.height)}"`
-        : '';
+                : `<img class="asset-detail-media-node-content" src="${escapeAttr(prog.initialImgSrc)}" ${prog.progressiveAttrs} data-preview-fallback="${escapeAttr(item.name || '图片')}" data-detail-media-natural="${escapeAttr(item.id)}" alt="${escapeAttr(item.name || '素材')}" draggable="false" loading="eager" decoding="async">`);
     const centerPlay = type === 'video'
         ? `<div class="asset-detail-video-center-play-socket" aria-hidden="true"><button class="asset-detail-video-center-play hw-play-capsule" type="button" data-detail-video-action="toggle" data-detail-video-for="${escapeAttr(item.id)}" aria-label="播放视频" title="播放 / 暂停（Space）"><i class="asset-detail-video-icon-play" data-lucide="play"></i><i class="asset-detail-video-icon-pause" data-lucide="pause"></i></button></div>`
         : '';
     const playerWindow = type === 'video' ? `<div class="asset-detail-media-node-clip viewport-bezel asset-detail-video-player-window" data-detail-video-player-window data-detail-video-frame data-detail-video-drag-handle style="aspect-ratio:16 / 9">${media}${centerPlay}</div>` : ''; const videoControls = hasVideoPlayer ? renderDetailMediaVideoControls(item, playerWindow) : '';
     const handles = ['nw','n','ne','e','se','s','sw','w'].map(direction => `<span class="asset-detail-media-resize-handle handle-${direction}" data-detail-media-resize="${direction}" aria-hidden="true"></span>`).join('');
     return `<article class="asset-detail-media-node ${type === 'video' ? 'is-video' : ''} ${hasVideoPlayer ? 'is-video-player-expanded' : ''} ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectedViaGroup ? 'is-selected-via-group' : ''} ${grouped ? 'is-group-member' : ''}" data-detail-media-canvas-node="${escapeAttr(item.id)}" data-detail-media-object="${escapeAttr(objectId)}" ${hasVideoPlayer ? 'data-detail-media-canvas-video-expanded' : ''} ${grouped ? `data-detail-media-group-member="${escapeAttr(item.id)}"` : ''} style="left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px" tabindex="0" aria-label="选择 ${escapeAttr(item.name || '画布素材')}" aria-selected="${selected || selectedViaGroup}">
-        ${hasVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip"${clipAspectStyle}>${media}${progressiveBadge}${centerPlay}</div>`}${hasVideoPlayer ? '' : handles}
+        ${hasVideoPlayer ? videoControls : `<div class="asset-detail-media-node-clip"${prog.clipAspectStyle}>${media}${prog.progressiveBadge}${centerPlay}</div>`}${hasVideoPlayer ? '' : handles}
     </article>`;
 }
 function renderDetailMediaCanvasGroup(group){
@@ -839,11 +827,7 @@ function captureDetailMediaCanvasNaturalSize(event){
     const naturalChanged = Number(item.natural_w) !== width || Number(item.natural_h) !== height;
     item.natural_w = width;
     item.natural_h = height; if(detailViewerType(detailViewerState.source,item) === 'video') return; // 固定 16:9 contain 画框不随源尺寸重排。
-    const currentBox = detailViewerState.mediaCanvasLayout?.[id];
-    const clipEl = media.closest?.('.asset-detail-media-node-clip');
-    if(clipEl && width > 0 && height > 0) clipEl.style.aspectRatio = `${width} / ${height}`;
-    let ratioChanged = true;
-    if(currentBox){
+    const currentBox = detailViewerState.mediaCanvasLayout?.[id]; syncDetailMediaProgressiveNaturalState(media, width, height); let ratioChanged = true; if(currentBox){
         const naturalRatio = width / height;
         const currentRatio = (Number(currentBox.width) || 1) / (Number(currentBox.height) || 1);
         ratioChanged = Math.abs(currentRatio - naturalRatio) > 0.03;
@@ -872,89 +856,6 @@ function captureDetailMediaCanvasNaturalSize(event){
         renderDetailViewer();
         requestAnimationFrame(fitDetailMediaCanvas);
     }
-    if(media.dataset.detailMediaProgressive === 'fallback-original'){
-        media.dataset.detailMediaProgressive = 'original';
-        const badge = media.closest?.('[data-detail-media-canvas-node]')?.querySelector?.('[data-detail-progressive-badge]');
-        if(badge){ badge.hidden = true; badge.dataset.state = 'done'; }
-    }
-}
-let detailProgressiveGeneration = 0;
-const detailProgressivePreloads = new Map();
-function cancelDetailMediaProgressiveUpgrades(){
-    detailProgressiveGeneration += 1;
-    detailProgressivePreloads.forEach(entry => {
-        entry.aborted = true;
-        if(entry.loader){
-            entry.loader.onload = null;
-            entry.loader.onerror = null;
-        }
-    });
-    detailProgressivePreloads.clear();
-}
-function hydrateDetailMediaCanvasProgressive(root=document, createImage=null){
-    if(!detailViewerState.open){
-        cancelDetailMediaProgressiveUpgrades();
-        return;
-    }
-    const imgs = [...(root?.querySelectorAll?.('img[data-detail-media-original-src][data-detail-media-progressive="loading"]') || [])];
-    const activeKeys = new Set();
-    imgs.forEach(img => {
-        const node = img.closest?.('[data-detail-media-canvas-node]');
-        const nodeId = String(node?.dataset?.detailMediaCanvasNode || img.dataset.detailMediaNatural || '');
-        const assetId = String(img.dataset.detailMediaAssetId || nodeId);
-        const originalSrc = String(img.dataset.detailMediaOriginalSrc || '');
-        if(!originalSrc || !assetId) return;
-        const key = `${nodeId}::${assetId}::${originalSrc}`;
-        activeKeys.add(key);
-        const existing = detailProgressivePreloads.get(key);
-        if(existing && !existing.aborted && existing.img === img) return;
-        if(existing){
-            existing.aborted = true;
-            if(existing.loader){ existing.loader.onload = null; existing.loader.onerror = null; }
-        }
-        const gen = ++detailProgressiveGeneration;
-        const loader = typeof createImage === 'function' ? createImage() : new Image();
-        const entry = {gen, aborted:false, img, assetId, originalSrc, loader};
-        detailProgressivePreloads.set(key, entry);
-        loader.onload = () => {
-            if(detailProgressivePreloads.get(key) === entry) detailProgressivePreloads.delete(key);
-            if(entry.aborted || !detailViewerState.open) return;
-            if(img.isConnected === false) return;
-            if(String(img.dataset.detailMediaAssetId || '') !== assetId) return;
-            if(String(img.dataset.detailMediaOriginalSrc || '') !== originalSrc) return;
-            if(img.dataset.detailMediaProgressive !== 'loading') return;
-            img.dataset.detailMediaProgressive = 'original';
-            img.src = originalSrc;
-            const badge = node?.querySelector?.('[data-detail-progressive-badge]');
-            if(badge){
-                badge.hidden = true;
-                badge.dataset.state = 'done';
-            }
-        };
-        loader.onerror = () => {
-            if(detailProgressivePreloads.get(key) === entry) detailProgressivePreloads.delete(key);
-            if(entry.aborted || !detailViewerState.open) return;
-            if(img.isConnected === false) return;
-            if(String(img.dataset.detailMediaAssetId || '') !== assetId) return;
-            if(img.dataset.detailMediaProgressive !== 'loading') return;
-            img.dataset.detailMediaProgressive = 'preview-fallback';
-            const badge = node?.querySelector?.('[data-detail-progressive-badge]');
-            if(badge){
-                badge.hidden = false;
-                badge.dataset.state = 'error';
-                const textNode = badge.querySelector('span:last-child');
-                if(textNode) textNode.textContent = '原图加载失败，已保留预览图';
-            }
-        };
-        loader.src = originalSrc;
-    });
-    [...detailProgressivePreloads.entries()].forEach(([key, entry]) => {
-        if(!activeKeys.has(key)){
-            entry.aborted = true;
-            if(entry.loader){ entry.loader.onload = null; entry.loader.onerror = null; }
-            detailProgressivePreloads.delete(key);
-        }
-    });
 }
 function detailMediaCanvasInitialLibraryScope(originTab=activeTab){
     const board = assetBoardById(originTab);
@@ -2828,6 +2729,8 @@ GW_DEFERRED['media-canvas'] = {
     // 必须注册进函数面，否则事件派发时只会报「未注册」。
     handleCoverflowChange,
     handleCoverflowAddToReferenceCanvas,
+    hydrateDetailMediaCanvasProgressive,
+    cancelDetailMediaProgressiveUpgrades,
     selectDetailMediaCanvasLibraryItem,
     setDetailMediaCanvasLibraryWidth,
     setDetailMediaCanvasSelection,
@@ -2867,6 +2770,90 @@ function renderDetailMediaCanvasToolbar(source, currentItem){
     </div>`;
 }
 
+function buildDetailMediaProgressiveMarkup(type, edit, url, previewFallback, assetId, item, box){
+    const progressivePreview = type === 'image' && !edit && previewFallback && previewFallback !== url ? previewFallback : '';
+    const progressiveAssetKey = String(assetId || item.id || '');
+    const initialImgSrc = progressivePreview || url;
+    const progressiveAttrs = progressivePreview
+        ? `data-detail-media-original-src="${escapeAttr(url)}" data-detail-media-asset-id="${escapeAttr(progressiveAssetKey)}" data-detail-media-progressive="loading" data-detail-media-preview-src="${escapeAttr(progressivePreview)}"`
+        : `data-detail-media-preview-fallback="${escapeAttr(previewFallback)}"`;
+    const progressiveBadge = progressivePreview
+        ? `<div class="asset-detail-progressive-badge" data-detail-progressive-badge="${escapeAttr(item.id)}" data-state="loading" role="status" aria-live="polite"><span class="asset-detail-progressive-dot" aria-hidden="true"></span><span>高清原图加载中…</span></div>`
+        : '';
+    const clipAspectStyle = type === 'image' && box.width > 0 && box.height > 0
+        ? ` style="aspect-ratio:${Math.round(box.width)} / ${Math.round(box.height)}"`
+        : '';
+    return { initialImgSrc, progressiveAttrs, progressiveBadge, clipAspectStyle };
+}
+function syncDetailMediaProgressiveNaturalState(media, width, height){
+    const clipEl = media.closest?.('.asset-detail-media-node-clip');
+    if(clipEl && width > 0 && height > 0) clipEl.style.aspectRatio = `${width} / ${height}`;
+    if(media.dataset.detailMediaProgressive === 'fallback-original'){
+        media.dataset.detailMediaProgressive = 'original';
+        const badge = media.closest?.('[data-detail-media-canvas-node]')?.querySelector?.('[data-detail-progressive-badge]');
+        if(badge){ badge.hidden = true; badge.dataset.state = 'done'; }
+    }
+}
+var detailProgressiveGeneration = 0;
+var detailProgressivePreloads = new Map();
+function ensureDetailProgressivePreloads(){
+    if(!(detailProgressivePreloads instanceof Map)) detailProgressivePreloads = new Map();
+    return detailProgressivePreloads;
+}
+function cancelDetailMediaProgressiveUpgrades(){
+    detailProgressiveGeneration = (Number(detailProgressiveGeneration) || 0) + 1;
+    const preloads = ensureDetailProgressivePreloads();
+    preloads.forEach(entry => {
+        entry.aborted = true;
+        if(entry.loader){ entry.loader.onload = null; entry.loader.onerror = null; }
+    });
+    preloads.clear();
+}
+function hydrateDetailMediaCanvasProgressive(root=document, createImage=null){
+    if(!detailViewerState.open){ cancelDetailMediaProgressiveUpgrades(); return; }
+    const ImageCtor = typeof createImage === 'function' ? null : (typeof Image === 'function' ? Image : (typeof window !== 'undefined' && typeof window.Image === 'function' ? window.Image : null));
+    const preloads = ensureDetailProgressivePreloads();
+    const imgs = [...(root?.querySelectorAll?.('img[data-detail-media-original-src][data-detail-media-progressive="loading"]') || [])];
+    const activeKeys = new Set();
+    imgs.forEach(img => {
+        const node = img.closest?.('[data-detail-media-canvas-node]');
+        const nodeId = String(node?.dataset?.detailMediaCanvasNode || img.dataset.detailMediaNatural || '');
+        const assetId = String(img.dataset.detailMediaAssetId || nodeId);
+        const originalSrc = String(img.dataset.detailMediaOriginalSrc || '');
+        if(!originalSrc || !assetId) return;
+        const key = `${nodeId}::${assetId}::${originalSrc}`;
+        activeKeys.add(key);
+        const existing = preloads.get(key);
+        if(existing && !existing.aborted && existing.img === img) return;
+        if(existing){ existing.aborted = true; if(existing.loader){ existing.loader.onload = null; existing.loader.onerror = null; } }
+        if(typeof createImage !== 'function' && !ImageCtor) return;
+        const gen = ++detailProgressiveGeneration;
+        const loader = typeof createImage === 'function' ? createImage() : new ImageCtor();
+        const entry = {gen, aborted:false, img, assetId, originalSrc, loader};
+        preloads.set(key, entry);
+        loader.onload = () => {
+            if(preloads.get(key) === entry) preloads.delete(key);
+            if(entry.aborted || !detailViewerState.open || img.isConnected === false) return;
+            if(String(img.dataset.detailMediaAssetId || '') !== assetId || String(img.dataset.detailMediaOriginalSrc || '') !== originalSrc || img.dataset.detailMediaProgressive !== 'loading') return;
+            img.dataset.detailMediaProgressive = 'original';
+            img.src = originalSrc;
+            const badge = node?.querySelector?.('[data-detail-progressive-badge]');
+            if(badge){ badge.hidden = true; badge.dataset.state = 'done'; }
+        };
+        loader.onerror = () => {
+            if(preloads.get(key) === entry) preloads.delete(key);
+            if(entry.aborted || !detailViewerState.open || img.isConnected === false) return;
+            if(String(img.dataset.detailMediaAssetId || '') !== assetId || String(img.dataset.detailMediaOriginalSrc || '') !== originalSrc || img.dataset.detailMediaProgressive !== 'loading') return;
+            img.dataset.detailMediaProgressive = 'preview-fallback';
+            const badge = node?.querySelector?.('[data-detail-progressive-badge]');
+            if(badge){ badge.hidden = false; badge.dataset.state = 'error'; const textNode = badge.querySelector('span:last-child'); if(textNode) textNode.textContent = '原图加载失败，已保留预览图'; }
+        };
+        loader.src = originalSrc;
+    });
+    [...preloads.entries()].forEach(([key, entry]) => {
+        if(!activeKeys.has(key)){ entry.aborted = true; if(entry.loader){ entry.loader.onload = null; entry.loader.onerror = null; } preloads.delete(key); }
+    });
+}
 export {
     activateDetailMediaCanvasItem,
     addDetailMediaCanvasLibraryItem,
