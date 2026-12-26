@@ -3179,9 +3179,7 @@ function deferRegistryPreviewThumb(markup){
         image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER);
         image.setAttribute('data-registry-preview-src', source);
         image.setAttribute('data-registry-preview-loaded', 'false');
-        image.setAttribute('aria-busy', 'true');
-        if(source !== original && image.hasAttribute('data-registry-cache-first')) image.dataset.registryPreviewLiveSrc = original;
-        else if(source === original && image.hasAttribute('data-registry-cache-first')) image.dataset.registryPreviewCold = 'true';
+        image.setAttribute('aria-busy', 'true'); if(source !== original && image.hasAttribute('data-registry-cache-first')) image.dataset.registryPreviewLiveSrc = original; else if(source === original && image.hasAttribute('data-registry-cache-first')) image.dataset.registryPreviewCold = 'true';
     });
     return template.innerHTML;
 }
@@ -5314,8 +5312,7 @@ function cancelRegistryPreviewWorkForScopeChange(){
     registryPreviewQueue.forEach(image => {
         if(image?.dataset) image.dataset.registryPreviewQueued = 'false';
     });
-    registryPreviewQueue = [];
-    if(typeof clearRegistryPreviewRetryTimers === 'function') clearRegistryPreviewRetryTimers();
+    registryPreviewQueue = []; if(typeof clearRegistryPreviewRetryTimers === 'function') clearRegistryPreviewRetryTimers();
     [...registryPreviewInFlight].forEach(entry => entry.cancel?.());
 }
 function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'undefined' && registrySessionSuspended) return;
@@ -5355,10 +5352,7 @@ function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'und
                     image.removeAttribute('data-registry-preview-failed');
                 } else {
                     if(success === false) image.dataset.registryPreviewFailed = 'true';
-                    else {
-                        image.removeAttribute('data-registry-preview-failed');
-                        if(success === true && source.includes('cache_only=1') && typeof recordRegistryCacheFirstHit === 'function') recordRegistryCacheFirstHit();
-                    }
+                    else { image.removeAttribute('data-registry-preview-failed'); if(success === true && source.includes('cache_only=1') && typeof recordRegistryCacheFirstHit === 'function') recordRegistryCacheFirstHit(); }
                     finalizeRegistryPreviewLayout(image, source, success);
                 }
             }
@@ -5400,8 +5394,7 @@ function scheduleRegistryPreviewFallback(scrollRoot){
         const viewportTop = Math.max(rootRect.top, 0);
         const viewportBottom = Math.min(rootRect.bottom, window.innerHeight || 0);
         const viewTop = viewportTop - 96;
-        const viewBottom = viewportBottom + 96;
-        if(typeof cancelOffscreenRegistryPreviewRetries === 'function') cancelOffscreenRegistryPreviewRetries(viewTop, viewBottom);
+        const viewBottom = viewportBottom + 96; if(typeof cancelOffscreenRegistryPreviewRetries === 'function') cancelOffscreenRegistryPreviewRetries(viewTop, viewBottom);
         const previews = [...root.querySelectorAll('img[data-registry-preview-src]')]
             .filter(image => image.dataset.registryPreviewQueued !== 'true')
             .map(image => ({
@@ -11974,7 +11967,7 @@ function clearRegistryPreviewWatchdog(image){
 function clearRegistryPreviewWatchdogs(){
     for(const timer of registryPreviewWatchdogs.values()) clearTimeout(timer);
     registryPreviewWatchdogs.clear();
-    clearRegistryPreviewRetryTimers();
+    if(typeof clearRegistryPreviewRetryTimers === 'function') clearRegistryPreviewRetryTimers();
 }
 // 【QIN-796】在线视频 cache_only=1 自适应熔断与 503 有界退避重试（含离视口取消）
 var REGISTRY_CACHE_FIRST_MISS_THRESHOLD = 3;

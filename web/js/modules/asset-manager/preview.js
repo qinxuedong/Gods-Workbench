@@ -836,7 +836,7 @@ async function openRegistryAsset(id){
     try {
         const data = await apiJsonResponse(assetManagerApi.getRegistryAsset(id));
         if(selectedRegistryAssetId === id){
-            const normalized = normalizeRegistryAsset(data.asset || {}); setRegistryDetail(normalized); if(shouldHydrateRegistryAssetProvenance(normalized)) void hydrateRegistryAssetProvenance(normalized.id, normalized);
+            const normalized = normalizeRegistryAsset(data.asset || {}); setRegistryDetail(normalized); if(!normalized.provenance && normalized.has_provenance !== false && normalized.id) void hydrateRegistryAssetProvenance(normalized.id, normalized);
             if(!syncRegistrySelectionViews(true)) render();
             scheduleAssetTouchbarReport();
         }
@@ -857,7 +857,7 @@ async function openRegistryRelatedAsset(id){
     if(!item.id) return;
     mergeRegistryAssetUpdate(item);
     setSelectedRegistryAssetId(item.id);
-    setRegistryDetail(item); if(shouldHydrateRegistryAssetProvenance(item)) void hydrateRegistryAssetProvenance(item.id, item);
+    setRegistryDetail(item); if(!item.provenance && item.has_provenance !== false && item.id) void hydrateRegistryAssetProvenance(item.id, item);
     if(detailViewerState.open && detailViewerState.source === 'registry'){
         // 同步切换参考画布 mediaCanvasItems 与活动检查器项，避免画布与详情栏脑裂（QIN-450）
         syncRelatedAssetIntoDetailViewer(item);
@@ -2467,7 +2467,7 @@ async function hydrateDetailRegistryAsset(id){
         const registryIndex = registryAssets.findIndex(item => item.id === updated.id);
         if(registryIndex >= 0) registryAssets[registryIndex] = {...registryAssets[registryIndex],...updated};
         else registryAssets.unshift(updated);
-        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated); if(shouldHydrateRegistryAssetProvenance(updated) && typeof hydrateRegistryAssetProvenance === 'function') void hydrateRegistryAssetProvenance(updated.id);
+        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated); if(!updated.provenance && updated.has_provenance !== false && typeof hydrateRegistryAssetProvenance === 'function') void hydrateRegistryAssetProvenance(updated.id);
         if(detailViewerState.open){
             const mergeItem = item => {
                 if(item.id !== id && detailMediaCanvasPersistId(item) !== updated.id) return item;
