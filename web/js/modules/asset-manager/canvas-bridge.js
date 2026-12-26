@@ -35,8 +35,7 @@ import {
     canvasAssetSort,
     canvasAssetViewTitle,
     canvasAssetsData,
-    canvasAssetsForCategory,
-    canvasAssetsLoading,
+    canvasAssetsForCategory, canvasAssetsLoading,
     canvasKindLabel,
     defaultCanvasAssetCategory,
     detailImageEditorState,
@@ -45,9 +44,7 @@ import {
     escapeHtml,
     findAssetItem,
     findCanvasAssetItem,
-    findLocalUpload,
-    isCurrentCanvasAssetsRequest,
-    nextCanvasAssetsRequestSeq,
+    findLocalUpload, isCurrentCanvasAssetsRequest, nextCanvasAssetsRequestSeq,
     refreshIcons,
     registryActiveSelectedIds,
     registryCanvasLoading,
@@ -60,8 +57,7 @@ import {
     selectedLocalUploadIds,
     setActiveCanvasAssetCanvasId,
     setActiveCanvasAssetCategory,
-    setCanvasAssetsData,
-    setCanvasAssetsLoading,
+    setCanvasAssetsData, setCanvasAssetsLoading,
     setRegistryBulkPanel,
     setRegistryCanvasLoading,
     setRegistryCanvasTargets,
@@ -92,71 +88,6 @@ import {
 } from './settings.js';
 import { GW_DEFERRED } from './state.js';
 
-function canvasAssetCanvasRecord(item){
-    const canvasId = String(item?.canvas_id || '').trim();
-    if(!canvasId) return null;
-    return (canvasAssetsData.canvases || []).find(canvas => String(canvas?.canvas_id || canvas?.id || '') === canvasId) || null;
-}
-function canvasAssetSourceTitle(item){
-    const canvas = canvasAssetCanvasRecord(item);
-    return String(item?.canvas_title || canvas?.title || '').trim() || '未命名画布';
-}
-function canvasAssetUpdatedAtValue(item){
-    const canvas = canvasAssetCanvasRecord(item);
-    return item?.canvas_updated_at || item?.updated_at || item?.created_at || canvas?.updated_at || canvas?.created_at || '';
-}
-function canvasAssetTimestampMs(value){
-    if(value === null || value === undefined || value === '') return 0;
-    if(typeof value === 'number'){
-        if(!Number.isFinite(value) || value <= 0) return 0;
-        return value < 1e12 ? value * 1000 : value;
-    }
-    const raw = String(value).trim();
-    if(!raw) return 0;
-    if(/^\d+(?:\.\d+)?$/.test(raw)){
-        const num = Number(raw);
-        if(!Number.isFinite(num) || num <= 0) return 0;
-        return num < 1e12 ? num * 1000 : num;
-    }
-    const parsed = Date.parse(raw);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
-function formatCanvasAssetTime(value){
-    const ms = canvasAssetTimestampMs(value);
-    if(!ms) return '未知';
-    return formatDate(ms);
-}
-function canvasAssetVersionLabel(item){
-    const verNum = Number(item?.asset_version_number || item?.version_number || 0);
-    if(verNum > 0) return `版本 v${verNum}`;
-    const url = String(item?.url || '');
-    const match = url.match(/\/image-versions\/([^/?#]+)\/media/i);
-    if(match){
-        let verId = match[1];
-        try { verId = decodeURIComponent(verId); } catch(_) {}
-        const numMatch = verId.match(/v?(\d+)$/i);
-        return numMatch ? `编辑版本 v${numMatch[1]}` : '编辑版本';
-    }
-    return '';
-}
-function canvasAssetDisplayName(item){
-    const rawName = String(item?.name || '').trim();
-    if(rawName && !/^\/api\//i.test(rawName) && !/^https?:\/\/[^/]+\/api\//i.test(rawName)){
-        return rawName;
-    }
-    const versionLabel = canvasAssetVersionLabel(item);
-    const kindLabel = canvasAssetKindLabel(item);
-    return versionLabel ? `${kindLabel}资产（${versionLabel}）` : `${kindLabel}资产`;
-}
-function canvasAssetSummaryBadge(item){
-    const displayName = canvasAssetDisplayName(item);
-    const versionLabel = canvasAssetVersionLabel(item);
-    const kindLabel = canvasAssetKindLabel(item);
-    const parts = [displayName];
-    if(versionLabel && !displayName.includes(versionLabel)) parts.push(versionLabel);
-    else parts.push(kindLabel);
-    return parts.join(' · ');
-}
 function canvasAssetViewSubtitle(items){
     const canvas = activeCanvasAssetCanvas();
     if(canvas) return `${canvasKindLabel(canvas.kind)} · 含 ${items.length} 个资产 / ${escapeHtml(canvasAssetSortLabel())}`;
@@ -269,27 +200,19 @@ function normalizeCanvasAssetState(){
     setSelectedCanvasAssetIds(new Set([...selectedCanvasAssetIds].filter(id => findCanvasAssetItem(id))));
 }
 async function refreshCanvasAssets(){
-    const reqSeq = nextCanvasAssetsRequestSeq();
-    setCanvasAssetsLoading(true);
-    if(activeTab === 'canvas-assets') render();
+    const reqSeq = nextCanvasAssetsRequestSeq(); setCanvasAssetsLoading(true); if(activeTab === 'canvas-assets') render();
     try {
         setStatus('正在刷新画布资产...');
         const data = await apiJsonResponse(assetManagerApi.getCanvasAssets());
-        if(!isCurrentCanvasAssetsRequest(reqSeq)) return;
-        setCanvasAssetsLoading(false);
+        if(!isCurrentCanvasAssetsRequest(reqSeq)) return; setCanvasAssetsLoading(false);
         setCanvasAssetsData({
             categories:Array.isArray(data.categories) ? data.categories : [],
             canvases:Array.isArray(data.canvases) ? data.canvases : [],
             items:Array.isArray(data.items) ? data.items : []
         });
-        normalizeCanvasAssetState();
-        if(activeTab === 'canvas-assets') render();
-        setStatus('画布资产已刷新');
+        normalizeCanvasAssetState(); if(activeTab === 'canvas-assets') render(); setStatus('画布资产已刷新');
     } catch(err) {
-        if(!isCurrentCanvasAssetsRequest(reqSeq)) return;
-        setCanvasAssetsLoading(false);
-        if(activeTab === 'canvas-assets') render();
-        setStatus(err.message || '刷新画布资产失败');
+        if(!isCurrentCanvasAssetsRequest(reqSeq)) return; setCanvasAssetsLoading(false); if(activeTab === 'canvas-assets') render(); setStatus(err.message || '刷新画布资产失败');
     }
 }
 function renderCanvasAssetsManager(){
@@ -593,6 +516,72 @@ function updateDetailImageEditorCanvasVersion(edit,version={}){
 }
 
 // 【QIN-591】域函数面注册：主文件 gwCall('canvas', fn) 经由此对象分派。
+function canvasAssetCanvasRecord(item){
+    const canvasId = String(item?.canvas_id || '').trim();
+    if(!canvasId) return null;
+    return (canvasAssetsData.canvases || []).find(canvas => String(canvas?.canvas_id || canvas?.id || '') === canvasId) || null;
+}
+function canvasAssetSourceTitle(item){
+    const canvas = canvasAssetCanvasRecord(item);
+    return String(item?.canvas_title || canvas?.title || '').trim() || '未命名画布';
+}
+function canvasAssetUpdatedAtValue(item){
+    const canvas = canvasAssetCanvasRecord(item);
+    return item?.canvas_updated_at || item?.updated_at || item?.created_at || canvas?.updated_at || canvas?.created_at || '';
+}
+function canvasAssetTimestampMs(value){
+    if(value === null || value === undefined || value === '') return 0;
+    if(typeof value === 'number'){
+        if(!Number.isFinite(value) || value <= 0) return 0;
+        return value < 1e12 ? value * 1000 : value;
+    }
+    const raw = String(value).trim();
+    if(!raw) return 0;
+    if(/^\d+(?:\.\d+)?$/.test(raw)){
+        const num = Number(raw);
+        if(!Number.isFinite(num) || num <= 0) return 0;
+        return num < 1e12 ? num * 1000 : num;
+    }
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+function formatCanvasAssetTime(value){
+    const ms = canvasAssetTimestampMs(value);
+    if(!ms) return '未知';
+    return formatDate(ms);
+}
+function canvasAssetVersionLabel(item){
+    const verNum = Number(item?.asset_version_number || item?.version_number || 0);
+    if(verNum > 0) return `版本 v${verNum}`;
+    const url = String(item?.url || '');
+    const match = url.match(/\/image-versions\/([^/?#]+)\/media/i);
+    if(match){
+        let verId = match[1];
+        try { verId = decodeURIComponent(verId); } catch(_) {}
+        const numMatch = verId.match(/v?(\d+)$/i);
+        return numMatch ? `编辑版本 v${numMatch[1]}` : '编辑版本';
+    }
+    return '';
+}
+function canvasAssetDisplayName(item){
+    const rawName = String(item?.name || '').trim();
+    if(rawName && !/^\/api\//i.test(rawName) && !/^https?:\/\/[^/]+\/api\//i.test(rawName)){
+        return rawName;
+    }
+    const versionLabel = canvasAssetVersionLabel(item);
+    const kindLabel = canvasAssetKindLabel(item);
+    return versionLabel ? `${kindLabel}资产（${versionLabel}）` : `${kindLabel}资产`;
+}
+function canvasAssetSummaryBadge(item){
+    const displayName = canvasAssetDisplayName(item);
+    const versionLabel = canvasAssetVersionLabel(item);
+    const kindLabel = canvasAssetKindLabel(item);
+    const parts = [displayName];
+    if(versionLabel && !displayName.includes(versionLabel)) parts.push(versionLabel);
+    else parts.push(kindLabel);
+    return parts.join(' · ');
+}
+
 GW_DEFERRED['canvas'] = {
     attachSelectedRegistryAssetsToCanvas,
     copySelectedAssetsToCanvas,
