@@ -2562,7 +2562,7 @@ async function hydrateDetailRegistryAsset(id){
             detailViewerState.items = detailViewerState.items.map(mergeItem);
             detailViewerState.mediaCanvasItems = detailViewerState.mediaCanvasItems.map(mergeItem);
             if(!detailMediaCanvasItems().length && detailViewerState.mediaCanvasLayout?.[id]?.auto) delete detailViewerState.mediaCanvasLayout[id];
-            if(isDetailMediaCanvasMode() && detailMediaCanvasItems().length){
+            if(detailMediaCanvasItems().length){
                 syncDetailMediaCanvasActiveDom();
                 refreshDetailImageVersionsPanelDom(); refreshDetailTranscriptTimeline(id, updated.id);
             } else renderDetailViewer();
