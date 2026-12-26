@@ -1564,6 +1564,8 @@ def _prune_stale_preview_cache(
 
 _PREVIEW_DECODE_CONCURRENCY = max(4, min(8, (os.cpu_count() or 4) // 2 or 2))
 _PREVIEW_DECODE_SEMAPHORE = threading.BoundedSemaphore(_PREVIEW_DECODE_CONCURRENCY)
+_PREVIEW_DECODE_ACQUIRE_TIMEOUT = 1.5
+_PREVIEW_BUSY_RETRY_AFTER = 1
 
 
 def _live_preview_bytes(
@@ -1577,8 +1579,24 @@ def _live_preview_bytes(
 
     仅在缓存未命中、需要实际解码/抽帧时获取全局并发信号量，防止冷加载
     瞬间并发拉起过多解码线程或 ffmpeg 子进程打满 CPU。
+    【QIN-796】槽位有界等待：并发饱和时快速返回结构化 503 PREVIEW_DECODE_BUSY
+    与 Retry-After，避免请求线程无限堆积引发滚动雪崩。
     """
-    with _PREVIEW_DECODE_SEMAPHORE:
+    acquired = _PREVIEW_DECODE_SEMAPHORE.acquire(timeout=_PREVIEW_DECODE_ACQUIRE_TIMEOUT)
+    if not acquired:
+        raise CleanroomException(
+            503,
+            "PREVIEW_DECODE_BUSY",
+            "预览解码并发已饱和，请稍后重试",
+            extra={
+                "endpoint": "/api/media-preview",
+                "unavailable": True,
+                "retryable": True,
+                "retry_after": _PREVIEW_BUSY_RETRY_AFTER,
+            },
+            expose_extra_fields={"endpoint", "unavailable", "retryable", "retry_after"},
+        )
+    try:
         if video:
             return _video_frame_bytes(path, width), "image/jpeg"
         extension = {"png": ".png", "jxl": ".jxl", "webp": ".webp"}[image_format]
@@ -1586,6 +1604,8 @@ def _live_preview_bytes(
             _thumbnail_bytes(path, width, image_format=image_format),
             MIME_BY_SUFFIX[extension],
         )
+    finally:
+        _PREVIEW_DECODE_SEMAPHORE.release()
 
 
 #: 预览读路径只记忆「缓存目录解析结果」，不缓存缩略图字节，也不新增第二套
