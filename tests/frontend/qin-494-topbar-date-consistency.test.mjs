@@ -15,7 +15,6 @@ const PAGES = [
   'settings.html',
   'storyboard.html',
   'workflow.html',
-  'workshop.html',
 ];
 
 const readPage = (name) => readFileSync(new URL(`../../web/pages/${name}`, import.meta.url), 'utf8');

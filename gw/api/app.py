@@ -548,7 +548,7 @@ def create_app(*, agent_integration_factory=None) -> FastAPI:
         "asset-manager": ("/static/pages/assets.html", "asset-manager.html", ("project_id", "pipeline_id", "asset_id")),
         "api-settings": ("/static/pages/settings.html", "api-settings.html", ("section", "project_id")),
         "canvas-list": ("/static/pages/storyboard.html", "canvas-list.html", ("project_id", "entity_id", "canvas_id", "view", "filter", "layout")),
-        "episode-pipeline": ("/static/pages/workshop.html", "episode-pipeline.html", ("project_id", "pipeline_id", "step", "agent")),
+        "episode-pipeline": ("/static/pages/production.html", "episode-pipeline.html", ("project_id", "pipeline_id", "step", "stage", "agent")),
         "task-center": ("/static/pages/collab.html", "task-center.html", ("view", "project_id")),
         "governance": ("/static/pages/projects.html", "governance.html", ("openTrash", "project_id")),
     }

@@ -364,8 +364,8 @@ test('AC1/AC2/AC3 静态契约：production.html S1～S6、agents.html 指挥舱
   assert.match(agentsHtml, /id="agentModelSelect"[^>]*data-gw-select/);
 
   const workshopHtml = readText('web/pages/workshop.html');
-  assert.match(workshopHtml, /id="workshopCompatBanner"[^>]*data-gw-compat-banner="production"/);
-  assert.match(workshopHtml, /id="workshopGoProductionBtn"/);
+  assert.match(workshopHtml, /id="workshopRedirectLink"/);
+  assert.match(workshopHtml, /window\.location\.replace\(/);
   assert.match(workshopHtml, /production\.html/);
 });
 
@@ -1805,22 +1805,13 @@ test('QIN-777 AC4: S2→S3 串行顺序提取（并发度<=1）、一次性 CAS 
   assert.equal(cancelH.getPipeline().backbone_stages.find(s => s.stage_code === 'S3').current_content.assets[0].name, '保留资产');
 });
 
-test('QIN-777 AC3/PM#3: workshop.html updateStepButtons 去伪存真（不按位置打假 done）与同源 stageSummary 校验', () => {
+test('QIN-777 AC3/PM#3 & QIN-784: workshop.html 已退役为无假 done 静默重定向，主舞台 production-controller 校验同源 origin', () => {
   const html = readText('web/pages/workshop.html');
   assert.doesNotMatch(html, /activeIdx !== -1 && idx < activeIdx/, 'workshop.html 不得再按步骤位置序号渲染假 done');
-  assert.match(html, /function isStepDone\(stepKey, summary\)/, 'workshop.html 必须存在 isStepDone 真实阶段判定函数');
-  assert.match(html, /event\.origin && event\.origin !== window\.location\.origin/, 'messageHandler 必须校验同源 origin');
-
-  // 真实提取并执行 isStepDone 函数验证 5 个步骤（含第 5 步 storyboard 兜底）
-  const fnMatch = html.match(/function isStepDone\(stepKey, summary\) \{[\s\S]*?\n      \}/);
-  assert.ok(fnMatch, '可提取 isStepDone 函数体');
-  const isStepDone = vm.runInNewContext(`(${fnMatch[0]})`);
-  assert.equal(isStepDone('script', null), false, '摘要未到达时不得打假 done');
-  assert.equal(isStepDone('script', { script: { status: 'pending', hasContent: false } }), false, 'S2 pending 无内容不得打 done');
-  assert.equal(isStepDone('script', { script: { status: 'pending', hasContent: true } }), true, 'S2 有真实正文时显示 done');
-  assert.equal(isStepDone('assets', { assets: { status: 'completed', hasContent: false } }), true, 'S3 completed 时显示 done');
-  assert.equal(isStepDone('storyboard', { script: { status: 'completed', hasContent: true } }), false, '第 5 步 storyboard 缺失时安全兜底 false');
-  assert.equal(isStepDone('storyboard', { storyboard: { status: 'pending', hasContent: true } }), true, '第 5 步 storyboard 有分镜内容时为 true');
+  assert.match(html, /window\.location\.replace\(/, 'workshop.html 已退役为静默兼容重定向页');
+  assert.match(html, /\/static\/pages\/production\.html/, 'workshop.html 重定向目标必须为 production.html');
+  const prodController = readText('web/js/controllers/production-controller.js');
+  assert.match(prodController, /event\.origin && event\.origin !== window\.location\.origin/, 'production-controller message 监听必须校验同源 origin');
 });
 
 function makeLegacyModeBPipeline({ scriptStatus = 'completed', scriptVersion = 2, scriptText = '旧后端已有剧本正文', assetsStatus = 'completed', assetsVersion = 2, assetsText = '' } = {}) {

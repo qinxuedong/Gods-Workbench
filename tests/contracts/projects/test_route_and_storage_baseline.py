@@ -20,8 +20,8 @@ LEGACY_PAGE_TARGETS = {
         ("project_id", "entity_id", "canvas_id", "view", "filter", "layout"),
     ),
     "episode-pipeline": (
-        "/static/pages/workshop.html",
-        ("project_id", "pipeline_id", "step", "agent"),
+        "/static/pages/production.html",
+        ("project_id", "pipeline_id", "step", "stage", "agent"),
     ),
     "task-center": ("/static/pages/collab.html", ("view", "project_id")),
     "governance": ("/static/pages/projects.html", ("openTrash", "project_id")),

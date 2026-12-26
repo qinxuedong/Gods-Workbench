@@ -1095,6 +1095,25 @@ def annotate_asset_provenance(
                     modified_cache[cache_key] = modified_at
             if modified_at:
                 entry["modified_at"] = modified_at
+        # 【QIN-793 AC2】确保列表与详情响应稳定序列化已入库的宽高/帧率/时长/码率，
+        # 避免仅存放在 metadata（含 QIN-787 的 metadata.audio_metadata.bit_rate）时前端首帧漏读。
+        meta = entry.get("metadata")
+        meta_dict = meta if isinstance(meta, dict) else {}
+        for media_key in ("width", "height", "frame_rate", "duration", "bitrate", "bit_rate"):
+            if entry.get(media_key) is None and meta_dict.get(media_key) is not None:
+                entry[media_key] = meta_dict[media_key]
+        audio_meta = meta_dict.get("audio_metadata")
+        if isinstance(audio_meta, dict):
+            audio_bitrate = audio_meta.get("bit_rate")
+            if audio_bitrate is None:
+                audio_bitrate = audio_meta.get("bitrate")
+            if audio_bitrate is not None:
+                if entry.get("bit_rate") is None:
+                    entry["bit_rate"] = audio_bitrate
+                if entry.get("bitrate") is None:
+                    entry["bitrate"] = audio_bitrate
+            if entry.get("duration") is None and audio_meta.get("duration") is not None:
+                entry["duration"] = audio_meta["duration"]
         decorated.append(entry)
     return decorated
 
@@ -3210,6 +3229,9 @@ _ASSET_LIST_METADATA_FIELDS = (
     "height",
     "frame_rate",
     "duration",
+    "bitrate",
+    "bit_rate",
+    "audio_bitrate",
     "original_filename",
     "file_name",
     "filename",

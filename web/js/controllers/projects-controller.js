@@ -1158,8 +1158,6 @@ window.WorkbenchProjects = (function () {
 
     if (target === 'storyboard') {
       window.location.href = `/static/pages/storyboard.html?project_id=${encodeURIComponent(targetId)}`;
-    } else if (target === 'workshop') {
-      window.location.href = `/static/pages/workshop.html?project_id=${encodeURIComponent(targetId)}`;
     } else {
       window.location.href = `/static/pages/production.html?project_id=${encodeURIComponent(targetId)}`;
     }
