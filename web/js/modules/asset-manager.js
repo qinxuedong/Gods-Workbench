@@ -6023,7 +6023,7 @@ function renderRegistryOverviewStats(){
         || Number(registryTotal || 0);
     const globalTotal = Math.max(0, facetTotal - lutTotal);
     // 【QIN-531】画布卡片改为全量统计：智能画布 + 参考画布 + 普通画布一并计入，与其它分类卡片同构。
-    const canvasTotal = Array.isArray(canvasAssetsData.canvases) ? canvasAssetsData.canvases.length : 0, canvasAssetTotal = uniqueCanvasAssets(canvasAssetsData.items || []).length;
+    const canvasTotal = Array.isArray(canvasAssetsData.canvases) ? canvasAssetsData.canvases.length : 0; const canvasAssetTotal = uniqueCanvasAssets(canvasAssetsData.items || []).length;
     const stats = [
         {id:'', name:'资产总量', value:globalTotal, icon:'boxes', primary:true},
         {id:'image', name:'图片', value:registryCategoryCount('image'), icon:'image'},
