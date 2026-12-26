@@ -351,33 +351,56 @@ def media_preview(
             "Cache-Control": "private, no-cache, must-revalidate",
             "Vary": "Accept",
         }
-        descriptor = repo.preview_etag(payload)
-        if descriptor is not None:
-            etag = str(descriptor["etag"])
-            headers["ETag"] = etag
-            if descriptor.get("fallback"):
-                headers["X-GW-Preview-Fallback"] = str(descriptor["fallback"])
-            if _if_none_match_hits(if_none_match, etag):
-                return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
-            enriched = dict(payload)
-            enriched["_resolved_path"] = descriptor["path"]
-            enriched["_settings"] = descriptor["settings"]
-            enriched["_cache_dir"] = descriptor["cache_dir"]
-            enriched["_source"] = descriptor["source"]
-            enriched["_identity"] = descriptor["identity"]
-            result = repo.preview_bytes(enriched)
-            fast_cache = repo.write_preview_fast_cache(payload, descriptor, result)
-            if fast_cache:
-                fast_etag, cacheable = fast_cache
-                headers["ETag"] = fast_etag
-                if cacheable:
-                    headers["Cache-Control"] = "private, max-age=86400"
-                    headers["Vary"] = "Accept, Cookie, Authorization"
-                if _if_none_match_hits(if_none_match, fast_etag):
+        try:
+            descriptor = repo.preview_etag(payload)
+            if descriptor is not None:
+                etag = str(descriptor["etag"])
+                headers["ETag"] = etag
+                if descriptor.get("fallback"):
+                    headers["X-GW-Preview-Fallback"] = str(descriptor["fallback"])
+                if _if_none_match_hits(if_none_match, etag):
                     return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
-        else:
-            # 解析失败不能吞：交给 preview_bytes 重跑完整解析并返回原有错误。
-            result = repo.preview_bytes(payload)
+                enriched = dict(payload)
+                enriched["_resolved_path"] = descriptor["path"]
+                enriched["_settings"] = descriptor["settings"]
+                enriched["_cache_dir"] = descriptor["cache_dir"]
+                enriched["_source"] = descriptor["source"]
+                enriched["_identity"] = descriptor["identity"]
+                result = repo.preview_bytes(enriched)
+                fast_cache = repo.write_preview_fast_cache(payload, descriptor, result)
+                if fast_cache:
+                    fast_etag, cacheable = fast_cache
+                    headers["ETag"] = fast_etag
+                    if cacheable:
+                        headers["Cache-Control"] = "private, max-age=86400"
+                        headers["Vary"] = "Accept, Cookie, Authorization"
+                    if _if_none_match_hits(if_none_match, fast_etag):
+                        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+            else:
+                # 解析失败不能吞：交给 preview_bytes 重跑完整解析并返回原有错误。
+                result = repo.preview_bytes(payload)
+        except CleanroomException as exc:
+            # 【QIN-796】可重试 503（并发饱和 / 瞬时抽帧失败）附带 Retry-After 与 no-store，
+            # 配合前端有界退避重试防止连续滚动时出现静默破图。
+            if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE and (
+                exc.code in {"PREVIEW_DECODE_BUSY", "MEDIA_PROCESS_FAILED"}
+                or "retry_after" in (exc.extra or {})
+            ):
+                retry_after = max(1, int((exc.extra or {}).get("retry_after") or 1))
+                envelope = exc.to_envelope().model_dump(exclude_none=True)
+                detail = envelope.get("detail")
+                if isinstance(detail, dict):
+                    detail["retryable"] = True
+                    detail["retry_after"] = retry_after
+                return JSONResponse(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    content=envelope,
+                    headers={
+                        "Cache-Control": "private, no-store",
+                        "Retry-After": str(retry_after),
+                    },
+                )
+            raise
         if result.get("fallback"):
             headers["X-GW-Preview-Fallback"] = str(result["fallback"])
         return Response(content=result["bytes"], media_type=result["media_type"], headers=headers)
