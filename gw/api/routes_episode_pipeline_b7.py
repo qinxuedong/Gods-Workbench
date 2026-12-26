@@ -25,6 +25,7 @@ ComfyUI/RunningHub 工作流执行器，并把真实任务和资产回写到流�
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from fastapi import APIRouter, Header, Request, status
@@ -605,6 +606,117 @@ def _derive_animatic_shots_from_pipeline(pipeline_id: str, pipeline: dict[str, A
             item["audio_duration"] = shot["audio_duration"]
         elif shot.get("duration") is not None:
             item["fallback_duration"] = shot["duration"]
+        if shot.get("subtitle_vtt"):
+            item["subtitle_vtt"] = str(shot["subtitle_vtt"])
+        derived.append(item)
+    if derived:
+        return derived
+
+    return _extract_s4_shots_from_backbone(pipeline)
+
+
+def _safe_ascii_shot_id(raw_id: Any, index: int) -> str:
+    text = str(raw_id or "").strip()
+    if text:
+        cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", text).strip("_.-")
+        if cleaned:
+            return cleaned
+    return f"SH{index + 1:03d}"
+
+
+def _extract_s4_shots_from_backbone(pipeline: dict[str, Any]) -> list[dict[str, Any]]:
+    """当尚无 timeline_manifest 与顶层 shots 时，从已保存的 S4 backbone_stages.current_content 派生样片镜头。"""
+    backbone = pipeline.get("backbone_stages")
+    s4: dict[str, Any] | None = None
+    if isinstance(backbone, dict):
+        cand = backbone.get("S4") or backbone.get("s4")
+        if isinstance(cand, dict):
+            s4 = cand
+    elif isinstance(backbone, list):
+        for entry in backbone:
+            if not isinstance(entry, dict):
+                continue
+            code = str(entry.get("stage_code") or entry.get("stage_key") or "").strip().upper()
+            if code == "S4":
+                s4 = entry
+                break
+    if not isinstance(s4, dict):
+        return []
+    content = s4.get("current_content")
+    if content is None:
+        return []
+
+    raw_list: list[Any] = []
+    if isinstance(content, str):
+        text = content.strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+            content = parsed
+        except (ValueError, TypeError):
+            # 尝试从 Markdown / 纯文本中提取 SCxx_SHxxx 或 SHxxx 镜头标识
+            found_ids = re.findall(r"\b(?:SC\d+_SH\d+|SH\d+)\b", text, flags=re.IGNORECASE)
+            if not found_ids:
+                return []
+            seen: set[str] = set()
+            items: list[dict[str, Any]] = []
+            for idx, sid in enumerate(found_ids):
+                norm = _safe_ascii_shot_id(sid.upper(), idx)
+                if norm in seen:
+                    continue
+                seen.add(norm)
+                items.append(
+                    {
+                        "shot_id": norm,
+                        "visual_asset_id": f"s4-placeholder-{norm}",
+                        "fallback_duration": 3.0,
+                    }
+                )
+            return items
+
+    if isinstance(content, list):
+        raw_list = content
+    elif isinstance(content, dict):
+        for key in ("shots", "storyboard_shots", "items"):
+            candidate = content.get(key)
+            if isinstance(candidate, list) and candidate:
+                raw_list = candidate
+                break
+        if not raw_list:
+            for text_key in ("text", "raw_text", "markdown"):
+                raw_text = content.get(text_key)
+                if isinstance(raw_text, str) and raw_text.strip():
+                    return _extract_s4_shots_from_backbone(
+                        {"backbone_stages": {"S4": {"current_content": raw_text}}}
+                    )
+
+    derived: list[dict[str, Any]] = []
+    for idx, shot in enumerate(raw_list):
+        if not isinstance(shot, dict):
+            continue
+        shot_id = _safe_ascii_shot_id(shot.get("shot_id") or shot.get("id") or shot.get("code"), idx)
+        visual_asset_id = str(
+            shot.get("visual_asset_id")
+            or shot.get("asset_id")
+            or shot.get("image_asset_id")
+            or shot.get("canvas_id")
+            or f"s4-placeholder-{shot_id}"
+        ).strip()
+        item: dict[str, Any] = {
+            "shot_id": shot_id,
+            "visual_asset_id": visual_asset_id,
+        }
+        if shot.get("audio_asset_id"):
+            item["audio_asset_id"] = str(shot["audio_asset_id"]).strip()
+        if shot.get("audio_duration") is not None:
+            item["audio_duration"] = shot["audio_duration"]
+        elif shot.get("fallback_duration") is not None:
+            item["fallback_duration"] = shot["fallback_duration"]
+        elif shot.get("duration") is not None:
+            item["fallback_duration"] = shot["duration"]
+        else:
+            item["fallback_duration"] = 3.0
         if shot.get("subtitle_vtt"):
             item["subtitle_vtt"] = str(shot["subtitle_vtt"])
         derived.append(item)

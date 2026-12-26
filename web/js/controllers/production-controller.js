@@ -104,6 +104,7 @@ window.WorkbenchProduction = (function () {
     animaticReqSeq: 0,
     animaticInFlight: false,
     animaticLastMeta: null,
+    animaticError: '',
     providersReqSeq: 0,
     videoModelOptions: [],
     videoModelsLoaded: false,
@@ -986,6 +987,7 @@ window.WorkbenchProduction = (function () {
     state.s6LastExport = null;
     state.s6ExportError = '';
     state.animaticLastMeta = null;
+    state.animaticError = '';
     const found = (state.projectPipelines || []).find(item => String(item.pipeline_id || item.id || '').trim() === pid);
     if (found) {
       bindPipelineContext(found);
@@ -4140,6 +4142,10 @@ window.WorkbenchProduction = (function () {
       });
       state.s5PollTimers.clear();
     }
+    // 清理本轮在途锁，防止离开页面取消轮询后切回导致按钮永久锁死（旧回包由 s5PollGeneration 拦截）
+    state.i2vInFlight = {};
+    state.shotGenInFlight = {};
+    renderS5S6Panels();
   }
 
   function nextIdempotencyKey(action, shotId = '') {
@@ -4207,21 +4213,34 @@ window.WorkbenchProduction = (function () {
   }
 
   function extractS4Shots(stage) {
+    const resolvedStage = stage || (state.backboneStages || []).find(s => String(s?.stage_code || '').toUpperCase() === 'S4') || null;
     const merged = new Map();
     const register = (raw) => {
       if (!raw || typeof raw !== 'object') return;
       const id = String(raw.shot_id || raw.id || raw.code || '').trim();
       if (!id) return;
       const prev = merged.get(id) || {};
-      merged.set(id, {
+      const item = {
         shot_id: id,
         name: String(raw.name || raw.title || raw.scene_title || prev.name || id).trim(),
         canvas_id: String(raw.canvas_id || prev.canvas_id || '').trim(),
         asset_id: String(raw.asset_id || raw.visual_asset_id || prev.asset_id || '').trim(),
+        visual_asset_id: String(raw.visual_asset_id || raw.asset_id || prev.visual_asset_id || '').trim(),
         status: String(raw.status || prev.status || 'ready').trim()
-      });
+      };
+      if (raw.duration != null) item.duration = raw.duration;
+      else if (prev.duration != null) item.duration = prev.duration;
+      if (raw.fallback_duration != null) item.fallback_duration = raw.fallback_duration;
+      else if (prev.fallback_duration != null) item.fallback_duration = prev.fallback_duration;
+      if (raw.audio_asset_id) item.audio_asset_id = String(raw.audio_asset_id).trim();
+      else if (prev.audio_asset_id) item.audio_asset_id = prev.audio_asset_id;
+      if (raw.audio_duration != null) item.audio_duration = raw.audio_duration;
+      else if (prev.audio_duration != null) item.audio_duration = prev.audio_duration;
+      if (raw.subtitle_vtt) item.subtitle_vtt = String(raw.subtitle_vtt);
+      else if (prev.subtitle_vtt) item.subtitle_vtt = prev.subtitle_vtt;
+      merged.set(id, item);
     };
-    const content = stage?.current_content;
+    const content = resolvedStage?.current_content;
     if (content && typeof content === 'object') {
       const list = Array.isArray(content.shots) ? content.shots
         : (Array.isArray(content.storyboard) ? content.storyboard : []);
@@ -4366,19 +4385,34 @@ window.WorkbenchProduction = (function () {
     if (animaticStatusEl) {
       if (state.animaticInFlight) {
         animaticStatusEl.textContent = '正在组装动态样片…';
+        if (animaticStatusEl.dataset) animaticStatusEl.dataset.animaticState = 'running';
+      } else if (state.animaticError) {
+        animaticStatusEl.textContent = `样片失败：${state.animaticError}`;
+        if (animaticStatusEl.dataset) animaticStatusEl.dataset.animaticState = 'error';
       } else if (animaticMeta) {
         const totalDur = Number(animaticMeta.total_duration || 0);
         const degradedCount = Array.isArray(animaticMeta.degraded_shots) ? animaticMeta.degraded_shots.length : 0;
         animaticStatusEl.textContent = `已锁定 ${totalDur.toFixed(1)}s${degradedCount ? `（静音降级 ${degradedCount} 镜）` : ''}`;
+        if (animaticStatusEl.dataset) animaticStatusEl.dataset.animaticState = 'ready';
       } else {
         animaticStatusEl.textContent = '未生成动态样片';
+        if (animaticStatusEl.dataset) animaticStatusEl.dataset.animaticState = 'idle';
       }
     }
-    if (animaticMetaEl && animaticMeta) {
-      const locked = animaticMeta.locked_durations && typeof animaticMeta.locked_durations === 'object'
-        ? Object.keys(animaticMeta.locked_durations).length
-        : 0;
-      animaticMetaEl.textContent = `模式：${animaticMeta.audio_mode || 'standard'} · 锁定时长镜头：${locked} 镜 · is_final_video=false`;
+    if (animaticMetaEl) {
+      if (state.animaticError) {
+        const prevDur = animaticMeta ? ` · 已保留既有时间线（${Number(animaticMeta.total_duration || 0).toFixed(1)}s）` : '';
+        animaticMetaEl.textContent = `错误：${state.animaticError}${prevDur}`;
+      } else if (animaticMeta) {
+        const locked = animaticMeta.locked_durations && typeof animaticMeta.locked_durations === 'object'
+          ? Object.keys(animaticMeta.locked_durations).length
+          : 0;
+        const degradedIds = Array.isArray(animaticMeta.degraded_shots)
+          ? animaticMeta.degraded_shots.map(item => String(item?.shot_id || item || '').trim()).filter(Boolean)
+          : [];
+        const degradedText = degradedIds.length ? ` · 静音降级镜头：${degradedIds.join(', ')}` : '';
+        animaticMetaEl.textContent = `模式：${animaticMeta.audio_mode || 'standard'} · 锁定时长镜头：${locked} 镜${degradedText} · is_final_video=false`;
+      }
     }
 
     const selectEl = document.getElementById('s5VideoModelSelect');
@@ -4441,10 +4475,17 @@ window.WorkbenchProduction = (function () {
         const st = String(task.status || 'unknown').toLowerCase();
         const badgeCls = st === 'completed' || st === 'succeeded' ? 'text-emerald-300'
           : (st === 'failed' ? 'text-rose-300' : 'text-amber-300');
+        const contentUrl = String(task.content_url || '').trim();
+        const linkHtml = contentUrl
+          ? `<a href="${esc(contentUrl)}" target="_blank" rel="noopener" class="text-amber-300 underline shrink-0" data-video-task-link="${esc(task.job_id || '')}">查看视频</a>`
+          : '';
         return `
           <div class="flex items-center justify-between gap-2 px-2 py-1 rounded border border-white/10 font-mono gw-type-body-sm" data-video-task-id="${esc(task.job_id || '')}">
             <span class="truncate">${esc(task.model || task.job_id || 'video-task')}</span>
-            <span class="${badgeCls} shrink-0">${esc(st)}</span>
+            <div class="flex items-center gap-2 shrink-0">
+              ${linkHtml}
+              <span class="${badgeCls} shrink-0">${esc(st)}</span>
+            </div>
           </div>
         `;
       }).join('');
@@ -4515,6 +4556,7 @@ window.WorkbenchProduction = (function () {
     if (!pipelineId || state.animaticInFlight) return null;
     const reqSeq = ++state.animaticReqSeq;
     state.animaticInFlight = true;
+    state.animaticError = '';
     renderS5S6Panels();
 
     const policySelect = document.getElementById('animaticFallbackPolicySelect');
@@ -4522,6 +4564,24 @@ window.WorkbenchProduction = (function () {
     const payload = { audio_fallback_policy: audioFallbackPolicy };
     if (Array.isArray(options.shots) && options.shots.length) {
       payload.shots = options.shots;
+    } else if (!state.timelineClips.length) {
+      const s4Shots = extractS4Shots();
+      if (s4Shots.length) {
+        payload.shots = s4Shots.map((s, idx) => {
+          const sid = String(s.shot_id || s.id || `SC01_SH${String(idx + 1).padStart(3, '0')}`).trim();
+          const vis = String(s.visual_asset_id || s.asset_id || `s4-frame-${sid}`).trim();
+          const dur = Number(s.fallback_duration || s.duration || s.duration_sec || 3);
+          const item = {
+            shot_id: sid,
+            visual_asset_id: vis,
+            fallback_duration: Number.isFinite(dur) && dur > 0 ? dur : 3
+          };
+          if (s.audio_asset_id) item.audio_asset_id = String(s.audio_asset_id).trim();
+          if (s.audio_duration != null) item.audio_duration = s.audio_duration;
+          if (s.subtitle_vtt) item.subtitle_vtt = String(s.subtitle_vtt);
+          return item;
+        });
+      }
     }
     const currentVersion = Number(state.timelineManifest?.version || 0);
     if (Number.isInteger(currentVersion) && currentVersion >= 1) {
@@ -4534,6 +4594,7 @@ window.WorkbenchProduction = (function () {
         body: JSON.stringify(payload)
       });
       if (reqSeq !== state.animaticReqSeq || state.pipelineId !== pipelineId) return null;
+      state.animaticError = '';
       state.animaticLastMeta = {
         audio_mode: result?.audio_mode || 'standard',
         total_duration: result?.total_duration ?? 0,
@@ -4550,11 +4611,12 @@ window.WorkbenchProduction = (function () {
     } catch (error) {
       if (reqSeq !== state.animaticReqSeq || state.pipelineId !== pipelineId) return null;
       const err = extractStructuredError(error, '动态样片生成失败');
-      const statusEl = document.getElementById('s5AnimaticStatus');
-      if (statusEl) statusEl.textContent = `样片失败：${err.text}`;
+      state.animaticError = err.text;
       return null;
     } finally {
-      state.animaticInFlight = false;
+      if (reqSeq === state.animaticReqSeq && state.pipelineId === pipelineId) {
+        state.animaticInFlight = false;
+      }
       renderS5S6Panels();
     }
   }
@@ -4684,8 +4746,8 @@ window.WorkbenchProduction = (function () {
       renderS5S6Panels();
       return result;
     } catch (error) {
-      delete state.shotGenInFlight[shotId];
       if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      delete state.shotGenInFlight[shotId];
       const err = extractStructuredError(error, '单镜生成提交失败');
       state.s5TaskStatusText = `单镜提交失败：${err.text}`;
       renderS5S6Panels();
@@ -4810,7 +4872,6 @@ window.WorkbenchProduction = (function () {
         body: JSON.stringify(payload)
       });
       if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) {
-        delete state.i2vInFlight[shotId];
         return null;
       }
       const jobId = String(result?.job_id || '').trim();
@@ -4832,8 +4893,8 @@ window.WorkbenchProduction = (function () {
       renderS5S6Panels();
       return result;
     } catch (error) {
-      delete state.i2vInFlight[shotId];
       if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      delete state.i2vInFlight[shotId];
       const err = extractStructuredError(error, 'I2V 提交失败');
       state.s5TaskStatusText = `I2V 提交失败：${err.text}`;
       renderS5S6Panels();
@@ -4841,7 +4902,33 @@ window.WorkbenchProduction = (function () {
     }
   }
 
-  async function loadVideoTasksColdRead() {
+  function collectEpisodeEntityScope() {
+    const scope = new Set();
+    const pushId = val => {
+      const s = String(val || '').trim();
+      if (s) scope.add(s);
+    };
+    const addShotLike = item => {
+      if (!item || typeof item !== 'object') return;
+      pushId(item.entity_id);
+      pushId(item.shot_id);
+      pushId(item.id);
+      pushId(item.asset_id);
+    };
+    addShotLike(state.currentShot);
+    (state.shotList || []).forEach(addShotLike);
+    (state.timelineClips || []).forEach(addShotLike);
+    extractS4Shots().forEach(addShotLike);
+    const rawPipeShots = state.pipeline?.shots;
+    if (Array.isArray(rawPipeShots)) {
+      rawPipeShots.forEach(addShotLike);
+    } else if (rawPipeShots && typeof rawPipeShots === 'object') {
+      Object.values(rawPipeShots).forEach(addShotLike);
+    }
+    return scope;
+  }
+
+  async function loadVideoTasksColdRead(options = {}) {
     const pid = String(state.projectId || '').trim();
     const pipelineId = String(state.pipelineId || '').trim();
     if (!pid || !pipelineId) return [];
@@ -4849,11 +4936,32 @@ window.WorkbenchProduction = (function () {
     try {
       const payload = await requestJson('/api/video-tasks?limit=50');
       if (gen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return [];
-      const rawJobs = Array.isArray(payload?.jobs) ? payload.jobs
-        : (Array.isArray(payload?.tasks) ? payload.tasks : (Array.isArray(payload) ? payload : []));
+      const rawJobs = Array.isArray(payload?.items) ? payload.items
+        : (Array.isArray(payload?.jobs) ? payload.jobs
+          : (Array.isArray(payload?.tasks) ? payload.tasks : (Array.isArray(payload) ? payload : [])));
+      const episodeEntities = collectEpisodeEntityScope();
       state.s5VideoTasks = rawJobs.filter(job => {
-        const jobPid = String(job?.production_context?.project_id || job?.project_id || '').trim();
-        return !jobPid || jobPid === pid;
+        if (!job || typeof job !== 'object') return false;
+        const jobPid = String(job.project_id || job?.production_context?.project_id || '').trim();
+        if (jobPid && jobPid !== pid) return false;
+        if (episodeEntities.size > 0) {
+          const jobEntity = String(job.entity_id || job?.production_context?.entity_id || job.shot_id || '').trim();
+          if (jobEntity && !episodeEntities.has(jobEntity)) return false;
+        }
+        return true;
+      });
+      // 对冷读恢复到的非终态任务恢复轮询（受 s5PollGeneration 守卫，离开页面自动清理）
+      const pollMs = Number(options.pollIntervalMs || 1500);
+      state.s5VideoTasks.forEach(job => {
+        const jobId = String(job.job_id || '').trim();
+        const st = String(job.status || '').toLowerCase();
+        if (!jobId || TERMINAL_TASK_STATUSES.has(st)) return;
+        const shotId = String(job.entity_id || job.shot_id || state.currentShot?.shot_id || 'default').trim();
+        if (!state.s5PollTimers.has(`i2v:${jobId}`) || options.pollIntervalMs) {
+          scheduleS5Poll(`i2v:${jobId}`, pollMs, () => {
+            pollVideoTaskStatus(pipelineId, shotId, jobId, gen, pollMs);
+          });
+        }
       });
       renderS5S6Panels();
       return state.s5VideoTasks;

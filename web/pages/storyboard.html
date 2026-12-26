@@ -1008,10 +1008,25 @@
       document.body.classList.add('embedded');
     }
     const reqView = storyboardParams.get('view');
+    const deepCanvasId = String(storyboardParams.get('canvas_id') || '').trim();
     if (reqView === 'canvas' || !reqView) {
-      // 默认或明确为 canvas 时进入画布总览
-      const allBtn = document.querySelector('[data-canvas-rail="all"]');
-      openCanvasOverview(allBtn, 'all');
+      if (deepCanvasId) {
+        const deepProjectId = String(storyboardParams.get('project_id') || '').trim();
+        const deepShotId = String(storyboardParams.get('shot_id') || '').trim();
+        handleCanvasOpen({
+          id: deepCanvasId,
+          canvas_id: deepCanvasId,
+          project: deepProjectId || 'default',
+          project_id: deepProjectId,
+          shot_id: deepShotId,
+          title: deepShotId ? `${deepShotId} · 精修画布` : deepCanvasId,
+          version: 1
+        });
+      } else {
+        // 默认或明确为 canvas 且无 canvas_id 时进入画布总览
+        const allBtn = document.querySelector('[data-canvas-rail="all"]');
+        openCanvasOverview(allBtn, 'all');
+      }
     } else if (reqView === 'storyboard') {
       const sbBtn = document.querySelector('[data-tool-id="storyboard"]');
       switchToolTab(sbBtn, 'storyboard');
@@ -1075,10 +1090,12 @@
 
         document.title = `${canvas.title || '画布'} · 工作台`;
 
-        // 触发工作台拓扑渲染（Task 3 将接入）
+        // 触发工作台拓扑渲染（同步写入暂存槽以消除脚本加载时序竞态）
+        window.__gwPendingCanvasOpen = canvas;
         window.dispatchEvent(new CustomEvent('gw:render-canvas-workspace', { detail: canvas }));
       }
     }
+    window.__gwHandleCanvasOpen = handleCanvasOpen;
     if (window.lucide) lucide.createIcons();
     })();
   </script>

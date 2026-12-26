@@ -249,9 +249,15 @@
 
       window.addEventListener('gw:render-canvas-workspace', (e) => {
         if (e.detail?.id) {
+          window.__gwPendingCanvasOpen = null;
           this.loadAndRenderCanvas(e.detail.id, e.detail);
         }
       });
+      if (window.__gwPendingCanvasOpen && window.__gwPendingCanvasOpen.id) {
+        const pendingCanvas = window.__gwPendingCanvasOpen;
+        window.__gwPendingCanvasOpen = null;
+        this.loadAndRenderCanvas(pendingCanvas.id, pendingCanvas);
+      }
 
       this.applyViewportTransform();
       this.initGestures();
