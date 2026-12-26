@@ -3888,7 +3888,7 @@ function confirmPhysicalRootReuseModal(path, candidates, expectedVersion){
             return `<div class="root-alias-candidate-row" data-root-alias-item="${escapeAttr(candidate.storage_root_id)}" data-root-status="${escapeAttr(isRemoved ? 'removed' : 'active')}" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--border, var(--gw-border));border-radius:6px;background:var(--gw-control-bg, var(--card));">
                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
                     <strong>${name}</strong>
-                    <span style="font-size:12px;color:var(--text-muted, var(--gw-text-muted));">${statusText} · ${count} 条已有资产</span>
+                    <span style="font-size:var(--gw-type-body-sm);line-height:var(--gw-leading-body-sm);color:var(--text-muted, var(--gw-text-muted));">${statusText} · ${count} 条已有资产</span>
                 </div>
                 <button class="hw-btn hw-btn-gold" type="button" data-root-alias-confirm="${escapeAttr(candidate.storage_root_id)}" style="width:100%;justify-content:center;">${btnLabel}</button>
             </div>`;
@@ -3903,7 +3903,7 @@ function confirmPhysicalRootReuseModal(path, candidates, expectedVersion){
             </header>
             <p class="board-create-summary" style="word-break:break-word;">${escapeHtml(path)}</p>
             <div class="root-alias-candidate-list" style="display:flex;flex-direction:column;gap:10px;margin:10px 0;">${itemsHtml}</div>
-            <p class="root-alias-warning-note" role="note" style="font-size:12px;line-height:18px;margin:8px 0;color:var(--gw-warning, var(--gold-primary));">警示：若选择新建独立副本，系统将为同一批文件生成全新 asset_id，导致重复索引且既有画布引用不会自动衔接。</p>
+            <p class="root-alias-warning-note" role="note" style="font-size:var(--gw-type-body-sm);line-height:var(--gw-leading-body-sm);margin:8px 0;color:var(--gw-warning, var(--gold-primary));">警示：若选择新建独立副本，系统将为同一批文件生成全新 asset_id，导致重复索引且既有画布引用不会自动衔接。</p>
             <div class="board-create-error" data-root-alias-error role="alert" style="display:none;"></div>
             <div class="board-create-actions" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:12px;">
                 <button class="hw-btn" type="button" data-root-alias-create-new>仍新建独立副本（显式警示将产生重复索引）</button>
