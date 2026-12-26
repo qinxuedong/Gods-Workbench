@@ -101,6 +101,7 @@ window.WorkbenchProduction = (function () {
     s4ShotsCollapsed: false,
     s5PollGeneration: 0,
     s5PollTimers: new Map(),
+    timelineManifestReqSeq: 0,
     animaticReqSeq: 0,
     animaticInFlight: false,
     animaticLastMeta: null,
@@ -673,6 +674,7 @@ window.WorkbenchProduction = (function () {
     state.activeSceneId = '';
     state.activeShotId = '';
     state.shotList = [];
+    state.timelineManifestReqSeq += 1;
     state.timelineManifest = null;
     state.timelineClips = [];
     state.timelineAudioClips = [];
@@ -990,6 +992,13 @@ window.WorkbenchProduction = (function () {
     const pid = String(pipelineId || '').trim();
     if (!pid) return null;
     stopS5TaskPolling();
+    stopTimeline();
+    state.timelineManifestReqSeq += 1;
+    state.timelineManifest = null;
+    state.timelineClips = [];
+    state.timelineAudioClips = [];
+    state.timelineAudioSource = '';
+    state.activeTimelineIndex = -1;
     state.s6LastExport = null;
     state.s6ExportError = '';
     state.animaticReqSeq += 1;
@@ -1012,7 +1021,10 @@ window.WorkbenchProduction = (function () {
         window.history.replaceState({}, '', url.toString());
       } catch (_) {}
     }
-    return selectStage(targetStage);
+    const stagePromise = selectStage(targetStage);
+    const manifestPromise = loadTimelineManifest(pid);
+    const [stageResult] = await Promise.all([stagePromise, manifestPromise]);
+    return stageResult;
   }
 
   function openNewEpisodeModal(trigger) {
@@ -2764,6 +2776,8 @@ window.WorkbenchProduction = (function () {
   }
 
   async function loadTimelineManifest(pipelineId = state.pipelineId) {
+    const targetPid = String(pipelineId || '').trim();
+    const reqSeq = ++state.timelineManifestReqSeq;
     stopTimeline();
     state.timelineManifest = null;
     state.timelineClips = [];
@@ -2771,22 +2785,27 @@ window.WorkbenchProduction = (function () {
     state.timelineAudioSource = '';
     state.activeTimelineIndex = -1;
     setTimelinePlaybackStatus('读取时间线…');
-    if (!pipelineId) {
+    if (!targetPid) {
       if (isProjectContextReady()) {
         setTimelinePlaybackStatus('尚无时间线片段');
       } else {
         setTimelinePlaybackStatus('时间线未接入', 'not_integrated');
       }
       renderShots();
+      renderS5S6Panels();
       return null;
     }
     try {
-      const payload = await requestJson(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}/timeline-manifest`);
+      const payload = await requestJson(`/api/episode-pipelines/${encodeURIComponent(targetPid)}/timeline-manifest`);
+      if (reqSeq !== state.timelineManifestReqSeq || String(state.pipelineId || '').trim() !== targetPid) {
+        return null;
+      }
       const manifest = payload?.timeline_manifest || payload?.manifest || payload;
       const clips = flattenTimelineManifest(manifest);
       if (!manifest || !clips.length) {
         setTimelinePlaybackStatus('在 S4 完成分镜设计后自动生成场次与镜头');
         renderShots();
+        renderS5S6Panels();
         return null;
       }
       state.timelineManifest = manifest;
@@ -2800,11 +2819,15 @@ window.WorkbenchProduction = (function () {
       applyTimelineClip(0, { render: false });
       setTimelinePlaybackStatus(`已载入 ${clips.length} 镜`);
       renderShots();
+      renderS5S6Panels();
       if (!state.lutAssetsLoaded) {
         loadLutAssets().catch(() => {});
       }
       return manifest;
     } catch (error) {
+      if (reqSeq !== state.timelineManifestReqSeq || String(state.pipelineId || '').trim() !== targetPid) {
+        return null;
+      }
       state.timelineManifest = null;
       state.timelineClips = [];
       state.timelineAudioClips = [];
@@ -2816,6 +2839,7 @@ window.WorkbenchProduction = (function () {
         setTimelinePlaybackStatus('时间线未接入', 'not_integrated');
       }
       renderShots();
+      renderS5S6Panels();
       return null;
     }
   }

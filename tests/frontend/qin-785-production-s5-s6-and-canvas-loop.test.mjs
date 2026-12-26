@@ -1099,3 +1099,368 @@ test('QIN-785 R2-B2: 单镜先发慢请求迟到返回不得误删后发在途�
     harness.api.stopS5TaskPolling();
   }
 });
+
+test('QIN-785 R3-B1: 切分集清理旧 timelineManifest/timelineClips 并重载目标分集清单（无清单 404 不伪造已锁定且不带旧 expected_version；有清单加载自身版本）', async () => {
+  const animaticPosts = [];
+  const manifests = {
+    'pipe-1': {
+      version: 2,
+      tracks: [
+        {
+          track_id: 'v1',
+          kind: 'video',
+          clips: [
+            { shot_id: 'SC01_SH001', asset_id: 'asset-s1-1', duration: 3.0, image_url: '/media/s1.png' },
+            { shot_id: 'SC01_SH002', asset_id: 'asset-s1-2', duration: 4.0, image_url: '/media/s2.png' },
+          ],
+        },
+      ],
+      metadata: {
+        animatic: {
+          audio_mode: 'silent_degraded',
+          total_duration: 7.0,
+          locked_durations: { SC01_SH001: 3.0, SC01_SH002: 4.0 },
+          degraded_shots: [
+            { shot_id: 'SC01_SH001', reason: 'missing_audio' },
+            { shot_id: 'SC01_SH002', reason: 'missing_audio' },
+          ],
+          is_final_video: false,
+        },
+      },
+    },
+    'pipe-3': {
+      version: 5,
+      tracks: [
+        {
+          track_id: 'v1',
+          kind: 'video',
+          clips: [{ shot_id: 'SC03_SH001', asset_id: 'asset-s3-1', duration: 9.5, image_url: '/media/s3.png' }],
+        },
+      ],
+      metadata: {
+        animatic: {
+          audio_mode: 'silent_degraded',
+          total_duration: 9.5,
+          locked_durations: { SC03_SH001: 9.5 },
+          degraded_shots: [{ shot_id: 'SC03_SH001', reason: 'missing_audio' }],
+          is_final_video: false,
+        },
+      },
+    },
+  };
+
+  const pipelinesData = [
+    {
+      pipeline_id: 'pipe-1',
+      project_id: 'proj-1',
+      episode_code: 'EP01',
+      title: '第1集',
+      backbone_stages: [
+        {
+          stage_code: 'S4',
+          version: 1,
+          current_content: {
+            shots: [
+              { shot_id: 'SC01_SH001', duration: 3.0, prompt: '第1集镜头1' },
+              { shot_id: 'SC01_SH002', duration: 4.0, prompt: '第1集镜头2' },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      pipeline_id: 'pipe-2',
+      project_id: 'proj-1',
+      episode_code: 'EP02',
+      title: '第2集（无样片）',
+      backbone_stages: [
+        {
+          stage_code: 'S4',
+          version: 1,
+          current_content: {
+            shots: [
+              { shot_id: 'SC02_SH001', duration: 5.0, prompt: '第2集镜头1' },
+              { shot_id: 'SC02_SH002', duration: 3.5, prompt: '第2集镜头2' },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      pipeline_id: 'pipe-3',
+      project_id: 'proj-1',
+      episode_code: 'EP03',
+      title: '第3集（已有自身清单 v5）',
+      backbone_stages: [
+        {
+          stage_code: 'S4',
+          version: 1,
+          current_content: {
+            shots: [{ shot_id: 'SC03_SH001', duration: 9.5, prompt: '第3集镜头1' }],
+          },
+        },
+      ],
+    },
+  ];
+
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('/api/episode-pipelines?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ pipelines: structuredClone(pipelinesData) }),
+      };
+    }
+    const singlePipeMatch = u.match(/^\/api\/episode-pipelines\/([^/?]+)$/);
+    if (singlePipeMatch) {
+      const pid = decodeURIComponent(singlePipeMatch[1]);
+      const found = pipelinesData.find(p => p.pipeline_id === pid);
+      if (found) {
+        return { ok: true, status: 200, json: async () => ({ pipeline: structuredClone(found) }) };
+      }
+    }
+    const stagesMatch = u.match(/^\/api\/episode-pipelines\/([^/]+)\/stages(?:\/([^/?]+))?/);
+    if (stagesMatch) {
+      const pid = decodeURIComponent(stagesMatch[1]);
+      const found = pipelinesData.find(p => p.pipeline_id === pid);
+      const stages = found ? structuredClone(found.backbone_stages) : [];
+      if (stagesMatch[2]) {
+        const code = decodeURIComponent(stagesMatch[2]).toUpperCase();
+        const st = stages.find(s => s.stage_code === code) || { stage_code: code, version: 1, current_content: {} };
+        return { ok: true, status: 200, json: async () => ({ stage: st }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ stages }) };
+    }
+    const manifestMatch = u.match(/^\/api\/episode-pipelines\/([^/]+)\/timeline-manifest$/);
+    if (manifestMatch) {
+      const pid = decodeURIComponent(manifestMatch[1]);
+      if (manifests[pid]) {
+        return { ok: true, status: 200, json: async () => ({ timeline_manifest: structuredClone(manifests[pid]) }) };
+      }
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({ detail: { code: 'TIMELINE_MANIFEST_NOT_FOUND', message: 'timeline_manifest 不存在' } }),
+      };
+    }
+    const animaticMatch = u.match(/^\/api\/episode-pipelines\/([^/]+)\/animatic$/);
+    if (animaticMatch && init.method === 'POST') {
+      const pid = decodeURIComponent(animaticMatch[1]);
+      const body = JSON.parse(init.body || '{}');
+      animaticPosts.push({ pid, body });
+      if (pid === 'pipe-2') {
+        if (body.expected_version !== undefined) {
+          return {
+            ok: false,
+            status: 404,
+            json: async () => ({ detail: { code: 'TIMELINE_MANIFEST_NOT_FOUND', message: 'timeline_manifest 不存在' } }),
+          };
+        }
+        manifests['pipe-2'] = {
+          version: 1,
+          tracks: [
+            {
+              track_id: 'v1',
+              kind: 'video',
+              clips: (body.shots || []).map((s, idx) => ({ shot_id: s.shot_id, asset_id: `asset-s2-${idx + 1}`, duration: s.duration_sec })),
+            },
+          ],
+          metadata: {
+            animatic: {
+              audio_mode: 'silent_degraded',
+              total_duration: 8.5,
+              locked_durations: { SC02_SH001: 5.0, SC02_SH002: 3.5 },
+              degraded_shots: [
+                { shot_id: 'SC02_SH001', reason: 'missing_audio' },
+                { shot_id: 'SC02_SH002', reason: 'missing_audio' },
+              ],
+              is_final_video: false,
+            },
+          },
+        };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            audio_mode: 'silent_degraded',
+            total_duration: 8.5,
+            locked_durations: { SC02_SH001: 5.0, SC02_SH002: 3.5 },
+            degraded_shots: [
+              { shot_id: 'SC02_SH001', reason: 'missing_audio' },
+              { shot_id: 'SC02_SH002', reason: 'missing_audio' },
+            ],
+            is_final_video: false,
+            timeline_manifest: structuredClone(manifests['pipe-2']),
+          }),
+        };
+      }
+      if (pid === 'pipe-3') {
+        manifests['pipe-3'].version = Number(body.expected_version || 5) + 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            audio_mode: 'silent_degraded',
+            total_duration: 9.5,
+            locked_durations: { SC03_SH001: 9.5 },
+            degraded_shots: [{ shot_id: 'SC03_SH001', reason: 'missing_audio' }],
+            is_final_video: false,
+            timeline_manifest: structuredClone(manifests['pipe-3']),
+          }),
+        };
+      }
+    }
+    return { ok: true, status: 200, json: async () => ({ providers: [], items: [], assets: [] }) };
+  };
+
+  const harness = createProductionHarness({ fetchImpl });
+  await harness.api.initRouting('proj-1', false);
+  await harness.api.openEpisode('pipe-1', 'S5');
+
+  // 1) pipe-1 初始持有 v2 清单并显示已锁定 7.0s
+  assert.equal(harness.api.getState().timelineManifest?.version, 2);
+  assert.match(harness.elements.get('s5AnimaticStatus').textContent, /已锁定 7\.0s/);
+  assert.equal(harness.elements.get('s5AnimaticStatus').dataset.animaticState, 'ready');
+
+  // 2) 普通切分集到从未生成过样片的 pipe-2（/timeline-manifest 404）
+  await harness.api.openEpisode('pipe-2', 'S5');
+  assert.equal(harness.api.getState().pipelineId, 'pipe-2');
+  assert.equal(harness.api.getState().timelineManifest, null, 'R3-B1: 切到无清单新集必须清空旧 timelineManifest');
+  assert.equal(harness.api.getState().timelineClips.length, 0, 'R3-B1: 切到无清单新集不得残留旧 timelineClips');
+  assert.equal(harness.elements.get('s5AnimaticStatus').textContent, '未生成动态样片', 'R3-B1: 无清单新集不得伪造旧集已锁定态');
+  assert.equal(harness.elements.get('s5AnimaticStatus').dataset.animaticState, 'idle');
+
+  // 3) 在 pipe-2 触发动态样片：必须不带旧集 expected_version，且携带本集 S4 镜头并成功 200
+  const pipe2Res = await harness.api.generateAnimatic();
+  assert.ok(pipe2Res, 'R3-B1: 无清单新集生成样片必须成功返回 200');
+  assert.equal(animaticPosts.length, 1);
+  assert.equal(animaticPosts[0].pid, 'pipe-2');
+  assert.equal(animaticPosts[0].body.expected_version, undefined, 'R3-B1: 无清单新集不得携带旧集 expected_version');
+  assert.deepEqual(
+    (animaticPosts[0].body.shots || []).map(s => s.shot_id),
+    ['SC02_SH001', 'SC02_SH002'],
+    'R3-B1: 无清单新集必须携带本集 S4 镜头'
+  );
+  assert.match(harness.elements.get('s5AnimaticStatus').textContent, /已锁定 8\.5s/);
+
+  // 4) 切换到已持有自身清单（v5）的 pipe-3：必须加载并展示 pipe-3 自身清单与版本
+  await harness.api.openEpisode('pipe-3', 'S5');
+  assert.equal(harness.api.getState().timelineManifest?.version, 5, 'R3-B1: 切到已有清单新集必须加载自身 version=5');
+  assert.deepEqual(
+    Array.from(harness.api.getState().timelineClips, c => c.shot_id),
+    ['SC03_SH001'],
+    'R3-B1: 切到已有清单新集必须加载自身 clips'
+  );
+  assert.match(harness.elements.get('s5AnimaticStatus').textContent, /已锁定 9\.5s/);
+  assert.equal(harness.elements.get('s5AnimaticStatus').dataset.animaticState, 'ready');
+
+  await harness.api.generateAnimatic();
+  assert.equal(animaticPosts.length, 2);
+  assert.equal(animaticPosts[1].pid, 'pipe-3');
+  assert.equal(animaticPosts[1].body.expected_version, 5, 'R3-B1: 已有清单新集生成必须使用本集 expected_version=5');
+});
+
+test('QIN-785 R3-B1-race: 快速切分集时旧集慢 timeline-manifest 回包（成功或 404）均不得跨集覆盖新分集', async () => {
+  let releaseSlowPipe1Ok = null;
+  let releaseSlowPipe1Fail = null;
+  let pipe1ManifestCalls = 0;
+
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.startsWith('/api/episode-pipelines?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pipelines: [
+            { pipeline_id: 'pipe-1', project_id: 'proj-1', episode_code: 'EP01', title: '第1集' },
+            { pipeline_id: 'pipe-2', project_id: 'proj-1', episode_code: 'EP02', title: '第2集' },
+          ],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/pipe-1/timeline-manifest') {
+      pipe1ManifestCalls += 1;
+      if (pipe1ManifestCalls === 1) {
+        await new Promise(resolve => { releaseSlowPipe1Ok = resolve; });
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            timeline_manifest: {
+              version: 9,
+              tracks: [{ track_id: 'v1', kind: 'video', clips: [{ shot_id: 'STALE_SH01', asset_id: 'asset-stale-1', duration: 3.0 }] }],
+              metadata: {
+                animatic: {
+                  audio_mode: 'silent_degraded',
+                  total_duration: 3.0,
+                  locked_durations: { STALE_SH01: 3.0 },
+                  degraded_shots: [{ shot_id: 'STALE_SH01', reason: 'missing_audio' }],
+                  is_final_video: false,
+                },
+              },
+            },
+          }),
+        };
+      }
+      await new Promise(resolve => { releaseSlowPipe1Fail = resolve; });
+      return { ok: false, status: 404, json: async () => ({ detail: { code: 'TIMELINE_MANIFEST_NOT_FOUND' } }) };
+    }
+    if (u === '/api/episode-pipelines/pipe-2/timeline-manifest') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          timeline_manifest: {
+            version: 4,
+            tracks: [{ track_id: 'v1', kind: 'video', clips: [{ shot_id: 'SC02_SH001', asset_id: 'asset-s2-race-1', duration: 11.0 }] }],
+            metadata: {
+              animatic: {
+                audio_mode: 'silent_degraded',
+                total_duration: 11.0,
+                locked_durations: { SC02_SH001: 11.0 },
+                degraded_shots: [{ shot_id: 'SC02_SH001', reason: 'missing_audio' }],
+                is_final_video: false,
+              },
+            },
+          },
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ providers: [], items: [], assets: [] }) };
+  };
+
+  const harness = createProductionHarness({ fetchImpl });
+  await harness.api.initRouting('proj-1', false);
+
+  try {
+    // 场景 A：先切 pipe-1（慢 200 挂起）→ 立刻切 pipe-2（快 200 v4）→ 释放 pipe-1 迟到 200
+    const slowOkPromise = harness.api.openEpisode('pipe-1', 'S5');
+    await new Promise(r => setTimeout(r, 15));
+    await harness.api.openEpisode('pipe-2', 'S5');
+    assert.equal(harness.api.getState().timelineManifest?.version, 4);
+    assert.match(harness.elements.get('s5AnimaticStatus').textContent, /已锁定 11\.0s/);
+
+    releaseSlowPipe1Ok();
+    await slowOkPromise;
+    assert.equal(harness.api.getState().pipelineId, 'pipe-2');
+    assert.equal(harness.api.getState().timelineManifest?.version, 4, 'R3-B1: 旧集慢 200 回包不得覆盖新集 timelineManifest');
+    assert.deepEqual(Array.from(harness.api.getState().timelineClips, c => c.shot_id), ['SC02_SH001']);
+    assert.match(harness.elements.get('s5AnimaticStatus').textContent, /已锁定 11\.0s/);
+
+    // 场景 B：再切 pipe-1（慢 404 挂起）→ 立刻切回 pipe-2（快 200 v4）→ 释放 pipe-1 迟到 404
+    const slowFailPromise = harness.api.openEpisode('pipe-1', 'S5');
+    await new Promise(r => setTimeout(r, 15));
+    await harness.api.openEpisode('pipe-2', 'S5');
+    assert.equal(harness.api.getState().timelineManifest?.version, 4);
+
+    releaseSlowPipe1Fail();
+    await slowFailPromise;
+    assert.equal(harness.api.getState().timelineManifest?.version, 4, 'R3-B1: 旧集慢 404 回包不得清空新集 timelineManifest');
+    assert.deepEqual(Array.from(harness.api.getState().timelineClips, c => c.shot_id), ['SC02_SH001']);
+  } finally {
+    if (releaseSlowPipe1Ok) releaseSlowPipe1Ok();
+    if (releaseSlowPipe1Fail) releaseSlowPipe1Fail();
+  }
+});
