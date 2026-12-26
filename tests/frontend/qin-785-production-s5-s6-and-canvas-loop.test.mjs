@@ -148,6 +148,8 @@ function createProductionHarness({ search = '?project_id=proj-1&pipeline_id=pipe
     ['span', 'stageSaveStatus'],
     ['div', 'currentProjectDisplayTitle'],
     ['div', 'episodesGrid'],
+    ['img', 'mainMonitorImage'],
+    ['h3', 'currentShotTitle'],
   ].forEach(([tag, id, init]) => reg(tag, id, init));
 
   const storageMap = new Map();
@@ -1463,4 +1465,202 @@ test('QIN-785 R3-B1-race: 快速切分集时旧集慢 timeline-manifest 回包�
     if (releaseSlowPipe1Ok) releaseSlowPipe1Ok();
     if (releaseSlowPipe1Fail) releaseSlowPipe1Fail();
   }
+});
+
+test('QIN-785 QA-B2/B3/B4 & 观察项: S3/S5 canvas_id 透传、I2V 启用、监视器预览解析、724 顶栏换行、episode_id 非空与切集元信息清零', async () => {
+  // QA-B4 静态契约：画布工作台顶栏允许换行以防 724×900 裁切保存/缩放按钮
+  const sbHtml = readText('web/pages/storyboard.html');
+  assert.match(
+    sbHtml,
+    /class="champagne-card p-2 flex flex-wrap items-center justify-between gap-2 shrink-0"/,
+    'QA-B4: 画布工作台顶栏外层必须 flex-wrap + gap-2'
+  );
+
+  const calls = [];
+  let pendingEp2Resolve = null;
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    calls.push({ url: u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
+    if (u.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-qa', name: 'QA 项目' } }) };
+    }
+    if (u.startsWith('/api/episode-pipelines?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pipelines: [
+            {
+              pipeline_id: 'ep-0001',
+              project_id: 'proj-qa',
+              episode_id: 'ep-0001',
+              title: '第 1 集',
+              backbone_stages: [
+                {
+                  stage_code: 'S3',
+                  status: 'completed',
+                  version: 2,
+                  current_content: {
+                    assets: [{ asset_id: 'ast-s3-qa-001', name: '主角定妆', kind: '角色', status: 'ready', version: 2, canvas_id: 'cv-0001', entity_id: 'ent-s3-1' }],
+                  },
+                },
+                {
+                  stage_code: 'S4',
+                  status: 'completed',
+                  version: 2,
+                  current_content: {
+                    shots: [
+                      { shot_id: 'SC01_SH001', name: '镜 1', asset_id: 'ast_0001', duration: 3, canvas_id: 'cv-0001', entity_id: 'ent-s4-1' },
+                      { shot_id: 'SC01_SH002', name: '镜 2', asset_id: 'ast_0002', duration: 2.5, canvas_id: 'cv-0001', entity_id: 'ent-s4-2' },
+                    ],
+                  },
+                },
+              ],
+            },
+            {
+              pipeline_id: 'ep-0002',
+              project_id: 'proj-qa',
+              episode_id: 'ep-0002',
+              title: '第 2 集',
+              backbone_stages: [],
+            },
+          ],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/ep-0001') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pipeline: {
+            pipeline_id: 'ep-0001',
+            project_id: 'proj-qa',
+            episode_id: 'ep-0001',
+            title: '第 1 集',
+            backbone_stages: [
+              {
+                stage_code: 'S3',
+                status: 'completed',
+                version: 2,
+                current_content: {
+                  assets: [{ asset_id: 'ast-s3-qa-001', name: '主角定妆', kind: '角色', status: 'ready', version: 2, canvas_id: 'cv-0001', entity_id: 'ent-s3-1' }],
+                },
+              },
+              {
+                stage_code: 'S4',
+                status: 'completed',
+                version: 2,
+                current_content: {
+                  shots: [
+                    { shot_id: 'SC01_SH001', name: '镜 1', asset_id: 'ast_0001', duration: 3, canvas_id: 'cv-0001', entity_id: 'ent-s4-1' },
+                    { shot_id: 'SC01_SH002', name: '镜 2', asset_id: 'ast_0002', duration: 2.5, canvas_id: 'cv-0001', entity_id: 'ent-s4-2' },
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/ep-0002') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pipeline: { pipeline_id: 'ep-0002', project_id: 'proj-qa', episode_id: 'ep-0002', title: '第 2 集', backbone_stages: [] },
+        }),
+      };
+    }
+    if (u === '/api/providers') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          providers: [{ provider_id: 'qa_mock_video', name: 'QA通道', video_protocol: 'newapi_video', video_models: ['qa-mock-i2v'] }],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/ep-0001/animatic' && init.method === 'POST') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          audio_mode: 'silent_degraded',
+          total_duration: 5.5,
+          locked_durations: { SC01_SH001: 3, SC01_SH002: 2.5 },
+          degraded_shots: [{ shot_id: 'SC01_SH001' }, { shot_id: 'SC01_SH002' }],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/ep-0001/timeline-manifest') {
+      // 模拟真实后端 service.py 产物：clips 仅含 shot_id/asset_id/media_type，不含 canvas_id/entity_id/image_url
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          timeline_manifest: {
+            version: 1,
+            tracks: [{
+              kind: 'video',
+              clips: [
+                { shot_id: 'SC01_SH001', asset_id: 'ast_0001', media_type: 'animatic_frame', at: 0, duration: 3 },
+                { shot_id: 'SC01_SH002', asset_id: 'ast_0002', media_type: 'animatic_frame', at: 3, duration: 2.5 },
+              ],
+            }],
+            metadata: { animatic: { audio_mode: 'silent_degraded', total_duration: 5.5, locked_durations: { SC01_SH001: 3, SC01_SH002: 2.5 }, degraded_shots: [{ shot_id: 'SC01_SH001' }] } },
+          },
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/ep-0001/shots/SC01_SH001/generate' && init.method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ shot: { shot_id: 'SC01_SH001', status: 'completed' } }) };
+    }
+    if (u === '/api/episode-pipelines/ep-0002/timeline-manifest') {
+      return new Promise(resolve => {
+        pendingEp2Resolve = () => resolve({ ok: false, status: 404, json: async () => ({ code: 'TIMELINE_MANIFEST_NOT_FOUND', message: 'not found' }) });
+      });
+    }
+    return { ok: true, status: 200, json: async () => ({ items: [], assets: [] }) };
+  };
+
+  const harness = createProductionHarness({
+    fetchImpl,
+    confirmImpl: { confirmSend: async () => true, syncRecoveryControls: () => false },
+  });
+
+  await harness.api.initRouting('proj-qa', false);
+  await harness.api.loadVideoModels();
+
+  // QA-B2 (S3): 即使 GWEpisodePipeline.extractS3Assets 漏掉 canvas_id，S3 渲染按钮仍携带 canvasId: 'cv-0001'
+  await harness.api.selectStage('S3');
+  const s3Html = harness.elements.get('stageS3AssetsList').innerHTML;
+  assert.match(s3Html, /canvasId:\s*'cv-0001'/, 'QA-B2: S3 资产卡画布精修按钮必须携带 canvas_id');
+
+  // QA-B2/B3 (S5): animatic 生成后 S5 时间线保留 canvas_id/entity_id、启用 I2V、宽银幕监视器有预览 URL
+  await harness.api.selectStage('S5');
+  await harness.api.generateAnimatic();
+  const animaticReq = calls.find(c => c.url === '/api/episode-pipelines/ep-0001/animatic' && c.method === 'POST');
+  assert.ok(animaticReq, '应发出 POST /animatic');
+  const clips = harness.api.getState().timelineClips;
+  assert.equal(clips[0].canvas_id, 'cv-0001', 'QA-B2: S5 时间线镜头必须恢复 S4 关联 canvas_id');
+  assert.equal(clips[0].entity_id, 'ent-s4-1', 'QA-B2: S5 时间线镜头必须恢复 S4 关联 entity_id');
+  assert.equal(clips[0].imageUrl, '/api/media-preview?asset_id=ast_0001&project_id=proj-qa', 'QA-B3: animatic 片段必须解析为 /api/media-preview 预览 URL');
+  assert.match(harness.elements.get('shotTrackList').innerHTML, /canvasId:\s*'cv-0001'/, 'QA-B2: S5 时间线精修按钮必须携带 canvasId');
+  assert.equal(harness.elements.get('btnSubmitI2vTask').disabled, false, 'QA-B3: 关联画布后 I2V 按钮必须启用');
+  assert.equal(harness.elements.get('s5CanvasBindHint').hidden, true, 'QA-B3: 关联画布后绑定提示必须隐藏');
+  assert.equal(harness.elements.get('mainMonitorImage').style.display, 'block', 'QA-B3: 宽银幕监视器必须显示画面');
+  assert.equal(harness.elements.get('mainMonitorImage').src, '/api/media-preview?asset_id=ast_0001&project_id=proj-qa');
+
+  // 观察项 1：单镜生成 source_context.episode_id 不得为空串
+  harness.elements.get('shotPromptInput').value = '雨夜霓虹中景镜头';
+  await harness.api.submitSingleShotGenerate();
+  const shotGenReq = calls.find(c => c.url.endsWith('/shots/SC01_SH001/generate') && c.method === 'POST');
+  assert.ok(shotGenReq?.body?.source_context?.episode_id, '观察项 1: 单镜生成 source_context.episode_id 不得为空');
+
+  // 观察项 2：切集未落定时立即清空旧集 animatic 元信息
+  const switchPromise = harness.api.openEpisode('ep-0002', 'S5');
+  assert.match(harness.elements.get('s5AnimaticMeta').textContent, /尚未生成动态样片/, '观察项 2: 切集瞬时应立即清空旧分集 animatic 元信息');
+  if (pendingEp2Resolve) pendingEp2Resolve();
+  await switchPromise;
 });

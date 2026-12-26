@@ -397,7 +397,9 @@ window.WorkbenchProduction = (function () {
           name: String(item.name || item.title || item.role || `资产 #${idx + 1}`),
           kind: String(item.kind || item.category || item.type || '定妆资产'),
           status: String(item.status || 'ready'),
-          version: item.version ?? 1
+          version: item.version ?? 1,
+          canvas_id: String(item.canvas_id || '').trim(),
+          entity_id: String(item.entity_id || '').trim()
         }));
       }
     };
@@ -1005,6 +1007,8 @@ window.WorkbenchProduction = (function () {
     state.animaticInFlight = false;
     state.animaticLastMeta = null;
     state.animaticError = '';
+    state.s5TaskStatusText = '';
+    state.s5VideoTasks = [];
     const found = (state.projectPipelines || []).find(item => String(item.pipeline_id || item.id || '').trim() === pid);
     if (found) {
       bindPipelineContext(found);
@@ -1012,7 +1016,16 @@ window.WorkbenchProduction = (function () {
       renderL0Overview();
     } else {
       state.pipelineId = pid;
+      state.shotList = [];
+      state.currentShot = {
+        id: '', name: '加载分集镜头…', imageUrl: '', focal: 50, prompt: '',
+        project_id: state.projectId || '', status: 'idle', next_action: 'storyboard', data_gaps: []
+      };
+      const titleEl = document.getElementById('currentShotTitle');
+      if (titleEl) titleEl.textContent = '加载分集镜头…';
     }
+    renderShots();
+    renderS5S6Panels();
     if (typeof window !== 'undefined' && window.location && window.history?.replaceState) {
       try {
         const url = new URL(window.location.href);
@@ -1408,7 +1421,27 @@ window.WorkbenchProduction = (function () {
     if (s3Panel && s3List) {
       if (stage.stage_code === 'S3') {
         s3Panel.hidden = false;
-        const assets = helper.extractS3Assets(stage);
+        const rawS3List = Array.isArray(stage?.current_content?.assets)
+          ? stage.current_content.assets
+          : (Array.isArray(stage?.current_content?.characters)
+            ? stage.current_content.characters
+            : (Array.isArray(stage?.current_content?.items) ? stage.current_content.items : []));
+        const rawS3ById = new Map();
+        rawS3List.forEach(raw => {
+          if (raw && typeof raw === 'object') {
+            const rid = String(raw.asset_id || raw.id || '').trim();
+            if (rid) rawS3ById.set(rid, raw);
+          }
+        });
+        const assets = helper.extractS3Assets(stage).map((item, idx) => {
+          const rawMatch = rawS3ById.get(String(item.id || '').trim())
+            || (rawS3List[idx] && typeof rawS3List[idx] === 'object' ? rawS3List[idx] : null);
+          return {
+            ...item,
+            canvas_id: String(item.canvas_id || rawMatch?.canvas_id || '').trim(),
+            entity_id: String(item.entity_id || rawMatch?.entity_id || '').trim()
+          };
+        });
         if (s3Count) s3Count.textContent = `${assets.length} 项`;
         s3List.innerHTML = assets.length
           ? assets.map(item => `
@@ -1488,6 +1521,14 @@ window.WorkbenchProduction = (function () {
     renderStageRail();
     renderStageEditor({ preserveLocalDraft });
     renderOrchestrationBar();
+    if (Array.isArray(state.timelineClips) && state.timelineClips.length) {
+      state.timelineClips = state.timelineClips.map(clip => enrichTimelineClipWithS4Meta(clip));
+      if (state.activeTimelineIndex >= 0 && state.timelineClips[state.activeTimelineIndex]) {
+        applyTimelineClip(state.activeTimelineIndex, { render: false });
+      }
+      renderShots();
+      renderS5S6Panels();
+    }
     if (!skipAutoPoll) {
       if (isOrchestrationActiveStatus(state.orchestration?.status)) {
         startOrchestrationPolling();
@@ -2592,18 +2633,84 @@ window.WorkbenchProduction = (function () {
     return [...tracks, ...audioTracks];
   }
 
+  function buildAssetPreviewUrl(assetId) {
+    const aid = String(assetId || '').trim();
+    if (!aid) return '';
+    const params = new URLSearchParams();
+    params.set('asset_id', aid);
+    if (state.projectId) params.set('project_id', state.projectId);
+    return `/api/media-preview?${params.toString()}`;
+  }
+
+  function findS4ShotMeta(shotId, assetId = '') {
+    const sid = String(shotId || '').trim();
+    const aid = String(assetId || '').trim();
+    if (!sid && !aid) return {};
+    const s4Stage = (state.backboneStages || []).find(s => String(s?.stage_code || '').toUpperCase() === 'S4') || null;
+    let list = [];
+    const content = s4Stage?.current_content;
+    if (content && typeof content === 'object') {
+      list = Array.isArray(content.shots) ? content.shots
+        : (Array.isArray(content.storyboard) ? content.storyboard : []);
+    } else if (typeof content === 'string' && content.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(content);
+        list = Array.isArray(parsed?.shots) ? parsed.shots : [];
+      } catch (_) {}
+    }
+    const candidates = [...list, ...(state.shotList || [])];
+    const match = candidates.find(item => {
+      if (!item || typeof item !== 'object') return false;
+      const itemSid = String(item.shot_id || item.id || item.code || '').trim();
+      if (sid && itemSid === sid) return true;
+      const itemAid = String(item.visual_asset_id || item.asset_id || '').trim();
+      return Boolean(!sid && aid && itemAid === aid);
+    }) || (aid ? candidates.find(item => {
+      if (!item || typeof item !== 'object') return false;
+      const itemAid = String(item.visual_asset_id || item.asset_id || '').trim();
+      return itemAid === aid;
+    }) : null);
+    if (!match || typeof match !== 'object') return {};
+    return {
+      canvas_id: String(match.canvas_id || '').trim(),
+      entity_id: String(match.entity_id || '').trim(),
+      image_url: String(match.image_url || match.imageUrl || match.img || match.media_url || '').trim(),
+      name: String(match.name || match.title || '').trim(),
+      prompt: String(match.prompt || '').trim(),
+      episode_id: String(match.episode_id || '').trim()
+    };
+  }
+
+  function enrichTimelineClipWithS4Meta(clip) {
+    if (!clip || typeof clip !== 'object') return clip;
+    const s4Meta = findS4ShotMeta(clip.shot_id || clip.id, clip.asset_id);
+    const canvasId = String(clip.canvas_id || s4Meta.canvas_id || state.pipeline?.canvas_id || '').trim();
+    const entityId = String(clip.entity_id || s4Meta.entity_id || '').trim();
+    const imageUrl = String(clip.imageUrl || clip.img || s4Meta.image_url || buildAssetPreviewUrl(clip.asset_id)).trim();
+    return {
+      ...clip,
+      canvas_id: canvasId,
+      entity_id: entityId,
+      imageUrl,
+      img: imageUrl
+    };
+  }
+
   function normalizeTimelineClip(raw, trackIndex = 0, clipIndex = 0) {
     if (!raw || typeof raw !== 'object') return null;
     const shotId = String(raw.shot_id || raw.id || '').trim();
     const assetId = String(raw.asset_id || '').trim();
     if (!shotId || !assetId) return null;
     const sourceShot = state.shotList.find(item => item.id === shotId || item.shot_id === shotId) || {};
+    const s4Meta = findS4ShotMeta(shotId, assetId);
     const overrides = raw.overrides && typeof raw.overrides === 'object' ? { ...raw.overrides } : {};
     const duration = timelineSeconds(raw.duration ?? raw.target_duration
       ?? (raw.duration_ms == null ? undefined : Number(raw.duration_ms) / 1000));
     const at = timelineOffsetSeconds(raw.at ?? raw.start ?? raw.start_time
       ?? (raw.at_ms == null ? undefined : Number(raw.at_ms) / 1000));
-    const imageUrl = timelineClipSource(raw) || sourceShot.imageUrl || sourceShot.img || '';
+    const imageUrl = timelineClipSource(raw) || sourceShot.imageUrl || sourceShot.img || s4Meta.image_url || buildAssetPreviewUrl(assetId);
+    const canvasId = String(raw.canvas_id || sourceShot.canvas_id || s4Meta.canvas_id || state.pipeline?.canvas_id || '').trim();
+    const entityId = String(raw.entity_id || sourceShot.entity_id || s4Meta.entity_id || '').trim();
     const camera = String(overrides.camera || raw.camera || sourceShot.camera || sourceShot.shotType || sourceShot.type || '').trim();
     const movement = String(overrides.movement || raw.movement || sourceShot.movement || '').trim();
     return {
@@ -2612,10 +2719,12 @@ window.WorkbenchProduction = (function () {
       id: shotId,
       shot_id: shotId,
       asset_id: assetId,
+      canvas_id: canvasId,
+      entity_id: entityId,
       imageUrl,
       img: imageUrl,
       code: String(sourceShot.code || raw.code || shotId).trim(),
-      name: String(sourceShot.name || raw.name || shotId).trim(),
+      name: String(sourceShot.name || raw.name || s4Meta.name || shotId).trim(),
       type: String(sourceShot.type || raw.type || camera || '镜头').trim(),
       shotType: camera,
       camera,
@@ -4258,8 +4367,10 @@ window.WorkbenchProduction = (function () {
         shot_id: id,
         name: String(raw.name || raw.title || raw.scene_title || prev.name || id).trim(),
         canvas_id: String(raw.canvas_id || prev.canvas_id || '').trim(),
+        entity_id: String(raw.entity_id || prev.entity_id || '').trim(),
         asset_id: String(raw.asset_id || raw.visual_asset_id || prev.asset_id || '').trim(),
         visual_asset_id: String(raw.visual_asset_id || raw.asset_id || prev.visual_asset_id || '').trim(),
+        image_url: String(raw.image_url || raw.imageUrl || raw.img || prev.image_url || '').trim(),
         status: String(raw.status || prev.status || 'ready').trim()
       };
       if (raw.duration != null) item.duration = raw.duration;
@@ -4446,6 +4557,8 @@ window.WorkbenchProduction = (function () {
           : [];
         const degradedText = degradedIds.length ? ` · 静音降级镜头：${degradedIds.join(', ')}` : '';
         animaticMetaEl.textContent = `模式：${animaticMeta.audio_mode || 'standard'} · 锁定时长镜头：${locked} 镜${degradedText} · is_final_video=false`;
+      } else {
+        animaticMetaEl.textContent = '尚未生成动态样片；点击上方按钮按 S4 分镜组装时间线';
       }
     }
 
@@ -4613,6 +4726,8 @@ window.WorkbenchProduction = (function () {
           if (s.audio_asset_id) item.audio_asset_id = String(s.audio_asset_id).trim();
           if (s.audio_duration != null) item.audio_duration = s.audio_duration;
           if (s.subtitle_vtt) item.subtitle_vtt = String(s.subtitle_vtt);
+          if (s.canvas_id) item.canvas_id = String(s.canvas_id).trim();
+          if (s.entity_id) item.entity_id = String(s.entity_id).trim();
           return item;
         });
       }
@@ -4748,7 +4863,7 @@ window.WorkbenchProduction = (function () {
         source_context: {
           project_id: state.projectId || '',
           pipeline_id: pipelineId,
-          episode_id: state.activeEpisodeId || '',
+          episode_id: String(state.activeEpisodeId || shot.episode_id || state.pipeline?.episode_id || pipelineId || '').trim(),
           shot_id: shotId
         }
       };

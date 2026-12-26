@@ -262,7 +262,7 @@ def build_ffmpeg_command(
 
     inputs: list[str] = []
     for item in [*video, *audio]:
-        if item["kind"] in {"image", "still", "photo"}:
+        if item["kind"] in {"image", "still", "photo", "animatic_frame"}:
             inputs.extend(["-loop", "1"])
         inputs.extend(["-i", os.fspath(item["path"])])
 

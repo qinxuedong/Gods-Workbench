@@ -600,8 +600,8 @@
       <!-- 视图 2：画布工作台承接面 (Canvas Workspace) -->
       <div id="canvasWorkspaceStage" class="canvas-workspace-stage flex flex-col flex-1 min-h-0 space-y-2" hidden>
         <!-- 顶部信息栏 & 面包屑 -->
-        <div class="champagne-card p-2 flex items-center justify-between shrink-0">
-          <div class="flex items-center space-x-3">
+        <div class="champagne-card p-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
             <button class="hw-btn hw-btn-sm text-slate-300 hover:text-white flex items-center space-x-1" onclick="exitCanvasWorkspace()" title="返回画布总览">
               <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#dfc384]"></i>
               <span>返回总览</span>
@@ -617,7 +617,7 @@
               <span class="gw-type-body-sm font-mono text-slate-400" id="workspaceCanvasVersion">v1</span>
             </div>
           </div>
-          <div class="gw-canvas-topbar-actions gw-type-body-sm font-mono">
+          <div class="gw-canvas-topbar-actions gw-type-body-sm font-mono max-w-full min-w-0">
             <span class="text-slate-400" id="workspaceProjectBadge">项目: default</span>
             <span class="gw-canvas-save-pill" id="workspaceCanvasSaveState" data-save-status="clean">已同步</span>
             <div class="h-3.5 w-px bg-white/10"></div>

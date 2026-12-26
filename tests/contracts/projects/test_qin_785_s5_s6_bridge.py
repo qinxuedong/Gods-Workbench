@@ -334,3 +334,52 @@ def test_qin_785_s6_export_and_download_output_contract(tmp_path: Path, monkeypa
     assert dl_res.status_code == 200, dl_res.text
     assert "attachment" in dl_res.headers.get("content-disposition", "")
     assert dl_res.content.startswith(b"\x00\x00\x00\x18ftypmp42")
+
+
+def test_qin_785_qa_b1_animatic_frame_gets_loop_1_in_ffmpeg_command(tmp_path):
+    """QA 阻断缺陷 1 回归：animatic_frame 静帧片段必须生成 -loop 1，避免仅产出 1 帧/图。"""
+    from gw.media import ffmpeg_master
+
+    frame_a = tmp_path / "shot_001.png"
+    frame_b = tmp_path / "shot_002.png"
+    frame_a.write_bytes(b"\x89PNG\r\n\x1a\n")
+    frame_b.write_bytes(b"\x89PNG\r\n\x1a\n")
+    out_mp4 = tmp_path / "master.mp4"
+
+    manifest = {
+        "version": 1,
+        "tracks": [
+            {
+                "kind": "video",
+                "clips": [
+                    {
+                        "shot_id": "SC01_SH001",
+                        "asset_id": "ast_0001",
+                        "media_type": "animatic_frame",
+                        "at": 0.0,
+                        "duration": 3.0,
+                    },
+                    {
+                        "shot_id": "SC01_SH002",
+                        "asset_id": "ast_0002",
+                        "media_type": "animatic_frame",
+                        "at": 3.0,
+                        "duration": 2.5,
+                    },
+                ],
+            }
+        ],
+    }
+    cmd = ffmpeg_master.build_ffmpeg_command(
+        manifest,
+        {"ast_0001": frame_a, "ast_0002": frame_b},
+        out_mp4,
+    )
+    loop_pairs = [
+        cmd[i : i + 4]
+        for i in range(len(cmd) - 3)
+        if cmd[i] == "-loop" and cmd[i + 1] == "1" and cmd[i + 2] == "-i"
+    ]
+    assert len(loop_pairs) == 2, f"期望 2 个 animatic_frame 均带 -loop 1，实际 cmd={cmd}"
+    assert str(frame_a) in loop_pairs[0][3]
+    assert str(frame_b) in loop_pairs[1][3]
