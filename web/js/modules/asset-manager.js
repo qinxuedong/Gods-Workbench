@@ -868,6 +868,8 @@ const detailViewerMediaPreloads = new Map();
 let detailViewerAudioFrame = 0;
 let assetHoverPreviewMedia = null;
 let canvasAssetsData = {categories:[], canvases:[], items:[]};
+let canvasAssetsLoading = false;
+let canvasAssetsRequestSeq = 0;
 let activeCanvasAssetCategory = 'smart';
 let activeCanvasAssetCanvasId = '';
 let selectedCanvasAssetId = '';
@@ -1889,7 +1891,24 @@ function assetFileExtension(item={}){
     return match ? match[1] : '';
 }
 function assetSupportsImagePreview(item={}){
-    return ASSET_PREVIEW_EXTENSIONS.has(assetFileExtension(item));
+    const ext = assetFileExtension(item);
+    if(ext) return ASSET_PREVIEW_EXTENSIONS.has(ext);
+    return assetKind(item) === 'image';
+}
+// 【QIN-795】画布资产条目的 id 为组合键（<canvas_id>::<node_id> / <canvas_id>::ref::<key>），
+// 并非注册表 asset_id；预览代理优先取 item.asset_id 或从 /api/asset-registry/assets/<id>/media 解析，
+// 避免把组合键传给 /api/media-preview?asset_id=... 触发 404「暂无预览」。
+function resolvePreviewRegistryAssetId(item={}, path=''){
+    const explicit = String(item?.asset_id || '').trim();
+    if(explicit) return explicit;
+    const match = String(path || '').match(/^\/api\/asset-registry\/assets\/([^/?#]+)\/media$/i);
+    if(match){
+        try { return decodeURIComponent(match[1]); }
+        catch(_) { return match[1]; }
+    }
+    const rawId = String(item?.id || '').trim();
+    if(!rawId || item?.canvas_id || rawId.includes('::')) return '';
+    return rawId;
 }
 // 缩略图走服务端缩放代理（/api/media-preview），把大原图降到 ~256px 再传给浏览器。素材多时滚动只解码小图，
 // 不再因为加载/解码整张原图而卡。仅对本地 /output、/assets 的图片/视频生效，其它地址原样返回。
@@ -1902,9 +1921,10 @@ function assetPreviewUrl(url, w=256, item={}){
     }
     const local = path.startsWith('/output/') || path.startsWith('/assets/') || path.startsWith('/api/storage-files/') || path.startsWith('/api/shared-folders/') || path.startsWith('/api/asset-registry/');
     if(!local) return raw;
-    const video = ASSET_VIDEO_EXTENSIONS.has(assetFileExtension({...item, url:raw}));
-    if(!video && !assetSupportsImagePreview({...item, url:raw})) return raw;
-    if(!video && assetFileExtension({...item, url:raw}) === 'svg') return raw;
+    const mergedItem = {...item, url:raw};
+    const video = ASSET_VIDEO_EXTENSIONS.has(assetFileExtension(mergedItem)) || assetKind(mergedItem) === 'video';
+    if(!video && !assetSupportsImagePreview(mergedItem)) return raw;
+    if(!video && assetFileExtension(mergedItem) === 'svg') return raw;
     const width = Math.max(64, Math.min(2048, Math.round(Number(w) || 256)));
     if(raw.includes('/image-versions/') && /\/media(?:\?|#|$)/.test(raw)){
         const separator=raw.includes('?') ? '&' : '?';
@@ -1912,8 +1932,9 @@ function assetPreviewUrl(url, w=256, item={}){
     }
     const params = new URLSearchParams({w:String(width)});
     params.set('rv', ASSET_PREVIEW_RENDER_VERSION);
-    if(item?.id && !item?.is_remote){
-        params.set('asset_id', String(item.id));
+    const registryAssetId = resolvePreviewRegistryAssetId(item, path);
+    if(registryAssetId && !item?.is_remote){
+        params.set('asset_id', registryAssetId);
         const fingerprint = typeof assetPreviewVersionFingerprint === 'function' ? assetPreviewVersionFingerprint(item) : '';
         if(fingerprint) params.set('v', fingerprint);
     } else {
@@ -1926,11 +1947,12 @@ function assetPreviewUrl(url, w=256, item={}){
 function assetVideoUrl(url, item={}){
     const raw = String(url || '');
     const extension = assetFileExtension({...item, url:raw});
-    const fingerprint = item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote && typeof assetPreviewVersionFingerprint === 'function' ? assetPreviewVersionFingerprint(item) : '';
+    const registryAssetId = resolvePreviewRegistryAssetId(item, raw);
+    const fingerprint = registryAssetId && (item?.storage_root_id || item?.stored_name) && !item?.is_remote && typeof assetPreviewVersionFingerprint === 'function' ? assetPreviewVersionFingerprint(item) : '';
     if(!raw || ASSET_BROWSER_VIDEO_EXTENSIONS.has(extension)) return assetVideoFingerprintUrl(raw, fingerprint);
     const params = new URLSearchParams();
-    if(item?.id && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
-        params.set('asset_id', String(item.id));
+    if(registryAssetId && (item?.storage_root_id || item?.stored_name) && !item?.is_remote){
+        params.set('asset_id', registryAssetId);
         if(fingerprint) params.set('v', fingerprint);
     } else {
         params.set('url', raw);
@@ -1943,13 +1965,15 @@ function assetThumb(item){
     // 【QIN-554】LUT 卡片直接用「统一样片套该 LUT」的真实像素预览，不用文本图标凑合。
     if(lutPreviewIsAsset(item)) return renderRegistryLutThumb(item);
     const kind = assetKind(item), previewPolicy = item.root_availability === 'offline' ? ' data-registry-cache-only' : registryAssetPreviewPolicyAttr(item, kind);
+    const mediaUrl = String(item?.url || '').trim();
     // 首帧与视频分层显示，避免浏览器把 video poster 按元素尺寸拉伸。
     if(kind === 'video'){
         const poster = assetPreviewUrl(item.url, 256, item);
+        if(!mediaUrl || !poster) return `<div class="asset-file-icon preview-unavailable"><i data-lucide="film"></i><span>${escapeHtml(assetFileExtension(item).toUpperCase() || 'VIDEO')}</span><small>暂无预览</small></div>`;
         return `<img class="asset-video-poster" src="${escapeAttr(poster)}" alt="${escapeAttr(item.name || '视频')}" ${previewPolicy} data-preview-fallback="${escapeAttr(assetFileExtension(item).toUpperCase() || 'VIDEO')}" loading="lazy" decoding="async"><video class="asset-video-hover" src="${escapeAttr(assetVideoUrl(item.url, item))}" muted preload="none" playsinline data-asset-hover-preview="video"></video>`;
     }
     if(kind === 'audio'){
-        const cover = assetSupportsImagePreview(item)
+        const cover = mediaUrl && assetSupportsImagePreview(item)
             ? `<img src="${escapeAttr(assetPreviewUrl(item.url, 384, item))}" alt="${escapeAttr(item.name || '音频')}" ${previewPolicy} data-preview-fallback="AUDIO" loading="lazy" decoding="async">`
             : '<div class="asset-file-icon"><i data-lucide="file-audio"></i><span>音频</span></div>';
         return `${cover}<audio src="${escapeAttr(item.url || item.public_url || '')}" preload="none" data-asset-hover-preview="audio"></audio>`;
@@ -1957,7 +1981,9 @@ function assetThumb(item){
     if(assetSupportsImagePreview(item)){
         const format = assetFileExtension(item).toUpperCase() || 'IMAGE';
         const width = kind === 'text' ? 384 : 256;
-        return `<img src="${escapeAttr(assetPreviewUrl(item.url, width, item))}" alt="${escapeAttr(item.name || 'asset')}" ${previewPolicy} data-preview-fallback="${escapeAttr(format)}" loading="lazy" decoding="async">`;
+        const previewSrc = assetPreviewUrl(item.url, width, item);
+        if(!mediaUrl || !previewSrc) return `<div class="asset-file-icon preview-unavailable"><i data-lucide="file-image"></i><span>${escapeHtml(format)}</span><small>暂无预览</small></div>`;
+        return `<img src="${escapeAttr(previewSrc)}" alt="${escapeAttr(item.name || 'asset')}" ${previewPolicy} data-preview-fallback="${escapeAttr(format)}" loading="lazy" decoding="async">`;
     }
     if(kind === 'text') return `<div class="asset-file-icon"><i data-lucide="file-text"></i><span>文本</span></div>`;
     return `<div class="asset-file-icon"><i data-lucide="file"></i><span>${escapeHtml(assetFileExtension(item).toUpperCase() || '文件')}</span></div>`;
@@ -5153,6 +5179,8 @@ async function loadAll(){
     // tabs still render after their own data is ready.
     const registryOwnsActiveRender = activeTab === 'registry' || assetBoardById(activeTab)?.system === false;
     if(registryLoading || !registryOwnsActiveRender) render();
+    canvasAssetsLoading = true;
+    const canvasReqSeq = ++canvasAssetsRequestSeq;
     Promise.all([
         apiJsonResponse(assetManagerApi.getPromptLibraries()).catch(() => ({library:{libraries:[]}})),
         apiJsonResponse(assetManagerApi.getProviders()).catch(() => ({providers:[]})),
@@ -5161,13 +5189,18 @@ async function loadAll(){
         if(registryRequestId !== registryRequestSeq) return;
         promptLibrary = promptData.library || {libraries:[]};
         apiProviders = Array.isArray(providerData.providers) ? providerData.providers : [];
-        canvasAssetsData = {
-            categories:Array.isArray(canvasAssetData.categories) ? canvasAssetData.categories : [],
-            canvases:Array.isArray(canvasAssetData.canvases) ? canvasAssetData.canvases : [],
-            items:Array.isArray(canvasAssetData.items) ? canvasAssetData.items : []
-        };
+        if(canvasReqSeq === canvasAssetsRequestSeq){
+            canvasAssetsLoading = false;
+            canvasAssetsData = {
+                categories:Array.isArray(canvasAssetData.categories) ? canvasAssetData.categories : [],
+                canvases:Array.isArray(canvasAssetData.canvases) ? canvasAssetData.canvases : [],
+                items:Array.isArray(canvasAssetData.items) ? canvasAssetData.items : []
+            };
+        }
         if(['prompts','workflows','canvas-assets'].includes(activeTab)) render();
-    }).catch(() => {});
+    }).catch(() => {
+        if(canvasReqSeq === canvasAssetsRequestSeq) canvasAssetsLoading = false;
+    });
     setStatus('准备就绪');
     refreshScriptArchive();
     // 【QIN-569 AC1】仅在本轮引导请求成功时清除错误态标记；catch 设置的失败标记
@@ -5673,6 +5706,14 @@ function renderActiveAssetView(){
         } else if(activeTab === 'fonts'){
             toolbarTitle = '字体库';
             toolbarSubtitle = '字体库';
+        } else if(activeTab === 'canvas-assets'){
+            toolbarTitle = canvasAssetViewTitle();
+            const activeCanvas = activeCanvasAssetCanvas();
+            const catCanvasCount = canvasAssetsForCategory(activeCanvasAssetCategory).length;
+            const visibleCount = GW_DEFERRED.canvas?.currentCanvasAssetItems?.().length ?? uniqueCanvasAssets(canvasAssetsData.items || []).length;
+            toolbarSubtitle = activeCanvas
+                ? `${canvasKindLabel(activeCanvas.kind)} · 含 ${visibleCount} 个画布资产`
+                : `共 ${catCanvasCount} 个画布 · 含 ${visibleCount} 个画布资产`;
         } else if(activeTab === 'projects'){
             toolbarTitle = '项目素材';
             const selectedProj = (registryProjectFilterId && registryProjectFilterId !== '__all__')
@@ -6024,6 +6065,7 @@ function renderRegistryOverviewStats(){
     const globalTotal = Math.max(0, facetTotal - lutTotal);
     // 【QIN-531】画布卡片改为全量统计：智能画布 + 参考画布 + 普通画布一并计入，与其它分类卡片同构。
     const canvasTotal = Array.isArray(canvasAssetsData.canvases) ? canvasAssetsData.canvases.length : 0;
+    const canvasAssetTotal = uniqueCanvasAssets(canvasAssetsData.items || []).length;
     const stats = [
         {id:'', name:'资产总量', value:globalTotal, icon:'boxes', primary:true},
         {id:'image', name:'图片', value:registryCategoryCount('image'), icon:'image'},
@@ -6058,6 +6100,11 @@ function renderRegistryOverviewStats(){
             return `<button type="button" class="registry-stat-card is-nav ${active ? 'active' : ''}" data-registry-nav="${escapeAttr(stat.id)}" aria-label="${escapeAttr(stat.name)}" title="${escapeAttr(stat.name)}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${escapeHtml(stat.name)}</small></span></button>`;
         }
         // 双行结构：第 1 行名称 + 占比，第 2 行「图标 + 数量」与高光渐变进度条。
+        if(stat.id === 'reference-canvas'){
+            // 【QIN-795 AC2】画布统计卡清晰消歧「画布数」与「画布内资产数」，不再用画布数除以资产总量显示失真占比。
+            const canvasCountLabel = `${canvasTotal} 个画布 · ${canvasAssetTotal} 个资产`;
+            return `<button type="button" class="registry-stat-card ${active ? 'active' : ''} ${canvasTotal === 0 ? 'is-empty' : ''}" data-registry-stat="reference-canvas" aria-pressed="${active}" title="${escapeAttr(canvasCountLabel)}" aria-label="${escapeAttr(`画布（${canvasCountLabel}）`)}" data-canvas-count="${canvasTotal}" data-canvas-asset-count="${canvasAssetTotal}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${stat.name}</small><strong>${canvasTotal.toLocaleString('zh-CN')}</strong></span><em>${canvasAssetTotal.toLocaleString('zh-CN')} 资产</em><span class="registry-stat-meter" aria-hidden="true"><span style="--vault-ratio:${Math.min(100, Math.max(0, canvasTotal > 0 && rawRatio === 0 ? 1 : rawRatio))}%"></span></span></button>`;
+        }
         return `<button type="button" class="registry-stat-card ${stat.primary ? 'primary' : ''} ${active ? 'active' : ''} ${Number(stat.value || 0) === 0 ? 'is-empty' : ''}" data-registry-stat="${escapeAttr(stat.id)}" aria-pressed="${active}"><span class="registry-stat-icon"><i data-lucide="${stat.icon}"></i></span><span class="registry-stat-copy"><small>${stat.name}</small><strong>${Number(stat.value || 0).toLocaleString('zh-CN')}</strong></span><em>${stat.primary ? '统一资产索引' : `${ratio}%`}</em><span class="registry-stat-meter" aria-hidden="true"><span style="--vault-ratio:${Math.min(100, Math.max(0, Number(stat.value || 0) > 0 && rawRatio === 0 ? 1 : rawRatio))}%"></span></span></button>`;
     }).join('')}</section>`;
 }
@@ -14848,6 +14895,9 @@ function gwSetDetailMediaCanvasMinimapVisible(v){ detailMediaCanvasMinimapVisibl
 function setDetailViewerAudioFrame(v){ detailViewerAudioFrame = v; }
 function setAssetHoverPreviewMedia(v){ assetHoverPreviewMedia = v; }
 function setCanvasAssetsData(v){ canvasAssetsData = v; }
+function setCanvasAssetsLoading(v){ canvasAssetsLoading = Boolean(v); }
+function nextCanvasAssetsRequestSeq(){ canvasAssetsRequestSeq += 1; return canvasAssetsRequestSeq; }
+function isCurrentCanvasAssetsRequest(seq){ return seq === canvasAssetsRequestSeq; }
 function setActiveCanvasAssetCategory(v){ activeCanvasAssetCategory = v; }
 function setActiveCanvasAssetCanvasId(v){ activeCanvasAssetCanvasId = v; }
 function setSelectedCanvasAssetId(v){ selectedCanvasAssetId = v; }
@@ -15203,6 +15253,7 @@ export {
     canvasAssetViewTitle,
     canvasAssetsData,
     canvasAssetsForCategory,
+    canvasAssetsLoading,
     canvasKindLabel,
     clientSettingBusy,
     clientUploadSourceDir,
@@ -15601,6 +15652,11 @@ export {
     setBoardNavigationState,
     setBoardSourceState,
     setCanvasAssetsData,
+    setCanvasAssetsLoading,
+    nextCanvasAssetsRequestSeq,
+    isCurrentCanvasAssetsRequest,
+    resolvePreviewRegistryAssetId,
+    renderRegistryOverviewStats,
     setClientSettingBusy,
     setClientUploadSourceDir,
     setDetailImageEditorState,

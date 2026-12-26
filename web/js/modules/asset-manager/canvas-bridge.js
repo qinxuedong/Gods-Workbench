@@ -36,6 +36,7 @@ import {
     canvasAssetViewTitle,
     canvasAssetsData,
     canvasAssetsForCategory,
+    canvasAssetsLoading,
     canvasKindLabel,
     defaultCanvasAssetCategory,
     detailImageEditorState,
@@ -45,6 +46,8 @@ import {
     findAssetItem,
     findCanvasAssetItem,
     findLocalUpload,
+    isCurrentCanvasAssetsRequest,
+    nextCanvasAssetsRequestSeq,
     refreshIcons,
     registryActiveSelectedIds,
     registryCanvasLoading,
@@ -58,6 +61,7 @@ import {
     setActiveCanvasAssetCanvasId,
     setActiveCanvasAssetCategory,
     setCanvasAssetsData,
+    setCanvasAssetsLoading,
     setRegistryBulkPanel,
     setRegistryCanvasLoading,
     setRegistryCanvasTargets,
@@ -88,11 +92,76 @@ import {
 } from './settings.js';
 import { GW_DEFERRED } from './state.js';
 
+function canvasAssetCanvasRecord(item){
+    const canvasId = String(item?.canvas_id || '').trim();
+    if(!canvasId) return null;
+    return (canvasAssetsData.canvases || []).find(canvas => String(canvas?.canvas_id || canvas?.id || '') === canvasId) || null;
+}
+function canvasAssetSourceTitle(item){
+    const canvas = canvasAssetCanvasRecord(item);
+    return String(item?.canvas_title || canvas?.title || '').trim() || '未命名画布';
+}
+function canvasAssetUpdatedAtValue(item){
+    const canvas = canvasAssetCanvasRecord(item);
+    return item?.canvas_updated_at || item?.updated_at || item?.created_at || canvas?.updated_at || canvas?.created_at || '';
+}
+function canvasAssetTimestampMs(value){
+    if(value === null || value === undefined || value === '') return 0;
+    if(typeof value === 'number'){
+        if(!Number.isFinite(value) || value <= 0) return 0;
+        return value < 1e12 ? value * 1000 : value;
+    }
+    const raw = String(value).trim();
+    if(!raw) return 0;
+    if(/^\d+(?:\.\d+)?$/.test(raw)){
+        const num = Number(raw);
+        if(!Number.isFinite(num) || num <= 0) return 0;
+        return num < 1e12 ? num * 1000 : num;
+    }
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+function formatCanvasAssetTime(value){
+    const ms = canvasAssetTimestampMs(value);
+    if(!ms) return '未知';
+    return formatDate(ms);
+}
+function canvasAssetVersionLabel(item){
+    const verNum = Number(item?.asset_version_number || item?.version_number || 0);
+    if(verNum > 0) return `版本 v${verNum}`;
+    const url = String(item?.url || '');
+    const match = url.match(/\/image-versions\/([^/?#]+)\/media/i);
+    if(match){
+        let verId = match[1];
+        try { verId = decodeURIComponent(verId); } catch(_) {}
+        const numMatch = verId.match(/v?(\d+)$/i);
+        return numMatch ? `编辑版本 v${numMatch[1]}` : '编辑版本';
+    }
+    return '';
+}
+function canvasAssetDisplayName(item){
+    const rawName = String(item?.name || '').trim();
+    if(rawName && !/^\/api\//i.test(rawName) && !/^https?:\/\/[^/]+\/api\//i.test(rawName)){
+        return rawName;
+    }
+    const versionLabel = canvasAssetVersionLabel(item);
+    const kindLabel = canvasAssetKindLabel(item);
+    return versionLabel ? `${kindLabel}资产（${versionLabel}）` : `${kindLabel}资产`;
+}
+function canvasAssetSummaryBadge(item){
+    const displayName = canvasAssetDisplayName(item);
+    const versionLabel = canvasAssetVersionLabel(item);
+    const kindLabel = canvasAssetKindLabel(item);
+    const parts = [displayName];
+    if(versionLabel && !displayName.includes(versionLabel)) parts.push(versionLabel);
+    else parts.push(kindLabel);
+    return parts.join(' · ');
+}
 function canvasAssetViewSubtitle(items){
     const canvas = activeCanvasAssetCanvas();
-    if(canvas) return `${canvasKindLabel(canvas.kind)} / ${items.length} 个资产 / ${escapeHtml(canvasAssetSortLabel())}`;
-    const activeCat = activeCanvasAssetCategoryInfo();
-    return `${Number(activeCat.canvas_count || 0)} 个画布 / ${items.length} 个资产 / ${escapeHtml(canvasAssetSortLabel())}`;
+    if(canvas) return `${canvasKindLabel(canvas.kind)} · 含 ${items.length} 个资产 / ${escapeHtml(canvasAssetSortLabel())}`;
+    const canvasCount = canvasAssetsForCategory(activeCanvasAssetCategory).length;
+    return `共 ${canvasCount} 个画布 · 含 ${items.length} 个资产 / ${escapeHtml(canvasAssetSortLabel())}`;
 }
 function canvasAssetKindLabel(item){
     const map = {
@@ -123,8 +192,8 @@ function currentCanvasAssetItems(){
         ].join(' ').toLowerCase().includes(q);
     });
     list = list.slice();
-    const byTime = item => Number(item.canvas_updated_at || item.created_at || 0);
-    const byCanvasName = (a, b) => String(a.canvas_title || '').localeCompare(String(b.canvas_title || ''), 'zh-Hans-CN', {numeric:true, sensitivity:'base'})
+    const byTime = item => canvasAssetTimestampMs(canvasAssetUpdatedAtValue(item));
+    const byCanvasName = (a, b) => String(canvasAssetSourceTitle(a) || '').localeCompare(String(canvasAssetSourceTitle(b) || ''), 'zh-Hans-CN', {numeric:true, sensitivity:'base'})
         || String(a.canvas_id || '').localeCompare(String(b.canvas_id || ''), 'zh-Hans-CN')
         || byTime(b) - byTime(a);
     if(canvasAssetSort === 'canvas_asc') list.sort(byCanvasName);
@@ -143,8 +212,8 @@ function groupCanvasAssetItems(items){
         if(!map.has(key)){
             const group = {
                 key,
-                title:item.canvas_title || '未命名画布',
-                subtitle:`${canvasKindLabel(item.canvas_kind)} / ${formatDate(item.canvas_updated_at || item.created_at)}`,
+                title:canvasAssetSourceTitle(item),
+                subtitle:`${canvasKindLabel(item.canvas_kind)} / ${formatCanvasAssetTime(canvasAssetUpdatedAtValue(item))}`,
                 items:[]
             };
             map.set(key, group);
@@ -200,18 +269,26 @@ function normalizeCanvasAssetState(){
     setSelectedCanvasAssetIds(new Set([...selectedCanvasAssetIds].filter(id => findCanvasAssetItem(id))));
 }
 async function refreshCanvasAssets(){
+    const reqSeq = nextCanvasAssetsRequestSeq();
+    setCanvasAssetsLoading(true);
+    if(activeTab === 'canvas-assets') render();
     try {
         setStatus('正在刷新画布资产...');
         const data = await apiJsonResponse(assetManagerApi.getCanvasAssets());
+        if(!isCurrentCanvasAssetsRequest(reqSeq)) return;
+        setCanvasAssetsLoading(false);
         setCanvasAssetsData({
             categories:Array.isArray(data.categories) ? data.categories : [],
             canvases:Array.isArray(data.canvases) ? data.canvases : [],
             items:Array.isArray(data.items) ? data.items : []
         });
         normalizeCanvasAssetState();
-        render();
+        if(activeTab === 'canvas-assets') render();
         setStatus('画布资产已刷新');
     } catch(err) {
+        if(!isCurrentCanvasAssetsRequest(reqSeq)) return;
+        setCanvasAssetsLoading(false);
+        if(activeTab === 'canvas-assets') render();
         setStatus(err.message || '刷新画布资产失败');
     }
 }
@@ -256,8 +333,7 @@ function renderCanvasAssetsManager(){
             <div class="content-scroll">
                 ${renderCanvasObjectBoard(categoryCanvases)}
                 <div class="asset-grid">
-                    ${groups.map(group => renderCanvasAssetGroup(group)).join('')}
-                    ${categoryCanvases.length ? '' : '<div class="empty-state">当前分类没有可下载的画布资产。可以点击“刷新资源”，或在画布中生成/导入图片、视频、音频后再查看。</div>'}
+                    ${canvasAssetsLoading ? '<div class="empty-state canvas-assets-loading" role="status" aria-live="polite" data-canvas-assets-loading="true">正在加载画布资产…</div>' : `${groups.map(group => renderCanvasAssetGroup(group)).join('')}${categoryCanvases.length ? '' : '<div class="empty-state">当前分类没有可下载的画布资产。可以点击“刷新资源”，或在画布中生成/导入图片、视频、音频后再查看。</div>'}`}
                 </div>
             </div>
         </section>
@@ -300,12 +376,20 @@ function renderCanvasAssetGroup(group){
     </section>`;
 }
 function renderCanvasAssetCard(item){
-    return `<article class="asset-card canvas-asset-card ${item.id === selectedCanvasAssetId ? 'active' : ''}" data-canvas-asset-card="${escapeAttr(item.id)}" tabindex="0" role="button" aria-label="查看 ${escapeAttr(item.name || '画布资产')} 详情">
+    const displayName = canvasAssetDisplayName(item) || item.name || '画布资产';
+    const canvasTitle = canvasAssetSourceTitle(item) || item.canvas_title || '未命名画布';
+    const updatedText = formatCanvasAssetTime(canvasAssetUpdatedAtValue(item));
+    const versionLabel = canvasAssetVersionLabel(item);
+    const metaParts = [canvasAssetKindLabel(item), canvasTitle];
+    if(versionLabel) metaParts.push(versionLabel);
+    if(updatedText && updatedText !== '未知') metaParts.push(updatedText);
+    const metaText = metaParts.join(' · ');
+    return `<article class="asset-card canvas-asset-card ${item.id === selectedCanvasAssetId ? 'active' : ''}" data-canvas-asset-card="${escapeAttr(item.id)}" tabindex="0" role="button" aria-label="查看 ${escapeAttr(displayName)} 详情">
         <input class="asset-card-check" type="checkbox" data-canvas-asset-check="${escapeAttr(item.id)}" ${selectedCanvasAssetIds.has(item.id) ? 'checked' : ''}>
         <div class="asset-thumb canvas-asset-thumb">${assetThumb(item)}${renderCanvasAssetKindBadge(item)}</div>
         <div class="asset-card-body">
-            <div class="asset-card-name" title="${escapeAttr(item.name || '')}">${escapeHtml(item.name || 'canvas asset')}</div>
-            <div class="asset-card-meta">${escapeHtml(canvasAssetKindLabel(item))} · ${escapeHtml(item.canvas_title || '未命名画布')}</div>
+            <div class="asset-card-name" title="${escapeAttr(displayName)}">${escapeHtml(displayName)}</div>
+            <div class="asset-card-meta" title="${escapeAttr(metaText)}">${escapeHtml(metaText)}</div>
         </div>
     </article>`;
 }
@@ -319,6 +403,10 @@ function renderCanvasAssetDetail(item){
     if(!item) return `<div class="panel-head"><div class="panel-title"><strong>画布资产详情</strong><span>选择一个画布资产查看详情</span></div></div><div class="detail-scroll"><div class="detail-empty"><i data-lucide="layout-dashboard"></i><span>暂无画布资产</span></div></div>`;
     const kind = assetKind(item);
     const canPreview = ['image','video'].includes(kind);
+    const displayName = canvasAssetDisplayName(item);
+    const canvasTitle = canvasAssetSourceTitle(item);
+    const updatedText = formatCanvasAssetTime(canvasAssetUpdatedAtValue(item));
+    const summaryBadge = canvasAssetSummaryBadge(item);
     return `
         <div class="panel-head">
             <div class="panel-title"><strong>画布资产详情</strong><span>${escapeHtml(canvasAssetKindLabel(item))}</span></div>
@@ -336,16 +424,16 @@ function renderCanvasAssetDetail(item){
                     : `<div class="detail-media-frame">${assetThumb(item)}</div>`}
             </div>
             <div class="detail-body">
-                <div class="detail-name">${escapeHtml(item.name || '画布资产')}</div>
+                <div class="detail-name">${escapeHtml(displayName)}</div>
                 <div class="detail-meta-grid">
                     <div class="detail-meta"><span>类型</span><strong>${escapeHtml(canvasAssetKindLabel(item))}</strong></div>
                     <div class="detail-meta"><span>画布分类</span><strong>${escapeHtml(canvasKindLabel(item.canvas_kind))}</strong></div>
-                    <div class="detail-meta"><span>来源画布</span><strong title="${escapeAttr(item.canvas_title || '')}">${escapeHtml(item.canvas_title || '未命名画布')}</strong></div>
-                    <div class="detail-meta"><span>更新时间</span><strong>${escapeHtml(formatDate(item.canvas_updated_at || item.created_at))}</strong></div>
+                    <div class="detail-meta"><span>来源画布</span><strong title="${escapeAttr(canvasTitle)}">${escapeHtml(canvasTitle)}</strong></div>
+                    <div class="detail-meta"><span>更新时间</span><strong>${escapeHtml(updatedText)}</strong></div>
                     <div class="detail-meta"><span>来源节点</span><strong title="${escapeAttr(item.node_title || item.node_type || '')}">${escapeHtml(item.node_title || item.node_type || '节点')}</strong></div>
                     <div class="detail-meta"><span>节点类型</span><strong>${escapeHtml(item.node_type || '-')}</strong></div>
                 </div>
-                <div class="detail-url">${escapeHtml(item.url || '')}</div>
+                <div class="detail-url detail-asset-label" title="${escapeAttr(summaryBadge)}">${escapeHtml(summaryBadge)}</div>
             </div>
         </div>
     `;
@@ -518,11 +606,19 @@ GW_DEFERRED['canvas'] = {
 };
 
 export {
+    canvasAssetDisplayName,
     canvasAssetKindLabel,
+    canvasAssetSourceTitle,
+    canvasAssetViewSubtitle,
     currentCanvasAssetItems,
     detailImageEditorCanvasPoint,
     drawDetailImageEditorCanvas,
+    formatCanvasAssetTime,
     normalizeCanvasAssetState,
+    refreshCanvasAssets,
+    renderCanvasAssetCard,
+    renderCanvasAssetDetail,
     renderCanvasAssetKindBadge,
+    renderCanvasAssetsManager,
     updateDetailImageEditorCanvasVersion,
 };
