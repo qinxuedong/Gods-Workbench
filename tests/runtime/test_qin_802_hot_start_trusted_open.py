@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import json
 import socket
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -136,7 +138,7 @@ def test_hot_start_concurrent_tickets_distinct_and_redeem_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """进程并发 + 持久化冷读：多次热启动签发独立 jti，在跑后端可原子兑换且防重放。"""
+    """连续多次热启动签票独立性 + 持久化冷读：同进程顺序触发多次热启动签发独立 jti，在跑后端可原子兑换且防重放。"""
     _configure_isolated_env(monkeypatch, tmp_path)
     server, port, _ = _start_http_server(json.dumps(_HEALTHY_GW_PAYLOAD).encode("utf-8"))
     opened_urls: list[str] = []
@@ -185,6 +187,10 @@ def test_hot_start_concurrent_tickets_distinct_and_redeem_once(
     [
         (b'{"status":"ok"}', 200),
         (b'{"status":"ok","mode":"other","auth_mode":"local_account","release_authorized":true,"frozen_contracts":false}', 200),
+        (b'{"status":"ok","mode":"cleanroom","auth_mode":"local_account","frozen_contracts":false}', 200),
+        (b'{"status":"ok","mode":"cleanroom","auth_mode":"local_account","release_authorized":"true","frozen_contracts":false}', 200),
+        (b'{"status":"ok","mode":"cleanroom","auth_mode":"local_account","release_authorized":true}', 200),
+        (b'{"status":"ok","mode":"cleanroom","auth_mode":"local_account","release_authorized":true,"frozen_contracts":0}', 200),
         (b"plain text foreign server", 200),
         (b'{"status":"error","mode":"cleanroom"}', 503),
     ],
@@ -263,31 +269,64 @@ def test_hot_start_unresponsive_port_preserves_lock_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """陈旧锁（持有者存活但无响应）：绝不删锁、绝不接管、绝不签票。"""
+    """陈旧锁（持有者存活但无响应）：独立子进程真实持有 .gw-data.lock 且不监听端口时，绝不删锁、绝不接管、绝不签票、不唤起浏览器。"""
     data_dir = _configure_isolated_env(monkeypatch, tmp_path)
     data_dir.mkdir(parents=True, exist_ok=True)
-    lock_file = data_dir / ".gw.lock"
-    lock_file.write_text('{"pid": 99999}', encoding="utf-8")
+    lock_file = data_dir / ".gw-data.lock"
     dead_port = _free_loopback_port()
 
-    monkeypatch.setattr(
-        storage,
-        "acquire_data_dir_lock",
-        lambda _root: (_ for _ in ()).throw(storage.DataDirLockedError("LOCK_HELD")),
+    holder_code = (
+        "import sys; "
+        "from pathlib import Path; "
+        "from gw.core.storage import acquire_data_dir_lock; "
+        "lock = acquire_data_dir_lock(Path(sys.argv[1])); "
+        "print('LOCKED', flush=True); "
+        "sys.stdin.readline(); "
+        "lock.release()"
     )
-    issued: list[str] = []
-    monkeypatch.setattr(
-        trusted_local,
-        "issue_bootstrap_ticket",
-        lambda: (issued.append("called") or "should-not-happen"),
+    holder = subprocess.Popen(
+        [sys.executable, "-c", holder_code, str(data_dir)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
+    try:
+        ready = holder.stdout.readline().strip() if holder.stdout else ""
+        assert ready == "LOCKED", f"lock holder failed: {holder.stderr.read() if holder.stderr else ''}"
+        assert lock_file.exists()
 
-    with pytest.raises(SystemExit) as exc_info:
-        run.main(["--test", "--open-browser", "--port", str(dead_port)])
+        issued: list[str] = []
+        opened: list[str] = []
+        monkeypatch.setattr(
+            trusted_local,
+            "issue_bootstrap_ticket",
+            lambda: (issued.append("called") or "should-not-happen"),
+        )
+        monkeypatch.setattr(run.webbrowser, "open", lambda url: (opened.append(url) or True))
 
-    assert exc_info.value.code != 0
-    assert lock_file.exists()
-    assert issued == []
+        with pytest.raises(SystemExit) as exc_info:
+            run.main(["--test", "--open-browser", "--port", str(dead_port)])
+
+        assert exc_info.value.code != 0
+        assert lock_file.exists()
+        with pytest.raises(storage.DataDirLockedError):
+            storage.acquire_data_dir_lock(data_dir)
+        assert issued == []
+        assert opened == []
+        assert not (tmp_path / "auth" / "trusted_local.pending").exists()
+    finally:
+        if holder.stdin:
+            try:
+                holder.stdin.write("stop\n")
+                holder.stdin.flush()
+            except OSError:
+                pass
+        try:
+            holder.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            holder.kill()
+            holder.wait(timeout=5)
 
 
 def test_lock_conflict_without_open_browser_still_errors(
