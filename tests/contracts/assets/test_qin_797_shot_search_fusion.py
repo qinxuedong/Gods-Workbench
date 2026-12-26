@@ -566,6 +566,153 @@ def test_route_exact_filename_asset_demotes_zero_lexical_sibling_shot_when_anoth
     assert unrelated_sibling["score"] < 0.010
 
 
+def test_route_exact_filename_with_all_shots_zero_lexical_keeps_exact_boost(
+    monkeypatch,
+):
+    """M4 回归护栏（T-3）：精确文件名资产全部分镜零词面命中时（not any_shot_lexical_hit）仍保留精确提权。"""
+    qvec = _unit_vec(9)
+    _enable_stub_clip(monkeypatch, qvec)
+    client = TestClient(create_app())
+
+    exact_id = _import_asset(
+        client,
+        {
+            "name": "QLZPineScript0042.mp4",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 10.0,
+            "tags": [],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 10.0,
+                "video_segments": [
+                    {
+                        "start_sec": 0.0,
+                        "end_sec": 5.0,
+                        "tags": ["weekly", "meeting"],
+                        "summary": "office whiteboard notes",
+                    },
+                    {
+                        "start_sec": 5.0,
+                        "end_sec": 10.0,
+                        "tags": ["planning"],
+                        "summary": "budget review discussion",
+                    },
+                ],
+            },
+        },
+    )
+    target_id = _import_asset(
+        client,
+        {
+            "name": "visual_zzz_sample.mov",
+            "kind": "video",
+            "frame_rate": 25.0,
+            "duration": 6.0,
+            "tags": [],
+            "metadata": {
+                "frame_rate": 25.0,
+                "duration": 6.0,
+                "video_segments": [
+                    {"start_sec": 0.0, "end_sec": 3.0, "tags": [], "summary": ""},
+                    {"start_sec": 3.0, "end_sec": 6.0, "tags": [], "summary": ""},
+                ],
+            },
+        },
+    )
+
+    db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with SQLiteVecEngine(db_path) as engine:
+        engine.set_index_metadata(
+            model_id=DEFAULT_MODEL_ID,
+            model_version="v1",
+            dimensions=engine.dimensions,
+            quantization="float32",
+        )
+        engine.batch_upsert_documents(
+            [
+                {
+                    "asset_id": exact_id,
+                    "title": "QLZPineScript0042.mp4",
+                    "content": "",
+                    "tags": [],
+                },
+                {
+                    "asset_id": target_id,
+                    "title": "visual_zzz_sample.mov",
+                    "content": "",
+                    "tags": [],
+                },
+            ]
+        )
+        engine.batch_upsert_shots(
+            [
+                {
+                    "asset_id": exact_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 5.0,
+                    "content_hash": "e" * 63 + "0",
+                },
+                {
+                    "asset_id": exact_id,
+                    "root_id": "r1",
+                    "shot_index": 1,
+                    "start_sec": 5.0,
+                    "end_sec": 10.0,
+                    "content_hash": "e" * 63 + "1",
+                },
+                {
+                    "asset_id": target_id,
+                    "root_id": "r1",
+                    "shot_index": 0,
+                    "start_sec": 0.0,
+                    "end_sec": 3.0,
+                    "content_hash": "t" * 63 + "0",
+                },
+                {
+                    "asset_id": target_id,
+                    "root_id": "r1",
+                    "shot_index": 1,
+                    "start_sec": 3.0,
+                    "end_sec": 6.0,
+                    "content_hash": "t" * 63 + "1",
+                },
+            ]
+        )
+        _seed_shot_vectors(
+            monkeypatch,
+            engine,
+            [(target_id, 0, 0.0, 3.0, "t" * 63 + "0", qvec)],
+        )
+
+    resp = client.get(
+        SHOT_API, params={"q": "QLZPineScript0042.mp4", "limit": 20}, headers=AUTH
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    assert payload["vector_track_degraded"] is False
+    items = payload["items"]
+    keys = [(it["asset_id"], it["shot_index"]) for it in items]
+    assert keys[0] == (exact_id, 0)
+    assert (exact_id, 1) in keys
+    assert (target_id, 0) in keys
+    assert keys.index((target_id, 0)) > keys.index((exact_id, 1))
+
+    for shot_idx in (0, 1):
+        hit = next(
+            it for it in items if (it["asset_id"], it["shot_index"]) == (exact_id, shot_idx)
+        )
+        assert hit["score"] > 0.045
+
+    t_shot0 = next(
+        it for it in items if (it["asset_id"], it["shot_index"]) == (target_id, 0)
+    )
+    assert t_shot0["score"] > 0.035
+
+
 def test_route_exact_filename_match_stays_top_for_both_shot_video_and_static_image(
     monkeypatch,
 ):
