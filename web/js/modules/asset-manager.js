@@ -11901,12 +11901,24 @@ window.addEventListener('gw:asset-structure-reference-canvas-open', event => {
         setStatus(err.message || '无法打开结构参考画布');
     }
 });
+let fullscreenEscapeKeyDown = false;
 let nativeFullscreenExitAbsorbEscape = false;
 function markFullscreenViewerExited({ fromNativeFullscreenChange = false } = {}){
-    nativeFullscreenExitAbsorbEscape = Boolean(fromNativeFullscreenChange);
+    nativeFullscreenExitAbsorbEscape = Boolean(fromNativeFullscreenChange && fullscreenEscapeKeyDown);
 }
+document.addEventListener('keydown', event => {
+    if(event.key === 'Escape' && (registryFullscreenViewerState || document.fullscreenElement?.closest?.('.gw-asset-fsviewer'))){
+        fullscreenEscapeKeyDown = true;
+    } else if(event.key !== 'Escape'){
+        fullscreenEscapeKeyDown = false;
+        nativeFullscreenExitAbsorbEscape = false;
+    }
+}, true);
 document.addEventListener('keyup', event => {
-    if(event.key === 'Escape') nativeFullscreenExitAbsorbEscape = false;
+    if(event.key === 'Escape'){
+        fullscreenEscapeKeyDown = false;
+        nativeFullscreenExitAbsorbEscape = false;
+    }
 }, true);
 function isDetailMediaCanvasMode(type=null){
     if(!detailViewerState.open) return false;
@@ -11933,6 +11945,8 @@ function closeDetailPreview(force=false){
         return false;
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
+    fullscreenEscapeKeyDown = false;
+    nativeFullscreenExitAbsorbEscape = false;
     if(registryFullscreenViewerState){
         gwCallNow('preview', 'closeRegistryAssetFullscreenViewer', { restoreFocus: false });
     }
@@ -13080,6 +13094,7 @@ document.addEventListener('keydown', event => {
             if(document.fullscreenElement || registryFullscreenViewerState) return;
             if(nativeFullscreenExitAbsorbEscape){
                 nativeFullscreenExitAbsorbEscape = false;
+                fullscreenEscapeKeyDown = false;
                 event.preventDefault();
                 return;
             }
@@ -13214,7 +13229,7 @@ document.addEventListener('keydown', event => {
             gwCall('preview', 'toggleDetailVideoFullscreen');
             return;
         }
-        if(['image','video'].includes(detailType) && !isDetailMediaCanvasMode(detailType) && !interactiveTarget && event.key === 'Enter'){
+        if(['image','video'].includes(detailType) && !isDetailMediaCanvasMode(detailType) && !interactiveTarget && !event.repeat && event.key === 'Enter'){
             event.preventDefault();
             const currentDetailItem = detailViewerState.items[detailViewerState.index] || detailViewerItem(detailViewerState.source, detailViewerState.id);
             if(currentDetailItem){

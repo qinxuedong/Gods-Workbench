@@ -197,8 +197,10 @@ button { border:0; cursor:pointer; }
 .asset-card { position:relative; min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; transition:border-color .14s ease, box-shadow .14s ease, transform .14s ease; }
 .asset-card:focus-visible,.prompt-row:focus-visible,.prompt-card:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
 .asset-card:hover { border-color:var(--line-2); box-shadow:0 12px 24px var(--shadow); transform:translateY(-1px); }
-.asset-card.active { border-color:var(--gold-dark,#b08a3e); box-shadow:0 0 0 2px rgba(176,138,62,.42), 0 10px 22px var(--shadow); }
-body.theme-dark .asset-card.active { border-color:var(--gold-primary,#dfc384); box-shadow:0 0 0 2px rgba(223,195,132,.52), 0 12px 26px rgba(0,0,0,.55); }
+.asset-card.active { border-color:var(--gold-dark,rgb(146 98 20)); box-shadow:0 0 0 2px rgb(146 98 20 / .48), 0 10px 22px var(--shadow); }
+body.theme-dark .asset-card.active { border-color:var(--gold-primary,rgb(244 218 152)); box-shadow:0 0 0 2px rgb(244 218 152 / .55), 0 12px 26px rgb(0 0 0 / .55); }
+html:not([data-theme="light"]) body.gw-signal.gw-page--asset-manager .registry-content article.asset-card.registry-card.active { border-color:rgb(244 218 152) !important; box-shadow:0 0 0 2px rgb(244 218 152 / .65), 0 0 16px rgb(223 195 132 / .36), inset 0 1px rgb(255 255 255 / .18) !important; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content article.asset-card.registry-card.active { border-color:rgb(146 98 20) !important; box-shadow:0 0 0 2px rgb(146 98 20 / .48), 0 8px 18px rgb(45 42 34 / .18) !important; }
 .asset-card-check { position:absolute; left:8px; top:8px; z-index:2; width:16px; height:16px; accent-color:var(--strong); }
 .asset-thumb { position:relative; width:100%; aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; background:var(--soft); overflow:hidden; }
 .asset-thumb img,.asset-thumb video { width:100%; height:100%; object-fit:cover; display:block; }

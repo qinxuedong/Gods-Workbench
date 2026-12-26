@@ -8,6 +8,7 @@ import { createAssetViewHost } from './qin-602-asset-view-harness.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ASSETS_HTML = fs.readFileSync(path.join(ROOT, 'web/pages/assets.html'), 'utf8');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'web/pages/index.html'), 'utf8');
+const ASSET_MANAGER_CSS = fs.readFileSync(path.join(ROOT, 'web/css/pages/asset-manager.css'), 'utf8');
 
 const wait = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -139,7 +140,8 @@ function installDomShims(doc) {
     if (doc._listeners instanceof Map) {
         for (const [type, setOrList] of doc._listeners.entries()) {
             for (const fn of setOrList) {
-                recordListener(type, fn, false);
+                const isCaptureTracker = String(fn).includes('fullscreenEscapeKeyDown');
+                recordListener(type, fn, isCaptureTracker);
             }
         }
     }
@@ -267,6 +269,18 @@ test('AC2：assets.html 与 index.html 嵌入式 iframe 具备 fullscreen 权限
     assert.ok(indexIframe, 'index.html 包含 .directory-settings-frame iframe');
     assert.match(indexIframe[0], /\ballow="[^"]*fullscreen[^"]*"/, 'index.html iframe 含 allow="fullscreen"');
     assert.match(indexIframe[0], /\ballowfullscreen\b/, 'index.html iframe 含 allowfullscreen');
+
+    // AC1 卡片 .active 外框增强必须高于 asset-vault.css 的 !important 规则（暗/亮双主题）
+    assert.match(
+        ASSET_MANAGER_CSS,
+        /html:not\(\[data-theme="light"\]\)\s+body\.gw-signal\.gw-page--asset-manager\s+\.registry-content\s+article\.asset-card\.registry-card\.active\s*\{[^}]*border-color:[^;]+!important;[^}]*box-shadow:[^;]+!important;/,
+        'asset-manager.css 暗色主网格 .registry-card.active 规则必须以更高权重 + !important 覆盖 asset-vault.css',
+    );
+    assert.match(
+        ASSET_MANAGER_CSS,
+        /html\[data-theme="light"\]\s+body\.gw-signal\.gw-page--asset-manager\s+\.registry-content\s+article\.asset-card\.registry-card\.active\s*\{[^}]*border-color:[^;]+!important;[^}]*box-shadow:[^;]+!important;/,
+        'asset-manager.css 亮色主网格 .registry-card.active 规则必须以更高权重 + !important 覆盖 asset-vault.css',
+    );
 });
 
 test('AC1：单开图片/视频默认进入轻量快速预览抽屉，屏蔽画布快捷键（含 Ctrl+C），顶栏全屏与编排按钮真实可点击', async t => {
@@ -464,7 +478,7 @@ test('AC2 补充：原生 fullscreenchange 同帧去重、全屏 E 保留抽屉�
         else delete proto.requestFullscreen;
     });
 
-    // A) 原生 fullscreenchange 退出后同帧残留 Esc 被吸收一次，随后零延迟显式 Esc 正常关抽屉
+    // A1) R2 必改 1：非键盘原生 fullscreenchange 退出（如浏览器退出按钮/OS手势/脚本 exitFullscreen）不得吞掉后续独立 Esc
     await host.main.gwCall('preview', 'showDetailPreview', 'registry', items[0].id, { items, returnFocus: card });
     await wait(20);
     doc.dispatchEvent(keyEvent('Enter', { target: doc.querySelector('.asset-detail-viewer-page') }));
@@ -476,11 +490,58 @@ test('AC2 补充：原生 fullscreenchange 同帧去重、全屏 E 保留抽屉�
 
     doc.fullscreenElement = null;
     doc.dispatchEvent({ type: 'fullscreenchange', target: doc });
+    assert.equal(Boolean(doc.querySelector('[data-gw-asset-fsviewer]')), false, '非键盘 fullscreenchange 卸载全屏层');
+    assert.equal(host.main.detailViewerState.open, true, '非键盘原生退出后详情抽屉保持打开');
     doc.dispatchEvent(keyEvent('Escape', { target: doc.querySelector('.asset-detail-viewer-page'), repeat: false }));
-    assert.equal(Boolean(doc.querySelector('[data-gw-asset-fsviewer]')), false, 'fullscreenchange 卸载全屏层');
-    assert.equal(host.main.detailViewerState.open, true, '原生退出同帧残留 Esc 被吸收，抽屉不被误关');
+    assert.equal(host.main.detailViewerState.open, false, 'R2 必改 1：非键盘原生退出后，首次独立 Esc 必须一次关闭抽屉');
+    assert.equal(doc.activeElement === card, true, 'R2 必改 1：一次关闭抽屉后焦点精准返还给原卡');
+
+    // A2) R2 必改 1：非键盘原生退出 -> 鼠标关闭抽屉 -> 重新打开抽屉 -> 首次 Esc 必须一次关闭
+    card.focus();
+    await host.main.gwCall('preview', 'showDetailPreview', 'registry', items[0].id, { items, returnFocus: card });
+    await wait(20);
+    doc.dispatchEvent(keyEvent('Enter', { target: doc.querySelector('.asset-detail-viewer-page') }));
+    await wait(20);
+    doc.fullscreenElement = null;
+    doc.dispatchEvent({ type: 'fullscreenchange', target: doc });
+    const closeBtn = doc.querySelector('[data-detail-viewer-close]');
+    if (closeBtn) doc.dispatchEvent(clickEvent(closeBtn));
+    else host.main.closeDetailPreview();
+    assert.equal(host.main.detailViewerState.open, false, '鼠标关闭抽屉成功');
+    await host.main.gwCall('preview', 'showDetailPreview', 'registry', items[0].id, { items, returnFocus: card });
+    await wait(20);
     doc.dispatchEvent(keyEvent('Escape', { target: doc.querySelector('.asset-detail-viewer-page'), repeat: false }));
-    assert.equal(host.main.detailViewerState.open, false, '原生退出吸收一次后，下一次显式 Esc 立即关闭抽屉');
+    assert.equal(host.main.detailViewerState.open, false, 'R2 必改 1：跨鼠标关闭重开抽屉后，首次 Esc 不得被旧标志吞掉');
+
+    // A3) 物理 Esc 配对原生 fullscreenchange：全屏期物理 Esc 按下并触发 fullscreenchange 时，同帧残留 Esc 仅吸收一次，随后独立 Esc 正常关抽屉
+    card.focus();
+    await host.main.gwCall('preview', 'showDetailPreview', 'registry', items[0].id, { items, returnFocus: card });
+    await wait(20);
+    doc.dispatchEvent(keyEvent('Enter', { target: doc.querySelector('.asset-detail-viewer-page') }));
+    await wait(20);
+    fsOverlay = doc.querySelector('[data-gw-asset-fsviewer]');
+    assert.ok(fsOverlay);
+    // 模拟浏览器在物理 Esc keydown 期间退出原生全屏并派发 fullscreenchange
+    const savedExit = doc.exitFullscreen;
+    doc.exitFullscreen = () => {
+        exitFullscreenCalls += 1;
+        doc.fullscreenElement = null;
+        return Promise.resolve();
+    };
+    // 模拟浏览器在物理 Esc keydown 期间退出原生全屏并派发 fullscreenchange：
+    // 先由捕获期追踪器观测到全屏内物理 Esc 按下，随后在 keyup 前浏览器派发 fullscreenchange
+    const preFsEsc = keyEvent('Escape', { target: fsOverlay, repeat: false });
+    preFsEsc.stopImmediatePropagation();
+    doc.dispatchEvent(preFsEsc);
+    doc.fullscreenElement = null;
+    doc.dispatchEvent({ type: 'fullscreenchange', target: doc });
+    doc.exitFullscreen = savedExit;
+    assert.equal(Boolean(doc.querySelector('[data-gw-asset-fsviewer]')), false, '物理 Esc 配对 fullscreenchange 卸载全屏层');
+    doc.dispatchEvent(keyEvent('Escape', { target: doc.querySelector('.asset-detail-viewer-page'), repeat: false }));
+    assert.equal(host.main.detailViewerState.open, true, '物理 Esc 配对原生退出同帧残留 Esc 被吸收一次，抽屉不被误关');
+    doc.dispatchEvent(keyEvent('Escape', { type: 'keyup', target: doc.querySelector('.asset-detail-viewer-page') }));
+    doc.dispatchEvent(keyEvent('Escape', { target: doc.querySelector('.asset-detail-viewer-page'), repeat: false }));
+    assert.equal(host.main.detailViewerState.open, false, '物理 Esc 吸收一次后，下一次独立 Esc 立即关闭抽屉');
 
     // B) M2 护栏：全屏态真实派发 E 键进入单图编辑器，必须保留原抽屉 3 项 items 与 returnFocus
     card.focus();
