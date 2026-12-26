@@ -6661,17 +6661,21 @@ function registryIndexPollIntervalMs(){
     if(typeof document !== 'undefined' && document.hidden) return REGISTRY_INDEX_POLL_HIDDEN_MS;
     return activeIndexJobState ? REGISTRY_INDEX_POLL_VISIBLE_MS : REGISTRY_INDEX_POLL_IDLE_VISIBLE_MS;
 }
+const REGISTRY_INDEX_TERMINAL_STATUS_RE = /^(?:已自动索引\s+\d+|素材库[“"].+[”"]索引(?:完成|失败)|上次索引已中断|后台索引(?:失败|已取消|已结束))/;
+function isIndexTerminalStatusText(rawText=''){
+    return REGISTRY_INDEX_TERMINAL_STATUS_RE.test(String(rawText || '').trim());
+}
 function resolveEffectiveStatusOptions(text='准备就绪', options={}){
     const opts = (options && typeof options === 'object') ? {...options} : {};
     const rawText = typeof text === 'string' ? text.trim() : '';
     const isEnrichProgress = /已入库，补齐中/.test(rawText);
     const isIndexSticky = Boolean(opts.indexSticky) || isEnrichProgress;
-    const isForceClear = Boolean(opts.forceClearIndex);
-    if(isForceClear){
+    const isTerminalRelease = Boolean(opts.forceClearIndex) || isIndexTerminalStatusText(rawText);
+    if(isTerminalRelease){
         if(!opts.phase) opts.phase = 'done';
         return opts;
     }
-    if(isIndexSticky || (activeIndexJobState && (!rawText || rawText === '准备就绪'))){
+    if(isIndexSticky || activeIndexJobState){
         opts.phase = 'progress';
         return opts;
     }
@@ -6681,17 +6685,20 @@ function resolveEffectiveStatusText(text='准备就绪', options={}){
     const rawText = typeof text === 'string' ? text.trim() : '';
     const isEnrichProgress = /已入库，补齐中/.test(rawText);
     const isIndexSticky = Boolean(options?.indexSticky) || isEnrichProgress;
-    const isForceClear = Boolean(options?.forceClearIndex);
-    if(isForceClear){
+    const isTerminalRelease = Boolean(options?.forceClearIndex) || isIndexTerminalStatusText(rawText);
+    if(isTerminalRelease){
         clearActiveIndexJobState();
-    } else if(isIndexSticky && rawText){
+        return rawText || '准备就绪';
+    }
+    if(isIndexSticky && rawText){
         if(activeIndexJobState){
             activeIndexJobState.stickyText = rawText;
         } else if(isEnrichProgress){
             updateActiveIndexJobProgress('', '素材库', 'running', 0, rawText);
         }
+        return rawText;
     }
-    if(!isForceClear && !isIndexSticky && activeIndexJobState && (!rawText || rawText === '准备就绪')){
+    if(activeIndexJobState){
         return activeIndexJobState.stickyText || `后台索引中：已扫描 ${Number(activeIndexJobState.scanned || 0)} 项`;
     }
     return rawText || '准备就绪';

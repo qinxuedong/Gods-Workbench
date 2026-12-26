@@ -215,10 +215,14 @@ test('AC1 2000ms 慢 /status 下真实顶栏 4000ms TTL 不回落准备就绪，
         assert.equal(activeSnap.phase, 'progress', '运行中索引必须以 phase=progress 进入顶栏引擎');
         assert.equal(activeSnap.text, '后台索引中：已扫描 1200 项');
 
-        // 模拟其他模块调用 setStatus('准备就绪')：不得覆盖进行中提示或把 phase 降回 idle
+        // 模拟其他模块调用 setStatus('准备就绪') 及普通非空浏览文案：均不得覆盖进度或进入 done 4000ms TTL
         host.main.setStatus('准备就绪');
         assert.equal(engine.snapshot().phase, 'progress');
         assert.equal(engine.snapshot().text, '后台索引中：已扫描 1200 项');
+
+        host.main.setStatus('普通浏览提示：已加载 24 项');
+        assert.equal(engine.snapshot().phase, 'progress', '运行期间普通非空 setStatus 不得把顶栏切入 done TTL');
+        assert.equal(engine.snapshot().text, '后台索引中：已扫描 1200 项', '运行期间普通非空 setStatus 不得覆盖常驻进度文案');
 
         // 切入 2000ms 慢响应，跨过真实 4000ms GW_TOPBAR_TTL（总等待 4600ms）
         phase = 'running_slow';
@@ -227,9 +231,9 @@ test('AC1 2000ms 慢 /status 下真实顶栏 4000ms TTL 不回落准备就绪，
         assert.equal(afterTtlSnap.phase, 'progress', '超过 4000ms TTL 后慢响应期间仍须保持 progress');
         assert.notEqual(afterTtlSnap.text, '准备就绪', '运行中绝不得回落到准备就绪');
         assert.match(afterTtlSnap.text, /^后台索引中：已扫描 (1200|2400) 项$/);
-        // 确认整个慢响应窗口内从未回落到 idle/准备就绪
-        const droppedToIdle = history.some(item => item.phase === 'idle' && item.text === '准备就绪');
-        assert.equal(droppedToIdle, false, '运行期间历史上不得闪退回准备就绪');
+        // 确认整个慢响应窗口内从未切入 done 或回落到 idle/准备就绪
+        const droppedToIdleOrDone = history.some(item => item.phase === 'idle' || item.phase === 'done' || item.text === '准备就绪');
+        assert.equal(droppedToIdleOrDone, false, '运行期间历史上不得进入 done TTL 或闪退回准备就绪');
 
         // 切后台：记录随后 scheduleNextRegistryAutoPoll 的延时应为 12000ms
         globalThis.setTimeout = (fn, ms, ...rest) => {
