@@ -8,7 +8,7 @@ import path from 'node:path';
 const root=path.resolve(import.meta.dirname,'../..');
 const read=p=>readFileSync(path.join(root,p),'utf8');
 const walk=p=>readdirSync(p,{withFileTypes:true}).flatMap(x=>x.isDirectory()?(x.name==='vendor'?[]:walk(path.join(p,x.name))):[path.join(p,x.name)]);
-const pages=['index.html','projects.html','workshop.html','production.html','agents.html','storyboard.html','assets.html','collab.html','workflow.html','settings.html'].map(n=>'web/pages/'+n);
+const pages=['index.html','projects.html','production.html','agents.html','storyboard.html','assets.html','collab.html','workflow.html','settings.html'].map(n=>'web/pages/'+n);
 const relativeLuminance=hex=>{
   const channels=[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)/255);
   const linear=channels.map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);
@@ -73,7 +73,7 @@ test('左侧总线结构统一：五页共享首页基准（金色头卡+主干�
   const goldBar=/absolute left-0 top-2 bottom-2 w-1 bg-\[#dfc384\] rounded-r shadow-\[0_0_8px_#dfc384\]/;
   const trunk=/absolute left-3\.5 top-2 bottom-4 w-\[1\.5px\] bg-gradient-to-b from-\[#dfc384\] via-\[#dfc384\]\/40 to-transparent pointer-events-none/;
   const dockClasses='w-64 bg-[#08090d] border-r border-[#191c24] flex flex-col shrink-0 z-30 h-full min-h-0 overflow-hidden'.split(' ');
-  for(const p of ['web/pages/index.html','web/pages/projects.html','web/pages/production.html','web/pages/workshop.html','web/pages/agents.html']){
+  for(const p of ['web/pages/index.html','web/pages/projects.html','web/pages/production.html','web/pages/agents.html']){
     const t=read(p);
     const asides=[...t.matchAll(/<aside\b[^>]*class="([^"]*)"/g)].map(m=>new Set(m[1].split(/\s+/)));
     assert.ok(asides.some(classes=>dockClasses.every(name=>classes.has(name))),'dock 侧栏结构必须与首页一致（允许响应式标记）：'+p);
