@@ -527,20 +527,37 @@ with sync_playwright() as p:
         page.wait_for_function("() => { const s = document.querySelector('.unassigned-inbox-scrim'); return !s || s.hidden || getComputedStyle(s).display === 'none'; }", timeout=5000)
         results["unassigned_inbox_modal_light"] = inbox_modal_check
 
-        # ---- 5. B3: AC3 亮色模式资产总览（真实用户点击交互链路，不手改 class）----
-        page.wait_for_function("() => document.querySelectorAll('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry=\"registry\"])').length > 0", timeout=10000)
-        # 先点击侧栏其他分类取消总览选中态
-        page.locator('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry="registry"])').first.click()
+        # ---- 5. B3: AC3 亮色模式资产总览（等待内嵌页桥接就绪后走真实用户点击交互链路，不依赖未就绪兜底）----
+        def wait_asset_vault_ready(target_page):
+            target_page.wait_for_function("""() => {
+                const frame = document.getElementById('assetVaultFrame');
+                const cw = frame && frame.contentWindow;
+                const doc = frame && frame.contentDocument;
+                const overview = document.getElementById('assetSidebarOverview');
+                const inboxBtn = document.querySelector('#assetCategories [data-asset-tree-entry="mine:inbox"]');
+                return !!(
+                    cw && cw.GWAssetTreeBridge && typeof cw.GWAssetTreeBridge.activate === 'function'
+                    && doc && doc.querySelector('#assetBoardTabs [data-tab="registry"]')
+                    && overview && overview.getAttribute('aria-pressed') === 'true'
+                    && inboxBtn
+                );
+            }""", timeout=15000)
+
+        wait_asset_vault_ready(page)
+        # 先真实点击侧栏「收集箱」入口取消总览选中态（桥接已就绪，验证真实切换而非未就绪报错兜底）
+        page.locator('#assetCategories [data-asset-tree-entry="mine:inbox"]').first.click()
         page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'false'", timeout=5000)
-        page.wait_for_timeout(120)
+        page.wait_for_timeout(150)
         light_inactive = page.evaluate("""() => {
             const card = document.querySelector('#assetVaultSidebar .asset-shell-overview-card');
             const btn = document.getElementById('assetSidebarOverview');
             const icon = btn ? btn.querySelector('svg, i') : null;
             const label = btn ? btn.querySelector('span') : null;
+            const statusEl = document.getElementById('assetVaultStatus');
             return {
                 pressed: btn ? btn.getAttribute('aria-pressed') : null,
                 hasActiveClass: card ? card.classList.contains('is-active') : null,
+                statusText: statusEl ? (statusEl.textContent || '').trim() : '',
                 bg: card ? getComputedStyle(card).backgroundColor : null,
                 border: card ? getComputedStyle(card).borderColor : null,
                 text: label ? getComputedStyle(label).color : null,
@@ -548,6 +565,7 @@ with sync_playwright() as p:
                 iconTag: icon ? icon.tagName.toLowerCase() : null,
             };
         }""")
+        assert "尚未就绪" not in light_inactive["statusText"] and "失败" not in light_inactive["statusText"], f"亮色点击收集箱时桥接未就绪出现告警: {light_inactive}"
         # 再真实点击 #assetSidebarOverview 触发选中态
         page.click("#assetSidebarOverview")
         page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'true'", timeout=5000)
@@ -608,7 +626,7 @@ with sync_playwright() as p:
             first_frame_report[label] = {"frame_count": len(frames), "frame1": frames[0], "frameLast": frames[-1]}
             ff_page.close()
 
-        # 关键防回归探针（覆盖 M3）：模拟外链页面 CSS 尚未到达的加载早期窗口，验证 .asset-boot-skeleton 自身内联规则即浅色
+        # 关键防回归探针（覆盖 M3）：阻断外链页面 CSS 与模块 JS，锁住首屏骨架屏窗口避免 401 覆写 #assetManagerRoot，验证 .asset-boot-skeleton 自身内联规则即浅色
         pre_css_ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         pre_css_page = pre_css_ctx.new_page()
         pre_css_page.add_init_script("""
@@ -616,6 +634,7 @@ with sync_playwright() as p:
             sessionStorage.removeItem('gw_asset_registry_snapshot_v1');
         """)
         pre_css_page.route("**/css/pages/**", lambda route: route.abort())
+        pre_css_page.route("**/js/modules/**", lambda route: route.abort())
         pre_css_page.goto(f"{origin}/static/embeds/asset-manager.html?embedded=1&vault=1", wait_until="domcontentloaded", timeout=30000)
         pre_css_skel = pre_css_page.evaluate("""() => {
             const sk = document.getElementById('assetManagerBootSkeleton');
@@ -623,11 +642,13 @@ with sync_playwright() as p:
             const cs = sk ? getComputedStyle(sk) : null;
             const strong = sk ? sk.querySelector('strong') : null;
             return {
+                present: !!sk,
                 theme: document.documentElement.getAttribute('data-theme'),
                 bg: cs ? cs.backgroundColor : null,
                 strongColor: strong ? getComputedStyle(strong).color : null,
             };
         }""")
+        assert pre_css_skel["present"], f"外链页面 CSS 加载前 #assetManagerBootSkeleton 缺失: {pre_css_skel}"
         assert pre_css_skel["theme"] == "light", f"asset-manager.html 加载早期未初始化 light: {pre_css_skel}"
         assert is_light_rgb(parse_rgb(pre_css_skel["bg"])), f"外链页面 CSS 加载前 .asset-boot-skeleton 闪黑: {pre_css_skel}"
         assert is_dark_rgb(parse_rgb(pre_css_skel["strongColor"])), f"外链 CSS 加载前骨架标题非深色: {pre_css_skel}"
@@ -644,21 +665,24 @@ with sync_playwright() as p:
             localStorage.setItem('theme', 'dark');
         """)
         dark_page.goto(f"{origin}/static/pages/assets.html#gw_trusted={issue_bootstrap_ticket()}", wait_until="domcontentloaded", timeout=30000)
-        dark_page.wait_for_function("() => document.querySelectorAll('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry=\"registry\"])').length > 0", timeout=10000)
-        dark_page.locator('#assetCategories [data-asset-tree-entry]:not([data-asset-tree-entry="registry"])').first.click()
+        wait_asset_vault_ready(dark_page)
+        dark_page.locator('#assetCategories [data-asset-tree-entry="mine:inbox"]').first.click()
         dark_page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'false'", timeout=5000)
-        dark_page.wait_for_timeout(120)
+        dark_page.wait_for_timeout(150)
         dark_inactive = dark_page.evaluate("""() => {
             const frame = document.getElementById('assetVaultFrame');
             const card = document.querySelector('#assetVaultSidebar .asset-shell-overview-card');
             const btn = document.getElementById('assetSidebarOverview');
+            const statusEl = document.getElementById('assetVaultStatus');
             return {
                 theme: document.documentElement.getAttribute('data-theme'),
                 frameBg: frame ? getComputedStyle(frame).backgroundColor : null,
                 pressed: btn ? btn.getAttribute('aria-pressed') : null,
+                statusText: statusEl ? (statusEl.textContent || '').trim() : '',
                 bg: card ? getComputedStyle(card).backgroundColor : null,
             };
         }""")
+        assert "尚未就绪" not in dark_inactive["statusText"] and "失败" not in dark_inactive["statusText"], f"暗色点击收集箱时桥接未就绪出现告警: {dark_inactive}"
         dark_page.click("#assetSidebarOverview")
         dark_page.wait_for_function("() => document.getElementById('assetSidebarOverview')?.getAttribute('aria-pressed') === 'true'", timeout=5000)
         dark_page.wait_for_timeout(120)
