@@ -98,6 +98,24 @@ window.WorkbenchProduction = (function () {
     newEpisodeReturnFocus: null,
     iframeBoundKey: '',
     themeObserver: null,
+    s4ShotsCollapsed: false,
+    s5PollGeneration: 0,
+    s5PollTimers: new Map(),
+    animaticReqSeq: 0,
+    animaticInFlight: false,
+    animaticLastMeta: null,
+    providersReqSeq: 0,
+    videoModelOptions: [],
+    videoModelsLoaded: false,
+    shotGenInFlight: {},
+    i2vInFlight: {},
+    s5VideoTasks: [],
+    s5TaskStatusText: '等待任务提交',
+    exportReqSeq: 0,
+    exportInFlight: {},
+    s6LastExport: null,
+    s6ExportError: '',
+    idempotencyNonce: 0,
     messageListenerBound: false,
     stageDirty: false,
     stageDrafts: {},
@@ -626,10 +644,16 @@ window.WorkbenchProduction = (function () {
     if (monitorEmptyHint) {
       monitorEmptyHint.hidden = Boolean(state.currentShot?.imageUrl);
     }
+
+    renderStageS4ShotsPanel();
+    if (isMonitor) {
+      renderS5S6Panels();
+    }
   }
 
   function resetPipelineRuntimeState() {
     stopOrchestrationPolling();
+    stopS5TaskPolling();
     stopTimeline();
     state.pipelineId = '';
     state.pipelineVersion = 0;
@@ -958,6 +982,10 @@ window.WorkbenchProduction = (function () {
   async function openEpisode(pipelineId, targetStage = 'S1') {
     const pid = String(pipelineId || '').trim();
     if (!pid) return null;
+    stopS5TaskPolling();
+    state.s6LastExport = null;
+    state.s6ExportError = '';
+    state.animaticLastMeta = null;
     const found = (state.projectPipelines || []).find(item => String(item.pipeline_id || item.id || '').trim() === pid);
     if (found) {
       bindPipelineContext(found);
@@ -1362,9 +1390,12 @@ window.WorkbenchProduction = (function () {
         if (s3Count) s3Count.textContent = `${assets.length} 项`;
         s3List.innerHTML = assets.length
           ? assets.map(item => `
-              <div class="p-2 rounded border border-white/10" data-s3-asset-id="${esc(item.id)}">
-                <div class="font-semibold truncate">${esc(item.name)}</div>
-                <div class="font-mono gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">${esc(item.kind)} · v${esc(item.version)} · ${esc(item.status)}</div>
+              <div class="p-2 rounded border border-white/10 flex items-center justify-between gap-2" data-s3-asset-id="${esc(item.id)}">
+                <div class="min-w-0">
+                  <div class="font-semibold truncate">${esc(item.name)}</div>
+                  <div class="font-mono gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));">${esc(item.kind)} · v${esc(item.version)} · ${esc(item.status)}</div>
+                </div>
+                <button type="button" class="hw-btn btn-size-sm shrink-0" data-canvas-refine-btn="S3" data-asset-id="${esc(item.id)}" onclick="WorkbenchProduction.openInCanvas({ stageCode: 'S3', assetId: '${esc(item.id)}', canvasId: '${esc(item.canvas_id || '')}' })">在画布中精修</button>
               </div>
             `).join('')
           : '<div class="col-span-full font-mono gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));" data-s3-empty="true">当前后端 S3 阶段暂无已登记定妆资产（未使用本地示例回落）</div>';
@@ -1372,6 +1403,7 @@ window.WorkbenchProduction = (function () {
         s3Panel.hidden = true;
       }
     }
+    renderStageS4ShotsPanel();
   }
 
   function renderOrchestrationBar() {
@@ -1495,6 +1527,7 @@ window.WorkbenchProduction = (function () {
   async function selectStage(stageCode, { skipFetch = false, confirmDiscard } = {}) {
     const rawUpper = String(stageCode || '').trim().toUpperCase();
     if (rawUpper === 'L0' || rawUpper === 'EPISODES') {
+      stopS5TaskPolling();
       state.activeViewMode = 'L0';
       syncStageUrlParam('L0');
       renderL0Overview();
@@ -1555,9 +1588,17 @@ window.WorkbenchProduction = (function () {
     renderStageEditor({ preserveLocalDraft: false });
     renderViewVisibility();
     if (PRACTICAL_STAGE_SET.has(normalized)) {
+      stopS5TaskPolling();
       syncPracticalIframe(normalized);
-    } else if (MONITOR_STAGE_SET.has(normalized) && hasEpisodesLoadError()) {
-      renderEpisodesLoadErrorState();
+    } else if (MONITOR_STAGE_SET.has(normalized)) {
+      if (hasEpisodesLoadError()) {
+        renderEpisodesLoadErrorState();
+      } else {
+        loadVideoModels();
+        loadVideoTasksColdRead();
+        loadLatestExportColdRead();
+        renderS5S6Panels();
+      }
     }
 
     if (preservedPrevDraftStage) {
@@ -3480,7 +3521,20 @@ window.WorkbenchProduction = (function () {
 
       await loadTimelineManifest(state.pipelineId);
       if (routingSeq !== state.routingRequestSeq) return false;
-      if (state.timelineClips.length) applyTimelineClip(0, { render: false });
+      const requestedShotId = String(params.get('shot_id') || '').trim();
+      const canvasReturned = params.get('canvas_return') === '1';
+      if (state.timelineClips.length) {
+        const matchedClipIdx = requestedShotId
+          ? state.timelineClips.findIndex(item => String(item.shot_id || item.id || '') === requestedShotId)
+          : -1;
+        applyTimelineClip(matchedClipIdx >= 0 ? matchedClipIdx : 0, { render: false });
+      } else if (requestedShotId) {
+        const matchedShot = (state.shotList || []).find(item => String(item.shot_id || item.id || '') === requestedShotId);
+        if (matchedShot) {
+          state.activeShotId = matchedShot.id;
+          bindCurrentShot(matchedShot);
+        }
+      }
 
       if ((!context?.shots?.length && !state.timelineClips.length) || !state.activeShotId) {
         resetReviewState('idle', 'storyboard', []);
@@ -3496,7 +3550,22 @@ window.WorkbenchProduction = (function () {
       renderOrchestrationBar();
       renderViewVisibility();
       if (PRACTICAL_STAGE_SET.has(state.activeViewMode)) {
-        syncPracticalIframe(state.activeViewMode);
+        syncPracticalIframe(state.activeViewMode, { forceReload: canvasReturned });
+      } else if (MONITOR_STAGE_SET.has(state.activeViewMode)) {
+        await Promise.allSettled([
+          loadVideoModels(),
+          loadVideoTasksColdRead(),
+          loadLatestExportColdRead()
+        ]);
+        renderS5S6Panels();
+      }
+      if (canvasReturned && typeof window !== 'undefined' && window.location && window.history?.replaceState) {
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('canvas_return');
+          cleanUrl.searchParams.delete('canvas_updated');
+          window.history.replaceState({}, '', cleanUrl.toString());
+        } catch (_) {}
       }
       return true;
     } catch (error) {
@@ -3522,6 +3591,7 @@ window.WorkbenchProduction = (function () {
 
   async function switchProject(targetId) {
     if (!targetId) return null;
+    stopS5TaskPolling();
     state.projectId = targetId;
     localStorage.setItem('workspace_project_id', targetId);
 
@@ -3895,6 +3965,9 @@ window.WorkbenchProduction = (function () {
             <span class="${isActive ? 'text-[#dfc384] font-bold' : 'text-slate-400'}">${esc(sh.code || sh.id)}</span>
             <span class="${sh.status === 'queued' ? 'text-amber-300' : 'text-slate-400'}"${sh.status === 'not_integrated' ? ' data-gw-degradation="not_integrated"' : ''}>${isTimeline ? `${timelineSeconds(sh.duration)}s` : (sh.status === 'queued' ? '排队' : (sh.status === 'not_integrated' ? '未接入' : esc(sh.status)))}</span>
           </div>
+          <div class="mt-1 flex justify-end">
+            <button type="button" class="gw-type-body-sm font-mono text-[#dfc384] hover:underline" data-canvas-refine-btn="S5" data-shot-id="${esc(sh.shot_id || sh.id)}" onclick="event.stopPropagation(); WorkbenchProduction.openInCanvas({ stageCode: 'S5', shotId: '${esc(sh.shot_id || sh.id)}', assetId: '${esc(sh.asset_id || '')}', canvasId: '${esc(sh.canvas_id || '')}' })">画布精修</button>
+          </div>
         </div>
       `;
     }).join('');
@@ -4050,6 +4123,814 @@ window.WorkbenchProduction = (function () {
     window.lucide?.createIcons();
   }
 
+  // =========================================================================
+  // QIN-785: S5 动态样片/I2V、S6 母带导出真接线与 S3～S5 ↔ 智能画布双向穿透
+  // =========================================================================
+
+  const SUPPORTED_VIDEO_PROTOCOLS = new Set(['newapi_video', 'jimeng_cli']);
+  const VALID_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
+  const CANVAS_REFINE_STAGE_SET = new Set(['S3', 'S4', 'S5']);
+  const TERMINAL_TASK_STATUSES = new Set(['completed', 'succeeded', 'failed', 'cancelled', 'canceled', 'unknown']);
+
+  function stopS5TaskPolling() {
+    state.s5PollGeneration += 1;
+    if (state.s5PollTimers && typeof state.s5PollTimers.forEach === 'function') {
+      state.s5PollTimers.forEach(timerId => {
+        try { clearTimeout(timerId); } catch (_) {}
+      });
+      state.s5PollTimers.clear();
+    }
+  }
+
+  function nextIdempotencyKey(action, shotId = '') {
+    state.idempotencyNonce += 1;
+    const pid = String(state.pipelineId || 'none').replace(/[^A-Za-z0-9_-]/g, '_');
+    const sid = String(shotId || 'shot').replace(/[^A-Za-z0-9_-]/g, '_');
+    return `qin785-${action}-${pid}-${sid}-${Date.now()}-${state.idempotencyNonce}`;
+  }
+
+  function formatBytesHuman(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n < 0) return '0 B';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function extractStructuredError(error, fallbackMessage = '操作失败') {
+    const code = String(error?.detail?.code || error?.code || error?.payload?.detail?.code || '').trim();
+    const message = String(error?.detail?.message || error?.payload?.detail?.message || error?.message || fallbackMessage).trim();
+    return { code, message, text: code ? `${code}: ${message}` : message };
+  }
+
+  function buildCanvasRefineUrl({ stageCode = '', shotId = '', assetId = '', canvasId = '' } = {}) {
+    const rawStage = String(stageCode || state.activeStageCode || 'S5').trim().toUpperCase();
+    const fromStage = CANVAS_REFINE_STAGE_SET.has(rawStage) ? rawStage : 'S5';
+    const params = new URLSearchParams();
+    params.set('view', 'canvas');
+    if (state.projectId) params.set('project_id', state.projectId);
+    if (state.pipelineId) params.set('pipeline_id', state.pipelineId);
+    const epId = String(state.activeEpisodeId || state.pipeline?.episode_id || state.pipelineId || '').trim();
+    if (epId) params.set('episode_id', epId);
+    const resolvedShotId = String(shotId || state.currentShot?.shot_id || state.currentShot?.id || state.activeShotId || '').trim();
+    if (resolvedShotId) params.set('shot_id', resolvedShotId);
+    params.set('from_stage', fromStage);
+    const resolvedCanvasId = String(canvasId || state.currentShot?.canvas_id || state.pipeline?.canvas_id || '').trim();
+    if (resolvedCanvasId) params.set('canvas_id', resolvedCanvasId);
+    const resolvedAssetId = String(assetId || state.currentShot?.asset_id || '').trim();
+    if (resolvedAssetId) params.set('asset_id', resolvedAssetId);
+    return `storyboard.html?${params.toString()}`;
+  }
+
+  function openInCanvas(options = {}) {
+    const url = buildCanvasRefineUrl(options);
+    if (typeof window !== 'undefined' && window.location) {
+      if (typeof window.location.assign === 'function') {
+        window.location.assign(url);
+      } else {
+        window.location.href = url;
+      }
+    }
+    return url;
+  }
+
+  function openCurrentShotInCanvas() {
+    const stage = CANVAS_REFINE_STAGE_SET.has(String(state.activeStageCode || '').toUpperCase())
+      ? String(state.activeStageCode).toUpperCase()
+      : 'S5';
+    return openInCanvas({
+      stageCode: stage,
+      shotId: state.currentShot?.shot_id || state.currentShot?.id || state.activeShotId || '',
+      assetId: state.currentShot?.asset_id || '',
+      canvasId: state.currentShot?.canvas_id || ''
+    });
+  }
+
+  function extractS4Shots(stage) {
+    const merged = new Map();
+    const register = (raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const id = String(raw.shot_id || raw.id || raw.code || '').trim();
+      if (!id) return;
+      const prev = merged.get(id) || {};
+      merged.set(id, {
+        shot_id: id,
+        name: String(raw.name || raw.title || raw.scene_title || prev.name || id).trim(),
+        canvas_id: String(raw.canvas_id || prev.canvas_id || '').trim(),
+        asset_id: String(raw.asset_id || raw.visual_asset_id || prev.asset_id || '').trim(),
+        status: String(raw.status || prev.status || 'ready').trim()
+      });
+    };
+    const content = stage?.current_content;
+    if (content && typeof content === 'object') {
+      const list = Array.isArray(content.shots) ? content.shots
+        : (Array.isArray(content.storyboard) ? content.storyboard : []);
+      list.forEach(register);
+    } else if (typeof content === 'string' && content.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(content);
+        const list = Array.isArray(parsed?.shots) ? parsed.shots : [];
+        list.forEach(register);
+      } catch (_) {}
+    }
+    (state.shotList || []).forEach(register);
+    (state.timelineClips || []).forEach(register);
+    return Array.from(merged.values());
+  }
+
+  function toggleS4ShotsPanel() {
+    state.s4ShotsCollapsed = !state.s4ShotsCollapsed;
+    renderStageS4ShotsPanel();
+  }
+
+  function renderStageS4ShotsPanel() {
+    const panel = document.getElementById('stageS4ShotsPanel');
+    const listEl = document.getElementById('stageS4ShotsList');
+    const countEl = document.getElementById('stageS4ShotCount');
+    const toggleBtn = document.getElementById('stageS4ShotsToggleBtn');
+    if (!panel || !listEl) return;
+
+    const isS4 = state.activeViewMode === 'S4';
+    panel.hidden = !isS4;
+    if (!isS4) return;
+
+    const s4Stage = (state.backboneStages || []).find(s => String(s?.stage_code || '').toUpperCase() === 'S4') || null;
+    const shots = extractS4Shots(s4Stage);
+    if (countEl) countEl.textContent = `${shots.length} 镜`;
+    if (toggleBtn) {
+      toggleBtn.textContent = state.s4ShotsCollapsed ? '展开' : '收起';
+      toggleBtn.setAttribute('aria-expanded', state.s4ShotsCollapsed ? 'false' : 'true');
+    }
+    listEl.hidden = Boolean(state.s4ShotsCollapsed);
+    if (state.s4ShotsCollapsed) return;
+
+    if (!shots.length) {
+      listEl.innerHTML = '<span class="font-mono gw-type-body-sm" style="color: var(--text-muted, rgb(148 163 184));" data-s4-empty="true">当前分集 S4 尚无已登记分镜镜头</span>';
+      return;
+    }
+    listEl.innerHTML = shots.map(item => `
+      <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-white/10" data-s4-shot-id="${esc(item.shot_id)}">
+        <span class="font-mono font-semibold" style="color: var(--text-main, rgb(241 245 249));">${esc(item.shot_id)}</span>
+        <span class="truncate max-w-[140px]" style="color: var(--text-muted, rgb(148 163 184));">${esc(item.name)}</span>
+        <button type="button" class="hw-btn btn-size-sm shrink-0" data-canvas-refine-btn="S4" data-shot-id="${esc(item.shot_id)}" onclick="WorkbenchProduction.openInCanvas({ stageCode: 'S4', shotId: '${esc(item.shot_id)}', assetId: '${esc(item.asset_id)}', canvasId: '${esc(item.canvas_id)}' })">在画布中精修</button>
+      </div>
+    `).join('');
+  }
+
+  function filterVideoProviders(rawProviders) {
+    const list = Array.isArray(rawProviders) ? rawProviders : [];
+    const options = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.enabled === false) continue;
+      const providerId = String(item.provider_id || '').trim();
+      if (!providerId) continue;
+      const videoProtocol = String(item.video_protocol || '').trim();
+      if (!SUPPORTED_VIDEO_PROTOCOLS.has(videoProtocol)) continue;
+      // 严格对齐 gw/settings/execution_config.py:280-295 _for_capability(..., "video")
+      let models = null;
+      if (item.video_models !== undefined && item.video_models !== null) {
+        if (!Array.isArray(item.video_models) || !item.video_models.length) continue;
+        models = item.video_models;
+      } else if (Array.isArray(item.models) && item.models.length) {
+        models = item.models;
+      } else {
+        continue;
+      }
+      const providerName = String(item.name || providerId).trim();
+      for (const rawModel of models) {
+        const modelId = typeof rawModel === 'string'
+          ? rawModel.trim()
+          : String(rawModel?.id || rawModel?.model || '').trim();
+        if (!modelId) continue;
+        options.push({
+          value: `${providerId}::${modelId}`,
+          provider_id: providerId,
+          provider_name: providerName,
+          model: modelId,
+          video_protocol: videoProtocol
+        });
+      }
+    }
+    return options;
+  }
+
+  async function loadVideoModels() {
+    const reqSeq = ++state.providersReqSeq;
+    try {
+      const payload = await requestJson('/api/providers');
+      if (reqSeq !== state.providersReqSeq) return state.videoModelOptions;
+      const providers = Array.isArray(payload) ? payload : (Array.isArray(payload?.providers) ? payload.providers : []);
+      state.videoModelOptions = filterVideoProviders(providers);
+      state.videoModelsLoaded = true;
+    } catch (_) {
+      if (reqSeq !== state.providersReqSeq) return state.videoModelOptions;
+      state.videoModelOptions = [];
+      state.videoModelsLoaded = false;
+    }
+    renderS5S6Panels();
+    return state.videoModelOptions;
+  }
+
+  function resolveCurrentI2vBinding() {
+    const shot = state.currentShot || {};
+    const projectId = String(shot.project_id || state.projectId || '').trim();
+    const activeClip = state.timelineClips[state.activeTimelineIndex] || null;
+    const canvasId = String(
+      shot.canvas_id
+      || activeClip?.canvas_id
+      || state.pipeline?.canvas_id
+      || ''
+    ).trim();
+    const entityId = String(
+      shot.entity_id
+      || activeClip?.entity_id
+      || shot.asset_id
+      || activeClip?.asset_id
+      || shot.shot_id
+      || shot.id
+      || ''
+    ).trim();
+    return { project_id: projectId, canvas_id: canvasId, entity_id: entityId };
+  }
+
+  function renderS5S6Panels() {
+    const animaticStatusEl = document.getElementById('s5AnimaticStatus');
+    const animaticMetaEl = document.getElementById('s5AnimaticMeta');
+    const animaticBtn = document.getElementById('btnGenerateAnimatic');
+    const animaticMeta = state.animaticLastMeta || state.timelineManifest?.metadata?.animatic || null;
+    if (animaticBtn) {
+      animaticBtn.disabled = Boolean(state.animaticInFlight || !state.pipelineId);
+      animaticBtn.textContent = state.animaticInFlight ? '正在组装动态样片…' : '生成/刷新动态样片';
+    }
+    if (animaticStatusEl) {
+      if (state.animaticInFlight) {
+        animaticStatusEl.textContent = '正在组装动态样片…';
+      } else if (animaticMeta) {
+        const totalDur = Number(animaticMeta.total_duration || 0);
+        const degradedCount = Array.isArray(animaticMeta.degraded_shots) ? animaticMeta.degraded_shots.length : 0;
+        animaticStatusEl.textContent = `已锁定 ${totalDur.toFixed(1)}s${degradedCount ? `（静音降级 ${degradedCount} 镜）` : ''}`;
+      } else {
+        animaticStatusEl.textContent = '未生成动态样片';
+      }
+    }
+    if (animaticMetaEl && animaticMeta) {
+      const locked = animaticMeta.locked_durations && typeof animaticMeta.locked_durations === 'object'
+        ? Object.keys(animaticMeta.locked_durations).length
+        : 0;
+      animaticMetaEl.textContent = `模式：${animaticMeta.audio_mode || 'standard'} · 锁定时长镜头：${locked} 镜 · is_final_video=false`;
+    }
+
+    const selectEl = document.getElementById('s5VideoModelSelect');
+    const emptyHint = document.getElementById('s5VideoModelEmptyHint');
+    if (selectEl) {
+      const currentVal = selectEl.value;
+      if (!state.videoModelOptions.length) {
+        selectEl.innerHTML = '<option value="">未配置可用视频模型</option>';
+        selectEl.value = '';
+        if (emptyHint) emptyHint.hidden = false;
+      } else {
+        selectEl.innerHTML = state.videoModelOptions.map(opt =>
+          `<option value="${esc(opt.value)}">${esc(opt.provider_name)} · ${esc(opt.model)}</option>`
+        ).join('');
+        const keep = state.videoModelOptions.some(opt => opt.value === currentVal);
+        selectEl.value = keep ? currentVal : state.videoModelOptions[0].value;
+        if (emptyHint) emptyHint.hidden = true;
+      }
+    }
+
+    const durationInput = document.getElementById('s5DurationInput');
+    if (durationInput && state.currentShot?.duration && !document.activeElement?.isSameNode?.(durationInput)) {
+      const lockedDur = Number(state.currentShot.duration);
+      if (Number.isFinite(lockedDur) && lockedDur > 0 && lockedDur <= 120) {
+        durationInput.value = String(lockedDur);
+      }
+    }
+
+    const binding = resolveCurrentI2vBinding();
+    const hasBinding = Boolean(binding.project_id && binding.canvas_id && binding.entity_id);
+    const bindHint = document.getElementById('s5CanvasBindHint');
+    if (bindHint) {
+      bindHint.hidden = hasBinding || !state.pipelineId;
+    }
+
+    const shotId = String(state.currentShot?.shot_id || state.currentShot?.id || '').trim();
+    const singleShotBtn = document.getElementById('btnSubmitSingleShotGen');
+    if (singleShotBtn) {
+      const busy = Boolean(shotId && state.shotGenInFlight[shotId]);
+      singleShotBtn.disabled = busy || !state.pipelineId || !shotId;
+      singleShotBtn.textContent = busy ? '单镜生成中…' : '生成当前镜头';
+    }
+
+    const i2vBtn = document.getElementById('btnSubmitI2vTask');
+    if (i2vBtn) {
+      const busy = Boolean(shotId && state.i2vInFlight[shotId]);
+      i2vBtn.disabled = busy || !state.pipelineId || !state.videoModelOptions.length || !hasBinding;
+      i2vBtn.textContent = busy ? 'I2V 生成中…' : '提交 I2V 视频';
+    }
+
+    const statusReadout = document.getElementById('s5TaskStatusReadout');
+    if (statusReadout) {
+      statusReadout.textContent = state.s5TaskStatusText || '等待任务提交';
+    }
+
+    const tasksListEl = document.getElementById('s5VideoTasksList');
+    if (tasksListEl) {
+      const tasks = Array.isArray(state.s5VideoTasks) ? state.s5VideoTasks.slice(0, 5) : [];
+      tasksListEl.innerHTML = tasks.map(task => {
+        const st = String(task.status || 'unknown').toLowerCase();
+        const badgeCls = st === 'completed' || st === 'succeeded' ? 'text-emerald-300'
+          : (st === 'failed' ? 'text-rose-300' : 'text-amber-300');
+        return `
+          <div class="flex items-center justify-between gap-2 px-2 py-1 rounded border border-white/10 font-mono gw-type-body-sm" data-video-task-id="${esc(task.job_id || '')}">
+            <span class="truncate">${esc(task.model || task.job_id || 'video-task')}</span>
+            <span class="${badgeCls} shrink-0">${esc(st)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    const exportBtn = document.getElementById('btnExportMasterMp4');
+    const exportBadge = document.getElementById('s6ExportStatusBadge');
+    const exportErrBox = document.getElementById('s6ExportErrorBox');
+    const exportResultBox = document.getElementById('s6ExportResultBox');
+    const exportOutputPath = document.getElementById('s6ExportOutputPath');
+    const exportOutputMeta = document.getElementById('s6ExportOutputMeta');
+    const exportDownloadLink = document.getElementById('s6ExportDownloadLink');
+    const exportAssetLink = document.getElementById('s6ExportAssetLink');
+    const isExporting = Boolean(state.pipelineId && state.exportInFlight[state.pipelineId]);
+
+    if (exportBtn) {
+      exportBtn.disabled = isExporting || !state.pipelineId;
+      exportBtn.textContent = isExporting ? 'FFmpeg 母带压制中…' : '导出母带 MP4';
+    }
+    if (exportBadge) {
+      exportBadge.textContent = isExporting ? '压制中…'
+        : (state.s6ExportError ? '导出失败' : (state.s6LastExport ? '母带已就绪' : '待导出'));
+    }
+    if (exportErrBox) {
+      exportErrBox.hidden = !state.s6ExportError;
+      exportErrBox.textContent = state.s6ExportError || '';
+    }
+    if (exportResultBox) {
+      const exp = state.s6LastExport;
+      exportResultBox.hidden = !exp;
+      if (exp) {
+        if (exportOutputPath) exportOutputPath.textContent = exp.output || exp.name || 'master.mp4';
+        if (exportOutputMeta) {
+          const sizeStr = formatBytesHuman(exp.bytes ?? exp.size_bytes ?? 0);
+          const durStr = exp.duration_seconds ? `${Number(exp.duration_seconds).toFixed(1)}s` : '';
+          const encStr = exp.encoder ? ` · ${exp.encoder}` : '';
+          exportOutputMeta.textContent = [sizeStr, durStr].filter(Boolean).join(' · ') + encStr;
+        }
+        if (exportDownloadLink) {
+          const dlParams = new URLSearchParams();
+          if (exp.asset_id) {
+            dlParams.set('asset_id', exp.asset_id);
+          } else if (exp.output) {
+            dlParams.set('path', exp.output);
+          }
+          if (exp.project_id || state.projectId) {
+            dlParams.set('project_id', exp.project_id || state.projectId);
+          }
+          exportDownloadLink.href = `/api/download-output?${dlParams.toString()}`;
+        }
+        if (exportAssetLink) {
+          const assetParams = new URLSearchParams();
+          if (exp.project_id || state.projectId) assetParams.set('project_id', exp.project_id || state.projectId);
+          if (exp.asset_id) assetParams.set('asset_id', exp.asset_id);
+          exportAssetLink.href = `assets.html?${assetParams.toString()}`;
+          exportAssetLink.hidden = !exp.asset_id;
+        }
+      }
+    }
+
+    if (window.WorkbenchChatConfirm && typeof window.WorkbenchChatConfirm.syncRecoveryControls === 'function') {
+      window.WorkbenchChatConfirm.syncRecoveryControls();
+    }
+  }
+
+  async function generateAnimatic(options = {}) {
+    const pipelineId = String(state.pipelineId || '').trim();
+    if (!pipelineId || state.animaticInFlight) return null;
+    const reqSeq = ++state.animaticReqSeq;
+    state.animaticInFlight = true;
+    renderS5S6Panels();
+
+    const policySelect = document.getElementById('animaticFallbackPolicySelect');
+    const audioFallbackPolicy = String(options.audio_fallback_policy || policySelect?.value || 'degrade_silent').trim();
+    const payload = { audio_fallback_policy: audioFallbackPolicy };
+    if (Array.isArray(options.shots) && options.shots.length) {
+      payload.shots = options.shots;
+    }
+    const currentVersion = Number(state.timelineManifest?.version || 0);
+    if (Number.isInteger(currentVersion) && currentVersion >= 1) {
+      payload.expected_version = currentVersion;
+    }
+
+    try {
+      const result = await requestJson(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}/animatic`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (reqSeq !== state.animaticReqSeq || state.pipelineId !== pipelineId) return null;
+      state.animaticLastMeta = {
+        audio_mode: result?.audio_mode || 'standard',
+        total_duration: result?.total_duration ?? 0,
+        locked_durations: result?.locked_durations || {},
+        degraded_shots: Array.isArray(result?.degraded_shots) ? result.degraded_shots : []
+      };
+      if (result?.timeline_manifest) {
+        state.timelineManifest = result.timeline_manifest;
+      }
+      await loadTimelineManifest(pipelineId);
+      renderShots();
+      renderViewVisibility();
+      return result;
+    } catch (error) {
+      if (reqSeq !== state.animaticReqSeq || state.pipelineId !== pipelineId) return null;
+      const err = extractStructuredError(error, '动态样片生成失败');
+      const statusEl = document.getElementById('s5AnimaticStatus');
+      if (statusEl) statusEl.textContent = `样片失败：${err.text}`;
+      return null;
+    } finally {
+      state.animaticInFlight = false;
+      renderS5S6Panels();
+    }
+  }
+
+  async function confirmPaidGeneration(message) {
+    if (window.WorkbenchChatConfirm && typeof window.WorkbenchChatConfirm.confirmSend === 'function') {
+      return Boolean(await window.WorkbenchChatConfirm.confirmSend({ message }));
+    }
+    return true;
+  }
+
+  function scheduleS5Poll(key, delayMs, fn) {
+    if (state.s5PollTimers.has(key)) {
+      clearTimeout(state.s5PollTimers.get(key));
+    }
+    const timerId = setTimeout(() => {
+      state.s5PollTimers.delete(key);
+      fn();
+    }, delayMs);
+    state.s5PollTimers.set(key, timerId);
+  }
+
+  async function pollSingleShotStatus(pipelineId, shotId, pollGen, intervalMs = 1500) {
+    if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+    try {
+      const result = await requestJson(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}/shots/${encodeURIComponent(shotId)}`);
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      const shot = result?.shot || {};
+      const st = String(shot.status || 'unknown').toLowerCase();
+      state.s5TaskStatusText = `单镜 ${shotId}：${st}${shot.job_id ? ` (${shot.job_id})` : ''}`;
+      if (TERMINAL_TASK_STATUSES.has(st)) {
+        delete state.shotGenInFlight[shotId];
+        await loadTimelineManifest(pipelineId);
+        if (state.activeShotId === shotId) await loadShotDetail(shotId);
+        renderShots();
+        renderS5S6Panels();
+        return result;
+      }
+      renderS5S6Panels();
+      scheduleS5Poll(`shot:${shotId}`, intervalMs, () => {
+        pollSingleShotStatus(pipelineId, shotId, pollGen, intervalMs);
+      });
+      return result;
+    } catch (error) {
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      delete state.shotGenInFlight[shotId];
+      const err = extractStructuredError(error, '轮询镜头状态失败');
+      state.s5TaskStatusText = `单镜轮询异常：${err.text}`;
+      renderS5S6Panels();
+      return null;
+    }
+  }
+
+  async function submitSingleShotGenerate(options = {}) {
+    const pipelineId = String(state.pipelineId || '').trim();
+    const shot = state.currentShot || {};
+    const shotId = String(options.shot_id || shot.shot_id || shot.id || '').trim();
+    if (!pipelineId || !shotId) {
+      state.s5TaskStatusText = '缺少分集或镜头上下文，未提交单镜生成';
+      renderS5S6Panels();
+      return null;
+    }
+    if (state.shotGenInFlight[shotId]) return null;
+
+    const promptInput = document.getElementById('shotPromptInput');
+    const negInput = document.getElementById('shotNegativeInput');
+    const prompt = String(options.prompt ?? promptInput?.value ?? shot.prompt ?? '').trim();
+    const negativePrompt = String(options.negative_prompt ?? negInput?.value ?? '').trim();
+    if (!prompt) {
+      state.s5TaskStatusText = '请先填写镜头正向视觉提示词';
+      renderS5S6Panels();
+      return null;
+    }
+
+    const confirmed = await confirmPaidGeneration(
+      `即将为镜头 ${shotId} 提交真实工作流生成任务，可能产生算力/模型费用；本次不会自动重试。是否继续？`
+    );
+    if (!confirmed) {
+      state.s5TaskStatusText = '已取消单镜生成提交';
+      renderS5S6Panels();
+      return null;
+    }
+
+    state.shotGenInFlight[shotId] = true;
+    state.s5TaskStatusText = `正在提交单镜 ${shotId} 生成…`;
+    renderS5S6Panels();
+    const idempotencyKey = nextIdempotencyKey('shot', shotId);
+    const pollGen = state.s5PollGeneration;
+
+    try {
+      const payload = {
+        prompt,
+        negative_prompt: negativePrompt,
+        source_context: {
+          project_id: state.projectId || '',
+          pipeline_id: pipelineId,
+          episode_id: state.activeEpisodeId || '',
+          shot_id: shotId
+        }
+      };
+      if (options.workflow_id || shot.workflow_id) payload.workflow_id = options.workflow_id || shot.workflow_id;
+      if (Array.isArray(options.node_info_list)) payload.node_info_list = options.node_info_list;
+
+      const result = await requestJson(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}/shots/${encodeURIComponent(shotId)}/generate`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(payload)
+      });
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) {
+        delete state.shotGenInFlight[shotId];
+        return null;
+      }
+      const createdShot = result?.shot || {};
+      const st = String(createdShot.status || 'queued').toLowerCase();
+      state.s5TaskStatusText = `单镜 ${shotId} 已提交：${st}${createdShot.job_id ? ` (${createdShot.job_id})` : ''}`;
+      if (TERMINAL_TASK_STATUSES.has(st)) {
+        delete state.shotGenInFlight[shotId];
+        await loadTimelineManifest(pipelineId);
+        renderShots();
+      } else {
+        const pollMs = Number(options.pollIntervalMs || 1500);
+        scheduleS5Poll(`shot:${shotId}`, pollMs, () => {
+          pollSingleShotStatus(pipelineId, shotId, pollGen, pollMs);
+        });
+      }
+      renderS5S6Panels();
+      return result;
+    } catch (error) {
+      delete state.shotGenInFlight[shotId];
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      const err = extractStructuredError(error, '单镜生成提交失败');
+      state.s5TaskStatusText = `单镜提交失败：${err.text}`;
+      renderS5S6Panels();
+      return null;
+    }
+  }
+
+  async function pollVideoTaskStatus(pipelineId, shotId, jobId, pollGen, intervalMs = 1500) {
+    if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+    try {
+      const result = await requestJson(`/api/video-tasks/${encodeURIComponent(jobId)}`);
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      const st = String(result?.status || 'unknown').toLowerCase();
+      state.s5TaskStatusText = `I2V 任务 ${jobId}：${st}`;
+      const existingIdx = state.s5VideoTasks.findIndex(item => item.job_id === jobId);
+      if (existingIdx >= 0) {
+        state.s5VideoTasks[existingIdx] = { ...state.s5VideoTasks[existingIdx], ...result };
+      } else {
+        state.s5VideoTasks = [result, ...state.s5VideoTasks];
+      }
+      if (TERMINAL_TASK_STATUSES.has(st)) {
+        delete state.i2vInFlight[shotId];
+        await loadTimelineManifest(pipelineId);
+        renderShots();
+        renderS5S6Panels();
+        return result;
+      }
+      renderS5S6Panels();
+      scheduleS5Poll(`i2v:${jobId}`, intervalMs, () => {
+        pollVideoTaskStatus(pipelineId, shotId, jobId, pollGen, intervalMs);
+      });
+      return result;
+    } catch (error) {
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      delete state.i2vInFlight[shotId];
+      const err = extractStructuredError(error, '轮询 I2V 任务失败');
+      state.s5TaskStatusText = `I2V 轮询异常：${err.text}`;
+      renderS5S6Panels();
+      return null;
+    }
+  }
+
+  async function submitI2vVideoTask(options = {}) {
+    const pipelineId = String(state.pipelineId || '').trim();
+    const shot = state.currentShot || {};
+    const shotId = String(options.shot_id || shot.shot_id || shot.id || 'default').trim();
+    if (!pipelineId || state.i2vInFlight[shotId]) return null;
+
+    const selectEl = document.getElementById('s5VideoModelSelect');
+    const selectedVal = String(options.modelValue || selectEl?.value || '').trim();
+    const matchedOpt = state.videoModelOptions.find(opt => opt.value === selectedVal) || null;
+    if (!matchedOpt) {
+      state.s5TaskStatusText = '未配置可用视频模型，无法提交 I2V';
+      renderS5S6Panels();
+      return null;
+    }
+
+    const promptInput = document.getElementById('shotPromptInput');
+    const prompt = String(options.prompt || promptInput?.value || shot.prompt || '').trim();
+    if (!prompt) {
+      state.s5TaskStatusText = '请先填写镜头正向视觉提示词';
+      renderS5S6Panels();
+      return null;
+    }
+
+    const durationInput = document.getElementById('s5DurationInput');
+    const duration = Number(options.duration ?? durationInput?.value ?? shot.duration ?? 4);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 120) {
+      state.s5TaskStatusText = '目标时长必须大于 0 且不超过 120 秒';
+      renderS5S6Panels();
+      return null;
+    }
+
+    const aspectSelect = document.getElementById('s5AspectRatioSelect');
+    const aspectRatio = String(options.aspect_ratio || aspectSelect?.value || '16:9').trim();
+    if (!VALID_ASPECT_RATIOS.has(aspectRatio)) {
+      state.s5TaskStatusText = '画面比例仅支持 16:9、9:16 或 1:1';
+      renderS5S6Panels();
+      return null;
+    }
+
+    const productionContext = options.production_context || resolveCurrentI2vBinding();
+    if (!productionContext.project_id || !productionContext.canvas_id || !productionContext.entity_id) {
+      state.s5TaskStatusText = '当前镜头尚未绑定有效画布/实体上下文，请先在画布中精修绑定';
+      renderS5S6Panels();
+      return null;
+    }
+
+    const confirmed = await confirmPaidGeneration(
+      `即将向已配置视频模型 ${matchedOpt.provider_name} / ${matchedOpt.model} 提交 I2V 任务（${duration}s · ${aspectRatio}），可能产生费用；本次不会自动重试。是否继续？`
+    );
+    if (!confirmed) {
+      state.s5TaskStatusText = '已取消 I2V 视频生成提交';
+      renderS5S6Panels();
+      return null;
+    }
+
+    state.i2vInFlight[shotId] = true;
+    state.s5TaskStatusText = `正在提交 I2V 视频任务（${matchedOpt.model}）…`;
+    renderS5S6Panels();
+    const idempotencyKey = nextIdempotencyKey('i2v', shotId);
+    const pollGen = state.s5PollGeneration;
+
+    // 严格 6 字段，遵守 gw/video_tasks/models.py VideoGenerationRequest extra="forbid"
+    const payload = {
+      prompt,
+      provider_id: matchedOpt.provider_id,
+      model: matchedOpt.model,
+      duration,
+      aspect_ratio: aspectRatio,
+      production_context: {
+        project_id: productionContext.project_id,
+        canvas_id: productionContext.canvas_id,
+        entity_id: productionContext.entity_id
+      }
+    };
+
+    try {
+      const result = await requestJson('/api/video-tasks', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(payload)
+      });
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) {
+        delete state.i2vInFlight[shotId];
+        return null;
+      }
+      const jobId = String(result?.job_id || '').trim();
+      const st = String(result?.status || 'queued').toLowerCase();
+      state.s5TaskStatusText = `I2V 任务已入队：${jobId || 'pending'} (${st})`;
+      if (jobId) {
+        state.s5VideoTasks = [result, ...state.s5VideoTasks.filter(item => item.job_id !== jobId)];
+      }
+      if (!jobId || TERMINAL_TASK_STATUSES.has(st)) {
+        delete state.i2vInFlight[shotId];
+        await loadTimelineManifest(pipelineId);
+        renderShots();
+      } else {
+        const pollMs = Number(options.pollIntervalMs || 1500);
+        scheduleS5Poll(`i2v:${jobId}`, pollMs, () => {
+          pollVideoTaskStatus(pipelineId, shotId, jobId, pollGen, pollMs);
+        });
+      }
+      renderS5S6Panels();
+      return result;
+    } catch (error) {
+      delete state.i2vInFlight[shotId];
+      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      const err = extractStructuredError(error, 'I2V 提交失败');
+      state.s5TaskStatusText = `I2V 提交失败：${err.text}`;
+      renderS5S6Panels();
+      return null;
+    }
+  }
+
+  async function loadVideoTasksColdRead() {
+    const pid = String(state.projectId || '').trim();
+    const pipelineId = String(state.pipelineId || '').trim();
+    if (!pid || !pipelineId) return [];
+    const gen = state.s5PollGeneration;
+    try {
+      const payload = await requestJson('/api/video-tasks?limit=50');
+      if (gen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return [];
+      const rawJobs = Array.isArray(payload?.jobs) ? payload.jobs
+        : (Array.isArray(payload?.tasks) ? payload.tasks : (Array.isArray(payload) ? payload : []));
+      state.s5VideoTasks = rawJobs.filter(job => {
+        const jobPid = String(job?.production_context?.project_id || job?.project_id || '').trim();
+        return !jobPid || jobPid === pid;
+      });
+      renderS5S6Panels();
+      return state.s5VideoTasks;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function loadLatestExportColdRead() {
+    const pid = String(state.projectId || '').trim();
+    const pipelineId = String(state.pipelineId || '').trim();
+    if (!pid || !pipelineId) return null;
+    const reqSeq = ++state.exportReqSeq;
+    try {
+      const payload = await requestJson(`/api/asset-registry/assets?project_id=${encodeURIComponent(pid)}&kind=video&limit=50`);
+      if (reqSeq !== state.exportReqSeq || state.pipelineId !== pipelineId) return null;
+      const items = Array.isArray(payload?.assets) ? payload.assets : [];
+      const matched = items.find(item => {
+        const meta = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+        return meta.source === 'master_export' && String(meta.pipeline_id || '') === pipelineId;
+      });
+      if (matched) {
+        state.s6LastExport = {
+          pipeline_id: pipelineId,
+          project_id: pid,
+          asset_id: matched.asset_id,
+          output: matched.display_path || matched.name || 'master.mp4',
+          bytes: matched.size_bytes ?? 0,
+          duration_seconds: matched.duration ?? 0,
+          encoder: matched.metadata?.encoder || ''
+        };
+        renderS5S6Panels();
+      }
+      return state.s6LastExport;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function exportMasterVideo(options = {}) {
+    const pipelineId = String(state.pipelineId || '').trim();
+    if (!pipelineId || state.exportInFlight[pipelineId]) return null;
+    const reqSeq = ++state.exportReqSeq;
+    state.exportInFlight[pipelineId] = true;
+    state.s6ExportError = '';
+    renderS5S6Panels();
+
+    const hwCheck = document.getElementById('s6ExportHwAccel');
+    const useHw = typeof options.use_hardware_acceleration === 'boolean'
+      ? options.use_hardware_acceleration
+      : Boolean(hwCheck ? hwCheck.checked : true);
+    // 不传 project_id 覆盖服务端真源（对齐 gw/api/routes_export.py:119-165）
+    const payload = { use_hardware_acceleration: useHw };
+    const epCode = String(options.episode_code || state.pipeline?.episode_code || '').trim();
+    if (epCode) payload.episode_code = epCode;
+
+    try {
+      const result = await requestJson(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}/export`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (reqSeq !== state.exportReqSeq || state.pipelineId !== pipelineId) return null;
+      state.s6LastExport = result;
+      state.s6ExportError = '';
+      renderS5S6Panels();
+      return result;
+    } catch (error) {
+      if (reqSeq !== state.exportReqSeq || state.pipelineId !== pipelineId) return null;
+      const err = extractStructuredError(error, '母带导出失败，请检查时间线片段与本地 FFmpeg 环境');
+      state.s6ExportError = err.text;
+      renderS5S6Panels();
+      return null;
+    } finally {
+      delete state.exportInFlight[pipelineId];
+      renderS5S6Panels();
+    }
+  }
+
   async function init() {
     setupIframeBridge();
     const editor = document.getElementById('stageContentEditor');
@@ -4081,7 +4962,10 @@ window.WorkbenchProduction = (function () {
   }
 
   if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('beforeunload', stopOrchestrationPolling);
+    window.addEventListener('beforeunload', () => {
+      stopOrchestrationPolling();
+      stopS5TaskPolling();
+    });
   }
 
   if (document.readyState === 'loading') {
@@ -4170,6 +5054,22 @@ window.WorkbenchProduction = (function () {
     closeNewEpisodeModal,
     handleCreateEpisode,
     syncPracticalIframe,
+    buildCanvasRefineUrl,
+    openInCanvas,
+    openCurrentShotInCanvas,
+    extractS4Shots,
+    renderStageS4ShotsPanel,
+    toggleS4ShotsPanel,
+    filterVideoProviders,
+    loadVideoModels,
+    generateAnimatic,
+    submitSingleShotGenerate,
+    submitI2vVideoTask,
+    loadVideoTasksColdRead,
+    loadLatestExportColdRead,
+    exportMasterVideo,
+    stopS5TaskPolling,
+    renderS5S6Panels,
     getState: () => ({
       ...state,
       timelineClips: [...state.timelineClips],

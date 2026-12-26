@@ -2052,6 +2052,9 @@
         this.isDirty = false;
         this.setSaveStatus('clean');
         this.updateVersionBadge();
+        try {
+          window.dispatchEvent(new CustomEvent('gw:canvas-production-updated', { detail: { canvas_id: this.currentCanvasId, source: 'save_topology' } }));
+        } catch (_) {}
         return { ok: true, version: newVersion };
       } catch (err) {
         if (this.currentCanvasId !== targetCanvasId || this.canvasLoadSeq !== targetLoadSeq) {
@@ -2208,6 +2211,9 @@
             this.activeJobPolls.delete(jobId);
             latest.nodeIds.forEach((nid) => this.runningNodeLocks.delete(nid));
             this.renderNodes();
+            try {
+              window.dispatchEvent(new CustomEvent('gw:canvas-production-updated', { detail: { canvas_id: canvasId, job_id: jobId, source: 'job_finished' } }));
+            } catch (_) {}
             return;
           }
           latest.timerId = setTimeout(pollOnce, this.pollIntervalMs);

@@ -213,6 +213,7 @@ tests/frontend/qin-779-text-surface-standard.test.mjs
 tests/frontend/qin-780-canvas-wiring-patch.test.mjs
 tests/frontend/qin-783-asset-detail-light-theme.test.mjs
 tests/frontend/qin-784-production-unified-stage-shell.test.mjs
+tests/frontend/qin-785-production-s5-s6-and-canvas-loop.test.mjs
 tests/frontend/qin-790-index-long-polling-and-stats-sync.test.mjs
 tests/frontend/qin-791-asset-all-scope-scroll-reset.test.mjs
 tests/frontend/qin-793-detail-metadata-and-video-fallback.test.mjs

@@ -587,6 +587,12 @@
 
     <!-- MAIN WORKSPACE: 多视图主工作区 -->
     <main id="storyboardMain" class="flex-1 p-2.5 min-h-0 flex flex-col space-y-2 overflow-hidden">
+      <!-- QIN-785: 来自剧集制片（S3/S4/S5）的上下文返回条（总览与画布共用） -->
+      <div id="productionReturnBanner" data-production-return-banner="true" hidden class="champagne-card px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 gw-type-body-sm font-mono">
+        <span id="productionReturnContextText" class="truncate" style="color: var(--text-muted, rgb(148 163 184));">来自剧集制片上下文</span>
+        <a id="btnReturnToProduction" data-return-to-production="true" href="production.html" class="hw-btn hw-btn-gold btn-size-sm shrink-0">返回剧集制片</a>
+      </div>
+
       <!-- 视图 1：画布总览 (嵌入 iframe) -->
 
       <iframe id="canvasOverviewFrame" class="canvas-overview-frame" title="画布总览" src="about:blank" scrolling="no" hidden></iframe>
@@ -600,6 +606,9 @@
               <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#dfc384]"></i>
               <span>返回总览</span>
             </button>
+            <a id="btnWorkspaceReturnToProduction" data-return-to-production="true" hidden href="production.html" class="hw-btn hw-btn-sm hw-btn-gold flex items-center space-x-1 shrink-0" title="返回原剧集制片阶段并自动刷新">
+              <span>返回剧集制片</span>
+            </a>
             <div class="h-3.5 w-px bg-white/10"></div>
             <div class="flex items-center space-x-2">
               <i data-lucide="layout-template" class="w-4 h-4 text-[#dfc384]"></i>
@@ -737,7 +746,7 @@
     const toolContainer = document.getElementById('toolPanelContainer');
     const sceneNavContainer = document.getElementById('storyboardSceneNavContainer');
     const exportFooter = document.getElementById('storyboardExportFooter');
-    const canvasContextKeys = ['project_id', 'project', 'entity_id', 'canvas_id'];
+    const canvasContextKeys = ['project_id', 'project', 'entity_id', 'canvas_id', 'pipeline_id', 'episode_id', 'shot_id', 'from_stage', 'asset_id'];
 
     function embeddedCanvasRoute(path, extraParams = {}, includeHash = false) {
       const url = new URL(path, location.origin);

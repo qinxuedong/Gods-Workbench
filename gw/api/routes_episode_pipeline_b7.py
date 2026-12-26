@@ -546,3 +546,107 @@ async def cancel_episode_orchestration_route(
         fingerprint=fingerprint,
         reason=str(payload.get("reason") or ""),
     )
+
+
+def _derive_animatic_shots_from_pipeline(pipeline_id: str, pipeline: dict[str, Any]) -> list[dict[str, Any]]:
+    """当请求体未显式传入 shots 时，从已持久化时间线或流水线镜头快照派生样片输入。"""
+    derived: list[dict[str, Any]] = []
+    try:
+        stored = repo.get_timeline_manifest(pipeline_id)
+        manifest = stored.get("timeline_manifest") if isinstance(stored, dict) else None
+    except CleanroomException:
+        manifest = None
+    if isinstance(manifest, dict):
+        for track in manifest.get("tracks") or []:
+            if not isinstance(track, dict):
+                continue
+            if str(track.get("kind") or "video").lower() != "video":
+                continue
+            for clip in track.get("clips") or []:
+                if not isinstance(clip, dict):
+                    continue
+                shot_id = str(clip.get("shot_id") or clip.get("id") or "").strip()
+                visual_asset_id = str(clip.get("asset_id") or clip.get("visual_asset_id") or "").strip()
+                if not shot_id or not visual_asset_id:
+                    continue
+                item: dict[str, Any] = {
+                    "shot_id": shot_id,
+                    "visual_asset_id": visual_asset_id,
+                }
+                if clip.get("audio_asset_id"):
+                    item["audio_asset_id"] = str(clip["audio_asset_id"]).strip()
+                if clip.get("audio_duration") is not None:
+                    item["audio_duration"] = clip["audio_duration"]
+                elif clip.get("duration") is not None:
+                    item["fallback_duration"] = clip["duration"]
+                if clip.get("subtitle_vtt"):
+                    item["subtitle_vtt"] = str(clip["subtitle_vtt"])
+                derived.append(item)
+    if derived:
+        return derived
+
+    raw_shots = pipeline.get("shots")
+    shot_items = (
+        list(raw_shots.values())
+        if isinstance(raw_shots, dict)
+        else (list(raw_shots) if isinstance(raw_shots, list) else [])
+    )
+    for shot in shot_items:
+        if not isinstance(shot, dict):
+            continue
+        shot_id = str(shot.get("shot_id") or shot.get("id") or "").strip()
+        visual_asset_id = str(shot.get("asset_id") or shot.get("visual_asset_id") or "").strip()
+        if not shot_id or not visual_asset_id:
+            continue
+        item = {"shot_id": shot_id, "visual_asset_id": visual_asset_id}
+        if shot.get("audio_asset_id"):
+            item["audio_asset_id"] = str(shot["audio_asset_id"]).strip()
+        if shot.get("audio_duration") is not None:
+            item["audio_duration"] = shot["audio_duration"]
+        elif shot.get("duration") is not None:
+            item["fallback_duration"] = shot["duration"]
+        if shot.get("subtitle_vtt"):
+            item["subtitle_vtt"] = str(shot["subtitle_vtt"])
+        derived.append(item)
+    return derived
+
+
+@router.post(
+    "/api/episode-pipelines/{pipeline_id}/animatic",
+    status_code=status.HTTP_200_OK,
+)
+async def generate_pipeline_animatic(
+    pipeline_id: str,
+    request: Request,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    """QIN-785: 轻量动态样片 HTTP 入口，复用 episode_service.generate_animatic 与 CAS 落盘。"""
+    context = _write(authorization, x_user_role)
+    pipeline = repo.get_pipeline(pipeline_id)["pipeline"]
+    project_id = str(pipeline.get("project_id") or "").strip()
+    if project_id:
+        from gw.projects_hub.service import require_project_write_context
+
+        require_project_write_context(project_id, context)
+
+    payload = await _json(request)
+    raw_shots = payload.get("shots")
+    shots = (
+        raw_shots
+        if raw_shots is not None
+        else _derive_animatic_shots_from_pipeline(pipeline_id, pipeline)
+    )
+    audio_fallback_policy = str(payload.get("audio_fallback_policy") or "fail_closed").strip()
+    expected_version = payload.get("expected_version")
+    run_id = payload.get("run_id")
+
+    return episode_service.generate_animatic(
+        project_id=project_id,
+        pipeline_id=pipeline_id,
+        shots=shots,
+        audio_fallback_policy=audio_fallback_policy,
+        persist_timeline=True,
+        expected_version=expected_version,
+        run_id=str(run_id).strip() if run_id is not None and str(run_id).strip() else None,
+    )
