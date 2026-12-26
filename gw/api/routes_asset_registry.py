@@ -1218,27 +1218,57 @@ def search_registry_shots(
     feature_enabled = repo.shot_vector_enabled()
     model_status = _shot_vector_model_status() if feature_enabled else {"ready": False}
     with SQLiteVecEngine(db_path) as engine:
+        prefetched_hashes: Dict[str, Dict[int, Optional[str]]] = {}
+
+        def _shot_prefetch(asset_ids: List[str]) -> None:
+            """批量预取有镜头段落的候选资产 content_hash，消除 N+1 SQLite 往返。"""
+            if not hasattr(engine, "list_shot_hashes_by_assets"):
+                return
+            video_ids: List[str] = []
+            for asset_id in asset_ids:
+                record = repo.visible_asset_from_snapshot(
+                    registry_snapshot,
+                    asset_id,
+                    hidden_filter=hidden_filter,
+                    removed_root_ids=removed_root_ids,
+                )
+                if record is None:
+                    continue
+                located[asset_id] = record
+                metadata = record.get("metadata")
+                segments = (
+                    metadata.get("video_segments") if isinstance(metadata, dict) else None
+                )
+                if segments:
+                    video_ids.append(asset_id)
+            if video_ids:
+                prefetched_hashes.update(engine.list_shot_hashes_by_assets(video_ids))
 
         def _shot_provider(asset_id: str) -> List[Dict[str, Any]]:
             """返回该资产已登记镜头；顺带补齐索引中的内容哈希。"""
-            record = repo.visible_asset_from_snapshot(
-                registry_snapshot,
-                asset_id,
-                hidden_filter=hidden_filter,
-                removed_root_ids=removed_root_ids,
-            )
+            record = located.get(asset_id)
             if record is None:
-                return []
-            located[asset_id] = record
+                record = repo.visible_asset_from_snapshot(
+                    registry_snapshot,
+                    asset_id,
+                    hidden_filter=hidden_filter,
+                    removed_root_ids=removed_root_ids,
+                )
+                if record is None:
+                    return []
+                located[asset_id] = record
             metadata = record.get("metadata")
             segments = metadata.get("video_segments") if isinstance(metadata, dict) else None
             records = normalize_shot_records(segments)
             if not records:
                 return []
-            hashes = {
-                row.shot_index: row.content_hash
-                for row in engine.list_shots(asset_id=asset_id)
-            }
+            if asset_id in prefetched_hashes:
+                hashes = prefetched_hashes[asset_id]
+            else:
+                hashes = {
+                    row.shot_index: row.content_hash
+                    for row in engine.list_shots(asset_id=asset_id)
+                }
             return [
                 {**record_row, "content_hash": hashes.get(record_row["shot_index"])}
                 for record_row in records
@@ -1281,8 +1311,9 @@ def search_registry_shots(
             query_vector=query_vector,
             limit=bounded_limit,
             candidate_limit=100,
-            asset_limit=min(bounded_limit, 100),
+            asset_limit=None,
             shot_provider=_shot_provider,
+            shot_prefetch=_shot_prefetch,
             asset_filter=_asset_is_visible,
             extra_asset_ids=_keyword_recalled_assets(
                 query, bounded_limit, raw=registry_snapshot

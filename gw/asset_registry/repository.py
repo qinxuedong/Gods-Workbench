@@ -517,10 +517,18 @@ def _shot_lexical_fields(asset: Dict[str, Any]) -> Tuple[str, ...]:
     return tuple(fields)
 
 
+_SHOT_LEXICAL_CHUNK_SIZE = 512
+
+
 def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
-    Tuple[Any, str, Tuple[str, ...], bool, bool, str, str, bool], ...
+    Tuple[str, Tuple[Tuple[Any, str, Tuple[str, ...], str, str], ...]], ...
 ]:
-    """构造（或复用）只读快照的词面召回行，保持与 ``list_assets`` 相同的过滤维度。"""
+    """构造（或复用）只读快照的分块词面召回行，保持与 ``list_assets`` 相同的过滤维度。
+
+    预过滤不可见/隐藏内置/已移除标记资产，并按 512 行构建 ``\\x00`` 拼接块摘要用于
+    C 层快速跳过未命中块；块内仍逐字段验证 ``any(needle in field ...)``，保证零假阳性
+    与零假阴性，结果与逐行扫描完全等价。
+    """
     global _SHOT_LEXICAL_CACHE
     with _SHOT_LEXICAL_CACHE_LOCK:
         cached = _SHOT_LEXICAL_CACHE
@@ -530,23 +538,33 @@ def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
 
     assets = raw.get("assets") if isinstance(raw, dict) else None
     records = assets.values() if isinstance(assets, dict) else ()
-    rows = []
+    rows: List[Tuple[Any, str, Tuple[str, ...], str, str]] = []
     for asset in records:
         if not isinstance(asset, dict):
+            continue
+        if (
+            not asset_visible(asset)
+            or _hidden_builtin(asset)
+            or asset.get("root_availability") == "removed"
+        ):
             continue
         rows.append(
             (
                 asset.get("asset_id", ""),
                 str(asset.get("asset_id") or asset.get("id") or ""),
                 _shot_lexical_fields(asset),
-                bool(asset_visible(asset)),
-                bool(_hidden_builtin(asset)),
                 str(asset.get("root_id") or ""),
                 str(asset.get("storage_root_id") or ""),
-                asset.get("root_availability") == "removed",
             )
         )
-    result = tuple(rows)
+    chunks: List[Tuple[str, Tuple[Tuple[Any, str, Tuple[str, ...], str, str], ...]]] = []
+    for start in range(0, len(rows), _SHOT_LEXICAL_CHUNK_SIZE):
+        chunk_rows = tuple(rows[start : start + _SHOT_LEXICAL_CHUNK_SIZE])
+        chunk_blob = "\x00".join(
+            field for _, _, fields, _, _ in chunk_rows for field in fields if field
+        )
+        chunks.append((chunk_blob, chunk_rows))
+    result = tuple(chunks)
     with _SHOT_LEXICAL_CACHE_LOCK:
         _SHOT_LEXICAL_CACHE = (raw, result)
     return result
@@ -606,16 +624,19 @@ def keyword_recalled_asset_ids(
     hidden_filter = mounted_asset_hidden_filter()
     assets_by_id = raw.get("assets", {}) if isinstance(raw, dict) else {}
     matched: List[Tuple[Any, str]] = []
-    for (sort_key, asset_id, fields, visible, hidden, root_id,
-         storage_root_id, removed_marker) in _shot_lexical_rows(raw):
-        if not visible or hidden or removed_marker:
+    can_block_skip = bool(needle) and "\x00" not in needle
+    for chunk_blob, chunk_rows in _shot_lexical_rows(raw):
+        if can_block_skip and needle not in chunk_blob:
             continue
-        if (root_id and root_id in removed_ids) or (
-            storage_root_id and storage_root_id in removed_ids
-        ):
-            continue
-        if any(needle in field for field in fields) and not hidden_filter(assets_by_id.get(asset_id)):
-            matched.append((sort_key, asset_id))
+        for sort_key, asset_id, fields, root_id, storage_root_id in chunk_rows:
+            if (root_id and root_id in removed_ids) or (
+                storage_root_id and storage_root_id in removed_ids
+            ):
+                continue
+            if any(needle in field for field in fields) and not hidden_filter(
+                assets_by_id.get(asset_id)
+            ):
+                matched.append((sort_key, asset_id))
     matched.sort(key=lambda row: str(row[0]))
     asset_ids: List[str] = []
     for _, asset_id in matched[:candidate_limit]:
