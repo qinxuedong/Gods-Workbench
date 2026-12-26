@@ -1,0 +1,97 @@
+name: Dispatch Desktop Release Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 要派发构建的产品版本（如 0.2.0；留空时读取 gw/__init__.py）
+        required: false
+        default: ""
+        type: string
+      core_ref:
+        description: 要传给桌面仓构建的核心引用（Tag 或 Commit SHA；留空使用当前触发引用）
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dispatch-desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch-desktop:
+    name: Trigger Gods-Workbench-Desktop release build
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 校验发布版本与核心版本号一致
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CORE_REF: ${{ inputs.core_ref }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+
+          init_text = pathlib.Path("gw/__init__.py").read_text(encoding="utf-8")
+          m_core = re.search(r'__version__\s*=\s*"([^"]+)"', init_text)
+          if not m_core:
+              sys.exit("无法在 gw/__init__.py 中解析 __version__")
+          core_ver = m_core.group(1)
+
+          event_name = os.environ["EVENT_NAME"]
+          ref_name = os.environ["REF_NAME"]
+          sha = os.environ["GITHUB_SHA"]
+          input_ver = os.environ.get("INPUT_VERSION", "").strip()
+          input_ref = os.environ.get("INPUT_CORE_REF", "").strip()
+
+          if event_name == "push":
+              if not re.fullmatch(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", ref_name):
+                  sys.exit(f"发布 Tag 格式非法（须为 vX.Y.Z 或 vX.Y.Z-suffix）：{ref_name}")
+              version = ref_name[1:]
+              if version.split("-", 1)[0] != core_ver:
+                  sys.exit(f"Tag 版本 ({version}) 与 gw/__init__.py ({core_ver}) 不一致，拒绝派发")
+              core_ref = sha
+          else:
+              version = input_ver.lstrip("v") if input_ver else core_ver
+              if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", version):
+                  sys.exit(f"手动派发版本格式非法：{version}")
+              if version.split("-", 1)[0] != core_ver:
+                  sys.exit(f"派发版本 ({version}) 与 gw/__init__.py ({core_ver}) 不一致，拒绝派发")
+              core_ref = input_ref or sha
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"version={version}\n")
+              f.write(f"core_ref={core_ref}\n")
+          print(f"已校验版本一致：version={version}, core_ref={core_ref}")
+          PY
+
+      - name: 向私有桌面仓发送 repository_dispatch
+        env:
+          DISPATCH_TOKEN: ${{ secrets.DESKTOP_RELEASE_DISPATCH_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CORE_REF: ${{ steps.meta.outputs.core_ref }}
+        run: |
+          if [[ -z "${DISPATCH_TOKEN}" ]]; then
+            echo "::error::缺少 Secret DESKTOP_RELEASE_DISPATCH_TOKEN（需授予 qinxuedong/Gods-Workbench-Desktop 的 Contents: Read & Write）。"
+            exit 1
+          fi
+          payload=$(python3 -c 'import json,os; print(json.dumps({"event_type":"core-release","client_payload":{"version":os.environ["VERSION"],"core_ref":os.environ["CORE_REF"]}}))')
+          curl -fsS --fail-with-body -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/qinxuedong/Gods-Workbench-Desktop/dispatches" \
+            -d "${payload}"
+          echo "已派发 core-release 到 qinxuedong/Gods-Workbench-Desktop：version=${VERSION}, core_ref=${CORE_REF}"
