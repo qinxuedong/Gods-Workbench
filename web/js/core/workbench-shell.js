@@ -1583,7 +1583,11 @@
       || doc.querySelector('#homeWorkspace, #workspace, #agentsWorkspace, main, .app-shell-workspace')
       || doc.body;
   }
-  function firstSidebar(workspace) { return workspace?.querySelector(':scope > aside') || null; }
+  function firstSidebar(workspace) {
+    return workspace?.querySelector(':scope > aside')
+      || workspace?.querySelector('aside.gw-page-side, aside')
+      || null;
+  }
   function syncRouteDeck(doc) {
     const currentHeader = document.querySelector('.topbar-master-deck');
     const nextHeader = doc.querySelector('.topbar-master-deck');
@@ -1654,7 +1658,25 @@
     const pageName = new URL(href, location.href).pathname.split('/').pop() || 'index.html';
     const nextPageName = new URL(nextHref, location.href).pathname.split('/').pop() || 'index.html';
     if (pageName === 'workflow-workbench.html') {
-      window.WorkbenchWorkflow?.dispose?.();
+      try {
+        window.WorkbenchWorkflow?.dispose?.();
+      } catch (error) {
+        console.warn('[GW shell] route controller dispose failed', pageName, error);
+      }
+    }
+    if (pageName === 'agents.html') {
+      try {
+        window.WorkbenchAgents?.dispose?.();
+      } catch (error) {
+        console.warn('[GW shell] route controller dispose failed', pageName, error);
+      }
+    }
+    if (pageName === 'production.html') {
+      try {
+        window.WorkbenchProduction?.dispose?.();
+      } catch (error) {
+        console.warn('[GW shell] route controller dispose failed', pageName, error);
+      }
     }
     if (pageName === nextPageName) return;
     if (pageName === 'workshop.html' || pageName === 'collab.html') {
@@ -1822,6 +1844,7 @@
       standardRightDeck();
       bindComfyControl();
       await runRouteScripts(doc);
+      if (generation !== routeNavigationGeneration) return;
       refreshRouteController(url.href);
       if (nextIsAssets) activeRouteWorkspace?.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.visible?.();
       syncNavPills(url.href);

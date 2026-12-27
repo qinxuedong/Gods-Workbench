@@ -43,10 +43,83 @@ window.WorkbenchAgents = (function () {
     // 用户在页面上显式选择过项目后置为 true，用于丢弃初始化校验的晚到结果。
     projectChoicePinned: false,
     agentConfigReady: false,
-    agentConfigProfiles: []
+    agentConfigProfiles: [],
+    lifecycleGen: 0,
+    disposed: false,
+    requestAbortController: null,
+    copyFeedbackTimer: null,
+    projectSelectNode: null,
+    projectSelectHandler: null,
+    providerNode: null,
+    providerChangeHandler: null,
+    modelNode: null,
+    modelChangeHandler: null
   };
 
   const esc = str => String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function isAgentsPageMounted() {
+    return !state.disposed && Boolean(document.getElementById('agentsMain'));
+  }
+
+  function isGenerationAlive(gen) {
+    return !state.disposed && gen === state.lifecycleGen && Boolean(document.getElementById('agentsMain'));
+  }
+
+  function formatShortProjectId(projectId) {
+    const raw = String(projectId || '').trim();
+    if (raw.length <= 16) return raw;
+    return `${raw.slice(0, 4)}...${raw.slice(-6)}`;
+  }
+
+  function clearCopyFeedbackTimer() {
+    if (state.copyFeedbackTimer) {
+      clearTimeout(state.copyFeedbackTimer);
+      state.copyFeedbackTimer = null;
+    }
+  }
+
+  function setCopyFeedback(message, isError = false) {
+    const statusEl = document.getElementById('agentCopyProjectIdStatus');
+    const copyBtn = document.getElementById('agentCopyProjectIdBtn');
+    if (statusEl) {
+      statusEl.textContent = message;
+      statusEl.setAttribute('data-copy-state', isError ? 'error' : (message ? 'copied' : 'idle'));
+      statusEl.style.color = isError ? 'var(--gw-danger, #f87171)' : 'var(--gold-primary, #dfc384)';
+    }
+    if (copyBtn) {
+      copyBtn.setAttribute('data-copy-state', isError ? 'error' : (message ? 'copied' : 'idle'));
+    }
+  }
+
+  async function copyProjectId(projectId) {
+    const targetId = String(projectId || state.projectId || '').trim();
+    if (!targetId || state.disposed) return false;
+    clearCopyFeedbackTimer();
+    const gen = state.lifecycleGen;
+    try {
+      const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+      if (!clipboard || typeof clipboard.writeText !== 'function') {
+        throw new Error('clipboard_unavailable');
+      }
+      await clipboard.writeText(targetId);
+      if (!isGenerationAlive(gen)) return false;
+      setCopyFeedback('已复制', false);
+      state.copyFeedbackTimer = setTimeout(() => {
+        state.copyFeedbackTimer = null;
+        if (isGenerationAlive(gen)) setCopyFeedback('', false);
+      }, 2000);
+      return true;
+    } catch (_) {
+      if (!isGenerationAlive(gen)) return false;
+      setCopyFeedback('复制失败', true);
+      state.copyFeedbackTimer = setTimeout(() => {
+        state.copyFeedbackTimer = null;
+        if (isGenerationAlive(gen)) setCopyFeedback('', false);
+      }, 3000);
+      return false;
+    }
+  }
 
   function resolveAgentRoute(route) {
     try {
@@ -69,51 +142,55 @@ window.WorkbenchAgents = (function () {
   }
 
   function renderProjectContext() {
+    if (state.disposed) return;
     let bar = document.getElementById('agentProjectContextBar');
     if (!state.projectId) {
+      clearCopyFeedbackTimer();
       if (bar) bar.remove();
       return;
     }
-    const container = document.getElementById('agentsWorkspace') || document.body;
+    const main = document.getElementById('agentsMain');
+    if (!main) return;
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'agentProjectContextBar';
-      bar.className = 'col-span-12 champagne-card p-3 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between';
-      bar.style.cssText = 'font-size:var(--gw-type-body-sm, 12px);line-height:var(--gw-leading-label-md, 16px)';
-      const main = document.getElementById('agentsMain');
-      if (main && typeof main.insertBefore === 'function') {
+      if (typeof main.insertBefore === 'function') {
         main.insertBefore(bar, main.firstChild);
-      } else if (typeof container.prepend === 'function') {
-        container.prepend(bar);
-      } else if (typeof container.appendChild === 'function') {
-        container.appendChild(bar);
+      } else if (typeof main.prepend === 'function') {
+        main.prepend(bar);
+      } else if (typeof main.appendChild === 'function') {
+        main.appendChild(bar);
       }
     }
-    const safeId = esc(state.projectId);
+    bar.className = 'col-span-12 champagne-card px-3 py-1.5 flex min-w-0 items-center justify-between gap-2';
+    if (!bar.style) bar.style = {};
+    bar.style.cssText = 'font-size:var(--gw-type-body-sm, 12px);line-height:var(--gw-leading-label-md, 16px);min-height:36px';
+    const rawId = String(state.projectId);
+    const safeId = esc(rawId);
     const safeName = state.projectName ? esc(state.projectName) : '';
+    const displayLabel = safeName || esc(formatShortProjectId(rawId));
+    bar.setAttribute('data-project-id', rawId);
+    bar.setAttribute('title', `当前项目 ID：${rawId}`);
     bar.innerHTML = `
-      <div class="min-w-0 flex-1">
-        <h2 class="gw-type-section" style="color:var(--gw-text)">当前项目上下文</h2>
-        <dl class="m-0 mt-2 grid min-w-0 grid-cols-1 gap-x-6 gap-y-2 ${safeName ? 'sm:grid-cols-2' : ''}">
-          ${safeName ? `
-          <div class="min-w-0">
-            <dt class="gw-type-body-sm" style="color:var(--gw-text-muted)">项目</dt>
-            <dd class="m-0 mt-0.5 gw-type-body-md break-words" style="color:var(--gw-text)">${safeName}</dd>
-          </div>
-          ` : ''}
-          <div class="min-w-0">
-            <dt class="gw-type-body-sm" style="color:var(--gw-text-muted)">项目 ID</dt>
-            <dd class="m-0 mt-0.5 break-all font-mono" style="color:var(--gw-text)"><span style="font-size:var(--gw-type-label-md, 11px);line-height:var(--gw-leading-label-md, 16px)">${safeId}</span></dd>
-          </div>
-        </dl>
+      <div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+        <span class="truncate font-semibold" style="color:var(--gw-text)" data-project-id="${safeId}" title="当前项目 ID：${safeId}">当前项目：${displayLabel}</span>
+        <button type="button" id="agentCopyProjectIdBtn" class="hw-btn btn-size-sm shrink-0 inline-flex items-center gap-1 px-2 py-0.5 whitespace-nowrap" data-project-id="${safeId}" title="复制完整项目 ID：${safeId}" aria-label="复制项目 ID" style="font-size:var(--gw-type-label-md, 11px);line-height:var(--gw-leading-label-md, 16px)">
+          <i data-lucide="copy" class="h-3 w-3" aria-hidden="true"></i>
+          <span>复制 ID</span>
+        </button>
+        <span id="agentCopyProjectIdStatus" role="status" aria-live="polite" class="shrink-0 font-mono whitespace-nowrap" style="font-size:var(--gw-type-label-md, 11px);line-height:var(--gw-leading-label-md, 16px);color:var(--gw-text-muted)"></span>
       </div>
       <div class="flex shrink-0 items-center">
-        <a href="/static/pages/projects.html" id="agentBackToProjectLink" class="hw-btn hw-btn-sm flex items-center gap-2" title="返回项目中心">
+        <a href="/static/pages/projects.html" id="agentBackToProjectLink" class="hw-btn hw-btn-sm flex items-center gap-1.5 whitespace-nowrap" title="返回项目中心">
           <span>回到项目中心</span>
           <i data-lucide="arrow-up-right" class="h-3.5 w-3.5" aria-hidden="true"></i>
         </a>
       </div>
     `;
+    const copyBtn = bar.querySelector?.('#agentCopyProjectIdBtn') || document.getElementById('agentCopyProjectIdBtn');
+    if (copyBtn && typeof copyBtn.addEventListener === 'function') {
+      copyBtn.addEventListener('click', () => { void copyProjectId(rawId); });
+    }
     // 下拉框的选择值由 agent-tasks.js 独占负责；这里只渲染上下文栏，不回写选择。
     if (window.lucide) window.lucide.createIcons();
   }
@@ -155,10 +232,13 @@ window.WorkbenchAgents = (function () {
   // 只有 URL 明确带入的有效项目才自动绑定；本地记忆与首个项目都不作为默认值。
   // 选项渲染与赋值归 agent-tasks.js 独占，这里只校验上下文并渲染上下文栏，
   // 避免两个异步请求竞争重绘同一个下拉框。
-  function validateProjectContext(candidateId) {
-    return fetch('/api/asset-registry/projects?archived=false&deleted=false', { credentials: 'same-origin' })
+  function validateProjectContext(candidateId, gen = state.lifecycleGen) {
+    const reqOpts = { credentials: 'same-origin' };
+    if (state.requestAbortController?.signal) reqOpts.signal = state.requestAbortController.signal;
+    return fetch('/api/asset-registry/projects?archived=false&deleted=false', reqOpts)
       .then(res => (res && res.ok ? res.json() : null))
       .then(payload => {
+        if (!isGenerationAlive(gen)) return null;
         if (!payload || !Array.isArray(payload.projects)) return null;
         // 用户在初始化期间已经显式选择项目时，晚到的校验结果不得覆盖该选择。
         if (state.projectChoicePinned) return null;
@@ -387,15 +467,16 @@ window.WorkbenchAgents = (function () {
     renderAgents();
   }
 
-  async function loadAgentTextConfiguration() {
+  async function loadAgentTextConfiguration(gen = state.lifecycleGen) {
     try {
       const response = await fetch('/api/agent/config', {
         method: 'GET',
         credentials: 'same-origin',
         headers: {'Accept': 'application/json'},
-        signal: AbortSignal.timeout(10000)
+        signal: state.requestAbortController?.signal || AbortSignal.timeout(10000)
       });
       const body = await response.json().catch(() => null);
+      if (!isGenerationAlive(gen)) return;
       if (response.ok && body && body.ready === true && Array.isArray(body.profiles) && body.profiles.length > 0) {
         state.agentConfigReady = true;
         state.agentConfigProfiles = body.profiles;
@@ -412,23 +493,26 @@ window.WorkbenchAgents = (function () {
         if (scriptAgent) scriptAgent.status = 'not_integrated';
       }
     } catch (_) {
+      if (!isGenerationAlive(gen)) return;
       state.agentConfigReady = false;
       state.agentConfigProfiles = [];
       const scriptAgent = state.agents.find(a => a.id === 'script-03');
       if (scriptAgent) scriptAgent.status = 'not_integrated';
     }
+    if (!isGenerationAlive(gen)) return;
     applyAgentProviderStatus();
   }
 
-  async function loadChatConfiguration() {
+  async function loadChatConfiguration(gen = state.lifecycleGen) {
     try {
       const response = await fetch('/api/chat/config', {
         method: 'GET',
         credentials: 'same-origin',
         headers: {'Accept': 'application/json'},
-        signal: AbortSignal.timeout(10000)
+        signal: state.requestAbortController?.signal || AbortSignal.timeout(10000)
       });
       const body = await response.json().catch(() => null);
+      if (!isGenerationAlive(gen)) return;
       if (!response.ok || !body || !Array.isArray(body.providers)) {
         throw new Error(`配置状态读取失败（HTTP ${response.status}）`);
       }
@@ -448,6 +532,7 @@ window.WorkbenchAgents = (function () {
       }
       refreshModelOptions();
     } catch (_) {
+      if (!isGenerationAlive(gen)) return;
       state.chatProviders = [];
       state.selectedProviderId = '';
       state.configurationStatus = 'unavailable';
@@ -459,6 +544,7 @@ window.WorkbenchAgents = (function () {
       }
       refreshModelOptions();
     }
+    if (!isGenerationAlive(gen)) return;
     applyAgentProviderStatus();
     const bus = document.getElementById('agentBusStatus');
     if (bus) {
@@ -482,15 +568,33 @@ window.WorkbenchAgents = (function () {
     clearAgentMetrics('not_measured');
   }
 
+  function unbindChatSelection() {
+    if (state.providerNode && state.providerChangeHandler) {
+      state.providerNode.removeEventListener?.('change', state.providerChangeHandler);
+    }
+    if (state.modelNode && state.modelChangeHandler) {
+      state.modelNode.removeEventListener?.('change', state.modelChangeHandler);
+    }
+    state.providerNode = null;
+    state.providerChangeHandler = null;
+    state.modelNode = null;
+    state.modelChangeHandler = null;
+  }
+
   function bindChatSelection() {
+    unbindChatSelection();
     const providerNode = document.getElementById('agentProviderSelect');
     const modelNode = document.getElementById('agentModelSelect');
-    providerNode?.addEventListener('change', () => {
+    state.providerNode = providerNode;
+    state.modelNode = modelNode;
+    state.providerChangeHandler = () => {
       state.selectedProviderId = String(providerNode.value || '');
       refreshModelOptions(undefined, { syncProviderDisabled: false });
       clearAgentMetrics('configuration_changed');
-    });
-    modelNode?.addEventListener('change', () => clearAgentMetrics('configuration_changed'));
+    };
+    state.modelChangeHandler = () => clearAgentMetrics('configuration_changed');
+    providerNode?.addEventListener('change', state.providerChangeHandler);
+    modelNode?.addEventListener('change', state.modelChangeHandler);
   }
 
   // QIN-748：付费发送前走黑金自定义确认弹窗；仅当公共确认模块未加载时保底回退原生 confirm。
@@ -517,6 +621,7 @@ window.WorkbenchAgents = (function () {
     }
     if (!(await confirmPaidSend())) return;
 
+    const gen = state.lifecycleGen;
     const selectionKey = metricSelectionKey();
     const val = String(input.value).trim();
     input.value = '';
@@ -542,6 +647,7 @@ window.WorkbenchAgents = (function () {
         signal: AbortSignal.timeout(35000)
       });
       const body = await response.json().catch(() => null);
+      if (!isGenerationAlive(gen)) return;
       const currentSelectionKey = metricSelectionKey();
       if (currentSelectionKey === selectionKey) {
         if (response.ok) applyAgentMetrics(body?.metrics, 'metrics_missing');
@@ -563,15 +669,18 @@ window.WorkbenchAgents = (function () {
       }, 'running');
       publish('EXEC', text ? text : 'Provider 返回空文本', {message_chars: val.length, result: 'ok'}, 'ok');
     } catch (error) {
+      if (!isGenerationAlive(gen)) return;
       const reason = error && error.name === 'TimeoutError' ? 'request_timeout' : 'network_error';
       if (metricSelectionKey() === selectionKey) applyAgentMetrics(null, reason);
       publish('THINK', '本次模型请求未完成或超时；未自动重试', {route: '/api/chat/agent', reason, provider_id: provider.provider_id, model}, 'service_unavailable');
       publish('EXEC', '未产生可用执行结果（网络/超时）', {message_chars: val.length, result: reason}, 'service_unavailable');
     } finally {
       state.requestInFlight = false;
-      if (button) button.disabled = false;
-      if (providerNode) providerNode.disabled = !state.chatProviders.some(item => item.configured);
-      if (modelNode) modelNode.disabled = !selectedProvider();
+      if (isGenerationAlive(gen)) {
+        if (button) button.disabled = false;
+        if (providerNode) providerNode.disabled = !state.chatProviders.some(item => item.configured);
+        if (modelNode) modelNode.disabled = !selectedProvider();
+      }
     }
   }
 
@@ -580,32 +689,66 @@ window.WorkbenchAgents = (function () {
     alert('智能体挂载未接入：后端未提供智能体管理端点，未打开任何向导，也未挂载任何模型。');
   }
 
+  function cleanupListenersAndTimers() {
+    clearCopyFeedbackTimer();
+    try { state.traceUnsubscribe?.(); } catch (_) {}
+    state.traceUnsubscribe = null;
+    if (state.auraScopeHandler) {
+      try { window.removeEventListener('gw-aura-scope', state.auraScopeHandler); } catch (_) {}
+      state.auraScopeHandler = null;
+    }
+    if (state.projectSelectNode && state.projectSelectHandler) {
+      try { state.projectSelectNode.removeEventListener?.('change', state.projectSelectHandler); } catch (_) {}
+    }
+    state.projectSelectNode = null;
+    state.projectSelectHandler = null;
+    unbindChatSelection();
+    if (state.requestAbortController && typeof state.requestAbortController.abort === 'function') {
+      try { state.requestAbortController.abort(); } catch (_) {}
+    }
+    state.requestAbortController = null;
+  }
+
+  function dispose() {
+    state.disposed = true;
+    state.lifecycleGen += 1;
+    state.requestInFlight = false;
+    cleanupListenersAndTimers();
+  }
+
   function init() {
+    cleanupListenersAndTimers();
+    state.disposed = false;
+    state.lifecycleGen += 1;
+    state.projectChoicePinned = false;
+    state.requestAbortController = typeof AbortController === 'function' ? new AbortController() : null;
+    const gen = state.lifecycleGen;
     window.WorkbenchChatConfirm?.syncRecoveryControls?.();
-    state.traceUnsubscribe?.();
-    if (state.auraScopeHandler) window.removeEventListener('gw-aura-scope', state.auraScopeHandler);
     state.traces = window.AuraTraceBus?.history?.() || [];
     // 先按候选值渲染（不落盘），再让目录列表决定这个项目是否真的存在。
     const requestedProjectId = resolveProjectId();
     setProjectId(requestedProjectId, null, { persist: false });
-    validateProjectContext(requestedProjectId);
+    validateProjectContext(requestedProjectId, gen);
     applyAgentProviderStatus();
     renderAgents();
     renderSkillRouting();
     bindChatSelection();
-    loadChatConfiguration();
-    loadAgentTextConfiguration();
+    loadChatConfiguration(gen);
+    loadAgentTextConfiguration(gen);
     renderTraces();
     const projectSelect = document.getElementById('agentTaskProject');
-    projectSelect?.addEventListener('change', () => {
+    state.projectSelectNode = projectSelect;
+    state.projectSelectHandler = () => {
       const projectId = String(projectSelect.value || '').trim();
       const selected = Array.from(projectSelect.options || []).find(option => option.value === projectId);
       // 用户显式选择即锁定；初始化校验的晚到响应不得再覆盖上下文。
       state.projectChoicePinned = true;
       setProjectId(projectId || null, selected?.text || null, { persist: Boolean(projectId) });
-    });
+    };
+    projectSelect?.addEventListener('change', state.projectSelectHandler);
     state.traceUnsubscribe = window.AuraTraceBus?.subscribe?.(appendTrace) || null;
     state.auraScopeHandler = () => {
+      if (state.disposed) return;
       state.traces = window.AuraTraceBus?.history?.() || [];
       renderTraces();
     };
@@ -626,7 +769,9 @@ window.WorkbenchAgents = (function () {
     getProjectId,
     setProjectId,
     getAgent,
+    copyProjectId,
     refreshAgentConfig: loadAgentTextConfiguration,
+    dispose,
     rebind: init
   };
 })();

@@ -16,7 +16,8 @@ test('未接入状态使用明确降级标记并清空静态制片示例', () =>
   assert.match(controller, /function renderNotIntegratedState\(\)/);
   assert.match(controller, /data-gw-degradation="not_integrated"/);
   assert.match(controller, /制片数据未接入/);
-  assert.match(controller, /contextBusContainer/);
+  assert.match(controller, /productionBusList/);
+  assert.match(controller, /function isProductionPageMounted\(\)/);
   assert.match(controller, /catalogEpisodePills/);
   assert.match(controller, /shotTrackList/);
 });

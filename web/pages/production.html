@@ -36,11 +36,12 @@
       color: rgb(203, 213, 225);
     }
     /* 页面主区重排，正文滚动与二维工作区各自保留。 */
-    #productionWorkspace, #productionMain, #productionMain > div { min-width: 0; }
+    #productionWorkspace, #productionWorkspaceBody, #productionMain, #productionMain > div { min-width: 0; }
     #productionMain :is(h2,h3,p) { overflow-wrap: anywhere; }
     @media (max-width: 1056px) {
       #productionWorkspace { flex-direction: column; overflow-y: auto; }
-      #productionWorkspace > .gw-page-side { width: 100%; height: auto; max-height: 340px; flex: 0 0 auto; }
+      #productionWorkspaceBody { flex-direction: column; overflow: visible; flex: 0 0 auto; }
+      #productionWorkspace .gw-page-side { width: 100%; height: auto; max-height: 340px; flex: 0 0 auto; }
       #productionWorkspace .gw-page-side #contextBusContainer { flex: auto; max-height: 285px; }
       #productionMain { width: 100%; height: auto; flex: 0 0 auto; overflow: visible; grid-template-columns: minmax(0, 1fr); }
       #productionMain > div { height: auto; grid-column: auto; overflow: visible; }
@@ -137,15 +138,21 @@
     }
     @media (max-width: 1056px) {
       #productionWorkspace[data-view-mode="S1-S4"],
-      #productionWorkspace:has(> #productionMain[data-view-mode="S1-S4"]) {
+      #productionWorkspace:has(#productionMain[data-view-mode="S1-S4"]) {
         overflow: hidden;
       }
-      #productionWorkspace[data-view-mode="S1-S4"] > .gw-page-side,
-      #productionWorkspace:has(> #productionMain[data-view-mode="S1-S4"]) > .gw-page-side {
+      #productionWorkspace[data-view-mode="S1-S4"] > #productionWorkspaceBody,
+      #productionWorkspace:has(#productionMain[data-view-mode="S1-S4"]) > #productionWorkspaceBody {
+        flex: 1 1 0%;
+        min-height: 0;
+        overflow: hidden;
+      }
+      #productionWorkspace[data-view-mode="S1-S4"] .gw-page-side,
+      #productionWorkspace:has(#productionMain[data-view-mode="S1-S4"]) .gw-page-side {
         max-height: 112px;
       }
       #productionWorkspace[data-view-mode="S1-S4"] .gw-page-side #contextBusContainer,
-      #productionWorkspace:has(> #productionMain[data-view-mode="S1-S4"]) .gw-page-side #contextBusContainer {
+      #productionWorkspace:has(#productionMain[data-view-mode="S1-S4"]) .gw-page-side #contextBusContainer {
         max-height: 112px;
       }
       #productionMain[data-view-mode="S1-S4"] {
@@ -382,8 +389,9 @@
     </div>
   </header>
 
-  <!-- QIN-764: 剧集 S1～S6 唯一线性主干导轨与托管控制条 -->
-  <section id="productionStageRailDeck" data-production-stage-rail="s1-s6" aria-label="剧集 S1 至 S6 线性主干导轨" class="shrink-0 my-1.5 px-3 py-2 rounded-xl space-y-2">
+  <div id="productionWorkspace" class="app-shell-workspace flex-1 flex flex-col overflow-hidden min-h-0">
+    <!-- QIN-764 / QIN-805: 剧集 S1～S6 唯一线性主干导轨与托管控制条（归属 #productionWorkspace，随 SPA 切页完整卸载） -->
+    <section id="productionStageRailDeck" data-production-stage-rail="s1-s6" aria-label="剧集 S1 至 S6 线性主干导轨" class="shrink-0 mx-2 my-1.5 px-3 py-2 rounded-xl space-y-2">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div id="productionStageRail" class="gw-stage-rail-list" role="tablist" aria-label="剧集总览与六阶段主干">
         <button type="button" class="gw-stage-pill active" role="tab" id="stageBtn_L0" data-production-stage="L0" aria-current="true" onclick="WorkbenchProduction.selectStage('L0')"><span>L0 分集总览</span><span class="gw-stage-meta-tag" id="l0EpisodeCountBadge" data-stage-count="L0">0 集</span></button>
@@ -442,9 +450,9 @@
       </label>
       <button type="button" id="orchCrossStageRunBtn" class="hw-btn hw-btn-gold btn-size-sm" onclick="WorkbenchProduction.startOrchestration('cross_stage_auto')">启动跨阶段托管</button>
     </div>
-  </section>
+    </section>
 
-  <div id="productionWorkspace" class="app-shell-workspace flex-1 flex overflow-hidden min-h-0">
+    <div id="productionWorkspaceBody" class="flex-1 flex overflow-hidden min-h-0">
     <!-- ----------------------------------------------------------------------- -->
     <!-- LEFT CONSOLE DOCK: 剧集工作流总线 (Episodic Workflow Bus)                  -->
     <!-- ----------------------------------------------------------------------- -->
@@ -802,6 +810,7 @@
       </section>
 
     </main>
+    </div>
   </div>
 
   <!-- QIN-784: 新建分集浮窗（严格遵守 GW-UI-FW-01 与 FloatingDismissal） -->
