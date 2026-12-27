@@ -2402,19 +2402,19 @@ async function loadDetailTextVersions(force=false){
     const {query} = detailTextVersionParams(item);
     requestState.textVersionsLoading = true;
     requestState.textVersionError = '';
-    renderDetailViewer();
+    if(!isDetailTextEditingActive()) renderDetailViewer();
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContentVersions(query.toString()));
         if(isCurrent()){
             requestState.textVersions = Array.isArray(data.versions) ? data.versions : [];
             requestState.textVersionsLoading = false;
-            renderDetailViewer();
+            if(!isDetailTextEditingActive()) renderDetailViewer();
         }
     } catch(err){
         if(isCurrent()){
             requestState.textVersionsLoading = false;
             requestState.textVersionError = err.message || '版本读取失败';
-            renderDetailViewer();
+            if(!isDetailTextEditingActive()) renderDetailViewer();
         }
     }
 }
@@ -2565,7 +2565,7 @@ async function hydrateDetailRegistryAsset(id){
             if(detailMediaCanvasItems().length){
                 syncDetailMediaCanvasActiveDom();
                 refreshDetailImageVersionsPanelDom(); refreshDetailTranscriptTimeline(id, updated.id);
-            } else renderDetailViewer();
+            } else if(!isDetailTextEditingActive()) renderDetailViewer();
         }
     } catch(err){ setStatus(err.message || '资产详情读取失败'); }
 }
@@ -7149,11 +7149,15 @@ async function hydrateRegistryAssetProvenance(assetId, assetHint=null){
             const isActiveInViewer = detailViewerState.id === id
                 || detailViewerState.mediaCanvasActiveId === id
                 || detailMediaCanvasPersistId(activeItem) === id;
-            if(isActiveInViewer) renderDetailViewer();
+            if(isActiveInViewer && !isDetailTextEditingActive()) renderDetailViewer();
         } else if(selectedRegistryAssetId === id){
             if(!syncRegistrySelectionViews(true)) render();
         }
     } catch(_err){
         // 普通资产无来源链（404）或离线时静默忽略，不打断详情展示。
     }
+}
+// QIN-813：后置函数声明以保持既有下拉基线行号不变；文本/版本编辑态期间禁止后台水合全量重绘。
+function isDetailTextEditingActive(){
+    return Boolean(detailViewerState.open && (detailViewerState.textEditing || detailViewerState.textVersionEditing));
 }
