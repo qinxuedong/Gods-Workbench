@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1162,
+  "authorization_basis": "GitHub Issue #1162 (QIN-805), 修复六阶段条切页常驻、跨页上下文卡片/侧栏泄漏及瘦身当前项目上下文条",
+  "files": [
+    "web/js/core/workbench-shell.js",
+    "web/pages/production.html",
+    "web/js/controllers/production-controller.js",
+    "web/js/controllers/agents-controller.js",
+    "tests/frontend/qin-805-stage-rail-leak-and-compact-context-bar.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1162.json"
+  ],
+  "notes": "将 #productionStageRailDeck 移入 #productionWorkspace 并兼容嵌套侧栏；补齐 workbench-shell.js 对 agents.html 与 production.html 的 disposeRouteController 销毁调用；为两控制器补齐幂等 dispose()、异步代际守卫并移除跨页 DOM 注入兜底；将 #agentProjectContextBar 瘦身为单行紧凑条并新增复制 ID 及反馈与专项前端测试。"
+}

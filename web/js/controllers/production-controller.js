@@ -131,10 +131,40 @@ window.WorkbenchProduction = (function () {
     orchPollTimer: null,
     conflictState: null,
     conflictReturnFocus: null,
-    conflictDismissUnreg: null
+    conflictDismissUnreg: null,
+    lifecycleGen: 0,
+    disposed: false,
+    messageHandler: null,
+    stageEditorNode: null,
+    stageEditorInputHandler: null
   };
 
   const esc = str => String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function isProductionPageMounted() {
+    if (state.disposed || typeof document === 'undefined') return false;
+    return Boolean(
+      document.getElementById('productionWorkspace')
+      || document.getElementById('productionBusList')
+      || document.getElementById('productionStageRail')
+      || document.getElementById('sceneCatalogList')
+    );
+  }
+
+  function isGenerationAlive(gen) {
+    return gen === state.lifecycleGen && isProductionPageMounted();
+  }
+
+  function getProductionBusList() {
+    if (!isProductionPageMounted()) return null;
+    const busList = document.getElementById('productionBusList');
+    if (busList) return busList;
+    // QIN-805：非剧集页绝不兜底 #contextBusContainer > .flex-1；仅在未建 #productionWorkspace 但具制片专属 #sceneCatalogList 的旧单测 harness 下放行
+    if (!document.getElementById('productionWorkspace') && document.getElementById('sceneCatalogList')) {
+      return document.querySelector('#contextBusContainer > .flex-1');
+    }
+    return null;
+  }
 
   function notIntegratedMarkup(message) {
     return `<div class="bay-inset p-4 text-center text-slate-500 font-mono gw-type-body-sm rounded-xl" data-gw-degradation="not_integrated"><i data-lucide="unlink" class="w-6 h-6 mx-auto mb-1.5 text-slate-600"></i><div>${esc(message)}</div></div>`;
@@ -266,7 +296,7 @@ window.WorkbenchProduction = (function () {
     const title = document.getElementById('currentProjectDisplayTitle');
     if (title) title.textContent = '项目数据未接入 · 剧集制片工坊';
 
-    const contextBus = document.querySelector('#contextBusContainer > .flex-1');
+    const contextBus = getProductionBusList();
     if (contextBus) contextBus.innerHTML = notIntegratedMarkup('项目制片数据未接入');
 
     const episodePills = document.getElementById('catalogEpisodePills');
@@ -516,14 +546,15 @@ window.WorkbenchProduction = (function () {
 
   function startOrchestrationPolling(intervalMs = 1500) {
     stopOrchestrationPolling();
-    if (!state.pipelineId) return;
+    if (!isProductionPageMounted() || !state.pipelineId) return;
     if (!isOrchestrationActiveStatus(state.orchestration?.status)) return;
     const targetPipelineId = state.pipelineId;
+    const gen = state.lifecycleGen;
     state.orchPollTimer = setTimeout(async () => {
       state.orchPollTimer = null;
-      if (!state.pipelineId || state.pipelineId !== targetPipelineId) return;
+      if (!isGenerationAlive(gen) || !state.pipelineId || state.pipelineId !== targetPipelineId) return;
       await pollOrchestrationStatus();
-      if (state.pipelineId === targetPipelineId && isOrchestrationActiveStatus(state.orchestration?.status)) {
+      if (isGenerationAlive(gen) && state.pipelineId === targetPipelineId && isOrchestrationActiveStatus(state.orchestration?.status)) {
         startOrchestrationPolling(intervalMs);
       }
     }, intervalMs);
@@ -833,7 +864,7 @@ window.WorkbenchProduction = (function () {
     };
     resetReviewState('idle', 'storyboard', []);
 
-    const busList = document.getElementById('productionBusList') || document.querySelector('#contextBusContainer > .flex-1');
+    const busList = getProductionBusList();
     if (busList) {
       busList.innerHTML = `
         <div class="p-3 rounded-xl space-y-2 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(12 15 21)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.1)); color: var(--text-muted, rgb(148 163 184));">
@@ -891,7 +922,7 @@ window.WorkbenchProduction = (function () {
       project_id: state.projectId || '', status: 'error', next_action: 'retry', data_gaps: []
     };
     setShotStatusDotActive(false);
-    const busList = document.getElementById('productionBusList') || document.querySelector('#contextBusContainer > .flex-1');
+    const busList = getProductionBusList();
     if (busList) {
       busList.innerHTML = episodesLoadErrorMarkup('分集列表读取失败');
     }
@@ -972,7 +1003,7 @@ window.WorkbenchProduction = (function () {
   }
 
   function renderProjectBusEpisodes() {
-    const busList = document.getElementById('productionBusList') || document.querySelector('#contextBusContainer > .flex-1');
+    const busList = getProductionBusList();
     if (!busList) return;
     const list = Array.isArray(state.projectPipelines) ? state.projectPipelines : [];
     if (!list.length) return;
@@ -1235,10 +1266,11 @@ window.WorkbenchProduction = (function () {
   }
 
   function setupIframeBridge() {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || state.disposed) return;
     if (!state.messageListenerBound && typeof window.addEventListener === 'function') {
       state.messageListenerBound = true;
-      window.addEventListener('message', event => {
+      state.messageHandler = event => {
+        if (!isProductionPageMounted()) return;
         if (window.location?.origin && window.location.origin !== 'null' && event.origin && event.origin !== window.location.origin) {
           return;
         }
@@ -1284,10 +1316,12 @@ window.WorkbenchProduction = (function () {
         if (data.type === 'episode-open-project-board') {
           selectStage('L0');
         }
-      });
+      };
+      window.addEventListener('message', state.messageHandler);
     }
     if (!state.themeObserver && typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.documentElement) {
       state.themeObserver = new MutationObserver(() => {
+        if (!isProductionPageMounted()) return;
         if (PRACTICAL_STAGE_SET.has(state.activeViewMode)) {
           postMessageToPracticalIframe({ type: 'gw:theme-sync', theme: currentTheme() });
         }
@@ -1654,6 +1688,7 @@ window.WorkbenchProduction = (function () {
       }
     }
 
+    const gen = state.lifecycleGen;
     const seq = ++state.stageRequestSeq;
 
     if (state.stageAbortController && typeof state.stageAbortController.abort === 'function') {
@@ -1700,7 +1735,7 @@ window.WorkbenchProduction = (function () {
         `/api/episode-pipelines/${encodeURIComponent(state.pipelineId)}`,
         controller ? { signal: controller.signal } : {}
       );
-      if (seq !== state.stageRequestSeq || controller?.signal?.aborted) {
+      if (!isGenerationAlive(gen) || seq !== state.stageRequestSeq || controller?.signal?.aborted) {
         return null;
       }
       const pipeline = payload?.pipeline || payload;
@@ -3274,7 +3309,7 @@ window.WorkbenchProduction = (function () {
   }
 
   function renderContextBus() {
-    const container = document.querySelector('#contextBusContainer > .flex-1');
+    const container = getProductionBusList();
     if (!container) return;
     if (!state.episodes.length) {
       if (isProjectContextReady()) {
@@ -3560,7 +3595,9 @@ window.WorkbenchProduction = (function () {
   // 2. 初始化与路由解析
   // allowFallback：项目读取失败时只回退一次，避免在坏数据上递归打转。
   async function initRouting(projectIdOverride = '', allowFallback = true) {
+    if (!isProductionPageMounted()) return false;
     setupIframeBridge();
+    const gen = state.lifecycleGen;
     const routingSeq = ++state.routingRequestSeq;
     if (state.routingAbortController && typeof state.routingAbortController.abort === 'function') {
       try { state.routingAbortController.abort(); } catch (_) {}
@@ -3591,12 +3628,12 @@ window.WorkbenchProduction = (function () {
 
     try {
       const body = await requestJson(`/api/projects/${encodeURIComponent(pId)}`, reqOpts);
-      if (routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) return false;
+      if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) return false;
       const proj = body?.project || body;
       if (!proj || !proj.project_id) {
         if (allowFallback) {
           const fallback = await resolveFallbackProjectId(pId);
-          if (routingSeq !== state.routingRequestSeq) return false;
+          if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) return false;
           if (fallback) return initRouting(fallback, false);
         }
         state.projectName = '项目数据未接入';
@@ -3628,7 +3665,7 @@ window.WorkbenchProduction = (function () {
       try {
         pipelinePayload = await requestJson(`/api/episode-pipelines?project_id=${encodeURIComponent(state.projectId)}`, reqOpts);
       } catch (epError) {
-        if (epError?.name === 'AbortError' || routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) {
+        if (epError?.name === 'AbortError' || !isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) {
           return false;
         }
         state.episodesLoading = false;
@@ -3643,7 +3680,7 @@ window.WorkbenchProduction = (function () {
         renderViewVisibility();
         return false;
       }
-      if (routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) return false;
+      if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq || routingController?.signal?.aborted) return false;
       state.episodesLoading = false;
       const pipelines = Array.isArray(pipelinePayload?.pipelines) ? pipelinePayload.pipelines : [];
       const requestedPipelineId = String(params.get('pipeline_id') || '').trim();
@@ -3663,7 +3700,7 @@ window.WorkbenchProduction = (function () {
       if (!pipeline && requestedPipelineId) {
         try {
           const direct = await requestJson(`/api/episode-pipelines/${encodeURIComponent(requestedPipelineId)}`, reqOpts);
-          if (routingSeq !== state.routingRequestSeq) return false;
+          if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) return false;
           pipeline = direct?.pipeline || direct || null;
           if (pipeline) state.projectPipelines = [pipeline, ...state.projectPipelines];
         } catch (_) { pipeline = null; }
@@ -3694,7 +3731,7 @@ window.WorkbenchProduction = (function () {
       }
 
       await loadTimelineManifest(state.pipelineId);
-      if (routingSeq !== state.routingRequestSeq) return false;
+      if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) return false;
       const requestedShotId = String(params.get('shot_id') || '').trim();
       const canvasReturned = params.get('canvas_return') === '1';
       if (state.timelineClips.length) {
@@ -3715,8 +3752,9 @@ window.WorkbenchProduction = (function () {
         renderEmptyShotsGuidance();
       } else {
         await loadShotDetail(state.activeShotId);
-        if (routingSeq !== state.routingRequestSeq) return false;
+        if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) return false;
         await loadReviewForCurrentShot();
+        if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) return false;
       }
 
       renderStageRail();
@@ -3731,6 +3769,7 @@ window.WorkbenchProduction = (function () {
           loadVideoTasksColdRead(),
           loadLatestExportColdRead()
         ]);
+        if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) return false;
         renderS5S6Panels();
       }
       if (canvasReturned && typeof window !== 'undefined' && window.location && window.history?.replaceState) {
@@ -3743,12 +3782,12 @@ window.WorkbenchProduction = (function () {
       }
       return true;
     } catch (error) {
-      if (error?.name === 'AbortError' || routingSeq !== state.routingRequestSeq) {
+      if (error?.name === 'AbortError' || !isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) {
         return false;
       }
       if (allowFallback) {
         const fallback = await resolveFallbackProjectId(pId);
-        if (routingSeq !== state.routingRequestSeq) return false;
+        if (!isGenerationAlive(gen) || routingSeq !== state.routingRequestSeq) return false;
         if (fallback) return initRouting(fallback, false);
       }
       state.projectName = '项目数据未接入';
@@ -4285,7 +4324,10 @@ window.WorkbenchProduction = (function () {
   }
 
   async function reloadBus() {
-    await initRouting();
+    if (!isProductionPageMounted()) return false;
+    const gen = state.lifecycleGen;
+    const ok = await initRouting();
+    if (!isGenerationAlive(gen)) return false;
     renderSceneCatalog();
     renderShots();
     if (hasEpisodesLoadError()) {
@@ -4295,6 +4337,7 @@ window.WorkbenchProduction = (function () {
       renderEmptyShotsGuidance();
     }
     window.lucide?.createIcons();
+    return ok;
   }
 
   // =========================================================================
@@ -4809,11 +4852,14 @@ window.WorkbenchProduction = (function () {
   }
 
   function scheduleS5Poll(key, delayMs, fn) {
+    if (!isProductionPageMounted()) return;
     if (state.s5PollTimers.has(key)) {
       clearTimeout(state.s5PollTimers.get(key));
     }
+    const gen = state.lifecycleGen;
     function runPollTick() {
       state.s5PollTimers.delete(key);
+      if (!isGenerationAlive(gen)) return;
       fn();
     }
     const timerId = setTimeout(runPollTick, delayMs);
@@ -4821,10 +4867,11 @@ window.WorkbenchProduction = (function () {
   }
 
   async function pollSingleShotStatus(pipelineId, shotId, pollGen, intervalMs = 1500) {
-    if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+    if (!isProductionPageMounted() || pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+    const gen = state.lifecycleGen;
     try {
       const result = await requestJson(`/api/episode-pipelines/${encodeURIComponent(pipelineId)}/shots/${encodeURIComponent(shotId)}`);
-      if (pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
+      if (!isGenerationAlive(gen) || pollGen !== state.s5PollGeneration || state.pipelineId !== pipelineId) return null;
       const shot = result?.shot || {};
       const st = String(shot.status || 'unknown').toLowerCase();
       state.s5TaskStatusText = `单镜 ${shotId}：${st}${shot.job_id ? ` (${shot.job_id})` : ''}`;
@@ -5222,11 +5269,21 @@ window.WorkbenchProduction = (function () {
     }
   }
 
-  async function init() {
-    setupIframeBridge();
+  function unbindStageEditorInput() {
+    if (state.stageEditorNode && state.stageEditorInputHandler) {
+      try { state.stageEditorNode.removeEventListener?.('input', state.stageEditorInputHandler); } catch (_) {}
+    }
+    state.stageEditorNode = null;
+    state.stageEditorInputHandler = null;
+  }
+
+  function bindStageEditorInput() {
+    unbindStageEditorInput();
     const editor = document.getElementById('stageContentEditor');
     if (editor && typeof editor.addEventListener === 'function') {
-      editor.addEventListener('input', () => {
+      state.stageEditorNode = editor;
+      state.stageEditorInputHandler = () => {
+        if (!isProductionPageMounted()) return;
         const summaryInput = document.getElementById('stageEditSummary');
         setStageDraft(state.activeStageCode, {
           text: String(editor.value ?? ''),
@@ -5234,9 +5291,58 @@ window.WorkbenchProduction = (function () {
           dirty: true
         });
         renderStageRail();
-      });
+      };
+      editor.addEventListener('input', state.stageEditorInputHandler);
     }
+  }
+
+  function dispose() {
+    state.disposed = true;
+    state.lifecycleGen += 1;
+    state.routingRequestSeq += 1;
+    state.stageRequestSeq += 1;
+    if (state.routingAbortController && typeof state.routingAbortController.abort === 'function') {
+      try { state.routingAbortController.abort(); } catch (_) {}
+    }
+    state.routingAbortController = null;
+    if (state.stageAbortController && typeof state.stageAbortController.abort === 'function') {
+      try { state.stageAbortController.abort(); } catch (_) {}
+    }
+    state.stageAbortController = null;
+    stopOrchestrationPolling();
+    stopS5TaskPolling();
+    stopTimeline();
+    unbindStageEditorInput();
+    if (state.messageListenerBound && state.messageHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      try { window.removeEventListener('message', state.messageHandler); } catch (_) {}
+    }
+    state.messageListenerBound = false;
+    state.messageHandler = null;
+    if (state.themeObserver && typeof state.themeObserver.disconnect === 'function') {
+      try { state.themeObserver.disconnect(); } catch (_) {}
+    }
+    state.themeObserver = null;
+    try { closeNewEpisodeModal({ restoreFocus: false }); } catch (_) {}
+    try { closeConflictModal({ restoreFocus: false }); } catch (_) {}
+  }
+
+  async function rebind() {
+    state.disposed = false;
+    state.lifecycleGen += 1;
+    setupIframeBridge();
+    bindStageEditorInput();
+    if (!isProductionPageMounted()) return false;
+    return reloadBus();
+  }
+
+  async function init() {
+    state.disposed = false;
+    state.lifecycleGen += 1;
+    const gen = state.lifecycleGen;
+    setupIframeBridge();
+    bindStageEditorInput();
     await initRouting();
+    if (!isGenerationAlive(gen)) return;
     renderSceneCatalog();
     renderShots();
     if (hasEpisodesLoadError()) {
@@ -5367,6 +5473,7 @@ window.WorkbenchProduction = (function () {
       backboneStages: [...state.backboneStages],
       orchestration: { ...(state.orchestration || {}) }
     }),
-    rebind: reloadBus
+    dispose,
+    rebind
   };
 })();
