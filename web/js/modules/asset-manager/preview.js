@@ -916,7 +916,7 @@ async function openRegistryAsset(id){
     try {
         const data = await apiJsonResponse(assetManagerApi.getRegistryAsset(id));
         if(selectedRegistryAssetId === id){
-            const normalized = normalizeRegistryAsset(data.asset || {}); setRegistryDetail(normalized); if(!normalized.provenance && normalized.id) void hydrateRegistryAssetProvenance(normalized.id);
+            const normalized = normalizeRegistryAsset(data.asset || {}); setRegistryDetail(normalized); if(!normalized.provenance && normalized.has_provenance !== false && normalized.id) void hydrateRegistryAssetProvenance(normalized.id, normalized);
             if(!syncRegistrySelectionViews(true)) render();
             scheduleAssetTouchbarReport();
         }
@@ -937,7 +937,7 @@ async function openRegistryRelatedAsset(id){
     if(!item.id) return;
     mergeRegistryAssetUpdate(item);
     setSelectedRegistryAssetId(item.id);
-    setRegistryDetail(item); if(!item.provenance && item.id) void hydrateRegistryAssetProvenance(item.id);
+    setRegistryDetail(item); if(!item.provenance && item.has_provenance !== false && item.id) void hydrateRegistryAssetProvenance(item.id, item);
     if(detailViewerState.open && detailViewerState.source === 'registry'){
         // 同步切换参考画布 mediaCanvasItems 与活动检查器项，避免画布与详情栏脑裂（QIN-450）
         syncRelatedAssetIntoDetailViewer(item);
@@ -2551,7 +2551,7 @@ async function hydrateDetailRegistryAsset(id){
         const registryIndex = registryAssets.findIndex(item => item.id === updated.id);
         if(registryIndex >= 0) registryAssets[registryIndex] = {...registryAssets[registryIndex],...updated};
         else registryAssets.unshift(updated);
-        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated); if(!updated.provenance && typeof hydrateRegistryAssetProvenance === 'function') void hydrateRegistryAssetProvenance(updated.id);
+        if(selectedRegistryAssetId === updated.id) setRegistryDetail(updated); if(!updated.provenance && updated.has_provenance !== false && typeof hydrateRegistryAssetProvenance === 'function') void hydrateRegistryAssetProvenance(updated.id);
         if(detailViewerState.open){
             const mergeItem = item => {
                 if(item.id !== id && detailMediaCanvasPersistId(item) !== updated.id) return item;
@@ -7113,9 +7113,20 @@ function syncRelatedAssetIntoDetailViewer(item){
     });
     detailViewerSyncSelection(detailViewerState.source, item);
 }
-async function hydrateRegistryAssetProvenance(assetId){
+function shouldHydrateRegistryAssetProvenance(item){
+    if(!item || typeof item !== 'object') return false;
+    if(item.provenance && typeof item.provenance === 'object' && !Array.isArray(item.provenance)) return false;
+    if(item.has_provenance === false) return false;
+    return Boolean(String(item.id || item.asset_id || '').trim());
+}
+async function hydrateRegistryAssetProvenance(assetId, assetHint=null){
     const id = String(assetId || '').trim();
     if(!id || typeof assetManagerApi.getRegistryAssetProvenance !== 'function') return;
+    const known = assetHint || (registryDetail?.id === id ? registryDetail
+        : (registryAssets.find(entry => entry.id === id)
+            || detailViewerState.items.find(entry => entry.id === id || detailMediaCanvasPersistId(entry) === id)
+            || detailMediaCanvasItems().find(entry => entry.id === id || detailMediaCanvasPersistId(entry) === id)));
+    if(known && !shouldHydrateRegistryAssetProvenance(known)) return;
     try {
         const response = await assetManagerApi.getRegistryAssetProvenance(id);
         if(!response || !response.ok) return;

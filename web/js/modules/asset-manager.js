@@ -824,7 +824,7 @@ let detailMediaCanvasAnnotationSnapshot = null;
 let detailMediaCanvasColorSnapshot = null;
 let detailMediaLibraryDragId = '';
 let detailImageEditorState = null;
-let assetNoticeTimer = 0;
+let assetNoticeTimer = 0, assetNoticeRemoveTimer = 0;
 // 【QIN-547】收集箱：默认收集目录、素材列表、未读角标与设置面板状态
 let inboxItems = [];
 let inboxSettings = null;
@@ -1004,7 +1004,7 @@ function setStatus(text='准备就绪', options={}){
 }
 function showAssetNotice(message,type='success',duration=8000){
     document.querySelector('[data-asset-notice]')?.remove();
-    if(assetNoticeTimer) clearTimeout(assetNoticeTimer);
+    if(assetNoticeTimer){ clearTimeout(assetNoticeTimer); assetNoticeTimer = 0; } if(assetNoticeRemoveTimer){ clearTimeout(assetNoticeRemoveTimer); assetNoticeRemoveTimer = 0; }
     const notice=document.createElement('div');
     notice.className=`asset-operation-notice is-${type === 'error' ? 'error' : 'success'}`;
     notice.dataset.assetNotice='';
@@ -1013,7 +1013,7 @@ function showAssetNotice(message,type='success',duration=8000){
     document.body.appendChild(notice);
     refreshIcons();
     requestAnimationFrame(()=>notice.classList.add('is-visible'));
-    assetNoticeTimer=setTimeout(()=>{ notice.classList.remove('is-visible'); setTimeout(()=>notice.remove(),180); },Math.max(1000,Number(duration||8000)));
+    if(duration !== 0 && duration !== null) assetNoticeTimer=setTimeout(()=>{ assetNoticeTimer = 0; notice.classList.remove('is-visible'); assetNoticeRemoveTimer=setTimeout(()=>{ assetNoticeRemoveTimer = 0; notice.remove(); },180); },Math.max(1000,Number(duration||8000)));
 }
 function showAssetFailure(title,error){
     document.querySelector('[data-asset-error-dialog]')?.remove();
@@ -1367,8 +1367,8 @@ async function apiJsonResponse(response){
         error.code = typeof detail === 'object' ? detail?.code : null;
         if(error.status === 409 && error.code === 'VERSION_CONFLICT'){
             error.message = VERSION_CONFLICT_MESSAGE;
-            setStatus(`${VERSION_CONFLICT_MESSAGE}（版本冲突）`);
-            void gwCall('organize', 'refreshCASReadState');
+            if(!arguments[1]?.suppressConflictSideEffects) setStatus(`${VERSION_CONFLICT_MESSAGE}（版本冲突）`);
+            if(!arguments[1]?.suppressConflictSideEffects) void gwCall('organize', 'refreshCASReadState');
         }
         throw error;
     }
@@ -3160,9 +3160,9 @@ function renderRegistryRecycleButton(item={}, className=''){
     if(item.is_remote){
         return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-delete-remote="${escapeAttr(item.id || '')}" title="删除 URL 资产" aria-label="删除 ${escapeAttr(item.name || 'URL 资产')}"><i data-lucide="trash-2"></i></button>`;
     }
-    const disabled = !registryCanRecycle(item);
-    const title = disabled ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler';
-    return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-recycle="${escapeAttr(item.id || '')}" title="${escapeAttr(title)}" aria-label="删除 ${escapeAttr(item.name || '素材')}" ${disabled ? 'disabled' : ''}><i data-lucide="trash-2"></i></button>`;
+    const deleting = typeof isRegistryAssetDeleting === 'function' ? isRegistryAssetDeleting(item.id) : false, readOnly = !registryCanRecycle(item), disabled = readOnly || deleting || Boolean(registryRecycleBinState?.restoringId);
+    const title = deleting ? '正在移入回收站…' : (readOnly ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler');
+    return `<button class="${escapeAttr(className)} registry-card-recycle" type="button" data-registry-recycle="${escapeAttr(item.id || '')}" title="${escapeAttr(title)}" aria-label="删除 ${escapeAttr(item.name || '素材')}" ${disabled ? 'disabled' : ''}${deleting ? ' aria-busy="true"' : ''}><i data-lucide="trash-2"></i></button>`;
 }
 // 【QIN-609】全部缩略图统一走延迟队列：删除旧 immediate 直加载路径（前 24/30 张
 // 保留真实 src 会在 4 并发队列之外同时发起请求，破坏并发上限与视口优先）。
@@ -3179,7 +3179,7 @@ function deferRegistryPreviewThumb(markup){
         image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER);
         image.setAttribute('data-registry-preview-src', source);
         image.setAttribute('data-registry-preview-loaded', 'false');
-        image.setAttribute('aria-busy', 'true'); if(source !== original && image.hasAttribute('data-registry-cache-first')) image.dataset.registryPreviewLiveSrc = original;
+        image.setAttribute('aria-busy', 'true'); if(source !== original && image.hasAttribute('data-registry-cache-first')) image.dataset.registryPreviewLiveSrc = original; else if(source === original && image.hasAttribute('data-registry-cache-first')) image.dataset.registryPreviewCold = 'true';
     });
     return template.innerHTML;
 }
@@ -3192,7 +3192,7 @@ function renderRegistryListRow(item, index=0){
     const selected = registrySelectedIds.has(item.id);
     const name = item.name || 'asset';
     const tags = Array.isArray(item.tags) ? item.tags.slice(0, 4) : [];
-    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="registry-list-row asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${typeof isRegistryAssetDeleting === 'function' && isRegistryAssetDeleting(item.id) ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" tabindex="0" role="row" aria-label="查看资产 ${escapeAttr(name)}">
         <span class="registry-list-check" role="cell"><input type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}></span>
         <span class="registry-list-name" role="cell"><span class="registry-list-thumb">${deferRegistryPreviewThumb(assetThumb(item))}</span><strong data-registry-card-name title="${escapeAttr(name)}">${escapeHtml(name)}</strong></span>
         <span class="registry-list-type" role="cell"><i data-lucide="${escapeAttr(registryAssetTypeIcon(item))}"></i>${escapeHtml(registryAssetTypeLabel(item))}</span>
@@ -5312,7 +5312,7 @@ function cancelRegistryPreviewWorkForScopeChange(){
     registryPreviewQueue.forEach(image => {
         if(image?.dataset) image.dataset.registryPreviewQueued = 'false';
     });
-    registryPreviewQueue = [];
+    registryPreviewQueue = []; if(typeof clearRegistryPreviewRetryTimers === 'function') clearRegistryPreviewRetryTimers();
     [...registryPreviewInFlight].forEach(entry => entry.cancel?.());
 }
 function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'undefined' && registrySessionSuspended) return;
@@ -5352,7 +5352,7 @@ function pumpRegistryPreviewQueue(){ if(typeof registrySessionSuspended !== 'und
                     image.removeAttribute('data-registry-preview-failed');
                 } else {
                     if(success === false) image.dataset.registryPreviewFailed = 'true';
-                    else image.removeAttribute('data-registry-preview-failed');
+                    else { image.removeAttribute('data-registry-preview-failed'); if(success === true && source.includes('cache_only=1') && typeof recordRegistryCacheFirstHit === 'function') recordRegistryCacheFirstHit(); }
                     finalizeRegistryPreviewLayout(image, source, success);
                 }
             }
@@ -5394,7 +5394,7 @@ function scheduleRegistryPreviewFallback(scrollRoot){
         const viewportTop = Math.max(rootRect.top, 0);
         const viewportBottom = Math.min(rootRect.bottom, window.innerHeight || 0);
         const viewTop = viewportTop - 96;
-        const viewBottom = viewportBottom + 96;
+        const viewBottom = viewportBottom + 96; if(typeof cancelOffscreenRegistryPreviewRetries === 'function') cancelOffscreenRegistryPreviewRetries(viewTop, viewBottom);
         const previews = [...root.querySelectorAll('img[data-registry-preview-src]')]
             .filter(image => image.dataset.registryPreviewQueued !== 'true')
             .map(image => ({
@@ -6436,7 +6436,7 @@ function renderRegistryCard(item, index=0){
             item,
             registryCardSourceBadge(item, assetBoardById(activeTab))
         )}</div>`;
-    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
+    return `<article class="asset-card registry-card asset-type-${registryVisualType(item)} ${item.id === selectedRegistryAssetId ? 'active' : ''} ${selected ? 'selected' : ''}${typeof isRegistryAssetDeleting === 'function' && isRegistryAssetDeleting(item.id) ? ' is-deleting' : ''}" data-registry-card="${escapeAttr(item.id)}" draggable="true" data-registry-drag="${escapeAttr(item.id)}" data-registry-preview-version="${typeof registryPreviewRecordVersion === 'function' ? escapeAttr(registryPreviewRecordVersion(item)) : ''}" ${referenceCanvasId ? `data-reference-canvas-open="${escapeAttr(referenceCanvasId)}"` : ''} tabindex="0" role="button" aria-label="查看资产 ${escapeAttr(name)}">
         <input class="asset-card-check" type="checkbox" aria-label="选择 ${escapeAttr(name)}" data-registry-check="${escapeAttr(item.id)}" ${selected ? 'checked' : ''}>
         ${formatBadge}
         ${renderRegistryRecycleButton(item)}
@@ -6594,6 +6594,177 @@ const REGISTRY_SELECT_OPTIONS = {
     sort:[{value:'newest', label:'最近新增'}, {value:'oldest', label:'最早新增'}, {value:'name', label:'名称'}, {value:'size_desc', label:'大小降序'}],
     group:[{value:'none', label:'不分组'}, {value:'source', label:'素材来源'}, {value:'folder', label:'文件夹'}, {value:'custom', label:'自定义分组'}],
 };
+const deletingAssetIds = new Set();
+function isRegistryAssetDeleting(assetId=''){
+    return Boolean(assetId) && deletingAssetIds.has(String(assetId));
+}
+function syncRegistryDeletingCardDom(assetId='', active=false){
+    const targetId = String(assetId || '');
+    if(!targetId || typeof root === 'undefined' || !root?.querySelectorAll) return;
+    const item = registryAssets.find(value => value.id === targetId) || (registryDetail?.id === targetId ? registryDetail : null);
+    const readOnly = item ? !registryCanRecycle(item) : false;
+    const restoring = Boolean(registryRecycleBinState?.restoringId);
+    root.querySelectorAll('[data-registry-card]').forEach(card => {
+        if((card.dataset?.registryCard || '') !== targetId) return;
+        card.classList.toggle('is-deleting', Boolean(active));
+        const btn = card.querySelector('[data-registry-recycle]');
+        if(btn){
+            btn.disabled = Boolean(active || readOnly || restoring);
+            btn.setAttribute('aria-busy', active ? 'true' : 'false');
+            if(active) btn.title = '正在移入回收站…';
+            else btn.title = readOnly ? '当前素材来源为只读，不能移入回收站' : '移入 god-recycler';
+        }
+    });
+}
+function setRegistryAssetDeleting(assetId='', active=true){
+    const targetId = String(assetId || '');
+    if(!targetId) return;
+    if(active) deletingAssetIds.add(targetId);
+    else deletingAssetIds.delete(targetId);
+    syncRegistryDeletingCardDom(targetId, Boolean(active));
+}
+function clearDeletingRegistryAssets(){
+    const previous = [...deletingAssetIds];
+    deletingAssetIds.clear();
+    previous.forEach(id => syncRegistryDeletingCardDom(id, false));
+}
+function decrementFacetEntry(list, matcher){
+    if(!Array.isArray(list)) return;
+    list.forEach(entry => {
+        if(entry && matcher(entry) && Number.isFinite(Number(entry.count))){
+            entry.count = Math.max(0, Number(entry.count) - 1);
+        }
+    });
+}
+function advanceRegistryStatusRevision(candidateRevision){
+    const candidate = Number(candidateRevision);
+    const current = Number(registryStatus?.revision);
+    const hasCurrent = Number.isSafeInteger(current) && current >= 1;
+    if(Number.isSafeInteger(candidate) && candidate >= 1){
+        const next = hasCurrent ? Math.max(current, candidate) : candidate;
+        if(!hasCurrent || next > current){
+            registryStatus = {...(registryStatus || {}), revision: next};
+        }
+        return next;
+    }
+    return hasCurrent ? current : null;
+}
+function applyLocalRegistryAssetRemoval(assetId='', options={}){
+    const targetId = String(assetId || '');
+    advanceRegistryStatusRevision(options?.revision);
+    if(!targetId) return {removed:false, remainingCount:registryAssets.length, hasMore:registryHasMoreAssets()};
+    const removedIndex = registryAssets.findIndex(item => item?.id === targetId);
+    const removedItem = removedIndex >= 0
+        ? registryAssets[removedIndex]
+        : (registryDetail?.id === targetId ? registryDetail : null);
+    if(removedIndex >= 0){
+        registryAssets.splice(removedIndex, 1);
+        if(registryTotalKnown && Number.isFinite(Number(registryTotal))){
+            registryTotal = Math.max(0, Number(registryTotal) - 1);
+        }
+        registryNextOffset = Math.max(0, Number(registryNextOffset || 0) - 1);
+    }
+    if(removedItem){
+        if(registryStatus?.overview && typeof registryStatus.overview === 'object'){
+            ['total', 'total_assets', 'assets'].forEach(key => {
+                if(Number.isFinite(Number(registryStatus.overview[key]))){
+                    registryStatus.overview[key] = Math.max(0, Number(registryStatus.overview[key]) - 1);
+                }
+            });
+        }
+        const kind = String(removedItem.kind || '').trim();
+        if(kind) decrementFacetEntry(registryFacets.kinds, entry => String(entry.kind || entry.name || entry.id || entry.key || '') === kind);
+        const category = String(removedItem.category || removedItem.stat_category || kind || '').trim();
+        if(category) decrementFacetEntry(registryFacets.categories, entry => String(entry.category || entry.name || entry.id || entry.key || '') === category);
+        const rootId = String(removedItem.storage_root_id || removedItem.root_id || '').trim();
+        if(rootId) decrementFacetEntry(registryFacets.roots, entry => String(entry.id || entry.root_id || entry.storage_root_id || entry.name || '') === rootId);
+        const itemTags = new Set((Array.isArray(removedItem.tags) ? removedItem.tags : []).map(tag => String(tag?.id || tag?.name || tag?.tag || tag || '').trim()).filter(Boolean));
+        if(itemTags.size) decrementFacetEntry(registryFacets.tags, entry => itemTags.has(String(entry.id || entry.name || entry.tag || '').trim()));
+        const itemCollections = new Set((Array.isArray(removedItem.collection_ids) ? removedItem.collection_ids : (removedItem.collection_id ? [removedItem.collection_id] : [])).map(value => String(value || '').trim()).filter(Boolean));
+        if(itemCollections.size) decrementFacetEntry(registryFacets.collections, entry => itemCollections.has(String(entry.id || entry.collection_id || '').trim()));
+    }
+    if(detailViewerState.open && detailViewerState.source === 'registry' && detailViewerState.id === targetId){
+        closeDetailPreview(true);
+    }
+    registrySelectedIds.delete(targetId);
+    if(selectedRegistryAssetId === targetId){
+        selectedRegistryAssetId = '';
+        registryDetail = null;
+    }
+    const virtualGrid = root?.querySelector?.('[data-registry-virtual-grid]');
+    const scrollRoot = virtualGrid?.closest?.('.registry-assets-scroll') || root?.querySelector?.('.registry-assets-scroll');
+    const savedScrollTop = scrollRoot ? Number(scrollRoot.scrollTop || 0) : null;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const allCardsBefore = root?.querySelectorAll ? [...root.querySelectorAll('[data-registry-card]')] : [];
+    let shouldRestoreFocus = false;
+    let fallbackFocusId = '';
+    if(activeEl && allCardsBefore.length){
+        const activeIdx = allCardsBefore.findIndex(card => (card.dataset?.registryCard || '') === targetId && (activeEl === card || Boolean(card.contains?.(activeEl))));
+        if(activeIdx >= 0){
+            shouldRestoreFocus = true;
+            const neighbor = allCardsBefore[activeIdx + 1] || allCardsBefore[activeIdx - 1] || null;
+            fallbackFocusId = neighbor?.dataset?.registryCard || '';
+        }
+    }
+    if(virtualGrid){
+        const {board, items} = registryVirtualItemsForActiveBoard();
+        if(registryVirtualizationEnabled(items, board)){
+            updateRegistryVirtualWindow(true, true);
+        } else {
+            const host = virtualGrid.parentElement;
+            if(host){
+                const temp = document.createElement('div');
+                temp.innerHTML = renderRegistryAssetSections(items, board);
+                const replacement = temp.firstElementChild;
+                if(replacement) virtualGrid.replaceWith(replacement);
+                else virtualGrid.remove();
+            } else {
+                virtualGrid.remove();
+            }
+        }
+        if(scrollRoot && savedScrollTop !== null){
+            const maxScroll = Math.max(0, Number(scrollRoot.scrollHeight || 0) - Number(scrollRoot.clientHeight || 0));
+            scrollRoot.scrollTop = maxScroll > 0 ? Math.min(savedScrollTop, maxScroll) : savedScrollTop;
+        }
+    } else if(root?.querySelectorAll){
+        root.querySelectorAll('[data-registry-card]').forEach(card => {
+            if((card.dataset?.registryCard || '') !== targetId) return;
+            const group = card.closest?.('.registry-grid-band, .registry-asset-group');
+            card.remove();
+            if(group && !group.querySelector('[data-registry-card]')) group.remove();
+        });
+        if(scrollRoot && savedScrollTop !== null){
+            scrollRoot.scrollTop = savedScrollTop;
+        }
+    }
+    if(shouldRestoreFocus){
+        const nextCard = fallbackFocusId && root?.querySelector
+            ? [...(root.querySelectorAll?.('[data-registry-card]') || [])].find(card => (card.dataset?.registryCard || '') === fallbackFocusId)
+            : root?.querySelector?.('[data-registry-card]');
+        const focusTarget = nextCard || scrollRoot || null;
+        if(focusTarget && typeof focusTarget.focus === 'function'){
+            if(!focusTarget.hasAttribute?.('tabindex') && Number(focusTarget.tabIndex) < 0){
+                focusTarget.setAttribute?.('tabindex', '-1');
+            }
+            try { focusTarget.focus({preventScroll:true}); } catch(_) { try { focusTarget.focus(); } catch(__) {} }
+        }
+    }
+    syncRegistrySelectionDom();
+    syncRegistryVaultFooter();
+    syncRegistryStatsUI();
+    if(typeof updateAssetViewTopbarSubtitle === 'function'){
+        const board = assetBoardById(activeTab);
+        if(activeTab === 'registry' || board?.system === false){
+            updateAssetViewTopbarSubtitle(registryTotalSummary(registryVisibleAssets().length));
+        } else if(activeTab === 'projects'){
+            const selectedProj = (registryProjectFilterId && registryProjectFilterId !== '__all__')
+                ? projects.find(item => item.id === registryProjectFilterId)
+                : null;
+            updateAssetViewTopbarSubtitle(`${selectedProj?.name || '全部项目'} · ${registryTotalSummary(registryVisibleAssets().length)}`);
+        }
+    }
+    return {removed:Boolean(removedIndex >= 0 || removedItem), remainingCount:registryAssets.length, hasMore:registryHasMoreAssets()};
+}
 function registrySelectOptions(kind){
     if(kind === 'project'){
         return [
@@ -12458,6 +12629,7 @@ document.addEventListener('error', event => {
             return;
         }
     }
+    if(scheduleRegistryPreviewRetry(image)){ event.stopPropagation(); return; }
     clearRegistryPreviewWatchdog(image);
     // 微任务内替换为可见失败占位，确保目标 img 上的队列 error 监听先同步释放并发槽位。
     queueMicrotask(() => replaceImageWithPreviewUnavailable(image));
@@ -12703,6 +12875,7 @@ function ensureRegistryPreviewWarmUrls(){
 }
 function clearRegistryPreviewWarmUrls(){
     ensureRegistryPreviewWarmUrls().clear();
+    if(typeof resetRegistryCacheFirstProbeState === 'function') resetRegistryCacheFirstProbeState();
 }
 function rememberRegistryPreviewWarmUrl(url=''){
     const warmUrls = ensureRegistryPreviewWarmUrls();
@@ -12818,11 +12991,147 @@ function clearRegistryPreviewWatchdog(image){
 function clearRegistryPreviewWatchdogs(){
     for(const timer of registryPreviewWatchdogs.values()) clearTimeout(timer);
     registryPreviewWatchdogs.clear();
+    if(typeof clearRegistryPreviewRetryTimers === 'function') clearRegistryPreviewRetryTimers();
+}
+// 【QIN-796】在线视频 cache_only=1 自适应熔断（含半开冷却）与 503 有界退避重试（含实时视口判定与离视口取消）
+var REGISTRY_CACHE_FIRST_MISS_THRESHOLD = 3;
+var REGISTRY_CACHE_FIRST_COOLDOWN_MS = 30000;
+var registryCacheFirstConsecutiveMisses = 0;
+var registryCacheFirstBypassUntil = 0;
+var REGISTRY_PREVIEW_RETRY_MAX = 2;
+var REGISTRY_PREVIEW_RETRY_BASE_MS = 350;
+var registryPreviewRetryTimers = new Map();
+function resetRegistryCacheFirstProbeState(){
+    registryCacheFirstConsecutiveMisses = 0;
+    registryCacheFirstBypassUntil = 0;
+}
+function recordRegistryCacheFirstHit(){
+    registryCacheFirstConsecutiveMisses = 0;
+    registryCacheFirstBypassUntil = 0;
+}
+function recordRegistryCacheFirstMiss(){
+    registryCacheFirstConsecutiveMisses += 1;
+    if(registryCacheFirstConsecutiveMisses >= REGISTRY_CACHE_FIRST_MISS_THRESHOLD){
+        registryCacheFirstBypassUntil = Date.now() + REGISTRY_CACHE_FIRST_COOLDOWN_MS;
+    }
+}
+function shouldBypassCacheFirstProbe(){
+    if(registryCacheFirstConsecutiveMisses < REGISTRY_CACHE_FIRST_MISS_THRESHOLD) return false;
+    if(registryCacheFirstBypassUntil > 0 && Date.now() >= registryCacheFirstBypassUntil){
+        // 半开探测：放行一次 cache_only=1，命中即恢复，未命中立即重新进入冷却窗口。
+        registryCacheFirstConsecutiveMisses = REGISTRY_CACHE_FIRST_MISS_THRESHOLD - 1;
+        registryCacheFirstBypassUntil = 0;
+        return false;
+    }
+    return true;
+}
+function isRegistryPreviewInViewport(image){
+    if(!image || !image.isConnected) return false;
+    if(typeof image.getBoundingClientRect !== 'function'){
+        return image.dataset.registryPreviewVisible !== 'false';
+    }
+    const scrollRoot = image.closest?.('.registry-assets-scroll')
+        || (typeof root !== 'undefined' ? root?.querySelector?.('.registry-assets-scroll') : null);
+    const rootRect = scrollRoot?.getBoundingClientRect?.();
+    const viewportTop = rootRect && rootRect.bottom > rootRect.top ? rootRect.top : 0;
+    const viewportBottom = rootRect && rootRect.bottom > rootRect.top
+        ? rootRect.bottom
+        : (typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 0);
+    if(viewportBottom <= viewportTop){
+        return image.dataset.registryPreviewVisible !== 'false';
+    }
+    const rect = image.getBoundingClientRect();
+    return rect.bottom >= viewportTop - 96 && rect.top <= viewportBottom + 96;
+}
+function clearRegistryPreviewRetryTimer(image){
+    if(!(registryPreviewRetryTimers instanceof Map)) return;
+    const pending = registryPreviewRetryTimers.get(image);
+    if(!pending) return;
+    clearTimeout(pending.timer);
+    registryPreviewRetryTimers.delete(image);
+}
+function clearRegistryPreviewRetryTimers(){
+    if(!(registryPreviewRetryTimers instanceof Map)) return;
+    for(const pending of registryPreviewRetryTimers.values()) clearTimeout(pending.timer);
+    registryPreviewRetryTimers.clear();
+}
+function cancelOffscreenRegistryPreviewRetries(viewTop, viewBottom){
+    if(!(registryPreviewRetryTimers instanceof Map) || !registryPreviewRetryTimers.size) return;
+    for(const [image, pending] of [...registryPreviewRetryTimers.entries()]){
+        const connected = Boolean(image?.isConnected);
+        let inRange = false;
+        if(connected && typeof image.getBoundingClientRect === 'function'){
+            const rect = image.getBoundingClientRect();
+            inRange = rect.bottom >= viewTop && rect.top <= viewBottom;
+        }
+        if(!connected || !inRange){
+            clearTimeout(pending.timer);
+            registryPreviewRetryTimers.delete(image);
+            if(connected){
+                image.dataset.registryPreviewVisible = 'false';
+                image.dataset.registryPreviewSrc = pending.source;
+                image.dataset.registryPreviewLoaded = 'false';
+                image.dataset.registryPreviewQueued = 'false';
+                image.removeAttribute('aria-busy');
+                image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER);
+            }
+        }
+    }
+}
+function scheduleRegistryPreviewRetry(image, options={}){
+    if(!image || !image.isConnected) return false;
+    if(image.hasAttribute?.('data-registry-cache-only')) return false;
+    const currentSrc = String(image.getAttribute?.('src') || image.src || '');
+    if(!currentSrc || currentSrc === REGISTRY_PREVIEW_PLACEHOLDER || !currentSrc.includes('/api/media-preview')) return false;
+    if(currentSrc.includes('cache_only=1')) return false;
+    const maxRetries = Number.isFinite(options.maxRetries) ? options.maxRetries : REGISTRY_PREVIEW_RETRY_MAX;
+    const baseDelayMs = Number.isFinite(options.baseDelayMs) ? options.baseDelayMs : REGISTRY_PREVIEW_RETRY_BASE_MS;
+    const attempts = Number(image.dataset.registryPreviewRetryCount || 0);
+    if(attempts >= maxRetries) return false;
+    const entry = typeof registryPreviewInFlight !== 'undefined'
+        ? [...registryPreviewInFlight].find(candidate => candidate.image === image)
+        : null;
+    clearRegistryPreviewWatchdog(image);
+    clearRegistryPreviewRetryTimer(image);
+    const nextAttempt = attempts + 1;
+    image.dataset.registryPreviewRetryCount = String(nextAttempt);
+    image.dataset.registryPreviewLoaded = 'false';
+    image.dataset.registryPreviewQueued = 'false';
+    image.setAttribute('aria-busy', 'true');
+    image.setAttribute('src', REGISTRY_PREVIEW_PLACEHOLDER);
+    if(entry && !entry.settled){
+        entry.retrying = true;
+        entry.finish(undefined);
+    }
+    const revision = typeof registryPreviewScheduleRevision === 'number' ? registryPreviewScheduleRevision : 0;
+    const delayMs = Math.min(2000, baseDelayMs * Math.pow(2, nextAttempt - 1));
+    const timer = setTimeout(() => {
+        if(registryPreviewRetryTimers instanceof Map) registryPreviewRetryTimers.delete(image);
+        if(!image.isConnected) return;
+        if(typeof registryPreviewScheduleRevision === 'number' && revision !== registryPreviewScheduleRevision) return;
+        if(!isRegistryPreviewInViewport(image)){
+            image.dataset.registryPreviewVisible = 'false';
+            image.dataset.registryPreviewSrc = currentSrc;
+            image.dataset.registryPreviewLoaded = 'false';
+            image.removeAttribute('aria-busy');
+            return;
+        }
+        image.dataset.registryPreviewVisible = 'true';
+        image.dataset.registryPreviewSrc = currentSrc;
+        image.dataset.registryPreviewQueued = 'true';
+        registryPreviewQueue.push(image);
+        pumpRegistryPreviewQueue();
+    }, delayMs);
+    if(!(registryPreviewRetryTimers instanceof Map)) registryPreviewRetryTimers = new Map();
+    registryPreviewRetryTimers.set(image, {timer, source: currentSrc});
+    return true;
 }
 function registryDeferredPreviewSource(image){
     const raw = image.getAttribute('src') || '';
     const offline = image.hasAttribute('data-registry-cache-only');
-    if((!offline && !image.hasAttribute('data-registry-cache-first')) || !raw.startsWith('/api/media-preview?')) return raw;
+    const cacheFirst = image.hasAttribute('data-registry-cache-first');
+    if((!offline && !cacheFirst) || !raw.startsWith('/api/media-preview?')) return raw;
+    if(!offline && cacheFirst && typeof shouldBypassCacheFirstProbe === 'function' && shouldBypassCacheFirstProbe()) return raw;
     const params = new URLSearchParams(raw.slice('/api/media-preview?'.length));
     if(!params.has('asset_id') || (!offline && !params.get('v'))) return raw;
     params.set('cache_only', '1');
@@ -12852,6 +13161,7 @@ function queueRegistryPreviewCold(image){
     const entry = [...registryPreviewInFlight].find(candidate => candidate.image === image);
     if(!entry || entry.settled) return false;
     clearRegistryPreviewWatchdog(image);
+    if(typeof recordRegistryCacheFirstMiss === 'function') recordRegistryCacheFirstMiss();
     image.dataset.registryPreviewCold = 'true';
     image.dataset.registryPreviewSrc = source;
     image.dataset.registryPreviewLoaded = 'false';
@@ -15519,6 +15829,9 @@ export {
     renderDetailVideoSummary,
     renderRegistryAssetSections,
     renderRegistryDetail,
+    advanceRegistryStatusRevision,
+    applyLocalRegistryAssetRemoval,
+    pollRegistryAutomaticIndexCore,
     applyRegistryContentLabelsUpdate,
     normalizeRegistryContentLabels,
     refreshRegistryContentLabels,
@@ -15651,6 +15964,9 @@ export {
     setPromptTreeEdit,
     setRegistryArchiveBusy,
     setLutImportBusy,
+    clearDeletingRegistryAssets,
+    isRegistryAssetDeleting,
+    setRegistryAssetDeleting,
     setRegistryAssets,
     setRegistryBulkPanel,
     setRegistryCanvasLoading,

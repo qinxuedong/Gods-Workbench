@@ -9,7 +9,7 @@ import shutil
 import threading
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
@@ -403,7 +403,8 @@ def recycle_asset(
     actor: Any,
     *,
     recycler_mode: str = "managed",
-) -> dict[str, Any]:
+    on_revision: Callable[[int], None] | None = None,
+) -> dict[str, Any] | None:
     """把原文件、manifest 与已登记派生物物理移入受控回收目录。"""
     from gw.asset_library.repository import (
         _local_root_identity,
@@ -570,7 +571,10 @@ def recycle_asset(
         **({"recycler_root_id": recycler_root_id} if recycler_root_id else {}),
     }
 
+    bumped_revision: int | None = None
+
     def mutate(raw_state: dict[str, Any]) -> bool:
+        nonlocal bumped_revision
         recycle_entry = raw_state.get("recycle_bin", {}).get(entry_id)
         if recycle_entry is None:
             raise CleanroomException(
@@ -578,10 +582,12 @@ def recycle_asset(
             )
         recycle_entry["manifest"] = manifest
         recycle_entry["recycler"] = recycler
-        repo._bump(raw_state)
+        bumped_revision = repo._bump(raw_state)
         return True
 
     repo.state().mutate(mutate)
+    if on_revision is not None and bumped_revision is not None:
+        on_revision(bumped_revision)
     record = {
         "op_id": op_id,
         "type": "delete",
