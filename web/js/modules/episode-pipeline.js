@@ -846,7 +846,7 @@
     if (!pendingList.length) { toast('所有资产图片均已生成完毕'); return; }
     const selection = selectedProviderModel(pipeline, 'asset_image', 'image');
     if (!selection.provider_id || !selection.model) { toast('请先在右上方选择图片模型', true); return; }
-    if (resolveProviderProtocol(selection) !== 'jimeng') { toast(NON_JIMENG_IMAGE_PROTOCOL_ERROR, true); return; }
+    if (!isSupportedAssetImageSelection(selection)) { toast(NON_JIMENG_IMAGE_PROTOCOL_ERROR, true); return; }
     const batchScopeGen = assetImageScopeGeneration;
     toast(`正在批量生成 ${pendingList.length} 项资产图片...`);
     let succeeded = 0, failed = 0;
@@ -4573,7 +4573,9 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   const JIMENG_IMAGE_POLL_TIMEOUT_MS = 120000;
   const JIMENG_COMPLETED_STATUSES = new Set(['completed', 'succeeded', 'success', 'done', 'finished']);
   const JIMENG_FAILED_STATUSES = new Set(['failed', 'fail', 'error', 'canceled', 'cancelled', 'rejected', 'interrupted']);
-  const NON_JIMENG_IMAGE_PROTOCOL_ERROR = '当前图片模型协议暂未接入服务端生图，请切换即梦 CLI 或等待通用生图接入';
+  const NON_JIMENG_IMAGE_PROTOCOL_ERROR = '当前图片模型协议暂未接入服务端生图，请切换即梦 CLI 或 OpenAI 兼容图片平台';
+  const HTTP_PROXY_IMAGE_PROTOCOLS = new Set(['openai', 'apimart', 'grok']);
+  const SUPPORTED_HTTP_IMAGE_REQUEST_MODES = new Set(['', 'openai', 'openai-json', 'newapi-sync-image']);
   const assetImageRuns = new Map();
   let assetImageRunSeq = 0;
   let assetImageScopeGeneration = 0;
@@ -4612,6 +4614,26 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       item => item && (String(item.provider_id || '') === providerId || String(item.id || '') === providerId)
     );
     return String(matched?.protocol || '').trim().toLowerCase();
+  }
+  function resolveProviderImageMode(selection) {
+    const direct = String(selection?.image_request_mode || '').trim().toLowerCase();
+    if (direct) return direct;
+    const providerId = String(selection?.provider_id || '').trim();
+    if (!providerId) return 'openai';
+    const matched = (state.providers || []).find(
+      item => item && (String(item.provider_id || '') === providerId || String(item.id || '') === providerId)
+    );
+    return String(matched?.image_request_mode || 'openai').trim().toLowerCase();
+  }
+  function isSupportedHttpImageSelection(selection) {
+    const protocol = resolveProviderProtocol(selection);
+    if (!HTTP_PROXY_IMAGE_PROTOCOLS.has(protocol)) return false;
+    return SUPPORTED_HTTP_IMAGE_REQUEST_MODES.has(resolveProviderImageMode(selection));
+  }
+  function isSupportedAssetImageSelection(selection) {
+    const protocol = resolveProviderProtocol(selection);
+    if (protocol === 'jimeng') return true;
+    return isSupportedHttpImageSelection(selection);
   }
   function extractHttpImageUrl(payload) {
     const candidates = [
@@ -4793,13 +4815,15 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     if (!selection.provider_id || !selection.model) throw new Error('请先选择图片模型');
     const protocol = resolveProviderProtocol(selection);
     if (protocol !== 'jimeng') {
-      const protocolError = new Error(NON_JIMENG_IMAGE_PROTOCOL_ERROR);
-      if (!item.preview && item.status !== 'pending') {
-        commitAssetImageState(pipeline, assetId, target => { target.status = 'pending'; });
+      if (!isSupportedHttpImageSelection(selection)) {
+        const protocolError = new Error(NON_JIMENG_IMAGE_PROTOCOL_ERROR);
+        if (!item.preview && item.status !== 'pending') {
+          commitAssetImageState(pipeline, assetId, target => { target.status = 'pending'; });
+        }
+        toast(protocolError.message, true);
+        if (options.rethrow) throw protocolError;
+        return false;
       }
-      toast(protocolError.message, true);
-      if (options.rethrow) throw protocolError;
-      return false;
     }
     const key = assetImageRunKey(pipeline?.pipeline_id, assetId);
     if (assetImageRuns.has(key)) return false;
@@ -4828,6 +4852,44 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     commitAssetImageState(pipeline, assetId, target => { target.status = 'running'; });
     try {
       const context = contextParams(pipeline, stageFor(pipeline, 'assets'));
+      if (isSupportedHttpImageSelection(selection)) {
+        const projectId = String(context?.project_id || '').trim();
+        if (!projectId) {
+          throw new Error('当前剧集未绑定项目，无法通过服务端代理落盘生图');
+        }
+        const result = await api('/api/ai/images/generate', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            provider_id: selection.provider_id,
+            model: selection.model,
+            prompt: promptText,
+            project_id: projectId,
+            aspect_ratio: '1:1',
+            bucket: '02_references',
+            name: itemName,
+          }),
+          signal: controller.signal,
+        });
+        if (!isCurrentAssetImageRun(key, runGeneration, scopeGeneration)) {
+          clearAssetImageRun(key, runGeneration);
+          return false;
+        }
+        const localAssetId = String(result?.asset_id || '').trim();
+        const previewUrl = String(result?.preview_url || '').trim()
+          || (localAssetId ? `/api/asset-registry/assets/${encodeURIComponent(localAssetId)}/media` : '');
+        if (!localAssetId || !previewUrl) {
+          throw new Error('服务端生图未返回有效本地资产地址');
+        }
+        const committed = commitAssetImageState(pipeline, assetId, target => {
+          target.assetId = localAssetId;
+          target.preview = previewUrl;
+          target.status = 'ready';
+        });
+        clearAssetImageRun(key, runGeneration);
+        if (committed) toast(`${committed.name || itemName} 已生成并落盘到本地项目`);
+        return Boolean(committed);
+      }
       const result = await api('/api/jimeng/images/generate', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},

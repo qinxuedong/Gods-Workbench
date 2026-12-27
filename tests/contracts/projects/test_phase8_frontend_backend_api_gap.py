@@ -296,6 +296,8 @@ KNOWN_IMPLEMENTED = frozenset(
         # 2026-12-27 QIN-811（issue #1177）：剧集资产生成接通即梦 CLI 生图与任务轮询。
         "/api/jimeng/images/generate",
         "/api/jimeng/tasks/{p}",
+        # 2026-12-27 QIN-812（issue #1178）：通用 HTTP API 图片生成服务端代理路由。
+        "/api/ai/images/generate",
         "/api/projects/{p}",
         "/api/projects/{p}/archive",
         "/api/projects/import-workspace",
