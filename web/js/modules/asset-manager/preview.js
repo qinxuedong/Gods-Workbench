@@ -2507,10 +2507,6 @@ async function restoreDetailTextVersion(versionId){
     loadDetailViewerFileInfo();
     setStatus(`已恢复版本 v${Number(version?.version_number || 0)}`);
 }
-// QIN-813：文本/版本编辑态期间禁止后台水合回调全量重写 overlay.innerHTML，避免销毁编辑器或吞掉输入焦点。
-function isDetailTextEditingActive(){
-    return Boolean(detailViewerState.open && (detailViewerState.textEditing || detailViewerState.textVersionEditing));
-}
 function startDetailTextEdit(){
     const item = detailViewerState.items[detailViewerState.index];
     if(!item || !detailViewerCanEditText(detailViewerState.source, item) || detailViewerState.textLoading || detailViewerState.textError || detailViewerState.textTruncated || !detailViewerState.textLoaded) return;
@@ -7160,4 +7156,8 @@ async function hydrateRegistryAssetProvenance(assetId, assetHint=null){
     } catch(_err){
         // 普通资产无来源链（404）或离线时静默忽略，不打断详情展示。
     }
+}
+// QIN-813：后置函数声明以保持既有下拉基线行号不变；文本/版本编辑态期间禁止后台水合全量重绘。
+function isDetailTextEditingActive(){
+    return Boolean(detailViewerState.open && (detailViewerState.textEditing || detailViewerState.textVersionEditing));
 }
