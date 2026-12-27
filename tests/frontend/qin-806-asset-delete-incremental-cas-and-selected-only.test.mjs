@@ -1119,3 +1119,58 @@ test('AC5: 真实渲染 DOM 节点 + 全 12 张页面样式表规则级联（Nod
         listCtx.dispose();
     }
 });
+
+test('AC1 轮询联动: DELETE 返回最终落盘 revision 后下轮 pollRegistryAutomaticIndexCore 零全量重拉，且响应滞后 1 时必触发全量重拉', async () => {
+    // 场景 A（修复后行为）：物理文件删除经历 delete_asset(10->11) + recycle_asset(11->12)，
+    // DELETE 响应精确返回最终版本 12，下轮 /status 返回 12 -> 零全量列表/分面重拉。
+    const alignedEnv = await bootRecycleHarness({
+        initialRevision: 10,
+        onDelete: async ({ assetId, setRevision }) => {
+            setRevision(12);
+            return jsonRes({
+                asset_id: assetId,
+                deleted: true,
+                revision: 12,
+                operation: { op_id: 'fop_aligned', state: 'done' },
+            });
+        },
+    });
+    try {
+        await alignedEnv.GW_DEFERRED.recycle.openRegistryRecycleDialog('ast_1');
+        await alignedEnv.recycle.confirmRegistryRecycle();
+        assert.equal(alignedEnv.manager.registryStatus.revision, 12, 'DELETE 后本地 revision 应精确推进到 12');
+        await alignedEnv.manager.pollRegistryAutomaticIndexCore();
+        await wait(20);
+        assert.equal(alignedEnv.counters.getStatus, 1, '应真实触发 1 次 /api/asset-registry/status 轮询');
+        assert.equal(alignedEnv.counters.getAssets, 0, 'DELETE 响应 revision 与 /status 一致时不得触发全量列表重拉');
+        assert.equal(alignedEnv.counters.getFacets, 0, 'DELETE 响应 revision 与 /status 一致时不得触发全量分面重拉');
+    } finally {
+        await alignedEnv.cleanup();
+    }
+
+    // 场景 B（反证场景）：若 DELETE 响应仍滞后 1 返回 11，而服务端实际已落盘到 12，
+    // 下轮 /status 拿到 12 时 applyRegistryStatusForRequest 必然触发全量重拉（证明测试链路真实覆盖该回归点）。
+    const laggedEnv = await bootRecycleHarness({
+        initialRevision: 10,
+        onDelete: async ({ assetId, setRevision }) => {
+            setRevision(12);
+            return jsonRes({
+                asset_id: assetId,
+                deleted: true,
+                revision: 11,
+                operation: { op_id: 'fop_lagged', state: 'done' },
+            });
+        },
+    });
+    try {
+        await laggedEnv.GW_DEFERRED.recycle.openRegistryRecycleDialog('ast_1');
+        await laggedEnv.recycle.confirmRegistryRecycle();
+        assert.equal(laggedEnv.manager.registryStatus.revision, 11);
+        await laggedEnv.manager.pollRegistryAutomaticIndexCore();
+        await wait(20);
+        assert.ok(laggedEnv.counters.getStatus >= 1, '应触发 /api/asset-registry/status 轮询');
+        assert.ok(laggedEnv.counters.getAssets >= 1, 'DELETE 响应滞后 1 时下轮 /status 必须真实暴露全量列表重拉');
+    } finally {
+        await laggedEnv.cleanup();
+    }
+});

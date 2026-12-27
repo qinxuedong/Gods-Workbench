@@ -15831,6 +15831,7 @@ export {
     renderRegistryDetail,
     advanceRegistryStatusRevision,
     applyLocalRegistryAssetRemoval,
+    pollRegistryAutomaticIndexCore,
     applyRegistryContentLabelsUpdate,
     normalizeRegistryContentLabels,
     refreshRegistryContentLabels,
