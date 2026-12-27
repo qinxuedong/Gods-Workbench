@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1177,
+  "authorization_basis": "GitHub Issue #1177 (QIN-811), 修复「资产生成」误调 /api/online-image 报缺少 url，接通即梦 CLI 生图与轮询落盘，2026-12-27",
+  "files": [
+    "web/js/modules/episode-pipeline.js",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/frontend/qin-811-episode-asset-generate-jimeng.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1177.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-811 (#1177) 接通剧集资产生成即梦 CLI 生图、受控轮询、/api/online-image 本地落盘与非 jimeng 协议拦截，未修改基础卫生账本、CI、lock 或二进制资产。"
+}
