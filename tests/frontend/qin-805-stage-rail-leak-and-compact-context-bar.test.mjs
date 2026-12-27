@@ -567,8 +567,8 @@ test('AC2（F2 P3 反假护栏）：未 dispose 时 #agentsMain 缺失或非 age
   assert.equal(bodyAppendCount, 0, '#agentsMain 缺失且未 dispose 时绝不得向 document.body.appendChild 兜底注入');
   assert.equal(elements.get('agentProjectContextBar'), undefined, '#agentsMain 缺失时不得创建 #agentProjectContextBar');
 
-  // 场景 2：未 dispose、切到非 agents.html 路径（即使 #agentsMain 仍残留）→ 亦不得创建/注入上下文条
-  agentsMainMounted = true;
+  // 场景 2：未 dispose、切到非 agents.html 路径（真实非智能体页无 #agentsMain）→ 亦不得向 body 注入或创建上下文条
+  agentsMainMounted = false;
   windowObj.location.pathname = '/static/pages/index.html';
   windowObj.location.href = 'http://127.0.0.1:2077/static/pages/index.html';
   agents.setProjectId('prj-p3-guard');

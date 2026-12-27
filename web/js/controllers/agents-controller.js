@@ -58,27 +58,12 @@ window.WorkbenchAgents = (function () {
 
   const esc = str => String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  function isAgentsRoutePathname() {
-    if (typeof window === 'undefined' || !window.location) return false;
-    let pathname = typeof window.location.pathname === 'string' ? window.location.pathname : '';
-    if (!pathname && typeof window.location.href === 'string' && window.location.href) {
-      try {
-        pathname = new URL(window.location.href, window.location.origin || 'http://localhost').pathname;
-      } catch (_) {
-        pathname = '';
-      }
-    }
-    if (!pathname) return false;
-    const normalized = pathname.replace(/\/+$/, '');
-    return normalized === 'agents.html' || normalized.endsWith('/agents.html');
-  }
-
   function isAgentsPageMounted() {
-    return !state.disposed && isAgentsRoutePathname() && Boolean(document.getElementById('agentsMain'));
+    return !state.disposed && Boolean(document.getElementById('agentsMain'));
   }
 
   function isGenerationAlive(gen) {
-    return !state.disposed && gen === state.lifecycleGen && isAgentsRoutePathname() && Boolean(document.getElementById('agentsMain'));
+    return !state.disposed && gen === state.lifecycleGen && Boolean(document.getElementById('agentsMain'));
   }
 
   function formatShortProjectId(projectId) {
@@ -157,7 +142,7 @@ window.WorkbenchAgents = (function () {
   }
 
   function renderProjectContext() {
-    if (state.disposed || !isAgentsRoutePathname()) return;
+    if (state.disposed) return;
     let bar = document.getElementById('agentProjectContextBar');
     if (!state.projectId) {
       clearCopyFeedbackTimer();
