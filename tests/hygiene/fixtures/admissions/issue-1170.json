@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1170,
+  "authorization_basis": "GitHub Issue #1170 (QIN-809), 接通设置页与首页检查更新按钮至桌面端 Tauri 更新器，2026-12-27",
+  "files": [
+    "web/js/controllers/home-controller.js",
+    "web/js/controllers/settings.js",
+    "tests/frontend/qin-809-desktop-check-update.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1170.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-809 (#1170) 将两处既有检查更新按钮接通至桌面端 check_for_updates / install_update 命令（含浏览器模式降级），未修改基础卫生账本、CI、lock 或二进制资产。"
+}
