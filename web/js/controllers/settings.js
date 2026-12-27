@@ -640,43 +640,104 @@
     const installBtn = q('#installUpdate');
     const statusEl = q('#updateStatus');
     const notesEl = q('#updateNotes');
-    const invoke = window.__TAURI__?.core?.invoke;
+    const resolveDesktopInvoke = () => {
+      const direct = window.__TAURI__?.core?.invoke;
+      if (typeof direct === 'function') return direct;
+      try {
+        if (window.parent && window.parent !== window) {
+          const parentInvoke = window.parent.__TAURI__?.core?.invoke;
+          if (typeof parentInvoke === 'function') return parentInvoke;
+        }
+      } catch (_) {}
+      return null;
+    };
+    const setUpdateStatus = (state, text) => {
+      if (!statusEl || statusEl.isConnected === false) return;
+      const colorMap = {
+        ok: '#34d399',
+        available: '#dfc384',
+        error: '#f87171',
+        muted: 'var(--gw-text-muted)',
+      };
+      if (statusEl.style) statusEl.style.color = colorMap[state] || colorMap.muted;
+      if (statusEl.dataset) statusEl.dataset.updateState = state;
+      statusEl.textContent = text;
+    };
+    const mapUpdateResult = (res) => {
+      const status = res && typeof res.status === 'string' ? res.status : '';
+      if (status === 'up_to_date') {
+        return { state: 'ok', text: (res && res.message) || '已是最新正式版本', available: false, notes: '' };
+      }
+      if (status === 'available') {
+        const rawVer = String((res && (res.available_version || res.version)) || '').trim().replace(/^[vV]+/, '');
+        return {
+          state: 'available',
+          text: rawVer ? `发现新版本 v${rawVer}` : ((res && res.message) || '发现新版本'),
+          available: true,
+          notes: res && res.release_notes ? String(res.release_notes) : '',
+        };
+      }
+      if (status === 'unavailable') {
+        return { state: 'muted', text: (res && res.message) || '当前版本暂不支持应用内自动升级', available: false, notes: '' };
+      }
+      if (status === 'error') {
+        return { state: 'error', text: (res && res.message) || '检查更新失败，请稍后重试', available: false, notes: '' };
+      }
+      return { state: 'muted', text: (res && res.message) || '检查完成', available: false, notes: '' };
+    };
+    let checking = false;
+    let installing = false;
     checkBtn?.addEventListener('click', async () => {
+      if (checking || installing) return;
+      const invoke = resolveDesktopInvoke();
       if (typeof invoke !== 'function') {
-        if (statusEl) statusEl.textContent = '请在桌面客户端中检查更新';
+        setUpdateStatus('muted', '请在桌面客户端中检查更新');
         return;
       }
+      checking = true;
       checkBtn.disabled = true;
       if (installBtn) installBtn.style.display = 'none';
       if (notesEl) { notesEl.style.display = 'none'; notesEl.textContent = ''; }
-      if (statusEl) statusEl.textContent = '正在检查更新…';
+      setUpdateStatus('muted', '正在检查更新…');
       try {
         const res = await invoke('check_for_updates');
-        if (statusEl) statusEl.textContent = (res && res.message) || '检查完成';
-        if (res && res.status === 'available') {
-          if (installBtn) installBtn.style.display = '';
-          if (notesEl && res.release_notes) {
-            notesEl.textContent = String(res.release_notes);
-            notesEl.style.display = '';
-          }
+        const mapped = mapUpdateResult(res);
+        setUpdateStatus(mapped.state, mapped.text);
+        if (mapped.available && installBtn && installBtn.isConnected !== false) {
+          installBtn.style.display = '';
+        }
+        if (mapped.available && mapped.notes && notesEl && notesEl.isConnected !== false) {
+          notesEl.textContent = mapped.notes;
+          notesEl.style.display = '';
         }
       } catch (err) {
-        if (statusEl) statusEl.textContent = `检查更新失败：${err && err.message ? err.message : String(err)}`;
+        setUpdateStatus('error', `检查更新失败：${err && err.message ? err.message : String(err)}`);
       } finally {
-        checkBtn.disabled = false;
+        checking = false;
+        if (checkBtn.isConnected !== false) checkBtn.disabled = false;
       }
     });
     installBtn?.addEventListener('click', async () => {
-      if (typeof invoke !== 'function') return;
+      if (installing || checking) return;
+      const invoke = resolveDesktopInvoke();
+      if (typeof invoke !== 'function') {
+        setUpdateStatus('muted', '请在桌面客户端中检查更新');
+        return;
+      }
+      installing = true;
       installBtn.disabled = true;
       if (checkBtn) checkBtn.disabled = true;
-      if (statusEl) statusEl.textContent = '正在下载并校验更新…';
+      setUpdateStatus('muted', '正在下载并校验更新…');
       try {
         await invoke('install_update');
+        // 若宿主未触发退出重启，恢复按钮可用状态并提示用户。
+        setUpdateStatus('available', '升级程序已启动，若未自动重启请重试或手动升级');
       } catch (err) {
-        if (statusEl) statusEl.textContent = `升级失败：${err && err.message ? err.message : String(err)}`;
-        installBtn.disabled = false;
-        if (checkBtn) checkBtn.disabled = false;
+        setUpdateStatus('error', `升级失败：${err && err.message ? err.message : String(err)}`);
+      } finally {
+        installing = false;
+        if (installBtn.isConnected !== false) installBtn.disabled = false;
+        if (checkBtn && checkBtn.isConnected !== false) checkBtn.disabled = false;
       }
     });
   });
