@@ -111,6 +111,7 @@ const STRUCTURE_FUNCTIONS = [
     'renderRegistryVersionStructureListRow',
     'renderRegistryGroupStructureListRow',
     'renderRegistrySelectionBar',
+    'openRegistryStructureNonImageFallback',
 ].map(name => extractFunction(ASSET_MANAGER_SOURCE, name)).join('\n');
 
 function buildRegistryContext(overrides = {}) {

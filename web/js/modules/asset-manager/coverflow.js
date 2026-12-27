@@ -709,18 +709,18 @@ function renderSlides(view, {focusCurrent = false} = {}) {
         const badge = document.createElement('span');
         badge.className = 'gw-coverflow-file-type';
         badge.textContent = asText(current.raw?.typeLabel || current.raw?.fileExt, current.mediaKind.toUpperCase());
-        badge.style.cssText = 'font-size:12px;letter-spacing:0.06em;opacity:0.85;';
+        badge.style.cssText = 'letter-spacing:0.06em;opacity:0.85;';
         const title = document.createElement('strong');
         title.className = 'gw-coverflow-file-name';
         title.textContent = current.name;
-        title.style.cssText = 'font-size:15px;word-break:break-word;';
+        title.style.cssText = 'word-break:break-word;';
         card.append(iconWrap, badge, title);
         const sizeLabel = asText(current.raw?.sizeLabel);
         if (sizeLabel) {
             const meta = document.createElement('small');
             meta.className = 'gw-coverflow-file-size';
             meta.textContent = sizeLabel;
-            meta.style.cssText = 'font-size:12px;opacity:0.75;';
+            meta.style.cssText = 'opacity:0.75;';
             card.append(meta);
         }
         if (current.mediaKind === 'audio' && current.mediaSrc) {
@@ -806,7 +806,7 @@ function renderSlides(view, {focusCurrent = false} = {}) {
         } else {
             const placeholder = document.createElement('span');
             placeholder.className = 'gw-coverflow-filmstrip-placeholder';
-            placeholder.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;height:100%;font-size:10px;opacity:0.85;';
+            placeholder.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;height:100%;opacity:0.85;';
             placeholder.append(createIcon(item.raw?.iconName || (item.mediaKind === 'video' ? 'film' : (item.mediaKind === 'audio' ? 'file-audio' : (item.mediaKind === 'text' ? 'file-text' : 'file')))));
             const tag = document.createElement('span');
             tag.textContent = asText(item.raw?.fileExt || item.raw?.typeLabel, item.mediaKind.toUpperCase()).slice(0, 6);

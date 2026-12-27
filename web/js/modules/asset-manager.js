@@ -2281,23 +2281,10 @@ function isRegistryStructureActiveAsset(item={}){
     if(status) return status === 'active';
     return !item?.archived && !item?.hidden;
 }
-function areRegistryStructureSameTypeAssets(items=[]){
-    if(!Array.isArray(items) || items.length < 2) return false;
-    const firstType = registryStructureAssetType(items[0]);
-    if(!firstType) return false;
-    return items.every(item => isRegistryStructureActiveAsset(item) && registryStructureAssetType(item) === firstType);
-}
-function registryStructureTypeDisplayName(item={}){
-    const type = registryStructureAssetType(item);
-    return {image:'图片', video:'视频', text:'文档', audio:'音频', model:'模型', font:'字体'}[type] || '同类型';
-}
 function registryStructureIsRenderable(structure){
-    if(!Boolean(structure?.id)
-        || !['version','group'].includes(structure.structure_type)
-        || !Array.isArray(structure.members)
-        || structure.members.length < 2) return false;
-    const memberAssets = structure.members.map(member => registryStructureMemberAsset(structure, member.asset_id));
-    return areRegistryStructureSameTypeAssets(memberAssets);
+    if(!Boolean(structure?.id) || !['version','group'].includes(structure.structure_type)
+        || !Array.isArray(structure.members) || structure.members.length < 2) return false;
+    return areRegistryStructureSameTypeAssets(structure.members.map(member => registryStructureMemberAsset(structure, member.asset_id)));
 }
 function registryVersionStructuresForItems(items=[]){
     const visibleIds = new Set(items.map(item => String(item?.id || '')).filter(Boolean));
@@ -2748,13 +2735,8 @@ function registryCoverflowImageCandidate(item={}){
 }
 function registryCoverflowAssetsForItems(items=[]){
     const seen = new Set();
-    // Filter the source record before normalization so audio/text records with
-    // a generic /media URL cannot be promoted into the visual Coverflow,
-    // unless explicitly opted in by structure Coverflow (allowNonVisual: true).
-    return (Array.isArray(items) ? items : [])
-        .filter(item => Boolean(item?.allowNonVisual) || registryCoverflowImageCandidate(item))
-        .map(item => (item?.allowNonVisual ? registryStructureCoverflowAsset(item) : registryCoverflowAsset(item)))
-        .filter(item => {
+    return (Array.isArray(items) ? items : []).filter(item => Boolean(item?.allowNonVisual) || registryCoverflowImageCandidate(item))
+        .map(item => (item?.allowNonVisual ? registryStructureCoverflowAsset(item) : registryCoverflowAsset(item))).filter(item => {
         if(!item || seen.has(item.id)) return false;
         seen.add(item.id);
         return true;
@@ -2811,36 +2793,6 @@ function registryGroupStructureMembers(structure){
         .map(member => ({member, asset:registryStructureMemberAsset(structure, member.asset_id)}))
         .filter(value => value.asset && isRegistryStructureActiveAsset(value.asset));
 }
-function registryStructureCoverflowAsset(item={}){
-    const visual = registryCoverflowAsset(item);
-    if(visual) return visual;
-    const id = String(item?.id || item?.asset_id || '').trim();
-    if(!id) return null;
-    const visualType = registryStructureAssetType(item) || 'other';
-    const fallback = `/api/asset-registry/assets/${encodeURIComponent(id)}/media`;
-    const explicitOriginal = item.original_url || item.originalUrl || item.media_url || item.mediaUrl || item.mediaSrc || item.media_src;
-    const url = String(explicitOriginal || (item.is_remote ? item.public_url || item.url : item.public_url) || item.url || fallback).trim();
-    return {
-        ...item,
-        id,
-        kind:visualType,
-        mediaKind:visualType,
-        visualType,
-        allowNonVisual:true,
-        typeLabel:typeof registryAssetTypeLabel === 'function' ? registryAssetTypeLabel(item) : registryStructureTypeDisplayName(item),
-        fileExt:typeof assetFileExtension === 'function' ? assetFileExtension(item).toUpperCase() : '',
-        iconName:typeof registryAssetTypeIcon === 'function' ? registryAssetTypeIcon(item) : 'file',
-        sizeLabel:typeof formatFileSize === 'function' ? formatFileSize(item.size || 0) : '',
-        url,
-        public_url:url,
-        mediaSrc:url,
-        backdropSrc:'',
-        src:'',
-        previewUrl:'',
-        preview_url:'',
-        thumbnail_url:'',
-    };
-}
 function registryStructureCoverflowAssets(structure){
     return registryGroupStructureMembers(structure)
         .map(value => registryStructureCoverflowAsset(value.asset))
@@ -2876,16 +2828,7 @@ function openRegistryStructureReferenceCanvas(structureId, trigger=null){
     const currentAssetId = assets.some(asset => asset.id === structure.current_asset_id)
         ? structure.current_asset_id
         : assets[0].id;
-    if(!assets.every(asset => registryStructureAssetType(asset) === 'image')){
-        const current = assets.find(asset => asset.id === currentAssetId) || assets[0];
-        selectedRegistryAssetId = current.id;
-        registryDetail = current;
-        gwCall('preview', 'showDetailPreview', 'registry', current.id, {
-            items:assets,
-            returnFocus:trigger || document.activeElement,
-        });
-        return;
-    }
+    if(!assets.every(asset => registryStructureAssetType(asset) === 'image')) return openRegistryStructureNonImageFallback(assets, currentAssetId, trigger);
     window.dispatchEvent(new CustomEvent('gw:asset-structure-reference-canvas-open', {detail:{
         source:'registry',
         structureId:structure.id,
@@ -6377,23 +6320,21 @@ function renderRegistryStructureCoverflowButton(structure, className=''){
 }
 function renderRegistryGroupStructureStack(structure){
     const members = registryGroupStructureMembers(structure);
-    const typeLabel = members[0]?.asset ? registryStructureTypeDisplayName(members[0].asset) : '素材';
     const layers = members.slice(0, 5).map(({asset}, index) => {
         const offset = index * 7;
         const rotation = (index - Math.min(2, members.length - 1) / 2) * 3;
         return `<span class="registry-structure-group-layer" style="--group-layer-index:${index};--group-layer-offset:${offset}px;--group-layer-rotation:${rotation.toFixed(2)}deg">${deferRegistryPreviewThumb(assetThumb(asset))}</span>`;
     }).join('');
-    return `<button type="button" class="registry-structure-group-main" data-registry-structure-group-select="${escapeAttr(structure.id)}" aria-label="选择${escapeAttr(typeLabel)}组，共 ${members.length} 项素材"><span class="registry-structure-group-stack" aria-hidden="true">${layers}</span></button>`;
+    return `<button type="button" class="registry-structure-group-main" data-registry-structure-group-select="${escapeAttr(structure.id)}" aria-label="选择${escapeAttr(members[0]?.asset ? registryStructureTypeDisplayName(members[0].asset) : '素材')}组，共 ${members.length} 项素材"><span class="registry-structure-group-stack" aria-hidden="true">${layers}</span></button>`;
 }
 function renderRegistryVersionStructureCard(item, index=0){
     const structure = item.__registry_asset_structure;
     const current = registryStructureMemberAsset(structure, structure.current_asset_id);
     if(!current) return '';
     const selected = current.id === selectedRegistryAssetId || structure.members.some(member => registrySelectedIds.has(member.asset_id));
-    const visualType = registryVisualType(current);
     const mediaAspectStyle = registryMediaAspectStyle(current);
     const memberStrip = `<div class="registry-structure-member-strip" role="group" aria-label="切换版本">${structure.members.map(member => registryVersionStructureMemberControl(structure, member)).join('')}</div>`;
-    return `<section class="asset-card registry-card registry-structure-card registry-structure-version asset-type-${escapeAttr(visualType)} ${selected ? 'active' : ''}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="version" data-registry-card="structure:${escapeAttr(structure.id)}" data-registry-preview-version="${typeof registryStructurePreviewVersion === 'function' ? escapeAttr(registryStructurePreviewVersion(structure)) : ''}" tabindex="0" role="group" aria-label="版本结构：${escapeAttr(current.name || '未命名素材')}">
+    return `<section class="asset-card registry-card registry-structure-card registry-structure-version asset-type-${escapeAttr(registryVisualType(current))} ${selected ? 'active' : ''}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="version" data-registry-card="structure:${escapeAttr(structure.id)}" data-registry-preview-version="${typeof registryStructurePreviewVersion === 'function' ? escapeAttr(registryStructurePreviewVersion(structure)) : ''}" tabindex="0" role="group" aria-label="版本结构：${escapeAttr(current.name || '未命名素材')}">
         <div class="registry-structure-main" data-registry-structure-open="${escapeAttr(structure.id)}" role="button" tabindex="0" aria-label="查看当前版本：${escapeAttr(current.name || '未命名素材')}">
             <div class="asset-thumb"${mediaAspectStyle ? ` style="${mediaAspectStyle}"` : ''}>
                 ${deferRegistryPreviewThumb(assetThumb(current))}
@@ -6418,10 +6359,7 @@ function renderRegistryGroupStructureCard(item, index=0){
     const cover = registryStructureMemberAsset(structure, structure.current_asset_id) || members[0]?.asset;
     if(!cover || members.length < 2) return '';
     const selected = members.some(value => registrySelectedIds.has(value.asset.id));
-    const visualType = registryVisualType(cover);
-    const typeLabel = registryStructureTypeDisplayName(cover);
-    const groupTitle = `${typeLabel}组`;
-    const name = cover.name || groupTitle;
+    const visualType = registryVisualType(cover), groupTitle = `${registryStructureTypeDisplayName(cover)}组`, name = cover.name || groupTitle;
     return `<section class="asset-card registry-card registry-structure-card registry-structure-group asset-type-${escapeAttr(visualType)} ${selected ? 'selected' : ''}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="group" data-registry-card="structure:${escapeAttr(structure.id)}" data-registry-preview-version="${typeof registryStructurePreviewVersion === 'function' ? escapeAttr(registryStructurePreviewVersion(structure)) : ''}" tabindex="0" role="group" aria-label="组结构：${escapeAttr(name)}，共 ${members.length} 项素材">
         ${renderRegistryGroupStructureStack(structure)}
         ${renderRegistryGroupStructureRemoveButton(structure, cover, 'registry-structure-group-remove-card')}
@@ -6440,8 +6378,7 @@ function renderRegistryVersionStructureListRow(item){
     const structure = item.__registry_asset_structure;
     const current = registryStructureMemberAsset(structure, structure.current_asset_id);
     if(!current) return '';
-    const visualType = registryVisualType(current);
-    return `<article class="registry-list-row registry-structure-list-row asset-type-${escapeAttr(visualType)}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="version" tabindex="0" role="row" aria-label="版本结构：${escapeAttr(current.name || '未命名素材')}">
+    return `<article class="registry-list-row registry-structure-list-row asset-type-${escapeAttr(registryVisualType(current))}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="version" tabindex="0" role="row" aria-label="版本结构：${escapeAttr(current.name || '未命名素材')}">
         <span role="cell"><i data-lucide="git-branch"></i></span>
         <span class="registry-list-name" role="cell"><button type="button" class="registry-structure-list-open" data-registry-structure-open="${escapeAttr(structure.id)}"><span class="registry-list-thumb">${deferRegistryPreviewThumb(assetThumb(current))}</span><strong title="${escapeAttr(current.name || '')}">${escapeHtml(current.name || '未命名素材')}</strong></button></span>
         <span class="registry-list-type" role="cell"><i data-lucide="git-branch"></i>版本结构</span>
@@ -6456,9 +6393,7 @@ function renderRegistryGroupStructureListRow(item){
     const members = registryGroupStructureMembers(structure);
     const cover = registryStructureMemberAsset(structure, structure.current_asset_id) || members[0]?.asset;
     if(!cover || members.length < 2) return '';
-    const visualType = registryVisualType(cover);
-    const groupTitle = `${registryStructureTypeDisplayName(cover)}组`;
-    const name = cover.name || groupTitle;
+    const visualType = registryVisualType(cover), groupTitle = `${registryStructureTypeDisplayName(cover)}组`, name = cover.name || groupTitle;
     return `<article class="registry-list-row registry-structure-list-row registry-structure-group-list-row asset-type-${escapeAttr(visualType)}" data-registry-structure-card="${escapeAttr(structure.id)}" data-registry-structure-type="group" data-registry-card="structure:${escapeAttr(structure.id)}" data-registry-preview-version="${typeof registryStructurePreviewVersion === 'function' ? escapeAttr(registryStructurePreviewVersion(structure)) : ''}" tabindex="0" role="row" aria-label="组结构：${escapeAttr(name)}，共 ${members.length} 项素材">
         <span role="cell"><i data-lucide="layers-2"></i></span>
         <span class="registry-list-name" role="cell"><button type="button" class="registry-structure-list-open registry-structure-group-list-toggle" data-registry-structure-group-select="${escapeAttr(structure.id)}"><span class="registry-list-thumb registry-structure-group-list-thumb">${deferRegistryPreviewThumb(assetThumb(cover))}</span><strong title="${escapeAttr(name)}">${escapeHtml(name)}</strong></button></span>
@@ -12107,6 +12042,57 @@ async function openRegistryImageVersion(assetId,versionId,edit=false){
 function returnAssetManagerHome(){
     if(detailViewerState.open && !closeDetailPreview()) return;
     gwCall('organize', 'activateAssetBoard', 'registry').catch(err => setStatus(err.message || '返回资产首页失败'));
+}
+// 【QIN-807】统一同类型活跃素材判定、非图片结构 Coverflow 适配与参考画布降级辅助函数
+function areRegistryStructureSameTypeAssets(items=[]){
+    if(!Array.isArray(items) || items.length < 2) return false;
+    const firstType = registryStructureAssetType(items[0]);
+    if(!firstType) return false;
+    return items.every(item => isRegistryStructureActiveAsset(item) && registryStructureAssetType(item) === firstType);
+}
+function registryStructureTypeDisplayName(item={}){
+    const type = registryStructureAssetType(item);
+    return {image:'图片', video:'视频', text:'文档', audio:'音频', model:'模型', font:'字体'}[type] || '同类型';
+}
+function registryStructureCoverflowAsset(item={}){
+    const visual = registryCoverflowAsset(item);
+    if(visual) return visual;
+    const id = String(item?.id || item?.asset_id || '').trim();
+    if(!id) return null;
+    const visualType = registryStructureAssetType(item) || 'other';
+    const fallback = `/api/asset-registry/assets/${encodeURIComponent(id)}/media`;
+    const explicitOriginal = item.original_url || item.originalUrl || item.media_url || item.mediaUrl || item.mediaSrc || item.media_src;
+    const url = String(explicitOriginal || (item.is_remote ? item.public_url || item.url : item.public_url) || item.url || fallback).trim();
+    return {
+        ...item,
+        id,
+        kind:visualType,
+        mediaKind:visualType,
+        visualType,
+        allowNonVisual:true,
+        typeLabel:typeof registryAssetTypeLabel === 'function' ? registryAssetTypeLabel(item) : registryStructureTypeDisplayName(item),
+        fileExt:typeof assetFileExtension === 'function' ? assetFileExtension(item).toUpperCase() : '',
+        iconName:typeof registryAssetTypeIcon === 'function' ? registryAssetTypeIcon(item) : 'file',
+        sizeLabel:typeof formatFileSize === 'function' ? formatFileSize(item.size || 0) : '',
+        url,
+        public_url:url,
+        mediaSrc:url,
+        backdropSrc:'',
+        src:'',
+        previewUrl:'',
+        preview_url:'',
+        thumbnail_url:'',
+    };
+}
+function openRegistryStructureNonImageFallback(assets=[], currentAssetId='', trigger=null){
+    const current = assets.find(asset => asset.id === currentAssetId) || assets[0];
+    if(!current) return;
+    selectedRegistryAssetId = current.id;
+    registryDetail = current;
+    gwCall('preview', 'showDetailPreview', 'registry', current.id, {
+        items:assets,
+        returnFocus:trigger || document.activeElement,
+    });
 }
 function openRegistryStructureReferenceCanvasDetail(detail={}){
     const structureId = String(detail.structureId || '').trim();
