@@ -2231,11 +2231,11 @@ function normalizeRegistryAssetStructure(value={}){
             const assetId = String(member?.asset_id || member?.asset?.id || '').trim();
             if(!assetId || memberIds.has(assetId)) return null;
             memberIds.add(assetId);
-            const asset = member?.asset && typeof member.asset === 'object' ? member.asset : {};
+            const asset = member?.asset && typeof member.asset === 'object' && Object.keys(member.asset).length > 0 ? member.asset : null;
             return {
                 asset_id:assetId,
                 sort_order:Number.isFinite(Number(member?.sort_order)) ? Number(member.sort_order) : index,
-                asset:normalizeRegistryAsset({...asset, id:assetId, asset_id:assetId}),
+                asset:asset ? normalizeRegistryAsset({...asset, id:assetId, asset_id:assetId}) : {id:assetId, asset_id:assetId, __synthetic_placeholder:true},
             };
         })
         .filter(Boolean)
@@ -2264,22 +2264,22 @@ function registryStructureMemberAsset(structure, assetId){
     const id = String(assetId || '').trim();
     const member = (structure?.members || []).find(value => value.asset_id === id);
     if(!member) return null;
-    const loaded = registryAssets.find(item => String(item.id || '') === id) || {};
+    const loaded = registryAssets.find(item => String(item.id || '') === id) || null;
     // `member.asset` comes from asset-structures and carries the server-side
-    // availability state. Keep it authoritative over a stale or paged-out grid item.
-    return normalizeRegistryAsset({...loaded, ...member.asset, id, asset_id:id});
+    // availability state; synthetic empty placeholders must never override real loaded records.
+    return resolveRegistryStructureMemberAsset(loaded, member.asset, id);
 }
 // 【QIN-807】统一同类型活跃素材判定：基于与列表/筛选/类型标签一致的 registryVisualType(item) 口径
 // （image / video / text(含 document) / audio / model / font / other），放开版本/组结构至所有同类型活跃素材。
-function registryStructureAssetType(item={}){
-    if(!item || typeof item !== 'object') return '';
+function registryStructureAssetType(item){
+    if(!item || typeof item !== 'object' || item.__synthetic_placeholder || !(item.name || item.kind || item.type || item.visual_type || item.category || item.mime_type || item.mime || item.url || item.public_url || item.stored_name || item.storage_root_id || item.path || item.relative_path)) return '';
     return String(registryVisualType(item) || '').trim().toLowerCase();
 }
-function isRegistryStructureActiveAsset(item={}){
-    if(!registryStructureAssetType(item)) return false;
-    const status = String(item?.status || '').trim().toLowerCase();
+function isRegistryStructureActiveAsset(item){
+    if(!registryStructureAssetType(item) || item.archived || item.hidden) return false;
+    const status = String(item.status || '').trim().toLowerCase();
     if(status) return status === 'active';
-    return !item?.archived && !item?.hidden;
+    return true;
 }
 function registryStructureIsRenderable(structure){
     if(!Boolean(structure?.id) || !['version','group'].includes(structure.structure_type)
@@ -2601,7 +2601,7 @@ async function createRegistryVersionStructure(assetIds=[]){
     const ids = [...new Set((assetIds || []).map(value => String(value || '').trim()).filter(Boolean))];
     const available = new Map(registryAssets.map(item => [String(item.id || ''), item]));
     const selectedAssets = ids.map(id => available.get(id));
-    if(!areRegistryStructureSameTypeAssets(selectedAssets)){
+    if(ids.length < 2 || selectedAssets.some(item => !item) || !areRegistryStructureSameTypeAssets(selectedAssets)){
         throw new Error('仅支持至少两项同类型素材合并为版本结构');
     }
     if(typeof assetManagerApi.createAssetStructure !== 'function') throw new Error('版本结构接口尚未加载');
@@ -2636,7 +2636,7 @@ async function createRegistryGroupStructure(assetIds=[]){
     const ids = [...new Set((assetIds || []).map(value => String(value || '').trim()).filter(Boolean))];
     const available = new Map(registryAssets.map(item => [String(item.id || ''), item]));
     const selectedAssets = ids.map(id => available.get(id));
-    if(!areRegistryStructureSameTypeAssets(selectedAssets)){
+    if(ids.length < 2 || selectedAssets.some(item => !item) || !areRegistryStructureSameTypeAssets(selectedAssets)){
         throw new Error('仅支持至少两项同类型素材合并为组结构');
     }
     if(typeof assetManagerApi.createAssetStructure !== 'function') throw new Error('组结构接口尚未加载');
@@ -6346,7 +6346,7 @@ function renderRegistryVersionStructureCard(item, index=0){
         <div class="asset-card-body">
             <div class="registry-card-caption">
                 <div class="asset-card-name" data-registry-card-name title="${escapeAttr(current.name || '')}">${escapeHtml(current.name || '未命名素材')}</div>
-                <span class="registry-card-measure">${escapeHtml(formatFileSize(current.size || 0))}</span>
+                <span class="registry-card-measure">${escapeHtml(formatFileSize(Number(current.size_bytes ?? current.size ?? 0) || 0))}</span>
             </div>
             <div class="asset-card-meta"><span>${structure.members.length} 个版本</span><span>${escapeHtml(formatDate(current.created_at))}</span></div>
             <div class="registry-card-source" title="${escapeAttr(registrySourceNames(current).join(' · '))}"><i data-lucide="${registrySourceNames(current).length > 1 ? 'database-zap' : 'database'}"></i><span>${escapeHtml(registrySourceNames(current).join(' · '))}${registryRootIsOffline(current) ? ' · 离线' : ''}</span>${registrySourceNames(current).length > 1 ? `<em>${registrySourceNames(current).length} 库</em>` : ''}</div>
@@ -12043,7 +12043,21 @@ function returnAssetManagerHome(){
     if(detailViewerState.open && !closeDetailPreview()) return;
     gwCall('organize', 'activateAssetBoard', 'registry').catch(err => setStatus(err.message || '返回资产首页失败'));
 }
-// 【QIN-807】统一同类型活跃素材判定、非图片结构 Coverflow 适配与参考画布降级辅助函数
+// 【QIN-807】统一同类型活跃素材判定、成员元数据合并、非图片结构 Coverflow 适配与参考画布降级辅助函数
+function resolveRegistryStructureMemberAsset(loaded, memberAsset, id){
+    const snapshot = memberAsset && typeof memberAsset === 'object' && !memberAsset.__synthetic_placeholder ? memberAsset : null;
+    if(!loaded && !snapshot) return null;
+    if(loaded && !snapshot) return normalizeRegistryAsset({...loaded, id, asset_id:id});
+    if(!loaded && snapshot) return normalizeRegistryAsset({...snapshot, id, asset_id:id});
+    const merged = {...loaded, ...snapshot, id, asset_id:id};
+    const snapSize = Number(snapshot.size_bytes ?? snapshot.size ?? 0);
+    const loadedSize = Number(loaded.size_bytes ?? loaded.size ?? 0);
+    if(!(Number.isFinite(snapSize) && snapSize > 0) && Number.isFinite(loadedSize) && loadedSize > 0){
+        merged.size = loadedSize;
+        if(loaded.size_bytes !== undefined) merged.size_bytes = loaded.size_bytes;
+    }
+    return normalizeRegistryAsset(merged);
+}
 function areRegistryStructureSameTypeAssets(items=[]){
     if(!Array.isArray(items) || items.length < 2) return false;
     const firstType = registryStructureAssetType(items[0]);
@@ -12063,6 +12077,7 @@ function registryStructureCoverflowAsset(item={}){
     const fallback = `/api/asset-registry/assets/${encodeURIComponent(id)}/media`;
     const explicitOriginal = item.original_url || item.originalUrl || item.media_url || item.mediaUrl || item.mediaSrc || item.media_src;
     const url = String(explicitOriginal || (item.is_remote ? item.public_url || item.url : item.public_url) || item.url || fallback).trim();
+    const rawSize = Number(item.size_bytes ?? item.size ?? 0);
     return {
         ...item,
         id,
@@ -12073,7 +12088,7 @@ function registryStructureCoverflowAsset(item={}){
         typeLabel:typeof registryAssetTypeLabel === 'function' ? registryAssetTypeLabel(item) : registryStructureTypeDisplayName(item),
         fileExt:typeof assetFileExtension === 'function' ? assetFileExtension(item).toUpperCase() : '',
         iconName:typeof registryAssetTypeIcon === 'function' ? registryAssetTypeIcon(item) : 'file',
-        sizeLabel:typeof formatFileSize === 'function' ? formatFileSize(item.size || 0) : '',
+        sizeLabel:Number.isFinite(rawSize) && rawSize > 0 && typeof formatFileSize === 'function' ? formatFileSize(rawSize) : '',
         url,
         public_url:url,
         mediaSrc:url,
@@ -15884,6 +15899,23 @@ export {
     registrySimple,
     registrySort,
     registryStatus,
+    registryStructureAssetType,
+    isRegistryStructureActiveAsset,
+    areRegistryStructureSameTypeAssets,
+    registryStructureTypeDisplayName,
+    normalizeRegistryAssetStructure,
+    registryStructureCoverflowAsset,
+    registryStructureCoverflowAssets,
+    createRegistryVersionStructure,
+    createRegistryGroupStructure,
+    renderRegistryStructureContextMenu,
+    renderRegistryVersionStructureCard,
+    renderRegistryGroupStructureCard,
+    renderRegistryVersionStructureListRow,
+    renderRegistryGroupStructureListRow,
+    renderRegistryVersionStructureRemoveDialog,
+    openRegistryStructureReferenceCanvasDetail,
+    refreshRegistryAssetStructures,
     registryStructureIsRenderable,
     registryStructureMemberAsset,
     registryStructureMenu,
