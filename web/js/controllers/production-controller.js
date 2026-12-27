@@ -690,7 +690,8 @@ window.WorkbenchProduction = (function () {
     state.s6ExportError = '';
     state.iframeBoundKey = '';
     state.currentShot = {
-      id: '', name: '尚未选择镜头', imageUrl: '', focal: 50, prompt: '',
+      id: '', shot_id: '', name: '尚未选择镜头', asset_id: '', canvas_id: '', entity_id: '',
+      imageUrl: '', focal: 50, prompt: '',
       project_id: state.projectId || '', status: 'idle', next_action: 'storyboard', data_gaps: []
     };
     resetReviewState('idle', 'storyboard', []);
@@ -826,7 +827,8 @@ window.WorkbenchProduction = (function () {
     state.timelineAudioClips = [];
     state.iframeBoundKey = '';
     state.currentShot = {
-      id: '', name: '尚未选择镜头', imageUrl: '', focal: 50, prompt: '',
+      id: '', shot_id: '', name: '尚未选择镜头', asset_id: '', canvas_id: '', entity_id: '',
+      imageUrl: '', focal: 50, prompt: '',
       project_id: state.projectId || '', status: 'idle', next_action: 'storyboard', data_gaps: []
     };
     resetReviewState('idle', 'storyboard', []);
@@ -934,7 +936,8 @@ window.WorkbenchProduction = (function () {
 
   function renderEmptyShotsGuidance() {
     state.currentShot = {
-      id: '', name: '尚未选择镜头', imageUrl: '', focal: 50, prompt: '',
+      id: '', shot_id: '', name: '尚未选择镜头', asset_id: '', canvas_id: '', entity_id: '',
+      imageUrl: '', focal: 50, prompt: '',
       project_id: state.projectId || '', status: 'idle', next_action: 'storyboard', data_gaps: []
     };
     setShotStatusDotActive(false);
@@ -1018,11 +1021,27 @@ window.WorkbenchProduction = (function () {
       state.pipelineId = pid;
       state.shotList = [];
       state.currentShot = {
-        id: '', name: '加载分集镜头…', imageUrl: '', focal: 50, prompt: '',
+        id: '', shot_id: '', name: '加载分集镜头…', asset_id: '', canvas_id: '', entity_id: '',
+        imageUrl: '', focal: 50, prompt: '',
         project_id: state.projectId || '', status: 'idle', next_action: 'storyboard', data_gaps: []
       };
+      setShotStatusDotActive(false);
+      resetReviewState('idle', 'storyboard', []);
       const titleEl = document.getElementById('currentShotTitle');
       if (titleEl) titleEl.textContent = '加载分集镜头…';
+      const monitorEl = document.getElementById('mainMonitorImage');
+      if (monitorEl) {
+        monitorEl.removeAttribute('src');
+        monitorEl.removeAttribute('data-gw-degradation');
+        monitorEl.style.display = 'none';
+      }
+      const promptEl = document.getElementById('shotPromptInput');
+      if (promptEl) promptEl.value = '';
+      const reviewPanel = document.getElementById('productionReviewPanel');
+      if (reviewPanel) {
+        reviewPanel.removeAttribute('data-gw-degradation');
+        reviewPanel.innerHTML = '<div class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后，即可在此审阅镜头并提交意见。</div>';
+      }
     }
     renderShots();
     renderS5S6Panels();
@@ -3231,9 +3250,21 @@ window.WorkbenchProduction = (function () {
       const firstShot = state.currentEpisode.scenes[0].shots[0];
       bindCurrentShot(firstShot);
     } else {
-      state.currentShot = { ...state.currentShot, id: '', name: '尚未选择镜头', status: 'idle', next_action: 'storyboard' };
+      state.currentShot = {
+        id: '', shot_id: '', name: '尚未选择镜头', asset_id: '', canvas_id: '', entity_id: '',
+        imageUrl: '', focal: 50, prompt: '',
+        project_id: state.projectId || '', status: 'idle', next_action: 'storyboard', data_gaps: []
+      };
       setShotStatusDotActive(false);
       resetReviewState('idle', 'storyboard', []);
+      renderEmptyShotsGuidance();
+      const promptEl = document.getElementById('shotPromptInput');
+      if (promptEl) promptEl.value = '';
+      const reviewPanel = document.getElementById('productionReviewPanel');
+      if (reviewPanel) {
+        reviewPanel.removeAttribute('data-gw-degradation');
+        reviewPanel.innerHTML = '<div class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">在 S4 完成分镜设计后，即可在此审阅镜头并提交意见。</div>';
+      }
     }
     renderSceneCatalog();
     renderContextBus();
@@ -4273,7 +4304,7 @@ window.WorkbenchProduction = (function () {
   const SUPPORTED_VIDEO_PROTOCOLS = new Set(['newapi_video', 'jimeng_cli']);
   const VALID_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
   const CANVAS_REFINE_STAGE_SET = new Set(['S3', 'S4', 'S5']);
-  const TERMINAL_TASK_STATUSES = new Set(['completed', 'succeeded', 'failed', 'cancelled', 'canceled', 'unknown']);
+  const TERMINAL_TASK_STATUSES = new Set(['completed', 'succeeded', 'failed', 'cancelled', 'canceled', 'interrupted', 'unknown']);
 
   function stopS5TaskPolling() {
     state.s5PollGeneration += 1;
@@ -5063,7 +5094,6 @@ window.WorkbenchProduction = (function () {
       pushId(item.id);
       pushId(item.asset_id);
     };
-    addShotLike(state.currentShot);
     (state.shotList || []).forEach(addShotLike);
     (state.timelineClips || []).forEach(addShotLike);
     extractS4Shots().forEach(addShotLike);
@@ -5092,9 +5122,13 @@ window.WorkbenchProduction = (function () {
         if (!job || typeof job !== 'object') return false;
         const jobPid = String(job.project_id || job?.production_context?.project_id || '').trim();
         if (jobPid && jobPid !== pid) return false;
+        const jobPipeId = String(job.pipeline_id || job?.production_context?.pipeline_id || '').trim();
+        if (jobPipeId && jobPipeId !== pipelineId) return false;
+        const jobEntity = String(job.entity_id || job?.production_context?.entity_id || job.shot_id || '').trim();
         if (episodeEntities.size > 0) {
-          const jobEntity = String(job.entity_id || job?.production_context?.entity_id || job.shot_id || '').trim();
           if (jobEntity && !episodeEntities.has(jobEntity)) return false;
+        } else if (jobEntity) {
+          return false;
         }
         return true;
       });

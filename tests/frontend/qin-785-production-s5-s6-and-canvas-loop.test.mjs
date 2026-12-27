@@ -1664,3 +1664,161 @@ test('QIN-785 QA-B2/B3/B4 & 观察项: S3/S5 canvas_id 透传、I2V 启用、监
   if (pendingEp2Resolve) pendingEp2Resolve();
   await switchPromise;
 });
+
+test('QIN-785 QA-R2: 从有样片/任务分集切到空样片分集进入 S5 时彻底清空旧镜头上下文、预览与任务列表，禁用 I2V/单镜且不弹旧镜头付费确认', async () => {
+  let confirmCalls = 0;
+  let videoPostCalls = 0;
+  let singleShotPostCalls = 0;
+  let videoTaskDetailPolls = 0;
+
+  const ep1 = {
+    pipeline_id: 'ep-0001',
+    project_id: 'proj-qar2',
+    episode_code: 'EP01',
+    title: '第1集',
+    version: 2,
+    shots: [],
+    backbone_stages: [
+      {
+        stage_code: 'S4',
+        version: 1,
+        current_content: {
+          shots: [{ shot_id: 'SC01_SH001', name: '镜1', asset_id: 'ast_0001', duration: 3.0, canvas_id: 'cv-0001', entity_id: 'ast_0001' }],
+        },
+      },
+    ],
+  };
+  const ep3 = {
+    pipeline_id: 'ep-0003',
+    project_id: 'proj-qar2',
+    episode_code: 'EP03',
+    title: '第3集（空样片）',
+    version: 1,
+    shots: [],
+    backbone_stages: [
+      {
+        stage_code: 'S4',
+        version: 1,
+        current_content: {
+          shots: [{ shot_id: 'SC03_SH001', name: '第3集镜1', asset_id: 'ast_0003', duration: 2.0, canvas_id: 'cv-0003', entity_id: 'ast_0003' }],
+        },
+      },
+    ],
+  };
+
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    const method = String(init.method || 'GET').toUpperCase();
+    if (u.startsWith('/api/projects/')) {
+      return { ok: true, status: 200, json: async () => ({ project: { project_id: 'proj-qar2', name: 'QA-R2项目' } }) };
+    }
+    if (u.startsWith('/api/episode-pipelines?')) {
+      return { ok: true, status: 200, json: async () => ({ pipelines: [ep1, ep3] }) };
+    }
+    if (u === '/api/providers') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          providers: [{ provider_id: 'qa_mock_video', name: 'QA本地假视频通道', video_protocol: 'newapi_video', video_models: ['qa-mock-i2v-model'], enabled: true }],
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/ep-0001/timeline-manifest') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          timeline_manifest: {
+            version: 1,
+            tracks: [{ kind: 'video', clips: [{ shot_id: 'SC01_SH001', asset_id: 'ast_0001', duration: 3.0, at: 0, media_type: 'animatic_frame' }] }],
+          },
+        }),
+      };
+    }
+    if (u === '/api/episode-pipelines/ep-0003/timeline-manifest') {
+      return { ok: false, status: 404, json: async () => ({ code: 'TIMELINE_MANIFEST_NOT_FOUND', message: 'not found' }) };
+    }
+    if (u.startsWith('/api/video-tasks?')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: [
+            {
+              job_id: 'job-video-ep1',
+              project_id: 'proj-qar2',
+              canvas_id: 'cv-0001',
+              entity_id: 'ast_0001',
+              model: 'qa-mock-i2v-model',
+              status: 'interrupted',
+            },
+          ],
+        }),
+      };
+    }
+    if (u === '/api/video-tasks/job-video-ep1') {
+      videoTaskDetailPolls += 1;
+      return { ok: true, status: 200, json: async () => ({ job_id: 'job-video-ep1', status: 'interrupted', model: 'qa-mock-i2v-model' }) };
+    }
+    if (u === '/api/video-tasks' && method === 'POST') {
+      videoPostCalls += 1;
+      return { ok: true, status: 202, json: async () => ({ job_id: 'unexpected' }) };
+    }
+    if (u.includes('/shots/') && u.endsWith('/generate') && method === 'POST') {
+      singleShotPostCalls += 1;
+      return { ok: true, status: 200, json: async () => ({ shot: {} }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ items: [], assets: [] }) };
+  };
+
+  const harness = createProductionHarness({
+    fetchImpl,
+    confirmImpl: {
+      confirmSend: async () => {
+        confirmCalls += 1;
+        return true;
+      },
+      syncRecoveryControls: () => false,
+    },
+  });
+
+  await harness.api.initRouting('proj-qar2', false);
+  await harness.api.loadVideoModels();
+  await harness.api.selectStage('S5');
+
+  // 确认 EP01 处于有样片 + 有旧任务 + 按钮启用态
+  assert.equal(harness.elements.get('btnSubmitI2vTask').disabled, false, 'EP01 有绑定镜头时 I2V 按钮应启用');
+  assert.equal(harness.elements.get('btnSubmitSingleShotGen').disabled, false, 'EP01 有镜头时单镜按钮应启用');
+  assert.match(harness.elements.get('s5VideoTasksList').innerHTML, /job-video-ep1/, 'EP01 应显示自身任务');
+  assert.equal(harness.elements.get('mainMonitorImage').style.display, 'block', 'EP01 应展示主监视器静帧');
+
+  // 切换到尚无样片的 EP03 并进入 S5
+  await harness.api.openEpisode('ep-0003', 'S5');
+
+  const st = harness.api.getState();
+  assert.equal(st.currentShot.id, '', 'QA-R2: 切到空样片分集后 currentShot.id 必须清空');
+  assert.equal(st.currentShot.shot_id, '', 'QA-R2: 切到空样片分集后 currentShot.shot_id 必须清空');
+  assert.equal(st.currentShot.asset_id, '', 'QA-R2: 切到空样片分集后 currentShot.asset_id 必须清空');
+  assert.equal(st.currentShot.canvas_id, '', 'QA-R2: 切到空样片分集后 currentShot.canvas_id 必须清空');
+  assert.equal(st.currentShot.entity_id, '', 'QA-R2: 切到空样片分集后 currentShot.entity_id 必须清空');
+  assert.equal(st.currentShot.imageUrl, '', 'QA-R2: 切到空样片分集后 currentShot.imageUrl 必须清空');
+  assert.equal(harness.elements.get('currentShotTitle').textContent, '尚未选择镜头', 'QA-R2: 标题必须重置为尚未选择镜头');
+  assert.equal(harness.elements.get('mainMonitorImage').style.display, 'none', 'QA-R2: 主监视器旧画面必须隐藏');
+  assert.ok(!harness.elements.get('mainMonitorImage').getAttribute('src'), 'QA-R2: 主监视器旧 src 必须移除');
+  assert.equal(harness.elements.get('btnSubmitI2vTask').disabled, true, 'QA-R2: 空样片分集 I2V 按钮必须禁用');
+  assert.equal(harness.elements.get('btnSubmitSingleShotGen').disabled, true, 'QA-R2: 空样片分集单镜按钮必须禁用');
+  assert.equal(harness.elements.get('s5CanvasBindHint').hidden, false, 'QA-R2: 空样片分集必须显示画布绑定提示');
+  assert.equal(harness.elements.get('s5VideoTasksList').innerHTML, '', 'QA-R2: 任务列表不得残留旧集任务');
+  assert.equal(harness.elements.get('s5TaskStatusReadout').textContent, '等待任务提交', 'QA-R2: 状态区不得残留旧集 interrupted 文本');
+  assert.equal(videoTaskDetailPolls, 0, 'QA-R2: interrupted 为终态，不得触发无意义详情轮询');
+
+  // 即使填入提示词尝试调用 I2V / 单镜，也严禁弹出付费确认框或发出任何跨集 POST
+  harness.elements.get('shotPromptInput').value = '误触测试提示词';
+  await harness.api.submitI2vVideoTask();
+  await harness.api.submitSingleShotGenerate();
+  assert.equal(confirmCalls, 0, 'QA-R2: 空样片分集绝不得弹出旧镜头付费确认框');
+  assert.equal(videoPostCalls, 0, 'QA-R2: 空样片分集绝不得提交跨集 I2V 请求');
+  assert.equal(singleShotPostCalls, 0, 'QA-R2: 空样片分集绝不得提交跨集单镜请求');
+  harness.api.stopS5TaskPolling();
+});
