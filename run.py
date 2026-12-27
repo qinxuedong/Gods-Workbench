@@ -611,15 +611,114 @@ def _prepare_paths(mode: str):
     return resolve_runtime_paths(mode, repo_root=ROOT_DIR)
 
 
+_HEALTHZ_MAX_BYTES = 16 * 1024
+_HOT_START_HEALTH_TIMEOUT = 1.0
+
+
 def _is_loopback_host(host: str) -> bool:
     """判断主机名是否回环地址。"""
     normalized = str(host or "").strip().lower().rstrip(".")
+    if normalized.startswith("[") and normalized.endswith("]"):
+        normalized = normalized[1:-1]
     if normalized == "localhost":
         return True
     try:
         return ip_address(normalized).is_loopback
     except ValueError:
         return False
+
+
+def _normalize_loopback_url_host(host: str) -> str | None:
+    """将回环主机归一化为 URL 可用的主机段（IPv6 自动加方括号）。"""
+    normalized = str(host or "").strip().lower().rstrip(".")
+    if normalized.startswith("[") and normalized.endswith("]"):
+        normalized = normalized[1:-1]
+    if normalized == "localhost":
+        return "127.0.0.1"
+    try:
+        addr = ip_address(normalized)
+    except ValueError:
+        return None
+    if not addr.is_loopback:
+        return None
+    if addr.version == 6:
+        return f"[{addr.compressed}]"
+    return addr.compressed
+
+
+def _resolve_port(cli_port: int | None, parser: argparse.ArgumentParser) -> int:
+    """解析并校验监听端口；冷启动与热启动共用。"""
+    try:
+        port = cli_port if cli_port is not None else int(os.environ.get("GW_PORT", str(DEFAULT_PORT)))
+    except ValueError:
+        parser.error("GW_PORT 必须是整数")
+    if not 1 <= port <= 65535:
+        parser.error("端口必须在 1 到 65535 之间")
+    return port
+
+
+def _probe_healthy_gw_instance(health_url: str, timeout: float = _HOT_START_HEALTH_TIMEOUT) -> bool:
+    """校验目标 /healthz 是否为健康的 Gods-Workbench 实例（失败关闭）。"""
+    try:
+        with urlopen(health_url, timeout=timeout) as response:  # noqa: S310  # local health check
+            if not (200 <= response.status < 300):
+                return False
+            raw = response.read(_HEALTHZ_MAX_BYTES + 1)
+    except Exception:  # noqa: BLE001  # 超时、连接失败或非预期异常一律按不健康处理
+        return False
+    if len(raw) > _HEALTHZ_MAX_BYTES:
+        return False
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception:  # noqa: BLE001  # 非法 UTF-8 / JSON 一律拒绝
+        return False
+    if not isinstance(payload, dict):
+        return False
+    return (
+        payload.get("status") == "ok"
+        and payload.get("mode") == "cleanroom"
+        and isinstance(payload.get("auth_mode"), str)
+        and bool(payload.get("auth_mode"))
+        and isinstance(payload.get("release_authorized"), bool)
+        and isinstance(payload.get("frozen_contracts"), bool)
+    )
+
+
+def _try_hot_start_open_browser(
+    host: str,
+    port: int,
+    parser: argparse.ArgumentParser,
+    lock_exc: Exception,
+    *,
+    timeout: float = _HOT_START_HEALTH_TIMEOUT,
+) -> bool:
+    """锁被健康本机实例持有且带 --open-browser 时，签新一次性票据直开浏览器。
+
+    仅当目标回环 /healthz 确认为健康的 Gods-Workbench 实例时放行；
+    非健康/超时/陌生服务保持原锁冲突报错退出；签票或唤起浏览器失败时明确报错且绝不泄漏票据。
+    """
+    loopback_host = _normalize_loopback_url_host(host)
+    if loopback_host is None:
+        return False
+    health_url = f"http://{loopback_host}:{port}/healthz"
+    if not _probe_healthy_gw_instance(health_url, timeout=timeout):
+        return False
+    try:
+        from gw.core import trusted_local
+
+        ticket = trusted_local.issue_bootstrap_ticket()
+    except Exception as exc:  # noqa: BLE001  # 签票失败必须明确报错且不泄漏凭据
+        detail = getattr(exc, "message", None) or "无法签发本机一次性启动票据"
+        parser.error(f"检测到本机实例正在运行，但热启动签票失败：{detail}")
+    browser_url = f"http://{loopback_host}:{port}/static/pages/index.html#gw_trusted={ticket}"
+    try:
+        opened = bool(webbrowser.open(browser_url))
+    except Exception:  # noqa: BLE001  # 不回显异常原文，防止 URL 片段中的票据外泄
+        parser.error("检测到本机实例正在运行，但唤起系统浏览器失败，请手动重试。")
+    if not opened:
+        parser.error("检测到本机实例正在运行，但系统未能打开浏览器窗口，请手动重试。")
+    print("检测到本机实例已在运行，已通过浏览器打开工作台。", flush=True)
+    return True
 
 
 def _trusted_local_browser_url(base_url: str) -> str:
@@ -741,10 +840,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except RuntimePathError as exc:
         parser.error(str(exc))
 
+    port = _resolve_port(args.port, parser)
+
     from gw.core.storage import DataDirLockedError, acquire_data_dir_lock
     try:
         data_lock = acquire_data_dir_lock(paths.data_root)  # noqa: F841 进程存活期间持有
     except DataDirLockedError as exc:
+        if args.open_browser and _is_loopback_host(host):
+            if _try_hot_start_open_browser(host, port, parser, exc):
+                return 0
         parser.error(str(exc))
 
     # 根路径验证和目录准备完成后才允许导入应用。
@@ -754,13 +858,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     _apply_version_to_app(app, version_info)
     if version_info.error:
         print(f"版本来源不可用: {version_info.error}", file=sys.stderr, flush=True)
-
-    try:
-        port = args.port if args.port is not None else int(os.environ.get("GW_PORT", str(DEFAULT_PORT)))
-    except ValueError:
-        parser.error("GW_PORT 必须是整数")
-    if not 1 <= port <= 65535:
-        parser.error("端口必须在 1 到 65535 之间")
 
     browser_host = "127.0.0.1" if host == "0.0.0.0" else host
     browser_base_url = f"http://{browser_host}:{port}/static/pages/index.html"

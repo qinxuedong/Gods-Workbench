@@ -1,0 +1,13 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1168,
+  "authorization_basis": "GitHub Issue #1168 (QIN-808), 拆分运行期依赖哈希锁 requirements.runtime.lock.hashes 并新增跨仓派发桌面发版工作流 dispatch-desktop-release.yml，2026-12-27",
+  "files": [
+    "requirements.runtime.lock.hashes",
+    ".github/workflows/dispatch-desktop-release.yml",
+    "tests/hygiene/test_structure_guardrails.py",
+    "tests/hygiene/fixtures/admissions/issue-1168.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-808 (#1168) 新增运行期精简哈希锁、跨仓 repository_dispatch 工作流与对应结构护栏测试，未改动既有 requirements.lock.hashes、.github/workflows/ci.yml 或基础卫生准入账本。"
+}

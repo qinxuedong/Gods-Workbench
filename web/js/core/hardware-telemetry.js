@@ -1361,7 +1361,7 @@
         tone = 'text-emerald-200';
         border = 'border-emerald-500/30';
         title = '本机所有者已建立';
-        body = '本机身份已绑定当前账户；权限仍按既有角色判定，未新增任何权限。';
+        body = '本机身份已绑定当前账户（自动免登账户无手设密码）；权限仍按既有角色判定，未新增任何权限。若在无痕或新浏览器中看到此登录框，可重新运行启动器自动免登进入，或使用 reset-password 设置固定密码。';
         marker = 'established';
       } else if (trusted.needs_manual_claim || mode === 'needs_manual_claim' || bootstrap === 'needs_claim') {
         tone = 'text-amber-200';
@@ -1410,9 +1410,9 @@
         <p class="mb-3 gw-type-body-sm text-slate-400">${setup ? '请设置你自己的管理员账户。没有默认密码；账户保存在本机数据库，重启后仍然有效。' : '使用本机数据库中的账号密码登录，无需外部认证服务。'}</p>
         <form id="localAccountForm" class="space-y-3" onsubmit="HardwareDeck.handleLocalAccountSubmit(event)">
           <label class="block gw-type-body-md text-slate-300" for="localUsername">账号</label>
-          <input id="localUsername" name="username" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9_.\\-]{3,64}" placeholder="3–64位字母、数字、点、短横线或下划线">
+          <input id="localUsername" name="username" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9_.\\-]{3,64}" placeholder="${setup ? '3–64位字母、数字、点、短横线或下划线' : '请输入账号'}">
           <label class="block gw-type-body-md text-slate-300" for="localPassword">密码</label>
-          <input id="localPassword" name="password" type="password" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="8" maxlength="128" ${setup ? 'pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,128}"' : ''} placeholder="至少8位，包含字母和数字">
+          <input id="localPassword" name="password" type="password" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="8" maxlength="128" ${setup ? 'pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,128}"' : ''} placeholder="${setup ? '至少8位，包含字母和数字' : '请输入密码'}">
           ${setup ? '<label class="block gw-type-body-md text-slate-300" for="localPasswordConfirm">确认密码</label><input id="localPasswordConfirm" type="password" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="new-password" required minlength="8" maxlength="128">' : ''}
           <p id="localLoginError" role="alert" class="gw-type-body-sm text-red-300 hidden"></p>
           <button id="localLoginSubmit" type="submit" class="hw-btn hw-btn-gold w-full">${setup ? '创建管理员并登录' : '登录'}</button>

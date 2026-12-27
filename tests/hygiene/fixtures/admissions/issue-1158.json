@@ -1,0 +1,29 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1158,
+  "authorization_basis": "GitHub Issue #1158, 2026-12-26",
+  "files": [
+    "run.py",
+    "tests/frontend/node-files.txt",
+    "tests/frontend/qin-802-login-modal-copy.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1158.json",
+    "tests/runtime/test_qin_802_hot_start_trusted_open.py",
+    "web/js/core/hardware-telemetry.js"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [
+    {
+      "path": "tests/runtime/test_qin_802_hot_start_trusted_open.py",
+      "classification": "curated_test_coverage",
+      "authorization_basis": "GitHub Issue #1158, 2026-12-26",
+      "admission": "accepted"
+    },
+    {
+      "path": "tests/frontend/qin-802-login-modal-copy.test.mjs",
+      "classification": "curated_test_coverage",
+      "authorization_basis": "GitHub Issue #1158, 2026-12-26",
+      "admission": "accepted"
+    }
+  ],
+  "notes": "QIN-802 (#1158)：热启动 --open-browser 当场签新票据直开 & 优化本地账户登录弹窗指引文案。仅修改 run.py 热启动锁冲突分支与 web/js/core/hardware-telemetry.js 登录态 placeholder 及 established 提示文案；新增 runtime 与 frontend 测试并登记 node-files.txt 与本票独立卫生分片，不改动 start.bat、gw/core/trusted_local.py 及基础卫生账本。"
+}

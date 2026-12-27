@@ -137,8 +137,10 @@ test('confirmBoardSource 捕获异常后将错误同步到 boardSourceState.erro
     assert.match(organize, /if\(boardSourceState\.open\) renderBoardSourceModal\(\);/);
 });
 
-test('attachPathToAssetBoard 对别名建议查询具备容错保护', () => {
-    assert.match(source, /suggestionData = await apiJsonResponse\(assetManagerApi\.getRootAliasSuggestions\(\{path:cleanPath\}\)\);\s*\} catch\(_\) \{\s*suggestionData = null;/);
+test('attachPathToAssetBoard 对别名建议查询不再静默吞错而是显式透传异常 (QIN-789 AC2)', () => {
+    assert.match(organize, /const suggestionData = await fetchPhysicalRootAliasSuggestions\(cleanPath\);/);
+    assert.match(organize, /async function fetchPhysicalRootAliasSuggestions\(cleanPath\)\{[\s\S]*?assetManagerApi\.getRootAliasSuggestions\(\{path:cleanPath\}\)[\s\S]*?throw err;/);
+    assert.doesNotMatch(organize, /getRootAliasSuggestions\(\{path:cleanPath\}\)\);\s*\}\s*catch\(_\)\s*\{\s*suggestionData\s*=\s*null;/);
 });
 
 test('asset-manager.css 中包含 .board-create-error 样式规则', () => {
