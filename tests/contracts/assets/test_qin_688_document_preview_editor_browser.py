@@ -1060,3 +1060,217 @@ def test_qin688_shift_wheel_zooms_text(
             page.screenshot(path=str(tmp_path / "qin688-shift-wheel-zoom.png"), full_page=True)
         finally:
             context.close()
+
+
+def test_qin813_ac2_late_background_hydration_and_versions_preserve_active_text_editor(
+    tmp_path: Path, monkeypatch: Any, chrome_browser: Any
+) -> None:
+    """QIN-813 AC2：编辑态期间晚到的版本列表（含失败路径）、详情水合与来源链不得销毁编辑器或丢失草稿与焦点。"""
+    _runtime(tmp_path, monkeypatch, include_states=False, include_next=False)
+    with TestClient(create_app()) as client:
+        loaded = client.get(
+            "/api/asset-content", headers=AUTH, params={"asset_id": "qin688_text"}
+        )
+        assert loaded.status_code == 200, loaded.text
+        saved = client.patch(
+            "/api/asset-content",
+            headers=AUTH,
+            json={
+                "asset_id": "qin688_text",
+                "content": DOCUMENT + "\nQIN-813 version baseline",
+                "expected_version": loaded.json()["expected_version"],
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        context = chrome_browser.new_context(viewport={"width": 724, "height": 900})
+        page = context.new_page()
+        hold_state: dict[str, Any] = {"enabled": False}
+        held_versions: list[Any] = []
+        held_detail: list[Any] = []
+        held_provenance: list[Any] = []
+
+        def route_late_hydration(route: Any) -> None:
+            request = route.request
+            parsed = urlsplit(request.url)
+            if hold_state["enabled"] and request.method == "GET":
+                if parsed.path == "/api/asset-content/versions":
+                    held_versions.append(route)
+                    return
+                if parsed.path == "/api/asset-registry/assets/qin688_text":
+                    held_detail.append(route)
+                    return
+                if parsed.path == "/api/asset-registry/assets/qin688_text/provenance":
+                    held_provenance.append(route)
+                    return
+            _serve_product(client, route)
+
+        page.route("**/*", route_late_hydration)
+        try:
+            page.goto(
+                f"{BASE_URL}/static/pages/assets.html",
+                wait_until="domcontentloaded",
+                timeout=120000,
+            )
+            page.locator("#assetVaultFrame").wait_for(state="visible", timeout=60000)
+            frame = page.frame_locator("#assetVaultFrame")
+            frame.locator("#assetManagerRoot").wait_for(state="attached", timeout=60000)
+            frame.locator("body").evaluate(
+                "el => el.querySelectorAll('.asset-review-layer.auth-open').forEach(node => node.remove())"
+            )
+            frame.locator('[data-registry-stat="document"]').click()
+            frame.locator('[data-registry-card="qin688_text"]').wait_for(
+                state="visible", timeout=60000
+            )
+
+            # 场景 A：扣住版本列表、详情水合与来源链请求，进入编辑态输入草稿后放行成功响应。
+            hold_state["enabled"] = True
+            frame.locator('[data-registry-card="qin688_text"]').click()
+            page.keyboard.press("Backquote")
+            frame.locator("[data-detail-text-viewer]").wait_for(
+                state="visible", timeout=30000
+            )
+            frame.locator("[data-detail-text-inspector-toggle]").first.click()
+            frame.locator("[data-detail-inspector]").wait_for(
+                state="visible", timeout=15000
+            )
+            for _ in range(60):
+                if held_versions and held_detail:
+                    break
+                page.wait_for_timeout(50)
+            assert held_versions, "未拦截到版本列表后台请求"
+            assert held_detail, "未拦截到详情水合后台请求"
+
+            edit_btn = frame.locator("[data-detail-text-edit]:not([disabled])")
+            edit_btn.wait_for(state="visible", timeout=15000)
+            edit_btn.click()
+            editor = frame.locator("[data-detail-text-editor]")
+            editor.wait_for(state="visible", timeout=15000)
+            draft_ok = "QIN-813 late hydration draft\nkeep focus intact"
+            editor.fill(draft_ok)
+            editor.evaluate(
+                "el => { el.__qin813Sentinel = 'same-node-ok'; el.focus(); }"
+            )
+
+            while held_versions:
+                _serve_product(client, held_versions.pop(0))
+            while held_detail:
+                detail_route = held_detail.pop(0)
+                detail_resp = client.get(
+                    "/api/asset-registry/assets/qin688_text", headers=AUTH
+                )
+                assert detail_resp.status_code == 200, detail_resp.text
+                detail_payload = detail_resp.json()
+                if isinstance(detail_payload.get("asset"), dict):
+                    detail_payload["asset"]["has_provenance"] = True
+                    detail_payload["asset"].pop("provenance", None)
+                detail_route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(detail_payload),
+                )
+            for _ in range(60):
+                if held_provenance:
+                    break
+                page.wait_for_timeout(50)
+            assert held_provenance, "未拦截到来源链水合后台请求"
+            while held_provenance:
+                held_provenance.pop(0).fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(
+                        {
+                            "provenance": {
+                                "source": "qin813-test",
+                                "generator": "comfyui",
+                            }
+                        }
+                    ),
+                )
+            page.wait_for_timeout(200)
+
+            state_ok = editor.evaluate(
+                "el => ({sentinel: el.__qin813Sentinel || null, active: el.ownerDocument.activeElement === el, value: el.value})"
+            )
+            assert state_ok["sentinel"] == "same-node-ok", state_ok
+            assert state_ok["active"] is True, state_ok
+            assert state_ok["value"] == draft_ok, state_ok
+
+            # 退出编辑态后，编辑期间落入状态的版本列表应正常呈现。
+            page.once("dialog", lambda dialog: dialog.accept())
+            frame.locator("[data-detail-text-cancel]").click()
+            frame.locator("[data-detail-text-viewer]").wait_for(
+                state="visible", timeout=15000
+            )
+            frame.locator("[data-detail-version-restore]").wait_for(
+                state="visible", timeout=15000
+            )
+            assert frame.locator("[data-detail-version-restore]").count() >= 1
+
+            # 场景 B：版本列表后台请求返回 500 失败路径到达时，同样不得销毁编辑态或丢草稿焦点。
+            hold_state["enabled"] = False
+            frame.locator("[data-detail-viewer-close]").first.click()
+            frame.locator(".asset-detail-viewer").wait_for(
+                state="detached", timeout=15000
+            )
+            held_versions.clear()
+            held_detail.clear()
+            held_provenance.clear()
+            hold_state["enabled"] = True
+
+            frame.locator('[data-registry-card="qin688_text"]').click()
+            page.keyboard.press("Backquote")
+            frame.locator("[data-detail-text-viewer]").wait_for(
+                state="visible", timeout=30000
+            )
+            frame.locator("[data-detail-text-inspector-toggle]").first.click()
+            frame.locator("[data-detail-inspector]").wait_for(
+                state="visible", timeout=15000
+            )
+            for _ in range(60):
+                if held_versions:
+                    break
+                page.wait_for_timeout(50)
+            assert held_versions, "失败路径未拦截到版本列表后台请求"
+
+            edit_btn = frame.locator("[data-detail-text-edit]:not([disabled])")
+            edit_btn.wait_for(state="visible", timeout=15000)
+            edit_btn.click()
+            editor = frame.locator("[data-detail-text-editor]")
+            editor.wait_for(state="visible", timeout=15000)
+            draft_err = "QIN-813 error path draft\nstill focused"
+            editor.fill(draft_err)
+            editor.evaluate(
+                "el => { el.__qin813Sentinel = 'same-node-err'; el.focus(); }"
+            )
+
+            while held_versions:
+                held_versions.pop(0).fulfill(
+                    status=500,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "simulated versions 500"}),
+                )
+            while held_detail:
+                _serve_product(client, held_detail.pop(0))
+            while held_provenance:
+                held_provenance.pop(0).fulfill(status=404, body="{}")
+            page.wait_for_timeout(200)
+
+            state_err = editor.evaluate(
+                "el => ({sentinel: el.__qin813Sentinel || null, active: el.ownerDocument.activeElement === el, value: el.value})"
+            )
+            assert state_err["sentinel"] == "same-node-err", state_err
+            assert state_err["active"] is True, state_err
+            assert state_err["value"] == draft_err, state_err
+
+            # 退出编辑态后，失败提示应正常呈现。
+            page.once("dialog", lambda dialog: dialog.accept())
+            frame.locator("[data-detail-text-cancel]").click()
+            frame.locator("[data-detail-text-viewer]").wait_for(
+                state="visible", timeout=15000
+            )
+            inspector_text = frame.locator("[data-detail-inspector]").inner_text()
+            assert "simulated versions 500" in inspector_text or "版本" in inspector_text, inspector_text
+        finally:
+            hold_state["enabled"] = False
+            context.close()

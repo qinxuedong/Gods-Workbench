@@ -7702,6 +7702,17 @@ class IndexJobs:
                                     info,
                                     source="index_full",
                                 )
+                    except OSError:
+                        # QIN-775：检查点在锁外执行并返回最新任务快照；锁内累加错误计数。
+                        job = self._checkpoint(job_id, attempt)
+                        with self.condition:
+                            job["error_count"] += 1
+                            self._save(job)
+                            if job["error_count"] >= 100:
+                                _error(
+                                    503, "INDEX_FILE_ERRORS", "不可读取文件数量超过上限"
+                                )
+                    else:
                         files.append(item)
                         if fast_scan:
                             scan_paths[identity] = path
@@ -7709,6 +7720,8 @@ class IndexJobs:
                             dirty_batch.append(item)
                             if len(dirty_batch) >= scan_batch_size:
                                 # QIN-775：检查点在锁外执行，flush 不再与整库快照构建争锁。
+                                # QIN-813：增量批提交与检查点落盘置于文件读取 except OSError 之外，
+                                # 避免状态盘持续写失败被误吞为素材文件不可读（INDEX_FILE_ERRORS）。
                                 live_job = self._checkpoint(job_id, attempt)
                                 can_flush = int(live_job.get("error_count") or 0) == 0
                                 if can_flush:
@@ -7800,16 +7813,6 @@ class IndexJobs:
                             and len(files) % SCAN_THROTTLE_EVERY == 0
                         ):
                             time.sleep(SCAN_THROTTLE_SECONDS)
-                    except OSError:
-                        # QIN-775：检查点在锁外执行并返回最新任务快照；锁内累加错误计数。
-                        job = self._checkpoint(job_id, attempt)
-                        with self.condition:
-                            job["error_count"] += 1
-                            self._save(job)
-                            if job["error_count"] >= 100:
-                                    _error(
-                                        503, "INDEX_FILE_ERRORS", "不可读取文件数量超过上限"
-                                    )
         scanned = _ScanFiles(files)
         scanned.generation_stats = generation_stats
         scanned.enrich_tasks = enrich_tasks
@@ -8126,7 +8129,11 @@ class IndexJobs:
                     if retry_idx < len(retry_delays):
                         time.sleep(retry_delays[retry_idx])
             if last_err is not None:
-                raise last_err
+                _error(
+                    503,
+                    "INDEX_CHECKPOINT_SAVE_FAILED",
+                    f"索引增量批检查点落盘失败：{last_err}",
+                )
             batch_res["_checkpoint_recorded"] = True
             return True
 

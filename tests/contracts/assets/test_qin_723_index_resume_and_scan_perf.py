@@ -937,50 +937,59 @@ def test_qin735_ac3_progress_flush_skips_fsync(index_runtime, monkeypatch):
 def test_qin813_ac1_cancel_during_inflight_batch_commit_waits_and_persists_cold_read(
     index_runtime, monkeypatch
 ):
-    """QIN-813 AC1：SQLite 批提交在途临界区收到 cancel 时线性化等待检查点落盘，冷读与续扫不倒挂。"""
+    """QIN-813 AC1：SQLite 批提交退出后、检查点落盘前窗口收到 cancel 须等待落盘，冷读与续扫不倒挂。"""
     monkeypatch.setenv("GW_INDEX_SCAN_BATCH_SIZE", "5")
     for idx in range(10):
         _write_png(index_runtime / f"qin813_{idx:03d}.png", f"qin813-{idx}")
 
-    tx_entered = threading.Event()
-    release_tx = threading.Event()
-    orig_apply = jobs.IndexJobs._apply_scan_batch_in_tx
-    apply_calls = 0
+    checkpoint_entered = threading.Event()
+    release_checkpoint = threading.Event()
+    orig_record_cp = jobs.IndexJobs._record_incremental_batch_checkpoint
+    cp_calls = 0
 
-    def hooked_apply(self, *args, **kwargs):
-        nonlocal apply_calls
-        result = orig_apply(self, *args, **kwargs)
-        apply_calls += 1
-        if apply_calls == 1:
-            tx_entered.set()
-            release_tx.wait(timeout=10.0)
-        return result
+    def hooked_record_cp(self, *args, **kwargs):
+        nonlocal cp_calls
+        cp_calls += 1
+        if cp_calls == 1:
+            checkpoint_entered.set()
+            release_checkpoint.wait(timeout=10.0)
+        return orig_record_cp(self, *args, **kwargs)
 
-    monkeypatch.setattr(jobs.IndexJobs, "_apply_scan_batch_in_tx", hooked_apply)
+    monkeypatch.setattr(
+        jobs.IndexJobs, "_record_incremental_batch_checkpoint", hooked_record_cp
+    )
 
     with TestClient(create_app()) as client:
         created = _submit(client, "qin813-ac1-inflight-cancel", hash_files=True)
         assert created.status_code == 202, created.text
         job_id = created.json()["job_id"]
 
-        assert tx_entered.wait(timeout=10.0), "首个增量批事务未及时进入"
+        assert checkpoint_entered.wait(timeout=10.0), "首个增量批提交后未进入检查点落盘窗口"
+        # SQLite 批事务已退出且释放注册表锁，此时提前读取 expected_version 并确认检查点尚未落盘。
+        before_cancel = _read_detail(client, job_id)["job"]
+        expected_version = before_cancel["version"]
+        assert int(before_cancel["progress"]["scanned"]) == 0, before_cancel
 
         cancel_result: dict[str, object] = {}
         cancel_done = threading.Event()
 
         def _do_cancel():
             try:
-                cancel_result["resp"] = _operate(client, job_id, "cancel")
+                cancel_result["resp"] = client.post(
+                    f"{BASE}/workspace-jobs/{job_id}/cancel",
+                    headers=AUTH,
+                    json={"expected_version": expected_version},
+                )
             finally:
                 cancel_done.set()
 
         cancel_thread = threading.Thread(target=_do_cancel, daemon=True)
         cancel_thread.start()
-        # 给 cancel 线程进入等待窗口的时间：在途批尚未释放前，cancel 不应抢先写入 scanned=0 的取消态。
-        assert not cancel_done.wait(timeout=0.15), "cancel 在批提交临界区未完成前不应提前返回"
+        # 在途检查点尚未释放前，operate("cancel") 必须阻塞等待，不得抢先写入 scanned=0 的取消态。
+        assert not cancel_done.wait(timeout=0.25), "cancel 在检查点落盘窗口未完成前不应提前返回"
 
-        release_tx.set()
-        assert cancel_done.wait(timeout=10.0), "cancel 在批提交释放后未及时完成"
+        release_checkpoint.set()
+        assert cancel_done.wait(timeout=10.0), "cancel 在检查点落盘释放后未及时完成"
         cancel_thread.join(timeout=5.0)
 
         resp = cancel_result["resp"]
@@ -1015,6 +1024,111 @@ def test_qin813_ac1_cancel_during_inflight_batch_commit_waits_and_persists_cold_
             )
         finally:
             cold_mgr.shutdown()
+
+
+def test_qin813_ac1_cancel_roots_during_inflight_batch_commit_waits_and_persists_cold_read(
+    index_runtime, monkeypatch
+):
+    """QIN-813 AC1：cancel_roots 在 SQLite 批提交完成、检查点尚未落盘窗口并发触发时须线性化等待。"""
+    monkeypatch.setenv("GW_INDEX_SCAN_BATCH_SIZE", "5")
+    for idx in range(10):
+        _write_png(index_runtime / f"qin813_root_{idx:03d}.png", f"qin813-root-{idx}")
+
+    checkpoint_entered = threading.Event()
+    release_checkpoint = threading.Event()
+    orig_record_cp = jobs.IndexJobs._record_incremental_batch_checkpoint
+    cp_calls = 0
+
+    def hooked_record_cp(self, *args, **kwargs):
+        nonlocal cp_calls
+        cp_calls += 1
+        if cp_calls == 1:
+            checkpoint_entered.set()
+            release_checkpoint.wait(timeout=10.0)
+        return orig_record_cp(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        jobs.IndexJobs, "_record_incremental_batch_checkpoint", hooked_record_cp
+    )
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin813-ac1-inflight-cancel-roots", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+
+        assert checkpoint_entered.wait(timeout=10.0), "首个增量批提交后未进入检查点落盘窗口"
+        mgr = jobs._default
+        assert mgr is not None
+        raw_before = mgr.store.read()["jobs"][job_id]
+        root_ids = list((raw_before.get("_request") or {}).get("roots") or [])
+        assert root_ids, raw_before
+
+        cancel_result: dict[str, object] = {}
+        cancel_done = threading.Event()
+
+        def _do_cancel_roots():
+            try:
+                cancel_result["ids"] = mgr.cancel_roots(root_ids=root_ids)
+            finally:
+                cancel_done.set()
+
+        cancel_thread = threading.Thread(target=_do_cancel_roots, daemon=True)
+        cancel_thread.start()
+        assert not cancel_done.wait(timeout=0.25), "cancel_roots 在检查点落盘窗口未完成前不应提前返回"
+
+        release_checkpoint.set()
+        assert cancel_done.wait(timeout=10.0), "cancel_roots 在检查点落盘释放后未及时完成"
+        cancel_thread.join(timeout=5.0)
+        assert job_id in (cancel_result.get("ids") or []), cancel_result
+
+        cold_mgr = jobs.IndexJobs()
+        try:
+            cold_raw = cold_mgr.store.read()["jobs"][job_id]
+            assert cold_raw["status"] == "cancelled", cold_raw
+            assert cold_raw.get("error_code") == "INDEX_ROOT_REMOVED", cold_raw
+            assert int(cold_raw["scanned"]) >= 5, cold_raw
+            cp = cold_raw.get("_scan_checkpoint") or {}
+            assert int(cp.get("committed_batches") or 0) >= 1, cp
+            assert int(cp.get("committed_indexed") or 0) >= 5, cp
+        finally:
+            cold_mgr.shutdown()
+
+
+def test_qin813_ac1_checkpoint_persistent_oserror_converges_failed_without_file_error(
+    index_runtime, monkeypatch
+):
+    """QIN-813 AC1：增量批检查点落盘持续 OSError 重试耗尽后须以 INDEX_CHECKPOINT_SAVE_FAILED 收敛，不得误吞为文件不可读。"""
+    monkeypatch.setenv("GW_INDEX_SCAN_BATCH_SIZE", "5")
+    for idx in range(10):
+        _write_png(index_runtime / f"qin813_fail_{idx:03d}.png", f"qin813-fail-{idx}")
+
+    orig_save = jobs.IndexJobs._save
+    cp_save_calls = 0
+
+    def failing_cp_save(self, job_obj):
+        nonlocal cp_save_calls
+        if (
+            isinstance(job_obj, dict)
+            and isinstance(job_obj.get("_scan_checkpoint"), dict)
+            and int(job_obj["_scan_checkpoint"].get("committed_batches") or 0) >= 1
+            and job_obj.get("status") not in jobs.TERMINAL
+        ):
+            cp_save_calls += 1
+            raise PermissionError("simulated persistent checkpoint save lock")
+        return orig_save(self, job_obj)
+
+    monkeypatch.setattr(jobs.IndexJobs, "_save", failing_cp_save)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin813-ac1-cp-persistent-fail", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        detail = _wait_detail(client, job_id)["job"]
+        assert cp_save_calls == 4, cp_save_calls
+        assert detail["status"] == "failed", detail
+        assert detail.get("error_code") == "INDEX_CHECKPOINT_SAVE_FAILED", detail
+        assert int(detail["progress"]["error_count"]) == 0, detail
+        assert int(detail["progress"]["scanned"]) < 10, detail
 
 
 def test_qin813_ac1_checkpoint_save_retries_transient_oserror(index_runtime, monkeypatch):
