@@ -1286,10 +1286,62 @@ window.WorkbenchHome = (function () {
             <strong class="${statusClass}">${esc(statusText)}</strong>
           </div>
           ${degradedList.length ? `<div class="pt-1 gw-type-body-sm font-mono text-slate-500" role="status" data-gw-degradation="${esc(degradedKind)}">${esc(degradedText)}</div>` : ''}
-          <div class="pt-1 text-right">
-            <button class="hw-btn hw-btn-sm" onclick="alert('当前固件已是最新正式版本')">检查更新</button>
+          <div class="pt-1 text-right space-y-1.5">
+            <div class="flex items-center justify-end gap-2">
+              <span id="gwUpdateStatus" class="gw-type-body-sm font-mono text-slate-400" role="status" aria-live="polite"></span>
+              <button type="button" class="hw-btn hw-btn-sm" id="gwInstallUpdateBtn" style="display:none">立即升级</button>
+              <button type="button" class="hw-btn hw-btn-sm" id="gwCheckUpdateBtn">检查更新</button>
+            </div>
+            <div id="gwUpdateNotes" class="gw-type-body-sm font-mono text-slate-500 text-left whitespace-pre-wrap" style="display:none"></div>
           </div>
         `;
+        const checkBtn = document.getElementById('gwCheckUpdateBtn');
+        const installBtn = document.getElementById('gwInstallUpdateBtn');
+        const statusEl = document.getElementById('gwUpdateStatus');
+        const notesEl = document.getElementById('gwUpdateNotes');
+        const invoke = window.__TAURI__?.core?.invoke;
+        if (checkBtn) {
+          checkBtn.addEventListener('click', async () => {
+            if (typeof invoke !== 'function') {
+              if (statusEl) statusEl.textContent = '请在桌面客户端中检查更新';
+              return;
+            }
+            checkBtn.disabled = true;
+            if (installBtn) installBtn.style.display = 'none';
+            if (notesEl) { notesEl.style.display = 'none'; notesEl.textContent = ''; }
+            if (statusEl) statusEl.textContent = '正在检查更新…';
+            try {
+              const res = await invoke('check_for_updates');
+              if (statusEl) statusEl.textContent = (res && res.message) || '检查完成';
+              if (res && res.status === 'available') {
+                if (installBtn) installBtn.style.display = '';
+                if (notesEl && res.release_notes) {
+                  notesEl.textContent = String(res.release_notes);
+                  notesEl.style.display = '';
+                }
+              }
+            } catch (err) {
+              if (statusEl) statusEl.textContent = `检查更新失败：${err && err.message ? err.message : String(err)}`;
+            } finally {
+              checkBtn.disabled = false;
+            }
+          });
+        }
+        if (installBtn) {
+          installBtn.addEventListener('click', async () => {
+            if (typeof invoke !== 'function') return;
+            installBtn.disabled = true;
+            if (checkBtn) checkBtn.disabled = true;
+            if (statusEl) statusEl.textContent = '正在下载并校验更新…';
+            try {
+              await invoke('install_update');
+            } catch (err) {
+              if (statusEl) statusEl.textContent = `升级失败：${err && err.message ? err.message : String(err)}`;
+              installBtn.disabled = false;
+              if (checkBtn) checkBtn.disabled = false;
+            }
+          });
+        }
       }
     });
 

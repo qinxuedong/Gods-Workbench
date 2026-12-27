@@ -635,8 +635,50 @@
     const degraded = appResult.error || statusResult.error;
     const info = q('#systemInfo');
     if (info) info.dataset.gwDegradation = degraded ? (degraded.code === 'SERVICE_UNAVAILABLE' ? 'service_unavailable' : 'not_integrated') : 'ok';
-    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><button class="hw-btn btn-size-sm" id="checkUpdate" style="margin-top:14px">检查更新</button>`;
-    q('#checkUpdate')?.addEventListener('click',()=>{try{parent.checkForUpdates(true);}catch(e){}});
+    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="hw-btn btn-size-sm" id="checkUpdate">检查更新</button><button type="button" class="hw-btn hw-btn-gold btn-size-sm" id="installUpdate" style="display:none">立即升级</button><span id="updateStatus" class="gw-type-body-sm font-mono" role="status" aria-live="polite" style="color:var(--gw-text-muted)"></span></div><div id="updateNotes" class="gw-type-body-sm font-mono" style="display:none;margin-top:8px;white-space:pre-wrap;color:var(--gw-text-muted)"></div>`;
+    const checkBtn = q('#checkUpdate');
+    const installBtn = q('#installUpdate');
+    const statusEl = q('#updateStatus');
+    const notesEl = q('#updateNotes');
+    const invoke = window.__TAURI__?.core?.invoke;
+    checkBtn?.addEventListener('click', async () => {
+      if (typeof invoke !== 'function') {
+        if (statusEl) statusEl.textContent = '请在桌面客户端中检查更新';
+        return;
+      }
+      checkBtn.disabled = true;
+      if (installBtn) installBtn.style.display = 'none';
+      if (notesEl) { notesEl.style.display = 'none'; notesEl.textContent = ''; }
+      if (statusEl) statusEl.textContent = '正在检查更新…';
+      try {
+        const res = await invoke('check_for_updates');
+        if (statusEl) statusEl.textContent = (res && res.message) || '检查完成';
+        if (res && res.status === 'available') {
+          if (installBtn) installBtn.style.display = '';
+          if (notesEl && res.release_notes) {
+            notesEl.textContent = String(res.release_notes);
+            notesEl.style.display = '';
+          }
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `检查更新失败：${err && err.message ? err.message : String(err)}`;
+      } finally {
+        checkBtn.disabled = false;
+      }
+    });
+    installBtn?.addEventListener('click', async () => {
+      if (typeof invoke !== 'function') return;
+      installBtn.disabled = true;
+      if (checkBtn) checkBtn.disabled = true;
+      if (statusEl) statusEl.textContent = '正在下载并校验更新…';
+      try {
+        await invoke('install_update');
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `升级失败：${err && err.message ? err.message : String(err)}`;
+        installBtn.disabled = false;
+        if (checkBtn) checkBtn.disabled = false;
+      }
+    });
   });
 
   init();
