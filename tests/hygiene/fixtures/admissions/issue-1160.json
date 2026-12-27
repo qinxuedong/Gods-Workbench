@@ -1,0 +1,16 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1160,
+  "authorization_basis": "GitHub Issue #1160 (QIN-804), 顶栏 CF 启停开关移至工作流工具栏（任务面板右侧），原位替换为全局主题切换按钮，2026-12-27",
+  "files": [
+    "web/js/core/workbench-shell.js",
+    "web/pages/workflow.html",
+    "web/css/base/hardware-design-system.css",
+    "tests/frontend/workflow-workbench.test.mjs",
+    "tests/frontend/qin-804-topbar-theme-and-workflow-cf.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1160.json"
+  ],
+  "admitted_files": [],
+  "notes": "按 QIN-804 (#1160) 验收口径与 PM 设计表确认（design-approved）登记顶栏全局主题切换按钮、工作流页 CF 控件迁移、双主题四宽样式及前端行为/证伪回归测试；未改动后端、theme.js、基础卫生账本、CI、lock 或受控二进制。"
+}
