@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1140,
+  "authorization_basis": "GitHub Issue #1140 (QIN-796), 2026-12-26",
+  "files": [
+    "gw/api/routes_media.py",
+    "gw/media/repository.py",
+    "gw/api/routes_asset_registry.py",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/preview.js",
+    "tests/contracts/assets/test_qin_796_preview_503_and_404_noise.py",
+    "tests/frontend/qin-796-preview-retry-and-noise.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1140.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-796：补齐 /api/media-preview 并发饱和 503 PREVIEW_DECODE_BUSY 与 Retry-After 背压、前端有界退避重试与离视口取消、在线视频 cache_only=1 自适应熔断（严格保持后端 404 防枚举语义）及资产 has_provenance 标记与按需 /provenance 请求降噪。"
+}

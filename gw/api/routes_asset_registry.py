@@ -214,6 +214,41 @@ def _pdf_response(asset_ids: List[str], name: str) -> Response:
 # ---------------------------------------------------------------------------
 
 
+def _asset_has_provenance(item: Dict[str, Any]) -> bool:
+    """判定资产是否具备来源链登记（不触发磁盘 sidecar 读取，仅核对内存/主库快照）。"""
+    prov = item.get("provenance")
+    if isinstance(prov, dict) and prov:
+        return True
+    asset_id = str(item.get("asset_id") or item.get("id") or "").strip()
+    if not asset_id:
+        return False
+    in_mem = default_asset_registry_service._assets.get(asset_id)
+    if isinstance(in_mem, dict):
+        mem_prov = in_mem.get("provenance")
+        if isinstance(mem_prov, dict) and mem_prov:
+            return True
+    return False
+
+
+def _annotate_has_provenance(item: Any) -> Any:
+    """为响应中的素材条目附加只读 has_provenance 标记（QIN-796，前端按需请求 /provenance）。"""
+    if not isinstance(item, dict):
+        return item
+    out = dict(item)
+    out["has_provenance"] = _asset_has_provenance(out)
+    return out
+
+
+def _annotate_list_has_provenance(payload: Any) -> Any:
+    if not isinstance(payload, dict):
+        return payload
+    out = dict(payload)
+    for key in ("items", "assets"):
+        if isinstance(out.get(key), list):
+            out[key] = [_annotate_has_provenance(entry) for entry in out[key]]
+    return out
+
+
 @router.get("", summary="读取素材注册表总览", status_code=status.HTTP_200_OK)
 def get_registry_root(
     authorization: Optional[str] = Header(None),
@@ -226,9 +261,13 @@ def get_registry_root(
     return {
         "registry": "asset-registry",
         "revision": raw["revision"],
-        "assets": repo.annotate_asset_provenance(
-            [a for a in raw["assets"].values() if asset_visible(a) and not hidden_filter(a)], raw=raw
-        ),
+        "assets": [
+            _annotate_has_provenance(item)
+            for item in repo.annotate_asset_provenance(
+                [a for a in raw["assets"].values() if asset_visible(a) and not hidden_filter(a)],
+                raw=raw,
+            )
+        ],
         "features": repo.features_snapshot()["features"],
         "backend": "json-state",
         "data_status": DATA_STATUS_OK,
@@ -483,18 +522,20 @@ def list_registry_assets(
             from gw.projects_hub import service as projects_service_module
             if not projects_service_module.default_projects_service.can_read_project(project_id, owner_key=owner_key, role=role):
                 raise CleanroomException(404, "PROJECT_NOT_FOUND", "项目不存在")
-    return repo.list_assets(effective_limit, offset, query or search, kind, archived, cursor=cursor, sort=sort,
-                            view=view, category=category, tag=tag, project_id=project_id,
-                            include_tags=include_tags, exclude_tags=exclude_tags, root_id=root_id,
-                            collection_id=collection_id, recent_days=recent_days,
-                            structured=structured, scope=scope, text=structured_text,
-                            filters=filters, include=include,
-                            entity_type=entity_type, entity_id=entity_id,
-                            shot_size=shot_size, camera_movement=camera_movement,
-                            focal_length=focal_length, lighting_phase=lighting_phase,
-                            aspect_ratio=aspect_ratio,
-                            include_removed=include_removed, dynamic_limit=dynamic_limit,
-                            folder_path=folder_path, board_sources=board_sources)
+    return _annotate_list_has_provenance(
+        repo.list_assets(effective_limit, offset, query or search, kind, archived, cursor=cursor, sort=sort,
+                         view=view, category=category, tag=tag, project_id=project_id,
+                         include_tags=include_tags, exclude_tags=exclude_tags, root_id=root_id,
+                         collection_id=collection_id, recent_days=recent_days,
+                         structured=structured, scope=scope, text=structured_text,
+                         filters=filters, include=include,
+                         entity_type=entity_type, entity_id=entity_id,
+                         shot_size=shot_size, camera_movement=camera_movement,
+                         focal_length=focal_length, lighting_phase=lighting_phase,
+                         aspect_ratio=aspect_ratio,
+                         include_removed=include_removed, dynamic_limit=dynamic_limit,
+                         folder_path=folder_path, board_sources=board_sources)
+    )
 
 
 #: 镜头级检索单次返回上限，防止一次下钻把整库镜头全部返回。
@@ -1548,7 +1589,7 @@ def get_registry_asset(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
-    return {"asset": repo.get_asset(asset_id), "data_status": DATA_STATUS_OK}
+    return {"asset": _annotate_has_provenance(repo.get_asset(asset_id)), "data_status": DATA_STATUS_OK}
 
 
 @router.get(
