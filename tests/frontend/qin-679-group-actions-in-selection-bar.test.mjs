@@ -67,7 +67,12 @@ function renderSelection({
         registrySelectedAssets: () => selected,
         formatFileSize: () => '1 KB',
         renderRegistryBulkPanel: () => '',
-        isRegistryStructureImage: () => true,
+        areRegistryStructureSameTypeAssets: items => {
+            if (!Array.isArray(items) || items.length < 2) return false;
+            const kindOf = item => String(item?.visual_type || item?.kind || 'image').trim().toLowerCase();
+            const first = kindOf(items[0]);
+            return Boolean(first) && items.every(item => kindOf(item) === first);
+        },
         registryOwningStructures: () => owning,
         registrySelectionRelationState: () => related,
         escapeHtml: value => String(value),

@@ -114,22 +114,28 @@ function normalizeAssets(values) {
             || asset.mediaUrl || asset.media_url || asset.url || asset.public_url || asset.src || asset.previewUrl || asset.preview_url,
         );
         const kind = mediaKind(asset, mediaSrc);
-        if (!id || !mediaSrc || !kind || seen.has(id)) return null;
+        const allowNonVisual = Boolean(asset.allowNonVisual);
+        const resolvedKind = kind || (allowNonVisual ? (asText(asset.visualType || asset.mediaKind || asset.kind, 'file').toLowerCase()) : '');
+        if (!id || (!mediaSrc && !allowNonVisual) || !resolvedKind || seen.has(id)) return null;
         seen.add(id);
+        const isNonVisual = !kind && allowNonVisual;
         const candidateBackdrop = mediaUrl(
             asset.backdropSrc || asset.backdrop_src || asset.thumbnailSrc || asset.thumbnail_url || asset.thumbnailUrl
             || asset.previewUrl || asset.preview_url || asset.src,
         );
         // A video needs an image poster for the slide preview. Do not
         // assign the video URL to an <img> when no preview is available.
-        const backdropSrc = candidateBackdrop && (kind === 'image' || candidateBackdrop !== mediaSrc)
-            ? candidateBackdrop
-            : (kind === 'image' ? mediaSrc : '');
+        const backdropSrc = isNonVisual
+            ? ''
+            : (candidateBackdrop && (resolvedKind === 'image' || candidateBackdrop !== mediaSrc)
+                ? candidateBackdrop
+                : (resolvedKind === 'image' ? mediaSrc : ''));
         return {
             id,
             mediaSrc,
             backdropSrc,
-            mediaKind: kind,
+            mediaKind: resolvedKind,
+            isNonVisual,
             name: asText(asset.name || asset.title || asset.filename, `素材 ${index + 1}`),
             raw: asset,
         };
@@ -235,6 +241,10 @@ function requestEdit(view) {
 function requestAddToReferenceCanvas(view) {
     const item = viewItem(view);
     if (!item || view.mode !== 'editor' || view.scope !== 'reference-canvas') return;
+    if (item.mediaKind !== 'image') {
+        status(view, '当前素材不是图片，不能加入参考画布');
+        return;
+    }
     emit(ADD_TO_REFERENCE_CANVAS_EVENT, {
         mode: view.mode,
         source: view.source,
@@ -638,6 +648,27 @@ function createChannelFilter(view) {
     return {svg, matrix};
 }
 
+function syncImageOnlyControls(view, current) {
+    const isImage = current?.mediaKind === 'image';
+    const isVisual = isImage || current?.mediaKind === 'video';
+    if (!isImage && view.sampleEnabled) setSampleMode(view, false);
+    if (view.elements?.tools) {
+        view.elements.tools.hidden = !isVisual;
+        if (!isVisual) view.elements.tools.setAttribute('hidden', '');
+        else view.elements.tools.removeAttribute('hidden');
+    }
+    if (view.elements?.sampleCoordinates) view.elements.sampleCoordinates.hidden = !isImage;
+    if (view.elements?.sampleReadout) view.elements.sampleReadout.hidden = !isImage;
+    if (view.elements?.zoomRange) view.elements.zoomRange.disabled = !isVisual;
+    (view.elements?.zoomButtons || []).forEach(button => { button.disabled = !isVisual; });
+    (view.elements?.channelButtons || []).forEach(button => { button.disabled = !isImage; });
+    if (view.elements?.sampleButton) view.elements.sampleButton.disabled = !isImage;
+    if (view.elements?.addToReferenceCanvasButton) {
+        view.elements.addToReferenceCanvasButton.disabled = !isImage;
+        view.elements.addToReferenceCanvasButton.hidden = !isImage;
+    }
+}
+
 function renderSlides(view, {focusCurrent = false} = {}) {
     const {track, filmstrip, count, currentName} = view.elements;
     if (!track || !filmstrip) return;
@@ -646,13 +677,14 @@ function renderSlides(view, {focusCurrent = false} = {}) {
     view.filmstripRadius = view.mode === 'fullscreen' ? filmstripRadius(view) : WINDOW_RADIUS;
     if (count) count.textContent = current ? (view.currentIndex + 1) + ' / ' + total : '0 / ' + total;
     if (currentName) currentName.textContent = current?.name || '-';
+    syncImageOnlyControls(view, current);
     track.replaceChildren();
     filmstrip.replaceChildren();
     view.elements.media = null;
     if (!current) {
         const empty = document.createElement('p');
         empty.className = 'gw-coverflow-empty';
-        empty.textContent = '当前素材范围没有可展示的图片';
+        empty.textContent = '当前素材范围没有可展示的素材';
         track.append(empty);
         refreshIcons(track);
         updateMetadata(view);
@@ -665,35 +697,73 @@ function renderSlides(view, {focusCurrent = false} = {}) {
     slide.dataset.gwCoverflowIndex = String(view.currentIndex);
     slide.dataset.gwCoverflowMediaKind = current.mediaKind;
     slide.setAttribute('aria-current', 'true');
-    const media = document.createElement(current.mediaKind === 'video' ? 'video' : 'img');
-    media.className = 'gw-coverflow-media';
-    media.dataset.gwCoverflowMedia = current.mediaKind;
-    media.draggable = false;
-    if (current.mediaKind === 'video') {
-        media.src = current.mediaSrc;
-        media.muted = true;
-        media.playsInline = true;
-        media.preload = 'metadata';
-        if (current.backdropSrc) media.poster = current.backdropSrc;
-        media.setAttribute('aria-label', current.name);
+    let media = null;
+    if (current.isNonVisual) {
+        const card = document.createElement('div');
+        card.className = 'gw-coverflow-media gw-coverflow-file-card';
+        card.dataset.gwCoverflowMedia = current.mediaKind;
+        card.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-width:260px;max-width:420px;padding:28px 24px;border-radius:12px;background:var(--surface-2, var(--bg-elevated, rgba(24,26,32,0.9)));border:1px solid var(--gw-border, var(--border-subtle, rgba(255,255,255,0.16)));color:var(--text-primary, inherit);text-align:center;';
+        const iconWrap = document.createElement('span');
+        iconWrap.className = 'gw-coverflow-file-icon';
+        iconWrap.append(createIcon(current.raw?.iconName || (current.mediaKind === 'audio' ? 'file-audio' : (current.mediaKind === 'text' ? 'file-text' : 'file'))));
+        const badge = document.createElement('span');
+        badge.className = 'gw-coverflow-file-type';
+        badge.textContent = asText(current.raw?.typeLabel || current.raw?.fileExt, current.mediaKind.toUpperCase());
+        badge.style.cssText = 'letter-spacing:0.06em;opacity:0.85;';
+        const title = document.createElement('strong');
+        title.className = 'gw-coverflow-file-name';
+        title.textContent = current.name;
+        title.style.cssText = 'word-break:break-word;';
+        card.append(iconWrap, badge, title);
+        const sizeLabel = asText(current.raw?.sizeLabel);
+        if (sizeLabel) {
+            const meta = document.createElement('small');
+            meta.className = 'gw-coverflow-file-size';
+            meta.textContent = sizeLabel;
+            meta.style.cssText = 'opacity:0.75;';
+            card.append(meta);
+        }
+        if (current.mediaKind === 'audio' && current.mediaSrc) {
+            const audio = document.createElement('audio');
+            audio.controls = true;
+            audio.preload = 'metadata';
+            audio.src = current.mediaSrc;
+            audio.style.cssText = 'width:100%;max-width:320px;margin-top:4px;';
+            card.append(audio);
+        }
+        media = card;
+        slide.append(card);
     } else {
-        media.src = current.mediaSrc;
-        media.alt = current.name;
-        media.decoding = 'async';
-        media.loading = 'eager';
+        media = document.createElement(current.mediaKind === 'video' ? 'video' : 'img');
+        media.className = 'gw-coverflow-media';
+        media.dataset.gwCoverflowMedia = current.mediaKind;
+        media.draggable = false;
+        if (current.mediaKind === 'video') {
+            media.src = current.mediaSrc;
+            media.muted = true;
+            media.playsInline = true;
+            media.preload = 'metadata';
+            if (current.backdropSrc) media.poster = current.backdropSrc;
+            media.setAttribute('aria-label', current.name);
+        } else {
+            media.src = current.mediaSrc;
+            media.alt = current.name;
+            media.decoding = 'async';
+            media.loading = 'eager';
+        }
+        const ready = () => {
+            if (view.closed || generation !== view.mediaGeneration || viewItem(view)?.id !== current.id) return;
+            applyZoom(view);
+            applyChannel(view);
+            updateMetadata(view);
+        };
+        media.addEventListener(current.mediaKind === 'video' ? 'loadedmetadata' : 'load', ready);
+        media.addEventListener('error', () => {
+            if (!view.closed && generation === view.mediaGeneration && viewItem(view)?.id === current.id) slide.classList.add('is-unavailable');
+        }, {once: true});
+        slide.append(media);
     }
-    const ready = () => {
-        if (view.closed || generation !== view.mediaGeneration || viewItem(view)?.id !== current.id) return;
-        applyZoom(view);
-        applyChannel(view);
-        updateMetadata(view);
-    };
-    media.addEventListener(current.mediaKind === 'video' ? 'loadedmetadata' : 'load', ready);
-    media.addEventListener('error', () => {
-        if (!view.closed && generation === view.mediaGeneration && viewItem(view)?.id === current.id) slide.classList.add('is-unavailable');
-    }, {once: true});
-    slide.append(media);
-    if (view.mode === 'editor') {
+    if (view.mode === 'editor' && current.mediaKind === 'image') {
         slide.dataset.gwCoverflowDragAsset = current.id;
         slide.addEventListener('dragstart', event => {
             if (!event.dataTransfer) return;
@@ -713,9 +783,11 @@ function renderSlides(view, {focusCurrent = false} = {}) {
         slide.append(handle);
     }
     track.append(slide);
-    view.elements.media = media;
-    applyZoom(view);
-    applyChannel(view);
+    view.elements.media = current.isNonVisual ? null : media;
+    if (!current.isNonVisual) {
+        applyZoom(view);
+        applyChannel(view);
+    }
     updateMetadata(view);
     offsetIndexes(view).forEach(({index}) => {
         const item = view.items[index];
@@ -723,7 +795,7 @@ function renderSlides(view, {focusCurrent = false} = {}) {
         button.dataset.gwCoverflowFilmstripItem = '';
         button.setAttribute('aria-current', index === view.currentIndex ? 'true' : 'false');
         button.tabIndex = index === view.currentIndex ? 0 : -1;
-        const preview = item.mediaKind === 'video' ? item.backdropSrc : (item.backdropSrc || item.mediaSrc);
+        const preview = item.mediaKind === 'video' ? item.backdropSrc : (item.backdropSrc || (item.isNonVisual ? '' : item.mediaSrc));
         if (preview) {
             const thumbnail = document.createElement('img');
             thumbnail.src = preview;
@@ -731,6 +803,15 @@ function renderSlides(view, {focusCurrent = false} = {}) {
             thumbnail.loading = 'lazy';
             thumbnail.draggable = false;
             button.append(thumbnail);
+        } else {
+            const placeholder = document.createElement('span');
+            placeholder.className = 'gw-coverflow-filmstrip-placeholder';
+            placeholder.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;height:100%;opacity:0.85;';
+            placeholder.append(createIcon(item.raw?.iconName || (item.mediaKind === 'video' ? 'film' : (item.mediaKind === 'audio' ? 'file-audio' : (item.mediaKind === 'text' ? 'file-text' : 'file')))));
+            const tag = document.createElement('span');
+            tag.textContent = asText(item.raw?.fileExt || item.raw?.typeLabel, item.mediaKind.toUpperCase()).slice(0, 6);
+            placeholder.append(tag);
+            button.append(placeholder);
         }
         button.addEventListener('click', () => selectIndex(view, index, 'filmstrip'));
         filmstrip.append(button);
@@ -1009,11 +1090,11 @@ function createSurface(view) {
     if (view.mode === 'fullscreen') {
         container.setAttribute('role', 'dialog');
         container.setAttribute('aria-modal', 'true');
-        container.setAttribute('aria-label', 'Coverflow 图片查看器');
+        container.setAttribute('aria-label', 'Coverflow 素材查看器');
         container.setAttribute('data-floating-content', '');
     } else {
         container.setAttribute('role', 'region');
-        container.setAttribute('aria-label', '素材 Coverflow 图片轮播');
+        container.setAttribute('aria-label', '素材 Coverflow 轮播');
     }
 
     const filter = createChannelFilter(view);
@@ -1039,8 +1120,10 @@ function createSurface(view) {
     if (view.mode === 'fullscreen') headerMain.append(metadata);
     const headerActions = document.createElement('div');
     headerActions.className = 'gw-coverflow-header-actions';
+    let addToReferenceCanvasButton = null;
     if (view.mode === 'editor' && view.scope === 'reference-canvas') {
-        headerActions.append(createButton({className: 'gw-coverflow-control gw-coverflow-add-to-reference-canvas', label: '将当前图片加入参考画布', icon: 'plus', action: 'add-to-reference-canvas'}));
+        addToReferenceCanvasButton = createButton({className: 'gw-coverflow-control gw-coverflow-add-to-reference-canvas', label: '将当前图片加入参考画布', icon: 'plus', action: 'add-to-reference-canvas'});
+        headerActions.append(addToReferenceCanvasButton);
     }
     if (view.mode === 'fullscreen') {
         headerActions.append(createButton({className: 'gw-coverflow-control gw-coverflow-close', label: '关闭 Coverflow', icon: 'x', action: 'close'}));
@@ -1130,7 +1213,7 @@ function createSurface(view) {
     stage.dataset.gwCoverflowStage = '';
     stage.tabIndex = -1;
     stage.setAttribute('aria-roledescription', 'carousel');
-    const previous = createButton({className: 'gw-coverflow-control gw-coverflow-previous', label: '上一张图片', icon: 'chevron-left', action: 'previous'});
+    const previous = createButton({className: 'gw-coverflow-control gw-coverflow-previous', label: '上一项素材', icon: 'chevron-left', action: 'previous'});
     const canvas = document.createElement('div');
     canvas.className = 'gw-coverflow-canvas';
     canvas.dataset.gwCoverflowCanvas = '';
@@ -1146,7 +1229,7 @@ function createSurface(view) {
         sampleReadout.textContent = 'RGB: -';
         canvas.append(sampleCoordinates, sampleReadout);
     }
-    const next = createButton({className: 'gw-coverflow-control gw-coverflow-next', label: '下一张图片', icon: 'chevron-right', action: 'next'});
+    const next = createButton({className: 'gw-coverflow-control gw-coverflow-next', label: '下一项素材', icon: 'chevron-right', action: 'next'});
     stage.append(canvas);
 
     const bottom = document.createElement('div');
@@ -1171,6 +1254,7 @@ function createSurface(view) {
 
     view.container = container;
     view.elements = {container, stage, canvas, track, filmstrip, count, currentName, metadata, previous, next,
+        tools, addToReferenceCanvasButton,
         zoomRange, zoomValue, zoomButtons, channelButtons, sampleCoordinates, sampleReadout, sampleButton,
         sampleHistory, sampleHistoryToggle, sampleDetails, autoplay, filterMatrix: filter.matrix};
     renderSampleHistory(view);
@@ -1349,7 +1433,7 @@ function mountEmbedded(view) {
 function open(detail) {
     const mode = detail?.mode === 'editor' ? 'editor' : 'fullscreen';
     const view = createView(detail, mode);
-    if (!view.items.length) status(view, '当前素材范围没有可展示的图片');
+    if (!view.items.length) status(view, '当前素材范围没有可展示的素材');
     if (mode === 'editor') {
         closeFullscreen({notify: false});
         mountEmbedded(view);
