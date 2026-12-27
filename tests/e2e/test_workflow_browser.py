@@ -945,6 +945,16 @@ def test_qin_804_topbar_theme_and_workflow_cf_four_viewports(monkeypatch, tmp_pa
         const r = el.getBoundingClientRect();
         return { l: Number(r.left.toFixed(1)), r: Number(r.right.toFixed(1)), t: Number(r.top.toFixed(1)), b: Number(r.bottom.toFixed(1)), w: Number(r.width.toFixed(1)), h: Number(r.height.toFixed(1)) };
       };
+      const isHittable = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        if (cx < 0 || cx > window.innerWidth || cy < 0 || cy > window.innerHeight) return false;
+        const hit = document.elementFromPoint(cx, cy);
+        return Boolean(hit && (hit === el || el.contains(hit)));
+      };
       const vw = window.innerWidth;
       const topbar = document.querySelector('.topbar-master-deck');
       const slot = document.querySelector('.topbar-master-deck .recessed-deck-slot');
@@ -964,6 +974,19 @@ def test_qin_804_topbar_theme_and_workflow_cf_four_viewports(monkeypatch, tmp_pa
       const importBtn = document.getElementById('btnImportComfyUi');
       const cfFg = cfLabel ? parseRgb(getComputedStyle(cfLabel).color) : null;
       const toolbarBg = toolbar ? parseRgb(getComputedStyle(toolbar).backgroundColor) : null;
+      let scrolledTaskBtn = null;
+      let scrolledCfCtrl = null;
+      let scrolledCfToggle = null;
+      let scrolledCfToggleHittable = null;
+      if (toolbar && toolbar.scrollWidth > toolbar.clientWidth + 1) {
+        const prevScroll = toolbar.scrollLeft;
+        toolbar.scrollLeft = toolbar.scrollWidth;
+        scrolledTaskBtn = rectOf(taskBtn);
+        scrolledCfCtrl = rectOf(cfCtrl);
+        scrolledCfToggle = rectOf(cfToggle);
+        scrolledCfToggleHittable = isHittable(cfToggle);
+        toolbar.scrollLeft = prevScroll;
+      }
       return {
         vw,
         theme: document.documentElement.getAttribute('data-theme'),
@@ -973,12 +996,20 @@ def test_qin_804_topbar_theme_and_workflow_cf_four_viewports(monkeypatch, tmp_pa
         themeBtn: rectOf(themeBtn),
         trashBtn: rectOf(trashBtn),
         avatar: rectOf(avatar),
+        themeBtnHittable: isHittable(themeBtn),
+        trashBtnHittable: isHittable(trashBtn),
+        avatarHittable: avatar ? isHittable(avatar) : true,
         themeContrast: contrast(themeFg, effectiveThemeBg),
-        toolbar: toolbar ? { ...rectOf(toolbar), clientW: toolbar.clientWidth, scrollW: toolbar.scrollWidth } : null,
+        toolbar: toolbar ? { ...rectOf(toolbar), clientW: toolbar.clientWidth, scrollW: toolbar.scrollWidth, overflowX: getComputedStyle(toolbar).overflowX } : null,
         cfCtrl: rectOf(cfCtrl),
         cfToggle: rectOf(cfToggle),
+        cfToggleHittable: isHittable(cfToggle),
         taskBtn: rectOf(taskBtn),
         importBtn: rectOf(importBtn),
+        scrolledTaskBtn,
+        scrolledCfCtrl,
+        scrolledCfToggle,
+        scrolledCfToggleHittable,
         cfContrast: (cfFg && toolbarBg) ? contrast(cfFg, toolbarBg) : null,
       };
     }"""
@@ -1017,19 +1048,42 @@ def test_qin_804_topbar_theme_and_workflow_cf_four_viewports(monkeypatch, tmp_pa
                     assert m['themeBtn']['r'] <= m['trashBtn']['l'] + 1, f'{route}@{width}/{theme} 主题按钮应在回收站左侧'
                     assert m['themeBtn']['l'] >= 0 and m['themeBtn']['r'] <= width + 1, f'{route}@{width}/{theme} 主题按钮溢出视口: {m["themeBtn"]}'
                     assert m['trashBtn']['r'] <= width + 1, f'{route}@{width}/{theme} 回收站溢出视口: {m["trashBtn"]}'
+                    assert m['themeBtnHittable'], f'{route}@{width}/{theme} 主题按钮不可点击命中'
+                    assert m['trashBtnHittable'], f'{route}@{width}/{theme} 回收站按钮不可点击命中'
                     if m['avatar']:
+                        assert m['trashBtn']['r'] <= m['avatar']['l'] + 1, f'{route}@{width}/{theme} 回收站与头像重叠'
                         assert m['avatar']['r'] <= width + 1, f'{route}@{width}/{theme} 头像溢出视口: {m["avatar"]}'
+                        assert m['avatarHittable'], f'{route}@{width}/{theme} 头像按钮不可点击命中'
                     if m['nav']:
                         assert m['nav']['r'] <= m['themeBtn']['l'] + 1, f'{route}@{width}/{theme} 导航胶囊与主题按钮重叠'
                     assert m['themeContrast'] >= 4.5, f'{route}@{width}/{theme} 主题按钮对比度不足: {m["themeContrast"]}'
                     if route == '/static/pages/workflow.html':
                         assert m['docCfCount'] == 1
-                        assert m['cfToggle'] is not None and m['toolbar'] is not None
-                        assert m['toolbar']['scrollW'] <= m['toolbar']['clientW'] + 2, f'workflow@{width}/{theme} 工具栏横向溢出: {m["toolbar"]}'
-                        assert m['cfToggle']['r'] <= m['toolbar']['r'] + 1, f'workflow@{width}/{theme} CF 开关超出工具栏右界: {m["cfToggle"]} vs {m["toolbar"]}'
-                        if width >= 1440:
-                            assert m['cfToggle']['r'] <= width + 1, f'workflow@{width}/{theme} CF 开关超出视口: {m["cfToggle"]}'
+                        assert m['cfToggle'] is not None and m['cfCtrl'] is not None and m['taskBtn'] is not None and m['toolbar'] is not None
+                        assert m['toolbar']['overflowX'] != 'visible', f'workflow@{width}/{theme} 工具栏不得 overflow-x:visible: {m["toolbar"]}'
+                        assert m['toolbar']['h'] <= 64, f'workflow@{width}/{theme} 工具栏高度异常膨胀（应保持单行紧凑）: {m["toolbar"]}'
+                        # 四宽统一不变量：CF 开关必须始终与任务面板同行且紧贴其右侧，不折行脱离
+                        assert m['cfCtrl']['l'] >= m['taskBtn']['r'] - 1, f'workflow@{width}/{theme} CF 未位于任务面板右侧: cf={m["cfCtrl"]} task={m["taskBtn"]}'
+                        cf_cy = (m['cfToggle']['t'] + m['cfToggle']['b']) / 2
+                        task_cy = (m['taskBtn']['t'] + m['taskBtn']['b']) / 2
+                        assert abs(cf_cy - task_cy) < 15, f'workflow@{width}/{theme} CF 与任务面板不在同行: cf={m["cfToggle"]} task={m["taskBtn"]}'
+                        # 四宽统一不变量：滚至可见区域后（宽屏无需滚动）任务面板与 CF 完整落于 .canvas-toolbar 可视盒内
+                        eff_task = m['scrolledTaskBtn'] or m['taskBtn']
+                        eff_cf_ctrl = m['scrolledCfCtrl'] or m['cfCtrl']
+                        eff_cf_toggle = m['scrolledCfToggle'] or m['cfToggle']
+                        assert eff_task['l'] >= m['toolbar']['l'] - 1 and eff_task['r'] <= m['toolbar']['r'] + 1, f'workflow@{width}/{theme} 任务面板超出工具栏可视盒: {eff_task} vs {m["toolbar"]}'
+                        assert eff_cf_ctrl['l'] >= eff_task['r'] - 1, f'workflow@{width}/{theme} 滚动后 CF 未位于任务面板右侧: {eff_cf_ctrl} vs {eff_task}'
+                        assert eff_cf_toggle['l'] >= m['toolbar']['l'] - 1 and eff_cf_toggle['r'] <= m['toolbar']['r'] + 1, f'workflow@{width}/{theme} CF 开关超出工具栏可视盒: {eff_cf_toggle} vs {m["toolbar"]}'
+                        assert eff_cf_toggle['t'] >= m['toolbar']['t'] - 1 and eff_cf_toggle['b'] <= m['toolbar']['b'] + 1, f'workflow@{width}/{theme} CF 开关垂直越出工具栏: {eff_cf_toggle} vs {m["toolbar"]}'
+                        # 桌面宽屏（.canvas-toolbar 完整落于 [0, vw] 内）：断言可见区域内可点击命中；1920 宽屏额外断言零滚动
+                        if m['toolbar']['r'] <= width + 1:
+                            assert eff_cf_toggle['r'] <= width + 1, f'workflow@{width}/{theme} CF 开关超出视口: {eff_cf_toggle}'
                             assert m['importBtn']['r'] <= width + 1, f'workflow@{width}/{theme} 导入按钮超出视口: {m["importBtn"]}'
+                            eff_hittable = m['scrolledCfToggleHittable'] if m['scrolledCfToggle'] is not None else m['cfToggleHittable']
+                            assert eff_hittable, f'workflow@{width}/{theme} CF 开关不可点击命中'
+                        if width >= 1920:
+                            assert m['toolbar']['scrollW'] <= m['toolbar']['clientW'] + 2, f'workflow@{width}/{theme} 1920 宽屏工具栏应零横向滚动: {m["toolbar"]}'
+                            assert m['cfToggleHittable'], f'workflow@{width}/{theme} 1920 宽屏 CF 开关应初始即可点击命中'
                         assert m['cfContrast'] >= 4.5, f'workflow@{width}/{theme} CF 标签对比度不足: {m["cfContrast"]}'
                     else:
                         assert m['docCfCount'] == 0, f'{route}@{width}/{theme} 非工作流页不得含 CF 开关'
