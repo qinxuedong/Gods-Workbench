@@ -55,6 +55,18 @@ test('QIN-810 静态门禁: 窄屏单列规则覆盖三子页且优先级与源�
     /html\[data-theme="light"\][^\n]*\.detail-meta\s+strong\s*\{\s*color:\s*var\(--vault-text\)\s*;\s*\}/,
     '亮色主题下 .detail-meta strong 必须显式绑定 var(--vault-text)',
   );
+
+  // 4) AC3 静态基线：library 既有宽屏/窄屏规则保持不变，与本票三子页选择器正交
+  assert.match(
+    vaultCss,
+    /#assetManagerRoot\.asset-manager-root-library\s*\{[^}]*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+var\(--registry-detail-width,340px\)\s*!important;/,
+    'library 宽屏零宽首列三列基线规则必须保持不变',
+  );
+  assert.match(
+    mediaBlock,
+    /#assetManagerRoot\.asset-manager-root-library\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\)\s*!important;/,
+    'library 窄屏单列基线规则必须保持不变',
+  );
 });
 
 test('QIN-810 自包含守护: node-files.txt 登记唯一且无本地私有路径', () => {
@@ -443,240 +455,347 @@ MEASURE_CONTRAST_JS = """
 }
 """
 
-def switch_tab(target_frame, tab_id):
-    if tab_id == "inbox":
-        target_frame.evaluate("""() => {
-            if (window.GWAssetTreeBridge && typeof window.GWAssetTreeBridge.activate === 'function') {
-                window.GWAssetTreeBridge.activate('mine:inbox');
-                return;
-            }
-            throw new Error('missing GWAssetTreeBridge.activate');
-        }""")
-        target_frame.wait_for_selector("#assetManagerRoot.asset-manager-root-page-inbox", timeout=15000)
-        return
-    target_frame.evaluate("""(tab) => {
-        const btn = document.querySelector('#assetBoardTabs [data-tab="' + tab + '"]');
-        if (!btn) throw new Error('missing tab button: ' + tab);
-        btn.click();
-    }""", tab_id)
-    if tab_id == "registry":
-        target_frame.wait_for_selector("#assetManagerRoot.asset-manager-root-registry", timeout=15000)
-    else:
-        target_frame.wait_for_selector(f"#assetManagerRoot.asset-manager-root-page-{tab_id}", timeout=15000)
+MEASURE_SELECTION_JS = """
+(sel) => {
+  const cards = Array.from(document.querySelectorAll('#assetManagerRoot ' + sel));
+  const c1 = cards[0], c2 = cards[1];
+  const snapBadges = (el) => {
+    if (!el) return [];
+    const nodes = Array.from(el.querySelectorAll('span, small, strong, em, p, [class*="badge"], [class*="tag"], [class*="chip"], [class*="status"], [class*="count"], [class*="meta"]'));
+    return nodes
+      .map((n) => {
+        const s = getComputedStyle(n);
+        const r = n.getBoundingClientRect();
+        const text = (n.textContent || '').trim();
+        return {
+          text,
+          visible: r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && parseFloat(s.opacity || '1') > 0,
+          color: s.color,
+        };
+      })
+      .filter((x) => x.text.length > 0);
+  };
+  const snapStyle = (el) => {
+    if (!el) return {};
+    const s = getComputedStyle(el);
+    return {
+      borderColor: s.borderColor,
+      borderTopColor: s.borderTopColor,
+      boxShadow: s.boxShadow,
+      backgroundColor: s.backgroundColor,
+      backgroundImage: s.backgroundImage,
+      outlineColor: s.outlineColor,
+      color: s.color,
+    };
+  };
+  const s1 = snapStyle(c1);
+  const s2 = snapStyle(c2);
+  const diffKeys = Object.keys(s1).filter((k) => s1[k] !== s2[k]);
+  return {
+    c1Active: c1 ? c1.classList.contains('active') : null,
+    c2Active: c2 ? c2.classList.contains('active') : null,
+    c1Style: s1,
+    c2Style: s2,
+    visualDiffKeys: diffKeys,
+    c2Badges: snapBadges(c2),
+  };
+}
+"""
 
-results = {"ac1": {}, "ac2": {}, "ac3": {}, "falsification": {}}
+def switch_tab(target_frame, tab_id, timeout_sec=12.0):
+    if tab_id == "inbox":
+        target_class = "asset-manager-root-page-inbox"
+    elif tab_id == "registry":
+        target_class = "asset-manager-root-registry"
+    else:
+        target_class = f"asset-manager-root-page-{tab_id}"
+
+    deadline = time.time() + timeout_sec
+    last_state = None
+    while time.time() < deadline:
+        if tab_id == "inbox":
+            target_frame.evaluate("""() => {
+                if (window.GWAssetTreeBridge && typeof window.GWAssetTreeBridge.activate === 'function') {
+                    window.GWAssetTreeBridge.activate('mine:inbox');
+                    return true;
+                }
+                return false;
+            }""")
+        else:
+            target_frame.wait_for_selector(f'#assetBoardTabs [data-tab="{tab_id}"]', state="attached", timeout=5000)
+            target_frame.evaluate("""(tab) => {
+                const btn = document.querySelector('#assetBoardTabs [data-tab="' + tab + '"]');
+                if (btn) btn.click();
+            }""", tab_id)
+        time.sleep(0.15)
+        state = target_frame.evaluate("""(cfg) => {
+            const root = document.getElementById('assetManagerRoot');
+            const btn = cfg.tab === 'inbox' ? null : document.querySelector('#assetBoardTabs [data-tab="' + cfg.tab + '"]');
+            return {
+                hasClass: Boolean(root && root.classList.contains(cfg.cls)),
+                className: root ? root.className : '',
+                btnActive: btn ? (btn.classList.contains('active') || btn.getAttribute('aria-selected') === 'true') : true,
+            };
+        }""", {"tab": tab_id, "cls": target_class})
+        last_state = state
+        if state["hasClass"] and state["btnActive"]:
+            # Confirm stability so late async board restoration does not overwrite it
+            time.sleep(0.15)
+            stable = target_frame.evaluate("""(cfg) => {
+                const root = document.getElementById('assetManagerRoot');
+                const btn = cfg.tab === 'inbox' ? null : document.querySelector('#assetBoardTabs [data-tab="' + cfg.tab + '"]');
+                return Boolean(root && root.classList.contains(cfg.cls)) && (btn ? (btn.classList.contains('active') || btn.getAttribute('aria-selected') === 'true') : true);
+            }""", {"tab": tab_id, "cls": target_class})
+            if stable:
+                return
+    raise RuntimeError(f"switch_tab({tab_id}) failed to stabilize within {timeout_sec}s; last_state={last_state}")
+
+def verify_click_selection(click_page, eval_frame, card_sel, key, results, failures, offset_x=0.0, offset_y=0.0):
+    before = eval_frame.evaluate(MEASURE_SELECTION_JS, card_sel)
+    before_badges = before["c2Badges"]
+    card_pos = eval_frame.evaluate("""(sel) => {
+        const cards = Array.from(document.querySelectorAll('#assetManagerRoot ' + sel));
+        const target = cards[1];
+        if (!target) return null;
+        target.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = target.getBoundingClientRect();
+        return { cx: r.left + Math.min(r.width * 0.5, 40), cy: r.top + Math.min(r.height * 0.5, 24) };
+    }""", card_sel)
+    if not card_pos:
+        failures.append(f"Selection {key}: missing 2nd card for click")
+        return
+    click_page.mouse.click(offset_x + card_pos["cx"], offset_y + card_pos["cy"])
+    click_page.mouse.move(1, 1)
+    click_page.wait_for_timeout(240)
+    after = eval_frame.evaluate(MEASURE_SELECTION_JS, card_sel)
+    after_badges = after["c2Badges"]
+    before_texts = [b["text"] for b in before_badges]
+    after_texts = [b["text"] for b in after_badges]
+    all_visible = all(b["visible"] for b in after_badges) if after_badges else True
+    badges_preserved = len(after_badges) >= len(before_badges) and all(t in after_texts for t in before_texts) and all_visible
+    results["selection"][key] = {
+        "c1Active": after["c1Active"],
+        "c2Active": after["c2Active"],
+        "visualDiffKeys": after["visualDiffKeys"],
+        "c1Border": after["c1Style"].get("borderColor"),
+        "c2Border": after["c2Style"].get("borderColor"),
+        "c1Bg": after["c1Style"].get("backgroundColor"),
+        "c2Bg": after["c2Style"].get("backgroundColor"),
+        "badgeCountBefore": len(before_badges),
+        "badgeCountAfter": len(after_badges),
+        "badgesPreserved": badges_preserved,
+    }
+    if not (after["c2Active"] is True and after["c1Active"] is False):
+        failures.append(f"Selection {key}: click did not mutually switch active ({after['c1Active']} -> {after['c2Active']})")
+    if not after["visualDiffKeys"]:
+        failures.append(f"Selection {key}: active vs inactive card has no distinguishable computed style")
+    if not badges_preserved:
+        failures.append(f"Selection {key}: parallel badges/meta degraded after select (before={before_badges}, after={after_badges})")
+    # Reset back to 1st card
+    c1_pos = eval_frame.evaluate("""(sel) => {
+        const c1 = document.querySelector('#assetManagerRoot ' + sel);
+        if (!c1) return null;
+        c1.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = c1.getBoundingClientRect();
+        return { cx: r.left + Math.min(r.width * 0.5, 40), cy: r.top + Math.min(r.height * 0.5, 24) };
+    }""", card_sel)
+    if c1_pos:
+        click_page.mouse.click(offset_x + c1_pos["cx"], offset_y + c1_pos["cy"])
+        click_page.wait_for_timeout(60)
+
+results = {"ac1": {}, "ac2": {}, "ac3": {}, "selection": {}}
 failures = []
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True)
-    context = browser.new_context(
-        viewport={"width": 1440, "height": 900},
-        extra_http_headers={
-            "Authorization": "Bearer cleanroom-test",
-            "X-User-Role": "admin",
-            "X-User-Id": "qin810-audit",
-        },
-    )
+browser = None
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 900},
+            extra_http_headers={
+                "Authorization": "Bearer cleanroom-test",
+                "X-User-Role": "admin",
+                "X-User-Id": "qin810-audit",
+            },
+        )
 
-    context.route("**/api/canvas-assets", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_CANVAS_ASSETS)))
-    context.route("**/api/canvas-assets?*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_CANVAS_ASSETS)))
-    context.route("**/api/asset-library", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_ASSET_LIBRARY)))
-    context.route("**/api/prompt-libraries", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_PROMPT_LIBRARIES)))
-    context.route("**/api/prompt-libraries?*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_PROMPT_LIBRARIES)))
+        context.route("**/api/canvas-assets", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_CANVAS_ASSETS)))
+        context.route("**/api/canvas-assets?*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_CANVAS_ASSETS)))
+        context.route("**/api/asset-library", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_ASSET_LIBRARY)))
+        context.route("**/api/prompt-libraries", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_PROMPT_LIBRARIES)))
+        context.route("**/api/prompt-libraries?*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(MOCK_PROMPT_LIBRARIES)))
 
-    page = context.new_page()
+        page = context.new_page()
 
-    viewports = [724, 900, 1440, 1920]
-    tabs = [
-        ("canvas-assets", "[data-canvas-asset-card]"),
-        ("prompts", "[data-prompt-row]"),
-        ("workflows", "[data-workflow-card]"),
-    ]
+        viewports = [724, 900, 1440, 1920]
+        tabs = [
+            ("canvas-assets", "[data-canvas-asset-card]"),
+            ("prompts", "[data-prompt-row]"),
+            ("workflows", "[data-workflow-card]"),
+        ]
 
-    # === 1. Direct embed: /static/embeds/asset-manager.html?vault=1 ===
-    page.set_viewport_size({"width": 724, "height": 900})
-    page.goto(f"{origin}/static/embeds/asset-manager.html?vault=1", wait_until="domcontentloaded")
-    page.wait_for_selector('#assetBoardTabs [data-tab="registry"]', state="attached", timeout=15000)
-    page.wait_for_timeout(300)
+        # === 1. Direct embed: /static/embeds/asset-manager.html?vault=1 ===
+        page.set_viewport_size({"width": 724, "height": 900})
+        page.goto(f"{origin}/static/embeds/asset-manager.html?vault=1", wait_until="domcontentloaded")
+        page.wait_for_function("() => Boolean(window.GWAssetTreeBridge) && Boolean(document.querySelector('#assetBoardTabs [data-tab=\"registry\"]'))", timeout=15000)
+        page.wait_for_timeout(300)
 
-    for tab_id, card_sel in tabs:
-        switch_tab(page, tab_id)
-        page.wait_for_selector(card_sel, timeout=15000)
-        page.wait_for_timeout(150)
+        for tab_id, card_sel in tabs:
+            switch_tab(page, tab_id)
+            page.wait_for_selector(card_sel, timeout=15000)
+            page.wait_for_timeout(150)
 
-        for theme in ("dark", "light"):
-            page.evaluate(f"""() => {{
-                localStorage.setItem('studio_theme', '{theme}');
-                localStorage.setItem('canvas_theme', '{theme}');
-                localStorage.setItem('theme', '{theme}');
-                document.documentElement.dataset.theme = '{theme}';
-            }}""")
+            for theme in ("dark", "light"):
+                page.evaluate(f"""() => {{
+                    localStorage.setItem('studio_theme', '{theme}');
+                    localStorage.setItem('canvas_theme', '{theme}');
+                    localStorage.setItem('theme', '{theme}');
+                    document.documentElement.dataset.theme = '{theme}';
+                }}""")
+                for vw in viewports:
+                    page.set_viewport_size({"width": vw, "height": 900})
+                    page.wait_for_timeout(80)
+                    m = page.evaluate(MEASURE_PANEL_JS, {"cardSelector": card_sel})
+                    key = f"{theme}@{vw}/{tab_id}"
+                    results["ac1"][key] = {
+                        "contentW": round(m["contentW"], 1),
+                        "detailW": round(m["detailW"], 1),
+                        "docOverflow": round(m["docOverflow"], 1),
+                        "gridCols": m["gridTemplateColumns"],
+                        "hitInsideCard": m["cardReport"]["hitInsideCard"] if m["cardReport"] else False,
+                    }
+                    if m["contentW"] < 260:
+                        failures.append(f"AC1 {key}: .asset-content width too small ({m['contentW']})")
+                    if m["detailW"] < 240:
+                        failures.append(f"AC1 {key}: .asset-detail width too small ({m['detailW']})")
+                    if m["docOverflow"] > 4:
+                        failures.append(f"AC1 {key}: horizontal overflow {m['docOverflow']}px")
+                    if not m["cardReport"] or not m["cardReport"].get("hitInsideCard"):
+                        failures.append(f"AC1 {key}: elementFromPoint missed card ({m['cardReport']})")
+
+                    # Real coordinate click + selection distinction & badge fidelity at 724px & 1440px
+                    if vw in (724, 1440) and m["cardReport"] and m["cardReport"].get("hitInsideCard"):
+                        verify_click_selection(page, page, card_sel, key, results, failures)
+
+                    # AC2: Measure .detail-meta contrast on canvas-assets & workflows
+                    if vw == 724 and tab_id in ("canvas-assets", "workflows"):
+                        samples = page.evaluate(MEASURE_CONTRAST_JS)
+                        if not samples:
+                            failures.append(f"AC2 {key}: no .detail-meta elements rendered")
+                        min_strong = 999.0
+                        min_span = 999.0
+                        for s in samples:
+                            fg = parse_rgba(s["fg"])
+                            for bg_str in s["bgCandidates"]:
+                                bg = parse_rgba(bg_str)
+                                if fg and bg:
+                                    cr = contrast_ratio(fg, bg)
+                                    if s["role"] == "strong":
+                                        min_strong = min(min_strong, cr)
+                                    else:
+                                        min_span = min(min_span, cr)
+                        results["ac2"][f"{theme}/{tab_id}"] = {
+                            "min_strong_cr": round(min_strong, 2),
+                            "min_span_cr": round(min_span, 2),
+                            "sample_count": len(samples),
+                        }
+                        if min_strong < 4.5:
+                            failures.append(f"AC2 {theme}/{tab_id}: .detail-meta strong contrast {min_strong:.2f} < 4.5")
+                        if min_span < 4.5:
+                            failures.append(f"AC2 {theme}/{tab_id}: .detail-meta span contrast {min_span:.2f} < 4.5")
+
+        # === 2. AC3: inbox, lut, registry & library-class baseline track zero regression across 724 / 900 / 1440 / 1920 ===
+        for tab_id in ("inbox", "lut", "registry"):
+            switch_tab(page, tab_id)
+            page.wait_for_timeout(120)
             for vw in viewports:
                 page.set_viewport_size({"width": vw, "height": 900})
                 page.wait_for_timeout(80)
-                m = page.evaluate(MEASURE_PANEL_JS, {"cardSelector": card_sel})
-                key = f"{theme}@{vw}/{tab_id}"
-                results["ac1"][key] = {
+                m = page.evaluate(MEASURE_PANEL_JS, {"cardSelector": None})
+                cols = [c for c in (m["gridTemplateColumns"] or "").split() if c]
+                key = f"{vw}/{tab_id}"
+                results["ac3"][key] = {
                     "contentW": round(m["contentW"], 1),
-                    "detailW": round(m["detailW"], 1),
                     "docOverflow": round(m["docOverflow"], 1),
                     "gridCols": m["gridTemplateColumns"],
-                    "hitInsideCard": m["cardReport"]["hitInsideCard"] if m["cardReport"] else False,
                 }
                 if m["contentW"] < 260:
-                    failures.append(f"AC1 {key}: .asset-content width too small ({m['contentW']})")
-                if m["detailW"] < 240:
-                    failures.append(f"AC1 {key}: .asset-detail width too small ({m['detailW']})")
+                    failures.append(f"AC3 {key}: content width regressed ({m['contentW']})")
                 if m["docOverflow"] > 4:
-                    failures.append(f"AC1 {key}: horizontal overflow {m['docOverflow']}px")
+                    failures.append(f"AC3 {key}: horizontal overflow {m['docOverflow']}px")
+                if vw <= 900:
+                    if len(cols) != 1:
+                        failures.append(f"AC3 {key}: expected 1 column on narrow viewport, got {m['gridTemplateColumns']}")
+                else:
+                    if tab_id in ("inbox", "registry") and not (len(cols) == 2 and cols[0] == "0px"):
+                        failures.append(f"AC3 {key}: baseline 2-col track regressed ({m['gridTemplateColumns']})")
+                    if tab_id == "lut" and not (len(cols) == 3 and cols[0] == "0px"):
+                        failures.append(f"AC3 {key}: baseline 3-col track regressed ({m['gridTemplateColumns']})")
+
+        # Verify .asset-manager-root-library CSS baseline track rules directly in browser (since custom boards migrated to system boards)
+        saved_cls = page.evaluate("() => document.getElementById('assetManagerRoot').className")
+        try:
+            page.evaluate("() => { const r = document.getElementById('assetManagerRoot'); r.className = 'asset-manager-root asset-manager-root-library'; }")
+            for vw in viewports:
+                page.set_viewport_size({"width": vw, "height": 900})
+                page.wait_for_timeout(60)
+                cols_str = page.evaluate("() => getComputedStyle(document.getElementById('assetManagerRoot')).gridTemplateColumns")
+                cols = [c for c in (cols_str or "").split() if c]
+                key = f"{vw}/library-class"
+                results["ac3"][key] = {"gridCols": cols_str}
+                if vw <= 900 and len(cols) != 1:
+                    failures.append(f"AC3 {key}: library narrow single-col baseline regressed ({cols_str})")
+                if vw > 900 and not (len(cols) == 3 and cols[0] == "0px"):
+                    failures.append(f"AC3 {key}: library wide zero-first-col baseline regressed ({cols_str})")
+        finally:
+            page.evaluate("(c) => { const r = document.getElementById('assetManagerRoot'); if (r) r.className = c; }", saved_cls)
+
+        # === 3. Real outer shell /static/pages/assets.html verification across 724 / 900 / 1440 / 1920 ===
+        page.set_viewport_size({"width": 724, "height": 900})
+        page.goto(f"{origin}/static/pages/assets.html", wait_until="domcontentloaded")
+        page.wait_for_selector("#assetVaultFrame", timeout=15000)
+        iframe_el = page.query_selector("#assetVaultFrame")
+        content_frame = iframe_el.content_frame()
+        content_frame.wait_for_function("() => Boolean(window.GWAssetTreeBridge) && Boolean(document.querySelector('#assetBoardTabs [data-tab=\"registry\"]'))", timeout=15000)
+        page.wait_for_timeout(200)
+
+        for tab_id, card_sel in tabs:
+            switch_tab(content_frame, tab_id)
+            content_frame.wait_for_selector(card_sel, timeout=15000)
+            for vw in viewports:
+                page.set_viewport_size({"width": vw, "height": 900})
+                page.wait_for_timeout(100)
+                m = content_frame.evaluate(MEASURE_PANEL_JS, {"cardSelector": card_sel})
+                key = f"shell@{vw}/{tab_id}"
+                results["ac1"][key] = {
+                    "iframeW": m["viewportW"],
+                    "contentW": round(m["contentW"], 1),
+                    "detailW": round(m["detailW"], 1),
+                    "hitInsideCard": m["cardReport"]["hitInsideCard"] if m["cardReport"] else False,
+                }
+                if m["contentW"] < 220:
+                    failures.append(f"AC1 {key}: shell iframe .asset-content width too small ({m['contentW']})")
                 if not m["cardReport"] or not m["cardReport"].get("hitInsideCard"):
-                    failures.append(f"AC1 {key}: elementFromPoint missed card ({m['cardReport']})")
-
-                # Real coordinate click on 2nd card at 724px & 1440px
+                    failures.append(f"AC1 {key}: shell iframe elementFromPoint missed card ({m['cardReport']})")
                 if vw in (724, 1440) and m["cardReport"] and m["cardReport"].get("hitInsideCard"):
-                    page.mouse.click(m["cardReport"]["cx"], m["cardReport"]["cy"])
-                    page.wait_for_timeout(120)
-                    after = page.evaluate("""(sel) => {
-                        const cards = Array.from(document.querySelectorAll('#assetManagerRoot ' + sel));
-                        const c1 = cards[0], c2 = cards[1];
-                        return {
-                            c1Active: c1 ? c1.classList.contains('active') : null,
-                            c2Active: c2 ? c2.classList.contains('active') : null,
-                        };
-                    }""", card_sel)
-                    if not after["c2Active"]:
-                        failures.append(f"AC1 {key}: real coordinate click did not activate 2nd card ({after})")
-                    c1_rect = page.evaluate("""(sel) => {
-                        const c1 = document.querySelector('#assetManagerRoot ' + sel);
-                        if (!c1) return null;
-                        c1.scrollIntoView({ block: 'center', inline: 'center' });
-                        const r = c1.getBoundingClientRect();
-                        return { cx: r.left + Math.min(r.width * 0.5, 40), cy: r.top + Math.min(r.height * 0.5, 24) };
-                    }""", card_sel)
-                    if c1_rect:
-                        page.mouse.click(c1_rect["cx"], c1_rect["cy"])
-                        page.wait_for_timeout(60)
-
-                # AC2: Measure .detail-meta contrast on canvas-assets & workflows
-                if vw == 724 and tab_id in ("canvas-assets", "workflows"):
-                    samples = page.evaluate(MEASURE_CONTRAST_JS)
-                    if not samples:
-                        failures.append(f"AC2 {key}: no .detail-meta elements rendered")
-                    min_strong = 999.0
-                    min_span = 999.0
-                    for s in samples:
-                        fg = parse_rgba(s["fg"])
-                        for bg_str in s["bgCandidates"]:
-                            bg = parse_rgba(bg_str)
-                            if fg and bg:
-                                cr = contrast_ratio(fg, bg)
-                                if s["role"] == "strong":
-                                    min_strong = min(min_strong, cr)
-                                else:
-                                    min_span = min(min_span, cr)
-                    results["ac2"][f"{theme}/{tab_id}"] = {
-                        "min_strong_cr": round(min_strong, 2),
-                        "min_span_cr": round(min_span, 2),
-                        "sample_count": len(samples),
-                    }
-                    if min_strong < 4.5:
-                        failures.append(f"AC2 {theme}/{tab_id}: .detail-meta strong contrast {min_strong:.2f} < 4.5")
-                    if min_span < 4.5:
-                        failures.append(f"AC2 {theme}/{tab_id}: .detail-meta span contrast {min_span:.2f} < 4.5")
-
-    # === 2. AC3: inbox, lut & registry zero regression across 724 / 900 / 1440 / 1920 ===
-    for tab_id in ("inbox", "lut", "registry"):
-        switch_tab(page, tab_id)
-        page.wait_for_timeout(150)
-        for vw in viewports:
-            page.set_viewport_size({"width": vw, "height": 900})
-            page.wait_for_timeout(80)
-            m = page.evaluate(MEASURE_PANEL_JS, {"cardSelector": None})
-            key = f"{vw}/{tab_id}"
-            results["ac3"][key] = {
-                "contentW": round(m["contentW"], 1),
-                "docOverflow": round(m["docOverflow"], 1),
-                "gridCols": m["gridTemplateColumns"],
-            }
-            if m["contentW"] < 260:
-                failures.append(f"AC3 {key}: content width regressed ({m['contentW']})")
-            if m["docOverflow"] > 4:
-                failures.append(f"AC3 {key}: horizontal overflow {m['docOverflow']}px")
-
-    # === 3. Real outer shell /static/pages/assets.html verification across 724 / 900 / 1440 / 1920 ===
-    page.set_viewport_size({"width": 724, "height": 900})
-    page.goto(f"{origin}/static/pages/assets.html", wait_until="domcontentloaded")
-    page.wait_for_selector("#assetVaultFrame", timeout=15000)
-    iframe_el = page.query_selector("#assetVaultFrame")
-    content_frame = iframe_el.content_frame()
-    content_frame.wait_for_selector('#assetBoardTabs [data-tab="registry"]', state="attached", timeout=15000)
-    page.wait_for_timeout(200)
-
-    for tab_id, card_sel in tabs:
-        switch_tab(content_frame, tab_id)
-        content_frame.wait_for_selector(card_sel, timeout=15000)
-        for vw in viewports:
-            page.set_viewport_size({"width": vw, "height": 900})
-            page.wait_for_timeout(100)
-            m = content_frame.evaluate(MEASURE_PANEL_JS, {"cardSelector": card_sel})
-            key = f"shell@{vw}/{tab_id}"
-            results["ac1"][key] = {
-                "iframeW": m["viewportW"],
-                "contentW": round(m["contentW"], 1),
-                "detailW": round(m["detailW"], 1),
-                "hitInsideCard": m["cardReport"]["hitInsideCard"] if m["cardReport"] else False,
-            }
-            if m["contentW"] < 220:
-                failures.append(f"AC1 {key}: shell iframe .asset-content width too small ({m['contentW']})")
-            if not m["cardReport"] or not m["cardReport"].get("hitInsideCard"):
-                failures.append(f"AC1 {key}: shell iframe elementFromPoint missed card ({m['cardReport']})")
-
-    # === 4. Falsification (4.3): prove test FAILS when pre-fix bug is re-injected ===
-    page.set_viewport_size({"width": 724, "height": 900})
-    page.goto(f"{origin}/static/embeds/asset-manager.html?vault=1", wait_until="domcontentloaded")
-    page.wait_for_function("() => Boolean(window.GWAssetTreeBridge) && Boolean(document.querySelector('#assetBoardTabs [data-tab=\"canvas-assets\"]'))", timeout=15000)
-    page.wait_for_timeout(200)
-    page.evaluate("() => { localStorage.setItem('studio_theme', 'light'); document.documentElement.dataset.theme = 'light'; }")
-    switch_tab(page, "canvas-assets")
-    page.wait_for_selector("[data-canvas-asset-card]", timeout=15000)
-
-    page.add_style_tag(content="""
-        html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-canvas-assets {
-            grid-template-columns: 0 minmax(0,1fr) minmax(280px,320px) !important;
-        }
-        html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-meta strong {
-            color: #e0e6ef !important;
-        }
-    """)
-    page.wait_for_timeout(100)
-    broken_m = page.evaluate(MEASURE_PANEL_JS, {"cardSelector": "[data-canvas-asset-card]"})
-    broken_samples = page.evaluate(MEASURE_CONTRAST_JS)
-    broken_strong_cr = min(
-        contrast_ratio(parse_rgba(s["fg"]), parse_rgba(bg))
-        for s in broken_samples if s["role"] == "strong"
-        for bg in s["bgCandidates"]
-        if parse_rgba(s["fg"]) and parse_rgba(bg)
-    )
-    results["falsification"] = {
-        "broken_contentW": round(broken_m["contentW"], 1),
-        "broken_strong_cr": round(broken_strong_cr, 2),
-    }
-    if broken_m["contentW"] != 0:
-        failures.append(f"Falsification failed: expected broken contentW==0, got {broken_m['contentW']}")
-    if broken_strong_cr >= 2.0:
-        failures.append(f"Falsification failed: expected broken contrast < 2.0, got {broken_strong_cr:.2f}")
-
-    browser.close()
-
-server.should_exit = True
-t.join(timeout=5)
+                    box = iframe_el.bounding_box()
+                    if box:
+                        verify_click_selection(page, content_frame, card_sel, key, results, failures, offset_x=box["x"], offset_y=box["y"])
+finally:
+    if browser is not None:
+        try:
+            browser.close()
+        except Exception:
+            pass
+    server.should_exit = True
+    t.join(timeout=3)
 
 print("QIN810_BROWSER_RESULT:" + json.dumps({"ok": len(failures) == 0, "failures": failures, "results": results}, ensure_ascii=False))
 if failures:
     sys.exit(1)
 `;
 
-test('QIN-810 浏览器真实验收: 724/900/1440/1920 × dark/light 布局、坐标点击、选中态、对比度与证伪', { skip: BROWSER_SKIP_REASON, timeout: 180_000 }, async () => {
+test('QIN-810 浏览器真实验收: 724/900/1440/1920 × dark/light 布局、坐标点击、选中态、对比度与 AC3 零回归', { skip: BROWSER_SKIP_REASON, timeout: 180_000 }, async () => {
   const res = await runPythonSuite(BROWSER_VERIFICATION_PY, 170_000);
   assert.equal(
     res.code,

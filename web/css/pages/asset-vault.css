@@ -1148,7 +1148,7 @@ body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-
     background: linear-gradient(165deg, #171a22 0%, #0d0f14 100%) !important;
     box-shadow: inset 0 1px rgba(255,255,255,.05), 0 8px 18px rgba(0,0,0,.42) !important;
 }
-body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-card,.prompt-card,.project-entity-card,.project-gate,.workflow-card,.canvas-asset-card,.upload-grid-card):is(:hover,:focus-within) {
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-card,.prompt-card,.project-entity-card,.project-gate,.workflow-card,.canvas-asset-card,.upload-grid-card):is(:hover,:focus-within,.active) {
     border-color: #dfc384 !important;
     background: linear-gradient(165deg, #1c202a 0%, #0e1015 100%) !important;
     box-shadow: 0 0 0 1px rgba(223,195,132,.14), 0 12px 24px rgba(0,0,0,.62) !important;
