@@ -2436,11 +2436,20 @@ def delete_registry_asset(
     result = repo.delete_asset(asset_id, _version(request_payload, required=True), context)
     from gw.asset_registry import lifecycle
     try:
+        recycled_revision: list[int] = []
         operation = lifecycle.recycle_asset(
-            asset_id, result, context, recycler_mode=recycler_mode
+            asset_id,
+            result,
+            context,
+            recycler_mode=recycler_mode,
+            on_revision=recycled_revision.append,
         )
         if operation is not None:
-            result = {**result, "operation": operation}
+            result = {
+                **result,
+                "operation": operation,
+                **({"revision": recycled_revision[-1]} if recycled_revision else {}),
+            }
     except Exception:
         from gw.asset_library.service import default_asset_library_service
         stashed = dict((repo.state().read().get("recycle_bin", {}).get(result.get("recycle_entry_id"), {}) or {}).get("payload") or {}).get("library_item")
