@@ -572,7 +572,8 @@ def verify_click_selection(click_page, eval_frame, card_sel, key, results, failu
     before_texts = [b["text"] for b in before_badges]
     after_texts = [b["text"] for b in after_badges]
     all_visible = all(b["visible"] for b in after_badges) if after_badges else True
-    badges_preserved = len(after_badges) >= len(before_badges) and all(t in after_texts for t in before_texts) and all_visible
+    all_colored = all(bool(b.get("color")) and b["color"] not in ("rgba(0, 0, 0, 0)", "transparent") for b in after_badges) if after_badges else True
+    badges_preserved = len(after_badges) >= len(before_badges) and all(t in after_texts for t in before_texts) and all_visible and all_colored
     results["selection"][key] = {
         "c1Active": after["c1Active"],
         "c2Active": after["c2Active"],
@@ -583,6 +584,7 @@ def verify_click_selection(click_page, eval_frame, card_sel, key, results, failu
         "c2Bg": after["c2Style"].get("backgroundColor"),
         "badgeCountBefore": len(before_badges),
         "badgeCountAfter": len(after_badges),
+        "badgesAllColored": all_colored,
         "badgesPreserved": badges_preserved,
     }
     if not (after["c2Active"] is True and after["c1Active"] is False):
@@ -732,23 +734,68 @@ try:
                     if tab_id == "lut" and not (len(cols) == 3 and cols[0] == "0px"):
                         failures.append(f"AC3 {key}: baseline 3-col track regressed ({m['gridTemplateColumns']})")
 
-        # Verify .asset-manager-root-library CSS baseline track rules directly in browser (since custom boards migrated to system boards)
-        saved_cls = page.evaluate("() => document.getElementById('assetManagerRoot').className")
+        # Verify .asset-manager-root-library CSS baseline track rules in an isolated static fixture page
+        # (loads production stylesheets without asset-manager.js so board scripts cannot overwrite #assetManagerRoot.className)
+        lib_fixture_html = f"""<!DOCTYPE html>
+<html lang="zh-CN" class="vault-shell-embedded studio-theme-dark theme-dark" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="{origin}/static/css/base/hardware-tokens.css">
+  <link rel="stylesheet" href="{origin}/static/css/base/hardware-design-system.css">
+  <link rel="stylesheet" href="{origin}/static/css/pages/asset-hardware-theme.css">
+  <link rel="stylesheet" href="{origin}/static/css/pages/asset-manager.css">
+  <link rel="stylesheet" href="{origin}/static/css/pages/asset-vault.css">
+</head>
+<body class="gw-signal gw-page--asset-manager gw-type-body-md">
+  <div class="asset-page">
+    <main id="assetManagerRoot" class="asset-manager-root asset-manager-root-library">
+      <div class="registry-overview-shell"></div>
+      <nav class="library-board-nav"></nav>
+      <section class="registry-content"></section>
+      <aside class="registry-detail-panel"></aside>
+    </main>
+  </div>
+</body>
+</html>"""
+        lib_page = context.new_page()
         try:
-            page.evaluate("() => { const r = document.getElementById('assetManagerRoot'); r.className = 'asset-manager-root asset-manager-root-library'; }")
+            lib_page.route(
+                "**/__qin810_library_fixture__.html",
+                lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=lib_fixture_html),
+            )
+            lib_page.set_viewport_size({"width": 724, "height": 900})
+            lib_page.goto(f"{origin}/__qin810_library_fixture__.html", wait_until="load")
             for vw in viewports:
-                page.set_viewport_size({"width": vw, "height": 900})
-                page.wait_for_timeout(60)
-                cols_str = page.evaluate("() => getComputedStyle(document.getElementById('assetManagerRoot')).gridTemplateColumns")
+                lib_page.set_viewport_size({"width": vw, "height": 900})
+                lib_page.wait_for_timeout(40)
+                lib_probe = lib_page.evaluate("""() => {
+                    const root = document.getElementById('assetManagerRoot');
+                    return {
+                        hasLibraryClass: Boolean(root && root.classList.contains('asset-manager-root-library')),
+                        hasVaultEmbedded: document.documentElement.classList.contains('vault-shell-embedded'),
+                        className: root ? root.className : '',
+                        gridCols: root ? getComputedStyle(root).gridTemplateColumns : '',
+                    };
+                }""")
+                cols_str = lib_probe["gridCols"]
                 cols = [c for c in (cols_str or "").split() if c]
                 key = f"{vw}/library-class"
-                results["ac3"][key] = {"gridCols": cols_str}
+                results["ac3"][key] = {
+                    "gridCols": cols_str,
+                    "hasLibraryClass": lib_probe["hasLibraryClass"],
+                    "hasVaultEmbedded": lib_probe["hasVaultEmbedded"],
+                }
+                if not lib_probe["hasLibraryClass"] or not lib_probe["hasVaultEmbedded"]:
+                    failures.append(
+                        f"AC3 {key}: library fixture context invalid (className={lib_probe['className']!r}, vaultEmbedded={lib_probe['hasVaultEmbedded']})"
+                    )
                 if vw <= 900 and len(cols) != 1:
-                    failures.append(f"AC3 {key}: library narrow single-col baseline regressed ({cols_str})")
+                    failures.append(f"AC3 {key}: library narrow single-col baseline regressed ({cols_str}, className={lib_probe['className']!r})")
                 if vw > 900 and not (len(cols) == 3 and cols[0] == "0px"):
-                    failures.append(f"AC3 {key}: library wide zero-first-col baseline regressed ({cols_str})")
+                    failures.append(f"AC3 {key}: library wide zero-first-col baseline regressed ({cols_str}, className={lib_probe['className']!r})")
         finally:
-            page.evaluate("(c) => { const r = document.getElementById('assetManagerRoot'); if (r) r.className = c; }", saved_cls)
+            lib_page.close()
 
         # === 3. Real outer shell /static/pages/assets.html verification across 724 / 900 / 1440 / 1920 ===
         page.set_viewport_size({"width": 724, "height": 900})
