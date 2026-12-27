@@ -6636,12 +6636,22 @@ function decrementFacetEntry(list, matcher){
         }
     });
 }
+function advanceRegistryStatusRevision(candidateRevision){
+    const candidate = Number(candidateRevision);
+    const current = Number(registryStatus?.revision);
+    const hasCurrent = Number.isSafeInteger(current) && current >= 1;
+    if(Number.isSafeInteger(candidate) && candidate >= 1){
+        const next = hasCurrent ? Math.max(current, candidate) : candidate;
+        if(!hasCurrent || next > current){
+            registryStatus = {...(registryStatus || {}), revision: next};
+        }
+        return next;
+    }
+    return hasCurrent ? current : null;
+}
 function applyLocalRegistryAssetRemoval(assetId='', options={}){
     const targetId = String(assetId || '');
-    const nextRevision = Number(options?.revision);
-    if(Number.isSafeInteger(nextRevision) && nextRevision >= 1){
-        registryStatus = {...(registryStatus || {}), revision: nextRevision};
-    }
+    advanceRegistryStatusRevision(options?.revision);
     if(!targetId) return {removed:false, remainingCount:registryAssets.length, hasMore:registryHasMoreAssets()};
     const removedIndex = registryAssets.findIndex(item => item?.id === targetId);
     const removedItem = removedIndex >= 0
@@ -6684,6 +6694,18 @@ function applyLocalRegistryAssetRemoval(assetId='', options={}){
     const virtualGrid = root?.querySelector?.('[data-registry-virtual-grid]');
     const scrollRoot = virtualGrid?.closest?.('.registry-assets-scroll') || root?.querySelector?.('.registry-assets-scroll');
     const savedScrollTop = scrollRoot ? Number(scrollRoot.scrollTop || 0) : null;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const allCardsBefore = root?.querySelectorAll ? [...root.querySelectorAll('[data-registry-card]')] : [];
+    let shouldRestoreFocus = false;
+    let fallbackFocusId = '';
+    if(activeEl && allCardsBefore.length){
+        const activeIdx = allCardsBefore.findIndex(card => (card.dataset?.registryCard || '') === targetId && (activeEl === card || Boolean(card.contains?.(activeEl))));
+        if(activeIdx >= 0){
+            shouldRestoreFocus = true;
+            const neighbor = allCardsBefore[activeIdx + 1] || allCardsBefore[activeIdx - 1] || null;
+            fallbackFocusId = neighbor?.dataset?.registryCard || '';
+        }
+    }
     if(virtualGrid){
         const {board, items} = registryVirtualItemsForActiveBoard();
         if(registryVirtualizationEnabled(items, board)){
@@ -6713,6 +6735,18 @@ function applyLocalRegistryAssetRemoval(assetId='', options={}){
         });
         if(scrollRoot && savedScrollTop !== null){
             scrollRoot.scrollTop = savedScrollTop;
+        }
+    }
+    if(shouldRestoreFocus){
+        const nextCard = fallbackFocusId && root?.querySelector
+            ? [...(root.querySelectorAll?.('[data-registry-card]') || [])].find(card => (card.dataset?.registryCard || '') === fallbackFocusId)
+            : root?.querySelector?.('[data-registry-card]');
+        const focusTarget = nextCard || scrollRoot || null;
+        if(focusTarget && typeof focusTarget.focus === 'function'){
+            if(!focusTarget.hasAttribute?.('tabindex') && Number(focusTarget.tabIndex) < 0){
+                focusTarget.setAttribute?.('tabindex', '-1');
+            }
+            try { focusTarget.focus({preventScroll:true}); } catch(_) { try { focusTarget.focus(); } catch(__) {} }
         }
     }
     syncRegistrySelectionDom();
@@ -15656,6 +15690,7 @@ export {
     renderDetailVideoSummary,
     renderRegistryAssetSections,
     renderRegistryDetail,
+    advanceRegistryStatusRevision,
     applyLocalRegistryAssetRemoval,
     applyRegistryContentLabelsUpdate,
     normalizeRegistryContentLabels,

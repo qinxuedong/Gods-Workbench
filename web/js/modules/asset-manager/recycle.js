@@ -21,6 +21,7 @@ import {
     ASSET_REGISTRY_RECYCLE_CONFIRM_KEY,
     ASSET_REGISTRY_RECYCLE_MODE_KEY,
     ASSET_REGISTRY_RECYCLE_SETUP_KEY,
+    advanceRegistryStatusRevision,
     apiJsonResponse,
     applyLocalRegistryAssetRemoval,
     clearDeletingRegistryAssets,
@@ -280,13 +281,13 @@ async function recycleRegistryAsset(assetId, silent=false){
                     return;
                 }
                 if(assetRes.status === 'fulfilled' && hasValidRevision){
-                    registryStatus.revision = latestRevision;
+                    const retryExpectedVersion = advanceRegistryStatusRevision(latestRevision) || latestRevision;
                     try {
-                        data = await sendDeleteRequest(latestRevision);
+                        data = await sendDeleteRequest(retryExpectedVersion);
                     } catch(retryErr){
                         if(!isOpActive()) return;
                         if(Number(retryErr?.status) === 404){
-                            finishLocalRemoval('该素材已不在列表中，已同步移除', latestRevision);
+                            finishLocalRemoval('该素材已不在列表中，已同步移除', retryExpectedVersion);
                             return;
                         }
                         throw retryErr;

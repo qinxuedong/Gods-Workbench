@@ -28,7 +28,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
+import { createAssetViewHost, dropTree, installHost, loadProduct, makeProductTree, wait } from './qin-602-asset-view-harness.mjs';
 
 const REAL_SET_INTERVAL = globalThis.setInterval;
 const REAL_SET_TIMEOUT = globalThis.setTimeout;
@@ -585,12 +585,133 @@ test('取消 / 切目录代际作废：在途删除被 invalidateRecycleOperatio
     }
 });
 
-// ---- CSS 层叠/特异性计算引擎（用于真实验证 AC5，而非源码正则） ----
+// ---- B1 + S1：并发响应乱序 revision 单调递增保护与焦点迁移 ----
+test('B1/S1: 并发响应乱序返回时本地 revision 保持单调递增、后续删除首发零 409 且焦点迁移到相邻卡片', async () => {
+    let serverRevision = 10;
+    const serverIds = new Set(['ast_1', 'ast_2', 'ast_3', 'ast_4']);
+    let releaseADelete;
+    const aCommitted = new Promise(resolve => { releaseADelete = resolve; });
+    let markACommitted;
+    const waitACommitted = new Promise(resolve => { markACommitted = resolve; });
+    let deleteCallIndex = 0;
+
+    const ctx = await bootRecycleHarness({
+        dontAsk: true,
+        initialRevision: 10,
+        assets: [
+            makeAsset('ast_1', 'shot_01.png'),
+            makeAsset('ast_2', 'shot_02.png'),
+            makeAsset('ast_3', 'shot_03.png'),
+            makeAsset('ast_4', 'shot_04.png'),
+        ],
+        onGetStatus: () => jsonRes({
+            ready: true,
+            backend: 'sqlite',
+            revision: serverRevision,
+            jobs: [],
+            overview: { total: serverIds.size, total_assets: serverIds.size },
+        }),
+        onGetAsset: ({ assetId }) => (
+            serverIds.has(assetId)
+                ? jsonRes({ asset: makeAsset(assetId, `${assetId}.png`), data_status: 'ok' })
+                : jsonRes({ detail: { code: 'ASSET_NOT_FOUND', message: '素材不存在' } }, 404)
+        ),
+        onDelete: async ({ assetId, body }) => {
+            deleteCallIndex += 1;
+            const expected = Number(body.expected_version);
+            if (expected !== serverRevision) {
+                return jsonRes({
+                    detail: {
+                        code: 'VERSION_CONFLICT',
+                        message: `expected=${expected} actual=${serverRevision}`,
+                    },
+                }, 409);
+            }
+            serverRevision += 1;
+            const committedRevision = serverRevision;
+            serverIds.delete(assetId);
+            if (assetId === 'ast_1') {
+                markACommitted();
+                // 故意延迟 A 的响应直到 B 已以 revision=12 完成后再返回，构造乱序回包
+                await aCommitted;
+            }
+            return jsonRes({
+                deleted: true,
+                asset_id: assetId,
+                revision: committedRevision,
+                recycled: { entry_id: `rcy_${committedRevision}`, asset_id: assetId, removed_previews: 1 },
+            });
+        },
+    });
+    try {
+        // A 先发出并提交至 serverRevision=11，但响应在途挂起
+        const pA = ctx.GW_DEFERRED.recycle.openRegistryRecycleDialog('ast_1');
+        await waitACommitted;
+        // B 紧接着发出（首发 expected=10 撞 409 → 轻读 11 → 重试成功推进至 12 并先返回）
+        await ctx.GW_DEFERRED.recycle.openRegistryRecycleDialog('ast_2');
+        assert.equal(ctx.manager.registryStatus.revision, 12, 'B 先回包后本地 revision 应为 12');
+
+        // 放行 A 的迟到响应（携带旧 revision=11），本地 revision 必须保持 12 绝不回退
+        releaseADelete();
+        await pA;
+        assert.equal(ctx.manager.registryStatus.revision, 12, 'A 迟到响应(revision=11)到达后本地 revision 必须单调保持 12');
+
+        // S1：模拟当前键盘焦点在待删卡片 ast_3 内，删除后焦点应迁移至相邻保留卡片 ast_4
+        const card3 = ctx.manager.root.querySelector('[data-registry-card="ast_3"]');
+        const card4 = ctx.manager.root.querySelector('[data-registry-card="ast_4"]');
+        assert.ok(card3 && card4);
+        let focusedTarget = null;
+        card4.focus = () => { focusedTarget = card4; ctx.host.document.activeElement = card4; };
+        ctx.host.document.activeElement = card3;
+
+        const deletesBefore3 = ctx.counters.deletes.length;
+        const statusBefore3 = ctx.counters.getStatus;
+        await ctx.GW_DEFERRED.recycle.openRegistryRecycleDialog('ast_3');
+        const deletesFor3 = ctx.counters.deletes.slice(deletesBefore3);
+        assert.equal(deletesFor3.length, 1, '删除第三张卡应一次成功，不得因 revision 回退额外撞 409');
+        assert.equal(deletesFor3[0].expectedVersion, 12, '第三张卡首发 expected_version 必须为 12');
+        assert.equal(ctx.counters.getStatus, statusBefore3, '第三张卡首发零 409，不应触发额外 status 轻读');
+        assert.equal(ctx.manager.registryStatus.revision, 13, '第三张卡删除后本地 revision 应推进至 13');
+        assert.equal(focusedTarget, card4, '被删卡片持有焦点时，删除后焦点应迁移至相邻保留卡片');
+        assert.ok(deleteCallIndex >= 4);
+    } finally {
+        await ctx.cleanup();
+    }
+});
+
+// ---- AC5：真实渲染 DOM 节点 + 全 12 张页面样式表规则级联核对 ----
+// 运行边界声明：Node 测试宿主不提供完整浏览器 CSSOM 级联与视口媒体查询引擎；
+// 本测试从 web/embeds/asset-manager.html 动态读取全部 12 张页面样式表，
+// 通过真实产品 manager.renderRegistryAssetSections 渲染出真实网格卡片与列表行 DOM 树
+// （含产品真实双类名 registry-list-recycle registry-card-recycle 与 theme.js 完整属性类名），
+// 按四宽（724/900/1440/1920）过滤 @media 并按 W3C 特异性/!important/源序执行确定性级联核对；
+// 真实浏览器 getComputedStyle 像素/过渡回读由 PR §4.5 无头 Chromium 实测补齐。
 function stripCssComments(css) {
     return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-function parseCssRules(css) {
+function matchesMediaPrelude(prelude, viewportWidth) {
+    const query = prelude.replace(/^@media\s+/i, '').trim().toLowerCase();
+    if (!query || query === 'all' || query === 'screen') return true;
+    const branches = splitTopLevelCommas(query);
+    return branches.some(branch => {
+        const b = branch.trim();
+        if (!b || /\bprint\b/.test(b) || /prefers-reduced-motion/.test(b) || /prefers-color-scheme/.test(b)) {
+            return false;
+        }
+        const minMatches = [...b.matchAll(/min-width\s*:\s*([0-9.]+)px/g)];
+        for (const m of minMatches) {
+            if (viewportWidth < Number(m[1])) return false;
+        }
+        const maxMatches = [...b.matchAll(/max-width\s*:\s*([0-9.]+)px/g)];
+        for (const m of maxMatches) {
+            if (viewportWidth > Number(m[1])) return false;
+        }
+        return true;
+    });
+}
+
+function parseCssRules(css, viewportWidth = 1440) {
     const cleaned = stripCssComments(css);
     const rules = [];
     let i = 0;
@@ -599,7 +720,10 @@ function parseCssRules(css) {
         while (i < endAt) {
             const braceOpen = cleaned.indexOf('{', i);
             if (braceOpen === -1 || braceOpen >= endAt) break;
-            const prelude = cleaned.slice(i, braceOpen).trim();
+            let prelude = cleaned.slice(i, braceOpen).trim();
+            // 去掉前序 @import / @charset 语句残余
+            const lastSemi = prelude.lastIndexOf(';');
+            if (lastSemi !== -1) prelude = prelude.slice(lastSemi + 1).trim();
             let depth = 1;
             let j = braceOpen + 1;
             while (j < cleaned.length && depth > 0) {
@@ -611,11 +735,12 @@ function parseCssRules(css) {
             i = j;
             if (!prelude) continue;
             if (prelude.startsWith('@media')) {
-                // 解析媒体查询内部规则以支持基础校验
-                const prev = i;
-                i = braceOpen + 1;
-                parseBlock(j - 1);
-                i = prev;
+                if (matchesMediaPrelude(prelude, viewportWidth)) {
+                    const prev = i;
+                    i = braceOpen + 1;
+                    parseBlock(j - 1);
+                    i = prev;
+                }
                 continue;
             }
             if (prelude.startsWith('@')) continue;
@@ -663,14 +788,22 @@ function splitTopLevelCommas(str) {
 }
 
 function splitSelectorCombinators(selector) {
-    const parts = [];
+    // 严格保留 > / + / ~ 组合器，不让带空格的 A > B 退化成后代选择器 A B
+    const tokens = [];
     let buf = '';
     let paren = 0;
     let bracket = 0;
-    const flush = (comb) => {
+    let pendingComb = null;
+    const flushCompound = () => {
         const s = buf.trim();
-        if (s) parts.push({ compound: s, combinator: comb });
-        buf = '';
+        if (s) {
+            if (tokens.length && pendingComb) {
+                tokens[tokens.length - 1].combinator = pendingComb;
+            }
+            tokens.push({ compound: s, combinator: null });
+            buf = '';
+            pendingComb = null;
+        }
     };
     for (let i = 0; i < selector.length; i += 1) {
         const ch = selector[i];
@@ -679,16 +812,23 @@ function splitSelectorCombinators(selector) {
         else if (ch === '[') bracket += 1;
         else if (ch === ']') bracket = Math.max(0, bracket - 1);
         if (paren === 0 && bracket === 0) {
-            if (ch === '>') { flush('>'); continue; }
+            if (ch === '>' || ch === '+' || ch === '~') {
+                flushCompound();
+                pendingComb = ch;
+                continue;
+            }
             if (/\s/.test(ch)) {
-                if (buf.trim()) flush(' ');
+                if (buf.trim()) {
+                    flushCompound();
+                    pendingComb = ' ';
+                }
                 continue;
             }
         }
         buf += ch;
     }
-    if (buf.trim()) parts.push({ compound: buf.trim(), combinator: null });
-    return parts;
+    flushCompound();
+    return tokens;
 }
 
 function computeSpecificity(selector) {
@@ -696,10 +836,10 @@ function computeSpecificity(selector) {
     let b = 0;
     let c = 0;
     const handle = (s) => {
-        // :is(...) takes highest specificity among its arguments
-        let rest = s.replace(/:is\(([^)]*)\)/g, (_, inner) => {
+        let rest = s.replace(/::[a-zA-Z-]+/g, () => { c += 1; return ''; });
+        rest = rest.replace(/:is\(([^)]*)\)/g, (_, inner) => {
             let best = [0, 0, 0];
-            for (const alt of inner.split(',')) {
+            for (const alt of splitTopLevelCommas(inner)) {
                 const sp = computeSpecificity(alt.trim());
                 if (sp[0] > best[0] || (sp[0] === best[0] && (sp[1] > best[1] || (sp[1] === best[1] && sp[2] > best[2])))) {
                     best = sp;
@@ -729,75 +869,94 @@ function compareSpecificity(s1, s2) {
     return (s1[0] - s2[0]) || (s1[1] - s2[1]) || (s1[2] - s2[2]);
 }
 
-function matchesCompound(node, compound) {
-    if (!node) return false;
+function matchesDomCompound(el, compound, dynamicPseudos) {
+    if (!el || el.nodeType !== 1) return false;
     let s = compound.trim();
-    // :is(...)
+    // 伪元素（::before / ::after 等）不匹配元素本体
+    if (/::[a-zA-Z-]+/.test(s)) return false;
     const isMatches = [];
     s = s.replace(/:is\(([^)]*)\)/g, (_, inner) => { isMatches.push(inner); return ''; });
     for (const inner of isMatches) {
-        if (!inner.split(',').some(alt => matchesCompound(node, alt.trim()))) return false;
+        if (!splitTopLevelCommas(inner).some(alt => matchesDomCompound(el, alt.trim(), dynamicPseudos))) return false;
     }
-    // :not(...)
     const notMatches = [];
     s = s.replace(/:not\(([^)]*)\)/g, (_, inner) => { notMatches.push(inner); return ''; });
     for (const inner of notMatches) {
-        if (matchesCompound(node, inner.trim())) return false;
+        if (matchesDomCompound(el, inner.trim(), dynamicPseudos)) return false;
     }
-    // attributes
-    const attrs = [...s.matchAll(/\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/g)];
+    const attrs = [...s.matchAll(/\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g)];
     s = s.replace(/\[[^\]]+\]/g, '');
-    for (const [, name, val] of attrs) {
-        if (val !== undefined) {
-            if (node.attrs?.[name] !== val) return false;
-        } else if (!(name in (node.attrs || {}))) return false;
+    for (const [, name, dq, sq, bare] of attrs) {
+        const expected = dq ?? sq ?? bare;
+        if (expected !== undefined) {
+            if (String(el.getAttribute?.(name) ?? '') !== expected) return false;
+        } else if (!el.hasAttribute?.(name)) {
+            return false;
+        }
     }
-    // pseudo-classes
     const pseudos = [...s.matchAll(/:([a-zA-Z-]+)/g)].map(m => m[1]);
     s = s.replace(/:[a-zA-Z-]+/g, '');
+    const elPseudos = dynamicPseudos?.get(el);
     for (const pseudo of pseudos) {
-        if (!node.pseudos?.has(pseudo)) return false;
+        if (pseudo === 'disabled') {
+            if (!el.disabled && !el.hasAttribute?.('disabled')) return false;
+        } else if (pseudo === 'enabled') {
+            if (el.disabled || el.hasAttribute?.('disabled')) return false;
+        } else if (!elPseudos?.has(pseudo)) {
+            return false;
+        }
     }
-    // classes
     const classes = [...s.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map(m => m[1]);
     s = s.replace(/\.[a-zA-Z0-9_-]+/g, '');
     for (const cls of classes) {
-        if (!node.classes?.has(cls)) return false;
+        if (!el.classList?.contains(cls)) return false;
     }
-    // ids
     const ids = [...s.matchAll(/#([a-zA-Z0-9_-]+)/g)].map(m => m[1]);
     s = s.replace(/#[a-zA-Z0-9_-]+/g, '');
     for (const id of ids) {
-        if (node.id !== id) return false;
+        if (el.id !== id) return false;
     }
-    // tag
     const tag = s.trim();
-    if (tag && tag !== '*' && node.tag !== tag.toLowerCase()) return false;
+    if (tag && tag !== '*' && String(el.localName || el.tagName || '').toLowerCase() !== tag.toLowerCase()) return false;
     return true;
 }
 
-function matchesSelector(ancestorsAndSelf, selector) {
+function domAncestorsAndSelf(el) {
+    const chain = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+        chain.unshift(cur);
+        cur = cur.parentNode;
+    }
+    return chain;
+}
+
+function matchesDomSelector(el, selector, dynamicPseudos) {
     const parts = splitSelectorCombinators(selector);
     if (!parts.length) return false;
+    const chain = domAncestorsAndSelf(el);
     const matchFrom = (nodeIdx, partIdx) => {
-        if (!matchesCompound(ancestorsAndSelf[nodeIdx], parts[partIdx].compound)) return false;
+        if (!matchesDomCompound(chain[nodeIdx], parts[partIdx].compound, dynamicPseudos)) return false;
         if (partIdx === 0) return true;
         const comb = parts[partIdx - 1].combinator;
         if (comb === '>') {
             return nodeIdx > 0 && matchFrom(nodeIdx - 1, partIdx - 1);
+        }
+        if (comb === '+' || comb === '~') {
+            return false;
         }
         for (let k = nodeIdx - 1; k >= 0; k -= 1) {
             if (matchFrom(k, partIdx - 1)) return true;
         }
         return false;
     };
-    return matchFrom(ancestorsAndSelf.length - 1, parts.length - 1);
+    return matchFrom(chain.length - 1, parts.length - 1);
 }
 
-function computeStyle(rules, ancestorsAndSelf) {
+function computeDomStyle(rules, el, dynamicPseudos = new Map()) {
     const winners = {};
     for (const rule of rules) {
-        if (!matchesSelector(ancestorsAndSelf, rule.selector)) continue;
+        if (!matchesDomSelector(el, rule.selector, dynamicPseudos)) continue;
         const spec = computeSpecificity(rule.selector);
         for (const [prop, decl] of Object.entries(rule.declarations)) {
             const prev = winners[prop];
@@ -820,75 +979,143 @@ function computeStyle(rules, ancestorsAndSelf) {
     return out;
 }
 
-test('AC5: 真实 CSS 层叠计算验证网格/列表删除按钮显隐、双主题与 .is-deleting 特异性', () => {
-    const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
-    const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
-    const rules = parseCssRules(`${managerCss}\n${vaultCss}`);
+function loadAllAssetManagerPageCss() {
+    const html = readFileSync(new URL('../../web/embeds/asset-manager.html', import.meta.url), 'utf8');
+    const hrefs = [...html.matchAll(/<link\s+rel="stylesheet"\s+href="\/static\/([^"?]+)(?:\?[^"]*)?"/g)].map(m => m[1]);
+    assert.ok(hrefs.length >= 12, `asset-manager.html 应至少加载 12 张样式表，实际为 ${hrefs.length}`);
+    return hrefs.map(rel => readFileSync(new URL(`../../web/${rel}`, import.meta.url), 'utf8')).join('\n');
+}
 
-    for (const theme of ['dark', 'light']) {
-        const makeGridChain = (cardClasses = [], cardPseudos = [], btnPseudos = []) => [
-            { tag: 'html', classes: new Set(), attrs: { 'data-theme': theme }, pseudos: new Set() },
-            { tag: 'body', classes: new Set(['gw-signal', 'gw-page--asset-manager']), attrs: {}, pseudos: new Set() },
-            { tag: 'article', classes: new Set(['asset-card', 'registry-card', ...cardClasses]), attrs: {}, pseudos: new Set(cardPseudos) },
-            { tag: 'button', classes: new Set(['registry-card-recycle']), attrs: {}, pseudos: new Set(btnPseudos) },
-        ];
-        const makeListChain = (rowClasses = [], rowPseudos = [], btnPseudos = []) => [
-            { tag: 'html', classes: new Set(), attrs: { 'data-theme': theme }, pseudos: new Set() },
-            { tag: 'body', classes: new Set(['gw-signal', 'gw-page--asset-manager']), attrs: {}, pseudos: new Set() },
-            { tag: 'article', classes: new Set(['registry-list-row', ...rowClasses]), attrs: {}, pseudos: new Set(rowPseudos) },
-            { tag: 'span', classes: new Set(['registry-list-path']), attrs: {}, pseudos: new Set() },
-            { tag: 'button', classes: new Set(['registry-list-recycle']), attrs: {}, pseudos: new Set(btnPseudos) },
-        ];
+function applyThemeToHostDom(doc, theme) {
+    const dark = theme === 'dark';
+    doc.documentElement.setAttribute('data-theme', theme);
+    doc.documentElement.classList.toggle('studio-theme-dark', dark);
+    doc.documentElement.classList.toggle('theme-dark', dark);
+    doc.documentElement.classList.toggle('theme-light', !dark);
+    doc.body.setAttribute('data-theme', theme);
+    doc.body.classList.add('gw-signal', 'gw-page--asset-manager', 'gw-type-body-md');
+    doc.body.classList.toggle('studio-theme-dark', dark);
+    doc.body.classList.toggle('theme-dark', dark);
+    doc.body.classList.toggle('theme-light', !dark);
+}
 
-        // 1. 未选中默认 & :hover / :focus-within 下均必须隐藏且不可点击
-        for (const pseudos of [[], ['hover'], ['focus-within']]) {
-            const gs = computeStyle(rules, makeGridChain([], pseudos));
-            assert.equal(gs.opacity, '0', `[${theme}] 网格未选中 ${pseudos.join(',') || 'default'} 必须 opacity:0`);
-            assert.equal(gs['pointer-events'], 'none', `[${theme}] 网格未选中 ${pseudos.join(',') || 'default'} 必须 pointer-events:none`);
+async function mountRenderedAssetDom(layout) {
+    const host = installHost({ embedded: true, theme: 'dark', fetchImpl: async () => jsonRes({}) });
+    host.storage.setItem('asset_registry_view_settings_v2', JSON.stringify({ layout }));
+    const tree = makeProductTree({}, [], []);
+    const manager = await loadProduct(tree);
+    const sample = makeAsset('ast_ac5', 'ac5_sample.png');
+    manager.setRegistryAssets([sample]);
+    manager.root.innerHTML = '';
+    const scrollRoot = host.document.createElement('div');
+    scrollRoot.className = 'registry-assets-scroll';
+    scrollRoot.innerHTML = manager.renderRegistryAssetSections([sample], null);
+    manager.root.appendChild(scrollRoot);
+    return {
+        host,
+        tree,
+        manager,
+        card: manager.root.querySelector('[data-registry-card="ast_ac5"]'),
+        button: manager.root.querySelector('[data-registry-recycle="ast_ac5"]'),
+        dispose() {
+            drainTrackedTimers();
+            dropTree(tree);
+        },
+    };
+}
 
-            const ls = computeStyle(rules, makeListChain([], pseudos));
-            assert.equal(ls.opacity, '0', `[${theme}] 列表未选中 ${pseudos.join(',') || 'default'} 必须 opacity:0`);
-            assert.equal(ls['pointer-events'], 'none', `[${theme}] 列表未选中 ${pseudos.join(',') || 'default'} 必须 pointer-events:none`);
+test('AC5: 真实渲染 DOM 节点 + 全 12 张页面样式表规则级联（Node 无浏览器 CSSOM 边界）验证仅选中显示、双主题差异与 .is-deleting', async () => {
+    const combinedCss = loadAllAssetManagerPageCss();
+    const gridCtx = await mountRenderedAssetDom('grid');
+    const listCtx = await mountRenderedAssetDom('list');
+    try {
+        assert.ok(gridCtx.card && gridCtx.button, '网格模式必须由真实产品渲染出卡片与删除按钮');
+        assert.ok(listCtx.card && listCtx.button, '列表模式必须由真实产品渲染出行与删除按钮');
+        assert.ok(
+            listCtx.button.classList.contains('registry-list-recycle') && listCtx.button.classList.contains('registry-card-recycle'),
+            '列表删除按钮必须保留产品真实双类名 registry-list-recycle + registry-card-recycle',
+        );
+
+        for (const width of [724, 900, 1440, 1920]) {
+            const rules = parseCssRules(combinedCss, width);
+            const themeButtonVisuals = {};
+
+            for (const theme of ['dark', 'light']) {
+                applyThemeToHostDom(gridCtx.host.document, theme);
+                applyThemeToHostDom(listCtx.host.document, theme);
+
+                for (const [label, ctx] of [['网格', gridCtx], ['列表', listCtx]]) {
+                    const { card, button } = ctx;
+                    card.classList.remove('selected', 'active', 'is-deleting');
+                    button.disabled = false;
+                    button.removeAttribute('disabled');
+
+                    // 1. 未选中默认 & :hover / :focus-within 下均必须隐藏且不可点击（覆盖 N1）
+                    for (const pseudo of [null, 'hover', 'focus-within']) {
+                        const dyn = pseudo ? new Map([[card, new Set([pseudo])]]) : new Map();
+                        const st = computeDomStyle(rules, button, dyn);
+                        assert.equal(st.opacity, '0', `[${width}px/${theme}] ${label}未选中 ${pseudo || 'default'} 必须 opacity:0`);
+                        assert.equal(st['pointer-events'], 'none', `[${width}px/${theme}] ${label}未选中 ${pseudo || 'default'} 必须 pointer-events:none`);
+                    }
+
+                    // 2. 选中态 (.selected / .active) 必须可见可点，并记录双主题视觉属性
+                    for (const cls of ['selected', 'active']) {
+                        card.classList.add(cls);
+                        const st = computeDomStyle(rules, button);
+                        assert.equal(st.opacity, '1', `[${width}px/${theme}] ${label} .${cls} 必须 opacity:1`);
+                        assert.equal(st['pointer-events'], 'auto', `[${width}px/${theme}] ${label} .${cls} 必须 pointer-events:auto`);
+                        if (cls === 'selected') {
+                            themeButtonVisuals[`${theme}:${label}`] = {
+                                background: st.background || st['background-color'] || '',
+                                color: st.color || '',
+                                borderColor: st['border-color'] || '',
+                            };
+                        }
+                        card.classList.remove(cls);
+                    }
+
+                    // 3. 键盘 :focus-visible 必须可见可点
+                    const fvStyle = computeDomStyle(rules, button, new Map([[button, new Set(['focus-visible'])]]));
+                    assert.equal(fvStyle.opacity, '1', `[${width}px/${theme}] ${label} :focus-visible 必须 opacity:1`);
+                    assert.equal(fvStyle['pointer-events'], 'auto', `[${width}px/${theme}] ${label} :focus-visible 必须 pointer-events:auto`);
+
+                    // 4. 选中叠加只读禁用态 (.selected + :disabled) 保持 .34
+                    card.classList.add('selected');
+                    button.disabled = true;
+                    button.setAttribute('disabled', '');
+                    const disStyle = computeDomStyle(rules, button);
+                    assert.equal(disStyle.opacity, '.34', `[${width}px/${theme}] ${label}选中只读禁用态应为 .34`);
+
+                    // 5. 选中叠加删除中态 (.selected.is-deleting + :disabled) 必须为 .45 + progress + pointer-events:none
+                    card.classList.add('is-deleting');
+                    const delStyle = computeDomStyle(rules, button);
+                    assert.equal(delStyle.opacity, '.45', `[${width}px/${theme}] ${label}选中删除中态应为 .45`);
+                    assert.equal(delStyle.cursor, 'progress', `[${width}px/${theme}] ${label}选中删除中态 cursor 应为 progress`);
+                    assert.equal(delStyle['pointer-events'], 'none', `[${width}px/${theme}] ${label}选中删除中态应禁用指针`);
+
+                    // 6. 卡片/行 .is-deleting 本体置灰且禁用交互
+                    const cardDelStyle = computeDomStyle(rules, card);
+                    assert.ok(cardDelStyle.opacity && Number(cardDelStyle.opacity) < 0.6, `[${width}px/${theme}] ${label} .is-deleting 本体必须置灰`);
+                    assert.equal(cardDelStyle['pointer-events'], 'none', `[${width}px/${theme}] ${label} .is-deleting 本体必须禁用交互`);
+
+                    card.classList.remove('selected', 'is-deleting');
+                    button.disabled = false;
+                    button.removeAttribute('disabled');
+                }
+            }
+
+            // 7. 双主题真实差异断言（覆盖 N2：浅色主题对比度不得被破坏成深色底或硬编码 #111）
+            for (const label of ['网格', '列表']) {
+                const darkVis = themeButtonVisuals[`dark:${label}`];
+                const lightVis = themeButtonVisuals[`light:${label}`];
+                assert.notEqual(darkVis.background, lightVis.background, `[${width}px] ${label}按钮 dark/light background 必须存在主题差异`);
+                assert.notEqual(darkVis.color, lightVis.color, `[${width}px] ${label}按钮 dark/light color 必须存在主题差异`);
+                assert.match(lightVis.background, /252\s+251\s+248/, `[${width}px] light 主题 ${label}按钮背景应为浅色底，实得: ${lightVis.background}`);
+                assert.equal(lightVis.color, 'var(--gw-text)', `[${width}px] light 主题 ${label}按钮文字色应为 var(--gw-text)，实得: ${lightVis.color}`);
+            }
         }
-
-        // 2. 选中态 (.selected / .active) 必须可见可点
-        for (const cls of ['selected', 'active']) {
-            const gs = computeStyle(rules, makeGridChain([cls]));
-            assert.equal(gs.opacity, '1', `[${theme}] 网格 .${cls} 必须 opacity:1`);
-            assert.equal(gs['pointer-events'], 'auto', `[${theme}] 网格 .${cls} 必须 pointer-events:auto`);
-
-            const ls = computeStyle(rules, makeListChain([cls]));
-            assert.equal(ls.opacity, '1', `[${theme}] 列表 .${cls} 必须 opacity:1`);
-            assert.equal(ls['pointer-events'], 'auto', `[${theme}] 列表 .${cls} 必须 pointer-events:auto`);
-        }
-
-        // 3. 键盘 :focus-visible 必须可见可点
-        const gfv = computeStyle(rules, makeGridChain([], [], ['focus-visible']));
-        assert.equal(gfv.opacity, '1', `[${theme}] 网格 :focus-visible 必须 opacity:1`);
-        assert.equal(gfv['pointer-events'], 'auto', `[${theme}] 网格 :focus-visible 必须 pointer-events:auto`);
-
-        const lfv = computeStyle(rules, makeListChain([], [], ['focus-visible']));
-        assert.equal(lfv.opacity, '1', `[${theme}] 列表 :focus-visible 必须 opacity:1`);
-        assert.equal(lfv['pointer-events'], 'auto', `[${theme}] 列表 :focus-visible 必须 pointer-events:auto`);
-
-        // 4. 选中叠加只读禁用态 (.selected + :disabled) 保持低透可见不可用
-        const gdis = computeStyle(rules, makeGridChain(['selected'], [], ['disabled']));
-        assert.equal(gdis.opacity, '.34', `[${theme}] 网格选中只读禁用态应为 .34`);
-
-        // 5. 选中叠加删除中态 (.selected.is-deleting + :disabled) 必须为 progress 且不被 .34 覆盖
-        const gdel = computeStyle(rules, makeGridChain(['selected', 'is-deleting'], [], ['disabled']));
-        assert.equal(gdel.opacity, '.45', `[${theme}] 网格选中删除中态应为 .45`);
-        assert.equal(gdel.cursor, 'progress', `[${theme}] 网格选中删除中态 cursor 应为 progress`);
-        assert.equal(gdel['pointer-events'], 'none', `[${theme}] 网格选中删除中态应禁用指针`);
-
-        const ldel = computeStyle(rules, makeListChain(['selected', 'is-deleting'], [], ['disabled']));
-        assert.equal(ldel.opacity, '.45', `[${theme}] 列表选中删除中态应为 .45`);
-        assert.equal(ldel.cursor, 'progress', `[${theme}] 列表选中删除中态 cursor 应为 progress`);
-        assert.equal(ldel['pointer-events'], 'none', `[${theme}] 列表选中删除中态应禁用指针`);
-
-        // 6. 卡片 .is-deleting 本体置灰
-        const cardDelStyle = computeStyle(rules, makeGridChain(['is-deleting']).slice(0, 3));
-        assert.ok(cardDelStyle.opacity && Number(cardDelStyle.opacity) < 0.6, `[${theme}] 卡片 .is-deleting 本体必须置灰`);
-        assert.equal(cardDelStyle['pointer-events'], 'none', `[${theme}] 卡片 .is-deleting 本体必须禁用交互`);
+    } finally {
+        gridCtx.dispose();
+        listCtx.dispose();
     }
 });
