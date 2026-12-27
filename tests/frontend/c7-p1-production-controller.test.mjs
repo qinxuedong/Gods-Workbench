@@ -90,6 +90,7 @@ function createMockEnvironment(options = {}) {
   };
 
   // 构造制片页 DOM 骨架
+  const productionWorkspace = makeElement('div', 'productionWorkspace');
   const titleEl = makeElement('span', 'currentProjectDisplayTitle');
   const monitorImg = makeElement('img', 'mainMonitorImage');
   const monitorFrame = makeElement('div', 'monitorFrame');
@@ -104,8 +105,9 @@ function createMockEnvironment(options = {}) {
   const shotTrackList = makeElement('div', 'shotTrackList');
 
   const busWrapper = makeElement('div', 'contextBusContainer');
-  const busFlex1 = makeElement('div');
+  const busFlex1 = makeElement('div', 'productionBusList');
   busWrapper.children.push(busFlex1);
+  productionWorkspace.children.push(busWrapper);
 
   const addSceneBtn = makeElement('button', '', { 'aria-label': '新建场次' });
   addSceneBtn.setAttribute('aria-label', '新建场次');
@@ -138,6 +140,8 @@ function createMockEnvironment(options = {}) {
       if (sel === '#catalogEpisodePills') return episodePills;
       if (sel === '#catalogEpisodeTag') return episodeTag;
       if (sel === '#shotTrackList') return shotTrackList;
+      if (sel === '#productionWorkspace') return productionWorkspace;
+      if (sel === '#productionBusList') return busFlex1;
       if (sel === '#contextBusContainer > .flex-1') return busFlex1;
       if (sel === 'button[aria-label="新建场次"]') return addSceneBtn;
       return null;
@@ -213,7 +217,7 @@ test('QIN-180 上下文缺失（无 URL 参数且无 localStorage）触发标准
   assert.equal(elements.mainMonitorImage.style.display, 'none');
   assert.match(elements.sceneCatalogList.innerHTML, /data-gw-degradation="not_integrated"/);
   assert.match(elements.shotTrackList.innerHTML, /data-gw-degradation="not_integrated"/);
-  assert.match(busFlex1.innerHTML, /data-gw-degradation="not_integrated"/);
+  assert.match(elements.productionBusList.innerHTML, /data-gw-degradation="not_integrated"/);
 });
 
 test('QIN-180 项目不存在或权限不足（404 / 403）严格 fail closed，不伪造展示', async () => {

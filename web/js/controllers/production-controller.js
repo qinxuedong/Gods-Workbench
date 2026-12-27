@@ -141,8 +141,24 @@ window.WorkbenchProduction = (function () {
 
   const esc = str => String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+  function isProductionRoutePathname() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    let pathname = typeof window.location.pathname === 'string' ? window.location.pathname : '';
+    if (!pathname && typeof window.location.href === 'string' && window.location.href) {
+      try {
+        pathname = new URL(window.location.href, window.location.origin || 'http://localhost').pathname;
+      } catch (_) {
+        pathname = '';
+      }
+    }
+    if (!pathname) return false;
+    const normalized = pathname.replace(/\/+$/, '');
+    return normalized === 'production.html' || normalized.endsWith('/production.html');
+  }
+
   function isProductionPageMounted() {
     if (state.disposed || typeof document === 'undefined') return false;
+    if (!isProductionRoutePathname()) return false;
     return Boolean(
       document.getElementById('productionWorkspace')
       || document.getElementById('productionBusList')
@@ -157,13 +173,7 @@ window.WorkbenchProduction = (function () {
 
   function getProductionBusList() {
     if (!isProductionPageMounted()) return null;
-    const busList = document.getElementById('productionBusList');
-    if (busList) return busList;
-    // QIN-805：非剧集页绝不兜底 #contextBusContainer > .flex-1；仅在未建 #productionWorkspace 但具制片专属 #sceneCatalogList 的旧单测 harness 下放行
-    if (!document.getElementById('productionWorkspace') && document.getElementById('sceneCatalogList')) {
-      return document.querySelector('#contextBusContainer > .flex-1');
-    }
-    return null;
+    return document.getElementById('productionBusList') || null;
   }
 
   function notIntegratedMarkup(message) {
@@ -1027,6 +1037,7 @@ window.WorkbenchProduction = (function () {
   async function openEpisode(pipelineId, targetStage = 'S1') {
     const pid = String(pipelineId || '').trim();
     if (!pid) return null;
+    const gen = state.lifecycleGen;
     stopS5TaskPolling();
     stopTimeline();
     state.timelineManifestReqSeq += 1;
@@ -1087,6 +1098,7 @@ window.WorkbenchProduction = (function () {
     const stagePromise = selectStage(targetStage);
     const manifestPromise = loadTimelineManifest(pid);
     const [stageResult] = await Promise.all([stagePromise, manifestPromise]);
+    if (!isGenerationAlive(gen)) return null;
     return stageResult;
   }
 
@@ -4554,18 +4566,20 @@ window.WorkbenchProduction = (function () {
   }
 
   async function loadVideoModels() {
+    const gen = state.lifecycleGen;
     const reqSeq = ++state.providersReqSeq;
     try {
       const payload = await requestJson('/api/providers');
-      if (reqSeq !== state.providersReqSeq) return state.videoModelOptions;
+      if (!isGenerationAlive(gen) || reqSeq !== state.providersReqSeq) return state.videoModelOptions;
       const providers = Array.isArray(payload) ? payload : (Array.isArray(payload?.providers) ? payload.providers : []);
       state.videoModelOptions = filterVideoProviders(providers);
       state.videoModelsLoaded = true;
     } catch (_) {
-      if (reqSeq !== state.providersReqSeq) return state.videoModelOptions;
+      if (!isGenerationAlive(gen) || reqSeq !== state.providersReqSeq) return state.videoModelOptions;
       state.videoModelOptions = [];
       state.videoModelsLoaded = false;
     }
+    if (!isGenerationAlive(gen)) return state.videoModelOptions;
     renderS5S6Panels();
     return state.videoModelOptions;
   }
@@ -5301,6 +5315,7 @@ window.WorkbenchProduction = (function () {
     state.lifecycleGen += 1;
     state.routingRequestSeq += 1;
     state.stageRequestSeq += 1;
+    state.providersReqSeq += 1;
     if (state.routingAbortController && typeof state.routingAbortController.abort === 'function') {
       try { state.routingAbortController.abort(); } catch (_) {}
     }

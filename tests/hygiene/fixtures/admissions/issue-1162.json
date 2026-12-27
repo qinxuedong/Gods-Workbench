@@ -7,6 +7,8 @@
     "web/pages/production.html",
     "web/js/controllers/production-controller.js",
     "web/js/controllers/agents-controller.js",
+    "tests/frontend/c6-production-no-demo-fallback.test.mjs",
+    "tests/frontend/c7-p1-production-controller.test.mjs",
     "tests/frontend/qin-805-stage-rail-leak-and-compact-context-bar.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/hygiene/fixtures/admissions/issue-1162.json"

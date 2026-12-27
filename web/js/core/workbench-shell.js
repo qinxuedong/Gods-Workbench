@@ -1844,6 +1844,7 @@
       standardRightDeck();
       bindComfyControl();
       await runRouteScripts(doc);
+      if (generation !== routeNavigationGeneration) return;
       refreshRouteController(url.href);
       if (nextIsAssets) activeRouteWorkspace?.querySelector('#assetVaultFrame')?.contentWindow?.GWAssetSessionLifecycle?.visible?.();
       syncNavPills(url.href);
