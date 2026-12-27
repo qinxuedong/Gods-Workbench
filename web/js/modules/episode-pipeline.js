@@ -859,7 +859,7 @@
         console.warn('批量生图遇到异常:', item.name, err);
       }
     }
-    if (batchScopeGen === assetImageScopeGeneration && failed > 0 && succeeded > 0) toast(`批量生图完成：成功 ${succeeded} 项，失败 ${failed} 项`, true);
+    if (batchScopeGen === assetImageScopeGeneration && failed > 0) toast(succeeded > 0 ? `批量生图完成：成功 ${succeeded} 项，失败 ${failed} 项` : `批量生图完成：全部 ${failed} 项失败`, true);
   }
 
   function assetsMarkup(pipeline, stage, data) {
@@ -3867,6 +3867,19 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     value.backendAssetsMirror = backendMirror;
     const hasLockedLocalDraft = !isDemoPreviewMode(pipeline) && Boolean(value.assetsLocalDraftOnly) && value.localAssetsDraft.length > 0;
     value.assets = hasLockedLocalDraft ? value.localAssetsDraft : backendMirror;
+    if (!isDemoPreviewMode(pipeline) && pipeline?.pipeline_id) {
+      let repairedRunning = false;
+      value.assets = value.assets.map(item => {
+        if (item?.status !== 'running') return item;
+        if (assetImageRuns.has(assetImageRunKey(pipeline.pipeline_id, item.id))) return item;
+        repairedRunning = true;
+        return {...item, status: item.preview ? 'ready' : 'pending'};
+      });
+      if (repairedRunning) {
+        if (hasLockedLocalDraft) value.localAssetsDraft = value.assets;
+        writeWorkspace(pipeline, value);
+      }
+    }
     value.storyboard = value.storyboard && typeof value.storyboard === 'object' ? value.storyboard : {outline: '', shots: [], review: null};
     value.storyboard.shots = Array.isArray(value.storyboard.shots) ? value.storyboard.shots : [];
     value.videoScripts = Array.isArray(value.videoScripts) ? value.videoScripts : [];
@@ -4579,12 +4592,16 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   }
   function invalidateAssetImageRuns() {
     assetImageScopeGeneration += 1;
-    for (const active of assetImageRuns.values()) {
+    const activeRuns = [...assetImageRuns.values()];
+    assetImageRuns.clear();
+    for (const active of activeRuns) {
       if (active.timer) window.clearTimeout(active.timer);
+      if (active.pipeline && active.assetId) {
+        rollbackAssetImageState(active.pipeline, active.assetId, active.snapshot, {skipRender: true});
+      }
       try { active.controller?.abort(); } catch (_) {}
       try { active.cancel?.(); } catch (_) {}
     }
-    assetImageRuns.clear();
   }
   function resolveProviderProtocol(selection) {
     const direct = String(selection?.protocol || '').trim().toLowerCase();
@@ -4614,18 +4631,18 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     const msg = payload?.error?.message || payload?.error || payload?.message || raw?.error?.message || raw?.error || raw?.message || '';
     return String(msg || fallback).trim();
   }
-  function commitAssetImageState(pipeline, assetId, updater) {
+  function commitAssetImageState(pipeline, assetId, updater, opts = {}) {
     const freshData = localData(pipeline);
     const target = freshData.assets.find(value => value.id === assetId);
     if (!target) return null;
     updater(target);
     writeWorkspace(pipeline, freshData);
-    if (currentPipeline()?.pipeline_id === pipeline?.pipeline_id) {
+    if (!opts.skipRender && currentPipeline()?.pipeline_id === pipeline?.pipeline_id) {
       try { render(); } catch (_) {}
     }
     return target;
   }
-  function rollbackAssetImageState(pipeline, assetId, snapshot) {
+  function rollbackAssetImageState(pipeline, assetId, snapshot, opts = {}) {
     return commitAssetImageState(pipeline, assetId, target => {
       if (snapshot?.prevPreview) {
         target.status = 'ready';
@@ -4636,7 +4653,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         target.preview = '';
         target.assetId = '';
       }
-    });
+    }, opts);
   }
   async function persistAndCommitJimengImage(pipeline, assetId, itemName, remoteUrl, context, guard) {
     if (!isCurrentAssetImageRun(guard.key, guard.runGeneration, guard.scopeGeneration)) return false;
@@ -4755,7 +4772,9 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
           }
           rollbackAssetImageState(pipeline, assetId, snapshot);
           toast(error?.message || '即梦生图失败', true);
-          finishReject(error);
+          const handledError = error instanceof Error ? error : new Error(String(error || '即梦生图失败'));
+          handledError._jimengHandled = true;
+          finishReject(handledError);
         }
       };
       const entry = assetImageRuns.get(guard.key);
@@ -4799,8 +4818,10 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       generation: runGeneration,
       controller,
       timer: 0,
+      pipeline,
       pipelineId: String(pipeline?.pipeline_id || ''),
       assetId: String(assetId || ''),
+      snapshot,
       submitId: '',
       cancel: null,
     });
@@ -4846,6 +4867,11 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       }
       throw new Error('即梦生图未返回图片地址或任务编号');
     } catch (error) {
+      if (error?._jimengHandled) {
+        clearAssetImageRun(key, runGeneration);
+        if (options.rethrow) throw error;
+        return false;
+      }
       if (!isCurrentAssetImageRun(key, runGeneration, scopeGeneration) || error?.name === 'AbortError') {
         clearAssetImageRun(key, runGeneration);
         return false;

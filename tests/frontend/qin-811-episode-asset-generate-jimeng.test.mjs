@@ -776,3 +776,134 @@ test('GW-DoD-v1(4.3 证伪用例): 破坏协议分流逻辑时真实模块测试
     assert.equal(h.requests.filter(r => r.url === '/api/jimeng/images/generate').length, 0);
   });
 });
+
+test('R1必改1(取消回滚): 切剧集切回与重新生成取消必须按快照回滚持久化状态且按钮不永久 disabled', async () => {
+  const h = createHarness({
+    initialAssets: [
+      { id: 'asset-01', name: '林浩', type: 'character', prompt: '冷峻青年', status: 'pending', preview: '', assetId: '' },
+      { id: 'asset-02', name: '训练室', type: 'scene', prompt: '霓虹网咖', status: 'ready', preview: '/api/asset-registry/assets/ast_prev/media', assetId: 'ast_prev' },
+    ],
+    apiHandler: async ({ url, method }) => {
+      if (url === '/api/jimeng/images/generate' && method === 'POST') {
+        return new Promise(() => {});
+      }
+      return undefined;
+    },
+  });
+
+  await flush();
+  // 分别触发无旧图初次生图（asset-01）与有旧图重新生成（asset-02）
+  h.clickButton({ dataset: { assetGenerate: 'asset-01', pipelineId: 'ep-qin-811-a' } });
+  h.clickButton({ dataset: { assetDetailRegenerate: '', assetId: 'asset-02', pipelineId: 'ep-qin-811-a' } });
+  await flush(6);
+  assert.equal(h.readAssets('ep-qin-811-a').find(i => i.id === 'asset-01').status, 'running');
+  assert.equal(h.readAssets('ep-qin-811-a').find(i => i.id === 'asset-02').status, 'running');
+
+  // 切剧集 ep-a -> ep-b -> ep-a
+  h.changeSelect({ dataset: { pipelineSelect: '' }, value: 'ep-qin-811-b' });
+  await flush(6);
+  h.changeSelect({ dataset: { pipelineSelect: '' }, value: 'ep-qin-811-a' });
+  await flush(6);
+
+  const a1 = h.readAssets('ep-qin-811-a').find(i => i.id === 'asset-01');
+  const a2 = h.readAssets('ep-qin-811-a').find(i => i.id === 'asset-02');
+  assert.equal(a1.status, 'pending');
+  assert.equal(a1.preview, '');
+  assert.equal(a1.assetId, '');
+  assert.equal(a2.status, 'ready');
+  assert.equal(a2.preview, '/api/asset-registry/assets/ast_prev/media');
+  assert.equal(a2.assetId, 'ast_prev');
+  assert.doesNotMatch(h.pipelineContainer.innerHTML, /data-asset-generate="asset-01"[^>]*disabled/);
+});
+
+test('R1必改1(pagehide与强杀冷读): pagehide 中断及孤儿 running 残留冷读必须自动收敛且按钮可重试', async () => {
+  const sharedStorage = new Map();
+  const h1 = createHarness({
+    sharedStorage,
+    apiHandler: async ({ url, method }) => {
+      if (url === '/api/jimeng/images/generate' && method === 'POST') {
+        return { protocol: 'jimeng', submit_id: 'sub_hide_cold', status: 'queued', urls: [] };
+      }
+      if (url === '/api/jimeng/tasks/sub_hide_cold' && method === 'GET') {
+        return new Promise(() => {});
+      }
+      return undefined;
+    },
+  });
+
+  await flush();
+  h1.clickButton({ dataset: { assetGenerate: 'asset-01', pipelineId: 'ep-qin-811-a' } });
+  await flush(6);
+  assert.equal(h1.readAssets('ep-qin-811-a').find(i => i.id === 'asset-01').status, 'running');
+
+  // 触发 pagehide 后持久化状态应立刻回滚，且新实例冷读不再卡死 running / disabled
+  h1.windowObj.dispatchEvent('pagehide');
+  await flush(4);
+  assert.equal(h1.readAssets('ep-qin-811-a').find(i => i.id === 'asset-01').status, 'pending');
+
+  const h2 = createHarness({ sharedStorage });
+  await flush(8);
+  assert.equal(h2.readAssets('ep-qin-811-a').find(i => i.id === 'asset-01').status, 'pending');
+  assert.doesNotMatch(h2.pipelineContainer.innerHTML, /data-asset-generate="asset-01"[^>]*disabled/);
+
+  // 模拟进程强杀（未触发 pagehide），localStorage 残留孤儿 running 时冷读必须自动兜底收敛
+  const orphanStorage = new Map();
+  orphanStorage.set('gwb_episode_workspace_v2:ep-qin-811-a', JSON.stringify({
+    assets: [
+      { id: 'asset-01', name: '林浩', type: 'character', prompt: '主角', status: 'running', preview: '', assetId: '' },
+      { id: 'asset-02', name: '训练室', type: 'scene', prompt: '场景', status: 'running', preview: '/api/asset-registry/assets/ast_keep/media', assetId: 'ast_keep' },
+    ],
+    models: { asset_image: { provider_id: 'jimeng-cli', model: 'jimeng-4.0' } },
+  }));
+  const h3 = createHarness({ sharedStorage: orphanStorage });
+  await flush(8);
+  const assetsAfterCold = h3.readAssets('ep-qin-811-a');
+  assert.equal(assetsAfterCold.find(i => i.id === 'asset-01').status, 'pending');
+  assert.equal(assetsAfterCold.find(i => i.id === 'asset-02').status, 'ready');
+  assert.doesNotMatch(h3.pipelineContainer.innerHTML, /data-asset-generate="asset-01"[^>]*disabled/);
+});
+
+test('R1必改2(批量异步轮询失败汇总): 批量生图首项异步轮询失败次项成功时必须计入失败并最终弹出错误态汇总 Toast', async () => {
+  let pollCount = 0;
+  let submitCount = 0;
+  const h = createHarness({
+    initialAssets: [
+      { id: 'asset-01', name: '林浩', type: 'character', prompt: '主角', status: 'pending', preview: '', assetId: '' },
+      { id: 'asset-02', name: '训练室', type: 'scene', prompt: '场景', status: 'pending', preview: '', assetId: '' },
+    ],
+    apiHandler: async ({ url, method }) => {
+      if (url === '/api/jimeng/images/generate' && method === 'POST') {
+        submitCount += 1;
+        if (submitCount === 1) {
+          return { protocol: 'jimeng', submit_id: 'sub_batch_fail', status: 'queued', urls: [] };
+        }
+        return { protocol: 'jimeng', status: 'completed', urls: ['https://cdn.dreamina.example/batch_ok.png'] };
+      }
+      if (url === '/api/jimeng/tasks/sub_batch_fail' && method === 'GET') {
+        pollCount += 1;
+        if (pollCount === 1) return { protocol: 'jimeng', submit_id: 'sub_batch_fail', status: 'querying', urls: [] };
+        return { protocol: 'jimeng', submit_id: 'sub_batch_fail', status: 'failed', error: { message: '积分不足' } };
+      }
+      if (url === '/api/online-image' && method === 'POST') {
+        return { asset_id: 'ast_batch_ok', output: 'projects/p/02_references/batch_ok.img' };
+      }
+      return undefined;
+    },
+  });
+
+  await flush();
+  h.clickButton({ dataset: { batchGenerateAssets: '' } });
+  await flush(8);
+  await h.advanceTime(2500);
+  await h.advanceTime(2500);
+  await flush(12);
+
+  const assets = h.readAssets('ep-qin-811-a');
+  assert.equal(assets.find(i => i.id === 'asset-01').status, 'pending');
+  assert.equal(assets.find(i => i.id === 'asset-02').status, 'ready');
+  assert.equal(assets.find(i => i.id === 'asset-02').assetId, 'ast_batch_ok');
+
+  const lastToast = h.toasts[h.toasts.length - 1];
+  assert.equal(lastToast.error, true, '批量结束最终停留 Toast 必须为错误态汇总，不得被单项成功覆盖');
+  assert.match(lastToast.message, /批量生图完成：成功 1 项，失败 1 项/);
+});
