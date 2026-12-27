@@ -255,6 +255,80 @@ def allowed_roots() -> list[Path]:
     return roots
 
 
+def storage_roots(*, allow_removed: bool = False) -> list[dict[str, Any]]:
+    """返回存储物理根列表；allow_removed=True 时包含历史已移除（active=False）的物理根。"""
+    environment_roots = environment_allowed_roots()
+    raw_data_root = os.environ.get(DATA_DIR_ENV, "").strip()
+    if raw_data_root and not _is_network_path(raw_data_root):
+        try:
+            (Path(normalize_directory_path(raw_data_root)) / "allowed_roots.json").stat()
+        except FileNotFoundError:
+            state = {"schema_version": 1, "revision": 1, "roots": [], "system_aliases": {}}
+        except OSError:
+            state = _allowed_roots_state()
+        else:
+            state = _allowed_roots_state()
+    else:
+        state = _allowed_roots_state()
+
+    results: list[dict[str, Any]] = []
+    seen_ids: dict[str, int] = {}
+    system_aliases_map = state.get("system_aliases", {})
+
+    for env_root in environment_roots:
+        root_id = _root_identity_hash(env_root)
+        aliases = [str(item) for item in system_aliases_map.get(root_id, []) if str(item).strip()]
+        seen_ids[root_id] = len(results)
+        results.append(
+            {
+                "root_id": root_id,
+                "path": str(env_root),
+                "aliases": aliases,
+                "active": True,
+                "root_status": "active",
+                "source": "env",
+                "network_mount": _is_network_path(str(env_root)),
+            }
+        )
+
+    for record in state.get("roots", []):
+        if not isinstance(record, dict):
+            continue
+        active = bool(record.get("active"))
+        if not active and not allow_removed:
+            continue
+        root_id = str(record.get("id") or "").strip()
+        raw_path = str(record.get("path") or "").strip()
+        if not root_id or not raw_path:
+            continue
+        aliases = [str(item) for item in (record.get("aliases") or []) if str(item).strip()]
+        item_dict = {
+            "root_id": root_id,
+            "path": raw_path,
+            "aliases": aliases,
+            "active": active,
+            "root_status": "active" if active else "removed",
+            "source": "persistent",
+            "network_mount": bool(record.get("network_mount")) or _is_network_path(raw_path),
+        }
+        if root_id in seen_ids:
+            existing = results[seen_ids[root_id]]
+            if active and not existing["active"]:
+                existing["active"] = True
+                existing["root_status"] = "active"
+                existing["path"] = raw_path
+            for alias in aliases:
+                if alias not in existing["aliases"]:
+                    existing["aliases"].append(alias)
+            if item_dict["network_mount"]:
+                existing["network_mount"] = True
+        else:
+            seen_ids[root_id] = len(results)
+            results.append(item_dict)
+
+    return results
+
+
 def _same_path_namespace(raw_path: str | Path, root: Path) -> bool:
     """避免把映射盘与 UNC 的不同拼写当成已确认的同一授权根。"""
     raw_drive = ntpath.splitdrive(str(raw_path))[0]
@@ -659,6 +733,34 @@ def verify_mount_alias(root_path: str, alias_path: str) -> bool | None:
         MOUNT_PROBE_TIMEOUT_SECONDS,
     )
     return None if result is None else bool(result)
+
+
+def paths_physically_equivalent(path_a: str | Path, path_b: str | Path) -> bool:
+    """判定两个目录路径是否指向同一物理目录（支持规范化、resolve、samefile 与映射盘/UNC 对称核验）。"""
+    try:
+        norm_a = normalize_directory_path(str(path_a))
+        norm_b = normalize_directory_path(str(path_b))
+    except CleanroomException:
+        return False
+    try:
+        if directory_path_key(norm_a) == directory_path_key(norm_b):
+            return True
+    except CleanroomException:
+        pass
+    try:
+        resolved_a = Path(norm_a).resolve(strict=True)
+        resolved_b = Path(norm_b).resolve(strict=True)
+        if directory_path_key(str(resolved_a)) == directory_path_key(str(resolved_b)):
+            return True
+        if os.path.samefile(resolved_a, resolved_b):
+            return True
+    except (OSError, RuntimeError, ValueError, CleanroomException):
+        pass
+    if verify_mount_alias(norm_a, norm_b) is True:
+        return True
+    if verify_mount_alias(norm_b, norm_a) is True:
+        return True
+    return False
 
 
 def _is_network_path(raw_path: str) -> bool:

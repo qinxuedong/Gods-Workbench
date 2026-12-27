@@ -635,8 +635,111 @@
     const degraded = appResult.error || statusResult.error;
     const info = q('#systemInfo');
     if (info) info.dataset.gwDegradation = degraded ? (degraded.code === 'SERVICE_UNAVAILABLE' ? 'service_unavailable' : 'not_integrated') : 'ok';
-    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><button class="hw-btn btn-size-sm" id="checkUpdate" style="margin-top:14px">检查更新</button>`;
-    q('#checkUpdate')?.addEventListener('click',()=>{try{parent.checkForUpdates(true);}catch(e){}});
+    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="hw-btn btn-size-sm" id="checkUpdate">检查更新</button><button type="button" class="hw-btn hw-btn-gold btn-size-sm" id="installUpdate" style="display:none">立即升级</button><span id="updateStatus" class="gw-type-body-sm font-mono" role="status" aria-live="polite" style="color:var(--gw-text-muted)"></span></div><div id="updateNotes" class="gw-type-body-sm font-mono" style="display:none;margin-top:8px;white-space:pre-wrap;color:var(--gw-text-muted)"></div>`;
+    const checkBtn = q('#checkUpdate');
+    const installBtn = q('#installUpdate');
+    const statusEl = q('#updateStatus');
+    const notesEl = q('#updateNotes');
+    const resolveDesktopInvoke = () => {
+      const direct = window.__TAURI__?.core?.invoke;
+      if (typeof direct === 'function') return direct;
+      try {
+        if (window.parent && window.parent !== window) {
+          const parentInvoke = window.parent.__TAURI__?.core?.invoke;
+          if (typeof parentInvoke === 'function') return parentInvoke;
+        }
+      } catch (_) {}
+      return null;
+    };
+    const setUpdateStatus = (state, text) => {
+      if (!statusEl || statusEl.isConnected === false) return;
+      const colorMap = {
+        ok: '#34d399',
+        available: '#dfc384',
+        error: '#f87171',
+        muted: 'var(--gw-text-muted)',
+      };
+      if (statusEl.style) statusEl.style.color = colorMap[state] || colorMap.muted;
+      if (statusEl.dataset) statusEl.dataset.updateState = state;
+      statusEl.textContent = text;
+    };
+    const mapUpdateResult = (res) => {
+      const status = res && typeof res.status === 'string' ? res.status : '';
+      if (status === 'up_to_date') {
+        return { state: 'ok', text: (res && res.message) || '已是最新正式版本', available: false, notes: '' };
+      }
+      if (status === 'available') {
+        const rawVer = String((res && (res.available_version || res.version)) || '').trim().replace(/^[vV]+/, '');
+        return {
+          state: 'available',
+          text: rawVer ? `发现新版本 v${rawVer}` : ((res && res.message) || '发现新版本'),
+          available: true,
+          notes: res && res.release_notes ? String(res.release_notes) : '',
+        };
+      }
+      if (status === 'unavailable') {
+        return { state: 'muted', text: (res && res.message) || '当前版本暂不支持应用内自动升级', available: false, notes: '' };
+      }
+      if (status === 'error') {
+        return { state: 'error', text: (res && res.message) || '检查更新失败，请稍后重试', available: false, notes: '' };
+      }
+      return { state: 'muted', text: (res && res.message) || '检查完成', available: false, notes: '' };
+    };
+    let checking = false;
+    let installing = false;
+    checkBtn?.addEventListener('click', async () => {
+      if (checking || installing) return;
+      const invoke = resolveDesktopInvoke();
+      if (typeof invoke !== 'function') {
+        setUpdateStatus('muted', '请在桌面客户端中检查更新');
+        return;
+      }
+      checking = true;
+      checkBtn.disabled = true;
+      if (installBtn) installBtn.style.display = 'none';
+      if (notesEl) { notesEl.style.display = 'none'; notesEl.textContent = ''; }
+      setUpdateStatus('muted', '正在检查更新…');
+      try {
+        const res = await invoke('check_for_updates');
+        const mapped = mapUpdateResult(res);
+        setUpdateStatus(mapped.state, mapped.text);
+        if (mapped.available && installBtn && installBtn.isConnected !== false) {
+          installBtn.style.display = '';
+        }
+        if (mapped.available && mapped.notes && notesEl && notesEl.isConnected !== false) {
+          notesEl.textContent = mapped.notes;
+          notesEl.style.display = '';
+        }
+      } catch (err) {
+        setUpdateStatus('error', `检查更新失败：${err && err.message ? err.message : String(err)}`);
+      } finally {
+        checking = false;
+        if (checkBtn.isConnected !== false) checkBtn.disabled = false;
+      }
+    });
+    installBtn?.addEventListener('click', async () => {
+      if (installing || checking) return;
+      const invoke = resolveDesktopInvoke();
+      if (typeof invoke !== 'function') {
+        setUpdateStatus('muted', '请在桌面客户端中检查更新');
+        return;
+      }
+      installing = true;
+      installBtn.disabled = true;
+      if (checkBtn) checkBtn.disabled = true;
+      setUpdateStatus('muted', '正在下载并校验更新…');
+      try {
+        await invoke('install_update');
+        // 若宿主未触发退出重启，恢复按钮可用状态并提示用户。
+        setUpdateStatus('available', '升级程序已启动，若未自动重启请重试或手动升级');
+      } catch (err) {
+        setUpdateStatus('error', `升级失败：${err && err.message ? err.message : String(err)}`);
+      } finally {
+        installing = false;
+        if (installBtn.isConnected !== false) installBtn.disabled = false;
+        if (checkBtn && checkBtn.isConnected !== false) checkBtn.disabled = false;
+      }
+    });
   });
 
   init();

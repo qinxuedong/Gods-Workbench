@@ -83,6 +83,20 @@
       border-color: var(--gold-primary, rgb(223 195 132));
     }
   </style>
+<!-- QIN-772 INLINE LIGHT START -->
+<style id="gwQin772InlineLight">
+html[data-theme="light"] .aura-trace-empty {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] .tree-node-card.active {
+  background: var(--gold-deep) !important;
+  border-color: rgb(185, 154, 96) !important;
+}
+html[data-theme="light"] .tree-node-card.active :is(div, span) {
+  color: var(--gw-text) !important;
+}
+</style>
+<!-- QIN-772 INLINE LIGHT END -->
 </head>
 <body class="gw-shell bg-[#090a0d] text-slate-200 antialiased h-screen flex flex-col justify-between select-none overflow-hidden px-5 gw-type-body-md">
 
@@ -426,19 +440,5 @@
   <script src="/static/js/controllers/agents-controller.js"></script>
   <script src="/static/js/controllers/agent-tasks.js"></script>
 <script src="/static/js/core/workbench-shell.js?v=20261103-qin526-recycler-qa"></script>
-<!-- QIN-772 INLINE LIGHT START -->
-<style id="gwQin772InlineLight">
-html[data-theme="light"] .aura-trace-empty {
-  color: var(--gw-text-muted) !important;
-}
-html[data-theme="light"] .tree-node-card.active {
-  background: var(--gold-deep) !important;
-  border-color: rgb(185, 154, 96) !important;
-}
-html[data-theme="light"] .tree-node-card.active :is(div, span) {
-  color: var(--gw-text) !important;
-}
-</style>
-<!-- QIN-772 INLINE LIGHT END -->
 </body>
 </html>
