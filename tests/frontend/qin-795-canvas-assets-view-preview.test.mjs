@@ -489,3 +489,95 @@ test('QIN-795 并发代际回归：loadAll 在途时并发 refreshRegistryAssets
         host.dispose();
     }
 });
+
+test('QIN-795 异步失败降级回归：视口下方画布资产缩略图加载失败不得永久卡在 1x1 透明占位，必须重试并收敛为暂无预览', async () => {
+    const origSetInterval = globalThis.setInterval;
+    const origInnerHeight = globalThis.innerHeight;
+    const spawnedIntervals = [];
+    globalThis.setInterval = (...args) => {
+        const id = origSetInterval(...args);
+        id?.unref?.();
+        spawnedIntervals.push(id);
+        return id;
+    };
+    const host = await createAssetViewHost();
+    try {
+        globalThis.innerHeight = 900;
+        const main = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager.js')).href);
+        const canvasBridge = await import(pathToFileURL(path.join(host.tree, 'web/js/modules/asset-manager/canvas-bridge.js')).href);
+        main.setCanvasAssetsData(sampleCanvasPayload());
+        main.setActiveTab('canvas-assets');
+        main.setActiveCanvasAssetCategory('all');
+        canvasBridge.renderCanvasAssetsManager();
+
+        const pngCard = main.root.querySelector('[data-canvas-asset-card="cv_smart_1::node_png_1"]');
+        const pngImg = pngCard?.querySelector('img');
+        assert.ok(pngCard && pngImg, '应渲染目标画布资产卡片与缩略图');
+        // 模拟浏览器 HTMLImageElement.src、replaceWith 与 900 视口下方离屏卡片
+        Object.defineProperty(pngImg, 'src', {
+            configurable: true,
+            get() { return this.getAttribute('src') || ''; },
+            set(val) { this.setAttribute('src', String(val ?? '')); },
+        });
+        pngImg.replaceWith = (node) => {
+            const p = pngImg.parentNode;
+            if (!p) return;
+            const idx = p.childNodes.indexOf(pngImg);
+            if (idx >= 0) {
+                node.parentNode = p;
+                p.childNodes.splice(idx, 1, node);
+                pngImg.parentNode = null;
+            }
+        };
+        pngImg.getBoundingClientRect = () => ({
+            top: 1200, bottom: 1380, left: 20, right: 200, width: 180, height: 180, x: 20, y: 1200,
+        });
+
+        const dispatchImgError = (img) => {
+            let stopped = false;
+            const event = {
+                type: 'error',
+                target: img,
+                currentTarget: host.document,
+                stopPropagation() { stopped = true; },
+            };
+            host.document.dispatchEvent(event);
+            if (!stopped) {
+                event.currentTarget = img;
+                img.dispatchEvent(event);
+            }
+        };
+
+        // 1. 首次 error 触发 fallback=webp（如未带），再触发重试 1（350ms）
+        dispatchImgError(pngImg);
+        if (pngImg.dataset.jxlFallbackAttempted === '1' && !pngImg.dataset.registryPreviewRetryCount) {
+            dispatchImgError(pngImg);
+        }
+        assert.equal(pngImg.dataset.registryPreviewRetryCount, '1', '离屏画布卡片失败应进入第 1 次退避重试');
+        await new Promise(r => setTimeout(r, 450));
+        const srcAfterRetry1 = pngImg.getAttribute('src') || '';
+        assert.match(srcAfterRetry1, /\/api\/media-preview\?.*asset_id=ast_png_001/, '第 1 次退避到期后不得因离屏永久停在 1x1 透明 SVG，应恢复真实预览 URL 继续重试');
+
+        // 2. 第 2 次重试（700ms）
+        dispatchImgError(pngImg);
+        assert.equal(pngImg.dataset.registryPreviewRetryCount, '2', '应进入第 2 次退避重试');
+        await new Promise(r => setTimeout(r, 820));
+        const srcAfterRetry2 = pngImg.getAttribute('src') || '';
+        assert.match(srcAfterRetry2, /\/api\/media-preview\?.*asset_id=ast_png_001/, '第 2 次退避到期后应恢复真实预览 URL 继续重试');
+
+        // 3. 重试耗尽后必须收敛为 .preview-unavailable 优雅占位且零裸露 /api/
+        dispatchImgError(pngImg);
+        await new Promise(r => setTimeout(r, 50));
+        const unavailable = pngCard.querySelector('.preview-unavailable');
+        assert.ok(unavailable, '重试耗尽后离屏画布卡片必须替换为 .preview-unavailable 优雅占位');
+        assert.match(unavailable.textContent || '', /暂无预览/, '占位应展示「暂无预览」文案');
+        assert.equal(pngCard.querySelector('img'), null, '降级占位后不应残留 1x1 透明 img');
+        assert.doesNotMatch(pngCard.textContent || '', /\/api\//, '降级卡片不得裸露 /api/ URL');
+    } finally {
+        globalThis.innerHeight = origInnerHeight;
+        for (const id of spawnedIntervals) clearInterval(id);
+        globalThis.setInterval = origSetInterval;
+        await new Promise(r => setTimeout(r, 30));
+        host.dispose();
+    }
+});

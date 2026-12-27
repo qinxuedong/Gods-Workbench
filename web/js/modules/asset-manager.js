@@ -12938,7 +12938,7 @@ function scheduleRegistryPreviewRetry(image, options={}){
         if(registryPreviewRetryTimers instanceof Map) registryPreviewRetryTimers.delete(image);
         if(!image.isConnected) return;
         if(typeof registryPreviewScheduleRevision === 'number' && revision !== registryPreviewScheduleRevision) return;
-        if(!isRegistryPreviewInViewport(image)){
+        if(image.closest?.('.registry-assets-scroll') && !isRegistryPreviewInViewport(image)){
             image.dataset.registryPreviewVisible = 'false';
             image.dataset.registryPreviewSrc = currentSrc;
             image.dataset.registryPreviewLoaded = 'false';
