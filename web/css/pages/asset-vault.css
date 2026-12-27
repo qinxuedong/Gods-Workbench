@@ -628,8 +628,8 @@ body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-name-input:focus,
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.detail-caption-textarea,.inline-edit-field input,.inline-edit-field textarea):focus { border-color: var(--vault-gold); box-shadow: 0 0 0 1px rgba(223,195,132,.18); outline: none; }
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-meta span,
-body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-caption-head { color: #7f8b9e; }
-body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-meta strong { color: #e0e6ef; }
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-caption-head { color: var(--vault-muted); }
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-meta strong { color: var(--vault-text); }
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gates { padding: 9px 11px; background: #0b0d12; border-bottom-color: var(--vault-line-soft); }
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gate { min-height: 54px; }
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gate.in_progress { border-color: rgba(34,197,213,.55); }
@@ -1054,7 +1054,9 @@ html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .upload-thumb { background: #e8ebef; }
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .upload-grid-card { background: repeating-linear-gradient(135deg,rgba(119,86,23,.035) 0,rgba(119,86,23,.035) 1px,transparent 1px,transparent 5px),#f7f8fa; }
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.empty-state,.detail-empty) { background: var(--vault-card); color: var(--vault-muted); }
-html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.detail-media,.detail-caption-card,.detail-meta,.detail-url,.prompt-block,.library-board-summary,.registry-ai-overview) { background: linear-gradient(165deg,#fff,#eef0f3); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.detail-media,.detail-caption-card,.detail-meta,.detail-url,.prompt-block,.library-board-summary,.registry-ai-overview) { background: linear-gradient(165deg,#fff,#eef0f3); color: var(--vault-text); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.detail-meta span,.detail-caption-head) { color: var(--vault-muted); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-meta strong { color: var(--vault-text); }
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-media-frame { background: #e6e9ee; }
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gates { background: #f2f4f7; }
 html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-entity-card strong,
@@ -1146,7 +1148,7 @@ body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-
     background: linear-gradient(165deg, #171a22 0%, #0d0f14 100%) !important;
     box-shadow: inset 0 1px rgba(255,255,255,.05), 0 8px 18px rgba(0,0,0,.42) !important;
 }
-body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-card,.prompt-card,.project-entity-card,.project-gate,.workflow-card,.canvas-asset-card,.upload-grid-card):is(:hover,:focus-within) {
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-card,.prompt-card,.project-entity-card,.project-gate,.workflow-card,.canvas-asset-card,.upload-grid-card):is(:hover,:focus-within,.active) {
     border-color: #dfc384 !important;
     background: linear-gradient(165deg, #1c202a 0%, #0e1015 100%) !important;
     box-shadow: 0 0 0 1px rgba(223,195,132,.14), 0 12px 24px rgba(0,0,0,.62) !important;
@@ -1517,6 +1519,22 @@ html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoo
     }
     html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-lut > .registry-detail-panel {
         grid-row: 4;
+    }
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:is(.asset-manager-root-page-canvas-assets,.asset-manager-root-page-prompts,.asset-manager-root-page-workflows) {
+        /* 【QIN-810】窄屏单列显式覆盖宽屏零宽首列规则，内容区与详情面板各占单列有效行轨道，避免落入 0px 首列被裁剪。 */
+        grid-template-columns: minmax(0,1fr) !important;
+        grid-template-rows: auto auto minmax(360px,1fr) auto !important;
+    }
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:is(.asset-manager-root-page-canvas-assets,.asset-manager-root-page-prompts,.asset-manager-root-page-workflows) > :is(.registry-overview-shell,.registry-toolbar) {
+        grid-column: 1 !important;
+    }
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:is(.asset-manager-root-page-canvas-assets,.asset-manager-root-page-prompts,.asset-manager-root-page-workflows) > .asset-panel.asset-content {
+        grid-column: 1 !important;
+        grid-row: 3 !important;
+    }
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:is(.asset-manager-root-page-canvas-assets,.asset-manager-root-page-prompts,.asset-manager-root-page-workflows) > .asset-panel.asset-detail {
+        grid-column: 1 !important;
+        grid-row: 4 !important;
     }
 }
 @media (max-width: 820px) {

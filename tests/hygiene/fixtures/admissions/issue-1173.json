@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1173,
+  "authorization_basis": "GitHub Issue #1173 (QIN-810), 2026-12-27",
+  "files": [
+    "web/css/pages/asset-vault.css",
+    "tests/frontend/qin-810-asset-vault-narrow-grid-and-light-contrast.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1173.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "QIN-810：补齐嵌入窄屏（<=900px）下 canvas-assets/prompts/workflows 单列网格覆盖，修复亮色主题 .detail-meta strong 对比度至语义 Token（>=4.5:1），新增浏览器实测与证伪测试。"
+}
