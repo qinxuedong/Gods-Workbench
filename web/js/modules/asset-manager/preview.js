@@ -2402,19 +2402,19 @@ async function loadDetailTextVersions(force=false){
     const {query} = detailTextVersionParams(item);
     requestState.textVersionsLoading = true;
     requestState.textVersionError = '';
-    renderDetailViewer();
+    if(!isDetailTextEditingActive()) renderDetailViewer();
     try {
         const data = await apiJsonResponse(assetManagerApi.getAssetContentVersions(query.toString()));
         if(isCurrent()){
             requestState.textVersions = Array.isArray(data.versions) ? data.versions : [];
             requestState.textVersionsLoading = false;
-            renderDetailViewer();
+            if(!isDetailTextEditingActive()) renderDetailViewer();
         }
     } catch(err){
         if(isCurrent()){
             requestState.textVersionsLoading = false;
             requestState.textVersionError = err.message || '版本读取失败';
-            renderDetailViewer();
+            if(!isDetailTextEditingActive()) renderDetailViewer();
         }
     }
 }
@@ -2507,6 +2507,10 @@ async function restoreDetailTextVersion(versionId){
     loadDetailViewerFileInfo();
     setStatus(`已恢复版本 v${Number(version?.version_number || 0)}`);
 }
+// QIN-813：文本/版本编辑态期间禁止后台水合回调全量重写 overlay.innerHTML，避免销毁编辑器或吞掉输入焦点。
+function isDetailTextEditingActive(){
+    return Boolean(detailViewerState.open && (detailViewerState.textEditing || detailViewerState.textVersionEditing));
+}
 function startDetailTextEdit(){
     const item = detailViewerState.items[detailViewerState.index];
     if(!item || !detailViewerCanEditText(detailViewerState.source, item) || detailViewerState.textLoading || detailViewerState.textError || detailViewerState.textTruncated || !detailViewerState.textLoaded) return;
@@ -2565,7 +2569,7 @@ async function hydrateDetailRegistryAsset(id){
             if(detailMediaCanvasItems().length){
                 syncDetailMediaCanvasActiveDom();
                 refreshDetailImageVersionsPanelDom(); refreshDetailTranscriptTimeline(id, updated.id);
-            } else renderDetailViewer();
+            } else if(!isDetailTextEditingActive()) renderDetailViewer();
         }
     } catch(err){ setStatus(err.message || '资产详情读取失败'); }
 }
@@ -7149,7 +7153,7 @@ async function hydrateRegistryAssetProvenance(assetId, assetHint=null){
             const isActiveInViewer = detailViewerState.id === id
                 || detailViewerState.mediaCanvasActiveId === id
                 || detailMediaCanvasPersistId(activeItem) === id;
-            if(isActiveInViewer) renderDetailViewer();
+            if(isActiveInViewer && !isDetailTextEditingActive()) renderDetailViewer();
         } else if(selectedRegistryAssetId === id){
             if(!syncRegistrySelectionViews(true)) render();
         }

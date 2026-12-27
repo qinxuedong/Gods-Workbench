@@ -932,3 +932,130 @@ def test_qin735_ac3_progress_flush_skips_fsync(index_runtime, monkeypatch):
 
     storage.save("registry_index_jobs", {"sequence": 2, "jobs": {}, "keys": {}})
     assert fsync_calls == 1
+
+
+def test_qin813_ac1_cancel_during_inflight_batch_commit_waits_and_persists_cold_read(
+    index_runtime, monkeypatch
+):
+    """QIN-813 AC1：SQLite 批提交在途临界区收到 cancel 时线性化等待检查点落盘，冷读与续扫不倒挂。"""
+    monkeypatch.setenv("GW_INDEX_SCAN_BATCH_SIZE", "5")
+    for idx in range(10):
+        _write_png(index_runtime / f"qin813_{idx:03d}.png", f"qin813-{idx}")
+
+    tx_entered = threading.Event()
+    release_tx = threading.Event()
+    orig_apply = jobs.IndexJobs._apply_scan_batch_in_tx
+    apply_calls = 0
+
+    def hooked_apply(self, *args, **kwargs):
+        nonlocal apply_calls
+        result = orig_apply(self, *args, **kwargs)
+        apply_calls += 1
+        if apply_calls == 1:
+            tx_entered.set()
+            release_tx.wait(timeout=10.0)
+        return result
+
+    monkeypatch.setattr(jobs.IndexJobs, "_apply_scan_batch_in_tx", hooked_apply)
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin813-ac1-inflight-cancel", hash_files=True)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+
+        assert tx_entered.wait(timeout=10.0), "首个增量批事务未及时进入"
+
+        cancel_result: dict[str, object] = {}
+        cancel_done = threading.Event()
+
+        def _do_cancel():
+            try:
+                cancel_result["resp"] = _operate(client, job_id, "cancel")
+            finally:
+                cancel_done.set()
+
+        cancel_thread = threading.Thread(target=_do_cancel, daemon=True)
+        cancel_thread.start()
+        # 给 cancel 线程进入等待窗口的时间：在途批尚未释放前，cancel 不应抢先写入 scanned=0 的取消态。
+        assert not cancel_done.wait(timeout=0.15), "cancel 在批提交临界区未完成前不应提前返回"
+
+        release_tx.set()
+        assert cancel_done.wait(timeout=10.0), "cancel 在批提交释放后未及时完成"
+        cancel_thread.join(timeout=5.0)
+
+        resp = cancel_result["resp"]
+        assert resp.status_code in (200, 202), resp.text
+        cancelled_job = resp.json()["job"]
+        assert cancelled_job["status"] == "cancelled", cancelled_job
+        assert int(cancelled_job["progress"]["scanned"]) >= 5, cancelled_job
+
+        # 独立冷读实例验证持久化状态盘与 SQLite 真实已提交批次一致，不依赖内存残留。
+        cold_mgr = jobs.IndexJobs()
+        try:
+            cold_raw = cold_mgr.store.read()["jobs"][job_id]
+            assert cold_raw["status"] == "cancelled", cold_raw
+            assert int(cold_raw["scanned"]) >= 5, cold_raw
+            cp = cold_raw.get("_scan_checkpoint") or {}
+            assert int(cp.get("committed_batches") or 0) >= 1, cp
+            assert int(cp.get("committed_indexed") or 0) >= 5, cp
+
+            # 乱序旧代际写入必须被拒绝，不得污染新 attempt。
+            stale_res = {"indexed": 99, "updated": 0}
+            assert (
+                cold_mgr._record_incremental_batch_checkpoint(
+                    job_id,
+                    int(cold_raw["attempt"]) + 99,
+                    stale_res,
+                    scanned_count=999,
+                )
+                is False
+            )
+            assert int(cold_mgr.store.read()["jobs"][job_id]["scanned"]) == int(
+                cold_raw["scanned"]
+            )
+        finally:
+            cold_mgr.shutdown()
+
+
+def test_qin813_ac1_checkpoint_save_retries_transient_oserror(index_runtime, monkeypatch):
+    """QIN-813 AC1：增量批检查点落盘遇瞬时 OSError 应有限重试成功，不静默丢计数。"""
+    _write_png(index_runtime / "retry_save.png", "retry-save")
+
+    with TestClient(create_app()) as client:
+        created = _submit(client, "qin813-ac1-save-retry", hash_files=False)
+        assert created.status_code == 202, created.text
+        job_id = created.json()["job_id"]
+        _wait_detail(client, job_id)
+
+        mgr = jobs._default
+        assert mgr is not None
+        raw_job = mgr.store.read()["jobs"][job_id]
+        attempt = int(raw_job["attempt"])
+        prev_scanned = int(raw_job.get("scanned") or 0)
+
+        orig_save = mgr._save
+        save_attempts = 0
+
+        def flaky_save(job_obj):
+            nonlocal save_attempts
+            save_attempts += 1
+            if save_attempts == 1:
+                raise PermissionError("simulated transient lock")
+            return orig_save(job_obj)
+
+        monkeypatch.setattr(mgr, "_save", flaky_save)
+        batch_res = {"indexed": 3, "updated": 1}
+        recorded = mgr._record_incremental_batch_checkpoint(
+            job_id,
+            attempt,
+            batch_res,
+            batch_item_count=4,
+            scanned_count=prev_scanned + 4,
+            roots_fingerprint="fp-retry",
+        )
+        assert recorded is True
+        assert save_attempts == 2
+        assert batch_res.get("_checkpoint_recorded") is True
+        reloaded = mgr.store.read()["jobs"][job_id]
+        assert int(reloaded["scanned"]) == prev_scanned + 4
+        assert int(reloaded["_scan_checkpoint"]["committed_indexed"]) >= 3

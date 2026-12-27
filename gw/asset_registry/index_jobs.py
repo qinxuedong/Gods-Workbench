@@ -3461,6 +3461,9 @@ class IndexJobs:
         self._scan_check_verified_at: dict[tuple[str, int], float] = {}
         self._scan_seq_cache_lock = threading.Lock()
         self._scan_seq_cache: dict[str, Any] = {}
+        # QIN-813：记录每个 job 正在执行的增量批提交（SQLite 事务开始 → 检查点落盘完成）数量，
+        # 受 self.condition 保护，供 cancel / cancel_roots 线性化等待，避免取消终态进度倒挂。
+        self._inflight_batch_commits: dict[str, int] = {}
         self.closed = False
         self._recover()
 
@@ -3881,29 +3884,43 @@ class IndexJobs:
 
         cancelled_ids = []
         with self.condition:
+            def _collect_matched(raw_data):
+                matched_list = []
+                for jid, job_item in raw_data.get("jobs", {}).items():
+                    if not isinstance(job_item, dict) or job_item.get("status") in TERMINAL:
+                        continue
+                    req = job_item.get("_request") or {}
+                    req_roots = {str(x) for x in req.get("roots") or [] if x}
+                    scopes = req.get("scopes") or []
+                    scope_ids = {
+                        str(scope.get(key) or "")
+                        for scope in scopes
+                        if isinstance(scope, dict)
+                        for key in ("root_id", "storage_root_id")
+                        if scope.get(key)
+                    }
+                    scope_paths = [
+                        str(scope.get("scan_path") or "")
+                        for scope in scopes
+                        if isinstance(scope, dict) and scope.get("scan_path")
+                    ]
+                    matched = bool((req_roots | scope_ids) & target_ids) or bool(
+                        req.get("legacy_identity_scan_complete")
+                    ) or any(_path_matches_target(p) for p in scope_paths)
+                    if matched:
+                        matched_list.append(jid)
+                return matched_list
+
             raw = self.store.read()
-            for job_id, job in raw.get("jobs", {}).items():
+            matched_ids = _collect_matched(raw)
+            if matched_ids:
+                # QIN-813：若匹配任务正处于增量批提交临界区，先等待检查点落盘再回读写入取消态。
+                self._wait_inflight_batch_commits_locked(matched_ids)
+                raw = self.store.read()
+                matched_ids = _collect_matched(raw)
+            for job_id in matched_ids:
+                job = raw.get("jobs", {}).get(job_id)
                 if not isinstance(job, dict) or job.get("status") in TERMINAL:
-                    continue
-                req = job.get("_request") or {}
-                req_roots = {str(x) for x in req.get("roots") or [] if x}
-                scopes = req.get("scopes") or []
-                scope_ids = {
-                    str(scope.get(key) or "")
-                    for scope in scopes
-                    if isinstance(scope, dict)
-                    for key in ("root_id", "storage_root_id")
-                    if scope.get(key)
-                }
-                scope_paths = [
-                    str(scope.get("scan_path") or "")
-                    for scope in scopes
-                    if isinstance(scope, dict) and scope.get("scan_path")
-                ]
-                matched = bool((req_roots | scope_ids) & target_ids) or bool(
-                    req.get("legacy_identity_scan_complete")
-                ) or any(_path_matches_target(p) for p in scope_paths)
-                if not matched:
                     continue
                 job["status"] = "cancelled"
                 job["phase"] = "cancelled"
@@ -5046,6 +5063,14 @@ class IndexJobs:
                     error_code=None,
                 )
             else:
+                if action == "cancel":
+                    # QIN-813：等待该任务在途增量批提交完成检查点落盘，再回读最新进度与 CAS 版本。
+                    self._wait_inflight_batch_commits_locked([job_id])
+                    job = self._job(job_id, auth)
+                    if expected != job["version"]:
+                        _error(409, "VERSION_CONFLICT", "任务版本已改变，请重新读取")
+                    if job["status"] not in ACTIONS[action]:
+                        _error(409, "INDEX_ACTION_CONFLICT", "当前任务状态不允许此操作")
                 self._check(job)
                 job["status"] = {
                     "pause": "paused",
@@ -7687,13 +7712,17 @@ class IndexJobs:
                                 live_job = self._checkpoint(job_id, attempt)
                                 can_flush = int(live_job.get("error_count") or 0) == 0
                                 if can_flush:
+                                    target_scanned = max(resume_scanned_floor, len(files))
                                     batch_res = self._commit_scan_batch_incremental(
                                         live_job,
                                         dirty_batch,
                                         scan_paths=scan_paths,
                                         data_root=scan_data_root,
+                                        scanned_count=target_scanned,
+                                        roots_fingerprint=job_fingerprint,
                                     )
                                     if batch_res is not None:
+                                        flushed_count = len(dirty_batch)
                                         for flushed_item in dirty_batch:
                                             flushed_id = (
                                                 flushed_item["root_id"],
@@ -7706,33 +7735,15 @@ class IndexJobs:
                                             baseline_root_key = self._root_snapshot_key()
                                         if baseline_change_seq is not None:
                                             baseline_change_seq = self._current_change_seq()
-                                        with suppress(OSError):
-                                            with self.condition:
-                                                live_job = self.store.read()["jobs"].get(job_id)
-                                                if live_job and live_job.get("attempt") == attempt:
-                                                    cp = dict(
-                                                        live_job.get("_scan_checkpoint") or {}
-                                                    )
-                                                    cp["roots_fingerprint"] = job_fingerprint
-                                                    cp["snapshot_committed"] = bool(
-                                                        cp.get("snapshot_committed")
-                                                    )
-                                                    cp["committed_batches"] = (
-                                                        int(cp.get("committed_batches") or 0) + 1
-                                                    )
-                                                    cp["committed_indexed"] = (
-                                                        int(cp.get("committed_indexed") or 0)
-                                                        + int(batch_res["indexed"])
-                                                    )
-                                                    cp["committed_updated"] = (
-                                                        int(cp.get("committed_updated") or 0)
-                                                        + int(batch_res["updated"])
-                                                    )
-                                                    live_job["_scan_checkpoint"] = cp
-                                                    live_job["scanned"] = max(
-                                                        resume_scanned_floor, len(files)
-                                                    )
-                                                    self._save(live_job)
+                                        if not batch_res.get("_checkpoint_recorded"):
+                                            self._record_incremental_batch_checkpoint(
+                                                job_id,
+                                                attempt,
+                                                batch_res,
+                                                batch_item_count=flushed_count,
+                                                scanned_count=target_scanned,
+                                                roots_fingerprint=job_fingerprint,
+                                            )
                                         self._checkpoint(job_id, attempt)
                                     else:
                                         dirty_batch = []
@@ -8042,6 +8053,83 @@ class IndexJobs:
 
         return {"indexed": added, "updated": updated, "mutated": mutated_db}
 
+    def _wait_inflight_batch_commits_locked(
+        self,
+        job_ids,
+        *,
+        timeout: float = 10.0,
+    ) -> bool:
+        """QIN-813：持 self.condition 有限等待在途增量批提交及其检查点落盘完成。"""
+        inflight = getattr(self, "_inflight_batch_commits", None)
+        if not inflight:
+            return True
+        targets = [str(jid) for jid in job_ids if jid]
+        if not targets:
+            return True
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while any(int(inflight.get(jid, 0)) > 0 for jid in targets):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            self.condition.wait(min(remaining, 0.2))
+        return True
+
+    def _record_incremental_batch_checkpoint(
+        self,
+        job_id: str,
+        attempt: int,
+        batch_res: dict[str, Any],
+        *,
+        batch_item_count: int = 0,
+        scanned_count: int | None = None,
+        roots_fingerprint: str | None = None,
+    ) -> bool:
+        """QIN-813：在 self.condition 内原子单调推进增量批检查点与 scanned 并落盘。"""
+        if batch_res.get("_checkpoint_recorded"):
+            return False
+        store_obj = getattr(self, "store", None)
+        if store_obj is None:
+            return False
+        retry_delays = (0.01, 0.02, 0.05)
+        with self.condition:
+            live_job = store_obj.read()["jobs"].get(job_id)
+            if not live_job or live_job.get("attempt") != attempt:
+                return False
+            cp = dict(live_job.get("_scan_checkpoint") or {})
+            if roots_fingerprint is not None:
+                cp["roots_fingerprint"] = roots_fingerprint
+            elif "roots_fingerprint" not in cp:
+                cp["roots_fingerprint"] = str(live_job.get("_fingerprint") or "")
+            cp["snapshot_committed"] = bool(cp.get("snapshot_committed"))
+            cp["committed_batches"] = int(cp.get("committed_batches") or 0) + 1
+            cp["committed_indexed"] = int(cp.get("committed_indexed") or 0) + int(
+                batch_res.get("indexed") or 0
+            )
+            cp["committed_updated"] = int(cp.get("committed_updated") or 0) + int(
+                batch_res.get("updated") or 0
+            )
+            prev_scanned = int(live_job.get("scanned") or 0)
+            if scanned_count is not None:
+                next_scanned = max(prev_scanned, int(scanned_count))
+            else:
+                next_scanned = max(prev_scanned, prev_scanned + max(0, int(batch_item_count)))
+            live_job["_scan_checkpoint"] = cp
+            live_job["scanned"] = next_scanned
+            last_err: OSError | None = None
+            for retry_idx in range(len(retry_delays) + 1):
+                try:
+                    self._save(live_job)
+                    last_err = None
+                    break
+                except OSError as exc:
+                    last_err = exc
+                    if retry_idx < len(retry_delays):
+                        time.sleep(retry_delays[retry_idx])
+            if last_err is not None:
+                raise last_err
+            batch_res["_checkpoint_recorded"] = True
+            return True
+
     def _commit_scan_batch_incremental(
         self,
         job,
@@ -8049,8 +8137,10 @@ class IndexJobs:
         *,
         scan_paths=None,
         data_root=None,
+        scanned_count=None,
+        roots_fingerprint=None,
     ):
-        """QIN-723：扫描期行级增量批落盘（不写终态收据）。"""
+        """QIN-723 / QIN-813：扫描期行级增量批落盘（不写终态收据），返回前同步落盘检查点。"""
         from gw.asset_registry import repository as repo
 
         state_obj = repo.state()
@@ -8066,54 +8156,81 @@ class IndexJobs:
         from gw.asset_registry import store as registry_store
 
         check_root = data_root or getattr(self, "root", None) or repo._index_scan_runtime_data_root()
+        job_id = str(job.get("job_id") or "") if isinstance(job, dict) else ""
+        attempt = job.get("attempt") if isinstance(job, dict) else None
+        inflight = getattr(self, "_inflight_batch_commits", None)
+        inflight_registered = False
+        if job_id and inflight is not None:
+            with self.condition:
+                inflight[job_id] = int(inflight.get(job_id, 0)) + 1
+                inflight_registered = True
         res = None
         try:
-            for tx_attempt in range(2):
-                with state_obj.asset_batch_transaction() as tx:
-                    if tx is None:
-                        sqlite_active = (
-                            check_root is not None
-                            and registry_store.read_change_seq(
-                                Path(check_root) / registry_store.REGISTRY_DB_FILENAME
+            try:
+                for tx_attempt in range(2):
+                    with state_obj.asset_batch_transaction() as tx:
+                        if tx is None:
+                            sqlite_active = (
+                                check_root is not None
+                                and registry_store.read_change_seq(
+                                    Path(check_root) / registry_store.REGISTRY_DB_FILENAME
+                                )
+                                is not None
                             )
-                            is not None
+                            if not sqlite_active:
+                                return None
+                            if tx_attempt == 0:
+                                registry_store.close_cached_writers()
+                                continue
+                            _error(
+                                503,
+                                "INDEX_REGISTRY_BUSY",
+                                "资产注册表写连接暂时不可用，请重试",
+                            )
+                        self._check(job)
+                        res = self._apply_scan_batch_in_tx(
+                            tx,
+                            job,
+                            batch_items,
+                            scan_paths=scan_paths,
+                            data_root=data_root,
+                            seq_cache=seq_cache,
                         )
-                        if not sqlite_active:
-                            return None
-                        if tx_attempt == 0:
-                            registry_store.close_cached_writers()
-                            continue
-                        _error(
-                            503,
-                            "INDEX_REGISTRY_BUSY",
-                            "资产注册表写连接暂时不可用，请重试",
-                        )
-                    self._check(job)
-                    res = self._apply_scan_batch_in_tx(
-                        tx,
-                        job,
-                        batch_items,
-                        scan_paths=scan_paths,
-                        data_root=data_root,
-                        seq_cache=seq_cache,
-                    )
-                    if res["mutated"]:
-                        new_seq = tx.bump_change_seq()
-                    break
-        except BaseException:
-            with self._scan_seq_cache_lock:
-                self._scan_seq_cache.clear()
-            raise
+                        if res["mutated"]:
+                            new_seq = tx.bump_change_seq()
+                        break
+            except BaseException:
+                with self._scan_seq_cache_lock:
+                    self._scan_seq_cache.clear()
+                raise
+            finally:
+                if context_token is not None:
+                    workspace_context.reset_execution_context(context_token)
+            if new_seq is not None:
+                with self._scan_seq_cache_lock:
+                    pending = self._scan_seq_cache.pop("pending_next_seq", None)
+                    if pending is not None:
+                        self._scan_seq_cache["next_seq"] = pending
+                    self._scan_seq_cache["expected_change_seq"] = new_seq
+            if res is not None and job_id and attempt is not None:
+                self._record_incremental_batch_checkpoint(
+                    job_id,
+                    attempt,
+                    res,
+                    batch_item_count=len(batch_items),
+                    scanned_count=scanned_count,
+                    roots_fingerprint=roots_fingerprint,
+                )
+            return res
         finally:
-            if context_token is not None:
-                workspace_context.reset_execution_context(context_token)
-        if new_seq is not None:
-            with self._scan_seq_cache_lock:
-                pending = self._scan_seq_cache.pop("pending_next_seq", None)
-                if pending is not None:
-                    self._scan_seq_cache["next_seq"] = pending
-                self._scan_seq_cache["expected_change_seq"] = new_seq
-        return res
+            if inflight_registered:
+                with self.condition:
+                    remaining = int(inflight.get(job_id, 0)) - 1
+                    if remaining > 0:
+                        inflight[job_id] = remaining
+                    else:
+                        inflight.pop(job_id, None)
+                    self.condition.notify_all()
 
     def _commit_scan_final_tx(self, job, files, generation_stats, options):
         """QIN-723：SQLite 激活的 reindex 终态尾批 + 汇总收据行级提交。"""

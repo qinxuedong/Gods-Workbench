@@ -848,7 +848,7 @@ def test_qin688_real_shell_724_inspector_and_console_layout(
             # R3-B1（带提示条场景）：空正文展开详情时，提示条占位后 head / 格式栏 / 正文网格 /
             # 下栏与三张状态卡同样零压缩、零遮挡、零溢穿。
             frame.locator("[data-detail-viewer-close]").first.click()
-            page.wait_for_timeout(150)
+            frame.locator(".asset-detail-viewer").wait_for(state="detached", timeout=15000)
             frame.locator('[data-registry-card="qin688_empty"]').click()
             page.keyboard.press("Backquote")
             frame.locator("[data-detail-text-viewer]").wait_for(state="visible", timeout=30000)
@@ -872,14 +872,18 @@ def test_qin688_real_shell_724_inspector_and_console_layout(
 
             # R3-B2：200% 缩放下四位数行号不得被行号槽裁切，也不得压住正文。
             frame.locator("[data-detail-viewer-close]").first.click()
-            page.wait_for_timeout(150)
+            frame.locator(".asset-detail-viewer").wait_for(state="detached", timeout=15000)
             frame.locator('[data-registry-card="qin688_text"]').click()
             page.keyboard.press("Backquote")
             frame.locator("[data-detail-text-viewer]").wait_for(state="visible", timeout=30000)
             frame.locator("[data-detail-text-inspector-toggle]").first.click()
             frame.locator("[data-detail-inspector]").wait_for(state="visible", timeout=15000)
-            frame.locator("[data-detail-text-edit]").click()
-            frame.locator("[data-detail-text-editor]").fill(
+            edit_btn = frame.locator("[data-detail-text-edit]:not([disabled])")
+            edit_btn.wait_for(state="visible", timeout=15000)
+            edit_btn.click()
+            editor = frame.locator("[data-detail-text-editor]")
+            editor.wait_for(state="visible", timeout=15000)
+            editor.fill(
                 "\n".join(f"第 {index:04d} 行 MIDNIGHT telemetry" for index in range(1, 1005))
             )
             page.wait_for_timeout(150)
