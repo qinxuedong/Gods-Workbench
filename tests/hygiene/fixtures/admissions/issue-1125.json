@@ -1,0 +1,20 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1125,
+  "authorization_basis": "GitHub Issue #1125 (QIN-785), 剧集 S5 动态样片/I2V 与 S6 时间线母带导出真接线，及 S3～S5 与智能画布双向穿透闭环, 2026-12-26",
+  "files": [
+    "gw/api/routes_episode_pipeline_b7.py",
+    "web/pages/production.html",
+    "web/js/controllers/production-controller.js",
+    "web/pages/storyboard.html",
+    "web/js/controllers/storyboard-controller.js",
+    "web/js/modules/canvas-workspace.js",
+    "tests/contracts/projects/test_qin_785_s5_s6_bridge.py",
+    "tests/frontend/qin-785-production-s5-s6-and-canvas-loop.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1125.json"
+  ],
+  "admitted_files": [],
+  "accepted_test_files": [],
+  "notes": "补齐剧集 S5 动态样片 HTTP 轻量入口（复用 generate_animatic 与 CAS 落盘）、S5 单镜/I2V 生成与付费确认/幂等键/轮询护栏、S6 母带 MP4 导出与真实下载/资产库回显，以及 S3～S5 与智能画布双向穿透与同源刷新；新增前后端契约测试并登记本票洁净室卫生分片。"
+}

@@ -1221,11 +1221,90 @@ window.WorkbenchStoryboard = (function () {
     }
   }
 
+  const VALID_RETURN_STAGES = new Set(['S3', 'S4', 'S5']);
+  let canvasUpdatedForProduction = false;
+
+  function parseProductionReturnContext(searchStr = '') {
+    const rawSearch = searchStr || (typeof window !== 'undefined' ? window.location.search : '');
+    const params = new URLSearchParams(rawSearch);
+    const projectId = String(params.get('project_id') || params.get('project') || '').trim();
+    const pipelineId = String(params.get('pipeline_id') || '').trim();
+    const episodeId = String(params.get('episode_id') || '').trim();
+    const shotId = String(params.get('shot_id') || '').trim();
+    const rawStage = String(params.get('from_stage') || '').trim().toUpperCase();
+    const fromStage = VALID_RETURN_STAGES.has(rawStage) ? rawStage : '';
+    const canvasId = String(params.get('canvas_id') || '').trim();
+    const active = Boolean(pipelineId || fromStage);
+    return {
+      active,
+      project_id: projectId,
+      pipeline_id: pipelineId,
+      episode_id: episodeId,
+      shot_id: shotId,
+      from_stage: fromStage || (pipelineId ? 'S5' : ''),
+      canvas_id: canvasId
+    };
+  }
+
+  function buildReturnToProductionUrl({ updated = canvasUpdatedForProduction, searchStr = '' } = {}) {
+    const ctx = parseProductionReturnContext(searchStr);
+    const params = new URLSearchParams();
+    if (ctx.project_id) params.set('project_id', ctx.project_id);
+    if (ctx.pipeline_id) params.set('pipeline_id', ctx.pipeline_id);
+    if (ctx.episode_id) params.set('episode_id', ctx.episode_id);
+    if (ctx.from_stage) params.set('stage', ctx.from_stage);
+    if (ctx.shot_id) params.set('shot_id', ctx.shot_id);
+    params.set('canvas_return', '1');
+    if (updated) params.set('canvas_updated', '1');
+    return `production.html?${params.toString()}`;
+  }
+
+  function syncReturnToProductionUi() {
+    const ctx = parseProductionReturnContext();
+    const banner = document.getElementById('productionReturnBanner');
+    const contextText = document.getElementById('productionReturnContextText');
+    const returnUrl = ctx.active ? buildReturnToProductionUrl() : 'production.html';
+
+    if (banner) {
+      banner.hidden = !ctx.active;
+    }
+    if (contextText && ctx.active) {
+      const parts = [
+        ctx.from_stage ? `来源阶段 ${ctx.from_stage}` : '',
+        ctx.pipeline_id ? `流水线 ${ctx.pipeline_id}` : '',
+        ctx.shot_id ? `镜头 ${ctx.shot_id}` : '',
+        canvasUpdatedForProduction ? '画布已更新·返回自动刷新' : ''
+      ].filter(Boolean);
+      contextText.textContent = parts.join(' · ');
+    }
+    ['btnReturnToProduction', 'btnWorkspaceReturnToProduction'].forEach(id => {
+      const link = document.getElementById(id);
+      if (!link) return;
+      link.hidden = !ctx.active;
+      if (ctx.active) {
+        link.href = returnUrl;
+      }
+    });
+    return { active: ctx.active, url: returnUrl, updated: canvasUpdatedForProduction };
+  }
+
+  function markCanvasUpdatedForProduction() {
+    canvasUpdatedForProduction = true;
+    return syncReturnToProductionUi();
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('gw:canvas-production-updated', () => {
+      markCanvasUpdatedForProduction();
+    });
+  }
+
   function init() {
     state.projectId = resolveProjectId();
     state.projectName = '项目数据未接入';
     renderNotIntegratedState();
     updateProjectLinks();
+    syncReturnToProductionUi();
     if (new URLSearchParams(window.location.search).get('view') === 'canvas') return Promise.resolve(null);
     return loadProjectContext(state.projectId).then(async result => {
       if (result || !state.projectId) return result;
@@ -1278,6 +1357,10 @@ window.WorkbenchStoryboard = (function () {
     loadPipelineContext,
     loadProjectContext,
     loadCanvasProjectAssets,
+    parseProductionReturnContext,
+    buildReturnToProductionUrl,
+    syncReturnToProductionUi,
+    markCanvasUpdatedForProduction,
     loadReviewSessions,
     addReviewComment,
     submitReviewDecision,
