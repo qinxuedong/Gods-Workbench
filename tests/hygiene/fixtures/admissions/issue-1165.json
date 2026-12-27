@@ -1,0 +1,10 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1165,
+  "authorization_basis": "GitHub Issue #1165 (QIN-807), 多选素材「合并为版本结构 / 合并为组结构」放开至所有同类型素材",
+  "files": [
+    "tests/frontend/qin-807-same-type-version-and-group-structures.test.mjs",
+    "tests/hygiene/fixtures/admissions/issue-1165.json"
+  ],
+  "notes": "新增 QIN-807 前端行为测试（覆盖视频/文档/音频/模型/字体同类型合并、混选禁用与创建拒绝、冷读渲染、非图片参考画布旁路降级、组 Coverflow 非图片兼容与单图编辑器拦截、解除闭环）及本票专属卫生登记分片。"
+}

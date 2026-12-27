@@ -256,7 +256,7 @@ test('AC3: 结构查询只针对已加载页的素材 id，并在首屏之后补
     const structures = functionSource('refreshRegistryAssetStructures');
     assert.match(
         structures,
-        /assetIds\s*=\s*registryAssets\.filter\(isRegistryStructureImage\)\.map\(item => item\.id\)/,
+        /assetIds\s*=\s*registryAssets\.filter\(isRegistryStructureActiveAsset\)\.map\(item => item\.id\)/,
         '结构查询默认范围必须限定在已加载页的素材 id'
     );
     assert.doesNotMatch(

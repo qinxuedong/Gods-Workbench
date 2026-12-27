@@ -67,7 +67,7 @@ function renderSelection({
         registrySelectedAssets: () => selected,
         formatFileSize: () => '1 KB',
         renderRegistryBulkPanel: () => '',
-        isRegistryStructureImage: () => true,
+        areRegistryStructureSameTypeAssets: items => Array.isArray(items) && items.length >= 2,
         registryOwningStructures: () => owning,
         registrySelectionRelationState: () => related,
         escapeHtml: value => String(value),

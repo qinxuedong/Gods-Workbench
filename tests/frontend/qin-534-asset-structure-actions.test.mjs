@@ -48,8 +48,9 @@ function functionSource(name){
 }
 
 const SLICES = [
-    'isRegistryStructureImage',
-    'isRegistryStructureActiveImage',
+    'registryStructureAssetType',
+    'isRegistryStructureActiveAsset',
+    'areRegistryStructureSameTypeAssets',
     'registryRelatedAssetIds',
     'registrySelectedAssetMap',
     'registrySelectionRelationState',
@@ -152,18 +153,18 @@ test('AC2-反馈 4: 已关联时，关联项切换为解除入口', () => {
     assert.doesNotMatch(menu, /data-registry-structure-create="relation"/);
 });
 
-test('AC2-反馈 4: 非图片多选时版本与组入口禁用，解除态不受图片限制', () => {
+test('AC2-反馈 4: 混选不同类型时版本与组入口禁用并提示同类型约束，解除态不受合并限制', () => {
     const context = buildContext();
     const disabled = context.renderRegistryStructureContextMenu(
-        ['v1', 'v2'],
-        {imageOnly: false, owning: {version: null, group: null}, related: false}
+        ['i1', 'v1'],
+        {sameTypeMergeable: false, owning: {version: null, group: null}, related: false}
     );
     assert.match(disabled, /data-registry-structure-create="version"[^>]*disabled/);
-    assert.match(disabled, /仅支持图片素材/);
+    assert.match(disabled, /仅支持至少两项同类型素材/);
 
     const releasing = context.renderRegistryStructureContextMenu(
         ['v1', 'v2'],
-        {imageOnly: false, owning: {version: {id: 'strc_0001'}, group: {id: 'strc_0002'}}, related: true}
+        {sameTypeMergeable: false, owning: {version: {id: 'strc_0001'}, group: {id: 'strc_0002'}}, related: true}
     );
     assert.doesNotMatch(releasing, /data-registry-structure-release="version"[^>]*disabled/);
     assert.doesNotMatch(releasing, /data-registry-structure-release="group"[^>]*disabled/);
@@ -198,19 +199,21 @@ test('AC2-反馈 4: 只有成员覆盖全部选中项的结构才算可解除', 
     assert.equal(context.registryOwningStructures(['m1', 'm2']).version.id, 'strc_0003');
 });
 
-test('AC2-反馈 6: 普通本地未归档素材缺失 status 字段时仍正确识别为 active 图片', () => {
+test('AC2-反馈 6: 普通本地未归档同类型素材缺失 status 字段时仍正确识别为活跃可合并素材', () => {
     const context = buildContext();
     // 显式 active
-    assert.equal(context.isRegistryStructureActiveImage({kind: 'image', status: 'active'}), true);
+    assert.equal(context.isRegistryStructureActiveAsset({kind: 'image', status: 'active'}), true);
     // 本地索引素材 status 缺失，但未归档、未隐藏
-    assert.equal(context.isRegistryStructureActiveImage({kind: 'image'}), true);
-    assert.equal(context.isRegistryStructureActiveImage({kind: 'image', archived: false, hidden: false}), true);
-    // 已归档或已隐藏的素材不能作为结构有效活跃图片
-    assert.equal(context.isRegistryStructureActiveImage({kind: 'image', archived: true}), false);
-    assert.equal(context.isRegistryStructureActiveImage({kind: 'image', hidden: true}), false);
-    assert.equal(context.isRegistryStructureActiveImage({kind: 'image', status: 'archived'}), false);
-    // 非图片类型
-    assert.equal(context.isRegistryStructureActiveImage({kind: 'video', status: 'active'}), false);
+    assert.equal(context.isRegistryStructureActiveAsset({kind: 'image'}), true);
+    assert.equal(context.isRegistryStructureActiveAsset({kind: 'image', archived: false, hidden: false}), true);
+    // 已归档或已隐藏的素材不能作为结构有效活跃素材
+    assert.equal(context.isRegistryStructureActiveAsset({kind: 'image', archived: true}), false);
+    assert.equal(context.isRegistryStructureActiveAsset({kind: 'image', hidden: true}), false);
+    assert.equal(context.isRegistryStructureActiveAsset({kind: 'image', status: 'archived'}), false);
+    // 非图片活跃素材同样放行，混选不同类型则拦截
+    assert.equal(context.isRegistryStructureActiveAsset({kind: 'video', status: 'active'}), true);
+    assert.equal(context.areRegistryStructureSameTypeAssets([{kind: 'video', status: 'active'}, {kind: 'video'}]), true);
+    assert.equal(context.areRegistryStructureSameTypeAssets([{kind: 'image', status: 'active'}, {kind: 'video', status: 'active'}]), false);
 });
 
 test('AC2-反馈 4: 关联状态由素材的 related_assets 判定', () => {
