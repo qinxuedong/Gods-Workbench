@@ -574,6 +574,18 @@
           </section>
         </details>
 
+        <!-- QIN-785: 新增外层 S4 分镜镜头条（只读摘要 + 在画布中精修直达，不修改范围外 episode-pipeline.html） -->
+        <section id="stageS4ShotsPanel" data-s4-shots-panel="true" hidden class="shrink-0 max-h-[104px] overflow-y-auto px-2.5 py-1.5 rounded-xl border space-y-1.5 gw-type-body-sm" style="background: var(--gw-control-bg, rgb(14 17 24)); border-color: var(--gw-border-subtle, rgba(223, 195, 132, 0.25));">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-semibold truncate" style="color: var(--gold-primary, rgb(223 195 132));">S4 分镜镜头画布精修条</span>
+              <span id="stageS4ShotCount" class="font-mono shrink-0" style="color: var(--text-muted, rgb(148 163 184));">0 镜</span>
+            </div>
+            <button type="button" id="stageS4ShotsToggleBtn" class="hw-btn btn-size-sm shrink-0" aria-expanded="true" aria-controls="stageS4ShotsList" onclick="WorkbenchProduction.toggleS4ShotsPanel()">收起</button>
+          </div>
+          <div id="stageS4ShotsList" class="flex flex-wrap items-center gap-1.5"></div>
+        </section>
+
         <div id="productionStagePracticalHost">
           <iframe id="productionPipelineIframe" title="剧集 S1 至 S4 实战生产工作区" src="about:blank" data-embed-src="/static/embeds/episode-pipeline.html?embedded=1"></iframe>
         </div>
@@ -684,18 +696,106 @@
                 </div>
               </div>
 
-              <!-- 为 QIN-785 预留的 S5 动态样片/I2V 与 S6 母带导出任务触发容器 -->
-              <div id="productionS5S6TaskSlot" data-qin-785-slot="true" class="bay-inset p-2.5 rounded-xl border border-white/5 gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">
-                S5 动态样片/I2V 队列与 S6 母带导出任务容器（已预留）
+              <!-- QIN-785: S5 动态样片/I2V 与 S6 母带导出真实操作面板（保留 #productionS5S6TaskSlot 槽位 ID） -->
+              <div id="productionS5S6TaskSlot" data-qin-785-slot="true" class="space-y-3">
+                <!-- S5 动态样片区 -->
+                <div id="s5AnimaticPanel" data-s5-animatic-panel="true" class="bay-inset p-2.5 rounded-xl border border-white/5 space-y-2 gw-type-body-sm">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 font-mono">
+                    <span class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">S5 动态样片（Animatic）</span>
+                    <span id="s5AnimaticStatus" class="text-slate-400 truncate" role="status" aria-live="polite">未生成动态样片</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <div class="gw-select-shell flex-1 min-w-[130px]">
+                      <label for="animaticFallbackPolicySelect" class="sr-only">音频缺失策略</label>
+                      <select id="animaticFallbackPolicySelect" data-gw-select class="gw-native-select-input w-full rounded-lg px-2 py-1.5 gw-type-body-sm font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249));">
+                        <option value="degrade_silent">缺音频降级静音</option>
+                        <option value="fail_closed">严格要求 TTS 音频</option>
+                      </select>
+                    </div>
+                    <button type="button" id="btnGenerateAnimatic" class="hw-btn hw-btn-gold btn-size-sm shrink-0" onclick="WorkbenchProduction.generateAnimatic()">生成/刷新动态样片</button>
+                  </div>
+                  <div id="s5AnimaticMeta" class="gw-type-body-sm font-mono" style="color: var(--text-muted, rgb(148 163 184));">生成后将按已登记对白/字幕或降级策略锁定镜头时长（预览样片，非成片）。</div>
+                </div>
+
+                <!-- S5 单镜与 I2V 生成区 -->
+                <div id="s5GeneratePanel" data-s5-generate-panel="true" class="bay-inset p-2.5 rounded-xl border border-white/5 space-y-2 gw-type-body-sm">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 font-mono">
+                    <span class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">S5 单镜工作流与 I2V 生成</span>
+                    <button type="button" data-gw-confirm-skip-recovery="true" hidden style="display:none;" class="hw-btn btn-size-sm">恢复付费确认</button>
+                  </div>
+                  <div data-gw-confirm-skip-status class="sr-only" aria-live="polite"></div>
+                  <div>
+                    <label for="s5VideoModelSelect" class="block gw-type-body-sm font-mono mb-1" style="color: var(--text-muted, rgb(148 163 184));">已配置视频模型（/api/providers）</label>
+                    <div class="gw-select-shell">
+                      <select id="s5VideoModelSelect" data-gw-select class="gw-native-select-input w-full rounded-lg px-2 py-1.5 gw-type-body-sm font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249));">
+                        <option value="">正在读取已配置模型…</option>
+                      </select>
+                    </div>
+                    <div id="s5VideoModelEmptyHint" hidden class="mt-1 gw-type-body-sm font-mono text-amber-300">
+                      未配置可用视频模型，请先前往 <a href="index.html?view=settings" class="underline text-[#dfc384]">系统设置</a> 配置支持视频生成的 Provider。
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label for="s5DurationInput" class="block gw-type-body-sm font-mono mb-1" style="color: var(--text-muted, rgb(148 163 184));">目标时长（秒）</label>
+                      <input id="s5DurationInput" type="number" min="0.5" max="120" step="0.5" value="4" class="w-full rounded-lg px-2 py-1.5 gw-type-body-sm font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249));">
+                    </div>
+                    <div>
+                      <label for="s5AspectRatioSelect" class="block gw-type-body-sm font-mono mb-1" style="color: var(--text-muted, rgb(148 163 184));">画面比例</label>
+                      <div class="gw-select-shell">
+                        <select id="s5AspectRatioSelect" data-gw-select class="gw-native-select-input w-full rounded-lg px-2 py-1.5 gw-type-body-sm font-mono" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(255,255,255,0.14)); color: var(--text-main, rgb(241 245 249));">
+                          <option value="16:9">16:9</option>
+                          <option value="9:16">9:16</option>
+                          <option value="1:1">1:1</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="s5CanvasBindHint" hidden class="p-2 rounded-lg gw-type-body-sm font-mono text-amber-300 bg-amber-500/10 border border-amber-400/30 flex flex-wrap items-center justify-between gap-2">
+                    <span>当前镜头尚未绑定画布/实体上下文，提交 I2V 前请先在画布中精修绑定。</span>
+                    <button type="button" id="btnS5BindInCanvas" class="hw-btn btn-size-sm shrink-0" onclick="WorkbenchProduction.openCurrentShotInCanvas()">前往画布绑定</button>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button type="button" id="btnSubmitSingleShotGen" class="hw-btn btn-size-sm flex-1 min-w-[120px]" onclick="WorkbenchProduction.submitSingleShotGenerate()">生成当前镜头</button>
+                    <button type="button" id="btnSubmitI2vTask" class="hw-btn hw-btn-gold btn-size-sm flex-1 min-w-[120px]" onclick="WorkbenchProduction.submitI2vVideoTask()">提交 I2V 视频</button>
+                  </div>
+                  <div id="s5TaskStatusReadout" class="gw-type-body-sm font-mono" role="status" aria-live="polite" style="color: var(--text-muted, rgb(148 163 184));">等待任务提交</div>
+                  <div id="s5VideoTasksList" class="space-y-1"></div>
+                </div>
+
+                <!-- S6 时间线与母带 MP4 导出区 -->
+                <div id="s6MasterExportPanel" data-s6-master-export-panel="true" class="bay-inset p-2.5 rounded-xl border border-white/5 space-y-2 gw-type-body-sm">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 font-mono">
+                    <span class="font-semibold" style="color: var(--gold-primary, rgb(223 195 132));">S6 母带 MP4 导出</span>
+                    <span id="s6ExportStatusBadge" class="text-slate-400" role="status" aria-live="polite">待导出</span>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="flex items-center gap-1.5 cursor-pointer select-none font-mono" style="color: var(--text-main, rgb(241 245 249));">
+                      <input id="s6ExportHwAccel" type="checkbox" checked class="w-4 h-4 accent-[#dfc384]">
+                      <span>优先硬件加速编码</span>
+                    </label>
+                    <button type="button" id="btnExportMasterMp4" class="hw-btn hw-btn-gold btn-size-sm shrink-0" onclick="WorkbenchProduction.exportMasterVideo()">导出母带 MP4</button>
+                  </div>
+                  <div id="s6ExportErrorBox" hidden role="alert" class="p-2 rounded-lg gw-type-body-sm font-mono text-rose-300 bg-rose-500/10 border border-rose-400/35"></div>
+                  <div id="s6ExportResultBox" hidden class="p-2 rounded-lg gw-type-body-sm font-mono space-y-1.5" style="background: var(--gw-control-bg, rgb(10 12 16)); border: 1px solid var(--gw-border-subtle, rgba(223, 195, 132, 0.3));">
+                    <div id="s6ExportOutputPath" class="truncate font-semibold" style="color: var(--text-main, rgb(241 245 249));"></div>
+                    <div id="s6ExportOutputMeta" style="color: var(--text-muted, rgb(148 163 184));"></div>
+                    <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                      <a id="s6ExportDownloadLink" href="#" download class="hw-btn hw-btn-gold btn-size-sm">下载母带</a>
+                      <a id="s6ExportAssetLink" href="assets.html" class="hw-btn btn-size-sm">在资产库查看</a>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
             <!-- 底部操作 -->
-            <div class="pt-2 border-t border-white/5 shrink-0 flex items-center justify-between gap-2">
-              <button type="button" class="hw-btn btn-size-sm flex-1" onclick="WorkbenchProduction.selectStage('S4')">返回 S4 分镜设计</button>
-              <a href="storyboard.html?view=canvas" class="p-2 rounded-xl bay-inset text-slate-400 hover:text-white" title="进入分镜画布" aria-label="进入分镜画布">
-                <i data-lucide="layout-grid" class="w-4 h-4"></i>
-              </a>
+            <div class="pt-2 border-t border-white/5 shrink-0 flex flex-wrap items-center justify-between gap-2">
+              <button type="button" class="hw-btn btn-size-sm flex-1 min-w-[110px]" onclick="WorkbenchProduction.selectStage('S4')">返回 S4 分镜设计</button>
+              <button type="button" id="btnS5EditInCanvas" data-canvas-refine-btn="S5" class="hw-btn btn-size-sm flex items-center gap-1.5 shrink-0" onclick="WorkbenchProduction.openCurrentShotInCanvas()" title="携带当前分集与镜头上下文在智能画布中精修">
+                <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-[#dfc384]"></i>
+                <span>在画布中精修</span>
+              </button>
             </div>
           </div>
         </div>
@@ -769,6 +869,7 @@
   <script src="/static/js/core/gw-native-select.js"></script>
   <script src="/static/js/core/gw-text-surface.js"></script>
   <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
+  <script src="/static/js/core/chat-confirm-modal.js"></script>
   <script src="/static/js/core/hardware-telemetry.js?v=20261008-auth6"></script>
 <script src="/static/js/core/task-queue.js?v=20261008-auth6"></script>
   <script src="/static/js/modules/episode-pipeline.js"></script>

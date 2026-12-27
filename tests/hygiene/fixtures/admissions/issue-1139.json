@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1139,
+  "authorization_basis": "GitHub Issue #1139 (QIN-795), 修复「画布」资产目的地视图缩略图暂无预览、裸露 API URL 与来源/时间/计数口径问题，2026-12-26",
+  "files": [
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/canvas-bridge.js",
+    "tests/frontend/qin-795-canvas-assets-view-preview.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1139.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-795 (#1139) 仅新增本票前端行为测试与卫生准入分片，未引入二进制资产或修改基础准入账本。"
+}
