@@ -230,6 +230,7 @@ tests/frontend/qin-806-asset-delete-incremental-cas-and-selected-only.test.mjs
 tests/frontend/qin-807-same-type-version-and-group-structures.test.mjs
 tests/frontend/qin-809-desktop-check-update.test.mjs
 tests/frontend/qin-810-asset-vault-narrow-grid-and-light-contrast.test.mjs
+tests/frontend/qin-811-episode-asset-generate-jimeng.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

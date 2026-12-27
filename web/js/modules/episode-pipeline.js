@@ -121,7 +121,7 @@
   function inlineLoading(label = '后台处理中') { return `<span class="inline-loading" role="status"><span class="loading-spinner" aria-hidden="true"></span>${esc(label)}</span>`; }
   function actionMessage(target) { if (target.matches('[data-stage-start],[data-stage-retry]')) { const key = target.dataset.stageStart || target.dataset.stageRetry; return `正在执行：${STAGES.find(item => item.key === key)?.display || key}，已发送后台任务`; } if (target.matches('[data-stage-stop]')) return '正在停止当前阶段，等待任务状态确认'; if (target.matches('[data-script-review]')) return '正在执行：剧本审核，等待审核 agent 返回评分与意见'; if (target.matches('[data-revise-script]')) return '正在执行：按审核意见重新生成剧本'; if (target.matches('[data-assets-refresh]')) return '正在执行：重新提取角色、场景和道具资产'; if (target.matches('[data-asset-generate],[data-asset-detail-regenerate]')) return '正在执行：生成资产图片，等待图片模型返回'; if (target.matches('[data-outline-generate]')) return '正在执行：生成分镜规划大纲'; if (target.matches('[data-shots-generate]')) return '正在执行：拆分具体分镜'; if (target.matches('[data-storyboard-review]')) return '正在执行：分镜审核，等待审核官返回评分'; if (target.matches('[data-revise-storyboard]')) return '正在执行：按审核意见重新生成分镜'; if (target.matches('[data-video-scripts-generate]')) return '正在执行：生成详细视频制作脚本'; if (target.matches('[data-video-generate]')) return '正在执行：生成当前镜头视频'; if (target.matches('[data-complete-storyboard]')) return '正在保存：确认分镜并进入视频脚本'; if (target.matches('[data-complete-video-script]')) return '正在保存：确认视频脚本'; if (target.matches('[data-save-script]')) return '正在保存：当前剧本版本'; return ''; }
   function providerPreference(provider) { const id = String(provider?.id || '').toLowerCase(); const configured = provider?.has_key === true || id === 'codex' || id === 'gemini-cli'; if (provider?.primary && configured) return 0; if (configured && id !== 'modelscope') return 1; if (provider?.primary) return 2; if (configured) return 3; return id === 'modelscope' ? 5 : 4; }
-  function modelOptions(kind) { const field = kind === 'image' ? 'image_models' : kind === 'video' ? 'video_models' : 'chat_models'; const options = []; const providers = state.providers.filter(provider => provider && provider.enabled !== false).slice(); if (kind === 'text') providers.sort((left, right) => providerPreference(left) - providerPreference(right)); providers.forEach(provider => (provider[field] || []).forEach(model => options.push({provider_id: String(provider.id), provider_name: String(provider.name || provider.id), model: String(model), label: String(provider.model_names?.[model] || model)}))); return options; }
+  function modelOptions(kind) { const field = kind === 'image' ? 'image_models' : kind === 'video' ? 'video_models' : 'chat_models'; const options = []; const providers = state.providers.filter(provider => provider && provider.enabled !== false).slice(); if (kind === 'text') providers.sort((left, right) => providerPreference(left) - providerPreference(right)); providers.forEach(provider => (provider[field] || []).forEach(model => options.push({provider_id: String(provider.id || provider.provider_id || ''), provider_name: String(provider.name || provider.id || provider.provider_id || ''), protocol: String(provider.protocol || '').trim().toLowerCase(), model: String(model), label: String(provider.model_names?.[model] || model)}))); return options; }
   function selectedProviderModel(pipeline, stageKey, kindOverride) { const data = localData(pipeline); const spec = STAGES.find(item => item.key === stageKey) || {}; const options = modelOptions(kindOverride || spec.modelKind || 'text'); const saved = data.models[stageKey] || (stageKey === 'asset_image' ? data.models.assets : null); return options.find(item => item.provider_id === saved?.provider_id && item.model === saved?.model) || options[0] || {provider_id: '', model: ''}; }
   function modelPicker(pipeline, stage) { const spec = STAGES.find(item => item.key === stage.stage) || {}; const modelKind = stage.modelKind || spec.modelKind || 'text'; const options = modelOptions(modelKind); const selected = selectedProviderModel(pipeline, stage.stage, modelKind); const label = stage.modelLabel || (modelKind === 'image' ? '图片模型' : modelKind === 'video' ? '视频模型' : '文本模型'); return `<label class="stage-model-picker"><span>${esc(label)}</span><select data-stage-model="${esc(stage.stage)}" aria-label="选择${esc(label)}" ${options.length ? '' : 'disabled'}>${options.length ? options.map(item => `<option value="${esc(`${item.provider_id}:::${item.model}`)}"${item.provider_id === selected.provider_id && item.model === selected.model ? ' selected' : ''}>${esc(item.provider_name)} / ${esc(item.label)}</option>`).join('') : '<option>未配置模型</option>'}</select></label>`; }
   function selectedVideoModel(pipeline) { const render = selectedProviderModel(pipeline, 'video_render', 'video'); return render.provider_id ? render : selectedProviderModel(pipeline, 'audio_compose', 'video'); /* selectedProviderModel(pipeline, 'audio_compose', 'video') remains the persisted-model compatibility route. */ }
@@ -843,23 +843,23 @@
   async function batchGenerateAssets(pipeline) {
     const data = localData(pipeline);
     const pendingList = data.assets.filter(item => item.status !== 'ready' && !item.preview);
-    if (!pendingList.length) {
-      toast('所有资产图片均已生成完毕');
-      return;
-    }
+    if (!pendingList.length) { toast('所有资产图片均已生成完毕'); return; }
     const selection = selectedProviderModel(pipeline, 'asset_image', 'image');
-    if (!selection.provider_id || !selection.model) {
-      toast('请先在右上方选择图片模型', true);
-      return;
-    }
+    if (!selection.provider_id || !selection.model) { toast('请先在右上方选择图片模型', true); return; }
+    if (resolveProviderProtocol(selection) !== 'jimeng') { toast(NON_JIMENG_IMAGE_PROTOCOL_ERROR, true); return; }
+    const batchScopeGen = assetImageScopeGeneration;
     toast(`正在批量生成 ${pendingList.length} 项资产图片...`);
+    let succeeded = 0, failed = 0;
     for (const item of pendingList) {
+      if (batchScopeGen !== assetImageScopeGeneration) break;
       try {
-        await assetGenerate(pipeline, item.id);
+        if (await assetGenerate(pipeline, item.id, {rethrow: true})) succeeded += 1;
       } catch (err) {
+        failed += 1;
         console.warn('批量生图遇到异常:', item.name, err);
       }
     }
+    if (batchScopeGen === assetImageScopeGeneration && failed > 0) toast(succeeded > 0 ? `批量生图完成：成功 ${succeeded} 项，失败 ${failed} 项` : `批量生图完成：全部 ${failed} 项失败`, true);
   }
 
   function assetsMarkup(pipeline, stage, data) {
@@ -1960,7 +1960,7 @@
   }
 
   async function load() {
-    state.busy = true;
+    invalidateAssetImageRuns(); state.busy = true;
     // 每次重新读取都清空上一轮的降级清单：否则端点接入后用户点「重新读取」，
     // 陈旧横幅仍会显示「该功能尚未接入后端」，与真实状态相反地误导（审核发现 D1）。
     resetDegradations();
@@ -2477,8 +2477,8 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   async function sendReview(pipeline, kind = 'script', signal) { const data = updateInputData(pipeline); const text = kind === 'script' ? (data.scriptOutput || stageResultText(stageFor(pipeline, 'script')) || data.scriptDraft) : JSON.stringify(data.storyboard.shots); if (!text.trim()) throw new Error('没有可审核的内容'); const itemId = kind === 'script' ? 'episode_script_review' : 'episode_prompt_segment_review'; const reviewer = kind === 'script' ? '审核管 agent' : '分镜审核官 agent'; const pendingKey = kind === 'script' ? 'scriptReview' : 'storyboardReview'; const mode = kind === 'script' ? scriptReviewMode(data) : null; const generationContext = mode ? scriptGenerationContext(data, mode) : null; setPending(pipeline, pendingKey, 'review'); render(); try { const instruction = kind === 'script' ? scriptReviewInstruction(mode, text) : `你是 Gods' Workbench 的严格分镜审片官。请严格按已注入的分镜审核系统提示词模板与下述格式契约审核以下步骤2分镜，只返回一个合法 JSON 对象，不要 Markdown、不要解释、不要额外字段。顶层字段必须严格为 score、status、summary、issues、suggestions、priority、dimensions；score 为 0-100 整数，80 及以上 status 必须为 passed，否则必须为 failed；issues 至少 2 条，suggestions 至少 2 条，priority 必须按执行顺序返回 2-5 条；dimensions 必须按 NarrativeClarity、ShotContinuity、VisualExecutability、RhythmControl、AssetConsistency 顺序各返回 key、score、comment。每条意见必须具体到镜头和可改字段，并能直接用于按审核意见重拆分。\n\n${text}`; const raw = kind === 'script' ? await callTextModel(pipeline, 'script', itemId, instruction, generationContext, signal, scriptReviewSystemPrompt(pipeline, mode)) : await callTextAgent(pipeline, 'video', itemId, instruction, 'text', signal); const review = kind === 'script' ? {...normalizeScriptReview(raw), scriptMode: mode.key, generationContext} : normalizeStoryboardReview(raw); if (kind === 'script') remember(pipeline, data, 'script-review', review); else { data.storyboard.review = review; remember(pipeline, data, 'storyboard-review', review); } setPending(pipeline, pendingKey, ''); render(); toast(`${reviewer} 已返回评分与意见`); } catch (error) { setPending(pipeline, pendingKey, ''); render(); throw error; } }
   async function reviseScript(pipeline, signal) { const data = updateInputData(pipeline); const review = data.history.find(item => item.type === 'script-review'); const text = backendScriptText(pipeline) || data.scriptOutput || stageResultText(stageFor(pipeline, 'script')); if (!review || !text) throw new Error('没有可修改的剧本或审核意见'); const mode = scriptReviewMode(data, review); const generationContext = review.generationContext || scriptGenerationContext(data, mode); const promptItemId = mode.prompt; const pendingPipeline = pipeline; const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); let started = false; setPending(pipeline, 'scriptReview', 'revision'); render(); try { if (!useBackboneS2) { pipeline = (await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }})).pipeline; } setPending(pipeline, 'scriptReview', 'revision'); render(); const raw = await callTextModel(pipeline, 'script', promptItemId, scriptRevisionInstruction(mode, text, review, generationContext), generationContext, signal, scriptRevisionSystemPrompt(pipeline, mode)); data.scriptMode = mode.key; data.scriptOutput = raw; remember(pipeline, data, 'script-revised', {text: raw.slice(0, 500), basedOn: review.at, scriptMode: mode.key, promptItemId}); archiveScriptAsset(pipeline, raw); setPending(pipeline, 'scriptReview', ''); await qin777PersistGeneratedScript(pipeline, raw, useBackboneS2, 'revise', signal); render(); } catch (error) { if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本修改' : '按审核意见修改失败，请重试'}); } catch (_) {} } setPending(pendingPipeline, 'scriptReview', ''); setPending(pipeline, 'scriptReview', ''); render(); throw error; } }
   // QIN-777: serial asset extraction hoisted below
-  async function pollImageTask(pipeline, assetId, jobId) { try { const snapshot = await api(`/api/asset-registry/workspace-jobs/${encodeURIComponent(jobId)}`); const job = snapshot.job || snapshot; const status = String(job.status || '').toLowerCase(); if (status === 'succeeded') { const output = (job.links || []).find(link => link?.entity_type === 'asset' && link?.relation === 'output'); const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (!item) return; item.assetId = String(output?.entity_id || ''); item.preview = item.assetId ? `/api/asset-registry/assets/${encodeURIComponent(item.assetId)}/media` : ''; item.status = item.preview ? 'ready' : 'pending'; writeWorkspace(pipeline, data); render(); toast(item.preview ? `${item.name} 已生成` : '图片任务完成但未返回输出资产', !item.preview); return; } if (['failed', 'canceled', 'interrupted'].includes(status)) throw new Error(job.error?.message || job.error || '图片任务未成功完成'); window.setTimeout(() => pollImageTask(pipeline, assetId, jobId), 1800); } catch (error) { const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (item) { item.status = 'pending'; writeWorkspace(pipeline, data); render(); } toast(error.message || '图片生成失败', true); } }
-  async function assetGenerate(pipeline, assetId) { const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); if (!item) throw new Error('未找到对应资产卡片'); const selection = selectedProviderModel(pipeline, 'asset_image', 'image'); if (!selection.provider_id || !selection.model) throw new Error('请先选择图片模型'); item.status = 'running'; writeWorkspace(pipeline, data); render(); try { const context = contextParams(pipeline, stageFor(pipeline, 'assets')); const result = await api('/api/online-image', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt: item.prompt, provider_id: selection.provider_id, model: selection.model, size: '1024x1024', n: 1, production_context: {project_id: context.project_id, entity_id: context.entity_id, canvas_id: context.canvas_id}})}); const preview = String(result.images?.[0] || result.urls?.[0] || (result.image_items || [])[0]?.url || ''); if (preview) { item.preview = preview; item.assetId = String(result.asset_ids?.[0] || result.image_items?.[0]?.asset_id || ''); item.status = 'ready'; writeWorkspace(pipeline, data); render(); toast(`${item.name} 已生成`); return; } const jobId = String(result.job_id || ''); if (jobId) { toast(`${item.name} 已提交后台生成`); pollImageTask(pipeline, assetId, jobId); return; } throw new Error('图片任务已完成但未返回图片地址'); } catch (error) { item.status = 'pending'; writeWorkspace(pipeline, data); render(); toast(error.message || '图片生成失败', true); } }
+  // QIN-811: jimeng asset image generation & polling hoisted below
+  async function assetGenerate(pipeline, assetId, options = {}) { return qin811AssetGenerate(pipeline, assetId, options); }
   async function generateOutline(pipeline, signal) { const data = updateInputData(pipeline); const source = storyboardSource(pipeline, data); const targetDuration = String(q('[data-script-duration]')?.value || '').trim() || '按剧本实际时长判断'; if (!source.trim()) throw new Error('请先完成剧本生成'); if (!assetDocumentReady(pipeline, data)) throw new Error('请先生成资产设定文档'); const pendingImages = pendingAssetImages(pipeline, data); let stageStarted = false; try { pipeline = (await startStageIfNeeded('video', pipeline, {asset_document_ready: true, onAccepted: () => { stageStarted = true; }})).pipeline; if (pendingImages) toast(`提示：还有 ${pendingImages} 项资产图片未生成或未完成，不影响分镜大纲生成`); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_planning', `请严格按照已注入的系统提示词模板中的 JSON 契约执行，只返回一个合法裸 JSON 对象，不要使用 Markdown 代码块、不要解释。顶层字段必须严格且只能是 coreConflict、protagonistMotivation、informationGain、fiveActs、sceneQuality、shots，不得增删字段；fiveActs 必须正好包含 5 条非空中文推进，coreConflict、protagonistMotivation、informationGain、sceneQuality 必须为非空中文文本；shots 数量必须为 1-24 个并匹配目标时长，避免切得过碎。每个 shot 必须严格且只能是 index、title、scriptContent、shotType、keyBeats 五个字段：index 必须是整数数字且从 0 开始连续递增（第 1 个镜头 index 为 0，第 2 个为 1，依此类推，严禁从 1 开始编号，严禁使用字符串数字）；title 与 scriptContent 必须为非空中文文本；shotType 只能是 A、B、C、D 之一；keyBeats 至少包含 2 条非空中文短节拍字符串。资产连续性和武侠题材的身位、出招、兵器、空间方位必须写入可拍内容与关键节拍。\n\n目标时长：${targetDuration}\n\n剧本：\n${source}\n\n资产设定文档：\n${JSON.stringify(data.assets)}`, 'text', signal); const outline = normalizeStoryboardOutline(raw); const next = localData(pipeline); next.storyboard.outline = JSON.stringify(outline, null, 2); writeWorkspace(pipeline, next); render(); toast('分镜规划导演 agent 已生成符合模板的大纲'); } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次分镜大纲生成' : '分镜大纲生成失败'; try { await completeStage('video', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error; } }
   async function splitShots(pipeline, signal) { const data = updateInputData(pipeline); if (!outlineIsReady(data.storyboard.outline)) throw new Error('请先补齐并确认大纲字段'); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_split', `请严格按照已注入的系统提示词模板中的分镜拆分契约，只返回一个合法 JSON 对象（顶层为包含 shots 数组的对象），不要 Markdown、不要解释。每个镜头对象包含 index（从 0 开始的连续整数）、title、durationSec（数字秒）、shotType（A/B/C/D）、cameraPosition、shotSize、movement、transitionIntent、keyBeats（中文短节拍数组）、scriptContent（非空中文具体动作与台词）。请根据以下步骤1大纲拆分具体镜头，保持主线因果与镜头顺序连贯，不要丢失 scriptContent 与 keyBeats。\n\n步骤1大纲：\n${data.storyboard.outline}`, 'text', signal); data.storyboard.shots = parseShots(raw, data.storyboard.outline); if (!data.storyboard.shots.length) throw new Error('分镜拆分返回为空，无法进入下一步'); writeWorkspace(pipeline, data); render(); toast(`分镜师 agent 已拆分 ${data.storyboard.shots.length} 个镜头`); }
   async function reviseStoryboard(pipeline, signal) { const data = updateInputData(pipeline); const review = data.storyboard.review; if (!review || !data.storyboard.shots.length) throw new Error('没有可修改的分镜或审核意见'); const feedback = storyboardReviewFeedback(review); if (feedback.issues.length < 2 || feedback.suggestions.length < 2 || feedback.priority.length < 2) throw new Error('审核意见不完整，无法提交重拆分'); const outline = parseJson(data.storyboard.outline) || data.storyboard.outline; const revisionInput = {outline, currentShots: data.storyboard.shots, reviewFeedback: feedback}; setPending(pipeline, 'storyboardReview', 'revision'); render(); try { const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_split', `你是负责执行审核修改的分镜师 agent。必须先读取 reviewFeedback，再严格按 priority 顺序执行，并逐条落实全部 issues 和 suggestions；每条意见至少要改动一个对应镜头字段，修改必须体现在 durationSec、cameraPosition、shotSize、movement、transitionIntent、keyBeats、scriptContent 之一。严禁原样复述 currentShots，严禁只解释不改稿。保持镜头数量、index 顺序、角色资产、场景资产和主线因果连续。输出完整步骤2 JSON，顶层为包含 shots 数组的对象，shots 字段遵循已注入的分镜拆分系统提示词模板契约，且只返回裸 JSON。生成前自检：镜头总数不变、每条 priority 已执行、每条 issue/suggestion 都有对应字段变化。\n\n输入载荷：\n${JSON.stringify(revisionInput, null, 2)}`, 'text', signal); const nextShots = parseShots(raw, data.storyboard.outline); if (!nextShots.length) throw new Error('按审核意见重拆返回为空，无法更新分镜'); if (nextShots.length !== data.storyboard.shots.length) throw new Error('分镜拆分 agent 未保持镜头数量不变，请重新执行'); if (!storyboardRevisionChanged(data.storyboard.shots, nextShots)) throw new Error('分镜拆分 agent 未执行审核意见：返回结果未改变任何镜头字段'); data.storyboard.shots = nextShots; remember(pipeline, data, 'storyboard-revised', {text: JSON.stringify(nextShots).slice(0, 500), basedOn: review.at, promptItemId: 'episode_prompt_segment_split', reviewFeedback: feedback}); setPending(pipeline, 'storyboardReview', ''); writeWorkspace(pipeline, data); render(); toast('已按审核意见逐条修改并重新拆分分镜'); } catch (error) { setPending(pipeline, 'storyboardReview', ''); render(); throw error; } }
@@ -3035,7 +3035,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     }
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopVideoPolls(); else resumeVideoPolls(); });
-  window.addEventListener('pagehide', stopVideoPolls);
+  window.addEventListener('pagehide', () => { stopVideoPolls(); invalidateAssetImageRuns(); });
   window.addEventListener('pageshow', () => { resumeVideoPolls(); void refreshVideoIdentity(); });
   window.addEventListener('focus', () => { void refreshVideoIdentity(); });
   window.addEventListener('storage', () => { void refreshVideoIdentity(); });
@@ -3392,7 +3392,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     event.preventDefault();
     gotoProjectBoard();
   });
-  document.addEventListener('change', event => { if (event.target.matches('[data-video-export-select]')) { const pipeline = currentPipeline(); if (!pipeline) return; const data = localData(pipeline); const item = data.videoScripts.find(value => value.id === event.target.dataset.videoExportSelect); if (item) { item.exportSelected = Boolean(event.target.checked); writeWorkspace(pipeline, data); render(); } return; } if (event.target.matches('#asset-upload-input')) { const file = event.target.files?.[0]; const pipeline = pipelineFor(state.uploadPipelineId); const data = localData(pipeline); const item = data.assets.find(value => value.id === state.uploadAssetId); if (item && file) { const reader = new FileReader(); reader.onload = () => { item.preview = String(reader.result || ''); item.status = 'ready'; writeWorkspace(pipeline, data); render(); toast(`${item.name} 已替换为本地图片`); }; reader.readAsDataURL(file); } event.target.value = ''; state.uploadAssetId = ''; state.uploadPipelineId = ''; } if (event.target.matches('[data-stage-model]')) { const pipeline = currentPipeline(); if (!pipeline) return; const data = localData(pipeline); const [provider_id, model] = String(event.target.value || '').split(':::'); data.models[event.target.dataset.stageModel] = {provider_id, model}; writeWorkspace(pipeline, data); render(); toast('当前阶段模型已保存'); } if (event.target.matches('[data-script-mode]')) { const pipeline = currentPipeline(); if (!pipeline) return; const data = updateInputData(pipeline); render(); toast(`剧本输入模式已切换为：${SCRIPT_MODES.find(item => item.key === data.scriptMode)?.label || SCRIPT_MODES[0].label}`); } if (event.target.matches('[data-video-context-canvas]')) { changeVideoContextCanvas(event.target.value); return; } if (event.target.matches('[data-video-context-entity]')) { changeVideoContextEntity(event.target.value); return; } if (event.target.matches('[data-pipeline-select]')) { state.selected = pipelineFor(event.target.value); state.selectedPipelineId = String(event.target.value || ''); syncAuraScope(state.selected); activateVideoContext(state.selected); render(); } });
+  document.addEventListener('change', event => { if (event.target.matches('[data-video-export-select]')) { const pipeline = currentPipeline(); if (!pipeline) return; const data = localData(pipeline); const item = data.videoScripts.find(value => value.id === event.target.dataset.videoExportSelect); if (item) { item.exportSelected = Boolean(event.target.checked); writeWorkspace(pipeline, data); render(); } return; } if (event.target.matches('#asset-upload-input')) { const file = event.target.files?.[0]; const pipeline = pipelineFor(state.uploadPipelineId); const data = localData(pipeline); const item = data.assets.find(value => value.id === state.uploadAssetId); if (item && file) { const reader = new FileReader(); reader.onload = () => { item.preview = String(reader.result || ''); item.status = 'ready'; writeWorkspace(pipeline, data); render(); toast(`${item.name} 已替换为本地图片`); }; reader.readAsDataURL(file); } event.target.value = ''; state.uploadAssetId = ''; state.uploadPipelineId = ''; } if (event.target.matches('[data-stage-model]')) { const pipeline = currentPipeline(); if (!pipeline) return; const data = localData(pipeline); const [provider_id, model] = String(event.target.value || '').split(':::'); data.models[event.target.dataset.stageModel] = {provider_id, model}; writeWorkspace(pipeline, data); render(); toast('当前阶段模型已保存'); } if (event.target.matches('[data-script-mode]')) { const pipeline = currentPipeline(); if (!pipeline) return; const data = updateInputData(pipeline); render(); toast(`剧本输入模式已切换为：${SCRIPT_MODES.find(item => item.key === data.scriptMode)?.label || SCRIPT_MODES[0].label}`); } if (event.target.matches('[data-video-context-canvas]')) { changeVideoContextCanvas(event.target.value); return; } if (event.target.matches('[data-video-context-entity]')) { changeVideoContextEntity(event.target.value); return; } if (event.target.matches('[data-pipeline-select]')) { invalidateAssetImageRuns(); state.selected = pipelineFor(event.target.value); state.selectedPipelineId = String(event.target.value || ''); syncAuraScope(state.selected); activateVideoContext(state.selected); render(); } });
   document.addEventListener('input', event => { if (event.target.matches('[data-script-draft]')) { const counter = q('#scriptDraftCharCount'); if (counter) counter.textContent = `CHARS: ${String(event.target.value.length).padStart(2, '0')}/120`; } if (event.target.matches('[data-script-pacing]')) { const label = q('[data-script-pacing-label]'); const value = SCRIPT_PACINGS[Number(event.target.value)] || '1.25x'; if (label) label.textContent = `PACING: ${value} SPEED`; } if (!event.target.matches('[data-script-draft],[data-script-output],[data-script-pacing],[data-outline],[data-outline-field],[data-outline-act],[data-shot-field],[data-video-field]')) return; const pipeline = currentPipeline(); if (pipeline) { const data = updateInputData(pipeline); if (event.target.matches('[data-outline-field],[data-outline-act]')) syncOutlineActions(data); } });
   q('#episodeStepNav')?.addEventListener('keydown', event => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || !currentPipeline()) return; event.preventDefault(); const index = Math.max(0, STAGES.findIndex(item => item.key === state.activeStep)); const next = event.key === 'ArrowRight' ? (index + 1) % STAGES.length : event.key === 'ArrowLeft' ? (index - 1 + STAGES.length) % STAGES.length : event.key === 'Home' ? 0 : STAGES.length - 1; switchStep(STAGES[next].key); });
   document.addEventListener('submit', event => {
@@ -3867,6 +3867,19 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     value.backendAssetsMirror = backendMirror;
     const hasLockedLocalDraft = !isDemoPreviewMode(pipeline) && Boolean(value.assetsLocalDraftOnly) && value.localAssetsDraft.length > 0;
     value.assets = hasLockedLocalDraft ? value.localAssetsDraft : backendMirror;
+    if (!isDemoPreviewMode(pipeline) && pipeline?.pipeline_id) {
+      let repairedRunning = false;
+      value.assets = value.assets.map(item => {
+        if (item?.status !== 'running') return item;
+        if (assetImageRuns.has(assetImageRunKey(pipeline.pipeline_id, item.id))) return item;
+        repairedRunning = true;
+        return {...item, status: item.preview ? 'ready' : 'pending'};
+      });
+      if (repairedRunning) {
+        if (hasLockedLocalDraft) value.localAssetsDraft = value.assets;
+        writeWorkspace(pipeline, value);
+      }
+    }
     value.storyboard = value.storyboard && typeof value.storyboard === 'object' ? value.storyboard : {outline: '', shots: [], review: null};
     value.storyboard.shots = Array.isArray(value.storyboard.shots) ? value.storyboard.shots : [];
     value.videoScripts = Array.isArray(value.videoScripts) ? value.videoScripts : [];
@@ -4367,6 +4380,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       return;
     }
     state.assetExtractionError = '';
+    invalidateAssetImageRuns();
     let capturedPipelineId = pipeline.pipeline_id;
     const thisGen = ++state.assetExtractionSeq;
     const controller = new AbortController();
@@ -4550,6 +4564,323 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         state.assetExtraction = null;
       }
       render();
+    }
+  }
+
+  // QIN-811: 即梦 CLI 资产卡片生图、轮询与本地落盘实现（置后以保持历史下拉基线行号不变）
+  const JIMENG_IMAGE_POLL_INTERVAL_MS = 2500;
+  const JIMENG_IMAGE_POLL_MAX_ATTEMPTS = 48;
+  const JIMENG_IMAGE_POLL_TIMEOUT_MS = 120000;
+  const JIMENG_COMPLETED_STATUSES = new Set(['completed', 'succeeded', 'success', 'done', 'finished']);
+  const JIMENG_FAILED_STATUSES = new Set(['failed', 'fail', 'error', 'canceled', 'cancelled', 'rejected', 'interrupted']);
+  const NON_JIMENG_IMAGE_PROTOCOL_ERROR = '当前图片模型协议暂未接入服务端生图，请切换即梦 CLI 或等待通用生图接入';
+  const assetImageRuns = new Map();
+  let assetImageRunSeq = 0;
+  let assetImageScopeGeneration = 0;
+  function assetImageRunKey(pipelineId, assetId) { return `${String(pipelineId || '')}\u0000${String(assetId || '')}`; }
+  function isCurrentAssetImageRun(key, runGeneration, scopeGeneration) {
+    if (scopeGeneration !== assetImageScopeGeneration) return false;
+    const active = assetImageRuns.get(key);
+    return Boolean(active && active.generation === runGeneration);
+  }
+  function clearAssetImageRun(key, runGeneration = null) {
+    const active = assetImageRuns.get(key);
+    if (!active) return;
+    if (runGeneration !== null && active.generation !== runGeneration) return;
+    if (active.timer) window.clearTimeout(active.timer);
+    assetImageRuns.delete(key);
+  }
+  function invalidateAssetImageRuns() {
+    assetImageScopeGeneration += 1;
+    const activeRuns = [...assetImageRuns.values()];
+    assetImageRuns.clear();
+    for (const active of activeRuns) {
+      if (active.timer) window.clearTimeout(active.timer);
+      if (active.pipeline && active.assetId) {
+        rollbackAssetImageState(active.pipeline, active.assetId, active.snapshot, {skipRender: true});
+      }
+      try { active.controller?.abort(); } catch (_) {}
+      try { active.cancel?.(); } catch (_) {}
+    }
+  }
+  function resolveProviderProtocol(selection) {
+    const direct = String(selection?.protocol || '').trim().toLowerCase();
+    if (direct) return direct;
+    const providerId = String(selection?.provider_id || '').trim();
+    if (!providerId) return '';
+    const matched = (state.providers || []).find(
+      item => item && (String(item.provider_id || '') === providerId || String(item.id || '') === providerId)
+    );
+    return String(matched?.protocol || '').trim().toLowerCase();
+  }
+  function extractHttpImageUrl(payload) {
+    const candidates = [
+      payload?.urls?.[0],
+      payload?.url,
+      payload?.images?.[0],
+      (payload?.image_items || [])[0]?.url,
+    ];
+    for (const candidate of candidates) {
+      const value = String(candidate || '').trim();
+      if (/^https?:\/\//i.test(value)) return value;
+    }
+    return '';
+  }
+  function jimengTaskErrorMessage(payload, fallback) {
+    const raw = payload?.raw && typeof payload.raw === 'object' ? payload.raw : null;
+    const msg = payload?.error?.message || payload?.error || payload?.message || raw?.error?.message || raw?.error || raw?.message || '';
+    return String(msg || fallback).trim();
+  }
+  function commitAssetImageState(pipeline, assetId, updater, opts = {}) {
+    const freshData = localData(pipeline);
+    const target = freshData.assets.find(value => value.id === assetId);
+    if (!target) return null;
+    updater(target);
+    writeWorkspace(pipeline, freshData);
+    if (!opts.skipRender && currentPipeline()?.pipeline_id === pipeline?.pipeline_id) {
+      try { render(); } catch (_) {}
+    }
+    return target;
+  }
+  function rollbackAssetImageState(pipeline, assetId, snapshot, opts = {}) {
+    return commitAssetImageState(pipeline, assetId, target => {
+      if (snapshot?.prevPreview) {
+        target.status = 'ready';
+        target.preview = snapshot.prevPreview;
+        target.assetId = snapshot.prevAssetId || '';
+      } else {
+        target.status = 'pending';
+        target.preview = '';
+        target.assetId = '';
+      }
+    }, opts);
+  }
+  async function persistAndCommitJimengImage(pipeline, assetId, itemName, remoteUrl, context, guard) {
+    if (!isCurrentAssetImageRun(guard.key, guard.runGeneration, guard.scopeGeneration)) return false;
+    const projectId = String(context?.project_id || '').trim();
+    if (!projectId) {
+      const committed = commitAssetImageState(pipeline, assetId, target => {
+        target.preview = remoteUrl;
+        target.assetId = '';
+        target.status = 'ready';
+      });
+      if (committed) toast(`${committed.name || itemName} 已生成（未绑定项目，当前仅展示临时外链）`);
+      return Boolean(committed);
+    }
+    try {
+      const persisted = await api('/api/online-image', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({url: remoteUrl, project_id: projectId}),
+        signal: guard.controller.signal,
+      });
+      if (!isCurrentAssetImageRun(guard.key, guard.runGeneration, guard.scopeGeneration)) return false;
+      const localAssetId = String(persisted?.asset_id || '').trim();
+      const outputPath = String(persisted?.output || '').trim();
+      if (!localAssetId && !outputPath) {
+        throw new Error('本地落盘未返回有效本地地址');
+      }
+      const localUrl = localAssetId
+        ? `/api/asset-registry/assets/${encodeURIComponent(localAssetId)}/media`
+        : `/api/download-output?path=${encodeURIComponent(outputPath)}`;
+      const committed = commitAssetImageState(pipeline, assetId, target => {
+        target.assetId = localAssetId;
+        target.preview = localUrl;
+        target.status = 'ready';
+      });
+      if (committed) toast(`${committed.name || itemName} 已生成并落盘到本地项目`);
+      return Boolean(committed);
+    } catch (persistError) {
+      if (!isCurrentAssetImageRun(guard.key, guard.runGeneration, guard.scopeGeneration) || persistError?.name === 'AbortError') {
+        return false;
+      }
+      const reason = String(persistError?.message || '未知错误').trim();
+      const committed = commitAssetImageState(pipeline, assetId, target => {
+        target.preview = remoteUrl;
+        target.assetId = '';
+        target.status = 'ready';
+      });
+      if (committed) {
+        toast(`${committed.name || itemName} 已生成，但本地落盘失败（${reason}），当前仅展示临时外链`, true);
+      }
+      return Boolean(committed);
+    }
+  }
+  function pollJimengImageTask(pipeline, assetId, itemName, submitId, context, snapshot, guard) {
+    return new Promise((resolve, reject) => {
+      const startedAt = Date.now();
+      let attempts = 0;
+      let settled = false;
+      const finishResolve = value => {
+        if (settled) return;
+        settled = true;
+        clearAssetImageRun(guard.key, guard.runGeneration);
+        resolve(value);
+      };
+      const finishReject = error => {
+        if (settled) return;
+        settled = true;
+        clearAssetImageRun(guard.key, guard.runGeneration);
+        reject(error);
+      };
+      const active = assetImageRuns.get(guard.key);
+      if (active && active.generation === guard.runGeneration) {
+        active.submitId = submitId;
+        active.cancel = () => finishResolve(false);
+      }
+      const step = async () => {
+        if (!isCurrentAssetImageRun(guard.key, guard.runGeneration, guard.scopeGeneration)) {
+          finishResolve(false);
+          return;
+        }
+        attempts += 1;
+        try {
+          const snapshotResult = await api(`/api/jimeng/tasks/${encodeURIComponent(submitId)}`, {
+            signal: guard.controller.signal,
+          });
+          if (!isCurrentAssetImageRun(guard.key, guard.runGeneration, guard.scopeGeneration)) {
+            finishResolve(false);
+            return;
+          }
+          const taskStatus = String(snapshotResult?.status || '').trim().toLowerCase();
+          const remoteUrl = extractHttpImageUrl(snapshotResult);
+          if (JIMENG_COMPLETED_STATUSES.has(taskStatus)) {
+            if (!remoteUrl) {
+              throw new Error('即梦生图任务已完成但未返回图片地址');
+            }
+            const ok = await persistAndCommitJimengImage(pipeline, assetId, itemName, remoteUrl, context, guard);
+            finishResolve(ok);
+            return;
+          }
+          if (JIMENG_FAILED_STATUSES.has(taskStatus)) {
+            throw new Error(jimengTaskErrorMessage(snapshotResult, '即梦生图任务失败'));
+          }
+          const elapsed = Date.now() - startedAt;
+          if (attempts >= JIMENG_IMAGE_POLL_MAX_ATTEMPTS || elapsed >= JIMENG_IMAGE_POLL_TIMEOUT_MS) {
+            throw new Error('即梦生图轮询超时，请稍后重试');
+          }
+          const entry = assetImageRuns.get(guard.key);
+          if (!entry || entry.generation !== guard.runGeneration || guard.scopeGeneration !== assetImageScopeGeneration) {
+            finishResolve(false);
+            return;
+          }
+          entry.timer = window.setTimeout(() => { void step(); }, JIMENG_IMAGE_POLL_INTERVAL_MS);
+        } catch (error) {
+          if (!isCurrentAssetImageRun(guard.key, guard.runGeneration, guard.scopeGeneration) || error?.name === 'AbortError') {
+            finishResolve(false);
+            return;
+          }
+          rollbackAssetImageState(pipeline, assetId, snapshot);
+          toast(error?.message || '即梦生图失败', true);
+          const handledError = error instanceof Error ? error : new Error(String(error || '即梦生图失败'));
+          handledError._jimengHandled = true;
+          finishReject(handledError);
+        }
+      };
+      const entry = assetImageRuns.get(guard.key);
+      if (!entry || entry.generation !== guard.runGeneration || guard.scopeGeneration !== assetImageScopeGeneration) {
+        finishResolve(false);
+        return;
+      }
+      entry.timer = window.setTimeout(() => { void step(); }, JIMENG_IMAGE_POLL_INTERVAL_MS);
+    });
+  }
+  async function qin811AssetGenerate(pipeline, assetId, options = {}) {
+    const data = localData(pipeline);
+    const item = data.assets.find(value => value.id === assetId);
+    if (!item) throw new Error('未找到对应资产卡片');
+    const selection = selectedProviderModel(pipeline, 'asset_image', 'image');
+    if (!selection.provider_id || !selection.model) throw new Error('请先选择图片模型');
+    const protocol = resolveProviderProtocol(selection);
+    if (protocol !== 'jimeng') {
+      const protocolError = new Error(NON_JIMENG_IMAGE_PROTOCOL_ERROR);
+      if (!item.preview && item.status !== 'pending') {
+        commitAssetImageState(pipeline, assetId, target => { target.status = 'pending'; });
+      }
+      toast(protocolError.message, true);
+      if (options.rethrow) throw protocolError;
+      return false;
+    }
+    const key = assetImageRunKey(pipeline?.pipeline_id, assetId);
+    if (assetImageRuns.has(key)) return false;
+    const snapshot = {
+      prevStatus: String(item.status || 'pending'),
+      prevPreview: String(item.preview || ''),
+      prevAssetId: String(item.assetId || ''),
+    };
+    const itemName = String(item.name || assetId);
+    const promptText = String(item.prompt || '').trim();
+    const runGeneration = ++assetImageRunSeq;
+    const scopeGeneration = assetImageScopeGeneration;
+    const controller = new AbortController();
+    const guard = {key, runGeneration, scopeGeneration, controller};
+    assetImageRuns.set(key, {
+      generation: runGeneration,
+      controller,
+      timer: 0,
+      pipeline,
+      pipelineId: String(pipeline?.pipeline_id || ''),
+      assetId: String(assetId || ''),
+      snapshot,
+      submitId: '',
+      cancel: null,
+    });
+    commitAssetImageState(pipeline, assetId, target => { target.status = 'running'; });
+    try {
+      const context = contextParams(pipeline, stageFor(pipeline, 'assets'));
+      const result = await api('/api/jimeng/images/generate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          prompt: promptText,
+          provider_id: selection.provider_id,
+          model: selection.model,
+          aspect_ratio: '1:1',
+          poll_seconds: 0,
+        }),
+        signal: controller.signal,
+      });
+      if (!isCurrentAssetImageRun(key, runGeneration, scopeGeneration)) {
+        clearAssetImageRun(key, runGeneration);
+        return false;
+      }
+      const taskStatus = String(result?.status || '').trim().toLowerCase();
+      const remoteUrl = extractHttpImageUrl(result);
+      if (JIMENG_FAILED_STATUSES.has(taskStatus)) {
+        throw new Error(jimengTaskErrorMessage(result, '即梦生图任务提交失败'));
+      }
+      if (JIMENG_COMPLETED_STATUSES.has(taskStatus)) {
+        if (!remoteUrl) throw new Error('即梦生图任务已完成但未返回图片地址');
+        const ok = await persistAndCommitJimengImage(pipeline, assetId, itemName, remoteUrl, context, guard);
+        clearAssetImageRun(key, runGeneration);
+        return ok;
+      }
+      if (remoteUrl && !result?.submit_id) {
+        const ok = await persistAndCommitJimengImage(pipeline, assetId, itemName, remoteUrl, context, guard);
+        clearAssetImageRun(key, runGeneration);
+        return ok;
+      }
+      const submitId = String(result?.submit_id || '').trim();
+      if (submitId) {
+        toast(`${itemName} 已提交即梦生图，正在轮询结果...`);
+        return await pollJimengImageTask(pipeline, assetId, itemName, submitId, context, snapshot, guard);
+      }
+      throw new Error('即梦生图未返回图片地址或任务编号');
+    } catch (error) {
+      if (error?._jimengHandled) {
+        clearAssetImageRun(key, runGeneration);
+        if (options.rethrow) throw error;
+        return false;
+      }
+      if (!isCurrentAssetImageRun(key, runGeneration, scopeGeneration) || error?.name === 'AbortError') {
+        clearAssetImageRun(key, runGeneration);
+        return false;
+      }
+      clearAssetImageRun(key, runGeneration);
+      rollbackAssetImageState(pipeline, assetId, snapshot);
+      toast(error?.message || '图片生成失败', true);
+      if (options.rethrow) throw error;
+      return false;
     }
   }
 
