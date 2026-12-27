@@ -922,3 +922,117 @@ def test_project_workflow_output_asset_source_roundtrip_in_browser(monkeypatch, 
         page.reload(wait_until='networkidle')
         page.wait_for_function('(id) => state.activeTaskId === id', arg=job_id)
         assert errors == []
+
+
+def test_qin_804_topbar_theme_and_workflow_cf_four_viewports(monkeypatch, tmp_path):
+    """QIN-804: 四宽(724/900/1440/1920)×双主题(dark/light)顶栏主题按钮与工作流 CF 控件零裁切零重叠及交互实测。"""
+    monkeypatch.setattr('gw.god_workflow.routes._comfy_operation', lambda *args: {'status': 'offline', 'highlight': False})
+    measure_js = """() => {
+      const parseRgb = (s) => {
+        const m = String(s || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+      };
+      const lum = ([r, g, b]) => {
+        const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const contrast = (fg, bg) => {
+        const l1 = lum(fg), l2 = lum(bg);
+        return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
+      };
+      const rectOf = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { l: Number(r.left.toFixed(1)), r: Number(r.right.toFixed(1)), t: Number(r.top.toFixed(1)), b: Number(r.bottom.toFixed(1)), w: Number(r.width.toFixed(1)), h: Number(r.height.toFixed(1)) };
+      };
+      const vw = window.innerWidth;
+      const topbar = document.querySelector('.topbar-master-deck');
+      const slot = document.querySelector('.topbar-master-deck .recessed-deck-slot');
+      const nav = document.getElementById('navPillsGroup');
+      const themeBtn = document.getElementById('topbarThemeToggleBtn');
+      const trashBtn = document.getElementById('topbarUnifiedTrashBtn');
+      const avatar = document.querySelector('.topbar-master-deck .hw-avatar-keycap');
+      const themeFg = themeBtn ? parseRgb(getComputedStyle(themeBtn).color) : [0, 0, 0];
+      const themeBg = themeBtn ? parseRgb(getComputedStyle(themeBtn).backgroundColor) : [0, 0, 0];
+      const slotBg = slot ? parseRgb(getComputedStyle(slot).backgroundColor) : [12, 14, 18];
+      const effectiveThemeBg = (themeBg[0] + themeBg[1] + themeBg[2] === 0 && getComputedStyle(themeBtn).backgroundColor.includes('0)')) ? slotBg : themeBg;
+      const toolbar = document.querySelector('.canvas-toolbar');
+      const cfCtrl = document.querySelector('.gw-workflow-cf-control');
+      const cfLabel = document.querySelector('.gw-workflow-cf-label');
+      const cfToggle = document.querySelector('[data-gw-comfy-toggle]');
+      const taskBtn = document.getElementById('btnViewTaskDrawer');
+      const importBtn = document.getElementById('btnImportComfyUi');
+      const cfFg = cfLabel ? parseRgb(getComputedStyle(cfLabel).color) : null;
+      const toolbarBg = toolbar ? parseRgb(getComputedStyle(toolbar).backgroundColor) : null;
+      return {
+        vw,
+        theme: document.documentElement.getAttribute('data-theme'),
+        topbarCfCount: topbar ? topbar.querySelectorAll('[data-gw-comfy-toggle]').length : -1,
+        docCfCount: document.querySelectorAll('[data-gw-comfy-toggle]').length,
+        nav: rectOf(nav),
+        themeBtn: rectOf(themeBtn),
+        trashBtn: rectOf(trashBtn),
+        avatar: rectOf(avatar),
+        themeContrast: contrast(themeFg, effectiveThemeBg),
+        toolbar: toolbar ? { ...rectOf(toolbar), clientW: toolbar.clientWidth, scrollW: toolbar.scrollWidth } : null,
+        cfCtrl: rectOf(cfCtrl),
+        cfToggle: rectOf(cfToggle),
+        taskBtn: rectOf(taskBtn),
+        importBtn: rectOf(importBtn),
+        cfContrast: (cfFg && toolbarBg) ? contrast(cfFg, toolbarBg) : null,
+      };
+    }"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _):
+        # 1) 首页点击切换 + 冷读 + 设置页双向同步
+        page.set_viewport_size({'width': 1440, 'height': 900})
+        goto_ready(page, base + '/')
+        assert page.locator('#topbarThemeToggleBtn').get_attribute('aria-pressed') == 'true'
+        page.locator('#topbarThemeToggleBtn').click()
+        page.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'light'")
+        assert page.evaluate("() => localStorage.getItem('studio_theme')") == 'light'
+        assert page.locator('#topbarThemeToggleBtn').get_attribute('aria-pressed') == 'false'
+        page.reload(wait_until='networkidle')
+        assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == 'light'
+        assert page.locator('#topbarThemeToggleBtn').get_attribute('aria-pressed') == 'false'
+
+        goto_ready(page, base + '/static/pages/settings.html')
+        assert page.locator('#themeToggle').get_attribute('aria-pressed') == 'false'
+        page.locator('#themeToggle').click()
+        page.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'dark'")
+        assert page.locator('#topbarThemeToggleBtn').get_attribute('aria-pressed') == 'true'
+
+        # 2) 四宽 × 双主题 × 三页面（初始 scrollLeft=0 零手动滚动）
+        rows = []
+        for width in (724, 900, 1440, 1920):
+            page.set_viewport_size({'width': width, 'height': 900})
+            for theme in ('dark', 'light'):
+                for route in ('/', '/static/pages/workflow.html', '/static/pages/settings.html'):
+                    goto_ready(page, base + route)
+                    page.evaluate('(t) => window.StudioTheme.set(t, true)', theme)
+                    page.wait_for_function('(t) => document.documentElement.getAttribute("data-theme") === t', arg=theme)
+                    m = page.evaluate(measure_js)
+                    rows.append({'route': route, **m})
+                    assert m['topbarCfCount'] == 0, f'{route}@{width}/{theme} 顶栏不得含 CF 开关'
+                    assert m['themeBtn'] is not None and m['trashBtn'] is not None
+                    assert m['themeBtn']['r'] <= m['trashBtn']['l'] + 1, f'{route}@{width}/{theme} 主题按钮应在回收站左侧'
+                    assert m['themeBtn']['l'] >= 0 and m['themeBtn']['r'] <= width + 1, f'{route}@{width}/{theme} 主题按钮溢出视口: {m["themeBtn"]}'
+                    assert m['trashBtn']['r'] <= width + 1, f'{route}@{width}/{theme} 回收站溢出视口: {m["trashBtn"]}'
+                    if m['avatar']:
+                        assert m['avatar']['r'] <= width + 1, f'{route}@{width}/{theme} 头像溢出视口: {m["avatar"]}'
+                    if m['nav']:
+                        assert m['nav']['r'] <= m['themeBtn']['l'] + 1, f'{route}@{width}/{theme} 导航胶囊与主题按钮重叠'
+                    assert m['themeContrast'] >= 4.5, f'{route}@{width}/{theme} 主题按钮对比度不足: {m["themeContrast"]}'
+                    if route == '/static/pages/workflow.html':
+                        assert m['docCfCount'] == 1
+                        assert m['cfToggle'] is not None and m['toolbar'] is not None
+                        assert m['toolbar']['scrollW'] <= m['toolbar']['clientW'] + 2, f'workflow@{width}/{theme} 工具栏横向溢出: {m["toolbar"]}'
+                        assert m['cfToggle']['r'] <= m['toolbar']['r'] + 1, f'workflow@{width}/{theme} CF 开关超出工具栏右界: {m["cfToggle"]} vs {m["toolbar"]}'
+                        if width >= 1440:
+                            assert m['cfToggle']['r'] <= width + 1, f'workflow@{width}/{theme} CF 开关超出视口: {m["cfToggle"]}'
+                            assert m['importBtn']['r'] <= width + 1, f'workflow@{width}/{theme} 导入按钮超出视口: {m["importBtn"]}'
+                        assert m['cfContrast'] >= 4.5, f'workflow@{width}/{theme} CF 标签对比度不足: {m["cfContrast"]}'
+                    else:
+                        assert m['docCfCount'] == 0, f'{route}@{width}/{theme} 非工作流页不得含 CF 开关'
+
+        print('QIN804_MATRIX_JSON=' + json.dumps(rows, ensure_ascii=False))
+        assert errors == []

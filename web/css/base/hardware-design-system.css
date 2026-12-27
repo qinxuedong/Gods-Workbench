@@ -1299,26 +1299,6 @@ table tbody td {
     max-width: calc(100% - 920px);
   }
 }
-@media (max-width: 1200px) {
-  .topbar-master-deck .recessed-deck-slot > #navPillsGroup,
-  .topbar-master-deck .recessed-deck-slot > div:first-child {
-    max-width: calc(100% - 168px);
-  }
-  .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
-  .topbar-master-deck .recessed-deck-slot > div:last-child {
-    max-width: 156px;
-    gap: 8px;
-  }
-}
-@media (max-width: 960px) {
-  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > #navPillsGroup {
-    max-width: calc(100% - 148px);
-  }
-  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > .gw-shell-right {
-    max-width: 136px;
-    gap: 8px;
-  }
-}
 @media (max-width: 1450px) {
   /* 无语义 class 的旧版页面把 RAM 表放在上层最右组；收起该装饰组，确保日期完整可见。 */
   .topbar-master-deck > div:nth-child(4) > div:last-child > div:first-child {
@@ -1425,6 +1405,56 @@ table tbody td {
  body.gw-shell { padding-inline:8px !important; }
  .topbar-master-deck { flex-shrink:0; }
  .topbar-master-deck > .flex { gap:16px; }
+}
+/* QIN-804: 窄屏顶栏槽位约束在视口宽度内，确保主题切换、回收站、头像三枚按钮初始即可见无裁切，导航胶囊在左区独立横向滚动。 */
+@media (max-width: 1200px) {
+  .topbar-master-deck .recessed-deck-slot {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+  .topbar-master-deck .recessed-deck-slot > #navPillsGroup,
+  .topbar-master-deck .recessed-deck-slot > div:first-child,
+  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > #navPillsGroup {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: calc(100% - 140px) !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+  }
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
+  .topbar-master-deck .recessed-deck-slot > div:last-child,
+  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > .gw-shell-right {
+    flex: 0 0 auto !important;
+    max-width: 132px !important;
+    margin-left: auto !important;
+    gap: 6px !important;
+  }
+}
+/* QIN-804: 工作流画布工具栏允许紧凑排版与折行，确保导入 ComfyUI、任务面板与 CF 开关在 1440/1920 及窄屏均完整落于工具栏可视盒内无裁切。 */
+html body[data-gw-page="workflow"] .workflow-workbench .canvas-toolbar {
+  height: auto !important;
+  min-height: 42px;
+  padding: 4px 8px !important;
+  gap: 6px 8px !important;
+  flex-wrap: wrap !important;
+  justify-content: space-between !important;
+  overflow-x: visible !important;
+  overflow-y: visible !important;
+}
+html body[data-gw-page="workflow"] .workflow-workbench .canvas-toolbar > div:first-child {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  gap: 8px !important;
+}
+html body[data-gw-page="workflow"] .workflow-workbench .canvas-toolbar > div:last-child {
+  flex: 0 1 auto !important;
+  flex-wrap: wrap !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  gap: 4px !important;
 }
 
 /* 闭合浮窗不进入键盘序列；窗口内部长表单独立滚动。 */
