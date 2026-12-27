@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1178,
+  "authorization_basis": "GitHub Issue #1178 (QIN-812), 后端补齐通用 HTTP API 图片生成服务端代理路由并接入剧集资产生成分流，2026-12-27",
+  "files": [
+    "gw/api/routes_ai.py",
+    "gw/settings/execution_config.py",
+    "gw/media/repository.py",
+    "web/js/modules/episode-pipeline.js",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/assets/test_qin_812_generic_image_generation_proxy.py",
+    "tests/frontend/qin-812-episode-asset-generate-api-proxy.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1178.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-812 (#1178) 补齐 POST /api/ai/images/generate 通用 HTTP API 图片生成服务端代理路由、项目媒体分桶落盘与注册失败回滚清理，并接入剧集资产生成多协议分流；未修改基础卫生账本、CI、lock 或二进制资产。"
+}

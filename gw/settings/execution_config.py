@@ -86,6 +86,8 @@ class RuntimeProvider:
     video_models: tuple[str, ...] | None = None
     credential_revision: int | None = None
     has_api_key: bool | None = None
+    image_request_mode: str = "openai"
+    image_generation_endpoint: str = ""
 
 
 def _unique_object(pairs):
@@ -273,6 +275,8 @@ def load_provider_runtime() -> dict[str, RuntimeProvider]:
             video_models=video_models,
             credential_revision=snapshot.revision,
             has_api_key=bool(item.get("has_key")),
+            image_request_mode=str(item.get("image_request_mode") or "openai").strip() or "openai",
+            image_generation_endpoint=str(item.get("image_generation_endpoint") or "").strip(),
         )
     return providers
 

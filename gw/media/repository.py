@@ -2986,19 +2986,28 @@ def persist_project_media_output(
         episode_code=episode_code,
         create=True,
     )
+    existed = target_path.exists()
     size = storage.write_file_atomic(target_path, raw_bytes)
     digest = hashlib.sha256(raw_bytes).hexdigest()
-    asset = asset_repo.register_project_media_asset(
-        project_id=project_id,
-        bucket=bucket,
-        display_path=relative_path,
-        name=name or target_path.name,
-        kind=kind,
-        size_bytes=size,
-        sha256=digest,
-        episode_code=episode_code,
-        metadata=metadata,
-    )
+    try:
+        asset = asset_repo.register_project_media_asset(
+            project_id=project_id,
+            bucket=bucket,
+            display_path=relative_path,
+            name=name or target_path.name,
+            kind=kind,
+            size_bytes=size,
+            sha256=digest,
+            episode_code=episode_code,
+            metadata=metadata,
+        )
+    except Exception:
+        if not existed:
+            try:
+                target_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
     return {
         "asset_id": asset["asset_id"],
         "project_id": project_id,
@@ -3266,6 +3275,75 @@ def _guard_url(url: str) -> None:
             raise CleanroomException(
                 403, "SSRF_BLOCKED", "该地址属于受限网段，已拒绝请求"
             )
+
+
+def detect_image_format(data: bytes) -> tuple[str, str] | None:
+    """按文件魔数识别合法图片格式，返回 (扩展名, MIME)；非法返回 None。"""
+    if not data:
+        return None
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif", "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return None
+
+
+def download_remote_image_bytes(
+    url: str, *, timeout: float = 20.0
+) -> tuple[bytes, str]:
+    """在 SSRF 守卫与 16MB 上限下抓回远端图片字节，禁止重定向。"""
+    clean_url = str(url or "").strip()
+    if not clean_url:
+        raise CleanroomException(502, "UPSTREAM_INVALID_IMAGE", "上游未返回有效图片地址")
+    _guard_url(clean_url)
+    try:
+        import httpx
+    except Exception:
+        raise CleanroomException(
+            503, "HTTPX_NOT_AVAILABLE", "未安装 httpx，无法抓取远端图片"
+        ) from None
+    try:
+        with httpx.Client(
+            timeout=httpx.Timeout(float(timeout), connect=10.0),
+            follow_redirects=False,
+            trust_env=False,
+        ) as client:
+            with client.stream(
+                "GET", clean_url, headers={"User-Agent": "Gods-Workbench/cleanroom"}
+            ) as response:
+                if 300 <= response.status_code < 400:
+                    raise CleanroomException(
+                        502, "UPSTREAM_INVALID_IMAGE", "远端图片返回未授权重定向，已拒绝抓取"
+                    )
+                if not 200 <= response.status_code < 300:
+                    raise CleanroomException(
+                        502, "UPSTREAM_INVALID_IMAGE", "远端图片下载失败"
+                    )
+                content_type = response.headers.get("content-type") or ""
+                content = bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    if len(content) + len(chunk) > MAX_REMOTE_BYTES:
+                        raise CleanroomException(
+                            413, "PAYLOAD_TOO_LARGE", "远端图片超过16MB上限"
+                        )
+                    content.extend(chunk)
+    except CleanroomException:
+        raise
+    except httpx.TimeoutException:
+        raise CleanroomException(
+            504, "UPSTREAM_TIMEOUT", "抓取上游生成图片超时"
+        ) from None
+    except Exception:
+        raise CleanroomException(
+            502, "UPSTREAM_CONNECTION_FAILED", "抓取上游生成图片失败"
+        ) from None
+    if not content:
+        raise CleanroomException(502, "UPSTREAM_INVALID_IMAGE", "远端图片内容为空")
+    return bytes(content), content_type
 
 
 def fetch_remote_image(payload: dict[str, Any]) -> dict[str, Any]:
