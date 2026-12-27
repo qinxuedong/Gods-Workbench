@@ -168,10 +168,13 @@ test('CF 定期探测更新真实高亮，失败关闭但不冒充停止成功',
   assert.equal(h.toggle.disabled, false);
 });
 
-test('共享与静态顶栏不再含 POST 控件，CF 固定原黄色', () => {
+test('共享与静态顶栏不再含 POST 控件，CF 迁至工作流工具栏并保留暗色原黄色', () => {
   const shell = read('web/js/core/workbench-shell.js');
+  const baseCss = read('web/css/base/hardware-design-system.css');
   assert.doesNotMatch(shell, />POST<|POST 开关/);
-  assert.match(shell, /text-\[#dfc384\].*?>CF<\/span>/);
+  assert.doesNotMatch(shell, />CF<\/span>/);
+  assert.match(html, /gw-workflow-cf-label[^>]*>CF<\/span>/);
+  assert.match(baseCss, /\.gw-workflow-cf-label\s*\{[^}]*color:#dfc384/);
   for (const page of ['index','projects','production','storyboard']) assert.doesNotMatch(read(`web/pages/${page}.html`), />POST<|>PRE</);
 });
 test('CF 认证未就绪不发送任何业务请求', async () => {

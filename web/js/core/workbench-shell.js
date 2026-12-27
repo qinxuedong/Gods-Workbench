@@ -460,7 +460,7 @@
     const right = deck.querySelector(':scope > .gw-shell-right') || document.createElement('div');
     const needsMarkup = !right.classList.contains('gw-shell-right');
     right.className = 'gw-shell-right';
-    right.innerHTML = '<div class="gw-shell-fader"><span>FLUX</span><div class="hw-fader-track-horizontal gw-shell-fader-track"><div class="hw-fader-glow-bar" data-gw-gpu-util-fill style="width:0%"></div><div class="hw-fader-thumb-3d" data-gw-gpu-util-thumb style="left:0%"></div></div><span class="text-amber-300" data-gw-gpu-util title="真实数据源：GET /api/observability/health 的 gpu_telemetry（读取中）">读取中…</span></div><div class="gw-shell-fader"><span>VRAM</span><div class="hw-fader-track-horizontal gw-shell-fader-track"><div class="hw-fader-glow-bar" data-gw-gpu-vram-fill style="width:0%;background:linear-gradient(90deg,#38bdf8,#2dd4bf)"></div><div class="hw-fader-thumb-3d" data-gw-gpu-vram-thumb style="left:0%"></div></div><span class="text-amber-300" data-gw-gpu-vram title="真实数据源：GET /api/observability/health 的 gpu_telemetry（读取中）">读取中…</span></div><span class="h-4 w-px bg-white/10"></span><span class="gw-type-body-md font-mono text-[#dfc384]">CF</span><button type="button" class="hw-slide-toggle" data-gw-comfy-toggle data-gw-comfy-status="untested" aria-pressed="false" aria-label="切换 CF 后台控制（当前未检测）" title="CF 未检测；点击后台启动"><div class="hw-slide-peg"></div></button><span class="h-4 w-px bg-white/10"></span><button type="button" id="topbarUnifiedTrashBtn" class="gw-shell-trash btn-hw-round" title="统一回收站" aria-label="打开统一回收站"><span class="btn-hw-round-inner"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></span><span id="topbarTrashBadge" class="gw-shell-trash-badge" hidden>0</span></button><div class="h-4 w-px bg-white/10"></div><div class="hw-avatar-keycap btn-hw-round" title="认证状态未接入：点击打开认证中心查看真实登录状态" role="button" tabindex="0" aria-label="打开认证中心" data-gw-identity="unverified"><div class="hw-avatar-keycap-inner btn-hw-round-inner"><i data-lucide="shield-check" class="w-4 h-4 text-[#eddab3]"></i></div><span class="hw-avatar-keycap-status"></span></div>';
+    right.innerHTML = '<div class="gw-shell-fader"><span>FLUX</span><div class="hw-fader-track-horizontal gw-shell-fader-track"><div class="hw-fader-glow-bar" data-gw-gpu-util-fill style="width:0%"></div><div class="hw-fader-thumb-3d" data-gw-gpu-util-thumb style="left:0%"></div></div><span class="text-amber-300" data-gw-gpu-util title="真实数据源：GET /api/observability/health 的 gpu_telemetry（读取中）">读取中…</span></div><div class="gw-shell-fader"><span>VRAM</span><div class="hw-fader-track-horizontal gw-shell-fader-track"><div class="hw-fader-glow-bar" data-gw-gpu-vram-fill style="width:0%;background:linear-gradient(90deg,#38bdf8,#2dd4bf)"></div><div class="hw-fader-thumb-3d" data-gw-gpu-vram-thumb style="left:0%"></div></div><span class="text-amber-300" data-gw-gpu-vram title="真实数据源：GET /api/observability/health 的 gpu_telemetry（读取中）">读取中…</span></div><span class="h-4 w-px bg-white/10"></span><button type="button" id="topbarThemeToggleBtn" class="gw-shell-theme-toggle btn-hw-round" data-gw-theme-toggle data-gw-theme="dark" aria-pressed="true" aria-label="切换全局主题（当前暗色，点击切换为亮色）" title="当前暗色主题；点击切换为亮色"><span class="btn-hw-round-inner"><i data-lucide="moon" class="w-3.5 h-3.5"></i></span></button><span class="h-4 w-px bg-white/10"></span><button type="button" id="topbarUnifiedTrashBtn" class="gw-shell-trash btn-hw-round" title="统一回收站" aria-label="打开统一回收站"><span class="btn-hw-round-inner"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></span><span id="topbarTrashBadge" class="gw-shell-trash-badge" hidden>0</span></button><div class="h-4 w-px bg-white/10"></div><div class="hw-avatar-keycap btn-hw-round" title="认证状态未接入：点击打开认证中心查看真实登录状态" role="button" tabindex="0" aria-label="打开认证中心" data-gw-identity="unverified"><div class="hw-avatar-keycap-inner btn-hw-round-inner"><i data-lucide="shield-check" class="w-4 h-4 text-[#eddab3]"></i></div><span class="hw-avatar-keycap-status"></span></div>';
     if (needsMarkup) {
       [...deck.children].forEach(child => {
         if (child !== nav && child !== right) child.remove();
@@ -478,6 +478,7 @@
         window.HardwareDeck.applyGpuTelemetry(window.HardwareDeck.lastGpuCheck || null);
       }
     } catch (e) {}
+    syncTopbarThemeButton();
     if (window.lucide?.createIcons) window.lucide.createIcons();
   }
   function injectTrash() {
@@ -519,10 +520,96 @@
     });
   }
 
+  function readCurrentTheme() {
+    try {
+      if (window.StudioTheme && typeof window.StudioTheme.get === 'function') {
+        return window.StudioTheme.get() === 'light' ? 'light' : 'dark';
+      }
+    } catch (e) {}
+    const attrTheme = document.documentElement?.getAttribute?.('data-theme');
+    if (attrTheme === 'light' || attrTheme === 'dark') return attrTheme;
+    try {
+      const stored = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || localStorage.getItem('theme');
+      if (stored === 'light' || stored === 'dark') return stored;
+    } catch (e) {}
+    return 'dark';
+  }
+
+  function syncTopbarThemeButton(theme) {
+    const current = (theme === 'light' || theme === 'dark') ? theme : readCurrentTheme();
+    const isDark = current === 'dark';
+    const iconName = isDark ? 'moon' : 'sun';
+    const ariaLabel = isDark
+      ? '切换全局主题（当前暗色，点击切换为亮色）'
+      : '切换全局主题（当前亮色，点击切换为暗色）';
+    const title = isDark
+      ? '当前暗色主题；点击切换为亮色'
+      : '当前亮色主题；点击切换为暗色';
+    let iconChanged = false;
+    document.querySelectorAll('[data-gw-theme-toggle]').forEach(button => {
+      button.dataset.gwTheme = current;
+      button.classList.toggle('is-dark', isDark);
+      button.classList.toggle('is-light', !isDark);
+      button.setAttribute('aria-pressed', String(isDark));
+      button.setAttribute('aria-label', ariaLabel);
+      button.title = title;
+      const inner = button.querySelector('.btn-hw-round-inner');
+      if (inner && inner.dataset.gwThemeIcon !== iconName) {
+        inner.dataset.gwThemeIcon = iconName;
+        inner.innerHTML = `<i data-lucide="${iconName}" class="w-3.5 h-3.5"></i>`;
+        iconChanged = true;
+      }
+    });
+    if (iconChanged && window.lucide?.createIcons) {
+      window.lucide.createIcons();
+    }
+  }
+
+  function toggleTopbarTheme() {
+    const current = readCurrentTheme();
+    if (!window.StudioTheme || typeof window.StudioTheme.set !== 'function') {
+      syncTopbarThemeButton(current);
+      notifyComfy('主题切换失败：主题服务不可用，请刷新页面后重试', true);
+      return false;
+    }
+    const next = current === 'dark' ? 'light' : 'dark';
+    try {
+      window.StudioTheme.set(next, true);
+      syncTopbarThemeButton(next);
+      return true;
+    } catch (error) {
+      syncTopbarThemeButton(current);
+      notifyComfy(`主题切换失败：${error?.message || '无法写入本地存储，请检查浏览器存储权限'}`, true);
+      return false;
+    }
+  }
+
+  function bindTopbarThemeToggle() {
+    syncTopbarThemeButton();
+    if (window.__gwTopbarThemeBound) return;
+    window.__gwTopbarThemeBound = true;
+    document.addEventListener('click', event => {
+      const button = event.target?.closest?.('#topbarThemeToggleBtn, [data-gw-theme-toggle]');
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggleTopbarTheme();
+    });
+    window.addEventListener('studio-theme-change', event => {
+      syncTopbarThemeButton(event?.detail?.theme);
+    });
+    window.addEventListener('storage', event => {
+      if (!event || ['studio_theme', 'canvas_theme', 'theme'].includes(event.key)) {
+        syncTopbarThemeButton();
+      }
+    });
+  }
+
   let comfyBusy = false;
   let comfyLastState = null;
   let comfyLastFailure = null;
   let comfyPollTimer = null;
+  let comfyStateGeneration = 0;
   const activeComfyProbeReasons = new Set();
 
   function ensureComfyPolling() {
@@ -594,7 +681,7 @@
       }
       toggle.title = title;
       const label = toggle.previousElementSibling;
-      if (label && label.textContent.trim() === 'CF') label.classList.add('text-[#dfc384]');
+      if (label && label.textContent.trim() === 'CF') label.classList.add('gw-workflow-cf-label');
     });
   }
   async function readComfyState() {
@@ -614,8 +701,10 @@
       return;
     }
     comfyBusy = true;
+    const gen = ++comfyStateGeneration;
     try {
       const data = await readComfyState();
+      if (gen !== comfyStateGeneration) return;
       renderComfyState(data);
       const failure = data.code === 'COMFY_START_FAILED' ? `${data.code}:${data.exit_code}` : null;
       if (failure && failure !== comfyLastFailure) notifyComfy(data.message || 'CF 启动进程已退出，请检查本地启动环境', true);
@@ -627,6 +716,7 @@
       }
     }
     catch (error) {
+      if (gen !== comfyStateGeneration) return;
       renderComfyState({status:'unknown', highlight:false});
       document.querySelectorAll('[data-gw-comfy-toggle]').forEach(t => { t.title = `CF 状态未知：${error.message || '读取失败'}；点击重试控制`; });
       if (activeComfyProbeReasons.has('starting')) {
@@ -647,6 +737,7 @@
     if (comfyBusy) { notifyComfy('CF 正在读取状态或执行控制，请稍后重试', false); return; }
     window.GWAuthGate?.paused?.delete('/api/god_workflow/comfy-control');
     comfyBusy = true;
+    comfyStateGeneration += 1;
     document.querySelectorAll('[data-gw-comfy-toggle]').forEach(t => { t.disabled = false; t.setAttribute('aria-busy', 'true'); });
     try {
       // 点击前重新读服务端，不能以按钮残留样式决定启动/停止。
@@ -1470,6 +1561,7 @@
     loadGlobalAgentDrawer();
     bindGlobalAgentSurface();
     standardRightDeck();
+    bindTopbarThemeToggle();
     bindComfyControl();
     injectTrash();
     bindTopbarStatus(document);

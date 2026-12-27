@@ -476,6 +476,13 @@
 .gw-shell-trash .hw-mini-knob-inner { width:20px; height:20px; }
 .gw-shell-trash .gw-shell-trash-badge { position:absolute; top:0; right:-2px; min-width:20px; min-height:20px; padding:0 3px; border-radius:99px; background:#ef4444; color:#fff; border:1px solid #08090d; font:700 var(--gw-type-body-sm)/var(--gw-leading-body-sm) var(--gw-font-mono); text-align:center; }
 .gw-shell-trash:focus-visible { outline:2px solid #dfc384; outline-offset:2px; }
+.gw-shell-theme-toggle { position:relative; width:36px; height:36px; display:flex; align-items:center; justify-content:center; color:#dfc384; flex:0 0 36px; }
+.gw-shell-theme-toggle:focus-visible { outline:2px solid #dfc384; outline-offset:2px; }
+html[data-theme="light"] body .gw-shell-theme-toggle { color:#6b4c14; }
+html[data-theme="light"] body .gw-shell-theme-toggle:focus-visible { outline-color:#6b4c14; }
+.gw-workflow-cf-control { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; white-space:nowrap; }
+.gw-workflow-cf-label { color:#dfc384; font-weight:700; letter-spacing:0.04em; line-height:1; }
+html[data-theme="light"] body .gw-workflow-cf-label { color:#5a3e0e; }
 .gw-shell-right { display:flex; align-items:center; gap:12px; flex:0 0 auto; height:44px; }
 .gw-shell-right .gw-shell-fader { display:flex; align-items:center; gap:8px; font:700 var(--gw-type-body-sm)/1 var(--gw-font-mono); color:#94a3b8; }
 .gw-shell-right .gw-shell-fader-track { width:96px; height:6px; }
@@ -1269,7 +1276,9 @@ table tbody td {
   opacity: 1;
 }
 .topbar-master-deck .recessed-deck-slot > .gw-shell-right #topbarUnifiedTrashBtn,
-.topbar-master-deck .recessed-deck-slot > div:last-child > #topbarUnifiedTrashBtn {
+.topbar-master-deck .recessed-deck-slot > div:last-child > #topbarUnifiedTrashBtn,
+.topbar-master-deck .recessed-deck-slot > .gw-shell-right #topbarThemeToggleBtn,
+.topbar-master-deck .recessed-deck-slot > div:last-child > #topbarThemeToggleBtn {
   position: static !important;
   display: flex !important;
   width: auto !important;
@@ -1280,7 +1289,7 @@ table tbody td {
   z-index: auto !important;
 }
 @media (max-width: 1700px) {
-  /* 低宽度时仅收起非必要的 FLUX/VRAM 推子，保留导航、回收站、模式切换和身份键帽。 */
+  /* 低宽度时仅收起非必要的 FLUX/VRAM 推子，保留导航、主题切换、回收站和身份键帽。 */
   .topbar-master-deck .recessed-deck-slot > .gw-shell-right .gw-shell-fader,
   .topbar-master-deck .recessed-deck-slot > div:last-child .gw-shell-fader {
     display: none !important;
@@ -1288,6 +1297,26 @@ table tbody td {
   .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
   .topbar-master-deck .recessed-deck-slot > div:last-child {
     max-width: calc(100% - 920px);
+  }
+}
+@media (max-width: 1200px) {
+  .topbar-master-deck .recessed-deck-slot > #navPillsGroup,
+  .topbar-master-deck .recessed-deck-slot > div:first-child {
+    max-width: calc(100% - 168px);
+  }
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
+  .topbar-master-deck .recessed-deck-slot > div:last-child {
+    max-width: 156px;
+    gap: 8px;
+  }
+}
+@media (max-width: 960px) {
+  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > #navPillsGroup {
+    max-width: calc(100% - 148px);
+  }
+  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > .gw-shell-right {
+    max-width: 136px;
+    gap: 8px;
   }
 }
 @media (max-width: 1450px) {
