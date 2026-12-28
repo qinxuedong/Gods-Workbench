@@ -4318,12 +4318,11 @@ function klingCreateTimedController(timeoutMs, externalAbort){
         if(externalAbort.aborted) controller.abort();
         else externalAbort.addEventListener('abort', () => controller.abort(), { once: true });
     }
-    return {
-        signal: controller.signal,
-        abort: () => controller.abort(),
-        isTimedOut: () => timedOut,
-        cleanup: () => clearTimeout(timer),
-    };
+    const scope = { signal: controller.signal };
+    scope.abort = () => controller.abort();
+    scope.isTimedOut = () => timedOut;
+    scope.cleanup = () => clearTimeout(timer);
+    return scope;
 }
 
 function klingWithSlowHints(hintEl, fn){
