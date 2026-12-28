@@ -34,7 +34,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {createContext, runInContext} from 'node:vm';
 import {createAssetViewHost, installHost, wait} from './qin-602-asset-view-harness.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -514,13 +513,31 @@ test('QIN-823 AC4/B8/B9/B14/B15/B16: 真实 asset-manager.js VLM 真实错误码
   }
 }));
 
-test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点击跳转、空桥零裸 fetch、onProgress 对象消费、非 VLM Error 不弹前往设置）', withManagedTimers(async () => {
-  const host = await createAssetViewHost({
-    embedded: true,
-    tab: null,
-    fetchImpl: async () => jsonResponse({items: [], settings: {unread_count: 0, is_default: true}}),
+test('QIN-823 AC4/B14/B16/B17: 真实 import assets-controller.js 于 DOM 宿主（三处未配置跳转接线、空桥零裸 fetch、onProgress 对象消费、非 VLM Error 隔离）', withManagedTimers(async () => {
+  let vlmConfiguredResponse = false;
+  const rawContentLabelFetches = [];
+  const controllerFetch = async (url, init = {}) => {
+    const href = String(url);
+    if (href.includes('/api/asset-registry/content-labels/jobs')) {
+      rawContentLabelFetches.push({href, init});
+    }
+    if (href.includes('/api/asset-registry/video-descriptions/settings')) {
+      return jsonResponse({configured: vlmConfiguredResponse});
+    }
+    if (href.includes('/api/asset-registry/asr/status')) {
+      return jsonResponse({enabled: false, ready: false});
+    }
+    return jsonResponse({});
+  };
+
+  const host = installHost({
+    embedded: false,
+    theme: 'dark',
+    fetchImpl: controllerFetch,
   });
 
+  const origMutationObserver = globalThis.MutationObserver;
+  const origCSS = globalThis.CSS;
   try {
     const enhanceNode = (node) => {
       if (!node || node._enhanced) return node;
@@ -563,11 +580,15 @@ test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点�
       return node;
     };
 
-    const categories = enhanceNode(host.document.createElement('div'));
-    categories.id = 'assetCategories';
-    const bodyEl = enhanceNode(host.document.createElement('body'));
-    bodyEl.parentNode = {nodeType: 9};
-    bodyEl.classList = {toggle() {}, add() {}, remove() {}, contains: () => false};
+    const origCreateElement = host.document.createElement.bind(host.document);
+    host.document.createElement = (tag) => enhanceNode(origCreateElement(tag));
+    host.document.createDocumentFragment = () => {
+      const frag = enhanceNode(origCreateElement('div'));
+      frag._isFragment = true;
+      return frag;
+    };
+    enhanceNode(host.document.body);
+    host.document.body.parentNode = host.document;
 
     let activeBridge = {
       canOrganize: () => true,
@@ -577,101 +598,46 @@ test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点�
       getShotVectorStatus: async () => ({enabled: true, ready: true}),
       runContentLabelJob: null,
     };
-    const frame = {
-      contentDocument: {readyState: 'complete', addEventListener() {}, querySelector: () => null},
-      contentWindow: {
-        get GWAssetOrganizeBridge() { return activeBridge; },
-        postMessage() {},
-        addEventListener() {},
-        performance: {getEntriesByType: () => []},
-      },
-      addEventListener() {},
-      dataset: {},
-      setAttribute() {},
-      getAttribute: () => '',
-    };
-    const elements = {
-      assetCategories: categories,
-      assetVaultFrame: frame,
-      assetVaultStatus: enhanceNode(host.document.createElement('div')),
-    };
 
-    const win = {
-      location: {
-        origin: 'http://127.0.0.1:2077',
-        search: '',
-        pathname: '/static/pages/assets.html',
-        href: 'http://127.0.0.1:2077/static/pages/assets.html',
-      },
-      innerWidth: 1440,
-      innerHeight: 900,
-      addEventListener() {},
-      removeEventListener() {},
+    const categories = host.document.createElement('div');
+    categories.id = 'assetCategories';
+    const frame = host.document.createElement('iframe');
+    frame.id = 'assetVaultFrame';
+    frame.contentDocument = {readyState: 'complete', addEventListener() {}, querySelector: () => null};
+    frame.contentWindow = {
+      get GWAssetOrganizeBridge() { return activeBridge; },
       postMessage() {},
-      matchMedia: () => ({matches: false, addEventListener() {}, removeEventListener() {}}),
-    };
-    win.window = win;
-
-    const findById = (rootNode, id) => {
-      if (!rootNode) return null;
-      if (rootNode.id === id) return rootNode;
-      for (const ch of (rootNode.childNodes || [])) {
-        const hit = findById(ch, id);
-        if (hit) return hit;
-      }
-      return null;
-    };
-    const doc = {
-      getElementById: (id) => elements[id] || findById(bodyEl, id) || findById(categories, id) || null,
-      querySelector: (sel) => bodyEl.querySelector(sel) || categories.querySelector(sel),
-      querySelectorAll: (sel) => [...bodyEl.querySelectorAll(sel), ...categories.querySelectorAll(sel)],
-      body: bodyEl,
-      documentElement: {dataset: {}, getAttribute: () => 'dark', setAttribute() {}},
-      createElement: (tag) => enhanceNode(host.document.createElement(tag)),
-      createDocumentFragment: () => {
-        const frag = enhanceNode(host.document.createElement('div'));
-        frag._isFragment = true;
-        return frag;
-      },
       addEventListener() {},
-      removeEventListener() {},
+      performance: {getEntriesByType: () => []},
     };
+    const vaultStatus = host.document.createElement('div');
+    vaultStatus.id = 'assetVaultStatus';
+    host.document.body.appendChild(categories);
+    host.document.body.appendChild(frame);
+    host.document.body.appendChild(vaultStatus);
 
-    let vlmConfiguredResponse = false;
-    const rawContentLabelFetches = [];
-    const controllerFetch = async (url, init = {}) => {
-      const href = String(url);
-      if (href.includes('/api/asset-registry/content-labels/jobs')) {
-        rawContentLabelFetches.push({href, init});
-      }
-      if (href.includes('/api/asset-registry/video-descriptions/settings')) {
-        return jsonResponse({configured: vlmConfiguredResponse});
-      }
-      if (href.includes('/api/asset-registry/asr/status')) {
-        return jsonResponse({enabled: false, ready: false});
-      }
-      return jsonResponse({});
-    };
+    const origGetById = host.document.getElementById.bind(host.document);
+    host.document.getElementById = (id) => host.document.querySelector(`[id="${String(id)}"]`) || origGetById(id);
 
-    const controllerSource = fs.readFileSync(ASSETS_CONTROLLER_PATH, 'utf8');
-    const ctx = createContext({
-      window: win,
-      document: doc,
-      location: win.location,
-      MutationObserver: class { observe() {} disconnect() {} },
-      CSS: {escape: (v) => String(v)},
-      console,
-      URL,
-      URLSearchParams,
-      localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
-      fetch: controllerFetch,
-      setTimeout: (fn, ms) => { const h = setTimeout(fn, ms); h?.unref?.(); return h; },
-      clearTimeout,
-    });
-    runInContext(controllerSource, ctx);
+    globalThis.location.origin = 'http://127.0.0.1:2077';
+    globalThis.location.pathname = '/static/pages/assets.html';
+    globalThis.location.search = '';
+    globalThis.location.href = 'http://127.0.0.1:2077/static/pages/assets.html';
+    globalThis.window.innerWidth = 1440;
+    globalThis.window.innerHeight = 900;
+    globalThis.window.matchMedia = () => ({matches: false, addEventListener() {}, removeEventListener() {}});
+    globalThis.MutationObserver = class { observe() {} disconnect() {} };
+    globalThis.CSS = {escape: (v) => String(v)};
 
-    assert.ok(win.GWAssetTreeHost?.onTreeSnapshot, 'assets-controller.js 必须暴露 GWAssetTreeHost.onTreeSnapshot');
-    win.GWAssetTreeHost.onTreeSnapshot({
+    // 以真实 ES 模块 import() 加载完整产品 assets-controller.js（无 node:vm）
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-qin823-controller-'));
+    tempDirs.push(dir);
+    const controllerModFile = path.join(dir, `assets-controller-${++tempScriptSeq}.mjs`);
+    fs.writeFileSync(controllerModFile, fs.readFileSync(ASSETS_CONTROLLER_PATH, 'utf8'), 'utf8');
+    await import(pathToFileURL(controllerModFile).href);
+
+    assert.ok(globalThis.window.GWAssetTreeHost?.onTreeSnapshot, 'assets-controller.js 必须暴露 GWAssetTreeHost.onTreeSnapshot');
+    globalThis.window.GWAssetTreeHost.onTreeSnapshot({
       selected_key: 'mine:root:root_0123456789abcdef01234567',
       inbox_badge: 0,
       roots: [
@@ -702,7 +668,7 @@ test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点�
         stopPropagation() {},
       });
       await wait(30);
-      const menu = doc.getElementById('assetOrganizeMenu');
+      const menu = host.document.getElementById('assetOrganizeMenu');
       assert.ok(menu, '右键应真实打开 #assetOrganizeMenu');
       const buttons = menu.querySelectorAll('button');
       const vlmBtn = buttons.find(b => String(b.innerHTML || '').includes('VLM 图片自动打标'));
@@ -710,22 +676,59 @@ test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点�
       return vlmBtn;
     };
 
-    // 1. 未配置 VLM：菜单项不禁用（disabled=false），点击弹出含「前往设置」按钮的 Toast，真实点击该按钮必须跳转 ?section=smart-search
-    //    （FE_SHELL_onclick_noop 变异把 onClick 改为空函数时，此处必须变红！）
+    const assertToastActionNavigates = (label) => {
+      const toastAction = host.document.getElementById('assetOrganizeToast')?.querySelector('[data-shell-organize-toast-action]');
+      assert.ok(toastAction, `${label}：必须渲染 [data-shell-organize-toast-action] 按钮`);
+      toastAction.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
+      assert.equal(globalThis.location.href, '/static/pages/settings.html?section=smart-search', `${label}：点击外壳 Toast「前往设置」必须跳转到 ?section=smart-search`);
+    };
+
+    // 1. 分支 A（预检未配置）：菜单项不禁用，点击弹 Toast「前往设置」并真实点击跳转（改坏 onClick 必红）
     vlmConfiguredResponse = false;
     const unconfBtn = await openMenuAndFindVlmItem();
     assert.equal(unconfBtn.disabled, false, '未配置 VLM 时菜单项不得硬禁用');
     assert.equal(unconfBtn.dataset.vlmConfigured, 'false');
-    win.location.href = 'http://127.0.0.1:2077/static/pages/assets.html';
+    globalThis.location.href = 'http://127.0.0.1:2077/static/pages/assets.html';
     unconfBtn.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
     await wait(20);
-    const toastAction = doc.getElementById('assetOrganizeToast')?.querySelector('[data-shell-organize-toast-action]');
-    assert.ok(toastAction, '未配置点击必须渲染 [data-shell-organize-toast-action] 按钮');
-    toastAction.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
-    assert.equal(win.location.href, '/static/pages/settings.html?section=smart-search', '点击外壳 Toast「前往设置」必须跳转到 ?section=smart-search');
+    assertToastActionNavigates('分支 A（预检未配置）');
 
-    // 2. 已配置但 bridge.runContentLabelJob 缺失：显式提示初始化中，绝不裸调 /api/asset-registry/content-labels/jobs
+    // 2. 分支 B（outcome.status === 'unconfigured'）：预检放行后提交返回未配置/平台禁用，点击 Toast「前往设置」必须跳转（M2b 改坏必红）
     vlmConfiguredResponse = true;
+    activeBridge = {
+      ...activeBridge,
+      runContentLabelJob: async () => ({
+        ok: false,
+        status: 'unconfigured',
+        code: 'VLM_PROVIDER_UNAVAILABLE',
+        message: '请选择已启用的模型平台',
+      }),
+    };
+    const outcomeUnconfBtn = await openMenuAndFindVlmItem();
+    assert.equal(outcomeUnconfBtn.dataset.vlmConfigured, 'true');
+    globalThis.location.href = 'http://127.0.0.1:2077/static/pages/assets.html';
+    outcomeUnconfBtn.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
+    await wait(20);
+    assertToastActionNavigates('分支 B（outcome=unconfigured）');
+
+    // 3. 分支 C（catch 捕获带白名单错误码 VLM_PROVIDER_UNAVAILABLE / VLM_MODEL_UNAVAILABLE）：点击 Toast「前往设置」必须跳转（M2c 改坏必红）
+    for (const code of ['VLM_PROVIDER_UNAVAILABLE', 'VLM_MODEL_UNAVAILABLE']) {
+      activeBridge = {
+        ...activeBridge,
+        runContentLabelJob: async () => {
+          const err = new Error(`平台或模型不可用（${code}）`);
+          err.code = code;
+          throw err;
+        },
+      };
+      const catchUnconfBtn = await openMenuAndFindVlmItem();
+      globalThis.location.href = 'http://127.0.0.1:2077/static/pages/assets.html';
+      catchUnconfBtn.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
+      await wait(20);
+      assertToastActionNavigates(`分支 C（catch ${code}）`);
+    }
+
+    // 4. 已配置但 bridge.runContentLabelJob 缺失：显式提示初始化中，绝不裸调 /api/asset-registry/content-labels/jobs
     activeBridge = {
       ...activeBridge,
       runContentLabelJob: null,
@@ -734,10 +737,10 @@ test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点�
     noBridgeBtn.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
     await wait(20);
     assert.equal(rawContentLabelFetches.length, 0, 'assets-controller.js 不得绕过桥接裸调 content-labels/jobs');
-    const initToast = doc.getElementById('assetOrganizeToast');
+    const initToast = host.document.getElementById('assetOrganizeToast');
     assert.ok(initToast && String(initToast.innerHTML).includes('素材库视图正在初始化'), '桥接未就绪时必须给出显式提示');
 
-    // 3. 已配置且桥接就绪：消费 onProgress 对象签名（不得出现 [object Object]）并呈现终态
+    // 5. 已配置且桥接就绪：消费 onProgress 对象签名（不得出现 [object Object]）并呈现终态
     const bridgeCalls = [];
     activeBridge = {
       ...activeBridge,
@@ -752,11 +755,11 @@ test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点�
     await wait(20);
     assert.equal(bridgeCalls.length, 1);
     assert.equal(bridgeCalls[0].rootId, 'root_0123456789abcdef01234567');
-    const doneToast = doc.getElementById('assetOrganizeToast');
+    const doneToast = host.document.getElementById('assetOrganizeToast');
     assert.ok(doneToast && !String(doneToast.innerHTML).includes('[object Object]'));
     assert.ok(String(doneToast.innerHTML).includes('VLM 自动打标完成'));
 
-    // 4. B14：桥接抛出无错误码的权限 Error（含 "VLM" 文案）绝不能误判为未配置并渲染「前往设置」按钮
+    // 6. B14：桥接抛出无错误码的权限 Error（含 "VLM" 文案）绝不能误判为未配置并渲染「前往设置」按钮
     activeBridge = {
       ...activeBridge,
       runContentLabelJob: async () => {
@@ -766,22 +769,18 @@ test('QIN-823 AC4/B14/B16/B17: 真实执行 assets-controller.js（未配置点�
     const permBtn = await openMenuAndFindVlmItem();
     permBtn.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
     await wait(20);
-    const permToast = doc.getElementById('assetOrganizeToast');
+    const permToast = host.document.getElementById('assetOrganizeToast');
     assert.ok(permToast && String(permToast.innerHTML).includes('仅可对可管理的持久资源根运行 VLM 自动打标'));
-    assert.equal(doc.getElementById('assetOrganizeToast')?.querySelector('[data-shell-organize-toast-action]') ?? null, null, '无错误码的权限 Error 不得渲染前往设置按钮');
+    assert.equal(host.document.getElementById('assetOrganizeToast')?.querySelector('[data-shell-organize-toast-action]') ?? null, null, '无错误码的权限 Error 不得渲染前往设置按钮');
   } finally {
-    host.dispose();
+    globalThis.MutationObserver = origMutationObserver;
+    globalThis.CSS = origCSS;
+    if (typeof host.dispose === 'function') host.dispose();
   }
 }));
 
-test('QIN-823 AC5/B10/B17: 真实加载 settings.html DOM + settings.js 路由，验证扁平字节进度、六态状态机、mirrorSelect 禁用与 pagehide 清理', withManagedTimers(async () => {
+test('QIN-823 AC5/B10/B17: 真实 DOM 完整加载 settings.html 文档脚本（含 settings.js 与全部内联脚本），验证扁平字节进度、六态状态机、mirrorSelect 禁用与 pagehide 清理', withManagedTimers(async () => {
   const settingsHtml = fs.readFileSync(SETTINGS_HTML_PATH, 'utf8');
-  const bodyMatch = settingsHtml.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-  const bodyMarkup = (bodyMatch ? bodyMatch[1] : settingsHtml).replace(/<script[\s\S]*?<\/script>/gi, '');
-
-  const scriptMatches = [...settingsHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  const shotScriptMatch = scriptMatches.find(m => m[1].includes("getElementById('shotVectorStatus')"));
-  assert.ok(shotScriptMatch, 'settings.html 必须包含本地视觉检索控制脚本');
 
   let nextStatusPayload = {
     enabled: false,
@@ -812,12 +811,14 @@ test('QIN-823 AC5/B10/B17: 真实加载 settings.html DOM + settings.js 路由�
 
   const origSetInterval = globalThis.setInterval;
   const origClearInterval = globalThis.clearInterval;
+  const origLucide = globalThis.lucide;
   try {
     globalThis.history = {replaceState() {}};
     globalThis.location.search = '?section=smart-search';
     globalThis.location.pathname = '/static/pages/settings.html';
     globalThis.location.href = 'http://127.0.0.1:2077/static/pages/settings.html?section=smart-search';
     globalThis.location.hash = '';
+    globalThis.lucide = {createIcons() {}};
     globalThis.Workspace = {
       api: async () => ({}),
       escapeHtml: (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch])),
@@ -840,28 +841,41 @@ test('QIN-823 AC5/B10/B17: 真实加载 settings.html DOM + settings.js 路由�
       activeIntervals.delete(id);
     };
 
-    // 1. 挂载真实 settings.html DOM 并按 ID 建立真实节点查询
-    host.document.body.innerHTML = bodyMarkup;
+    // 1. 直接将完整 settings.html 挂载进真实 DOM 树，通过 DOM API 遍历文档内所有 <script> 节点按原始顺序执行（零正则抽取）
+    host.document.body.innerHTML = settingsHtml;
     const origGetById = host.document.getElementById.bind(host.document);
     host.document.getElementById = (id) => host.document.querySelector(`[id="${String(id)}"]`) || origGetById(id);
 
-    // 2. 导入真实 settings.js 验证 ?section=smart-search 激活目标面板
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-qin823-settings-'));
     tempDirs.push(dir);
-    const settingsModFile = path.join(dir, `settings-${++tempScriptSeq}.mjs`);
-    fs.writeFileSync(settingsModFile, fs.readFileSync(SETTINGS_JS_PATH, 'utf8'), 'utf8');
-    await import(pathToFileURL(settingsModFile).href);
-    await wait(25);
+    const domScripts = host.document.body.querySelectorAll('script');
+    assert.ok(domScripts.length >= 6, '真实 settings.html DOM 应解析出完整 <script> 节点列表');
+
+    let loadedSettingsController = false;
+    let executedInlineScripts = 0;
+    for (const scriptEl of domScripts) {
+      const srcAttr = String(scriptEl.getAttribute('src') || '');
+      if (srcAttr.includes('/static/js/controllers/settings.js')) {
+        const settingsModFile = path.join(dir, `settings-${++tempScriptSeq}.mjs`);
+        fs.writeFileSync(settingsModFile, fs.readFileSync(SETTINGS_JS_PATH, 'utf8'), 'utf8');
+        await import(pathToFileURL(settingsModFile).href);
+        loadedSettingsController = true;
+      } else if (!srcAttr) {
+        const inlineCode = String(scriptEl.textContent || '').trim();
+        if (!inlineCode) continue;
+        const inlineModFile = path.join(dir, `settings-inline-${++tempScriptSeq}.mjs`);
+        fs.writeFileSync(inlineModFile, inlineCode, 'utf8');
+        await import(pathToFileURL(inlineModFile).href);
+        executedInlineScripts += 1;
+      }
+    }
+    await wait(30);
+    assert.equal(loadedSettingsController, true, '必须按页面 <script src> 顺序真实加载 web/js/controllers/settings.js');
+    assert.ok(executedInlineScripts >= 4, '必须按页面 DOM 顺序执行 settings.html 全部内联脚本');
 
     const smartPanel = host.document.querySelector('[data-panel="smart-search"]');
     assert.ok(smartPanel, '真实 settings.html DOM 必须包含 [data-panel="smart-search"]');
     assert.ok(!smartPanel.classList.contains('hidden'), '?section=smart-search 必须由真实 settings.js 激活智能检索面板');
-
-    // 3. 在真实 settings.html DOM 上直接执行页面内联控制脚本（挂载在真实解析出的节点上，无假 makeEl）
-    const inlineModFile = path.join(dir, `shot-vector-inline-${++tempScriptSeq}.mjs`);
-    fs.writeFileSync(inlineModFile, shotScriptMatch[1], 'utf8');
-    await import(pathToFileURL(inlineModFile).href);
-    await wait(25);
 
     const countEl = host.document.getElementById('shotVectorCount');
     const mirrorEl = host.document.getElementById('shotVectorMirror');
@@ -927,6 +941,7 @@ test('QIN-823 AC5/B10/B17: 真实加载 settings.html DOM + settings.js 路由�
   } finally {
     globalThis.setInterval = origSetInterval;
     globalThis.clearInterval = origClearInterval;
+    globalThis.lucide = origLucide;
     if (typeof host.dispose === 'function') host.dispose();
   }
 }));
