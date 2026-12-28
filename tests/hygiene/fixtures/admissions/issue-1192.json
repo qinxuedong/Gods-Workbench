@@ -1,0 +1,18 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1192,
+  "authorization_basis": "GitHub Issue #1192 (QIN-823), 素材库搜索框接入图文双轨语义检索、设置页 FP16 ONNX 模型一键下载与前端补齐 QIN-726 VLM 图片自动打标入口，2026-12-28",
+  "files": [
+    "gw/asset_registry/hybrid_search.py",
+    "gw/asset_registry/repository.py",
+    "web/js/modules/asset-manager.js",
+    "web/js/controllers/assets-controller.js",
+    "web/pages/settings.html",
+    "tests/contracts/assets/test_qin_823_asset_hybrid_search.py",
+    "tests/frontend/qin-823-asset-semantic-and-vlm-ui.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1192.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-823 (#1192) 堆叠于 QIN-822 (#1191)：GET /api/asset-registry/assets 接入字面 + 视觉向量（c18_vectors 图片 + mvp1_shot_vectors 镜头）双轨融合与距离阈值，预留 20 万+ 两阶段检索策略钩子；前端素材库搜索框增加双轨模式徽标与开启引导，来源根菜单与多选工具栏补齐视觉向量补跑（图片+镜头）与 QIN-726 VLM 图片自动打标入口，设置页新增图片+镜头向量计数、镜像源切换与 FP16 ONNX 一键下载按钮。未改动基础卫生账本与 ADMISSION_BASE_METADATA_SHA256。"
+}

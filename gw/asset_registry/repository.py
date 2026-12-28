@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import io
 import base64
 import copy
@@ -3705,6 +3706,153 @@ def _project_asset_list_response(payload: Dict[str, Any], view: Optional[str]) -
     return {**payload, "assets": projected, "items": projected}
 
 
+_ASSET_SEMANTIC_EMBEDDER_LOCK = threading.Lock()
+_ASSET_SEMANTIC_EMBEDDER_KEY: Optional[Tuple[str, str]] = None
+_ASSET_SEMANTIC_EMBEDDER: Any = None
+_ASSET_SEMANTIC_QUERY_CACHE: OrderedDict[Tuple[str, str, str, str], Tuple[float, ...]] = OrderedDict()
+_ASSET_SEMANTIC_QUERY_CACHE_MAX = 256
+
+
+def _resolve_visual_max_distance() -> float:
+    from gw.asset_registry.hybrid_search import (
+        DEFAULT_VISUAL_SEMANTIC_MAX_DISTANCE,
+        VISUAL_SEMANTIC_MAX_DISTANCE_ENV,
+    )
+
+    raw = os.environ.get(VISUAL_SEMANTIC_MAX_DISTANCE_ENV, "").strip()
+    if raw:
+        try:
+            value = float(raw)
+            if 0.0 < value <= 2.0:
+                return value
+        except ValueError:
+            pass
+    return DEFAULT_VISUAL_SEMANTIC_MAX_DISTANCE
+
+
+def _encode_visual_search_query(
+    query: str, *, expected_model_version: Optional[str]
+) -> Optional[Tuple[float, ...]]:
+    """复用单进程本地文本编码器与 LRU 缓存，避免每次素材库搜索重复加载模型。"""
+    global _ASSET_SEMANTIC_EMBEDDER_KEY, _ASSET_SEMANTIC_EMBEDDER
+    from gw.asset_registry.embedder import DEFAULT_MODEL_ID, LocalMultimodalEmbedder
+
+    root_key = str(storage.data_root())
+    key = (root_key, DEFAULT_MODEL_ID)
+    with _ASSET_SEMANTIC_EMBEDDER_LOCK:
+        if _ASSET_SEMANTIC_EMBEDDER_KEY != key or _ASSET_SEMANTIC_EMBEDDER is None:
+            _ASSET_SEMANTIC_EMBEDDER_KEY = key
+            _ASSET_SEMANTIC_EMBEDDER = LocalMultimodalEmbedder(
+                DEFAULT_MODEL_ID, data_root=storage.data_root()
+            )
+        embedder = _ASSET_SEMANTIC_EMBEDDER
+        ver = str(getattr(embedder, "model_version", "") or "")
+        cache_key = (root_key, DEFAULT_MODEL_ID, ver, query)
+        cached = _ASSET_SEMANTIC_QUERY_CACHE.get(cache_key)
+        if cached is not None:
+            _ASSET_SEMANTIC_QUERY_CACHE.move_to_end(cache_key)
+            if not expected_model_version or ver == expected_model_version:
+                return cached
+        embedding = tuple(embedder.encode_text(query))
+        resolved_ver = str(getattr(embedder, "model_version", "") or "")
+        final_key = (root_key, DEFAULT_MODEL_ID, resolved_ver, query)
+        _ASSET_SEMANTIC_QUERY_CACHE[final_key] = embedding
+        _ASSET_SEMANTIC_QUERY_CACHE.move_to_end(final_key)
+        while len(_ASSET_SEMANTIC_QUERY_CACHE) > _ASSET_SEMANTIC_QUERY_CACHE_MAX:
+            _ASSET_SEMANTIC_QUERY_CACHE.popitem(last=False)
+        if not expected_model_version or resolved_ver != expected_model_version:
+            return None
+        return embedding
+
+
+def _semantic_visual_recall_for_assets(
+    query: str,
+) -> Tuple[str, Optional[str], str, Dict[str, Dict[str, Any]]]:
+    """素材库顶部搜索框的视觉语义召回轨（覆盖 c18_vectors 图片 + mvp1_shot_vectors 视频镜头）。
+
+    任一前置条件未满足时诚实降级为 ``("lexical_only", reason, "exact_float32", {})``。
+    """
+    from gw.asset_registry.embedder import DEFAULT_MODEL_ID
+    from gw.asset_registry.hybrid_search import resolve_visual_retrieval_strategy
+    from gw.core.sqlite_vec_engine import MAX_QUERY_LENGTH, SQLiteVecEngine
+
+    clean = (query or "").strip()
+    if not clean or len(clean) > MAX_QUERY_LENGTH:
+        return "lexical_only", "invalid_query", "exact_float32", {}
+    if not shot_vector_enabled():
+        return "lexical_only", "feature_disabled", "exact_float32", {}
+    model_status = shot_vector_model_status()
+    if not model_status.get("ready"):
+        return "lexical_only", "model_not_ready", "exact_float32", {}
+    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    if not db_path.is_file():
+        return "lexical_only", "index_missing", "exact_float32", {}
+
+    try:
+        with SQLiteVecEngine(db_path) as engine:
+            if not engine.vector_enabled:
+                return "lexical_only", "engine_vector_disabled", "exact_float32", {}
+            meta = engine.index_metadata()
+            if meta is None or not meta.model_id:
+                return "lexical_only", "index_metadata_missing", "exact_float32", {}
+            if meta.model_id != DEFAULT_MODEL_ID:
+                return "lexical_only", "index_model_mismatch", "exact_float32", {}
+            if meta.dimensions != engine.dimensions:
+                return "lexical_only", "index_dimension_mismatch", "exact_float32", {}
+
+            total_vectors = engine.image_vector_count() + engine.shot_vector_count()
+            strategy = resolve_visual_retrieval_strategy(total_vectors)
+            if total_vectors <= 0:
+                return "lexical_only", "no_visual_vectors", strategy, {}
+
+            query_vector = _encode_visual_search_query(
+                clean, expected_model_version=meta.model_version
+            )
+            if query_vector is None:
+                return "lexical_only", "query_vector_unavailable", strategy, {}
+
+            max_dist = _resolve_visual_max_distance()
+            img_matches = engine.search_vectors(query_vector, limit=200)
+            shot_matches = engine.search_shot_vectors(query_vector, limit=100)
+            if engine.last_vector_search_degraded and engine.last_shot_vector_search_degraded:
+                return "lexical_only", "engine_vector_search_degraded", strategy, {}
+
+            raw_candidates: List[Tuple[str, float, str]] = []
+            for m in img_matches:
+                if float(m.distance) <= max_dist:
+                    raw_candidates.append((str(m.asset_id), float(m.distance), "image"))
+            for m in shot_matches:
+                if float(m.distance) <= max_dist:
+                    raw_candidates.append((str(m.asset_id), float(m.distance), "shot"))
+            if not raw_candidates:
+                return "hybrid", None, strategy, {}
+
+            # 按单资产取最优距离，并施加相对最优命中余量过滤，防止弱相关噪声拖垮结果页
+            best_by_asset: Dict[str, Tuple[float, str]] = {}
+            for aid, dist, source in raw_candidates:
+                prev = best_by_asset.get(aid)
+                if prev is None or dist < prev[0]:
+                    best_by_asset[aid] = (dist, source)
+            ordered = sorted(best_by_asset.items(), key=lambda pair: (pair[1][0], pair[0]))
+            best_dist = ordered[0][1][0]
+            cutoff_dist = min(max_dist, best_dist + 0.16)
+            hits: Dict[str, Dict[str, Any]] = {}
+            rrf_k = 60
+            for rank, (aid, (dist, source)) in enumerate(ordered, start=1):
+                if dist > cutoff_dist:
+                    continue
+                similarity = max(-1.0, min(1.0, 1.0 - (dist * dist) / 2.0))
+                hits[aid] = {
+                    "rrf": 2.5 / (rrf_k + rank),
+                    "distance": dist,
+                    "similarity": similarity,
+                    "source": source,
+                }
+            return "hybrid", None, strategy, hits
+    except Exception:
+        return "lexical_only", "query_vector_encode_error", "exact_float32", {}
+
+
 def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[str],
                 archived: Optional[bool], *, cursor: Optional[str] = None, sort: Optional[str] = None,
                 view: Optional[str] = None, category: Optional[str] = None, tag: Optional[str] = None,
@@ -3773,7 +3921,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
                   - timedelta(days=recent_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw = readonly_registry_snapshot()
     ordering = sort or "asset_id"
-    if ordering not in {"asset_id", "newest", "oldest", "name", "size_desc"}:
+    if ordering not in {"asset_id", "newest", "oldest", "name", "size_desc", "relevance"}:
         raise CleanroomException(400, "UNSUPPORTED_OPTION", "不支持的资产排序")
     if view and view not in {"card", "grid", "list"}:
         raise CleanroomException(400, "UNSUPPORTED_OPTION", "不支持的资产显示方式")
@@ -3960,6 +4108,11 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
             items = [a for a in items if str(a.get("kind") or "") == kind]
     transcript_matches: dict[str, list[Dict[str, Any]]] = {}
     transcript_asset_ids: set[str] = set()
+    search_mode = "lexical_only"
+    semantic_reason: Optional[str] = None
+    retrieval_strategy = "exact_float32"
+    semantic_hits: Dict[str, Dict[str, Any]] = {}
+    lexical_hit_ids: set[str] = set()
     if query:
         try:
             from gw.asset_registry import asr_transcription
@@ -3974,6 +4127,13 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
             # ASR FTS 不可用时按原有资产搜索继续工作。
             transcript_matches = {}
             transcript_asset_ids = set()
+
+        (
+            search_mode,
+            semantic_reason,
+            retrieval_strategy,
+            semantic_hits,
+        ) = _semantic_visual_recall_for_assets(query)
 
         needle = query.casefold()
         tags_map = raw.get("tags") if isinstance(raw.get("tags"), dict) else None
@@ -4000,7 +4160,16 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
                     if needle in str(seg.get("summary") or "").casefold():
                         return True
             return False
-        items = [a for a in items if _matches_query(a)]
+
+        matched_items: List[Dict[str, Any]] = []
+        for a in items:
+            aid = str(a.get("asset_id") or "")
+            lex_ok = _matches_query(a)
+            if lex_ok:
+                lexical_hit_ids.add(aid)
+            if lex_ok or aid in semantic_hits:
+                matched_items.append(a)
+        items = matched_items
     if cutoff:
         items = [a for a in items if str(a.get("created_at") or "") >= cutoff]
     if category:
@@ -4035,7 +4204,24 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         items = _apply_cinematography_filters(items, active_cinematography)
     # 先以稳定ID排序，再稳定按所选字段排序，保证同值分页不重复/丢项。
     items.sort(key=lambda a: a["asset_id"])
-    if ordering in {"newest", "oldest"}:
+    if (
+        query
+        and search_mode == "hybrid"
+        and semantic_hits
+        and ordering in {"asset_id", "newest", "relevance"}
+    ):
+        from gw.asset_registry.hybrid_search import EXACT_LEXICAL_MATCH_WEIGHT
+
+        def _hybrid_rank_key(asset: Dict[str, Any]) -> Tuple[float, str]:
+            aid = str(asset.get("asset_id") or "")
+            score = EXACT_LEXICAL_MATCH_WEIGHT if aid in lexical_hit_ids else 0.0
+            sem = semantic_hits.get(aid)
+            if sem is not None:
+                score += float(sem.get("rrf") or 0.0)
+            return (-score, aid)
+
+        items.sort(key=_hybrid_rank_key)
+    elif ordering in {"newest", "oldest"}:
         items.sort(key=lambda a: str(a.get("created_at") or ""), reverse=ordering == "newest")
     elif ordering == "name":
         items.sort(key=lambda a: str(a.get("name") or "").casefold())
@@ -4059,7 +4245,15 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         for asset in page
     ]
     for asset in page:
-        matches = transcript_matches.get(str(asset.get("asset_id") or ""))
+        aid = str(asset.get("asset_id") or "")
+        sem = semantic_hits.get(aid)
+        if sem is not None:
+            asset["semantic_match"] = {
+                "source": sem["source"],
+                "distance": round(float(sem["distance"]), 4),
+                "similarity": round(float(sem["similarity"]), 4),
+            }
+        matches = transcript_matches.get(aid)
         if matches:
             metadata = copy.deepcopy(asset.get("metadata") if isinstance(asset.get("metadata"), dict) else {})
             segments = metadata.get("video_segments")
@@ -4101,6 +4295,9 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         {"assets": page, "items": page, "total": total, "total_known": True,
          "limit": limit, "offset": offset, "has_more": has_more, "next_offset": next_offset,
          "next_cursor": next_cursor, "revision": raw["revision"],
+         "search_mode": search_mode,
+         "semantic_reason": semantic_reason,
+         "retrieval_strategy": retrieval_strategy,
          "data_status": DATA_STATUS_OK, "data_gaps": []},
         view,
     )
