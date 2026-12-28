@@ -911,8 +911,9 @@
         statusNode.textContent = `${value?.message || '本地模型状态暂不可用'}（引擎：${backendLabel}）`;
         countNode.textContent = `已存图片向量：${Number(value?.image_vector_count || 0)} · 镜头帧向量：${Number(value?.shot_vector_count || 0)}`;
         const dl = value?.download_job;
+        const dlStatus = String(dl?.status || '').trim().toLowerCase();
+        const running = dlStatus === 'running';
         if (downloadBtn) {
-          const running = dl?.status === 'running';
           downloadBtn.disabled = running;
           downloadBtn.textContent = running
             ? '正在下载 FP16 视觉模型…'
@@ -920,27 +921,44 @@
               ? '重新下载 / 校验 FP16 视觉模型'
               : '下载本地 FP16 视觉模型（约 360MB）';
         }
+        if (mirrorSelect) {
+          mirrorSelect.disabled = running;
+        }
         if (progressNode) {
-          if (dl && dl.status === 'running') {
+          if (running) {
             progressNode.classList.remove('hidden');
-            const p = dl.progress || {};
-            const totalPart = p.total_bytes ? ` / ${formatMb(p.total_bytes)}` : '';
-            progressNode.textContent = `下载中（${p.file || '模型文件'}）：${formatMb(p.downloaded_bytes)}${totalPart}`;
+            const nested = dl?.progress || {};
+            const fileName = dl?.file || nested.file || '模型文件';
+            const downloadedBytes = Number(dl?.downloaded_bytes ?? nested.downloaded_bytes ?? 0);
+            const totalBytes = Number(dl?.total_bytes ?? nested.total_bytes ?? 0);
+            const totalPart = totalBytes > 0 ? ` / ${formatMb(totalBytes)}` : '';
+            progressNode.textContent = `下载中（${fileName}）：${formatMb(downloadedBytes)}${totalPart}`;
             if (pollTimer === null) pollTimer = setInterval(refresh, 1500);
-          } else if (dl && dl.status === 'succeeded') {
+          } else if (dlStatus === 'completed' || dlStatus === 'succeeded') {
             stopPoll();
             progressNode.classList.remove('hidden');
             progressNode.textContent = 'FP16 视觉模型已下载就绪，可开启开关并补跑资源库视觉向量。';
-          } else if (dl && dl.status === 'failed') {
+          } else if (dlStatus === 'failed') {
             stopPoll();
             progressNode.classList.remove('hidden');
-            progressNode.textContent = `模型下载失败：${dl.error || '请切换下载源重试'}`;
+            progressNode.textContent = `模型下载失败：${dl?.error || '请切换下载源重试'}`;
+          } else if (dlStatus === 'cancelled') {
+            stopPoll();
+            progressNode.classList.remove('hidden');
+            progressNode.textContent = '模型下载已取消，可重新点击下载按钮继续。';
+          } else if (dlStatus === 'interrupted') {
+            stopPoll();
+            progressNode.classList.remove('hidden');
+            progressNode.textContent = '模型下载已中断（支持断点续传），请重新点击下载按钮继续。';
           } else {
             stopPoll();
             progressNode.classList.add('hidden');
+            progressNode.textContent = '';
           }
         }
       };
+      window.addEventListener('pagehide', stopPoll);
+      window.addEventListener('beforeunload', stopPoll);
       const refresh = async () => {
         try {
           const response = await fetch('/api/asset-registry/shot-vectors/status', {

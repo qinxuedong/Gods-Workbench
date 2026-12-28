@@ -522,16 +522,42 @@ window.WorkbenchAssets = (() => {
     catEl?.querySelectorAll?.('.is-context-open').forEach(el => el.classList.remove('is-context-open'));
   }
 
-  function showShellOrganizeToast(text, undoable = false) {
+  let shellOrganizeToastTimer = 0;
+  function openShellSmartSearchSettings() {
+    const targetUrl = '/static/pages/settings.html?section=smart-search';
+    if (typeof window !== 'undefined' && window.location) {
+      if (window.top && window.top !== window) {
+        try { window.top.location.href = targetUrl; return; } catch (_) {}
+      }
+      window.location.href = targetUrl;
+    }
+  }
+  function showShellOrganizeToast(text, undoable = false, action = null) {
     document.getElementById('assetOrganizeToast')?.remove();
+    if (shellOrganizeToastTimer) {
+      clearTimeout(shellOrganizeToastTimer);
+      shellOrganizeToastTimer = 0;
+    }
     const toast = document.createElement('div');
     toast.id = 'assetOrganizeToast';
     toast.className = 'asset-organize-toast';
     toast.setAttribute('role', 'status');
-    toast.innerHTML = `<i data-lucide="folder-cog"></i><span>${text}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}`;
+    const hasAction = Boolean(action && action.label && typeof action.onClick === 'function');
+    toast.innerHTML = `<i data-lucide="folder-cog"></i><span>${text}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}${hasAction ? `<button type="button" class="asset-organize-toast-action" data-shell-organize-toast-action>${action.label}</button>` : ''}`;
+    if (hasAction) {
+      toast.querySelector('[data-shell-organize-toast-action]')?.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        action.onClick();
+      });
+    }
     document.body.appendChild(toast);
     window.lucide?.createIcons();
-    setTimeout(() => toast.remove(), 4200);
+    const durationMs = hasAction ? 8000 : 4200;
+    shellOrganizeToastTimer = setTimeout(() => {
+      shellOrganizeToastTimer = 0;
+      toast.remove();
+    }, durationMs);
   }
 
   function openShellOrganizeMenu(target, clientX, clientY) {
@@ -587,7 +613,7 @@ window.WorkbenchAssets = (() => {
       ...(isRoot ? [
         { id: 'transcribe', attr: 'data-asset-organize-asr', label: '转写台词', icon: 'audio-lines', disabled: true },
         { id: 'shot-vectors', attr: 'data-asset-organize-shot-vectors', label: '补跑视觉向量（图片+镜头）', icon: 'scan-search', disabled: true },
-        { id: 'content-labels', attr: 'data-asset-organize-content-labels', label: 'VLM 图片自动打标', icon: 'tags', disabled: true },
+        { id: 'content-labels', attr: 'data-asset-organize-content-labels', label: 'VLM 图片自动打标', icon: 'tags', disabled: !canRunShotVectorJob },
         { id: 'video-descriptions', attr: 'data-asset-organize-video-descriptions', label: '批量镜头描述与打标', icon: 'sparkles', disabled: true },
         {
           id: 'toggle-empty',
@@ -680,19 +706,46 @@ window.WorkbenchAssets = (() => {
         if (item.id === 'content-labels') {
           if (btn.disabled || !canRunShotVectorJob || !target.rootId) return;
           closeShellOrganizeMenu();
+          if (btn.dataset.vlmConfigured === 'false') {
+            showShellOrganizeToast(
+              '尚未配置可用的 VLM 视觉模型，请前往「设置 → 智能检索与媒体分析」配置',
+              false,
+              { label: '前往设置', onClick: openShellSmartSearchSettings },
+            );
+            return;
+          }
+          const currentBridge = organizeBridge();
+          if (typeof currentBridge?.runContentLabelJob !== 'function') {
+            showShellOrganizeToast('素材库视图正在初始化，请稍后重试 VLM 图片自动打标');
+            return;
+          }
           showShellOrganizeToast('正在提交 VLM 图片自动打标任务');
           try {
-            const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-            const response = await fetch('/api/asset-registry/content-labels/jobs', {
-              method:'POST', credentials:'same-origin',
-              headers:{'Content-Type':'application/json', Accept:'application/json', 'Idempotency-Key':`content-labels:${target.rootId}:${requestId}`},
-              body:JSON.stringify({root_id:target.rootId}),
+            const outcome = await currentBridge.runContentLabelJob(target.rootId, target.name, {
+              onProgress: (msg) => {
+                if (msg) showShellOrganizeToast(msg);
+              },
             });
-            const body = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(body?.detail?.message || 'VLM 自动打标任务提交失败');
-            showShellOrganizeToast(`已提交 VLM 图片自动打标任务：${body?.job_id || '可在任务中心查看'}`);
+            if (outcome?.status === 'unconfigured') {
+              showShellOrganizeToast(
+                outcome.message || '尚未配置可用的 VLM 视觉模型，请前往设置配置',
+                false,
+                { label: '前往设置', onClick: openShellSmartSearchSettings },
+              );
+            } else if (outcome?.message) {
+              showShellOrganizeToast(outcome.message);
+            } else if (outcome?.status === 'succeeded') {
+              showShellOrganizeToast('VLM 图片自动打标已完成');
+            } else {
+              showShellOrganizeToast('VLM 图片自动打标任务已结束');
+            }
           } catch (error) {
-            showShellOrganizeToast(error?.message || 'VLM 图片自动打标任务提交失败');
+            const msg = error?.message || 'VLM 图片自动打标任务提交失败';
+            if (error?.status === 409 || /视觉模型|未配置|VLM/i.test(msg)) {
+              showShellOrganizeToast(msg, false, { label: '前往设置', onClick: openShellSmartSearchSettings });
+            } else {
+              showShellOrganizeToast(msg);
+            }
           }
           return;
         }
@@ -793,7 +846,8 @@ window.WorkbenchAssets = (() => {
               : fallbackTip;
           }
           if (contentLabelButton && contentLabelButton.isConnected) {
-            contentLabelButton.disabled = !configured;
+            contentLabelButton.disabled = false;
+            contentLabelButton.dataset.vlmConfigured = configured ? 'true' : 'false';
             contentLabelButton.title = configured
               ? '使用已配置的 VLM 视觉模型为该资源根内的图片/视频批量生成中文内容标签'
               : fallbackTip;
