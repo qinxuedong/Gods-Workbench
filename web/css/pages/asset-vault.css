@@ -502,7 +502,10 @@ body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-
     border-bottom: 1px solid var(--vault-line-soft);
     background: linear-gradient(180deg, rgba(22,24,32,.94), rgba(14,16,21,.94));
 }
-body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-heading { gap: 6px; }
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-heading { flex: 1 1 180px; min-width: 0; gap: 6px; }
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-toolbar .asset-tools { flex: 0 1 auto; justify-content: flex-end; }
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-toolbar .asset-tools > .gw-select-shell { flex: 0 0 auto; width: auto; min-width: 112px; max-width: 180px; }
+body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-toolbar .asset-tools > .gw-select-shell > .gw-select-trigger { min-height: 32px; height: 32px; padding: 0 10px; }
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-search-wrap,
 body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-search,.manage-select,.manage-select select,.canvas-sort-select) {
     height: 28px;
@@ -1365,9 +1368,13 @@ html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoo
     display: grid !important;
     grid-template-rows: auto auto minmax(0,1fr) !important;
 }
-html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry):not(.asset-manager-root-library):not(.asset-manager-root-page-scripts):not(.asset-manager-root-page-projects):not(.asset-manager-root-page-prompts):not(.asset-manager-root-page-lut):not(.asset-manager-root-page-canvas-assets):not(.asset-manager-root-page-workflows):not(.asset-manager-root-page-inbox) {
-    /* 【QIN-569 AC2 / QIN-572 / QIN-574 / QIN-587】内置提示词/画布/工作流/收集箱等视图首列均收为零宽，不再吃本条三列轨道。 */
+html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry):not(.asset-manager-root-library):not(.asset-manager-root-page-scripts):not(.asset-manager-root-page-projects):not(.asset-manager-root-page-prompts):not(.asset-manager-root-page-lut):not(.asset-manager-root-page-canvas-assets):not(.asset-manager-root-page-workflows):not(.asset-manager-root-page-inbox):not(.asset-manager-root-page-fonts) {
+    /* 【QIN-569 AC2 / QIN-572 / QIN-574 / QIN-587】内置提示词/画布/工作流/收集箱/字体库等视图首列均收为零宽，不再吃本条三列轨道。 */
     grid-template-columns: 240px minmax(0,1fr) minmax(280px,320px) !important;
+}
+html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-fonts {
+    /* 嵌入态字体库无内嵌左树与独立第三列详情轨道，首列收为零宽且内容单列铺满，消除左右空白死区。 */
+    grid-template-columns: 0 minmax(0,1fr) !important;
 }
 html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-inbox {
     /* 【QIN-587】收集箱无内嵌树与详情抽屉，首列收为零宽、无第三列，消除 240px 左空栏与 280-320px 右空轨道。 */
@@ -1492,6 +1499,18 @@ html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoo
         grid-column: 1 !important;
     }
     html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-inbox > :is(.asset-panel.asset-content,.inbox-content) {
+        grid-column: 1 !important;
+        grid-row: 3 !important;
+    }
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-fonts {
+        /* 窄屏字体库收为单列 3 行，显式覆盖宽屏零宽首列规则，消除内容落入 0 宽首列与空行。 */
+        grid-template-columns: minmax(0,1fr) !important;
+        grid-template-rows: auto auto minmax(360px,1fr) !important;
+    }
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-fonts > :is(.registry-overview-shell,.registry-toolbar) {
+        grid-column: 1 !important;
+    }
+    html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-fonts > :is(.asset-panel.asset-content,.asset-fonts-content) {
         grid-column: 1 !important;
         grid-row: 3 !important;
     }
@@ -2078,21 +2097,19 @@ html[data-theme="light"] body .asset-workspace-panel-head p {
 html[data-theme="light"] .asset-detail-stage,
 html[data-theme="light"] .asset-detail-media-canvas-stage,
 html[data-theme="light"] .asset-detail-audio-stage {
-  background-color: var(--gw-surface-panel) !important;
+  background-color: var(--chassis-bg) !important;
   background-image: none !important;
 }
 html[data-theme="light"] .asset-detail-stage::before {
   background-image:
-    linear-gradient(rgb(30 32 36 / .055) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(30 32 36 / .055) 1px, transparent 1px) !important;
+    linear-gradient(to right, rgb(45 42 34 / .06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(45 42 34 / .06) 1px, transparent 1px) !important;
 }
 html[data-theme="light"] .asset-detail-media-canvas-grid {
-  background-color: var(--gw-surface-card) !important;
+  background-color: var(--chassis-bg) !important;
   background-image:
-    linear-gradient(rgb(117 85 28 / .10) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(117 85 28 / .10) 1px, transparent 1px),
-    linear-gradient(rgb(30 32 36 / .04) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(30 32 36 / .04) 1px, transparent 1px) !important;
+    linear-gradient(to right, rgb(45 42 34 / .06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(45 42 34 / .06) 1px, transparent 1px) !important;
 }
 html[data-theme="light"] .asset-detail-media-canvas-grid.is-snap-off {
   background-image: none !important;

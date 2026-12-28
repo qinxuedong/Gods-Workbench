@@ -5672,7 +5672,7 @@ function renderActiveAssetView(){
             toolbarSubtitle = registryTotalSummary(registryVisibleAssets().length);
         } else if(activeTab === 'fonts'){
             toolbarTitle = '字体库';
-            toolbarSubtitle = '字体库';
+            toolbarSubtitle = '正在读取字库索引…';
         } else if(activeTab === 'canvas-assets'){ toolbarTitle = canvasAssetViewTitle(); toolbarSubtitle = canvasAssetsToolbarSubtitle(); } else if(activeTab === 'projects'){
             toolbarTitle = '项目素材';
             const selectedProj = (registryProjectFilterId && registryProjectFilterId !== '__all__')

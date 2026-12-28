@@ -757,8 +757,8 @@ function renderDetailMediaCanvas(source, currentItem){
     const activeItem = items.find(item => item.id === activeId) || items[0] || null;
     const hasVideo = Boolean(activeItem && detailViewerType(source,activeItem) === 'video');
     const minimapScale = Math.min(196 / Math.max(1, metrics.width), 106 / Math.max(1, metrics.height));
-    const gridPos = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
-    const gridSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
+    const gridPos = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
+    const gridSize = `${24*scale}px ${24*scale}px,${24*scale}px ${24*scale}px`;
     const worldStyle = [
         `width:${metrics.width}px`,
         `height:${metrics.height}px`,
@@ -1238,8 +1238,8 @@ function applyDetailMediaCanvasTransform(){
     world.style.top = `${y}px`;
     const grid = document.querySelector('.asset-detail-viewer .asset-detail-media-canvas-grid');
     if(grid){
-        grid.style.backgroundPosition = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
-        if(scaleChanged) grid.style.backgroundSize = `${80*scale}px ${80*scale}px,${80*scale}px ${80*scale}px,${20*scale}px ${20*scale}px,${20*scale}px ${20*scale}px`;
+        grid.style.backgroundPosition = `${x*scale}px ${y*scale}px,${x*scale}px ${y*scale}px`;
+        if(scaleChanged) grid.style.backgroundSize = `${24*scale}px ${24*scale}px,${24*scale}px ${24*scale}px`;
     }
     if(scaleChanged) document.querySelectorAll('.asset-detail-viewer [data-detail-media-canvas-scale]').forEach(label => { label.textContent = `${Math.round(scale * 100)}%`; });
 }
