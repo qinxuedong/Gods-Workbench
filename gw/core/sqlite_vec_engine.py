@@ -291,6 +291,16 @@ class SQLiteVecEngine:
             "CREATE INDEX IF NOT EXISTS mvp1_shot_embeddings_shot ON mvp1_shot_embedding_rows(shot_row_id)"
         )
         self._db.execute(
+            """CREATE TABLE IF NOT EXISTS mvp1_image_embedding_rows (
+                asset_id TEXT PRIMARY KEY,
+                content_hash TEXT NOT NULL,
+                doc_row_id INTEGER NOT NULL
+            )"""
+        )
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS mvp1_image_embeddings_hash ON mvp1_image_embedding_rows(content_hash)"
+        )
+        self._db.execute(
             """CREATE TABLE IF NOT EXISTS mvp1_index_metadata (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 model_id TEXT,
@@ -384,8 +394,14 @@ class SQLiteVecEngine:
         documents: Iterable[Mapping[str, Any]],
         *,
         batch_size: int = 500,
+        image_hashes: Mapping[str, str] | None = None,
     ) -> list[bool]:
-        """分批写入资产文档；每批原子提交，返回各条记录的向量写入结果。"""
+        """分批写入资产文档；每批原子提交，返回各条记录的向量写入结果。
+
+        ``image_hashes`` 提供本批图片资产的最新内容哈希：若既有图片向量映射
+        对应哈希已变化，则在**同一事务**内使旧映射与旧向量槽失效（保留文档
+        文本更新），随后由图片向量补算重新编码；哈希未变则保留映射与向量。
+        """
         self._ensure_open()
         if (
             isinstance(batch_size, bool)
@@ -420,6 +436,14 @@ class SQLiteVecEngine:
                         vector_results.append(
                             self._upsert_document_in_transaction(*prepared)
                         )
+                    if image_hashes:
+                        self._invalidate_stale_image_mappings_in_transaction(
+                            image_hashes,
+                            [
+                                str(document.get("asset_id") or "").strip()
+                                for document in batch
+                            ],
+                        )
                     self._db.commit()
                 except Exception:
                     self._db.rollback()
@@ -452,21 +476,38 @@ class SQLiteVecEngine:
         content: str,
         vector_blob: bytes | None,
         vector_hash: str | None,
+        *,
+        allow_image_overwrite: bool = False,
     ) -> bool:
         row = self._db.execute(
-            f"SELECT row_id FROM {self._DOCUMENTS} WHERE asset_id=?",  # noqa: S608
+            f"SELECT row_id, vector_hash FROM {self._DOCUMENTS} WHERE asset_id=?",  # noqa: S608
             (asset_id,),
         ).fetchone()
         if row:
             row_id = int(row["row_id"])
-            self._db.execute(
-                f"UPDATE {self._DOCUMENTS} SET title=?,content=?,vector_hash=? WHERE row_id=?",  # noqa: S608
-                (title, content, vector_hash, row_id),
-            )
+            preserve_existing_vector = vector_blob is None
+            if vector_blob is not None and not allow_image_overwrite:
+                image_owned = self._db.execute(
+                    "SELECT 1 FROM mvp1_image_embedding_rows WHERE asset_id=?",
+                    (asset_id,),
+                ).fetchone()
+                if image_owned is not None:
+                    preserve_existing_vector = True
+            if preserve_existing_vector:
+                self._db.execute(
+                    f"UPDATE {self._DOCUMENTS} SET title=?,content=? WHERE row_id=?",  # noqa: S608
+                    (title, content, row_id),
+                )
+            else:
+                self._db.execute(
+                    f"UPDATE {self._DOCUMENTS} SET title=?,content=?,vector_hash=? WHERE row_id=?",  # noqa: S608
+                    (title, content, vector_hash, row_id),
+                )
             self._db.execute(
                 f"DELETE FROM {self._FTS} WHERE rowid=?", (row_id,)  # noqa: S608
             )
         else:
+            preserve_existing_vector = False
             cursor = self._db.execute(
                 f"INSERT INTO {self._DOCUMENTS}(asset_id,title,content,vector_hash) VALUES(?,?,?,?)",
                 (asset_id, title, content, vector_hash),
@@ -482,7 +523,7 @@ class SQLiteVecEngine:
                 _fts_index_text(content),
             ),
         )
-        if self.vector_enabled:
+        if self.vector_enabled and not preserve_existing_vector:
             self._db.execute(
                 f"DELETE FROM {self._VECTORS} WHERE rowid=?", (row_id,)  # noqa: S608
             )
@@ -491,7 +532,53 @@ class SQLiteVecEngine:
                     f"INSERT INTO {self._VECTORS}(rowid,embedding) VALUES(?,?)",
                     (row_id, vector_blob),
                 )
-        return vector_blob is not None
+        return vector_blob is not None and not preserve_existing_vector
+
+    def _invalidate_stale_image_mappings_in_transaction(
+        self, image_hashes: Mapping[str, str], asset_ids: Sequence[str]
+    ) -> None:
+        """同事务内使图片内容哈希变化的旧映射与向量槽失效，防止分叉。"""
+        for asset_id in dict.fromkeys(aid for aid in asset_ids if aid):
+            new_hash = image_hashes.get(asset_id)
+            if not new_hash:
+                continue
+            mapping = self._db.execute(
+                "SELECT content_hash, doc_row_id FROM mvp1_image_embedding_rows WHERE asset_id=?",
+                (asset_id,),
+            ).fetchone()
+            if mapping is None:
+                continue
+            if str(mapping["content_hash"]) == str(new_hash):
+                continue
+            doc_row_id = int(mapping["doc_row_id"])
+            self._db.execute(
+                "DELETE FROM mvp1_image_embedding_rows WHERE asset_id=?",
+                (asset_id,),
+            )
+            if self.vector_enabled:
+                self._db.execute(
+                    f"DELETE FROM {self._VECTORS} WHERE rowid=?", (doc_row_id,)  # noqa: S608
+                )
+            self._db.execute(
+                f"UPDATE {self._DOCUMENTS} SET vector_hash=NULL WHERE asset_id=?",  # noqa: S608
+                (asset_id,),
+            )
+
+    def is_image_owned_slot(self, asset_id: str) -> bool:
+        """判断该资产是否已登记为图片自有向量槽。"""
+        self._ensure_open()
+        if not isinstance(asset_id, str) or not asset_id.strip():
+            return False
+        with self._lock:
+            self._ensure_open()
+            try:
+                row = self._db.execute(
+                    "SELECT 1 FROM mvp1_image_embedding_rows WHERE asset_id=?",
+                    (asset_id,),
+                ).fetchone()
+            except sqlite3.Error:
+                return False
+        return row is not None
 
     def delete_document(self, asset_id: str) -> bool:
         """从文档与可用索引中删除一条资产。"""
@@ -519,6 +606,10 @@ class SQLiteVecEngine:
                     )
                 self._db.execute(
                     f"DELETE FROM {self._DOCUMENTS} WHERE row_id=?", (row_id,)  # noqa: S608
+                )
+                self._db.execute(
+                    "DELETE FROM mvp1_image_embedding_rows WHERE asset_id=?",
+                    (asset_id,),
                 )
                 self._db.commit()
             except Exception:
@@ -785,6 +876,263 @@ class SQLiteVecEngine:
             ).fetchone()
         return int(row[0])
 
+    def document_vector_count(self) -> int:
+        """返回文档级向量表（c18_vectors）中的有效向量数量。"""
+        self._ensure_open()
+        with self._lock:
+            row = self._db.execute(
+                f"SELECT COUNT(*) FROM {self._DOCUMENTS} WHERE vector_hash IS NOT NULL"  # noqa: S608
+            ).fetchone()
+        return int(row[0])
+
+    def image_vector_count(self) -> int:
+        """返回已入库的静态图片视觉向量数量。"""
+        self._ensure_open()
+        with self._lock:
+            try:
+                row = self._db.execute(
+                    f"""SELECT COUNT(*) FROM mvp1_image_embedding_rows AS img
+                        JOIN {self._DOCUMENTS} AS d ON d.row_id = img.doc_row_id
+                        WHERE d.vector_hash IS NOT NULL"""  # noqa: S608
+                ).fetchone()
+            except sqlite3.Error:
+                return 0
+        return int(row[0])
+
+    def _image_metadata_compatible(
+        self,
+        *,
+        expected_model_id: str | None = None,
+        expected_model_version: str | None = None,
+        expected_dimensions: int | None = None,
+    ) -> bool:
+        if (
+            expected_model_id is None
+            and expected_model_version is None
+            and expected_dimensions is None
+        ):
+            return True
+        try:
+            metadata = self.index_metadata()
+        except Exception:
+            return False
+        if metadata is None:
+            return False
+        if (
+            expected_model_id is not None
+            and metadata.model_id is not None
+            and metadata.model_id != expected_model_id
+        ):
+            return False
+        if (
+            expected_model_id is not None
+            and metadata.model_id is None
+        ):
+            return False
+        if expected_model_version is not None and expected_model_version != "main":
+            if metadata.model_version != expected_model_version:
+                return False
+        if (
+            expected_dimensions is not None
+            and int(metadata.dimensions) != int(expected_dimensions)
+        ):
+            return False
+        return True
+
+    def covered_image_hashes(
+        self,
+        asset_ids: Sequence[str],
+        *,
+        expected_model_id: str | None = None,
+        expected_model_version: str | None = None,
+        expected_dimensions: int | None = None,
+    ) -> dict[str, str]:
+        """批量查询已有有效向量的图片资产及其内容哈希，用于增量跳过。"""
+        self._ensure_open()
+        unique_ids = list(
+            dict.fromkeys(
+                aid.strip() for aid in asset_ids if isinstance(aid, str) and aid.strip()
+            )
+        )
+        if not unique_ids:
+            return {}
+        if not self._image_metadata_compatible(
+            expected_model_id=expected_model_id,
+            expected_model_version=expected_model_version,
+            expected_dimensions=expected_dimensions,
+        ):
+            return {}
+        covered: dict[str, str] = {}
+        with self._lock:
+            self._ensure_open()
+            for start in range(0, len(unique_ids), _EMBEDDING_FETCH_CHUNK):
+                chunk = unique_ids[start : start + _EMBEDDING_FETCH_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                try:
+                    rows = self._db.execute(
+                        f"""SELECT img.asset_id, img.content_hash
+                            FROM mvp1_image_embedding_rows AS img
+                            JOIN {self._DOCUMENTS} AS d ON d.row_id = img.doc_row_id
+                            JOIN {self._VECTORS} AS v ON v.rowid = d.row_id
+                            WHERE d.vector_hash IS NOT NULL
+                              AND img.asset_id IN ({placeholders})""",  # noqa: S608
+                        chunk,
+                    ).fetchall()
+                except sqlite3.Error:
+                    return covered
+                for row in rows:
+                    covered[str(row["asset_id"])] = str(row["content_hash"])
+        return covered
+
+    def find_reusable_image_embedding(
+        self,
+        content_hash: str,
+        *,
+        expected_model_id: str | None = None,
+        expected_model_version: str | None = None,
+        expected_dimensions: int | None = None,
+    ) -> tuple[float, ...] | None:
+        """按图片内容哈希反查已存向量，支持跨根/副本免重编码复用。"""
+        self._ensure_open()
+        if not self.vector_enabled or not isinstance(content_hash, str) or not content_hash.strip():
+            return None
+        if not self._image_metadata_compatible(
+            expected_model_id=expected_model_id,
+            expected_model_version=expected_model_version,
+            expected_dimensions=expected_dimensions,
+        ):
+            return None
+        with self._lock:
+            self._ensure_open()
+            try:
+                row = self._db.execute(
+                    f"""SELECT v.embedding
+                        FROM mvp1_image_embedding_rows AS img
+                        JOIN {self._DOCUMENTS} AS d ON d.row_id = img.doc_row_id
+                        JOIN {self._VECTORS} AS v ON v.rowid = d.row_id
+                        WHERE img.content_hash=? AND d.vector_hash IS NOT NULL
+                        LIMIT 1""",  # noqa: S608
+                    (content_hash.strip(),),
+                ).fetchone()
+            except sqlite3.Error:
+                return None
+        if row is None or row["embedding"] is None:
+            return None
+        blob = bytes(row["embedding"])
+        if len(blob) != self.dimensions * 4:
+            return None
+        return tuple(struct.unpack(f"<{self.dimensions}f", blob))
+
+    def upsert_image_embeddings(self, rows: Sequence[Mapping[str, Any]]) -> int:
+        """原子批量写入静态图片文档与视觉向量（float32 存储）。"""
+        self._ensure_open()
+        if not self.vector_enabled or not rows:
+            return 0
+        prepared: list[tuple[str, str, str, bytes, str, str]] = []
+        for entry in rows:
+            asset_id = str(entry.get("asset_id") or "").strip()
+            title = str(entry.get("title") or "")
+            content = str(entry.get("content") or "")
+            content_hash = str(entry.get("content_hash") or "").strip()
+            embedding = entry.get("embedding")
+            if not asset_id or not content_hash or embedding is None:
+                continue
+            aid, clean_title, clean_content, vector_blob, vector_hash = (
+                self._prepare_document(asset_id, title, content, embedding)
+            )
+            if vector_blob is None or vector_hash is None:
+                continue
+            prepared.append(
+                (aid, clean_title, clean_content, vector_blob, vector_hash, content_hash)
+            )
+        if not prepared:
+            return 0
+        written = 0
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                for (
+                    asset_id,
+                    title,
+                    content,
+                    vector_blob,
+                    vector_hash,
+                    content_hash,
+                ) in prepared:
+                    if self._upsert_document_in_transaction(
+                        asset_id,
+                        title,
+                        content,
+                        vector_blob,
+                        vector_hash,
+                        allow_image_overwrite=True,
+                    ):
+                        row = self._db.execute(
+                            f"SELECT row_id FROM {self._DOCUMENTS} WHERE asset_id=?",  # noqa: S608
+                            (asset_id,),
+                        ).fetchone()
+                        if row is not None:
+                            self._db.execute(
+                                """INSERT INTO mvp1_image_embedding_rows
+                                   (asset_id, content_hash, doc_row_id)
+                                   VALUES(?,?,?)
+                                   ON CONFLICT(asset_id) DO UPDATE SET
+                                     content_hash=excluded.content_hash,
+                                     doc_row_id=excluded.doc_row_id""",
+                                (asset_id, content_hash, int(row["row_id"])),
+                            )
+                            written += 1
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+        return written
+
+    def export_image_embeddings(
+        self,
+        *,
+        expected_model_id: str | None = None,
+        expected_model_version: str | None = None,
+        expected_dimensions: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """导出全部静态图片向量，用于重建搜索索引时无损迁移。"""
+        self._ensure_open()
+        if not self.vector_enabled:
+            return []
+        if not self._image_metadata_compatible(
+            expected_model_id=expected_model_id,
+            expected_model_version=expected_model_version,
+            expected_dimensions=expected_dimensions,
+        ):
+            return []
+        with self._lock:
+            self._ensure_open()
+            try:
+                rows = self._db.execute(
+                    f"""SELECT img.asset_id, img.content_hash, v.embedding
+                        FROM mvp1_image_embedding_rows AS img
+                        JOIN {self._DOCUMENTS} AS d ON d.row_id = img.doc_row_id
+                        JOIN {self._VECTORS} AS v ON v.rowid = d.row_id
+                        WHERE d.vector_hash IS NOT NULL"""  # noqa: S608
+                ).fetchall()
+            except sqlite3.Error:
+                return []
+        exported: list[dict[str, Any]] = []
+        expected_len = self.dimensions * 4
+        for row in rows:
+            blob = bytes(row["embedding"])
+            if len(blob) != expected_len:
+                continue
+            exported.append(
+                {
+                    "asset_id": str(row["asset_id"]),
+                    "content_hash": str(row["content_hash"]),
+                    "embedding": tuple(struct.unpack(f"<{self.dimensions}f", blob)),
+                }
+            )
+        return exported
+
     def list_shot_hashes_by_assets(
         self, asset_ids: Sequence[str]
     ) -> dict[str, dict[int, str | None]]:
@@ -1007,6 +1355,7 @@ class SQLiteVecEngine:
                             USING vec0(embedding float[{dimensions}])"""
                     )
                 self._db.execute("DELETE FROM mvp1_shot_embedding_rows")
+                self._db.execute("DELETE FROM mvp1_image_embedding_rows")
                 self._db.execute(
                     f"UPDATE {self._DOCUMENTS} SET vector_hash=NULL"  # noqa: S608
                 )
