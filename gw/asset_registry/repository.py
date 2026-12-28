@@ -6685,7 +6685,9 @@ def rebuild_search_index(
                             type(exc).__name__,
                         )
                 finally:
-                    shot_embedder.close()
+                    closer = getattr(shot_embedder, "close", None)
+                    if callable(closer):
+                        closer()
         os.replace(part_path, db_path)
     except Exception:
         try:
