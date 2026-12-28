@@ -1,0 +1,16 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1195,
+  "authorization_basis": "GitHub Issue #1195 (QIN-824), 统一素材画布背景、修复字体库/画布资产页排版并按黑金标准改造 LUT 详情查看器",
+  "files": [
+    "web/css/pages/asset-manager.css",
+    "web/css/pages/asset-vault.css",
+    "web/js/modules/asset-manager.js",
+    "web/js/modules/asset-manager/canvas-bridge.js",
+    "web/js/modules/asset-manager/media-canvas.js",
+    "tests/frontend/asset-stage-and-layout-fix.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1195.json"
+  ],
+  "notes": "统一素材详情与参考画布暗/亮双主题背景与 24px 细格，修复嵌入态字体库三列空轨与加载初态重复副标题，清理画布资产页多余花括号并收紧排序下拉单行对齐，按黑金硬件设计令牌改造 LUT 详情查看器暗色样式，并新增前端回归测试与卫生准入分片。"
+}

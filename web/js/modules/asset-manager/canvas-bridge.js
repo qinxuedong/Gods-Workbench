@@ -225,7 +225,7 @@ function renderCanvasAssetsManager(){
     const categoryCanvases = canvasAssetsForCategory(activeCanvasAssetCategory);
     const detail = selectedCanvasAsset();
     root.innerHTML = `
-        ${renderAssetTreePanel()}}
+        ${renderAssetTreePanel()}
         <section class="asset-panel asset-content ${canvasAssetManageMode ? 'manage-on' : ''}">
             <div class="content-toolbar">
                 <div class="content-heading">
@@ -235,7 +235,7 @@ function renderCanvasAssetsManager(){
                 <div class="asset-tools">
                     <button class="hw-btn" type="button" data-canvas-asset-refresh title="重新读取画布中的图片、视频、音频资源"><i data-lucide="refresh-cw"></i><span>刷新资源</span></button>
                     <label class="asset-search-wrap"><i data-lucide="search"></i><input id="canvasAssetSearch" class="asset-search" type="search" value="${escapeAttr(canvasAssetQuery)}" placeholder="搜索画布资产"></label>
-                    <select id="canvasAssetSort" class="manage-select canvas-sort-select" title="排序方法">
+                    <select id="canvasAssetSort" class="manage-select canvas-sort-select" style="width:124px;" title="排序方法">
                         <option value="canvas_asc" ${canvasAssetSort === 'canvas_asc' ? 'selected' : ''}>画布名称</option>
                         <option value="updated_desc" ${canvasAssetSort === 'updated_desc' ? 'selected' : ''}>最近更新</option>
                         <option value="updated_asc" ${canvasAssetSort === 'updated_asc' ? 'selected' : ''}>最早更新</option>
