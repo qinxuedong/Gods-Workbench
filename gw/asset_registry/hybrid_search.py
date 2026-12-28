@@ -49,6 +49,23 @@ EXACT_LEXICAL_MATCH_WEIGHT = 3.0
 WEAK_ASSET_FALLBACK_WEIGHT = 0.35
 #: 镜头向量轨有效时，无向量命中、零镜头词面命中且非精确匹配的弱词面镜头降权系数。
 WEAK_SHOT_LEXICAL_WEIGHT = 0.5
+#: QIN-823：单库向量规模超过该阈值时，可平滑切换至两阶段检索（粗排 Top-200 + float32 精确重排）。
+TWO_STAGE_VECTOR_THRESHOLD = 200_000
+TWO_STAGE_COARSE_TOP_K = 200
+#: Chinese-CLIP 单位向量 L2 距离阈值（1.265 对应余弦相似度 >= 0.20），过滤无关图片噪声。
+DEFAULT_VISUAL_SEMANTIC_MAX_DISTANCE = 1.265
+VISUAL_SEMANTIC_MAX_DISTANCE_ENV = "GW_VISUAL_SEARCH_MAX_DISTANCE"
+
+
+def resolve_visual_retrieval_strategy(vector_count: int) -> str:
+    """根据当前单库向量规模选择检索策略。
+
+    阶段 1（<= 20 万条）使用 float32 精确检索；超过 20 万条时返回两阶段粗排重排标识，
+    供后续平滑接入 int8/二值粗排 Top-200 + float32 精确重排。
+    """
+    if int(vector_count or 0) > TWO_STAGE_VECTOR_THRESHOLD:
+        return "two_stage_coarse_rerank"
+    return "exact_float32"
 
 _CJK_RANGES = "\u3400-\u4dbf\u4e00-\u9fff"
 _TOKEN_SPLIT = re.compile(rf"[^0-9a-zA-Z{_CJK_RANGES}]+")

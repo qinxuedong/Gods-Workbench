@@ -363,6 +363,8 @@ let registryTotalKnown = false;
 let registryBootstrapError = ''; let registryLoadError = '';
 let registryStatCategory = '';
 let registryQuery = '';
+let registrySearchMode = 'lexical_only';
+let registrySemanticReason = null;
 let registryKind = '';
 let registryCollectionId = '';
 let registryRootId = '';
@@ -3796,6 +3798,8 @@ function applyRegistryAssetResponse(data={}, {append=false}={}){
         const existingIds = new Set(registryAssets.map(item => item.id));
         registryAssets = [...registryAssets, ...incoming.filter(item => !existingIds.has(item.id))];
     } else registryAssets = incoming;
+    registrySearchMode = String(data.search_mode || 'lexical_only');
+    registrySemanticReason = data.semantic_reason || null;
     registryTotalFromResponse(data);
     const responseOffset = Math.max(0, Number(data.offset) || 0);
     const responseNextOffset = data.next_offset === null || data.next_offset === undefined
@@ -6517,6 +6521,7 @@ function renderRegistrySelectionBar(board=null){
             <div class="registry-selection-actions">
                 <button class="hw-btn${registryBulkPanel === 'canvas' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="canvas"><i data-lucide="layout-dashboard"></i><span>加入画布</span></button>
                 <button class="hw-btn${registryBulkPanel === 'tags' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="tags"><i data-lucide="tags"></i><span>添加标签</span></button>
+                <button class="hw-btn" type="button" data-registry-content-labels title="调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签"><i data-lucide="sparkles"></i><span>VLM 自动打标</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.version ? 'bulk-release' : 'structure-merge'}="version"${owning.version ? '' : mergeDisabled}${owning.version ? '' : mergeTitle}><i data-lucide="${versionIcon}"></i><span>${versionLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.group ? 'bulk-release' : 'structure-merge'}="group"${owning.group ? '' : mergeDisabled}${owning.group ? '' : mergeTitle}><i data-lucide="${groupIcon}"></i><span>${groupLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${related ? 'bulk-release' : 'relate'}="relation"${selected.length < 2 ? 'disabled' : ''}><i data-lucide="${relationIcon}"></i><span>${relationLabel}</span></button>
@@ -7509,7 +7514,12 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
             ${governanceTrigger}${coverflowControl}
             <button class="hw-btn registry-refresh" type="button" data-refresh-assets title="刷新资产" aria-label="刷新资产"><i data-lucide="refresh-cw"></i><span>刷新</span></button>
             ${transferControl}
-            <label class="asset-search-wrap"><i data-lucide="search"></i><input id="registrySearch" class="asset-search" type="search" aria-label="搜索 ${escapeAttr(searchLabel)}" value="${escapeAttr(registryQuery)}" placeholder="搜索文件名 / 标签 / ID"></label>
+            <label class="asset-search-wrap"><i data-lucide="search"></i><input id="registrySearch" class="asset-search" type="search" aria-label="搜索 ${escapeAttr(searchLabel)}" value="${escapeAttr(registryQuery)}" placeholder="搜索文件名 / 标签 / 画面内容 / ID"></label>
+            ${registryQuery.trim() ? (registrySearchMode === 'hybrid'
+                ? '<span class="hw-btn registry-search-mode-pill is-hybrid" data-search-mode="hybrid" title="已启用本地 Chinese-CLIP 视觉语义与关键词双轨检索"><i data-lucide="sparkles"></i><span>语义+关键词</span></span>'
+                : (['feature_disabled', 'model_not_ready', 'no_visual_vectors', 'index_missing'].includes(String(registrySemanticReason || ''))
+                    ? '<button class="hw-btn registry-search-mode-pill is-lexical" type="button" data-search-mode="lexical_only" data-open-visual-search-settings title="当前仅关键词匹配，点击前往设置页启用本地视觉搜图"><i data-lucide="scan-search"></i><span>仅关键词 · 开启搜图</span></button>'
+                    : '')) : ''}
             <div class="registry-layout-switch btn-segmented-deck" role="group" aria-label="显示方式"><button class="btn-segmented-item btn-size-sm hw-btn-icon ${registryLayout === 'grid' ? 'is-active' : ''}" type="button" data-registry-layout="grid" title="方格视图" aria-label="方格视图" aria-pressed="${registryLayout === 'grid'}"><i data-lucide="grid-2x2"></i></button><button class="btn-segmented-item btn-size-sm hw-btn-icon ${registryLayout === 'list' ? 'is-active' : ''}" type="button" data-registry-layout="list" title="列表视图" aria-label="列表视图" aria-pressed="${registryLayout === 'list'}"><i data-lucide="list"></i></button></div>
             ${activeTab === 'projects' ? renderRegistrySelectCapsule({kind:'project', icon:'folder-kanban', label:'项目'}) : ''}
             ${renderRegistrySelectCapsule({kind:'sort', icon:'arrow-down-wide-narrow', label:'排序'})}
@@ -9325,7 +9335,8 @@ async function waitForShotVectorJob(jobId, sourceName){
             setWorkspaceTaskContext(job);
             if(job.status === 'succeeded'){
                 const result = job.result || {};
-                setStatus(`“${sourceName}”视觉向量补跑完成：${Number(result.assets || 0)} 项素材、${Number(result.shots || 0)} 个镜头、${Number(result.frames || 0)} 帧${result.failed ? `，${Number(result.failed)} 项失败` : ''}`);
+                const imagePart = Number(result.images || 0) ? `图片 ${Number(result.images)} 张、` : '';
+                setStatus(`“${sourceName}”视觉向量补跑完成：${imagePart}${Number(result.assets || 0)} 项素材、${Number(result.shots || 0)} 个镜头、${Number(result.frames || 0)} 帧${result.failed ? `，${Number(result.failed)} 项失败` : ''}`);
                 return job;
             }
             if(['failed','cancelled','interrupted'].includes(job.status)){
@@ -9354,9 +9365,83 @@ function submitShotVectorJob(rootId){
     }));
 }
 async function runShotVectorJob(rootId, sourceName){
-    if(!canRunShotVectorJob(`mine:root:${String(rootId || '')}`)) throw new Error('仅可对可管理的持久资源根补跑镜头视觉向量');
+    if(!canRunShotVectorJob(`mine:root:${String(rootId || '')}`)) throw new Error('仅可对可管理的持久资源根补跑视觉向量');
     const data = await submitShotVectorJob(rootId);
     return waitForShotVectorJob(data?.job_id, sourceName || '资源根');
+}
+function getVlmDescriptionSettings(){
+    return apiJsonResponse(assetManagerHttp.request('/api/asset-registry/video-descriptions/settings', {method:'GET', credentials:'same-origin'}));
+}
+function submitContentLabelJob({rootId='', assetIds=[]}={}){
+    const cleanRoot = String(rootId || '').trim();
+    const cleanIds = Array.isArray(assetIds) ? [...new Set(assetIds.map(v => String(v || '').trim()).filter(Boolean))] : [];
+    if(!cleanRoot && !cleanIds.length) return Promise.reject(new Error('请先选择素材或资源根'));
+    const body = cleanRoot ? {root_id: cleanRoot} : {asset_ids: cleanIds};
+    const nonce = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const scopeKey = cleanRoot || `assets-${cleanIds.length}`;
+    return apiJsonResponse(assetManagerHttp.request('/api/asset-registry/content-labels/jobs', {
+        method:'POST',
+        credentials:'same-origin',
+        headers:{'Content-Type':'application/json', 'Idempotency-Key':`content-labels:${scopeKey}:${nonce}`},
+        body:JSON.stringify(body),
+    }));
+}
+async function waitForContentLabelJob(jobId, sourceName){
+    if(!jobId) return null;
+    const deadline = Date.now() + 120000;
+    while(Date.now() < deadline){
+        try {
+            const data = await apiJsonResponse(assetManagerApi.getWorkspaceJob(jobId));
+            const job = data?.job || {};
+            setWorkspaceTaskContext(job);
+            if(job.status === 'succeeded'){
+                const result = job.result || {};
+                const labeled = Number(result.labeled || result.processed || 0);
+                setStatus(`“${sourceName}”VLM 自动打标完成：处理 ${labeled} 项${result.failed ? `，${Number(result.failed)} 项失败` : ''}`);
+                return job;
+            }
+            if(['failed','cancelled','interrupted'].includes(job.status)){
+                setStatus(`“${sourceName}”VLM 自动打标失败：${job.error_code || job.status}`);
+                return job;
+            }
+            setStatus(`“${sourceName}”正在进行 VLM 自动打标… 已处理 ${Number(job.progress?.scanned || 0)} 项`);
+        } catch(_) {}
+        await new Promise(resolve => setTimeout(resolve, 600));
+    }
+    setStatus(`“${sourceName}”VLM 自动打标仍在后台运行，可稍后刷新查看`);
+    return null;
+}
+async function runContentLabelJob(rootId, sourceName){
+    if(!canRunShotVectorJob(`mine:root:${String(rootId || '')}`)) throw new Error('仅可对可管理的持久资源根运行 VLM 自动打标');
+    const data = await submitContentLabelJob({rootId});
+    return waitForContentLabelJob(data?.job_id, sourceName || '资源根');
+}
+async function runContentLabelJobForSelected(){
+    const ids = [...registrySelectedIds].map(v => String(v || '').trim()).filter(Boolean);
+    if(!ids.length){ setStatus('请先勾选需要打标的素材'); return null; }
+    setStatus(`正在为所选 ${ids.length} 项素材提交 VLM 自动打标任务…`);
+    try {
+        const data = await submitContentLabelJob({assetIds: ids});
+        return await waitForContentLabelJob(data?.job_id, `已选 ${ids.length} 项素材`);
+    } catch(err) {
+        const msg = err?.message || 'VLM 自动打标提交失败';
+        setStatus(msg.includes('视觉模型') ? `${msg}（请在设置 → 智能检索与媒体分析中配置）` : msg);
+        return null;
+    }
+}
+function openVisualSearchSettings(){
+    const targetUrl = '/static/pages/settings.html#smart-search';
+    try {
+        if(window.parent && window.parent !== window && typeof window.parent.postMessage === 'function'){
+            window.parent.postMessage({type:'gw:navigate', href:targetUrl, panel:'smart-search'}, window.location.origin);
+        }
+    } catch(_) {}
+    if(typeof window !== 'undefined' && window.location){
+        if(window.top && window.top !== window){
+            try { window.top.location.href = targetUrl; return; } catch(_) {}
+        }
+        window.location.href = targetUrl;
+    }
 }
 function canRunShotVectorJob(key){
     const target = assetOrganizeTargetFromKey(key);
@@ -9367,7 +9452,8 @@ function canRunShotVectorJob(key){
 function renderAssetOrganizeMenu(target){
     const label = assetOrganizeFolderLabel(target);
     const canManageRoot = canRunShotVectorJob(target.key);
-    const rootActions = canManageRoot ? `<button type="button" role="menuitem" data-asset-organize-shot-vectors disabled title="正在检查本地视觉模型与索引状态"><i data-lucide="scan-search"></i><span>补跑镜头视觉向量</span></button>
+    const rootActions = canManageRoot ? `<button type="button" role="menuitem" data-asset-organize-shot-vectors disabled title="正在检查本地视觉模型与索引状态"><i data-lucide="scan-search"></i><span>补跑视觉向量（图片+镜头）</span></button>
+        <button type="button" role="menuitem" data-asset-organize-content-labels disabled title="正在检查 VLM 视觉模型配置"><i data-lucide="sparkles"></i><span>VLM 图片自动打标</span></button>
         <button type="button" role="menuitem" data-asset-organize-remove-root><i data-lucide="folder-minus"></i><span>移出资源库</span></button>
         <button type="button" role="menuitem" class="is-danger" data-asset-organize-purge-root><i data-lucide="trash-2"></i><span>清除索引</span></button>` : '';
     return `<div class="asset-organize-menu" id="assetOrganizeMenu" role="menu" aria-label="文件夹整理">
@@ -9409,8 +9495,8 @@ function openAssetOrganizeMenu(event){
                 const ready = status?.ready === true;
                 shotVectorAction.disabled = !(enabled && ready);
                 shotVectorAction.title = enabled && ready
-                    ? '在此资源根内异步补跑可见视频镜头的视觉向量'
-                    : (status?.message || (!enabled ? '请先在设置中启用镜头视觉向量' : '本地视觉模型或索引尚未就绪'));
+                    ? '在此资源根内异步补跑可见图片与视频镜头的视觉向量'
+                    : (status?.message || (!enabled ? '请先在设置中启用视觉语义检索' : '本地视觉模型或索引尚未就绪'));
             })
             .catch(() => {
                 if(shotVectorAction.isConnected) shotVectorAction.title = '无法读取本地视觉模型状态';
@@ -9421,14 +9507,46 @@ function openAssetOrganizeMenu(event){
             event.stopImmediatePropagation();
             if(shotVectorAction.disabled || !rootId) return;
             shotVectorAction.disabled = true;
-            setStatus('正在提交镜头视觉向量补跑任务…');
+            setStatus('正在提交视觉向量补跑任务…');
             try {
                 const data = await submitShotVectorJob(rootId);
                 closeAssetOrganizeMenu();
                 await waitForShotVectorJob(data?.job_id, assetOrganizeFolderLabel(target));
             } catch(err) {
                 shotVectorAction.disabled = false;
-                setStatus(err?.message || '镜头视觉向量补跑启动失败');
+                setStatus(err?.message || '视觉向量补跑启动失败');
+            }
+        });
+    }
+    const contentLabelAction = menu.querySelector('[data-asset-organize-content-labels]');
+    if(contentLabelAction){
+        const rootId = String(target.rootId || '');
+        getVlmDescriptionSettings()
+            .then(settings => {
+                if(!contentLabelAction.isConnected) return;
+                const configured = settings?.configured === true;
+                contentLabelAction.disabled = !configured;
+                contentLabelAction.title = configured
+                    ? '使用已配置的 VLM 视觉模型为该资源根内的图片/视频批量生成中文内容标签'
+                    : '请先在设置 → 智能检索与媒体分析中配置可用的 VLM 视觉模型';
+            })
+            .catch(() => {
+                if(contentLabelAction.isConnected) contentLabelAction.title = '无法读取 VLM 视觉模型配置';
+            });
+        contentLabelAction.addEventListener('click', async event => {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            if(contentLabelAction.disabled || !rootId) return;
+            contentLabelAction.disabled = true;
+            setStatus('正在提交 VLM 图片自动打标任务…');
+            try {
+                const data = await submitContentLabelJob({rootId});
+                closeAssetOrganizeMenu();
+                await waitForContentLabelJob(data?.job_id, assetOrganizeFolderLabel(target));
+            } catch(err) {
+                contentLabelAction.disabled = false;
+                setStatus(err?.message || 'VLM 图片自动打标启动失败');
             }
         });
     }
@@ -14472,6 +14590,8 @@ assetTabsEl?.addEventListener('click', event => {
     if(event.target.closest?.('[data-board-create]')){ gwCall('organize', 'openBoardSourceModal', '', 'new'); return; }
     if(event.target.closest?.('[data-registry-recycle-bin-open]')){ gwCall('recycle', 'openRegistryRecycleBin').catch(err => setStatus(err.message || '打开回收站失败')); return; }
     if(event.target.closest?.('[data-thumbnail-generator-open]')){ gwCall('settings', 'openThumbnailGenerator').catch(err => setStatus(err.message || '打开缩略图工具失败')); return; }
+    if(event.target.closest?.('[data-open-visual-search-settings]')){ openVisualSearchSettings(); return; }
+    if(event.target.closest?.('[data-registry-content-labels]')){ void runContentLabelJobForSelected(); return; }
     if(event.target.closest?.('[data-refresh-assets]')){ resetRegistryScroll(); loadAll().catch(err => setStatus(err.message || '刷新资产失败')); return; }
     if(event.target.closest?.('[data-storage-directories-open]')){ gwCall('settings', 'openStorageSettings', 'directories').catch(err => setStatus(err.message || '打开保存目录失败')); return; }
     if(event.target.closest?.('[data-board-settings-open]')){ gwCall('settings', 'openStorageSettings', 'ai').catch(err => setStatus(err.message || '打开资产设置失败')); return; }
@@ -14479,6 +14599,8 @@ assetTabsEl?.addEventListener('click', event => {
     if(tab) gwCall('organize', 'activateAssetBoard', tab.dataset.tab || 'registry').catch(err => setStatus(err.message || '打开分类失败'));
 });
 root.addEventListener('click', async event => {
+    if(event.target.closest?.('[data-open-visual-search-settings]')){ openVisualSearchSettings(); return; }
+    if(event.target.closest?.('[data-registry-content-labels]')){ void runContentLabelJobForSelected(); return; }
     if(event.target.closest?.('[data-refresh-assets]')){ resetRegistryScroll(); loadAll().catch(err => setStatus(err.message || '刷新资产失败')); return; }
     if(event.target.closest?.('[data-asset-collect-open]')){
         const trigger = event.target.closest('[data-asset-collect-open]');
@@ -14874,6 +14996,8 @@ window.GWAssetOrganizeBridge = Object.freeze({
     canRunShotVectorJob,
     getShotVectorStatus,
     runShotVectorJob,
+    runContentLabelJob,
+    submitContentLabelJob,
     canManageResourceFolders: canManageAllowedRoots,
     executeResourceFolderAction: (rootTarget, action) => gwCall('organize', 'executeResourceFolderAction', rootTarget, action, {source:'sidebar'}),
     openInSystem: gwAssetTreeOpenInSystem,
