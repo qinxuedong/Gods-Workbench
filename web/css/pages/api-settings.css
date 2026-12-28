@@ -281,6 +281,14 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .show-gemini-cli .verify-action-row { display:none; }
 /* 无 HTTP API 的连接测试和图片请求模式不占用页面；获取模型与模型选择器对所有平台（含 CLI）保持可用。 */
 .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) :is(#testUrlBtn,#probeAsyncBtn,.image-request-mode-wrap) { display:none; }
+.show-kling .api-base-url-field,
+.show-kling .api-key-field,
+.show-kling .api-protocol-field,
+.show-kling .verify-action-row { display:none; }
+.api-settings-page.show-kling :is(#testUrlBtn,#probeAsyncBtn,.image-request-mode-wrap) { display:none; }
+.kling-provider-config { display:flex; flex-direction:column; gap:8px; margin-top:8px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel-raised); }
+.kling-credits-hint { margin:0; color:var(--muted); font-size:var(--gw-type-body-sm); }
+.kling-profile-notice { margin:0; color:var(--gw-warning); font-size:var(--gw-type-body-sm); }
 .api-settings-page .model-list > .empty { display:inline-flex; align-self:flex-start; width:fit-content; max-width:100%; padding:4px 0; }
 .jimeng-cli-panel { display:flex; flex-direction:column; gap:12px; padding-top:16px; border-top:1px solid var(--line); }
 .jimeng-cli-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
