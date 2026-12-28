@@ -226,27 +226,70 @@ def test_b2_unified_query_cache_and_reload_invalidation(client, tmp_path, monkey
     r2 = client.get("/api/asset-registry/assets", headers=AUTH, params={"search": "白兔"})
     assert r1.status_code == 200 and r2.status_code == 200
     assert _SemanticTestEmbedder.encode_text_calls == 1
+    assert len(routes_asset_registry._QUERY_EMBED_CACHE) >= 1
     assert routes_asset_registry._QUERY_EMBED_CACHE_STATS["misses"] >= 1
     assert routes_asset_registry._QUERY_EMBED_CACHE_STATS["hits"] >= 1
     prev_hits = routes_asset_registry._QUERY_EMBED_CACHE_STATS["hits"]
     prev_misses = routes_asset_registry._QUERY_EMBED_CACHE_STATS["misses"]
 
-    # 模拟下载完成后触发与 _finalize("completed") 相同的热重载失效路径
-    with routes_asset_registry._SHOT_VECTOR_EMBEDDER_LOCK:
-        routes_asset_registry._SHOT_VECTOR_EMBEDDER = None
-        routes_asset_registry._SHOT_VECTOR_EMBEDDER_KEY = None
-        with routes_asset_registry._QUERY_EMBED_CACHE_LOCK:
-            routes_asset_registry._QUERY_EMBED_CACHE.clear()
-            routes_asset_registry._QUERY_EMBED_CACHE_STATS["model_version"] = None
+    # B18：走真实 POST /api/asset-registry/shot-vectors/download 与后台 _worker 完成钩子，
+    # 仅 mock 网络下载与 ONNX 探测外部边界，严禁在测试内手工代清缓存。
+    def _fake_download_weights(*, data_root, mirror, progress_callback=None, cancel_check=None):
+        if callable(cancel_check):
+            cancel_check()
+        if callable(progress_callback):
+            progress_callback({"file": "vision_model_fp16.onnx", "downloaded_bytes": 100, "total_bytes": 100})
+        return {
+            "downloaded_bytes": 100,
+            "total_bytes": 100,
+            "version": "v2-onnx-test",
+            "mirror": mirror,
+        }
 
+    monkeypatch.setattr(
+        routes_asset_registry,
+        "_shot_vector_model_status",
+        lambda: {"ready": True, "onnx_dependencies_ready": True, "onnx_missing_dependencies": []},
+    )
+    monkeypatch.setattr(embedder_module, "download_onnx_model_weights", _fake_download_weights)
+    monkeypatch.setattr(embedder_module, "reset_onnx_probe_cache", lambda *_a, **_kw: None)
+    monkeypatch.setattr(embedder_module, "probe_onnx_runtime", lambda *_a, **_kw: {"ok": True, "provider": "CPUExecutionProvider"})
+
+    post_dl = client.post(
+        "/api/asset-registry/shot-vectors/download",
+        headers=AUTH,
+        json={"mirror": "hf-mirror"},
+    )
+    assert post_dl.status_code in (200, 202), post_dl.text
+
+    import time as _time
+    dl_status = None
+    deadline = _time.monotonic() + 5.0
+    while _time.monotonic() < deadline:
+        poll = client.get("/api/asset-registry/shot-vectors/status", headers=AUTH)
+        assert poll.status_code == 200
+        dl_status = ((poll.json() or {}).get("download_job") or {}).get("status")
+        if dl_status in ("completed", "failed", "cancelled", "interrupted"):
+            break
+        _time.sleep(0.02)
+    assert dl_status == "completed", f"下载任务未进入 completed 终态: {dl_status}"
+
+    # 真实 _worker 完成钩子必须已立即清空 _QUERY_EMBED_CACHE、重置 model_version 并保留累计 hits/misses
     assert len(routes_asset_registry._QUERY_EMBED_CACHE) == 0
+    assert routes_asset_registry._QUERY_EMBED_CACHE_STATS["model_version"] is None
     assert routes_asset_registry._QUERY_EMBED_CACHE_STATS["hits"] == prev_hits
     assert routes_asset_registry._QUERY_EMBED_CACHE_STATS["misses"] == prev_misses
 
-    # 失效后再次查询必须重新编码
+    # 失效后不重启进程再次查询必须重新编码，且与 /search/shots 共享该缓存
     r3 = client.get("/api/asset-registry/assets", headers=AUTH, params={"search": "白兔"})
     assert r3.status_code == 200
+    assert r3.json().get("search_mode") == "hybrid"
     assert _SemanticTestEmbedder.encode_text_calls == 2
+    hits_before_shots = routes_asset_registry._QUERY_EMBED_CACHE_STATS["hits"]
+    r_shots = client.get("/api/asset-registry/search/shots", headers=AUTH, params={"q": "白兔"})
+    assert r_shots.status_code == 200
+    assert _SemanticTestEmbedder.encode_text_calls == 2
+    assert routes_asset_registry._QUERY_EMBED_CACHE_STATS["hits"] == hits_before_shots + 1
 
 
 def test_b4_multi_shot_video_does_not_crowd_out_second_video(client, tmp_path, monkeypatch):

@@ -538,12 +538,19 @@ window.WorkbenchAssets = (() => {
       clearTimeout(shellOrganizeToastTimer);
       shellOrganizeToastTimer = 0;
     }
+    const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }[ch]));
     const toast = document.createElement('div');
     toast.id = 'assetOrganizeToast';
     toast.className = 'asset-organize-toast';
     toast.setAttribute('role', 'status');
     const hasAction = Boolean(action && action.label && typeof action.onClick === 'function');
-    toast.innerHTML = `<i data-lucide="folder-cog"></i><span>${text}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}${hasAction ? `<button type="button" class="asset-organize-toast-action" data-shell-organize-toast-action>${action.label}</button>` : ''}`;
+    toast.innerHTML = `<i data-lucide="folder-cog"></i><span>${esc(text)}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}${hasAction ? `<button type="button" class="asset-organize-toast-action" data-shell-organize-toast-action>${esc(action.label)}</button>` : ''}`;
     if (hasAction) {
       toast.querySelector('[data-shell-organize-toast-action]')?.addEventListener('click', (ev) => {
         ev.preventDefault();
@@ -722,8 +729,11 @@ window.WorkbenchAssets = (() => {
           showShellOrganizeToast('正在提交 VLM 图片自动打标任务');
           try {
             const outcome = await currentBridge.runContentLabelJob(target.rootId, target.name, {
-              onProgress: (msg) => {
-                if (msg) showShellOrganizeToast(msg);
+              onProgress: (payload) => {
+                const progressMsg = typeof payload === 'string' ? payload : String(payload?.message || '');
+                if (progressMsg && (!payload || payload.status === 'submitting' || payload.status === 'running')) {
+                  showShellOrganizeToast(progressMsg);
+                }
               },
             });
             if (outcome?.status === 'unconfigured') {
@@ -732,16 +742,17 @@ window.WorkbenchAssets = (() => {
                 false,
                 { label: '前往设置', onClick: openShellSmartSearchSettings },
               );
+            } else if (outcome?.status === 'succeeded') {
+              showShellOrganizeToast(outcome.message || 'VLM 图片自动打标已完成');
             } else if (outcome?.message) {
               showShellOrganizeToast(outcome.message);
-            } else if (outcome?.status === 'succeeded') {
-              showShellOrganizeToast('VLM 图片自动打标已完成');
             } else {
               showShellOrganizeToast('VLM 图片自动打标任务已结束');
             }
           } catch (error) {
             const msg = error?.message || 'VLM 图片自动打标任务提交失败';
-            if (error?.status === 409 || /视觉模型|未配置|VLM/i.test(msg)) {
+            const errCode = String(error?.code || error?.detail?.code || '').trim().toUpperCase();
+            if (errCode === 'VLM_MODEL_UNAVAILABLE' || errCode === 'VLM_PROVIDER_UNAVAILABLE') {
               showShellOrganizeToast(msg, false, { label: '前往设置', onClick: openShellSmartSearchSettings });
             } else {
               showShellOrganizeToast(msg);

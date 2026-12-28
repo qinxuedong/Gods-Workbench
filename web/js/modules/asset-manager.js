@@ -1011,14 +1011,21 @@ function showAssetNotice(message,type='success',duration=8000,action=null){
     document.querySelector('[data-asset-notice]')?.remove();
     if(assetNoticeTimer){ clearTimeout(assetNoticeTimer); assetNoticeTimer = 0; } if(assetNoticeRemoveTimer){ clearTimeout(assetNoticeRemoveTimer); assetNoticeRemoveTimer = 0; }
     const notice=document.createElement('div');
-    notice.className=`asset-operation-notice is-${type === 'error' ? 'error' : 'success'}`;
+    const normalizedType = type === 'error' ? 'error' : (type === 'warning' ? 'warning' : 'success');
+    notice.className=`asset-operation-notice is-${normalizedType}`;
     notice.dataset.assetNotice='';
-    notice.setAttribute('role',type === 'error' ? 'alert' : 'status');
+    notice.setAttribute('role',normalizedType === 'error' ? 'alert' : 'status');
+    if(normalizedType === 'warning'){
+        notice.style.borderColor='#9b7b3e';
+        notice.style.background='#282112';
+        notice.style.color='#f6e7c4';
+    }
     const hasAction = Boolean(action && action.label && typeof action.onClick === 'function');
     const actionHtml = hasAction
         ? `<button class="hw-btn hw-btn-gold" type="button" data-asset-notice-action>${escapeHtml(action.label)}</button>`
         : '';
-    notice.innerHTML=`<i data-lucide="${type === 'error' ? 'circle-alert' : 'circle-check-big'}"></i><strong>${escapeHtml(message)}</strong>${actionHtml}<button type="button" data-asset-notice-close aria-label="关闭提示"><i data-lucide="x"></i></button>`;
+    const iconName = normalizedType === 'error' ? 'circle-alert' : (normalizedType === 'warning' ? 'clock-3' : 'circle-check-big');
+    notice.innerHTML=`<i data-lucide="${iconName}"></i><strong>${escapeHtml(message)}</strong>${actionHtml}<button type="button" data-asset-notice-close aria-label="关闭提示"><i data-lucide="x"></i></button>`;
     if(hasAction){
         notice.querySelector('[data-asset-notice-action]')?.addEventListener('click', event => {
             event.preventDefault();
@@ -6549,7 +6556,7 @@ function renderRegistrySelectionBar(board=null){
             <div class="registry-selection-actions">
                 <button class="hw-btn${registryBulkPanel === 'canvas' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="canvas"><i data-lucide="layout-dashboard"></i><span>加入画布</span></button>
                 <button class="hw-btn${registryBulkPanel === 'tags' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="tags"><i data-lucide="tags"></i><span>添加标签</span></button>
-                <button class="hw-btn" type="button" data-registry-bulk-content-labels title="调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签"><i data-lucide="sparkles"></i><span>VLM 自动打标</span></button>
+                <button class="hw-btn" type="button" data-registry-bulk-content-labels${registryContentLabelBusy ? ' disabled aria-busy="true"' : ''} title="${registryContentLabelBusy ? 'VLM 自动打标任务正在运行，请稍候' : '调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签'}"><i data-lucide="sparkles"></i><span>${registryContentLabelBusy ? 'VLM 打标中…' : 'VLM 自动打标'}</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.version ? 'bulk-release' : 'structure-merge'}="version"${owning.version ? '' : mergeDisabled}${owning.version ? '' : mergeTitle}><i data-lucide="${versionIcon}"></i><span>${versionLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.group ? 'bulk-release' : 'structure-merge'}="group"${owning.group ? '' : mergeDisabled}${owning.group ? '' : mergeTitle}><i data-lucide="${groupIcon}"></i><span>${groupLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${related ? 'bulk-release' : 'relate'}="relation"${selected.length < 2 ? 'disabled' : ''}><i data-lucide="${relationIcon}"></i><span>${relationLabel}</span></button>
@@ -9460,15 +9467,41 @@ async function refreshAssetsAfterContentLabels(){
         return false;
     }
 }
+const VLM_UNCONFIGURED_ERROR_CODES = new Set(['VLM_MODEL_UNAVAILABLE', 'VLM_PROVIDER_UNAVAILABLE']);
+function extractApiErrorCode(err){
+    return String(err?.code || err?.detail?.code || '').trim().toUpperCase();
+}
+function isVlmUnconfiguredError(err){
+    return VLM_UNCONFIGURED_ERROR_CODES.has(extractApiErrorCode(err));
+}
+function syncRegistryContentLabelBusyUi(){
+    const busy = Boolean(registryContentLabelBusy);
+    document.querySelectorAll('[data-registry-bulk-content-labels]').forEach(btn => {
+        btn.disabled = busy;
+        if(busy){
+            btn.setAttribute('aria-busy', 'true');
+            btn.title = 'VLM 自动打标任务正在运行，请稍候';
+        } else {
+            btn.removeAttribute('aria-busy');
+            btn.title = '调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签';
+        }
+        const labelSpan = btn.querySelector('span');
+        if(labelSpan) labelSpan.textContent = busy ? 'VLM 打标中…' : 'VLM 自动打标';
+    });
+}
 async function waitForContentLabelJob(jobId, sourceName, options={}){
-    if(!jobId) return {ok:false, status:'invalid_job', message:'服务未返回 VLM 自动打标任务编号'};
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    if(!jobId){
+        const invalidOutcome = {ok:false, status:'invalid_job', job:null, code:'INVALID_JOB', message:'服务未返回 VLM 自动打标任务编号'};
+        onProgress?.({status:invalidOutcome.status, message:invalidOutcome.message, job:null, code:invalidOutcome.code});
+        return invalidOutcome;
+    }
     const pollIntervalMs = Number.isFinite(Number(options.pollIntervalMs)) ? Math.max(0, Number(options.pollIntervalMs)) : 600;
     const slowNoticeMs = Number.isFinite(Number(options.slowNoticeMs)) ? Math.max(0, Number(options.slowNoticeMs)) : 2000;
     const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Math.max(1, Number(options.timeoutMs)) : 120000;
     const maxConsecutiveErrors = Number.isFinite(Number(options.maxConsecutiveErrors)) ? Math.max(1, Number(options.maxConsecutiveErrors)) : 3;
     const now = typeof options.now === 'function' ? options.now : () => Date.now();
     const sleep = typeof options.sleep === 'function' ? options.sleep : (ms => new Promise(resolve => setTimeout(resolve, ms)));
-    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
     const startedAt = now();
     const deadline = startedAt + timeoutMs;
     let slowNoticeEmitted = false;
@@ -9487,24 +9520,37 @@ async function waitForContentLabelJob(jobId, sourceName, options={}){
                 const finalMsg = refreshed ? summary : `${summary}（列表刷新失败，请手动刷新查看最新标签）`;
                 setStatus(finalMsg);
                 showAssetNotice(finalMsg, 'success', 6000);
-                return {ok:true, status:'succeeded', job, result, refreshed, message:finalMsg};
+                const outcome = {ok:true, status:'succeeded', job, result, refreshed, code:null, message:finalMsg};
+                onProgress?.({status:'succeeded', message:finalMsg, job, code:null});
+                return outcome;
             }
             if(status === 'failed'){
                 const result = job.result || {};
-                const hasPartial = Number(result.generated || 0) > 0;
+                const generated = Number(result.generated || 0);
+                const failed = Number(result.failed || 0);
+                const hasPartial = generated > 0;
                 if(hasPartial) await refreshAssetsAfterContentLabels();
-                const summary = (Number(result.generated || 0) > 0 || Number(result.failed || 0) > 0)
-                    ? formatContentLabelResultSummary(sourceName, 'failed', result)
-                    : `“${sourceName}”VLM 自动打标失败：${job.error_code || '未知错误'}`;
+                const reason = String(job.error_message || job.error_code || '部分素材打标失败').trim();
+                const summary = (generated > 0 || failed > 0)
+                    ? `“${sourceName}”VLM 自动打标失败：成功 ${generated} 项、失败 ${failed} 项（${reason}）`
+                    : `“${sourceName}”VLM 自动打标失败：${reason}`;
                 setStatus(summary);
                 showAssetNotice(summary, 'error', 8000);
-                return {ok:false, status:'failed', job, result, message:summary};
+                const errCode = job.error_code || null;
+                const outcome = {ok:false, status:'failed', job, result, code:errCode, message:summary};
+                onProgress?.({status:'failed', message:summary, job, code:errCode});
+                return outcome;
             }
             if(status === 'cancelled' || status === 'interrupted'){
-                const summary = `“${sourceName}”VLM 自动打标${status === 'cancelled' ? '已取消' : '已中断'}${job.error_code ? `（${job.error_code}）` : ''}`;
+                const scanned = Number(job.scanned ?? job.result?.assets ?? 0);
+                const suffix = job.error_code ? `，${job.error_code}` : '';
+                const summary = `“${sourceName}”VLM 自动打标${status === 'cancelled' ? '已取消' : '已中断'}（已处理 ${scanned} 项${suffix}）`;
                 setStatus(summary);
                 showAssetNotice(summary, 'error', 6000);
-                return {ok:false, status, job, message:summary};
+                const errCode = job.error_code || null;
+                const outcome = {ok:false, status, job, code:errCode, message:summary};
+                onProgress?.({status, message:summary, job, code:errCode});
+                return outcome;
             }
             const scanned = Number(job.scanned ?? job.result?.assets ?? 0);
             const elapsed = now() - startedAt;
@@ -9512,56 +9558,72 @@ async function waitForContentLabelJob(jobId, sourceName, options={}){
                 slowNoticeEmitted = true;
                 const slowMsg = `“${sourceName}”VLM 自动打标正在处理中（已扫描 ${scanned} 项），请稍候…`;
                 setStatus(slowMsg);
-                onProgress?.(slowMsg, {scanned, elapsed, job});
+                onProgress?.({status:'running', message:slowMsg, job, code:null, scanned, elapsed});
             } else {
                 const progressMsg = `“${sourceName}”正在进行 VLM 自动打标… 已扫描 ${scanned} 项`;
                 setStatus(progressMsg);
-                onProgress?.(progressMsg, {scanned, elapsed, job});
+                onProgress?.({status:'running', message:progressMsg, job, code:null, scanned, elapsed});
             }
         } catch(err) {
             consecutiveErrors += 1;
             if(consecutiveErrors >= maxConsecutiveErrors){
                 const errMsg = `“${sourceName}”读取 VLM 自动打标进度连续失败（${consecutiveErrors} 次）：${err?.message || '网络或服务异常'}`;
+                const errCode = extractApiErrorCode(err) || 'POLL_ERROR';
                 setStatus(errMsg);
                 showAssetNotice(errMsg, 'error', 8000);
-                return {ok:false, status:'poll_error', error:err, message:errMsg};
+                const outcome = {ok:false, status:'poll_error', job:null, error:err, code:errCode, message:errMsg};
+                onProgress?.({status:'poll_error', message:errMsg, job:null, code:errCode});
+                return outcome;
             }
         }
         await sleep(pollIntervalMs);
     }
     const timeoutMsg = `“${sourceName}”VLM 自动打标仍在后台运行，可稍后刷新查看`;
     setStatus(timeoutMsg);
-    showAssetNotice(timeoutMsg, 'success', 8000);
-    return {ok:false, status:'timeout', message:timeoutMsg};
-}
-function isVlmUnconfiguredError(err){
-    const msg = String(err?.message || '');
-    return err?.status === 409 || err?.code === 'VLM_NOT_CONFIGURED' || /视觉模型|未配置|VLM/i.test(msg);
+    showAssetNotice(timeoutMsg, 'warning', 8000);
+    const timeoutOutcome = {ok:false, status:'timeout', job:null, code:'TIMEOUT', message:timeoutMsg};
+    onProgress?.({status:'timeout', message:timeoutMsg, job:null, code:'TIMEOUT'});
+    return timeoutOutcome;
 }
 async function runContentLabelJobWithGuard({rootId='', assetIds=[], sourceName='', options={}}={}){
+    const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
     if(registryContentLabelBusy){
         const busyMsg = '已有 VLM 图片自动打标任务正在运行，请等待当前任务完成';
         setStatus(busyMsg);
         showAssetNotice(busyMsg, 'error', 5000);
-        return {ok:false, status:'busy', seq:registryContentLabelJobSeq, message:busyMsg};
+        return {ok:false, status:'busy', seq:registryContentLabelJobSeq, job:null, code:'BUSY', message:busyMsg};
     }
     registryContentLabelBusy = true;
     const seq = ++registryContentLabelJobSeq;
+    syncRegistryContentLabelBusyUi();
+    const labelTarget = sourceName || '资源根';
+    const submittingMsg = `正在为“${labelTarget}”提交 VLM 自动打标任务…`;
+    setStatus(submittingMsg);
+    onProgress?.({status:'submitting', message:submittingMsg, job:null, code:null});
     try {
         const data = await submitContentLabelJob({rootId, assetIds});
-        const outcome = await waitForContentLabelJob(data?.job_id, sourceName || '资源根', options);
+        const outcome = await waitForContentLabelJob(data?.job_id, labelTarget, options);
         return {...outcome, seq};
     } catch(err) {
         const msg = err?.message || 'VLM 自动打标提交失败';
+        const errCode = extractApiErrorCode(err);
         if(isVlmUnconfiguredError(err)){
             showVlmConfigGuide(msg);
-            return {ok:false, status:'unconfigured', seq, message:msg};
+            const outcome = {ok:false, status:'unconfigured', seq, job:null, code:errCode, message:msg};
+            onProgress?.({status:'unconfigured', message:msg, job:null, code:errCode});
+            return outcome;
         }
         setStatus(msg);
         showAssetNotice(msg, 'error', 8000);
-        return {ok:false, status:'submit_error', seq, error:err, message:msg};
+        const failCode = errCode || 'SUBMIT_ERROR';
+        const outcome = {ok:false, status:'submit_error', seq, job:null, error:err, code:failCode, message:msg};
+        onProgress?.({status:'submit_error', message:msg, job:null, code:failCode});
+        return outcome;
     } finally {
-        registryContentLabelBusy = false;
+        if(seq === registryContentLabelJobSeq){
+            registryContentLabelBusy = false;
+            syncRegistryContentLabelBusyUi();
+        }
     }
 }
 async function runContentLabelJob(rootId, sourceName, options={}){
@@ -9570,8 +9632,7 @@ async function runContentLabelJob(rootId, sourceName, options={}){
 }
 async function runContentLabelJobForSelected(options={}){
     const ids = [...registrySelectedIds].map(v => String(v || '').trim()).filter(Boolean);
-    if(!ids.length){ setStatus('请先勾选需要打标的素材'); return {ok:false, status:'empty_selection', message:'请先勾选需要打标的素材'}; }
-    setStatus(`正在为所选 ${ids.length} 项素材提交 VLM 自动打标任务…`);
+    if(!ids.length){ setStatus('请先勾选需要打标的素材'); return {ok:false, status:'empty_selection', job:null, code:'EMPTY_SELECTION', message:'请先勾选需要打标的素材'}; }
     return runContentLabelJobWithGuard({assetIds: ids, sourceName: `已选 ${ids.length} 项素材`, options});
 }
 function openVisualSearchSettings(){
