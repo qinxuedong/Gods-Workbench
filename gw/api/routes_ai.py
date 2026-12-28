@@ -48,7 +48,7 @@ from gw.agent_runtime.models import (
     VersionedMutation,
 )
 from gw.agent_runtime.service import GateDecisionRequest
-from gw.core import cli_adapters, cli_install, cli_runtime
+from gw.core import cli_adapters, cli_install, cli_libtv, cli_runtime
 from gw.core.auth import (
     require_authenticated,
     require_edit_access,
@@ -64,12 +64,14 @@ from gw.settings import chat as chat_runtime
 
 @asynccontextmanager
 async def _platform_ai_lifespan(app):
-    """应用关闭时回收单进程控制器明确持有的 Dreamina 子进程。"""
+    """应用启动时恢复 LibTV CLI 状态，关闭时回收控制器明确持有的子进程。"""
+    cli_libtv.recover_on_startup()
     try:
         yield
     finally:
         cli_runtime.login_controller.shutdown()
         cli_runtime.codex_login_controller.shutdown()
+        cli_libtv.shutdown()
 
 
 router = APIRouter(tags=["platform-ai"], lifespan=_platform_ai_lifespan)
@@ -111,6 +113,80 @@ class CliInstallRequest(BaseModel):
     """安装前必须显式确认服务器修改。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: Literal[True]
+
+
+class LibtvInstallRequest(BaseModel):
+    """LibTV CLI 安装或升级前必须显式确认服务器修改。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: Literal[True]
+    action: Literal["install", "upgrade"]
+
+
+class LibtvPhoneStartRequest(BaseModel):
+    """LibTV 手机验证码登录发起请求（手机号仅进入子进程，不落盘不回显）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str = Field(..., min_length=1, max_length=64)
+    phone: str = Field(..., min_length=1, max_length=32)
+    captcha: str | None = Field(None, max_length=128)
+
+
+class LibtvPhoneVerifyRequest(BaseModel):
+    """LibTV 手机验证码校验请求。"""
+
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str = Field(..., min_length=1, max_length=64)
+    phone: str = Field(..., min_length=1, max_length=32)
+    code: str = Field(..., min_length=1, max_length=16)
+
+
+class LibtvWebStartRequest(BaseModel):
+    """LibTV 浏览器 OAuth 登录发起请求（仅托管档案）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str = Field(..., min_length=1, max_length=64)
+
+
+class LibtvLoginCancelRequest(BaseModel):
+    """LibTV 登录取消请求（不抢占活跃子进程 L2，防止互锁）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str = Field(..., min_length=1, max_length=64)
+    job_id: str | None = Field(None, min_length=1, max_length=128)
+
+
+class LibtvLogoutRequest(BaseModel):
+    """LibTV 退出登录请求（仅托管档案且需显式确认）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    profile_id: str = Field(..., min_length=1, max_length=64)
+    confirmed: Literal[True]
+
+
+class LibtvProfileCreateRequest(BaseModel):
+    """创建托管 LibTV CLI 档案。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: StrictInt = Field(..., ge=0)
+    label: str = Field(..., min_length=1, max_length=48)
+
+
+class LibtvProfilePatchRequest(BaseModel):
+    """更新托管 LibTV CLI 档案名称或默认指向（至少提供一项）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: StrictInt = Field(..., ge=0)
+    label: str | None = Field(None, min_length=1, max_length=48)
+    set_default: bool | None = None
+
+
+class LibtvProfileDeleteRequest(BaseModel):
+    """删除托管 LibTV CLI 档案（JSON body 显式确认与 CAS 版本）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: StrictInt = Field(..., ge=0)
     confirmed: Literal[True]
 
 
@@ -1451,6 +1527,228 @@ def gemini_install_start(
     require_governance_access(authorization, x_user_role)
     _set_private_cli_headers(response)
     return cli_install.gemini_start()
+
+
+@router.get("/api/cli/libtv/status", summary="探测 LibTV CLI 环境与登录状态")
+def libtv_status(
+    response: Response,
+    profile_id: str = Query("default", min_length=1, max_length=64),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.status_overview(
+        profile_id, cli_runtime.stable_cli_actor_key(context)
+    )
+
+
+@router.get("/api/cli/libtv/install", summary="读取 LibTV CLI 安装计划与任务状态")
+def libtv_install_status(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.install_plan()
+
+
+@router.post("/api/cli/libtv/install", summary="受控安装或升级 LibTV CLI")
+def libtv_install_start(
+    payload: LibtvInstallRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    if payload.action == "upgrade":
+        return cli_libtv.upgrade()
+    return cli_libtv.install()
+
+
+@router.post("/api/cli/libtv/install/cancel", summary="取消进行中的 LibTV CLI 安装或升级")
+def libtv_install_cancel(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.cancel_install()
+
+
+@router.get("/api/cli/libtv/models", summary="读取 LibTV CLI 模型目录")
+def libtv_models(
+    response: Response,
+    type: Literal["video", "image"] = Query(...),
+    profile_id: str = Query("default", min_length=1, max_length=64),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> list[dict[str, str]]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.list_models(profile_id, type)
+
+
+@router.post("/api/cli/libtv/login/phone/start", summary="发起 LibTV 手机验证码登录")
+def libtv_login_phone_start(
+    payload: LibtvPhoneStartRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.start_phone_login(
+        payload.profile_id,
+        cli_runtime.stable_cli_actor_key(context),
+        payload.phone,
+        captcha=payload.captcha,
+    )
+
+
+@router.post("/api/cli/libtv/login/phone/verify", summary="校验 LibTV 手机验证码并复检状态")
+def libtv_login_phone_verify(
+    payload: LibtvPhoneVerifyRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.verify_phone_login(
+        payload.profile_id,
+        cli_runtime.stable_cli_actor_key(context),
+        payload.code,
+        phone=payload.phone,
+    )
+
+
+@router.post("/api/cli/libtv/login/web/start", summary="发起 LibTV 浏览器 OAuth 登录")
+def libtv_login_web_start(
+    payload: LibtvWebStartRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.start_web_login(
+        payload.profile_id, cli_runtime.stable_cli_actor_key(context)
+    )
+
+
+@router.get("/api/cli/libtv/login/web/status", summary="读取 LibTV 登录任务状态（慢链仅向原发起者一次性内存交付）")
+def libtv_login_web_status(
+    response: Response,
+    profile_id: str = Query(..., min_length=1, max_length=64),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.login_status(
+        profile_id, cli_runtime.stable_cli_actor_key(context)
+    )
+
+
+@router.post("/api/cli/libtv/login/cancel", summary="取消 LibTV 登录任务")
+def libtv_login_cancel(
+    payload: LibtvLoginCancelRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.cancel_login(
+        payload.profile_id,
+        cli_runtime.stable_cli_actor_key(context),
+        job_id=payload.job_id,
+    )
+
+
+@router.post("/api/cli/libtv/logout", summary="退出托管 LibTV CLI 档案登录")
+def libtv_logout(
+    payload: LibtvLogoutRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    result = cli_libtv.logout(
+        payload.profile_id, cli_runtime.stable_cli_actor_key(context)
+    )
+    if result.get("state") in {"failed", "unknown"}:
+        response.status_code = 503
+    return result
+
+
+@router.get("/api/cli/libtv/profiles", summary="读取 LibTV CLI 多账户档案列表")
+def libtv_profiles_list(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.list_profiles_payload()
+
+
+@router.post(
+    "/api/cli/libtv/profiles",
+    status_code=status.HTTP_201_CREATED,
+    summary="创建托管 LibTV CLI 档案",
+)
+def libtv_profiles_create(
+    payload: LibtvProfileCreateRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.create_profile_payload(payload.label, payload.expected_version)
+
+
+@router.patch(
+    "/api/cli/libtv/profiles/{profile_id}",
+    summary="更新 LibTV CLI 档案名称或默认指向",
+)
+def libtv_profiles_patch(
+    profile_id: str,
+    payload: LibtvProfilePatchRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.update_profile_payload(
+        profile_id,
+        payload.expected_version,
+        label=payload.label,
+        set_default=payload.set_default is True,
+    )
+
+
+@router.delete(
+    "/api/cli/libtv/profiles/{profile_id}",
+    summary="删除托管 LibTV CLI 档案",
+)
+def libtv_profiles_delete(
+    profile_id: str,
+    payload: LibtvProfileDeleteRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_libtv.delete_profile_payload(profile_id, payload.expected_version)
 
 
 @router.get(

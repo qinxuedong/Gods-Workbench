@@ -123,3 +123,26 @@ QIN-658 增加本机 ASR 状态、设置与资产任务队列入口。经 PM 在
 两条路由由 `gw/api/routes_asset_registry.py` 内的 `fonts_router` 承载（`APIRouter(prefix="/api/fonts")`），业务逻辑在 `gw/fonts/service.py`；按结构护栏「同一领域不新增平行路由载体」不新建 `gw/api/routes_fonts.py`。`KNOWN_UNIMPLEMENTED` 保持不变。
 
 验证命令为 `python -m pytest -q tests/contracts/projects/test_phase8_frontend_backend_api_gap.py`。
+
+## 2026-12-28 QIN-825 / GitHub #1197
+
+LibTV CLI 受控安装、登录/退出、模型目录与多账户档案底座落地，下列 12 个唯一归一化路径（对应 15 个 method+path 路由对）加入 `tests/contracts/projects/test_phase8_frontend_backend_api_gap.py` 的 `KNOWN_IMPLEMENTED` 基线。前端 `web/js/modules/api-settings.js` 已全量包含对应路径字面量。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/cli/libtv/status` | 探测环境、版本、登录态与档案摘要（L1 安装中降级只读） |
+| GET / POST | `/api/cli/libtv/install` | 查询受控安装/升级计划或发起固定 1.2.2 安装/升级 |
+| POST | `/api/cli/libtv/install/cancel` | 取消进行中的安装/升级任务 |
+| GET | `/api/cli/libtv/models` | 实时拉取 video/image 模型目录（失败不缓存） |
+| POST | `/api/cli/libtv/login/phone/start` | 发起托管档案手机验证码登录（拒绝 default） |
+| POST | `/api/cli/libtv/login/phone/verify` | 校验 6 位手机验证码并复检状态（拒绝 default） |
+| POST | `/api/cli/libtv/login/web/start` | 发起托管档案浏览器 OAuth 登录（链接仅内存返一次） |
+| GET | `/api/cli/libtv/login/web/status` | 读取登录任务状态（不返回链接原文） |
+| POST | `/api/cli/libtv/login/cancel` | 取消活跃或被动等待登录任务（活跃态不抢 L2 防互锁） |
+| POST | `/api/cli/libtv/logout` | 退出托管档案登录并双复检（拒绝 default） |
+| GET / POST | `/api/cli/libtv/profiles` | 读取档案列表（含恢复）或同 L3 创建托管档案 |
+| PATCH / DELETE | `/api/cli/libtv/profiles/{p}` | CAS 更新名称/默认指向，或外部 L2 保护下删除托管档案 |
+
+`KNOWN_UNIMPLEMENTED` 与 `KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL` 保持不变。
+
+验证命令为 `python -m pytest -q tests/contracts/projects/test_phase8_frontend_backend_api_gap.py`。

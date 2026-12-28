@@ -109,6 +109,96 @@ interfaces:
     authorization: "仅 admin/governor；必须提供 confirmed=true。"
     acceptance: "仅 Windows x64；校验固定 Node ZIP 和 Gemini npm 包摘要，安全解包并检查版本；不安装可选 npm 依赖，不覆盖已有命令。"
 
+  - name: libtv_status
+    method: GET
+    path: /api/cli/libtv/status
+    authorization: "仅 admin/governor；不受 GW_CLI_EXECUTION 约束。"
+    acceptance: "三层解析并只读探测版本与登录态；L1 安装中降级只读，L2 忙返回 409；不泄露凭据或本机绝对路径。"
+
+  - name: libtv_install_status
+    method: GET
+    path: /api/cli/libtv/install
+    authorization: "仅 admin/governor。"
+    acceptance: "返回当前平台受控安装/升级计划与持久化任务态，无绝对路径。"
+
+  - name: libtv_install_start
+    method: POST
+    path: /api/cli/libtv/install
+    authorization: "仅 admin/governor；必须提供 confirmed=true 与 action（install | upgrade）。"
+    acceptance: "受控下载固定 1.2.2 并强校验主机白名单、字节数与 SHA-256；L1 单飞锁；不覆盖既有命令或 ~/.libtv。"
+
+  - name: libtv_install_cancel
+    method: POST
+    path: /api/cli/libtv/install/cancel
+    authorization: "仅 admin/governor。"
+    acceptance: "请求取消进行中安装/升级，清理临时目录并释放 L1。"
+
+  - name: libtv_models
+    method: GET
+    path: /api/cli/libtv/models
+    authorization: "仅 admin/governor。"
+    acceptance: "按 profile_id 与 type（video | image）实时调用模型目录；失败返回 503 且不缓存。"
+
+  - name: libtv_login_phone_start
+    method: POST
+    path: /api/cli/libtv/login/phone/start
+    authorization: "仅 admin/governor；拒绝 default 档案（400 CLI_PROFILE_DEFAULT_READONLY）。"
+    acceptance: "发起手机验证码登录，支持可选 captcha；手机号不落盘不回显。"
+
+  - name: libtv_login_phone_verify
+    method: POST
+    path: /api/cli/libtv/login/phone/verify
+    authorization: "仅 admin/governor；拒绝 default 档案（400 CLI_PROFILE_DEFAULT_READONLY）。"
+    acceptance: "校验 6 位未过期验证码并经 status 复检确认登录态；过期返回 400 CLI_LOGIN_CODE_EXPIRED。"
+
+  - name: libtv_login_web_start
+    method: POST
+    path: /api/cli/libtv/login/web/start
+    authorization: "仅 admin/governor；拒绝 default 档案（400 CLI_PROFILE_DEFAULT_READONLY）。"
+    acceptance: "启动浏览器 OAuth 登录，白名单校验官方 HTTPS 链接后仅内存返发起者一次。"
+
+  - name: libtv_login_web_status
+    method: GET
+    path: /api/cli/libtv/login/web/status
+    authorization: "仅 admin/governor；仅发起主体可见。"
+    acceptance: "返回登录任务状态机快照；若 OAuth 链接慢到达，仅向校验 actor_hash 匹配且 job_id 不冲突的原发起者一次性内存交付 oauth_url 并立即弹出，非发起者 403 且不消费链接，链接绝不落盘。"
+
+  - name: libtv_login_cancel
+    method: POST
+    path: /api/cli/libtv/login/cancel
+    authorization: "仅 admin/governor；校验 actor_hash 与 job_id。"
+    acceptance: "活跃子进程不抢 L2 防互锁，经控制器置位终止；被动等待态抢 L2 置 cancelled。"
+
+  - name: libtv_logout
+    method: POST
+    path: /api/cli/libtv/logout
+    authorization: "仅 admin/governor；拒绝 default 档案；需 confirmed=true。"
+    acceptance: "执行 logout 并以 status 与凭据文件双复检确认退出。"
+
+  - name: libtv_profiles_list
+    method: GET
+    path: /api/cli/libtv/profiles
+    authorization: "仅 admin/governor。"
+    acceptance: "执行 L3 互斥孤儿空目录清理与外部 L2 tombstone 恢复后返回档案列表与告警。"
+
+  - name: libtv_profiles_create
+    method: POST
+    path: /api/cli/libtv/profiles
+    authorization: "仅 admin/governor；需 expected_version 与 label（1..48）。"
+    acceptance: "同 L3 临界段内生成 ID、建隔离目录与 CAS 写盘，异常即时回滚；返回 201。"
+
+  - name: libtv_profiles_patch
+    method: PATCH
+    path: /api/cli/libtv/profiles/{profile_id}
+    authorization: "仅 admin/governor；需 expected_version。"
+    acceptance: "支持改名与设默认，单次 CAS 版本 +1；default 不可改名。"
+
+  - name: libtv_profiles_delete
+    method: DELETE
+    path: /api/cli/libtv/profiles/{profile_id}
+    authorization: "仅 admin/governor；JSON body 需 expected_version 与 confirmed=true。"
+    acceptance: "先占外部 L2 锁再标 deleting、清理目录并移除 tombstone；default 不可删；删当前默认托管档案回退 default。"
+
   - name: ai_upload
     method: POST
     path: /api/ai/upload
