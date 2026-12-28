@@ -76,26 +76,133 @@
                         <div class="content-head gw-settings-panel-head">
                             <div>
                                 <div class="editor-title">LibTV CLI</div>
-                                <div class="editor-sub">检测服务器本机 LibTV CLI 路径与官方安装说明</div>
+                                <div class="editor-sub">管理服务器 LibTV CLI 安装、升级、多账户档案与模型目录</div>
                             </div>
                         </div>
-                        <section class="block">
+                        <div id="libtvReadonlyNotice" class="libtv-banner libtv-banner-warn" role="status" aria-live="polite" hidden>
+                            当前账号为非治理权限（只读提示）：仅 admin / governor 可管理 LibTV CLI 安装、账户与登录。
+                        </div>
+                        <section class="block libtv-block">
                             <div class="block-head">
                                 <div>
                                     <div class="block-title">本机 CLI 环境</div>
-                                    <div class="block-desc">需在服务器上手动安装与登录 LibTV CLI；当前不支持从页面自动安装或登录。</div>
+                                    <div class="block-desc">按受控目录 → PATH → 用户主目录顺序检测；路径存在不代表已登录或可生成。</div>
                                 </div>
+                                <span id="libtvEnvStateBadge" class="libtv-badge" data-state="unknown">未检测</span>
                             </div>
-                            <div class="form">
+                            <div class="form libtv-form">
                                 <div class="jimeng-actions">
                                     <button class="hw-btn hw-btn-gold" type="button" onclick="discoverLibtv()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测服务器路径</span></button>
+                                    <button id="libtvRefreshStatusBtn" class="hw-btn" type="button" onclick="loadLibtvStatus()"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>检测环境与登录态</span></button>
                                     <a class="hw-btn" href="https://www.liblib.tv/cli" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>打开 LibTV 官方安装说明</span></a>
                                 </div>
                                 <p id="libtvDiscoveryStatus" class="hint" role="status" aria-live="polite">路径未检测；版本和登录状态未知。</p>
+                                <div id="libtvEnvMeta" class="libtv-meta-grid" aria-live="polite"></div>
+                                <p id="libtvSlowHint" class="hint libtv-slow-hint" role="status" aria-live="polite" hidden></p>
                                 <details class="cli-note-fold">
                                     <summary>部署与使用说明</summary>
-                                    <p>远程部署时，CLI 和登录操作位于服务器；请按官方说明在服务器终端完成安装与登录。</p>
+                                    <p>远程部署时，CLI 与登录操作位于服务器；default 档案仅只读复用服务器主目录凭据，新建托管档案支持独立登录与退出。</p>
                                 </details>
+                            </div>
+                        </section>
+
+                        <section id="libtvInstallCard" class="block libtv-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">受控安装与升级</div>
+                                    <div class="block-desc">仅允许内置受控清单固定的官方发行包（1.2.2），强校验主机白名单、字节数与 SHA-256。</div>
+                                </div>
+                                <span id="libtvInstallStateBadge" class="libtv-badge" data-state="idle">未开始</span>
+                            </div>
+                            <div class="form libtv-form">
+                                <div class="jimeng-actions">
+                                    <button id="libtvInstallPlanBtn" class="hw-btn" type="button" onclick="loadLibtvInstallPlan()"><i data-lucide="download" class="w-3.5 h-3.5"></i><span>查看安装计划</span></button>
+                                    <button id="libtvInstallConfirmBtn" class="hw-btn hw-btn-gold" type="button" onclick="startLibtvInstall('install')" hidden><i data-lucide="check" class="w-3.5 h-3.5"></i><span>确认安装 1.2.2</span></button>
+                                    <button id="libtvUpgradeConfirmBtn" class="hw-btn hw-btn-gold" type="button" onclick="startLibtvInstall('upgrade')" hidden><i data-lucide="arrow-up-circle" class="w-3.5 h-3.5"></i><span>确认升级至 1.2.2</span></button>
+                                    <button id="libtvInstallCancelBtn" class="hw-btn hw-btn-danger" type="button" onclick="cancelLibtvInstall()" hidden><i data-lucide="x" class="w-3.5 h-3.5"></i><span>取消安装</span></button>
+                                </div>
+                                <div id="libtvInstallPlanBox" class="libtv-info-box" role="status" aria-live="polite" hidden></div>
+                                <p id="libtvInstallProgress" class="hint" role="status" aria-live="polite">尚未查询安装计划。</p>
+                            </div>
+                        </section>
+
+                        <section id="libtvProfilesCard" class="block libtv-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">多账户档案</div>
+                                    <div class="block-desc">每个托管档案拥有独立的隔离目录；default 档案始终内建且只读。</div>
+                                </div>
+                                <button id="libtvProfilesRefreshBtn" class="hw-btn hw-btn-sm" type="button" onclick="loadLibtvProfiles()"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>刷新档案</span></button>
+                            </div>
+                            <div class="form libtv-form">
+                                <div id="libtvProfileList" class="libtv-profile-list" role="group" aria-label="选择 LibTV CLI 档案"></div>
+                                <div id="libtvProfileWarnings" class="libtv-banner libtv-banner-warn" role="status" aria-live="polite" hidden></div>
+                                <div class="libtv-inline-row">
+                                    <div class="field-frame libtv-grow"><input id="libtvNewProfileLabel" type="text" maxlength="48" autocomplete="off" placeholder="新建托管档案名称（1-48 字）" aria-label="新建托管档案名称"></div>
+                                    <button id="libtvCreateProfileBtn" class="hw-btn hw-btn-gold" type="button" onclick="createLibtvProfile()"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span>新建档案</span></button>
+                                </div>
+                                <div id="libtvProfileActions" class="jimeng-actions">
+                                    <div class="field-frame libtv-grow"><input id="libtvRenameProfileLabel" type="text" maxlength="48" autocomplete="off" placeholder="重命名当前托管档案" aria-label="重命名当前托管档案"></div>
+                                    <button id="libtvRenameProfileBtn" class="hw-btn" type="button" onclick="renameActiveLibtvProfile()"><span>重命名</span></button>
+                                    <button id="libtvSetDefaultProfileBtn" class="hw-btn" type="button" onclick="setDefaultLibtvProfile()"><span>设为默认</span></button>
+                                    <button id="libtvDeleteProfileBtn" class="hw-btn hw-btn-danger" type="button" onclick="deleteActiveLibtvProfile()"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>删除档案</span></button>
+                                </div>
+                                <p id="libtvProfileStatus" class="hint" role="status" aria-live="polite"></p>
+                            </div>
+                        </section>
+
+                        <section id="libtvAuthCard" class="block libtv-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">账户登录与退出</div>
+                                    <div class="block-desc">支持手机验证码两步登录与浏览器 OAuth 登录；敏感信息不落盘不回显。</div>
+                                </div>
+                                <span id="libtvLoginStateBadge" class="libtv-badge" data-state="idle">空闲</span>
+                            </div>
+                            <div class="form libtv-form">
+                                <div id="libtvDefaultReadonlyHint" class="libtv-banner" role="note">
+                                    default 档案为只读复用模式：禁止在此页面执行登录或退出操作，以避免改写或删除服务器主目录凭据。请新建并选中托管档案后登录。
+                                </div>
+                                <div id="libtvManagedAuthControls" class="libtv-auth-controls" hidden>
+                                    <div class="libtv-inline-row">
+                                        <div class="field-frame libtv-grow"><input id="libtvPhoneInput" type="tel" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="11 位大陆手机号" aria-label="LibTV 登录手机号"></div>
+                                        <button id="libtvPhoneStartBtn" class="hw-btn hw-btn-gold" type="button" onclick="startLibtvPhoneLogin()"><i data-lucide="smartphone" class="w-3.5 h-3.5"></i><span>发送验证码</span></button>
+                                    </div>
+                                    <div id="libtvCaptchaRow" class="libtv-inline-row" hidden>
+                                        <div class="field-frame libtv-grow"><input id="libtvCaptchaInput" type="text" maxlength="128" autocomplete="off" placeholder="输入图形验证码后重发" aria-label="图形验证码"></div>
+                                        <button id="libtvCaptchaRetryBtn" class="hw-btn" type="button" onclick="startLibtvPhoneLogin()"><span>带验证重发</span></button>
+                                    </div>
+                                    <div id="libtvCodeRow" class="libtv-inline-row" hidden>
+                                        <div class="field-frame libtv-grow"><input id="libtvCodeInput" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="输入 6 位短信验证码" aria-label="短信验证码"></div>
+                                        <button id="libtvPhoneVerifyBtn" class="hw-btn hw-btn-gold" type="button" onclick="verifyLibtvPhoneLogin()"><span>验证并登录</span></button>
+                                        <button id="libtvPhoneResendBtn" class="hw-btn" type="button" onclick="startLibtvPhoneLogin()"><span>重发</span></button>
+                                    </div>
+                                    <div class="jimeng-actions">
+                                        <button id="libtvWebStartBtn" class="hw-btn" type="button" onclick="startLibtvWebLogin()"><i data-lucide="globe" class="w-3.5 h-3.5"></i><span>浏览器 OAuth 登录</span></button>
+                                        <button id="libtvLoginCancelBtn" class="hw-btn" type="button" onclick="cancelLibtvLogin()" hidden><i data-lucide="x-circle" class="w-3.5 h-3.5"></i><span>取消登录</span></button>
+                                        <button id="libtvLogoutBtn" class="hw-btn hw-btn-danger" type="button" onclick="logoutLibtvProfile()"><i data-lucide="log-out" class="w-3.5 h-3.5"></i><span>退出登录</span></button>
+                                    </div>
+                                    <div id="libtvOauthLinkBox" class="libtv-info-box" role="status" aria-live="polite" hidden></div>
+                                </div>
+                                <p id="libtvLoginStatus" class="hint" role="status" aria-live="polite">尚未发起登录操作。</p>
+                            </div>
+                        </section>
+
+                        <section id="libtvModelsCard" class="block libtv-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">模型目录</div>
+                                    <div class="block-desc">按当前选中档案实时读取视频或图像模型列表；失败不缓存旧结果。</div>
+                                </div>
+                            </div>
+                            <div class="form libtv-form">
+                                <div class="jimeng-actions">
+                                    <button id="libtvModelTypeVideoBtn" class="hw-btn hw-btn-sm libtv-type-btn active" type="button" aria-pressed="true" onclick="selectLibtvModelType('video')"><span>视频模型</span></button>
+                                    <button id="libtvModelTypeImageBtn" class="hw-btn hw-btn-sm libtv-type-btn" type="button" aria-pressed="false" onclick="selectLibtvModelType('image')"><span>图像模型</span></button>
+                                    <button id="libtvFetchModelsBtn" class="hw-btn hw-btn-gold" type="button" onclick="loadLibtvModels()"><i data-lucide="list" class="w-3.5 h-3.5"></i><span>拉取模型目录</span></button>
+                                </div>
+                                <p id="libtvModelsStatus" class="hint" role="status" aria-live="polite">选择类型后点击拉取。</p>
+                                <div id="libtvModelsList" class="libtv-models-list" aria-live="polite"></div>
                             </div>
                         </section>
                     </div>

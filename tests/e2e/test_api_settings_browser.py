@@ -2536,3 +2536,548 @@ def test_qin745_phase2_four_widths_both_themes(monkeypatch, tmp_path):
         frame.locator("button[onclick='addProvider()']").click()
         assert frame.locator("#advancedProtocolSection").evaluate("el => el.open") is False
         assert errors == []
+
+
+def test_qin825_libtv_panel_profiles_readonly_and_four_widths_themes(monkeypatch, tmp_path):
+    """QIN-825：LibTV 面板多账户档案、default 只读边界、模型目录与四宽双主题几何验收。"""
+    state = {
+        "version": 0,
+        "default_profile_id": "default",
+        "profiles": [
+            {
+                "profile_id": "default",
+                "label": "默认账户",
+                "kind": "default",
+                "status": "active",
+                "is_default": True,
+                "created_at": "2026-12-28T00:00:00Z",
+                "updated_at": "2026-12-28T00:00:00Z",
+                "last_status": "logged_out",
+                "last_checked_at": None,
+                "masked_account": None,
+            }
+        ],
+    }
+
+    def fulfill_json(route, payload, status_code=200):
+        route.fulfill(
+            status=status_code,
+            content_type="application/json",
+            body=json.dumps(payload, ensure_ascii=False),
+        )
+
+    def handle_profiles(route):
+        if route.request.method == "GET":
+            return fulfill_json(route, {**state, "warnings": []})
+        if route.request.method == "POST":
+            body = json.loads(route.request.post_data or "{}")
+            new_item = {
+                "profile_id": "p_e2e0001",
+                "label": body.get("label", "工作号"),
+                "kind": "managed",
+                "status": "active",
+                "is_default": False,
+                "created_at": "2026-12-28T00:01:00Z",
+                "updated_at": "2026-12-28T00:01:00Z",
+                "last_status": "logged_out",
+                "last_checked_at": None,
+                "masked_account": None,
+            }
+            state["version"] += 1
+            state["profiles"].append(new_item)
+            return fulfill_json(
+                route,
+                {
+                    "version": state["version"],
+                    "default_profile_id": state["default_profile_id"],
+                    "profile": new_item,
+                    "profiles": state["profiles"],
+                },
+                status_code=201,
+            )
+        return fulfill_json(route, {"detail": {"code": "UNEXPECTED"}}, status_code=400)
+
+    def handle_status(route):
+        pid = "p_e2e0001" if "p_e2e0001" in route.request.url else "default"
+        return fulfill_json(
+            route,
+            {
+                "provider": "libtv",
+                "profile_id": pid,
+                "default_profile_id": state["default_profile_id"],
+                "platform": "win32/amd64",
+                "supported": True,
+                "target_version": "1.2.2",
+                "read_only": pid == "default",
+                "executable_kind": "path",
+                "installed": True,
+                "version": "1.2.2",
+                "upgrade_available": False,
+                "logged_in": False,
+                "token_source": None,
+                "masked_account": None,
+                "state": "ready_logged_out",
+                "install": {"state": "idle", "message": "尚未安装", "supported": True},
+                "login": {"state": "idle", "running": False, "message": ""},
+            },
+        )
+
+    def handle_install(route):
+        return fulfill_json(
+            route,
+            {
+                "state": "idle",
+                "message": "尚未安装",
+                "supported": True,
+                "installed": True,
+                "upgrade_available": False,
+                "target_version": "1.2.2",
+                "platform": "win32/amd64",
+                "expected_size": 22729102,
+                "expected_sha256": "502d2f7d0c7ed37ae010d2e8e26175c371e70dc0b344a17fd277e2e3c79f8335",
+                "install_dir_label": "cli_tools/libtv/1.2.2",
+            },
+        )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        page.route("**/api/cli/libtv/profiles", handle_profiles)
+        page.route("**/api/cli/libtv/status*", handle_status)
+        page.route("**/api/cli/libtv/install", handle_install)
+        page.route(
+            "**/api/cli/libtv/models*",
+            lambda route: fulfill_json(
+                route, [{"key": "vid-e2e-1", "name": "E2E 视频模型", "type": "video"}]
+            ),
+        )
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        page.locator("#cliProviderList [data-special-panel='libtv']").click()
+        page.locator("#libtvSpecialPanel").wait_for(state="visible")
+        page.locator("#libtvProfileList [data-libtv-profile-id='default']").wait_for(
+            state="visible"
+        )
+        assert page.locator("#libtvDefaultReadonlyHint").is_visible()
+        assert page.locator("#libtvManagedAuthControls").is_hidden()
+
+        # 查看安装计划与创建托管档案
+        page.locator("#libtvInstallPlanBtn").click()
+        page.locator("#libtvInstallPlanBox").wait_for(state="visible")
+        page.locator("#libtvNewProfileLabel").fill("工作号A")
+        page.locator("#libtvCreateProfileBtn").click()
+        page.locator("#libtvProfileList [data-libtv-profile-id='p_e2e0001']").wait_for(
+            state="visible"
+        )
+        assert page.locator("#libtvDefaultReadonlyHint").is_hidden()
+        assert page.locator("#libtvManagedAuthControls").is_visible()
+
+        # 拉取模型目录
+        page.locator("#libtvFetchModelsBtn").click()
+        page.locator("#libtvModelsList .libtv-model-item").first.wait_for(state="visible")
+
+        # 切回 default 并等待 /status 探测完成后，验证「选中态 + 默认徽标 + 只读禁用」稳定叠加（R2-B1）
+        page.locator("#libtvProfileList [data-libtv-profile-id='default']").click()
+        page.locator("#libtvDefaultReadonlyHint").wait_for(state="visible")
+        page.wait_for_function(
+            "() => document.getElementById('libtvEnvStateBadge')?.textContent !== '检测中…'"
+        )
+        assert page.locator("#libtvRenameProfileBtn").is_disabled()
+        assert page.locator("#libtvDeleteProfileBtn").is_disabled()
+        assert page.locator("#libtvSetDefaultProfileBtn").is_disabled()
+
+        # 四宽 × 双主题无横向溢出、零裸 select、按钮 >= 28px、对比度 >= 4.5:1、选中态叠加默认徽标、图标 SVG 渲染
+        for width in (724, 900, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 1000})
+            for theme in ("dark", "light"):
+                page.evaluate("theme => window.StudioTheme.set(theme)", theme)
+                page.locator(f"html[data-theme='{theme}']").wait_for(state="attached")
+                metrics = page.locator("body").evaluate(
+                    r"""() => {
+                        const parseRgba = (str) => {
+                            const m = String(str || '').match(/rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)(?:,\s*(\d+(?:\.\d+)?))?\)/);
+                            if (!m) return [0, 0, 0, 0];
+                            return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+                        };
+                        const blend = (fg, bg) => {
+                            const a = fg[3];
+                            return [
+                                fg[0] * a + bg[0] * (1 - a),
+                                fg[1] * a + bg[1] * (1 - a),
+                                fg[2] * a + bg[2] * (1 - a),
+                                1,
+                            ];
+                        };
+                        const effectiveBg = (el) => {
+                            const chain = [];
+                            let cur = el;
+                            while (cur && cur.nodeType === 1) {
+                                const c = parseRgba(getComputedStyle(cur).backgroundColor);
+                                if (c[3] > 0) chain.push(c);
+                                cur = cur.parentElement;
+                            }
+                            let acc = document.documentElement.dataset.theme === 'light' ? [245, 244, 240, 1] : [18, 19, 22, 1];
+                            for (let i = chain.length - 1; i >= 0; i--) acc = blend(chain[i], acc);
+                            return acc;
+                        };
+                        const lum = ([r, g, b]) => {
+                            const f = (v) => {
+                                const x = v / 255;
+                                return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+                            };
+                            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+                        };
+                        const contrastOf = (el) => {
+                            if (!el) return 0;
+                            const fg = parseRgba(getComputedStyle(el).color);
+                            const bg = effectiveBg(el);
+                            const cFg = blend(fg, bg);
+                            const l1 = lum(cFg), l2 = lum(bg);
+                            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+                        };
+                        const panel = document.getElementById('libtvSpecialPanel');
+                        const buttons = [...panel.querySelectorAll('button')].filter(el => el.getClientRects().length);
+                        const selCard = panel.querySelector(".libtv-profile-card[aria-pressed='true']");
+                        const selName = selCard?.querySelector('.libtv-profile-name');
+                        const selDefaultBadge = selCard?.querySelector(".libtv-badge[data-state='ok']");
+                        const envVal = panel.querySelector('.libtv-meta-value');
+                        const svgs = [...panel.querySelectorAll('svg')].filter(el => el.getClientRects().length);
+                        return {
+                            theme: document.documentElement.dataset.theme,
+                            fits: document.documentElement.scrollWidth <= innerWidth + 1,
+                            selectCount: panel.querySelectorAll('select').length,
+                            buttonsOk: buttons.length > 0 && buttons.every(el => {
+                                const r = el.getBoundingClientRect();
+                                return r.width >= 27.5 && r.height >= 27.5;
+                            }),
+                            selectedPressed: panel.querySelectorAll(".libtv-profile-card[aria-pressed='true']").length,
+                            selectedHasDefaultBadge: Boolean(selDefaultBadge && selDefaultBadge.textContent.includes('默认')),
+                            selectedNameContrast: Number(contrastOf(selName).toFixed(2)),
+                            selectedBadgeContrast: Number(contrastOf(selDefaultBadge).toFixed(2)),
+                            envMetaContrast: Number(contrastOf(envVal).toFixed(2)),
+                            renderedSvgCount: svgs.length,
+                        };
+                    }"""
+                )
+                assert metrics["theme"] == theme, metrics
+                assert metrics["fits"], f"width={width} theme={theme} overflow: {metrics}"
+                assert metrics["selectCount"] == 0, metrics
+                assert metrics["buttonsOk"], f"width={width} theme={theme} btn size: {metrics}"
+                assert metrics["selectedPressed"] == 1, metrics
+                assert metrics["selectedHasDefaultBadge"], metrics
+                assert metrics["selectedNameContrast"] >= 4.5, f"width={width} theme={theme}: {metrics}"
+                assert metrics["selectedBadgeContrast"] >= 4.5, f"width={width} theme={theme}: {metrics}"
+                assert metrics["envMetaContrast"] >= 4.5, f"width={width} theme={theme}: {metrics}"
+                assert metrics["renderedSvgCount"] >= 1, metrics
+
+        # 页面刷新恢复（page.reload() 后仍保留持久化档案列表）
+        page.reload(wait_until="networkidle")
+        page.locator("#cliProviderList [data-special-panel='libtv']").click()
+        page.locator("#libtvSpecialPanel").wait_for(state="visible")
+        page.locator("#libtvProfileList [data-libtv-profile-id='p_e2e0001']").wait_for(
+            state="visible"
+        )
+        assert errors == []
+
+
+def test_qin825_libtv_non_governance_readonly_banner(monkeypatch, tmp_path):
+    """QIN-825：非治理权限 403 时前端展示只读提示并禁用变更按钮。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        page.route(
+            "**/api/cli/libtv/*",
+            lambda route: route.fulfill(
+                status=403,
+                content_type="application/json",
+                body=json.dumps({"detail": {"code": "FORBIDDEN", "message": "仅治理角色可操作"}}),
+            ),
+        )
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        page.locator("#cliProviderList [data-special-panel='libtv']").click()
+        page.locator("#libtvReadonlyNotice").wait_for(state="visible")
+        assert page.locator("#libtvCreateProfileBtn").is_disabled()
+        assert page.locator("#libtvInstallPlanBtn").is_disabled()
+        assert errors == []
+
+
+def test_qin825_libtv_async_guards_slow_cancel_out_of_order_and_failure_preserve(
+    monkeypatch, tmp_path
+):
+    """QIN-825：真实浏览器行为验证——代际独立、乱序防串、防重复点击、3s/20s慢提示、取消与失败保留。"""
+    profiles_payload = {
+        "version": 1,
+        "default_profile_id": "default",
+        "warnings": [],
+        "profiles": [
+            {
+                "profile_id": "default",
+                "label": "默认账户",
+                "kind": "default",
+                "status": "active",
+                "is_default": True,
+                "last_status": "logged_out",
+                "masked_account": None,
+            },
+            {
+                "profile_id": "p_e2e0001",
+                "label": "托管测试号",
+                "kind": "managed",
+                "status": "active",
+                "is_default": False,
+                "last_status": "logged_in",
+                "masked_account": "138****8000",
+            },
+        ],
+    }
+    counters = {"phone_start": 0, "install_post": 0, "cancel_post": 0, "logout_post": 0, "status_get": 0}
+    fail_next_models = {"fail": False}
+    post_logout_status = {"done_login": False}
+
+    def fulfill_json(route, payload, status_code=200):
+        route.fulfill(
+            status=status_code,
+            content_type="application/json",
+            body=json.dumps(payload, ensure_ascii=False),
+        )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        page.set_default_timeout(5000)
+        page.clock.install()
+        page.on("dialog", lambda d: d.accept())
+
+        page.route(
+            "**/api/cli/libtv/profiles",
+            lambda route: fulfill_json(route, profiles_payload),
+        )
+
+        def handle_status(route):
+            counters["status_get"] += 1
+            pid = "p_e2e0001" if "p_e2e0001" in route.request.url else "default"
+            login_snap = (
+                {"state": "done", "running": False, "message": "当前已登录"}
+                if post_logout_status["done_login"]
+                else {"state": "idle", "running": False, "message": ""}
+            )
+            fulfill_json(
+                route,
+                {
+                    "provider": "libtv",
+                    "profile_id": pid,
+                    "default_profile_id": "default",
+                    "platform": "win32/amd64",
+                    "supported": True,
+                    "target_version": "1.2.2",
+                    "read_only": pid == "default",
+                    "executable_kind": "none",
+                    "installed": False,
+                    "version": None,
+                    "upgrade_available": False,
+                    "logged_in": pid == "p_e2e0001",
+                    "token_source": "file" if pid == "p_e2e0001" else None,
+                    "masked_account": "138****8000" if pid == "p_e2e0001" else None,
+                    "state": "not_installed",
+                    "install": {"state": "idle", "message": "尚未安装", "supported": True, "installed": False},
+                    "login": login_snap,
+                },
+            )
+
+        page.route("**/api/cli/libtv/status*", handle_status)
+
+        def handle_install(route):
+            if route.request.method == "POST":
+                counters["install_post"] += 1
+                return fulfill_json(
+                    route,
+                    {
+                        "state": "running",
+                        "message": "正在下载官方发行包",
+                        "supported": True,
+                        "installed": False,
+                    },
+                )
+            return fulfill_json(
+                route,
+                {
+                    "state": "idle",
+                    "message": "尚未安装",
+                    "supported": True,
+                    "installed": False,
+                    "target_version": "1.2.2",
+                    "platform": "win32/amd64",
+                    "expected_size": 22729102,
+                    "expected_sha256": "502d2f7d0c7ed37ae010d2e8e26175c371e70dc0b344a17fd277e2e3c79f8335",
+                    "install_dir_label": "cli_tools/libtv/1.2.2",
+                },
+            )
+
+        page.route("**/api/cli/libtv/install", handle_install)
+
+        def handle_phone_start(route):
+            counters["phone_start"] += 1
+            fulfill_json(
+                route,
+                {
+                    "profile_id": "p_e2e0001",
+                    "state": "code_sent",
+                    "code_sent": True,
+                    "message": "验证码已发送",
+                    "running": False,
+                },
+            )
+
+        page.route("**/api/cli/libtv/login/phone/start", handle_phone_start)
+        page.route(
+            "**/api/cli/libtv/login/web/start",
+            lambda route: fulfill_json(
+                route,
+                {
+                    "profile_id": "p_e2e0001",
+                    "job_id": "job_e2e_web",
+                    "state": "waiting_browser",
+                    "running": True,
+                    "oauth_url": "https://www.liblib.art/oauth/authorize?state=e2e",
+                    "message": "等待浏览器完成授权",
+                },
+            ),
+        )
+
+        def handle_login_cancel(route):
+            counters["cancel_post"] += 1
+            fulfill_json(
+                route,
+                {
+                    "profile_id": "p_e2e0001",
+                    "state": "cancelled",
+                    "running": False,
+                    "message": "登录已取消",
+                },
+            )
+
+        page.route("**/api/cli/libtv/login/cancel", handle_login_cancel)
+
+        def handle_logout(route):
+            counters["logout_post"] += 1
+            post_logout_status["done_login"] = True
+            fulfill_json(
+                route,
+                {
+                    "profile_id": "p_e2e0001",
+                    "state": "failed",
+                    "error_code": "CLI_LOGOUT_INCOMPLETE",
+                    "message": "退出登录未生效，账户仍处于登录状态",
+                },
+                status_code=503,
+            )
+
+        page.route("**/api/cli/libtv/logout", handle_logout)
+
+        # 慢/乱序模型目录控制（不阻塞 Playwright 事件循环，暂存 route 延后释放）
+        pending_video_routes = []
+
+        def handle_models(route):
+            url = route.request.url
+            if fail_next_models["fail"]:
+                return fulfill_json(
+                    route,
+                    {"detail": {"code": "CLI_MODELS_FAILED", "message": "临时网络故障"}},
+                    status_code=503,
+                )
+            if "type=video" in url:
+                pending_video_routes.append(route)
+                return None
+            return fulfill_json(
+                route, [{"key": "img-fresh-1", "name": "新图像模型", "type": "image"}]
+            )
+
+        page.route("**/api/cli/libtv/models*", handle_models)
+
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        page.locator("#cliProviderList [data-special-panel='libtv']").click()
+        page.locator("#libtvSpecialPanel").wait_for(state="visible")
+        page.locator("#libtvProfileList [data-libtv-profile-id='p_e2e0001']").wait_for(
+            state="visible"
+        )
+
+        # 1. B4：并发调用 loadLibtvStatus 与 loadLibtvProfiles 互不吞响应，徽标不卡在「检测中…」
+        page.evaluate("() => { loadLibtvStatus(); loadLibtvProfiles(); }")
+        page.wait_for_function(
+            "() => document.getElementById('libtvEnvStateBadge')?.textContent !== '检测中…'"
+        )
+        assert page.locator("#libtvEnvStateBadge").text_content() == "未安装"
+
+        # 2. B3 + 3s/20s 慢提示：发起 video 慢拉取 → 推进时钟 3.1s 与 20.1s 验证两档慢提示 → 切 image 拉取 → 放行旧 video，验证不被旧响应污染
+        page.locator("#libtvProfileList [data-libtv-profile-id='p_e2e0001']").click()
+        page.locator("#libtvManagedAuthControls").wait_for(state="visible")
+        page.locator("#libtvFetchModelsBtn").click()
+        page.wait_for_function("() => document.getElementById('libtvFetchModelsBtn')?.disabled === true")
+        assert len(pending_video_routes) == 1
+
+        page.clock.run_for(3100)
+        assert page.locator("#libtvSlowHint").is_visible()
+        assert "请勿重复点击" in (page.locator("#libtvSlowHint").text_content() or "")
+
+        page.clock.run_for(17100)
+        assert "如需停止请点击取消" in (page.locator("#libtvSlowHint").text_content() or "")
+        page.clock.resume()
+
+        # 切到 image 并拉取，随后放行迟到的旧 video 响应，验证不会被旧响应串写
+        page.locator("#libtvModelTypeImageBtn").click()
+        page.locator("#libtvFetchModelsBtn").click()
+        try:
+            fulfill_json(
+                pending_video_routes.pop(0),
+                [{"key": "vid-stale-999", "name": "旧视频模型", "type": "video"}],
+            )
+        except Exception:
+            pass
+        page.wait_for_function(
+            "() => (document.getElementById('libtvModelsList')?.textContent || '').includes('img-fresh-1')"
+        )
+        models_text = page.locator("#libtvModelsList").text_content() or ""
+        assert "img-fresh-1" in models_text
+        assert "vid-stale-999" not in models_text
+
+        # 3. 失败保留：刷新模型目录返回 503 时，保留此前已渲染的 img-fresh-1
+        fail_next_models["fail"] = True
+        page.locator("#libtvFetchModelsBtn").click()
+        page.wait_for_function(
+            "() => (document.getElementById('libtvModelsStatus')?.textContent || '') !== '拉取模型目录中…' && !(document.getElementById('libtvModelsStatus')?.textContent || '').includes('已获取')"
+        )
+        assert "img-fresh-1" in (page.locator("#libtvModelsList").text_content() or "")
+
+        # 4. B4 防重入：发码与安装按钮双击只发 1 次请求，且取消登录生效
+        page.locator("#libtvPhoneInput").fill("13800138000")
+        page.evaluate("() => { startLibtvPhoneLogin(); startLibtvPhoneLogin(); }")
+        page.locator("#libtvCodeRow").wait_for(state="visible")
+        assert counters["phone_start"] == 1
+
+        page.evaluate("() => { window.confirm = () => true; startLibtvInstall('install'); startLibtvInstall('install'); }")
+        page.wait_for_function(
+            "() => document.getElementById('libtvInstallStateBadge')?.dataset.state === 'running'"
+        )
+        assert counters["install_post"] == 1
+
+        # 5. OAuth 启动与取消闭环
+        page.locator("#libtvWebStartBtn").click()
+        page.locator("#libtvOauthLinkBox").wait_for(state="visible")
+        page.locator("#libtvLoginCancelBtn").click()
+        page.wait_for_function(
+            "() => document.getElementById('libtvLoginStateBadge')?.dataset.state === 'cancelled'"
+        )
+        assert counters["cancel_post"] == 1
+
+        # 6. R2-B4：退登 HTTP 503 state=failed 时保留失败提示，不被随后的 loadLibtvStatus 覆盖为「空闲」或「已登录」
+        status_before_logout = counters["status_get"]
+        page.evaluate("() => { window.confirm = () => true; }")
+        page.locator("#libtvLogoutBtn").click()
+        page.wait_for_function(
+            "() => document.getElementById('libtvLoginStateBadge')?.dataset.state === 'failed'"
+        )
+        page.wait_for_function(
+            "() => document.getElementById('libtvLogoutBtn')?.disabled === false"
+        )
+        assert counters["logout_post"] == 1
+        assert counters["status_get"] > status_before_logout
+        assert page.locator("#libtvLoginStateBadge").get_attribute("data-state") == "failed"
+        assert page.locator("#libtvLoginStateBadge").text_content() == "失败"
+        login_msg = page.locator("#libtvLoginStatus").text_content() or ""
+        assert "退出登录未生效" in login_msg
+        assert "尚未发起登录" not in login_msg
+        assert "已退出" not in login_msg
+        assert errors == []

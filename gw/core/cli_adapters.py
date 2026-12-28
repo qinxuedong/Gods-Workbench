@@ -63,10 +63,20 @@ def update_config(expected_version: int, enabled: bool, google_cli: str) -> dict
 def discovery(provider: str) -> dict[str, Any]:
     """分别观察固定命令，绝不把路径存在等同登录或可执行。"""
     command = _COMMANDS[provider]
+    installed = bool(
+        shutil.which(command)
+        or (provider == "agy" and cli_install.installed_path())
+        or (provider == "codex" and cli_install.codex_installed_path())
+        or (provider == "gemini" and cli_install.gemini_installed())
+    )
+    if not installed and provider == "libtv":
+        from gw.core import cli_libtv
+
+        installed = bool(cli_libtv.managed_installed_path())
     return {
         "provider": provider,
         "command": command,
-        "installed": bool(shutil.which(command) or (provider == "agy" and cli_install.installed_path()) or (provider == "codex" and cli_install.codex_installed_path()) or (provider == "gemini" and cli_install.gemini_installed())),
+        "installed": installed,
         "executable": None,
         "logged_in": None,
         "location": "server",

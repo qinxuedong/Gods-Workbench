@@ -1,0 +1,30 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1197,
+  "authorization_basis": "GitHub Issue #1197 (QIN-825), LibTV CLI 配置、登录/退出、模型目录与多账户档案底座",
+  "files": [
+    "gw/core/cli_profiles.py",
+    "gw/core/cli_libtv.py",
+    "gw/core/cli_install.py",
+    "gw/core/cli_adapters.py",
+    "gw/core/cli_runtime.py",
+    "gw/api/routes_ai.py",
+    "web/embeds/api-settings.html",
+    "web/js/modules/api-settings.js",
+    "web/css/pages/api-settings.css",
+    "docs/contracts/PLATFORM-INTERFACE-CATALOG.yaml",
+    "docs/governance/agent-reports-2026-09-21/P8-A1-FRONTEND-BACKEND-API-GAP.md",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/auth/test_qin_825_libtv_cli_config.py",
+    "tests/frontend/qin-825-libtv-cli-config.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/e2e/test_api_settings_browser.py",
+    "tests/hygiene/fixtures/admissions/issue-1197.json",
+    "tests/contracts/settings/test_phase11_b2_platform.py",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/hygiene/fixtures/admissions/issue-537.json"
+  ],
+  "notes": "QIN-825：LibTV CLI 受控安装/升级/取消、手机验证码两步登录与浏览器 OAuth 登录/取消、双复检退登、模型目录与 provider 无关多账户档案底座（含外部 OS 门控无 ABA 锁）；登记 15 个 method+path 路由对与 12 个唯一归一化路径，基础账本保持 107 条。"
+}

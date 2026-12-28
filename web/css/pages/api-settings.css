@@ -552,4 +552,55 @@ html[data-theme="light"] .api-settings-page button[type="submit"].hw-btn-gold {
   background: linear-gradient(180deg, var(--gw-keycap-gold) 0%, var(--gw-keycap-edge) 100%) !important;
   color: var(--gw-engraved-text) !important;
 }
+
+/* QIN-825 LibTV CLI 配置与多账户面板（全 var() token，零裸 hex） */
+#libtvSpecialPanel [hidden] { display:none !important; }
+#libtvSpecialPanel .libtv-form { display:flex; flex-direction:column; gap:12px; max-width:none; }
+#libtvSpecialPanel .libtv-block { min-width:0; }
+#libtvSpecialPanel .hw-btn { min-height:28px; min-width:28px; }
+#libtvSpecialPanel .libtv-banner { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--text); font-size:var(--gw-type-body-sm); line-height:1.5; }
+#libtvSpecialPanel .libtv-banner-warn { border-color:var(--line-strong); background:var(--gold-dim); color:var(--text); }
+#libtvSpecialPanel .libtv-badge { display:inline-flex; align-items:center; justify-content:center; min-height:24px; padding:0 10px; border-radius:999px; border:1px solid var(--line-strong); background:var(--panel); color:var(--muted); font-size:var(--gw-type-label-md); font-weight:700; white-space:nowrap; flex-shrink:0; }
+#libtvSpecialPanel .libtv-badge[data-state="ok"],
+#libtvSpecialPanel .libtv-badge[data-state="done"],
+#libtvSpecialPanel .libtv-badge[data-state="ready_logged_in"] { border-color:var(--gold-primary); background:var(--gold-dim); color:var(--text); }
+#libtvSpecialPanel .libtv-badge[data-state="warn"],
+#libtvSpecialPanel .libtv-badge[data-state="upgrade_available"],
+#libtvSpecialPanel .libtv-badge[data-state="captcha_required"],
+#libtvSpecialPanel .libtv-badge[data-state="deleting"],
+#libtvSpecialPanel .libtv-badge[data-state="failed"] { border-color:var(--line-strong); background:var(--soft); color:var(--text); }
+#libtvSpecialPanel .libtv-meta-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
+#libtvSpecialPanel .libtv-meta-item { padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); min-width:0; }
+#libtvSpecialPanel .libtv-meta-label { font-size:var(--gw-type-body-sm); color:var(--muted); }
+#libtvSpecialPanel .libtv-meta-value { font-size:var(--gw-type-body-sm); color:var(--text); font-weight:700; overflow-wrap:anywhere; }
+#libtvSpecialPanel .libtv-info-box { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--text); font-size:var(--gw-type-body-sm); line-height:1.55; overflow-wrap:anywhere; }
+#libtvSpecialPanel .libtv-info-box a { color:var(--gold-primary); text-decoration:underline; }
+#libtvSpecialPanel .libtv-inline-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#libtvSpecialPanel .libtv-grow { flex:1 1 200px; min-width:0; }
+#libtvSpecialPanel .libtv-profile-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:8px; }
+#libtvSpecialPanel .libtv-profile-card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-height:48px; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--text); text-align:left; cursor:pointer; }
+#libtvSpecialPanel .libtv-profile-card[aria-pressed="true"] { border-color:var(--gold-primary); background:var(--gold-dim); box-shadow:0 0 0 1px var(--gold-primary); }
+#libtvSpecialPanel .libtv-profile-card:disabled { opacity:0.6; cursor:not-allowed; }
+#libtvSpecialPanel .libtv-profile-card-head { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; min-width:0; }
+#libtvSpecialPanel .libtv-profile-name { font-weight:700; color:var(--text); overflow-wrap:anywhere; min-width:0; }
+#libtvSpecialPanel .libtv-profile-badges { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+#libtvSpecialPanel .libtv-profile-meta { font-size:var(--gw-type-body-sm); color:var(--muted); overflow-wrap:anywhere; }
+#libtvSpecialPanel .libtv-auth-controls { display:flex; flex-direction:column; gap:10px; }
+#libtvSpecialPanel .libtv-type-btn[aria-pressed="true"] { border-color:var(--gold-primary); background:var(--gold-dim); color:var(--text); }
+#libtvSpecialPanel .libtv-models-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:8px; }
+#libtvSpecialPanel .libtv-model-item { padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); min-width:0; }
+#libtvSpecialPanel .libtv-model-name { font-weight:700; color:var(--text); overflow-wrap:anywhere; }
+#libtvSpecialPanel .libtv-model-key { font-family:var(--gw-font-mono); font-size:var(--gw-type-body-sm); color:var(--muted); overflow-wrap:anywhere; }
+#libtvSpecialPanel .libtv-slow-hint { color:var(--muted); font-weight:700; }
+#libtvSpecialPanel :is(button, a, input):focus-visible { outline:2px solid var(--gold-primary); outline-offset:2px; }
+html[data-theme="light"] #libtvSpecialPanel .libtv-profile-card { background:var(--panel-raised); color:var(--text); border-color:var(--line); }
+html[data-theme="light"] #libtvSpecialPanel .libtv-profile-card[aria-pressed="true"] { background:var(--gold-dim); border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+html[data-theme="light"] #libtvSpecialPanel .libtv-badge { background:var(--panel-raised); color:var(--text); border-color:var(--line-strong); }
+html[data-theme="light"] #libtvSpecialPanel .libtv-info-box a { color:var(--accent); }
+@media (max-width:760px) {
+  #libtvSpecialPanel .libtv-profile-list,
+  #libtvSpecialPanel .libtv-models-list,
+  #libtvSpecialPanel .libtv-meta-grid { grid-template-columns:minmax(0, 1fr); }
+  #libtvSpecialPanel .jimeng-actions .hw-btn { max-width:100%; white-space:normal; height:auto; }
+}
 /* QIN-772 GW-UI-THM-01 end */

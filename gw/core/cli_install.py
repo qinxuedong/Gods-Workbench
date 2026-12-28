@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import platform
@@ -17,6 +18,7 @@ import time
 import zipfile
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -43,15 +45,199 @@ _gemini_state: dict[str, str] = {"state": "idle", "message": "尚未安装"}
 
 
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
-    def __init__(self, hosts: set[str] | None = None):
+    def __init__(self, hosts: set[str] | frozenset[str] | None = None):
         super().__init__()
-        self._hosts = hosts or {"storage.googleapis.com"}
+        host_source = {"storage.googleapis.com"} if hosts is None else hosts
+        self._hosts = {
+            str(host).strip().rstrip(".").lower() for host in host_source if host
+        }
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         parsed = urllib.parse.urlsplit(newurl)
-        if parsed.scheme != "https" or parsed.hostname not in self._hosts:
+        host = (parsed.hostname or "").rstrip(".").lower()
+        if parsed.scheme != "https" or not host or host not in self._hosts:
             raise OSError("下载重定向不受信任")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _trusted_download_url(
+    url: str, allowed_hosts: set[str] | frozenset[str]
+) -> bool:
+    """只接受 https 且主机命中白名单、无内嵌凭据的下载地址。"""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").rstrip(".").lower()
+    return (
+        parsed.scheme == "https"
+        and bool(host)
+        and host in allowed_hosts
+        and parsed.username is None
+        and parsed.password is None
+    )
+
+
+def download_fixed_verified(
+    url: str,
+    path: Path,
+    *,
+    algorithm: str,
+    expected_digest: str,
+    allowed_hosts: set[str] | frozenset[str],
+    max_bytes: int,
+    expected_size: int | None = None,
+    timeout_seconds: float = 900,
+    on_progress: Callable[[int], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> None:
+    """无状态流式下载固定发行物：逐跳校验来源，限大小/时长，支持取消与摘要校验。"""
+    path = Path(path)
+    hosts = {
+        str(host).strip().rstrip(".").lower() for host in allowed_hosts if host
+    }
+    if not hosts or not _trusted_download_url(url, hosts):
+        raise OSError("来源不合法")
+    opener = urllib.request.build_opener(_SafeRedirect(hosts))
+    digest = hashlib.new(algorithm)
+    count = 0
+    deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+    created = False
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench"})
+        with opener.open(request, timeout=20) as response:
+            if not _trusted_download_url(str(response.geturl()), hosts):
+                raise OSError("来源不合法")
+            if cancel_check is not None and cancel_check():
+                raise OSError("下载已取消")
+            with path.open("xb") as output:
+                created = True
+                while chunk := response.read(1024 * 1024):
+                    if cancel_check is not None and cancel_check():
+                        raise OSError("下载已取消")
+                    count += len(chunk)
+                    if count > max_bytes or time.monotonic() >= deadline:
+                        raise OSError("下载超限")
+                    digest.update(chunk)
+                    output.write(chunk)
+                    if on_progress is not None:
+                        on_progress(count)
+                output.flush()
+                os.fsync(output.fileno())
+        if expected_size is not None and count != expected_size:
+            raise OSError("发行包大小不匹配")
+        if digest.hexdigest() != str(expected_digest).strip().lower():
+            raise OSError("发行包摘要不匹配")
+    except BaseException:
+        if created:
+            with contextlib.suppress(OSError):
+                path.unlink()
+        raise
+
+
+def _zip_member_path(
+    dest: Path, resolved_dest: Path, parts: list[str]
+) -> Path:
+    """逐级拒绝链接/重解析点，并确认最终路径仍位于解压目录内。"""
+    current = dest
+    for part in parts:
+        current = current / part
+        if _is_link(current):
+            raise OSError("发行包含不受支持的链接")
+        if not current.resolve().is_relative_to(resolved_dest):
+            raise OSError("发行包含非法路径")
+    return current
+
+
+def extract_zip_safe(
+    zip_path: Path,
+    dest_dir: Path,
+    *,
+    max_members: int = 200,
+    max_total_bytes: int = 256 * 1024 * 1024,
+    max_depth: int = 8,
+    max_ratio: int = 100,
+) -> list[str]:
+    """安全解压受控 zip，返回已写出文件的相对路径列表。"""
+    zip_path = Path(zip_path)
+    dest = Path(dest_dir)
+    if _is_link(dest):
+        raise OSError("解压目标包含链接")
+    dest.mkdir(parents=True, exist_ok=True)
+    resolved_dest = dest.resolve()
+    extracted: list[str] = []
+    declared_total = 0
+    written_total = 0
+    with zipfile.ZipFile(zip_path) as package:
+        infos = package.infolist()
+        if len(infos) > max_members:
+            raise OSError("发行包含过多文件")
+        for info in infos:
+            raw_name = info.filename
+            if (
+                not raw_name
+                or "\x00" in raw_name
+                or "\\" in raw_name
+                or raw_name.startswith("/")
+                or ":" in raw_name
+            ):
+                raise OSError("发行包含非法路径")
+            trimmed = raw_name.rstrip("/")
+            parts = trimmed.split("/")
+            if (
+                not trimmed
+                or len(parts) > max_depth
+                or any(part in {"", ".", ".."} for part in parts)
+            ):
+                raise OSError("发行包含非法路径")
+            if info.flag_bits & 0x1:
+                raise OSError("发行包包含加密成员")
+            mode = info.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                raise OSError("发行包含不受支持的链接")
+            file_type = stat.S_IFMT(mode)
+            if file_type not in {0, stat.S_IFREG, stat.S_IFDIR}:
+                raise OSError("发行包含特殊文件")
+            is_dir = info.is_dir() or stat.S_ISDIR(mode)
+            if is_dir and info.file_size:
+                raise OSError("发行包目录成员大小异常")
+            if not is_dir:
+                if info.file_size > max_total_bytes:
+                    raise OSError("发行包解压超限")
+                declared_total += info.file_size
+                if declared_total > max_total_bytes:
+                    raise OSError("发行包解压超限")
+                if info.compress_size > 0:
+                    if info.file_size / info.compress_size > max_ratio:
+                        raise OSError("发行包压缩比超限")
+                elif info.file_size > 0:
+                    raise OSError("发行包压缩比超限")
+            destination = _zip_member_path(dest, resolved_dest, parts)
+            if is_dir:
+                if destination.exists() and not destination.is_dir():
+                    raise OSError("发行包目录冲突")
+                destination.mkdir(parents=True, exist_ok=True)
+                if not destination.resolve().is_relative_to(resolved_dest):
+                    raise OSError("发行包含非法路径")
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.exists() or _is_link(destination):
+                raise OSError("发行包含重复或冲突路径")
+            with package.open(info) as source, destination.open("xb") as output:
+                written = 0
+                while block := source.read(1024 * 1024):
+                    written += len(block)
+                    written_total += len(block)
+                    if written_total > max_total_bytes:
+                        raise OSError("发行包解压超限")
+                    output.write(block)
+                if written != info.file_size:
+                    raise OSError("发行包成员大小不匹配")
+            if os.name != "nt" and (mode & 0o777):
+                with contextlib.suppress(OSError):
+                    os.chmod(destination, mode & 0o777)
+            extracted.append("/".join(parts))
+    return extracted
 
 
 def _is_link(path: Path) -> bool:
@@ -367,24 +553,23 @@ def _download_fixed(url: str, path: Path, algorithm: str, expected: str) -> None
     host = urllib.parse.urlsplit(url).hostname
     if not host:
         raise OSError("来源不合法")
-    opener = urllib.request.build_opener(_SafeRedirect({host}))
-    digest = hashlib.new(algorithm)
-    count = 0
-    deadline = time.monotonic() + 900
-    with opener.open(urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench"}), timeout=20) as response, path.open("xb") as output:
-        parsed = urllib.parse.urlsplit(response.geturl())
-        if parsed.scheme != "https" or parsed.hostname != host:
-            raise OSError("来源不合法")
-        while chunk := response.read(1024 * 1024):
-            count += len(chunk)
-            if count > _MAX_BYTES or time.monotonic() >= deadline:
-                raise OSError("下载超限")
-            digest.update(chunk)
-            output.write(chunk)
-            with _gemini_lock:
-                _gemini_state["message"] = f"正在下载官方发行包，已接收 {count // (1024 * 1024)} MB"
-    if digest.hexdigest() != expected:
-        raise OSError("发行包摘要不匹配")
+
+    def report(count: int) -> None:
+        with _gemini_lock:
+            _gemini_state["message"] = (
+                f"正在下载官方发行包，已接收 {count // (1024 * 1024)} MB"
+            )
+
+    download_fixed_verified(
+        url,
+        path,
+        algorithm=algorithm,
+        expected_digest=expected,
+        allowed_hosts={host},
+        max_bytes=_MAX_BYTES,
+        timeout_seconds=900,
+        on_progress=report,
+    )
 
 
 def _extract_node(archive: Path, stage: Path) -> None:
