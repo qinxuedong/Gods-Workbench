@@ -982,7 +982,7 @@ function announceTopbarStatus(value, options = {}){
     return false;
 }
 function setStatus(text='准备就绪', options={}){
-    currentStatusText = resolveEffectiveStatusText(text, options);
+    currentStatusText = resolveEffectiveStatusText(text, options); if(activeTab === 'fonts') restoreEmbeddedAssetTopbar(assetViewRenderSeq);
     const el = currentStatusElement();
     if(el){
         const handled = announceTopbarStatus(currentStatusText, typeof resolveEffectiveStatusOptions === 'function' ? resolveEffectiveStatusOptions(text, options) : options);
@@ -5562,7 +5562,7 @@ function governanceTriggerLabel(){
 // 代际：过期的异步结果一律丢弃；内容渲染完成后按同一代际补顶栏；加载失败保留顶栏并显示
 // 可见错误。代际 + 防重复检查让快速来回切换不闪没、不出现两排、不串标题。
 let assetViewRenderSeq = 0;
-let assetViewTopbarSnapshot = null, lastFontsTopbarSubtitle = '';
+let assetViewTopbarSnapshot = null, lastFontsTopbarSubtitle = '', fontsTopbarObserver = null;
 function markedOverviewMarkup(){
     // 【QIN-602 r3】facets 到达时做概览节点局部 outerHTML 替换；DOM 里的概览根带
     // data-asset-view-topbar，比较串必须同口径，否则判等永远不成立、每次都整节点替换并丢标记。
@@ -5587,7 +5587,7 @@ function markInsertedTopbar(){
 function updateAssetViewTopbarSubtitle(seq, subtitle){
     // 【QIN-707】异步副标题受控入口：代际不符或非字体库页签一律丢弃，只做局部文本更新。
     if(seq !== assetViewRenderSeq || activeTab !== 'fonts') return;
-    const text = String(subtitle ?? ''); if(text && text !== '正在读取字库索引…') lastFontsTopbarSubtitle = text;
+    const text = String(subtitle ?? ''); if(text && text !== '正在读取字库索引…' && text !== '字体库加载失败') lastFontsTopbarSubtitle = text;
     if(assetViewTopbarSnapshot?.seq === seq) assetViewTopbarSnapshot.subtitle = text;
     if(!document.documentElement.classList.contains('vault-shell-embedded')) return;
     if(!embeddedTopbarPresent()) return;
@@ -5597,7 +5597,7 @@ function updateAssetViewTopbarSubtitle(seq, subtitle){
 function restoreEmbeddedAssetTopbar(seq){
     const snapshot = assetViewTopbarSnapshot;
     if(!snapshot || snapshot.seq !== seq || seq !== assetViewRenderSeq || snapshot.tab !== activeTab) return;
-    if(snapshot.tab === 'fonts'){ const synced = resolveFontsTopbarSubtitleFromDom(); if(synced){ snapshot.subtitle = synced; if(synced !== '正在读取字库索引…') lastFontsTopbarSubtitle = synced; } }
+    if(snapshot.tab === 'fonts'){ observeFontsTopbarSubtitle(seq); const synced = resolveFontsTopbarSubtitleFromDom(); if(synced){ snapshot.subtitle = synced; if(synced !== '正在读取字库索引…' && synced !== '字体库加载失败') lastFontsTopbarSubtitle = synced; } }
     if(embeddedTopbarPresent()){ if(snapshot.tab === 'fonts'){ const node = root.querySelector('.content-heading span'); if(node && node.textContent !== snapshot.subtitle) node.textContent = snapshot.subtitle; } return; }
     root.insertAdjacentHTML('afterbegin', embeddedAssetTopbarMarkup(snapshot));
     markInsertedTopbar();
@@ -5640,7 +5640,7 @@ function runAssetViewRenderer(seq, domain, request, invoke){
     }).catch(fail);
 }
 function renderActiveAssetView(){
-    const viewSeq = ++assetViewRenderSeq;
+    const viewSeq = ++assetViewRenderSeq; disconnectFontsTopbarObserver();
     assetViewTopbarSnapshot = null;
     // 派发时先捕获看板：回调里再求值会读到用户已经切走的那个 tab。
     const boardAtDispatch = assetBoardById(activeTab);
@@ -5701,7 +5701,7 @@ function render(){
         GW_DEFERRED.recycle?.invalidateRecycleOperations?.();
     }
     if(lastRenderedAssetTab === 'fonts' && activeTab !== 'fonts'){
-        GW_DEFERRED.fonts?.cancelFontsAsyncOperations?.();
+        GW_DEFERRED.fonts?.cancelFontsAsyncOperations?.(); disconnectFontsTopbarObserver();
     }
     lastRenderedAssetTab = activeTab;
     captureRegistrySessionSelection();
@@ -6607,6 +6607,33 @@ function resolveFontsTopbarSubtitleFromDom(){
         if(raw !== '' && Number.isFinite(total)) return `字体库 · ${total.toLocaleString('zh-CN')} 个家族`;
     }
     return '';
+}
+function disconnectFontsTopbarObserver(){
+    if(fontsTopbarObserver){
+        try{ fontsTopbarObserver.disconnect(); }catch(_){}
+        fontsTopbarObserver = null;
+    }
+}
+function observeFontsTopbarSubtitle(seq){
+    if(typeof MutationObserver !== 'function' || !root || fontsTopbarObserver) return;
+    if(seq !== assetViewRenderSeq || activeTab !== 'fonts') return;
+    let scheduled = false;
+    const obs = new MutationObserver(() => {
+        if(scheduled) return;
+        scheduled = true;
+        Promise.resolve().then(() => {
+            scheduled = false;
+            if(seq !== assetViewRenderSeq || activeTab !== 'fonts'){
+                disconnectFontsTopbarObserver();
+                return;
+            }
+            restoreEmbeddedAssetTopbar(seq);
+        });
+    });
+    try{
+        obs.observe(root, {childList:true, subtree:true, attributes:true, attributeFilter:['data-fonts-total', 'data-fonts-loading', 'data-fonts-error']});
+        fontsTopbarObserver = obs;
+    }catch(_){}
 }
 function isRegistryAssetDeleting(assetId=''){
     return Boolean(assetId) && deletingAssetIds.has(String(assetId));
