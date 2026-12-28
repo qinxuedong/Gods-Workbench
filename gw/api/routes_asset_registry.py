@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import re
@@ -909,7 +910,111 @@ def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
         return embedding
 
 
-@router.get("/shot-vectors/status", summary="读取镜头视觉向量状态")
+_MODEL_DOWNLOAD_LOCK = threading.Lock()
+_MODEL_DOWNLOAD_STATES: Dict[str, Dict[str, Any]] = {}
+
+
+def _model_download_snapshot(data_root_key: str) -> Optional[Dict[str, Any]]:
+    with _MODEL_DOWNLOAD_LOCK:
+        state = _MODEL_DOWNLOAD_STATES.get(data_root_key)
+        return dict(state) if isinstance(state, dict) else None
+
+
+def _start_onnx_model_download(
+    *, data_root: Path, mirror: str = "auto"
+) -> Dict[str, Any]:
+    from gw.asset_registry.embedder import (
+        DEFAULT_MODEL_ID,
+        ONNX_DEFAULT_REPO_ID,
+        ONNX_MODEL_PRECISION,
+        _resolve_onnx_download_bases,
+        download_onnx_model_weights,
+    )
+
+    try:
+        _resolve_onnx_download_bases(mirror)
+    except ValueError as exc:
+        raise CleanroomException(400, "INVALID_REQUEST", str(exc)) from None
+
+    root_key = str(data_root.resolve())
+    with _MODEL_DOWNLOAD_LOCK:
+        existing = _MODEL_DOWNLOAD_STATES.get(root_key)
+        if isinstance(existing, dict) and existing.get("status") == "running":
+            return dict(existing)
+        job_id = f"model-dl-{uuid.uuid4().hex[:12]}"
+        state: Dict[str, Any] = {
+            "job_id": job_id,
+            "status": "running",
+            "model_id": DEFAULT_MODEL_ID,
+            "source_repo": ONNX_DEFAULT_REPO_ID,
+            "precision": ONNX_MODEL_PRECISION,
+            "mirror": mirror,
+            "file": "",
+            "file_index": 0,
+            "file_count": 4,
+            "downloaded_bytes": 0,
+            "total_bytes": None,
+            "version": None,
+            "error": None,
+            "started_at": storage.now_iso(),
+            "finished_at": None,
+        }
+        _MODEL_DOWNLOAD_STATES[root_key] = state
+        snapshot = dict(state)
+
+    def _on_progress(progress: Dict[str, Any]) -> None:
+        with _MODEL_DOWNLOAD_LOCK:
+            current = _MODEL_DOWNLOAD_STATES.get(root_key)
+            if not isinstance(current, dict) or current.get("job_id") != job_id:
+                return
+            current["file"] = str(progress.get("file") or "")
+            current["file_index"] = int(progress.get("file_index") or 0)
+            current["file_count"] = int(progress.get("file_count") or 4)
+            current["downloaded_bytes"] = int(progress.get("downloaded_bytes") or 0)
+            current["total_bytes"] = progress.get("total_bytes")
+            current["mirror"] = str(progress.get("mirror") or mirror)
+
+    def _worker() -> None:
+        global _SHOT_VECTOR_EMBEDDER, _SHOT_VECTOR_EMBEDDER_KEY
+        try:
+            res = download_onnx_model_weights(
+                data_root=data_root,
+                mirror=mirror,
+                progress_callback=_on_progress,
+            )
+            with _SHOT_VECTOR_EMBEDDER_LOCK:
+                if _SHOT_VECTOR_EMBEDDER is not None:
+                    closer = getattr(_SHOT_VECTOR_EMBEDDER, "close", None)
+                    if callable(closer):
+                        closer()
+                _SHOT_VECTOR_EMBEDDER = None
+                _SHOT_VECTOR_EMBEDDER_KEY = None
+            with _MODEL_DOWNLOAD_LOCK:
+                current = _MODEL_DOWNLOAD_STATES.get(root_key)
+                if isinstance(current, dict) and current.get("job_id") == job_id:
+                    current["status"] = "completed"
+                    current["downloaded_bytes"] = int(res.get("downloaded_bytes") or current["downloaded_bytes"])
+                    current["version"] = res.get("version")
+                    current["mirror"] = str(res.get("mirror") or current["mirror"])
+                    current["finished_at"] = storage.now_iso()
+        except Exception as exc:
+            with _MODEL_DOWNLOAD_LOCK:
+                current = _MODEL_DOWNLOAD_STATES.get(root_key)
+                if isinstance(current, dict) and current.get("job_id") == job_id:
+                    current["status"] = "failed"
+                    current["error"] = str(exc) or type(exc).__name__
+                    current["finished_at"] = storage.now_iso()
+
+    thread = threading.Thread(
+        target=_worker,
+        name=f"gw-onnx-model-download-{job_id}",
+        daemon=True,
+    )
+    thread.start()
+    return snapshot
+
+
+@router.get("/shot-vectors/status", summary="读取视觉向量状态")
 def get_shot_vector_status(
     authorization: Optional[str] = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
@@ -920,33 +1025,81 @@ def get_shot_vector_status(
     db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
     vector_store_available = False
     shot_vector_count = 0
+    image_vector_count = 0
     if db_path.is_file():
         from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
         with SQLiteVecEngine(db_path) as engine:
             vector_store_available = engine.vector_enabled
             shot_vector_count = engine.shot_vector_count()
-    ready = bool(model["ready"] and vector_store_available)
-    if not model["ready"]:
-        message = (
-            "缺少本地嵌入依赖：" + ", ".join(model["missing_dependencies"])
-            if model["missing_dependencies"]
-            else "默认 Chinese-CLIP 权重未缓存；不会自动下载"
-        )
-    elif not vector_store_available:
-        message = "本地 SQLite-vec 镜头索引不可用"
+            image_vector_count = engine.image_vector_count()
     else:
-        message = "本地模型与镜头向量索引已就绪"
+        try:
+            vector_store_available = importlib.util.find_spec("sqlite_vec") is not None
+        except (ImportError, ValueError):
+            vector_store_available = False
+    ready = bool(model["ready"] and vector_store_available)
+    download_job = _model_download_snapshot(str(storage.data_root().resolve()))
+    if not model["ready"]:
+        if model.get("onnx_dependencies_ready") and not model.get("weights_cached"):
+            message = "本地 FP16 ONNX 视觉模型尚未下载；可在设置中点击一键下载"
+        elif model.get("missing_dependencies"):
+            message = "缺少本地嵌入依赖：" + ", ".join(model["missing_dependencies"])
+        else:
+            message = "默认 Chinese-CLIP 权重未缓存；不会自动下载"
+    elif not vector_store_available:
+        message = "本地 SQLite-vec 视觉向量索引不可用"
+    else:
+        backend_label = (
+            "ONNX FP16"
+            if model.get("runtime_backend") == "onnx"
+            else "PyTorch"
+            if model.get("runtime_backend") == "torch"
+            else "本地"
+        )
+        message = f"{backend_label} 视觉模型与向量索引已就绪"
     return {
         "enabled": enabled,
         **model,
         "vector_store_available": vector_store_available,
         "shot_vector_count": shot_vector_count,
+        "image_vector_count": image_vector_count,
+        "download_job": download_job,
         "degraded": not enabled or not ready,
         "message": message,
         "query_cache": _query_embed_cache_snapshot(),
         "runtime": _embedding_runtime_snapshot(),
     }
+
+
+@router.post(
+    "/shot-vectors/download",
+    summary="异步下载本地 FP16 ONNX 视觉模型权重",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def download_shot_vector_model(
+    payload: Optional[Dict[str, Any]] = Body(None),
+    authorization: Optional[str] = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+):
+    _edit_auth(authorization, x_user_role)
+    body = _payload(payload)
+    mirror = body.get("mirror", "auto")
+    if not isinstance(mirror, str) or not mirror.strip():
+        raise CleanroomException(400, "INVALID_REQUEST", "mirror 必须是非空字符串")
+    model = _shot_vector_model_status()
+    if not model.get("onnx_dependencies_ready"):
+        missing = ", ".join(model.get("onnx_missing_dependencies") or ("onnxruntime", "numpy"))
+        raise CleanroomException(
+            409,
+            "ONNX_RUNTIME_UNAVAILABLE",
+            f"当前运行环境缺少 ONNX 推理依赖：{missing}",
+        )
+    job = _start_onnx_model_download(data_root=storage.data_root(), mirror=mirror.strip())
+    return JSONResponse(
+        {"download_job": job, "data_status": DATA_STATUS_OK},
+        status_code=status.HTTP_202_ACCEPTED,
+    )
 
 
 @router.post("/shot-vectors/settings", summary="保存镜头视觉向量开关")

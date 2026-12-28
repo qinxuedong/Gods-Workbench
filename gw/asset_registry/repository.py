@@ -494,7 +494,35 @@ _SHOT_LEXICAL_CACHE: Optional[
 _SHOT_LEXICAL_CACHE_LOCK = threading.Lock()
 
 
-def _shot_lexical_fields(asset: Dict[str, Any]) -> Tuple[str, ...]:
+def _resolved_asset_tag_names(
+    asset: Dict[str, Any], tags_map: Optional[Dict[str, Any]] = None
+) -> List[str]:
+    """解析资产标签文本：同时保留原始标签值及经 tags 表映射后的中文标签名。"""
+    raw_tags = asset.get("tags")
+    if not isinstance(raw_tags, list):
+        return []
+    resolved: List[str] = []
+    seen: set[str] = set()
+    for tag_value in raw_tags:
+        if not isinstance(tag_value, str):
+            continue
+        clean = tag_value.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            resolved.append(clean)
+        if isinstance(tags_map, dict):
+            entry = tags_map.get(clean)
+            if isinstance(entry, dict):
+                mapped = str(entry.get("name") or "").strip()
+                if mapped and mapped not in seen:
+                    seen.add(mapped)
+                    resolved.append(mapped)
+    return resolved
+
+
+def _shot_lexical_fields(
+    asset: Dict[str, Any], tags_map: Optional[Dict[str, Any]] = None
+) -> Tuple[str, ...]:
     """按 ``list_assets`` 的 ``_matches_query`` 逐字段口径预收敛词面文本。
 
     字段分别保留、不做拼接，避免跨字段边界拼出原本不存在的子串命中；每项提前
@@ -504,8 +532,10 @@ def _shot_lexical_fields(asset: Dict[str, Any]) -> Tuple[str, ...]:
         str(asset.get("name", "")).casefold(),
         str(asset.get("asset_id", "")).casefold(),
     ]
-    for tag_value in asset.get("tags") or []:
-        fields.append(str(tag_value).casefold())
+    for tag_text in _resolved_asset_tag_names(asset, tags_map):
+        fields.append(tag_text.casefold())
+    for content_label in _asset_content_label_text(asset):
+        fields.append(content_label.casefold())
     metadata = asset.get("metadata") or {}
     segments = metadata.get("video_segments") or [] if isinstance(metadata, dict) else []
     for segment in segments:
@@ -537,6 +567,7 @@ def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
     from gw.core.asset_visibility import asset_visible
 
     assets = raw.get("assets") if isinstance(raw, dict) else None
+    tags_map = raw.get("tags") if isinstance(raw, dict) and isinstance(raw.get("tags"), dict) else None
     records = assets.values() if isinstance(assets, dict) else ()
     rows: List[Tuple[Any, str, Tuple[str, ...], str, str]] = []
     for asset in records:
@@ -552,7 +583,7 @@ def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
             (
                 asset.get("asset_id", ""),
                 str(asset.get("asset_id") or asset.get("id") or ""),
-                _shot_lexical_fields(asset),
+                _shot_lexical_fields(asset, tags_map),
                 str(asset.get("root_id") or ""),
                 str(asset.get("storage_root_id") or ""),
             )
@@ -1257,7 +1288,9 @@ def _asset_content_label_text(asset: Dict[str, Any]) -> List[str]:
     return values
 
 
-def _asset_search_document(asset: Dict[str, Any]) -> Optional[Dict[str, str]]:
+def _asset_search_document(
+    asset: Dict[str, Any], tags_map: Optional[Dict[str, Any]] = None
+) -> Optional[Dict[str, str]]:
     """从资产记录提取可检索文档；缺 id 或名称的记录不进入索引。"""
     if not isinstance(asset, dict):
         return None
@@ -1265,11 +1298,7 @@ def _asset_search_document(asset: Dict[str, Any]) -> Optional[Dict[str, str]]:
     title = str(asset.get("name") or "").strip()
     if not asset_id or not title:
         return None
-    tags = asset.get("tags")
-    tag_text = [
-        tag.strip() for tag in tags
-        if isinstance(tag, str) and tag.strip()
-    ] if isinstance(tags, list) else []
+    tag_text = _resolved_asset_tag_names(asset, tags_map)
     content = " ".join(
         value for value in (
             str(asset.get("kind") or "").strip(),
@@ -1484,22 +1513,35 @@ def set_shot_vector_enabled(enabled: bool) -> bool:
 
 
 def shot_vector_model_status() -> Dict[str, Any]:
-    """只检测可选嵌入依赖和 data 根内的默认模型缓存。"""
-    from gw.asset_registry.embedder import DEFAULT_MODEL_ID
+    """检测本地轻量 ONNX（FP16）或可选 PyTorch 嵌入依赖与 data 根权重缓存。"""
+    from gw.asset_registry.embedder import DEFAULT_MODEL_ID, onnx_model_status
 
-    dependencies = ("torch", "transformers", "huggingface_hub")
-    missing = []
-    for name in dependencies:
+    onnx_missing = []
+    for name in ("onnxruntime", "numpy"):
         try:
             available = importlib.util.find_spec(name) is not None
         except (ImportError, ValueError):
             available = False
         if not available:
-            missing.append(name)
+            onnx_missing.append(name)
+    onnx_info = onnx_model_status(storage.data_root())
+    onnx_deps_ready = not onnx_missing
+    onnx_cached = bool(onnx_info.get("weights_cached"))
+    onnx_ready = onnx_deps_ready and onnx_cached
+
+    torch_dependencies = ("torch", "transformers", "huggingface_hub")
+    torch_missing = []
+    for name in torch_dependencies:
+        try:
+            available = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            available = False
+        if not available:
+            torch_missing.append(name)
     model_dir = storage.data_root() / "models" / "embeddings" / (
         "models--" + DEFAULT_MODEL_ID.replace("/", "--")
     )
-    cached = False
+    torch_cached = False
     try:
         for snapshot in (model_dir / "snapshots").iterdir():
             if not snapshot.is_dir():
@@ -1518,16 +1560,31 @@ def shot_vector_model_status() -> Dict[str, Any]:
                 and any(snapshot.glob("pytorch_model-*.bin"))
             )
             if has_config and has_processor and (has_weights or has_sharded_weights):
-                cached = True
+                torch_cached = True
                 break
     except OSError:
-        cached = False
+        torch_cached = False
+    torch_deps_ready = not torch_missing
+    torch_ready = torch_deps_ready and torch_cached
+
+    dependencies_ready = onnx_deps_ready or torch_deps_ready
+    weights_cached = onnx_cached or torch_cached
+    ready = onnx_ready or torch_ready
+    runtime_backend = "onnx" if onnx_ready else "torch" if torch_ready else "none"
+    missing_dependencies = [] if dependencies_ready else torch_missing
     return {
         "model_id": DEFAULT_MODEL_ID,
-        "dependencies_ready": not missing,
-        "missing_dependencies": missing,
-        "weights_cached": cached,
-        "ready": not missing and cached,
+        "dependencies_ready": dependencies_ready,
+        "missing_dependencies": missing_dependencies,
+        "weights_cached": weights_cached,
+        "ready": ready,
+        "runtime_backend": runtime_backend,
+        "onnx_dependencies_ready": onnx_deps_ready,
+        "onnx_missing_dependencies": onnx_missing,
+        "onnx_weights_cached": onnx_cached,
+        "onnx_ready": onnx_ready,
+        "model_precision": onnx_info.get("precision") if onnx_cached else None,
+        "model_version": onnx_info.get("version") if onnx_cached else None,
     }
 
 
@@ -2038,6 +2095,287 @@ def refresh_missing_shot_vectors(
             summary["frames"] += int(res.get("frames") or 0)
             summary["failed"] += int(res.get("failed") or 0)
     return summary
+
+
+# QIN-822：PIL 原生可安全解码并编码为视觉向量的静态图片扩展名集合
+IMAGE_VECTOR_EXTENSIONS = frozenset(
+    {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
+)
+_IMAGE_VECTOR_DECODE_MAX_SIDE = 512
+
+
+def is_vectorizable_image_asset(asset: Dict[str, Any]) -> bool:
+    """判断资产是否为可建立静态图片视觉向量的本地图片。"""
+    if not isinstance(asset, dict) or not _visible(asset):
+        return False
+    if asset.get("is_remote") is True:
+        return False
+    if _asset_category(asset) != "image":
+        return False
+    name = str(asset.get("canonical_relpath") or asset.get("name") or "")
+    ext = Path(name).suffix.lower()
+    return ext in IMAGE_VECTOR_EXTENSIONS
+
+
+def _asset_local_image_path(asset: Dict[str, Any]) -> Optional[Path]:
+    """从允许根解析本地图片路径，复用符号链接越界防护。"""
+    return _asset_local_video_path(asset)
+
+
+def _image_content_hash(asset: Dict[str, Any], source: Optional[Path] = None) -> str:
+    """生成稳定的图片内容哈希，优先使用扫描期 sha256 或内容指纹。"""
+    for field in ("sha256", "content_fingerprint"):
+        value = asset.get(field)
+        if isinstance(value, str) and value.strip():
+            return f"{field}:{value.strip()}"
+    asset_id = str(asset.get("asset_id") or asset.get("id") or "").strip()
+    size_bytes = asset.get("size_bytes")
+    modified = str(asset.get("modified_at") or "")
+    if source is not None:
+        try:
+            st = source.stat()
+            size_bytes = st.st_size
+            modified = str(int(st.st_mtime_ns))
+        except OSError:
+            pass
+    return f"meta:{asset_id}:{size_bytes}:{modified}"
+
+
+def _load_image_for_embedding(source: Path) -> Any:
+    """以受控分辨率（最长边 ≤512px）加载静态图片为 RGB PIL.Image，避免超大图占满内存。"""
+    from PIL import Image
+
+    with Image.open(source) as raw:
+        try:
+            raw.seek(0)
+        except Exception:
+            pass
+        image = raw.convert("RGB")
+        if max(image.size) > _IMAGE_VECTOR_DECODE_MAX_SIDE:
+            image.thumbnail(
+                (_IMAGE_VECTOR_DECODE_MAX_SIDE, _IMAGE_VECTOR_DECODE_MAX_SIDE)
+            )
+        return image
+
+
+def refresh_asset_image_vectors(
+    engine: Any,
+    assets: Iterable[Dict[str, Any]],
+    *,
+    embedder: Any = None,
+    checkpoint: Any = None,
+    tags_map: Optional[Dict[str, Any]] = None,
+) -> Dict[str, int]:
+    """批量补跑静态图片视觉向量并原子写入 c18_vectors（float32 存储）。
+
+    - 已存在匹配内容哈希的资产直接跳过；
+    - 不同资产但内容哈希一致时直接复刻既有向量，零推理；
+    - 单张图片损坏或缺失仅记为 failed，不中断整批任务；
+    - 结束时调用 ``release_vision_session()`` 释放后台临时视觉会话显存。
+    """
+    result = {"images": 0, "reused": 0, "skipped": 0, "failed": 0}
+    if not assets or not getattr(engine, "vector_enabled", False):
+        return result
+    if embedder is None and not shot_vector_model_status()["ready"]:
+        return {"images": 0, "reused": 0, "skipped": 0, "failed": len(assets)}
+
+    from gw.asset_registry.embedder import (
+        DEFAULT_MODEL_ID,
+        MODEL_SPECS,
+        LocalMultimodalEmbedder,
+        resolve_image_batch_size,
+    )
+
+    candidates = [a for a in assets if is_vectorizable_image_asset(a)]
+    if not candidates:
+        return result
+
+    target_model_id = getattr(embedder, "model_id", None) or DEFAULT_MODEL_ID
+    target_model_version = getattr(embedder, "model_version", None)
+    meta = engine.index_metadata()
+    model_compatible = _shot_embedding_model_compatible(
+        meta, model_id=target_model_id, model_version=target_model_version
+    )
+    asset_ids = [str(a.get("asset_id") or a.get("id") or "") for a in candidates]
+    covered = (
+        engine.covered_image_hashes(asset_ids)
+        if model_compatible and hasattr(engine, "covered_image_hashes")
+        else {}
+    )
+
+    encoder = embedder or LocalMultimodalEmbedder(
+        DEFAULT_MODEL_ID, data_root=storage.data_root()
+    )
+    batch_size = resolve_image_batch_size(getattr(encoder, "batch_size", None))
+    model_switched = False
+    pending_batch: List[Dict[str, Any]] = []
+
+    def ensure_model_metadata() -> None:
+        nonlocal model_switched
+        if model_switched:
+            return
+        resolved_version = str(getattr(encoder, "model_version", None) or "main")
+        dims = int(
+            getattr(encoder, "dimensions", None)
+            or MODEL_SPECS.get(target_model_id, 512)
+        )
+        engine.switch_embedding_model(
+            model_id=target_model_id,
+            model_version=resolved_version,
+            dimensions=dims,
+            quantization="float32",
+        )
+        model_switched = True
+
+    def flush_batch() -> None:
+        if not pending_batch:
+            return
+        if checkpoint is not None:
+            checkpoint()
+        pil_images = [entry["image"] for entry in pending_batch]
+        vectors: Optional[List[Any]] = None
+        try:
+            vectors = list(encoder.encode_images(pil_images, batch_size=batch_size))
+        except Exception:
+            vectors = None
+        if vectors is not None and len(vectors) == len(pending_batch):
+            ensure_model_metadata()
+            rows_to_write = []
+            for entry, vec in zip(pending_batch, vectors, strict=True):
+                rows_to_write.append(
+                    {
+                        "asset_id": entry["asset_id"],
+                        "title": entry["doc"]["title"],
+                        "content": entry["doc"]["content"],
+                        "content_hash": entry["content_hash"],
+                        "embedding": vec,
+                    }
+                )
+            written = engine.upsert_image_embeddings(rows_to_write)
+            result["images"] += written
+            result["failed"] += max(0, len(rows_to_write) - written)
+        else:
+            # 批量失败时逐张回退，保证单图异常不拖垮整批
+            for entry in pending_batch:
+                if checkpoint is not None:
+                    checkpoint()
+                try:
+                    vec = encoder.encode_image(entry["image"])
+                    ensure_model_metadata()
+                    written = engine.upsert_image_embeddings(
+                        [
+                            {
+                                "asset_id": entry["asset_id"],
+                                "title": entry["doc"]["title"],
+                                "content": entry["doc"]["content"],
+                                "content_hash": entry["content_hash"],
+                                "embedding": vec,
+                            }
+                        ]
+                    )
+                    if written:
+                        result["images"] += 1
+                    else:
+                        result["failed"] += 1
+                except Exception:
+                    result["failed"] += 1
+        pending_batch.clear()
+
+    try:
+        for asset in candidates:
+            if checkpoint is not None:
+                checkpoint()
+            asset_id = str(asset.get("asset_id") or asset.get("id") or "").strip()
+            doc = _asset_search_document(asset, tags_map)
+            if not asset_id or doc is None:
+                continue
+            source = _asset_local_image_path(asset)
+            if source is None:
+                result["failed"] += 1
+                continue
+            content_hash = _image_content_hash(asset, source)
+            if covered.get(asset_id) == content_hash:
+                result["skipped"] += 1
+                continue
+            reused_vec = (
+                engine.find_reusable_image_embedding(content_hash)
+                if model_compatible and hasattr(engine, "find_reusable_image_embedding")
+                else None
+            )
+            if reused_vec is not None:
+                written = engine.upsert_image_embeddings(
+                    [
+                        {
+                            "asset_id": asset_id,
+                            "title": doc["title"],
+                            "content": doc["content"],
+                            "content_hash": content_hash,
+                            "embedding": reused_vec,
+                        }
+                    ]
+                )
+                if written:
+                    result["images"] += 1
+                    result["reused"] += 1
+                else:
+                    result["failed"] += 1
+                continue
+            try:
+                pil_img = _load_image_for_embedding(source)
+            except Exception:
+                result["failed"] += 1
+                continue
+            pending_batch.append(
+                {
+                    "asset_id": asset_id,
+                    "doc": doc,
+                    "content_hash": content_hash,
+                    "image": pil_img,
+                }
+            )
+            if len(pending_batch) >= batch_size:
+                flush_batch()
+        flush_batch()
+    finally:
+        if embedder is None:
+            closer = getattr(encoder, "close", None)
+            if callable(closer):
+                closer()
+        else:
+            releaser = getattr(encoder, "release_vision_session", None)
+            if callable(releaser):
+                releaser()
+    return result
+
+
+def refresh_missing_image_vectors(
+    assets: Iterable[Dict[str, Any]],
+    *,
+    checkpoint: Any = None,
+    tags_map: Optional[Dict[str, Any]] = None,
+) -> Dict[str, int]:
+    """锁外批量补齐缺失或已变更的静态图片视觉向量。"""
+    summary = {"images": 0, "reused": 0, "skipped": 0, "failed": 0}
+    if not shot_vector_enabled() or not shot_vector_model_status()["ready"]:
+        return summary
+    candidates = [a for a in assets if is_vectorizable_image_asset(a)]
+    if not candidates:
+        return summary
+
+    from gw.core.sqlite_vec_engine import SQLiteVecEngine
+
+    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    if not db_path.is_file():
+        return summary
+    with SQLiteVecEngine(db_path) as engine:
+        if not engine.vector_enabled:
+            return summary
+        return refresh_asset_image_vectors(
+            engine,
+            candidates,
+            checkpoint=checkpoint,
+            tags_map=tags_map,
+        )
 
 
 def _configure_search_index_engine(engine: Any) -> None:
@@ -3613,6 +3951,8 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
             transcript_asset_ids = set()
 
         needle = query.casefold()
+        tags_map = raw.get("tags") if isinstance(raw.get("tags"), dict) else None
+
         def _matches_query(a: Dict[str, Any]) -> bool:
             if str(a.get("asset_id") or "") in transcript_asset_ids:
                 return True
@@ -3620,8 +3960,11 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
                 return True
             if needle in str(a.get("asset_id", "")).casefold():
                 return True
-            for tag_val in a.get("tags") or []:
-                if needle in str(tag_val).casefold():
+            for tag_text in _resolved_asset_tag_names(a, tags_map):
+                if needle in tag_text.casefold():
+                    return True
+            for content_label in _asset_content_label_text(a):
+                if needle in content_label.casefold():
                     return True
             metadata = a.get("metadata") or {}
             for seg in metadata.get("video_segments") or []:
@@ -6182,6 +6525,32 @@ def _load_reusable_shot_embeddings(
     return old_meta, grouped
 
 
+def _load_reusable_image_embeddings(
+    db_path: Path, *, expected_model_id: str | None = None
+) -> tuple[Any, Dict[str, Dict[str, Any]]]:
+    """从现有 SQLite 索引只读提取与当前模型兼容的静态图片视觉向量（rebuild 前安全复刻）。"""
+    if not db_path.is_file():
+        return None, {}
+    from gw.core.sqlite_vec_engine import SQLiteVecEngine
+
+    try:
+        with SQLiteVecEngine(db_path) as old_engine:
+            if not old_engine.vector_enabled:
+                return None, {}
+            old_meta = old_engine.index_metadata()
+            if old_meta is None or not _shot_embedding_model_compatible(
+                old_meta, model_id=expected_model_id
+            ):
+                return None, {}
+            exported = old_engine.export_image_embeddings()
+    except Exception:
+        return None, {}
+    by_asset = {entry["asset_id"]: entry for entry in exported}
+    if not by_asset:
+        return None, {}
+    return old_meta, by_asset
+
+
 def rebuild_search_index(
     *, frame_decoder: Any = None, sync_vectors: bool = True
 ) -> Dict[str, Any]:
@@ -6189,16 +6558,19 @@ def rebuild_search_index(
 
     只读注册表，不改写、不删除任何资产或源文件；索引固定落在三态 data 根
     （MVP1-AC1），先写 .part 临时文件再原子替换，失败清理临时文件并保留旧索引。
-    若旧库存在内容哈希与模型未变的镜头帧向量，先无推理复刻进新索引；
+    若旧库存在内容哈希与模型未变的镜头帧向量与图片向量，先无推理复刻进新索引；
     ``sync_vectors=False`` 时不阻塞于同期抽帧与 CLIP 推理。
     """
     raw = state().read()
+    tags_map = raw.get("tags") if isinstance(raw.get("tags"), dict) else None
     assets = [a for a in raw["assets"].values() if isinstance(a, dict) and _visible(a)]
     documents = []
+    docs_by_id: Dict[str, Dict[str, str]] = {}
     for asset in assets:
-        document = _asset_search_document(asset)
+        document = _asset_search_document(asset, tags_map)
         if document is not None:
             documents.append(document)
+            docs_by_id[document["asset_id"]] = document
     shot_rows: List[Dict[str, Any]] = []
     skipped_segments = 0
     for asset in assets:
@@ -6220,9 +6592,17 @@ def rebuild_search_index(
     old_meta, reused_embeddings = _load_reusable_shot_embeddings(
         db_path, expected_model_id=expected_model_id
     )
+    old_img_meta, reused_image_embeddings = _load_reusable_image_embeddings(
+        db_path, expected_model_id=expected_model_id
+    )
+    effective_old_meta = old_meta or old_img_meta
     engine_kwargs: Dict[str, Any] = {}
-    if old_meta is not None and reused_embeddings and int(old_meta.dimensions) > 0:
-        engine_kwargs["dimensions"] = int(old_meta.dimensions)
+    if (
+        effective_old_meta is not None
+        and (reused_embeddings or reused_image_embeddings)
+        and int(effective_old_meta.dimensions) > 0
+    ):
+        engine_kwargs["dimensions"] = int(effective_old_meta.dimensions)
 
     try:
         with SQLiteVecEngine(part_path, **engine_kwargs) as engine:
@@ -6241,10 +6621,28 @@ def rebuild_search_index(
                         samples=samples,
                     ):
                         copied_shots += 1
-            if copied_shots and old_meta is not None:
+            copied_images = 0
+            if reused_image_embeddings and engine.vector_enabled:
+                rows_to_restore = []
+                for asset_id, entry in reused_image_embeddings.items():
+                    doc = docs_by_id.get(asset_id)
+                    if doc is None:
+                        continue
+                    rows_to_restore.append(
+                        {
+                            "asset_id": asset_id,
+                            "title": doc["title"],
+                            "content": doc["content"],
+                            "content_hash": entry["content_hash"],
+                            "embedding": entry["embedding"],
+                        }
+                    )
+                if rows_to_restore:
+                    copied_images = engine.upsert_image_embeddings(rows_to_restore)
+            if (copied_shots or copied_images) and effective_old_meta is not None:
                 engine.set_index_metadata(
-                    model_id=old_meta.model_id,
-                    model_version=old_meta.model_version,
+                    model_id=effective_old_meta.model_id,
+                    model_version=effective_old_meta.model_version,
                     dimensions=engine.dimensions,
                     quantization="float32" if engine.vector_enabled else None,
                 )
@@ -6255,23 +6653,39 @@ def rebuild_search_index(
                     dimensions=engine.dimensions,
                     quantization="float32" if engine.vector_enabled else None,
                 )
-            if sync_vectors and frame_decoder is not None and vector_track_active:
+            if sync_vectors and vector_track_active:
                 shot_embedder = LocalMultimodalEmbedder(
                     DEFAULT_MODEL_ID, data_root=storage.data_root()
                 )
-                for asset in assets:
+                try:
+                    if frame_decoder is not None:
+                        for asset in assets:
+                            try:
+                                refresh_asset_shot_vectors(
+                                    engine,
+                                    asset,
+                                    embedder=shot_embedder,
+                                    frame_decoder=frame_decoder,
+                                )
+                            except Exception as exc:
+                                _LOGGER.warning(
+                                    "重建镜头向量降级，基础索引已保留：%s",
+                                    type(exc).__name__,
+                                )
                     try:
-                        refresh_asset_shot_vectors(
+                        refresh_asset_image_vectors(
                             engine,
-                            asset,
+                            assets,
                             embedder=shot_embedder,
-                            frame_decoder=frame_decoder,
+                            tags_map=tags_map,
                         )
                     except Exception as exc:
                         _LOGGER.warning(
-                            "重建镜头向量降级，基础索引已保留：%s",
+                            "重建图片视觉向量降级，基础索引已保留：%s",
                             type(exc).__name__,
                         )
+                finally:
+                    shot_embedder.close()
         os.replace(part_path, db_path)
     except Exception:
         try:

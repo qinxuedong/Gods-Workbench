@@ -1,0 +1,20 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1191,
+  "authorization_basis": "GitHub Issue #1191 (QIN-822), 本地 FP16 ONNX 多模态引擎、静态图片视觉向量索引、字面标签/内容标签搜索修复与跨平台运行期依赖锁更新（用户已明确授权更新 lock 文件），2026-12-28",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/embedder.py",
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/repository.py",
+    "gw/core/sqlite_vec_engine.py",
+    "requirements.txt",
+    "requirements.lock",
+    "requirements.lock.hashes",
+    "requirements.runtime.lock.hashes",
+    "tests/contracts/assets/test_qin_822_image_visual_vectors.py",
+    "tests/hygiene/fixtures/admissions/issue-1191.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-822 (#1191) 新增本地 FP16 ONNX Chinese-CLIP 后端、httpx 流式下载端点 POST /api/asset-registry/shot-vectors/download、静态图片视觉向量入 c18_vectors 与异步补跑任务、字面标签中文名及 content_labels 匹配修复，并经用户授权在 requirements.txt / requirements.lock / requirements.lock.hashes / requirements.runtime.lock.hashes 中纳入 sqlite-vec / onnxruntime / numpy 及其最小跨平台传递依赖。未改动基础卫生账本或 ADMISSION_BASE_METADATA_SHA256。"
+}

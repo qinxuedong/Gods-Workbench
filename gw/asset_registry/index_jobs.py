@@ -5166,7 +5166,7 @@ class IndexJobs:
         )
 
     def _run_shot_vector_rebuild(self, job_id, attempt, roots):
-        """只补跑指定允许根内可见视频的镜头向量，不扫描或重写资产注册表。"""
+        """补跑指定允许根内可见视频镜头与静态图片的视觉向量，不扫描或重写资产注册表。"""
         from gw.asset_registry import repository as repo
         from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
@@ -5177,9 +5177,15 @@ class IndexJobs:
         allowed_roots = {str(root_id) for root_id in roots}
         root_ids = (requested_roots & allowed_roots) if requested_roots else allowed_roots
         snapshot = repo.readonly_registry_snapshot()
+        tags_map = (
+            snapshot.get("tags")
+            if isinstance(snapshot, dict) and isinstance(snapshot.get("tags"), dict)
+            else None
+        )
         hidden_filter = repo.mounted_asset_hidden_filter()
         removed_root_ids = repo.removed_root_ids_for_search()
-        assets = []
+        video_assets = []
+        image_assets = []
         for asset_id, asset in (snapshot.get("assets") or {}).items():
             if not isinstance(asset, dict) or str(asset.get("root_id") or "") not in root_ids:
                 continue
@@ -5194,13 +5200,16 @@ class IndexJobs:
             metadata = visible.get("metadata")
             segments = metadata.get("video_segments") if isinstance(metadata, dict) else None
             if isinstance(segments, list) and segments:
-                assets.append(visible)
+                video_assets.append(visible)
+            elif repo.is_vectorizable_image_asset(visible):
+                image_assets.append(visible)
 
+        total_assets = len(video_assets) + len(image_assets)
         db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
-        processed = shots = frames = failed = 0
+        processed = shots = frames = images = failed = 0
         with SQLiteVecEngine(db_path) as engine:
             encoder = None
-            if assets:
+            if total_assets:
                 from gw.asset_registry.embedder import (
                     DEFAULT_MODEL_ID,
                     LocalMultimodalEmbedder,
@@ -5213,39 +5222,93 @@ class IndexJobs:
                         "embedding_batch_size"
                     ),
                 )
-            for asset in assets:
-                self._checkpoint(job_id, attempt)
-                asset_id = str(asset.get("asset_id") or asset.get("id") or "")
-                try:
-                    rows, _skipped = repo._asset_shot_rows(asset)
-                    engine.replace_asset_shots(asset_id, rows)
-                    result = repo.refresh_asset_shot_vectors(
-                        engine,
-                        asset,
-                        embedder=encoder,
-                        frame_decoder=_decode_shot_vector_frame,
-                        checkpoint=lambda: self._checkpoint(job_id, attempt),
-                    )
-                    shots += result["shots"]
-                    frames += result["frames"]
-                    failed += result["failed"]
-                except Exception:
-                    failed += 1
-                processed += 1
-                # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
-                self._checkpoint(job_id, attempt)
-                with self.condition:
-                    job = self.store.read()["jobs"][job_id]
-                    job.update(
-                        phase="embedding",
-                        scanned=processed,
-                        progress={"phase": "embedding", "scanned": processed, "total": len(assets)},
-                        result={"assets": processed, "shots": shots, "frames": frames, "failed": failed},
-                    )
-                    job["version"] += 1
-                    self._save(job)
-                    self.condition.notify_all()
-        return {"assets": processed, "shots": shots, "frames": frames, "failed": failed}
+            try:
+                for asset in video_assets:
+                    self._checkpoint(job_id, attempt)
+                    asset_id = str(asset.get("asset_id") or asset.get("id") or "")
+                    try:
+                        rows, _skipped = repo._asset_shot_rows(asset)
+                        engine.replace_asset_shots(asset_id, rows)
+                        result = repo.refresh_asset_shot_vectors(
+                            engine,
+                            asset,
+                            embedder=encoder,
+                            frame_decoder=_decode_shot_vector_frame,
+                            checkpoint=lambda: self._checkpoint(job_id, attempt),
+                        )
+                        shots += result["shots"]
+                        frames += result["frames"]
+                        failed += result["failed"]
+                    except Exception:
+                        failed += 1
+                    processed += 1
+                    # QIN-775：检查点在锁外执行；锁内只回读最新记录后落盘。
+                    self._checkpoint(job_id, attempt)
+                    with self.condition:
+                        job = self.store.read()["jobs"][job_id]
+                        job.update(
+                            phase="embedding",
+                            scanned=processed,
+                            progress={"phase": "embedding", "scanned": processed, "total": total_assets},
+                            result={
+                                "assets": processed,
+                                "shots": shots,
+                                "frames": frames,
+                                "images": images,
+                                "failed": failed,
+                            },
+                        )
+                        job["version"] += 1
+                        self._save(job)
+                        self.condition.notify_all()
+
+                image_chunk_size = 32
+                for start in range(0, len(image_assets), image_chunk_size):
+                    self._checkpoint(job_id, attempt)
+                    chunk = image_assets[start : start + image_chunk_size]
+                    try:
+                        img_result = repo.refresh_asset_image_vectors(
+                            engine,
+                            chunk,
+                            embedder=encoder,
+                            checkpoint=lambda: self._checkpoint(job_id, attempt),
+                            tags_map=tags_map,
+                        )
+                        images += int(img_result.get("images") or 0)
+                        failed += int(img_result.get("failed") or 0)
+                    except Exception:
+                        failed += len(chunk)
+                    processed += len(chunk)
+                    self._checkpoint(job_id, attempt)
+                    with self.condition:
+                        job = self.store.read()["jobs"][job_id]
+                        job.update(
+                            phase="embedding",
+                            scanned=processed,
+                            progress={"phase": "embedding", "scanned": processed, "total": total_assets},
+                            result={
+                                "assets": processed,
+                                "shots": shots,
+                                "frames": frames,
+                                "images": images,
+                                "failed": failed,
+                            },
+                        )
+                        job["version"] += 1
+                        self._save(job)
+                        self.condition.notify_all()
+            finally:
+                if encoder is not None:
+                    closer = getattr(encoder, "close", None)
+                    if callable(closer):
+                        closer()
+        return {
+            "assets": processed,
+            "shots": shots,
+            "frames": frames,
+            "images": images,
+            "failed": failed,
+        }
 
     def _run_asr_transcription(self, job_id, attempt, request):
         """沿用资产任务队列，对授权范围中的可见视频生成台词和 FTS 文档。"""
@@ -8425,9 +8488,14 @@ class IndexJobs:
             if incremental is not None:
                 batch_result, batch_vector_candidates = incremental
                 if vector_active and batch_vector_candidates:
+                    candidate_list = list(batch_vector_candidates.values())
                     repo.refresh_missing_shot_vectors(
-                        list(batch_vector_candidates.values()),
+                        candidate_list,
                         frame_decoder=_decode_shot_vector_frame,
+                        checkpoint=lambda: self._check(job),
+                    )
+                    repo.refresh_missing_image_vectors(
+                        candidate_list,
                         checkpoint=lambda: self._check(job),
                     )
                 return batch_result
@@ -8723,9 +8791,14 @@ class IndexJobs:
             if context_token is not None:
                 workspace_context.reset_execution_context(context_token)
         if vector_candidates:
+            candidate_list = list(vector_candidates.values())
             repo.refresh_missing_shot_vectors(
-                list(vector_candidates.values()),
+                candidate_list,
                 frame_decoder=_decode_shot_vector_frame,
+                checkpoint=lambda: self._check(job),
+            )
+            repo.refresh_missing_image_vectors(
+                candidate_list,
                 checkpoint=lambda: self._check(job),
             )
         return commit_result

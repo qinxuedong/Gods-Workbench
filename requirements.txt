@@ -16,3 +16,8 @@ pillow>=10,<13
 langgraph==1.2.12
 jsonschema==4.26.0
 httpx==0.28.1
+
+# 本地轻量视觉语义检索底座（QIN-822；ONNX Runtime FP16 + sqlite-vec）
+sqlite-vec==0.1.9
+onnxruntime==1.23.2
+numpy==2.2.6
