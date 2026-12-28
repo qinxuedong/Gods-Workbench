@@ -382,6 +382,9 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/asset-registry/shot-vectors/jobs",
         "/api/asset-registry/shot-vectors/settings",
         "/api/asset-registry/shot-vectors/status",
+        # 2026-12-28 QIN-823（issue #1192）：接入 QIN-822 FP16 模型下载与 QIN-726 VLM 内容标签批处理端点。
+        "/api/asset-registry/content-labels/jobs",
+        "/api/asset-registry/shot-vectors/download",
         # 2026-11-27 QIN-658（issue #820）：本机 ASR 状态、设置与异步转写端点。
         "/api/asset-registry/asr/jobs",
         "/api/asset-registry/asr/settings",
@@ -529,8 +532,7 @@ KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL = frozenset(
         "GET /api/providers/probe-async/jobs/{p}",
         # QIN-706：设置页改用独立 CLI 发现接口，旧状态接口供兼容调用。
         "GET /api/gemini-cli/status",
-        # QIN-726：内容级标签批处理提交端点先落契约，前端接入由后续票完成。
-        "POST /api/asset-registry/content-labels/jobs",
+        # 2026-12-28 QIN-823（issue #1192）：前端来源根菜单与多选工具栏已接入 POST /api/asset-registry/content-labels/jobs，移出未调用清单。
         # QIN-784：workshop.html 退役为重定向页后，活跃前端页面统一通过 /api/asset-registry/projects 读取项目列表。
         "GET /api/projects",
     ]
@@ -729,6 +731,9 @@ KNOWN_BACKEND_PATHS = frozenset(
         "/api/asset-registry/shot-vectors/jobs",
         "/api/asset-registry/shot-vectors/settings",
         "/api/asset-registry/shot-vectors/status",
+        # 2026-12-28 QIN-823（issue #1192）：接入 QIN-822 FP16 模型下载与 QIN-726 VLM 内容标签批处理端点。
+        "/api/asset-registry/content-labels/jobs",
+        "/api/asset-registry/shot-vectors/download",
         # 2026-11-27 QIN-658（issue #820）：本机 ASR 状态、设置与异步转写端点。
         "/api/asset-registry/asr/jobs",
         "/api/asset-registry/asr/settings",

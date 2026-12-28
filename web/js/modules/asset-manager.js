@@ -362,9 +362,7 @@ let registryTotalKnown = false;
 // 【QIN-569 AC1】注册表引导请求失败时的可恢复错误态标记（首屏失败不再空白等待）。
 let registryBootstrapError = ''; let registryLoadError = '';
 let registryStatCategory = '';
-let registryQuery = '';
-let registrySearchMode = 'lexical_only';
-let registrySemanticReason = null;
+let registryQuery = ''; let registrySearchMode = 'lexical_only'; let registrySemanticReason = null;
 let registryKind = '';
 let registryCollectionId = '';
 let registryRootId = '';
@@ -3797,9 +3795,7 @@ function applyRegistryAssetResponse(data={}, {append=false}={}){
     if(append){
         const existingIds = new Set(registryAssets.map(item => item.id));
         registryAssets = [...registryAssets, ...incoming.filter(item => !existingIds.has(item.id))];
-    } else registryAssets = incoming;
-    registrySearchMode = String(data.search_mode || 'lexical_only');
-    registrySemanticReason = data.semantic_reason || null;
+    } else { registryAssets = incoming; } registrySearchMode = String(data.search_mode || 'lexical_only'); registrySemanticReason = data.semantic_reason || null;
     registryTotalFromResponse(data);
     const responseOffset = Math.max(0, Number(data.offset) || 0);
     const responseNextOffset = data.next_offset === null || data.next_offset === undefined
@@ -6520,8 +6516,7 @@ function renderRegistrySelectionBar(board=null){
             <div class="registry-selection-summary"><span class="registry-selection-badge"><i data-lucide="check-check"></i>${selected.length}</span><strong>已选素材</strong><small>${escapeHtml(formatFileSize(totalSize))}</small></div>
             <div class="registry-selection-actions">
                 <button class="hw-btn${registryBulkPanel === 'canvas' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="canvas"><i data-lucide="layout-dashboard"></i><span>加入画布</span></button>
-                <button class="hw-btn${registryBulkPanel === 'tags' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="tags"><i data-lucide="tags"></i><span>添加标签</span></button>
-                <button class="hw-btn" type="button" data-registry-content-labels title="调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签"><i data-lucide="sparkles"></i><span>VLM 自动打标</span></button>
+                <button class="hw-btn${registryBulkPanel === 'tags' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="tags"><i data-lucide="tags"></i><span>添加标签</span></button><button class="hw-btn" type="button" data-registry-content-labels title="调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签"><i data-lucide="sparkles"></i><span>VLM 自动打标</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.version ? 'bulk-release' : 'structure-merge'}="version"${owning.version ? '' : mergeDisabled}${owning.version ? '' : mergeTitle}><i data-lucide="${versionIcon}"></i><span>${versionLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.group ? 'bulk-release' : 'structure-merge'}="group"${owning.group ? '' : mergeDisabled}${owning.group ? '' : mergeTitle}><i data-lucide="${groupIcon}"></i><span>${groupLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${related ? 'bulk-release' : 'relate'}="relation"${selected.length < 2 ? 'disabled' : ''}><i data-lucide="${relationIcon}"></i><span>${relationLabel}</span></button>
