@@ -168,7 +168,7 @@ window.WorkbenchCollab = (() => {
     }
   }
 
-  // 头部状态位只反映真实读取结果：全部 ready/degraded 才显示已接入。
+  // 头部状态位只反映真实读取结果：顶栏中心标题保持统一中文「协作审阅」，降级语义通过属性与面板呈现。
   function updateDeckStatus() {
     const node = el('collabDeckStatus');
     if (!node) return;
@@ -176,13 +176,14 @@ window.WorkbenchCollab = (() => {
     const statuses = keys.map(k => state[k].status);
     const readyCount = statuses.filter(s => s === 'ready' || s === 'degraded').length;
     const bad = statuses.filter(s => s !== 'ready' && s !== 'degraded');
+    node.textContent = '协作审阅';
     if (!bad.length) {
-      node.textContent = 'TEAM COLLABORATION & AUDIT DECK · 已接入（' + readyCount + '/' + keys.length + ' 数据源）';
       node.removeAttribute('data-gw-degradation');
+      node.title = '真实数据源已接入（' + readyCount + '/' + keys.length + ' 数据源）';
     } else {
       const kind = bad.includes('unauthorized') ? 'unauthorized' : (bad.every(s => s === 'not_integrated') ? 'not_integrated' : 'service_unavailable');
-      node.textContent = 'TEAM COLLABORATION & AUDIT DECK · ' + statusText(bad[0]) + '（' + readyCount + '/' + keys.length + ' 可用）';
       node.setAttribute('data-gw-degradation', kind);
+      node.title = '真实数据源状态：' + statusText(bad[0]) + '（' + readyCount + '/' + keys.length + ' 可用）';
     }
   }
 

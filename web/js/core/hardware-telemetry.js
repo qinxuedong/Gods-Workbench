@@ -216,12 +216,20 @@
         ? 'service_unavailable' : 'unauthorized';
     },
 
+    /** 最近一次已验证的遥测内存缓存：仅存页面内存，401/403/登出立即清空，供 SPA 切页首帧回放。 */
+    telemetryCache: { online: null, vu: null, gpu: null, pipeline: null },
+
+    clearTelemetryCache: function() {
+      this.telemetryCache = { online: null, vu: null, gpu: null, pipeline: null };
+    },
+
     /**
      * 读取真实硬件遥测并驱动 VU 表。
      * 数据来源：GET /api/observability/health 的 hardware_telemetry 检查项；
      * 只在拿到有限数值时接线（integrated=true），失败/缺失一律显式降级。
      */
-    syncTelemetry: async function() {
+    syncTelemetry: async function(options = {}) {
+      const silent = Boolean(options && options.silent);
       const markUnavailable = kind => {
         if (typeof this.markTelemetryUnavailable === 'function') this.markTelemetryUnavailable(kind);
       };
@@ -229,6 +237,7 @@
         if (typeof this.applyGpuTelemetry === 'function') this.applyGpuTelemetry({ status: kind });
       };
       if (!authGate.canRead('/api/observability/health')) {
+        this.clearTelemetryCache();
         // 保持被独立调用/轻量测试接收器调用时兼容；真实 HardwareDeck 始终会更新顶栏状态。
         const kind = typeof this.probeAccessUnavailableKind === 'function'
           ? this.probeAccessUnavailableKind() : 'unauthorized';
@@ -244,6 +253,7 @@
           signal: AbortSignal.timeout(15000)
         });
         if (res.status === 401) {
+          this.clearTelemetryCache();
           markUnavailable('unauthorized');
           markGpuUnavailable('unauthorized');
           authGate.invalidate(401, authRevision, '/api/observability/health');
@@ -252,6 +262,7 @@
         if (!res.ok) {
           const kind = res.status === 403 ? 'forbidden'
             : (res.status === 503 || res.status >= 500 ? 'service_unavailable' : 'not_integrated');
+          if (res.status === 403) this.clearTelemetryCache();
           markUnavailable(kind);
           markGpuUnavailable(kind);
           return;
@@ -265,17 +276,26 @@
         if (hw && hw.status === 'ok' && Number.isFinite(cpu) && Number.isFinite(mem)) {
           this.vuState.integrated = true;
           this.vuState.lastSyncAt = Date.now();
+          this.telemetryCache.vu = { cpu, mem };
+          this.telemetryCache.pipeline = hw;
           this.applyVUMeterReading(cpu, mem);
         } else {
+          this.telemetryCache.vu = null;
           markUnavailable(hw ? hw.status : 'not_integrated');
         }
         // 同一次 health 应答里消费真实 GPU 检查项（无则显式降级）。
         const gpu = checks.filter(function (c) { return c && c.name === 'gpu_telemetry'; })[0] || null;
+        this.telemetryCache.gpu = gpu && gpu.status === 'ok' ? gpu : null;
         this.applyGpuTelemetry(gpu);
         this.applyPipelineReadouts(hw);
       } catch (e) {
-        markUnavailable('service_unavailable');
-        markGpuUnavailable('service_unavailable');
+        if (!silent) {
+          markUnavailable('service_unavailable');
+          markGpuUnavailable('service_unavailable');
+        } else {
+          markUnavailable('service_unavailable');
+          markGpuUnavailable('service_unavailable');
+        }
       }
     },
 
@@ -620,8 +640,10 @@
     // 绝不无条件渲染绿色「在线」。
     onlineState: { kind: 'unknown', detail: '' },
 
-    syncOnlineStatus: async function() {
+    syncOnlineStatus: async function(options = {}) {
+      const silent = Boolean(options && options.silent);
       if (!authGate.canRead('/api/observability/health')) {
+        this.clearTelemetryCache();
         const kind = this.probeAccessUnavailableKind();
         const detail = kind === 'service_unavailable'
           ? '认证状态暂不可用，未请求健康探针'
@@ -632,7 +654,7 @@
       const authRevision = authGate.revision;
       const node = document.getElementById('gwOnlineStatus');
       if (!node) return;
-      node.textContent = '探测中…';
+      if (!silent) node.textContent = '探测中…';
       try {
         const res = await fetch('/api/observability/health', {
           credentials: 'same-origin',
@@ -640,6 +662,7 @@
           signal: AbortSignal.timeout(15000)
         });
         if (res.status === 401) {
+          this.clearTelemetryCache();
           this.applyOnlineStatus('unauthorized', 'health HTTP 401');
           authGate.invalidate(401, authRevision, '/api/observability/health');
           return;
@@ -648,6 +671,7 @@
         if (!res.ok) {
           const kind = res.status === 403 ? 'forbidden'
             : (res.status === 503 || res.status >= 500 ? 'service_unavailable' : 'not_integrated');
+          if (res.status === 403) this.clearTelemetryCache();
           this.applyOnlineStatus(kind, 'health HTTP ' + res.status);
           return;
         }
@@ -656,8 +680,10 @@
         const status = String(body.status || '');
         const dataStatus = String(body.data_status || '');
         const allOk = checks.length > 0 && okCount === checks.length && status === 'ok' && dataStatus === 'ok';
-        this.applyOnlineStatus(allOk ? 'ok' : 'degraded',
-          'health status=' + status + ' data_status=' + dataStatus + ' ok=' + okCount + '/' + checks.length);
+        const resolvedKind = allOk ? 'ok' : 'degraded';
+        const resolvedDetail = 'health status=' + status + ' data_status=' + dataStatus + ' ok=' + okCount + '/' + checks.length;
+        this.telemetryCache.online = { kind: resolvedKind, detail: resolvedDetail };
+        this.applyOnlineStatus(resolvedKind, resolvedDetail);
       } catch (_) {
         this.applyOnlineStatus('service_unavailable', 'health 请求异常');
       }
@@ -706,37 +732,7 @@
         node.setAttribute('data-gw-degradation', 'not_integrated');
         node.title = '健康探测端点未接入（' + detail + '）';
       }
-      // 顶栏硬件总线标题：与在线胶囊共用同一次 health 探针，绝不静态谎称未接入。
-      this.applyHeaderTelemetryLabels(kind, detail);
-    },
-
-    /**
-     * 顶栏「引擎总线 / 硬件遥测」标题真实状态同步。
-     * 只消费同一次 /api/observability/health 结果；未接入 / 暂不可用时如实降级。
-     * 带 data-gw-header-prefix 的元素会被写成「前缀 · 真实状态」。
-     */
-    applyHeaderTelemetryLabels: function(kind, detail) {
-      const label = kind === 'ok' ? '已接入'
-        : (kind === 'degraded' ? '部分降级'
-        : (kind === 'service_unavailable' ? '暂不可用'
-        : (kind === 'unauthorized' ? '未认证'
-        : (kind === 'forbidden' ? '权限不足' : '未接入'))));
-      const tone = kind === 'ok' ? 'text-emerald-400'
-        : (kind === 'degraded' || kind === 'service_unavailable' ? 'text-amber-300' : 'text-amber-300');
-      document.querySelectorAll('[data-gw-header-prefix]').forEach(function (el) {
-        const prefix = el.getAttribute('data-gw-header-prefix') || '';
-        el.textContent = prefix + ' · ' + label;
-        if (kind === 'ok') {
-          el.removeAttribute('data-gw-degradation');
-          el.setAttribute('title', '真实健康探针已全部通过（' + detail + '）');
-        } else {
-          el.setAttribute('data-gw-degradation', kind);
-          el.setAttribute('title', '真实健康探针：' + label + '（' + detail + '）');
-        }
-        // 只调整状态色，保留元素原有排版类。
-        el.classList.remove('text-emerald-400', 'text-amber-300');
-        el.classList.add(tone);
-      });
+      // QIN-820 AC1：健康探针状态由 #gwOnlineStatus 唯一承载，不再覆写顶栏中心标题文本与颜色。
     },
 
     // 4.6 真实阶段进度探针：GET /api/episode-pipelines
@@ -2181,6 +2177,20 @@
     refreshForRoute: async function() {
       // SPA 路由替换顶栏节点后，单次初始化创建的 timer 会指向已脱离文档的旧节点。
       this.initClock();
+      const canRead = authGate.canRead('/api/observability/health');
+      const cache = this.telemetryCache || {};
+      const hasCache = Boolean(canRead && (cache.online || cache.vu || cache.gpu));
+      if (hasCache) {
+        if (cache.online) this.applyOnlineStatus(cache.online.kind, cache.online.detail);
+        if (cache.vu) this.applyVUMeterReading(cache.vu.cpu, cache.vu.mem);
+        if (cache.gpu) this.applyGpuTelemetry(cache.gpu);
+        if (cache.pipeline) this.applyPipelineReadouts(cache.pipeline);
+        await Promise.all([
+          this.syncTelemetry({ silent: true }),
+          this.syncOnlineStatus({ silent: true })
+        ]);
+        return;
+      }
       await Promise.all([this.syncTelemetry(), this.syncOnlineStatus()]);
     }
   };

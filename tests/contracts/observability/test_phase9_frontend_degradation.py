@@ -1258,23 +1258,26 @@ def test_workbench_pages_all_load_hardware_telemetry_module():
             f"{name} 必须引入共享遥测模块"
         )
     js = _read(TELEMETRY_JS)
-    assert "applyHeaderTelemetryLabels" in js, "遥测模块必须实现顶栏状态位同步方法"
-    assert "data-gw-header-prefix" in js, "顶栏状态位必须按前缀真实改写"
+    assert "syncOnlineStatus" in js, "遥测模块必须实现真实在线状态同步方法"
+    assert "applyOnlineStatus" in js, "遥测模块必须通过真实探针驱动 #gwOnlineStatus"
+    assert "applyHeaderTelemetryLabels" not in js, (
+        "QIN-820：顶栏标题保持纯中文模块名，不再由遥测改写"
+    )
 
 
 def test_workbench_header_prefixes_are_not_static_not_integrated():
-    """顶栏标题状态位不得静态写死「未接入」，初值只能是「读取中…」。"""
-    prefixed = []
+    """QIN-820：全站 9 页顶栏标题保持纯中文且无 data-gw-header-prefix，在线探针统一由 #gwOnlineStatus 承载。"""
+    online_nodes = []
     for name in WORKBENCH_PAGES:
         text = (PAGES_DIR / name).read_text(encoding="utf-8")
-        for match in re.finditer(r'data-gw-header-prefix="[^"]*"[^>]*>([^<]*)<', text):
-            prefixed.append(name)
-            body = match.group(1)
-            assert "未接入" not in body, (
-                f"{name} 顶栏状态位不得静态写死未接入：{body!r}"
-            )
-            assert "读取中" in body, f"{name} 顶栏状态位初值应为读取中：{body!r}"
-    assert prefixed, "至少应有页面提供可被真实驱动的顶栏状态位"
+        assert "data-gw-header-prefix" not in text, (
+            f"{name} 顶栏标题不得再挂载 data-gw-header-prefix 遥测改写属性"
+        )
+        assert 'id="gwOnlineStatus"' in text, (
+            f"{name} 必须提供 #gwOnlineStatus 真实探针挂载位"
+        )
+        online_nodes.append(name)
+    assert len(online_nodes) == len(WORKBENCH_PAGES), "9 个工作台页面均须接入 #gwOnlineStatus"
 
 
 def test_workbench_production_stage_readout_is_driven_by_real_endpoint():

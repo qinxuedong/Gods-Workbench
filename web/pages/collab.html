@@ -87,8 +87,8 @@
     <div class="absolute inset-0 pointer-events-none z-20 bg-gradient-to-b from-white/[0.07] via-transparent to-black/80"></div>
     <div class="absolute bottom-0 left-0 right-0 h-px topbar-ambient-edge z-20"></div>
 
-    <div class="flex items-center justify-between relative z-30 px-1 pt-0.5 gw-topbar-wrap-project">
-      <div class="flex items-center space-x-2 shrink-0">
+    <div class="master-deck-upper flex items-center justify-between relative z-30 px-1 pt-0.5 gw-topbar-wrap-project">
+      <div class="master-deck-upper-left flex items-center space-x-2 shrink-0">
                 <!-- 智能体核心按钮 (原关机键位置) -->
         <button class="launch-orb-btn" title="智能体核心总线 (Agent Core)" aria-label="智能体核心总线">
           <div class="orb-core"><span></span></div>
@@ -127,14 +127,14 @@
         <div class="flex items-center space-x-2 bg-[#07080b] px-3 py-1 rounded-lg border border-white/10 shadow-inner gw-topbar-msg-bar">
           <div class="flex items-center space-x-2 px-1.5 min-w-0 w-full">
             <span class="w-1.5 h-1.5 rounded-full bg-[#dfc384] shadow-[0_0_6px_#dfc384] animate-pulse shrink-0"></span>
-            <span class="gw-type-body-sm font-mono font-bold text-[#eddab3] shrink-0" id="collabDeckStatus" data-gw-topbar-title title="真实数据源：/api/asset-auth/users|teams|operation-approvals 与 /api/observability/tasks|events">TEAM COLLABORATION &amp; AUDIT DECK · 读取中…</span>
+            <span class="gw-type-body-sm font-mono font-bold text-[#eddab3] shrink-0" id="collabDeckStatus" data-gw-topbar-title title="真实数据源：/api/asset-auth/users|teams|operation-approvals 与 /api/observability/tasks|events">协作审阅</span>
             <span class="h-4 w-px bg-white/15 shrink-0" data-gw-topbar-divider aria-hidden="true"></span>
             <span role="status" aria-live="polite" data-gw-topbar-status data-gw-idle-text="准备就绪" class="gw-type-body-sm font-mono"><span data-gw-topbar-runner>准备就绪</span></span>
           </div>
         </div>
       </div>
 
-      <div class="flex items-center space-x-2 shrink-0">
+      <div class="master-deck-upper-right flex items-center space-x-2 shrink-0">
         <div class="trapezoid-uv-housing mr-1.5" title="RAM 内存监视表">
           <div class="uv-dial-backlight"></div>
           <svg class="absolute inset-0 w-full h-full pointer-events-none z-10" viewBox="0 0 148 48">

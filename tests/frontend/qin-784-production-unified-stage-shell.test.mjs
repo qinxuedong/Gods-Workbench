@@ -966,7 +966,7 @@ test('QIN-784 B4/R2-B1 回归：单项目 500 重试恢复 + 跨项目切换（A
   host.windowObj.location.search = '?project_id=proj-B';
   host.windowObj.location.href = `${ORIGIN}/static/pages/production.html?project_id=proj-B`;
   await host.controller.reloadBus();
-  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《项目B》· 剧集制片工坊', '分集 500 必须保留 B 项目真实标题');
+  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《项目B》· 剧集制片', '分集 500 必须保留 B 项目真实标题');
   assert.equal(host.byId.get('episodesGrid').innerHTML.includes('重试'), true, '分集 500 必须在 L0 展示可重试错误态');
   assert.equal(host.byId.get('l0EpisodeCountBadge').textContent, '—', 'R3-B1：分集 500 时导轨 L0 徽标不得误显 0 集');
   assert.equal(host.byId.get('productionBusList').innerHTML.includes('正在加载项目分集'), false, 'R3-B1：分集 500 时左侧总线不得永久停留在加载占位');
@@ -1073,7 +1073,7 @@ test('QIN-784 B6/R2-B3 回归：300ms/2000ms 分集列表加载延迟与慢提�
   await fastTask;
   assert.equal(slowAborted, true, '2000ms 慢列表在途切项目时前序请求必须被 AbortController 中止');
   await slow2000Task;
-  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《快速新项目》· 剧集制片工坊', '2000ms 迟到响应不得污染新项目标题');
+  assert.equal(host.byId.get('currentProjectDisplayTitle').textContent, '《快速新项目》· 剧集制片', '2000ms 迟到响应不得污染新项目标题');
   assert.equal(host.byId.get('episodesGrid').innerHTML.includes('快项目第一集'), true, '2000ms 迟到响应不得覆盖新项目分集');
   assert.equal(host.byId.get('episodesGrid').innerHTML.includes('2000ms迟到分集'), false, '2000ms 迟到分集必须被丢弃');
 

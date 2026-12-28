@@ -238,3 +238,23 @@
    - `node --test tests/frontend/qin-772-full-light-theme-coverage.test.mjs tests/frontend/qin-492-workspace-pages-theme.test.mjs tests/frontend/qin-613-theme-preference-fix.test.mjs tests/frontend/ui-governance.test.mjs tests/frontend/qin-645-signal-flow-retired.test.mjs tests/frontend/qin-631-native-select-pilot.test.mjs`
    - `python -m pytest -q tests/hygiene`
    - 浏览器验收必须在真实 Chromium 中运行且**禁止以环境缺浏览器为由 skip 放行**（系统 Chrome 不可用时回退 Playwright 自带 Chromium，两者均失败则测试非零退出失败）。
+
+## 9. 全站顶栏中心信息栏统一规范（GW-UI-TOPBAR-01）
+
+> **规范编号**：`GW-UI-TOPBAR-01`（QIN-820 / Issue #1189 起强制）
+> **权威实现载体**：`web/css/base/hardware-design-system.css`、`web/js/core/workbench-shell.js`、`web/js/core/hardware-telemetry.js`、`web/pages/*.html`（全站 9 主页面）。
+
+### 9.1 9 页顶栏结构与纯中文模块标题
+1. 全站 9 个主页面上层顶栏统一采用 `.master-deck-upper` / `.master-deck-upper-left` / `.gw-topbar-msg-slot` / `.master-deck-upper-right` 三簇结构，禁止局部页面使用 `.master-deck-upper-right { margin-left: auto }` 压左。
+2. 中心主屏（`.gw-topbar-msg-bar`）采用纯中文模块标题：`总控中心`、`项目中心`、`《项目名》· 剧集制片`、`智能体`、`分镜画布`、`资产库`、`协作审阅`、`《项目名》· 工作流`、`系统设置`。健康探针状态由左侧 `#gwOnlineStatus` 唯一承载，禁止覆盖顶栏中心标题文本与颜色。
+3. 项目页（`production.html` / `workflow.html`）将项目标题收进统一中心主屏内，左右外侧仅保留对称 `.btn-hw-round` 圆形切项目键帽。
+
+### 9.2 垂直对齐、固定居中槽与零跳动契约
+1. `.gw-topbar-msg-bar` 高度统一锁定 `42px`；`[data-gw-topbar-status]` 固定 `display: inline-flex; align-items: center; height: 100%; overflow: hidden; text-overflow: clip !important;`，内层 `[data-gw-topbar-runner]` 固定 `display: inline-block; overflow: visible !important; text-overflow: clip !important; vertical-align: middle;`，确保垂直对齐偏差 `<= 1.5px` 且超长仅走跑马灯滚动、不用省略号。
+2. 取消 15 秒空闲自动收起与 `.is-bar-collapsed` / `is-title-trailing` 布局切换；宽屏（`> 900px`）下主屏按对称可用净空锁定稳定宽度区间并首帧居中（`|barCenterX - headerCenterX| <= 2px`），由带能力守卫的 `ResizeObserver` / `document.fonts.ready` / `rAF` 维持净空同步。
+3. `hardware-telemetry.js` 缓存最近已验证的在线状态与硬件读数（401/403/登出立即清空），SPA 切页 `refreshForRoute()` 先同步回放再静默刷新，杜绝切页瞬间回滚 `探测中…` / `未接入`。
+
+### 9.3 `GWTopbarStatus` 统一消息总线
+1. `window.GWTopbarStatus.announce(message, options)` 支持 `phase`（`idle` | `progress` | `done`）、4 种语义 `tone`（`info` | `success` | `warning` | `danger`，全部消费 `hardware-tokens.css` 语义变量，零硬编码 hex，双主题 WCAG AA `>= 4.5:1`）、`durationMs` 及内联动作按钮 `action: { label, onClick }`（`.gw-topbar-action-btn`，点击执行回调后若代际未变化则确定性收口回 `idle`）。
+2. 悬停或键盘聚焦顶栏主屏/动作按钮自动暂停 `done` 回空闲倒计时，离开且失焦后按剩余时长恢复；`prefers-reduced-motion: reduce` 关闭过渡动画。
+3. 导出 `window.showWorkbenchToast(message, isError, actionLabel, onAction, durationMs)` 转发至 `GWTopbarStatus.announce`，并支持同源 `embeds/` 子帧通过 `window.top.GWTopbarStatus` 或经 `event.origin === window.location.origin` 校验的 `postMessage`（`type: 'gw-topbar-status'`）上报状态。

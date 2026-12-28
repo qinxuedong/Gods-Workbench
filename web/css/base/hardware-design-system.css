@@ -54,13 +54,12 @@
 /* ========================================================================= */
 /* GW-UI-SHELL-01: Workbench shell geometry. Keep nav controls stable while
    route content changes; page-specific markup may only change active state. */
-/* ===== QIN-612 / QIN-622 全站顶栏操作/提示信息栏 =====
-   黑底圆角 + 金色脉冲点 + 页名 + 分隔线 + 状态文案；超长文字从右向左滚动，不用省略号。
-   QIN-622：统一 42px 基准高度（剧集制片实测）、相对顶栏水平居中、空闲 15s 对称向中心收起。 */
+/* ===== QIN-612 / QIN-622 / QIN-820 全站顶栏操作/提示信息栏（GW-UI-TOPBAR-01） =====
+   黑金固定居中主屏 + 脉冲点 + 纯中文模块标题 + 分隔线 + 状态文案 + 可选内联动作按钮；
+   超长文字仅走从右向左跑马灯滚动，不用省略号；常驻零位移、无 15s 收起与跳动。 */
 .topbar-master-deck {
   --gw-topbar-msg-height: 42px;
   --gw-topbar-text-fade-ms: 150ms;
-  --gw-topbar-box-scale-ms: 250ms;
 }
 .topbar-master-deck .gw-topbar-msg-slot {
   min-width: 0;
@@ -69,6 +68,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
 }
 .topbar-master-deck .gw-topbar-msg-slot.is-centered {
   position: absolute;
@@ -89,150 +89,39 @@
   min-width: var(--gw-topbar-min-width, 258px) !important; /* AC4：实测改前 assets 中条含箭头 257.578125px，向上取整不得改窄 */
   max-width: 100%;
   box-sizing: border-box;
-  width: fit-content;
-  transform: scaleX(1);
-  transform-origin: center center;
-  /* transform 不放在常驻过渡里：展开结束若从 scaleX(1) 过渡到 none，
-     部分页面会停在 scaleX(0)，文字没有可见宽度。 */
-  transition:
-    opacity var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.4, 0, 0.2, 1),
-    max-width var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.16, 1, 0.3, 1);
+  display: inline-flex;
+  align-items: center;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 .topbar-master-deck .gw-topbar-msg-bar > div {
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   transition: opacity var(--gw-topbar-text-fade-ms, 150ms) cubic-bezier(0.4, 0, 0.2, 1);
 }
-.topbar-master-deck .gw-topbar-msg-bar[data-gw-topbar-text-visible="0"] > div {
-  opacity: 0;
+.topbar-master-deck .gw-topbar-msg-bar:focus-visible {
+  outline: 2px solid var(--gw-focus-color, var(--gold-primary));
+  outline-offset: 2px;
 }
-.topbar-master-deck .gw-topbar-msg-bar[data-gw-topbar-collapse="collapsing"] {
-  transform: scaleX(0);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    transform var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.16, 1, 0.3, 1),
-    opacity var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.4, 0, 0.2, 1),
-    max-width var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.16, 1, 0.3, 1);
-}
-.topbar-master-deck .gw-topbar-msg-bar[data-gw-topbar-collapse="collapsed"],
-.topbar-master-deck .gw-topbar-msg-bar.is-narrow[data-gw-topbar-collapse="collapsed"] {
-  min-width: 0 !important;
-  max-width: 0 !important;
-  width: 0 !important;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-  border-left-width: 0 !important;
-  border-right-width: 0 !important;
-  margin-left: 0 !important;
-  margin-right: 0 !important;
-  overflow: hidden !important;
-  visibility: hidden;
-  pointer-events: none;
-  transform: scaleX(0);
-  opacity: 0;
-}
-.topbar-master-deck .gw-topbar-msg-bar[data-gw-topbar-collapse="expanding"] {
-  transform: scaleX(1);
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition:
-    transform var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.16, 1, 0.3, 1),
-    opacity var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.4, 0, 0.2, 1),
-    max-width var(--gw-topbar-box-scale-ms, 250ms) cubic-bezier(0.16, 1, 0.3, 1);
-}
-.topbar-master-deck .gw-topbar-msg-bar[data-gw-topbar-collapse="expanded"] {
-  transform: scaleX(1);
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-}
-/* 项目页：消息栏按顶栏中心占独立列，宽度由测量写成不低于 258px 的轨道，
-   不再用 50% 中间列把栏压窄。标题和箭头只占用栏两侧的剩余轨道。 */
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered {
-  display: grid;
-  align-items: center;
-  overflow: hidden;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered > .gw-topbar-project-context {
-  grid-column: 1;
-  grid-row: 1;
-  padding-right: 8px;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered > .gw-topbar-msg-bar {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: stretch;
-  width: 100%;
-  max-width: 100%;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered > button {
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: start;
-  padding-left: 8px;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered.is-title-trailing > .gw-topbar-project-context {
-  display: contents;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered.is-title-trailing .gw-topbar-project-context > button {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: end;
-  align-self: center;
-  padding-right: 8px;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered.is-title-trailing > .gw-topbar-msg-bar {
-  grid-column: 2;
-  grid-row: 1;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered.is-title-trailing [data-gw-topbar-project] {
-  grid-column: 3;
-  grid-row: 1;
-  align-self: center;
-  padding-left: 8px;
-  padding-right: 8px;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered.is-title-trailing > button {
-  grid-column: 4;
-  grid-row: 1;
-  justify-self: center;
-  padding-left: 0;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered.is-bar-collapsed {
-  display: flex !important;
-  grid-template-columns: none !important;
-  left: 50% !important;
-  width: max-content !important;
-  max-width: var(--gw-topbar-sym, 100%) !important;
-  transform: translate(-50%, -50%) !important;
+/* 项目页（剧集制片 / 工作流）：项目标题收进中心主屏，左右外侧仅保留对称圆形切项目键帽。 */
+.topbar-master-deck [data-gw-topbar-project-slot] {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
 }
-.topbar-master-deck [data-gw-topbar-project-slot].is-centered.is-bar-collapsed > .gw-topbar-project-context {
-  display: flex !important;
-  padding-right: 0;
-}
 .topbar-master-deck [data-gw-topbar-project-slot] > * {
   margin-left: 0 !important;
 }
-.topbar-master-deck .gw-topbar-project-context {
-  display: flex;
-  align-items: center;
-  justify-content: end;
-  flex: 0 1 auto;
-  min-width: 0;
-  gap: 8px;
+.topbar-master-deck [data-gw-topbar-project-slot] > .btn-hw-round {
+  flex: 0 0 auto;
 }
-.topbar-master-deck [data-gw-topbar-project][data-gw-topbar-title] {
-  min-width: 0;
-  flex: 0 1 auto !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.topbar-master-deck [data-gw-topbar-project-slot].is-narrow > .gw-topbar-msg-bar:not([data-gw-topbar-collapse="collapsed"]) {
-  flex: 0 1 auto;
+.topbar-master-deck [data-gw-topbar-project-slot].is-narrow > .gw-topbar-msg-bar {
+  flex: 1 1 auto;
 }
 /* 窄屏为状态和项目控件留一整行，顶栏随内容增高，避免被导航遮挡。 */
 @media (max-width: 900px) {
@@ -261,24 +150,62 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.4;
 }
 .topbar-master-deck [data-gw-topbar-status] {
   position: relative;
+  color: var(--gold-light);
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: clip !important; /* AC5：超长用滚动，不用省略号代替 */
+  text-overflow: clip !important; /* AC2/AC5：超长用跑马灯滚动，不用省略号代替 */
   white-space: nowrap;
-  color: var(--gold-light);
   line-height: 1.4;
 }
 .topbar-master-deck [data-gw-topbar-status] [data-gw-topbar-runner] {
   display: inline-block;
+  overflow: visible !important;
+  text-overflow: clip !important;
   white-space: nowrap;
+  vertical-align: middle;
   will-change: transform;
 }
+.topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="info"] { color: var(--gold-light); }
+.topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="success"] { color: var(--gw-success) !important; }
+.topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="warning"] { color: var(--gw-warning) !important; }
+.topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="danger"],
 .topbar-master-deck [data-gw-topbar-status].is-danger { color: var(--gw-error) !important; }
+.topbar-master-deck .gw-topbar-action-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 10px;
+  margin-left: 8px;
+  border-radius: 4px;
+  border: 1px solid var(--accent-line, var(--gold-bronze));
+  background: var(--gold-dim);
+  color: var(--gold-ink, var(--gold-light));
+  font-size: var(--gw-type-button-sm, 11px);
+  font-weight: var(--gw-weight-bold, 700);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.topbar-master-deck .gw-topbar-action-btn:hover {
+  background: var(--gold-glow);
+  border-color: var(--gold-primary);
+}
+.topbar-master-deck .gw-topbar-action-btn:focus-visible {
+  outline: 2px solid var(--gw-focus-color, var(--gold-primary));
+  outline-offset: 2px;
+}
 .topbar-master-deck [data-gw-topbar-status][data-gw-topbar-scrolling="1"] [data-gw-topbar-runner] {
   animation: gw-topbar-marquee var(--gw-topbar-scroll-duration, 8s) linear infinite;
 }
@@ -302,7 +229,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .topbar-master-deck .gw-topbar-msg-bar,
-  .topbar-master-deck .gw-topbar-msg-bar > div {
+  .topbar-master-deck .gw-topbar-msg-bar > div,
+  .topbar-master-deck .gw-topbar-action-btn {
     transition: none !important;
     animation: none !important;
   }
@@ -421,7 +349,7 @@
   font-weight: 700 !important;
 }
 @media (max-width: 1450px) {
-  .topbar-master-deck .master-deck-upper-right { margin-left: auto; }
+  .topbar-master-deck .master-deck-upper-right { flex: 0 0 auto; }
 }
 @media (max-width: 1320px) {
   .topbar-master-deck .master-deck-upper-right > div:nth-of-type(1),
@@ -1203,7 +1131,6 @@ table tbody td {
   transform: none;
   z-index: auto;
   flex: 0 0 auto;
-  margin-left: auto;
   min-width: 0;
 }
 .topbar-master-deck .master-deck-upper-right #masterDeckDate {
@@ -1231,6 +1158,20 @@ table tbody td {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* QIN-820 AC2：精准隔离状态视口与跑马灯 runner，避免上方 span ellipsis 规则抬升 inline-block 基线或截断跑马灯。 */
+.topbar-master-deck .master-deck-upper > div:nth-child(2) span[data-gw-topbar-status] {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  overflow: hidden;
+  text-overflow: clip !important;
+}
+.topbar-master-deck .master-deck-upper > div:nth-child(2) span[data-gw-topbar-runner] {
+  display: inline-block;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  vertical-align: middle;
 }
 .topbar-master-deck .master-deck-upper > div:nth-child(2) button {
   flex: 0 0 auto;

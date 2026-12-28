@@ -1032,26 +1032,36 @@
       toggleGlobalAgentDrawer({ trigger, source: isF1 ? 'keyboard-f1' : 'keyboard-alt-backquote' });
     }, true);
   }
-  /* ============================ QIN-612 全站顶栏操作/提示信息栏 ============================ *
+  /* ============================ QIN-612 / QIN-820 全站顶栏操作/提示信息栏 ============================ *
    * 单一写入入口 GWTopbarStatus：各页不再各自维护中条文案。
-   * - 状态机（代际 / TTL / 进行中保持 / 回空闲 / danger 配色）为纯逻辑，注入宿主即可测；
-   * - DOM 绑定（宽度计算、超长滚动、role=status 节点写入）集中在 bindTopbarStatus；
+   * - 状态机（代际 / TTL / 4 种 tone / 内联动作按钮 / 悬停聚焦暂停 / phase:idle）为纯逻辑，注入宿主即可测；
+   * - DOM 绑定（固定居中槽位、ResizeObserver + fonts.ready + rAF 能力守卫、超长滚动、同源 postMessage 桥接）集中在 bindTopbarStatus；
    * - 不落盘、不跨页、不改任何业务写协议。
    * ========================================================================================== */
   const GW_TOPBAR_MIN_WIDTH = 258; // QIN-612 AC4：改前 assets 中条（含左右箭头）实测 257.578125px，向上取整，不得改窄
+  const GW_TOPBAR_STABLE_MAX_WIDTH = 460; // QIN-820 AC3：宽屏固定居中槽稳定宽度上限，不再随单条提示伸缩
   const GW_TOPBAR_PROJECT_ARROW_PX = 40; // 切项目箭头列：32px 按钮 + 8px 间距
-  const GW_TOPBAR_PROJECT_TITLE_MIN_PX = 48; // 标题可辨下限；左侧放不下时改放到栏右侧剩余空间
   const GW_TOPBAR_MIN_STATUS_WIDTH = 96; // 状态文案最小可视宽：低于此值先收起页名，禁止把文案挤成 0 宽
-  const GW_TOPBAR_TTL = 4000;      // 完成/普通提示约 4s 回空闲
-  const GW_TOPBAR_IDLE_COLLAPSE_MS = 15000; // QIN-622 AC3：空闲挂载/回空闲后 15s 自动收起
-  const GW_TOPBAR_TEXT_FADE_MS = 150;       // QIN-622：文字先隐/后显过渡时长
-  const GW_TOPBAR_BOX_SCALE_MS = 250;       // QIN-622：底框对称缩放/展开过渡时长
-  const GW_TOPBAR_BASE_HEIGHT_PX = 42;      // QIN-622 AC1：剧集制片页基准布局实测 DOM 高度 42px
+  const GW_TOPBAR_TTL = 4000;      // 完成/普通提示默认 4s 回空闲
+  const GW_TOPBAR_TEXT_FADE_MS = 150;
+  const GW_TOPBAR_BASE_HEIGHT_PX = 42;      // AC2：全站 9 页主屏统一高度 42px
+  const GW_TOPBAR_TONES = new Set(['info', 'success', 'warning', 'danger']);
   // QIN-612 AC6/AC8：全站统一的状态文案分类规则，供各业务调用方复用。
   // 转后台且不再由前台轮询收尾的提示维持 done（4s 后回空闲），避免永驻顶栏。
   const GW_TOPBAR_DETACHED_NOTICE_RE = /^(?:已转入后台|已开始缓存|AI 智能分类已启动)|可稍后刷新查看|可前往任务中心查看|请稍后再切换/;
   const GW_TOPBAR_PROGRESS_RE = /^(?:加载中|读取中|初始化中|准备中)(?:\.{3}|…)?$|正在|等待扫描|等待.+通过|正在写入索引|排队中|执行中|后台生成中|仍在审核中/;
   const GW_TOPBAR_DANGER_RE = /删除|移出|回收站|清除索引|清空|解除|已删|失败|错误|冲突|无权|权限不足|只读|暂不可用|未通过/;
+
+  function normalizeTopbarTone(rawTone) {
+    return GW_TOPBAR_TONES.has(rawTone) ? rawTone : '';
+  }
+
+  function normalizeTopbarAction(rawAction) {
+    if (!rawAction || typeof rawAction !== 'object') return null;
+    const label = String(rawAction.label == null ? '' : rawAction.label).trim();
+    if (!label || typeof rawAction.onClick !== 'function') return null;
+    return {label, onClick: rawAction.onClick};
+  }
 
   function classifyTopbarStatus(message, options = {}) {
     const text = String(message == null ? '' : message).trim();
@@ -1072,9 +1082,9 @@
         phase = 'done';
       }
     }
-    const tone = (options.tone === 'danger' || options.tone === 'info')
-      ? options.tone
-      : (phase === 'progress' ? 'info' : (GW_TOPBAR_DANGER_RE.test(text) ? 'danger' : 'info'));
+    const explicitTone = normalizeTopbarTone(options.tone);
+    const tone = explicitTone
+      || (phase === 'progress' ? 'info' : (GW_TOPBAR_DANGER_RE.test(text) ? 'danger' : 'info'));
     return {phase, tone};
   }
 
@@ -1083,18 +1093,22 @@
       setTimeout: (fn, ms) => (host.setTimeout || setTimeout)(fn, ms),
       clearTimeout: id => (host.clearTimeout || clearTimeout)(id)
     };
+    const getNow = () => (typeof host.now === 'function' ? host.now() : Date.now());
     let generation = 0;          // 单调代际，新消息 +1
     let phase = 'idle';          // idle | progress | done
-    let tone = 'info';           // info | danger
+    let tone = 'info';           // info | success | warning | danger
     let idleText = '准备就绪';
     let text = idleText;         // 空闲态默认即为 idleText，未 configure 也不空白（AC1）
     let idleTimer = null;
-    let collapseTimer = null;
-    let animTimer = null;
+    let idleDueAt = 0;
+    let paused = false;
+    let pausedRemainingMs = null;
+    let currentDurationMs = GW_TOPBAR_TTL;
+    let action = null;           // { label, onClick } | null
     let scrolling = false;
     let scrollEndAt = 0;
-    let collapseState = 'expanded'; // expanded | hiding-text | collapsing | collapsed | expanding
-    let textVisible = true;
+    const collapseState = 'expanded'; // QIN-820 AC3：取消 15s 自动收起，恒定常驻展开
+    const textVisible = true;
 
     function isReducedMotion() {
       if (typeof host.prefersReducedMotion === 'function') return Boolean(host.prefersReducedMotion());
@@ -1106,105 +1120,55 @@
     }
     function cancelIdleTimer() {
       if (idleTimer !== null) { timers.clearTimeout(idleTimer); idleTimer = null; }
+      idleDueAt = 0;
     }
-    function cancelCollapseTimers() {
-      if (collapseTimer !== null) { timers.clearTimeout(collapseTimer); collapseTimer = null; }
-      if (animTimer !== null) { timers.clearTimeout(animTimer); animTimer = null; }
-    }
-    function cancelAllTimers() {
+    function scheduleBackToIdle(token, delayMs) {
       cancelIdleTimer();
-      cancelCollapseTimers();
-    }
-    function scheduleIdleCollapse(token) {
-      cancelCollapseTimers();
-      if (phase !== 'idle') return;
-      collapseTimer = timers.setTimeout(() => {
-        collapseTimer = null;
-        if (token !== generation || phase !== 'idle') return;
-        if (isReducedMotion()) {
-          collapseState = 'collapsed';
-          textVisible = false;
-          host.render && host.render(snapshot());
-          return;
-        }
-        // AC3：先隐去文字，再让底框左右对称向中心缩放收起
-        collapseState = 'hiding-text';
-        textVisible = false;
-        host.render && host.render(snapshot());
-        animTimer = timers.setTimeout(() => {
-          animTimer = null;
-          if (token !== generation || phase !== 'idle') return;
-          collapseState = 'collapsing';
-          host.render && host.render(snapshot());
-          animTimer = timers.setTimeout(() => {
-            animTimer = null;
-            if (token !== generation || phase !== 'idle') return;
-            collapseState = 'collapsed';
-            host.render && host.render(snapshot());
-          }, GW_TOPBAR_BOX_SCALE_MS);
-        }, GW_TOPBAR_TEXT_FADE_MS);
-      }, GW_TOPBAR_IDLE_COLLAPSE_MS);
-    }
-    function ensureExpandedForMessage(token) {
-      if (isReducedMotion()) {
-        collapseState = 'expanded';
-        textVisible = true;
-        host.render && host.render(snapshot());
+      const waitMs = Math.max(0, Number.isFinite(delayMs) ? delayMs : currentDurationMs);
+      if (paused) {
+        pausedRemainingMs = waitMs;
         return;
       }
-      if (collapseState === 'expanded' && textVisible) {
-        host.render && host.render(snapshot());
-        return;
-      }
-      // AC4：反向展开底框，再显示文字；旧计时已在入口取消，只认最新代际
-      collapseState = 'expanding';
-      textVisible = false;
-      host.render && host.render(snapshot());
-      animTimer = timers.setTimeout(() => {
-        animTimer = null;
-        if (token !== generation) return;
-        collapseState = 'expanded';
-        textVisible = true;
-        host.render && host.render(snapshot());
-      }, GW_TOPBAR_BOX_SCALE_MS);
-    }
-    function scheduleBackToIdle(token) {
-      cancelIdleTimer();
+      pausedRemainingMs = null;
+      idleDueAt = getNow() + waitMs;
       idleTimer = timers.setTimeout(() => {
         idleTimer = null;
-        if (token !== generation) return; // 乱序：只采用最新代际
-        const delay = scrolling ? Math.max(0, scrollEndAt - (host.now ? host.now() : Date.now())) : 0;
-        if (delay > 0) {
-          idleTimer = timers.setTimeout(() => {
-            idleTimer = null;
-            if (token !== generation) return;
-            toIdle();
-          }, delay);
+        idleDueAt = 0;
+        if (token !== generation || phase !== 'done') return; // 乱序：只采用最新代际
+        if (paused) {
+          pausedRemainingMs = 0;
+          return;
+        }
+        const scrollDelay = scrolling ? Math.max(0, scrollEndAt - getNow()) : 0;
+        if (scrollDelay > 0) {
+          scheduleBackToIdle(token, scrollDelay);
         } else {
           toIdle();
         }
-      }, GW_TOPBAR_TTL);
+      }, waitMs);
     }
     function toIdle() {
-      cancelAllTimers();
+      cancelIdleTimer();
+      pausedRemainingMs = null;
       generation += 1;
       phase = 'idle';
       tone = 'info';
       text = idleText;
+      action = null;
       scrolling = false;
       scrollEndAt = 0;
-      collapseState = 'expanded';
-      textVisible = true;
+      currentDurationMs = GW_TOPBAR_TTL;
       host.render && host.render(snapshot());
-      scheduleIdleCollapse(generation);
     }
     function snapshot() {
       return {
         generation, phase, tone, text, idleText, scrolling,
-        scrollEndAt, ttl: GW_TOPBAR_TTL, minWidth: GW_TOPBAR_MIN_WIDTH,
+        scrollEndAt, ttl: GW_TOPBAR_TTL, durationMs: currentDurationMs,
+        minWidth: GW_TOPBAR_MIN_WIDTH,
         collapseState, textVisible, reducedMotion: isReducedMotion(),
-        idleCollapseMs: GW_TOPBAR_IDLE_COLLAPSE_MS,
-        baseHeightPx: GW_TOPBAR_BASE_HEIGHT_PX
+        baseHeightPx: GW_TOPBAR_BASE_HEIGHT_PX,
+        paused,
+        action: action ? {label: action.label, onClick: action.onClick} : null
       };
     }
     function configure(options = {}) {
@@ -1214,51 +1178,133 @@
       return snapshot();
     }
     function announce(message, options = {}) {
-      cancelAllTimers();
+      cancelIdleTimer();
+      pausedRemainingMs = null;
       generation += 1;
-      const nextTone = options.tone === 'danger' ? 'danger' : 'info';
+      const rawText = String(message == null ? '' : message);
+      const token = generation;
+      if (options.phase === 'idle') {
+        phase = 'idle';
+        tone = 'info';
+        text = rawText.trim() ? rawText : idleText;
+        action = null;
+        scrolling = false;
+        scrollEndAt = 0;
+        currentDurationMs = GW_TOPBAR_TTL;
+        paused = false;
+        host.render && host.render(snapshot());
+        return token;
+      }
+      const nextTone = normalizeTopbarTone(options.tone) || 'info';
       const nextPhase = options.phase === 'progress' ? 'progress' : 'done';
+      const parsedDuration = Number(options.durationMs);
+      currentDurationMs = (Number.isFinite(parsedDuration) && parsedDuration > 0) ? parsedDuration : GW_TOPBAR_TTL;
       phase = nextPhase;
       tone = nextTone;
-      text = String(message == null ? '' : message);
+      text = rawText;
+      action = normalizeTopbarAction(options.action);
       scrolling = Boolean(options.scrolling);
       scrollEndAt = scrolling ? Number(options.scrollEndAt || 0) : 0;
-      const token = generation;
-      ensureExpandedForMessage(token);
-      // 进行中提示挂到结束，不自动回空闲也不触发 15s 收起；完成/普通提示 ~4s 后回空闲（滚动则等滚完）。
-      if (phase === 'done') scheduleBackToIdle(token);
+      host.render && host.render(snapshot());
+      // 进行中提示挂到结束，不自动回空闲；完成/普通提示按 durationMs 回空闲（滚动则等滚完）。
+      if (phase === 'done') scheduleBackToIdle(token, currentDurationMs);
       return token;
     }
     function settle(token, message, options = {}) {
       if (token !== generation) return false; // 被替换的进行中操作，结束文案丢弃
       return announce(message, options);
     }
+    function setPaused(nextPaused) {
+      const flag = Boolean(nextPaused);
+      if (flag === paused) return;
+      paused = flag;
+      if (phase !== 'done') return;
+      if (paused) {
+        if (idleTimer !== null) {
+          const remaining = Math.max(0, idleDueAt - getNow());
+          cancelIdleTimer();
+          pausedRemainingMs = remaining;
+        }
+      } else if (pausedRemainingMs !== null) {
+        const resumeMs = Math.max(pausedRemainingMs, scrolling ? Math.max(0, scrollEndAt - getNow()) : 0);
+        pausedRemainingMs = null;
+        scheduleBackToIdle(generation, resumeMs);
+      }
+    }
+    function triggerAction() {
+      if (!action || typeof action.onClick !== 'function') return false;
+      const clickedGen = generation;
+      const handler = action.onClick;
+      try {
+        handler();
+      } finally {
+        if (generation === clickedGen) clear();
+      }
+      return true;
+    }
     function notifyScrolling(isScrolling, durationMs) {
       // 渲染层测得超长后回调：只是更新滚动标记与结束时刻，
-      // 真正的「等滚完再回空闲」由 scheduleBackToIdle 在 TTL 到点时读取这两个值完成。
+      // 真正的「等滚完再回空闲」由 scheduleBackToIdle 在到期时读取这两个值完成。
       scrolling = Boolean(isScrolling);
-      scrollEndAt = scrolling ? (host.now ? host.now() : Date.now()) + Math.max(0, Number(durationMs) || 0) : 0;
+      scrollEndAt = scrolling ? getNow() + Math.max(0, Number(durationMs) || 0) : 0;
     }
     function clear() {
-      cancelAllTimers();
+      cancelIdleTimer();
+      paused = false;
+      pausedRemainingMs = null;
       generation += 1;
       phase = 'idle';
       tone = 'info';
       text = idleText;
+      action = null;
       scrolling = false;
       scrollEndAt = 0;
-      collapseState = 'expanded';
-      textVisible = true;
+      currentDurationMs = GW_TOPBAR_TTL;
       host.render && host.render(snapshot());
-      scheduleIdleCollapse(generation);
     }
-    // 初始挂载即处于空闲态，启动 15s 空闲收起计时
-    scheduleIdleCollapse(generation);
-    return Object.freeze({configure, announce, settle, clear, notifyScrolling, snapshot});
+    return Object.freeze({
+      configure, announce, settle, clear, notifyScrolling, setPaused, triggerAction, snapshot
+    });
   }
 
   let topbarEngine = null;
   let topbarBarNodes = [];
+  let topbarResizeObserver = null;
+  let topbarMeasureRafId = null;
+  let topbarInteractionCleanup = [];
+
+  function topbarCancelPendingMeasure() {
+    if (topbarMeasureRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(topbarMeasureRafId);
+    }
+    topbarMeasureRafId = null;
+  }
+
+  function topbarScheduleMeasure() {
+    if (typeof requestAnimationFrame === 'function') {
+      if (topbarMeasureRafId !== null) return;
+      topbarMeasureRafId = requestAnimationFrame(() => {
+        topbarMeasureRafId = null;
+        topbarApplyWidths();
+        if (topbarEngine) topbarRender(topbarEngine.snapshot());
+      });
+    } else {
+      topbarApplyWidths();
+      if (topbarEngine) topbarRender(topbarEngine.snapshot());
+    }
+  }
+
+  function topbarCleanupObservers() {
+    topbarCancelPendingMeasure();
+    if (topbarResizeObserver && typeof topbarResizeObserver.disconnect === 'function') {
+      try { topbarResizeObserver.disconnect(); } catch (_) {}
+    }
+    topbarResizeObserver = null;
+    while (topbarInteractionCleanup.length) {
+      const fn = topbarInteractionCleanup.pop();
+      try { fn(); } catch (_) {}
+    }
+  }
 
   function topbarStatusNodes(doc = document) {
     const nodes = [...doc.querySelectorAll('[data-gw-topbar-status]')];
@@ -1286,35 +1332,32 @@
     const slot = bar.closest?.('.gw-topbar-msg-slot');
     const headerRect = header?.getBoundingClientRect?.();
     const slotRect = slot?.getBoundingClientRect?.();
-    // 左右簇之间、且落在 header 可视区内的真实空隙；右簇在窄屏被挤出视口时，
-    // 不能拿不可见的右簇左缘当上限，否则中条跟着跑出 header（AC11）。
     const safeLeft = headerRect ? headerRect.left + 1 : 0;
     const safeRight = headerRect ? headerRect.right - 1 : (window.innerWidth || 0);
     const edgePad = 4;
     const gapLeft = Math.max(left ? left.right : safeLeft, safeLeft);
     const leftInset = slotRect ? Math.max(0, Math.floor(slotRect.left - gapLeft)) : 0;
     const slotLeft = gapLeft + edgePad;
-    // 仅当右簇已超出 header 可视右缘（同排已放不下右簇）或不在同排时，才回退使用 header 可视右缘；
-    // 只要右簇完整落在可视同排内，必须以真实 right.left 为上限，防止中条未触发 is-narrow 而压住左右仪表。
     const rightWidth = right ? right.width : 0;
     const rightSameRow = Boolean(
       right && (!left || (right.top < left.bottom && right.bottom > left.top))
     );
-    // 右簇只要左缘还在顶栏内，就必须用它当上限。右缘溢出不能当成右簇已离开，
-    // 否则会退回 safeRight，把 258px 消息栏盖到仍可见的左右簇上（900px 工作流/资产页）。
     const rightStartsInside = Boolean(
       rightWidth > 0 && rightSameRow && right.left < safeRight - 4
     );
     const rightFits = rightStartsInside;
     const gapRight = rightStartsInside ? Math.min(right.left, safeRight) : safeRight;
     const available = Math.max(0, Math.floor(gapRight - slotLeft - edgePad));
-    // QIN-622 AC2：以整个顶栏中心为轴，计算不碰左右簇的对称可用宽度。
     const headerWidth = headerRect ? headerRect.width : (window.innerWidth || 0);
     const headerCenter = headerRect ? (headerRect.left + headerRect.width / 2) : (headerWidth / 2);
     const symLeftEdge = left ? (left.right + 8) : (safeLeft + 8);
     const symRightEdge = rightStartsInside ? Math.min(right.left - 8, safeRight - 4) : (safeRight - 4);
     const symAvailable = Math.max(0, Math.floor(Math.min(headerCenter - symLeftEdge, symRightEdge - headerCenter) * 2));
-    const centered = headerWidth > 900 && symAvailable >= GW_TOPBAR_MIN_WIDTH;
+    const isProject = topbarIsProjectSlot(slot);
+    const minNeededForCenter = isProject
+      ? (GW_TOPBAR_MIN_WIDTH + GW_TOPBAR_PROJECT_ARROW_PX * 2)
+      : GW_TOPBAR_MIN_WIDTH;
+    const centered = headerWidth > 900 && symAvailable >= minNeededForCenter;
     const clusterRightLimit = rightStartsInside ? (right.left - 8) : (safeRight - 4);
     return {
       available, wide: available >= GW_TOPBAR_MIN_WIDTH, rect, gapLeft, gapRight,
@@ -1322,55 +1365,10 @@
       headerCenter, symLeftEdge, clusterRightLimit
     };
   }
-  // 项目页居中：消息栏以顶栏中心为轴，宽度不低于 258px，且不超过对称净空。
-  // 槽横跨左右簇之间的整段空隙，标题放在放得下的一侧，避免为给标题让路把栏压到 50%。
-  function topbarProjectGeometry(measure, contentWidth = 0) {
-    const slotLeft = Number(measure.symLeftEdge) || 0;
-    const slotRight = Number(measure.clusterRightLimit) || slotLeft;
-    const slotWidth = Math.max(0, slotRight - slotLeft);
-    const symAvailable = Math.max(0, Number(measure.symAvailable) || 0);
-    const center = Number(measure.headerCenter) || 0;
-    const barWidth = Math.min(symAvailable, Math.max(GW_TOPBAR_MIN_WIDTH, Number(contentWidth) || 0));
-    const barLeft = center - barWidth / 2;
-    const barRight = barLeft + barWidth;
-    const leftCol = barLeft - slotLeft;
-    const rightCol = slotRight - barRight;
-    const leftTitleRoom = leftCol - GW_TOPBAR_PROJECT_ARROW_PX;
-    const rightTitleRoom = rightCol - GW_TOPBAR_PROJECT_ARROW_PX;
-    const titleOnRight = leftTitleRoom < GW_TOPBAR_PROJECT_TITLE_MIN_PX && rightTitleRoom >= leftTitleRoom;
-    const titleWidth = Math.max(0, titleOnRight ? rightTitleRoom : leftTitleRoom);
-    const columns = titleOnRight
-      ? `${leftCol}px ${barWidth}px ${Math.max(0, rightCol - GW_TOPBAR_PROJECT_ARROW_PX)}px ${GW_TOPBAR_PROJECT_ARROW_PX}px`
-      : `${leftCol}px ${barWidth}px ${rightCol}px`;
-    const arrow = GW_TOPBAR_PROJECT_ARROW_PX;
-    const boxes = {
-      bar: {left: barLeft, right: barRight},
-      prev: titleOnRight
-        ? {left: Math.max(slotLeft, barLeft - arrow), right: barLeft}
-        : {left: slotLeft, right: Math.min(barLeft, slotLeft + arrow)},
-      title: titleOnRight
-        ? {left: barRight, right: Math.max(barRight, slotRight - arrow)}
-        : {left: Math.min(barLeft, slotLeft + arrow), right: barLeft},
-      next: titleOnRight
-        ? {left: Math.min(slotRight, slotRight - arrow), right: slotRight}
-        : {left: barRight, right: Math.min(slotRight, barRight + arrow)}
-    };
-    return {
-      slotLeft, slotRight, slotWidth, barWidth, barLeft, barRight, leftCol, rightCol,
-      titleOnRight, titleWidth, columns, boxes
-    };
-  }
-  function topbarProjectContentWidth(bar, node) {
-    const box = bar?.getBoundingClientRect?.().width || 0;
-    const runner = node?.querySelector?.('[data-gw-topbar-runner]');
-    const text = runner?.scrollWidth || node?.scrollWidth || 0;
-    return Math.max(box, text + 36);
-  }
   function topbarIsProjectSlot(slot) {
     return Boolean(slot && typeof slot.hasAttribute === 'function' && slot.hasAttribute('data-gw-topbar-project-slot'));
   }
-  function topbarResetProjectLayout(slot, bar) {
-    slot.classList?.remove('is-title-trailing');
+  function topbarResetSlotLayout(slot, bar) {
     slot.style.left = '';
     slot.style.top = '';
     slot.style.transform = '';
@@ -1381,23 +1379,18 @@
     bar.style.minWidth = '';
     bar.style.maxWidth = '';
   }
-  // 把可用空隙写成 slot 的 max-width：父链 min-width:max-content 会让 100% 失效，
-  // 必须有基于左右簇实测间隙的硬上限，超长时状态节点才会 overflow 并触发滚动。
-  // 空隙小于实测最短宽时走窄屏退让：中条不压仪表、不越 header，文案滚动（AC5 窄屏例外）。
   function topbarApplyWidths() {
     for (const node of topbarBarNodes) {
       const slot = node.closest?.('.gw-topbar-msg-slot') || node.parentElement?.parentElement;
       const bar = node.closest?.('.gw-topbar-msg-bar') || node.parentElement;
       if (!slot || !bar) continue;
-      // 极窄屏下左簇或右簇装饰区把空隙吃光时，先让可退位项退位再量一次，
-      // 确保状态文案始终有可视宽且不压住左右仪表；CPU/RAM 仪表不动。
       const header = bar.closest?.('.topbar-master-deck');
       header?.classList.remove('is-topbar-starved');
-      slot.classList?.remove('is-centered', 'is-narrow', 'is-title-trailing');
+      slot.classList?.remove('is-centered', 'is-narrow');
       bar.classList?.remove('is-narrow');
       if (slot.parentElement?.classList?.contains('gw-topbar-wrap-project')
           && window.matchMedia?.('(max-width: 900px)').matches) {
-        topbarResetProjectLayout(slot, bar);
+        topbarResetSlotLayout(slot, bar);
         slot.style.width = '';
         slot.style.maxWidth = '';
         continue;
@@ -1410,43 +1403,31 @@
         header.classList.add('is-topbar-starved');
         measure = topbarMeasureWidths(bar);
       }
-      topbarResetProjectLayout(slot, bar);
-      if (measure.centered && topbarIsProjectSlot(slot)) {
-        const geo = topbarProjectGeometry(measure, topbarProjectContentWidth(bar, node));
-        const anchor = slot.parentElement?.getBoundingClientRect?.();
-        const anchorLeft = anchor && Number.isFinite(anchor.left) ? anchor.left : (measure.headerRect?.left || 0);
+      topbarResetSlotLayout(slot, bar);
+      if (measure.centered) {
+        const isProject = topbarIsProjectSlot(slot);
+        const arrowAllowance = isProject ? (GW_TOPBAR_PROJECT_ARROW_PX * 2) : 0;
+        const stableBarWidth = Math.max(
+          GW_TOPBAR_MIN_WIDTH,
+          Math.min(GW_TOPBAR_STABLE_MAX_WIDTH, measure.symAvailable - arrowAllowance)
+        );
+        const stableSlotWidth = stableBarWidth + arrowAllowance;
         slot.classList?.add('is-centered');
-        slot.classList?.toggle('is-title-trailing', geo.titleOnRight);
-        slot.style.left = `${geo.slotLeft - anchorLeft}px`;
-        slot.style.top = '50%';
-        slot.style.transform = 'translateY(-50%)';
-        slot.style.width = `${geo.slotWidth}px`;
-        slot.style.maxWidth = `${geo.slotWidth}px`;
-        slot.style.gridTemplateColumns = geo.columns;
-        slot.style.setProperty?.('--gw-topbar-sym', `${measure.symAvailable}px`);
-        bar.style.width = `${geo.barWidth}px`;
-        bar.style.minWidth = `${geo.barWidth}px`;
-        bar.style.maxWidth = `${geo.barWidth}px`;
-        slot.classList.remove('is-narrow');
-        bar.classList.remove('is-narrow');
-      } else if (measure.centered) {
-        slot.classList?.add('is-centered');
+        slot.style.width = `${stableSlotWidth}px`;
         slot.style.maxWidth = `${measure.symAvailable}px`;
-        slot.style.width = 'fit-content';
+        slot.style.setProperty?.('--gw-topbar-sym', `${measure.symAvailable}px`);
+        bar.style.width = `${stableBarWidth}px`;
+        bar.style.minWidth = `${GW_TOPBAR_MIN_WIDTH}px`;
+        bar.style.maxWidth = `${stableBarWidth}px`;
         slot.classList.remove('is-narrow');
         bar.classList.remove('is-narrow');
       } else {
         const {available, wide} = measure;
-        // slot 是 flex item：父链 min-width:max-content + 兄弟 shrink-0 会把它压到几个像素，
-        // 而 bar 的最小宽又让它溢出 slot（复核实测 900/assets slot 7px / bar 258px）。
-        // 因此无论宽窄都显式定宽，bar 用 fit-content 在 slot 内随文伸缩。
         slot.style.maxWidth = `${available}px`;
         slot.style.width = `${available}px`;
         slot.classList.toggle('is-narrow', !wide);
         bar.classList.toggle('is-narrow', !wide);
       }
-      // 页名 shrink-0 曾把状态节点挤到 0 宽，长文案既不可见也不滚动；
-      // 仅在状态文案确实被挤压溢出或已进入窄屏退让时才收起页名，避免宽屏短文案误藏页名/项目名。
       bar.classList.remove('is-compact');
       const statusRunner = node.querySelector?.('[data-gw-topbar-runner]');
       const statusOverflow = (statusRunner ? statusRunner.scrollWidth : node.scrollWidth) > (node.clientWidth || 0) + 1;
@@ -1455,14 +1436,34 @@
       }
     }
   }
+  function topbarSyncActionButton(bar, state) {
+    if (!bar) return;
+    const container = bar.firstElementChild || bar;
+    let btn = container.querySelector?.('.gw-topbar-action-btn') || null;
+    if (!state.action || !state.action.label) {
+      if (btn && typeof btn.remove === 'function') btn.remove();
+      return;
+    }
+    if (!btn && bar.ownerDocument?.createElement) {
+      btn = bar.ownerDocument.createElement('button');
+      btn.type = 'button';
+      btn.className = 'gw-topbar-action-btn';
+      btn.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (topbarEngine) topbarEngine.triggerAction();
+      });
+      container.appendChild(btn);
+    }
+    if (btn && btn.textContent !== state.action.label) {
+      btn.textContent = state.action.label;
+    }
+  }
   function topbarRender(state) {
     let overflowSeen = false;
-    let scrollEndAt = 0;
     let scrollDuration = 0;
     for (const node of topbarBarNodes) {
       if (!node || !node.nodeType) continue;
-      // 某些页（index/settings）的同一节点被硬件遥测写 textContent，会清掉 runner。
-      // render 时确保 runner 存在且只由统一入口持有文案，避免两套写入互相覆盖。
       let runner = node.querySelector?.('[data-gw-topbar-runner]');
       if (!runner && node.ownerDocument?.createElement) {
         runner = node.ownerDocument.createElement('span');
@@ -1473,52 +1474,106 @@
         runner = node;
       }
       if (runner.textContent !== state.text) runner.textContent = state.text;
-      // 文案变长后重新判定页名是否该收起，避免状态节点被挤到 0 宽而失去滚动视口。
       const bar = node.closest?.('.gw-topbar-msg-bar');
       if (bar) {
+        topbarSyncActionButton(bar, state);
         bar.classList.remove('is-compact');
         const runnerOverflow = (runner?.scrollWidth || node.scrollWidth || 0) > (node.clientWidth || 0) + 1;
         if (node.clientWidth < GW_TOPBAR_MIN_STATUS_WIDTH && (bar.classList.contains('is-narrow') || runnerOverflow)) {
           bar.classList.add('is-compact');
         }
         if (bar.dataset) {
-          bar.dataset.gwTopbarCollapse = state.collapseState || 'expanded';
-          bar.dataset.gwTopbarTextVisible = state.textVisible === false ? '0' : '1';
+          bar.dataset.gwTopbarCollapse = 'expanded';
+          bar.dataset.gwTopbarTextVisible = '1';
         }
-        if (typeof bar.setAttribute === 'function' && typeof bar.removeAttribute === 'function') {
-          if (state.collapseState === 'collapsed') bar.setAttribute('aria-hidden', 'true');
-          else bar.removeAttribute('aria-hidden');
-        }
-        const slot = bar.closest?.('.gw-topbar-msg-slot') || bar.parentElement;
-        slot?.classList?.toggle('is-bar-collapsed', state.collapseState === 'collapsed');
+        if (typeof bar.removeAttribute === 'function') bar.removeAttribute('aria-hidden');
       }
-      node.classList.toggle('is-danger', state.tone === 'danger');
+      const activeTone = normalizeTopbarTone(state.tone) || 'info';
+      node.classList.toggle('is-danger', activeTone === 'danger');
       node.setAttribute('aria-busy', state.phase === 'progress' ? 'true' : 'false');
-      node.dataset.gwTopbarPhase = state.phase;
-      // AC5：超长文字从右向左滚动，滚动周期不用省略号代替。
-      // viewport（节点本身）定宽，runner 承载完整文案，位移 = 文本宽 - 可视宽。
+      if (node.dataset) {
+        node.dataset.gwTopbarPhase = state.phase;
+        node.dataset.gwTopbarTone = activeTone;
+      }
       const viewportWidth = node.clientWidth || 0;
       const contentWidth = runner.scrollWidth || 0;
       const overflow = viewportWidth > 0 && contentWidth > viewportWidth + 1;
-      if (overflow && !node.dataset.gwTopbarNoScroll) {
+      if (overflow && !node.dataset?.gwTopbarNoScroll) {
         const distance = contentWidth - viewportWidth;
-        // 速度约 60px/s，留 0.6s 首尾停顿；duration 单位秒。
         const duration = state.reducedMotion ? 30 : Math.max(4, Math.round((distance / 60 + 1.2) * 10) / 10);
-        node.dataset.gwTopbarScrolling = '1';
+        if (node.dataset) node.dataset.gwTopbarScrolling = '1';
         node.style.setProperty('--gw-topbar-scroll-distance', `${distance}px`);
         node.style.setProperty('--gw-topbar-scroll-duration', `${duration}s`);
         overflowSeen = true;
-        scrollEndAt = Math.max(scrollEndAt, Date.now() + duration * 1000);
         scrollDuration = Math.max(scrollDuration, duration * 1000);
       } else {
-        delete node.dataset.gwTopbarScrolling;
+        if (node.dataset) delete node.dataset.gwTopbarScrolling;
         node.style.removeProperty('--gw-topbar-scroll-distance');
         node.style.removeProperty('--gw-topbar-scroll-duration');
       }
     }
     if (topbarEngine) topbarEngine.notifyScrolling(overflowSeen, overflowSeen ? scrollDuration : 0);
   }
+  function bindTopbarInteractions(doc) {
+    const bars = [...new Set(topbarBarNodes.map(n => n.closest?.('.gw-topbar-msg-bar')).filter(Boolean))];
+    for (const bar of bars) {
+      if (typeof bar.addEventListener !== 'function') continue;
+      let hovered = false;
+      let focused = false;
+      const syncPause = () => { if (topbarEngine) topbarEngine.setPaused(hovered || focused); };
+      const onEnter = () => { hovered = true; syncPause(); };
+      const onLeave = () => { hovered = false; syncPause(); };
+      const onFocusIn = () => { focused = true; syncPause(); };
+      const onFocusOut = event => {
+        const nextTarget = event?.relatedTarget;
+        focused = Boolean(nextTarget && typeof bar.contains === 'function' && bar.contains(nextTarget));
+        syncPause();
+      };
+      bar.addEventListener('mouseenter', onEnter);
+      bar.addEventListener('mouseleave', onLeave);
+      bar.addEventListener('focusin', onFocusIn);
+      bar.addEventListener('focusout', onFocusOut);
+      topbarInteractionCleanup.push(() => {
+        bar.removeEventListener('mouseenter', onEnter);
+        bar.removeEventListener('mouseleave', onLeave);
+        bar.removeEventListener('focusin', onFocusIn);
+        bar.removeEventListener('focusout', onFocusOut);
+      });
+    }
+    if (typeof ResizeObserver === 'function') {
+      const header = doc.querySelector?.('.topbar-master-deck');
+      const {left, right} = topbarClusters(doc);
+      const targets = [header, left, right].filter(Boolean);
+      if (targets.length) {
+        topbarResizeObserver = new ResizeObserver(() => topbarScheduleMeasure());
+        targets.forEach(t => { try { topbarResizeObserver.observe(t); } catch (_) {} });
+      }
+    }
+    if (typeof doc?.fonts?.ready?.then === 'function') {
+      doc.fonts.ready.then(() => topbarScheduleMeasure()).catch(() => {});
+    }
+  }
+  function bindTopbarMessageBridge() {
+    if (typeof window === 'undefined' || window.__gwTopbarMessageBound || typeof window.addEventListener !== 'function') return;
+    window.__gwTopbarMessageBound = true;
+    window.addEventListener('message', event => {
+      if (!event || event.origin !== window.location.origin) return;
+      const payload = event.data;
+      if (!payload || typeof payload !== 'object' || payload.type !== 'gw-topbar-status') return;
+      if (payload.op === 'clear') {
+        window.GWTopbarStatus.clear();
+      } else if (payload.op === 'announce') {
+        const opts = (payload.options && typeof payload.options === 'object') ? payload.options : {};
+        window.GWTopbarStatus.announce(payload.message, {
+          phase: opts.phase,
+          tone: opts.tone,
+          durationMs: opts.durationMs
+        });
+      }
+    });
+  }
   function bindTopbarStatus(doc = document) {
+    topbarCleanupObservers();
     const nodes = topbarStatusNodes(doc);
     if (!nodes.length) return null;
     topbarBarNodes = nodes;
@@ -1530,6 +1585,8 @@
     const idle = nodes[0].getAttribute('data-gw-idle-text');
     if (idle) topbarEngine.configure({idleText: idle});
     else if (previous) topbarEngine.configure({idleText: previous.idleText});
+    bindTopbarInteractions(doc);
+    bindTopbarMessageBridge();
     topbarApplyWidths();
     topbarRender(topbarEngine.snapshot());
     return topbarEngine;
@@ -1539,20 +1596,34 @@
     bind: bindTopbarStatus,
     classify: classifyTopbarStatus,
     measureWidths: topbarMeasureWidths,
-    projectGeometry: topbarProjectGeometry,
+    configure(options) { return topbarEngine ? topbarEngine.configure(options) : null; },
     announce(message, options) { return topbarEngine ? topbarEngine.announce(message, options) : null; },
     settle(token, message, options) { return topbarEngine ? topbarEngine.settle(token, message, options) : false; },
     clear() { return topbarEngine ? topbarEngine.clear() : undefined; },
+    setPaused(paused) { return topbarEngine ? topbarEngine.setPaused(paused) : undefined; },
+    triggerAction() { return topbarEngine ? topbarEngine.triggerAction() : false; },
     snapshot() { return topbarEngine ? topbarEngine.snapshot() : null; },
     CONSTANTS: Object.freeze({
       MIN_WIDTH: GW_TOPBAR_MIN_WIDTH,
+      STABLE_MAX_WIDTH: GW_TOPBAR_STABLE_MAX_WIDTH,
       TTL: GW_TOPBAR_TTL,
-      IDLE_COLLAPSE_MS: GW_TOPBAR_IDLE_COLLAPSE_MS,
       TEXT_FADE_MS: GW_TOPBAR_TEXT_FADE_MS,
-      BOX_SCALE_MS: GW_TOPBAR_BOX_SCALE_MS,
       BASE_HEIGHT_PX: GW_TOPBAR_BASE_HEIGHT_PX
     })
   });
+  if (typeof window.showWorkbenchToast !== 'function') {
+    window.showWorkbenchToast = function showWorkbenchToast(message, isError = false, actionLabel = '', onAction = null, durationMs = GW_TOPBAR_TTL) {
+      const action = (actionLabel && typeof onAction === 'function')
+        ? {label: String(actionLabel), onClick: onAction}
+        : null;
+      return window.GWTopbarStatus.announce(message, {
+        phase: 'done',
+        tone: isError ? 'danger' : 'info',
+        durationMs: (Number.isFinite(Number(durationMs)) && Number(durationMs) > 0) ? Number(durationMs) : GW_TOPBAR_TTL,
+        action
+      });
+    };
+  }
 
   function init() {
     seedInitialRouteScripts();
@@ -1567,10 +1638,7 @@
     bindTopbarStatus(document);
     if (!window.__gwTopbarResizeBound) {
       window.__gwTopbarResizeBound = true;
-      window.addEventListener('resize', () => {
-        topbarApplyWidths();
-        if (topbarEngine) topbarRender(topbarEngine.snapshot());
-      });
+      window.addEventListener('resize', () => topbarScheduleMeasure());
     }
     syncNavPills(location.href);
     window.GWTextSurface?.enhanceAll?.(document);
@@ -1607,6 +1675,9 @@
       currentUpper.replaceWith(document.importNode(nextUpper, true));
     }
     currentDeck.replaceWith(document.importNode(nextDeck, true));
+    // QIN-820 AC4：SPA 替换顶栏上层后立即同步执行首帧居中测量，杜绝先贴左再瞬移居中。
+    topbarBarNodes = topbarStatusNodes(document);
+    topbarApplyWidths();
   }
   function syncRouteBody(doc) {
     if (!doc.body) return;
@@ -1712,8 +1783,9 @@
     }
     if (pageName === 'workshop.html') {
       const title = document.getElementById('workshopProjectTitle');
-      const projectName = localStorage.getItem('workspace_project_name');
-      if (title && projectName) title.textContent = `${projectName} · 影视工坊流水线`;
+      const projectName = String(localStorage.getItem('workspace_project_name') || '').trim();
+      const cleanName = projectName.replace(/^《+|》+$/g, '').trim();
+      if (title) title.textContent = cleanName ? `《${cleanName}》· 工作流` : '工作流';
     }
     window.GWTextSurface?.enhanceAll?.(document);
   }

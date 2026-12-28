@@ -44,7 +44,7 @@ const upperBlocks = blocksOf(css, '.topbar-master-deck .master-deck-upper');
 test('右端组留在自身行内，不再绝对定位脱离文档流', () => {
   const merged = upperRightBlocks.join('\n');
   assert.match(merged, /position:\s*static/, '右端组必须为 static，避免与中央状态位同位置叠层');
-  assert.match(merged, /margin-left:\s*auto/, '右端组须以行内自动边距贴右');
+  assert.doesNotMatch(merged, /margin-left:\s*auto/, '右端组不再靠 margin-left:auto 抢占居中槽空隙，由 justify-between 贴右');
   assert.match(merged, /flex:\s*0 0 auto/, '右端组不得被压缩，必达控件须完整可见');
   for (const block of upperRightBlocks) {
     assert.doesNotMatch(block, /position:\s*absolute/, '右端组任何规则都不得再使用绝对定位');
@@ -102,9 +102,9 @@ test('三页顶栏保留中央状态位与右端播控/时钟/排期组', () => 
   }
 });
 
-test('项目中心顶栏不引用该语义类，不受本次改动影响', () => {
+test('项目中心顶栏接入统一上层机架语义类', () => {
   const html = readPage('projects.html');
-  assert.doesNotMatch(html, /master-deck-upper-right/, '项目中心不应引用该语义类');
+  assert.match(html, /master-deck-upper-right/, '项目中心统一使用右端组语义类');
   assert.match(html, /topbar-master-deck/, '项目中心仍使用固定顶栏');
 });
 

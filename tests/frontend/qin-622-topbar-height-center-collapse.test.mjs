@@ -319,58 +319,36 @@ function assertProjectBarGeometry(geo, {center, clusterLeft, clusterRight, page}
     assert.equal(geo.columns.includes('50%'), false, `${page} 不得再把消息栏列锁成 50%`);
 }
 
-test('AC10/AC12 三页宽屏消息栏保持 258px，标题与箭头不重叠', async () => {
+test('AC10/AC12 项目槽两页统一为居中单胶囊，项目标题进胶囊内且对称切项按钮不重叠', async () => {
     const css = read('web/css/base/hardware-design-system.css');
-    assert.equal(css.includes('minmax(0, 50%)'), false, '居中网格不得再把中间列限制为 50%');
+    assert.equal(css.includes('minmax(0, 50%)'), false, '居中槽不得再把中间列限制为 50%');
     assert.equal(css.includes('min(var(--gw-topbar-min-width, 258px), 100%)'), false,
         '项目栏最小宽度不得再被 100% 轨道截断');
+    assert.equal(css.includes('is-title-trailing'), false, 'QIN-820 已取消标题外置右侧补位机制');
     for (const page of SWITCH_PAGES) {
         const html = read(`web/pages/${page}.html`);
         assert.match(html, /data-gw-topbar-project-slot/, `${page} 必须走项目槽布局`);
         const barAt = html.indexOf('gw-topbar-msg-bar');
-        const titleAt = html.indexOf('data-gw-topbar-project');
-        assert.ok(titleAt >= 0 && titleAt < barAt, `${page} 项目标题必须位于可收起消息栏之外`);
+        const titleMatch = html.match(/data-gw-topbar-project(?![-\w])/);
+        assert.ok(barAt >= 0 && titleMatch && titleMatch.index > barAt, `${page} 项目标题必须统一内置于 .gw-topbar-msg-bar 内`);
     }
 
     const bus = await loadShellBus();
-    // R4 复测几何：1440px 三页左簇右缘 525.23、右簇左缘 1055.64、顶栏中心 720，对称净空约 373px。
-    const narrowSide = buildTopbarDom({
-        headerWidth: 1440, leftRight: 525.23, rightLeft: 1055.64, project: true, barWidth: 120,
-    });
-    globalThis.document = narrowSide.doc;
-    globalThis.innerWidth = 1440;
-    const tight = bus.measureWidths(narrowSide.bar, narrowSide.doc);
-    assert.ok(tight.symAvailable >= 258 && tight.symAvailable < 400, `对称净空应落在复测区间，实得 ${tight.symAvailable}`);
-    const tightGeo = bus.projectGeometry(tight, 120);
-    for (const page of SWITCH_PAGES) {
-        assertProjectBarGeometry(tightGeo, {center: 720, clusterLeft: 525.23, clusterRight: 1055.64, page});
-    }
-    assert.equal(tightGeo.titleOnRight, true, '左侧剩余不足以放下标题时，标题应改到消息栏右侧');
-    bus.bind(narrowSide.doc);
-    assert.equal(narrowSide.slot.classList.contains('is-centered'), true);
-    assert.equal(narrowSide.slot.classList.contains('is-title-trailing'), true);
-    assert.equal(narrowSide.bar.style.minWidth, `${tightGeo.barWidth}px`);
-    assert.equal(narrowSide.slot.style.gridTemplateColumns, tightGeo.columns);
-    assert.ok(Number.parseFloat(narrowSide.bar.style.minWidth) >= 258);
-
-    // 1920px 两侧都宽：标题留在左侧，消息栏仍然不低于 258px 且相对顶栏居中。
     const wideSide = buildTopbarDom({
-        headerWidth: 1920, leftRight: 537.7, rightLeft: 1381.64, project: true, barWidth: 180,
+        headerWidth: 1440, leftRight: 525.23, rightLeft: 1055.64, project: true, barWidth: 312,
     });
     globalThis.document = wideSide.doc;
-    globalThis.innerWidth = 1920;
-    const wide = bus.measureWidths(wideSide.bar, wideSide.doc);
-    const wideGeo = bus.projectGeometry(wide, 180);
-    for (const page of SWITCH_PAGES) {
-        assertProjectBarGeometry(wideGeo, {center: 960, clusterLeft: 537.7, clusterRight: 1381.64, page});
-    }
-    assert.equal(wideGeo.titleOnRight, false, '两侧空间足够时标题保持在消息栏左侧');
+    globalThis.innerWidth = 1440;
+    const measure = bus.measureWidths(wideSide.bar, wideSide.doc);
+    assert.equal(measure.centered, true, '1440px 下项目槽对称净空足够时应相对顶栏水平居中');
+    assert.ok(measure.symAvailable - 80 >= 258, `项目槽胶囊预算不得低于 258px，实得 ${measure.symAvailable - 80}`);
     bus.bind(wideSide.doc);
+    assert.equal(wideSide.slot.classList.contains('is-centered'), true);
     assert.equal(wideSide.slot.classList.contains('is-title-trailing'), false);
-    assert.ok(Number.parseFloat(wideSide.bar.style.minWidth) >= 258);
+    assert.ok(Number.parseFloat(wideSide.bar.style.width) >= 258);
 });
 
-test('AC3/AC5 空闲 15 秒收起边界（14000ms 展开 / 16000ms, 30000ms 收起）且进行中不收起', async () => {
+test('AC3/AC5 QIN-820 常驻展开（移除 15s 自动收起），空闲与进行中均保持展开不跳动', async () => {
     const bus = await loadShellBus();
     const clock = createVirtualClock();
     const events = [];
@@ -381,39 +359,19 @@ test('AC3/AC5 空闲 15 秒收起边界（14000ms 展开 / 16000ms, 30000ms 收�
         prefersReducedMotion: false,
     });
 
-    // 14000ms：仍在 15s 内，保持展开且文字可见
-    clock.advanceBy(14000);
-    let snap = engine.snapshot();
-    assert.equal(snap.collapseState, 'expanded', '14000ms 空闲栏仍应保持展开');
-    assert.equal(snap.textVisible, true, '14000ms 空闲文字仍应可见');
-
-    // 15000ms：先隐去文字
-    clock.advanceBy(1000);
-    snap = engine.snapshot();
-    assert.equal(snap.collapseState, 'hiding-text', '15000ms 到期须先隐去文字');
-    assert.equal(snap.textVisible, false);
-
-    // +150ms：开始底框向中心缩放收起
-    clock.advanceBy(150);
-    snap = engine.snapshot();
-    assert.equal(snap.collapseState, 'collapsing', '文字隐去后底框应进入对称缩放收起');
-
-    // 16000ms 与 30000ms：已完成收起
-    clock.advanceBy(850);
-    snap = engine.snapshot();
-    assert.equal(snap.collapseState, 'collapsed', '16000ms 时应已完成收起');
-    assert.equal(snap.textVisible, false);
-
-    clock.advanceBy(14000);
-    snap = engine.snapshot();
-    assert.equal(snap.collapseState, 'collapsed', '30000ms 时仍应保持收起');
+    // 14000 / 16000 / 30000ms 空闲均保持常驻展开且文字可见
+    for (const step of [14000, 2000, 14000]) {
+        clock.advanceBy(step);
+        const snap = engine.snapshot();
+        assert.equal(snap.collapseState, 'expanded', 'QIN-820 顶栏中心槽必须常驻展开，不得 15s 自动收起');
+        assert.equal(snap.textVisible, true, '常驻展开态文字须持续可见');
+    }
 
     // AC5：进行中操作在 1500 / 5000 / 16000 / 30000ms 均不得收起或回空闲
     engine.announce('正在生成镜头资产…', {phase: 'progress'});
-    clock.advanceBy(250);
     for (const step of [1500, 3500, 11000, 14000]) {
         clock.advanceBy(step);
-        snap = engine.snapshot();
+        const snap = engine.snapshot();
         assert.equal(snap.phase, 'progress');
         assert.equal(snap.collapseState, 'expanded', '进行中操作无论多久均不得自动收起');
         assert.equal(snap.textVisible, true);
@@ -421,7 +379,7 @@ test('AC3/AC5 空闲 15 秒收起边界（14000ms 展开 / 16000ms, 30000ms 收�
     }
 });
 
-test('AC4 收起后或收起/展开途中到达新消息：取消旧计时与动画，反向展开后再显字，最新代际获胜', async () => {
+test('AC4 连续新消息到达：立即取消旧计时，常驻展开直接更新文案，最新代际获胜', async () => {
     const bus = await loadShellBus();
     const clock = createVirtualClock();
     const engine = bus.createEngine({
@@ -431,34 +389,23 @@ test('AC4 收起后或收起/展开途中到达新消息：取消旧计时与动
         prefersReducedMotion: false,
     });
 
-    // 推进到收起中（hiding-text / collapsing）
-    clock.advanceBy(15150);
-    assert.equal(engine.snapshot().collapseState, 'collapsing');
-
-    // 收起途中到达新消息：立即取消旧收起动画，进入反向展开（文字先隐藏）
     const gen1 = engine.announce('正在校验素材…', {phase: 'progress'});
     let snap = engine.snapshot();
-    assert.equal(snap.collapseState, 'expanding', '新消息到达须反向展开底框');
-    assert.equal(snap.textVisible, false, '展开途中文字须先保持隐藏，展开后再显字');
+    assert.equal(snap.collapseState, 'expanded');
+    assert.equal(snap.textVisible, true);
 
-    // 展开途中（100ms 后）又到达更新消息：旧展开动画作废，只采用最新代际
     clock.advanceBy(100);
     const gen2 = engine.announce('已切换为最新任务', {phase: 'progress'});
     assert.ok(gen2 > gen1);
-    assert.equal(engine.snapshot().text, '已切换为最新任务');
-    assert.equal(engine.snapshot().collapseState, 'expanding');
-
-    // 旧展开剩余 150ms 到点时不应提前显字，须等新代际完整展开 250ms 后才显字
-    clock.advanceBy(150);
-    assert.equal(engine.snapshot().collapseState, 'expanding');
-    clock.advanceBy(100);
     snap = engine.snapshot();
+    assert.equal(snap.text, '已切换为最新任务');
     assert.equal(snap.collapseState, 'expanded');
     assert.equal(snap.textVisible, true);
-    assert.equal(snap.text, '已切换为最新任务');
+    assert.equal(engine.settle(gen1, '迟到旧任务完成'), false, '旧代际 settle 必须被拒绝');
+    assert.equal(engine.snapshot().text, '已切换为最新任务');
 });
 
-test('AC6 完成提示与跑马灯协调：等 4s 且等跑马灯滚完才回空闲，之后才计 15s', async () => {
+test('AC6 完成提示与跑马灯协调：等 4s 且等跑马灯滚完才回空闲，回空闲后仍常驻展开', async () => {
     const bus = await loadShellBus();
     const clock = createVirtualClock();
     const engine = bus.createEngine({
@@ -468,30 +415,25 @@ test('AC6 完成提示与跑马灯协调：等 4s 且等跑马灯滚完才回空
         prefersReducedMotion: false,
     });
 
-    engine.announce('这是一条超长提示文案用于验证跑马灯周期结束后才回空闲并启动 15 秒计时', {
+    engine.announce('这是一条超长提示文案用于验证跑马灯周期结束后才回空闲', {
         phase: 'done',
         scrolling: true,
         scrollEndAt: clock.now() + 6500,
     });
 
-    // 4200ms 时：TTL 已过但跑马灯尚未滚完（6500ms），不得提前回空闲或启动 15s 收起
+    // 4200ms 时：TTL 已过但跑马灯尚未滚完（6500ms），不得提前回空闲
     clock.advanceBy(4200);
     assert.equal(engine.snapshot().phase, 'done');
     assert.equal(engine.snapshot().collapseState, 'expanded');
 
-    // 6500ms 时：跑马灯完整周期结束，回到空闲并从此时开始计 15s
+    // 6500ms 时：跑马灯完整周期结束，回到空闲且继续常驻展开
     clock.advanceBy(2300);
     assert.equal(engine.snapshot().phase, 'idle');
     assert.equal(engine.snapshot().collapseState, 'expanded');
 
-    // 再过 14000ms（累计 20500ms）：仍展开
-    clock.advanceBy(14000);
+    clock.advanceBy(20000);
     assert.equal(engine.snapshot().collapseState, 'expanded');
     assert.equal(engine.snapshot().textVisible, true);
-
-    // 再过 2000ms（累计 22500ms，即回空闲后 16000ms）：已完成收起
-    clock.advanceBy(2000);
-    assert.equal(engine.snapshot().collapseState, 'collapsed');
 });
 
 test('AC7 三页切项目箭头位于消息栏胶囊外侧，收起时独立可见可点；其余七页无空箭头', () => {
@@ -513,7 +455,7 @@ test('AC7 三页切项目箭头位于消息栏胶囊外侧，收起时独立可�
     }
 });
 
-test('AC8/AC9/AC11 收起无幽灵热区、prefers-reduced-motion 直接切态、clear 重计 15s', async () => {
+test('AC8/AC9/AC11 常驻展开无 collapsed 规则、prefers-reduced-motion 尊重系统偏好、clear 立即回空闲', async () => {
     const bus = await loadShellBus();
     const clock = createVirtualClock();
     const dom = buildTopbarDom({headerWidth: 1440, leftRight: 420, rightLeft: 960});
@@ -522,38 +464,26 @@ test('AC8/AC9/AC11 收起无幽灵热区、prefers-reduced-motion 直接切态�
         render: state => {
             dom.bar.dataset.gwTopbarCollapse = state.collapseState;
             dom.bar.dataset.gwTopbarTextVisible = state.textVisible ? '1' : '0';
-            if (state.collapseState === 'collapsed') dom.bar.setAttribute('aria-hidden', 'true');
-            else dom.bar.removeAttribute('aria-hidden');
         },
         now: clock.now,
         timers: clock.timers,
         prefersReducedMotion: true,
     });
 
-    // AC9：reduced-motion 下 15000ms 直接一步切至 collapsed，无中间动画态
     clock.advanceBy(15000);
-    assert.equal(engine.snapshot().collapseState, 'collapsed');
-    assert.equal(dom.bar.dataset.gwTopbarCollapse, 'collapsed');
-    assert.equal(dom.bar.getAttribute('aria-hidden'), 'true');
+    assert.equal(engine.snapshot().collapseState, 'expanded');
 
-    // AC9：reduced-motion 下新消息直接一步切至 expanded + textVisible=true
     engine.announce('直接切态消息', {phase: 'progress'});
     assert.equal(engine.snapshot().collapseState, 'expanded');
     assert.equal(engine.snapshot().textVisible, true);
-    assert.equal(dom.bar.getAttribute('aria-hidden'), null);
+    assert.equal(dom.bar.dataset.gwTopbarCollapse, 'expanded');
 
-    // AC11：clear 后回空闲并重新计 15s
     engine.clear();
     assert.equal(engine.snapshot().phase, 'idle');
     assert.equal(engine.snapshot().collapseState, 'expanded');
-    clock.advanceBy(15000);
-    assert.equal(engine.snapshot().collapseState, 'collapsed');
 
-    // AC8 CSS 规则核验：collapsed 无空条、无幽灵热区；AC9 未恢复已删除的减少动态效果开关
     const css = read('web/css/base/hardware-design-system.css');
-    assert.match(css, /\.gw-topbar-msg-bar\[data-gw-topbar-collapse="collapsed"\][\s\S]{0,600}?pointer-events:\s*none/);
-    assert.match(css, /\.gw-topbar-msg-bar\[data-gw-topbar-collapse="collapsed"\][\s\S]{0,600}?visibility:\s*hidden/);
-    assert.match(css, /\.gw-topbar-msg-bar\[data-gw-topbar-collapse="expanded"\][\s\S]{0,240}?transform:\s*scaleX\(1\)/,
-        '展开终态必须显式 scaleX(1)，不能把 transform 过渡到 none');
+    assert.doesNotMatch(css, /is-bar-collapsed/, 'QIN-820 已移除 15s 自动收起折叠类');
+    assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/, '须保留 prefers-reduced-motion 降动效规则');
     assert.doesNotMatch(read('web/pages/settings.html'), /减少动态效果/, '不得恢复已删除的减少动态效果开关');
 });
