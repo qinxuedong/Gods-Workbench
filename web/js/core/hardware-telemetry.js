@@ -228,16 +228,18 @@
      * 数据来源：GET /api/observability/health 的 hardware_telemetry 检查项；
      * 只在拿到有限数值时接线（integrated=true），失败/缺失一律显式降级。
      */
-    syncTelemetry: async function(options = {}) {
-      const silent = Boolean(options && options.silent);
+    syncTelemetry: async function() {
       const markUnavailable = kind => {
         if (typeof this.markTelemetryUnavailable === 'function') this.markTelemetryUnavailable(kind);
       };
       const markGpuUnavailable = kind => {
         if (typeof this.applyGpuTelemetry === 'function') this.applyGpuTelemetry({ status: kind });
       };
+      const clearCache = () => {
+        if (typeof this.clearTelemetryCache === 'function') this.clearTelemetryCache();
+      };
       if (!authGate.canRead('/api/observability/health')) {
-        this.clearTelemetryCache();
+        clearCache();
         // 保持被独立调用/轻量测试接收器调用时兼容；真实 HardwareDeck 始终会更新顶栏状态。
         const kind = typeof this.probeAccessUnavailableKind === 'function'
           ? this.probeAccessUnavailableKind() : 'unauthorized';
@@ -253,7 +255,7 @@
           signal: AbortSignal.timeout(15000)
         });
         if (res.status === 401) {
-          this.clearTelemetryCache();
+          clearCache();
           markUnavailable('unauthorized');
           markGpuUnavailable('unauthorized');
           authGate.invalidate(401, authRevision, '/api/observability/health');
@@ -262,7 +264,7 @@
         if (!res.ok) {
           const kind = res.status === 403 ? 'forbidden'
             : (res.status === 503 || res.status >= 500 ? 'service_unavailable' : 'not_integrated');
-          if (res.status === 403) this.clearTelemetryCache();
+          if (res.status === 403) clearCache();
           markUnavailable(kind);
           markGpuUnavailable(kind);
           return;
@@ -276,26 +278,23 @@
         if (hw && hw.status === 'ok' && Number.isFinite(cpu) && Number.isFinite(mem)) {
           this.vuState.integrated = true;
           this.vuState.lastSyncAt = Date.now();
-          this.telemetryCache.vu = { cpu, mem };
-          this.telemetryCache.pipeline = hw;
+          if (this.telemetryCache) {
+            this.telemetryCache.vu = { cpu, mem };
+            this.telemetryCache.pipeline = hw;
+          }
           this.applyVUMeterReading(cpu, mem);
         } else {
-          this.telemetryCache.vu = null;
+          if (this.telemetryCache) this.telemetryCache.vu = null;
           markUnavailable(hw ? hw.status : 'not_integrated');
         }
         // 同一次 health 应答里消费真实 GPU 检查项（无则显式降级）。
         const gpu = checks.filter(function (c) { return c && c.name === 'gpu_telemetry'; })[0] || null;
-        this.telemetryCache.gpu = gpu && gpu.status === 'ok' ? gpu : null;
+        if (this.telemetryCache) this.telemetryCache.gpu = gpu && gpu.status === 'ok' ? gpu : null;
         this.applyGpuTelemetry(gpu);
         this.applyPipelineReadouts(hw);
       } catch (e) {
-        if (!silent) {
-          markUnavailable('service_unavailable');
-          markGpuUnavailable('service_unavailable');
-        } else {
-          markUnavailable('service_unavailable');
-          markGpuUnavailable('service_unavailable');
-        }
+        markUnavailable('service_unavailable');
+        markGpuUnavailable('service_unavailable');
       }
     },
 

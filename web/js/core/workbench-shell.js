@@ -637,8 +637,9 @@
   }
 
   function notifyComfy(message, isError) {
-    if (window.showWorkbenchToast) { window.showWorkbenchToast(message, isError); return; }
+    if (window.showWorkbenchToast && !window.showWorkbenchToast.__gwDefault) { window.showWorkbenchToast(message, isError); return; }
     if (window.showToast) { window.showToast(message, isError); return; }
+    if (window.showWorkbenchToast) { window.showWorkbenchToast(message, isError); return; }
     let notice = document.getElementById('gwComfyNotice');
     if (!notice) { notice = document.createElement('div'); notice.id = 'gwComfyNotice'; notice.setAttribute('role','alert'); notice.style.cssText='position:fixed;top:90px;right:20px;z-index:9999;background:#151515;color:#dfc384;padding:12px;border:1px solid #dfc384'; document.body.appendChild(notice); }
     notice.textContent = message;
@@ -1623,6 +1624,7 @@
         action
       });
     };
+    window.showWorkbenchToast.__gwDefault = true;
   }
 
   function init() {
