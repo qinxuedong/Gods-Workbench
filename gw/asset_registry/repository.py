@@ -2209,6 +2209,8 @@ def refresh_asset_image_vectors(
     batch_size = resolve_image_batch_size(getattr(encoder, "batch_size", None))
     model_switched = False
     pending_batch: List[Dict[str, Any]] = []
+    pending_by_hash: Dict[str, List[Dict[str, Any]]] = {}
+    batch_hash_cache: Dict[str, Any] = {}
 
     def ensure_model_metadata() -> None:
         nonlocal model_switched
@@ -2227,6 +2229,33 @@ def refresh_asset_image_vectors(
         )
         model_switched = True
 
+    def _expand_batch_rows(
+        entry: Dict[str, Any], vec: Any
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        chash = entry["content_hash"]
+        batch_hash_cache[chash] = vec
+        rows = [
+            {
+                "asset_id": entry["asset_id"],
+                "title": entry["doc"]["title"],
+                "content": entry["doc"]["content"],
+                "content_hash": chash,
+                "embedding": vec,
+            }
+        ]
+        dups = pending_by_hash.pop(chash, [])
+        for dup in dups:
+            rows.append(
+                {
+                    "asset_id": dup["asset_id"],
+                    "title": dup["doc"]["title"],
+                    "content": dup["doc"]["content"],
+                    "content_hash": chash,
+                    "embedding": vec,
+                }
+            )
+        return rows, len(dups)
+
     def flush_batch() -> None:
         if not pending_batch:
             return
@@ -2240,19 +2269,15 @@ def refresh_asset_image_vectors(
             vectors = None
         if vectors is not None and len(vectors) == len(pending_batch):
             ensure_model_metadata()
-            rows_to_write = []
+            rows_to_write: List[Dict[str, Any]] = []
+            reused_in_batch = 0
             for entry, vec in zip(pending_batch, vectors, strict=True):
-                rows_to_write.append(
-                    {
-                        "asset_id": entry["asset_id"],
-                        "title": entry["doc"]["title"],
-                        "content": entry["doc"]["content"],
-                        "content_hash": entry["content_hash"],
-                        "embedding": vec,
-                    }
-                )
+                expanded, dup_cnt = _expand_batch_rows(entry, vec)
+                rows_to_write.extend(expanded)
+                reused_in_batch += dup_cnt
             written = engine.upsert_image_embeddings(rows_to_write)
             result["images"] += written
+            result["reused"] += min(reused_in_batch, written)
             result["failed"] += max(0, len(rows_to_write) - written)
         else:
             # 批量失败时逐张回退，保证单图异常不拖垮整批
@@ -2262,24 +2287,16 @@ def refresh_asset_image_vectors(
                 try:
                     vec = encoder.encode_image(entry["image"])
                     ensure_model_metadata()
-                    written = engine.upsert_image_embeddings(
-                        [
-                            {
-                                "asset_id": entry["asset_id"],
-                                "title": entry["doc"]["title"],
-                                "content": entry["doc"]["content"],
-                                "content_hash": entry["content_hash"],
-                                "embedding": vec,
-                            }
-                        ]
-                    )
-                    if written:
-                        result["images"] += 1
-                    else:
-                        result["failed"] += 1
+                    expanded, dup_cnt = _expand_batch_rows(entry, vec)
+                    written = engine.upsert_image_embeddings(expanded)
+                    result["images"] += written
+                    result["reused"] += min(dup_cnt, written)
+                    result["failed"] += max(0, len(expanded) - written)
                 except Exception:
-                    result["failed"] += 1
+                    dups = pending_by_hash.pop(entry["content_hash"], [])
+                    result["failed"] += 1 + len(dups)
         pending_batch.clear()
+        pending_by_hash.clear()
 
     try:
         for asset in candidates:
@@ -2297,12 +2314,15 @@ def refresh_asset_image_vectors(
             if covered.get(asset_id) == content_hash:
                 result["skipped"] += 1
                 continue
-            reused_vec = (
-                engine.find_reusable_image_embedding(content_hash)
-                if model_compatible and hasattr(engine, "find_reusable_image_embedding")
-                else None
-            )
+            reused_vec = batch_hash_cache.get(content_hash)
+            if (
+                reused_vec is None
+                and model_compatible
+                and hasattr(engine, "find_reusable_image_embedding")
+            ):
+                reused_vec = engine.find_reusable_image_embedding(content_hash)
             if reused_vec is not None:
+                batch_hash_cache[content_hash] = reused_vec
                 written = engine.upsert_image_embeddings(
                     [
                         {
@@ -2319,6 +2339,11 @@ def refresh_asset_image_vectors(
                     result["reused"] += 1
                 else:
                     result["failed"] += 1
+                continue
+            if any(item["content_hash"] == content_hash for item in pending_batch):
+                pending_by_hash.setdefault(content_hash, []).append(
+                    {"asset_id": asset_id, "doc": doc, "content_hash": content_hash}
+                )
                 continue
             try:
                 pil_img = _load_image_for_embedding(source)
